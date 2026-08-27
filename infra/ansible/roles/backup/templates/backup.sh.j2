@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Managed by Ansible (infra/ansible/roles/backup) — do not edit by hand,
+# re-run the playbook instead.
+#
+# Nightly pipeline (docs/plans/plan-setup-hosting.md Phase 7's roles/backup
+# bullet): pg_dump -> age-encrypt -> rclone upload -> retention prune ->
+# healthcheck ping-on-success-only. Every stage streams
+# (`pg_dump | age | rclone rcat`) — no plaintext or encrypted dump ever
+# touches this host's disk, which is the concrete enforcement point for
+# the plan's "Backup data sensitivity" security-review item: even a
+# filesystem compromise of this host after a backup run finds nothing
+# backup-related at rest here to steal.
+#
+# No secret values are templated into THIS file — only paths/names/counts,
+# all safe to log. Actual credentials live in backup.env (0600, templated
+# by a separate `no_log: true` task) and are sourced at runtime below.
+#
+# `set -euo pipefail` is the whole safety mechanism for "never ping success
+# after a failure": every stage of the pipe below runs in sequence, and the
+# healthcheck ping is the literal last command in the file — it is only
+# ever reached if every preceding command exited 0.
+
+set -euo pipefail
+
+BACKUP_DIR="{{ knowhow_backup_dir }}"
+COMPOSE_PROJECT="{{ knowhow_compose_project }}"
+COMPOSE_FILE="{{ knowhow_install_dir }}/docker-compose.yml"
+REMOTE_PREFIX="{{ knowhow_backup_storage_prefix }}"
+RETENTION_DAYS="{{ knowhow_backup_retention_days }}"
+BACKUP_TARGET_LABEL="{{ knowhow_backup_target if knowhow_backup_target else 'unlabelled' }}"
+# Fixed rclone remote name — matches the RCLONE_CONFIG_KNOWHOWBACKUP_*
+# env vars templated into backup.env.
+REMOTE_NAME="knowhowbackup"
+
+log() {
+  printf '[%s] %s\n' "$(date -u +%FT%TZ)" "$*"
+}
+
+trap 'log "FAILED at line ${LINENO}: ${BASH_COMMAND}"' ERR
+
+# shellcheck disable=SC1091
+set -a
+source "${BACKUP_DIR}/backup.env"
+set +a
+
+if [ -z "${KNOWHOW_BACKUP_BUCKET:-}" ] || [ -z "${RCLONE_CONFIG_KNOWHOWBACKUP_ACCESS_KEY_ID:-}" ]; then
+  log "object storage is not configured (knowhow_backup_storage_* vars unset) - aborting before any dump, no ping sent"
+  exit 1
+fi
+if [ -z "${KNOWHOW_BACKUP_ENCRYPTION_RECIPIENT:-}" ]; then
+  log "no age encryption recipient configured (knowhow_backup_encryption_recipient) - aborting before any dump, no ping sent"
+  exit 1
+fi
+
+TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+OBJECT_NAME="knowhow-postgres-${TIMESTAMP}.sql.age"
+REMOTE_PATH="${REMOTE_NAME}:${KNOWHOW_BACKUP_BUCKET}/${REMOTE_PREFIX}/${OBJECT_NAME}"
+
+log "dumping postgres (project=${COMPOSE_PROJECT}), encrypting, and streaming to ${REMOTE_PATH} (target: ${BACKUP_TARGET_LABEL})"
+
+# `sh -c '...'` runs pg_dump INSIDE the postgres container, so
+# $POSTGRES_USER/$POSTGRES_DB expand against the container's own
+# compose-injected environment (docker-compose.yml's postgres service) —
+# this script and its cron context never need Doppler credentials of their
+# own just to know the DB name/user. One dump captures every module's
+# schema, since it's one modular-monolith database
+# (docs/plans/plan-setup-hosting.md Phase 7).
+#
+# --s3-no-check-bucket: skip HEAD/list-bucket-on-write, so a genuinely
+# PutObject-only storage credential can still complete the upload.
+docker compose --project-name "${COMPOSE_PROJECT}" -f "${COMPOSE_FILE}" \
+  exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' \
+  | age -r "${KNOWHOW_BACKUP_ENCRYPTION_RECIPIENT}" \
+  | rclone rcat "${REMOTE_PATH}" --s3-no-check-bucket
+
+log "upload complete: ${OBJECT_NAME}"
+
+log "pruning objects older than ${RETENTION_DAYS}d under ${REMOTE_NAME}:${KNOWHOW_BACKUP_BUCKET}/${REMOTE_PREFIX}"
+rclone delete "${REMOTE_NAME}:${KNOWHOW_BACKUP_BUCKET}/${REMOTE_PREFIX}" --min-age "${RETENTION_DAYS}d"
+
+if [ -n "${KNOWHOW_BACKUP_HEALTHCHECK_PING_URL:-}" ]; then
+  curl -fsS -m 10 --retry 3 --retry-delay 5 -o /dev/null "${KNOWHOW_BACKUP_HEALTHCHECK_PING_URL}"
+  log "healthcheck ping sent"
+else
+  log "no healthcheck ping URL configured (knowhow_backup_healthcheck_ping_url) - dead-man's-switch monitoring is not wired up"
+fi
+
+log "backup run complete"

@@ -1,0 +1,45 @@
+---
+# Two groups, one inventory (docs/ops/hosting.md Decision 3):
+#   dogfood  — the developer's own machine, Ansible connects locally.
+#   managed  — the shared multi-tenant SaaS VPS, added in Phase 7 of
+#              docs/plans/plan-setup-hosting.md once the host is provisioned.
+#
+# No secrets live here. Doppler service tokens, the GHCR PAT, and backup
+# storage credentials are supplied per-run via Ansible Vault or
+# --extra-vars, never as inventory vars.
+all:
+  children:
+    dogfood:
+      hosts:
+        dogfood-local:
+          ansible_connection: local
+          ansible_python_interpreter: "{{ ansible_playbook_python }}"
+      vars:
+        doppler_config: dev
+        knowhow_image_source: local_build
+        # tailscale serve fronts this host — no public exposure.
+        knowhow_ingress_variant: tailscale
+
+    managed:
+      # Empty until docs/plans/plan-setup-hosting.md Phase 7. Example shape
+      # once the VPS exists (fill in the real values, then uncomment):
+      #
+      # hosts:
+      #   managed-vps:
+      #     ansible_host: 203.0.113.10
+      #     ansible_user: knowhow-deploy   # dedicated deploy key, never a
+      #                                    # personal account (operating
+      #                                    # conventions in the plan)
+      #     ansible_ssh_private_key_file: ~/.ssh/knowhow-deploy-managed
+      hosts: {}
+      vars:
+        doppler_config: prd
+        knowhow_image_source: ghcr_pull
+        # knowhow_server_image is left unset here on purpose — the GHCR
+        # owner/org is still an open question (docs/ops/hosting.md "Open
+        # questions"). roles/knowhow/tasks/main.yml asserts it's set before
+        # this group ever deploys. Once Phase 6 decides an owner and pushes
+        # a real tag, set it here (matching the justfile docker-push tag
+        # shape), e.g.:
+        # knowhow_server_image: ghcr.io/<owner>/knowhow-server:managed-<rev>
+        knowhow_ingress_variant: caddy

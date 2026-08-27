@@ -1,0 +1,54 @@
+{
+  "description": "KPI / metric - a label over a prominent value, with an optional delta. Compose ds-stat with ds-stat-label, ds-stat-value and ds-stat-delta (tone=up/down colors the change against neutral). Line several ds-stat in a flex row with a divider/border for a KPI strip.",
+  "base": {
+    "display": "flex",
+    "flexDirection": "column",
+    "gap": "{spacing.3xs}"
+  },
+  "variants": {},
+  "parts": {
+    "label": {
+      "base": {
+        "color": "{color.semantic.muted}",
+        "fontFamily": "{typography.families.body}",
+        "fontSize": "{typography.scale.xs.fontSize}",
+        "lineHeight": "{typography.scale.xs.lineHeight}"
+      }
+    },
+    "value": {
+      "base": {
+        "color": "{color.semantic.foreground}",
+        "fontFamily": "{typography.families.display}",
+        "fontSize": "{typography.scale.lg.fontSize}",
+        "fontWeight": "{typography.weights.medium}",
+        "lineHeight": "1.1",
+        "fontVariantNumeric": "tabular-nums",
+        "letterSpacing": "-0.02em"
+      }
+    },
+    "delta": {
+      "base": {
+        "display": "inline-flex",
+        "alignItems": "center",
+        "gap": "{spacing.3xs}",
+        "color": "{color.semantic.muted}",
+        "fontFamily": "{typography.families.mono}",
+        "fontSize": "{typography.scale.xs.fontSize}",
+        "lineHeight": "{typography.scale.xs.lineHeight}"
+      },
+      "variants": {
+        "tone": {
+          "up": {
+            "color": "{color.semantic.success}"
+          },
+          "down": {
+            "color": "{color.semantic.danger}"
+          }
+        }
+      }
+    }
+  },
+  "preview": {
+    "kind": "indicator"
+  }
+}

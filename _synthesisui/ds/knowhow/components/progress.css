@@ -1,0 +1,19 @@
+@layer components {
+[data-ds="knowhow"] .ds-progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  border-radius: var(--ds-radius-full);
+  background-color: var(--ds-color-semantic-overlay);
+  overflow: hidden;
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--ds-radius-full);
+  background-color: var(--ds-color-semantic-primary);
+  color: inherit;
+}
+}

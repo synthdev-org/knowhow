@@ -1,0 +1,6 @@
+---
+# Galaxy collection dependencies. Install with:
+#   ansible-galaxy collection install -r infra/ansible/requirements.yml
+collections:
+  - name: community.general
+    version: ">=8.0.0"

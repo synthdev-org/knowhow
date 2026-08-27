@@ -1,0 +1,36 @@
+@layer components {
+[data-ds="knowhow"] .ds-navbar {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-spacing-3xs);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-navbar-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-spacing-2xs);
+  padding: var(--ds-spacing-2xs) var(--ds-spacing-sm);
+  border-radius: var(--ds-radius-md);
+  color: var(--ds-color-semantic-muted);
+  font-size: var(--ds-typography-scale-sm-font-size);
+  line-height: var(--ds-typography-scale-sm-line-height);
+  cursor: pointer;
+  transition: color var(--ds-motion-durations-fast) var(--ds-motion-easings-standard);
+}
+
+[data-ds="knowhow"] .ds-navbar-item[data-active="true"] {
+  background-color: var(--ds-color-semantic-overlay);
+  color: var(--ds-color-semantic-foreground);
+}
+
+[data-ds="knowhow"] .ds-navbar-item[data-locked="true"] {
+  color: var(--ds-color-semantic-faint);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+[data-ds="knowhow"] .ds-navbar-item:hover {
+  color: var(--ds-color-semantic-foreground);
+}
+}

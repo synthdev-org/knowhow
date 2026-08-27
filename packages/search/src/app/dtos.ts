@@ -1,0 +1,211 @@
+// Plain DTOs for the `Query` port's use-case-level shapes that neither
+// `search/domain` nor `indexing/` already declares (architecture rule 10 —
+// only plain data crosses a port). `ScoredResult`/`NotFound`/
+// `AmbiguousReference` are reused verbatim from `search/domain`;
+// `ResolvedEntity`/`RelatedEdge` are reused verbatim from `@knowhow/indexing`
+// — none of those are redeclared here.
+import type { EpistemicStatus, RelatedEdge, ResolvedEntity } from "@knowhow/indexing";
+
+import type { EmbedStrategy } from "../domain/query-planner.js";
+import type { Ref, ScoredResult } from "../domain/ranking-policy.js";
+
+/**
+ * `Search`'s third argument (spec-search.md / spec-mcp-server.md "Use-case
+ * contracts": `Search(query, queryContext, opts: {includeRelated?, limit?,
+ * cursor?})`).
+ */
+export interface SearchOpts {
+  includeRelated?: boolean;
+  limit?: number;
+  cursor?: string;
+}
+
+/**
+ * `Search`'s return shape verbatim from the frozen contract
+ * (`{ results: ScoredResult[], nextCursor?: string }`), plus one additive,
+ * non-wire `plan` field for observability only (spec-search.md "Query
+ * planning": "The plan (strategy chosen, fallback taken or not) is carried
+ * on the result metadata for observability") — `mcp-server/`'s JSON output
+ * shape for `knowhow_search` has no such field; this is not part of the
+ * frozen wire contract, only of this internal DTO.
+ */
+/**
+ * Decision D3 (2026-08-09, docs/plans/plan-context-intelligence.md;
+ * Assumption A6) — query-context inference's per-request outcome, the same
+ * result-metadata observability channel `hydeFallback` already established
+ * (spec-search.md "Query-context inference health"):
+ *   - `"nothing"` — no inference attempt was made this request (flag off,
+ *     raw-path query, or a cursor-continuation page that reused the
+ *     cursor-carried value instead of re-inferring), OR an attempt was made
+ *     and the model simply inferred nothing.
+ *   - `"inferred"` — the widened planning call succeeded and returned a
+ *     non-empty `inferredContext`.
+ *   - `"fallback"` — the widened planning call was attempted but
+ *     failed/timed out/returned unparseable output; inference silently
+ *     degraded to none (mirrors `hydeFallback`, but specifically for the
+ *     inference half of that same call).
+ */
+export type InferenceOutcome = "inferred" | "nothing" | "fallback";
+
+/**
+ * docs/plans/plan-cross-encoder-reranking.md Phase 3 — stage 4.5's
+ * per-request outcome, mirroring `hydeFallback`'s plan-metadata convention.
+ * The single source of truth for stage 4.5's result: `RerankApplication`
+ * (the wire/plan-metadata shape) and `SearchDeps.onRerankOutcome`'s callback
+ * argument both derive from one `RerankOutcome` value at each branch in
+ * `Search.rerank`/`attemptRerank`, rather than each branch hand-writing both
+ * an `onRerankOutcome` string literal and a `RerankApplication` object
+ * literal independently — those two were previously free to drift apart if
+ * a future branch updated one but not the other (code-review finding, fixed
+ * 2026-08-13).
+ *
+ * `"skipped"` is distinct from `"fallback"` (code-review finding, fixed
+ * 2026-08-13): it fires only for `forceSkip` — a cursor-continuation page
+ * deliberately declining to even attempt the port call, to keep this page's
+ * score scale identical to the cursor's mint-time scale. No degradation was
+ * observed (no timeout, error, mismatch, or capacity cap), so it must not be
+ * counted alongside real reranker failures in `search_rerank_total` or
+ * reported as `fallback: true` on the wire — both would misrepresent
+ * reranker health.
+ */
+export type RerankOutcome = "applied" | "fallback" | "disabled" | "skipped";
+
+/**
+ * `RerankOutcome`'s wire/plan-metadata projection. `{ applied: true;
+ * fallback: false }` iff the reranker's scores were actually blended in;
+ * `{ applied: false; fallback: true }` iff reranking was attempted (the flag
+ * was on) but degraded to unmodified `ranked` (timeout, thrown error, a
+ * rawScores length mismatch, or the concurrency cap); `{ applied: false;
+ * fallback: false }` when `SEARCH_RERANK_ENABLED` is off (`"disabled"`) OR a
+ * cursor-continuation page deliberately declined to attempt the port call at
+ * all (`"skipped"`) — the wire shape can't distinguish those two zero-attempt
+ * cases from each other, only from a real `fallback: true` degradation;
+ * `search_rerank_total`'s `outcome` label is the finer-grained signal for
+ * that. A discriminated union rather than two independent booleans
+ * (plan-audit finding, fixed 2026-08-13) — plain `{ applied: boolean;
+ * fallback: boolean }` admits an impossible `{ applied: true, fallback: true
+ * }` fourth state nothing in this module ever produces, forcing every
+ * consumer to re-derive the real tri-state via an `applied ? ... : fallback
+ * ? ... : "disabled"` ternary instead of exhaustively narrowing on a value
+ * the way `InferenceOutcome` above already does for the sibling `inference`
+ * field.
+ */
+export type RerankApplication = { applied: true; fallback: false } | { applied: false; fallback: boolean };
+
+export interface SearchResult {
+  results: ScoredResult[];
+  nextCursor?: string;
+  plan: {
+    strategy: EmbedStrategy;
+    /** True iff HyDE was attempted and failed/timed out/returned empty this request. */
+    hydeFallback: boolean;
+    rerank: RerankApplication;
+    /** Decision D3 — inference outcome + whether the past-only temporal
+     * widening actually applies to THIS request's results (fresh this
+     * request, or reused from a cursor-carried value on a continuation
+     * page — either way, the effective value). */
+    inference: {
+      outcome: InferenceOutcome;
+      widened: boolean;
+      /** True iff the `components` ranking signal actually applied to THIS
+       * request's results came from inference rather than the caller —
+       * the components-axis twin of `widened` above (WP5's "inference-widened
+       * rate" observability signal covers temporal widening only without
+       * this; operators need both to attribute a ranking-quality regression
+       * to inference). Same "fresh this request, or reused from a
+       * cursor-carried value" effective-value semantics as `widened`. */
+      componentsApplied: boolean;
+    };
+  };
+}
+
+/**
+ * `GetRelated`'s success shape (spec-mcp-server.md `knowhow_related` output,
+ * internal camelCase/`{type,id}`-ref form — `mcp-server/` renders `entity.id`
+ * into `entity:<uuid>` at its own boundary, same convention as every other
+ * ref in this module). A resolved-but-empty traversal (`related: []`) is a
+ * valid, non-`NotFound` value — plan-seams.md seam D.
+ */
+export interface RelatedResult {
+  entity: ResolvedEntity;
+  related: RelatedEdge[];
+}
+
+/**
+ * Every `Inventory` port method's second argument (spec-search.md "Inventory
+ * port"; plan-phase-6.md "2. search/ Inventory port (P4)"): paging/window
+ * params cross in this DEDICATED arg, never widened onto `QueryContext` —
+ * exactly mirroring how `Search`'s own paging (`limit`/`cursor`) rides its
+ * separate `SearchOpts` arg above rather than `QueryContext`. `updatedSince`
+ * is additive here (`Search`'s `opts` has no such field — the query arm has
+ * no notion of "since"; the inventory arm's `ListReq` does).
+ */
+export interface ListOpts {
+  limit: number;
+  cursor?: string;
+  updatedSince?: string;
+}
+
+/**
+ * `SynthesizeAnswer`'s resolved citation shape (docs/plans/plan-complete-
+ * wiki.md Phase 2) — `citationKey` echoed verbatim from the model's
+ * `citedKeys`, `ref`/`title`/`quote`/`trustTier`/`epistemicStatus` resolved
+ * back from the SAME `ScoredResult` that produced this citation (the one
+ * `SynthesizeAnswer.execute` already retrieved for the model call — never a
+ * second `Search`). `wiki/app`'s `Answer` use case (a later phase) maps this
+ * down to `Citation[]` directly, field-by-field, the same way `GetPage`
+ * already maps `ScoredResult[]` to `PageContent.citations`
+ * (get-page.ts:138-148) via the shared `citationFromScoredResult` helper —
+ * not reused verbatim here since search/ has no dependency on wiki/'s
+ * `Citation` type, but wide enough that `Answer` needs no port call of its
+ * own to fill in the remaining fields.
+ */
+export interface AnswerCitation {
+  citationKey: string;
+  ref: Ref;
+  title: string;
+  /** `ScoredResult.matchedExcerpt`, falling back to a truncated `content` —
+   * same precedence `citationFromScoredResult` (wiki/app/citations.ts) uses
+   * for `GetPage`'s own citations. */
+  quote: string;
+  trustTier: 1 | 2 | 3 | null;
+  epistemicStatus: EpistemicStatus | null;
+}
+
+/**
+ * `SynthesizeAnswer`'s return shape (docs/plans/plan-complete-wiki.md Phase
+ * 2 — "SynthesizeAnswer search/app use case"). A discriminated union, not a
+ * throw-on-failure shape, mirroring `AnswerSynthesisResult`'s own
+ * (`@knowhow/enrichment`) discriminated union one level up:
+ *   - `"no_results"` — this use case's OWN cheap short-circuit (zero
+ *     `Search` results; the LLM is never called), distinct from
+ *     `"abstained"`.
+ *   - `"abstained"` — covers BOTH the model's own editorial abstain (reason
+ *     is the model's `AnswerSynthesisResult.reason`, verbatim) AND this use
+ *     case's own pre-model floor / post-model timeout / post-model error
+ *     degradations (reason is a fixed sentinel — `"insufficient_sources"` /
+ *     `"synthesis_unavailable"` — never the raw provider error). Callers
+ *     that need to tell these apart for alerting, not just display, use the
+ *     `search_answer_synthesis_total{outcome}` counter's finer
+ *     `AnswerSynthesisOutcome` split below instead of this field.
+ *   - `"answered"` — `citations` resolves every `citedKeys` entry the model
+ *     actually used back to its `{ citationKey, ref, title }`.
+ */
+export type AnswerOutcome =
+  | { status: "answered"; answer: string; citations: AnswerCitation[] }
+  | { status: "abstained"; reason: string }
+  | { status: "no_results" };
+
+/**
+ * `search_answer_synthesis_total{outcome}`'s label values (docs/plans/
+ * plan-complete-wiki.md Phase 2's new OTel counter) — a finer split than
+ * `AnswerOutcome['status']` alone: `"synthesis_failed"` distinctly counts a
+ * timeout or thrown-error degradation (both surface to the caller as the
+ * SAME `"abstained"` `AnswerOutcome`), kept separate from the model's own
+ * editorial abstain (and this use case's own pre-model floor abstain, which
+ * are both still just `"abstained"` here) so an LLM-provider outage stays
+ * visible in this metric rather than being absorbed into the model's own
+ * abstain rate (a `plan-review` finding on the first draft, which had
+ * collapsed the two).
+ */
+export type AnswerSynthesisOutcome = "answered" | "abstained" | "no_results" | "synthesis_failed";

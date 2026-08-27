@@ -1,0 +1,22 @@
+{
+  "description": "Mono uppercase eyebrow with wide tracking - the HUD microtype that labels a section (\"01 · ECOSYSTEM\"). Use above headings; data-tone=\"accent\" for the highlighted variant.",
+  "base": {
+    "color": "{color.semantic.muted}",
+    "display": "inline-block",
+    "fontFamily": "{typography.families.mono}",
+    "fontSize": "{typography.scale.xs.fontSize}",
+    "lineHeight": "{typography.scale.xs.lineHeight}",
+    "letterSpacing": "0.16em",
+    "textTransform": "uppercase"
+  },
+  "variants": {
+    "tone": {
+      "accent": {
+        "color": "{color.semantic.accent}"
+      }
+    }
+  },
+  "preview": {
+    "kind": "text"
+  }
+}

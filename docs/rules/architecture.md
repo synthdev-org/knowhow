@@ -1,0 +1,188 @@
+# Architecture Rules
+
+Normative. Follow unless a rule conflicts with an explicit user instruction — then ask.
+
+## Bet
+
+The system will grow in scope and team size. Optimize for **decoupled, pluggable
+modules** over short-term convenience. A slower correct boundary beats a fast
+tangled one.
+
+We are deliberately running as a **modular monolith, not microservices, for now** —
+one deployable, one database — but that is a deployment choice, not an architecture
+concession. Every module boundary must already be drawn as if it were a service
+boundary: crossing it today means an in-process call; crossing it later, if a module
+is pulled out into its own service, must mean changing wiring at the composition root
+only, never rewriting the module's internals or its callers. See "Designing for
+extraction" below for what that requires in practice, and `spec-modules.md` for the
+current module list and dependency graph this applies to.
+
+## Core rules
+
+1. **Bound every module.** Each module/package owns one domain concept and
+   exposes a narrow public interface. Everything else is unexported/internal.
+2. **Depend inward only.** Domain logic must not import infrastructure
+   (DB, HTTP, queue, vendor SDKs, filesystem). Infrastructure depends on domain,
+   never the reverse.
+3. **Define ports as interfaces owned by the domain**, not by the adapter.
+   Adapters (Postgres, Kafka, REST, gRPC, filesystem) implement domain-defined
+   interfaces. Naming: `domain` defines `UserRepository`; `postgres` package
+   provides `PostgresUserRepository`.
+4. **No framework types in domain code.** Domain structs/functions must not
+   reference ORM models, HTTP request/response types, or transport DTOs.
+   Map at the boundary.
+5. **Wire dependencies at the edge.** Composition/wiring (which adapter backs
+   which port) happens in one place — `main`, a DI container, or an app
+   bootstrap layer. Business logic never constructs its own infrastructure.
+6. **New capability = new module first.** Before adding a method to an
+   existing module, ask if it belongs to a new bounded context instead.
+   Prefer an extra small module over growing a god-module.
+7. **Cross-module calls go through public ports**, never through reaching into
+   another module's internals or shared mutable state.
+8. **Prefer composition over inheritance/shared base classes** across module
+   boundaries.
+9. **No cross-module database transactions or shared connections.** A call
+   through another module's port must never be wrapped inside the caller's DB
+   transaction, and must never assume the callee uses the same database or
+   connection — treat every cross-module call as if it could cross a network
+   boundary, because one day it might.
+10. **Only plain data crosses a port — never framework/DB types or live
+    references.** Port signatures take and return DTOs (plain structs/records/
+    IDs), not ORM entities, DB cursors, callbacks, or shared mutable objects.
+    If it wouldn't survive JSON-serialization over a network, it doesn't belong
+    in a cross-module signature.
+11. **One module, one data owner, always.** For every table/collection exactly
+    one module issues writes and raw reads. Every other module consumes it only
+    through that owning module's exposed port/use case — even though today
+    they physically share one database. This is what makes "extract this
+    module into its own service" a wiring change instead of a schema-untangling
+    project.
+12. **Port calls must be handled like remote calls.** Callers handle errors/
+    timeouts from a cross-module port call explicitly — never assume the call
+    always succeeds or that failure means the whole process is dead. Calls
+    that mutate state through a port should be idempotent/safe to retry.
+13. **Configure each module independently.** A module's adapters, credentials,
+    and feature flags are wired under that module's own config namespace at
+    the composition root, never commingled with another module's config —
+    so its configuration can be lifted wholesale if it's extracted.
+14. **A module's importable surface is exactly its declared exports — no deep
+    imports.** Nothing outside a module may reach a symbol that isn't part of
+    its intentionally exported set (unexported internals in Go; a single
+    `index.ts`/barrel re-export in TS, or the language equivalent). This does
+    *not* mean collapsing a module's contracts into one god-interface — a
+    module should still expose several narrow, purpose-built ports, one per
+    real consumer relationship (e.g. indexing exposes a separate port each to
+    connectors, search, and reconciliation). The rule is about the *boundary*
+    being airtight, not about the *shape* of what crosses it: whatever ports
+    it chooses to expose, that's the only door in, and every consumer only
+    depends on the narrow port it actually needs.
+
+## Apply DDD/hexagonal — don't cargo-cult it
+
+- Use it where a module has real business rules, invariants, or multiple
+  possible backing technologies (storage, payment provider, notification
+  channel). This is most of the system given the plugin bet.
+- Skip ceremony for trivial CRUD or single-use glue code — a plain function is
+  fine. Don't add a port/adapter pair for something with exactly one
+  implementation and no plausible second one.
+- When in doubt: if the answer to "could this be swapped or extended later
+  without a rewrite?" is yes, define the boundary now — it's the cheap moment.
+
+## Designing for extraction (microservice-readiness)
+
+Every module must be written so that pulling it out into its own service is a
+matter of changing wiring, not rewriting the module or the code that calls it.
+Concretely:
+
+- **A module's public port is its API contract.** Change it with the same care
+  as a breaking API change — check and update every caller. Don't casually
+  widen a port "just for this one caller"; add a new method or a new port
+  instead of leaking a special case into the shared contract.
+- **Never let two modules' domain types reference each other's internals
+  directly.** Pass IDs and DTOs across the boundary; each module resolves its
+  own internal representation from what it's given. If module B needs more
+  than an ID from module A, that's a signal A's port is missing a method, not
+  that B should reach past it.
+- **Assume the callee could be down, slow, or on a different version**, even
+  in-process. Cross-module calls that mutate state must be safe to retry; a
+  cross-module call must not silently rely on both modules always being
+  compiled and deployed together.
+- **If extracting a module into its own service would require edits outside
+  that module's own package** (beyond the composition root's wiring), the
+  boundary is wrong. Fix the boundary before shipping the feature that
+  exposed the problem — don't defer it as cleanup.
+
+### Worked examples (knowhow)
+
+Two concrete cases already in this repo, worked through, so "how would we
+actually split X out" doesn't have to be re-derived from `main.ts` each time:
+
+- **`packages/admin` onto its own host** — already free. It's a static SPA
+  with no in-process dependency on anything; it only calls
+  `accounts/adapters/http` over the network from the browser
+  (`docs/adr/0005`). Moving it means redeploying its static build elsewhere
+  and pointing its API base URL at wherever `accounts/adapters/http` lives —
+  config, not code. The one real snag is that its session cookie is
+  `SameSite=Lax`, which only works today because a reverse proxy puts
+  `/admin` and `/api/accounts` on one origin (`docs/plans/plan-management-
+  plane.md` decision D1, "Same-origin premise is load-bearing") — a
+  cross-origin deploy has to revisit that (bearer token, or `SameSite=None`
+  + explicit CSRF defense), not a boundary problem, a stated deployment
+  prerequisite.
+- **`wiki/` onto its own server** — mostly free, one real gap. `wiki/app`'s
+  use cases (`GetPage`, `Search`, ...) don't depend on `search/app`'s
+  concrete `Search`/`GetRef`/`GetRelated` classes; they depend on narrow
+  interfaces `wiki/app` itself declares (`SearchQueryPort`/
+  `GetRefQueryPort`/`GetRelatedQueryPort` in
+  `packages/wiki/src/app/ports.ts`), satisfied structurally — rule 3/14 in
+  practice. Splitting wiki out means: (1) a new composition root wiring
+  wiki's own Postgres/identity/tenancy adapters exactly as `apps/server`
+  does today, (2) injecting a new `HttpSearchClient`-style adapter that
+  implements those same three port interfaces by calling out over the
+  network, instead of the in-process `search/app` instances — zero changes
+  inside `wiki/domain` or `wiki/app`. The one prerequisite: `search/` owns
+  no adapters of its own today (`spec-search.md`) — `mcp-server/`'s HTTP
+  surface is MCP-protocol-shaped, not a reusable RPC transport — so
+  extracting wiki first requires giving `search/app` a real network adapter,
+  which is new work, not evidence the boundary is wrong (the port was
+  always designed to allow exactly this).
+
+## Directory shape (adapt per language, keep the split)
+
+```
+<module>/
+  domain/       entities, value objects, domain services, port interfaces
+  app/          use cases / application services orchestrating domain + ports
+  adapters/     concrete implementations of ports (db, http, queue, external api)
+  ports.go|ts   (or domain/ports/) — interface definitions, if not colocated
+```
+
+## Red flags — stop and reconsider
+
+- A domain file imports a driver, SDK, or framework package.
+- A port interface lives in the adapter package instead of the domain.
+- Business rules embedded in a controller/handler/resolver.
+- Two modules reading/writing the same table or shared global state directly.
+- A "just this once" direct dependency on a concrete adapter instead of its
+  port.
+- A module whose public surface is larger than its actual number of real
+  consumers' needs — trim it.
+- A cross-module port call wrapped inside the caller's DB transaction, or
+  assuming the callee shares its connection.
+- A port signature that takes or returns an ORM model, DB cursor, live object
+  reference, or a callback/closure.
+- Two unrelated modules' adapters configured from the same shared config
+  block, env var namespace, or credential.
+- Extracting a module into its own service would touch anything outside that
+  module's own package/directory.
+- An import path reaching past a module's barrel/exported entry point into an
+  internal file (a "deep import").
+- One shared facade/interface accumulating methods for unrelated consumers
+  instead of each consumer depending on its own narrow port.
+
+## When extending existing code
+
+- Check which module owns the concept before writing. If none does, propose
+  one rather than bolting onto the nearest existing file.
+- Keep the existing boundary intact even if it costs an extra interface — do
+  not collapse layers to save typing.

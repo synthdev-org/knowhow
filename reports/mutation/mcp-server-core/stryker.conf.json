@@ -1,0 +1,14 @@
+{
+  "packageManager": "pnpm",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "testRunner": "vitest",
+  "vitest": { "configFile": "vitest.mutation.config.ts" },
+  "mutate": ["packages/mcp-server/src/app/search-tool.ts","packages/mcp-server/src/app/fetch-tool.ts","packages/mcp-server/src/app/related-tool.ts","packages/mcp-server/src/adapters/http/resources.ts","packages/mcp-server/src/adapters/http/mcp-http-server.ts","packages/mcp-server/src/adapters/http/tool-registrations.ts","packages/mcp-server/src/adapters/http/edge.ts","packages/mcp-server/src/domain/errors.ts","packages/mcp-server/src/domain/refs.ts"],
+  "concurrency": 1,
+  "coverageAnalysis": "perTest",
+  "reporters": ["json", "clear-text"],
+  "jsonReporter": { "fileName": "reports/mutation/mcp-server-core/mutation.json" },
+  "tempDirName": ".stryker-tmp-mcp-server-core",
+  "thresholds": { "high": 85, "low": 60, "break": null },
+  "ignorePatterns": [".stryker-tmp-*", "packages/tenancy/tenancy", "graphify-out"]
+}

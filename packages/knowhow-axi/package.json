@@ -1,0 +1,38 @@
+{
+  "name": "knowhow-axi",
+  "version": "0.0.0",
+  "type": "module",
+  "bin": {
+    "knowhow-axi": "./dist/bin/knowhow-axi"
+  },
+  "files": [
+    "dist/bin/knowhow-axi"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "os": ["linux"],
+  "cpu": ["x64"],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc",
+    "build:binary": "tsx scripts/build-binary.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.29.0",
+    "@toon-format/toon": "4.1.1"
+  },
+  "devDependencies": {
+    "@knowhow/content-preview": "workspace:*",
+    "@knowhow/identity": "workspace:*",
+    "@knowhow/mcp-server": "workspace:*",
+    "@knowhow/net-guards": "workspace:*",
+    "@knowhow/search": "workspace:*",
+    "@types/node": "^26.1.1",
+    "esbuild": "^0.28.1",
+    "postject": "1.0.0-alpha.6",
+    "tsx": "^4.23.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.10"
+  }
+}

@@ -1,0 +1,23 @@
+---
+# Both handlers share one `listen` topic so a single notify from tasks/
+# main.yml fires the full sequence (restart, then recreate the network) —
+# and, just as importantly, so daemon.json writes that don't actually
+# change content never trigger either of them. The restart-blast-radius
+# note in docs/plans/plan-setup-hosting.md Phase 2 applies here: this is
+# the one genuinely disruptive step in the docker role, since it restarts
+# every container on the host, not just knowhow's.
+
+- name: Restart docker and recreate compose network
+  become: true
+  ansible.builtin.systemd:
+    name: docker
+    state: restarted
+  listen: Restart docker and recreate compose network
+
+- name: Recreate knowhow's compose bridge network
+  become: true
+  ansible.builtin.command: "docker network rm {{ knowhow_compose_project }}_default"
+  register: knowhow_network_rm
+  changed_when: knowhow_network_rm.rc == 0
+  failed_when: false
+  listen: Restart docker and recreate compose network

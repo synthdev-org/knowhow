@@ -1,0 +1,33 @@
+{
+  "description": "Display heading on the system's type scale - the display family at a semibold weight. Pick a `size` step (defaults to 2xl) so headings stay on-scale without hand-set styles.",
+  "base": {
+    "fontFamily": "{typography.families.display}",
+    "fontWeight": "{typography.weights.semibold}",
+    "color": "{color.semantic.foreground}",
+    "fontSize": "{typography.scale.2xl.fontSize}",
+    "lineHeight": "{typography.scale.2xl.lineHeight}"
+  },
+  "variants": {
+    "size": {
+      "lg": {
+        "fontSize": "{typography.scale.lg.fontSize}",
+        "lineHeight": "{typography.scale.lg.lineHeight}"
+      },
+      "xl": {
+        "fontSize": "{typography.scale.xl.fontSize}",
+        "lineHeight": "{typography.scale.xl.lineHeight}"
+      },
+      "2xl": {
+        "fontSize": "{typography.scale.2xl.fontSize}",
+        "lineHeight": "{typography.scale.2xl.lineHeight}"
+      },
+      "display": {
+        "fontSize": "{typography.scale.display.fontSize}",
+        "lineHeight": "{typography.scale.display.lineHeight}"
+      }
+    }
+  },
+  "preview": {
+    "kind": "text"
+  }
+}

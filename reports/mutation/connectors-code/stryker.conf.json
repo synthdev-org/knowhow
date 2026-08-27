@@ -1,0 +1,21 @@
+{
+  "packageManager": "pnpm",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "testRunner": "vitest",
+  "vitest": { "configFile": "vitest.mutation.config.ts" },
+  "mutate": [
+    "packages/connectors/code/src/domain/map-file.ts",
+    "packages/connectors/code/src/domain/parse-git-output.ts",
+    "packages/connectors/code/src/adapters/code-connector.ts",
+    "packages/connectors/code/src/adapters/git-cli.ts",
+    "packages/connectors/code/src/domain/classify-error.ts",
+    "packages/connectors/code/src/domain/cursor.ts"
+  ],
+  "ignorePatterns": ["**/.stryker-tmp-*", "packages/tenancy/tenancy"],
+  "concurrency": 1,
+  "coverageAnalysis": "perTest",
+  "reporters": ["json", "clear-text"],
+  "jsonReporter": { "fileName": "reports/mutation/connectors-code/mutation.json" },
+  "tempDirName": ".stryker-tmp-connectors-code",
+  "thresholds": { "high": 85, "low": 60, "break": null }
+}

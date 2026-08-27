@@ -1,0 +1,71 @@
+# Managed by Ansible (infra/ansible/roles/knowhow) — do not edit by hand.
+#
+# docs/plans/plan-setup-hosting.md Phase 3: makes the docker-compose.yml
+# stack a real, unattended, reboot-safe service rather than something only
+# ever started by hand via `just dev`.
+[Unit]
+Description=knowhow — docker compose stack (server + postgres)
+# Don't race Docker or the network at boot.
+After=docker.service network-online.target
+Wants=network-online.target
+# A transient boot-time network/Doppler blip should cost this unit a
+# handful of retries, not an immediate permanent `failed` latch — see
+# infra/ansible/roles/knowhow/defaults/main.yml for the concrete values and
+# why they were picked.
+StartLimitIntervalSec={{ knowhow_start_limit_interval_sec }}
+StartLimitBurst={{ knowhow_start_limit_burst }}
+
+[Service]
+# `docker compose up -d` backgrounds and exits 0 immediately — without
+# Type=oneshot + RemainAfterExit=yes, systemd would see the unit go
+# inactive right after start and reboot-survival / restart-on-failure
+# semantics below would not behave as intended.
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory={{ knowhow_install_dir }}
+# Carries only DOPPLER_TOKEN (see templates/environment.j2) — the rest of
+# the stack's config is fetched fresh from Doppler on every start by the
+# `doppler run` wrapper below, not baked into this unit or the
+# EnvironmentFile.
+EnvironmentFile={{ knowhow_environment_file_path }}
+# Runs as the knowhow service user, never root. That user is in the
+# `docker` group (infra/ansible/roles/docker), which systemd picks up as a
+# supplementary group automatically from the user database because no
+# DynamicUser=/SupplementaryGroups= override is set here — that group
+# membership is what actually grants docker.sock access, not this Group=.
+User={{ knowhow_service_user }}
+Group={{ knowhow_service_user }}
+TimeoutStartSec={{ knowhow_docker_compose_pull_timeout }}
+{% if knowhow_image_source == 'ghcr_pull' %}
+# ghcr_pull variant (managed): `pull` before `up`, joined with `&&` — if the
+# pull fails (bad tag, registry unreachable, expired token), the command
+# aborts before touching any running container, so a bad deploy never tears
+# down a good one. The VPS never builds (docs/ops/hosting.md Decision 4);
+# `image:` in docker-compose.yml resolves via KNOWHOW_SERVER_IMAGE
+# (templates/environment.j2), which this variant always sets. Wrapped in
+# `doppler run --token "$DOPPLER_TOKEN" -- ...` (not a plain
+# `docker compose ...`) so every *_HTTP_PORT/LLM_*/etc. bare `- VAR_NAME`
+# docker-compose.yml expects from its own environment is actually present —
+# see docker-compose.yml's "No .env / env_file here on purpose" comment.
+ExecStart=/bin/sh -c 'doppler run --token "$DOPPLER_TOKEN" -- docker compose --project-name {{ knowhow_compose_project }} pull && doppler run --token "$DOPPLER_TOKEN" -- docker compose --project-name {{ knowhow_compose_project }} up -d'
+{% else %}
+# local_build variant (dogfood): same pull-before-recreate spirit, except
+# there is nothing to pull — `build` before `up`, joined with `&&`, so a
+# broken build also aborts before touching any running container. Never
+# calls `docker compose pull`: docker-compose.yml's `image:` falls back to
+# a local-only tag here (KNOWHOW_SERVER_IMAGE unset), which is never
+# resolvable against any registry.
+ExecStart=/bin/sh -c 'doppler run --token "$DOPPLER_TOKEN" -- docker compose --project-name {{ knowhow_compose_project }} build && doppler run --token "$DOPPLER_TOKEN" -- docker compose --project-name {{ knowhow_compose_project }} up -d'
+{% endif %}
+# --project-name pins this to knowhow_compose_project explicitly — the same
+# variable roles/backup's backup.sh.j2 and roles/docker's network-recreate
+# handler already key off — instead of letting compose implicitly derive
+# the project name from WorkingDirectory's basename, which would silently
+# diverge from those two if knowhow_install_dir is ever overridden to a
+# path whose basename isn't "knowhow".
+ExecStop=docker compose --project-name {{ knowhow_compose_project }} down
+Restart=on-failure
+RestartSec={{ knowhow_restart_sec }}
+
+[Install]
+WantedBy=multi-user.target

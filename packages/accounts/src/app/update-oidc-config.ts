@@ -1,0 +1,77 @@
+// accounts/app's authorize -> validate-via-discovery -> delegate use case for
+// UPDATING a tenant's existing OIDC configuration (spec-sso.md R3/R4/R6) —
+// full replacement of every mutable field this phase exposes, same
+// full-replacement contract update-webhook-container.ts's own header comment
+// documents for `WebhookContainerAdmin.update` ("this wrapper passes the
+// caller's input straight through without merging against the current
+// row"). See configure-oidc.ts's header comment for why this use case (not
+// a thin wrapper) owns the R4 discovery-validation call directly.
+//
+// Phase 4 (plan-sso-delivery.md) adds R11's actual guard: `ssoEnforced: true`
+// is rejected typed unless `hasBeenUsedSuccessfully` is already `true` for
+// that tenant's config. `ssoEnforced` on the input is OPTIONAL — omitted
+// leaves the stored value unchanged (see `UpdateOidcConfigRecord.ssoEnforced`'s
+// own doc comment), so a Phase 2/3-era caller that sends only the four
+// original fields keeps working byte-for-byte; a caller that wants to toggle
+// enforcement passes it explicitly.
+
+import { assertCan, defineAbilityFor } from "../domain/authorization.js";
+import type { ClientSecretCipher } from "../domain/client-secret-cipher.js";
+import { OidcDiscoveryError, SsoEnforcementNotAllowedError } from "../domain/errors.js";
+import type { OidcClient } from "../domain/oidc-client.js";
+import type { OidcConfig } from "../domain/oidc-config.js";
+import type { OidcConfigRepository } from "../domain/oidc-config-repository.js";
+import type { Role } from "../domain/role.js";
+
+export interface UpdateOidcConfigDeps {
+  oidcConfigRepository: Pick<OidcConfigRepository, "update" | "findByTenantId">;
+  oidcClient: Pick<OidcClient, "discover">;
+  clientSecretCipher: Pick<ClientSecretCipher, "encrypt">;
+}
+
+export interface UpdateOidcConfigInput {
+  actingRole: Role;
+  tenantId: string;
+  issuer: string;
+  clientId: string;
+  clientSecret: string;
+  allowedEmailDomain: string;
+  /** R11 — omit to leave the stored value unchanged; pass `true` to enable
+   *  enforcement (rejected unless `hasBeenUsedSuccessfully` is already
+   *  `true`) or `false` to disable it (always allowed). */
+  ssoEnforced?: boolean;
+}
+
+export class UpdateOidcConfig {
+  constructor(private readonly deps: UpdateOidcConfigDeps) {}
+
+  async execute(input: UpdateOidcConfigInput): Promise<OidcConfig> {
+    assertCan(defineAbilityFor(input.actingRole), "manage", "OidcConfig");
+
+    // R11 — checked BEFORE the discovery call (and before any write), so a
+    // rejected enforcement attempt never triggers an unnecessary outbound
+    // request or a partial write.
+    if (input.ssoEnforced === true) {
+      const current = await this.deps.oidcConfigRepository.findByTenantId(input.tenantId);
+      if (!current || !current.hasBeenUsedSuccessfully) {
+        throw new SsoEnforcementNotAllowedError(input.tenantId);
+      }
+    }
+
+    // R4 — re-validated on every update, not just at initial configuration:
+    // an admin may be pointing the tenant at a different issuer entirely.
+    const discovery = await this.deps.oidcClient.discover(input.issuer);
+    if (!discovery.ok) {
+      throw new OidcDiscoveryError(input.issuer, discovery.reason);
+    }
+
+    return this.deps.oidcConfigRepository.update({
+      tenantId: input.tenantId,
+      issuer: input.issuer,
+      clientId: input.clientId,
+      clientSecretCiphertext: this.deps.clientSecretCipher.encrypt(input.clientSecret),
+      allowedEmailDomain: input.allowedEmailDomain,
+      ssoEnforced: input.ssoEnforced,
+    });
+  }
+}

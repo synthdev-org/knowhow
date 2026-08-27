@@ -1,0 +1,1275 @@
+// Postgres-backed `IndexQuery` implementation (architecture rule 3 — domain
+// defines `IndexQuery`, this adapter package provides `PgIndexQuery`).
+// indexing's SECOND public port (freeze #4, docs/plans/plan-phase-4.md) — a
+// distinct connection/txn path from `PgDocumentStore`/`PgVectorStore` above,
+// but reusing the SAME resolve-then-acquire helper (`tenant-scoped.ts`)
+// rather than a second copy, per this phase's brief.
+//
+// Scope AS OF Phase 6's inventory-arm implementation (plan-phase-6.md "1.
+// IndexQuery inventory arm"; before that, plan-phase-5.md "Search-side arm
+// unlocked — P3"; originally scoped in plan-phase-4.md, seam issue 1):
+// `documents`/`chunks`/`embeddings`/`fact_context` (Phase 2), additively
+// `propositions`/`fact_supersessions` (Layer 2), `summaries` (Layer 3), and
+// `entities`/`links`/`communities` (Layer 4) all have real backing data —
+// `resolveEntity`/`neighbors`/`relatedEntitiesFor` query them directly
+// (`neighbors`' depth > 1 arm delegates to the injected `GraphStore`/AGE
+// adapter instead — see that method's own comment), and the five `list*`
+// inventory-arm methods (this stage) enumerate them directly — see the block
+// comment above `LIST_DOCUMENTS_SQL` for their own filter rationale. Nothing
+// in this file's scope remains typed-empty/deferred-error.
+//
+// JUDGMENT CALL — no FTS/RRF lexical fusion this phase: spec-search.md's
+// `IndexQuery` contract accepts `queryText` "for the lexical arm, IF
+// indexing fuses one" (deliberately optional — the contract requires only
+// that `baseScore` be monotone). Phase 2's schema gives `documents` a
+// generated `fts` column but NOT `chunks`/`propositions`
+// (spec-indexing.md "Data model") — fusing FTS at that granularity would
+// need a new migration adding one. Given that cost/complexity for a
+// capability the contract explicitly makes optional, this phase computes
+// `baseScore` from vector similarity alone (`1 - cosine_distance` via
+// pgvector's `<=>` operator) — monotone, and the simplest opaque mechanism
+// that satisfies the contract. `queryText` is still accepted on
+// `SearchCandidatesRequest` (the interface is frozen whole) but is unused
+// this phase; a documented no-op, not a bug. Widening to hybrid fusion later
+// is purely internal to this adapter — no port change.
+//
+// `conflictFlag` — REAL `fact_conflicts` join (spec-reconciliation.md
+// decision 6; spec-search.md's `IndexQuery` contract comment: "conflictFlag —
+// populated from a fact_conflicts row joined by indexing/'s adapter"), wired
+// as this build's own "Wire conflictFlag through search/ and mcp-server/"
+// stage. Implemented as a `LEFT JOIN LATERAL ... LIMIT 1` against
+// `fact_conflicts` (status = 'active' AND disposition = 'unresolved'), keyed
+// off the row's own `fact_context.id` (`fc.id`) matching either
+// `fact_a_id`/`fact_b_id` — LATERAL + `LIMIT 1` (ordered by `detected_at
+// DESC`, i.e. most-recently-detected) rather than a plain LEFT JOIN, because
+// one fact can legally have MULTIPLE distinct active-unresolved conflict
+// partners (one `fact_conflicts` row per unordered pair — the table's own
+// `CHECK (fact_a_id < fact_b_id)` — but nothing caps how many pairs a single
+// fact participates in), while `ConflictFlag.conflictsWith` is singular by
+// contract; a plain join would silently fan out `CandidateHit`s. A second
+// `LEFT JOIN fact_context` resolves the OTHER side's `subject_type`/
+// `subject_id` (`chunk` or `proposition` — never `link`, since `link`-subject
+// facts are never surfaced as top-level search/detail refs) so the flag can
+// render `conflictsWith: { type, id }` without indexing/'s adapter guessing.
+// The `summary`/`community` arms have no `fact_context` join at all (Layer
+// 3's "scope/temporal/epistemic are meaningless over a mixed cluster"
+// reasoning applies equally to conflicts — a summary aggregates many facts,
+// so "this summary conflicts with fact X" has no single well-defined
+// referent) — `conflictFlag` is bound to `NULL` there, same convention as
+// their other fact-context columns. A `document` ref is never a member of
+// `conflictFlag.conflictsWith`'s own `'proposition' | 'chunk'` type union
+// (spec-reconciliation.md decision 6; `DocumentDetail` has no `fact_context`
+// of its own either — see this file's next "JUDGMENT CALL" below), so
+// `getDetail`'s `document` arm keeps `conflictFlag: null` unconditionally.
+//
+// RESOLVED (2026-08-06 final verification pass, spec-reconciliation.md
+// delivery) — supersession EXCLUSION now has a real code path. This was
+// documented for a long time as an out-of-scope gap ("Layer 2's exit
+// criteria are 'in-text supersession resolved', not 'the ranking/retrieval
+// path consumes it yet'"), a deferral that was fine while `fact_supersessions`
+// had only one, low-volume writer (in-text resolution). It stopped being fine
+// the moment `reconciliation/`'s sweep became a second, automated writer:
+// spec-reconciliation.md's own acceptance criterion 3 ("the superseded fact
+// is subsequently excluded from default search results per the existing
+// supersession hard filter") and criterion 10 (an admin's revert makes a
+// previously-superseded fact "retrievable again") both assert this filter is
+// real — and `spec-search.md`'s own Non-goals section already claimed
+// "`search/` only *honors* `fact_supersessions` via `IndexQuery`'s hard
+// filters" as an already-true fact. Both specs were describing a filter that,
+// until this pass, only existed in a request DTO field nobody read. Applied
+// exactly as this comment's own prior text proposed: a `NOT EXISTS`
+// anti-join against `fact_supersessions` (superseded_id = the candidate's own
+// fact_context id), gated on `includeSuperseded` — `searchCandidates`' chunk/
+// proposition arms apply it in SQL (an excluded row never leaves the
+// database); `getDetail`'s chunk/proposition arms compute an `is_superseded`
+// boolean column instead and gate it into the SAME `passesHardFilters` JS
+// check its sensitivity/temporal predicates already go through (this file's
+// established "hard filters computed HERE, applied identically at both
+// granularities" convention, restated a few paragraphs below). The `summary`
+// arm/ref type is untouched — a summary has no `fact_context` row of its own
+// to be a `fact_supersessions` endpoint (same reasoning `conflictFlag`
+// already applies to it above).
+//
+// JUDGMENT CALL — a `document` ref carries no `factContext` of its own:
+// `fact_context.subject_type` is `'proposition' | 'link' | 'chunk'` only
+// (spec-indexing.md's schema) and `DocumentDetail` has no `factContext`
+// field (spec-search.md's DTO). So the only hard filter meaningful at the
+// `document` ref type in v1 is tenant isolation (RLS + the explicit
+// `tenant_id` predicate below) — there is no sensitivity/temporal check to
+// apply at that granularity.
+//
+// Hard filters + base relevance are computed HERE, inside indexing, and
+// NOWHERE in search/ (the scoring-split boundary). `searchCandidates`
+// filters in SQL, pre-LIMIT — the LIMIT must apply to the truly-eligible
+// set, not to a pre-filter candidate pool (filtering after LIMIT would
+// silently under-fill search/'s overfetch budget). `getDetail` is a single-
+// ref lookup with no LIMIT to protect, so it fetches by id (tenant-scoped)
+// and applies the SAME filter semantics in JS via `index-query-filters.ts`,
+// immediately after the fetch — both paths implement identical semantics,
+// just at different granularities.
+//
+// Every tenant-scoped query below ALSO carries an explicit `tenant_id = $N`
+// predicate, in addition to RLS — the same defense-in-depth convention
+// `PgDocumentStore`'s queries already use in this same package (e.g.
+// `SELECT_STORED_DOCUMENT_SQL`), since the connection role used against the
+// local compose Postgres is a superuser (RLS-exempt) and the explicit
+// predicate is what actually protects tenant isolation in that environment;
+// production's non-superuser role gets both layers.
+
+import type { TenantResolver } from "@knowhow/tenancy";
+
+import type {
+  CandidateHit,
+  ChunkDetail,
+  CommunitySummary,
+  ConflictFlag,
+  DocumentDetail,
+  DocumentSummary,
+  EmbeddableSourceType,
+  EntitySummary,
+  FactContext,
+  GetDetailRequest,
+  LinkSummary,
+  ListReq,
+  NeighborsRequest,
+  Page,
+  PropositionDetail,
+  Recurrence,
+  RelatedEdge,
+  RelatedEntitiesForRequest,
+  RelatedEntitiesForResult,
+  ResolveEntityRequest,
+  ResolvedEntity,
+  SearchCandidatesRequest,
+  Sensitivity,
+  SummaryArtifactSummary,
+} from "../../domain/dtos.js";
+import {
+  decodeListCursor,
+  isSensitivityWithinAccess,
+  isWithinTemporalWindow,
+  monthDayOrdinal,
+  paginateRows,
+  readSummary,
+  selectSupportedSourceTypes,
+  sensitivityRank,
+} from "../../domain/index-query-filters.js";
+import type { GraphStore, IndexQuery } from "../../domain/ports.js";
+import { groupRelatedEntitiesForResult, mapGraphNodeToRelatedEdge } from "../../domain/related-mapping.js";
+import { pgVectorLiteral } from "./embedding-row.js";
+import type { TenantPoolMap } from "./pg-pool.js";
+import { withTenantScopedConnection } from "./tenant-scoped.js";
+
+/**
+ * `chunk` (Phase 2), `proposition` (Layer 2), `summary` (Layer 3), and,
+ * additively, `community` (Layer 4, this stage) have backing data. Widening
+ * this constant is deliberate independent of whether `search/`'s own v1
+ * config currently requests `'community'` (`plan-phase-5.md` "Layer 3 —
+ * RAPTOR summaries": "the port should be able to serve what exists,
+ * independent of whether search/ currently requests it" — the same
+ * reasoning applies to Layer 4's `communities` table) — `search/`'s
+ * `DEFAULT_SEARCH_SOURCE_TYPES` deliberately stays `['chunk', 'proposition']`
+ * (communities as top-level `Search` candidates remain Post-v1 —
+ * plan-phase-5.md "Search-side arm unlocked — P3"), so this widening is
+ * exercised only by a caller that explicitly asks for `'community'` (this
+ * stage's own integration suite), not by `search/`'s default request. NOTE
+ * (community-detection stage, Layer 4c): this is the ONLY edit this stage
+ * made to this file — a single-line constant widening, deliberately isolated
+ * per this stage's brief since pg-index-query.ts's `resolveEntity`/
+ * `neighbors`/`relatedEntitiesFor` bodies are a sibling agent's exclusive
+ * work in the same parallel build stage.
+ */
+const SUPPORTED_SOURCE_TYPES: readonly EmbeddableSourceType[] = ["chunk", "proposition", "summary", "community"];
+
+// A single UNION ALL of three arms, each independently gated by
+// `$7 = ANY(sourceTypes)` — simpler than dynamically assembling SQL per
+// requested combination, at the cost of always scanning every arm (each is
+// tenant+source_type-indexed, so this is cheap at MVP scale; Layer 4 may
+// revisit if this becomes a real cost). `ref_type`/`ref_id` replace the old
+// chunk-only `chunk_id` column so one row shape serves every arm.
+//
+// The `summary` arm (Layer 3, this stage) differs from the other two: a
+// summary carries NO `fact_context` row of its own (it aggregates many
+// facts — spec-indexing.md "Retrieval interplay": "scope/temporal/epistemic
+// are meaningless over a mixed cluster and are deliberately not
+// aggregated"), so there is no `fact_context` JOIN for it — every
+// fact-context column is bound to `NULL` in this arm, and the ONLY hard
+// filter applied is sensitivity, read straight from
+// `summaries.metadata->>'sensitivity'` (the max-member-sensitivity
+// `BuildRaptorTree` recorded — app/build-raptor-tree.ts). The temporal-
+// window predicate is a no-op for this arm (summaries carry no
+// effective_from/until to filter on) — always true.
+// `conflict.other_fact_id`/`conflict.detected_at` come from the LATERAL
+// subquery (capped to at most one row — see this file's header "conflictFlag"
+// comment); `conflict_fc` resolves that other fact's own subject_type/
+// subject_id so the outer SELECT can render `conflictsWith: { type, id }`.
+const CONFLICT_LATERAL_JOIN = `
+    LEFT JOIN LATERAL (
+      SELECT
+        CASE WHEN fcf.fact_a_id = fc.id THEN fcf.fact_b_id ELSE fcf.fact_a_id END AS other_fact_id,
+        fcf.detected_at
+      FROM fact_conflicts fcf
+      WHERE fcf.tenant_id = fc.tenant_id
+        AND fcf.status = 'active' AND fcf.disposition = 'unresolved'
+        AND (fcf.fact_a_id = fc.id OR fcf.fact_b_id = fc.id)
+      ORDER BY fcf.detected_at DESC
+      LIMIT 1
+    ) conflict ON TRUE
+    LEFT JOIN fact_context conflict_fc
+      ON conflict_fc.id = conflict.other_fact_id AND conflict_fc.tenant_id = fc.tenant_id
+`;
+
+// A7 (leap-day-safe, no make_date; docs/plans/plan-context-intelligence.md):
+// SQL twin of index-query-filters.ts's isWithinRecurringWindow +
+// isWithinTemporalWindow's flag-gated recurrence delegation. Ordinal =
+// month*100+day, computed in UTC (`AT TIME ZONE 'UTC'`) to match the JS
+// side's getUTCMonth()/getUTCDate() exactly — both sides read month/day OFF
+// an already-valid stored timestamp, never construct one from parts (the
+// `make_date` hazard this exists to avoid: `make_date(<non-leap year>, 2,
+// 29)` raises, which would abort every candidate query in the tenant — a
+// document-triggered search DoS from one bad Feb-29 anchor).
+function monthDayOrdinalSql(expr: string): string {
+  return `(EXTRACT(MONTH FROM (${expr} AT TIME ZONE 'UTC'))::int * 100 + EXTRACT(DAY FROM (${expr} AT TIME ZONE 'UTC'))::int)`;
+}
+
+/**
+ * Builds the temporal hard-filter predicate — `includeExpiredExpr` is either
+ * a bound param placeholder (`searchCandidates`) or the SQL literal `FALSE`
+ * (the inventory arm's `ListReq` carries no `includeExpired` field, per this
+ * file's own established "just filter by asOf as given" convention).
+ * `recurringEnabledExpr` is always a bound param — A9's kill switch, threaded
+ * to this adapter's CONSTRUCTOR (never read from env in this file itself,
+ * architecture rule 13: config is resolved once at the composition root).
+ * Off ⇒ every row falls back to the plain fixed-window branch below,
+ * reproducing pre-D1 behavior exactly, even for rows that DO carry
+ * `recurrence = 'annual'` (matches `isWithinTemporalWindow`'s own "caller
+ * decides whether to pass recurrence or null" contract).
+ *
+ * `asOfOrdExpr` — a bound param placeholder for `asOf`'s month-day ordinal,
+ * PRECOMPUTED IN JS (`index-query-filters.ts`'s `monthDayOrdinal`, the exact
+ * same function `isWithinRecurringWindow` uses) and passed in by the caller,
+ * rather than re-derived here via `monthDayOrdinalSql` on every scanned row.
+ * Unlike `fc.effective_from`/`fc.effective_until` (genuinely per-row, still
+ * computed in SQL below), `asOf` is constant for the whole query — computing
+ * its ordinal once in JS and binding it as a plain integer avoids asking
+ * Postgres to repeat the same `EXTRACT`+timezone-conversion pair on every
+ * row of a pre-LIMIT candidate scan.
+ *
+ * `includePastExpiredExpr` (Decision D3, 2026-08-09,
+ * docs/plans/plan-context-intelligence.md; Assumption A8.1) — same
+ * either-bound-param-or-literal-FALSE convention as `includeExpiredExpr`
+ * (the inventory arm never widens this way either). SQL twin of
+ * `index-query-filters.ts`'s `isWithinTemporalWindow`'s own
+ * `includePastExpired` branch: admits a row whose window has already ended
+ * relative to `asOf` (or, for a recurring row, out-of-season either
+ * direction — recurring has no future/past direction) but NEVER a row that
+ * isn't yet effective (`fc.effective_from > asOf` on a NON-recurring row).
+ * OR'd onto the existing predicate exactly like `includeExpiredExpr` is —
+ * safe, because a row already admitted by an earlier branch (in-window,
+ * `include_expired`) is unaffected by this one ever being reachable too.
+ */
+function temporalWindowPredicateSql(
+  includeExpiredExpr: string,
+  asOfExpr: string,
+  asOfOrdExpr: string,
+  recurringEnabledExpr: string,
+  includePastExpiredExpr: string,
+): string {
+  const fromOrd = monthDayOrdinalSql("fc.effective_from");
+  const untilOrd = monthDayOrdinalSql("fc.effective_until");
+  const asOfOrd = asOfOrdExpr;
+  // `IS NOT DISTINCT FROM` (NULL-safe equality), NOT `=` — `fc.recurrence`
+  // is NULL for every non-recurring row, and plain `=` against NULL yields
+  // SQL NULL (not FALSE), which three-valued logic then propagates through
+  // every OR/AND/NOT below, turning the WHOLE predicate NULL for a
+  // non-recurring row — and a WHERE clause treats NULL exactly like FALSE,
+  // silently excluding every ordinary row. Caught by this file's own
+  // integration suite (every existing hard-filter test failed until this
+  // was NULL-safe).
+  const isRecurringActive = `(${recurringEnabledExpr}::boolean AND fc.recurrence IS NOT DISTINCT FROM 'annual')`;
+  // "Not yet effective" — the ONE case includePastExpired must never admit,
+  // mirroring isWithinTemporalWindow's `notYetEffective` JS branch exactly
+  // (a recurring row is never "not yet effective": out-of-season is
+  // symmetric, no future/past direction).
+  const notYetEffective = `(NOT ${isRecurringActive} AND fc.effective_from IS NOT NULL AND fc.effective_from > ${asOfExpr}::timestamptz)`;
+
+  return `(
+    ${includeExpiredExpr}
+    OR (
+      ${isRecurringActive} AND (
+        (${fromOrd} <= ${untilOrd} AND ${asOfOrd} BETWEEN ${fromOrd} AND ${untilOrd})
+        OR (${fromOrd} > ${untilOrd} AND (${asOfOrd} >= ${fromOrd} OR ${asOfOrd} <= ${untilOrd}))
+      )
+    )
+    OR (
+      NOT ${isRecurringActive} AND (
+        (fc.effective_from IS NULL OR fc.effective_from <= ${asOfExpr}::timestamptz)
+        AND (fc.effective_until IS NULL OR fc.effective_until >= ${asOfExpr}::timestamptz)
+      )
+    )
+    OR (${includePastExpiredExpr}::boolean AND NOT ${notYetEffective})
+  )`;
+}
+
+// searchCandidates' temporal predicate: $3 = includeExpired, $4 = asOf,
+// $9 = recurringWindowsEnabled (A9, this adapter's own constructor field),
+// $10 = includePastExpired (Decision D3, Assumption A8.1), $11 = asOf's
+// JS-precomputed month-day ordinal (appended last so it never renumbers the
+// params every other query/predicate in this file already relies on).
+const SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL = temporalWindowPredicateSql("$3", "$4", "$11", "$9", "$10");
+
+const SEARCH_CANDIDATES_SQL = `
+  SELECT ref_type, ref_id, content, metadata, base_score,
+         scopes, asserted_at, effective_from, effective_until, recurrence,
+         epistemic_status, trust_tier, sensitivity, environment, region, components,
+         conflict_subject_type, conflict_subject_id, conflict_detected_at
+  FROM (
+    SELECT
+      'chunk'::text AS ref_type,
+      c.id AS ref_id,
+      c.content,
+      c.metadata,
+      (1 - (e.embedding <=> $1::vector)) AS base_score,
+      fc.scopes, fc.asserted_at, fc.effective_from, fc.effective_until, fc.recurrence,
+      fc.epistemic_status, fc.trust_tier, fc.sensitivity, fc.environment, fc.region, fc.components,
+      conflict_fc.subject_type AS conflict_subject_type,
+      conflict_fc.subject_id AS conflict_subject_id,
+      conflict.detected_at AS conflict_detected_at
+    FROM embeddings e
+    JOIN chunks c ON c.id = e.source_id AND c.tenant_id = e.tenant_id
+    JOIN fact_context fc ON fc.subject_type = 'chunk' AND fc.subject_id = c.id AND fc.tenant_id = e.tenant_id
+    ${CONFLICT_LATERAL_JOIN}
+    WHERE e.tenant_id = $6
+      AND e.source_type = 'chunk'
+      AND 'chunk' = ANY($7::text[])
+      AND (
+        CASE fc.sensitivity
+          WHEN 'public' THEN 0 WHEN 'internal' THEN 1
+          WHEN 'restricted' THEN 2 WHEN 'confidential' THEN 3
+        END
+      ) <= $2
+      AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
+      AND ($8 OR NOT EXISTS (
+        SELECT 1 FROM fact_supersessions fs WHERE fs.tenant_id = fc.tenant_id AND fs.superseded_id = fc.id
+      ))
+
+    UNION ALL
+
+    SELECT
+      'proposition'::text AS ref_type,
+      p.id AS ref_id,
+      p.content,
+      NULL::jsonb AS metadata,
+      (1 - (e.embedding <=> $1::vector)) AS base_score,
+      fc.scopes, fc.asserted_at, fc.effective_from, fc.effective_until, fc.recurrence,
+      fc.epistemic_status, fc.trust_tier, fc.sensitivity, fc.environment, fc.region, fc.components,
+      conflict_fc.subject_type AS conflict_subject_type,
+      conflict_fc.subject_id AS conflict_subject_id,
+      conflict.detected_at AS conflict_detected_at
+    FROM embeddings e
+    JOIN propositions p ON p.id = e.source_id AND p.tenant_id = e.tenant_id
+    JOIN fact_context fc ON fc.subject_type = 'proposition' AND fc.subject_id = p.id AND fc.tenant_id = e.tenant_id
+    ${CONFLICT_LATERAL_JOIN}
+    WHERE e.tenant_id = $6
+      AND e.source_type = 'proposition'
+      AND 'proposition' = ANY($7::text[])
+      AND (
+        CASE fc.sensitivity
+          WHEN 'public' THEN 0 WHEN 'internal' THEN 1
+          WHEN 'restricted' THEN 2 WHEN 'confidential' THEN 3
+        END
+      ) <= $2
+      AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
+      AND ($8 OR NOT EXISTS (
+        SELECT 1 FROM fact_supersessions fs WHERE fs.tenant_id = fc.tenant_id AND fs.superseded_id = fc.id
+      ))
+
+    UNION ALL
+
+    SELECT
+      'summary'::text AS ref_type,
+      s.id AS ref_id,
+      s.content,
+      NULL::jsonb AS metadata,
+      (1 - (e.embedding <=> $1::vector)) AS base_score,
+      NULL::text[] AS scopes,
+      NULL::timestamptz AS asserted_at,
+      NULL::timestamptz AS effective_from,
+      NULL::timestamptz AS effective_until,
+      NULL::text AS recurrence,
+      NULL::text AS epistemic_status,
+      NULL::smallint AS trust_tier,
+      COALESCE(s.metadata->>'sensitivity', 'internal') AS sensitivity,
+      NULL::text AS environment,
+      NULL::text AS region,
+      NULL::text[] AS components,
+      -- No fact_context of its own (a summary aggregates many facts) -- see
+      -- this file's header "conflictFlag" comment -- so no conflict to join.
+      NULL::text AS conflict_subject_type,
+      NULL::uuid AS conflict_subject_id,
+      NULL::timestamptz AS conflict_detected_at
+    FROM embeddings e
+    JOIN summaries s ON s.id = e.source_id AND s.tenant_id = e.tenant_id
+    WHERE e.tenant_id = $6
+      AND e.source_type = 'summary'
+      AND 'summary' = ANY($7::text[])
+      AND (
+        CASE COALESCE(s.metadata->>'sensitivity', 'internal')
+          WHEN 'public' THEN 0 WHEN 'internal' THEN 1
+          WHEN 'restricted' THEN 2 WHEN 'confidential' THEN 3
+        END
+      ) <= $2
+  ) candidates
+  ORDER BY base_score DESC
+  LIMIT $5
+`;
+
+const SELECT_DOCUMENT_DETAIL_SQL = `
+  SELECT id, source, source_url, title, content, updated_at
+  FROM documents
+  WHERE id = $1 AND tenant_id = $2
+`;
+
+const SELECT_CHUNK_DETAIL_SQL = `
+  SELECT c.id, c.document_id, c.content, c.metadata,
+         fc.scopes, fc.asserted_at, fc.effective_from, fc.effective_until, fc.recurrence,
+         fc.epistemic_status, fc.trust_tier, fc.sensitivity, fc.environment, fc.region, fc.components,
+         conflict_fc.subject_type AS conflict_subject_type,
+         conflict_fc.subject_id AS conflict_subject_id,
+         conflict.detected_at AS conflict_detected_at,
+         EXISTS (
+           SELECT 1 FROM fact_supersessions fs WHERE fs.tenant_id = fc.tenant_id AND fs.superseded_id = fc.id
+         ) AS is_superseded
+  FROM chunks c
+  JOIN fact_context fc ON fc.subject_type = 'chunk' AND fc.subject_id = c.id AND fc.tenant_id = c.tenant_id
+  ${CONFLICT_LATERAL_JOIN}
+  WHERE c.id = $1 AND c.tenant_id = $2
+`;
+
+// Layer 2, this stage: real query replacing the previous hardcoded `return
+// null` — same hard-filter pattern (sensitivity/temporal, applied in JS
+// below) as the chunk/document arms above.
+const SELECT_PROPOSITION_DETAIL_SQL = `
+  SELECT p.id, p.chunk_id, p.document_id, p.content,
+         fc.scopes, fc.asserted_at, fc.effective_from, fc.effective_until, fc.recurrence,
+         fc.epistemic_status, fc.trust_tier, fc.sensitivity, fc.environment, fc.region, fc.components,
+         conflict_fc.subject_type AS conflict_subject_type,
+         conflict_fc.subject_id AS conflict_subject_id,
+         conflict.detected_at AS conflict_detected_at,
+         EXISTS (
+           SELECT 1 FROM fact_supersessions fs WHERE fs.tenant_id = fc.tenant_id AND fs.superseded_id = fc.id
+         ) AS is_superseded
+  FROM propositions p
+  JOIN fact_context fc ON fc.subject_type = 'proposition' AND fc.subject_id = p.id AND fc.tenant_id = p.tenant_id
+  ${CONFLICT_LATERAL_JOIN}
+  WHERE p.id = $1 AND p.tenant_id = $2
+`;
+
+// -----------------------------------------------------------------------
+// Layer 4, this stage: resolveEntity/neighbors(depth 1)/relatedEntitiesFor —
+// real queries replacing the previous hardcoded typed-empty stubs
+// (plan-phase-5.md "Search-side arm unlocked — P3"). `entities`/`links`
+// (migrations 0008/0009) are indexing's own tables (rule 11); `neighbors`
+// depth > 1 delegates to the INJECTED `GraphStore` (the AGE adapter, wired at
+// the composition root — architecture rule 5) rather than querying here, so
+// this file never imports AGE cypher itself (rule 14 containment,
+// adapters/age/age-graph-store.ts's own header comment).
+// -----------------------------------------------------------------------
+
+// `{ id }` selector — exact-match lookup, tenant-scoped. 0/1 rows only
+// (entities.id is a PRIMARY KEY).
+const RESOLVE_ENTITY_BY_ID_SQL = `
+  SELECT id, name, type FROM entities WHERE tenant_id = $1 AND id = $2
+`;
+
+// `{ name, type? }` selector — bare-name lookup, tenant-scoped. Returns
+// every match: 0, 1, or several (a name can recur across `entities.type`,
+// e.g. a `person` and a `concept` sharing a name — the `UNIQUE (tenant_id,
+// type, name)` constraint permits this). When `type` IS supplied, that
+// uniqueness constraint caps the result at exactly 0 or 1 row. Ambiguity
+// (>1) is never resolved here — search/app's GetRelated already maps it to
+// AmbiguousReference{candidates} (spec-search.md; plan-phase-5.md "0 -> NotFound,
+// >1 (ambiguous bare name) -> return all matches").
+const RESOLVE_ENTITY_BY_NAME_SQL = `
+  SELECT id, name, type FROM entities
+  WHERE tenant_id = $1 AND name = $2 AND ($3::text IS NULL OR type = $3)
+`;
+
+// depth-1 neighbors — a PLAIN RELATIONAL lookup, no graph engine involved
+// (plan-phase-5.md: "depth 1 is a relational entities/links lookup that
+// needs no graph engine at all"). `links` is undirected for traversal
+// purposes (idx_links_from/idx_links_to both back this — 0009's own header
+// comment) — matches `entityID` on EITHER side and returns the OTHER side's
+// entity. Restricted to `from_type = to_type = 'entity'` (the only shape
+// Layer 4's one producer, `extractEntities`, writes today — 0009's header
+// comment) so this never accidentally joins `entities` against an unrelated
+// row that happens to share a UUID. `fact_context` is INNER JOINed, not LEFT
+// — every `links` row is guaranteed exactly one `fact_context` row by
+// construction (a link IS a claim; adapters/age/age-graph-store.ts's
+// `upsertEntities` always writes both in the same transaction), the same
+// guarantee `SEARCH_CANDIDATES_SQL`'s chunk/proposition arms already rely on
+// for their own INNER JOINs.
+const NEIGHBORS_DEPTH1_SQL = `
+  SELECT e.id AS entity_id, e.name AS entity_name, e.type AS entity_type,
+         l.rel, l.weight,
+         fc.scopes, fc.asserted_at, fc.effective_from, fc.effective_until, fc.recurrence,
+         fc.epistemic_status, fc.trust_tier, fc.sensitivity, fc.environment, fc.region, fc.components
+  FROM links l
+  JOIN fact_context fc ON fc.subject_type = 'link' AND fc.subject_id = l.id AND fc.tenant_id = l.tenant_id
+  JOIN entities e ON e.tenant_id = l.tenant_id AND (
+    (l.from_id = $2 AND l.from_type = 'entity' AND e.id = l.to_id AND l.to_type = 'entity') OR
+    (l.to_id = $2 AND l.to_type = 'entity' AND e.id = l.from_id AND l.from_type = 'entity')
+  )
+  WHERE l.tenant_id = $1
+    AND l.from_type = 'entity' AND l.to_type = 'entity'
+    AND (l.from_id = $2 OR l.to_id = $2)
+    AND ($3::text[] IS NULL OR l.rel = ANY($3::text[]))
+`;
+
+// relatedEntitiesFor — ONE batched query covering every requested ref
+// (rule 12; spec-search.md stage 5 "never N per-hit calls"), via a
+// `unnest(...)`-backed CTE rather than N separate per-ref queries. Same
+// entity-side restriction as NEIGHBORS_DEPTH1_SQL (only the 'entity' side of
+// a link is ever an EntitySummary-shaped result). Sensitivity is the only
+// hard filter `RelatedEntitiesForRequest` carries (no `asOf`/`includeExpired`
+// on that DTO — spec-search.md's shape) — applied here against the link's
+// own `fact_context`, same narrow-only rule as every other hard filter in
+// this file.
+const RELATED_ENTITIES_FOR_SQL = `
+  WITH refs AS (
+    SELECT * FROM unnest($2::uuid[], $3::text[]) AS t(ref_id, ref_type)
+  )
+  SELECT r.ref_id::text AS ref_id, e.id AS entity_id, e.name AS entity_name, e.type AS entity_type, l.rel
+  FROM refs r
+  JOIN links l ON l.tenant_id = $1 AND (
+    (l.from_id = r.ref_id AND l.from_type = r.ref_type) OR
+    (l.to_id = r.ref_id AND l.to_type = r.ref_type)
+  )
+  JOIN entities e ON e.tenant_id = $1 AND (
+    (l.from_id = r.ref_id AND l.from_type = r.ref_type AND e.id = l.to_id AND l.to_type = 'entity') OR
+    (l.to_id = r.ref_id AND l.to_type = r.ref_type AND e.id = l.from_id AND l.from_type = 'entity')
+  )
+  JOIN fact_context fc ON fc.subject_type = 'link' AND fc.subject_id = l.id AND fc.tenant_id = $1
+  WHERE (
+    CASE fc.sensitivity
+      WHEN 'public' THEN 0 WHEN 'internal' THEN 1
+      WHEN 'restricted' THEN 2 WHEN 'confidential' THEN 3
+    END
+  ) <= $4
+`;
+
+// -----------------------------------------------------------------------
+// Inventory arm (Phase 6) — five paged, hard-filtered, UNRANKED enumeration
+// queries (spec-search.md "Inventory arm"; plan-phase-6.md "1. IndexQuery
+// inventory arm"). Each fetches `limit + 1` rows ordered by `id ASC` (the
+// keyset-pagination scheme `index-query-filters.ts#paginateRows` documents)
+// so the overfetch → trim → mint-nextCursor trick lives in exactly one place.
+//
+// JUDGMENT CALL — which hard filters apply to which table, and why (mirrors
+// this file's own established precedent, not a new policy):
+//   - `documents`: NO fact_context row of its own (same reasoning as
+//     getDetail's `document` arm above — "the only hard filter meaningful at
+//     the `document` ref type in v1 is tenant isolation"). `accessLevel`/
+//     `asOf` are accepted on `ListReq` (the whole interface froze together)
+//     but are documented no-ops here, same convention as `searchCandidates`'
+//     unused `queryText`/`includeSuperseded` parameters.
+//   - `entities`: also carry NO fact_context row of their own
+//     (0008_create_entities.sql: "An entity is a REFERENT, not a claim... it
+//     gets NO fact_context row" — the mirror image of `links`). Same
+//     tenant-isolation-only treatment as `documents`.
+//   - `summaries`/`communities`: no per-row fact_context either (they
+//     aggregate many facts — spec-indexing.md "Retrieval interplay"), but DO
+//     carry a `metadata.sensitivity` hard-filter signal (the max-member
+//     sensitivity `BuildRaptorTree`/`DetectCommunities` computed) — filtered
+//     the SAME way `SEARCH_CANDIDATES_SQL`'s `summary` arm already does
+//     (`COALESCE(metadata->>'sensitivity', 'internal')`), reused verbatim for
+//     `communities` since 0010's own header comment states the identical
+//     convention ("metadata MUST still record the max member sensitivity").
+//     No temporal window (no effective_from/until to filter on).
+//   - `links`: the ONE inventory table with a real `fact_context` row of its
+//     own (a link IS a claim) — gets the FULL hard filter: sensitivity
+//     (narrow-only) AND the temporal window vs. `asOf`. `ListReq` carries no
+//     `includeExpired` field (unlike `SearchCandidatesRequest`/
+//     `GetDetailRequest`/`NeighborsRequest`) — per this stage's brief,
+//     "just filter by asOf as given", i.e. `includeExpired = false` always
+//     (`isWithinTemporalWindow`'s existing JS helper, reused here exactly as
+//     `getDetail`/`neighbors` already do). Supersession: `ListReq` likewise
+//     carries no `includeSuperseded` field, so — same documented no-op this
+//     file already applies to `searchCandidates`/`getDetail` pending a future
+//     `fact_supersessions` anti-join — no supersession exclusion is applied
+//     here either.
+//   - `updatedSince`: `documents` is the only inventory table with a real
+//     `updated_at` column; `entities`/`summaries`/`communities`/`links` are
+//     insert-or-upsert-in-place tables with no updated_at tracking at all
+//     (grep confirms: no migration in this package adds one). JUDGMENT CALL:
+//     `created_at` is the closest available proxy for those four tables —
+//     documented here rather than silently treating `updatedSince` as a
+//     no-op for them, since a value IS a real (if imperfect) filter, not
+//     nothing. A future stage that wants exact "date last upserted" semantics
+//     for entities/links needs a new migration adding a real updated_at
+//     column; out of this stage's scope (no new indexing/ migration files
+//     this stage — this is a query-only change against the existing schema).
+// -----------------------------------------------------------------------
+
+const LIST_DOCUMENTS_SQL = `
+  SELECT id, title, source, updated_at
+  FROM documents
+  WHERE tenant_id = $1
+    AND ($2::timestamptz IS NULL OR updated_at >= $2)
+    AND ($3::uuid IS NULL OR id > $3)
+  ORDER BY id ASC
+  LIMIT $4
+`;
+
+const LIST_ENTITIES_SQL = `
+  SELECT id, name, type
+  FROM entities
+  WHERE tenant_id = $1
+    AND ($2::timestamptz IS NULL OR created_at >= $2)
+    AND ($3::uuid IS NULL OR id > $3)
+  ORDER BY id ASC
+  LIMIT $4
+`;
+
+const LIST_SUMMARIES_SQL = `
+  SELECT id, level, content, chunk_ids
+  FROM summaries
+  WHERE tenant_id = $1
+    AND (
+      CASE COALESCE(metadata->>'sensitivity', 'internal')
+        WHEN 'public' THEN 0 WHEN 'internal' THEN 1
+        WHEN 'restricted' THEN 2 WHEN 'confidential' THEN 3
+      END
+    ) <= $2
+    AND ($3::timestamptz IS NULL OR created_at >= $3)
+    AND ($4::uuid IS NULL OR id > $4)
+  ORDER BY id ASC
+  LIMIT $5
+`;
+
+const LIST_COMMUNITIES_SQL = `
+  SELECT id, level, title, content, entity_ids
+  FROM communities
+  WHERE tenant_id = $1
+    AND (
+      CASE COALESCE(metadata->>'sensitivity', 'internal')
+        WHEN 'public' THEN 0 WHEN 'internal' THEN 1
+        WHEN 'restricted' THEN 2 WHEN 'confidential' THEN 3
+      END
+    ) <= $2
+    AND ($3::timestamptz IS NULL OR created_at >= $3)
+    AND ($4::uuid IS NULL OR id > $4)
+  ORDER BY id ASC
+  LIMIT $5
+`;
+
+// The one inventory table with a real fact_context row (a link IS a claim) —
+// full sensitivity + temporal-window hard filter, `includeExpired` fixed to
+// the SQL literal `FALSE` (ListReq carries no such field — see this
+// section's header comment); recurrence-aware per A9's flag ($7), same
+// `temporalWindowPredicateSql` this file's other queries reuse, so a link
+// fact tagged `recurrence = 'annual'` behaves identically here as it does in
+// searchCandidates/getDetail/neighbors — not silently "expired forever"
+// outside its anchor's one specific year. $8 = asOf's JS-precomputed
+// month-day ordinal (appended last, same reasoning as searchCandidates'
+// own $11 above).
+const LIST_LINKS_TEMPORAL_WINDOW_SQL = temporalWindowPredicateSql("FALSE", "$3", "$8", "$7", "FALSE");
+
+const LIST_LINKS_SQL = `
+  SELECT l.id, l.from_type, l.from_id, l.to_type, l.to_id, l.rel, l.weight,
+         fc.scopes, fc.asserted_at, fc.effective_from, fc.effective_until, fc.recurrence,
+         fc.epistemic_status, fc.trust_tier, fc.sensitivity, fc.environment, fc.region, fc.components
+  FROM links l
+  JOIN fact_context fc ON fc.subject_type = 'link' AND fc.subject_id = l.id AND fc.tenant_id = l.tenant_id
+  WHERE l.tenant_id = $1
+    AND (
+      CASE fc.sensitivity
+        WHEN 'public' THEN 0 WHEN 'internal' THEN 1
+        WHEN 'restricted' THEN 2 WHEN 'confidential' THEN 3
+      END
+    ) <= $2
+    AND ${LIST_LINKS_TEMPORAL_WINDOW_SQL}
+    AND ($4::timestamptz IS NULL OR l.created_at >= $4)
+    AND ($5::uuid IS NULL OR l.id > $5)
+  ORDER BY l.id ASC
+  LIMIT $6
+`;
+
+interface NeighborRow extends FactContextRow {
+  entity_id: string;
+  entity_name: string;
+  entity_type: string;
+  rel: string;
+  weight: number | string;
+}
+
+interface RelatedEntityRow {
+  ref_id: string;
+  entity_id: string;
+  entity_name: string;
+  entity_type: string;
+  rel: string;
+}
+
+interface FactContextRow {
+  scopes: string[];
+  asserted_at: string | Date;
+  effective_from: string | Date | null;
+  effective_until: string | Date | null;
+  recurrence: Recurrence | null;
+  epistemic_status: FactContext["epistemicStatus"];
+  trust_tier: 1 | 2 | 3;
+  sensitivity: Sensitivity;
+  environment: string | null;
+  region: string | null;
+  // Decision D2 (2026-08-09) — NOT NULL DEFAULT '{}' at the DB, so always a
+  // real (possibly empty) array here, never null.
+  components: string[];
+}
+
+// The `CONFLICT_LATERAL_JOIN`'s three projected columns — present (and all
+// three simultaneously non-null, or all three null) on every row a query
+// using that join produces: chunk/proposition arms of `SEARCH_CANDIDATES_SQL`
+// and both `SELECT_CHUNK_DETAIL_SQL`/`SELECT_PROPOSITION_DETAIL_SQL`.
+interface ConflictFlagRow {
+  conflict_subject_type: "chunk" | "proposition" | null;
+  conflict_subject_id: string | null;
+  conflict_detected_at: string | Date | null;
+}
+
+// `searchCandidates`'s row shape is DISTINCT from `FactContextRow` above
+// (used by the chunk/proposition arms AND the getDetail queries, which never
+// carry a null fact-context field): the `summary` arm (Layer 3) binds every
+// fact-context column to `NULL` (summaries carry no fact_context row of
+// their own — spec-indexing.md "Retrieval interplay") EXCEPT `sensitivity`,
+// which that arm always populates from `summaries.metadata` (see
+// SEARCH_CANDIDATES_SQL's own comment). `mapFactContextRow` below is never
+// called for a `summary` row — its `CandidateHit.factContext` is `null` by
+// construction (see the mapping in `searchCandidates`).
+interface CandidateRow extends ConflictFlagRow {
+  ref_type: "chunk" | "proposition" | "summary";
+  ref_id: string;
+  content: string;
+  metadata: Record<string, unknown> | null;
+  base_score: number | string;
+  scopes: string[] | null;
+  asserted_at: string | Date | null;
+  effective_from: string | Date | null;
+  effective_until: string | Date | null;
+  recurrence: Recurrence | null;
+  epistemic_status: FactContext["epistemicStatus"] | null;
+  trust_tier: (1 | 2 | 3) | null;
+  sensitivity: Sensitivity;
+  environment: string | null;
+  region: string | null;
+  // Decision D2 (2026-08-09) — null only for the `summary` arm (no
+  // fact_context row of its own, same treatment as scopes/recurrence above).
+  components: string[] | null;
+}
+
+interface ChunkDetailRow extends FactContextRow, ConflictFlagRow {
+  id: string;
+  document_id: string;
+  content: string;
+  metadata: Record<string, unknown> | null;
+  is_superseded: boolean;
+}
+
+interface PropositionDetailRow extends FactContextRow, ConflictFlagRow {
+  id: string;
+  chunk_id: string;
+  document_id: string;
+  content: string;
+  is_superseded: boolean;
+}
+
+interface DocumentDetailRow {
+  id: string;
+  source: string;
+  source_url: string | null;
+  title: string | null;
+  content: string;
+  updated_at: string | Date;
+}
+
+// Inventory arm (Phase 6) row shapes — each carries `id` (satisfying
+// `paginateRows`'s `Row extends { id: string }` bound) plus exactly the
+// columns its own SELECT above projects.
+
+interface DocumentListRow {
+  id: string;
+  title: string | null;
+  source: string;
+  updated_at: string | Date;
+}
+
+interface EntityListRow {
+  id: string;
+  name: string;
+  type: string;
+}
+
+interface SummaryListRow {
+  id: string;
+  level: number;
+  content: string;
+  chunk_ids: string[];
+}
+
+interface CommunityListRow {
+  id: string;
+  level: number;
+  title: string | null;
+  content: string;
+  entity_ids: string[];
+}
+
+interface LinkListRow extends FactContextRow {
+  id: string;
+  from_type: string;
+  from_id: string;
+  to_type: string;
+  to_id: string;
+  rel: string;
+  weight: number | string;
+}
+
+/** node-pg returns `timestamptz` columns as `Date` by default; normalize to ISO 8601 either way. */
+function toIso(value: string | Date): string {
+  return value instanceof Date ? value.toISOString() : value;
+}
+
+function toIsoOrNull(value: string | Date | null): string | null {
+  return value === null ? null : toIso(value);
+}
+
+function mapFactContextRow(row: FactContextRow): FactContext {
+  return {
+    scopes: row.scopes,
+    assertedAt: toIso(row.asserted_at),
+    effectiveFrom: toIsoOrNull(row.effective_from),
+    effectiveUntil: toIsoOrNull(row.effective_until),
+    recurrence: row.recurrence,
+    epistemicStatus: row.epistemic_status,
+    trustTier: row.trust_tier,
+    sensitivity: row.sensitivity,
+    environment: row.environment,
+    region: row.region,
+    components: row.components,
+  };
+}
+
+// Mirrors `mapFactContextRow` above — `CONFLICT_LATERAL_JOIN`'s three
+// columns are NULL together (no active-unresolved conflict, the common case)
+// or non-null together (an active-unresolved `fact_conflicts` row exists),
+// never a partial mix, since `LEFT JOIN fact_context conflict_fc` only
+// matches when the LATERAL subquery already produced an `other_fact_id`.
+function mapConflictFlagRow(row: ConflictFlagRow): ConflictFlag | null {
+  if (row.conflict_subject_type === null || row.conflict_subject_id === null || row.conflict_detected_at === null) {
+    return null;
+  }
+  return {
+    conflictsWith: { type: row.conflict_subject_type, id: row.conflict_subject_id },
+    detectedAt: toIso(row.conflict_detected_at),
+  };
+}
+
+export class PgIndexQuery implements IndexQuery {
+  constructor(
+    private readonly pools: TenantPoolMap,
+    private readonly tenantResolver: TenantResolver,
+    // Layer 4, this stage — `neighbors`' depth > 1 arm delegates to this
+    // INJECTED port, never AGE cypher itself (rule 14 containment). The
+    // composition root decides which concrete GraphStore backs it (the AGE
+    // adapter today — architecture rule 5, "wire dependencies at the edge").
+    private readonly graphStore: GraphStore,
+    // A9 (docs/plans/plan-context-intelligence.md; INDEXING_RECURRING_WINDOWS,
+    // enabledUnlessLiterallyFalse default-on) — the recurring-window filter's
+    // runtime kill switch, threaded here at the composition root (rule 13:
+    // config is resolved once, outside this adapter). Defaults `true` so the
+    // many existing call sites that construct `PgIndexQuery` directly (tests,
+    // tooling, e2e suites) keep today's behavior without an intrusive mass
+    // edit — only `main.ts` passes the real configured value. Off ⇒ every
+    // `recurrence` value is treated as absent (index-query-filters.ts's
+    // `isWithinTemporalWindow` "caller decides whether to pass recurrence or
+    // null" contract), restoring pre-D1 fixed-window semantics exactly.
+    private readonly recurringWindowsEnabled: boolean = true,
+  ) {}
+
+  async searchCandidates(req: SearchCandidatesRequest): Promise<CandidateHit[]> {
+    const effectiveSourceTypes = selectSupportedSourceTypes(req.sourceTypes, SUPPORTED_SOURCE_TYPES);
+    if (effectiveSourceTypes.length === 0) {
+      // Not an error — the caller asked only for types this phase's schema
+      // has no backing data for yet (seam F). No connection is even
+      // acquired.
+      return [];
+    }
+
+    return withTenantScopedConnection(this.pools, this.tenantResolver, req.tenantId, async (client) => {
+      const { rows } = await client.query<CandidateRow>(SEARCH_CANDIDATES_SQL, [
+        pgVectorLiteral(req.vector),
+        sensitivityRank(req.accessLevel),
+        req.includeExpired,
+        req.asOf,
+        req.limit,
+        req.tenantId,
+        effectiveSourceTypes,
+        req.includeSuperseded,
+        this.recurringWindowsEnabled,
+        // Decision D3 (2026-08-09, docs/plans/plan-context-intelligence.md;
+        // Assumption A8.1) — $10. Defaults false so every existing caller
+        // that never sets this field keeps today's exact behavior; only
+        // search/app's query-context-inference merge ever sets it true.
+        req.includePastExpired ?? false,
+        // $11 — asOf's month-day ordinal, precomputed once in JS instead of
+        // re-derived via SQL EXTRACT on every scanned row (this file's
+        // `temporalWindowPredicateSql` doc comment).
+        monthDayOrdinal(req.asOf),
+      ]);
+
+      return rows.map(
+        (row): CandidateHit => ({
+          ref: { type: row.ref_type, id: row.ref_id },
+          content: row.content,
+          baseScore: Number(row.base_score),
+          // A `summary` candidate (Layer 3) has NO fact_context row of its
+          // own — its sensitivity was still the SQL's hard filter (see
+          // SEARCH_CANDIDATES_SQL's `summary` arm), but there is no
+          // per-fact context to return (spec-indexing.md "Retrieval
+          // interplay": scope/temporal/epistemic are meaningless over a
+          // mixed cluster and are deliberately not aggregated).
+          factContext:
+            row.ref_type === "summary"
+              ? null
+              : mapFactContextRow({
+                  scopes: row.scopes!,
+                  asserted_at: row.asserted_at!,
+                  effective_from: row.effective_from,
+                  effective_until: row.effective_until,
+                  recurrence: row.recurrence,
+                  epistemic_status: row.epistemic_status!,
+                  trust_tier: row.trust_tier!,
+                  sensitivity: row.sensitivity,
+                  environment: row.environment,
+                  region: row.region,
+                  components: row.components!,
+                }),
+          // Layer 1's summary only exists for chunks — propositions/summaries
+          // have no prefix of their own (spec-search.md's PropositionDetail
+          // note; summaries are LLM-generated content in full, not a prefix).
+          summary: row.ref_type === "chunk" ? readSummary(row.metadata) : null,
+          matchedExcerpt: null, // best-effort excerpt computation is not done this phase
+          // A `summary` candidate has no fact_context row of its own, so it
+          // is never a member of a `fact_conflicts` pair either — same
+          // reasoning as the `factContext: null` branch just above.
+          conflictFlag: row.ref_type === "summary" ? null : mapConflictFlagRow(row),
+        }),
+      );
+    });
+  }
+
+  async getDetail(req: GetDetailRequest): Promise<DocumentDetail | ChunkDetail | PropositionDetail | null> {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, req.tenantId, async (client) => {
+      if (req.ref.type === "document") {
+        const { rows } = await client.query<DocumentDetailRow>(SELECT_DOCUMENT_DETAIL_SQL, [
+          req.ref.id,
+          req.tenantId,
+        ]);
+        if (rows.length === 0) {
+          return null;
+        }
+        const row = rows[0]!;
+        return {
+          ref: { type: "document", id: row.id },
+          title: row.title,
+          source: row.source,
+          sourceURL: row.source_url,
+          content: row.content,
+          updatedAt: toIso(row.updated_at),
+          // A `document` ref carries no `fact_context` row of its own
+          // (document-level facts aren't a thing in this schema — see this
+          // file's earlier "document ref carries no factContext" JUDGMENT
+          // CALL), so it can never be a `fact_conflicts` pair member either
+          // — unconditionally null, not a join result.
+          conflictFlag: null,
+        };
+      }
+
+      if (req.ref.type === "chunk") {
+        const { rows } = await client.query<ChunkDetailRow>(SELECT_CHUNK_DETAIL_SQL, [req.ref.id, req.tenantId]);
+        if (rows.length === 0) {
+          return null;
+        }
+        const row = rows[0]!;
+        const factContext = mapFactContextRow(row);
+
+        if (!this.passesHardFilters(factContext, req, row.is_superseded)) {
+          // A row failing a hard filter is indistinguishable from absent —
+          // the NOT_FOUND conflation is enforced here, at the data owner, so
+          // search/ cannot leak existence even by bug.
+          return null;
+        }
+
+        return {
+          ref: { type: "chunk", id: row.id },
+          documentRef: { type: "document", id: row.document_id },
+          content: row.content,
+          factContext,
+          summary: readSummary(row.metadata),
+          conflictFlag: mapConflictFlagRow(row),
+        };
+      }
+
+      // Layer 2, this stage: real query — propositions have no Layer 1
+      // summary field (they carry no prefix of their own).
+      const { rows } = await client.query<PropositionDetailRow>(SELECT_PROPOSITION_DETAIL_SQL, [
+        req.ref.id,
+        req.tenantId,
+      ]);
+      if (rows.length === 0) {
+        return null;
+      }
+      const row = rows[0]!;
+      const factContext = mapFactContextRow(row);
+
+      if (!this.passesHardFilters(factContext, req, row.is_superseded)) {
+        return null;
+      }
+
+      return {
+        ref: { type: "proposition", id: row.id },
+        chunkRef: { type: "chunk", id: row.chunk_id },
+        documentRef: { type: "document", id: row.document_id },
+        content: row.content,
+        factContext,
+        conflictFlag: mapConflictFlagRow(row),
+      };
+    });
+  }
+
+  /** Shared sensitivity + temporal + supersession hard-filter check —
+   * `getDetail`'s chunk/proposition arms (`isSuperseded` from their own
+   * `is_superseded` computed column) and `neighbors`' depth-1 arm (`links`
+   * rows are never a `fact_supersessions` endpoint, so `isSuperseded`
+   * defaults `false` there — same "not applicable to this ref type"
+   * treatment `conflictFlag` already gets for non-chunk/proposition rows). */
+  private passesHardFilters(
+    factContext: FactContext,
+    req: Pick<GetDetailRequest, "accessLevel" | "asOf" | "includeExpired" | "includeSuperseded">,
+    isSuperseded: boolean = false,
+  ): boolean {
+    return (
+      isSensitivityWithinAccess(factContext.sensitivity, req.accessLevel) &&
+      isWithinTemporalWindow(
+        req.asOf,
+        factContext.effectiveFrom,
+        factContext.effectiveUntil,
+        req.includeExpired,
+        // A9's flag-off fallback: pass `null` (never the row's real
+        // `recurrence`) so isWithinTemporalWindow reproduces pre-D1
+        // fixed-window semantics exactly, matching searchCandidates' SQL
+        // twin's own flag-gating.
+        this.recurringWindowsEnabled ? factContext.recurrence : null,
+      ) &&
+      (req.includeSuperseded || !isSuperseded)
+    );
+  }
+
+  // Layer 4, this stage: real bare-name/uuid lookup against `entities`,
+  // scoped to (tenant_id, type?, name) per the request's selector — see
+  // RESOLVE_ENTITY_BY_ID_SQL/RESOLVE_ENTITY_BY_NAME_SQL's own comments for
+  // the 0/1/many contract. Only the resolved `entities.id` is meant to cross
+  // further into indexing's own internals (spec-mcp-server.md) — this method
+  // itself never receives anything but the caller-supplied selector.
+  async resolveEntity(req: ResolveEntityRequest): Promise<ResolvedEntity[]> {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, req.tenantId, async (client) => {
+      if ("id" in req.selector) {
+        const { rows } = await client.query<ResolvedEntity>(RESOLVE_ENTITY_BY_ID_SQL, [
+          req.tenantId,
+          req.selector.id,
+        ]);
+        return rows;
+      }
+
+      const { rows } = await client.query<ResolvedEntity>(RESOLVE_ENTITY_BY_NAME_SQL, [
+        req.tenantId,
+        req.selector.name,
+        req.selector.type ?? null,
+      ]);
+      return rows;
+    });
+  }
+
+  // Layer 4, this stage: depth 1 is a PLAIN RELATIONAL entities/links lookup
+  // (no GraphStore/AGE involved at all — plan-phase-5.md, this method's own
+  // header comment above NEIGHBORS_DEPTH1_SQL). depth > 1 delegates entirely
+  // to the injected GraphStore — this adapter never touches its own `pools`/
+  // `tenantResolver` for that arm, mirroring how depth 1 never touches
+  // GraphStore (each arm owns a disjoint code path, proven by
+  // pg-index-query.test.ts's poisoned-dependency unit tests).
+  async neighbors(req: NeighborsRequest): Promise<RelatedEdge[]> {
+    if (req.depth > 1) {
+      const nodes = await this.graphStore.traverse(req.entityID, req.depth, req.relFilter);
+      return nodes.map(mapGraphNodeToRelatedEdge);
+    }
+
+    return withTenantScopedConnection(this.pools, this.tenantResolver, req.tenantId, async (client) => {
+      const { rows } = await client.query<NeighborRow>(NEIGHBORS_DEPTH1_SQL, [
+        req.tenantId,
+        req.entityID,
+        req.relFilter && req.relFilter.length > 0 ? req.relFilter : null,
+      ]);
+
+      const edges: RelatedEdge[] = [];
+      for (const row of rows) {
+        const factContext = mapFactContextRow(row);
+        if (!this.passesHardFilters(factContext, req)) {
+          continue;
+        }
+        edges.push({
+          entity: { id: row.entity_id, name: row.entity_name, type: row.entity_type },
+          rel: row.rel,
+          weight: Number(row.weight),
+          pathDepth: 1,
+          factContext,
+        });
+      }
+      return edges;
+    });
+  }
+
+  // Layer 4, this stage: real BATCHED lookup for `req.refs` in ONE call
+  // (rule 12; RELATED_ENTITIES_FOR_SQL's own comment) — never N separate
+  // queries for N refs. Empty `refs` short-circuits before acquiring a
+  // connection, same convention as `searchCandidates`' source-type
+  // short-circuit above.
+  async relatedEntitiesFor(req: RelatedEntitiesForRequest): Promise<RelatedEntitiesForResult> {
+    if (req.refs.length === 0) {
+      return {};
+    }
+
+    return withTenantScopedConnection(this.pools, this.tenantResolver, req.tenantId, async (client) => {
+      const { rows } = await client.query<RelatedEntityRow>(RELATED_ENTITIES_FOR_SQL, [
+        req.tenantId,
+        req.refs.map((ref) => ref.id),
+        req.refs.map((ref) => ref.type),
+        sensitivityRank(req.accessLevel),
+      ]);
+
+      return groupRelatedEntitiesForResult(
+        req.refs,
+        rows.map((row) => ({
+          refId: row.ref_id,
+          entity: { id: row.entity_id, name: row.entity_name, type: row.entity_type },
+          rel: row.rel,
+        })),
+      );
+    });
+  }
+
+  // Inventory arm (Phase 6) — declared at freeze #4 (seam M), implemented
+  // here. Real, paged, hard-filtered, UNRANKED enumeration queries — see the
+  // block comment above LIST_DOCUMENTS_SQL for the per-table filter
+  // rationale and the shared overfetch-by-one keyset scheme
+  // (index-query-filters.ts#paginateRows).
+  async listDocuments(req: ListReq): Promise<Page<DocumentSummary>> {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, req.tenantId, async (client) => {
+      const afterID = req.cursor ? decodeListCursor(req.cursor) : null;
+      const { rows } = await client.query<DocumentListRow>(LIST_DOCUMENTS_SQL, [
+        req.tenantId,
+        req.updatedSince ?? null,
+        afterID,
+        req.limit + 1,
+      ]);
+
+      return paginateRows(rows, req.limit, (row) => ({
+        id: row.id,
+        title: row.title,
+        source: row.source,
+        updatedAt: toIso(row.updated_at),
+      }));
+    });
+  }
+
+  async listEntities(req: ListReq): Promise<Page<EntitySummary>> {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, req.tenantId, async (client) => {
+      const afterID = req.cursor ? decodeListCursor(req.cursor) : null;
+      const { rows } = await client.query<EntityListRow>(LIST_ENTITIES_SQL, [
+        req.tenantId,
+        req.updatedSince ?? null,
+        afterID,
+        req.limit + 1,
+      ]);
+
+      return paginateRows(rows, req.limit, (row) => ({ id: row.id, name: row.name, type: row.type }));
+    });
+  }
+
+  async listSummaries(req: ListReq): Promise<Page<SummaryArtifactSummary>> {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, req.tenantId, async (client) => {
+      const afterID = req.cursor ? decodeListCursor(req.cursor) : null;
+      const { rows } = await client.query<SummaryListRow>(LIST_SUMMARIES_SQL, [
+        req.tenantId,
+        sensitivityRank(req.accessLevel),
+        req.updatedSince ?? null,
+        afterID,
+        req.limit + 1,
+      ]);
+
+      return paginateRows(rows, req.limit, (row) => ({
+        id: row.id,
+        level: row.level,
+        content: row.content,
+        chunkIDs: row.chunk_ids,
+      }));
+    });
+  }
+
+  async listCommunities(req: ListReq): Promise<Page<CommunitySummary>> {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, req.tenantId, async (client) => {
+      const afterID = req.cursor ? decodeListCursor(req.cursor) : null;
+      const { rows } = await client.query<CommunityListRow>(LIST_COMMUNITIES_SQL, [
+        req.tenantId,
+        sensitivityRank(req.accessLevel),
+        req.updatedSince ?? null,
+        afterID,
+        req.limit + 1,
+      ]);
+
+      return paginateRows(rows, req.limit, (row) => ({
+        id: row.id,
+        level: row.level,
+        title: row.title,
+        content: row.content,
+        entityIDs: row.entity_ids,
+      }));
+    });
+  }
+
+  async listLinks(req: ListReq): Promise<Page<LinkSummary>> {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, req.tenantId, async (client) => {
+      const afterID = req.cursor ? decodeListCursor(req.cursor) : null;
+      const { rows } = await client.query<LinkListRow>(LIST_LINKS_SQL, [
+        req.tenantId,
+        sensitivityRank(req.accessLevel),
+        req.asOf,
+        req.updatedSince ?? null,
+        afterID,
+        req.limit + 1,
+        this.recurringWindowsEnabled,
+        // $8 — asOf's month-day ordinal, precomputed once in JS (same
+        // reasoning as searchCandidates' own $11).
+        monthDayOrdinal(req.asOf),
+      ]);
+
+      return paginateRows(rows, req.limit, (row) => ({
+        id: row.id,
+        fromRef: { type: row.from_type, id: row.from_id },
+        toRef: { type: row.to_type, id: row.to_id },
+        rel: row.rel,
+        weight: Number(row.weight),
+        factContext: mapFactContextRow(row),
+      }));
+    });
+  }
+}

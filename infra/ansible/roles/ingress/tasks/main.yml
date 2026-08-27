@@ -1,0 +1,28 @@
+---
+# One role, two variants, dispatched by knowhow_ingress_variant
+# (infra/ansible/inventory.yml sets `tailscale` for the dogfood group and
+# `caddy` for the managed group) — same "one role/two vars-driven
+# behaviors" shape docs/ops/hosting.md Decision 3 already uses for
+# roles/docker and roles/knowhow.
+#
+# `become` is scoped per-task inside tasks/dogfood.yml and tasks/managed.yml,
+# never here and never per-play, per the plan's operating conventions.
+
+- name: Assert knowhow_ingress_variant is a known value
+  ansible.builtin.assert:
+    that:
+      - knowhow_ingress_variant is defined
+      - knowhow_ingress_variant in ['tailscale', 'caddy']
+    fail_msg: >-
+      knowhow_ingress_variant must be 'tailscale' (dogfood) or 'caddy'
+      (managed); got '{{ knowhow_ingress_variant | default('undefined') }}'.
+      It is set per inventory group in infra/ansible/inventory.yml.
+    success_msg: "knowhow_ingress_variant={{ knowhow_ingress_variant }}"
+
+- name: Configure tailscale serve ingress (dogfood)
+  ansible.builtin.include_tasks: dogfood.yml
+  when: knowhow_ingress_variant == 'tailscale'
+
+- name: Configure Caddy ingress (managed)
+  ansible.builtin.include_tasks: managed.yml
+  when: knowhow_ingress_variant == 'caddy'

@@ -1,0 +1,24 @@
+@layer components {
+[data-ds="knowhow"] .ds-input {
+  display: block;
+  width: 100%;
+  padding: var(--ds-spacing-2xs) var(--ds-spacing-xs);
+  border-radius: var(--ds-radius-md);
+  border: 1px solid var(--ds-color-semantic-border);
+  background-color: var(--ds-color-semantic-surface);
+  color: var(--ds-color-semantic-foreground);
+  font-family: var(--ds-typography-families-body);
+  font-size: var(--ds-typography-scale-sm-font-size);
+  line-height: var(--ds-typography-scale-sm-line-height);
+  transition: border-color var(--ds-motion-durations-fast) var(--ds-motion-easings-standard);
+}
+
+[data-ds="knowhow"] .ds-input:focus-visible {
+  border-color: var(--ds-color-semantic-primary);
+}
+
+[data-ds="knowhow"] .ds-input[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+}

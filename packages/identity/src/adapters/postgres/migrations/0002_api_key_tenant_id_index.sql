@@ -1,0 +1,12 @@
+-- identity.api_key shipped (0001_identity_schema.sql) with only its PK and
+-- the key_hash UNIQUE index, yet every MANAGEMENT-path statement filters on
+-- tenant_id: PgApiKeyLister's `WHERE tenant_id = $1` SELECT, PgApiKeyRevoker's
+-- `WHERE tenant_id = $1 AND id = $2` UPDATE, and the tenant_isolation RLS
+-- policy's own `tenant_id = current_setting('app.tenant_id')::uuid` predicate
+-- evaluated on all of them. Without an index each of those is a sequential
+-- scan over every tenant's keys.
+--
+-- Naming follows the repo-wide idx_<table>_tenant convention for plain
+-- tenant_id indexes (indexing/'s idx_chunks_tenant / idx_embeddings_tenant,
+-- llm-usage's idx_llm_usage_tenant_*).
+CREATE INDEX idx_api_key_tenant ON identity.api_key (tenant_id);

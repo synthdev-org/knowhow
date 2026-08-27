@@ -1,0 +1,33 @@
+@layer components {
+[data-ds="knowhow"] .ds-select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-spacing-2xs);
+  padding: var(--ds-spacing-2xs) var(--ds-spacing-xs);
+  border-radius: var(--ds-radius-md);
+  border: 1px solid var(--ds-color-semantic-border);
+  background-color: var(--ds-color-semantic-surface);
+  color: var(--ds-color-semantic-foreground);
+  font-family: var(--ds-typography-families-body);
+  font-size: var(--ds-typography-scale-sm-font-size);
+  line-height: var(--ds-typography-scale-sm-line-height);
+  appearance: none;
+  cursor: pointer;
+  transition: border-color var(--ds-motion-durations-fast) var(--ds-motion-easings-standard);
+}
+
+[data-ds="knowhow"] .ds-select:focus-visible {
+  border-color: var(--ds-color-semantic-primary);
+}
+
+[data-ds="knowhow"] .ds-select[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+[data-ds="knowhow"] .ds-select-chevron {
+  flex-shrink: 0;
+  color: var(--ds-color-semantic-muted);
+}
+}

@@ -1,0 +1,42 @@
+@layer components {
+[data-ds="knowhow"] .ds-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--ds-radius-full);
+  background-color: var(--ds-color-semantic-overlay);
+  color: var(--ds-color-semantic-foreground);
+  font-family: var(--ds-typography-families-body);
+  font-size: var(--ds-typography-scale-sm-font-size);
+  line-height: var(--ds-typography-scale-sm-line-height);
+  font-weight: var(--ds-typography-weights-medium);
+}
+
+[data-ds="knowhow"] .ds-avatar[data-size="sm"] {
+  width: 28px;
+  height: 28px;
+}
+
+[data-ds="knowhow"] .ds-avatar[data-size="md"] {
+  width: 40px;
+  height: 40px;
+}
+
+[data-ds="knowhow"] .ds-avatar[data-size="lg"] {
+  width: 56px;
+  height: 56px;
+  font-size: var(--ds-typography-scale-lg-font-size);
+  line-height: var(--ds-typography-scale-lg-line-height);
+}
+
+[data-ds="knowhow"] .ds-avatar-img {
+  width: 100%;
+  height: 100%;
+  border-radius: var(--ds-radius-full);
+  object-fit: cover;
+  display: block;
+  color: inherit;
+}
+}

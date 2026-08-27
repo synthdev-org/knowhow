@@ -1,0 +1,42 @@
+@layer components {
+[data-ds="knowhow"] .ds-toast {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-spacing-3xs);
+  min-width: 16rem;
+  padding: var(--ds-spacing-sm);
+  border-radius: var(--ds-radius-md);
+  border: 1px solid var(--ds-color-semantic-border);
+  background-color: var(--ds-color-semantic-raised);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-toast[data-tone="success"] {
+  border-color: var(--ds-color-semantic-success);
+}
+
+[data-ds="knowhow"] .ds-toast[data-tone="warning"] {
+  border-color: var(--ds-color-semantic-warning);
+}
+
+[data-ds="knowhow"] .ds-toast[data-tone="danger"] {
+  border-color: var(--ds-color-semantic-danger);
+}
+
+[data-ds="knowhow"] .ds-toast[data-tone="info"] {
+  border-color: var(--ds-color-semantic-info);
+}
+
+[data-ds="knowhow"] .ds-toast-title {
+  color: var(--ds-color-semantic-foreground);
+  font-family: var(--ds-typography-families-body);
+  font-size: var(--ds-typography-scale-sm-font-size);
+  line-height: var(--ds-typography-scale-sm-line-height);
+}
+
+[data-ds="knowhow"] .ds-toast-description {
+  color: var(--ds-color-semantic-muted);
+  font-size: var(--ds-typography-scale-xs-font-size);
+  line-height: var(--ds-typography-scale-xs-line-height);
+}
+}

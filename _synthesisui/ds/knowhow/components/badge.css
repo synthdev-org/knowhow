@@ -1,0 +1,33 @@
+@layer components {
+[data-ds="knowhow"] .ds-badge {
+  color: var(--ds-color-semantic-foreground);
+  border: 1px solid var(--ds-color-semantic-border);
+  display: inline-flex;
+  padding: var(--ds-spacing-3xs) var(--ds-spacing-xs);
+  font-size: var(--ds-typography-scale-xs-font-size);
+  align-items: center;
+  background: var(--ds-color-semantic-surface);
+  font-family: var(--ds-typography-families-body);
+  font-weight: var(--ds-typography-weights-medium);
+  line-height: var(--ds-typography-scale-xs-line-height);
+  border-radius: var(--ds-radius-full);
+}
+
+[data-ds="knowhow"] .ds-badge[data-tone="danger"] {
+  color: var(--ds-color-semantic-canvas);
+  background: var(--ds-color-semantic-danger);
+  border-color: transparent;
+}
+
+[data-ds="knowhow"] .ds-badge[data-tone="primary"] {
+  color: var(--ds-color-semantic-canvas);
+  background: var(--ds-color-semantic-primary);
+  border-color: transparent;
+}
+
+[data-ds="knowhow"] .ds-badge[data-tone="success"] {
+  color: var(--ds-color-semantic-canvas);
+  background: var(--ds-color-semantic-success);
+  border-color: transparent;
+}
+}

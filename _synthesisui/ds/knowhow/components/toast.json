@@ -1,0 +1,50 @@
+{
+  "description": "Transient notification. Tone tints the border; compose ds-toast with ds-toast-title and ds-toast-description.",
+  "base": {
+    "display": "flex",
+    "flexDirection": "column",
+    "gap": "{spacing.3xs}",
+    "minWidth": "16rem",
+    "padding": "{spacing.sm}",
+    "borderRadius": "{radius.md}",
+    "border": "1px solid {color.semantic.border}",
+    "backgroundColor": "{color.semantic.raised}"
+  },
+  "variants": {
+    "tone": {
+      "neutral": {},
+      "success": {
+        "borderColor": "{color.semantic.success}"
+      },
+      "warning": {
+        "borderColor": "{color.semantic.warning}"
+      },
+      "danger": {
+        "borderColor": "{color.semantic.danger}"
+      },
+      "info": {
+        "borderColor": "{color.semantic.info}"
+      }
+    }
+  },
+  "parts": {
+    "title": {
+      "base": {
+        "color": "{color.semantic.foreground}",
+        "fontFamily": "{typography.families.body}",
+        "fontSize": "{typography.scale.sm.fontSize}",
+        "lineHeight": "{typography.scale.sm.lineHeight}"
+      }
+    },
+    "description": {
+      "base": {
+        "color": "{color.semantic.muted}",
+        "fontSize": "{typography.scale.xs.fontSize}",
+        "lineHeight": "{typography.scale.xs.lineHeight}"
+      }
+    }
+  },
+  "preview": {
+    "kind": "surface"
+  }
+}

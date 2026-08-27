@@ -1,0 +1,29 @@
+@layer components {
+[data-ds="knowhow"] .ds-heading {
+  font-family: var(--ds-typography-families-display);
+  font-weight: var(--ds-typography-weights-semibold);
+  color: var(--ds-color-semantic-foreground);
+  font-size: var(--ds-typography-scale-2xl-font-size);
+  line-height: var(--ds-typography-scale-2xl-line-height);
+}
+
+[data-ds="knowhow"] .ds-heading[data-size="lg"] {
+  font-size: var(--ds-typography-scale-lg-font-size);
+  line-height: var(--ds-typography-scale-lg-line-height);
+}
+
+[data-ds="knowhow"] .ds-heading[data-size="xl"] {
+  font-size: var(--ds-typography-scale-xl-font-size);
+  line-height: var(--ds-typography-scale-xl-line-height);
+}
+
+[data-ds="knowhow"] .ds-heading[data-size="2xl"] {
+  font-size: var(--ds-typography-scale-2xl-font-size);
+  line-height: var(--ds-typography-scale-2xl-line-height);
+}
+
+[data-ds="knowhow"] .ds-heading[data-size="display"] {
+  font-size: var(--ds-typography-scale-display-font-size);
+  line-height: var(--ds-typography-scale-display-line-height);
+}
+}

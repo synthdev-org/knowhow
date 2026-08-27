@@ -1,0 +1,606 @@
+// Registers the three tools + three resources onto a given `McpServer`
+// instance (spec-mcp-server.md "Tools"/"Resources"). Isolated in its own
+// file so every OTHER file in this module stays free of the
+// `@modelcontextprotocol/sdk` dependency — the app/ tool handlers this file
+// calls are pure, SDK-agnostic, and unit-tested independently of it.
+//
+// Per-request identity: `mcp-http-server.ts` constructs a NEW `McpServer` +
+// this registration for EVERY incoming HTTP request (the SDK's documented
+// stateless pattern), closing each handler over that one request's already-
+// resolved `Principal` — never a tool argument.
+import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
+// Used solely by the `knowhow://graph/{ref}` resource handler below (code-
+// review finding) to convert a thrown `McpToolError` into the SDK's own
+// structured error shape before it crosses the transport boundary — a
+// resource read has no `isError`/`content` tool-result shape to render into
+// (unlike `toToolResult` below), so an uncaught `McpToolError` used to reach
+// the SDK's base protocol handler, which does not recognize it as an
+// `McpError` and collapses it to an opaque `ErrorCode.InternalError` with
+// `String(error)` as the message — losing `code`/`details` entirely and
+// misreporting a legitimate NOT_FOUND/AMBIGUOUS_REFERENCE miss as a server
+// bug.
+import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+// docs/plans/plan-axi-mcp-adaptation.md Phase 3 Step 3 — the ONLY new
+// dependency this phase pulls into this file beyond the TOON wrapper itself.
+// Used solely to record a TOON encoding failure onto whatever span is
+// already active for the current request (`trace.getActiveSpan()`), never to
+// START a new span here — this repo has no HTTP auto-instrumentation wired
+// (apps/server/src/bootstrap/otel.ts stays fully inert without
+// `OTEL_EXPORTER_OTLP_ENDPOINT`; nothing else in this module starts a span
+// either), so `getActiveSpan()` legitimately returns `undefined` in most
+// local/test runs — every call site below guards for that instead of
+// assuming a span exists (see `recordEncodingFailureOnSpan`).
+import { SpanStatusCode, trace } from "@opentelemetry/api";
+import { z } from "zod";
+
+import type { NotValidReason } from "@knowhow/licensing";
+
+import { encodingFailed, McpToolError } from "../../domain/errors.js";
+import type { ResolvedIdentityForQuery } from "../../domain/query-context.js";
+import type { ToonEncoderPort } from "../../domain/toon-encoder.js";
+import { handleFetchTool } from "../../app/fetch-tool.js";
+import { handleDocumentsResource, handleGraphResource, handleStatsResource } from "../../app/resources.js";
+import { handleRelatedTool } from "../../app/related-tool.js";
+import { handleSearchTool } from "../../app/search-tool.js";
+import type { McpServerDeps, ResponseFormat, ResponseFormatOutcome } from "../../app/ports.js";
+import { toonEncoder as defaultToonEncoder, ToonInputTooLargeError } from "../toon-encoding.js";
+
+// Re-exported (not defined here) — `ResponseFormat`/`ResponseFormatOutcome`
+// are canonically owned by ../../app/ports.js (see that file's own doc
+// comment for why); this file's public surface (and index.ts's barrel,
+// which re-exports these two FROM this file) stays unchanged.
+export type { ResponseFormat, ResponseFormatOutcome };
+
+/**
+ * Non-`undefined` only when the request-edge license gate (`license-gate.ts`)
+ * decided `serve_with_warning` — threaded into every tool call this
+ * `McpServer` instance handles, per spec-mcp-server.md "Licensing": "one
+ * placement shared by all three tools, never a per-tool invention."
+ */
+export interface LicenseWarning {
+  reason: NotValidReason;
+  disablesAt: Date;
+}
+
+const wireQueryContextShape = z
+  .object({
+    tenant_id: z.unknown().optional(),
+    scopes: z.array(z.string()).optional(),
+    as_of: z.string().optional(),
+    access_level: z.unknown().optional(),
+    environment: z.string().nullable().optional(),
+    region: z.string().nullable().optional(),
+    // Decision D2 (2026-08-09, docs/plans/plan-context-intelligence.md;
+    // spec-fact-context.md axis 11, Assumption A3) — WP6 finding: this wire
+    // schema was never widened alongside domain/query-context.ts's own
+    // `WireQueryContext.components` (which already validates/rejects it via
+    // `validateWireComponents`), so a real MCP caller's `components` field
+    // was silently stripped by this zod shape before `buildQueryContext` ever
+    // saw it — the actual reject-on-invalid rule (A3) was unreachable from
+    // the real transport. Typed as loosely as `tenant_id`/`access_level`
+    // above (`z.unknown()`, not `z.array(z.string())`) deliberately — zod
+    // would otherwise reject a non-array value itself with a generic schema
+    // error instead of letting `validateWireComponents`
+    // (domain/query-context.ts) produce its own named `INVALID_ARGUMENT`
+    // message for exactly that case, mirroring `WireQueryContext.components`'s
+    // own `unknown` typing there.
+    components: z.unknown().optional(),
+    include_superseded: z.boolean().optional(),
+    include_expired: z.boolean().optional(),
+  })
+  .optional();
+
+// docs/plans/plan-axi-mcp-adaptation.md Phase 3 (spec-axi.md R1.1) —
+// factored out (code-review finding) so all three tools' inputSchema share
+// one definition instead of three synchronized inline literals; mirrors
+// `wireQueryContextShape`'s own extraction above for the identical reason.
+const responseFormatShape = z.enum(["json", "toon"]).optional();
+
+export type ToolCallResult = {
+  content: Array<{ type: "text"; text: string }>;
+  structuredContent?: Record<string, unknown>;
+  isError?: boolean;
+};
+
+/**
+ * Everything `successResult`/`toToolResult` need to resolve `response_format`
+ * for one tool call, all optional so every pre-Phase-3 call site (a bare
+ * `toToolResult(run, licenseWarning)`, still used nowhere in production code
+ * after this phase but kept possible for tests) is unaffected. `tenantId`/
+ * `ref` are "where available" span-diagnostic context (Phase 3 Step 3) —
+ * never required for correctness, only for an operator's post-hoc
+ * "which tenant, which ref" trace lookup on an encoding failure.
+ */
+export interface ResponseFormatOptions {
+  responseFormat: ResponseFormat;
+  /** `McpServerDeps.toonEncodingEnabled` — the `TOON_ENCODING_ENABLED` kill switch, resolved once at the composition root. */
+  toonEncodingEnabled: boolean;
+  tenantId?: string;
+  ref?: string;
+  onOutcome?: (format: ResponseFormat, outcome: ResponseFormatOutcome) => void;
+  /**
+   * `McpServerDeps.toonEncoder` (domain/toon-encoder.ts's `ToonEncoderPort`)
+   * — `resolveResponseFormat` below threads the real one through for every
+   * production call site (`registerTools`). Optional here (unlike on
+   * `McpServerDeps` itself, where it's required) ONLY because this narrower
+   * type is also constructed directly by `successResult`'s OTHER caller
+   * (tools/golden-set-mcp-payload-eval.ts, which has no `McpServerDeps` to
+   * pull one from) and by this file's own `toToolResult`/`successResult`
+   * unit tests, which fake a `ToonEncoderPort` here the same way
+   * `search-tool.test.ts` fakes a `SearchQueryPort` directly on its own
+   * narrower `deps` param — rule-testing rule 4's sanctioned seam, not an ad
+   * hoc override. `renderContentText` falls back to the real
+   * `adapters/toon-encoding.ts` `toonEncoder` when this is unset.
+   */
+  encoder?: ToonEncoderPort;
+}
+
+/**
+ * Records a TOON encoding failure onto whatever span is already active for
+ * this request (see the `@opentelemetry/api` import comment above). A
+ * deliberate no-op when no span is active — this repo has no logging library
+ * anywhere (Phase 3 Step 3's own header comment), so when OTel tracing isn't
+ * configured there is genuinely no secondary diagnostic sink to fall back
+ * to; this must not itself throw trying to find one.
+ *
+ * Pattern mirrors `packages/llm-provider/src/chat-model/instrumented.ts`'s
+ * `safeEmit` (lines ~218-244) — an `error.type` attribute +
+ * `setStatus({ code: SpanStatusCode.ERROR, ... })` on failure — plus this
+ * function additionally calls `recordException`, which `safeEmit` does not.
+ * The other difference is that `instrumented.ts` STARTS its own span (it
+ * owns the whole call), while this records onto the ALREADY-ACTIVE span for
+ * the current `/mcp` request (this file does not own request-level span
+ * creation).
+ */
+function recordEncodingFailureOnSpan(cause: unknown, context: { tenantId?: string; ref?: string }): void {
+  const span = trace.getActiveSpan();
+  if (span === undefined) {
+    return;
+  }
+  span.recordException(cause instanceof Error ? cause : new Error(String(cause)));
+  span.setAttribute("error.type", "toon_encoding_failed");
+  if (context.tenantId !== undefined) {
+    span.setAttribute("knowhow.tenant_id", context.tenantId);
+  }
+  if (context.ref !== undefined) {
+    span.setAttribute("knowhow.ref", context.ref);
+  }
+  span.setStatus({ code: SpanStatusCode.ERROR, message: "TOON response encoding failed" });
+}
+
+/**
+ * Resolves `content[0].text` for `successResult` below — JSON (today's
+ * unconditional behavior, byte-identical whenever `format` is omitted or
+ * `"json"`) or TOON (Phase 3). Split out of `successResult` so the
+ * branching/kill-switch/error-conversion logic is independently readable
+ * from the license-warning/`structuredContent` wrapping it sits inside.
+ *
+ * THROWS an `McpToolError` (via `encodingFailed`) on every TOON failure mode
+ * — the kill switch off, `encodeToon` throwing `ToonInputTooLargeError`, or
+ * `encodeToon` throwing anything else (including a raw `@toon-format/toon`
+ * `encode()` error) — rather than returning an error value, so that throw
+ * propagates out of `successResult`'s call inside `toToolResult`'s `.then()`
+ * and is picked up by `toToolResult`'s EXISTING `.catch()` clause below
+ * unmodified (it already special-cases `McpToolError`). This is what the
+ * plan means by "any throw from `encodeToon` must be caught here and
+ * converted via `encodingFailed` before it can escape" — "here" being this
+ * function, reusing the pre-existing catch site rather than adding a second
+ * one.
+ */
+// docs/plans/plan-axi-mcp-adaptation.md Phase 3 Step 4 — the server-side
+// kill switch: if `TOON_ENCODING_ENABLED` is false, a `response_format:
+// "toon"` request throws `encodingFailed`'s `INVALID_ARGUMENT` IMMEDIATELY,
+// WITHOUT ever calling `encodeToon` (and therefore without ever invoking the
+// TOON library). This is the operational answer to a *compromised* pinned
+// package (supply-chain risk), not a buggy one — an operator who learns of a
+// compromise can disable TOON encoding for every tenant without a code
+// revert or redeploy (Security review "Secrets/supply chain").
+//
+// Extracted so `toToolResult` can call it BEFORE running the underlying
+// query (code-review finding: `renderContentText` alone only runs after
+// `run()` already resolved, so a disabled switch used to shed the bad
+// OUTPUT, not the expensive work behind it — an operator flipping this
+// switch during an incident still paid full Postgres/ranking cost on every
+// `response_format: "toon"` call). `renderContentText` still calls this too,
+// so `successResult` stays correct for its OTHER caller (the golden-set eval
+// script invokes it directly, bypassing `toToolResult` entirely).
+function assertToonEncodingEnabled(format: ResponseFormatOptions): void {
+  if (format.toonEncodingEnabled) {
+    return;
+  }
+  const cause = new Error("TOON encoding is disabled (TOON_ENCODING_ENABLED=false)");
+  recordEncodingFailureOnSpan(cause, format);
+  format.onOutcome?.("toon", "disabled");
+  throw encodingFailed(cause);
+}
+
+function renderContentText(payload: unknown, format?: ResponseFormatOptions): string {
+  if (format === undefined || format.responseFormat === "json") {
+    return JSON.stringify(payload);
+  }
+
+  assertToonEncodingEnabled(format);
+
+  const encoder = format.encoder ?? defaultToonEncoder;
+  try {
+    const text = encoder.encode(payload);
+    format.onOutcome?.("toon", "success");
+    return text;
+  } catch (cause) {
+    recordEncodingFailureOnSpan(cause, format);
+    format.onOutcome?.("toon", cause instanceof ToonInputTooLargeError ? "input_too_large" : "encode_failed");
+    throw encodingFailed(cause);
+  }
+}
+
+/**
+ * Renders an `McpToolError`'s structured body for `toToolResult`'s catch
+ * clause below, matching the caller's requested `response_format` (code-review
+ * finding: this used to always `JSON.stringify` the error body regardless of
+ * `response_format`, so a caller who opted into TOON for token efficiency got
+ * an inconsistent encoding on the error path — success and error responses
+ * for the same call used different wire encodings). Falls back to plain JSON
+ * whenever TOON isn't actually usable for this request (kill switch off) or
+ * a second encode attempt itself throws — a failure encoding the error must
+ * never mask or replace the original error being reported. The encode-throws
+ * branch records onto the active span the same way `renderContentText`'s
+ * primary encode path does (code-review finding: this used to be a bare
+ * fallback with no span/`onOutcome` signal, unlike its sibling, so an
+ * operator saw intermittent unexplained JSON error bodies on TOON calls with
+ * no diagnostic trail explaining why).
+ */
+function renderErrorText(errorPayload: Record<string, unknown>, format?: ResponseFormatOptions): string {
+  if (format === undefined || format.responseFormat === "json" || !format.toonEncodingEnabled) {
+    return JSON.stringify(errorPayload);
+  }
+  try {
+    return (format.encoder ?? defaultToonEncoder).encode(errorPayload);
+  } catch (cause) {
+    recordEncodingFailureOnSpan(cause, format);
+    format.onOutcome?.("toon", cause instanceof ToonInputTooLargeError ? "input_too_large" : "encode_failed");
+    return JSON.stringify(errorPayload);
+  }
+}
+
+// Exported (not just used internally) so this file's own branching logic —
+// error-code mapping, the details-spread, the rethrow-if-not-McpToolError
+// invariant — gets a unit test of its own (rule-testing rule 1) instead of
+// being exercised only incidentally through the module's one transport
+// integration test.
+export function successResult(output: unknown, licenseWarning?: LicenseWarning, format?: ResponseFormatOptions): ToolCallResult {
+  const payload =
+    licenseWarning === undefined
+      ? output
+      : {
+          ...(output as Record<string, unknown>),
+          license_warning: { reason: licenseWarning.reason, disables_at: licenseWarning.disablesAt.toISOString() },
+        };
+  const text = renderContentText(payload, format);
+  return {
+    content: [{ type: "text", text }],
+    // docs/plans/plan-axi-mcp-adaptation.md Phase 3 Step 4 — `structuredContent`
+    // stays the parsed JS object UNCONDITIONALLY in BOTH formats. It is a
+    // separate MCP field for clients using schema-validated structured
+    // output, orthogonal to `content[0].text`'s serialization choice. DO NOT
+    // "fix" this into also being TOON-shaped later — that would be
+    // undoing a deliberate design decision, not fixing an oversight.
+    structuredContent: payload as Record<string, unknown>,
+  };
+}
+
+/**
+ * Every tool handler's ONE catch site (rule 7 — thin adapter, zero business
+ * logic): a thrown `McpToolError` becomes the structured `isError: true`
+ * result with its `error_code` (spec-mcp-server.md "Error semantics"). Any
+ * OTHER thrown error (`SearchUnavailable`/`IndexQueryUnavailable`/etc.) is
+ * NOT one of the three codes and is deliberately rethrown, left for the SDK's
+ * own default handler-exception behavior — never force-fit into a fourth
+ * structured code.
+ *
+ * `renderContentText` (via `successResult`, called inside the `.then()`
+ * below) already converts every TOON failure mode into an `McpToolError`
+ * before this `.catch()` ever sees it, so the existing `cause instanceof
+ * McpToolError` branch handles it correctly without a second catch site.
+ * The structured body itself is rendered via `renderErrorText` (code-review
+ * finding) so it matches the caller's requested `response_format` too — this
+ * one clause used to always `JSON.stringify` regardless of format, giving a
+ * TOON-opted-in caller an inconsistent encoding on the error path.
+ */
+export function toToolResult(
+  run: () => Promise<unknown>,
+  licenseWarning?: LicenseWarning,
+  format?: ResponseFormatOptions,
+): Promise<ToolCallResult> {
+  return Promise.resolve()
+    .then(() => {
+      // Kill-switch fast path (code-review finding) — checked BEFORE
+      // `run()` executes the real search/fetch/related query, so a disabled
+      // switch actually sheds that expensive work, not just the bad output.
+      // Wrapped in `.then()` (not called synchronously above) so a throw
+      // here reaches the SAME `.catch()` below as every other failure mode,
+      // rather than needing a second, duplicated conversion site.
+      if (format !== undefined && format.responseFormat === "toon") {
+        assertToonEncodingEnabled(format);
+      }
+      return run();
+    })
+    .then((output) => successResult(output, licenseWarning, format))
+    .catch((cause: unknown) => {
+      if (cause instanceof McpToolError) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text" as const,
+              text: renderErrorText({ error_code: cause.code, message: cause.message, ...cause.details }, format),
+            },
+          ],
+        };
+      }
+      throw cause;
+    });
+}
+
+// Pulled out of the `knowhow://graph/{ref}` handler below so this one real
+// branch (a URI template variable arrives as a string OR a string[] per the
+// SDK's typing) is unit-testable on its own, without standing up a real
+// `McpServer`/`ResourceTemplate` (rule-testing rule 1 — "no exceptions for
+// 'small' functions with a branch").
+export function firstUriVariable(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+// docs/plans/plan-axi-mcp-adaptation.md Phase 3 — every tool's `response_
+// format`/kill-switch/span-diagnostic wiring is identical, so it's built
+// once here rather than duplicated three times across the three
+// `registerTool` calls below. `ref` is "where available" (Phase 3 Step 3) —
+// `undefined` for `knowhow_search`, which has no single ref (many results
+// per call).
+function resolveResponseFormat(
+  responseFormat: ResponseFormat | undefined,
+  deps: McpServerDeps,
+  identity: ResolvedIdentityForQuery,
+  ref: string | undefined,
+): ResponseFormatOptions {
+  return {
+    responseFormat: responseFormat ?? "json",
+    toonEncodingEnabled: deps.toonEncodingEnabled,
+    tenantId: identity.tenantId,
+    ref,
+    onOutcome: deps.onResponseFormatOutcome,
+    encoder: deps.toonEncoder,
+  };
+}
+
+// docs/plans/plan-axi-mcp-adaptation.md Phase 4 (spec-axi.md R6.1-R6.2, AXI
+// Principle 10) — this text is what an MCP client surfaces verbatim to the
+// calling agent; no separate help call exists, so everything an agent needs
+// to use this tool well (the ref-prefix scheme, ≥2 worked example
+// invocations, and Phases 1-3's newer response fields) has to live here,
+// in-line, or it's undiscoverable. Field names below are re-checked against
+// this file's own `WireSearchOutput`/`WireSearchResultItem` (search-tool.ts)
+// and `ResponseFormat` (this file) as they're actually shipped, per the
+// plan's own instruction, not the plan's original proposed names.
+//
+// Hoisted to module scope (code-review finding) alongside `inputSchema`
+// below — `registerTools` runs fresh on every incoming HTTP request
+// (`mcp-http-server.ts` constructs a new `McpServer` per request), so this
+// static, request-independent string was previously rebuilt via runtime `+`
+// concatenation on every call for no reason; mirrors `wireQueryContextShape`/
+// `responseFormatShape`'s own module-scope hoisting above.
+const SEARCH_TOOL_DESCRIPTION =
+  "Retrieve-then-rerank search over the indexed knowledge base, with fact-context on every result. " +
+  "Ref prefixes disambiguate result and hint types: doc:<uuid> (a whole document), chunk:<uuid> (one " +
+  "chunk of a document), prop:<uuid> (one extracted proposition), entity:<uuid> (a graph entity — pass " +
+  "to knowhow_related, never knowhow_fetch). Response fields: has_more (boolean — more results exist " +
+  "beyond this page; pass next_cursor back as cursor to fetch it). Each result also carries " +
+  "content_truncated/content_full_length (whether/how long the untruncated content is — when true, call " +
+  "knowhow_fetch with that result's ref for the full text) and suggested_next (an array of action/ref/" +
+  "reason hints nudging you toward knowhow_fetch/knowhow_related as natural follow-ups; empty when " +
+  "neither applies). Pass full_context: true to always receive the complete fact_context " +
+  "object on every result instead of the server's default compact rendering. Pass response_format: " +
+  '"toon" to receive the entire response TOON-encoded instead of JSON (more token-efficient for large ' +
+  'result sets); omit it, or pass "json", for the default JSON encoding. Examples: ' +
+  '{"query": "how does tenant isolation work", "limit": 5} and {"query": "webhook retry backoff", ' +
+  '"query_context": {"scopes": ["connectors"]}, "full_context": true, "response_format": "toon"}.';
+
+const SEARCH_TOOL_INPUT_SCHEMA = {
+  query: z.string(),
+  query_context: wireQueryContextShape,
+  include_related: z.boolean().optional(),
+  limit: z.number().optional(),
+  cursor: z.string().optional(),
+  // docs/plans/plan-axi-mcp-adaptation.md Phase 2 (spec-axi.md R2.3).
+  full_context: z.boolean().optional(),
+  // docs/plans/plan-axi-mcp-adaptation.md Phase 3 (spec-axi.md R1.1).
+  // `z.enum` (not `z.unknown()`, unlike `query_context.components`'s
+  // deliberately loose typing) — DELIBERATE: unlike `components`,
+  // which needs `validateWireComponents`'s own richer domain
+  // validation/error message, `response_format` has an exhaustively
+  // enumerable, entirely static valid-value set, so zod's own
+  // schema rejection already fully closes the input domain. An
+  // invalid value (e.g. `"xml"`) is rejected by the SDK's own
+  // `safeParseAsync` BEFORE this tool's handler ever runs — the SAME
+  // path this file's own test suite already proves for
+  // `query_context.scopes`'s type mismatch ("Input validation
+  // error", NOT this module's `error_code: "INVALID_ARGUMENT"` JSON
+  // shape) — satisfying R1.3's "never a silent fallback to JSON"
+  // (the request is explicitly, visibly rejected) without needing a
+  // second app-layer validation branch for an input zod already
+  // fully validates.
+  response_format: responseFormatShape,
+};
+
+// docs/plans/plan-axi-mcp-adaptation.md Phase 4 (spec-axi.md R6.1) — same
+// "in-line, no separate help call" rationale as `SEARCH_TOOL_DESCRIPTION`
+// above; hoisted to module scope for the same reason.
+const FETCH_TOOL_DESCRIPTION =
+  "Fetches full detail for a doc:/chunk:/prop: ref (entity: refs are invalid here — use knowhow_related). " +
+  "Ref prefixes: doc:<uuid> for a whole document, chunk:<uuid> for one chunk of a document, prop:<uuid> " +
+  "for one extracted proposition — pass whichever prefixed ref a prior knowhow_search/knowhow_related " +
+  'result gave you. Pass response_format: "toon" to receive the response TOON-encoded instead of JSON; ' +
+  'omit it, or pass "json", for the default. Examples: ' +
+  '{"ref": "doc:3fa85f64-5717-4562-b3fc-2c963f66afa6"} and ' +
+  '{"ref": "chunk:9c858901-8a57-4791-81fe-4c455b099bc9", "response_format": "toon"}.';
+
+const FETCH_TOOL_INPUT_SCHEMA = {
+  ref: z.string(),
+  query_context: wireQueryContextShape,
+  // docs/plans/plan-axi-mcp-adaptation.md Phase 3 (spec-axi.md R1.1) — see
+  // knowhow_search's identical field above for the full rationale.
+  response_format: responseFormatShape,
+};
+
+// docs/plans/plan-axi-mcp-adaptation.md Phase 4 (spec-axi.md R6.1) — same
+// "in-line, no separate help call" rationale as `SEARCH_TOOL_DESCRIPTION`
+// above; hoisted to module scope for the same reason.
+const RELATED_TOOL_DESCRIPTION =
+  "Graph traversal from an entity_ref (entity:<uuid> or a bare name). Ref prefixes: entity:<uuid> " +
+  "identifies a graph entity directly; doc:/chunk:/prop: refs are invalid here — use knowhow_fetch for " +
+  "those instead. A bare (unprefixed) name is resolved by lookup and may return AMBIGUOUS_REFERENCE if " +
+  "it matches entities of more than one type — pass entity_type to disambiguate. Pass full_context: " +
+  "true to always receive the complete fact_context object on every related edge instead of the " +
+  'server\'s default compact rendering. Pass response_format: "toon" to receive the response ' +
+  'TOON-encoded instead of JSON; omit it, or pass "json", for the default. Examples: ' +
+  '{"entity_ref": "entity:3fa85f64-5717-4562-b3fc-2c963f66afa6", "depth": 2} and ' +
+  '{"entity_ref": "Acme Corp", "rel_filter": ["mentions"], "full_context": true}.';
+
+const RELATED_TOOL_INPUT_SCHEMA = {
+  entity_ref: z.string(),
+  entity_type: z.string().optional(),
+  depth: z.number().optional(),
+  rel_filter: z.array(z.string()).optional(),
+  query_context: wireQueryContextShape,
+  // docs/plans/plan-axi-mcp-adaptation.md Phase 2 (spec-axi.md R2.3).
+  full_context: z.boolean().optional(),
+  // docs/plans/plan-axi-mcp-adaptation.md Phase 3 (spec-axi.md R1.1) — see
+  // knowhow_search's identical field above for the full rationale.
+  response_format: responseFormatShape,
+};
+
+export function registerTools(
+  server: McpServer,
+  deps: McpServerDeps,
+  identity: ResolvedIdentityForQuery,
+  licenseWarning?: LicenseWarning,
+): void {
+  server.registerTool(
+    "knowhow_search",
+    {
+      title: "Search the knowledge base",
+      description: SEARCH_TOOL_DESCRIPTION,
+      inputSchema: SEARCH_TOOL_INPUT_SCHEMA,
+    },
+    async (args) =>
+      toToolResult(
+        () =>
+          handleSearchTool(
+            {
+              query: args.query,
+              query_context: args.query_context,
+              include_related: args.include_related,
+              limit: args.limit,
+              cursor: args.cursor,
+              full_context: args.full_context,
+            },
+            identity,
+            {
+              search: deps.search,
+              compactFactContextEnabled: deps.compactFactContextEnabled,
+              onFullContextRequested: deps.onFullContextRequested,
+            },
+          ),
+        licenseWarning,
+        resolveResponseFormat(args.response_format, deps, identity, undefined),
+      ),
+  );
+
+  server.registerTool(
+    "knowhow_fetch",
+    {
+      title: "Fetch a document, chunk, or proposition by ref",
+      description: FETCH_TOOL_DESCRIPTION,
+      inputSchema: FETCH_TOOL_INPUT_SCHEMA,
+    },
+    async (args) =>
+      toToolResult(
+        () => handleFetchTool({ ref: args.ref, query_context: args.query_context }, identity, { getRef: deps.getRef }),
+        licenseWarning,
+        resolveResponseFormat(args.response_format, deps, identity, args.ref),
+      ),
+  );
+
+  server.registerTool(
+    "knowhow_related",
+    {
+      title: "Find entities related to a given entity",
+      description: RELATED_TOOL_DESCRIPTION,
+      inputSchema: RELATED_TOOL_INPUT_SCHEMA,
+    },
+    async (args) =>
+      toToolResult(
+        () =>
+          handleRelatedTool(
+            {
+              entity_ref: args.entity_ref,
+              entity_type: args.entity_type,
+              depth: args.depth,
+              rel_filter: args.rel_filter,
+              query_context: args.query_context,
+              full_context: args.full_context,
+            },
+            identity,
+            {
+              getRelated: deps.getRelated,
+              compactFactContextEnabled: deps.compactFactContextEnabled,
+              onFullContextRequested: deps.onFullContextRequested,
+            },
+          ),
+        licenseWarning,
+        resolveResponseFormat(args.response_format, deps, identity, args.entity_ref),
+      ),
+  );
+
+  server.registerResource(
+    "graph",
+    new ResourceTemplate("knowhow://graph/{ref}", { list: undefined }),
+    { title: "Entity relationship graph", description: "Same shape as knowhow_related's output at depth 1." },
+    async (uri, variables) => {
+      const ref = firstUriVariable(variables.ref);
+      try {
+        const output = await handleGraphResource(ref ?? "", identity, {
+          getRelated: deps.getRelated,
+          compactFactContextEnabled: deps.compactFactContextEnabled,
+          onFullContextRequested: deps.onFullContextRequested,
+        });
+        return { contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(output) }] };
+      } catch (cause) {
+        // Mirrors `toToolResult`'s catch clause below: a thrown
+        // `McpToolError` is this module's own structured business-error
+        // signal and must not reach the client as an opaque
+        // `ErrorCode.InternalError` — anything else (e.g.
+        // `SearchUnavailable`/`IndexQueryUnavailable`) is genuine backend
+        // unavailability and is deliberately rethrown, left to the SDK's own
+        // default handler-exception behavior.
+        if (cause instanceof McpToolError) {
+          throw new McpError(ErrorCode.InvalidParams, cause.message, { error_code: cause.code, ...cause.details });
+        }
+        throw cause;
+      }
+    },
+  );
+
+  server.registerResource(
+    "documents",
+    "knowhow://documents",
+    { title: "Indexed documents", description: "Not implemented until Phase 6 (search/'s Inventory port)." },
+    async () => handleDocumentsResource(),
+  );
+
+  server.registerResource(
+    "stats",
+    "knowhow://stats",
+    { title: "Index stats", description: "Not implemented until Phase 6 (search/'s Inventory port)." },
+    async () => handleStatsResource(),
+  );
+}

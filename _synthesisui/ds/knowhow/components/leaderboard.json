@@ -1,0 +1,55 @@
+{
+  "description": "Leaderboard - ranks peers to motivate progress (use sparingly in B2B).",
+  "base": {
+    "display": "flex",
+    "flexDirection": "column",
+    "width": "100%",
+    "borderRadius": "{radius.lg}",
+    "border": "1px solid {color.semantic.border}",
+    "background": "{color.semantic.surface}",
+    "overflow": "hidden",
+    "fontFamily": "{typography.families.body}"
+  },
+  "variants": {},
+  "parts": {
+    "row": {
+      "base": {
+        "display": "flex",
+        "alignItems": "center",
+        "gap": "{spacing.sm}",
+        "padding": "{spacing.xs} {spacing.md}",
+        "borderBottom": "1px solid {color.semantic.border}"
+      },
+      "variants": {
+        "place": {
+          "leader": {
+            "background": "{color.semantic.raised}"
+          }
+        }
+      }
+    },
+    "rank": {
+      "base": {
+        "fontFamily": "{typography.families.display}",
+        "fontWeight": "{typography.weights.medium}",
+        "color": "{color.semantic.muted}",
+        "width": "1.5em"
+      }
+    },
+    "name": {
+      "base": {
+        "flex": "1",
+        "color": "{color.semantic.foreground}"
+      }
+    },
+    "score": {
+      "base": {
+        "fontFamily": "{typography.families.mono}",
+        "color": "{color.semantic.primary}"
+      }
+    }
+  },
+  "preview": {
+    "kind": "surface"
+  }
+}

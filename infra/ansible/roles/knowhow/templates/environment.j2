@@ -1,0 +1,19 @@
+# Managed by Ansible (infra/ansible/roles/knowhow) — do not edit by hand,
+# re-running the playbook will overwrite it.
+#
+# Deliberately holds ONLY the Doppler service token, not the actual
+# application secrets/config (POSTGRES_PASSWORD, LICENSING_*, etc.).
+# knowhow.service's ExecStart wraps every `docker compose` invocation in
+# `doppler run --token "$DOPPLER_TOKEN" -- ...`, which fetches the real
+# config fresh from Doppler on every service start — so rotating a value in
+# the Doppler dashboard takes effect on the next `systemctl restart
+# knowhow.service` (or reboot) without re-running this playbook. This file
+# is 0600 and owned by {{ knowhow_service_user }}, never root.
+DOPPLER_TOKEN={{ doppler_token }}
+{% if knowhow_image_source == 'ghcr_pull' %}
+# Read by docker-compose.yml's `image: ${KNOWHOW_SERVER_IMAGE:-...}`
+# substitution — makes `docker compose pull` (knowhow.service.j2's
+# ExecStart) resolve to this real GHCR tag instead of the local-only
+# fallback (docs/ops/hosting.md Decision 4).
+KNOWHOW_SERVER_IMAGE={{ knowhow_server_image }}
+{% endif %}

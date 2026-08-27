@@ -1,0 +1,51 @@
+@layer components {
+[data-ds="knowhow"] .ds-modal {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--ds-spacing-lg);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background-color: var(--ds-color-semantic-scrim);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-modal-panel {
+  position: relative;
+  width: 100%;
+  max-width: 32rem;
+  background-color: var(--ds-color-semantic-raised);
+  border: 1px solid var(--ds-color-semantic-border);
+  border-radius: var(--ds-radius-lg);
+  padding: var(--ds-spacing-lg);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-modal-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-spacing-3xs);
+  margin-bottom: var(--ds-spacing-md);
+  color: var(--ds-color-semantic-foreground);
+}
+
+[data-ds="knowhow"] .ds-modal-body {
+  color: var(--ds-color-semantic-muted);
+  font-size: var(--ds-typography-scale-sm-font-size);
+  line-height: var(--ds-typography-scale-sm-line-height);
+}
+
+[data-ds="knowhow"] .ds-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--ds-spacing-2xs);
+  margin-top: var(--ds-spacing-lg);
+  color: inherit;
+}
+}

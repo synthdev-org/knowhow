@@ -1,0 +1,41 @@
+{
+  "description": "Select trigger. Two ways to use it: drop ds-select straight on a native <select> (its default chrome is stripped via appearance:none - wrap it and overlay your own chevron), or use it on a custom trigger (button/div) and nest a ds-select-chevron indicator. Reveals a focus ring on interaction.",
+  "base": {
+    "display": "inline-flex",
+    "alignItems": "center",
+    "justifyContent": "space-between",
+    "gap": "{spacing.2xs}",
+    "padding": "{spacing.2xs} {spacing.xs}",
+    "borderRadius": "{radius.md}",
+    "border": "1px solid {color.semantic.border}",
+    "backgroundColor": "{color.semantic.surface}",
+    "color": "{color.semantic.foreground}",
+    "fontFamily": "{typography.families.body}",
+    "fontSize": "{typography.scale.sm.fontSize}",
+    "lineHeight": "{typography.scale.sm.lineHeight}",
+    "appearance": "none",
+    "cursor": "pointer",
+    "transition": "border-color {motion.durations.fast} {motion.easings.standard}"
+  },
+  "variants": {},
+  "states": {
+    "focus": {
+      "borderColor": "{color.semantic.primary}"
+    },
+    "disabled": {
+      "opacity": "0.5",
+      "cursor": "not-allowed"
+    }
+  },
+  "parts": {
+    "chevron": {
+      "base": {
+        "flexShrink": "0",
+        "color": "{color.semantic.muted}"
+      }
+    }
+  },
+  "preview": {
+    "kind": "field"
+  }
+}

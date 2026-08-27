@@ -1,0 +1,14 @@
+{
+  "packageManager": "pnpm",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "testRunner": "vitest",
+  "vitest": { "configFile": "vitest.mutation.config.ts" },
+  "mutate": ["packages/wiki/src/domain/ports.ts","packages/wiki/src/app/get-page.ts","packages/wiki/src/app/get-structure-tree.ts","packages/wiki/src/app/search.ts","packages/wiki/src/app/observe-structure.ts","packages/wiki/src/app/reconcile-structure.ts","packages/wiki/src/app/structure-tree.ts","packages/wiki/src/app/jaccard.ts","packages/wiki/src/app/page-ref.ts"],
+  "concurrency": 1,
+  "ignorePatterns": ["packages/tenancy/tenancy"],
+  "coverageAnalysis": "perTest",
+  "reporters": ["json", "clear-text"],
+  "jsonReporter": { "fileName": "reports/mutation/wiki-core/mutation.json" },
+  "tempDirName": ".stryker-tmp-wiki-core",
+  "thresholds": { "high": 85, "low": 60, "break": null }
+}

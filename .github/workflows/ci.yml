@@ -1,0 +1,149 @@
+name: CI
+
+# Phase 0 D9 (docs/plans/plan-phase-0.md §D9): ordered gates. Order is
+# fixed by plan-high-level.md/plan-phase-0.md and must not be reshuffled —
+# typecheck, unit, integration, boundary lint (+tripwire), apply migrations,
+# schema lint. Gate 5 (apply migrations) was added during Phase 1's
+# plan-compliance fix-up: it applies the composition root's real
+# `runMigrations` against the compose Postgres so Gate 6's schema-lint
+# inspects the real, fully-migrated schema instead of an empty database (each
+# integration suite creates and drops its own schema/tables in its own
+# beforeAll/afterAll, so without this step the database is empty again by the
+# time Gate 6 runs).
+# Gate 7 (self-hosted build-variant exclusion check) was added by
+# plan-deliver-licensing.md §2 Phase 0/§8.1/§9: runs the real self-hosted
+# bundling path (tools/build-bundle.mjs's module-graph + schema-string
+# checks) on every PR, so a regression that lets ManagedTenantSource/
+# PostgresTenantLicenseStore/the managed-mode read path back into a
+# self-hosted image fails CI immediately rather than being caught only by a
+# unit test of the check's own logic. Placed after Gate 1 (needs a clean
+# typecheck first) and doesn't touch Postgres, so it doesn't need to sit
+# inside the gates 3/5/6 block that shares the compose Postgres service.
+# All gates run as steps of one job (not separate jobs) because gates 5 and 6
+# reuse the same running `postgres` compose service gate 3 started —
+# splitting into parallel jobs would mean spinning it up twice or losing that
+# reuse.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+env:
+  # Ephemeral CI-only Postgres credentials — safe to keep in plain text
+  # since the container is throwaway and holds no real data (per task:
+  # "these can be plain non-secret fixed values"). Names must match what
+  # docker-compose.yml's `postgres` service and the D4/D7 scripts expect
+  # (POSTGRES_HOST/POSTGRES_PORT default to localhost/5432 in those scripts,
+  # set explicitly here anyway for clarity).
+  POSTGRES_HOST: localhost
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: knowhow_ci
+  POSTGRES_USER: knowhow_ci
+  POSTGRES_PASSWORD: knowhow_ci
+
+jobs:
+  # Independent of the `ci` job's fixed pnpm/postgres gate chain (that order
+  # is fixed by plan-phase-0.md §D9 and must not be reshuffled) — infra/
+  # carries no TypeScript and needs none of that chain's setup, so it runs
+  # as its own job rather than an inserted/renumbered gate. Mirrors `just
+  # infra-check` (docs/ops/hosting.md audit, 2026-08-07): syntax-check only,
+  # not a full --check dry run against a real host.
+  infra-ansible-check:
+    name: Infra (Ansible) syntax check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Ansible
+        run: pip install --quiet ansible-core
+
+      - name: Install Galaxy collections
+        run: ansible-galaxy collection install -r infra/ansible/requirements.yml
+
+      - name: Syntax check
+        run: ansible-playbook infra/ansible/playbook.yml -i infra/ansible/inventory.yml --syntax-check
+
+  ci:
+    name: CI
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          # Pinned to match package.json's "packageManager" field so CI
+          # never silently drifts to a newer pnpm.
+          version: 11.16.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20.18.1"
+          cache: "pnpm"
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      # --- Gate 1: Typecheck ---------------------------------------------
+      - name: "Gate 1: Typecheck"
+        run: pnpm run typecheck
+
+      # --- Gate 7: Self-hosted build-variant exclusion check ---------------
+      # Real esbuild run, not just the unit-tested helper functions — proves
+      # the actual bundling pipeline still excludes ManagedTenantSource,
+      # PostgresTenantLicenseStore, and the managed-mode
+      # `FROM licensing.tenant_state` read path from a self-hosted build.
+      # No Postgres needed, so it runs early, right after typecheck.
+      - name: "Gate 7: Self-hosted build-variant exclusion check"
+        run: node tools/build-bundle.mjs server self-hosted
+
+      # --- Gate 2: Unit tests ---------------------------------------------
+      # `--passWithNoTests` is required today: Phase 0 has zero new logic
+      # (rule-testing rule 1 only binds from Phase 1), so vitest's default
+      # "no test files found -> exit 1" would otherwise fail CI on an empty
+      # suite. This flag is what makes an empty suite green — it is not a
+      # "fail if no tests" flag, it is the opposite, and no extra
+      # fail-on-empty check is added on top of it.
+      - name: "Gate 2: Unit tests"
+        run: pnpm run test:unit --passWithNoTests
+
+      # --- Gate 3: Integration tests ---------------------------------------
+      - name: Start Postgres (docker compose)
+        run: docker compose up -d --wait postgres
+
+      - name: "Gate 3: Integration tests"
+        run: pnpm run test:integration
+
+      # --- Gate 4: Boundary lint -------------------------------------------
+      - name: "Gate 4a: Boundary lint (real graph)"
+        run: pnpm run lint:boundary
+
+      - name: "Gate 4b: Boundary lint tripwire (enforcement mechanism itself)"
+        run: pnpm run lint:boundary:tripwire
+
+      # --- Gate 5: Apply migrations (real schema for Gate 6) ----------------
+      # Reuses the same `postgres` service Gate 3 already brought up. Runs the
+      # composition root's real `runMigrations` (apps/server/src/bootstrap/
+      # migrate.ts) — the same function apps/server/src/main.ts calls — so the
+      # database carries the actual shipped Phase 1 schema (tenancy.tenant,
+      # llm_usage_log, llm_pricing, identity.api_key, identity.wiki_ingress)
+      # by the time Gate 6 inspects it, rather than whatever each integration
+      # suite left behind after its own afterAll teardown (empty, by design).
+      - name: "Gate 5: Apply migrations"
+        run: pnpm run migrate:apply
+
+      # --- Gate 6: Schema lint (RLS) ---------------------------------------
+      # Reuses the same `postgres` service Gate 3 already brought up — no
+      # second container, no second wait-for-healthy. Runs against the schema
+      # Gate 5 just applied, so a real regression (e.g. a future migration
+      # that forgets FORCE ROW LEVEL SECURITY) is actually catchable here.
+      - name: "Gate 6: Schema lint (RLS)"
+        run: pnpm run lint:schema
+
+      - name: Stop Postgres (docker compose)
+        if: always()
+        run: docker compose down

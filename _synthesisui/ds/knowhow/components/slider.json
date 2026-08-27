@@ -1,0 +1,22 @@
+{
+  "description": "Native range slider tinted to the system via accent-color. Put ds-slider on an <input type=\"range\">.",
+  "base": {
+    "width": "100%",
+    "accentColor": "{color.semantic.primary}",
+    "cursor": "pointer"
+  },
+  "variants": {},
+  "states": {
+    "focusVisible": {
+      "outline": "2px solid {color.semantic.primary}",
+      "outlineOffset": "2px"
+    },
+    "disabled": {
+      "opacity": "0.5",
+      "cursor": "not-allowed"
+    }
+  },
+  "preview": {
+    "kind": "control"
+  }
+}

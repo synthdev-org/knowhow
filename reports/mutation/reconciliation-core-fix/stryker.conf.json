@@ -1,0 +1,48 @@
+{
+  "packageManager": "pnpm",
+  "plugins": [
+    "@stryker-mutator/vitest-runner"
+  ],
+  "testRunner": "vitest",
+  "vitest": {
+    "configFile": "vitest.mutation.config.ts"
+  },
+  "mutate": [
+    "packages/reconciliation/src/domain/pre-filter.ts",
+    "packages/reconciliation/src/domain/judgment-validation.ts",
+    "packages/reconciliation/src/app/reconciliation-sweep.ts",
+    "packages/reconciliation/src/adapters/scheduler/reconciliation-scheduler.ts",
+    "packages/indexing/src/domain/conflict-scope-narrowing.ts",
+    "packages/indexing/src/adapters/postgres/pg-reconciliation-source.ts",
+    "packages/indexing/src/adapters/postgres/pg-conflict-admin.ts",
+    "packages/enrichment/src/adapters/llm/conflict-judge.ts",
+    "packages/accounts/src/app/list-conflicts.ts",
+    "packages/accounts/src/app/dismiss-conflict.ts",
+    "packages/accounts/src/app/revert-resolution.ts",
+    "packages/accounts/src/adapters/http/conflict-handlers.ts",
+    "apps/server/src/config/reconciliation.config.ts"
+  ],
+  "ignorePatterns": [
+    "packages/tenancy/tenancy",
+    ".stryker-tmp-*",
+    "reports/mutation/**",
+    "graphify-out/**",
+    "coverage/**"
+  ],
+  "concurrency": 1,
+  "coverageAnalysis": "perTest",
+  "reporters": [
+    "json",
+    "clear-text",
+    "progress"
+  ],
+  "jsonReporter": {
+    "fileName": "reports/mutation/reconciliation-core-fix/mutation.json"
+  },
+  "tempDirName": ".stryker-tmp-reconciliation-core-fix",
+  "thresholds": {
+    "high": 85,
+    "low": 60,
+    "break": null
+  }
+}

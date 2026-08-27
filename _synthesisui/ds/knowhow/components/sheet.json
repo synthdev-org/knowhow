@@ -1,0 +1,44 @@
+{
+  "description": "Off-canvas panel (drawer) for mobile nav and side detail. Compose ds-sheet (the fixed layer) with ds-sheet-overlay (the scrim) and ds-sheet-panel; the panel docks to the right by default - data-side=\"left\" docks it left.",
+  "base": {
+    "position": "fixed",
+    "inset": "0",
+    "display": "flex"
+  },
+  "variants": {},
+  "parts": {
+    "overlay": {
+      "base": {
+        "position": "fixed",
+        "inset": "0",
+        "backgroundColor": "{color.semantic.scrim}"
+      }
+    },
+    "panel": {
+      "base": {
+        "position": "relative",
+        "marginLeft": "auto",
+        "width": "20rem",
+        "maxWidth": "85vw",
+        "height": "100%",
+        "backgroundColor": "{color.semantic.raised}",
+        "borderLeft": "1px solid {color.semantic.border}",
+        "padding": "{spacing.lg}",
+        "overflowY": "auto"
+      },
+      "variants": {
+        "side": {
+          "left": {
+            "marginLeft": "0",
+            "marginRight": "auto",
+            "borderLeft": "none",
+            "borderRight": "1px solid {color.semantic.border}"
+          }
+        }
+      }
+    }
+  },
+  "preview": {
+    "kind": "surface"
+  }
+}

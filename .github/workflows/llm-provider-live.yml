@@ -1,0 +1,138 @@
+name: LLM provider — live swap proof (Bedrock / Vertex)
+
+# Plan-compliance fix-up (plan-phase-1.md "3. llm-provider/" — "Integration...
+# the swap proof"; Definition of done: "Provider swap proven config-only by
+# running the one contract suite against two providers"). The main CI job
+# (.github/workflows/ci.yml) only ever runs the shared `RawChatModel` contract
+# suite (packages/llm-provider/src/chat-model/raw-chat-model.integration.test.ts)
+# against lm-studio — the live-gated Bedrock/Vertex `describe.skipIf` blocks in
+# that same file need BEDROCK_LIVE_TEST=1 / VERTEX_LIVE_TEST=1 plus real
+# AWS/GCP credentials to ever execute, and until this workflow existed nothing
+# in the repo ever set those. This workflow is that nightly/pre-release job:
+# it runs the identical suite (no forked/duplicate assertions) against real
+# Bedrock and Vertex, so a green run here is the recorded evidence that
+# provider swap is genuinely config-only across all three adapters, not just
+# structurally set up to be checkable.
+#
+# Setup required before this produces a real green run (tracked as the
+# evidence Phase 1's Definition of done asks for — this workflow is a no-op
+# proof until these are configured):
+#   Bedrock job — repo secrets `AWS_ROLE_ARN` (an IAM role this workflow's
+#     OIDC token can assume, scoped to bedrock:InvokeModel on the target
+#     model only), `BEDROCK_REGION`, `BEDROCK_MODEL_ID`.
+#   Vertex job — repo secrets `GCP_WORKLOAD_IDENTITY_PROVIDER`,
+#     `GCP_SERVICE_ACCOUNT` (a service account this workflow's OIDC token can
+#     impersonate, scoped to Vertex AI user only), `VERTEX_PROJECT_ID`,
+#     `VERTEX_LOCATION`, `VERTEX_MODEL_ID`.
+# Neither job uses long-lived static cloud keys (OIDC federation only), per
+# spec-indexing.md "Provider adapters" — "standard AWS credential chain (no
+# long-lived keys in config)" / "ADC/workload identity" for Vertex.
+#
+# Each job fails loudly (rather than silently skipping) when its secrets are
+# unset, so an unconfigured job shows up red instead of quietly never proving
+# anything — that failure is itself the visible signal that live swap-proof
+# evidence for that provider is still outstanding.
+
+on:
+  workflow_dispatch: {}
+  schedule:
+    # Nightly, off peak — this never gates a PR (separate workflow from
+    # ci.yml's pull_request/push triggers).
+    - cron: "17 3 * * *"
+
+permissions:
+  contents: read
+  id-token: write # required for both clouds' OIDC federation — no static keys
+
+jobs:
+  bedrock-live:
+    name: Bedrock live contract suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.16.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20.18.1"
+          cache: "pnpm"
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Check required secrets are configured
+        run: |
+          if [ -z "${{ secrets.AWS_ROLE_ARN }}" ] || [ -z "${{ secrets.BEDROCK_REGION }}" ] || [ -z "${{ secrets.BEDROCK_MODEL_ID }}" ]; then
+            echo "::error::AWS_ROLE_ARN / BEDROCK_REGION / BEDROCK_MODEL_ID secrets are not all set." \
+                 "This job cannot produce live Bedrock swap-proof evidence until they are configured" \
+                 "(see this workflow file's header comment for what's required)."
+            exit 1
+          fi
+
+      - name: Configure AWS credentials (OIDC, no static keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ secrets.BEDROCK_REGION }}
+
+      - name: "Run the shared RawChatModel contract suite against Bedrock (live)"
+        env:
+          BEDROCK_LIVE_TEST: "1"
+          BEDROCK_REGION: ${{ secrets.BEDROCK_REGION }}
+          BEDROCK_MODEL_ID: ${{ secrets.BEDROCK_MODEL_ID }}
+        run: >
+          pnpm run test:integration --
+          packages/llm-provider/src/chat-model/raw-chat-model.integration.test.ts
+
+  vertex-live:
+    name: Vertex live contract suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.16.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20.18.1"
+          cache: "pnpm"
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      - name: Check required secrets are configured
+        run: |
+          if [ -z "${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}" ] || [ -z "${{ secrets.GCP_SERVICE_ACCOUNT }}" ] || [ -z "${{ secrets.VERTEX_PROJECT_ID }}" ] || [ -z "${{ secrets.VERTEX_LOCATION }}" ] || [ -z "${{ secrets.VERTEX_MODEL_ID }}" ]; then
+            echo "::error::GCP_WORKLOAD_IDENTITY_PROVIDER / GCP_SERVICE_ACCOUNT / VERTEX_PROJECT_ID /" \
+                 "VERTEX_LOCATION / VERTEX_MODEL_ID secrets are not all set. This job cannot produce" \
+                 "live Vertex swap-proof evidence until they are configured" \
+                 "(see this workflow file's header comment for what's required)."
+            exit 1
+          fi
+
+      - name: Configure GCP credentials (workload identity federation, no static keys)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: "Run the shared RawChatModel contract suite against Vertex (live)"
+        env:
+          VERTEX_LIVE_TEST: "1"
+          VERTEX_PROJECT_ID: ${{ secrets.VERTEX_PROJECT_ID }}
+          VERTEX_LOCATION: ${{ secrets.VERTEX_LOCATION }}
+          VERTEX_MODEL_ID: ${{ secrets.VERTEX_MODEL_ID }}
+        run: >
+          pnpm run test:integration --
+          packages/llm-provider/src/chat-model/raw-chat-model.integration.test.ts

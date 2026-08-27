@@ -1,0 +1,12 @@
+---
+# Only fires when tasks/main.yml's template/copy tasks for the unit file or
+# the EnvironmentFile actually change content (Ansible's template/copy
+# modules only report `changed` — and therefore only notify — on a real
+# diff) — never an unconditional restart on every playbook run.
+
+- name: Restart knowhow service
+  become: true
+  ansible.builtin.systemd:
+    name: knowhow.service
+    state: restarted
+    daemon_reload: true

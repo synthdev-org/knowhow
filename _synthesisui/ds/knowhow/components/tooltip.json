@@ -1,0 +1,17 @@
+{
+  "description": "Small label bubble - inverted surface for contrast against the canvas.",
+  "base": {
+    "display": "inline-block",
+    "maxWidth": "16rem",
+    "padding": "{spacing.3xs} {spacing.2xs}",
+    "borderRadius": "{radius.sm}",
+    "backgroundColor": "{color.semantic.foreground}",
+    "color": "{color.semantic.canvas}",
+    "fontSize": "{typography.scale.xs.fontSize}",
+    "lineHeight": "{typography.scale.xs.lineHeight}"
+  },
+  "variants": {},
+  "preview": {
+    "kind": "surface"
+  }
+}

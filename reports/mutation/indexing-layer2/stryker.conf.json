@@ -1,0 +1,14 @@
+{
+  "packageManager": "pnpm",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "testRunner": "vitest",
+  "vitest": { "configFile": "vitest.mutation.config.ts" },
+  "ignorePatterns": ["packages/tenancy/tenancy"],
+  "mutate": ["packages/indexing/src/domain/proposition-context.ts","packages/indexing/src/domain/supersession-resolution.ts","packages/indexing/src/adapters/postgres/supersession-write.ts","packages/enrichment/src/adapters/llm/layer2-propositions.ts"],
+  "concurrency": 1,
+  "coverageAnalysis": "perTest",
+  "reporters": ["json", "clear-text"],
+  "jsonReporter": { "fileName": "reports/mutation/indexing-layer2/mutation.json" },
+  "tempDirName": ".stryker-tmp-indexing-layer2",
+  "thresholds": { "high": 85, "low": 60, "break": null }
+}

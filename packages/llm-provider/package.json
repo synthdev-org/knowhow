@@ -1,0 +1,21 @@
+{
+  "name": "@knowhow/llm-provider",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@knowhow/llm-usage": "workspace:*",
+    "@opentelemetry/api": "^1.9.1",
+    "@aws-sdk/client-bedrock-runtime": "^3.700.0",
+    "@google-cloud/vertexai": "^1.9.3"
+  },
+  "devDependencies": {
+    "@opentelemetry/sdk-trace-base": "^2.10.0",
+    "@opentelemetry/sdk-metrics": "^2.10.0"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "packageManager": "pnpm",
+  "ignorePatterns": ["packages/tenancy/tenancy", ".stryker-tmp-*"],
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "testRunner": "vitest",
+  "vitest": { "configFile": "vitest.mutation.config.ts" },
+  "mutate": ["packages/connectors/confluence/src/domain/map-page.ts","packages/connectors/confluence/src/domain/normalize-html.ts","packages/connectors/confluence/src/adapters/confluence-connector.ts","packages/connectors/confluence/src/adapters/confluence-api-client.ts","packages/connectors/confluence/src/domain/classify-error.ts","packages/connectors/confluence/src/domain/cursor.ts"],
+  "concurrency": 1,
+  "coverageAnalysis": "perTest",
+  "reporters": ["json", "clear-text"],
+  "jsonReporter": { "fileName": "reports/mutation/connectors-confluence/mutation.json" },
+  "tempDirName": ".stryker-tmp-connectors-confluence",
+  "thresholds": { "high": 85, "low": 60, "break": null }
+}

@@ -1,0 +1,96 @@
+/* Tailwind v4 adapter for "KnowHow". Import after "tailwindcss"
+   and tokens.css; use inside [data-ds="knowhow"]. */
+@theme {
+  /* semantic colors → bg-*, text-*, border-*, ring-* */
+  --color-info: var(--ds-color-semantic-info);
+  --color-faint: var(--ds-color-semantic-faint);
+  --color-muted: var(--ds-color-semantic-muted);
+  --color-scrim: var(--ds-color-semantic-scrim);
+  --color-accent: var(--ds-color-semantic-accent);
+  --color-border: var(--ds-color-semantic-border);
+  --color-canvas: var(--ds-color-semantic-canvas);
+  --color-danger: var(--ds-color-semantic-danger);
+  --color-raised: var(--ds-color-semantic-raised);
+  --color-overlay: var(--ds-color-semantic-overlay);
+  --color-primary: var(--ds-color-semantic-primary);
+  --color-success: var(--ds-color-semantic-success);
+  --color-surface: var(--ds-color-semantic-surface);
+  --color-warning: var(--ds-color-semantic-warning);
+  --color-foreground: var(--ds-color-semantic-foreground);
+
+  /* data-viz series → bg-series-*, text-series-*, fill-series-* */
+  --color-series-1: var(--ds-color-series-1);
+  --color-series-2: var(--ds-color-series-2);
+  --color-series-3: var(--ds-color-series-3);
+  --color-series-4: var(--ds-color-series-4);
+  --color-series-5: var(--ds-color-series-5);
+
+  /* spacing → p-*, m-*, gap-*, w-*, … */
+  --spacing-lg: var(--ds-spacing-lg);
+  --spacing-md: var(--ds-spacing-md);
+  --spacing-sm: var(--ds-spacing-sm);
+  --spacing-xl: var(--ds-spacing-xl);
+  --spacing-xs: var(--ds-spacing-xs);
+  --spacing-2xl: var(--ds-spacing-2xl);
+  --spacing-2xs: var(--ds-spacing-2xs);
+  --spacing-3xl: var(--ds-spacing-3xl);
+  --spacing-3xs: var(--ds-spacing-3xs);
+
+  /* radius → rounded-* */
+  --radius-lg: var(--ds-radius-lg);
+  --radius-md: var(--ds-radius-md);
+  --radius-sm: var(--ds-radius-sm);
+  --radius-xl: var(--ds-radius-xl);
+  --radius-full: var(--ds-radius-full);
+
+  /* shadow → shadow-* */
+  --shadow-lg: var(--ds-shadow-lg);
+  --shadow-md: var(--ds-shadow-md);
+  --shadow-sm: var(--ds-shadow-sm);
+
+  /* font families → font-* */
+  --font-body: var(--ds-typography-families-body);
+  --font-mono: var(--ds-typography-families-mono);
+  --font-display: var(--ds-typography-families-display);
+
+  /* font weights → font-* */
+  --font-weight-medium: var(--ds-typography-weights-medium);
+  --font-weight-regular: var(--ds-typography-weights-regular);
+  --font-weight-semibold: var(--ds-typography-weights-semibold);
+
+  /* easings → ease-* */
+  --ease-standard: var(--ds-motion-easings-standard);
+
+  /* type scale → text-* (size + line-height) */
+  --text-lg: var(--ds-typography-scale-lg-font-size);
+  --text-lg--line-height: var(--ds-typography-scale-lg-line-height);
+  --text-sm: var(--ds-typography-scale-sm-font-size);
+  --text-sm--line-height: var(--ds-typography-scale-sm-line-height);
+  --text-sm--letter-spacing: var(--ds-typography-scale-sm-letter-spacing);
+  --text-xl: var(--ds-typography-scale-xl-font-size);
+  --text-xl--line-height: var(--ds-typography-scale-xl-line-height);
+  --text-xs: var(--ds-typography-scale-xs-font-size);
+  --text-xs--line-height: var(--ds-typography-scale-xs-line-height);
+  --text-xs--letter-spacing: var(--ds-typography-scale-xs-letter-spacing);
+  --text-2xl: var(--ds-typography-scale-2xl-font-size);
+  --text-2xl--line-height: var(--ds-typography-scale-2xl-line-height);
+  --text-2xl--letter-spacing: var(--ds-typography-scale-2xl-letter-spacing);
+  --text-base: var(--ds-typography-scale-base-font-size);
+  --text-base--line-height: var(--ds-typography-scale-base-line-height);
+  --text-display: var(--ds-typography-scale-display-font-size);
+  --text-display--line-height: var(--ds-typography-scale-display-line-height);
+  --text-display--letter-spacing: var(--ds-typography-scale-display-letter-spacing);
+
+  /* page widths → max-w-* (un-shadow t-shirt names; add app/prose) */
+  --max-width-lg: var(--container-lg);
+  --max-width-md: var(--container-md);
+  --max-width-sm: var(--container-sm);
+  --max-width-xl: var(--container-xl);
+  --max-width-xs: var(--container-xs);
+  --max-width-2xl: var(--container-2xl);
+  --max-width-2xs: var(--container-2xs);
+  --max-width-3xl: var(--container-3xl);
+  --max-width-3xs: var(--container-3xs);
+  --max-width-prose: 70ch;
+  --max-width-app: 110rem;
+}

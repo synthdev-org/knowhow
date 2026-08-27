@@ -1,0 +1,35 @@
+@layer components {
+[data-ds="knowhow"] .ds-sheet {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-sheet-overlay {
+  position: fixed;
+  inset: 0;
+  background-color: var(--ds-color-semantic-scrim);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-sheet-panel {
+  position: relative;
+  margin-left: auto;
+  width: 20rem;
+  max-width: 85vw;
+  height: 100%;
+  background-color: var(--ds-color-semantic-raised);
+  border-left: 1px solid var(--ds-color-semantic-border);
+  padding: var(--ds-spacing-lg);
+  overflow-y: auto;
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-sheet-panel[data-side="left"] {
+  margin-left: 0;
+  margin-right: auto;
+  border-left: none;
+  border-right: 1px solid var(--ds-color-semantic-border);
+}
+}

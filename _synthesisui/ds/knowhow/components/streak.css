@@ -1,0 +1,25 @@
+@layer components {
+[data-ds="knowhow"] .ds-streak {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-spacing-2xs);
+  padding: var(--ds-spacing-2xs) var(--ds-spacing-sm);
+  border-radius: var(--ds-radius-full);
+  background: var(--ds-color-semantic-surface);
+  color: var(--ds-color-semantic-foreground);
+  border: 1px solid var(--ds-color-semantic-border);
+  font-family: var(--ds-typography-families-body);
+}
+
+[data-ds="knowhow"] .ds-streak-count {
+  font-family: var(--ds-typography-families-display);
+  font-weight: var(--ds-typography-weights-medium);
+  color: var(--ds-color-semantic-primary);
+}
+
+[data-ds="knowhow"] .ds-streak-label {
+  font-size: var(--ds-typography-scale-xs-font-size);
+  line-height: var(--ds-typography-scale-xs-line-height);
+  color: var(--ds-color-semantic-muted);
+}
+}

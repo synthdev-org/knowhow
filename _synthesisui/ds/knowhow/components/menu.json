@@ -1,0 +1,50 @@
+{
+  "description": "Dropdown/popover surface. Compose ds-menu with ds-menu-item (tone=danger for destructive) and ds-menu-separator.",
+  "base": {
+    "display": "flex",
+    "flexDirection": "column",
+    "minWidth": "12rem",
+    "padding": "{spacing.3xs}",
+    "backgroundColor": "{color.semantic.raised}",
+    "border": "1px solid {color.semantic.border}",
+    "borderRadius": "{radius.md}"
+  },
+  "variants": {},
+  "parts": {
+    "item": {
+      "base": {
+        "display": "flex",
+        "alignItems": "center",
+        "gap": "{spacing.2xs}",
+        "padding": "{spacing.2xs} {spacing.xs}",
+        "borderRadius": "{radius.sm}",
+        "color": "{color.semantic.foreground}",
+        "fontSize": "{typography.scale.sm.fontSize}",
+        "lineHeight": "{typography.scale.sm.lineHeight}",
+        "cursor": "pointer"
+      },
+      "variants": {
+        "tone": {
+          "danger": {
+            "color": "{color.semantic.danger}"
+          }
+        }
+      },
+      "states": {
+        "hover": {
+          "backgroundColor": "{color.semantic.overlay}"
+        }
+      }
+    },
+    "separator": {
+      "base": {
+        "height": "1px",
+        "margin": "{spacing.3xs} 0",
+        "backgroundColor": "{color.semantic.border}"
+      }
+    }
+  },
+  "preview": {
+    "kind": "surface"
+  }
+}

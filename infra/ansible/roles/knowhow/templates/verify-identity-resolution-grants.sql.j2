@@ -1,0 +1,19 @@
+-- Managed by Ansible (infra/ansible/roles/knowhow) — do not edit by hand.
+--
+-- Post-deploy check for grant-identity-resolution.sql.j2
+-- (docs/plans/plan-oidc-machine-credentials.md Phase 1 "Acceptance" —
+-- "verified by a post-deploy check ... asserting identity_resolution has
+-- EXECUTE but not direct SELECT on all three tables"). Prints exactly `t`
+-- (true) on success; the calling task asserts on that literal output.
+--
+-- Driven from the SAME group_vars/all.yml `knowhow_identity_resolutions`
+-- list grant-identity-resolution.sql.j2 loops over (code-review finding —
+-- see that file's own header comment) — a 4th identity credential table
+-- only ever needs one new list entry to be both granted AND verified.
+
+SELECT
+{% for r in knowhow_identity_resolutions %}
+{{ "  " if loop.first else "  AND " }}has_function_privilege('identity_resolution', 'identity.{{ r.function }}({{ r.args | lower | replace(", ", ",") }})', 'EXECUTE')
+  AND NOT has_table_privilege('identity_resolution', 'identity.{{ r.table }}', 'SELECT')
+{% endfor %}
+AS grants_ok;

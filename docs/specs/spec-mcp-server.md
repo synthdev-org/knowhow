@@ -1,0 +1,611 @@
+# MCP Server Surface — Spec
+
+**Status: decided.** The MCP-facing tool/resource contract below is fixed, and every open
+decision it once carried is now resolved: `search/app`'s three use-case signatures and internal
+shape are fixed by `spec-search.md` (a two-stage retrieve-then-re-rank pipeline over a narrow
+`IndexQuery` read port), the cursor encoding is likewise fixed there, and the caller
+authentication/identity system that populates `access_level`/`tenant_id` is fixed by
+`spec-identity.md` (the `identity/` module's `IdentityResolver`, resolved at this transport's
+request edge). `mcp-server/` itself is defined in `spec-modules.md` as a thin adapter with no
+business logic ("a tool handler maps MCP call → search use case → MCP response, nothing else") —
+every decision below keeps that boundary airtight. What remains is implementation against those
+fixed contracts, not design forks.
+
+**Amended 2026-08-09** (Decisions D1/D2/D3, `docs/plans/plan-context-intelligence.md`): "Shared
+shapes" gains wire `query_context.components?` (reject-on-invalid, Assumption A3) and
+`fact_context.components?`/`recurrence?` on every result; `include_expired`'s omitted-vs-explicit
+distinction now threads into the internal `QueryContext` (Assumption A8.2) rather than being
+defaulted away at the wire boundary; each tool's description notes where the new fields surface.
+
+**Amended 2026-08-17** (`docs/plans/plan-axi-mcp-adaptation.md`'s four phases, implementing
+`spec-axi.md` Requirements 1–6): every tool gains an additive, optional `response_format` input
+(`"json"` default | `"toon"`, an alternate TOON wire encoding — see "Shared shapes" below);
+`knowhow_search`/`knowhow_related` gain an additive, optional `full_context` input escaping a new
+compact-by-default `fact_context` rendering, kill-switched by `MCP_COMPACT_FACT_CONTEXT_ENABLED`
+(default **off**, per `spec-fact-context.md`'s matching amendment); `knowhow_search`'s output gains
+a top-level `has_more`, and each of its results gains `content_truncated`, `content_full_length`,
+and `suggested_next`. Every one of these is additive — omitted/default input still produces
+byte-identical pre-amendment JSON output (`spec-axi.md` Goal G3) — except the compact `fact_context`
+default itself, which is the one behavior change in this amendment and ships behind its own kill
+switch for exactly that reason. Requirement 6 also raises a normative bar on tool `description`
+text (see "Tools" below). Field names below are re-checked against what actually shipped
+(`packages/mcp-server/src/app/search-tool.ts`, `related-tool.ts`,
+`adapters/http/tool-registrations.ts`), not `spec-axi.md`'s originally proposed names verbatim —
+they matched, but this amendment records the shipped contract, not the PRD's draft of it.
+
+## Problem
+
+The system needs an agent-facing query surface over the knowledge base `indexing/` builds.
+`spec-modules.md` bounds `mcp-server/` to depend on nothing but `search/app`; this spec decides
+the concrete tool/resource surface, request/response shapes, identifier scheme, error semantics,
+and access-control boundary that adapter exposes.
+
+Prior art: `justos`'s `packages/mcp-server` (9 tools, HTTP transport via
+`StreamableHTTPServerTransport`). Reviewing it surfaced problems this spec avoids repeating:
+overlapping retrieval tools (`search`/`related`/`ask`/`document_fetch`/`get` all answered some
+version of "find relevant content"), and an inconsistent split-vs-consolidate call (`ast_query`
+folded five modes into one tool; `graph_traverse`, walking the same underlying graph, was a
+separate tool). An earlier draft of this spec dropped what didn't fit knowhow's boundaries or
+schema (an ingest tool, a code-callgraph tool — see **Non-goals**) but left four of its own
+decisions open; those are resolved below.
+
+## Design principles
+
+1. **Thin adapter only.** Every tool handler maps 1:1 onto one of the three `search/app` use
+   cases fixed in this spec. No tool reaches into `indexing/`, `connectors/`, `embedding/`, or
+   `enrichment/` directly (architecture rule 7; `spec-modules.md` dependency graph).
+2. **One tool per caller intent, not per data shape or per backing port.** Where two operations
+   answer the same question an agent would ask, they are one tool with a parameter, not two tools
+   (architecture rule 14 — the boundary is airtight, not the internal shape behind it).
+3. **Every result carries fact-context.** Per `spec-fact-context.md`'s retrieval requirements,
+   "context fields always returned with results" — no tool returns bare content.
+4. **`access_level` and `tenant_id` are never caller-supplied.** Both are resolved server-side
+   from the authenticated request and injected into every `query_context`, never read from
+   tool-call arguments — a tool argument claiming a higher `access_level` or a different
+   `tenant_id` must be ignored, not honored. `tenant_id` resolution follows `spec-tenancy.md`
+   decision 4, the same non-negotiable rule this principle already applied to `access_level`.
+   This is the one place this spec treats a security boundary as non-negotiable rather than
+   deferrable.
+5. **Query-context is one shared shape**, reused verbatim across every read tool:
+   `{ tenant_id (server-injected), scopes?, as_of? (default now), access_level (server-injected),
+   environment?, region?, components? (added 2026-08-09, Decision D2), include_superseded?
+   (default false), include_expired? (default false) }`
+   (`spec-fact-context.md`, "Retrieval requirements"; `tenant_id` per `spec-tenancy.md`).
+
+## Identifier scheme
+
+Every reference crossing the MCP boundary is a prefixed opaque string, not a bare UUID:
+
+- `doc:<uuid>` — a row in `documents`
+- `chunk:<uuid>` — a row in `chunks`
+- `prop:<uuid>` — a row in `propositions`
+- `entity:<uuid>` — a row in `entities`
+
+`summary:<uuid>`/`community:<uuid>` (the other two `embeddings.source_type` values) are
+deliberately **not** part of this scheme in v1: they may appear inside citation/related context
+but are never returned as a top-level `knowhow_search` result `ref`, and there is no `GetRef`
+support for fetching one directly — a RAPTOR/community summary is an aggregate over many facts,
+not a single citable source, and `spec-indexing.md`'s Layers 3/4 haven't shipped yet. Revisit
+once those layers exist and a concrete need to fetch one directly shows up.
+
+**`entity:<uuid>` is resolved only through `knowhow_related`/`GetRelated`, never through
+`knowhow_fetch`/`GetRef`.** `GetRef`'s return type (`DocumentDetail | ChunkDetail |
+PropositionDetail | NotFound`) has no `EntityDetail` case, and `knowhow_fetch`'s `ref` input is
+documented as `doc:`/`chunk:`/`prop:` only — an entity has no standalone "detail" view in v1
+beyond the `{ref, name, type}` shape `GetRelated` already returns for it. Passing an `entity:<uuid>`
+to `knowhow_fetch` is an `INVALID_ARGUMENT`, not a silent no-op.
+
+`knowhow_fetch` infers which of `doc:`/`chunk:`/`prop:` a ref is from its prefix, and
+`knowhow_related` similarly infers an `entity:` ref, removing the need for a separate
+`id_type`/`entity_type` parameter in the common case for either tool.
+`knowhow_related` additionally accepts a bare name (no prefix) for `entity_ref`, resolved via the
+`entities` table's `(tenant_id, type, name)` uniqueness (`spec-tenancy.md`) — scoped to the
+caller's server-injected `tenant_id`, never a cross-tenant lookup; if the name is ambiguous
+across `entities.type` values within that tenant, the tool returns an `AMBIGUOUS_REFERENCE` error
+listing candidates (see **Error semantics**) rather than guessing.
+
+## Required `search/app` use cases
+
+`mcp-server` requires exactly three use cases from `search/app`. Their internal implementation
+(one generic method vs. several, how `VectorStore`/`GraphStore`/`indexing`'s read port are
+composed underneath) is `search/`'s to decide — this is the external contract it must satisfy:
+
+```
+Search(query: string, queryContext: QueryContext, opts: {includeRelated?, limit?, cursor?})
+  -> { results: ScoredResult[], nextCursor?: string }
+
+GetRef(ref: string, queryContext: QueryContext)
+  -> DocumentDetail | ChunkDetail | PropositionDetail | NotFound
+
+GetRelated(entityRef: string, entityType: string | undefined, depth: number,
+           relFilter: string[] | undefined, queryContext: QueryContext)
+  -> RelatedResult | AmbiguousReference | NotFound
+```
+
+`GetRelated` first resolves `entityRef`/`entityType` to a single `entities.id` — an
+`entity:<uuid>` ref resolves directly; a bare name resolves via `entities`' `(tenant_id, type,
+name)` uniqueness, disambiguated by `entityType` if given, or rejected as
+`AMBIGUOUS_REFERENCE` if not (see "Identifier scheme" above). Only that resolved id crosses into
+`indexing/` — never the bare name, since name alone can't distinguish two different-typed
+entities that share it. `GetRelated` then internally dispatches — via indexing's read port,
+never a direct call to `GraphStore` (which is `indexing/`'s own port, per `spec-modules.md`'s
+"Data ownership") — to a plain `entities`/`links` lookup filtered by `rel_filter` at `depth: 1`,
+and to a graph traversal (`GraphStore.traverse(entityID, depth, relFilter)` inside `indexing/`)
+for `depth > 1`, which applies the same `rel_filter` against the AGE graph's edges; both paths
+return the same shape, so the caller-visible tool never differs by depth.
+
+## Tools
+
+**Description-text requirement (added 2026-08-17, Requirement 6, `spec-axi.md` R6.1–R6.2).** Each
+tool's JSON-schema `description` field — the text an MCP client surfaces verbatim to the calling
+agent, with no separate help call — carries at least 2 concrete example invocations and the
+ref-prefix disambiguation rule (`doc:`/`chunk:`/`prop:`/`entity:`) inline; `knowhow_search`'s
+description additionally documents `response_format`, `full_context`, `has_more`,
+`content_truncated`/`content_full_length`, and `suggested_next` (R6.2), so an agent encountering
+these amendment-added fields for the first time doesn't need a failed call to learn their meaning.
+The live text lives in `tool-registrations.ts`'s `registerTool` calls, not reproduced verbatim
+here to avoid the two copies drifting — this spec fixes the *requirement* on the text, not its
+exact wording.
+
+### `knowhow_search`
+
+```json
+{
+  "input": {
+    "type": "object",
+    "properties": {
+      "query": { "type": "string" },
+      "query_context": { "$ref": "#/QueryContext" },
+      "include_related": { "type": "boolean", "default": false },
+      "limit": { "type": "integer", "default": 10, "maximum": 50 },
+      "cursor": { "type": "string", "description": "opaque, from a previous response's next_cursor" },
+      "full_context": { "type": "boolean", "default": false, "description": "added 2026-08-17 — see Shared shapes" },
+      "response_format": { "type": "string", "enum": ["json", "toon"], "default": "json", "description": "added 2026-08-17 — see Shared shapes" }
+    },
+    "required": ["query"]
+  },
+  "output": {
+    "results": [{
+      "ref": "chunk:<uuid> | prop:<uuid>",
+      "content": "string",
+      "score": 0.0,
+      "fact_context": "$ref:#/FactContext | $ref:#/CompactFactContext",
+      "conflict_flag": "$ref:#/ConflictFlag | null",
+      "related_entities": [{ "ref": "entity:<uuid>", "name": "string", "type": "string", "rel": "string" }],
+      "content_truncated": "boolean, added 2026-08-17 — see Shared shapes",
+      "content_full_length": "integer, added 2026-08-17 — see Shared shapes",
+      "suggested_next": "$ref:#/SuggestedNextHint[], added 2026-08-17 — see Shared shapes"
+    }],
+    "next_cursor": "string | null",
+    "has_more": "boolean, added 2026-08-17 — see Shared shapes"
+  }
+}
+```
+Maps to `search/app.Search`. `include_related: true` expands top hits via the entity graph in the
+same call — this is what replaces justos's separate `knowledge_ask` tool. `conflict_flag` —
+`{ conflicts_with: { ref: "chunk:<uuid> | prop:<uuid>" }, detected_at: "string" } | null` —
+is `search/app`'s `ScoredResult.conflictFlag` passed through verbatim (`spec-reconciliation.md`
+decision 6); `null` the common case, never a ranking input. `fact_context` now also carries
+`components`/`recurrence` (added 2026-08-09, Decisions D1/D2) so a calling agent can see, per
+result, which components it's tagged with and whether it's on a recurring seasonal window — the
+same "context fields always returned with results" rule (design principle 3) that already covers
+every other axis. `query_context.components?` lets the caller weight results toward specific
+components without passing `include_expired`/`environment` gymnastics to approximate it; once
+query-context inference ships (D3), an agent that passes neither `components` nor an explicit
+`include_expired` gets both inferred from `query` for free. **Added 2026-08-17:** `fact_context`'s
+shape is now conditional on `MCP_COMPACT_FACT_CONTEXT_ENABLED`/`full_context` (see "Shared
+shapes"'s `full_context` entry); `has_more`, and each result's `content_truncated`/
+`content_full_length`/`suggested_next`, are documented in the same section rather than repeated
+per tool — every tool below reuses that one definition.
+
+### `knowhow_fetch`
+
+```json
+{
+  "input": {
+    "type": "object",
+    "properties": {
+      "ref": { "type": "string", "description": "doc:<uuid>, chunk:<uuid>, or prop:<uuid>" },
+      "query_context": { "$ref": "#/QueryContext" },
+      "response_format": { "type": "string", "enum": ["json", "toon"], "default": "json", "description": "added 2026-08-17 — see Shared shapes" }
+    },
+    "required": ["ref"]
+  },
+  "output": "DocumentDetail | ChunkDetail | PropositionDetail"
+}
+```
+Maps to `search/app.GetRef`. A `ref` that doesn't exist and a `ref` that exists but fails the
+`query_context` hard filters (sensitivity, temporal window, supersession) return the **same**
+`NOT_FOUND` error — indistinguishable, so a `confidential`-tier document's existence isn't leaked
+to a caller who can't see it (added 2026-08-09: an out-of-season recurring fact, Decision D1,
+is excluded by that same temporal hard filter and gets the same `NOT_FOUND`, never a distinct
+error). Each of `DocumentDetail`/`ChunkDetail`/`PropositionDetail` carries
+the same `conflict_flag` field as `knowhow_search` above (`spec-search.md`'s DTOs,
+`spec-reconciliation.md` decision 6), passed through unchanged — no remapping in this tool's
+handler; each also carries `fact_context` (unchanged shape reference, now including
+`components`/`recurrence` per the Shared shapes amendment above). **Added 2026-08-17:** unlike
+`knowhow_search`/`knowhow_related`, `knowhow_fetch` gains no `full_context` input and its
+`fact_context` is never compacted — `MCP_COMPACT_FACT_CONTEXT_ENABLED` has zero effect on this
+tool in either state (`spec-axi.md` R2.2: "the existing search/fetch preview/detail split is
+preserved"), the documented full-detail retrieval path a truncated/compact search result points
+back to. It does gain `response_format` like every other tool (above).
+
+### `knowhow_related`
+
+Replaces both the earlier draft's `knowhow_related` and `knowhow_graph_traverse` — see Decision
+log, item 2.
+
+```json
+{
+  "input": {
+    "type": "object",
+    "properties": {
+      "entity_ref": { "type": "string", "description": "entity:<uuid>, or a bare name" },
+      "entity_type": { "type": "string", "description": "disambiguates a bare-name lookup" },
+      "depth": { "type": "integer", "default": 1, "minimum": 1, "maximum": 5 },
+      "rel_filter": { "type": "array", "items": { "type": "string" } },
+      "query_context": { "$ref": "#/QueryContext" },
+      "full_context": { "type": "boolean", "default": false, "description": "added 2026-08-17 — see Shared shapes" },
+      "response_format": { "type": "string", "enum": ["json", "toon"], "default": "json", "description": "added 2026-08-17 — see Shared shapes" }
+    },
+    "required": ["entity_ref"]
+  },
+  "output": {
+    "entity": { "ref": "entity:<uuid>", "name": "string", "type": "string" },
+    "related": [{
+      "entity": { "ref": "entity:<uuid>", "name": "string", "type": "string" },
+      "rel": "string",
+      "weight": 0.0,
+      "path_depth": 1,
+      "fact_context": "$ref:#/FactContext | $ref:#/CompactFactContext | null"
+    }]
+  }
+}
+```
+Maps to `search/app.GetRelated`. `fact_context` is present on a `related` entry when it came from
+a `links` row (which carries fact-context per `spec-fact-context.md`) and `null` when the entity
+itself has no fact-context of its own (`entities` rows don't carry it). When present, it carries
+`components`/`recurrence` the same as every other `fact_context` in this document (added
+2026-08-09, Decisions D1/D2) — a relationship claim can be seasonal or component-tagged exactly
+like a proposition can. **Added 2026-08-17:** a present `fact_context` is subject to the same
+`MCP_COMPACT_FACT_CONTEXT_ENABLED`/`full_context` compaction as `knowhow_search`'s (see "Shared
+shapes"), still `null` when absent regardless of compaction state; `knowhow_related` gains
+`response_format` like every tool but no `has_more`/`content_truncated`/`content_full_length`/
+`suggested_next` — those are `knowhow_search`-only (its edges have no `content` field to truncate,
+and no continuation-page concept: `depth`/`rel_filter` bound the whole traversal in one call).
+
+## Shared shapes
+
+```json
+"QueryContext": {
+  "tenant_id": "string (server-injected, ignored if caller-supplied)",
+  "scopes": ["string"],
+  "as_of": "date-time (default: now)",
+  "access_level": "public | internal | restricted | confidential (server-injected, ignored if caller-supplied)",
+  "environment": "string | null",
+  "region": "string | null",
+  "components": ["string"],
+  "include_superseded": "boolean (default false)",
+  "include_expired": "boolean (default false)"
+},
+"FactContext": {
+  "scopes": ["string"],
+  "asserted_at": "date-time",
+  "effective_from": "date-time | null",
+  "effective_until": "date-time | null",
+  "recurrence": "annual | null",
+  "epistemic_status": "stated | decided | proposed | opinion | question",
+  "trust_tier": "1 | 2 | 3",
+  "sensitivity": "public | internal | restricted | confidential",
+  "environment": "string | null",
+  "region": "string | null",
+  "components": ["string"]
+},
+"CompactFactContext": {
+  "trust_tier": "1 | 2 | 3",
+  "sensitivity": "public | internal | restricted | confidential",
+  "epistemic_status": "stated | decided | proposed | opinion | question",
+  "scopes": ["string"]
+},
+"SuggestedNextHint": {
+  "action": "fetch | related",
+  "ref": "string, the wire-prefixed ref this hint is about",
+  "reason": "string, human-readable, never machine-parsed"
+}
+```
+
+**`response_format?` (added 2026-08-17, Requirement 1, `docs/plans/plan-axi-mcp-adaptation.md`
+Phase 3) — `"json"` (default) | `"toon"`, accepted by all three tools.** Omitting it (or passing
+`"json"`) is byte-for-byte identical to every pre-amendment response — every other field in this
+section is additive independently of `response_format`'s value; format choice re-encodes the same
+logical fields, it never adds, removes, or renames one. `"toon"` serializes the tool's MCP
+`content[0].text` block using [TOON](https://github.com/toon-format/toon) instead of JSON — a
+more token-dense text encoding of the identical structured payload — while `structuredContent`
+(the MCP SDK's separate schema-validated-output field) stays the parsed JS object unconditionally
+in both formats. An unrecognized value (anything other than `"json"`/`"toon"`) is rejected by the
+tool's own JSON-schema `enum` before the handler ever runs (`INVALID_ARGUMENT`-shaped as an SDK
+input-validation error, not this module's own structured error, since zod's `enum` fully closes
+the input domain) — never a silent fallback to JSON (R1.3).
+- **`TOON_ENCODING_ENABLED` (server-side kill switch, default **on**).** Unlike
+  `MCP_COMPACT_FACT_CONTEXT_ENABLED` below, TOON encoding is already caller-opt-in via
+  `response_format` — this flag is not an adoption gate but a fast, code-revert-free emergency OFF
+  switch for the pinned `@toon-format/toon` dependency (a *compromised* package, not merely a
+  *buggy* one). When false, every `response_format: "toon"` request returns `INVALID_ARGUMENT`
+  ("TOON encoding is disabled") *without the TOON library ever being invoked* — the operational
+  answer to a supply-chain compromise, not a code fix.
+- **`TOON_MAX_INPUT_CHARS` (hard input-size cap, 200,000 characters, checked before every encode
+  call).** Bounds the worst-case cost of a synchronous, single-threaded encode (`encodeToon` is
+  not `async`-preemptible mid-call) independently of the TOON library's own vetted behavior — an
+  oversized payload (chiefly an untruncated `knowhow_fetch` detail view, the one caller whose
+  content isn't already Phase-1-truncated) is rejected as `INVALID_ARGUMENT` before the library is
+  ever reached, the same "reject before invoking" posture as the kill switch above. Any other
+  throw from the TOON library itself is likewise converted to `INVALID_ARGUMENT`, never a partial
+  or corrupt payload (`spec-axi.md`'s Reliability NFR).
+
+**`full_context?` (added 2026-08-17, Requirement 2, `spec-axi.md` R2.1–R2.4) — `knowhow_search`
+and `knowhow_related` only, default `false`.** Governs which `FactContext` shape a result's
+`fact_context` renders as:
+- **`MCP_COMPACT_FACT_CONTEXT_ENABLED` off (server default)** — every result's `fact_context` is
+  the full ~11-field `FactContext` shape, exactly as before this amendment, regardless of
+  `full_context`'s value. Zero behavior change for every existing caller until an operator opts
+  the deployment in.
+- **`MCP_COMPACT_FACT_CONTEXT_ENABLED` on** — a result's `fact_context` is the narrower
+  `CompactFactContext` (4 fields: `trust_tier`, `sensitivity`, `epistemic_status`, `scopes` — "the
+  subset an agent needs to decide whether to trust/use a result inline," R2.1) *unless* the caller
+  passes `full_context: true` on that request, which always restores the full shape — an explicit
+  per-request escape hatch that wins regardless of the deployment-wide flag.
+- `knowhow_fetch`'s `DocumentDetail`/`ChunkDetail`/`PropositionDetail` views are never affected by
+  either the flag or `full_context` — they have no `full_context` input at all and always return
+  the full `FactContext` (R2.2), the documented full-context retrieval path this amendment's
+  compaction points back to (see `spec-fact-context.md`'s matching "Retrieval requirements"
+  amendment: full context stays always *reachable*, only its default-returned shape narrows).
+- `full_context: true` never bypasses the sensitivity/tenant/temporal hard filters `indexing/`'s
+  read port already enforces — it only changes which already-computed, already-visible fields are
+  echoed back for a result the caller could already see (`spec-axi.md`'s Security NFR).
+
+**`has_more` (added 2026-08-17, Requirement 4, `spec-axi.md` R4.1–R4.3) — `knowhow_search` output
+only, a top-level sibling of `results`/`next_cursor`, always present.** `true` iff the overfetched
+candidate set (`spec-search.md`'s `IndexQuery.searchCandidates`, already overfetched past `limit`
+so ranking has reorder room) has more entries than the requested `limit` after ranking — the exact
+same comparison `search/app.Search` already computes to decide whether to mint `next_cursor` at
+all (see `spec-search.md`'s "Use-case contracts" amendment), not a second query or a new
+`indexing/` capability. `next_cursor` remains the sole pagination-continuation mechanism —
+`has_more` is a free, additive signal so an agent never has to spend a round trip just to learn
+whether one exists, never a second pagination path (R4.2). No exact match-count total is
+introduced (R4.3, `spec-axi.md` Non-goals) — `IndexQuery.searchCandidates` has no cheap `COUNT(*)`
+available over its vector-similarity candidate set.
+
+**`content_truncated` / `content_full_length` (added 2026-08-17, Requirement 3, `spec-axi.md`
+R3.1–R3.4) — `knowhow_search` per-result fields only, always present regardless of whether
+truncation occurred.** `content` is truncated to a 500-Unicode-code-point preview
+(`DEFAULT_CONTENT_PREVIEW_CHARS`, `packages/mcp-server/src/domain/content-preview.ts`) below which
+content is never truncated; `content_truncated: true` iff that truncation happened, and
+`content_full_length` is always the untruncated source's length in Unicode code points (not
+UTF-16 code units), whether or not truncation occurred. Truncation slices via `[...content]`
+(code-point iteration), never raw `.slice()` indexing, so it never splits a surrogate pair —
+R3.4's "never split inside a multi-byte character" guarantee holds by construction, not as a
+bolted-on special case. `ref` plus `knowhow_fetch` is the documented full-content retrieval path
+for a truncated result (R3.3) — no new "get full content" tool.
+
+**`suggested_next` (added 2026-08-17, Requirement 5, `spec-axi.md` R5.1–R5.4) —
+`knowhow_search`-only per-result field, an array of `SuggestedNextHint`, always present (an empty
+array when neither condition below holds, never omitted).** Structured hints, never free-text
+prose — consistent with this spec's existing structured-error philosophy rather than a natural-
+language nudge. `{ action: "fetch", ref, reason }` is present iff that result's
+`content_truncated` is `true`; `{ action: "related", ref, reason }` is present iff that result
+carries at least one `related_entities` entry. The two are independent, not mutually exclusive — a
+result can carry neither, either, or both. `knowhow_fetch`'s output shapes carry no
+`suggested_next` field at all (R5.4 — "omitted entirely, not an empty array," since a detail view
+is already self-contained); `knowhow_related`'s edges likewise carry no such field — R5.1 scopes
+this requirement to `knowhow_search` results specifically, and an edge has no `content` to be
+truncated in the first place, so a `"fetch"` hint would have nothing R3.3 to point back to.
+
+**`query_context.components?` (added 2026-08-09, Decision D2, `docs/plans/plan-context-intelligence.md`)**
+— an array of free-form component/subsystem tags ("auth", "billing", "pricing-engine", …) the
+caller wants results weighted toward. Ranking-only, like `environment`/`region` — never a hard
+filter, never excludes a result, only boosts/demotes (`spec-fact-context.md` axis 11). Unlike
+every other `QueryContext` field, an invalid `components` value (non-array, non-string
+elements, more than 8 entries, or an entry failing the printable-character allowlist/64-char cap
+— Assumption A3) is rejected via the tool's existing `INVALID_ARGUMENT` path, not silently
+truncated or dropped — the wire boundary treats caller-supplied input as something the caller
+should hear about, the deliberate opposite of how `enrichment/`'s extraction parsing treats the
+same shape from untrusted LLM output (silently dropped there, per `spec-fact-context.md` axis
+11 / `spec-indexing.md`'s Enricher port).
+
+**`include_expired` — omitted-ness now threads through, not just its resolved value (added
+2026-08-09, Decision D3, Assumption A8.2).** Every other optional `QueryContext` field is
+defaulted at the wire boundary and only its resolved value crosses into `search/app`. Once
+query-context inference ships (D3), `include_expired` is different: `mcp-server/` must
+distinguish "the caller omitted `include_expired` entirely" from "the caller explicitly passed
+`include_expired: false`" — an inferred `historical` temporal marker (`spec-search.md` "Query
+planning") is only allowed to widen the internal temporal filter when the caller expressed no
+preference either way; any explicit caller value, `true` or `false`, disables that inference for
+the request. `mcp-server/`'s wire→internal mapping therefore threads this tri-state (omitted /
+`false` / `true`) into the internal `QueryContext` construction — new mapping logic, with its
+own unit tests — rather than defaulting `include_expired` away to a plain boolean before
+`search/app` ever sees it. This mapping change is scoped narrowly to `include_expired`; every
+other field keeps today's default-then-forward behavior.
+
+## Error semantics
+
+Errors are returned as MCP tool errors (`isError: true`) with a structured content block, not as
+transport-level failures, so the calling agent can branch on `error_code`:
+
+| `error_code` | When | Notes |
+|---|---|---|
+| `NOT_FOUND` | ref doesn't exist, or exists but fails `query_context` hard filters | Deliberately conflated — see `knowhow_fetch` above |
+| `AMBIGUOUS_REFERENCE` | bare-name `entity_ref` matches multiple `entities.type` values | Response includes `candidates: [{ref, type}]` |
+| `INVALID_ARGUMENT` | malformed input (bad ref prefix, `depth` out of range, etc.) | |
+| `LICENSE_INVALID` | `licensing/`'s `LicenseStatusProvider` reports `disabled` for the resolved tenant/deployment (`spec-licensing.md`) | Returned instead of executing the search — no `search/app` call is made. See "Licensing" below. |
+
+No `ACCESS_DENIED` code exists deliberately — collapsing it into `NOT_FOUND` is the same
+existence-hiding rule applied consistently, not an oversight. `LICENSE_INVALID` is a different
+axis from both: it's a product-entitlement gate checked before any query, not a result-visibility
+rule, so it doesn't collapse into `NOT_FOUND`'s "existence-hiding" reasoning.
+
+## Licensing
+
+Per `spec-licensing.md`, `mcp-server/` gains a request-edge dependency on `licensing/`'s
+`LicenseStatusProvider` — the same shape as its `identity/` dependency (see "Access control &
+request context" below), checked immediately after `identity/` resolves the `Principal` and
+before any `search/app` call:
+
+- **`disabled`** — the tool call returns `LICENSE_INVALID` (above); no query runs.
+- **`warning`** — the tool executes normally, but its response gains one additional top-level
+  key, `license_warning: { reason, disables_at }`, placed in the same structured JSON payload
+  each tool already returns — a sibling of that tool's normal top-level fields (`results`,
+  `next_cursor`, …), one placement shared by all three tools, never a per-tool invention. A
+  calling agent (and whatever surfaces its output to a human) can react ahead of the disable
+  date. Absent entirely when the status is `valid`.
+- **`valid`** — no change to any response shape.
+
+This does not widen `mcp-server/`'s dependency list beyond what "depends on nothing but
+`search/app`" already tolerates for `identity/` — `licensing/` is consumed at the same adapter
+edge, for the same reason: an infrastructure/entitlement concern resolved in the transport, never
+inside `search/app`'s business logic.
+
+## Resources
+
+- `knowhow://documents` — indexed documents (`ref, source, title, updated_at`), paginated like `knowhow_search`.
+- `knowhow://stats` — document/chunk/entity/community counts.
+- `knowhow://graph/{entity_ref}` — same shape as `knowhow_related`'s output at `depth: 1`, browsable.
+
+**Phasing (normative).** `knowhow://documents` and `knowhow://stats` are the two *enumeration*
+resources: their only data path is `search/app`'s `Inventory` port over `indexing/`'s `IndexQuery`
+inventory arm (`list*`), which freezes at #6 and lands with `wiki/` in Phase 6. Their JSON shapes
+freeze at #4 with the rest of this surface, but their **behavior is not live before Phase 6** —
+in the MVP read-path phase (Phase 4) they return no enumeration. This is because `mcp-server/`
+holds only the `Query` port (`Search`/`GetRef`/`GetRelated`), which has **no enumeration method**;
+unlike `knowhow://graph/{entity_ref}` — which routes through `GetRelated`, an existing `Query`
+method, and so can degrade-to-empty from Phase 4 — `documents`/`stats` have no `Query` method
+backing them at all and cannot be served even degraded until the `Inventory` port exists. This
+does not widen `mcp-server/`'s dependency: it still depends only on `search/app` (plus the
+request-edge `identity/` port), and the `Inventory` port it will consume in Phase 6 is another
+`search/app` port, not a new module edge.
+
+## Access control & request context
+
+`access_level` answers "what may this caller see," and `tenant_id` answers "which organization
+does this belong to" — both resolved the same way, per design principle 4: **never** trusted
+from tool-call arguments. `mcp-server` resolves both once per request, at the transport
+boundary, from the caller's authenticated identity (e.g. an API key or bearer token mapped to a
+tier and a tenant) — this is an adapter/infrastructure concern, not business logic, so it stays
+in `mcp-server` without violating the thin-adapter rule. Neither field is *enforced* by
+`mcp-server` or by `search/app` itself: both flow through `query_context` as opaque hard-filter
+values down to `indexing/`'s read port, which is where the sensitivity filter and (per
+`spec-tenancy.md`) tenant isolation are actually applied — `indexing/` is the sole owner of the
+tables those filters run against (`spec-modules.md`, "Data ownership"), so enforcement can only
+live there, not in `search/app` or `mcp-server` (see `spec-indexing.md`'s "Retrieval
+interplay"). How callers authenticate — turning a request's API key into the resolved
+`access_level`/`tenant_id` this transport injects — is owned by the `identity/` module
+(`spec-identity.md`): `mcp-server/` calls its `ApiKeyResolver` at the request edge and stays a
+thin adapter. **Amended (2026-08-14, `spec-oidc-machine-credentials.md`,
+`docs/plans/plan-oidc-machine-credentials.md`):** the edge now routes an incoming `Authorization:
+Bearer <token>` to one of *two* resolvers by token shape, not always `ApiKeyResolver`. Existing API
+keys are opaque base64url strings with no `.` character possible; a JWT is always exactly three
+dot-separated base64url segments. `mcp-server/`'s edge treats "does the token split into exactly 3
+non-empty dot-separated segments" as the routing heuristic: a match normalizes to `{ kind: "oauth",
+token }` and is handed to `identity/`'s `OAuthResolver`, anything else normalizes to `{ kind:
+"api_key", token }` and is handed to `ApiKeyResolver` as before, unchanged. Both paths are wired
+behind one composed `DispatchingIdentityResolver` — still a single injected `IdentityResolver` at
+`mcp-server/`'s boundary, so this remains a thin adapter with zero business logic of its own; the
+routing switch lives in `identity/app`, not here. Credential issuance/rotation (the operational side) remains out of scope here, per
+`spec-identity.md`'s Open questions. Immediately after that resolution, `mcp-server/` makes one
+more request-edge call, to `licensing/`'s `LicenseStatusProvider` (`spec-licensing.md`) — see
+"Licensing" above — before any `search/app` call is made.
+
+## Transport & operational endpoints
+
+Following justos's precedent where it still fits the modular-monolith bet: HTTP transport via
+`StreamableHTTPServerTransport`, stateless (no session ID), mounted at `/mcp`. `GET /health`
+returns 200 whenever the process is up. `GET /ready` returns 200 only once `search/app.Search`
+can be invoked successfully against real dependencies (Postgres reachable, etc.) — unlike
+justos, there is no separate `ingestion` microservice to poll for readiness, since everything
+here is one deployable.
+
+## Versioning & compatibility
+
+A tool's name is its API contract (architecture: "designing for extraction" — a public port
+changes with the same care as a breaking API change). A breaking change to a tool's input or
+output shape ships as a new tool name (e.g. `knowhow_search_v2`), never an in-place change to an
+existing tool's schema.
+
+## Non-goals / explicitly deferred
+
+- **No ingestion tool (`knowhow_add`).** `mcp-server/` has no dependency edge to `connectors/` or
+  `indexing/app`'s write path — ingestion stays connector-triggered, never agent-triggered.
+- **No change-impact/blast-radius tool (`knowhow_detect_changes`).** Relies on caller/callee/
+  dead-code concepts absent from knowhow's `entities`/`links` schema, and on an unspec'd
+  `connectors/code` source. Revisit once both exist.
+- **No connector-sync-status resource.** Connector sync state isn't part of `indexing/`'s schema
+  and belongs to `connectors/`, unreachable from `mcp-server`.
+- ~~**Caller authentication/identity system.**~~ **Resolved by `spec-identity.md`.** The
+  `identity/` module's `ApiKeyResolver` (an `IdentityResolver` implementation) maps an
+  authenticated MCP request's API key to a `Principal { tenantId, accessLevel, subject }` at
+  this transport's request edge; `mcp-server/` injects those two values into every
+  `query_context`, exactly as design principle 4 requires. `mcp-server/` gains a request-edge
+  dependency on `identity/`'s port (it still depends on `search/app` for all retrieval) — the
+  adapter-level auth resolution this spec's **Access control** section already located in the
+  transport, now with an owning module. Concrete auth issuance/rotation remains an ops concern
+  per `spec-identity.md`'s Open questions.
+
+## Decision log
+
+1. **`search/app` use-case signatures** — resolved: fixed the three signatures under **Required
+   `search/app` use cases**. `search/`'s internal composition of `VectorStore`/`GraphStore`/
+   `indexing`'s read port remains its own call, per `spec-modules.md`.
+2. **`knowhow_related` vs `knowhow_graph_traverse`** — resolved: merged into one tool. Both
+   walked the same `entities`/`links` data; the only difference (plain query vs.
+   `GraphStore.traverse`) is which port answers a given `depth`, which is exactly the kind of
+   implementation detail architecture rule 14 says shouldn't leak across the boundary.
+3. **Pagination/limit defaults** — resolved: `limit` default 10, max 50; opaque cursor-based
+   pagination (`next_cursor` in, `cursor` out), consistent with a stateless HTTP transport.
+4. **Where `access_level` enforcement lives** — resolved, and sharpened beyond the original
+   "forward-only" framing: `mcp-server` *resolves* `access_level` from the request (adapter
+   concern) but never accepts it as a tool argument, and never itself applies the sensitivity
+   filter (business logic, stays in `search/app`).
+5. **`id_type`/`entity_type` disambiguation** — resolved: prefixed opaque refs (`doc:`, `chunk:`,
+   `entity:`) make type inference automatic; bare names (entities only) fall back to an
+   `AMBIGUOUS_REFERENCE` error instead of a guess.
+6. **Where license enforcement lives** — resolved by `spec-licensing.md`: a second request-edge
+   port call, alongside `identity/`'s, never inside `search/app`. `disabled` → new
+   `LICENSE_INVALID` error code, no query executed; `warning` → an additional non-error
+   `license_warning` response field; `valid` → no change. See "Licensing".
+
+## Remaining open decisions
+
+- ~~`search/app`'s internal implementation shape~~ — **resolved by `spec-search.md`:** a
+  two-stage retrieve-then-re-rank pipeline behind the three fixed use cases (plus a
+  phase-gated `Inventory` port for `spec-wiki.md`'s list use cases), composed over a narrow
+  `IndexQuery` read port on `indexing/`.
+- ~~Caller authentication/identity system that populates `access_level`~~ — **resolved by
+  `spec-identity.md`:** `identity/`'s `ApiKeyResolver` produces the `Principal` this transport
+  injects into `query_context`. Still needed *implemented* before deployment, but no longer an
+  open design question — the boundary (resolve at the edge, inject server-side, never accept
+  from a tool argument) is fixed.
+- ~~Exact cursor encoding~~ — **resolved by `spec-search.md`:** opaque base64 carrying the
+  query *vector* plus a filter hash and keyset position — the vector is what keeps pages 2+
+  consistent under HyDE (a last-score-plus-ref-only cursor would re-plan the query and produce
+  a different embedding per page). Still opaque, still session-state-free, per the constraint
+  fixed here.
+
+## Testing implications (per `docs/rules/rule-testing.md`)
+
+- **Unit (majority):** each tool handler's request/response mapping tested against a faked
+  `search/app` port for all three use cases, including the `NOT_FOUND`/`AMBIGUOUS_REFERENCE`/
+  `INVALID_ARGUMENT` paths and the "caller-supplied `access_level` is ignored" rule specifically.
+  Also against a faked `LicenseStatusProvider`: `disabled` returns `LICENSE_INVALID` with no
+  `search/app` call made (asserted via the fake's call count, since here the interaction itself
+  is the contract per `docs/rules/rule-testing.md` rule 2); `warning` executes normally and adds
+  `license_warning`; `valid` changes nothing.
+- **Integration (few):** one transport-level test (tool call in over `/mcp` → response out) — the
+  only adapter `mcp-server` owns is the MCP transport itself; use-case correctness is `search/`'s
+  to integration-test.
+- **E2E (fewest):** the single E2E `spec-modules.md` already anticipates — ingest via a connector
+  → retrieve via an MCP tool call — covers this module; no additional E2E needed here.
+
+## Prior art
+
+`justos`'s `packages/mcp-server` — 9 tools, HTTP transport via `StreamableHTTPServerTransport`.
+Informed the consolidation and error-handling decisions above but predates knowhow's module
+boundaries and fact-context model, so isn't carried over wholesale.

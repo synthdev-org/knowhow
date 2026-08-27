@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src"
+  },
+  "include": ["src"],
+  "references": [{ "path": "../enrichment" }, { "path": "../identity" }, { "path": "../licensing" }, { "path": "../net-guards" }, { "path": "../search" }, { "path": "../tenancy" }]
+}

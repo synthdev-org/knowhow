@@ -1,0 +1,212 @@
+services:
+  server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP_NAME: server
+    # Dual-purpose: `docker compose build` (dogfood, `just dev`) tags the
+    # local build under this name; `docker compose pull` (managed, via the
+    # `knowhow` Ansible role) resolves it to a real registry reference
+    # instead, when KNOWHOW_SERVER_IMAGE is set in the process environment
+    # (infra/ansible/roles/knowhow/templates/environment.j2, only rendered
+    # for the ghcr_pull variant — docs/ops/hosting.md Decision 4). Falls
+    # back to a local-only tag so an unset var never accidentally resolves
+    # to a real GHCR name.
+    image: ${KNOWHOW_SERVER_IMAGE:-knowhow-server:local}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Every *_HTTP_PORT var below already exists in the environment: list.
+    # Bound to loopback only — never 0.0.0.0 here. Public/tailnet reachability
+    # is the Ansible `ingress` role's job (docs/plans/plan-setup-hosting.md
+    # Phase 4/7), not this file's.
+    ports:
+      - "127.0.0.1:${MCP_SERVER_PORT}:${MCP_SERVER_PORT}"
+      - "127.0.0.1:${WIKI_HTTP_PORT}:${WIKI_HTTP_PORT}"
+      - "127.0.0.1:${MARKETING_HTTP_PORT}:${MARKETING_HTTP_PORT}"
+      - "127.0.0.1:${ADMIN_HTTP_PORT}:${ADMIN_HTTP_PORT}"
+      - "127.0.0.1:${ACCOUNTS_HTTP_PORT}:${ACCOUNTS_HTTP_PORT}"
+      - "127.0.0.1:${CONNECTORS_WEBHOOK_HTTP_PORT}:${CONNECTORS_WEBHOOK_HTTP_PORT}"
+    # No .env / env_file here on purpose. Every value below is a bare
+    # `- VAR_NAME` (no `=value`), which tells compose to read it from
+    # compose's own environment — i.e. whatever `doppler run` already
+    # injected into the shell that invoked `docker compose up`. Run this
+    # via `just dev`, never `docker compose up` directly, or these will be
+    # unset.
+    environment:
+      - NODE_ENV
+      # OTel SDK bootstrap (D8) — composition-root namespace, not a module's.
+      - OTEL_EXPORTER_OTLP_ENDPOINT
+      - OTEL_SERVICE_NAME
+      # Per-module config namespaces (D3, docs/rules/architecture.md rule 13)
+      # — one line per var each apps/server/src/config/*.config.ts loader
+      # actually reads. Add more lines here only as each loader grows more
+      # vars; never fabricate ahead of a loader reading them.
+      - TENANCY_DEFAULT_DB_URL
+      - LLM_USAGE_ENABLED
+      - LLM_PROVIDER
+      - LLM_PROVIDER_ENDPOINT
+      - LLM_BASE_URL
+      - LLM_MODEL
+      - LLM_REQUEST_TIMEOUT_MS
+      - BEDROCK_REGION
+      - BEDROCK_MODEL_ID
+      - VERTEX_PROJECT_ID
+      - VERTEX_LOCATION
+      - VERTEX_MODEL_ID
+      - EMBEDDING_MODEL
+      - ENRICHMENT_ENABLED
+      - IDENTITY_API_KEY_HEADER
+      - INDEXING_CHUNK_SIZE_TOKENS
+      - CONNECTORS_CONFLUENCE_ENABLED
+      - CONNECTORS_CONFLUENCE_INSTANCES
+      - CONNECTORS_SLACK_ENABLED
+      - CONNECTORS_SLACK_INSTANCES
+      - CONNECTORS_GITHUB_ENABLED
+      - CONNECTORS_GITHUB_INSTANCES
+      - CONNECTORS_CODE_ENABLED
+      - CONNECTORS_CODE_INSTANCES
+      - CONNECTORS_RUNTIME_SCHEDULER_TICK_INTERVAL_MS
+      - CONNECTORS_WEBHOOK_ENABLED
+      - CONNECTORS_WEBHOOK_HTTP_PORT
+      - CONNECTORS_WEBHOOK_RATE_LIMIT_CAPACITY
+      - CONNECTORS_WEBHOOK_RATE_LIMIT_REFILL_PER_SEC
+      - CONNECTORS_WEBHOOK_BODY_SIZE_CAP_BYTES
+      - CONNECTORS_WEBHOOK_SIGNING_ENCRYPTION_KEY
+      - MCP_SERVER_PORT
+      - WIKI_HTTP_PORT
+      - WIKI_RECONCILE_WINDOW
+      - WIKI_RECONCILE_MIN_PERSISTENCE
+      - WIKI_RECONCILE_JACCARD_MIN
+      - WIKI_GOLIVE_MIN_STABLE_RUNS
+      - WIKI_GOLIVE_MAX_DRIFT_PCT
+      - WIKI_RATE_LIMIT_CAPACITY
+      - WIKI_RATE_LIMIT_REFILL_PER_SEC
+      - WIKI_RENDER_P95_TARGET_MS
+      - WIKI_DEFAULT_ACCESS_LEVEL
+      - SEARCH_OVERFETCH_FACTOR
+      - SEARCH_OVERFETCH_FLOOR
+      - SEARCH_OVERFETCH_CAP
+      - SEARCH_HYDE_TIMEOUT_MS
+      - SEARCH_DEFAULT_LIMIT
+      - SEARCH_RANKING_SCOPE_EXACT_PROJECT
+      - SEARCH_RANKING_SCOPE_GROUP
+      - SEARCH_RANKING_SCOPE_GLOBAL
+      - SEARCH_RANKING_SCOPE_DIFFERENT_PROJECT
+      - SEARCH_RANKING_SCOPE_NO_FILTER_GLOBAL
+      - SEARCH_RANKING_SCOPE_NO_FILTER_GROUP
+      - SEARCH_RANKING_SCOPE_NO_FILTER_PROJECT
+      - SEARCH_RANKING_TRUST_TIER1
+      - SEARCH_RANKING_TRUST_TIER2
+      - SEARCH_RANKING_TRUST_TIER3
+      - SEARCH_RANKING_EPISTEMIC_STATED_DECIDED
+      - SEARCH_RANKING_EPISTEMIC_PROPOSED
+      - SEARCH_RANKING_EPISTEMIC_OPINION
+      - SEARCH_RANKING_EPISTEMIC_QUESTION_SEEKING
+      - SEARCH_RANKING_STALENESS_HALF_LIFE_DAYS
+      - SEARCH_RANKING_ENV_REGION_MATCH
+      - SEARCH_RANKING_ENV_REGION_MISMATCH
+      - MARKETING_HTTP_PORT
+      - MARKETING_STATIC_DIR
+      - ACCOUNTS_HTTP_PORT
+      - ACCOUNTS_HTTP_TRANSPORT_ENABLED
+      - ACCOUNTS_PUBLIC_SIGNUP_ENABLED
+      - ACCOUNTS_SESSION_TTL
+      - ACCOUNTS_INVITATION_TTL
+      - ACCOUNTS_PASSWORD_RESET_TTL
+      - ACCOUNTS_TRUSTED_PROXY_HOPS
+      - ADMIN_HTTP_PORT
+      - ADMIN_UI_ENABLED
+      - ADMIN_STATIC_DIR
+      - ACCOUNTS_SSO_ENABLED
+      - ACCOUNTS_OIDC_ENCRYPTION_KEY
+      - LICENSING_MODE
+      - LICENSING_LICENSE_TOKEN
+      - LICENSING_LICENSE_FILE_PATH
+      - LICENSING_PUBLIC_KEYS
+      - LICENSING_PHONE_HOME_ENDPOINT_URL
+      - LICENSING_PHONE_HOME_RESPONSE_PUBLIC_KEY_PEM
+      - LICENSING_PHONE_HOME_INTERVAL_MS
+      - LICENSING_PHONE_HOME_TIMEOUT_MS
+      - LICENSING_STATE_INTEGRITY_SECRET
+      - LICENSING_STATUS_CACHE_TTL_MS
+      - LICENSING_STATUS_STALE_ON_ERROR_MS
+      # Postgres connection info — same Doppler-injected values the postgres
+      # service below defines, so the server container can eventually reach
+      # it (docs/plans/plan-phase-0.md D3/D4).
+      - POSTGRES_DB
+      - POSTGRES_USER
+      - POSTGRES_PASSWORD
+
+  # Postgres 16 carrying both pgvector ("vector") and Apache AGE ("age") in
+  # one instance (docs/plans/plan-phase-0.md D4). No official image ships
+  # both, hence the custom Dockerfile. Extensions are created on first boot
+  # by docker/postgres-initdb/001-extensions.sql (mounted below).
+  postgres:
+    build:
+      context: .
+      dockerfile: docker/postgres.Dockerfile
+    restart: unless-stopped
+    # Same no-.env discipline as the server service — bare `- VAR_NAME`
+    # lines read from compose's own environment (Doppler-injected via
+    # `just dev`). Names are fixed so CI/other services can rely on them.
+    environment:
+      - POSTGRES_DB
+      - POSTGRES_USER
+      - POSTGRES_PASSWORD
+    # Loopback-only, never 0.0.0.0 — a host firewall rule is not relied on
+    # here; this is a kernel-level guarantee no Docker iptables manipulation
+    # bypasses (docs/plans/plan-setup-hosting.md Phase 1). Host-side port is
+    # POSTGRES_PORT (Doppler-injected, default-free — every environment sets
+    # it explicitly, same convention as the *_HTTP_PORT vars above), kept
+    # inside this app's reserved 3600-3700 block so a machine running
+    # several projects at once doesn't collide with another project's
+    # postgres on the standard 5432. The container's own internal listener
+    # stays on postgres's standard 5432 — only the host-side mapping moves.
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres-initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Local-`just dev`-only reverse proxy — unifies every *_HTTP_PORT surface
+  # above onto one origin (http://localhost:3660), the same shape
+  # infra/ansible/roles/ingress/ provides at the host level for dogfood
+  # (tailscale serve) and managed (Caddy) — see docker/dev-proxy/Caddyfile's
+  # header comment for the full "why" (docs/rules/architecture.md's admin
+  # "Designing for extraction" worked example / docs/ops/hosting.md
+  # Decision 2: packages/admin's Secure/SameSite=Lax session+CSRF cookies
+  # need /admin and /api/accounts on one origin, which no piece of the
+  # plain `just dev` stack provided before this).
+  #
+  # Gated behind the `dev` compose profile (justfile's `dev` recipe passes
+  # `--profile dev`) so it never starts under the Ansible-managed `knowhow`
+  # systemd unit, which invokes a bare `docker compose up -d` with no
+  # `--profile` flag — dogfood/managed hosts keep getting their reverse
+  # proxy from the `ingress` role, not from this file, exactly as
+  # docs/ops/hosting.md Decision 1's table describes (this service does not
+  # change that topology, only adds the missing piece to the dev loop).
+  #
+  # Without a real domain to request a Let's Encrypt cert for, this is plain
+  # HTTP on :3660 — packages/admin's `Secure` cookies still work here
+  # because browsers treat `http://localhost` as a secure context.
+  proxy:
+    image: caddy:2-alpine
+    profiles: ["dev"]
+    restart: unless-stopped
+    depends_on:
+      - server
+    ports:
+      - "127.0.0.1:3660:3660"
+    volumes:
+      - ./docker/dev-proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+
+volumes:
+  pgdata:

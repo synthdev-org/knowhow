@@ -1,0 +1,30 @@
+{
+  "description": "Multi-line text field - the input's taller sibling.",
+  "base": {
+    "display": "block",
+    "width": "100%",
+    "minHeight": "5rem",
+    "padding": "{spacing.2xs} {spacing.xs}",
+    "borderRadius": "{radius.md}",
+    "border": "1px solid {color.semantic.border}",
+    "backgroundColor": "{color.semantic.surface}",
+    "color": "{color.semantic.foreground}",
+    "fontFamily": "{typography.families.body}",
+    "fontSize": "{typography.scale.sm.fontSize}",
+    "lineHeight": "{typography.scale.sm.lineHeight}",
+    "transition": "border-color {motion.durations.fast} {motion.easings.standard}"
+  },
+  "variants": {},
+  "states": {
+    "focus": {
+      "borderColor": "{color.semantic.primary}"
+    },
+    "disabled": {
+      "opacity": "0.5",
+      "cursor": "not-allowed"
+    }
+  },
+  "preview": {
+    "kind": "field"
+  }
+}

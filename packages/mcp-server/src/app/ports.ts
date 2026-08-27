@@ -1,0 +1,141 @@
+// The three `search/app` `Query` port use cases mcp-server depends on
+// (spec-mcp-server.md "Required search/app use cases"; freeze #4). Declared
+// here as narrow, per-consumer interfaces (architecture rule 14: "several
+// narrow, purpose-built ports, one per real consumer relationship") rather
+// than importing the concrete `Search`/`GetRef`/`GetRelated` CLASSES as
+// mcp-server's own dependency types — the composition root's real instances
+// satisfy these structurally (TypeScript structural typing), and so does
+// any fake a unit test constructs (rule-testing rule 4 — "fakes/mocks only
+// at ports").
+//
+// `search/`'s own barrel does not export a single combined `Query` interface
+// (it exports `Search`/`GetRef`/`GetRelated` as three separate classes) —
+// these three interfaces ARE this module's "Query port", matching
+// spec-mcp-server.md's naming, without requiring a change to search/'s
+// already-frozen barrel (a JUDGMENT CALL — see this stage's final report).
+import type { GetRelated, QueryContext, SearchOpts, SearchResult } from "@knowhow/search";
+import type { IdentityResolver } from "@knowhow/identity";
+import type { LicenseStatusProvider } from "@knowhow/licensing";
+
+import type { DetailResult } from "../domain/detail-types.js";
+import type { ToonEncoderPort } from "../domain/toon-encoder.js";
+
+export type { QueryContext, SearchOpts, SearchResult };
+
+// docs/plans/plan-axi-mcp-adaptation.md Phase 3 (spec-axi.md R1.1-R1.4).
+// Canonically defined here (not in adapters/http/tool-registrations.ts,
+// which re-exports these two) so this file's own `McpServerDeps.
+// onResponseFormatOutcome` field below can reference them directly —
+// architecture rule 2 ("depend inward only... infrastructure depends on
+// domain, never the reverse") means this app-layer port must not import a
+// type back out of adapters/http/.
+export type ResponseFormat = "json" | "toon";
+
+// Phase 3 "Observability & rollback" — labels for `mcp_response_format_
+// requests_total{format, outcome}` (built in apps/server/src/main.ts,
+// threaded down as `McpServerDeps.onResponseFormatOutcome`, the SAME
+// "counter built in main.ts, passed down as an explicit callback arg" shape
+// `SearchDeps.onRerankOutcome` already establishes). Mirrors the sibling
+// degradation-rate counters this repo already has
+// (`search_rerank_total{outcome}`, `search_answer_synthesis_total{outcome}`)
+// — the question this risk profile needs answered is "how often/why does
+// TOON encoding fail," not just "how often is it requested."
+export type ResponseFormatOutcome = "success" | "encode_failed" | "disabled" | "input_too_large";
+
+export interface SearchQueryPort {
+  execute(query: string, queryContext: QueryContext, opts?: SearchOpts): Promise<SearchResult>;
+}
+
+export interface GetRefQueryPort {
+  execute(ref: string, queryContext: QueryContext): Promise<DetailResult>;
+}
+
+/** Structurally identical to `@knowhow/search`'s exported `GetRelated` class — declared as its own narrow interface per the module doc comment above. */
+export type GetRelatedQueryPort = Pick<GetRelated, "execute">;
+
+export interface McpServerDeps {
+  search: SearchQueryPort;
+  getRef: GetRefQueryPort;
+  getRelated: GetRelatedQueryPort;
+  identityResolver: IdentityResolver;
+  /**
+   * The second request-edge port call, alongside `identityResolver` (spec-mcp-server.md
+   * "Licensing"; spec-licensing.md) — checked immediately after identity resolves and before
+   * any `search/app` call. `mcp-server/` consumes only this narrow port, never a concrete
+   * `LicenseSource`/adapter (architecture rule 3/14).
+   */
+  licenseStatusProvider: LicenseStatusProvider;
+  /**
+   * docs/plans/plan-axi-mcp-adaptation.md Phase 2 (spec-axi.md R2.1-R2.3) —
+   * `MCP_COMPACT_FACT_CONTEXT_ENABLED`'s resolved value, read once at the
+   * composition root (apps/server/src/main.ts) and threaded here so
+   * search-tool.ts/related-tool.ts never read `process.env` directly
+   * (architecture rule 13). A flat boolean field, mirroring
+   * `SearchDeps.rerankEnabled?: boolean`'s shape (packages/search/src/app/
+   * search.ts) exactly rather than a wrapped config object — search-tool.ts/
+   * related-tool.ts resolve `useCompact = compactFactContextEnabled &&
+   * input.full_context !== true` from it directly. `knowhow_fetch`
+   * (fetch-tool.ts) deliberately has no dependency on this field at all
+   * (R2.2) — it keeps returning the full `fact_context` shape
+   * unconditionally, exactly matching pre-Phase-2 behavior.
+   */
+  compactFactContextEnabled: boolean;
+  /**
+   * Observability & rollback (Phase 2 "Observability & rollback"; spec-axi.md
+   * Observability NFR) — increments `mcp_full_context_requests_total`
+   * whenever a caller explicitly sets `full_context: true` on
+   * knowhow_search/knowhow_related (regardless of
+   * `compactFactContextEnabled`'s own state), the named signal for whether
+   * real traffic requests expansion often enough to reconsider the compact
+   * field set. Built in apps/server/src/main.ts (`meter.createCounter`) and
+   * threaded down as an explicit callback — the SAME "counter built in
+   * main.ts, passed down as an explicit arg" shape already established by
+   * `SearchDeps.onRerankOutcome` -> `search_rerank_total` and identity/'s
+   * `oauthResolutionFailures` counter. Optional so callers/tests that don't
+   * care about this signal (the overwhelming majority) can omit it.
+   */
+  onFullContextRequested?: () => void;
+  /**
+   * docs/plans/plan-axi-mcp-adaptation.md Phase 3 Step 5 (spec-axi.md
+   * R1.1-R1.4) — `TOON_ENCODING_ENABLED`'s resolved value, threaded through
+   * the EXACT SAME three-file path Phase 2 already established for
+   * `compactFactContextEnabled` above (apps/server/src/config/
+   * mcp-server.config.ts parses it, apps/server/src/main.ts wires it here).
+   * Unlike `compactFactContextEnabled` (default OFF — a genuine
+   * backward-compat risk), this defaults ON
+   * (`enabledUnlessLiterallyFalse`, the same default-on convention
+   * `SEARCH_RERANK_ENABLED` uses) — TOON itself is already caller-opt-in via
+   * `response_format`, so this flag's only job is a fast, code-revert-free
+   * emergency OFF switch (Security review "Secrets/supply chain": a
+   * *compromised* pinned package, not a *buggy* one), not adoption gating.
+   * `tool-registrations.ts`'s `resolveResponseFormat` reads this directly;
+   * `response_format: "toon"` + this `false` short-circuits to
+   * `encodingFailed`'s `INVALID_ARGUMENT` WITHOUT ever calling `encodeToon`.
+   */
+  toonEncodingEnabled: boolean;
+  /**
+   * The `ToonEncoderPort` this deployment actually encodes TOON responses
+   * with (domain/toon-encoder.ts) — `adapters/toon-encoding.ts`'s
+   * `toonEncoder` in every real deployment, a fake in tests (rule-testing
+   * rule 4). Required, not optional: unlike `onFullContextRequested`/
+   * `onResponseFormatOutcome` (genuinely optional observability hooks),
+   * every `response_format: "toon"` request needs a real encoder to do
+   * anything useful, so there is no meaningful "caller doesn't care" default
+   * the way there is for a metrics callback.
+   */
+  toonEncoder: ToonEncoderPort;
+  /**
+   * Phase 3 "Observability & rollback" — increments
+   * `mcp_response_format_requests_total{format, outcome}` for every
+   * `response_format: "toon"` request (deliberately NOT called for plain
+   * JSON responses — JSON has no analogous failure mode this counter's
+   * `outcome` label distinguishes, so counting it would add a label
+   * dimension with no diagnostic value; see tool-registrations.ts's own doc
+   * comment on `ResponseFormatOutcome`). Built in apps/server/src/main.ts
+   * (`meter.createCounter`) and threaded down as an explicit callback — the
+   * SAME shape as `onFullContextRequested` above and
+   * `SearchDeps.onRerankOutcome`. Optional so tests/call sites that don't
+   * care about this signal can omit it.
+   */
+  onResponseFormatOutcome?: (format: ResponseFormat, outcome: ResponseFormatOutcome) => void;
+}

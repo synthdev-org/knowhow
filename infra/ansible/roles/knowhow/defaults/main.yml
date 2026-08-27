@@ -1,0 +1,73 @@
+---
+# Role-local vars only. knowhow_service_user, knowhow_install_dir,
+# knowhow_compose_project, knowhow_http_surfaces, and
+# knowhow_same_origin_surfaces already live in
+# infra/ansible/group_vars/all.yml (shared across every role) and are
+# deliberately not repeated/re-defaulted here.
+
+# --- Secret: supplied by the caller, never defaulted here -----------------
+# doppler_token: the Doppler service token for this environment's config
+# (dogfood: `dev`, managed: `prd` — inventory.yml's doppler_config var
+# records which Doppler project config the token was minted against; this
+# role never talks to the Doppler API itself to check that, it just carries
+# the token through). Created by the user in the Doppler dashboard/CLI
+# (docs/plans/plan-setup-hosting.md Phase 3's "user-action checkpoint") and
+# supplied per run via --extra-vars or Ansible Vault — never given a
+# real-looking default here. Left genuinely undefined; tasks/main.yml
+# asserts it is defined (no_log: true) before doing anything with it.
+
+# --- Deploy mechanism -------------------------------------------------------
+# docker-compose.yml's `server` service builds from this repo's own
+# Dockerfile (context: .) and `postgres` from docker/postgres.Dockerfile —
+# both need the full source tree, not just the compose file, so the
+# knowhow_install_dir checkout is a git clone/pull of this repo rather than
+# templating the compose file + Dockerfiles + docker/postgres-initdb/* into
+# place piecemeal (implementer-discretion call, see tasks/main.yml).
+# Left empty on purpose — not a secret, but still has no safe generic
+# default (this role doesn't know its own git remote); tasks/main.yml
+# asserts it is non-empty before cloning.
+knowhow_repo_url: ""
+# Branch/tag to deploy. "main" today; Phase 6/7's GHCR release flow pins a
+# tag instead once it exists — this var is where that would be overridden
+# per-environment (inventory.yml group_vars), not a code change here.
+knowhow_repo_version: main
+
+# --- Image source (docs/ops/hosting.md Decision 4) -------------------------
+# knowhow_image_source (inventory.yml, per group): 'local_build' (dogfood) or
+# 'ghcr_pull' (managed). Governs which ExecStart command
+# templates/knowhow.service.j2 renders — `docker compose build && up -d` for
+# local_build, `docker compose pull && up -d` for ghcr_pull — so the managed
+# host never builds and the dogfood host never attempts a pull against a
+# tag that was never pushed.
+knowhow_image_source: local_build
+
+# Full ghcr.io reference (e.g. ghcr.io/<owner>/knowhow-server:managed-<rev>,
+# matching the justfile's docker-push tag shape) for the ghcr_pull variant.
+# Left empty — the GHCR owner/org is still an open question
+# (docs/ops/hosting.md "Open questions"); tasks/main.yml asserts this is set
+# before doing anything with it, only when knowhow_image_source ==
+# 'ghcr_pull'. Set per-deploy in the managed group's vars once Phase 6 picks
+# an owner and pushes a real tag — "bump the pinned tag in Ansible vars,
+# re-run the playbook" (Decision 4).
+knowhow_server_image: ""
+
+# Where the systemd EnvironmentFile (DOPPLER_TOKEN only) lives. Deliberately
+# outside knowhow_install_dir so a `git clean`/re-clone of the checkout can
+# never touch it, and outside /root so it can be owned by
+# knowhow_service_user per the plan's requirement (not root, not the
+# Ansible control/become user).
+knowhow_environment_file_path: /etc/knowhow/environment
+
+# TimeoutStartSec for knowhow.service — generous because `docker compose
+# pull` can be slow on a cold layer cache / first deploy of a new image.
+knowhow_docker_compose_pull_timeout: 600
+
+# StartLimitIntervalSec/StartLimitBurst: a transient boot-time network/
+# Doppler blip should cost the unit a handful of retries, not an immediate
+# permanent `failed` state. 5 restart attempts inside a 5-minute window
+# before systemd gives up and requires an operator to intervene.
+knowhow_start_limit_interval_sec: 300
+knowhow_start_limit_burst: 5
+
+# RestartSec between systemd's own restart attempts (Restart=on-failure).
+knowhow_restart_sec: 10

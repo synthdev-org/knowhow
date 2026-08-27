@@ -1,0 +1,48 @@
+{
+  "description": "Horizontal navigation bar. Compose ds-navbar with ds-navbar-item (active=true marks the current route; data-locked=\"true\" dims a disabled/\"soon\" item).",
+  "base": {
+    "display": "flex",
+    "alignItems": "center",
+    "gap": "{spacing.3xs}"
+  },
+  "variants": {},
+  "parts": {
+    "item": {
+      "base": {
+        "display": "inline-flex",
+        "alignItems": "center",
+        "gap": "{spacing.2xs}",
+        "padding": "{spacing.2xs} {spacing.sm}",
+        "borderRadius": "{radius.md}",
+        "color": "{color.semantic.muted}",
+        "fontSize": "{typography.scale.sm.fontSize}",
+        "lineHeight": "{typography.scale.sm.lineHeight}",
+        "cursor": "pointer",
+        "transition": "color {motion.durations.fast} {motion.easings.standard}"
+      },
+      "variants": {
+        "active": {
+          "true": {
+            "backgroundColor": "{color.semantic.overlay}",
+            "color": "{color.semantic.foreground}"
+          }
+        },
+        "locked": {
+          "true": {
+            "color": "{color.semantic.faint}",
+            "opacity": "0.6",
+            "cursor": "not-allowed"
+          }
+        }
+      },
+      "states": {
+        "hover": {
+          "color": "{color.semantic.foreground}"
+        }
+      }
+    }
+  },
+  "preview": {
+    "kind": "surface"
+  }
+}

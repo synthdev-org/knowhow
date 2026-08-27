@@ -1,0 +1,57 @@
+-- Managed by Ansible (infra/ansible/roles/knowhow) — do not edit by hand,
+-- re-run the playbook instead.
+--
+-- Applies the least-privilege grant identity/'s own migrations
+-- (0001_identity_schema.sql, 0003_webhook_token.sql, 0004_oauth_client.sql)
+-- have each documented in a comment but never actually applied in any real
+-- environment (docs/plans/plan-oidc-machine-credentials.md Phase 1
+-- "Acceptance" — a plan-review finding: 0003_webhook_token.sql shipped the
+-- identical GRANT EXECUTE step as a commented-out block, and by inspection
+-- it was never applied anywhere in this repo's deployment automation,
+-- meaning identity.api_key/identity.webhook_token's SECURITY DEFINER
+-- anti-enumeration protection didn't actually hold in any real environment
+-- either). This closes the gap for all three tables in one place, applied
+-- idempotently on every deploy, rather than repeating a mechanism that has
+-- already demonstrably failed once.
+--
+-- Every statement here is idempotent (a repeat GRANT/REVOKE is a no-op; the
+-- CREATE ROLE is guarded) — safe to re-run on every deploy. No secrets in
+-- this file — safe to log/inspect.
+--
+-- The per-table GRANT/REVOKE pair is driven from group_vars/all.yml's
+-- `knowhow_identity_resolutions` list (code-review finding: three
+-- hand-written pairs — one per table — is exactly the shape that already
+-- let 0003_webhook_token.sql's grant ship as a commented-out no-op without
+-- anything catching it; a shared list this template AND verify-identity-
+-- resolution-grants.sql.j2 both loop over means a 4th identity credential
+-- table only ever needs one new list entry, in one place, to get both its
+-- grant and its verification — never a 3rd copy-pasted-and-forgotten pair).
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'identity_resolution') THEN
+    CREATE ROLE identity_resolution NOLOGIN;
+  END IF;
+END
+$$;
+
+-- Membership grant (code-review finding): a NOLOGIN role like
+-- identity_resolution is only ever reachable via `SET ROLE` from a role
+-- that is already a member of it — without this, the app's real connection
+-- (this script's own $POSTGRES_USER, the same role apps/server connects as
+-- via TENANCY_DEFAULT_DB_URL) can never actually assume identity_resolution,
+-- and every grant/revoke below stays inert with respect to real traffic.
+-- CURRENT_USER is exactly the role this psql invocation is connected as
+-- (main.yml's `-U "$POSTGRES_USER"`) — the same single DB role this
+-- single-tenant-per-host deployment uses for both migrations and the app.
+GRANT identity_resolution TO CURRENT_USER;
+
+GRANT USAGE ON SCHEMA identity TO identity_resolution;
+
+{% for r in knowhow_identity_resolutions %}
+-- identity.{{ r.table }} ({{ r.migration }}) — EXECUTE-only, never a direct
+-- SELECT: the resolution role must be unable to enumerate the store, only
+-- resolve an exact lookup key it already holds.
+GRANT EXECUTE ON FUNCTION identity.{{ r.function }}({{ r.args }}) TO identity_resolution;
+REVOKE SELECT ON identity.{{ r.table }} FROM identity_resolution;
+{% endfor %}

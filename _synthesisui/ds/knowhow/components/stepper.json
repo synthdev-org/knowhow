@@ -1,0 +1,61 @@
+{
+  "description": "Numeric stepper - a value flanked by minus/plus controls. Compose ds-stepper with two ds-stepper-button (each a <button>; add the disabled attribute at a bound) and a ds-stepper-value between them.",
+  "base": {
+    "display": "inline-flex",
+    "alignItems": "center",
+    "borderRadius": "{radius.md}",
+    "border": "1px solid {color.semantic.border}",
+    "backgroundColor": "{color.semantic.surface}",
+    "overflow": "hidden"
+  },
+  "variants": {},
+  "parts": {
+    "button": {
+      "base": {
+        "display": "inline-flex",
+        "alignItems": "center",
+        "justifyContent": "center",
+        "width": "2rem",
+        "height": "2rem",
+        "border": "none",
+        "backgroundColor": "transparent",
+        "color": "{color.semantic.muted}",
+        "fontFamily": "{typography.families.body}",
+        "fontSize": "{typography.scale.base.fontSize}",
+        "lineHeight": "{typography.scale.base.lineHeight}",
+        "cursor": "pointer",
+        "transition": "color {motion.durations.fast} {motion.easings.standard}, background-color {motion.durations.fast} {motion.easings.standard}"
+      },
+      "states": {
+        "hover": {
+          "backgroundColor": "{color.semantic.overlay}",
+          "color": "{color.semantic.foreground}"
+        },
+        "focusVisible": {
+          "outline": "2px solid {color.semantic.primary}",
+          "outlineOffset": "-2px"
+        },
+        "disabled": {
+          "opacity": "0.4",
+          "cursor": "not-allowed"
+        }
+      }
+    },
+    "value": {
+      "base": {
+        "minWidth": "2.5rem",
+        "padding": "0 {spacing.2xs}",
+        "textAlign": "center",
+        "color": "{color.semantic.foreground}",
+        "fontFamily": "{typography.families.mono}",
+        "fontSize": "{typography.scale.sm.fontSize}",
+        "lineHeight": "{typography.scale.sm.lineHeight}",
+        "borderLeft": "1px solid {color.semantic.border}",
+        "borderRight": "1px solid {color.semantic.border}"
+      }
+    }
+  },
+  "preview": {
+    "kind": "control"
+  }
+}

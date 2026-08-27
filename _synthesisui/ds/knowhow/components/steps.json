@@ -1,0 +1,82 @@
+{
+  "description": "Step indicator for a multi-step flow (wizard/checkout/onboarding). Compose ds-steps with ds-steps-step and ds-steps-connector between them; nest a ds-steps-marker (the numbered circle) and ds-steps-label inside each step. Mirror data-state=\"done|active|upcoming\" on BOTH the step and its marker (like switch on/off).",
+  "base": {
+    "display": "flex",
+    "alignItems": "center",
+    "gap": "{spacing.2xs}"
+  },
+  "variants": {},
+  "parts": {
+    "step": {
+      "base": {
+        "display": "inline-flex",
+        "alignItems": "center",
+        "gap": "{spacing.2xs}",
+        "color": "{color.semantic.muted}",
+        "fontFamily": "{typography.families.body}",
+        "fontSize": "{typography.scale.sm.fontSize}",
+        "lineHeight": "{typography.scale.sm.lineHeight}"
+      },
+      "variants": {
+        "state": {
+          "done": {
+            "color": "{color.semantic.foreground}"
+          },
+          "active": {
+            "color": "{color.semantic.primary}"
+          },
+          "upcoming": {
+            "color": "{color.semantic.faint}"
+          }
+        }
+      }
+    },
+    "marker": {
+      "base": {
+        "display": "inline-flex",
+        "alignItems": "center",
+        "justifyContent": "center",
+        "width": "1.5rem",
+        "height": "1.5rem",
+        "flexShrink": "0",
+        "borderRadius": "{radius.full}",
+        "border": "1px solid {color.semantic.border}",
+        "backgroundColor": "{color.semantic.surface}",
+        "color": "currentColor",
+        "fontFamily": "{typography.families.mono}",
+        "fontSize": "{typography.scale.xs.fontSize}",
+        "lineHeight": "1",
+        "letterSpacing": "0"
+      },
+      "variants": {
+        "state": {
+          "done": {
+            "borderColor": "{color.semantic.foreground}",
+            "backgroundColor": "{color.semantic.foreground}",
+            "color": "{color.semantic.canvas}"
+          },
+          "active": {
+            "borderColor": "{color.semantic.primary}",
+            "color": "{color.semantic.primary}"
+          }
+        }
+      }
+    },
+    "label": {
+      "base": {
+        "whiteSpace": "nowrap"
+      }
+    },
+    "connector": {
+      "base": {
+        "flex": "1",
+        "minWidth": "{spacing.md}",
+        "height": "1px",
+        "backgroundColor": "{color.semantic.border}"
+      }
+    }
+  },
+  "preview": {
+    "kind": "indicator"
+  }
+}

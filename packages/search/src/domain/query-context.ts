@@ -1,0 +1,98 @@
+// QueryContext — search/domain's internal (camelCase) view of the request
+// context every use case in the `Query` port accepts (spec-mcp-server.md
+// "Shared shapes" / spec-search.md "Multi-tenancy and access control").
+//
+// This is the ALREADY-RESOLVED, server-injected context: `tenantId` and
+// `accessLevel` arrive here only via identity/'s resolved Principal
+// (docs/plans/plan-phase-4.md "The access-control boundary") — never
+// caller-supplied. search/ never re-sources or defaults either field; it
+// only ever propagates them verbatim into IndexQuery calls (a later,
+// app-layer concern, out of this slice's scope).
+//
+// Wire-level JSON (spec-mcp-server.md) is snake_case
+// (tenant_id/access_level/as_of/include_superseded/include_expired); mapping
+// between that and this camelCase shape happens at mcp-server/'s boundary,
+// never here (per this repo's established JSON-vs-internal-casing
+// convention) — this type is the internal shape only.
+//
+// Reuses indexing/'s `Sensitivity` union for `accessLevel` rather than
+// redeclaring the same four-value enum a second time (single source of
+// truth for the enum values crossing the search/indexing boundary).
+import type { Sensitivity } from "@knowhow/indexing";
+
+export type AccessLevel = Sensitivity;
+
+export interface QueryContext {
+  tenantId: string;
+  scopes?: string[];
+  asOf: string; // ISO 8601; default "now", resolved by the caller before this type is built
+  accessLevel: AccessLevel;
+  environment?: string | null;
+  region?: string | null;
+  // Decision D2 (2026-08-09, docs/plans/plan-context-intelligence.md;
+  // spec-fact-context.md axis 11): caller-supplied (mcp-server's wire
+  // boundary rejects non-conforming input before it ever reaches this type
+  // — Assumption A3) or, once query-context inference (Decision D3) ships,
+  // inferred. Ranking-only, same treatment as scopes/environment/region
+  // above — never a hard filter, so it is likewise excluded from
+  // `HardFilterContext` below.
+  components?: string[];
+  includeSuperseded: boolean;
+  // Decision D3 (2026-08-09, docs/plans/plan-context-intelligence.md;
+  // Assumption A8.2) — widened from a required `boolean` to a TRI-STATE:
+  // `undefined` means the caller omitted `include_expired` entirely, `true`/
+  // `false` mean the caller supplied it explicitly. This distinction is the
+  // caller-omitted-only rule's load-bearing signal — mcp-server/'s
+  // wire->internal mapping now threads it through rather than defaulting it
+  // away (spec-mcp-server.md "Shared shapes": "rather than defaulting
+  // include_expired away to a plain boolean before search/app ever sees
+  // it"). Every consumer that needs a definite boolean resolves this
+  // BEFORE `toHardFilterContext`/`computeFilterHash`/an `IndexQuery` call —
+  // `search/app/search.ts`'s query-context-inference merge does this for
+  // `Search`; `GetRef`/`GetRelated` (which never infer) default it
+  // themselves (`?? false`), identical to today's resolved behavior.
+  includeExpired?: boolean;
+}
+
+// The exact, and ONLY, hard-filter-relevant subset of QueryContext that may
+// ever influence a minted cursor's filterHash (docs/plans/plan-phase-4.md
+// "D. Cursor pagination"; spec-search.md "Pagination"). `scopes`,
+// `environment`, `region`, and `components` (Decision D2) are DELIBERATELY
+// excluded — they are ranking signals, not hard filters (the scoring-split
+// boundary), so they must never invalidate a cursor. Keeping this as its own
+// narrow type (rather than hashing `QueryContext` directly) makes "only
+// these six fields feed the hash" a structural property of the code, not a
+// convention someone could silently break by widening QueryContext later.
+export interface HardFilterContext {
+  tenantId: string;
+  accessLevel: AccessLevel;
+  asOf: string;
+  includeSuperseded: boolean;
+  includeExpired: boolean;
+  // Decision D3 (2026-08-09, docs/plans/plan-context-intelligence.md;
+  // Assumption A8.1) — the internal-only, past-only temporal widening an
+  // inferred `historical` query-context marker resolves to. NEVER settable
+  // from the wire (`query_context` has no such field — spec-fact-context.md
+  // "Retrieval requirements": "never on the wire-level query_context — it
+  // is not caller-settable"). Always a definite boolean here (never
+  // tri-state, unlike `QueryContext.includeExpired` above) — by the time a
+  // `HardFilterContext` exists, every tri-state has already been resolved
+  // (A8.2's postcondition).
+  includePastExpired: boolean;
+}
+
+export function toHardFilterContext(context: QueryContext): HardFilterContext {
+  return {
+    tenantId: context.tenantId,
+    accessLevel: context.accessLevel,
+    asOf: context.asOf,
+    includeSuperseded: context.includeSuperseded,
+    // `?? false` here mirrors GetRef/GetRelated's own default-when-omitted
+    // resolution below — inference (Search-only) never changes this value,
+    // only `includePastExpired` (search/app/search.ts overrides that one
+    // field on top of this function's result once the merge/cursor-decode
+    // step resolves it).
+    includeExpired: context.includeExpired ?? false,
+    includePastExpired: false,
+  };
+}

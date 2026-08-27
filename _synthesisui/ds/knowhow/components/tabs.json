@@ -1,0 +1,55 @@
+{
+  "description": "Segmented control. The trigger marked data-active=\"true\" lifts onto a surface; panels carry the body.",
+  "base": {
+    "display": "inline-flex",
+    "alignItems": "center",
+    "gap": "{spacing.3xs}",
+    "padding": "{spacing.3xs}",
+    "borderRadius": "{radius.full}",
+    "backgroundColor": "{color.semantic.overlay}"
+  },
+  "variants": {},
+  "parts": {
+    "trigger": {
+      "base": {
+        "padding": "{spacing.3xs} {spacing.sm}",
+        "borderRadius": "{radius.full}",
+        "border": "none",
+        "backgroundColor": "transparent",
+        "color": "{color.semantic.muted}",
+        "fontFamily": "{typography.families.body}",
+        "fontSize": "{typography.scale.sm.fontSize}",
+        "lineHeight": "{typography.scale.sm.lineHeight}",
+        "cursor": "pointer",
+        "transition": "color {motion.durations.fast} {motion.easings.standard}"
+      },
+      "variants": {
+        "active": {
+          "true": {
+            "backgroundColor": "{color.semantic.surface}",
+            "color": "{color.semantic.foreground}"
+          }
+        }
+      },
+      "states": {
+        "focusVisible": {
+          "outline": "2px solid {color.semantic.primary}",
+          "outlineOffset": "2px"
+        },
+        "disabled": {
+          "opacity": "0.5",
+          "cursor": "not-allowed"
+        }
+      }
+    },
+    "panel": {
+      "base": {
+        "paddingTop": "{spacing.md}",
+        "color": "{color.semantic.foreground}"
+      }
+    }
+  },
+  "preview": {
+    "kind": "control"
+  }
+}

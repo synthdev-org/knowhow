@@ -1,0 +1,36 @@
+{
+  "description": "Form field group. Compose ds-field with ds-field-label, the control, ds-field-hint and (when invalid) ds-field-error.",
+  "base": {
+    "display": "flex",
+    "flexDirection": "column",
+    "gap": "{spacing.3xs}"
+  },
+  "variants": {},
+  "parts": {
+    "label": {
+      "base": {
+        "color": "{color.semantic.foreground}",
+        "fontFamily": "{typography.families.body}",
+        "fontSize": "{typography.scale.sm.fontSize}",
+        "lineHeight": "{typography.scale.sm.lineHeight}"
+      }
+    },
+    "hint": {
+      "base": {
+        "color": "{color.semantic.muted}",
+        "fontSize": "{typography.scale.xs.fontSize}",
+        "lineHeight": "{typography.scale.xs.lineHeight}"
+      }
+    },
+    "error": {
+      "base": {
+        "color": "{color.semantic.danger}",
+        "fontSize": "{typography.scale.xs.fontSize}",
+        "lineHeight": "{typography.scale.xs.lineHeight}"
+      }
+    }
+  },
+  "preview": {
+    "kind": "field"
+  }
+}

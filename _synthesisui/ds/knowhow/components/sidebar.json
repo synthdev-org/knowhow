@@ -1,0 +1,45 @@
+{
+  "description": "App navigation rail. Compose ds-sidebar with ds-sidebar-item (active=true marks the current route).",
+  "base": {
+    "display": "flex",
+    "flexDirection": "column",
+    "gap": "{spacing.3xs}",
+    "padding": "{spacing.sm}",
+    "backgroundColor": "{color.semantic.surface}",
+    "borderRight": "1px solid {color.semantic.border}"
+  },
+  "variants": {},
+  "parts": {
+    "item": {
+      "base": {
+        "display": "flex",
+        "alignItems": "center",
+        "gap": "{spacing.2xs}",
+        "padding": "{spacing.2xs} {spacing.sm}",
+        "borderRadius": "{radius.md}",
+        "color": "{color.semantic.muted}",
+        "fontSize": "{typography.scale.sm.fontSize}",
+        "lineHeight": "{typography.scale.sm.lineHeight}",
+        "cursor": "pointer",
+        "transition": "color {motion.durations.fast} {motion.easings.standard}"
+      },
+      "variants": {
+        "active": {
+          "true": {
+            "backgroundColor": "{color.semantic.overlay}",
+            "color": "{color.semantic.primary}"
+          }
+        }
+      },
+      "states": {
+        "hover": {
+          "backgroundColor": "{color.semantic.overlay}",
+          "color": "{color.semantic.foreground}"
+        }
+      }
+    }
+  },
+  "preview": {
+    "kind": "surface"
+  }
+}

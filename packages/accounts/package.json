@@ -1,0 +1,35 @@
+{
+  "name": "@knowhow/accounts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./http-contract": "./src/adapters/http/contract.ts"
+  },
+  "dependencies": {
+    "@knowhow/crypto": "workspace:*",
+    "@knowhow/tenancy": "workspace:*",
+    "@knowhow/identity": "workspace:*",
+    "@knowhow/licensing": "workspace:*",
+    "@knowhow/connectors-webhook": "workspace:*",
+    "@knowhow/connectors-runtime": "workspace:*",
+    "@knowhow/indexing": "workspace:*",
+    "@knowhow/wiki": "workspace:*",
+    "@knowhow/llm-usage": "workspace:*",
+    "@knowhow/net-guards": "workspace:*",
+    "@knowhow/text-utils": "workspace:*",
+    "@casl/ability": "^7.0.0",
+    "hash-wasm": "^4.12.0",
+    "jose": "^6.2.4",
+    "zod": "^4.4.3",
+    "@opentelemetry/api": "^1.9.1"
+  },
+  "devDependencies": {
+    "pg": "^8.22.0",
+    "@types/pg": "^8.20.0",
+    "@knowhow/oidc-test-fixtures": "workspace:*"
+  }
+}

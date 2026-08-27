@@ -1,0 +1,433 @@
+// The NINTH system E2E (docs/plans/plan-sso-delivery.md Phase 5's own
+// "Tests" subsection — "extend apps/server/src/__tests__/
+// m4-management-plane.e2e.test.ts's pattern into a new
+// apps/server/src/__tests__/m9-sso-login.e2e.test.ts"). Mirrors
+// m4-management-plane.e2e.test.ts's own real-Postgres, ephemeral-port,
+// real-`fetch`-driven E2E boot pattern: compose the real adapters inline
+// against compose Postgres, drop and re-run migrations in `beforeAll`, stand
+// up the real `createAccountsServer` on `listen(0, "127.0.0.1")`, and drive
+// the scenario under test ONLY via `fetch` against real HTTP (rule-testing
+// rule 8) — never reach into internals.
+//
+// Scenario (spec-sso.md Acceptance scenario 1 + Phase 5's own "E2E" bullet):
+// register a company -> admin configures OIDC against a small locally-run
+// mock IdP (same `startServer(handler)`-over-`http.createServer` pattern as
+// `packages/licensing/src/adapters/http/
+// http-license-check-client.integration.test.ts`, extended with real
+// token-endpoint and JWKS-endpoint handlers signed via `jose` — the SAME
+// mock-provider shape `oidc-client-http.integration.test.ts` already
+// established for Phase 4's own integration test) -> a new employee email
+// completes the SSO redirect/callback round trip -> confirms JIT
+// provisioning created the user (`role: member`) and the session cookie
+// authenticates a subsequent request -> admin flips `ssoEnforced` (now
+// succeeds, R11's guard satisfied by the completed login above) -> confirms
+// a direct password-login attempt for that tenant now returns `sso_required`
+// — observed at the real HTTP boundary as the SAME generic 401
+// `POST /login` already returns for every other `LoginResult` failure
+// reason (auth-handlers.ts's own "collapses to one response by design, to
+// avoid leaking account existence" — `login.test.ts`'s unit suite is what
+// actually asserts the `sso_required` REASON itself, per rule-testing rule
+// 9's "edge cases live in unit tests").
+//
+// Real dependencies throughout (no fakes/mocks anywhere in this file except
+// `tenantEntitlementWriter`, the SAME minimal no-op stub
+// m6-connector-health.e2e.test.ts already uses for the identical reason:
+// licensing isn't this file's concern) — REAL Postgres 16, REAL accounts/
+// Postgres repositories (including the three new OIDC ones), REAL
+// `HttpOidcClient`/`OidcClientSecretCipher`, REAL `createAccountsServer`
+// driven over a real TCP socket via `fetch`, and a REAL (locally-run) mock
+// OIDC provider — never a mocked library.
+//
+// Requires the `postgres` compose service to be up:
+//   docker compose up -d --wait postgres
+
+import { randomUUID, randomBytes } from "node:crypto";
+import type { AddressInfo } from "node:net";
+
+import { Client as PgClient, Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { generateProviderKeys, signToken, startMockOidcProvider } from "@knowhow/oidc-test-fixtures";
+
+import {
+  ConfigureOidc,
+  CompleteOidcLogin,
+  createAccountsServer,
+  CryptoSecureTokenGenerator,
+  GetLicenseStatus,
+  HashWasmPasswordHasher,
+  HttpOidcClient,
+  Login,
+  Logout,
+  OidcAuthenticationMethod,
+  OidcClientSecretCipher,
+  PgOidcConfigRepository,
+  PgOidcIdentityRepository,
+  PgOidcLoginAttemptRepository,
+  PgSessionStore,
+  PgUserRepository,
+  RegisterAccount,
+  ResolveLoginMethod,
+  ResolveSession,
+  StartOidcLogin,
+  SYSTEM_CLOCK as ACCOUNTS_SYSTEM_CLOCK,
+  UpdateOidcConfig,
+  type AccountsServerDeps,
+} from "@knowhow/accounts";
+import {
+  LicenseStatusProviderImpl,
+  ManagedTenantSource,
+  PostgresTenantLicenseStore,
+  type Clock as LicensingClock,
+} from "@knowhow/licensing";
+import { PgTenantProvisioner } from "@knowhow/tenancy";
+
+import { runMigrations } from "../bootstrap/migrate.js";
+import { acquireSchemaResetLock, dropModuleSchemas, releaseSchemaResetLock, teardownStep } from "./support/schema-reset.js";
+import { stubWikiIngressIssuer, stubWikiTenantConfigWriter } from "./support/wiki-provisioning-stubs.js";
+
+const PG_CONNECTION = {
+  host: process.env.POSTGRES_HOST ?? "localhost",
+  port: Number(process.env.POSTGRES_PORT ?? 5432),
+  database: process.env.POSTGRES_DB,
+  user: process.env.POSTGRES_USER,
+  password: process.env.POSTGRES_PASSWORD,
+};
+
+const SESSION_TTL_MS = 60 * 60 * 1000;
+const LOGIN_ATTEMPT_TTL_MS = 10 * 60 * 1000;
+/** Must be EXACTLY what StartOidcLogin builds into the authorize URL AND
+ *  what the callback handler passes to CompleteOidcLogin — a fixed string
+ *  composed once, mirroring `oidc-client-http.integration.test.ts`'s own
+ *  `exchangeInput`'s `redirectUri`, never caller-supplied (spec-sso.md NFR
+ *  "Security"). */
+const OIDC_REDIRECT_URI = "https://knowhow.example.com/api/accounts/sso/callback";
+
+/** Pulls the `name=value` pair (dropping every attribute) out of a real
+ * response's `set-cookie` header — mirrors m4-management-plane.e2e.test.ts's
+ * own `extractCookiePair`. */
+function extractCookiePair(response: Response, name: string): string | undefined {
+  const raw = response.headers.get("set-cookie");
+  if (!raw) {
+    return undefined;
+  }
+  const pair = raw.split(";")[0]?.trim();
+  return pair?.startsWith(`${name}=`) ? pair : undefined;
+}
+
+// --- The local mock OIDC provider (real HTTP, real jose signing) -----------
+// From the shared @knowhow/oidc-test-fixtures package (code-review finding:
+// this file, oidc-client-http.integration.test.ts,
+// jwks-oauth-token-verifier.integration.test.ts, and
+// m11-oidc-machine-credentials.e2e.test.ts each hand-copied a near-identical
+// implementation; now one shared fixture).
+
+describe("M9 SSO login — configure OIDC, JIT-provision over a real callback round trip, then flip ssoEnforced", () => {
+  const pool = new Pool(PG_CONNECTION);
+  const setupClient = new PgClient(PG_CONNECTION);
+
+  let accountsServer: { server: import("node:http").Server; close: () => Promise<void> };
+  let baseURL: URL;
+  let mockIdp: { url: string; close: () => Promise<void> };
+
+  const licensingClock: LicensingClock = { now: () => new Date() };
+
+  const CLIENT_ID = "m9-e2e-client";
+  const CLIENT_SECRET = "m9-e2e-client-secret";
+  const domain = `m9-sso-${randomUUID()}.test`;
+  const employeeEmail = `newhire@${domain}`;
+  const employeeSubject = `m9-employee-sub-${randomUUID()}`;
+
+  beforeAll(async () => {
+    await setupClient.connect();
+    // Real, cross-process mutual exclusion for the whole-schema reset below —
+    // see acquireSchemaResetLock's doc comment (support/schema-reset.ts) for why
+    // this has to wrap the suite's entire lifetime, not just this step.
+    await acquireSchemaResetLock(setupClient);
+    // Same defensive reset every integration/E2E suite in this repo applies.
+    await dropModuleSchemas(setupClient);
+    await setupClient.query(
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents CASCADE;",
+    );
+    await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS connector_push_inbox CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS connector_manifest_reconciliation CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS connector_document_status CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS webhook_container CASCADE;");
+    await runMigrations(setupClient);
+
+    const keys = await generateProviderKeys("m9-key-1");
+    // Always issues a token for the SAME fixed employee claims regardless of
+    // the `code` presented — this test never visits the mock IdP's own
+    // `/authorize` endpoint (there is no real browser here), so the token
+    // endpoint accepting any code is what stands in for a completed
+    // interactive IdP login, the same simplification
+    // `oidc-client-http.integration.test.ts` already makes for its own
+    // token-endpoint mock.
+    mockIdp = await startMockOidcProvider({
+      jwksKeys: () => [keys.publicJwk],
+      tokenResponse: async (issuerUrl) => ({
+        status: 200,
+        body: { id_token: await signToken(keys, { iss: issuerUrl, aud: CLIENT_ID, sub: employeeSubject, email: employeeEmail, email_verified: true }) },
+      }),
+    });
+
+    // --- accounts/'s real adapters, all sharing one real pg.Pool. ---
+    const tenantProvisioner = new PgTenantProvisioner(pool);
+    const userRepository = new PgUserRepository(pool, pool);
+    const sessionStore = new PgSessionStore(pool, pool);
+    const passwordHasher = new HashWasmPasswordHasher();
+    const secureTokenGenerator = new CryptoSecureTokenGenerator();
+    const clock = ACCOUNTS_SYSTEM_CLOCK;
+
+    // licensing/'s real managed-mode read side only (this suite never
+    // exercises GetLicenseStatus itself, but AccountsServerDeps requires a
+    // real instance the same way every other field does — mirrors
+    // m4-management-plane.e2e.test.ts's own construction, minus the write
+    // side m6-connector-health.e2e.test.ts's own no-op tenantEntitlementWriter
+    // already establishes as this repo's precedent for "licensing isn't this
+    // file's concern").
+    const tenantEntitlementWriter = { grantTrial: async () => {}, setLapsed: async () => {}, clear: async () => {} };
+    const wikiIngressIssuer = stubWikiIngressIssuer();
+    const wikiTenantConfigWriter = stubWikiTenantConfigWriter();
+    const tenantLicenseStore = new PostgresTenantLicenseStore(pool);
+    const licenseStatusProvider = new LicenseStatusProviderImpl({
+      licenseSource: new ManagedTenantSource({ tenantLicenseStore, clock: licensingClock, cacheTtlMs: 50, staleOnErrorMs: 50 }),
+      clock: licensingClock,
+    });
+
+    const registerAccount = new RegisterAccount({ tenantProvisioner, userRepository, passwordHasher, tenantEntitlementWriter, wikiIngressIssuer, wikiTenantConfigWriter, clock });
+    const getLicenseStatus = new GetLicenseStatus({ licenseStatusProvider });
+    const logout = new Logout({ sessionStore });
+    const resolveSession = new ResolveSession({ sessionStore, clock });
+
+    // --- spec-sso.md's OIDC surface — real Postgres repositories, real
+    // HttpOidcClient (a PERMISSIVE isAllowedIssuerHost, since the mock IdP
+    // is bound to 127.0.0.1 — the SAME test-vs-production adapter split
+    // oidc-client-http.integration.test.ts's own header comment documents),
+    // real AES-256-GCM client-secret cipher. ---
+    const oidcConfigRepository = new PgOidcConfigRepository(pool, pool);
+    const oidcIdentityRepository = new PgOidcIdentityRepository(pool, pool);
+    const oidcLoginAttemptRepository = new PgOidcLoginAttemptRepository(pool, pool);
+    const clientSecretCipher = new OidcClientSecretCipher({ key: randomBytes(32) });
+    const oidcClient = new HttpOidcClient({ isAllowedIssuerHost: () => Promise.resolve(true), timeoutMs: 5_000 });
+
+    const configureOidc = new ConfigureOidc({ oidcConfigRepository, oidcClient, clientSecretCipher });
+    const updateOidcConfig = new UpdateOidcConfig({ oidcConfigRepository, oidcClient, clientSecretCipher });
+
+    const oidcAuthenticationMethod = new OidcAuthenticationMethod({
+      oidcConfigRepository,
+      clientSecretCipher,
+      oidcClient,
+      oidcIdentityRepository,
+      userRepository,
+    });
+    const startOidcLogin = new StartOidcLogin({
+      oidcClient,
+      oidcLoginAttemptRepository,
+      secureTokenGenerator,
+      clock,
+      loginAttemptTtlMs: LOGIN_ATTEMPT_TTL_MS,
+      redirectUri: OIDC_REDIRECT_URI,
+    });
+    const resolveLoginMethod = new ResolveLoginMethod({ oidcConfigRepository, startOidcLogin });
+    const completeOidcLogin = new CompleteOidcLogin({
+      oidcLoginAttemptRepository,
+      oidcAuthenticationMethod,
+      oidcConfigRepository,
+      sessionStore,
+      secureTokenGenerator,
+      clock,
+      sessionTtlMs: SESSION_TTL_MS,
+    });
+
+    // R12 — Login's own ssoEnforced check needs the SAME oidcConfigRepository
+    // instance the OIDC-config use cases above share (main.ts's own ordering
+    // note: constructed AFTER the sub-gate, referencing it directly).
+    const login = new Login({ userRepository, passwordHasher, sessionStore, secureTokenGenerator, clock, sessionTtlMs: SESSION_TTL_MS, oidcConfigRepository });
+
+    function unexercisedUseCase(label: string): { execute: () => Promise<never> } {
+      return {
+        execute: async () => {
+          throw new Error(`not exercised by this test: ${label}`);
+        },
+      };
+    }
+
+    const deps: AccountsServerDeps = {
+      registerAccount,
+      login,
+      logout,
+      resolveSession,
+      inviteMember: unexercisedUseCase("inviteMember"),
+      acceptInvitation: unexercisedUseCase("acceptInvitation"),
+      listMembers: unexercisedUseCase("listMembers"),
+      changeRole: unexercisedUseCase("changeRole"),
+      removeMember: unexercisedUseCase("removeMember"),
+      revokeInvitation: unexercisedUseCase("revokeInvitation"),
+      requestPasswordReset: unexercisedUseCase("requestPasswordReset"),
+      resetPassword: unexercisedUseCase("resetPassword"),
+      issueAccountApiKey: unexercisedUseCase("issueAccountApiKey"),
+      listAccountApiKeys: unexercisedUseCase("listAccountApiKeys"),
+      revokeAccountApiKey: unexercisedUseCase("revokeAccountApiKey"),
+      registerAccountOAuthClient: unexercisedUseCase("registerAccountOAuthClient"),
+      listAccountOAuthClients: unexercisedUseCase("listAccountOAuthClients"),
+      revokeAccountOAuthClient: unexercisedUseCase("revokeAccountOAuthClient"),
+      createAccountWebhookContainer: unexercisedUseCase("createAccountWebhookContainer"),
+      updateAccountWebhookContainer: unexercisedUseCase("updateAccountWebhookContainer"),
+      disableAccountWebhookContainer: unexercisedUseCase("disableAccountWebhookContainer"),
+      issueAccountWebhookToken: unexercisedUseCase("issueAccountWebhookToken"),
+      listAccountWebhookTokens: unexercisedUseCase("listAccountWebhookTokens"),
+      revokeAccountWebhookToken: unexercisedUseCase("revokeAccountWebhookToken"),
+      getAccountWebhookContainerHealth: unexercisedUseCase("getAccountWebhookContainerHealth"),
+      getLicenseStatus,
+      listConflicts: unexercisedUseCase("listConflicts"),
+      dismissConflict: unexercisedUseCase("dismissConflict"),
+      revertResolution: unexercisedUseCase("revertResolution"),
+      getConnectorHealth: unexercisedUseCase("getConnectorHealth"),
+      getWebhookHealth: unexercisedUseCase("getWebhookHealth"),
+      getConfluencePageReport: unexercisedUseCase("getConfluencePageReport"),
+      retryAccountConnectorSync: unexercisedUseCase("retryAccountConnectorSync"),
+      clearAccountConnectorQuarantine: unexercisedUseCase("clearAccountConnectorQuarantine"),
+      redeliverAccountParkedEvents: unexercisedUseCase("redeliverAccountParkedEvents"),
+      getLlmUsageSummary: unexercisedUseCase("getLlmUsageSummary"),
+      getLlmTotalCost: unexercisedUseCase("getLlmTotalCost"),
+      listLlmUsageEntries: unexercisedUseCase("listLlmUsageEntries"),
+      exportLlmUsageCsv: { execute: async function* () { throw new Error("not exercised by this test: exportLlmUsageCsv"); } },
+      configureOidc,
+      updateOidcConfig,
+      // Not exercised by this suite's scenario, but `oidcConfigRouteContext`
+      // (accounts-http-server.ts) only wires the four oidc-config routes
+      // when ALL FOUR use cases are present — mirrors main.ts's own
+      // "all four are always present or all four are always absent"
+      // composition-root invariant.
+      disableOidc: unexercisedUseCase("disableOidc"),
+      getOidcConfig: unexercisedUseCase("getOidcConfig"),
+      resolveLoginMethod,
+      completeOidcLogin,
+      oidcRedirectUri: OIDC_REDIRECT_URI,
+      publicSignupEnabled: true,
+      sessionTtlMs: SESSION_TTL_MS,
+      trustedProxyHops: 0,
+    };
+
+    accountsServer = createAccountsServer(deps, { readinessCheck: () => Promise.resolve(true) });
+    await new Promise<void>((resolve) => accountsServer.server.listen(0, "127.0.0.1", resolve));
+    const address = accountsServer.server.address() as AddressInfo;
+    baseURL = new URL(`http://127.0.0.1:${address.port}/`);
+  });
+
+  afterAll(async () => {
+    await accountsServer.close();
+    await mockIdp.close();
+    await dropModuleSchemas(setupClient);
+    await setupClient.query(
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents CASCADE;",
+    );
+    await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS connector_push_inbox CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS connector_manifest_reconciliation CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS connector_document_status CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS webhook_container CASCADE;");
+    await teardownStep("release schema-reset lock", () => releaseSchemaResetLock(setupClient));
+    await setupClient.end();
+    await pool.end();
+  });
+
+  it("registers a company, configures OIDC, JIT-provisions a new employee over a real callback round trip, then flips ssoEnforced and blocks password login", async () => {
+    // --- Step 1: register a company + admin over the real transport. ---
+    const companyKey = `m9-e2e-${randomUUID()}`;
+    const adminEmail = `admin-${randomUUID()}@m9-e2e.test`;
+    const adminPassword = "a-strong-test-password-1";
+
+    const registerResponse = await fetch(new URL("/api/accounts/register", baseURL), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ companyKey, companyName: "M9 SSO E2E Co", adminEmail, adminPassword }),
+    });
+    expect(registerResponse.status).toBe(201);
+    const registered = (await registerResponse.json()) as { userId: string; tenantId: string; role: string };
+    const adminSessionCookie = extractCookiePair(registerResponse, "knowhow_session");
+    expect(adminSessionCookie).toBeDefined();
+
+    // --- Step 2: admin configures OIDC against the mock IdP. ---
+    const configureResponse = await fetch(new URL("/api/accounts/oidc-config", baseURL), {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: adminSessionCookie! },
+      body: JSON.stringify({ issuer: mockIdp.url, clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, allowedEmailDomain: domain }),
+    });
+    expect(configureResponse.status).toBe(201);
+    const configured = (await configureResponse.json()) as { oidcConfig: { hasBeenUsedSuccessfully: boolean; ssoEnforced: boolean } };
+    expect(configured.oidcConfig.hasBeenUsedSuccessfully).toBe(false);
+    expect(configured.oidcConfig.ssoEnforced).toBe(false);
+
+    // --- Step 3: the new employee's email resolves to SSO (R7). ---
+    const loginMethodResponse = await fetch(new URL(`/api/accounts/login-method?email=${encodeURIComponent(employeeEmail)}`, baseURL));
+    expect(loginMethodResponse.status).toBe(200);
+    const loginMethod = (await loginMethodResponse.json()) as { method: string; startUrl?: string };
+    expect(loginMethod.method).toBe("sso");
+    expect(loginMethod.startUrl).toEqual(expect.any(String));
+
+    // --- Step 4: extract the real `state` StartOidcLogin persisted, out of
+    // the real authorize URL — mirrors what a real browser redirect would
+    // carry back on the callback (this test never visits the mock IdP's own
+    // /authorize endpoint; there is no real browser here). ---
+    const authorizeUrl = new URL(loginMethod.startUrl!);
+    const state = authorizeUrl.searchParams.get("state");
+    expect(state).toEqual(expect.any(String));
+
+    // --- Step 5: complete the real callback round trip — real code
+    // exchange, real JWKS signature verification, real JIT provisioning. ---
+    const callbackResponse = await fetch(new URL(`/api/accounts/sso/callback?code=any-auth-code&state=${encodeURIComponent(state!)}`, baseURL), {
+      redirect: "manual",
+    });
+    expect(callbackResponse.status).toBe(302);
+    expect(callbackResponse.headers.get("location")).toBe("/admin");
+    const employeeSessionCookie = extractCookiePair(callbackResponse, "knowhow_session");
+    expect(employeeSessionCookie).toBeDefined();
+
+    // --- Step 6: JIT provisioning created the user (role: member) — the
+    // session cookie the callback minted authenticates a subsequent request,
+    // proving both the provisioned role and that the session is real. ---
+    const sessionResponse = await fetch(new URL("/api/accounts/session", baseURL), { headers: { cookie: employeeSessionCookie! } });
+    expect(sessionResponse.status).toBe(200);
+    const session = (await sessionResponse.json()) as { userId: string; tenantId: string; role: string };
+    expect(session.role).toBe("member");
+    expect(session.tenantId).toBe(registered.tenantId);
+
+    // --- Step 7: admin flips ssoEnforced — now succeeds, R11's guard is
+    // satisfied by Step 5's completed login (CompleteOidcLogin flips
+    // has_been_used_successfully on its first success). ---
+    const enforceResponse = await fetch(new URL("/api/accounts/oidc-config", baseURL), {
+      method: "PUT",
+      headers: { "content-type": "application/json", cookie: adminSessionCookie! },
+      body: JSON.stringify({ issuer: mockIdp.url, clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, allowedEmailDomain: domain, ssoEnforced: true }),
+    });
+    expect(enforceResponse.status).toBe(200);
+    const enforced = (await enforceResponse.json()) as { oidcConfig: { ssoEnforced: boolean; hasBeenUsedSuccessfully: boolean } };
+    expect(enforced.oidcConfig.hasBeenUsedSuccessfully).toBe(true);
+    expect(enforced.oidcConfig.ssoEnforced).toBe(true);
+
+    // --- Step 8: a direct password-login attempt for the ADMIN (same
+    // tenant — R12's check is per-tenant, not per-domain) now fails, even
+    // with the SAME correct password that worked at registration in Step 1.
+    // Observed as the generic 401 every LoginResult failure reason already
+    // collapses to at this boundary (auth-handlers.ts's own header comment
+    // on handleLogin) — the `sso_required` REASON itself is asserted by
+    // login.test.ts's own R12 unit suite, not re-derived from an opaque
+    // wire response here (rule-testing rule 9). ---
+    const csrfResponse = await fetch(new URL("/api/accounts/csrf", baseURL));
+    const csrfBody = (await csrfResponse.json()) as { csrfToken: string };
+    const csrfCookie = extractCookiePair(csrfResponse, "knowhow_csrf");
+
+    const blockedLoginResponse = await fetch(new URL("/api/accounts/login", baseURL), {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: csrfCookie!, "x-csrf-token": csrfBody.csrfToken },
+      body: JSON.stringify({ email: adminEmail, password: adminPassword }),
+    });
+    expect(blockedLoginResponse.status).toBe(401);
+    expect(await blockedLoginResponse.json()).toEqual({ error: "unauthenticated" });
+  });
+});

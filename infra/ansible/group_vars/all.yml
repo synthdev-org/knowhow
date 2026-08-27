@@ -1,0 +1,75 @@
+---
+# Shared across every role/group. Per-group overrides (doppler_config,
+# knowhow_image_source, knowhow_ingress_variant, ...) live in
+# inventory.yml; this file is defaults every role can rely on existing.
+
+# Non-root account that owns and runs the compose stack. Must end up in
+# the `docker` group (roles/docker) to invoke `docker compose` — the
+# plan's operating conventions acknowledge that's root-equivalent, not a
+# real sandbox, and accept it rather than hide it behind a "dedicated
+# service user" label.
+knowhow_service_user: knowhow
+
+# Where the repo/compose checkout lives on the target host.
+knowhow_install_dir: /opt/knowhow
+
+# docker-compose.yml's project name (defaults to the containing directory
+# name unless overridden) — used by roles/docker's handler to recreate the
+# right bridge network after a daemon.json change.
+knowhow_compose_project: knowhow
+
+# Mirrors the *_HTTP_PORT vars docker-compose.yml's server service reads
+# from the environment (Doppler-injected), so roles/ingress has one mapping
+# per HTTP surface without re-deriving it from the compose file at run
+# time. These are plain static values, NOT auto-synced with Doppler — the
+# Ansible control node has no visibility into Doppler-injected container
+# env vars at run time, so there is nothing here that could read the real
+# configured port even if one existed. If a Doppler config is ever set
+# with a non-default port, this mapping must be updated by hand (override
+# per-environment in inventory.yml's group_vars) or roles/ingress will
+# silently proxy to the stale default instead of the real backend.
+knowhow_http_surfaces:
+  mcp: 3600
+  wiki: 3610
+  marketing: 3620
+  accounts: 3630
+  admin: 3640
+  webhook: 3650
+
+# Surfaces that MUST share one public origin — packages/admin's session
+# cookie is SameSite=Lax (docs/rules/architecture.md worked example,
+# docs/ops/hosting.md Decision 2). Both ingress variants (tailscale serve
+# and Caddy) read this list rather than hardcoding it twice.
+knowhow_same_origin_surfaces:
+  - admin
+  - accounts
+
+# Single source of truth for the identity_resolution least-privilege grant
+# (roles/knowhow/templates/grant-identity-resolution.sql.j2) AND its
+# post-deploy verification (verify-identity-resolution-grants.sql.j2) —
+# code-review finding: three hand-written GRANT/REVOKE pairs, one per
+# table, is exactly the shape that already let 0003_webhook_token.sql's own
+# grant ship as a commented-out no-op with nothing catching it (see that
+# template's own header comment for the full incident). Adding a 4th
+# identity credential table means adding one entry here — both templates
+# pick it up automatically, so a new table's grant and its verification can
+# no longer drift apart or get forgotten independently.
+#
+# `args` matches GRANT EXECUTE ON FUNCTION's own signature syntax (spaces
+# after commas read naturally); verify-identity-resolution-grants.sql.j2
+# lowercases and strips that whitespace itself to build the
+# has_function_privilege() canonical regprocedure signature — no need for a
+# second, easy-to-drift copy of the same argument list here.
+knowhow_identity_resolutions:
+  - table: api_key
+    function: resolve_api_key
+    args: "BYTEA"
+    migration: 0001_identity_schema.sql
+  - table: webhook_token
+    function: resolve_webhook_token
+    args: "BYTEA"
+    migration: 0003_webhook_token.sql
+  - table: oauth_client
+    function: resolve_oauth_client
+    args: "TEXT, TEXT"
+    migration: 0004_oauth_client.sql

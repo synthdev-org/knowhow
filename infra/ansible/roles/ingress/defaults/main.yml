@@ -1,0 +1,66 @@
+---
+# Role-local defaults only. Shared vars (knowhow_http_surfaces,
+# knowhow_same_origin_surfaces, knowhow_ingress_variant, ...) live in
+# infra/ansible/group_vars/all.yml / inventory.yml and are deliberately not
+# repeated/re-defaulted here.
+
+# ---------------------------------------------------------------------------
+# Shared across both variants
+# ---------------------------------------------------------------------------
+
+# Public path each HTTP surface is mounted at whenever it shares an origin
+# with another surface — always true for every surface on the managed Caddy
+# variant (Phase 7: "reverse-proxies each knowhow_http_surfaces entry under
+# the managed host's public domain"), and true for just the
+# knowhow_same_origin_surfaces pair on the dogfood tailscale variant.
+# `admin` -> /admin and `accounts` -> /api/accounts come straight from
+# docs/ops/hosting.md Decision 2's explicit same-origin note. The rest are
+# this role's own convention (not fixed by any spec/ADR read for this role) —
+# override per-environment if apps/server's actual route registration
+# differs. `marketing` is deliberately "/" — it is the public landing page
+# and, on the managed variant, the catch-all (see templates/Caddyfile.j2).
+# Order matters for the managed Caddy template: keep "/" (marketing) last so
+# the more specific handle_path blocks get first refusal on their prefixes.
+knowhow_ingress_surface_paths:
+  mcp: /mcp
+  wiki: /wiki
+  admin: /admin
+  accounts: /api/accounts
+  webhook: /webhook
+  marketing: /
+
+# ---------------------------------------------------------------------------
+# Dogfood (tailscale serve) variant
+# ---------------------------------------------------------------------------
+
+# Shared HTTPS port for the knowhow_same_origin_surfaces pair (admin +
+# accounts) — they MUST resolve under one tailnet origin (scheme+host+port)
+# for packages/admin's SameSite=Lax session cookie to work. Every other
+# surface gets its own dedicated HTTPS port instead (reusing that surface's
+# own local port number — see tasks/dogfood.yml), per Phase 4's "one mapping
+# per port, not a single catch-all".
+knowhow_ingress_same_origin_https_port: 443
+
+# ---------------------------------------------------------------------------
+# Managed (Caddy) variant
+# ---------------------------------------------------------------------------
+
+# Required, Phase 7 user-supplied value: the public domain name the user has
+# pointed at the managed VPS's IP (DNS A/AAAA record — a user-action
+# checkpoint per the plan, not something this role can do on the user's
+# behalf). Deliberately left empty rather than given a plausible-looking
+# default; tasks/managed.yml asserts it is non-empty before templating
+# anything. Supply via --extra-vars or the `managed` group's vars once the
+# domain is decided (Phase 7).
+knowhow_managed_domain: ""
+
+# Optional contact address Caddy sends to Let's Encrypt for renewal/
+# expiry notices. Not required for ACME to work; left blank by default.
+knowhow_caddy_acme_email: ""
+
+# Validate against Let's Encrypt's STAGING CA first (Caddy's `acme_ca`
+# global option, templates/Caddyfile.j2). Only flip to false once a staging
+# cert has issued cleanly against knowhow_managed_domain — burning a
+# production ACME rate-limit attempt on a config typo is not something a
+# mere re-run fixes within the rate-limit window (Phase 7).
+knowhow_caddy_use_staging_ca: true

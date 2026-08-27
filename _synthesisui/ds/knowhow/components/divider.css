@@ -1,0 +1,16 @@
+@layer components {
+[data-ds="knowhow"] .ds-divider {
+  border: none;
+  flex-shrink: 0;
+  align-self: stretch;
+  background-color: var(--ds-color-semantic-border);
+  width: 100%;
+  height: 1px;
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-divider[data-orientation="vertical"] {
+  width: 1px;
+  height: auto;
+}
+}

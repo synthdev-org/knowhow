@@ -1,0 +1,49 @@
+@layer components {
+[data-ds="knowhow"] .ds-button {
+  gap: var(--ds-spacing-2xs);
+  border: 1px solid transparent;
+  cursor: pointer;
+  display: inline-flex;
+  padding: var(--ds-spacing-2xs) var(--ds-spacing-md);
+  align-items: center;
+  font-family: var(--ds-typography-families-body);
+  font-weight: var(--ds-typography-weights-medium);
+  white-space: nowrap;
+  border-radius: var(--ds-radius-md);
+  justify-content: center;
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-button[data-intent="ghost"] {
+  color: var(--ds-color-semantic-foreground);
+  background: transparent;
+}
+
+[data-ds="knowhow"] .ds-button[data-intent="primary"] {
+  color: var(--ds-color-semantic-canvas);
+  background: var(--ds-color-semantic-primary);
+}
+
+[data-ds="knowhow"] .ds-button[data-intent="secondary"] {
+  color: var(--ds-color-semantic-foreground);
+  background: var(--ds-color-semantic-surface);
+  border-color: var(--ds-color-semantic-border);
+}
+
+[data-ds="knowhow"] .ds-button:hover {
+  opacity: 0.92;
+}
+
+[data-ds="knowhow"] .ds-button:active {
+  transform: translateY(1px);
+}
+
+[data-ds="knowhow"] .ds-button[disabled] {
+  opacity: 0.5;
+}
+
+[data-ds="knowhow"] .ds-button:focus-visible {
+  outline: 2px solid var(--ds-color-semantic-primary);
+  outline-offset: 2px;
+}
+}

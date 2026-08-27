@@ -1,0 +1,43 @@
+@layer components {
+[data-ds="knowhow"] .ds-leaderboard {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  border-radius: var(--ds-radius-lg);
+  border: 1px solid var(--ds-color-semantic-border);
+  background: var(--ds-color-semantic-surface);
+  overflow: hidden;
+  font-family: var(--ds-typography-families-body);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-leaderboard-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-spacing-sm);
+  padding: var(--ds-spacing-xs) var(--ds-spacing-md);
+  border-bottom: 1px solid var(--ds-color-semantic-border);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-leaderboard-row[data-place="leader"] {
+  background: var(--ds-color-semantic-raised);
+}
+
+[data-ds="knowhow"] .ds-leaderboard-rank {
+  font-family: var(--ds-typography-families-display);
+  font-weight: var(--ds-typography-weights-medium);
+  color: var(--ds-color-semantic-muted);
+  width: 1.5em;
+}
+
+[data-ds="knowhow"] .ds-leaderboard-name {
+  flex: 1;
+  color: var(--ds-color-semantic-foreground);
+}
+
+[data-ds="knowhow"] .ds-leaderboard-score {
+  font-family: var(--ds-typography-families-mono);
+  color: var(--ds-color-semantic-primary);
+}
+}

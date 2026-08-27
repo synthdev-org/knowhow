@@ -1,0 +1,14 @@
+@layer components {
+[data-ds="knowhow"] .ds-avatar-group {
+  display: inline-flex;
+  align-items: center;
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-avatar-group-item {
+  margin-left: calc(-1 * var(--ds-spacing-2xs));
+  border-radius: var(--ds-radius-full);
+  box-shadow: 0 0 0 2px var(--ds-color-semantic-surface);
+  color: inherit;
+}
+}

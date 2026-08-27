@@ -1,0 +1,327 @@
+// The persistent admin nav/dashboard shell (docs/specs/spec-connector-
+// health.md Decision 4, plan-deliver-connector-health.md WP1). Every route
+// in `App.tsx` renders inside this component from here on.
+//
+// Composed entirely from `@knowhow/ui` primitives that already exist,
+// unmodified (verified against `packages/ui/src/components/{topbar,navbar,
+// sheet}/*.tsx`): `Topbar` + `Navbar`/`NavbarItem` for the desktop nav,
+// `Sheet`/`SheetOverlay`/`SheetPanel` for the below-768px collapse. None of
+// those primitives implement any accessibility/interactivity beyond a
+// className string — `NavbarItem` is a plain, non-interactive `<div>`
+// (`ComponentPropsWithoutRef<"div">`), a purely visual styling shell with no
+// concept of `href`. Each nav item is therefore a REAL `<a href>` (native
+// link semantics — keyboard-activatable, middle-click/ctrl+click opens a new
+// tab, right-click offers "copy link address", none of which a `div`, even
+// one wearing `role="link"`, ever provides) wrapping a `NavbarItem` purely
+// for its visual styling; the anchor's own `onClick` intercepts a plain
+// unmodified left-click to route through the injectable `navigate` seam
+// below (`goTo`), but explicitly steps aside for a modified click (Ctrl/Cmd/
+// Shift/Alt) or a non-primary button, so the browser's own new-tab/new-
+// window handling is never hijacked.
+//
+// What's new composition here (none of it exists in `@knowhow/ui`):
+//  - `aria-current="page"` on the active nav `<a>`, driven from the current
+//    pathname — `NavbarItem`'s own `active` prop only drives its
+//    `data-active` styling hook, never an ARIA attribute.
+//  - a skip-to-main-content link as the very first focusable element,
+//    landing focus on the `<main>` region via an explicit ref rather than
+//    relying on native `href="#id"` fragment-focus behavior (jsdom has no
+//    navigation model to exercise that path deterministically in tests —
+//    real browsers get the identical outcome either way since the target
+//    carries `tabIndex={-1}`).
+//  - the `Sheet` open/close state, gated on a live `(max-width: 768px)`
+//    media-query listener — the concrete breakpoint value UX & Design →
+//    Responsive states (no such token exists in the KnowHow design system
+//    today, verified against `_synthesisui/ds/knowhow/v3/GUIDE.md`).
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+
+import { IconButton, Navbar, NavbarItem, Sheet, SheetOverlay, SheetPanel, Text, Topbar } from "@knowhow/ui";
+
+import type { RoleDto } from "@knowhow/accounts/http-contract";
+
+import { getSession, LOGIN_ROUTE, type ApiClientDeps } from "../api/client";
+
+/** UX & Design → Responsive's literal value: "at and below the 768px
+ * breakpoint" — inclusive of 768px itself, not the more common
+ * `max-width: 767px` desktop-exclusive convention. */
+const NARROW_VIEWPORT_QUERY = "(max-width: 768px)";
+
+/** One entry per Decision 4's stated nav item list, in reading/DOM order —
+ * both the desktop `Navbar` and the mobile `Sheet` render them in this same
+ * order, since "keyboard reachable in DOM order" applies to whichever
+ * surface is actually visible. An entry with a `role` is rendered only for a
+ * signed-in user whose own session role matches it — the concrete mechanism
+ * behind "OAuth clients" (docs/plans/plan-oidc-machine-credentials.md Phase
+ * 4) being admin-only: the nav entry itself is hidden from a `member`, so
+ * they never reach the screen at all. Server-side CASL enforcement of the
+ * routes it calls remains the actual authorization boundary (Phase 3) — this
+ * is a convenience, not the enforcement point. */
+const NAV_ITEMS: ReadonlyArray<{ label: string; href: string; role?: RoleDto }> = [
+  { label: "Home", href: "/admin" },
+  { label: "Members", href: "/admin/members" },
+  { label: "API keys", href: "/admin/api-keys" },
+  { label: "License", href: "/admin/license" },
+  { label: "Conflicts", href: "/admin/conflicts" },
+  { label: "Connectors", href: "/admin/connectors" },
+  { label: "Confluence Pages", href: "/admin/confluence-pages" },
+  { label: "Single Sign-On", href: "/admin/sso" },
+  { label: "Confluence export", href: "/admin/wiki-export" },
+  { label: "LLM Usage", href: "/admin/llm-usage" },
+  { label: "OAuth clients", href: "/admin/oauth-clients", role: "admin" },
+];
+
+/** WCAG 2.5.5 / iOS HIG's 44x44px minimum tappable-control size (UX &
+ * Design → Responsive), applied to the controls that only need to clear it
+ * at and below the breakpoint. Plain inline styles rather than a Tailwind
+ * arbitrary-value class: jsdom never runs the real Tailwind build this
+ * package's tests execute under (no CSS pipeline in `vitest.config.ts`),
+ * so a class name alone can't be asserted on deterministically — an inline
+ * `min-width`/`min-height` is readable via `getComputedStyle` regardless,
+ * and (per `sheet.tsx`'s own header comment about never stacking two
+ * utilities for the same CSS property) `min-width`/`min-height` are a
+ * different property to the primitives' own fixed `width`/`height`, so
+ * there is no cascade/specificity race to lose either. */
+const TOUCH_TARGET_STYLE = { minWidth: 44, minHeight: 44 } as const;
+
+/** Tracks `NARROW_VIEWPORT_QUERY` with a live listener (not a one-time
+ * read) so a real resize/rotate updates the shell without a reload.
+ * Degrades to `false` (desktop layout) when `matchMedia` isn't available
+ * at all — jsdom (this repo's `jsdom@30`) implements no `window.matchMedia`
+ * by default (verified against the installed package), so this is also
+ * this hook's behavior in every test that doesn't stub it. */
+function useIsNarrowViewport(): boolean {
+  const getMatches = (): boolean =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia(NARROW_VIEWPORT_QUERY).matches
+      : false;
+
+  const [isNarrow, setIsNarrow] = useState<boolean>(getMatches);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+      return;
+    }
+    const mediaQueryList = window.matchMedia(NARROW_VIEWPORT_QUERY);
+    setIsNarrow(mediaQueryList.matches);
+
+    function handleChange(event: MediaQueryListEvent): void {
+      setIsNarrow(event.matches);
+    }
+
+    if (typeof mediaQueryList.addEventListener === "function") {
+      mediaQueryList.addEventListener("change", handleChange);
+      return () => mediaQueryList.removeEventListener("change", handleChange);
+    }
+    // Safari <14 fallback — deprecated, but still the only listener API
+    // there.
+    const legacy = mediaQueryList as unknown as {
+      addListener: (callback: (event: MediaQueryListEvent) => void) => void;
+      removeListener: (callback: (event: MediaQueryListEvent) => void) => void;
+    };
+    legacy.addListener(handleChange);
+    return () => legacy.removeListener(handleChange);
+  }, []);
+
+  return isNarrow;
+}
+
+export interface AppShellProps {
+  /** The current route, used to compute which nav item is active — mirrors
+   * `App.tsx`'s own injectable `pathname` prop (defaults to the real
+   * browser location) so this component is testable the same way. */
+  pathname?: string;
+  /** Injectable for tests — defaults to a real browser navigation, the
+   * same seam `LoginScreen`'s own `navigate` prop already uses. There is
+   * no client-side router anywhere in `packages/admin` (`App.tsx`'s own
+   * header comment): every nav link is a full navigation, not a
+   * client-side route change. */
+  navigate?: (path: string) => void;
+  /** Injectable fetch seam for the nav's own `GET /session` role lookup —
+   * defaults to the real `fetch` (see `api/client.ts`), same seam every
+   * screen's `apiDeps` prop already uses. */
+  apiDeps?: ApiClientDeps;
+  children: ReactNode;
+}
+
+function defaultNavigate(path: string): void {
+  window.location.href = path;
+}
+
+export function AppShell({ pathname = window.location.pathname, navigate = defaultNavigate, apiDeps = {}, children }: AppShellProps) {
+  const isNarrow = useIsNarrowViewport();
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
+  // `null` until the session lookup resolves (or fails) — an admin-only nav
+  // entry stays hidden until a role is actually known, never shown
+  // optimistically. A failed lookup (e.g. not yet signed in, on the login
+  // route) leaves this `null` forever, which is the same "hidden" outcome —
+  // this is a convenience gate, not the enforcement point (see NAV_ITEMS's
+  // own header comment), so there is nothing further to surface on failure.
+  const [viewerRole, setViewerRole] = useState<RoleDto | null>(null);
+
+  const loadSessionRole = useCallback(async () => {
+    try {
+      const session = await getSession(apiDeps);
+      setViewerRole(session.role);
+    } catch {
+      setViewerRole(null);
+    }
+    // apiDeps is a test-only seam that is stable for the component's
+    // lifetime in real usage (see every screen's identical justification).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    // Skip on the login route (code-review finding): nobody is
+    // authenticated there yet, so this call is guaranteed to 401 — pure
+    // waste, and it would otherwise fire on every single page load before
+    // a user has even signed in. The admin-only nav item stays correctly
+    // hidden either way (`viewerRole` starts `null`).
+    if (pathname === LOGIN_ROUTE) {
+      return;
+    }
+    loadSessionRole();
+  }, [loadSessionRole, pathname]);
+
+  const visibleNavItems = NAV_ITEMS.filter((item) => item.role === undefined || item.role === viewerRole);
+
+  // A resize back to desktop width while the mobile drawer happens to be
+  // open must not leave it stuck open underneath the now-visible desktop
+  // nav.
+  useEffect(() => {
+    if (!isNarrow) {
+      setSheetOpen(false);
+    }
+  }, [isNarrow]);
+
+  function handleSkipToContent(event: MouseEvent<HTMLAnchorElement>): void {
+    event.preventDefault();
+    mainRef.current?.focus();
+  }
+
+  function goTo(href: string): void {
+    setSheetOpen(false);
+    navigate(href);
+  }
+
+  // A modified click (Ctrl/Cmd/Shift/Alt) or a non-primary mouse button is
+  // the user's own explicit request for native browser handling — open in a
+  // new tab, new window, etc. — and must never be hijacked by the injectable
+  // `navigate` seam. Only a plain, unmodified primary click is intercepted.
+  function handleNavItemClick(event: MouseEvent<HTMLAnchorElement>, href: string): void {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    event.preventDefault();
+    goTo(href);
+  }
+
+  function renderNavItems(touchTarget: boolean) {
+    return visibleNavItems.map((item) => {
+      const active = pathname === item.href;
+      return (
+        <a
+          key={item.href}
+          href={item.href}
+          className="inline-flex items-center"
+          tabIndex={0}
+          aria-current={active ? "page" : undefined}
+          style={touchTarget ? TOUCH_TARGET_STYLE : undefined}
+          onClick={(event) => handleNavItemClick(event, item.href)}
+        >
+          <NavbarItem active={active}>{item.label}</NavbarItem>
+        </a>
+      );
+    });
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      {/* Very first focusable element in the document (Accessibility —
+          "a skip to main content link precedes the nav"). */}
+      <a
+        href="#main-content"
+        onClick={handleSkipToContent}
+        className="sr-only focus:not-sr-only focus:[position:fixed] focus:top-2xs focus:left-2xs focus:z-50 focus:bg-surface focus:text-foreground focus:rounded-md focus:px-sm focus:py-2xs focus:[border:2px_solid_var(--ds-color-semantic-primary)]"
+      >
+        Skip to main content
+      </a>
+
+      <Topbar>
+        <Text as="strong" size="lg" className="font-display text-foreground">
+          KnowHow
+        </Text>
+
+        {isNarrow ? (
+          <IconButton
+            style={TOUCH_TARGET_STYLE}
+            aria-label="Open navigation menu"
+            aria-haspopup="dialog"
+            aria-expanded={sheetOpen}
+            onClick={() => setSheetOpen(true)}
+          >
+            <MenuGlyph />
+          </IconButton>
+        ) : (
+          <Navbar role="navigation" aria-label="Main">
+            {renderNavItems(false)}
+          </Navbar>
+        )}
+      </Topbar>
+
+      {isNarrow && sheetOpen ? (
+        <Sheet role="dialog" aria-modal="true" aria-label="Navigation">
+          <SheetOverlay onClick={() => setSheetOpen(false)} />
+          <SheetPanel>
+            <div className="flex items-center justify-between mb-md">
+              <Text as="strong">Menu</Text>
+              <IconButton
+                style={TOUCH_TARGET_STYLE}
+                aria-label="Close navigation menu"
+                onClick={() => setSheetOpen(false)}
+              >
+                <CloseGlyph />
+              </IconButton>
+            </div>
+            <Navbar role="navigation" aria-label="Main" className="flex-col items-stretch">
+              {renderNavItems(true)}
+            </Navbar>
+          </SheetPanel>
+        </Sheet>
+      ) : null}
+
+      {/* `tabIndex={-1}` makes this a valid, non-tab-order focus target
+          for the skip link above without it becoming part of the normal
+          tab sequence itself. `bg-canvas` matches GUIDE.md's documented
+          `<main className="bg-canvas ...">` convention — without it, the
+          main content area paints as the browser's unstyled document
+          background (white) in both light and dark scheme, which starves
+          contrast for any `text-foreground`-on-transparent element inside
+          it (confirmed: dark-mode `text-foreground` against that
+          undocumented white fallback measured 1.10:1, WCAG AA needs
+          4.5:1 — see ConnectorsPanel.contrast.test.tsx). */}
+      <main id="main-content" ref={mainRef} tabIndex={-1} className="flex-1 bg-canvas">
+        {children}
+      </main>
+    </div>
+  );
+}
+
+function MenuGlyph() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
+      <line x1="3" y1="6" x2="21" y2="6" />
+      <line x1="3" y1="12" x2="21" y2="12" />
+      <line x1="3" y1="18" x2="21" y2="18" />
+    </svg>
+  );
+}
+
+function CloseGlyph() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2">
+      <line x1="4" y1="4" x2="20" y2="20" />
+      <line x1="20" y1="4" x2="4" y2="20" />
+    </svg>
+  );
+}

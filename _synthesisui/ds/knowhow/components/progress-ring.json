@@ -1,0 +1,31 @@
+{
+  "description": "Circular progress ring - goal completion at a glance. Set --ds-ring (e.g. 72%).",
+  "base": {
+    "position": "relative",
+    "display": "inline-grid",
+    "placeItems": "center",
+    "width": "72px",
+    "height": "72px",
+    "borderRadius": "{radius.full}",
+    "background": "conic-gradient({color.semantic.primary} var(--ds-ring, 65%), {color.semantic.border} 0)",
+    "fontFamily": "{typography.families.display}"
+  },
+  "variants": {},
+  "parts": {
+    "value": {
+      "base": {
+        "display": "grid",
+        "placeItems": "center",
+        "width": "72%",
+        "height": "72%",
+        "borderRadius": "{radius.full}",
+        "background": "{color.semantic.canvas}",
+        "color": "{color.semantic.foreground}",
+        "fontWeight": "{typography.weights.medium}"
+      }
+    }
+  },
+  "preview": {
+    "kind": "indicator"
+  }
+}

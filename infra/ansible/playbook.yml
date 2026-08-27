@@ -1,0 +1,50 @@
+---
+# Wires roles per inventory group. `become` is intentionally NOT set here —
+# it is scoped per-task inside each role (docs/plans/plan-setup-hosting.md
+# "Ansible operating conventions": the play itself never runs as root
+# end-to-end, material because `dogfood`'s target is the operator's own
+# daily-driver machine).
+
+- name: Configure the dogfood host
+  hosts: dogfood
+  gather_facts: true
+  # Roles are wired as explicit import_role tasks (not the `roles:` list)
+  # so `meta: flush_handlers` can force the docker role's daemon-restart
+  # handler to run before the knowhow role starts compose containers —
+  # otherwise both handlers defer to end-of-play and knowhow.service would
+  # start under the pre-fix daemon config, then get pulled out from under
+  # itself once the deferred `systemctl restart docker` finally fires.
+  tasks:
+    - name: Configure Docker Engine
+      ansible.builtin.import_role:
+        name: docker
+    - meta: flush_handlers
+    - name: Configure the knowhow compose stack
+      ansible.builtin.import_role:
+        name: knowhow
+    - meta: flush_handlers
+    - name: Configure ingress
+      ansible.builtin.import_role:
+        name: ingress
+
+- name: Configure the managed SaaS host
+  hosts: managed
+  gather_facts: true
+  tasks:
+    - name: Configure Docker Engine
+      ansible.builtin.import_role:
+        name: docker
+    - meta: flush_handlers
+    - name: Configure the knowhow compose stack
+      ansible.builtin.import_role:
+        name: knowhow
+    - meta: flush_handlers
+    - name: Configure ingress
+      ansible.builtin.import_role:
+        name: ingress
+    - name: Apply host hardening
+      ansible.builtin.import_role:
+        name: hardening
+    - name: Configure backups
+      ansible.builtin.import_role:
+        name: backup

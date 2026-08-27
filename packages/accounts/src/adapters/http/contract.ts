@@ -1,0 +1,892 @@
+// The single source of truth for accounts/adapters/http's route DTOs
+// (docs/plans/plan-management-plane.md §2 D11 / §3.3): plain `interface`s
+// plus zod request schemas. `packages/admin` imports this file with
+// `import type` only (no zod runtime shipped to the browser bundle) —
+// `packages/accounts/package.json`'s `"./http-contract"` export subpath is
+// what makes that a *declared* export rather than a deep import
+// (architecture rule 14).
+//
+// This file imports NOTHING from `accounts/domain` or `accounts/app`
+// (architecture rule 4 — a pure boundary artifact). Every shape below is
+// re-declared verbatim rather than reused, per the work package brief:
+// `MemberDto` copies `MemberSummary`'s fields from
+// `packages/accounts/src/app/list-members.ts` (via `domain/user.ts`), and
+// the role/access-level unions copy `Role` (`domain/role.ts`) and
+// `AccessLevel` (`packages/identity/src/domain/principal.ts`) verbatim.
+// Handlers (WP3-WP5) map field-by-field between these DTOs and the real
+// domain/app types — that mapping is the adapter's only logic.
+import { z } from "zod";
+
+import { MIN_SIGNING_SECRET_LENGTH } from "@knowhow/connectors-webhook";
+import { MIN_API_TOKEN_LENGTH } from "@knowhow/wiki";
+
+// --- Shared literal unions, copied verbatim (see header comment) ---------
+
+/** Copied from `packages/accounts/src/domain/role.ts`'s `Role`. */
+export type RoleDto = "admin" | "member";
+
+/** Copied from `packages/identity/src/domain/principal.ts`'s `AccessLevel`. */
+export type AccessLevelDto = "public" | "internal" | "restricted" | "confidential";
+
+// --- POST /api/accounts/register ------------------------------------------
+
+export const registerRequestSchema = z.object({
+  companyKey: z.string().min(1),
+  companyName: z.string().min(1),
+  adminEmail: z.string().min(1),
+  adminPassword: z.string().min(1),
+});
+export type RegisterRequest = z.infer<typeof registerRequestSchema>;
+
+export interface RegisterResponse {
+  userId: string;
+  tenantId: string;
+  role: "admin";
+}
+
+// --- POST /api/accounts/login ----------------------------------------------
+
+export const loginRequestSchema = z.object({
+  email: z.string().min(1),
+  password: z.string().min(1),
+});
+export type LoginRequest = z.infer<typeof loginRequestSchema>;
+
+export interface LoginResponse {
+  userId: string;
+  tenantId: string;
+  role: RoleDto;
+}
+
+// --- GET /api/accounts/session ----------------------------------------------
+
+export interface SessionResponse {
+  userId: string;
+  tenantId: string;
+  role: RoleDto;
+}
+
+// --- GET /api/accounts/csrf --------------------------------------------------
+
+export interface CsrfResponse {
+  csrfToken: string;
+}
+
+// --- POST /api/accounts/invitations/accept ----------------------------------
+
+export const acceptInvitationRequestSchema = z.object({
+  token: z.string().min(1),
+  password: z.string().min(1),
+});
+export type AcceptInvitationRequest = z.infer<typeof acceptInvitationRequestSchema>;
+
+export interface AcceptInvitationResponse {
+  userId: string;
+  tenantId: string;
+  role: RoleDto;
+}
+
+// --- POST /api/accounts/password-reset/request ------------------------------
+
+export const passwordResetRequestBodySchema = z.object({
+  email: z.string().min(1),
+});
+export type PasswordResetRequestBody = z.infer<typeof passwordResetRequestBodySchema>;
+
+// --- POST /api/accounts/password-reset/confirm -------------------------------
+
+export const passwordResetConfirmBodySchema = z.object({
+  token: z.string().min(1),
+  newPassword: z.string().min(1),
+});
+export type PasswordResetConfirmBody = z.infer<typeof passwordResetConfirmBodySchema>;
+
+// --- GET /api/accounts/members ------------------------------------------------
+
+/** Mirrors `accounts/app/list-members.ts`'s `MemberSummary` fields exactly
+ * (id, email, role, status, createdAt, updatedAt) — `tenantId` is omitted
+ * here since it is never caller-supplied and would be redundant with the
+ * session it was resolved from. */
+export interface MemberDto {
+  id: string;
+  email: string;
+  role: RoleDto;
+  status: "active" | "suspended";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ListMembersResponse {
+  members: MemberDto[];
+}
+
+// --- POST /api/accounts/members/invite -----------------------------------------
+
+export const inviteMemberRequestSchema = z.object({
+  email: z.string().min(1),
+  role: z.enum(["admin", "member"]),
+});
+export type InviteMemberRequest = z.infer<typeof inviteMemberRequestSchema>;
+
+export interface InviteMemberResponse {
+  invitationId: string;
+}
+
+// --- PATCH /api/accounts/members/{userId}/role -----------------------------------
+
+export const changeRoleRequestSchema = z.object({
+  role: z.enum(["admin", "member"]),
+});
+export type ChangeRoleRequest = z.infer<typeof changeRoleRequestSchema>;
+
+// --- api-keys ------------------------------------------------------------------
+
+/** NO `tenantId`, NO `keyHash` — see identity's own `ApiKeySummary` header
+ * comment for why those never cross this boundary. */
+export interface ApiKeyDto {
+  id: string;
+  accessLevel: AccessLevelDto;
+  subject: string;
+  /** Copied from `packages/identity/src/domain/api-key-store.ts`'s `ApiKeyStatus`. */
+  status: "active" | "revoked";
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export interface ListApiKeysResponse {
+  apiKeys: ApiKeyDto[];
+}
+
+export const issueApiKeyRequestSchema = z.object({
+  accessLevel: z.enum(["public", "internal", "restricted", "confidential"]),
+  subject: z.string().min(1),
+});
+export type IssueApiKeyRequest = z.infer<typeof issueApiKeyRequestSchema>;
+
+/** `token` is the raw, shown-once key — present ONLY in this one response
+ * shape, never in `ApiKeyDto` (D13 — a shown-once key is never logged, and
+ * never re-served on a subsequent `GET /api-keys`). */
+export interface IssueApiKeyResponse {
+  id: string;
+  token: string;
+  accessLevel: AccessLevelDto;
+  subject: string;
+}
+
+// --- oauth-clients (docs/plans/plan-oidc-machine-credentials.md Phase 3;
+// spec-oidc-machine-credentials.md Decision 8) -----------------------------
+
+/** NO `tenantId` (same redaction discipline as `ApiKeyDto`), NO `proofToken`
+ * field anywhere — the admin-submitted proof token (Decision 9) is verified
+ * once, in-request, and never persisted, so there is nothing to echo back.
+ * `lastVerificationError`/`lastVerificationErrorAt` are the two
+ * operational-visibility fields beyond the PRD's own `OAuthClientDto`
+ * sketch — a `plan-review` finding closing the gap that a registered issuer
+ * going permanently unreachable was otherwise invisible in the admin UI
+ * (mirrors `spec-connector-health.md`'s established health-signal
+ * precedent); sourced from identity/'s `OAuthClientRecord.lastVerification-
+ * Error`/`.lastVerificationErrorAt`, which `PgOAuthClientLister.list()` is
+ * the one read path that actually populates (see that type's own doc
+ * comment) — `undefined` there maps to `null` here, never omitted, so a
+ * caller doesn't have to distinguish "never checked" from "not present". */
+export interface OAuthClientDto {
+  id: string;
+  issuer: string;
+  clientId: string;
+  accessLevel: AccessLevelDto;
+  /** Copied from `packages/identity/src/domain/oauth-client.ts`'s
+   * `OAuthClientStatus`. */
+  status: "active" | "revoked";
+  createdAt: string;
+  lastVerificationError: string | null;
+  lastVerificationErrorAt: string | null;
+}
+
+export interface ListOAuthClientsResponse {
+  oauthClients: OAuthClientDto[];
+  /** Mirrors the composition root's `IDENTITY_OAUTH_ENABLED` (code-review
+   * finding): registration/list/revoke are always wired regardless of this
+   * flag (this file's own header comment references `OAuthClientHandlerDeps`'s
+   * doc comment for why), but a client registered while `false` can never
+   * actually authenticate — mcp-server's resolve-time dispatch never gets an
+   * `oauth` entry. Lets the admin UI warn instead of registering silently
+   * into a dead end. */
+  oauthResolutionEnabled: boolean;
+}
+
+/** `proofToken` is Decision 9's proof-of-possession requirement — a real,
+ * currently-valid access token the admin obtained out of band from their own
+ * machine client's normal client-credentials exchange against the issuer.
+ * Verified once, in-request, then discarded — never part of `OAuthClientDto`
+ * above. */
+export const registerOAuthClientRequestSchema = z.object({
+  issuer: z.string().min(1).url(),
+  clientId: z.string().min(1),
+  proofToken: z.string().min(1),
+  accessLevel: z.enum(["public", "internal", "restricted", "confidential"]),
+});
+export type RegisterOAuthClientRequest = z.infer<typeof registerOAuthClientRequestSchema>;
+
+export interface RegisterOAuthClientResponse {
+  oauthClient: OAuthClientDto;
+  /** Same field/meaning as `ListOAuthClientsResponse.oauthResolutionEnabled`
+   * (code-review finding): that flag only ever reached a caller who re-fetched
+   * the list afterward. A caller driving this route directly (not through the
+   * admin UI, which always lists after registering) got no signal at all that
+   * the client it just registered can never authenticate while
+   * `IDENTITY_OAUTH_ENABLED` is off — surfaced here too so registration's own
+   * response is self-contained, still without gating registration itself
+   * (this file's own `OAuthClientRouteContext` doc comment). */
+  oauthResolutionEnabled: boolean;
+}
+
+// --- GET /api/accounts/license ------------------------------------------------
+
+/** Copied from `packages/licensing/src/domain/license-status.ts`'s
+ * `NotValidReason` (see header comment — every shape here is re-declared
+ * verbatim, never imported from another module's domain). This DTO shape is
+ * PINNED (spec-licensing.md Decision 5) — `packages/admin`'s license status
+ * UI is built against it in parallel; do not rename/reshape these fields. */
+export type NotValidReasonDto =
+  | "not_installed"
+  | "invalid_signature"
+  | "expired"
+  | "revoked"
+  | "subscription_lapsed"
+  | "suspended"
+  | "trial_expired"
+  | "data_integrity_error";
+
+/** Maps `@knowhow/licensing`'s `LicenseStatus` discriminated union to a flat
+ * DTO: `reason`/`notValidSince` absent when `state === "valid"`, `disablesAt`
+ * present ONLY when `state === "warning"` (a `"disabled"` status has no
+ * further disable date — it already happened). */
+export interface LicenseStatusResponse {
+  state: "valid" | "warning" | "disabled";
+  reason?: NotValidReasonDto;
+  notValidSince?: string;
+  disablesAt?: string;
+}
+
+// --- connector health (spec-connector-health.md Decision 1/2/5/6) ----------
+
+/** Copied from connectors/runtime's `ConnectorHealthStatus` (see this file's
+ * header comment — every shape here is re-declared verbatim, never imported
+ * from another module's domain). */
+export type ConnectorHealthStatusDto = "healthy" | "recent_error" | "quarantined" | "never_synced";
+
+/** Mirrors connectors/runtime's `ConnectorHealthSummary` fields exactly —
+ * `lastError` is already sanitized (Decision 3) by the time it reaches this
+ * boundary; `tenantId` is never part of the shape (never caller-supplied,
+ * redundant with the session it was resolved from — same convention as
+ * every other DTO in this file). */
+export interface ConnectorHealthSummaryDto {
+  connectorInstance: string;
+  containerKey: string;
+  status: ConnectorHealthStatusDto;
+  cursor: string | null;
+  lastIncrementalAt: string | null;
+  lastSweepAt: string | null;
+  lastError: string | null;
+  consecutiveFailures: number;
+  quarantined: boolean;
+  updatedAt: string;
+}
+
+// --- GET /api/accounts/connectors/health ------------------------------------
+
+export interface ListConnectorHealthResponse {
+  connectorHealth: ConnectorHealthSummaryDto[];
+}
+
+// --- webhook connector health (spec-connector-health.md Decision 1/2/5/6,
+// plan-deliver-connector-health.md WP3) --------------------------------------
+
+/** Mirrors connectors/webhook's `WebhookContainerHealthSummary` fields
+ * exactly — `lastError` is already sanitized (Decision 3) by the time it
+ * reaches this boundary; `tenantId` is never part of the shape (same
+ * convention as every other DTO in this file). Unlike
+ * `ConnectorHealthSummaryDto`, carries `containerId`/`name` — webhook
+ * containers have no equivalent to `SyncState`'s own (connectorInstance,
+ * containerKey) composite identity, so this is what tells rows in the admin
+ * table's "Webhook connectors" section apart. */
+export interface WebhookContainerHealthSummaryDto {
+  containerId: string;
+  name: string;
+  lastReceivedAt: string | null;
+  lastDeliveredAt: string | null;
+  lastError: string | null;
+  lastErrorAt: string | null;
+  parkedCount: number;
+}
+
+// --- GET /api/accounts/connectors/webhook-health ----------------------------
+
+export interface ListWebhookHealthResponse {
+  webhookHealth: WebhookContainerHealthSummaryDto[];
+}
+
+// --- confluence page report (docs/specs/spec-manage-confluence-index.md
+// Decision 3; docs/plans/plan-manage-confluence-index.md WP3) ---------------
+
+/** Mirrors `GetConfluencePageReport`'s `ConfluencePageReportRow` fields
+ * exactly — `lastError` is already sanitized (same read-boundary rule as
+ * `ConnectorHealthSummaryDto.lastError`) by the time it reaches this
+ * boundary; `tenantId` is never part of the shape (same convention as every
+ * other DTO in this file). */
+export interface ConfluencePageReportRowDto {
+  sourceId: string;
+  containerKey: string;
+  spaceKey: string | null;
+  title: string | null;
+  sourceUrl: string | null;
+  lastAttemptedAt: string;
+  lastSuccessAt: string | null;
+  lastError: string | null;
+}
+
+// --- GET /api/accounts/confluence-pages -------------------------------------
+
+export interface ListConfluencePagesResponse {
+  pages: ConfluencePageReportRowDto[];
+  nextCursor: string | null;
+}
+
+// --- POST /api/accounts/connectors/{instance}/{container}/retry (spec-
+// connector-health.md Decision 3; plan-deliver-connector-health.md WP5) ----
+
+/** The enqueue-and-acknowledge shape Decision 3 fixes — `RetryConnectorSync`
+ * never waits for the actual sync outcome, so this is the only status this
+ * response ever carries (never "succeeded"/"failed" — those describe the
+ * enqueue call itself, mapped to the HTTP status code, not this body). */
+export interface RetryConnectorSyncResponse {
+  status: "requested";
+}
+
+// --- POST /api/accounts/connectors/{instance}/{container}/clear-quarantine
+// (spec-connector-health.md Decision 3) — no request/response body; 204 on
+// success, mirroring handleDisableWebhookContainer's own shape (webhook-
+// handlers.ts) — a single idempotent write with nothing new to report back
+// beyond the status code itself.
+
+// --- POST /api/accounts/webhook-containers/{id}/redeliver (spec-connector-
+// health.md Decision 3; plan-deliver-connector-health.md WP6) -------------
+
+/** The SAME enqueue-and-acknowledge shape as `RetryConnectorSyncResponse`
+ * above — `RedeliverParkedEvents` never waits for the actual redelivery
+ * outcome either, so this is the only status this response ever carries. */
+export interface RedeliverParkedEventsResponse {
+  status: "requested";
+}
+
+// --- LLM usage & cost dashboard (docs/specs/spec-llm-usage-dashboard.md
+// Decisions 1/2/3) — every shape below is re-declared verbatim from
+// llm-usage/'s own domain types (see this file's own header comment), never
+// imported from @knowhow/llm-usage. ---------------------------------------
+
+/** Copied from `packages/llm-usage/src/domain/call-site.ts`'s `CallSite` —
+ * see that file's own header comment for why this is a closed union of
+ * exactly nine literals. */
+export type CallSiteDto =
+  | "layer1_prefix_fusion"
+  | "layer2_propositions"
+  | "layer3_raptor_summary"
+  | "layer4_entity_extraction"
+  | "layer4_community_summary"
+  | "layer5_hyde"
+  | "wiki_page_synthesis"
+  | "reconciliation_conflict_judgment"
+  | "search_answer_synthesis";
+
+export type LlmUsageGroupByDto = "provider" | "model" | "call_site" | "day";
+export type LlmUsageStatusDto = "success" | "error";
+export type LlmUsageErrorTypeDto = "timeout" | "rate_limited" | "malformed_json" | "provider_error";
+
+// --- GET /api/accounts/llm-usage/summary --------------------------------
+
+/** Mirrors llm-usage/'s `UsageSummaryRow` fields exactly. */
+export interface UsageSummaryRowDto {
+  groupKey: string;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number | null;
+  callCount: number;
+  errorCount: number;
+}
+
+export interface GetLlmUsageSummaryResponse {
+  summary: UsageSummaryRowDto[];
+}
+
+// --- GET /api/accounts/llm-usage/total-cost -------------------------------
+
+/** Mirrors llm-usage/'s `TotalCostResult` fields exactly. */
+export interface GetLlmTotalCostResponse {
+  totalCostUsd: number | null;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  callCount: number;
+}
+
+// --- GET /api/accounts/llm-usage/entries ----------------------------------
+
+/** Mirrors llm-usage/'s `UsageLogEntry` fields exactly. `tenantId` is never
+ * part of the shape (same convention as every other DTO in this file). */
+export interface UsageLogEntryDto {
+  id: string;
+  provider: string;
+  model: string;
+  host: string;
+  callSite: CallSiteDto;
+  inputTokens: number;
+  outputTokens: number;
+  cachedInputTokens: number | null;
+  costUsd: number | null;
+  latencyMs: number;
+  status: LlmUsageStatusDto;
+  errorType: LlmUsageErrorTypeDto | null;
+  createdAt: string;
+}
+
+export interface ListLlmUsageEntriesResponse {
+  entries: UsageLogEntryDto[];
+  nextCursor: string | null;
+}
+
+// --- GET /api/accounts/llm-usage/entries/export.csv -----------------------
+// No JSON response body — `Content-Type: text/csv`,
+// `Content-Disposition: attachment; filename="llm-usage-<from>-<to>.csv"`
+// (Decision 3). See llm-usage-handlers.ts's own header comment for the
+// streaming shape (Assumption A4).
+
+// --- shared error shape ----------------------------------------------------------
+
+export interface ErrorResponse {
+  error: string;
+  field?: string;
+}
+
+// --- webhook containers (spec-webhook-connector.md "Container config") ------
+
+/** Copied from `packages/connectors/webhook/src/domain/webhook-container.ts`'s
+ * `WebhookContainerFormat`/`WebhookTrustTier`/`WebhookSensitivity` (see this
+ * file's header comment — every shape here is re-declared verbatim, never
+ * imported from another module's domain). */
+export type WebhookContainerFormatDto = "markdown" | "plaintext" | "html";
+export type WebhookTrustTierDto = 1 | 2 | 3;
+export type WebhookSensitivityDto = "public" | "internal" | "restricted" | "confidential";
+
+/** Copied from `packages/connectors/webhook/src/domain/field-mapping.ts`'s
+ * `FieldMapping` — `sourceId`/`content` required, the rest optional dot-paths. */
+export interface WebhookFieldMappingDto {
+  sourceId: string;
+  content: string;
+  title?: string;
+  sourceUrl?: string;
+  assertedAt?: string;
+  eventTypePath?: string;
+}
+
+/** Mirrors `WebhookContainer`'s fields exactly, `tenantId` omitted (never
+ * caller-supplied, redundant with the session it was resolved from — same
+ * convention as `MemberDto`/`ApiKeyDto`). */
+export interface WebhookContainerDto {
+  id: string;
+  name: string;
+  fieldMapping: WebhookFieldMappingDto;
+  format: WebhookContainerFormatDto;
+  scopes: string[];
+  trustTier: WebhookTrustTierDto;
+  sensitivity: WebhookSensitivityDto;
+  status: "active" | "disabled";
+  createdAt: string;
+  updatedAt: string;
+  /** spec-webhook-connector.md "Deletion correctness" — the explicit-
+   * delete-only limitation, surfaced at container-creation time per that
+   * section's normative "(a) at container creation" requirement. Present on
+   * every response carrying a `WebhookContainerDto`, not just creation, so a
+   * caller re-reading a container is reminded too. */
+  deletionLimitation: string;
+  /** plan-webhook-completion.md Phase 2 — HMAC signature verification.
+   * NEVER the secret itself, in any form (plaintext or ciphertext) — only
+   * whether one is configured. `CreateWebhookContainer`/
+   * `UpdateWebhookContainer` (the only two endpoints that ever return this
+   * DTO) compute this from `container.signingSecretCiphertext !== null`. */
+  hasSigningSecret: boolean;
+  /** plan-webhook-completion.md Phase 4 — manifest reconciliation opt-in
+   * (`true` requires `hasSigningSecret: true` on the resulting row — enforced
+   * server-side at write time, not by this DTO). */
+  fullSyncEnabled: boolean;
+  /** The manifest-reconciliation quarter of the health surface, mirrored
+   * directly from the `WebhookContainer` entity (these three columns live on
+   * `webhook_container` itself, unlike `reconciliationQuarantinedCount` below
+   * — see `WebhookContainerHealthDto`'s own doc comment for that field's
+   * different, composed-at-read-time source). `null` until the first
+   * reconciliation for this container completes. */
+  lastReconciliationAt: string | null;
+  lastReconciliationDeletedCount: number | null;
+  lastReconciliationError: string | null;
+}
+
+const webhookFieldMappingSchema = z.object({
+  sourceId: z.string().min(1),
+  content: z.string().min(1),
+  title: z.string().min(1).optional(),
+  sourceUrl: z.string().min(1).optional(),
+  assertedAt: z.string().min(1).optional(),
+  eventTypePath: z.string().min(1).optional(),
+});
+
+/** `trustTier`/`sensitivity` are OPTIONAL here — unlike `WebhookContainerDto`
+ * (always present on a stored container) and unlike
+ * `connectors/webhook/domain`'s `CreateWebhookContainerInput` (both required,
+ * no fallback). Defaulting an omitted field to the spec's documented default
+ * (trust tier 3 / sensitivity 'internal' — "Container config": "Trust
+ * default: 3 (informal)... Sensitivity defaults to internal") is THIS
+ * boundary's job (webhook-handlers.ts), the one place in the whole delivery
+ * that ever sees a caller who might omit them. */
+/** plan-webhook-completion.md Phase 2 — HMAC signing fields, shared shape
+ *  between create and update. `signingSecret`'s minimum length imports
+ *  `connectors/webhook`'s own `MIN_SIGNING_SECRET_LENGTH` write-time check
+ *  rather than restating the literal (defense-in-depth at this boundary too,
+ *  not a replacement for it — the real enforcement lives in
+ *  `validateWebhookContainerFields`; importing the constant is what keeps
+ *  the two checks from silently drifting apart if it's ever changed).
+ *  Write-only: never echoed back on any response (`WebhookContainerDto` only
+ *  ever carries `hasSigningSecret: boolean`). */
+const webhookSigningFieldsSchema = {
+  signingSecret: z.string().min(MIN_SIGNING_SECRET_LENGTH).optional(),
+  signingHeaderName: z.string().min(1).optional(),
+  signingToleranceSeconds: z.number().int().positive().optional(),
+};
+
+/** plan-webhook-completion.md Phase 4 — omitted means `false` on BOTH create
+ *  and update (unlike `trustTier`/`sensitivity`'s "must be explicit on
+ *  update" rule): a forgotten `fullSyncEnabled` fails CLOSED, never silently
+ *  granting mass-deletion capability, so defaulting it is the safe direction
+ *  — see `UpdateWebhookContainerInput.fullSyncEnabled`'s own doc comment in
+ *  `@knowhow/connectors-webhook` for the full reasoning. */
+const fullSyncEnabledFieldSchema = { fullSyncEnabled: z.boolean().optional() };
+
+export const createWebhookContainerRequestSchema = z.object({
+  name: z.string().min(1),
+  fieldMapping: webhookFieldMappingSchema,
+  format: z.enum(["markdown", "plaintext", "html"]),
+  scopes: z.array(z.string()),
+  trustTier: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
+  sensitivity: z.enum(["public", "internal", "restricted", "confidential"]).optional(),
+  ...webhookSigningFieldsSchema,
+  ...fullSyncEnabledFieldSchema,
+});
+export type CreateWebhookContainerRequest = z.infer<typeof createWebhookContainerRequestSchema>;
+
+/** `WebhookContainerAdmin.update` takes a FULL replacement, never a partial
+ * patch (`UpdateWebhookContainerInput`'s own doc comment: "accounts/app's
+ * later wrapper is responsible for reading the current container first if
+ * it wants PATCH-style semantics ... this port itself takes the complete
+ * resulting state"; `update-webhook-container.ts`'s own header comment:
+ * "this wrapper passes the caller's input straight through without merging
+ * against the current row"). Unlike create, `trustTier`/`sensitivity` are
+ * therefore REQUIRED here, not defaulted — a PUT that omits them is a
+ * malformed full-replacement request (400 invalid_argument), never a
+ * silent reset of an existing container's trust tier or sensitivity down to
+ * the create-time default. (An earlier version of this schema reused
+ * `createWebhookContainerRequestSchema` verbatim, which silently downgraded
+ * a container's sensitivity/trustTier to the CREATE defaults whenever an
+ * update omitted them — a real data-classification bug, not a style
+ * choice.)
+ *
+ * `signingSecret` here is a DELIBERATE, narrower exception (plan-webhook-
+ * completion.md Phase 2, revised by Phase 4): an omitted `signingSecret`
+ * means "leave the existing signing configuration unchanged" —
+ * `UpdateWebhookContainer` (`@knowhow/connectors-webhook`) reads the current
+ * row via `WebhookContainerStore.findById` to resolve this before writing.
+ * `clearSigningSecret: true` (Phase 4) is the only explicit way to null an
+ * existing secret now that omission means "keep it". */
+export const updateWebhookContainerRequestSchema = z.object({
+  name: z.string().min(1),
+  fieldMapping: webhookFieldMappingSchema,
+  format: z.enum(["markdown", "plaintext", "html"]),
+  scopes: z.array(z.string()),
+  trustTier: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  sensitivity: z.enum(["public", "internal", "restricted", "confidential"]),
+  ...webhookSigningFieldsSchema,
+  clearSigningSecret: z.boolean().optional(),
+  ...fullSyncEnabledFieldSchema,
+});
+export type UpdateWebhookContainerRequest = z.infer<typeof updateWebhookContainerRequestSchema>;
+
+export interface WebhookContainerResponse {
+  webhookContainer: WebhookContainerDto;
+}
+
+/** Copied from `packages/connectors/webhook/src/domain/webhook-container-health.ts`'s
+ * `WebhookContainerHealth` verbatim (spec "Durable inbox" — the health
+ * surface's four original fields, plus `reconciliationQuarantinedCount`
+ * (plan-webhook-completion.md Phase 3) — composed from
+ * `connectors/runtime`'s `ManifestReconciliationStore.countQuarantined`, the
+ * SAME source `webhook-handlers.ts`'s `handleGetWebhookContainerHealth`
+ * already passes straight through at runtime; this type was simply missing
+ * the field until now (plan-webhook-completion.md Phase 4 closes the gap —
+ * the wire shape was already correct, only its documented type lagged). */
+export interface WebhookContainerHealthDto {
+  lastReceivedAt: string | null;
+  lastDeliveredAt: string | null;
+  lastError: string | null;
+  lastErrorAt: string | null;
+  parkedCount: number;
+  reconciliationQuarantinedCount: number;
+}
+
+export interface WebhookContainerHealthResponse {
+  webhookContainerHealth: WebhookContainerHealthDto;
+}
+
+// --- webhook tokens (spec-webhook-connector.md "Auth"/"Token rotation") -----
+
+/** NO `tenantId`, NO `keyHash`/raw token — same redaction discipline as
+ * `ApiKeyDto`. */
+export interface WebhookTokenDto {
+  id: string;
+  containerId: string;
+  status: "active" | "revoked";
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export interface ListWebhookTokensResponse {
+  webhookTokens: WebhookTokenDto[];
+}
+
+export const issueWebhookTokenRequestSchema = z.object({
+  containerId: z.string().min(1),
+});
+export type IssueWebhookTokenRequest = z.infer<typeof issueWebhookTokenRequestSchema>;
+
+/** `token` is the raw, shown-once credential — present ONLY in this one
+ * response shape, never in `WebhookTokenDto` (same "never re-served" rule
+ * `IssueApiKeyResponse`'s own comment documents). */
+export interface IssueWebhookTokenResponse {
+  id: string;
+  token: string;
+  containerId: string;
+}
+
+// --- OIDC config (spec-sso.md R3-R6; plan-sso-delivery.md Phase 2) ---------
+
+/** Mirrors `OidcConfig`'s fields exactly (domain/oidc-config.ts) —
+ * `tenantId` omitted (never caller-supplied, same convention as every other
+ * DTO in this file); NO field capable of holding the client secret in any
+ * form (R5) — the domain type itself has none, see that file's header
+ * comment. */
+export interface OidcConfigDto {
+  id: string;
+  issuer: string;
+  clientId: string;
+  allowedEmailDomain: string;
+  ssoEnforced: boolean;
+  status: "active" | "disabled";
+  hasBeenUsedSuccessfully: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** `POST /api/accounts/oidc-config` (create) — full input for
+ * `ConfigureOidc`. `clientSecret` is the one write-only field, present here
+ * and NOWHERE in `OidcConfigDto` (the "shown once" convention `ApiKeyDto`/
+ * `WebhookTokenDto` already establish, applied here to a value the caller
+ * itself supplied rather than one the server generated). */
+export const configureOidcRequestSchema = z.object({
+  issuer: z.string().min(1),
+  clientId: z.string().min(1),
+  clientSecret: z.string().min(1),
+  allowedEmailDomain: z.string().min(1),
+});
+export type ConfigureOidcRequest = z.infer<typeof configureOidcRequestSchema>;
+
+/** `PUT /api/accounts/oidc-config` (update) — a FULL replacement, same
+ * shape/rationale as `updateWebhookContainerRequestSchema` above: every
+ * field required, no partial-patch semantics. `clientSecret` is required on
+ * every update too (Phase 2 has no "leave unchanged" affordance — Phase 3's
+ * admin UI is responsible for re-prompting it, matching the masked/
+ * write-only-input convention its own screen already commits to).
+ * `ssoEnforced` (plan-sso-delivery.md Phase 5) is the one OPTIONAL field —
+ * mirrors `UpdateOidcConfigInput.ssoEnforced`'s own doc comment in
+ * `accounts/app`: omitted leaves the stored value unchanged, so a Phase
+ * 2/3-era caller sending only the four original fields keeps working
+ * byte-for-byte; a caller that wants to toggle R11's enforcement flag
+ * (rejected server-side unless `hasBeenUsedSuccessfully` is already `true`)
+ * passes it explicitly. */
+export const updateOidcConfigRequestSchema = configureOidcRequestSchema.extend({
+  ssoEnforced: z.boolean().optional(),
+});
+export type UpdateOidcConfigRequest = z.infer<typeof updateOidcConfigRequestSchema>;
+
+export interface OidcConfigResponse {
+  oidcConfig: OidcConfigDto;
+}
+
+/** `GET /api/accounts/oidc-config` — `null` when the tenant has never
+ * configured OIDC (not an error; spec-sso.md UX "Empty/first-use"). */
+export interface GetOidcConfigResponse {
+  oidcConfig: OidcConfigDto | null;
+}
+
+// --- SSO login flow (spec-sso.md R7-R14; plan-sso-delivery.md Phase 5) -----
+
+/** `GET /api/accounts/login-method?email=...` (R7) — the login page's
+ * email-first "which method" lookup. Mirrors `accounts/app`'s
+ * `ResolveLoginMethodResult` verbatim (this file's own header comment: every
+ * shape here is re-declared, never imported from `accounts/app`/`domain`). */
+export type LoginMethodResponse = { method: "password" } | { method: "sso"; startUrl: string };
+
+/** `POST /api/accounts/sso/start` — a standalone re-entry point that does the
+ * SAME domain-resolution `GET /login-method` already does (thin wrapper over
+ * the same `ResolveLoginMethod` use case), for a caller that already knows it
+ * wants to (re-)start an SSO attempt rather than the email-first lookup. */
+export const startSsoRequestSchema = z.object({
+  email: z.string().min(1),
+});
+export type StartSsoRequest = z.infer<typeof startSsoRequestSchema>;
+
+export interface StartSsoResponse {
+  startUrl: string;
+}
+
+// --- GET /api/accounts/sso/callback (R9-R11/R13) ----------------------------
+//
+// The OIDC authorization-code redirect target itself (`ACCOUNTS_OIDC_REDIRECT_
+// BASE_URL` + this fixed path) — the IdP's own browser-navigation redirect to
+// this URL is a GET carrying `code`/`state` query params (OIDC's standard
+// response_mode=query), never a fetch/XHR call from the SPA, so this route
+// has no JSON request/response contract of its own: on success it sets the
+// session cookie and 302-redirects the browser to `/admin`; on failure it
+// 302-redirects to `/admin/login?ssoError=<reason>` with NO cookie, where
+// `<reason>` is one of `CompleteOidcLoginResult`'s own failure reasons
+// (`idp_unavailable` | `domain_not_allowed` | `email_not_verified` |
+// `invalid_or_expired_attempt` | `unauthenticated`) — `LoginScreen` reads
+// this query param on mount to render the matching `ds-alert`.
+export const SSO_ERROR_QUERY_PARAM = "ssoError";
+
+// --- conflicts (spec-reconciliation.md decision 7, "Admin visibility") -----
+
+/** Copied from `packages/indexing/src/domain/dtos.ts`'s `ConflictDisposition`/
+ * `ConflictStatus` (see this file's header comment — every shape here is
+ * re-declared verbatim, never imported from another module's domain). */
+export type ConflictDispositionDto = "supersede" | "split_scope" | "unresolved";
+export type ConflictStatusDto = "active" | "dismissed" | "reverted";
+
+/** Mirrors `ConflictSummary.factA`/`.factB`'s shape exactly — a plain
+ * `{type, id}` ref plus a truncated excerpt (architecture rule 10: only
+ * plain data crosses a port, so `ConflictAdmin.listConflicts` already
+ * returns this exact shape; re-declared here rather than imported per this
+ * file's own convention). */
+export interface ConflictFactRefDto {
+  ref: { type: string; id: string };
+  excerpt: string;
+}
+
+/** Mirrors `@knowhow/indexing`'s `ConflictSummary` fields exactly —
+ * `tenantId` is never part of the port's own `ConflictSummary` either (it is
+ * the `listConflicts` request's scoping key, not a field of the resulting
+ * row). */
+export interface ConflictSummaryDto {
+  id: string;
+  factA: ConflictFactRefDto;
+  factB: ConflictFactRefDto;
+  disposition: ConflictDispositionDto;
+  reasoning: string;
+  detectedAt: string;
+  status: ConflictStatusDto;
+  resolvedAt: string | null;
+}
+
+// --- GET /api/accounts/conflicts --------------------------------------------
+
+export interface ListConflictsResponse {
+  conflicts: ConflictSummaryDto[];
+  nextCursor?: string;
+}
+
+// --- POST /api/accounts/conflicts/{id}/dismiss ------------------------------
+
+export const dismissConflictRequestSchema = z.object({
+  note: z.string().min(1),
+});
+export type DismissConflictRequest = z.infer<typeof dismissConflictRequestSchema>;
+
+// --- POST /api/accounts/conflicts/{id}/revert -------------------------------
+
+export const revertResolutionRequestSchema = z.object({
+  note: z.string().min(1),
+});
+export type RevertResolutionRequest = z.infer<typeof revertResolutionRequestSchema>;
+
+// --- wiki Confluence export config (docs/plans/plan-complete-wiki.md Phase 4) ---
+
+/** Copied from `@knowhow/wiki`'s `ConfluenceExportConfig` fields, `tenantId`
+ * omitted (never caller-supplied, redundant with the session it was
+ * resolved from — same convention as `WebhookContainerDto`). NEVER carries
+ * `apiTokenCiphertext` in any form — only `hasApiToken: boolean`, computed
+ * by `toConfluenceExportConfigDto` from `apiTokenCiphertext.length > 0`
+ * (always `true` in practice, since the column is NOT NULL — see
+ * `@knowhow/wiki`'s own `ConfluenceExportConfig.apiTokenCiphertext` doc
+ * comment; the field is still boolean-shaped, not omitted, to mirror
+ * `WebhookContainerDto.hasSigningSecret`'s exact convention rather than
+ * inventing a narrower one for this single case). */
+export interface ConfluenceExportConfigDto {
+  baseUrl: string;
+  spaceKey: string;
+  rootPageId: string;
+  status: "active" | "disabled";
+  hasApiToken: boolean;
+  lastExportAt: string | null;
+  lastExportError: string | null;
+  createdAt: string;
+  updatedAt: string;
+  /** The composition root's actual `WIKI_CONFLUENCE_EXPORT_INTERVAL_MS`
+   * (`apps/server/src/config/wiki.config.ts`'s `confluenceExport.intervalMs`)
+   * — NOT a per-tenant/per-config field (there is exactly one scheduler
+   * cadence per process). Threaded through so `packages/admin`'s staleness
+   * badge (`wiki-export-health-rules.ts`'s `confluenceExportNeedsAttention`)
+   * can compare `lastExportAt`'s age against the real configured interval
+   * instead of guessing at a hardcoded default that silently diverges from
+   * an operator's env-var override. */
+  exportIntervalMs: number;
+}
+
+export interface WikiConfluenceExportConfigResponse {
+  confluenceExportConfig: ConfluenceExportConfigDto;
+}
+
+// --- POST /api/accounts/wiki/confluence-export-config -----------------------
+
+export const createWikiConfluenceExportConfigRequestSchema = z.object({
+  baseUrl: z.string().min(1),
+  spaceKey: z.string().min(1),
+  rootPageId: z.string().min(1),
+  // Required on create (`@knowhow/wiki`'s own `CreateConfluenceExportConfigInput
+  // .apiToken` doc comment — the NOT NULL `api_token_ciphertext` column has
+  // no "unconfigured" state), unlike webhook's optional `signingSecret`.
+  apiToken: z.string().min(MIN_API_TOKEN_LENGTH),
+});
+export type CreateWikiConfluenceExportConfigRequest = z.infer<typeof createWikiConfluenceExportConfigRequestSchema>;
+
+// --- PUT /api/accounts/wiki/confluence-export-config -------------------------
+
+/** `ConfluenceExportConfigAdmin.update` full-replaces `baseUrl`/`spaceKey`/
+ * `rootPageId` (all required here, same "PUT omits nothing" discipline
+ * `updateWebhookContainerRequestSchema`'s own doc comment documents) but
+ * treats `apiToken` as the SAME omitted-means-unchanged / `clearApiToken`-
+ * means-clear-and-disable / explicit-value-means-rotate three-way convention
+ * `UpdateConfluenceExportConfigInput`'s own doc comment (`@knowhow/wiki`)
+ * fixes — mirrors `updateWebhookContainerRequestSchema`'s identical
+ * treatment of `signingSecret`/`clearSigningSecret`. */
+export const updateWikiConfluenceExportConfigRequestSchema = z.object({
+  baseUrl: z.string().min(1),
+  spaceKey: z.string().min(1),
+  rootPageId: z.string().min(1),
+  apiToken: z.string().min(MIN_API_TOKEN_LENGTH).optional(),
+  clearApiToken: z.boolean().optional(),
+});
+export type UpdateWikiConfluenceExportConfigRequest = z.infer<typeof updateWikiConfluenceExportConfigRequestSchema>;

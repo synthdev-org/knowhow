@@ -1,0 +1,6 @@
+{
+  "target": "next",
+  "pagesDir": "app",
+  "componentsDir": "packages/ui/src/components",
+  "styles": "tailwind"
+}

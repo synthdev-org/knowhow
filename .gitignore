@@ -1,0 +1,53 @@
+# Dependencies
+node_modules/
+
+# TypeScript build output (each package's tsc -b target) + incremental
+# build cache
+dist/
+*.tsbuildinfo
+
+# Test/coverage output
+coverage/
+
+# Mutation testing (Stryker) — scratch sandboxes only. reports/mutation/**
+# is NOT ignored: those are intentionally committed per-run mutation score
+# records (see docs/plans/plan-msi.md).
+.stryker-tmp*/
+
+# Storybook static build (packages/ui and any future consumer)
+storybook-static/
+
+# Next.js build cache + static-export output (packages/marketing). out/ is
+# a build artifact produced in the Docker build stage (see Dockerfile /
+# tools/build-bundle.mjs), never committed.
+packages/marketing/.next/
+packages/marketing/out/
+
+# graphify output (regenerated on demand — see graphify skill)
+graphify-out/
+
+# Env / secrets — env vars come from Doppler only (see CLAUDE.md), never
+# checked-in files, but ignore them defensively in case one shows up locally
+.env
+.env.*
+.doppler.yaml
+
+# Claude Code local state
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+
+# Editor/OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Overnight testing loop's runtime sentinel (scripts/auto-testing/) — never
+# committed; per-run logs already caught by *.log above, session-log.md is
+# not ignored (it's the persistent Coverage/Open-issues state).
+scripts/auto-testing/STOP

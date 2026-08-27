@@ -1,0 +1,83 @@
+---
+# Installs/verifies Docker Engine and applies this host's Tailscale
+# MagicDNS + Docker embedded-DNS fix idempotently (previously a manually-
+# applied fix, documented in ~/.claude/CLAUDE.md before this role existed).
+# `become` is scoped per-task, never per-play, per the plan's operating
+# conventions — most of this role needs root, but that's declared here,
+# not assumed by the play.
+
+- name: Check whether Docker Engine is already installed
+  ansible.builtin.command: docker --version
+  register: knowhow_docker_version_check
+  changed_when: false
+  failed_when: false
+
+- name: Install Docker Engine (official convenience script)
+  become: true
+  ansible.builtin.shell: |
+    set -euo pipefail
+    curl -fsSL https://get.docker.com -o /tmp/get-docker.sh
+    sh /tmp/get-docker.sh
+    rm -f /tmp/get-docker.sh
+  args:
+    executable: /bin/bash
+  when: knowhow_docker_version_check.rc != 0
+
+- name: Ensure /etc/docker exists
+  become: true
+  ansible.builtin.file:
+    path: /etc/docker
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Read existing /etc/docker/daemon.json, if any
+  become: true
+  ansible.builtin.slurp:
+    src: /etc/docker/daemon.json
+  register: knowhow_daemon_json_raw
+  failed_when: false
+
+- name: Parse existing daemon.json (empty object if absent/unreadable)
+  ansible.builtin.set_fact:
+    knowhow_daemon_json_current: >-
+      {{
+        (knowhow_daemon_json_raw.content | b64decode | from_json)
+        if (knowhow_daemon_json_raw is defined and knowhow_daemon_json_raw.content is defined)
+        else {}
+      }}
+
+# The literal single-dot value, not an empty list — an empty list does not
+# override Docker's inherited default search domain. See
+# ~/.claude/CLAUDE.md's "Tailscale + Docker DNS" note for why this is
+# needed at all on this class of host.
+- name: Merge the dns-search fix into daemon.json, preserving other keys
+  ansible.builtin.set_fact:
+    knowhow_daemon_json_desired: "{{ knowhow_daemon_json_current | combine({'dns-search': ['.']}) }}"
+
+- name: Write /etc/docker/daemon.json
+  become: true
+  ansible.builtin.copy:
+    content: "{{ knowhow_daemon_json_desired | to_nice_json }}\n"
+    dest: /etc/docker/daemon.json
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart docker and recreate compose network
+
+- name: Ensure the docker group exists
+  become: true
+  ansible.builtin.group:
+    name: docker
+    state: present
+
+# docs/plans/plan-setup-hosting.md's operating conventions acknowledge this
+# is root-equivalent, not a real sandbox — the knowhow service (roles/knowhow)
+# still needs it to invoke `docker compose`.
+- name: Add the knowhow service user to the docker group
+  become: true
+  ansible.builtin.user:
+    name: "{{ knowhow_service_user }}"
+    groups: docker
+    append: true

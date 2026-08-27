@@ -1,0 +1,12 @@
+@layer components {
+[data-ds="knowhow"] .ds-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ds-spacing-md);
+  padding: var(--ds-spacing-sm) var(--ds-spacing-lg);
+  background-color: var(--ds-color-semantic-canvas);
+  border-bottom: 1px solid var(--ds-color-semantic-border);
+  color: inherit;
+}
+}

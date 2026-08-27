@@ -1,0 +1,15 @@
+@layer components {
+[data-ds="knowhow"] .ds-kicker {
+  color: var(--ds-color-semantic-muted);
+  display: inline-block;
+  font-family: var(--ds-typography-families-mono);
+  font-size: var(--ds-typography-scale-xs-font-size);
+  line-height: var(--ds-typography-scale-xs-line-height);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+[data-ds="knowhow"] .ds-kicker[data-tone="accent"] {
+  color: var(--ds-color-semantic-accent);
+}
+}

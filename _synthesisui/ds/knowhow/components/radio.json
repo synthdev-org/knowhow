@@ -1,0 +1,23 @@
+{
+  "description": "Native radio tinted to the system via accent-color. Put ds-radio on an <input type=\"radio\"> and give grouped radios a shared name.",
+  "base": {
+    "width": "1rem",
+    "height": "1rem",
+    "accentColor": "{color.semantic.primary}",
+    "cursor": "pointer"
+  },
+  "variants": {},
+  "states": {
+    "focusVisible": {
+      "outline": "2px solid {color.semantic.primary}",
+      "outlineOffset": "2px"
+    },
+    "disabled": {
+      "opacity": "0.5",
+      "cursor": "not-allowed"
+    }
+  },
+  "preview": {
+    "kind": "control"
+  }
+}

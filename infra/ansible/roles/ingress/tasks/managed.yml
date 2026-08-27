@@ -1,0 +1,118 @@
+---
+# Managed variant: Caddy reverse proxy with automatic Let's Encrypt,
+# fronting every knowhow_http_surfaces entry under one public domain
+# (knowhow_managed_domain) so the same-origin requirement
+# (knowhow_same_origin_surfaces) is satisfied structurally — every surface,
+# not just admin/accounts, lives under one Caddy site block/origin. See
+# templates/Caddyfile.j2.
+#
+# Install method: Caddy's official apt repo (Cloudsmith-hosted), not the
+# `caddy` Docker image — chosen so Caddy binds host ports 80/443 directly
+# and reverse-proxies to the compose stack's already-127.0.0.1-bound ports
+# (docker-compose.yml) without an extra container hop, and so it manages
+# its own systemd unit/cert renewal the same way roles/docker manages the
+# Docker Engine's own upstream install path.
+#
+# `become` is scoped per-task, never per-play, per the plan's operating
+# conventions — only tasks that write to /etc or install packages/services
+# declare it.
+
+- name: Assert knowhow_managed_domain is set
+  ansible.builtin.assert:
+    that:
+      - knowhow_managed_domain is defined
+      - knowhow_managed_domain | length > 0
+    fail_msg: >-
+      knowhow_managed_domain is required for the managed ingress variant
+      (Phase 7 user-action checkpoint: decide a domain name and point its
+      DNS A/AAAA record at the VPS's IP — this role does not do that on the
+      user's behalf). Supply it via --extra-vars or the managed group's
+      vars, e.g. -e knowhow_managed_domain=kb.example.com.
+
+# Caddyfile.j2 only proxies a knowhow_http_surfaces entry if it also has a
+# knowhow_ingress_surface_paths entry (it iterates surface_paths, not
+# http_surfaces, so it doesn't proxy directly). Assert the two stay in sync
+# here rather than letting a surface silently go unproxied if one is
+# extended without the other.
+- name: Assert every knowhow_http_surfaces entry has a knowhow_ingress_surface_paths mapping
+  ansible.builtin.assert:
+    that:
+      - (knowhow_http_surfaces.keys() | difference(knowhow_ingress_surface_paths.keys())) | length == 0
+    fail_msg: >-
+      knowhow_ingress_surface_paths is missing an entry for:
+      {{ knowhow_http_surfaces.keys() | difference(knowhow_ingress_surface_paths.keys()) | join(', ') }}.
+      Every knowhow_http_surfaces key needs a knowhow_ingress_surface_paths
+      entry (roles/ingress/defaults/main.yml) or Caddyfile.j2 will silently
+      skip proxying it.
+
+- name: Check whether Caddy is already installed
+  ansible.builtin.command: caddy version
+  register: knowhow_caddy_version_check
+  changed_when: false
+  failed_when: false
+
+- name: Install Caddy apt-repo prerequisites
+  become: true
+  ansible.builtin.apt:
+    name:
+      - debian-keyring
+      - debian-archive-keyring
+      - apt-transport-https
+      - curl
+      - gnupg
+    state: present
+    update_cache: true
+  when: knowhow_caddy_version_check.rc != 0
+
+- name: Add the Caddy apt repo signing key
+  become: true
+  ansible.builtin.shell: |
+    set -euo pipefail
+    curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' \
+      | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+  args:
+    executable: /bin/bash
+    creates: /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+  when: knowhow_caddy_version_check.rc != 0
+
+- name: Add the Caddy apt repo source list
+  become: true
+  ansible.builtin.shell: |
+    set -euo pipefail
+    curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' \
+      -o /etc/apt/sources.list.d/caddy-stable.list
+  args:
+    executable: /bin/bash
+    creates: /etc/apt/sources.list.d/caddy-stable.list
+  when: knowhow_caddy_version_check.rc != 0
+
+- name: Install Caddy
+  become: true
+  ansible.builtin.apt:
+    name: caddy
+    state: present
+    update_cache: true
+  when: knowhow_caddy_version_check.rc != 0
+
+# `validate` runs `caddy validate` against the rendered file *before* it
+# replaces the live Caddyfile, so a bad template/typo never reaches disk in
+# the first place — the cheapest possible layer of protection against
+# burning a production ACME rate-limit attempt on a config error, on top of
+# knowhow_caddy_use_staging_ca defaulting to true.
+- name: Template the Caddyfile
+  become: true
+  ansible.builtin.template:
+    src: Caddyfile.j2
+    dest: /etc/caddy/Caddyfile
+    owner: root
+    group: root
+    mode: "0644"
+    validate: caddy validate --config %s --adapter caddyfile
+  notify: Reload caddy
+
+- name: Ensure Caddy is enabled and running
+  become: true
+  ansible.builtin.systemd:
+    name: caddy
+    enabled: true
+    state: started

@@ -1,0 +1,36 @@
+@layer components {
+[data-ds="knowhow"] .ds-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--ds-spacing-xs);
+  padding: var(--ds-spacing-2xl);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-empty-state-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--ds-radius-full);
+  background-color: var(--ds-color-semantic-overlay);
+  color: var(--ds-color-semantic-muted);
+}
+
+[data-ds="knowhow"] .ds-empty-state-title {
+  color: var(--ds-color-semantic-foreground);
+  font-family: var(--ds-typography-families-display);
+  font-size: var(--ds-typography-scale-lg-font-size);
+  line-height: var(--ds-typography-scale-lg-line-height);
+}
+
+[data-ds="knowhow"] .ds-empty-state-description {
+  color: var(--ds-color-semantic-muted);
+  font-size: var(--ds-typography-scale-sm-font-size);
+  line-height: var(--ds-typography-scale-sm-line-height);
+  max-width: 36ch;
+}
+}

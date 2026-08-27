@@ -1,0 +1,123 @@
+---
+# Managed-host-only hardening (docs/plans/plan-setup-hosting.md Phase 7's
+# "small host-hardening task set" bullet + the "SSH exposure" item in that
+# doc's Security review section). Only `hosts: managed` runs this role
+# (infra/ansible/playbook.yml) — the dogfood host is tailnet-only
+# (Phase 4's `tailscale serve`) and this hardening targets the managed
+# host's public exposure specifically, so no internal `when` guard is
+# added here.
+#
+# `become` is scoped per-task, never per-play, per the plan's operating
+# conventions — every task below needs root (sshd_config, ufw), so every
+# task declares it individually rather than the play running as root
+# end-to-end.
+#
+# Safety note (do not lock out the deploy user): the managed group's
+# `ansible_user` is assumed to already have key-based SSH access configured
+# before this role ever runs (a provisioning-time prerequisite per the
+# plan, not this role's job). Both the sshd_config edits below use
+# `validate:` to run `sshd -t` against the candidate file *before* it's
+# installed, so a malformed edit fails the task instead of landing a config
+# that could break sshd on reload; and the handler only *reloads* (not
+# hard-restarts) sshd, which re-reads config without dropping already-
+# established sessions — the SSH session Ansible itself is connected over
+# included.
+
+# --- SSH: key-only auth, no root login -------------------------------------
+#
+# Implementer's-discretion call: editing /etc/ssh/sshd_config directly with
+# lineinfile (rather than a sshd_config.d/ drop-in file). Reasoning: a
+# single validated in-place edit is simpler to reason about than a new
+# drop-in, and `sshd -t` (invoked via `validate:` below) validates the
+# *effective* config either way, so the drop-in approach wouldn't add any
+# extra safety here — just an extra file. If a future task needs to layer
+# many more sshd directives, a drop-in under /etc/ssh/sshd_config.d/ would
+# be the better call at that point.
+
+- name: Disable password authentication (key-only SSH)
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: '^\s*#?\s*PasswordAuthentication\s+'
+    line: "PasswordAuthentication no"
+    validate: "sshd -t -f %s"
+  notify: Reload sshd
+
+- name: Disable root login over SSH
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: '^\s*#?\s*PermitRootLogin\s+'
+    line: "PermitRootLogin no"
+    validate: "sshd -t -f %s"
+  notify: Reload sshd
+
+# --- ufw: minimal allowlist (22, 80, 443 only) ------------------------------
+#
+# Uses the community.general.ufw module (collection dependency:
+# community.general — install with `ansible-galaxy collection install
+# community.general` if it isn't already available on the control node).
+# Implementer's-discretion call: chose the module over raw `ufw` shell
+# commands for its built-in idempotency (each task below is a no-op on
+# repeat runs when state already matches), which raw `ansible.builtin.
+# command` invocations would need hand-rolled `changed_when`/check logic to
+# get right.
+#
+# Defense-in-depth note: this allowlist governs the HOST's own listening
+# services (sshd, and whatever binds 80/443 for roles/ingress's Caddy).
+# It is NOT relied upon to restrict container-published ports — Docker
+# manipulates iptables directly and can bypass ufw's rules entirely for
+# published ports. That restriction is already a kernel-level guarantee
+# from docker-compose.yml's `127.0.0.1:${VAR}:${VAR}` binding for the
+# postgres/server ports (Phase 1 of docs/plans/plan-setup-hosting.md) —
+# ufw here is a second, independent layer for the host itself, not a
+# substitute for that binding.
+
+- name: Ensure ufw is installed
+  become: true
+  ansible.builtin.apt:
+    name: ufw
+    state: present
+    update_cache: true
+
+- name: Set ufw default policy - deny all incoming
+  become: true
+  community.general.ufw:
+    direction: incoming
+    policy: deny
+
+- name: Set ufw default policy - allow all outgoing
+  become: true
+  community.general.ufw:
+    direction: outgoing
+    policy: allow
+
+- name: Allow SSH (22/tcp) through ufw
+  become: true
+  community.general.ufw:
+    rule: allow
+    port: "22"
+    proto: tcp
+
+- name: Allow HTTP (80/tcp) through ufw
+  become: true
+  community.general.ufw:
+    rule: allow
+    port: "80"
+    proto: tcp
+
+- name: Allow HTTPS (443/tcp) through ufw
+  become: true
+  community.general.ufw:
+    rule: allow
+    port: "443"
+    proto: tcp
+
+# SSH (22) is allow-listed above *before* this enable step, so turning ufw
+# on cannot lock out the current (or any future) SSH session — the default-
+# deny-incoming policy set above only takes effect alongside the explicit
+# allow rules, never before them.
+- name: Enable ufw
+  become: true
+  community.general.ufw:
+    state: enabled

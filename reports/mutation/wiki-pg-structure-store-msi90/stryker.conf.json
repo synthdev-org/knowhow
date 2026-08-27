@@ -1,0 +1,9 @@
+{
+  "packageManager": "pnpm", "plugins": ["@stryker-mutator/vitest-runner"], "testRunner": "vitest",
+  "vitest": { "configFile": "vitest.mutation.config.ts" }, "mutate": ["packages/wiki/src/adapters/postgres/pg-structure-store.ts"], "concurrency": 1,
+  "coverageAnalysis": "perTest", "reporters": ["json", "clear-text"],
+  "jsonReporter": { "fileName": "reports/mutation/wiki-pg-structure-store-msi90/mutation.json" },
+  "tempDirName": ".stryker-tmp-wiki-pg-structure-store-msi90",
+  "ignorePatterns": ["packages/tenancy/tenancy", ".stryker-tmp-*", "reports/mutation/**", "graphify-out/**", "coverage/**"],
+  "thresholds": { "high": 90, "low": 60, "break": null }
+}

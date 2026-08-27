@@ -1,0 +1,39 @@
+@layer components {
+[data-ds="knowhow"] .ds-menu {
+  display: flex;
+  flex-direction: column;
+  min-width: 12rem;
+  padding: var(--ds-spacing-3xs);
+  background-color: var(--ds-color-semantic-raised);
+  border: 1px solid var(--ds-color-semantic-border);
+  border-radius: var(--ds-radius-md);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-spacing-2xs);
+  padding: var(--ds-spacing-2xs) var(--ds-spacing-xs);
+  border-radius: var(--ds-radius-sm);
+  color: var(--ds-color-semantic-foreground);
+  font-size: var(--ds-typography-scale-sm-font-size);
+  line-height: var(--ds-typography-scale-sm-line-height);
+  cursor: pointer;
+}
+
+[data-ds="knowhow"] .ds-menu-item[data-tone="danger"] {
+  color: var(--ds-color-semantic-danger);
+}
+
+[data-ds="knowhow"] .ds-menu-item:hover {
+  background-color: var(--ds-color-semantic-overlay);
+}
+
+[data-ds="knowhow"] .ds-menu-separator {
+  height: 1px;
+  margin: var(--ds-spacing-3xs) 0;
+  background-color: var(--ds-color-semantic-border);
+  color: inherit;
+}
+}

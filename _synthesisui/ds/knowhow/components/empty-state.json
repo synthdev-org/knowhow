@@ -1,0 +1,45 @@
+{
+  "description": "Zero-data placeholder. Compose ds-empty-state with ds-empty-state-icon, ds-empty-state-title and ds-empty-state-description.",
+  "base": {
+    "display": "flex",
+    "flexDirection": "column",
+    "alignItems": "center",
+    "textAlign": "center",
+    "gap": "{spacing.xs}",
+    "padding": "{spacing.2xl}"
+  },
+  "variants": {},
+  "parts": {
+    "icon": {
+      "base": {
+        "display": "flex",
+        "alignItems": "center",
+        "justifyContent": "center",
+        "width": "48px",
+        "height": "48px",
+        "borderRadius": "{radius.full}",
+        "backgroundColor": "{color.semantic.overlay}",
+        "color": "{color.semantic.muted}"
+      }
+    },
+    "title": {
+      "base": {
+        "color": "{color.semantic.foreground}",
+        "fontFamily": "{typography.families.display}",
+        "fontSize": "{typography.scale.lg.fontSize}",
+        "lineHeight": "{typography.scale.lg.lineHeight}"
+      }
+    },
+    "description": {
+      "base": {
+        "color": "{color.semantic.muted}",
+        "fontSize": "{typography.scale.sm.fontSize}",
+        "lineHeight": "{typography.scale.sm.lineHeight}",
+        "maxWidth": "36ch"
+      }
+    }
+  },
+  "preview": {
+    "kind": "surface"
+  }
+}

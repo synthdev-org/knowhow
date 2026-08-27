@@ -1,0 +1,230 @@
+---
+# Turns the Phase 1 docker-compose.yml stack into a real, unattended,
+# reboot-safe systemd service (docs/plans/plan-setup-hosting.md Phase 3) —
+# the actual "dogfooding" milestone; Phase 4's ingress role is pointless
+# until the service it fronts is resident.
+#
+# Observability & rollback (also noted in the plan):
+#   - `journalctl -u knowhow.service` is the log entry point.
+#   - `systemctl disable --now knowhow.service` is the rollback: it returns
+#     the host to a manual `docker compose` state with zero data loss,
+#     since the named `pgdata` volume (docker-compose.yml) persists
+#     independently of this unit.
+#
+# `become` is scoped per-task, never per-play, per the plan's operating
+# conventions — only the tasks that actually need root declare it.
+
+- name: Assert knowhow_image_source is a known value
+  ansible.builtin.assert:
+    that:
+      - knowhow_image_source is defined
+      - knowhow_image_source in ['local_build', 'ghcr_pull']
+    fail_msg: >-
+      knowhow_image_source must be 'local_build' (dogfood) or 'ghcr_pull'
+      (managed); got '{{ knowhow_image_source | default('undefined') }}'.
+      It is set per inventory group in infra/ansible/inventory.yml.
+    success_msg: "knowhow_image_source={{ knowhow_image_source }}"
+
+- name: Assert a Doppler service token was supplied
+  no_log: true
+  ansible.builtin.assert:
+    that:
+      - doppler_token is defined
+      - doppler_token | trim | length > 0
+    fail_msg: >-
+      doppler_token is required (Phase 3's user-action checkpoint: create a
+      Doppler service token for this environment's config and pass it via
+      --extra-vars or Ansible Vault — never commit it to a file in this
+      repo).
+    success_msg: doppler_token is present.
+
+- name: Assert a source repo URL was supplied
+  ansible.builtin.assert:
+    that:
+      - knowhow_repo_url is defined
+      - knowhow_repo_url | trim | length > 0
+    fail_msg: >-
+      knowhow_repo_url is required — set it in group_vars/inventory for this
+      environment (infra/ansible/roles/knowhow/defaults/main.yml documents
+      why it has no generic default).
+
+# Only the ghcr_pull variant (managed group) needs a real image reference —
+# local_build (dogfood) builds from the checkout instead and never reads
+# this var. See defaults/main.yml for why knowhow_server_image has no
+# generic default.
+- name: Assert a GHCR image reference was supplied for the ghcr_pull variant
+  ansible.builtin.assert:
+    that:
+      - knowhow_server_image is defined
+      - knowhow_server_image | trim | length > 0
+    fail_msg: >-
+      knowhow_server_image is required when knowhow_image_source is
+      'ghcr_pull' — set it in the managed group's vars once Phase 6 has
+      pushed a real -managed tag (docs/ops/hosting.md Decision 4). Never
+      defaulted here: an empty/placeholder value must fail loudly, not
+      silently resolve to a bare/local tag.
+  when: knowhow_image_source == 'ghcr_pull'
+
+- name: Ensure git is installed (needed for the knowhow_install_dir checkout)
+  become: true
+  ansible.builtin.package:
+    name: git
+    state: present
+
+- name: Ensure knowhow_install_dir exists, owned by the service user
+  become: true
+  ansible.builtin.file:
+    path: "{{ knowhow_install_dir }}"
+    state: directory
+    owner: "{{ knowhow_service_user }}"
+    group: "{{ knowhow_service_user }}"
+    mode: "0755"
+
+# Deploy mechanism: git clone/pull of this repo, not templated
+# docker-compose.yml + Dockerfiles (implementer-discretion call — see
+# defaults/main.yml's comment on knowhow_repo_url for why). Runs as the
+# service user (not root/the Ansible become user) so the checkout it leaves
+# behind is owned the same way the rest of knowhow_install_dir is.
+#
+# force: true discards any local modifications under knowhow_install_dir
+# before pulling — safe here because this directory is a deploy target,
+# never hand-edited. If the repo is private, an SSH deploy key or HTTPS
+# credential readable by knowhow_service_user must already be provisioned
+# out of band (same "not this role's job to create it" posture as the
+# Doppler token and the GHCR PAT — operating conventions above).
+- name: Clone/update the knowhow checkout at the pinned version
+  become: true
+  become_user: "{{ knowhow_service_user }}"
+  ansible.builtin.git:
+    repo: "{{ knowhow_repo_url }}"
+    dest: "{{ knowhow_install_dir }}"
+    version: "{{ knowhow_repo_version }}"
+    force: true
+
+- name: Ensure the EnvironmentFile's parent directory exists
+  become: true
+  ansible.builtin.file:
+    path: "{{ knowhow_environment_file_path | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Holds only DOPPLER_TOKEN — see templates/environment.j2. 0600, owned by
+# the service user (NOT root, NOT the Ansible control/become user) so only
+# the process that needs it can read it.
+- name: Write the systemd EnvironmentFile (Doppler token)
+  become: true
+  no_log: true
+  ansible.builtin.template:
+    src: environment.j2
+    dest: "{{ knowhow_environment_file_path }}"
+    owner: "{{ knowhow_service_user }}"
+    group: "{{ knowhow_service_user }}"
+    mode: "0600"
+  notify: Restart knowhow service
+
+- name: Template the knowhow.service systemd unit
+  become: true
+  ansible.builtin.template:
+    src: knowhow.service.j2
+    dest: /etc/systemd/system/knowhow.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart knowhow service
+
+# First-time bring-up only — this does not restart an already-running unit
+# when the unit file/EnvironmentFile changed underneath it (that's the
+# "Restart knowhow service" handler above, which only fires on an actual
+# content change to one of those two templated files, never
+# unconditionally).
+- name: Enable and start knowhow.service
+  become: true
+  ansible.builtin.systemd:
+    name: knowhow.service
+    enabled: true
+    state: started
+    daemon_reload: true
+
+# --- identity_resolution least-privilege grants (docs/plans/plan-oidc-
+# machine-credentials.md Phase 1 "Acceptance" — a plan-review finding) -----
+#
+# Must run AFTER the service above so the postgres container is up. Runs
+# INSIDE the postgres container (docker compose exec) so $POSTGRES_USER/
+# $POSTGRES_DB expand against the container's own compose-injected
+# environment — same "no Doppler credentials needed here" shape
+# roles/backup/templates/backup.sh.j2 already established for pg_dump.
+- name: Template the identity_resolution grants SQL (no secrets — safe to log)
+  become: true
+  ansible.builtin.template:
+    src: grant-identity-resolution.sql.j2
+    dest: "{{ knowhow_environment_file_path | dirname }}/grant-identity-resolution.sql"
+    owner: "{{ knowhow_service_user }}"
+    group: "{{ knowhow_service_user }}"
+    mode: "0644"
+
+- name: Apply identity_resolution's least-privilege grants (EXECUTE-only on resolve_api_key/resolve_webhook_token/resolve_oauth_client, never SELECT on their base tables)
+  become: true
+  become_user: "{{ knowhow_service_user }}"
+  ansible.builtin.shell:
+    cmd: >
+      docker compose --project-name "{{ knowhow_compose_project }}" -f "{{ knowhow_install_dir }}/docker-compose.yml"
+      exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -'
+      < "{{ knowhow_environment_file_path | dirname }}/grant-identity-resolution.sql"
+    executable: /bin/bash
+  register: identity_resolution_grant_apply
+  # `docker compose ... up -d` (the "Enable and start knowhow.service" task
+  # above) backgrounds and exits as soon as containers are launched — it
+  # does not wait for apps/server's own runMigrations() to have created
+  # identity.resolve_oauth_client (migration 0004) yet, so a fresh
+  # install/deploy can reach this task before that function exists
+  # (code-review finding). Retried rather than sequenced behind a separate
+  # "wait for migrations" task, since apps/server exposes no such signal
+  # today — every statement in the SQL is idempotent, so a retry after the
+  # function shows up is safe and requires no new coordination mechanism.
+  until: identity_resolution_grant_apply.rc == 0
+  retries: 20
+  delay: 3
+  # Every statement in the SQL is idempotent (repeat GRANT/REVOKE are
+  # no-ops; CREATE ROLE is guarded) — this task's own effect on the target
+  # is unconditionally re-applied every run, so Ansible cannot tell
+  # "changed" from "already applied" without parsing psql's own output.
+  # The verification task below is the actual correctness gate, not this
+  # one's changed-status.
+  changed_when: true
+
+- name: Template the identity_resolution grants verification query (no secrets — safe to log)
+  become: true
+  ansible.builtin.template:
+    src: verify-identity-resolution-grants.sql.j2
+    dest: "{{ knowhow_environment_file_path | dirname }}/verify-identity-resolution-grants.sql"
+    owner: "{{ knowhow_service_user }}"
+    group: "{{ knowhow_service_user }}"
+    mode: "0644"
+
+- name: Check identity_resolution's grants (post-deploy verification, plan Acceptance)
+  become: true
+  become_user: "{{ knowhow_service_user }}"
+  ansible.builtin.shell:
+    cmd: >
+      docker compose --project-name "{{ knowhow_compose_project }}" -f "{{ knowhow_install_dir }}/docker-compose.yml"
+      exec -T postgres sh -c 'psql -tA -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -'
+      < "{{ knowhow_environment_file_path | dirname }}/verify-identity-resolution-grants.sql"
+    executable: /bin/bash
+  register: identity_resolution_grant_check
+  changed_when: false
+
+- name: Assert identity_resolution has EXECUTE (never SELECT) on every resolve_* pair (group_vars/all.yml's knowhow_identity_resolutions)
+  ansible.builtin.assert:
+    that:
+      - identity_resolution_grant_check.stdout | trim == 't'
+    fail_msg: >-
+      identity_resolution is missing EXECUTE on one of
+      {{ knowhow_identity_resolutions | map(attribute='function') | join('/') }},
+      or still has direct SELECT on one of their base tables — see
+      group_vars/all.yml's knowhow_identity_resolutions and infra/ansible/
+      roles/knowhow/templates/{grant,verify}-identity-resolution*.sql.j2.
+    success_msg: >-
+      identity_resolution's grants match the least-privilege contract
+      (EXECUTE-only on all {{ knowhow_identity_resolutions | length }} resolve_* pairs).

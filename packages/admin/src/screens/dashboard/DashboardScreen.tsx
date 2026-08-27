@@ -1,0 +1,183 @@
+// The `/admin` dashboard summary (docs/specs/spec-connector-health.md
+// Decision 5, plan-deliver-connector-health.md WP4 — PRD Build Unit 4).
+//
+// No new backend port or use case: the PRD's own acceptance criterion
+// requires this be "computed from Units 2 and 3's data without a separate
+// read path." This screen issues the SAME two reads `ConnectorsScreen`
+// already issues (`GET /connectors/health`, `GET /connectors/webhook-health`
+// — via `getConnectorHealth`/`getWebhookHealth`), as two independent `load()`
+// calls mirroring `ConflictsScreen`'s fetch pattern — NEVER combined into one
+// request, so a failure in one family never blocks the other (UX & Design →
+// Flows' partial-failure principle) — and derives each family's "needs
+// attention" count client-side by applying Decision 5's exact predicate over
+// the already-fetched `ConnectorHealthSummaryDto[]`/
+// `WebhookContainerHealthSummaryDto[]`.
+//
+// Rendering states:
+//   - Both fetches in flight: a single loading Skeleton.
+//   - Both fetches failed: one top-level `Alert tone="danger"` + a single
+//     "Retry" button that re-issues BOTH requests — matching every other
+//     screen's initial-load-failure pattern (LicenseStatusPanel/
+//     ConflictsPanel), no auto-retry.
+//   - Exactly one family failed: the succeeding family's real count still
+//     renders (as a `Stat`) plus an inline `Alert` scoped to just the failed
+//     family with its own "Retry" that re-issues only that family's request
+//     — never substituting zero for the failed side, never blocking the
+//     succeeding family's real count (Decision 5 / UX & Design → Flows,
+//     "Pull connectors: 1 needs attention · Webhook connectors: unable to
+//     load — Retry").
+//   - Both succeeded: a combined "Needs attention" total `Stat` plus the
+//     pull-count/webhook-count breakdown, per Decision 5 — the breakdown is
+//     always shown alongside the total, never a single conflated number that
+//     hides which family has the problem.
+import { useCallback, useEffect, useState } from "react";
+
+import type { ConnectorHealthSummaryDto, WebhookContainerHealthSummaryDto } from "@knowhow/accounts/http-contract";
+import { Alert, Button, Heading, Row, Skeleton, Stack, Stat, StatLabel, StatValue, Text } from "@knowhow/ui";
+
+import { getConnectorHealth, getWebhookHealth, type ApiClientDeps } from "../../api/client";
+import { connectorNeedsAttention, webhookNeedsAttention } from "../connectors/connector-health-rules.js";
+
+import { describeApiError } from "../../lib/describe-api-error.js";
+
+/** Maps a rejected api-client call to the message this screen renders — same
+ * §3.6-style status rows the members/license/conflicts/connectors screens
+ * establish. */
+export interface DashboardScreenProps {
+  /** Injectable fetch/navigate seams — default to the real `fetch`/401
+   * redirect (see `api/client.ts`). */
+  apiDeps?: ApiClientDeps;
+}
+
+export function DashboardScreen({ apiDeps = {} }: DashboardScreenProps) {
+  const [connectors, setConnectors] = useState<ConnectorHealthSummaryDto[] | null>(null);
+  const [connectorsLoading, setConnectorsLoading] = useState(true);
+  const [connectorsError, setConnectorsError] = useState<string | null>(null);
+
+  const [webhookContainers, setWebhookContainers] = useState<WebhookContainerHealthSummaryDto[] | null>(null);
+  const [webhookLoading, setWebhookLoading] = useState(true);
+  const [webhookError, setWebhookError] = useState<string | null>(null);
+
+  const loadConnectors = useCallback(async () => {
+    setConnectorsLoading(true);
+    setConnectorsError(null);
+    try {
+      const response = await getConnectorHealth(apiDeps);
+      setConnectors(response.connectorHealth);
+    } catch (cause) {
+      setConnectorsError(describeApiError(cause));
+    } finally {
+      setConnectorsLoading(false);
+    }
+    // apiDeps is a test-only seam that is stable for the component's
+    // lifetime in real usage (see ConflictsScreen/ConnectorsScreen's
+    // identical justification).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const loadWebhookContainers = useCallback(async () => {
+    setWebhookLoading(true);
+    setWebhookError(null);
+    try {
+      const response = await getWebhookHealth(apiDeps);
+      setWebhookContainers(response.webhookHealth);
+    } catch (cause) {
+      setWebhookError(describeApiError(cause));
+    } finally {
+      setWebhookLoading(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    // Two independent fetches, never combined into one request — a failure
+    // in one family must never block the other (see header comment).
+    loadConnectors();
+    loadWebhookContainers();
+  }, [loadConnectors, loadWebhookContainers]);
+
+  const loading = connectorsLoading || webhookLoading;
+  const bothFailed = !loading && connectorsError !== null && webhookError !== null;
+
+  function handleRetryBoth(): void {
+    loadConnectors();
+    loadWebhookContainers();
+  }
+
+  const pullCount = connectors?.filter(connectorNeedsAttention).length ?? 0;
+  const webhookCount = webhookContainers?.filter(webhookNeedsAttention).length ?? 0;
+  const bothSucceeded = !loading && connectorsError === null && webhookError === null;
+  const totalCount = pullCount + webhookCount;
+  const totalSummary = `${totalCount} connector${totalCount === 1 ? "" : "s"} ${totalCount === 1 ? "needs" : "need"} attention`;
+
+  return (
+    <Stack gap="lg" className="max-w-3xl mx-auto py-lg px-sm">
+      <Heading size="xl" as="h1">
+        Dashboard
+      </Heading>
+
+      {loading ? (
+        <Stack gap="xs" aria-label="Loading dashboard summary">
+          <Skeleton className="h-10 w-64" />
+          <Skeleton className="h-10 w-48" />
+        </Stack>
+      ) : null}
+
+      {bothFailed ? (
+        <Alert tone="danger" role="alert">
+          <Stack gap="2xs">
+            <Text>Unable to load the connector health summary.</Text>
+            <Button intent="secondary" onClick={handleRetryBoth}>
+              Retry
+            </Button>
+          </Stack>
+        </Alert>
+      ) : null}
+
+      {!loading && !bothFailed ? (
+        <Stack gap="md">
+          {bothSucceeded ? (
+            <Stat>
+              <StatLabel>Needs attention</StatLabel>
+              <StatValue>{totalSummary}</StatValue>
+            </Stat>
+          ) : null}
+
+          <Row gap="lg" align="start">
+            {connectorsError ? (
+              <Alert tone="danger" role="alert">
+                <Stack gap="2xs">
+                  <Text>Pull connectors: unable to load — {connectorsError}</Text>
+                  <Button intent="secondary" onClick={() => loadConnectors()}>
+                    Retry
+                  </Button>
+                </Stack>
+              </Alert>
+            ) : (
+              <Stat>
+                <StatLabel>Pull connectors</StatLabel>
+                <StatValue>{pullCount}</StatValue>
+              </Stat>
+            )}
+
+            {webhookError ? (
+              <Alert tone="danger" role="alert">
+                <Stack gap="2xs">
+                  <Text>Webhook connectors: unable to load — {webhookError}</Text>
+                  <Button intent="secondary" onClick={() => loadWebhookContainers()}>
+                    Retry
+                  </Button>
+                </Stack>
+              </Alert>
+            ) : (
+              <Stat>
+                <StatLabel>Webhook connectors</StatLabel>
+                <StatValue>{webhookCount}</StatValue>
+              </Stat>
+            )}
+          </Row>
+        </Stack>
+      ) : null}
+    </Stack>
+  );
+}

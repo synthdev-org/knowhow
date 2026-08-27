@@ -1,0 +1,26 @@
+@layer components {
+[data-ds="knowhow"] .ds-readout {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--ds-spacing-3xs);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-readout-value {
+  color: var(--ds-color-semantic-foreground);
+  font-family: var(--ds-typography-families-mono);
+  font-size: var(--ds-typography-scale-base-font-size);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+[data-ds="knowhow"] .ds-readout-label {
+  color: var(--ds-color-semantic-muted);
+  font-family: var(--ds-typography-families-mono);
+  font-size: var(--ds-typography-scale-xs-font-size);
+  line-height: var(--ds-typography-scale-xs-line-height);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+}

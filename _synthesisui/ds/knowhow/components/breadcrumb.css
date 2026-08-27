@@ -1,0 +1,27 @@
+@layer components {
+[data-ds="knowhow"] .ds-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-spacing-3xs);
+  font-size: var(--ds-typography-scale-sm-font-size);
+  line-height: var(--ds-typography-scale-sm-line-height);
+  color: var(--ds-color-semantic-muted);
+}
+
+[data-ds="knowhow"] .ds-breadcrumb-item {
+  color: var(--ds-color-semantic-muted);
+  cursor: pointer;
+}
+
+[data-ds="knowhow"] .ds-breadcrumb-item[data-current="true"] {
+  color: var(--ds-color-semantic-foreground);
+}
+
+[data-ds="knowhow"] .ds-breadcrumb-item:hover {
+  color: var(--ds-color-semantic-foreground);
+}
+
+[data-ds="knowhow"] .ds-breadcrumb-separator {
+  color: var(--ds-color-semantic-faint);
+}
+}

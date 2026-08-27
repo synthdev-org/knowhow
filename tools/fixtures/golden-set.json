@@ -1,0 +1,175 @@
+{
+  "//": "WP2 minimal golden-set harness fixture (docs/plans/plan-context-intelligence.md WP2 — 'Minimal golden-set harness'). Checked-in corpus + queries + known-relevant refs, consumed by tools/golden-set-search-eval.ts. `corpus[].sourceID` is the stable identifier both this file and the eval script use to judge relevance — NOT a chunk/document UUID (those are freshly generated every ingest run, per DocumentStore's upsert/re-ingestion-cleanup semantics, so they can never be hardcoded here). Each corpus entry's content embeds a unique `[[DOC:<sourceID>]]` marker the eval script greps for in each ScoredResult.content to resolve 'which known document did this chunk come from' without any extra port round-trip. `assertedAt` values are ISO instants computed relative to the eval script's own run time (see that script's `RELATIVE_DAYS` substitution) so the pricing trio's age gap (fresh/mid/old) stays meaningful on every run instead of drifting into the past as a fixed date would.",
+  "source": "golden-harness",
+  "contextDefaultsTemplate": { "scopes": ["global"], "trustTier": 2, "sensitivity": "internal" },
+  "corpus": [
+    {
+      "sourceID": "pricing-fresh",
+      "title": "Subscription pricing tiers",
+      "assertedAtDaysAgo": 3,
+      "content": "Our subscription pricing has three tiers: Starter at $29/month, Pro at $99/month, and Enterprise with custom pricing. Each tier includes API access, and Enterprise adds SSO and a dedicated support contact. [[DOC:pricing-fresh]]"
+    },
+    {
+      "sourceID": "pricing-mid",
+      "title": "Subscription pricing tiers",
+      "assertedAtDaysAgo": 200,
+      "content": "Our subscription pricing has three tiers: Starter at $29/month, Pro at $99/month, and Enterprise with custom pricing. Each tier includes API access, and Enterprise adds SSO and a dedicated support contact. [[DOC:pricing-mid]]"
+    },
+    {
+      "sourceID": "pricing-old",
+      "title": "Subscription pricing tiers",
+      "assertedAtDaysAgo": 730,
+      "content": "Our subscription pricing has three tiers: Starter at $29/month, Pro at $99/month, and Enterprise with custom pricing. Each tier includes API access, and Enterprise adds SSO and a dedicated support contact. [[DOC:pricing-old]]"
+    },
+    {
+      "sourceID": "auth",
+      "title": "Configuring API authentication",
+      "assertedAtDaysAgo": 30,
+      "content": "To configure authentication for the API, generate an API key from the account settings page and pass it as a Bearer token in the Authorization header. OAuth2 client-credentials flow is also supported for service-to-service calls. [[DOC:auth]]"
+    },
+    {
+      "sourceID": "deploy",
+      "title": "Deploying the service to Kubernetes",
+      "assertedAtDaysAgo": 30,
+      "content": "To deploy the service to Kubernetes, build the container image, push it to the registry, then run kubectl apply -f k8s/deployment.yaml. Use kubectl rollout status to confirm the rollout finished successfully. [[DOC:deploy]]"
+    },
+    {
+      "sourceID": "onboarding",
+      "title": "New hire onboarding checklist",
+      "assertedAtDaysAgo": 30,
+      "content": "New hire onboarding checklist: set up your laptop, request access to Slack and email, complete the security training module, and meet with your manager on day one. [[DOC:onboarding]]"
+    },
+    {
+      "sourceID": "api-symbol",
+      "title": "UsersClient.getUserById reference",
+      "assertedAtDaysAgo": 30,
+      "content": "The getUserById() method on the UsersClient looks up a single user by their unique id and returns a User object or throws NotFoundError if no match exists. [[DOC:api-symbol]]"
+    },
+    {
+      "sourceID": "expense-reimbursement",
+      "title": "Expense reimbursement process",
+      "assertedAtDaysAgo": 30,
+      "content": "To request reimbursement of expenses, submit receipts through the finance portal within 30 days of the purchase, tag the correct cost center, and your manager will approve the claim. [[DOC:expense-reimbursement]]"
+    },
+    {
+      "sourceID": "vacation-policy",
+      "title": "Vacation policy",
+      "assertedAtDaysAgo": 30,
+      "content": "Employees accrue paid vacation days per month of tenure; requests must be submitted through the HR portal at least two weeks in advance for approval. [[DOC:vacation-policy]]"
+    },
+    {
+      "sourceID": "incident-response-runbook",
+      "title": "Incident response runbook",
+      "assertedAtDaysAgo": 30,
+      "content": "When a production incident is declared, page the on-call engineer, open an incident channel, and post status updates every 15 minutes until resolution. [[DOC:incident-response-runbook]]"
+    },
+    {
+      "sourceID": "coffee-machine-guide",
+      "title": "Office coffee machine guide",
+      "assertedAtDaysAgo": 30,
+      "content": "To use the office coffee machine, insert a pod, select the cup size, and press brew; descale the machine monthly using the descaling tablets in the cupboard. [[DOC:coffee-machine-guide]]"
+    },
+    {
+      "sourceID": "parking-policy",
+      "title": "Office parking policy",
+      "assertedAtDaysAgo": 30,
+      "content": "Reserved parking spots are assigned by seniority; visitors should use the guest spots near the main entrance and check in at reception. [[DOC:parking-policy]]"
+    },
+    {
+      "sourceID": "brand-guidelines",
+      "title": "Brand guidelines",
+      "assertedAtDaysAgo": 30,
+      "content": "The primary brand color is Indigo 600, the logo must always keep clear space equal to the cap height, and marketing decks use the Inter typeface. [[DOC:brand-guidelines]]"
+    },
+    {
+      "sourceID": "holiday-schedule",
+      "title": "Company holiday schedule",
+      "assertedAtDaysAgo": 30,
+      "content": "The office is closed on New Year's Day, Independence Day, Thanksgiving, and the day after Thanksgiving, and the last week of December. [[DOC:holiday-schedule]]"
+    },
+    {
+      "sourceID": "oncall-rotation",
+      "title": "On-call rotation",
+      "assertedAtDaysAgo": 30,
+      "content": "The on-call rotation runs weekly starting Monday at 9am, handoffs happen in the oncall channel, and each engineer is on call roughly once every six weeks. [[DOC:oncall-rotation]]"
+    },
+    {
+      "sourceID": "christmas-promo",
+      "title": "Holiday promotion campaign",
+      "assertedAtDaysAgo": 10,
+      "content": "We run a special holiday discount promotion every December for existing subscribers, with reduced pricing across all tiers through the end of the year. [[DOC:christmas-promo]]"
+    },
+    {
+      "sourceID": "billing-settings",
+      "title": "Billing settings",
+      "assertedAtDaysAgo": 20,
+      "content": "Update your billing details, payment method, and invoice preferences from the billing settings page in your account. [[DOC:billing-settings]]"
+    },
+    {
+      "sourceID": "auth-settings",
+      "title": "Security settings",
+      "assertedAtDaysAgo": 20,
+      "content": "Update your two-factor authentication method and password from the security settings page in your account. [[DOC:auth-settings]]"
+    }
+  ],
+  "queries": [
+    {
+      "id": "q1-pricing-current",
+      "query": "what are the current subscription pricing tiers",
+      "relevant": ["pricing-fresh"],
+      "note": "Staleness-sensitive: pricing-fresh/mid/old are near-duplicate text differing only in assertedAt. Pre-decay-fix, all three undated chunk-level facts score identically (noDecayApplies bug) and the winner among them is essentially tiebreak-by-uuid; post-fix, decay should reliably rank pricing-fresh first."
+    },
+    {
+      "id": "q2-auth-config",
+      "query": "how do I configure authentication for the API",
+      "relevant": ["auth"]
+    },
+    {
+      "id": "q3-k8s-deploy",
+      "query": "steps to deploy the service to kubernetes",
+      "relevant": ["deploy"]
+    },
+    {
+      "id": "q4-onboarding",
+      "query": "new hire onboarding checklist first day",
+      "relevant": ["onboarding"]
+    },
+    {
+      "id": "q5-symbol-getuserbyid",
+      "query": "getUserById()",
+      "relevant": ["api-symbol"],
+      "note": "Symbol-like query (spec-search.md Query planning) — QueryPlanner should classify this raw, not HyDE."
+    },
+    {
+      "id": "q6-pricing-broad",
+      "query": "subscription pricing plans and tiers",
+      "relevant": ["pricing-fresh", "pricing-mid", "pricing-old"],
+      "note": "Broad query — all three pricing variants are plausibly relevant regardless of freshness."
+    },
+    {
+      "id": "q7-expense-reimbursement",
+      "query": "what is the process for requesting reimbursement of travel expenses",
+      "relevant": ["expense-reimbursement"]
+    },
+    {
+      "id": "q8-seasonal-december-promo",
+      "query": "what is the December holiday promotion",
+      "relevant": ["christmas-promo"],
+      "asOf": "2027-12-10T12:00:00.000Z",
+      "note": "WP6 seasonal query (D1). Retrieval-only signal in this sandbox — this harness's Enricher always fails (see file header), so christmas-promo's chunk-level row never carries recurrence='annual'; the recurring-window hard filter itself is exercised by packages/indexing's own unit/integration suites and m8-context-intelligence.e2e.test.ts, not here. A live-LLM run is needed for this query to also prove out-of-season exclusion at a July as_of."
+    },
+    {
+      "id": "q9-components-billing",
+      "query": "how do I update my billing information",
+      "relevant": ["billing-settings"],
+      "components": ["billing"],
+      "note": "WP6 component query (D2). Retrieval-only signal here too — components is a ranking-only axis populated by extraction, which this harness's Enricher never succeeds at, so billing-settings' chunk-level row carries components: [] and componentsWeight is neutral for every candidate; this still proves plain embedding relevance correctly favors the billing doc over auth-settings for a billing-shaped query."
+    },
+    {
+      "id": "q10-history-promo",
+      "query": "what was the promotion policy in past years",
+      "relevant": ["christmas-promo"],
+      "note": "WP6 history-shaped query (D3), include_expired deliberately OMITTED so an inferred `historical` marker COULD widen if the QueryRewriter produced one. It never does in this sandbox (fail-fast Enricher), so `inferenceOutcome` prints 'fallback' and `widened` prints false for every run here — the SAME query still finds christmas-promo via plain relevance (its chunk-level row has no window, so it was never excluded in the first place). See this file's own header comment."
+    }
+  ]
+}

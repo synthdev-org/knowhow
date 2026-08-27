@@ -1,0 +1,109 @@
+// Shared scripted-`fetch` test helpers for this module's own test files
+// (mirrors connectors/runtime's `app/test-support.ts` and confluence's
+// `confluence-test-support.ts` naming/pattern). NOT exported from the
+// barrel (`index.ts`) — this is a cross-test-file helper internal to the
+// github module, not part of its public surface.
+import type { GitHubCommentApiPayload, GitHubIssueApiPayload } from "../domain/map-issue.js";
+import type { FetchImpl } from "./github-api-client.js";
+
+export interface ScriptedGitHubPage {
+  readonly issues: readonly GitHubIssueApiPayload[];
+  readonly hasNext: boolean;
+}
+
+/**
+ * Keys a scripted `fetch` stub by the `page` query param (mirrors
+ * confluence-test-support.ts's `scriptedFetch`, keyed there by Confluence's
+ * own offset) — so a resumed request against a FRESH stub genuinely resumes
+ * rather than replaying by call count. Also serves the per-issue comments
+ * endpoint (keyed by issue number via `commentsByIssue`), since a single
+ * `GitHubConnector.fetch` call can make both kinds of request.
+ */
+export function scriptedFetch(
+  pagesByPage: Record<number, ScriptedGitHubPage>,
+  commentsByIssue: Record<number, readonly GitHubCommentApiPayload[]> = {},
+): FetchImpl {
+  const fetchImpl: FetchImpl = async (input) => {
+    const url = new URL(String(input));
+
+    const commentsMatch = /\/issues\/(\d+)\/comments$/.exec(url.pathname);
+    if (commentsMatch) {
+      const issueNumber = Number(commentsMatch[1]);
+      const comments = commentsByIssue[issueNumber] ?? [];
+      return new Response(JSON.stringify(comments), { status: 200, headers: { "content-type": "application/json" } });
+    }
+
+    const page = Number(url.searchParams.get("page") ?? "1");
+    const scripted = pagesByPage[page];
+    if (!scripted) {
+      throw new Error(`scriptedFetch: no scripted page for page=${page} (url=${url.toString()})`);
+    }
+
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (scripted.hasNext) {
+      headers.link = `<${url.origin}${url.pathname}?page=${page + 1}>; rel="next"`;
+    }
+
+    return new Response(JSON.stringify(scripted.issues), { status: 200, headers });
+  };
+  return fetchImpl;
+}
+
+/** Same as `scriptedFetch`, but also records every requested URL so a test
+ *  can assert on the query params a request actually sent. */
+export function recordingScriptedFetch(
+  pagesByPage: Record<number, ScriptedGitHubPage>,
+  commentsByIssue: Record<number, readonly GitHubCommentApiPayload[]> = {},
+): { fetchImpl: FetchImpl; calls: URL[] } {
+  const calls: URL[] = [];
+  const inner = scriptedFetch(pagesByPage, commentsByIssue);
+  const fetchImpl: FetchImpl = async (input, init) => {
+    calls.push(new URL(String(input)));
+    return inner(input, init);
+  };
+  return { fetchImpl, calls };
+}
+
+export function errorFetch(status: number, headers: Record<string, string> = {}): FetchImpl {
+  const fetchImpl: FetchImpl = async () => new Response("error", { status, headers });
+  return fetchImpl;
+}
+
+export function networkErrorFetch(message: string): FetchImpl {
+  const fetchImpl: FetchImpl = async () => {
+    throw new Error(message);
+  };
+  return fetchImpl;
+}
+
+export function openIssue(overrides: Partial<GitHubIssueApiPayload> = {}): GitHubIssueApiPayload {
+  return {
+    number: 1,
+    title: "Untitled issue",
+    body: "issue body",
+    html_url: "https://github.com/acme/widgets/issues/1",
+    state: "open",
+    updated_at: "2026-06-01T10:00:00.000Z",
+    comments: 0,
+    user: { login: "alice" },
+    ...overrides,
+  };
+}
+
+export function pullRequest(overrides: Partial<GitHubIssueApiPayload> = {}): GitHubIssueApiPayload {
+  return {
+    ...openIssue(overrides),
+    pull_request: {},
+    html_url: "https://github.com/acme/widgets/pull/1",
+    ...overrides,
+  };
+}
+
+export function comment(overrides: Partial<GitHubCommentApiPayload> = {}): GitHubCommentApiPayload {
+  return {
+    body: "comment body",
+    created_at: "2026-06-01T10:01:00.000Z",
+    user: { login: "bob" },
+    ...overrides,
+  };
+}

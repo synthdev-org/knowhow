@@ -1,0 +1,12 @@
+-- tenancy.tenant shipped (0001_create_tenant.sql) with no index beyond its
+-- PK and the `key` UNIQUE constraint. `PgTenantLister.listCreatedBefore`
+-- (packages/tenancy/src/adapters/postgres/pg-tenant-lister.ts) — the sole
+-- consumer, spec-licensing.md Decision 4's hourly orphaned-tenant
+-- reconciliation sweep — filters on `created_at` and now paginates through
+-- results via keyset pagination ordered by `(created_at, id)`. Without this
+-- index, both the filter and the ordered-page seek are sequential scans over
+-- the whole table, every hour, forever, as the table grows.
+--
+-- Naming follows the repo-wide idx_<table>_<column(s)> convention (identity/'s
+-- idx_api_key_tenant, indexing/'s idx_chunks_tenant).
+CREATE INDEX idx_tenant_created_at_id ON tenancy.tenant (created_at, id);

@@ -1,0 +1,34 @@
+{
+  "description": "HUD data readout - a mono tabular value over a micro uppercase label (\"42s · AVG RENDER\"). The corner instrument of cinematic scenes; pair with the count-up hook for live-feeling numbers.",
+  "base": {
+    "display": "inline-flex",
+    "flexDirection": "column",
+    "gap": "{spacing.3xs}"
+  },
+  "variants": {},
+  "parts": {
+    "value": {
+      "base": {
+        "color": "{color.semantic.foreground}",
+        "fontFamily": "{typography.families.mono}",
+        "fontSize": "{typography.scale.base.fontSize}",
+        "lineHeight": "1.1",
+        "fontVariantNumeric": "tabular-nums",
+        "letterSpacing": "-0.01em"
+      }
+    },
+    "label": {
+      "base": {
+        "color": "{color.semantic.muted}",
+        "fontFamily": "{typography.families.mono}",
+        "fontSize": "{typography.scale.xs.fontSize}",
+        "lineHeight": "{typography.scale.xs.lineHeight}",
+        "letterSpacing": "0.14em",
+        "textTransform": "uppercase"
+      }
+    }
+  },
+  "preview": {
+    "kind": "text"
+  }
+}

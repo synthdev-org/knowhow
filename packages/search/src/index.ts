@@ -1,0 +1,100 @@
+// Barrel (architecture rule 14 — a module's importable surface is exactly
+// its declared exports). Every other module reaches search/ only through
+// these names, never by deep-importing a file under domain/ or adapters/.
+//
+// This slice (docs/plans/plan-phase-4.md's domain-only slice) adds
+// RankingPolicy, QueryPlanner/QueryClassifier/RuleBasedClassifier, the
+// cursor codec, and the typed degradation vocabulary — all pure
+// `search/domain` logic, no port calls, no I/O. `search/app`'s Search/GetRef/
+// GetRelated use cases (which actually call Embedder/QueryRewriter/
+// IndexQuery) are a parallel/later stage's work, additive to this barrel.
+
+export type { AccessLevel, HardFilterContext, QueryContext } from "./domain/query-context.js";
+export { toHardFilterContext } from "./domain/query-context.js";
+
+export type { EmbedStrategy, QueryClassification, QueryClassifier, QueryPlan } from "./domain/query-planner.js";
+export { QueryPlanner, RuleBasedClassifier } from "./domain/query-planner.js";
+
+export type { RankingContext, RankingWeights, Ref, ScoredResult } from "./domain/ranking-policy.js";
+export { DEFAULT_RANKING_WEIGHTS, RankingPolicy } from "./domain/ranking-policy.js";
+
+// compareScoredResults/applyRerankScores (rerank-blend.ts) are deliberately
+// NOT re-exported here — every consumer is internal to packages/search
+// (search/app's Search class, and rerank-blend.test.ts), reached via a
+// direct relative import, never this barrel (architecture.md red flags: "a
+// module whose public surface is larger than its actual number of real
+// consumers' needs").
+
+export type { CursorAfter, DecodedCursor, EncodeCursorOptions } from "./domain/cursor.js";
+export {
+  computeFilterHash,
+  CURSOR_VECTOR_DIMENSIONS,
+  decodeCursor,
+  decodeCursorForContext,
+  encodeCursor,
+  InvalidCursorError,
+} from "./domain/cursor.js";
+
+export type { AmbiguousReference, NotFound } from "./domain/degradation.js";
+export { ambiguousReference, IndexQueryUnavailable, NOT_FOUND, SearchUnavailable } from "./domain/degradation.js";
+
+// app/ — the Search/GetRef/GetRelated use cases (this slice,
+// docs/plans/plan-phase-4.md's search/app slice), additive to the
+// domain-only exports above. Together these implement the `Query` port
+// (`Search`/`GetRef`/`GetRelated`) `spec-mcp-server.md`/`spec-search.md` fix
+// verbatim; `search/` owns no adapters, so there is nothing else to export
+// here (no `adapters/` barrel section, by design).
+export { InvalidRefError } from "./app/errors.js";
+export { parseDetailRef, parseEntitySelector } from "./app/ref-codec.js";
+export { callWithOneRetry } from "./app/retry.js";
+export {
+  computeOverfetchLimit,
+  SEARCH_OVERFETCH_CAP,
+  SEARCH_OVERFETCH_FACTOR,
+  SEARCH_OVERFETCH_FLOOR,
+} from "./app/overfetch.js";
+export { HYDE_TIMEOUT_MS, TimeoutError, withTimeout } from "./app/timeout.js";
+export type {
+  AnswerCitation,
+  AnswerOutcome,
+  AnswerSynthesisOutcome,
+  InferenceOutcome,
+  ListOpts,
+  RelatedResult,
+  RerankApplication,
+  RerankOutcome,
+  SearchOpts,
+  SearchResult,
+} from "./app/dtos.js";
+export {
+  DEFAULT_RERANK_TIMEOUT_MS,
+  DEFAULT_RERANK_TOP_N,
+  DEFAULT_SEARCH_LIMIT,
+  DEFAULT_SEARCH_SOURCE_TYPES,
+  Search,
+  type SearchDeps,
+} from "./app/search.js";
+export { GetRef, type GetRefDeps } from "./app/get-ref.js";
+export { GetRelated, type GetRelatedDeps } from "./app/get-related.js";
+// SynthesizeAnswer (docs/plans/plan-complete-wiki.md Phase 2) — backs the
+// wiki's opt-in "Ask" experience, additive alongside Search/GetRef/GetRelated.
+export {
+  ANSWER_SYNTHESIS_TIMEOUT_MS,
+  DEFAULT_MIN_ANSWER_SCORE,
+  DEFAULT_MIN_ANSWER_SOURCES,
+  SynthesizeAnswer,
+  type SynthesizeAnswerDeps,
+} from "./app/synthesize-answer.js";
+
+// Inventory port (additive, freeze #6 — docs/plans/plan-phase-6.md "2.
+// search/ Inventory port (P4)"; spec-search.md "Inventory port"). Five thin
+// pass-throughs to IndexQuery's inventory arm, one class per method
+// (mirroring Search/GetRef/GetRelated's existing one-class-per-use-case
+// style, per architecture rule 14 — narrow ports, not a god-interface).
+// `wiki/`'s `ReconcileStructure` is the sole consumer (out of this slice's
+// scope); `mcp-server/` depends only on `Query` above, never `Inventory`.
+export { ListDocuments, type ListDocumentsDeps } from "./app/list-documents.js";
+export { ListEntities, type ListEntitiesDeps } from "./app/list-entities.js";
+export { ListSummaries, type ListSummariesDeps } from "./app/list-summaries.js";
+export { ListCommunities, type ListCommunitiesDeps } from "./app/list-communities.js";
+export { ListLinks, type ListLinksDeps } from "./app/list-links.js";

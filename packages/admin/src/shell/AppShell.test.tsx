@@ -1,0 +1,454 @@
+// AppShell.tsx's own test — the nav's `aria-current` wiring, the skip
+// link, keyboard reachability, and the below-768px Sheet collapse. Every
+// existing screen still rendering *through* the shell unmodified is
+// App.test.tsx's job (a regression check against those screens' own
+// suites), not this file's — this file only proves the shell itself.
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { AppShell } from "./AppShell";
+
+function sessionResponse(role: "admin" | "member"): Response {
+  return new Response(JSON.stringify({ userId: "u1", tenantId: "t1", role }), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+/** jsdom (this repo's `jsdom@30`, verified against the installed package)
+ * implements no `window.matchMedia` at all — every test exercising the
+ * shell's breakpoint logic must supply one. Tests that don't call this
+ * rely on `AppShell`'s own "no matchMedia → desktop" fallback. */
+function stubMatchMedia(matches: boolean): void {
+  const mediaQueryList = {
+    matches,
+    media: "(max-width: 768px)",
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => true,
+  } as unknown as MediaQueryList;
+  vi.stubGlobal("matchMedia", vi.fn().mockReturnValue(mediaQueryList));
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const NAV_LABELS = [
+  "Home",
+  "Members",
+  "API keys",
+  "License",
+  "Conflicts",
+  "Connectors",
+  "Confluence Pages",
+  "Single Sign-On",
+  "Confluence export",
+  "LLM Usage",
+] as const;
+
+describe("AppShell", () => {
+  describe("aria-current", () => {
+    it("marks only the active NavbarItem with aria-current='page'", () => {
+      render(
+        <AppShell pathname="/admin/license">
+          <div>content</div>
+        </AppShell>,
+      );
+
+      expect(screen.getByRole("link", { name: "License" })).toHaveAttribute("aria-current", "page");
+      for (const label of NAV_LABELS.filter((label) => label !== "License")) {
+        expect(screen.getByRole("link", { name: label })).not.toHaveAttribute("aria-current");
+      }
+    });
+
+    it("marks no NavbarItem active for a route with no matching nav entry", () => {
+      render(
+        <AppShell pathname="/admin/login">
+          <div>content</div>
+        </AppShell>,
+      );
+
+      for (const label of NAV_LABELS) {
+        expect(screen.getByRole("link", { name: label })).not.toHaveAttribute("aria-current");
+      }
+    });
+  });
+
+  describe("skip link", () => {
+    it("is the first focusable element in the document", () => {
+      const { container } = render(
+        <AppShell pathname="/admin">
+          <button type="button">First content control</button>
+        </AppShell>,
+      );
+
+      const focusable = container.querySelectorAll("a[href], button, [tabindex]");
+      expect(focusable[0]).toHaveTextContent("Skip to main content");
+    });
+
+    it("moves focus to the main content region on activation", async () => {
+      const user = userEvent.setup();
+      render(
+        <AppShell pathname="/admin">
+          <button type="button">First content control</button>
+        </AppShell>,
+      );
+
+      await user.click(screen.getByRole("link", { name: "Skip to main content" }));
+
+      expect(document.activeElement).toHaveAttribute("id", "main-content");
+    });
+  });
+
+  describe("keyboard reachability", () => {
+    it("tabs through the skip link then every nav item in DOM order before reaching page content", async () => {
+      const user = userEvent.setup();
+      render(
+        <AppShell pathname="/admin">
+          <button type="button">First content control</button>
+        </AppShell>,
+      );
+
+      const expectedOrder = ["Skip to main content", ...NAV_LABELS, "First content control"];
+
+      for (const name of expectedOrder) {
+        await user.tab();
+        expect(document.activeElement).toHaveAccessibleName(name);
+      }
+    });
+
+    it("activating a nav item with Enter navigates to its route", async () => {
+      const navigate = vi.fn();
+      const user = userEvent.setup();
+      render(
+        <AppShell pathname="/admin" navigate={navigate}>
+          <div>content</div>
+        </AppShell>,
+      );
+
+      screen.getByRole("link", { name: "Conflicts" }).focus();
+      await user.keyboard("{Enter}");
+
+      expect(navigate).toHaveBeenCalledWith("/admin/conflicts");
+    });
+  });
+
+  // Regression coverage for the fix (code review finding — connectors/health
+  // WP7): a prior revision rendered nav items as `<div role="link">`, which
+  // has no `href` at all — middle-click/ctrl+click to open in a new tab, and
+  // right-click "copy link address," both silently failed. Every nav item
+  // must now be a real `<a href>`, and a modified/non-primary click must
+  // fall through to native browser handling instead of being hijacked by
+  // the injectable `navigate` seam.
+  describe("real link semantics", () => {
+    it("every nav item is a real <a href> pointing at its route, not a div wearing role=\"link\"", () => {
+      render(
+        <AppShell pathname="/admin">
+          <div>content</div>
+        </AppShell>,
+      );
+
+      for (const [label, href] of [
+        ["Home", "/admin"],
+        ["Members", "/admin/members"],
+        ["API keys", "/admin/api-keys"],
+        ["License", "/admin/license"],
+        ["Conflicts", "/admin/conflicts"],
+        ["Connectors", "/admin/connectors"],
+        ["Confluence Pages", "/admin/confluence-pages"],
+        ["Single Sign-On", "/admin/sso"],
+        ["Confluence export", "/admin/wiki-export"],
+      ] as const) {
+        const link = screen.getByRole("link", { name: label });
+        expect(link.tagName).toBe("A");
+        expect(link).toHaveAttribute("href", href);
+      }
+    });
+
+    it("a plain left-click is intercepted and routed through the injectable navigate seam", async () => {
+      const navigate = vi.fn();
+      const user = userEvent.setup();
+      render(
+        <AppShell pathname="/admin" navigate={navigate}>
+          <div>content</div>
+        </AppShell>,
+      );
+
+      await user.click(screen.getByRole("link", { name: "Conflicts" }));
+
+      expect(navigate).toHaveBeenCalledWith("/admin/conflicts");
+    });
+
+    it("a Ctrl/Cmd/Shift/Alt-modified click, or a non-primary button, is left alone for the browser's own new-tab/new-window handling", () => {
+      const navigate = vi.fn();
+      render(
+        <AppShell pathname="/admin" navigate={navigate}>
+          <div>content</div>
+        </AppShell>,
+      );
+
+      const link = screen.getByRole("link", { name: "Conflicts" });
+
+      fireEvent.click(link, { ctrlKey: true });
+      fireEvent.click(link, { metaKey: true });
+      fireEvent.click(link, { shiftKey: true });
+      fireEvent.click(link, { altKey: true });
+      fireEvent.click(link, { button: 1 });
+
+      expect(navigate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("responsive collapse at the 768px breakpoint", () => {
+    it("renders the desktop Navbar and no menu trigger above the breakpoint", () => {
+      stubMatchMedia(false);
+      render(
+        <AppShell pathname="/admin">
+          <div>content</div>
+        </AppShell>,
+      );
+
+      expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Open navigation menu" })).not.toBeInTheDocument();
+    });
+
+    it("collapses into the Sheet drawer at and below the breakpoint", async () => {
+      stubMatchMedia(true);
+      const user = userEvent.setup();
+      render(
+        <AppShell pathname="/admin">
+          <div>content</div>
+        </AppShell>,
+      );
+
+      // No desktop Navbar landmark at all until the drawer is opened.
+      expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Open navigation menu" }));
+
+      const drawer = screen.getByRole("dialog", { name: "Navigation" });
+      expect(within(drawer).getByRole("navigation", { name: "Main" })).toBeInTheDocument();
+      expect(within(drawer).getByRole("link", { name: "Connectors" })).toBeInTheDocument();
+    });
+
+    it("closes the drawer when the overlay is clicked", async () => {
+      stubMatchMedia(true);
+      const user = userEvent.setup();
+      render(
+        <AppShell pathname="/admin">
+          <div>content</div>
+        </AppShell>,
+      );
+
+      await user.click(screen.getByRole("button", { name: "Open navigation menu" }));
+      const dialog = screen.getByRole("dialog", { name: "Navigation" });
+      // `SheetOverlay` renders as the dialog's first child by construction
+      // (AppShell.tsx renders it before `SheetPanel`) — no accessible
+      // role/name of its own to query by, since it's a decorative
+      // click-catcher, not a control.
+      const overlay = dialog.firstElementChild as HTMLElement;
+
+      fireEvent.click(overlay);
+
+      expect(screen.queryByRole("dialog", { name: "Navigation" })).not.toBeInTheDocument();
+    });
+
+    it("closes the drawer and navigates when a drawer nav item is activated", async () => {
+      stubMatchMedia(true);
+      const navigate = vi.fn();
+      const user = userEvent.setup();
+      render(
+        <AppShell pathname="/admin" navigate={navigate}>
+          <div>content</div>
+        </AppShell>,
+      );
+
+      await user.click(screen.getByRole("button", { name: "Open navigation menu" }));
+      await user.click(screen.getByRole("link", { name: "Members" }));
+
+      expect(navigate).toHaveBeenCalledWith("/admin/members");
+      expect(screen.queryByRole("dialog", { name: "Navigation" })).not.toBeInTheDocument();
+    });
+  });
+
+  describe("mobile / accessibility combined pass (narrow viewport)", () => {
+    it("keeps the skip link reachable and functional at a narrow viewport", async () => {
+      stubMatchMedia(true);
+      const user = userEvent.setup();
+      render(
+        <AppShell pathname="/admin">
+          <button type="button">First content control</button>
+        </AppShell>,
+      );
+
+      await user.tab();
+      expect(document.activeElement).toHaveAccessibleName("Skip to main content");
+      await user.keyboard("{Enter}");
+      expect(document.activeElement).toHaveAttribute("id", "main-content");
+    });
+
+    it("keeps every nav link keyboard-reachable, in order, inside the open drawer", async () => {
+      stubMatchMedia(true);
+      const user = userEvent.setup();
+      render(
+        <AppShell pathname="/admin">
+          <div>content</div>
+        </AppShell>,
+      );
+
+      await user.click(screen.getByRole("button", { name: "Open navigation menu" }));
+      const drawer = screen.getByRole("dialog", { name: "Navigation" });
+      const links = within(drawer).getAllByRole("link");
+
+      expect(links.map((link) => link.textContent)).toEqual([...NAV_LABELS]);
+      for (const link of links) {
+        expect(link).toHaveAttribute("tabindex", "0");
+      }
+    });
+
+    it("renders the menu trigger, every drawer nav link, and the close control at or above 44x44px", async () => {
+      stubMatchMedia(true);
+      const user = userEvent.setup();
+      render(
+        <AppShell pathname="/admin">
+          <div>content</div>
+        </AppShell>,
+      );
+
+      const menuButton = screen.getByRole("button", { name: "Open navigation menu" });
+      expect(getComputedStyle(menuButton).minWidth).toBe("44px");
+      expect(getComputedStyle(menuButton).minHeight).toBe("44px");
+
+      await user.click(menuButton);
+      const drawer = screen.getByRole("dialog", { name: "Navigation" });
+
+      for (const link of within(drawer).getAllByRole("link")) {
+        expect(getComputedStyle(link).minWidth).toBe("44px");
+        expect(getComputedStyle(link).minHeight).toBe("44px");
+      }
+
+      const closeButton = within(drawer).getByRole("button", { name: "Close navigation menu" });
+      expect(getComputedStyle(closeButton).minWidth).toBe("44px");
+      expect(getComputedStyle(closeButton).minHeight).toBe("44px");
+    });
+  });
+
+  // docs/plans/plan-oidc-machine-credentials.md Phase 4: the concrete
+  // mechanism behind "OAuth clients" being admin-only — the nav entry itself
+  // is hidden from a `member`-role session, so they never reach the screen.
+  // A `plan-review` finding noted `ApiKeysScreen.tsx` has no equivalent
+  // client-side gate to mirror; this is the first, real, dedicated test of
+  // this kind in the package. Server-side CASL enforcement of the routes
+  // this nav entry links to is Phase 3's own coverage, not re-tested here.
+  describe("admin-only nav gating", () => {
+    it("never renders the OAuth clients nav item for a member-role session", async () => {
+      const fetchImpl = vi.fn().mockResolvedValueOnce(sessionResponse("member"));
+      render(
+        <AppShell pathname="/admin" apiDeps={{ fetchImpl }}>
+          <div>content</div>
+        </AppShell>,
+      );
+
+      await waitFor(() => expect(fetchImpl).toHaveBeenCalled());
+      expect(screen.queryByRole("link", { name: "OAuth clients" })).not.toBeInTheDocument();
+    });
+
+    it("renders the OAuth clients nav item for an admin-role session", async () => {
+      const fetchImpl = vi.fn().mockResolvedValueOnce(sessionResponse("admin"));
+      render(
+        <AppShell pathname="/admin" apiDeps={{ fetchImpl }}>
+          <div>content</div>
+        </AppShell>,
+      );
+
+      expect(await screen.findByRole("link", { name: "OAuth clients" })).toHaveAttribute("href", "/admin/oauth-clients");
+    });
+
+    it("never renders the OAuth clients nav item before the session lookup resolves, or if it fails", async () => {
+      const fetchImpl = vi.fn().mockRejectedValue(new TypeError("network down"));
+      render(
+        <AppShell pathname="/admin" apiDeps={{ fetchImpl }}>
+          <div>content</div>
+        </AppShell>,
+      );
+
+      await waitFor(() => expect(fetchImpl).toHaveBeenCalled());
+      expect(screen.queryByRole("link", { name: "OAuth clients" })).not.toBeInTheDocument();
+    });
+
+    // Code-review finding: this GET /session call is guaranteed to 401 on
+    // the login route (nobody is authenticated yet) — skipping it there
+    // avoids a wasted request on every unauthenticated page load. The
+    // admin-only nav item stays correctly hidden regardless, since
+    // `viewerRole` never leaves its initial `null` state.
+    it("never calls GET /session on the login route", async () => {
+      const fetchImpl = vi.fn().mockResolvedValueOnce(sessionResponse("admin"));
+      render(
+        <AppShell pathname="/admin/login" apiDeps={{ fetchImpl }}>
+          <div>content</div>
+        </AppShell>,
+      );
+
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(fetchImpl).not.toHaveBeenCalled();
+    });
+  });
+
+  // docs/plans/plan-llm-usage-dashboard.md WP6: unlike "OAuth clients", the
+  // "LLM Usage" nav entry carries no `role` field at all — it must render
+  // for every session role (and even before/if the session lookup never
+  // resolves), never gated the way the admin-only block above is.
+  describe("LLM Usage nav item", () => {
+    it("renders for a member-role session", async () => {
+      const fetchImpl = vi.fn().mockResolvedValueOnce(sessionResponse("member"));
+      render(
+        <AppShell pathname="/admin" apiDeps={{ fetchImpl }}>
+          <div>content</div>
+        </AppShell>,
+      );
+
+      expect(screen.getByRole("link", { name: "LLM Usage" })).toHaveAttribute("href", "/admin/llm-usage");
+      await waitFor(() => expect(fetchImpl).toHaveBeenCalled());
+      expect(screen.getByRole("link", { name: "LLM Usage" })).toHaveAttribute("href", "/admin/llm-usage");
+    });
+
+    it("renders for an admin-role session", async () => {
+      const fetchImpl = vi.fn().mockResolvedValueOnce(sessionResponse("admin"));
+      render(
+        <AppShell pathname="/admin" apiDeps={{ fetchImpl }}>
+          <div>content</div>
+        </AppShell>,
+      );
+
+      expect(await screen.findByRole("link", { name: "LLM Usage" })).toHaveAttribute("href", "/admin/llm-usage");
+    });
+
+    it("renders even before the session lookup resolves, unlike the admin-only OAuth clients entry", () => {
+      const fetchImpl = vi.fn().mockReturnValue(new Promise<Response>(() => {}));
+      render(
+        <AppShell pathname="/admin" apiDeps={{ fetchImpl }}>
+          <div>content</div>
+        </AppShell>,
+      );
+
+      expect(screen.getByRole("link", { name: "LLM Usage" })).toHaveAttribute("href", "/admin/llm-usage");
+    });
+
+    it("marks the nav item aria-current='page' when it is the active route", () => {
+      render(
+        <AppShell pathname="/admin/llm-usage">
+          <div>content</div>
+        </AppShell>,
+      );
+
+      expect(screen.getByRole("link", { name: "LLM Usage" })).toHaveAttribute("aria-current", "page");
+      for (const label of NAV_LABELS.filter((label) => label !== "LLM Usage")) {
+        expect(screen.getByRole("link", { name: label })).not.toHaveAttribute("aria-current");
+      }
+    });
+  });
+});

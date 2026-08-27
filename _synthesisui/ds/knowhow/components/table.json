@@ -1,0 +1,71 @@
+{
+  "description": "Data table. Compose <table class=\"ds-table\"> with ds-table-head, ds-table-row, ds-table-cell-head and ds-table-cell.",
+  "base": {
+    "display": "table",
+    "width": "100%",
+    "borderCollapse": "collapse",
+    "fontFamily": "{typography.families.body}",
+    "fontSize": "{typography.scale.sm.fontSize}",
+    "lineHeight": "{typography.scale.sm.lineHeight}",
+    "color": "{color.semantic.foreground}"
+  },
+  "variants": {},
+  "parts": {
+    "head": {
+      "base": {
+        "backgroundColor": "{color.semantic.surface}"
+      }
+    },
+    "row": {
+      "base": {
+        "borderBottom": "1px solid {color.semantic.border}"
+      },
+      "states": {
+        "hover": {
+          "backgroundColor": "{color.semantic.raised}"
+        }
+      }
+    },
+    "cell-head": {
+      "base": {
+        "padding": "{spacing.xs} {spacing.md}",
+        "textAlign": "left",
+        "color": "{color.semantic.muted}",
+        "fontFamily": "{typography.families.mono}",
+        "fontSize": "{typography.scale.xs.fontSize}",
+        "lineHeight": "{typography.scale.xs.lineHeight}",
+        "textTransform": "uppercase",
+        "letterSpacing": "0.04em"
+      },
+      "variants": {
+        "align": {
+          "end": {
+            "textAlign": "right"
+          },
+          "center": {
+            "textAlign": "center"
+          }
+        }
+      }
+    },
+    "cell": {
+      "base": {
+        "padding": "{spacing.sm} {spacing.md}",
+        "verticalAlign": "middle"
+      },
+      "variants": {
+        "align": {
+          "end": {
+            "textAlign": "right"
+          },
+          "center": {
+            "textAlign": "center"
+          }
+        }
+      }
+    }
+  },
+  "preview": {
+    "kind": "surface"
+  }
+}

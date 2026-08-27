@@ -1,0 +1,65 @@
+@layer components {
+[data-ds="knowhow"] .ds-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--ds-spacing-sm);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-row[data-gap="2xs"] {
+  gap: var(--ds-spacing-2xs);
+}
+
+[data-ds="knowhow"] .ds-row[data-gap="xs"] {
+  gap: var(--ds-spacing-xs);
+}
+
+[data-ds="knowhow"] .ds-row[data-gap="sm"] {
+  gap: var(--ds-spacing-sm);
+}
+
+[data-ds="knowhow"] .ds-row[data-gap="md"] {
+  gap: var(--ds-spacing-md);
+}
+
+[data-ds="knowhow"] .ds-row[data-gap="lg"] {
+  gap: var(--ds-spacing-lg);
+}
+
+[data-ds="knowhow"] .ds-row[data-gap="xl"] {
+  gap: var(--ds-spacing-xl);
+}
+
+[data-ds="knowhow"] .ds-row[data-justify="start"] {
+  justify-content: flex-start;
+}
+
+[data-ds="knowhow"] .ds-row[data-justify="center"] {
+  justify-content: center;
+}
+
+[data-ds="knowhow"] .ds-row[data-justify="between"] {
+  justify-content: space-between;
+}
+
+[data-ds="knowhow"] .ds-row[data-justify="end"] {
+  justify-content: flex-end;
+}
+
+[data-ds="knowhow"] .ds-row[data-align="start"] {
+  align-items: flex-start;
+}
+
+[data-ds="knowhow"] .ds-row[data-align="center"] {
+  align-items: center;
+}
+
+[data-ds="knowhow"] .ds-row[data-align="end"] {
+  align-items: flex-end;
+}
+
+[data-ds="knowhow"] .ds-row[data-align="stretch"] {
+  align-items: stretch;
+}
+}

@@ -1,0 +1,23 @@
+-- Additive column (mirrors migration 0003's own "add a column to an
+-- existing table" pattern) — persists a RUNNING TOTAL of documents deleted
+-- for the current manifest declaration, across every claim/retry attempt of
+-- the same row, not just the most recent attempt.
+--
+-- Why: a reconciliation row can fail mid-delete-loop and reschedule
+-- (deliver-manifest-reconciliations.ts's own `handleDeliveryFailure`). Before
+-- this column existed, the delete count reported via `onReconciliationCompleted`
+-- (and so `webhook_container.last_reconciliation_deleted_count`, the health
+-- surface) was computed from a LOCAL variable reset to 0 at the top of every
+-- `processContainer` call — so a row that succeeded on attempt 1 (deleted 1
+-- doc), failed on attempt 2 partway through (deleted 1 more, then errored),
+-- and finally succeeded on attempt 3 (deleted the last 1) would report only
+-- attempt 3's own count, not the true total across all three attempts. This
+-- column is the persisted carry-forward that fixes that: `enqueue` resets it
+-- to 0 (a fresh manifest declaration starts a fresh count, same as it already
+-- resets `attempts`), `reschedule` persists the caller-computed cumulative
+-- total (not a per-attempt delta — mirrors `attempts`/`next_attempt_at`'s own
+-- "full replacement, not a patch" convention), and `claimDue` returns it so
+-- `DeliverManifestReconciliations.processContainer` can seed its own running
+-- total from it instead of starting over at 0.
+ALTER TABLE connector_manifest_reconciliation
+  ADD COLUMN deleted_count INT NOT NULL DEFAULT 0;

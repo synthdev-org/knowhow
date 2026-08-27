@@ -1,0 +1,41 @@
+{
+  "description": "Body copy on the system's type scale. Pick a `size` step and a `tone`; defaults to base body text on the foreground color - so text stays on-system without hand-set styles.",
+  "base": {
+    "fontFamily": "{typography.families.body}",
+    "fontWeight": "{typography.weights.regular}",
+    "color": "{color.semantic.foreground}",
+    "fontSize": "{typography.scale.base.fontSize}",
+    "lineHeight": "{typography.scale.base.lineHeight}"
+  },
+  "variants": {
+    "size": {
+      "xs": {
+        "fontSize": "{typography.scale.xs.fontSize}",
+        "lineHeight": "{typography.scale.xs.lineHeight}"
+      },
+      "sm": {
+        "fontSize": "{typography.scale.sm.fontSize}",
+        "lineHeight": "{typography.scale.sm.lineHeight}"
+      },
+      "base": {
+        "fontSize": "{typography.scale.base.fontSize}",
+        "lineHeight": "{typography.scale.base.lineHeight}"
+      },
+      "lg": {
+        "fontSize": "{typography.scale.lg.fontSize}",
+        "lineHeight": "{typography.scale.lg.lineHeight}"
+      }
+    },
+    "tone": {
+      "default": {
+        "color": "{color.semantic.foreground}"
+      },
+      "muted": {
+        "color": "{color.semantic.muted}"
+      }
+    }
+  },
+  "preview": {
+    "kind": "text"
+  }
+}

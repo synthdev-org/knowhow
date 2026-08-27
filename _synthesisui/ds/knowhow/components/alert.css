@@ -1,0 +1,46 @@
+@layer components {
+[data-ds="knowhow"] .ds-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ds-spacing-2xs);
+  padding: var(--ds-spacing-sm);
+  border-radius: var(--ds-radius-md);
+  border: 1px solid var(--ds-color-semantic-border);
+  background-color: var(--ds-color-semantic-surface);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-alert[data-tone="neutral"] {
+  color: var(--ds-color-semantic-foreground);
+}
+
+[data-ds="knowhow"] .ds-alert[data-tone="accent"] {
+  color: var(--ds-color-semantic-accent);
+  border-color: var(--ds-color-semantic-accent);
+}
+
+[data-ds="knowhow"] .ds-alert[data-tone="primary"] {
+  color: var(--ds-color-semantic-primary);
+  border-color: var(--ds-color-semantic-primary);
+}
+
+[data-ds="knowhow"] .ds-alert[data-tone="success"] {
+  color: var(--ds-color-semantic-success);
+  border-color: var(--ds-color-semantic-success);
+}
+
+[data-ds="knowhow"] .ds-alert[data-tone="warning"] {
+  color: var(--ds-color-semantic-warning);
+  border-color: var(--ds-color-semantic-warning);
+}
+
+[data-ds="knowhow"] .ds-alert[data-tone="danger"] {
+  color: var(--ds-color-semantic-danger);
+  border-color: var(--ds-color-semantic-danger);
+}
+
+[data-ds="knowhow"] .ds-alert[data-tone="info"] {
+  color: var(--ds-color-semantic-info);
+  border-color: var(--ds-color-semantic-info);
+}
+}

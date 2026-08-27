@@ -1,0 +1,377 @@
+// Postgres-backed `DocumentStore` implementation (architecture rule 3 —
+// adapters implement domain-owned ports; naming convention: `domain` defines
+// `DocumentStore`, this adapter package provides `PgDocumentStore`).
+//
+// Accepts the tenant pool map + `TenantResolver` as constructor dependencies
+// (architecture rule 5) — this class never constructs its own DB
+// connections, mirroring llm-usage/'s `PgUsageRecorder` convention exactly.
+//
+// `writeDocument` runs the plan's fixed compute-then-persist sequence
+// (plan-phase-2.md "Compute-then-persist ordering" step 3) as ONE Postgres
+// transaction containing only indexing's own SQL (architecture rule 9): all
+// enrich/embed cross-module calls already completed before this method was
+// even invoked — this method only ever runs SQL. `VectorStore.upsert`'s
+// underlying INSERT is reused here via `insertEmbeddingRow` (see
+// embedding-row.ts's doc comment for why this is a shared function rather
+// than a call to `PgVectorStore.upsert` itself — that public port method
+// resolves its own separate connection, which would nest a second
+// transaction inside this one instead of sharing it).
+
+import type { TenantResolver } from "@knowhow/tenancy";
+
+import type {
+  DocumentRef,
+  DocumentSourceSummary,
+  DocumentWrite,
+  FactContextWrite,
+  IndexDocumentResult,
+  StoredDocument,
+} from "../../domain/dtos.js";
+import type { DocumentStore } from "../../domain/ports.js";
+import { insertEmbeddingRow } from "./embedding-row.js";
+import type { PgConnection, TenantPoolMap } from "./pg-pool.js";
+import { resolveAndInsertSupersession } from "./supersession-write.js";
+import { withTenantScopedConnection } from "./tenant-scoped.js";
+
+const UPSERT_DOCUMENT_SQL = `
+  INSERT INTO documents (tenant_id, source, source_id, source_url, title, content, metadata)
+  VALUES ($1, $2, $3, $4, $5, $6, $7)
+  ON CONFLICT (tenant_id, source, source_id)
+  DO UPDATE SET content = EXCLUDED.content, updated_at = now()
+  RETURNING id
+`;
+
+const SELECT_CHUNK_IDS_FOR_DOCUMENT_SQL = `SELECT id FROM chunks WHERE document_id = $1`;
+
+// Layer 2 (additive): a chunk's propositions are captured ALONGSIDE its own
+// id for the same polymorphic (no-FK) embeddings/fact_context cleanup below
+// (spec-indexing.md "Cleanup caveat": "Capture the document's current
+// chunk/proposition ids"). `propositions` itself DOES cascade automatically
+// off `chunks` (a real FK) once DELETE_STALE_CHUNKS_SQL runs — this query
+// only exists to find the propositions' own polymorphic embeddings/
+// fact_context rows before that cascade fires.
+const SELECT_PROPOSITION_IDS_FOR_CHUNKS_SQL = `SELECT id FROM propositions WHERE chunk_id = ANY($1::uuid[])`;
+
+const DELETE_STALE_EMBEDDINGS_SQL = `
+  DELETE FROM embeddings WHERE source_type IN ('chunk', 'proposition') AND source_id = ANY($1::uuid[])
+`;
+const DELETE_STALE_FACT_CONTEXT_SQL = `
+  DELETE FROM fact_context WHERE subject_type IN ('chunk', 'proposition') AND subject_id = ANY($1::uuid[])
+`;
+const DELETE_STALE_CHUNKS_SQL = `DELETE FROM chunks WHERE document_id = $1`;
+
+const INSERT_CHUNK_SQL = `
+  INSERT INTO chunks (id, tenant_id, document_id, content, chunk_index, token_count, metadata)
+  VALUES ($1, $2, $3, $4, $5, $6, $7)
+`;
+
+// Shared by chunk-level AND proposition-level fact_context inserts
+// (subject_type parameterized) — Layer 2 widened FactContextWrite to also
+// carry effective_from/until/environment/region, which chunk-level rows
+// simply leave undefined (bound as null). RETURNING id: chunk inserts ignore
+// it; proposition inserts need it as fact_supersessions.superseding_id.
+//
+// Decision D1 (2026-08-09): `recurrence` bound alongside effective_from/
+// until (undefined -> NULL on every chunk-level row, same as those two
+// columns). `extra` (Decision D1's `extra.recurrence_hint` fallback) is
+// bound here for the FIRST time — no prior INSERT ever wrote it, so it
+// always defaulted to '{}' before this change; `factContext.recurrenceHint`
+// (a narrow, purpose-built FactContextWrite field, not a generic passthrough
+// — see that field's own doc comment) is mapped into the JSONB shape at
+// this adapter boundary, never carried as a raw object across the port.
+//
+// Decision D2 (2026-08-09, docs/plans/plan-context-intelligence.md;
+// spec-fact-context.md axis 11): `components` bound directly (never `?? null`
+// — `FactContextWrite.components` is NOT-optional, unlike every other
+// extraction-only field above, so it always carries a real array, matching
+// the column's own `NOT NULL DEFAULT '{}'`).
+const INSERT_FACT_CONTEXT_SQL = `
+  INSERT INTO fact_context (
+    tenant_id, subject_type, subject_id, scopes, scope_source,
+    asserted_at, effective_from, effective_until, recurrence, trust_tier, sensitivity, epistemic_status,
+    environment, region, extra, components
+  ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+  RETURNING id
+`;
+
+const INSERT_PROPOSITION_SQL = `
+  INSERT INTO propositions (id, tenant_id, chunk_id, document_id, content)
+  VALUES ($1, $2, $3, $4, $5)
+`;
+
+// Layer 2 in-text supersession resolution now lives in the shared
+// `resolveAndInsertSupersession` helper (supersession-write.ts), reused by
+// Layer 4's `adapters/age/age-graph-store.ts` for a relationship's own
+// `supersedesRef` — see that file's header comment for the full reasoning.
+
+const SELECT_CHUNK_IDS_FOR_ABSENT_DOCUMENT_SQL = `
+  SELECT c.id
+  FROM chunks c
+  JOIN documents d ON d.id = c.document_id
+  WHERE d.tenant_id = $1 AND d.source = $2 AND d.source_id = $3
+`;
+
+// Propositions have their OWN document_id FK (Layer 2's migration), so this
+// needs no join through chunks — a direct, narrower lookup.
+const SELECT_PROPOSITION_IDS_FOR_ABSENT_DOCUMENT_SQL = `
+  SELECT p.id
+  FROM propositions p
+  JOIN documents d ON d.id = p.document_id
+  WHERE d.tenant_id = $1 AND d.source = $2 AND d.source_id = $3
+`;
+
+const DELETE_DOCUMENT_SQL = `
+  DELETE FROM documents WHERE tenant_id = $1 AND source = $2 AND source_id = $3
+`;
+
+const SELECT_DOCUMENT_SOURCE_IDS_SQL = `
+  SELECT source_id FROM documents WHERE tenant_id = $1 AND source = $2
+`;
+
+const SELECT_STORED_DOCUMENT_SQL = `
+  SELECT content, title, source_url, metadata
+  FROM documents
+  WHERE tenant_id = $1 AND source = $2 AND source_id = $3
+`;
+
+// Backing DocumentSummaryReader/GetDocumentSummaries (docs/plans/plan-
+// manage-confluence-index.md WP3). A sourceId with no matching row is
+// simply absent from the result set — never an error (see DocumentStore's
+// own doc comment on getSummariesByIds).
+const SELECT_DOCUMENT_SUMMARIES_BY_IDS_SQL = `
+  SELECT source_id, source_url
+  FROM documents
+  WHERE tenant_id = $1 AND source = $2 AND source_id = ANY($3::text[])
+`;
+
+interface StoredDocumentRow {
+  content: string;
+  title: string | null;
+  source_url: string | null;
+  metadata: Record<string, unknown>;
+}
+
+/**
+ * Deletes every `embeddings`/`fact_context` row belonging to the given
+ * (already-`chunk`-or-`proposition`-owned) ids. Shared by `writeDocument`'s
+ * re-ingestion cleanup and `deleteDocument`'s explicit-before-cascade cleanup
+ * (spec-indexing.md "Cleanup caveat"; "DeleteDocument" — both delete the same
+ * two polymorphic tables in the same order for the same reason: no FK means
+ * nothing cascades automatically). `ids` is expected to already combine both
+ * chunk ids and proposition ids — a single UUID never collides across the
+ * two, so one combined DELETE per table is enough.
+ */
+async function deletePolymorphicRows(client: PgConnection, ids: string[]): Promise<void> {
+  await client.query(DELETE_STALE_EMBEDDINGS_SQL, [ids]);
+  await client.query(DELETE_STALE_FACT_CONTEXT_SQL, [ids]);
+}
+
+/** Inserts one `fact_context` row (chunk- or proposition-owned) and returns its generated id. */
+async function insertFactContextRow(
+  client: PgConnection,
+  tenantID: string,
+  subjectType: "chunk" | "proposition",
+  subjectId: string,
+  factContext: FactContextWrite,
+): Promise<string> {
+  const { rows } = await client.query<{ id: string }>(INSERT_FACT_CONTEXT_SQL, [
+    tenantID,
+    subjectType,
+    subjectId,
+    factContext.scopes,
+    factContext.scopeSource,
+    factContext.assertedAt,
+    factContext.effectiveFrom ?? null,
+    factContext.effectiveUntil ?? null,
+    factContext.recurrence ?? null,
+    factContext.trustTier,
+    factContext.sensitivity,
+    factContext.epistemicStatus,
+    factContext.environment ?? null,
+    factContext.region ?? null,
+    JSON.stringify(factContext.recurrenceHint ? { recurrence_hint: factContext.recurrenceHint } : {}),
+    factContext.components,
+  ]);
+  return rows[0]!.id;
+}
+
+export class PgDocumentStore implements DocumentStore {
+  constructor(
+    private readonly pools: TenantPoolMap,
+    private readonly tenantResolver: TenantResolver,
+  ) {}
+
+  async writeDocument(tenantID: string, doc: DocumentWrite): Promise<IndexDocumentResult> {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, tenantID, async (client) => {
+      // 1. Upsert the documents row on (tenant_id, source, source_id) — the
+      // idempotency key (plan-phase-2.md "IndexDocument — upsert, idempotent").
+      const { rows: upserted } = await client.query<{ id: string }>(UPSERT_DOCUMENT_SQL, [
+        tenantID,
+        doc.source,
+        doc.sourceID,
+        doc.sourceUrl,
+        doc.title,
+        doc.content,
+        JSON.stringify(doc.metadata),
+      ]);
+      const documentId = upserted[0]!.id;
+
+      // 2. Ordered re-ingestion cleanup (spec-indexing.md "Cleanup caveat"):
+      // capture current chunk AND proposition ids -> delete polymorphic rows
+      // (both tables, both subject types) -> delete the chunks themselves
+      // (cascades to propositions via a real FK). A brand-new document has
+      // no existing chunks, so this is a harmless no-op on first ingestion.
+      const { rows: staleChunkRows } = await client.query<{ id: string }>(
+        SELECT_CHUNK_IDS_FOR_DOCUMENT_SQL,
+        [documentId],
+      );
+      const staleChunkIds = staleChunkRows.map((row) => row.id);
+
+      let stalePropositionIds: string[] = [];
+      if (staleChunkIds.length > 0) {
+        const { rows: stalePropositionRows } = await client.query<{ id: string }>(
+          SELECT_PROPOSITION_IDS_FOR_CHUNKS_SQL,
+          [staleChunkIds],
+        );
+        stalePropositionIds = stalePropositionRows.map((row) => row.id);
+      }
+
+      await deletePolymorphicRows(client, [...staleChunkIds, ...stalePropositionIds]);
+      await client.query(DELETE_STALE_CHUNKS_SQL, [documentId]);
+
+      // 3. Insert the freshly-computed chunks, their embeddings
+      // (source_type='chunk', source_id=chunk.id), one fact_context row per
+      // chunk (subject_type='chunk', subject_id=chunk.id), and — Layer 2,
+      // additive — each chunk's own propositions (their rows, embeddings,
+      // fact_context, and any resolved in-text supersession). Every chunk id
+      // (and proposition id) was already generated app-side before this
+      // transaction started (plan-phase-2.md "Compute-then-persist ordering"
+      // step 1), so no row is ever inserted before the row it references.
+      for (const chunk of doc.chunks) {
+        await client.query(INSERT_CHUNK_SQL, [
+          chunk.id,
+          tenantID,
+          documentId,
+          chunk.content,
+          chunk.chunkIndex,
+          chunk.tokenCount,
+          JSON.stringify(chunk.metadata),
+        ]);
+
+        await insertEmbeddingRow(client, tenantID, "chunk", chunk.id, chunk.embedding, chunk.embeddingModel);
+        await insertFactContextRow(client, tenantID, "chunk", chunk.id, chunk.factContext);
+
+        for (const proposition of chunk.propositions) {
+          await client.query(INSERT_PROPOSITION_SQL, [
+            proposition.id,
+            tenantID,
+            chunk.id,
+            documentId,
+            proposition.content,
+          ]);
+
+          await insertEmbeddingRow(
+            client,
+            tenantID,
+            "proposition",
+            proposition.id,
+            proposition.embedding,
+            proposition.embeddingModel,
+          );
+
+          const propositionFactContextId = await insertFactContextRow(
+            client,
+            tenantID,
+            "proposition",
+            proposition.id,
+            proposition.factContext,
+          );
+
+          if (proposition.supersedesRef !== undefined) {
+            await resolveAndInsertSupersession(client, tenantID, propositionFactContextId, proposition.supersedesRef);
+          }
+        }
+      }
+
+      return { documentId, chunksIndexed: doc.chunks.length };
+    });
+  }
+
+  async deleteDocument(tenantID: string, source: string, sourceID: string): Promise<void> {
+    await withTenantScopedConnection(this.pools, this.tenantResolver, tenantID, async (client) => {
+      // Capture chunk AND proposition ids for the polymorphic (no-FK)
+      // cleanup BEFORE the documents delete — the documents row's own
+      // removal is what makes chunks.document_id's (and propositions'
+      // document_id's) ON DELETE CASCADE fire, but embeddings/fact_context
+      // never cascade automatically, so they must be deleted explicitly
+      // first, in the same transaction (spec-indexing.md "DeleteDocument").
+      // Absent document -> empty ids -> every cleanup delete affects zero
+      // rows -> the delete below also affects zero rows -> idempotent no-op
+      // success, not an error (architecture rule 12).
+      const { rows: chunkRows } = await client.query<{ id: string }>(SELECT_CHUNK_IDS_FOR_ABSENT_DOCUMENT_SQL, [
+        tenantID,
+        source,
+        sourceID,
+      ]);
+      const { rows: propositionRows } = await client.query<{ id: string }>(
+        SELECT_PROPOSITION_IDS_FOR_ABSENT_DOCUMENT_SQL,
+        [tenantID, source, sourceID],
+      );
+      const ids = [...chunkRows.map((row) => row.id), ...propositionRows.map((row) => row.id)];
+
+      await deletePolymorphicRows(client, ids);
+      await client.query(DELETE_DOCUMENT_SQL, [tenantID, source, sourceID]);
+    });
+  }
+
+  async listDocumentRefs(tenantID: string, source: string): Promise<DocumentRef[]> {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, tenantID, async (client) => {
+      const { rows } = await client.query<{ source_id: string }>(SELECT_DOCUMENT_SOURCE_IDS_SQL, [
+        tenantID,
+        source,
+      ]);
+      return rows.map((row) => ({ sourceID: row.source_id }));
+    });
+  }
+
+  async getStoredDocument(
+    tenantID: string,
+    source: string,
+    sourceID: string,
+  ): Promise<StoredDocument | null> {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, tenantID, async (client) => {
+      const { rows } = await client.query<StoredDocumentRow>(SELECT_STORED_DOCUMENT_SQL, [
+        tenantID,
+        source,
+        sourceID,
+      ]);
+
+      if (rows.length === 0) {
+        return null;
+      }
+
+      const row = rows[0]!;
+      return {
+        content: row.content,
+        title: row.title,
+        sourceUrl: row.source_url,
+        metadata: row.metadata,
+      };
+    });
+  }
+
+  async getSummariesByIds(tenantID: string, source: string, sourceIDs: readonly string[]): Promise<DocumentSourceSummary[]> {
+    if (sourceIDs.length === 0) {
+      // No round trip needed, and `= ANY($3::text[])` against an empty
+      // array is well-defined (returns zero rows) but not worth a query.
+      return [];
+    }
+    return withTenantScopedConnection(this.pools, this.tenantResolver, tenantID, async (client) => {
+      const { rows } = await client.query<{ source_id: string; source_url: string | null }>(
+        SELECT_DOCUMENT_SUMMARIES_BY_IDS_SQL,
+        [tenantID, source, sourceIDs as string[]],
+      );
+      return rows.map((row) => ({ sourceId: row.source_id, sourceUrl: row.source_url }));
+    });
+  }
+}

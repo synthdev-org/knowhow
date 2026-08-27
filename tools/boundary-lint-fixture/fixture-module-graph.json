@@ -1,0 +1,6 @@
+{
+  "moduleA": [],
+  "moduleB": [],
+  "moduleC": ["moduleD"],
+  "moduleD": []
+}

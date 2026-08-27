@@ -1,0 +1,48 @@
+@layer components {
+[data-ds="knowhow"] .ds-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-spacing-md);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-stack[data-gap="2xs"] {
+  gap: var(--ds-spacing-2xs);
+}
+
+[data-ds="knowhow"] .ds-stack[data-gap="xs"] {
+  gap: var(--ds-spacing-xs);
+}
+
+[data-ds="knowhow"] .ds-stack[data-gap="sm"] {
+  gap: var(--ds-spacing-sm);
+}
+
+[data-ds="knowhow"] .ds-stack[data-gap="md"] {
+  gap: var(--ds-spacing-md);
+}
+
+[data-ds="knowhow"] .ds-stack[data-gap="lg"] {
+  gap: var(--ds-spacing-lg);
+}
+
+[data-ds="knowhow"] .ds-stack[data-gap="xl"] {
+  gap: var(--ds-spacing-xl);
+}
+
+[data-ds="knowhow"] .ds-stack[data-align="start"] {
+  align-items: flex-start;
+}
+
+[data-ds="knowhow"] .ds-stack[data-align="center"] {
+  align-items: center;
+}
+
+[data-ds="knowhow"] .ds-stack[data-align="end"] {
+  align-items: flex-end;
+}
+
+[data-ds="knowhow"] .ds-stack[data-align="stretch"] {
+  align-items: stretch;
+}
+}

@@ -1,0 +1,14 @@
+{
+  "packageManager": "pnpm",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "testRunner": "vitest",
+  "vitest": { "configFile": "vitest.mutation.config.ts" },
+  "ignorePatterns": ["packages/tenancy/tenancy"],
+  "mutate": ["packages/indexing/src/app/detect-communities.ts","packages/indexing/src/domain/clustering/louvain-community-detection.ts","packages/indexing/src/domain/community-assembly.ts","packages/indexing/src/domain/community-sensitivity.ts","packages/indexing/src/adapters/scheduler/community-detection-scheduler.ts","packages/indexing/src/adapters/age/age-graph-store.ts","packages/indexing/src/adapters/age/kb-graph-cypher.ts","packages/indexing/src/adapters/age/relationship-record.ts","packages/indexing/src/adapters/postgres/pg-community-store.ts","packages/enrichment/src/adapters/llm/layer4-entity-extraction.ts","packages/enrichment/src/adapters/llm/layer4-community-summary.ts","packages/search/src/app/get-related.ts"],
+  "concurrency": 1,
+  "coverageAnalysis": "perTest",
+  "reporters": ["json", "clear-text"],
+  "jsonReporter": { "fileName": "reports/mutation/indexing-layer4-graphrag/mutation.json" },
+  "tempDirName": ".stryker-tmp-indexing-layer4-graphrag",
+  "thresholds": { "high": 85, "low": 60, "break": null }
+}

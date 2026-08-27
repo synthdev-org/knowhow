@@ -1,0 +1,28 @@
+/*
+ * Theme wiring for the admin SPA (docs/adr/0005-admin-webapp-package.md).
+ *
+ * Order matters: Tailwind's base layer first, then the SynthesisUI token
+ * layer (which theme.css's @theme block reads from), then the Tailwind
+ * adapter itself. These import the *stable* re-export entrypoints under
+ * _synthesisui/ds/knowhow/ (not the versioned v3/ files directly) so a
+ * `synthesisui add knowhow` version bump doesn't require touching this file
+ * — same pattern as packages/ui/src/styles.css and packages/marketing's
+ * app/globals.css (see docs/synthesisui.md).
+ *
+ * The root `data-ds="knowhow"` scope element lives in main.tsx.
+ */
+@import "tailwindcss";
+@import "../../../_synthesisui/ds/knowhow/tokens.css";
+@import "../../../_synthesisui/ds/knowhow/theme.css";
+
+/*
+ * Tailwind v4's automatic content scan only walks this package's own
+ * directory tree — it never reaches into @knowhow/ui, a sibling package
+ * whose generated components (Button.tsx, Stack.tsx, …) are the actual
+ * source of the Tailwind utility classes this app renders (className
+ * strings like "cursor-pointer", "rounded-md", "[background:var(--ds-…)]"
+ * live there, not here). Without this, those classes never get generated
+ * and every @knowhow/ui component renders unstyled. Explicit @source per
+ * https://tailwindcss.com/docs/detecting-classes-in-source-files.
+ */
+@source "../../ui/src/components/**/*.tsx";

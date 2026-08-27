@@ -1,0 +1,22 @@
+{
+  "description": "Hairline separator. Horizontal by default; data-orientation=\"vertical\" makes a vertical rule (stretches to the flex row height).",
+  "base": {
+    "border": "none",
+    "flexShrink": "0",
+    "alignSelf": "stretch",
+    "backgroundColor": "{color.semantic.border}",
+    "width": "100%",
+    "height": "1px"
+  },
+  "variants": {
+    "orientation": {
+      "vertical": {
+        "width": "1px",
+        "height": "auto"
+      }
+    }
+  },
+  "preview": {
+    "kind": "text"
+  }
+}

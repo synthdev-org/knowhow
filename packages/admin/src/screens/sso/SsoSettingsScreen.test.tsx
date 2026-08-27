@@ -1,0 +1,233 @@
+// Combined wiring + rendering coverage for SsoSettingsScreen/
+// SsoSettingsPanel (spec-sso.md UX "Admin settings — new 'Single Sign-On'
+// panel", plan-sso-delivery.md Phase 3 — no separate SsoSettingsPanel.test.tsx
+// exists per the plan's own Tests subsection for this phase, mirroring
+// ConnectorsScreen.test.tsx's own "one combined file" precedent) — loading
+// skeleton, fetch-and-render (both the empty and the already-configured
+// state), error+retry, a successful save's toast/badge refresh, a
+// member-role render's disabled mutating controls, and (AppShell.test.tsx's
+// own technique) a matchMedia-stubbed narrow-viewport smoke check.
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { SsoSettingsScreen } from "./SsoSettingsScreen";
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+function session(role: "admin" | "member" = "admin") {
+  return { userId: "u1", tenantId: "t1", role };
+}
+
+function oidcConfig(overrides: Partial<Record<string, unknown>> = {}) {
+  return {
+    id: "oidc-1",
+    issuer: "https://issuer.example.com",
+    clientId: "client-abc",
+    allowedEmailDomain: "acme.com",
+    ssoEnforced: false,
+    status: "active",
+    hasBeenUsedSuccessfully: false,
+    createdAt: "2026-08-01T00:00:00.000Z",
+    updatedAt: "2026-08-01T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+describe("SsoSettingsScreen", () => {
+  it("shows a loading skeleton while the initial fetch is in flight", () => {
+    const fetchImpl = vi.fn(() => new Promise<Response>(() => {}));
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    expect(screen.getByLabelText("Loading SSO settings")).toBeInTheDocument();
+  });
+
+  it("fetches GET /api/accounts/session and GET /api/accounts/oidc-config on mount and renders the empty state when the tenant has never configured SSO", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: null }));
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    expect(await screen.findByText("No SSO configured yet. Fill in the form below to connect your identity provider.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Issuer")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Test connection" })).toBeInTheDocument();
+
+    const urls = fetchImpl.mock.calls.map((call) => call[0] as string);
+    expect(urls).toContain("/api/accounts/session");
+    expect(urls).toContain("/api/accounts/oidc-config");
+  });
+
+  it("renders the existing configuration's fields (client secret always blank) and a 'pending first sign-in' badge when a config already exists but has never been used successfully", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: oidcConfig() }));
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    expect(await screen.findByText("Configured — pending first sign-in")).toBeInTheDocument();
+    expect(screen.getByLabelText("Issuer")).toHaveValue("https://issuer.example.com");
+    expect(screen.getByLabelText("Client ID")).toHaveValue("client-abc");
+    expect(screen.getByLabelText("Allowed email domain")).toHaveValue("acme.com");
+    expect(screen.getByLabelText("Client secret")).toHaveValue("");
+
+    // R11's guard (spec-sso.md): the switch stays disabled until
+    // `hasBeenUsedSuccessfully` is true — always false in this phase.
+    expect(screen.getByRole("switch", { name: "Require SSO for this tenant" })).toBeDisabled();
+  });
+
+  it("maps a failed fetch to a danger alert with a retry action, and recovers on retry", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(503, { error: "unavailable" }))
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: null }));
+    const user = userEvent.setup();
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The server is temporarily unavailable. Try again shortly.");
+
+    await user.click(screen.getByRole("button", { name: /retry/i }));
+
+    expect(await screen.findByText("No SSO configured yet. Fill in the form below to connect your identity provider.")).toBeInTheDocument();
+  });
+
+  it("a successful 'Test connection' save posts the form, shows a confirmation toast, and refreshes the badge/switch state in place", async () => {
+    const saved = oidcConfig({ id: "oidc-2", issuer: "https://idp.acme.com", clientId: "new-client", allowedEmailDomain: "acme.com" });
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: null }))
+      .mockResolvedValueOnce(jsonResponse(201, { oidcConfig: saved }));
+    const user = userEvent.setup();
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    await screen.findByText("No SSO configured yet. Fill in the form below to connect your identity provider.");
+
+    await user.type(screen.getByLabelText("Issuer"), "https://idp.acme.com");
+    await user.type(screen.getByLabelText("Client ID"), "new-client");
+    await user.type(screen.getByLabelText("Client secret"), "s3cr3t");
+    await user.type(screen.getByLabelText("Allowed email domain"), "acme.com");
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
+    const [url, init] = fetchImpl.mock.calls[2] as [string, RequestInit];
+    expect(url).toBe("/api/accounts/oidc-config");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({
+      issuer: "https://idp.acme.com",
+      clientId: "new-client",
+      clientSecret: "s3cr3t",
+      allowedEmailDomain: "acme.com",
+    });
+
+    expect(await screen.findByRole("status")).toHaveTextContent("SSO configuration saved.");
+    expect(await screen.findByText("Configured — pending first sign-in")).toBeInTheDocument();
+    // The client secret field never redisplays what was just saved (write-
+    // only "shown once" convention).
+    expect(screen.getByLabelText("Client secret")).toHaveValue("");
+  });
+
+  it("updates (PUT) rather than creates when a configuration already exists", async () => {
+    const existing = oidcConfig();
+    const updated = oidcConfig({ issuer: "https://new-issuer.example.com" });
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: existing }))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: updated }));
+    const user = userEvent.setup();
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    await screen.findByLabelText("Client secret");
+    await user.type(screen.getByLabelText("Client secret"), "new-secret");
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
+    const [url, init] = fetchImpl.mock.calls[2] as [string, RequestInit];
+    expect(url).toBe("/api/accounts/oidc-config");
+    expect(init.method).toBe("PUT");
+  });
+
+  it("renders every mutating control disabled (never hidden) for a member-role session", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("member")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: oidcConfig() }));
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    await screen.findByText("Configured — pending first sign-in");
+
+    expect(screen.getByLabelText("Issuer")).toBeDisabled();
+    expect(screen.getByLabelText("Client ID")).toBeDisabled();
+    expect(screen.getByLabelText("Client secret")).toBeDisabled();
+    expect(screen.getByLabelText("Allowed email domain")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Test connection" })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "Require SSO for this tenant" })).toBeDisabled();
+  });
+});
+
+// AppShell.test.tsx's own `matchMedia`-stub technique
+// (packages/admin/src/shell/AppShell.test.tsx:16-27), applied here even
+// though this screen has no responsive branching of its own (unlike
+// AppShell, nothing in SsoSettingsPanel reads `matchMedia`) — a deliberate
+// regression guard proving the panel renders every control unconditionally
+// regardless of the shell's own collapsed/expanded state, per plan-sso-
+// delivery.md Phase 3's Tests subsection and spec-sso.md UX "Responsive":
+// "the form stacks to one column below the 768px breakpoint... no new
+// layout mechanism introduced" — there being no new layout mechanism is
+// exactly what this test proves by construction.
+describe("SsoSettingsScreen — 768px breakpoint smoke check", () => {
+  function stubMatchMedia(matches: boolean): void {
+    const mediaQueryList = {
+      matches,
+      media: "(max-width: 768px)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => true,
+    } as unknown as MediaQueryList;
+    vi.stubGlobal("matchMedia", vi.fn().mockReturnValue(mediaQueryList));
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("renders every field and the save action reachable with a narrow-viewport matchMedia stubbed in", async () => {
+    stubMatchMedia(true);
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: null }));
+
+    const { container } = render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    expect(await screen.findByRole("heading", { name: "Single Sign-On" })).toBeInTheDocument();
+    // The single-column claim's actual mechanism: the panel's root is a
+    // `Stack` (`@knowhow/ui`'s vertical-flex primitive, unconditionally
+    // `flex flex-col`, no breakpoint-gated alternate layout) — real evidence
+    // there's no multi-column mode this narrow-viewport stub could regress
+    // into, not just that the component renders without crashing.
+    expect(container.querySelector(".flex-col")).not.toBeNull();
+    expect(screen.getByLabelText("Issuer")).toBeInTheDocument();
+    expect(screen.getByLabelText("Client ID")).toBeInTheDocument();
+    expect(screen.getByLabelText("Client secret")).toBeInTheDocument();
+    expect(screen.getByLabelText("Allowed email domain")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Test connection" })).toBeInTheDocument();
+  });
+});

@@ -1,0 +1,32 @@
+{
+  "description": "Level / rank badge - recognizes earned status.",
+  "base": {
+    "display": "inline-flex",
+    "alignItems": "center",
+    "gap": "{spacing.3xs}",
+    "padding": "{spacing.3xs} {spacing.xs}",
+    "borderRadius": "{radius.md}",
+    "background": "{color.semantic.accent}",
+    "color": "{color.semantic.canvas}",
+    "fontFamily": "{typography.families.display}",
+    "fontWeight": "{typography.weights.medium}",
+    "fontSize": "{typography.scale.xs.fontSize}",
+    "lineHeight": "{typography.scale.xs.lineHeight}"
+  },
+  "variants": {
+    "tier": {
+      "bronze": {
+        "background": "{color.semantic.warning}"
+      },
+      "silver": {
+        "background": "{color.semantic.muted}"
+      },
+      "gold": {
+        "background": "{color.semantic.accent}"
+      }
+    }
+  },
+  "preview": {
+    "kind": "pill"
+  }
+}

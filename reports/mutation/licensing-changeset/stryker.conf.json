@@ -1,0 +1,32 @@
+{
+  "$schema": "../../../node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "packageManager": "pnpm",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "testRunner": "vitest",
+  "vitest": { "configFile": "vitest.mutation.config.ts" },
+  "mutate": [
+    "packages/licensing/src/domain/decide-license-gate.ts",
+    "packages/licensing/src/domain/derive-license-status.ts",
+    "packages/licensing/src/domain/effective-now.ts",
+    "packages/licensing/src/domain/errors.ts",
+    "packages/licensing/src/domain/integrity-tag.ts",
+    "packages/licensing/src/domain/tenant-context.ts",
+    "packages/licensing/src/app/license-status-provider-impl.ts",
+    "packages/licensing/src/app/managed-tenant-source.ts",
+    "packages/licensing/src/app/refresh-license-state.ts",
+    "packages/licensing/src/app/self-hosted-token-source.ts",
+    "packages/licensing/src/app/tenant-entitlement-writer-impl.ts",
+    "packages/accounts/src/domain/authorization.ts",
+    "packages/accounts/src/app/get-license-status.ts",
+    "packages/accounts/src/app/register-account.ts",
+    "packages/mcp-server/src/domain/license-error.ts",
+    "apps/server/src/jobs/tenant-entitlement-reconciliation.ts"
+  ],
+  "concurrency": 1,
+  "ignorePatterns": ["packages/tenancy/tenancy", ".stryker-tmp-*", "reports/mutation/**", "graphify-out/**", "coverage/**"],
+  "coverageAnalysis": "perTest",
+  "reporters": ["json", "clear-text", "progress"],
+  "jsonReporter": { "fileName": "reports/mutation/licensing-changeset/mutation.json" },
+  "tempDirName": ".stryker-tmp-licensing-changeset",
+  "thresholds": { "high": 85, "low": 60, "break": null }
+}

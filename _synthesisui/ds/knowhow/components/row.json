@@ -1,0 +1,62 @@
+{
+  "description": "Horizontal layout primitive - a centered flex row with a token `gap` (defaults to sm). Compose toolbars/inline groups without hand-set flex styles.",
+  "base": {
+    "display": "flex",
+    "flexDirection": "row",
+    "alignItems": "center",
+    "gap": "{spacing.sm}"
+  },
+  "variants": {
+    "gap": {
+      "2xs": {
+        "gap": "{spacing.2xs}"
+      },
+      "xs": {
+        "gap": "{spacing.xs}"
+      },
+      "sm": {
+        "gap": "{spacing.sm}"
+      },
+      "md": {
+        "gap": "{spacing.md}"
+      },
+      "lg": {
+        "gap": "{spacing.lg}"
+      },
+      "xl": {
+        "gap": "{spacing.xl}"
+      }
+    },
+    "justify": {
+      "start": {
+        "justifyContent": "flex-start"
+      },
+      "center": {
+        "justifyContent": "center"
+      },
+      "between": {
+        "justifyContent": "space-between"
+      },
+      "end": {
+        "justifyContent": "flex-end"
+      }
+    },
+    "align": {
+      "start": {
+        "alignItems": "flex-start"
+      },
+      "center": {
+        "alignItems": "center"
+      },
+      "end": {
+        "alignItems": "flex-end"
+      },
+      "stretch": {
+        "alignItems": "stretch"
+      }
+    }
+  },
+  "preview": {
+    "kind": "surface"
+  }
+}

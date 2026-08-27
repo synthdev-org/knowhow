@@ -1,0 +1,64 @@
+@layer components {
+[data-ds="knowhow"] .ds-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-spacing-sm);
+  padding: var(--ds-spacing-md);
+  border-radius: var(--ds-radius-lg);
+  border: 1px solid var(--ds-color-semantic-border);
+  background-color: var(--ds-color-semantic-surface);
+  overflow: hidden;
+  transition: border-color var(--ds-motion-durations-fast) var(--ds-motion-easings-standard), background-color var(--ds-motion-durations-fast) var(--ds-motion-easings-standard), transform var(--ds-motion-durations-fast) var(--ds-motion-easings-standard);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-card[data-padding="none"] {
+  padding: 0;
+  gap: 0;
+}
+
+[data-ds="knowhow"] .ds-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ds-spacing-md);
+  padding: var(--ds-spacing-lg);
+  border-bottom: 1px solid var(--ds-color-semantic-border);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-card-title {
+  font-family: var(--ds-typography-families-display);
+  font-size: var(--ds-typography-scale-lg-font-size);
+  line-height: var(--ds-typography-scale-lg-line-height);
+  font-weight: var(--ds-typography-weights-medium);
+  color: var(--ds-color-semantic-foreground);
+}
+
+[data-ds="knowhow"] .ds-card-description {
+  font-size: var(--ds-typography-scale-sm-font-size);
+  line-height: var(--ds-typography-scale-sm-line-height);
+  color: var(--ds-color-semantic-muted);
+}
+
+[data-ds="knowhow"] .ds-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-spacing-md);
+  padding: var(--ds-spacing-lg);
+  flex: 1;
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--ds-spacing-sm);
+  padding: var(--ds-spacing-lg);
+  border-top: 1px solid var(--ds-color-semantic-border);
+  background-color: var(--ds-color-semantic-canvas);
+  color: inherit;
+}
+}

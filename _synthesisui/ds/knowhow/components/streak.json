@@ -1,0 +1,34 @@
+{
+  "description": "Consecutive-day streak counter - rewards consistent return without nagging.",
+  "base": {
+    "display": "inline-flex",
+    "alignItems": "center",
+    "gap": "{spacing.2xs}",
+    "padding": "{spacing.2xs} {spacing.sm}",
+    "borderRadius": "{radius.full}",
+    "background": "{color.semantic.surface}",
+    "color": "{color.semantic.foreground}",
+    "border": "1px solid {color.semantic.border}",
+    "fontFamily": "{typography.families.body}"
+  },
+  "variants": {},
+  "parts": {
+    "count": {
+      "base": {
+        "fontFamily": "{typography.families.display}",
+        "fontWeight": "{typography.weights.medium}",
+        "color": "{color.semantic.primary}"
+      }
+    },
+    "label": {
+      "base": {
+        "fontSize": "{typography.scale.xs.fontSize}",
+        "lineHeight": "{typography.scale.xs.lineHeight}",
+        "color": "{color.semantic.muted}"
+      }
+    }
+  },
+  "preview": {
+    "kind": "indicator"
+  }
+}

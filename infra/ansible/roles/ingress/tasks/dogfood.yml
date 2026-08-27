@@ -1,0 +1,78 @@
+---
+# Dogfood variant: `tailscale serve`. One dedicated HTTPS listener per
+# surface (Phase 4: "one mapping per port, not a single catch-all"), except
+# the knowhow_same_origin_surfaces pair (admin + accounts), which MUST share
+# one listener/origin instead — docs/ops/hosting.md Decision 2 /
+# docs/rules/architecture.md's worked example: packages/admin's session
+# cookie is SameSite=Lax and depends on /admin and /api/accounts resolving
+# under one scheme+host+port.
+#
+# No `become` here: on a typical dogfood dev machine the operator's own
+# user already has tailscaled socket access (this is the same account the
+# one-time interactive `tailscale up` was run as — a user-action checkpoint
+# this role never attempts, see the assertion below). If a given host's
+# tailscaled requires root for the CLI, add `become: true` to the
+# state-changing tasks below (not the read-only status checks).
+
+- name: Check tailscale daemon status
+  ansible.builtin.command: tailscale status --json
+  register: knowhow_tailscale_status
+  changed_when: false
+  check_mode: false
+
+- name: Parse tailscale daemon status
+  ansible.builtin.set_fact:
+    knowhow_tailscale_status_parsed: "{{ knowhow_tailscale_status.stdout | from_json }}"
+
+# Fail fast and clearly instead of letting the `tailscale serve` commands
+# below hang or fail cryptically. Interactive `tailscale up` is an explicit
+# user-action checkpoint (Phase 4) — this role never attempts it.
+- name: Assert tailscale is authenticated on this host
+  ansible.builtin.assert:
+    that:
+      - knowhow_tailscale_status_parsed.BackendState is defined
+      - knowhow_tailscale_status_parsed.BackendState == "Running"
+    fail_msg: >-
+      tailscale is not authenticated/running on this host
+      (BackendState={{ knowhow_tailscale_status_parsed.BackendState | default('unknown') }}).
+      Run the one-time interactive `tailscale up` yourself first (Phase 4's
+      user-action checkpoint, docs/plans/plan-setup-hosting.md) — this role
+      never attempts interactive auth.
+    success_msg: tailscale is authenticated and running.
+
+- name: Get current tailscale serve mappings
+  ansible.builtin.command: tailscale serve status --json
+  register: knowhow_serve_status
+  changed_when: false
+  check_mode: false
+
+- name: Parse current tailscale serve mappings
+  ansible.builtin.set_fact:
+    knowhow_serve_web_current: "{{ (knowhow_serve_status.stdout | from_json).Web | default({}) }}"
+
+# Every surface NOT in knowhow_same_origin_surfaces gets its own dedicated
+# HTTPS port, reusing that surface's own local port number (so the mapping
+# is legible: e.g. wiki's local :3610 is also its tailnet HTTPS port).
+- name: Configure a dedicated tailscale serve listener per surface
+  ansible.builtin.include_tasks: _serve_mapping.yml
+  loop: "{{ knowhow_http_surfaces | dict2items | rejectattr('key', 'in', knowhow_same_origin_surfaces) }}"
+  loop_control:
+    label: "{{ knowhow_ingress_surface_item.key }}"
+    loop_var: knowhow_ingress_surface_item
+  vars:
+    knowhow_ingress_https_port: "{{ knowhow_ingress_surface_item.value }}"
+    knowhow_ingress_mount_path: "/"
+
+# admin + accounts share ONE HTTPS port (and therefore one origin), mounted
+# at their respective paths under it — driven by knowhow_same_origin_surfaces
+# / knowhow_ingress_surface_paths rather than hardcoding "admin"/"accounts"
+# again here.
+- name: Configure the shared same-origin tailscale serve listener
+  ansible.builtin.include_tasks: _serve_mapping.yml
+  loop: "{{ knowhow_http_surfaces | dict2items | selectattr('key', 'in', knowhow_same_origin_surfaces) }}"
+  loop_control:
+    label: "{{ knowhow_ingress_surface_item.key }}"
+    loop_var: knowhow_ingress_surface_item
+  vars:
+    knowhow_ingress_https_port: "{{ knowhow_ingress_same_origin_https_port }}"
+    knowhow_ingress_mount_path: "{{ knowhow_ingress_surface_paths[knowhow_ingress_surface_item.key] }}"

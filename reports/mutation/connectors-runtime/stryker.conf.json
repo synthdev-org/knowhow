@@ -1,0 +1,14 @@
+{
+  "packageManager": "pnpm",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "testRunner": "vitest",
+  "vitest": { "configFile": "vitest.mutation.config.ts" },
+  "mutate": ["packages/connectors/runtime/src/app/run-due-syncs.ts","packages/connectors/runtime/src/app/sync-container.ts","packages/connectors/runtime/src/app/whole-source-sweep.ts","packages/connectors/runtime/src/domain/retry-policy.ts","packages/connectors/runtime/src/domain/connector-error.ts","packages/connectors/runtime/src/domain/sweep-diff.ts","packages/connectors/runtime/src/domain/sync-state.ts","packages/connectors/runtime/src/domain/spi.ts","packages/connectors/runtime/src/domain/fake-connector.ts","packages/connectors/runtime/src/domain/conformance-suite.ts","packages/connectors/runtime/src/domain/backfill-throttle.ts","packages/connectors/runtime/src/domain/fact-context-defaults.ts","packages/connectors/runtime/src/domain/instance-identity.ts","packages/connectors/runtime/src/adapters/scheduler/interval-scheduler.ts","packages/connectors/runtime/src/adapters/scheduler/clock.ts","packages/connectors/runtime/src/adapters/postgres/pg-sync-state-store.ts"],
+  "concurrency": 1,
+  "ignorePatterns": ["packages/tenancy/tenancy"],
+  "coverageAnalysis": "perTest",
+  "reporters": ["json", "clear-text"],
+  "jsonReporter": { "fileName": "reports/mutation/connectors-runtime/mutation.json" },
+  "tempDirName": ".stryker-tmp-connectors-runtime",
+  "thresholds": { "high": 85, "low": 60, "break": null }
+}

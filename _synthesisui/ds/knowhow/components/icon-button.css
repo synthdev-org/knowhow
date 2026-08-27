@@ -1,0 +1,35 @@
+@layer components {
+[data-ds="knowhow"] .ds-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--ds-radius-md);
+  border: none;
+  background-color: transparent;
+  color: var(--ds-color-semantic-muted);
+  cursor: pointer;
+  transition: color var(--ds-motion-durations-fast) var(--ds-motion-easings-standard), background-color var(--ds-motion-durations-fast) var(--ds-motion-easings-standard);
+}
+
+[data-ds="knowhow"] .ds-icon-button:hover {
+  background-color: var(--ds-color-semantic-overlay);
+  color: var(--ds-color-semantic-foreground);
+}
+
+[data-ds="knowhow"] .ds-icon-button:active {
+  background-color: var(--ds-color-semantic-raised);
+  color: var(--ds-color-semantic-foreground);
+}
+
+[data-ds="knowhow"] .ds-icon-button:focus-visible {
+  outline: 2px solid var(--ds-color-semantic-primary);
+  outline-offset: 2px;
+}
+
+[data-ds="knowhow"] .ds-icon-button[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+}

@@ -1,0 +1,37 @@
+@layer components {
+[data-ds="knowhow"] .ds-text {
+  font-family: var(--ds-typography-families-body);
+  font-weight: var(--ds-typography-weights-regular);
+  color: var(--ds-color-semantic-foreground);
+  font-size: var(--ds-typography-scale-base-font-size);
+  line-height: var(--ds-typography-scale-base-line-height);
+}
+
+[data-ds="knowhow"] .ds-text[data-size="xs"] {
+  font-size: var(--ds-typography-scale-xs-font-size);
+  line-height: var(--ds-typography-scale-xs-line-height);
+}
+
+[data-ds="knowhow"] .ds-text[data-size="sm"] {
+  font-size: var(--ds-typography-scale-sm-font-size);
+  line-height: var(--ds-typography-scale-sm-line-height);
+}
+
+[data-ds="knowhow"] .ds-text[data-size="base"] {
+  font-size: var(--ds-typography-scale-base-font-size);
+  line-height: var(--ds-typography-scale-base-line-height);
+}
+
+[data-ds="knowhow"] .ds-text[data-size="lg"] {
+  font-size: var(--ds-typography-scale-lg-font-size);
+  line-height: var(--ds-typography-scale-lg-line-height);
+}
+
+[data-ds="knowhow"] .ds-text[data-tone="default"] {
+  color: var(--ds-color-semantic-foreground);
+}
+
+[data-ds="knowhow"] .ds-text[data-tone="muted"] {
+  color: var(--ds-color-semantic-muted);
+}
+}

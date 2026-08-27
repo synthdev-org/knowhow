@@ -1,0 +1,46 @@
+{
+  "description": "Experience / level progress bar - visualizes advancement toward a goal.",
+  "base": {
+    "display": "flex",
+    "flexDirection": "column",
+    "gap": "{spacing.2xs}",
+    "width": "100%",
+    "fontFamily": "{typography.families.body}"
+  },
+  "variants": {},
+  "parts": {
+    "label": {
+      "base": {
+        "display": "flex",
+        "justifyContent": "space-between",
+        "fontSize": "{typography.scale.xs.fontSize}",
+        "lineHeight": "{typography.scale.xs.lineHeight}",
+        "color": "{color.semantic.muted}"
+      }
+    },
+    "track": {
+      "base": {
+        "position": "relative",
+        "height": "{spacing.xs}",
+        "width": "100%",
+        "borderRadius": "{radius.full}",
+        "background": "{color.semantic.border}",
+        "overflow": "hidden"
+      }
+    },
+    "fill": {
+      "base": {
+        "position": "absolute",
+        "insetBlock": "0",
+        "insetInlineStart": "0",
+        "height": "100%",
+        "width": "var(--ds-xp, 60%)",
+        "borderRadius": "{radius.full}",
+        "background": "{color.semantic.primary}"
+      }
+    }
+  },
+  "preview": {
+    "kind": "indicator"
+  }
+}

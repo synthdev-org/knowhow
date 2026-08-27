@@ -1,0 +1,24 @@
+@layer components {
+[data-ds="knowhow"] .ds-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.125rem;
+  height: 1.125rem;
+  padding: 0 var(--ds-spacing-3xs);
+  border-radius: var(--ds-radius-full);
+  background-color: var(--ds-color-semantic-foreground);
+  color: var(--ds-color-semantic-canvas);
+  font-family: var(--ds-typography-families-mono);
+  font-size: var(--ds-typography-scale-xs-font-size);
+  line-height: 1;
+}
+
+[data-ds="knowhow"] .ds-count[data-dot="true"] {
+  min-width: 0.5rem;
+  width: 0.5rem;
+  height: 0.5rem;
+  padding: 0;
+  background-color: var(--ds-color-semantic-danger);
+}
+}

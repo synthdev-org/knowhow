@@ -1,0 +1,14 @@
+{
+  "packageManager": "pnpm",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "testRunner": "vitest",
+  "vitest": { "configFile": "vitest.mutation.config.ts" },
+  "mutate": ["packages/llm-usage/src/adapters/postgres/pg-usage-query.ts"],
+  "concurrency": 1,
+  "coverageAnalysis": "perTest",
+  "reporters": ["json", "clear-text"],
+  "jsonReporter": { "fileName": "reports/mutation/llm-usage-fix/mutation.json" },
+  "tempDirName": ".stryker-tmp-llm-usage-fix",
+  "ignorePatterns": ["packages/tenancy/tenancy", ".stryker-tmp-*", "reports/mutation/**", "graphify-out/**", "coverage/**"],
+  "thresholds": { "high": 85, "low": 60, "break": null }
+}

@@ -1,0 +1,817 @@
+# Search — Technical PRD
+
+**Status: decided.** This spec defines `search/`, the query subsystem of knowhow: the module
+that turns an agent's or human's query into scored, context-annotated, paginated results drawn
+from the artifacts `indexing/` builds. It implements *within* boundaries other specs have
+already fixed — it does not re-decide them:
+
+- `spec-modules.md` fixes `search/`'s position and dependencies (on `embedding/`,
+  `enrichment/`, and a read port `indexing/` exposes — never indexing's tables).
+- `spec-mcp-server.md` fixes the three use-case signatures `search/app` must expose
+  (`Search`/`GetRef`/`GetRelated`) and the `QueryContext` shape they accept.
+- `spec-fact-context.md` fixes the retrieval requirements: which context axes are hard
+  filters, which are ranking signals, and the rule that every result carries its context
+  fields. Its Non-goals assign the scoring *algorithm* to this spec.
+- `spec-tenancy.md` fixes that `tenant_id` is server-injected, carried opaquely through
+  `query_context`, and enforced inside `indexing/` — `search/` never resolves a tenant to a
+  connection and does **not** depend on `tenancy/`.
+- `spec-wiki.md` (accepted) proposes five list-oriented inventory use cases whose concrete
+  signatures it defers to this spec.
+
+What this spec newly decides: the internal architecture pattern, the concrete signature of
+indexing's read port (resolving `spec-modules.md`'s named open decision), the ranking model,
+the query-planning/HyDE policy, cursor-based pagination, and the failure/degradation rules.
+
+**Amended 2026-08-09** (Decisions D2/D3, `docs/plans/plan-context-intelligence.md`): "Ranking
+model" gains a sixth multiplier, `W_components`; "Query planning" gains query-context inference
+(components + a past-only `historical` temporal marker, folded into the existing planned-path
+LLM call); "Pagination"'s cursor payload gains the resolved widening, cursor-carried; "Success
+metrics" gains the inference-fallback/-widened watch signals. An erratum note also records that
+the shipped `noDecayApplies` inverted this spec's own (unchanged) staleness rule — a code defect
+fixed in WP2, not a spec revision.
+
+**Amended 2026-08-17** (`docs/plans/plan-axi-mcp-adaptation.md` Phase 1, implementing `spec-axi.md`
+R4.1): "Use-case contracts"' `Search` signature gains an additive `hasMore` field on its return
+shape, sourced from the overfetch-margin comparison `Search.execute` already computes to decide
+`nextCursor` — no new query, no new `indexing/` capability. See "Use-case contracts" below;
+`spec-mcp-server.md` carries the corresponding wire-level `has_more` amendment.
+
+## Problem
+
+The system has a fixed consumer contract (three MCP-facing use cases, plus a draft wiki
+surface) and a fixed producer schema (the layered artifacts of `spec-indexing.md`), but
+nothing in between: no decision on how a query becomes a result list, where scoring lives,
+what `search/` asks `indexing/` for, or how pagination stays consistent when the query
+embedding itself is produced by a non-deterministic LLM step (HyDE). Left unspeced, the two
+likely failure modes are (a) `search/` degenerating into a pass-through facade with the
+ranking logic migrating into `indexing/`'s SQL — putting search's business rules in another
+module's adapter, unownable and untestable by the module responsible for them — or (b)
+`search/` reaching into indexing's tables for "just one join," the exact red flag
+(`docs/rules/architecture.md`, rule 11) the module split exists to prevent.
+
+## Architecture pattern selection
+
+`docs/rules/architecture.md` mandates the hexagonal frame (domain → app → adapters, ports
+owned by the domain). The open question is the pattern *inside* that frame. Candidates
+considered, following the convention `spec-connectors.md` (microkernel) and `spec-wiki.md`
+(ports-and-adapters + strategy) established:
+
+| Pattern | Verdict | Why |
+|---|---|---|
+| **Two-stage retrieve-then-re-rank** (candidate generation → re-ranking) | **Chosen — the load-bearing structure** | The canonical IR architecture, and it maps exactly onto the ownership split the specs already require: `indexing/`'s read port generates candidates (vector/lexical similarity + hard filters — the part that must run next to the data), and `search/domain` re-ranks them with the fact-context signals (the part `spec-fact-context.md` says this spec owns). It also gives `spec-indexing.md`'s post-MVP cross-encoder re-ranking a slot to drop into later: one more re-rank stage, no restructuring. |
+| **Pipes and filters** (query pipeline) | **Chosen — the internal shape** | `Search` is a linear flow of independently testable stages (plan → embed → retrieve → rank → paginate), several of which are optional or degradable (HyDE). Stages are composed functions over plain values, not a framework — no stage registry, no dynamic pipeline assembly; that would be ceremony `architecture.md` tells us to skip. |
+| **Strategy** (query planning) | **Chosen — narrowly** | Exactly one genuine axis of variation exists at query time: how the query text becomes a vector (raw embedding vs. HyDE rewrite, with mandatory fallback from the second to the first). Two real strategies plus a selection rule is the minimum honest use of the pattern. Ranking is deliberately **not** a strategy in v1 — there is one ranking policy with configurable weights, and a pluggable-ranker abstraction with a single implementation is the "port/adapter pair for something with exactly one implementation" `architecture.md` warns against. |
+| CQRS | Rejected as an internal pattern — already realized at system level. `indexing/` is the write side, `search/` is the read side; re-applying CQRS *inside* a module that has no commands at all adds vocabulary, not structure. |
+| Facade | Rejected. `mcp-server/` is the facade (thin adapter, no logic). `search/` owns real business rules — the ranking policy, the HyDE decision, pagination semantics — and a facade framing invites exactly the logic-leaks-downward failure mode in the Problem statement. |
+| Microkernel / plugin | Rejected. Right for `connectors/` (open-ended set of sources, each independently authored); wrong here — there is no plugin axis. Rankers, rewriters, and retrievers are not independently shipped extensions; they're stages of one pipeline. |
+| Chain of responsibility | Rejected. The HyDE→raw fallback is a single guarded fallback, not a chain of handlers each deciding whether to pass along. A chain implies open-ended handler sets; there are two. |
+
+**Summary:** a hexagonal module whose `Search` use case is a two-stage retrieve-then-re-rank
+pipeline (pipes-and-filters internally), with Strategy applied only to query planning.
+
+## Position and directory shape
+
+```
+search/
+  domain/     Query, QueryPlan, CandidateHit, ScoredResult, Cursor value objects;
+              RankingPolicy (pure scoring logic — the heart of the module);
+              QueryPlanner (embed-strategy selection + fallback rule);
+              no driven ports of its own — every dependency below is another
+              module's public port, consumed across the module boundary
+  app/        use cases implementing the two exposed ports:
+                Query port:     Search, GetRef, GetRelated     (consumed by mcp-server/ and wiki/)
+                Inventory port: ListDocuments, ListEntities,   (consumed by wiki/'s
+                                ListSummaries, ListCommunities,  ReconcileStructure)
+                                ListLinks
+  adapters/   none — deliberately empty in v1 (see below)
+```
+
+`search/` owns **no infrastructure**: no tables, no schema, no HTTP surface, no vendor SDK.
+Its dependencies, all injected at the composition root (`spec-modules.md`, "Composition
+root"):
+
+- `embedding/`'s `Embedder` — query embedding.
+- `enrichment/`'s `QueryRewriter` — the query-side arm of enrichment's per-consumer port
+  split (`spec-modules.md`, 2026-07-23 amendment): `hypotheticalAnswer` (Layer 5/HyDE), called
+  with the request's already-resolved `queryContext.tenantId` (`spec-llm-observability.md`'s
+  required amendment, for LLM usage attribution only). `search/` never sees the ingest-side
+  `Enricher` arm, and never touches `llm-provider/` directly; the `ChatModel` dependency is
+  `enrichment/`'s, not ours.
+- `indexing/`'s **`IndexQuery` read port** — the only path to indexed data. Concrete
+  contract fixed below.
+- `reranking/`'s `Reranker` — the local cross-encoder used by stage 4.5 (Rerank), added
+  2026-08-13 (`docs/plans/plan-cross-encoder-reranking.md`). A leaf module (no dependencies
+  of its own, mirroring `embedding/`'s position); `search/` is its only consumer
+  (`tools/module-graph.json`: `"reranking": []`, `"search": [..., "reranking"]`).
+
+Per architecture rule 14, `search/` exposes two narrow ports, one per real consumer
+relationship — `Query` (agent-shaped retrieval: `mcp-server/`, and `wiki/`'s search box and
+page rendering) and `Inventory` (bulk enumeration: `wiki/`'s structure reconciliation) —
+rather than one god-interface. `mcp-server/` depends only on `Query`; a future consumer
+needing enumeration depends only on `Inventory`.
+
+Configuration (architecture rule 13 — own namespace, e.g. `SEARCH_*`): ranking weights,
+HyDE enablement + selection heuristic parameters, overfetch factor, per-stage timeouts.
+Nothing here is shared with another module's config block.
+
+## The `Search` pipeline
+
+```
+query text + QueryContext + opts
+  │
+  ├─ 1. Plan        QueryPlanner classifies the query (keyword-like vs. conversational,
+  │                 question-shaped or not) and picks the embed strategy. Pure, no I/O.
+  ├─ 2. Embed       chosen strategy runs:
+  │                   raw:  Embedder.embed(query)
+  │                   hyde: QueryRewriter.hypotheticalAnswer(query, queryContext.tenantId) →
+  │                         Embedder.embed(hypothetical) — tenantId threaded through per
+  │                         spec-llm-observability.md's required amendment, for LLM usage
+  │                         attribution only (never changes retrieval behavior)
+  │                         on failure/empty/timeout → fall back to raw (normative — see
+  │                         Degradation). The resulting vector is recorded in the plan.
+  ├─ 3. Retrieve    IndexQuery.searchCandidates(...) — hard filters applied inside
+  │                 indexing/, base relevance scored there (vector similarity, optionally
+  │                 fused with lexical FTS via RRF — indexing's internals, opaque to us).
+  │                 Overfetch: ask for limit × overfetch_factor candidates (draft default
+  │                 factor 5, floor 50, cap 500) so re-ranking has room to reorder.
+  ├─ 4. Rank        RankingPolicy scores every candidate: final_score = base_score ×
+  │                 context multipliers (below). Pure domain logic, no I/O. Total order:
+  │                 final_score desc, ref asc as tiebreak — deterministic given a vector.
+  ├─ 4.5 Rerank     one batched Reranker.scorePairs(query, texts) call over the top
+  │                 SEARCH_RERANK_TOP_N ranked candidates, blending the cross-encoder
+  │                 score onto final_score as a seventh, demote-only multiplier and
+  │                 re-sorting the whole candidate array; runs on every page, default-on
+  │                 via SEARCH_RERANK_ENABLED (any failure/timeout/cap-exceeded falls back
+  │                 to the unreranked order — see Degradation).
+  ├─ 5. Relate      only if include_related: one batched
+  │                 IndexQuery.relatedEntitiesFor(topRefs) call (batched precisely because
+  │                 port calls are remote-like — rule 12; never N per-hit calls).
+  └─ 6. Assemble    top `limit` results with fact-context fields attached (required in all
+                    cases — spec-fact-context.md), plus next_cursor if more remain.
+```
+
+Stages 1, 4, and 6 are pure functions — the majority of the module's logic and the majority
+of its unit tests. Stages 2, 3, 4.5, 5 are the only port calls (stage 4.5's blending itself
+is a pure function, `rerank-blend.ts`, applied to the `scorePairs` port call's result).
+
+### Query planning (the Strategy)
+
+- **HyDE applies to conversational/broad queries; never to exact-lookup queries.** MVP
+  selection heuristic is deterministic and costs no LLM call: a query containing code-like
+  tokens (identifier punctuation such as `::`, `()`, `.` between CamelCase/snake_case
+  segments, path separators) embeds raw; otherwise HyDE is eligible. This heuristic is a
+  draft — see Open decisions — but the *rule* (symbol-like ⇒ raw) is normative, from
+  `spec-indexing.md` Layer 5's "When to apply."
+- **Question-shaped classification** feeds the ranking policy's `question` rule (below).
+  MVP: interrogative lead word or trailing `?`. Draft heuristic, same caveat.
+- The plan (strategy chosen, fallback taken or not) is carried on the result metadata for
+  observability, and the *vector* is carried in the cursor so pagination never re-plans.
+- **The rule is normative; the mechanism is swappable.** `QueryPlanner` delegates both
+  classifications to a `QueryClassifier` interface (`search/domain`-internal — not a
+  cross-module port, since today it has exactly one real caller and one real implementation,
+  but architecture.md's own extensibility test — "could this be swapped later without a
+  rewrite?" — says yes, so the seam is drawn now rather than left as a hardcoded `if`). The
+  shipped v1 implementation, `RuleBasedClassifier`, is the deterministic rules above, wired at
+  the composition root. See Open decisions for what would justify a second implementation.
+
+**Query-context inference — Decision D3, Assumption A6/A8 (added 2026-08-09,
+`docs/plans/plan-context-intelligence.md`):** the existing planned-path LLM call (stage 2's HyDE
+call, `QueryRewriter.hypotheticalAnswer`) is widened to also infer `components` and an optional
+`historical` temporal-intent marker from the query text, in the *same* call and prompt — no
+second LLM round-trip. This is a port widening, not a new port method (Assumption A4): the
+planned-path result gains an optional `inferredContext { components?: string[], historical?:
+true }` alongside the rewrite text. Rule-based fallback (raw-path, symbol-like queries; HyDE
+failure/timeout/empty) means no inference, exactly as it already means no HyDE rewrite —
+inference failure never fails the query, same posture as every other Degradation-table entry
+below.
+
+- **Consumption gate:** `SEARCH_INFER_CONTEXT` (Assumption A6), search's own config namespace,
+  default-off on the `=== "true"` convention (`ENRICHMENT_ENABLED`'s pattern) until WP6's
+  golden-set/E2E/both-provider check passes, then flipped to the `enabledUnlessLiterallyFalse`
+  default-on convention (`RECONCILIATION_ENABLED`'s pattern). Off ⇒ `search/app` requests the
+  plain (un-widened) rewrite from the port — no inference tokens spent; this is a `search/`-side
+  consumption decision, not an `enrichment/`-side one (architecture rule 13 is not crossed:
+  `enrichment/`'s adapter always *can* emit `inferredContext`, `search/` decides whether to ask
+  for and use it).
+- **Inferred `components` are ranking-context only** — merged into `RankingContext` exactly like
+  caller-supplied `components`, used only when the caller supplied none of its own (explicit
+  caller values always win).
+- **`historical` and the pages-skip-planning interaction (Assumption A8), normative:** stage 1
+  (the pure, deterministic symbol-like/question-shaped classification) runs on every request,
+  cursor or not — it is cheap and carries no LLM cost. The widened LLM call this decision adds
+  lives in stage 2 alongside HyDE, and **stage 2 runs only on cursor-less (page-1) requests** —
+  continuation pages already skip stage 2 entirely to reuse the cursor-carried vector
+  ("Pagination" below); inference therefore runs only on page 1, structurally, with no separate
+  guard needed. `historical`'s effect on the temporal filter is the internal, past-only
+  `includePastExpired` widening `spec-fact-context.md`'s "Retrieval requirements" fixes
+  normatively (A8 rules 1–4): never sets the caller-facing `include_expired` (past-only — a
+  not-yet-effective fact stays invisible to inference no matter what the query says); only
+  applies when the caller omitted `include_expired` entirely (any explicit caller value, `true`
+  or `false`, disables inference for that request); resolved to a definite boolean and recorded
+  on the minted cursor at mint time, so continuation pages reuse the cursor-carried value instead
+  of re-inferring — deterministic pagination, no per-page inference cost, and no
+  `InvalidCursorError` from a value that would otherwise have to be re-derived identically on
+  every page. See "Pagination" below for the cursor payload change this requires.
+
+## Ranking model
+
+`spec-fact-context.md`'s "Retrieval requirements" is the normative requirements list; this
+section is the algorithm satisfying it. Division of labor with `indexing/` (resolving the
+ambiguity in `spec-indexing.md`'s "Retrieval interplay" wording — `spec-fact-context.md`
+wins by that spec's own precedence rule):
+
+- **Inside `IndexQuery` (indexing's adapter, next to the data): hard filters + base
+  relevance.** `tenant_id`, sensitivity vs. `access_level`, temporal window vs. `as_of`,
+  and supersession are enforced there and only there — a filtered-out row is
+  indistinguishable from a nonexistent one by the time results cross the port. Base
+  relevance (`base_score`) is similarity/fusion scoring — mechanical, data-proximate, not
+  business policy.
+- **Inside `search/domain` (RankingPolicy): every ranking signal.** Scope match, trust
+  tier, epistemic status, staleness decay, environment/region — the business policy of
+  "what should an agent see first," owned and unit-tested here.
+
+**Normative shape** — multiplicative composition over the port's base score:
+
+```
+final_score = base_score × W_scope × W_trust × W_epistemic × W_staleness × W_env_region × W_components
+```
+
+Multiplicative because the requirements are expressed as boosts/demotions relative to
+relevance, and because it makes the demote-never-exclude property structural: every
+multiplier below is > 0, with exactly one deliberate exception (the question rule). Default
+weights below are **drafts** — tunable via `search/`'s config, revisit against a golden
+query set (see Success metrics); the *orderings* within each signal are normative, the
+numbers are not.
+
+| Signal | Normative ordering (spec-fact-context.md) | Draft defaults |
+|---|---|---|
+| `W_scope`, caller passed `scopes` | exact project match > group match > `global` > scoped to a *different* project (strong demotion, never exclusion) | 1.0 / 0.95 / 0.85 / 0.25 |
+| `W_scope`, no `scopes` passed | no filter; `global` and group-scoped rank above narrowly project-scoped | 1.0 / 0.95 / 0.8 |
+| `W_trust` | tier 1 > tier 2 > tier 3 | 1.0 / 0.9 / 0.75 |
+| `W_epistemic` | `stated`/`decided` full weight > `proposed` > `opinion`; `question` never ranked as an answer-bearing fact | 1.0 / 1.0 / 0.8 / 0.7 / see below |
+| `W_staleness` | decay on `asserted_at` age **only when the fact has no explicit effective window**; steeper decay for lower trust tiers | `exp(−λ_tier × age_days)`, λ₁ < λ₂ < λ₃ (drafts: half-lives ~720/360/180 days) |
+| `W_env_region` | match or `NULL` above mismatch — demote, never exclude (extraction of these tags won't be perfect) | 1.0 / 0.6 |
+| `W_components` *(added 2026-08-09, Decision D2)* | overlap between the candidate's `components` and the caller's/inferred `components` → boost; caller/inference supplied any `components` and the candidate's don't overlap → demote; either side empty → neutral (`spec-fact-context.md` axis 11) | 1.0 / 0.7 / 1.0 (Assumption A5) |
+
+**`W_components` detail (Decision D2, Assumption A5):** overlap → `1.0`; the candidate *has*
+`components` but none overlap with a caller-or-inferred `components` list that was actually
+supplied → `0.7` (draft, tunable); either side empty (candidate has no `components`, or the
+caller/inference supplied none) → `1.0`, neutral — the same "empty-on-either-side is neutral"
+rule `W_env_region` already follows for its own free-form tags. Orderings normative per
+`spec-fact-context.md` axis 11; the `0.7` number is a draft default, tuned the same way every
+other weight in this table is (golden query set, see Success metrics). `components` never
+reaches SQL — the overlap test runs here, in `RankingPolicy`, over `IndexQuery`'s already
+hard-filtered, pre-LIMIT candidate window (`spec-fact-context.md` axis 11's no-index decision).
+
+**Erratum note (2026-08-09) — `W_staleness` gate was inverted in the shipped code, not the
+spec.** This table's rule has always been "decay applies **only when the fact has no explicit
+effective window**" — the shipped `noDecayApplies` in `search/domain/ranking-policy.ts` inverted
+that gate, returning *no decay* when both bounds are null and applying decay when a window
+exists. Consequence: an undated seasonal fact (e.g. a Christmas-promotion chunk with no
+`effective_from`/`effective_until`) ranked as fully current in July. This was a code defect
+against an unchanged spec — the semantics recorded in this table and in `spec-fact-context.md`
+axis 10 never changed — fixed in `docs/plans/plan-context-intelligence.md` WP2, which also adds
+the golden-set harness this section's Success metrics formalize below. No action needed by any
+implementer of D1/D2/D3; noted here only so the defect and its fix are traceable from the spec
+that was always right.
+
+**The question rule:** a candidate whose `epistemic_status` is `question` gets
+`W_epistemic = 0` — structurally unrankable as an answer — *unless* the query plan
+classified the query itself as question-shaped-seeking-questions (an agent asking "what
+open questions exist about X"), in which case it ranks at 0.8. This is the single permitted
+zero multiplier; every other signal demotes only.
+
+**Candidates without fact-context rows** (summaries/communities, once Layers 3/4 exist and
+the ref scheme admits them — see Phasing): all multipliers neutral (1.0). Their sensitivity
+is already hard-filtered inside `indexing/` via the max-member-sensitivity rule
+(`spec-indexing.md`, "Retrieval interplay") — nothing for the ranking layer to add.
+
+**Overfetch caveat, accepted:** re-ranking can only promote within the candidate window
+(limit × factor). A heavily demoted-but-relevant hit beyond the window is lost — the
+standard two-stage retrieval trade-off; the factor is config, and the golden-set evaluation
+is where the right value gets found.
+
+## `IndexQuery` — indexing's read port, concrete contract
+
+This resolves `spec-modules.md`'s open decision ("`search/`'s read port shape") in favor of
+**several narrow methods, not one generic call** — mirroring rule 14's several-narrow-ports
+guidance one level down, and keeping each method independently evolvable. The port
+*definition* is owned by `indexing/domain` (it's indexing's exported surface — architecture
+rule 3 from indexing's side of the boundary); its *shape* is fixed here, by its consumer's
+spec, per `spec-modules.md`'s assignment. Plain DTOs only (rule 10); every method's request
+object carries `tenantId` explicitly (a named-DTO field → lowercase `d`, `spec-tenancy.md` naming
+convention) and the adapter applies `spec-tenancy.md`'s resolve-then-acquire sequence internally.
+
+```typescript
+// Owned by indexing/domain; consumed by search/app. All refs are {type, id} pairs —
+// the prefixed-string rendering ("chunk:<uuid>") is mcp-server's presentation concern.
+
+interface IndexQuery {
+  // Stage 3. Hard filters (sensitivity/temporal/supersession/tenant) applied inside;
+  // base_score is indexing's similarity/fusion score (internally may RRF-fuse vector +
+  // FTS — opaque here, contract is only: monotone, higher = more relevant).
+  // Returns candidates WITH fact-context fields so search can rank (factContext is null
+  // for summary/community candidates, which have no per-fact row).
+  searchCandidates(req: {
+    tenantId: string
+    vector: number[]
+    queryText: string                    // for the lexical arm, if indexing fuses one
+    sourceTypes: ('chunk'|'proposition'|'summary'|'community')[]
+    accessLevel: 'public'|'internal'|'restricted'|'confidential'
+    asOf: string                          // ISO; default "now" resolved by caller
+    includeSuperseded: boolean
+    includeExpired: boolean
+    limit: number                         // the overfetched candidate budget
+  }): Promise<CandidateHit[]>
+  // CandidateHit: { ref: {type, id}, content: string, baseScore: number,
+  //                 factContext: FactContext | null, summary: string | null,
+  //                 matchedExcerpt: string | null, conflictFlag: ConflictFlag | null }
+  // conflictFlag — spec-reconciliation.md decision 6: populated from a fact_conflicts row
+  //   joined by indexing/'s adapter (status = 'active', disposition = 'unresolved'), null the
+  //   common case. An annotation, not a ranking signal — RankingPolicy never reads it; it
+  //   rides along as data for the caller to render. No new round-trip (single indexed FK join
+  //   inside this same query, same shape as the fact_supersessions hard filter below).
+  // summary — Layer 1's already-computed one-sentence chunk summary
+  //   (chunks.metadata.summary, spec-indexing.md "Layer 1"), passed through verbatim for
+  //   display; null for candidate types Layer 1 doesn't cover. Free — no new computation,
+  //   just exposing an existing field.
+  // matchedExcerpt — best-effort short excerpt from `content` nearest the query, for
+  //   scanability; null when not computed. Low-stakes at chunk/proposition granularity
+  //   (content is already short), but load-bearing once summary/community candidates land
+  //   post-v1 (Phasing) — those aggregate many members, and a reader needs to know *which
+  //   part* actually matched, not just that the aggregate did.
+
+  // GetRef. Same hard filters; a row that fails them returns null, indistinguishable
+  // from absent (the NOT_FOUND conflation is thereby enforced at the data owner).
+  getDetail(req: {
+    tenantId: string
+    ref: { type: 'document'|'chunk'|'proposition', id: string }
+    accessLevel: string, asOf: string
+    includeSuperseded: boolean, includeExpired: boolean
+  }): Promise<DocumentDetail | ChunkDetail | PropositionDetail | null>
+
+  // GetRelated, step 1 — resolution. Returns every match within the tenant; 0, 1, or
+  // several (bare name ambiguous across entities.type). Search maps >1 to
+  // AMBIGUOUS_REFERENCE — the port doesn't guess and neither do we.
+  resolveEntity(req: {
+    tenantId: string
+    selector: { id: string } | { name: string, type?: string }
+  }): Promise<{ id: string, name: string, type: string }[]>
+
+  // GetRelated, step 2 — traversal. Depth 1 = relational entities/links lookup;
+  // depth > 1 = GraphStore.traverse inside indexing. Same shape either way, same
+  // relFilter semantics at every depth (spec-mcp-server.md fixes this equivalence).
+  neighbors(req: {
+    tenantId: string
+    entityID: string, depth: number, relFilter?: string[]
+    accessLevel: string, asOf: string
+    includeSuperseded: boolean, includeExpired: boolean
+  }): Promise<RelatedEdge[]>
+  // RelatedEdge: { entity: {id, name, type}, rel: string, weight: number,
+  //                pathDepth: number, factContext: FactContext | null }
+  //                (factContext from the links row's fact_context, when present —
+  //                 link-derived edges are claims; entities themselves are referents)
+
+  // Stage 5 — one batched call for include_related, never N per-hit calls (rule 12).
+  relatedEntitiesFor(req: {
+    tenantId: string
+    refs: { type: 'chunk'|'proposition', id: string }[]
+    accessLevel: string
+  }): Promise<Record<string /* ref id */, { entity: {id, name, type}, rel: string }[]>>
+
+  // Inventory arm — spec-wiki.md is accepted; its ReconcileStructure is
+  // the sole consumer today, via search's Inventory port. Ships in implementation Phase 6
+  // (plan-high-level.md) since it has no other consumer yet. Paged, filterable by the
+  // same hard-filter fields; no ranking. One method per artifact enumeration:
+  listDocuments(req: ListReq): Promise<Page<DocumentSummary>>
+  listEntities(req: ListReq): Promise<Page<{ id, name, type }>>
+  listSummaries(req: ListReq): Promise<Page<{ id, level, content, chunkIDs }>>
+  listCommunities(req: ListReq): Promise<Page<{ id, level, title, content, entityIDs }>>
+  listLinks(req: ListReq): Promise<Page<{ id, fromRef, toRef, rel, weight,
+                                          factContext: FactContext | null }>>
+  // ListReq: { tenantId, accessLevel, asOf, updatedSince?, limit, cursor? }
+  //   asOf/updatedSince are fact-context temporal filters on the *current* KB state, NOT
+  //   "as-of-rerun-N" selectors: each list* returns a single current enumeration and
+  //   aggregates nothing across batch-layer reruns. Cross-rerun history (e.g. the wiki
+  //   persistence bar) is the consumer's to accumulate, never this port's.
+  // Page<T>: { items: T[], nextCursor?: string }
+}
+```
+
+This port is `search/`-facing. `reconciliation/` gets its own separate port from
+`indexing/` (rule 14 — one port per consumer relationship), not methods added here; the
+`ListDocumentRefs` use case `spec-connectors.md` added is likewise separate and untouched.
+
+## Use-case contracts
+
+### `Query` port
+
+Signatures verbatim from `spec-mcp-server.md` — reproduced, not re-decided:
+
+```
+Search(query: string, queryContext: QueryContext, opts: {includeRelated?, limit?, cursor?})
+  -> { results: ScoredResult[], nextCursor?: string, hasMore?: boolean }
+GetRef(ref: string, queryContext: QueryContext)
+  -> DocumentDetail | ChunkDetail | PropositionDetail | NotFound
+GetRelated(entityRef: string, entityType: string | undefined, depth: number,
+           relFilter: string[] | undefined, queryContext: QueryContext)
+  -> RelatedResult | AmbiguousReference | NotFound
+```
+
+**`hasMore` (added 2026-08-17, `docs/plans/plan-axi-mcp-adaptation.md` Phase 1, `spec-axi.md`
+R4.1) — additive, optional on the DTO type for backward compatibility, but always set by the real
+`Search` class.** Sourced from `Search.execute`'s existing overfetch-margin local (`const hasMore
+= remaining.length > limit`, Stage 6 "Assemble" — the same comparison that already decides
+whether to mint `nextCursor` at all): `remaining` is the ranked/reranked candidate set after
+keyset-skipping to the cursor's `after` marker, itself drawn from Stage 3's overfetch
+(`computeOverfetchLimit`, `overfetch.ts`) that already pulls more candidates than `limit` so
+ranking has room to reorder. `hasMore` is therefore genuinely free — no second query against
+`indexing/`'s read port, no new `IndexQuery` capability — it just returns a value `Search` already
+computed and previously discarded after using it to decide `nextCursor`. `hasMore`/`nextCursor`
+are set together (`hasMore` true iff `nextCursor` is minted) — never a state where one implies
+the other's opposite. The optional `?` on the DTO type exists only so a test fake's `SearchResult`
+literal isn't forced to set it; the field is never actually omitted by production code.
+
+- `ScoredResult`: `{ ref, content, score /* final_score */, factContext, summary, matchedExcerpt,
+  conflictFlag, relatedEntities? }` — matching `knowhow_search`'s output shape field-for-field.
+  `summary`, `matchedExcerpt`, and `conflictFlag` are carried straight through from
+  `CandidateHit` (see `IndexQuery` above) — `search/domain` does not compute any of the three;
+  all are indexing-proximate concerns. `RankingPolicy.rank` builds `ScoredResult` field-by-field
+  (never spreads the candidate), so `conflictFlag` is threaded explicitly, not implicitly.
+- **v1 `sourceTypes` for `Search` is `['chunk', 'proposition']`** — derived from
+  `spec-mcp-server.md`'s identifier scheme (summaries/communities are never top-level
+  result refs in v1). The pipeline itself is source-type-agnostic; widening later is a
+  config change plus the mcp-server ref-scheme revisit, not a redesign.
+- `GetRef` maps the port's `null` to `NotFound`. It never distinguishes
+  absent-vs-filtered — that property is enforced below the port (see `getDetail`), so
+  `search/` *cannot* leak existence even by bug.
+- `GetRelated` maps `resolveEntity` results: `0 → NotFound`, `>1` (and no disambiguating
+  type) `→ AmbiguousReference{candidates}`, `1 →` `neighbors()` → `RelatedResult`.
+- Detail DTOs: `DocumentDetail { ref, title, source, sourceURL, content, updatedAt, conflictFlag }`;
+  `ChunkDetail { ref, documentRef, content, factContext, summary, conflictFlag }` (Layer 1's
+  summary, same field as `CandidateHit.summary` above); `PropositionDetail { ref, chunkRef,
+  documentRef, content, factContext, conflictFlag }` (propositions have no Layer 1 prefix of
+  their own, so no `summary`). `conflictFlag: { conflictsWith: { type: 'proposition'|'chunk',
+  id: string }, detectedAt: string } | null` on all four (`spec-reconciliation.md` decision 6) —
+  `GetRef` passes it through unchanged along with the rest of the detail row (identity
+  pass-through, no field-by-field remapping).
+
+### `Inventory` port
+
+`ListDocuments` / `ListEntities` / `ListSummaries` / `ListCommunities` / `ListLinks` —
+thin, unranked pass-throughs to the port's inventory arm. **Each takes `(queryContext,
+listOpts)`** — the same `QueryContext` as the `Query` port (carrying only the hard-filter
+fields), **plus a dedicated `listOpts` argument `{ limit, cursor?, updatedSince? }`**,
+mirroring the `Query` port's separate `opts` arg (`Search(query, queryContext, opts)`)
+rather than widening `QueryContext` with paging/window fields it does not otherwise carry.
+The method maps `queryContext` + `listOpts` onto `IndexQuery`'s inventory-arm `ListReq`
+(`{ tenantId, accessLevel, asOf, updatedSince?, limit, cursor? }`) and returns its `Page<T>`
+(`{ items, nextCursor? }`) verbatim — the same paging shape the rest of the port uses. Hard
+filters still apply — the reconciliation job must not see what a wiki reader couldn't;
+`spec-wiki.md`'s tenant fixed `access_level` flows through here identically. No business
+logic beyond DTO mapping — deliberately, so this port stayed independent of whether
+`spec-wiki.md` (now accepted) shipped at all, and its implementation timing (Phase 6,
+`plan-high-level.md`) doesn't reshape `search/`.
+
+`asOf` / `updatedSince` are **fact-context temporal filters on the current KB state**, not
+"structure as-of-rerun-N" selectors: the `Inventory` port returns exactly one *current*
+enumeration (a single point-in-time list; it aggregates nothing across batch-layer reruns).
+Any cross-rerun history — e.g. the wiki persistence bar's trailing window of structural
+snapshots — is the **consumer's** responsibility to accumulate (`wiki/`'s `ObserveStructure`
+writes it to `wiki.structure_observation`, `spec-wiki.md` / Phase 6), never this port's; the
+port has no notion of rerun history.
+
+## Pagination
+
+Requirement inherited from `spec-mcp-server.md`: opaque cursor, no session state. The
+non-obvious hazard is HyDE: re-running the pipeline for page 2 would re-generate the
+hypothetical answer, produce a different vector, and make pages incoherent.
+
+**Decision: the cursor carries the query vector.** `next_cursor` is an opaque base64
+encoding of `{ v: 1, vector: <f32[384] packed>, filterHash, after: { score, ref } }`:
+
+- **`vector`** — pages 2+ skip stages 1–2 entirely: same vector, deterministic total order
+  (final_score desc, ref asc), consistent pagination, and no repeated LLM cost per page.
+  ~2 KB of cursor is the price; acceptable, and swappable later for a server-side
+  short-TTL vector cache behind the same opaque string without any contract change.
+- **`after`** — keyset continuation on the deterministic order, not an offset.
+- **`filterHash`** — hash of the hard-filter-relevant `QueryContext` fields; a cursor
+  replayed with a different context (different `access_level`, `as_of`, flags) is rejected
+  as `INVALID_ARGUMENT` rather than silently mixing filter regimes.
+
+A malformed or tampered cursor is `INVALID_ARGUMENT`, never a crash and never a fallback to
+page 1 (silent restarts corrupt agent loops that iterate cursors).
+
+**Cursor payload gains `includePastExpired` — added 2026-08-09 (Decision D3, Assumption A8.4).**
+The cursor payload widens to `{ v: 1, vector, filterHash, after, includePastExpired?: true }` —
+the resolved value of the internal past-only temporal widening (`spec-fact-context.md`
+"Retrieval requirements"), recorded at mint time on page 1 and reused verbatim on every
+continuation page instead of being re-inferred. **Serialized into the hash/payload only when
+`true`** (omit-when-false) — mirroring `HardFilterContext`'s own "omit when false" rule for the
+same field, so every pre-2026-08-09 cursor and all traffic that never triggers the widening
+hashes and decodes byte-identically to before this change. **Absent-field compatibility rule:**
+a cursor minted before this field existed has no `includePastExpired` key at all; decoding it
+means "no widening" — today's exact behavior — so every in-flight (pre-deploy) cursor continues
+to work unmodified across the deploy that ships D3. This field's trust level is bounded by the
+wire's own `include_expired: true`, already caller-settable and strictly wider — the cursor
+being checksummed-but-unauthenticated (Degradation/Pagination framing above: "not a security
+signature") grants a tampering caller nothing they couldn't already request directly on the
+wire.
+
+This also resolves `spec-mcp-server.md`'s remaining open decision on cursor encoding
+("must be opaque and must not require session state" — satisfied; the earlier sketch of
+"base64 of last score + ref" was incomplete precisely because it forgot the vector).
+
+**Cursor payload gains `rerankApplied` — added 2026-08-13 (`docs/plans/plan-cross-encoder-
+reranking.md` Phase 3).** Stage 4.5 (Rerank) can independently succeed or fall back on every
+page (it's a port call, per architecture rule 12), but `after.score` was minted in whichever
+scale that page's outcome actually produced — reranked and unreranked scores are not
+comparable. A continuation page whose cursor was minted with reranking applied but which
+itself falls back is rejected (`INVALID_ARGUMENT`) rather than silently comparing across
+scales. The reverse direction never needs rejecting: when the cursor was minted with reranking
+*not* applied, the page deterministically skips the port call outright (`forceSkip`) instead of
+attempting it and possibly landing on a different scale — costing only ranking quality on that
+one page, never a scale mismatch. This forced skip records a distinct `"skipped"` outcome
+(`search_rerank_total{outcome="skipped"}`, `plan.rerank = { applied: false, fallback: false }`)
+rather than `"fallback"` — no degradation occurred, since the port was never even called; see
+`RerankOutcome`'s doc comment in `search/app/dtos.ts`.
+
+**`SEARCH_RERANK_ENABLED=false` does not interrupt an in-flight cursor session — corrected
+2026-08-13 (code-review finding).** The flag gates only whether a brand-new (page-1) request
+starts reranking; a continuation page whose cursor was minted with reranking applied still
+attempts it regardless of the flag's current value, so the documented single-env-var rollback
+(see "Observability & rollback" in `docs/plans/plan-cross-encoder-reranking.md` Phase 3) never
+hard-fails an agent already mid-pagination with `INVALID_ARGUMENT`. This costs the kill switch
+nothing against an actually unhealthy reranker: the unconditional timeout/fallback/capacity-cap
+handling still applies, so a struggling `Reranker` still degrades that one page to `"fallback"`
+exactly as it would have before the flag was flipped — only a policy-only disable is bridged.
+
+**Cursor payload gains `rerankTopN` — added 2026-08-13 (code-review finding).** `rerankApplied`
+alone pins the scale *family* (blended vs. plain) but not *which* blended scale — a
+`SEARCH_RERANK_TOP_N` config change or rolling deploy between a cursor's mint and its
+continuation could otherwise still silently misalign pagination even though both pages report
+`applied: true`. The window size stage 4.5 actually used is now carried on the cursor (only
+when `rerankApplied` is `true`) and checked the same way `rerankApplied` itself is: a mismatch
+is rejected (`INVALID_ARGUMENT`) rather than silently comparing two differently-windowed blends.
+
+## Degradation and failure handling
+
+Per architecture rule 12, every port call is handled as a remote call. All reads here are
+idempotent — retry is always safe; none of `search/`'s use cases mutate anything.
+
+| Dependency failure | Behavior (normative) |
+|---|---|
+| `QueryRewriter.hypotheticalAnswer` fails, times out (draft budget: 2 s), or returns empty | Fall back to raw-query embedding, same request; record the fallback on the plan. Search **never** fails because HyDE did — `spec-indexing.md` Layer 5's known limitation, made a hard rule. |
+| `Reranker.scorePairs` fails, times out (default budget: `SEARCH_RERANK_TIMEOUT_MS`, 500 ms), returns a mismatched-length result, or the `RERANKING_MAX_CONCURRENT` in-process cap is exceeded | Fall back to the unreranked (stage 4) order, same request; record the fallback on `plan.rerank` and the `search_rerank_total{outcome="fallback"}` counter. Search **never** fails because reranking did — same posture as the HyDE row above (`docs/plans/plan-cross-encoder-reranking.md`). |
+| `Embedder.embed` fails | `Search` fails with a typed `SearchUnavailable` error — there is no vector to search with. No silent keyword-only fallback in v1 (a lexical-only degraded mode is a deliberate non-goal until the golden set can measure whether it helps or misleads). |
+| `IndexQuery.*` fails/times out | Typed `SearchUnavailable` (for `Search`) / propagated typed error (others). Never retried in a loop inside the use case beyond one immediate retry — reads are idempotent, but hammering a struggling data owner is a caller decision, not ours. |
+| `relatedEntitiesFor` fails with results already in hand | Degrade: return results with `relatedEntities` omitted rather than failing the whole `Search`. Related-expansion is enrichment of an answer, not the answer. |
+| A layer's artifacts don't exist yet (no propositions, no entities) | Not an error by construction — empty candidate sets and `NotFound`s, per `spec-indexing.md`'s "a layer with no data yet degrades to not contributing results, never to an error." |
+
+Rate limiting is the transport owners' concern (`wiki/adapters/http` per `spec-wiki.md`;
+`mcp-server/` if ever needed) — `search/` has no transport and enforces no quotas.
+
+## Multi-tenancy and access control
+
+Restating the settled design as it lands here, because `search/` is where a mistake would
+be easiest to make and hardest to see:
+
+- `tenant_id` and `access_level` arrive server-injected inside `QueryContext`
+  (`spec-tenancy.md` decision 4; `spec-mcp-server.md` principle 4). `search/` passes both
+  through to every `IndexQuery` call **verbatim and always** — it never defaults them,
+  never accepts them from any other source, and never branches on them.
+- Enforcement lives in `indexing/` (RLS + hard filters at the data owner), not here.
+  `search/` holds no tenant-scoped connection and does not depend on `tenancy/` — its
+  correctness obligation is *faithful propagation*, and the unit suite tests exactly that
+  (a `QueryContext` field dropped between use case and port call is a test failure, not a
+  code-review hope).
+- **Added 2026-08-13 (code-review finding, fixed).** `reranking/`'s `MemoizingReranker` cache
+  key deliberately omits `tenant_id` — a cache hit can be shared across two tenants issuing the
+  identical query against byte-identical, already-tenant-filtered candidate content. Safe today
+  because `Reranker.scorePairs` is a pure function of its inputs with no tenant-conditioned
+  behavior; no tenant ever sees another tenant's content, only a relevance score for content it
+  already received from `IndexQuery.searchCandidates`. Load-bearing invariant, not an oversight
+  — see `memoizing-reranker.ts`'s own `cacheKey` docstring and
+  `docs/plans/plan-cross-encoder-reranking.md`'s "Security review" amendment.
+
+## Non-functional requirements
+
+Draft targets — set to have something to measure against, revisit with real data:
+
+- `Search` p95 ≤ 500 ms excluding HyDE (indexing's port budget is sub-100 ms vector search
+  at 50M vectors per `spec-indexing.md`'s scalability table; ranking is in-memory over
+  ≤ 500 candidates and must stay negligible). HyDE adds one `ChatModel` round-trip,
+  budgeted at 2 s before fallback — the dominant and deliberately capped cost.
+- Rerank (stage 4.5) is budgeted at `SEARCH_RERANK_TIMEOUT_MS` (default 500 ms; raised from
+  an original 300 ms, code-review finding fixed 2026-08-13 — 300 ms left too little headroom
+  for `XenovaReranker`'s inter-chunk event-loop yields under concurrent load, causing healthy
+  reranks to spuriously time out) before falling back to unreranked — local ONNX inference,
+  not a network round-trip, so still budgeted far tighter than HyDE's 2 s
+  (`docs/plans/plan-cross-encoder-reranking.md`).
+- `GetRef` / `GetRelated(depth 1)` p95 ≤ 100 ms; paginated continuation (cursor) p95
+  ≤ 200 ms (no plan/embed stages).
+- Deterministic ordering is a correctness property, not a performance one: same vector,
+  same corpus state, same context ⇒ identical result order, always (tiebreak on ref).
+  Tested as such. **Erratum (2026-08-13, code-review finding):** stated too broadly now
+  that stage 4.5 (Rerank) is default-on — whether rerank actually applies or falls back
+  depends on wall-clock timing (`SEARCH_RERANK_TIMEOUT_MS`) and concurrent load
+  (`RERANKING_MAX_CONCURRENT`), neither of which is part of "same vector, same corpus
+  state, same context." Two calls with identical inputs can return different orders if one
+  reranks and the other falls back. The guarantee holds strictly *within* a fixed rerank
+  outcome (`plan.rerank.applied` held constant), not across it.
+
+## Phasing
+
+Tracks `spec-indexing.md`'s layer shipping plan — each phase turns on when its data exists;
+nothing blocks on later layers:
+
+| Phase | Ships | Depends on |
+|---|---|---|
+| **P1 (MVP)** | `Search` over chunks (raw + HyDE + fallback, full ranking on chunk-level fact context, cursor pagination); `GetRef` for `doc:`/`chunk:` | indexing MVP (chunk context, Layer 1, Layer 5's QueryRewriter method) |
+| **P2** | propositions join the candidate set; `GetRef` for `prop:` | indexing Layer 2 |
+| **P3** | `GetRelated` + `include_related` expansion | indexing Layer 4 (entities/links/AGE) |
+| **P4** | `Inventory` port (`List*`) | `wiki/`'s own implementation phase (`plan-high-level.md` Phase 6) — design already accepted, `spec-wiki.md` |
+| **Post-v1** | summaries/communities as candidates (needs the mcp-server ref-scheme revisit); ~~cross-encoder re-rank stage~~ **shipped** — stage 4.5 (Rerank), `packages/reranking/`'s `XenovaReranker`, default-on via `SEARCH_RERANK_ENABLED` (2026-08-13, `docs/plans/plan-cross-encoder-reranking.md`); ~~synthesized-answer use case (wiki OQ 8)~~ **built** — `SynthesizeAnswer` (`search/app/synthesize-answer.ts`), backed by `enrichment/`'s `AnswerSynthesizer` arm, behind `WIKI_ANSWER_SYNTHESIS_ENABLED` (2026-08-12, `docs/plans/plan-complete-wiki.md` Phase 2) | Layers 3/4 + consumer demand |
+
+## Testing implications (per `docs/rules/rule-testing.md`)
+
+- **Unit (majority — and here, nearly everything):** `RankingPolicy` property-style tests
+  (demote-never-exclude holds for every signal except the question rule; the question rule
+  zeroes exactly when specced; no-scope default ordering; staleness decays monotonically
+  and steeper for lower tiers; determinism/tiebreak). `QueryPlanner` (symbol-like ⇒ raw;
+  HyDE failure/empty/timeout ⇒ raw fallback, recorded). Cursor codec (roundtrip; tamper ⇒
+  `INVALID_ARGUMENT`; context-mismatch `filterHash` rejection). Use-case flows against
+  faked `Embedder`/`QueryRewriter`/`IndexQuery`: `GetRelated`'s 0/1/many resolution paths,
+  `include_related` batching (one port call, not N — here the interaction *is* the
+  contract), degraded related-expansion, and faithful `QueryContext` propagation into
+  every port call. `rerank-blend.ts` (added 2026-08-13,
+  `docs/plans/plan-cross-encoder-reranking.md`) is pure domain logic, unit-tested the same
+  way as `RankingPolicy`: demote-never-exclude holds, determinism, and the full-array
+  re-sort correctly orders an out-of-window item above a demoted in-window one at the
+  `SEARCH_RERANK_TOP_N` boundary. `Search`'s rerank stage itself is covered by the same
+  faked-port use-case-flow style as the rest of the pipeline: applied/disabled/fallback
+  outcomes, faithful batching (one `scorePairs` call, not N), and the
+  `RERANKING_MAX_CONCURRENT` cap's immediate-fallback-past-the-cap behavior.
+- **Integration: none owned by this module** — stated explicitly rather than left as an
+  awkward silence: integration tests are per-adapter against real dependencies, and
+  `search/` owns no adapters. `IndexQuery`'s real behavior against real Postgres is
+  `indexing/`'s integration suite (including the RLS cases `spec-tenancy.md` mandates);
+  duplicating it here against a faked port would be the pyramid violation of re-testing
+  another module's logic.
+- **E2E (fewest):** the single already-planned system E2E (`spec-modules.md`: ingest via a
+  connector → retrieve via an MCP tool call) exercises this module's full pipeline through
+  public entry points. No additional E2E.
+
+## Success metrics (draft targets — numbers subject to revision, mechanism is not)
+
+These are measurement *targets*, not open design questions — every ranking/pagination decision
+above already has a shipped v1 default; nothing here blocks implementation. What's draft is the
+threshold values, not whether the process exists:
+
+- **Retrieval quality:** a small golden query set (mixed narrow/broad/symbol/question queries
+  with known-relevant refs) scored on precision@10 / MRR. This is the single committed tuning
+  process for every numeric default this spec ships with config-tunable knobs — ranking
+  weights, staleness half-lives, and the overfetch factor (Ranking model, Open decisions) — run
+  against it before and after any change to those defaults.
+- **Query-classification quality:** precision of the shipped `RuleBasedClassifier` (symbol-like
+  and question-shaped calls) against the same golden set, split out from ranking quality — the
+  threshold a future learned classifier (Open decisions) would need to beat to justify its added
+  latency/cost.
+- **HyDE health:** fallback rate and per-strategy quality split (HyDE should win on
+  conversational queries or it isn't paying for its latency).
+- **Query-context inference health (added 2026-08-09, Decision D3/Assumption A6, named post-flip
+  watch signals for WP6's `SEARCH_INFER_CONTEXT` default flip):** mirroring the HyDE-fallback-rate
+  pattern above with two signals of its own, both read from `SearchResult.plan` metadata at the
+  adapter log (no new PII surface — the same query text already flowing through `Search`) —
+  **inference-fallback rate** (how often the widened planning call fails/times out/returns
+  unparseable output and inference silently degrades to none) and **inference-widened rate** (how
+  often an inferred `historical` marker actually resolves `includePastExpired` to `true`). WP6's
+  flip-back condition is stated against these two signals plus a golden-set regression check —
+  see `docs/plans/plan-context-intelligence.md` WP6.
+- **Latency:** the NFR percentiles above, per use case, split by HyDE/raw path.
+- **Demand-driven coverage signal (forward guidance for `reconciliation/`):** log queries whose
+  top result scores below a configurable floor, or that return zero candidates — distinct from
+  the golden query set's offline tuning role above, since this is live production traffic, not a
+  fixed benchmark. These are a *demand* signal for what content is missing or poorly indexed, not
+  a ranking-quality signal, and they surface gaps a static golden set can't: real questions
+  nobody anticipated when the set was written. Expose them (query text, score, timestamp — no
+  new PII surface, this is the same query text already flowing through `Search`) as a feed a
+  future `spec-reconciliation.md` candidate-selection step can consume, the query-side mirror of
+  `spec-fact-context.md` axis 5's fan-in/staleness prioritization heuristic. Not a v1
+  requirement — no consumer exists yet (`reconciliation/` is unspec'd) — but the log is cheap to
+  start capturing now (a struct written at the end of stage 4) and expensive to reconstruct
+  retroactively once a consumer wants historical data.
+
+## Required amendments to other specs — APPLIED
+
+Same convention as `spec-fact-context.md`/`spec-tenancy.md`: applied to the target docs,
+recorded here.
+
+1. **`spec-modules.md`** — "Open decisions": mark "`search/`'s read port shape" resolved by
+   this spec (several narrow methods; contract above).
+2. **`spec-indexing.md`** — "Non-goals": the search spec now exists; point at
+   `spec-search.md`. "Retrieval interplay": clarify the scoring split this spec fixes —
+   the read port applies hard filters and base relevance; the context *ranking* signals
+   are returned as fields and applied by `search/`'s RankingPolicy (aligning the wording
+   with `spec-fact-context.md`'s ownership, which wins on conflict by that spec's own
+   rule). The `IndexQuery` contract above becomes the concrete form of "indexing's read
+   port" referenced there.
+3. **`spec-mcp-server.md`** — "Remaining open decisions": `search/app`'s internal shape and
+   the cursor encoding are now fixed here; point at this spec.
+4. **`spec-wiki.md`** — "New read surface needed": the `List*` signatures it deferred to
+   the search spec are now fixed (Inventory port / `IndexQuery` inventory arm above).
+5. **`docs/documentation_index.md`** — system overview and document table: query/search is
+   no longer unspeced; add this document's row.
+6. **`spec-llm-observability.md`**'s required amendment — the HyDE call site
+   (`Enricher.hypotheticalAnswer` at the time; now `QueryRewriter.hypotheticalAnswer` per
+   `spec-modules.md`'s 2026-07-23 per-consumer port split) now threads
+   `queryContext.tenantId` through, per that spec's
+   "Required amendments to other specs" item 3. Applied above (Search pipeline, stage 2; and
+   Position and directory shape's dependency list).
+
+## Decision log
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | Internal architecture pattern | Two-stage retrieve-then-re-rank pipeline (pipes-and-filters), Strategy for query planning only; facade/CQRS/microkernel/CoR rejected (table above) |
+| 2 | Where does scoring live? | Hard filters + base relevance in `indexing/`'s port; all context ranking signals in `search/domain`'s RankingPolicy (`spec-fact-context.md` ownership honored) |
+| 3 | Read port: one generic call or several narrow methods? | Several narrow methods (`IndexQuery` above) — resolves `spec-modules.md`'s open decision |
+| 4 | Single use-case method or one per intent? | Three fixed `Query` use cases (per `spec-mcp-server.md`) + phase-gated `Inventory` port; two ports, one per consumer relationship (rule 14) |
+| 5 | Ranking composition | Multiplicative over base score; demote-never-exclude structural; single permitted zero (question rule); weights config-tunable drafts, orderings normative |
+| 6 | Pagination consistency under HyDE | Cursor carries the query vector + filter hash + keyset; pages 2+ never re-plan/re-embed |
+| 7 | HyDE failure | Mandatory fallback to raw embedding; never fails the search |
+| 8 | Embedder failure | Typed `SearchUnavailable`; no silent lexical-only fallback in v1 |
+| 9 | v1 result source types | `chunk` + `proposition` only, derived from mcp-server's ref scheme; pipeline stays type-agnostic |
+| 10 | Does `search/` depend on `tenancy/`? | No — opaque pass-through of `tenant_id`; enforcement at the data owner (`spec-tenancy.md`) |
+| 11 | Query-classification mechanism | Deterministic `RuleBasedClassifier` ships as v1 default behind a swappable `QueryClassifier` interface; a learned classifier is a future second implementation, gated on golden-set evidence |
+| 12 | Ranking weight defaults / staleness half-lives — ship or leave open? | Ship the drafted numbers as v1 config defaults now; orderings normative, numbers tunable via `SEARCH_*` config, golden query set is the committed tuning process |
+| 13 | Overfetch factor — ship or leave open? | Ship draft 5× / floor 50 / cap 500 as v1 config default (`SEARCH_OVERFETCH_*`); revisit against golden-set + real corpus data |
+| 14 | Cursor size — accept ~2 KB or redesign now? | Accept ~2 KB vector-carrying cursor for v1; server-side vector cache behind the same opaque string is the named escape hatch if a consumer suffers |
+| 15 | Does `search/` mandate lexical fusion inside `IndexQuery`? | No — the port contract requires only a monotone `base_score`; fusing FTS (or not, or how) is indexing's internal call, decoupled from this spec |
+| 16 | Expose match evidence on results? | Yes — `CandidateHit`/`ScoredResult` carry `summary` (Layer 1's existing chunk summary, passed through free) and `matchedExcerpt` (best-effort, nullable). Both computed indexing-side; `search/` passes them through verbatim, no new logic in `RankingPolicy` |
+| 17 | Inventory / `IndexQuery` inventory-arm paging shape | Paging/window (`limit`/`cursor`/`updatedSince`) crosses in a dedicated `listOpts` arg mirroring `Query`'s `opts`, mapped onto the inventory-arm `ListReq` and returning `Page<T>`; `QueryContext` is **not** widened. `asOf`/`updatedSince` are fact-context temporal filters on current state, not rerun-N selectors — the `Inventory` port returns one current enumeration; cross-rerun history is the consumer's to accumulate (`wiki/`'s `ObserveStructure`) |
+
+## Open decisions
+
+- ~~**Query-classification heuristics** (symbol-like detection; question-shaped detection)~~ —
+  **Resolved:** the deterministic MVP rules (Query planning, above) ship as the normative v1
+  default, not a placeholder. The *rule* (symbol-like ⇒ raw embedding; interrogative-lead/`?`
+  ⇒ question-shaped) is fixed and normative, inherited from `spec-indexing.md` Layer 5. The
+  *mechanism* is decoupled: `QueryPlanner` calls a `QueryClassifier` interface with one shipped
+  implementation, `RuleBasedClassifier`. A small-model or learned classifier is a legitimate
+  future second implementation behind that same interface — a pluggable-classifier upgrade is
+  a future optimization, gated on the golden query set (Success metrics) showing it earns its
+  added latency/cost over the free deterministic rule; `QueryPlanner`'s contract and the
+  pipeline's stage 1 don't change either way.
+- ~~**Ranking weight defaults and staleness half-lives**~~ — **Resolved:** the drafted numbers
+  in the Ranking model table ship as the v1 starting config — every weight and half-life has a
+  concrete default today, none are placeholders. Orderings are normative (`spec-fact-context.md`
+  owns them); the numbers are tunable via `search/`'s own config namespace (e.g.
+  `SEARCH_WEIGHT_SCOPE_*`, `SEARCH_WEIGHT_TRUST_*`, `SEARCH_WEIGHT_EPISTEMIC_*`,
+  `SEARCH_STALENESS_HALFLIFE_TIER{1,2,3}`) without a code change. The golden query set is the
+  committed tuning process, not an open design question — running the first calibration pass
+  against it is follow-up work, not a spec gap.
+- ~~**Overfetch factor** (draft 5, floor 50, cap 500)~~ — **Resolved:** ships as the v1 default
+  (`SEARCH_OVERFETCH_FACTOR=5`, `SEARCH_OVERFETCH_FLOOR=50`, `SEARCH_OVERFETCH_CAP=500`),
+  config-tunable. Revisit against golden-set precision/MRR and real corpus latency data once
+  available — before that, any other number would be an equally uninformed guess.
+- ~~**Cursor size**~~ — **Resolved:** the ~2 KB vector-carrying cursor (Pagination, above)
+  ships as the v1 design — it's the only shape that keeps pages consistent under HyDE without
+  server-side session state. The designed escape hatch, if a consumer (e.g. a transport with a
+  tight header/payload limit) demonstrably suffers: swap the packed vector for a short-TTL
+  server-side vector cache keyed by an opaque handle, carried inside the *same* opaque cursor
+  string — zero contract change for `mcp-server/` or `wiki/`, both of which already treat the
+  cursor as an opaque blob. Revisit only on demonstrated pain, never preemptively.
+- ~~**Lexical fusion availability**~~ — **Resolved:** `IndexQuery.searchCandidates`'s contract
+  requires only that `base_score` be monotone (higher = more relevant); whether indexing fuses
+  FTS into it (RRF or otherwise) is entirely indexing's internal decision, invisible to and
+  unneeded by `search/`. This spec commits to nothing about fusion in v1, and the contract
+  already admits it if/when indexing adds it — decoupled by construction. (Today's schema has
+  only document-level `fts`, per `spec-indexing.md` — a granularity mismatch against
+  chunk/proposition-level candidates that is exactly why fusion strategy stays indexing's call,
+  not something this spec should reach across the port to resolve.)
+
+## Non-goals
+
+- **Answer generation/synthesis** — search returns context, never a generated answer
+  (`spec-indexing.md` Non-goals; `spec-wiki.md` OQ 8 owns any future synthesis use case).
+- **Caller identity/auth** — out of scope everywhere in the project so far
+  (`spec-mcp-server.md` Non-goals, `spec-tenancy.md` Open questions); `search/` consumes
+  the resolved values, full stop.
+- **Transport, rate limiting, caching surfaces** — owned by consumers (`mcp-server/`,
+  `wiki/`); `search/` is transport-less by design.
+- **Conflict/supersession detection** — `reconciliation/`
+  (`spec-reconciliation.md`, decided/implemented); `search/` only *honors* `fact_supersessions`
+  via the port's hard filters (excluding a superseded fact from results), and only *surfaces*
+  (never filters on) the `conflictFlag` annotation an unresolved `fact_conflicts` row produces —
+  both facts still rank purely on their existing merits; `RankingPolicy` is untouched by either
+  table.
+
+## Prior art
+
+`justos`'s knowledge query path (`packages/mcp-server` tools over its KB) — specifically
+the lesson, carried via `spec-mcp-server.md`, that overlapping retrieval surfaces
+(`search`/`related`/`ask`/`get`) breed drift; knowhow's answer is one pipeline behind three
+intents. The two-stage retrieve-then-re-rank structure follows standard IR practice
+(candidate generation + re-ranking), which is also what makes `spec-indexing.md`'s post-MVP
+cross-encoder a drop-in rather than a redesign.

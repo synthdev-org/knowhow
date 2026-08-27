@@ -1,0 +1,26 @@
+/*
+ * Global stylesheet for @knowhow/marketing.
+ *
+ * Import order matters: Tailwind's base layer first, then the SynthesisUI
+ * token layer (which theme.css's @theme block reads from), then the
+ * Tailwind adapter — same order packages/ui/src/styles.css uses. These
+ * import the stable re-export entrypoints under _synthesisui/ds/knowhow/
+ * (not the versioned v3/ files directly) so a `synthesisui add knowhow`
+ * version bump doesn't require touching this file — see docs/synthesisui.md.
+ */
+@import "tailwindcss";
+@import "../../../_synthesisui/ds/knowhow/tokens.css";
+@import "../../../_synthesisui/ds/knowhow/theme.css";
+
+/*
+ * Tailwind v4's automatic content scan only walks this package's own
+ * directory tree — it never reaches into @knowhow/ui, a sibling package
+ * whose generated components (Button.tsx, Badge.tsx, …) are the actual
+ * source of the Tailwind utility classes this app renders (className
+ * strings like "cursor-pointer", "rounded-md", "[background:var(--ds-…)]"
+ * live there, not here). Without this, those classes never get generated
+ * and every @knowhow/ui component renders unstyled — same gap fixed in
+ * packages/admin/src/styles.css. Explicit @source per
+ * https://tailwindcss.com/docs/detecting-classes-in-source-files.
+ */
+@source "../../ui/src/components/**/*.tsx";

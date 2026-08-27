@@ -1,0 +1,58 @@
+@layer components {
+[data-ds="knowhow"] .ds-table {
+  display: table;
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--ds-typography-families-body);
+  font-size: var(--ds-typography-scale-sm-font-size);
+  line-height: var(--ds-typography-scale-sm-line-height);
+  color: var(--ds-color-semantic-foreground);
+}
+
+[data-ds="knowhow"] .ds-table-head {
+  background-color: var(--ds-color-semantic-surface);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-table-row {
+  border-bottom: 1px solid var(--ds-color-semantic-border);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-table-row:hover {
+  background-color: var(--ds-color-semantic-raised);
+}
+
+[data-ds="knowhow"] .ds-table-cell-head {
+  padding: var(--ds-spacing-xs) var(--ds-spacing-md);
+  text-align: left;
+  color: var(--ds-color-semantic-muted);
+  font-family: var(--ds-typography-families-mono);
+  font-size: var(--ds-typography-scale-xs-font-size);
+  line-height: var(--ds-typography-scale-xs-line-height);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+[data-ds="knowhow"] .ds-table-cell-head[data-align="end"] {
+  text-align: right;
+}
+
+[data-ds="knowhow"] .ds-table-cell-head[data-align="center"] {
+  text-align: center;
+}
+
+[data-ds="knowhow"] .ds-table-cell {
+  padding: var(--ds-spacing-sm) var(--ds-spacing-md);
+  vertical-align: middle;
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-table-cell[data-align="end"] {
+  text-align: right;
+}
+
+[data-ds="knowhow"] .ds-table-cell[data-align="center"] {
+  text-align: center;
+}
+}

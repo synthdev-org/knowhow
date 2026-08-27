@@ -1,0 +1,83 @@
+---
+# Nightly Postgres backup (docs/plans/plan-setup-hosting.md Phase 7's
+# `roles/backup/` bullet): pg_dump -> age-encrypt -> rclone upload ->
+# retention prune -> healthcheck ping-on-success-only, run from a cron job
+# owned by knowhow_service_user. Only `hosts: managed` runs this role
+# (infra/ansible/playbook.yml) — no internal `when`/hosts guard is added
+# here, same convention roles/hardening already established, since scoping
+# to the managed group is the play's job, not this role's.
+#
+# `become` is scoped per-task, never per-play, per the plan's operating
+# conventions — package installs, writing under knowhow_install_dir (owned
+# by knowhow_service_user, not the Ansible connection user), and managing
+# another user's crontab all need root; nothing else here does.
+
+# --- Tooling -----------------------------------------------------------------
+#
+# age: client-side encryption. rclone: one CLI that speaks the S3 API both
+# Backblaze B2 and Cloudflare R2 implement, so backup.sh.j2 works unmodified
+# for either (knowhow_backup_target is informational only — see defaults).
+# curl: the healthcheck ping. Assumes a Debian/Ubuntu managed host, same
+# assumption roles/docker's/roles/hardening's package-manager tasks already
+# make for this class of VPS (docs/ops/hosting.md's Hetzner-class sizing).
+- name: Install backup tooling (age, rclone, curl)
+  become: true
+  ansible.builtin.apt:
+    name:
+      - age
+      - rclone
+      - curl
+    state: present
+    update_cache: true
+
+# --- Layout ------------------------------------------------------------------
+- name: Ensure the backup directory exists
+  become: true
+  ansible.builtin.file:
+    path: "{{ knowhow_backup_dir }}"
+    state: directory
+    owner: "{{ knowhow_service_user }}"
+    group: "{{ knowhow_service_user }}"
+    mode: "0750"
+
+# --- Script (no secrets templated into this file — safe to log) -------------
+- name: Template the backup script
+  become: true
+  ansible.builtin.template:
+    src: backup.sh.j2
+    dest: "{{ knowhow_backup_dir }}/backup.sh"
+    owner: "{{ knowhow_service_user }}"
+    group: "{{ knowhow_service_user }}"
+    mode: "0750"
+
+# --- Secrets env file ---------------------------------------------------------
+#
+# Storage credentials, the age recipient, and the healthcheck ping URL all
+# render into this file — `no_log: true` per the plan's operating
+# conventions, so a -v/-vvv run never prints them. Mode 0600, owned by
+# knowhow_service_user only (not group-readable, unlike the script above).
+- name: Template the backup secrets env file
+  become: true
+  no_log: true
+  ansible.builtin.template:
+    src: backup.env.j2
+    dest: "{{ knowhow_backup_dir }}/backup.env"
+    owner: "{{ knowhow_service_user }}"
+    group: "{{ knowhow_service_user }}"
+    mode: "0600"
+
+# --- Schedule ------------------------------------------------------------------
+#
+# Runs as knowhow_service_user (already in the docker group via
+# roles/docker) so `docker compose exec` inside backup.sh works without
+# widening this cron job's own privileges any further. Output is appended
+# to a log file under the same directory rather than left to cron's default
+# mail delivery, which usually isn't configured on a fresh VPS.
+- name: Install the nightly backup cron job
+  become: true
+  ansible.builtin.cron:
+    name: knowhow nightly postgres backup
+    user: "{{ knowhow_service_user }}"
+    minute: "{{ knowhow_backup_cron_minute }}"
+    hour: "{{ knowhow_backup_cron_hour }}"
+    job: "{{ knowhow_backup_dir }}/backup.sh >> {{ knowhow_backup_dir }}/backup.log 2>&1"

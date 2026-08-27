@@ -1,0 +1,38 @@
+{
+  "description": "Square, label-less action for toolbars and row controls - a quieter sibling of button.",
+  "base": {
+    "display": "inline-flex",
+    "alignItems": "center",
+    "justifyContent": "center",
+    "width": "36px",
+    "height": "36px",
+    "borderRadius": "{radius.md}",
+    "border": "none",
+    "backgroundColor": "transparent",
+    "color": "{color.semantic.muted}",
+    "cursor": "pointer",
+    "transition": "color {motion.durations.fast} {motion.easings.standard}, background-color {motion.durations.fast} {motion.easings.standard}"
+  },
+  "variants": {},
+  "states": {
+    "hover": {
+      "backgroundColor": "{color.semantic.overlay}",
+      "color": "{color.semantic.foreground}"
+    },
+    "active": {
+      "backgroundColor": "{color.semantic.raised}",
+      "color": "{color.semantic.foreground}"
+    },
+    "focusVisible": {
+      "outline": "2px solid {color.semantic.primary}",
+      "outlineOffset": "2px"
+    },
+    "disabled": {
+      "opacity": "0.5",
+      "cursor": "not-allowed"
+    }
+  },
+  "preview": {
+    "kind": "action"
+  }
+}

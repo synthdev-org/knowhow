@@ -1,0 +1,19 @@
+@layer components {
+[data-ds="knowhow"] .ds-radio {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--ds-color-semantic-primary);
+  cursor: pointer;
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-radio:focus-visible {
+  outline: 2px solid var(--ds-color-semantic-primary);
+  outline-offset: 2px;
+}
+
+[data-ds="knowhow"] .ds-radio[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+}

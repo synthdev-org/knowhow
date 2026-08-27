@@ -1,0 +1,43 @@
+@layer components {
+[data-ds="knowhow"] .ds-stat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-spacing-3xs);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-stat-label {
+  color: var(--ds-color-semantic-muted);
+  font-family: var(--ds-typography-families-body);
+  font-size: var(--ds-typography-scale-xs-font-size);
+  line-height: var(--ds-typography-scale-xs-line-height);
+}
+
+[data-ds="knowhow"] .ds-stat-value {
+  color: var(--ds-color-semantic-foreground);
+  font-family: var(--ds-typography-families-display);
+  font-size: var(--ds-typography-scale-lg-font-size);
+  font-weight: var(--ds-typography-weights-medium);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+[data-ds="knowhow"] .ds-stat-delta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-spacing-3xs);
+  color: var(--ds-color-semantic-muted);
+  font-family: var(--ds-typography-families-mono);
+  font-size: var(--ds-typography-scale-xs-font-size);
+  line-height: var(--ds-typography-scale-xs-line-height);
+}
+
+[data-ds="knowhow"] .ds-stat-delta[data-tone="up"] {
+  color: var(--ds-color-semantic-success);
+}
+
+[data-ds="knowhow"] .ds-stat-delta[data-tone="down"] {
+  color: var(--ds-color-semantic-danger);
+}
+}

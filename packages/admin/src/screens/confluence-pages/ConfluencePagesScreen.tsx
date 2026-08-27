@@ -1,0 +1,194 @@
+// The Confluence Pages report screen (docs/specs/spec-manage-confluence-
+// index.md R6-R11; docs/plans/plan-manage-confluence-index.md WP4): on mount
+// (and whenever the "needs attention only" filter or the search term
+// changes) fetches `GET /api/accounts/confluence-pages` — server-side
+// cursor-paginated, server-side filtered (Decision 3) — and owns every piece
+// of client-side view state: loading/error, the filter/search values
+// actually driving the fetch, the sort column/direction applied to the
+// CURRENT page's display order only (sorting is NOT itself a fetch
+// parameter — this report has no "sort" query param; see
+// ConfluencePagesPanel.tsx's own header comment), and the pagination
+// cursor. Delegates every render decision to `ConfluencePagesPanel` (sibling
+// file) — split per `ConflictsScreen`/`ConflictsPanel`'s own precedent.
+//
+// No admin-only remediation actions exist for this report (the PRD is
+// explicitly visibility-only for pages — Out of scope: "Any new mutating/
+// remediation action"), so unlike ConnectorsScreen this file never fetches
+// `GET /session` or branches on viewer role.
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+import type { ConfluencePageReportRowDto } from "@knowhow/accounts/http-contract";
+
+import { listConfluencePages, type ApiClientDeps } from "../../api/client";
+import { describeApiError } from "../../lib/describe-api-error.js";
+import { deriveConfluencePageStatus } from "./confluence-page-status.js";
+import { ConfluencePagesPanel, type ConfluencePageSortColumn, type SortDirection } from "./ConfluencePagesPanel";
+
+/** Performance NFR's own "default page size 50" — the server clamps to this
+ * regardless (Decision 3), but this screen still states it explicitly at
+ * its own call site, mirroring every other paginated screen in this
+ * package (`ConnectorsScreen`'s `PAGE_SIZE`, `LlmUsageScreen`'s
+ * `ENTRIES_PAGE_SIZE`). */
+const PAGE_SIZE = 50;
+
+/** How long to wait after the admin stops typing before the search term
+ * actually drives a new server request (this file's own implementation
+ * choice — R11 doesn't mandate a specific value, only that the search is
+ * server-side; no existing packages/admin screen has a live-search box to
+ * copy a value from). Long enough to absorb ordinary typing cadence, short
+ * enough that the report still feels responsive; a request-per-keystroke
+ * would needlessly hammer a route this codebase's own Security review notes
+ * carries no rate limiter (docs/plans/plan-manage-confluence-index.md §4). */
+const SEARCH_DEBOUNCE_MS = 300;
+
+/** How many consecutive empty-but-more-pages server pages `load()` will
+ * skip through in one call before giving up and showing whatever it has —
+ * this screen's own implementation choice, bounding a scenario the spec
+ * doesn't otherwise cap (a run of report pages whose rows all lost their
+ * `indexing/` document summary to a delete race). */
+const MAX_EMPTY_PAGE_SKIPS = 20;
+
+function compareConfluencePages(a: ConfluencePageReportRowDto, b: ConfluencePageReportRowDto, column: ConfluencePageSortColumn, direction: SortDirection): number {
+  const dir = direction === "ascending" ? 1 : -1;
+  switch (column) {
+    case "title":
+      return dir * (a.title ?? "").localeCompare(b.title ?? "");
+    case "spaceKey":
+      return dir * (a.spaceKey ?? "").localeCompare(b.spaceKey ?? "");
+    case "status":
+      return dir * deriveConfluencePageStatus(a).localeCompare(deriveConfluencePageStatus(b));
+    case "lastAttemptedAt":
+      return dir * a.lastAttemptedAt.localeCompare(b.lastAttemptedAt);
+    default:
+      return 0;
+  }
+}
+
+export interface ConfluencePagesScreenProps {
+  /** Injectable fetch/navigate seams — default to the real `fetch`/401
+   * redirect (see `api/client.ts`). */
+  apiDeps?: ApiClientDeps;
+}
+
+export function ConfluencePagesScreen({ apiDeps = {} }: ConfluencePagesScreenProps) {
+  const [pages, setPages] = useState<ConfluencePageReportRowDto[]>([]);
+  const [cursor, setCursor] = useState<string | undefined>(undefined);
+  const [nextCursor, setNextCursor] = useState<string | undefined>(undefined);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [needsAttentionOnly, setNeedsAttentionOnly] = useState(false);
+  /** The raw, every-keystroke value bound to the search `Input` — kept
+   * separate from `search` below (the debounced value that actually drives
+   * the fetch) so the box itself never feels laggy while the request
+   * underneath is still debounced. */
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+
+  const [sortColumn, setSortColumn] = useState<ConfluencePageSortColumn>("title");
+  const [sortDirection, setSortDirection] = useState<SortDirection>("ascending");
+
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(searchInput.trim()), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  const load = useCallback(
+    async (targetCursor?: string) => {
+      setLoading(true);
+      setLoadError(null);
+      try {
+        // A page can come back with zero rows while `nextCursor` still
+        // points further (e.g. every row on this page lost its matching
+        // `indexing/` document summary to a delete race — see
+        // `GetConfluencePageReport`'s documented "row omitted, not
+        // erroring" behavior). Skip forward through any such empty pages
+        // here so the admin never lands on a misleading "nothing here"
+        // empty state while more real rows exist beyond the cursor.
+        // Capped (rather than an unbounded while) so a pathological run of
+        // empty pages can't turn one `load()` call into dozens of
+        // sequential round trips — past the cap, stop and show whatever
+        // empty/paginated state the last fetched page implies, same as a
+        // single genuinely-empty page would.
+        let cursorToFetch = targetCursor;
+        let response = await listConfluencePages(
+          {
+            cursor: cursorToFetch,
+            limit: PAGE_SIZE,
+            needsAttentionOnly: needsAttentionOnly || undefined,
+            search: search === "" ? undefined : search,
+          },
+          apiDeps,
+        );
+        let emptyPageSkips = 0;
+        while (response.pages.length === 0 && response.nextCursor != null && emptyPageSkips < MAX_EMPTY_PAGE_SKIPS) {
+          cursorToFetch = response.nextCursor;
+          emptyPageSkips += 1;
+          response = await listConfluencePages(
+            {
+              cursor: cursorToFetch,
+              limit: PAGE_SIZE,
+              needsAttentionOnly: needsAttentionOnly || undefined,
+              search: search === "" ? undefined : search,
+            },
+            apiDeps,
+          );
+        }
+        setPages(response.pages);
+        setCursor(targetCursor);
+        setNextCursor(response.nextCursor ?? undefined);
+      } catch (cause) {
+        setLoadError(describeApiError(cause));
+      } finally {
+        setLoading(false);
+      }
+      // apiDeps is a test-only seam that is stable for the component's
+      // lifetime in real usage (see every other screen's identical
+      // justification) — deliberately excluded so it never itself triggers
+      // a reload; needsAttentionOnly/search ARE real reload triggers
+      // (server-side filters, Decision 3) and are listed below.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    },
+    [needsAttentionOnly, search],
+  );
+
+  // A change to "needs attention only" or the (debounced) search term
+  // resets pagination to the first page and re-fetches — the same "new
+  // query, first page" convention this package's other filtered screens
+  // already establish (e.g. LlmUsageScreen's own range/filter-keyed
+  // effect). `load`'s identity changes exactly when either does (its own
+  // deps above), so this effect — keyed on `load` itself — is this reset's
+  // single source of truth; it also covers the very first mount.
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const sortedPages = useMemo(() => [...pages].sort((a, b) => compareConfluencePages(a, b, sortColumn, sortDirection)), [pages, sortColumn, sortDirection]);
+
+  function handleSort(column: ConfluencePageSortColumn): void {
+    if (column === sortColumn) {
+      setSortDirection((current) => (current === "ascending" ? "descending" : "ascending"));
+      return;
+    }
+    setSortColumn(column);
+    setSortDirection("ascending");
+  }
+
+  return (
+    <ConfluencePagesPanel
+      loading={loading}
+      error={loadError}
+      onRetry={() => load(cursor)}
+      pages={sortedPages}
+      sortColumn={sortColumn}
+      sortDirection={sortDirection}
+      onSort={handleSort}
+      needsAttentionOnly={needsAttentionOnly}
+      onToggleNeedsAttentionOnly={() => setNeedsAttentionOnly((current) => !current)}
+      searchValue={searchInput}
+      onSearchChange={setSearchInput}
+      nextCursor={nextCursor}
+      onNextPage={() => load(nextCursor)}
+    />
+  );
+}

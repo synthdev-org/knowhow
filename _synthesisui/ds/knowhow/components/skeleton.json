@@ -1,0 +1,14 @@
+{
+  "description": "Loading placeholder block. Ships the muted shape; animate it with Tailwind's `animate-pulse` (or a DS shimmer keyframe).",
+  "base": {
+    "display": "block",
+    "width": "100%",
+    "height": "1rem",
+    "borderRadius": "{radius.sm}",
+    "backgroundColor": "{color.semantic.overlay}"
+  },
+  "variants": {},
+  "preview": {
+    "kind": "surface"
+  }
+}

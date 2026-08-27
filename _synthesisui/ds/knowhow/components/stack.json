@@ -1,0 +1,47 @@
+{
+  "description": "Vertical layout primitive - a flex column with a token `gap` (defaults to md). Stack sections/cards without hand-set flex styles.",
+  "base": {
+    "display": "flex",
+    "flexDirection": "column",
+    "gap": "{spacing.md}"
+  },
+  "variants": {
+    "gap": {
+      "2xs": {
+        "gap": "{spacing.2xs}"
+      },
+      "xs": {
+        "gap": "{spacing.xs}"
+      },
+      "sm": {
+        "gap": "{spacing.sm}"
+      },
+      "md": {
+        "gap": "{spacing.md}"
+      },
+      "lg": {
+        "gap": "{spacing.lg}"
+      },
+      "xl": {
+        "gap": "{spacing.xl}"
+      }
+    },
+    "align": {
+      "start": {
+        "alignItems": "flex-start"
+      },
+      "center": {
+        "alignItems": "center"
+      },
+      "end": {
+        "alignItems": "flex-end"
+      },
+      "stretch": {
+        "alignItems": "stretch"
+      }
+    }
+  },
+  "preview": {
+    "kind": "surface"
+  }
+}

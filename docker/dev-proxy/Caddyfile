@@ -1,0 +1,78 @@
+# Local-dev-only reverse proxy for `just dev` (docker-compose.yml's `proxy`
+# service, gated behind the `dev` compose profile so it never runs under the
+# Ansible-managed `knowhow` systemd unit on dogfood/managed hosts — those
+# environments get their reverse proxy from infra/ansible/roles/ingress/
+# instead, at the HOST level, not as a docker-compose service).
+#
+# Why this exists: docs/rules/architecture.md's admin "Designing for
+# extraction" worked example and docs/ops/hosting.md Decision 2 both state a
+# fronting reverse proxy unifying `/admin` and `/api/accounts` on one origin
+# as a load-bearing deployment prerequisite (packages/admin's session/CSRF
+# cookies are `Secure; SameSite=Lax`) — provided by `tailscale serve`
+# (dogfood) or Caddy (managed), but `docker-compose.yml`'s plain `just dev`
+# stack had neither, so packages/admin's own origin (ADMIN_HTTP_PORT) never
+# reached the accounts service (ACCOUNTS_HTTP_PORT): every /api/accounts/*
+# fetch silently hit admin-server.ts's own SPA fallback (200 text/html)
+# instead of the accounts service.
+#
+# Mirrors spec-modules.md's "HTTP surface topology" table's public-path
+# mapping (/mcp, /wiki, /admin, /api/accounts, /) plus connectors/webhook's
+# own route. Every surface is included, not just admin+accounts, so local
+# dev's topology genuinely matches production's shape (one origin, one
+# reverse proxy in front of every surface) rather than patching only the one
+# pair that happens to break today.
+#
+# Deliberately uses `handle` + a path *matcher* here, NEVER `handle_path` —
+# unlike infra/ansible/roles/ingress/templates/Caddyfile.j2 (the managed-host
+# variant), which strips the matched prefix before proxying. Every backend
+# route below is registered WITH its public prefix already baked in and does
+# its own dispatch on the full path (verified directly against each
+# adapter's own router, 2026-08-21):
+#   - mcp-server:  `url.startsWith("/mcp")`      (mcp-http-server.ts)
+#   - wiki:        `url.pathname === "/wiki/..."` (wiki-http-server.ts)
+#   - accounts:    `url.pathname === "/api/accounts/..."` (accounts-http-server.ts)
+#   - webhook:     `/^\/webhooks\/incoming\/([^/]+)$/` (webhook-receiver.ts)
+# Only packages/admin's own static server (admin-server.ts) is written to
+# tolerate either a stripped or an unstripped `/admin` prefix — every other
+# surface here would 404 behind a prefix-stripping proxy. (This looks like a
+# real latent bug in the managed Caddyfile.j2 template's use of `handle_path`
+# for those surfaces; flagged separately, not fixed here — out of scope for
+# this local-dev compose fix and a materially different blast radius.)
+#
+# Listen port and every backend target below sit inside this app's reserved
+# 3600-3700 block (docs/specs/spec-modules.md "HTTP surface topology"), kept
+# out of default/well-known ranges so running this stack alongside other
+# local projects doesn't collide with their ports.
+:3660 {
+	@mcp path /mcp*
+	handle @mcp {
+		reverse_proxy server:3600
+	}
+
+	@wiki path /wiki*
+	handle @wiki {
+		reverse_proxy server:3610
+	}
+
+	# accounts/admin: the one pair that MUST share this origin
+	# (Secure; SameSite=Lax session + CSRF cookies — docs/ops/hosting.md
+	# Decision 2, docs/rules/architecture.md's admin worked example).
+	@accounts path /api/accounts*
+	handle @accounts {
+		reverse_proxy server:3630
+	}
+
+	@admin path /admin*
+	handle @admin {
+		reverse_proxy server:3640
+	}
+
+	@webhook path /webhooks*
+	handle @webhook {
+		reverse_proxy server:3650
+	}
+
+	# packages/marketing (static) — root catch-all. Must stay last so the
+	# handle blocks above get first refusal on their own prefixes.
+	reverse_proxy server:3620
+}

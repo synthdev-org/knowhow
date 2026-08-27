@@ -1,0 +1,241 @@
+// Shared compute-then-persist orchestration used by both IndexDocument and
+// ReindexDocument (plan-phase-2.md "Compute-then-persist ordering" — the same
+// sequence, over either freshly-fetched or already-stored content). Entirely
+// outside any DB transaction (architecture rule 9 — Enricher/Embedder are
+// cross-module calls); the caller makes the single `DocumentStore.writeDocument`
+// call itself once this returns, so this module has zero DB/adapter dependency.
+
+import type { Embedder } from "@knowhow/embedding";
+import type { Enricher } from "@knowhow/enrichment";
+
+import type {
+  Chunk,
+  ChunkWrite,
+  ContextDefaults,
+  Document,
+  DocumentWrite,
+  EntityExtractionEntityWrite,
+  EntityExtractionRelationshipWrite,
+  EntityExtractionWrite,
+  FactContextWrite,
+  PropositionWrite,
+} from "../domain/dtos.js";
+import { deriveFactContext } from "../domain/fact-context.js";
+import type { Chunker } from "../domain/ports.js";
+import { assembleEmbeddingPrefix } from "../domain/prefix.js";
+import { derivePropositionFactContext } from "../domain/proposition-context.js";
+
+export interface IngestPipelineDeps {
+  chunker: Chunker;
+  /** Ingest arm — `enrichChunk` (Layer 1), `extractPropositions` (Layer 2), and, additively, `extractEntities` (Layer 4, via `buildEntityExtractionWrite` below) are called this phase. */
+  enricher: Enricher;
+  embedder: Embedder;
+  /** Overridable for deterministic tests; defaults to `crypto.randomUUID`. Reused for both chunk ids and proposition ids — both are just app-generated UUIDs, no domain reason to separate the generators. */
+  generateChunkId?: () => string;
+}
+
+function defaultGenerateChunkId(): string {
+  return crypto.randomUUID();
+}
+
+/**
+ * Runs chunk -> (generate ids) -> enrich -> embed -> fact-context over an
+ * already-mapped `Document`, and assembles the in-memory `DocumentWrite`
+ * bundle ready for a single `DocumentStore.writeDocument` call.
+ *
+ * Ordering (plan-phase-2.md "Compute-then-persist ordering" step 1 vs 2):
+ * the real `Chunker` runs and every chunk's `id` is generated app-side FIRST,
+ * in full, before any per-chunk enrich/embed call begins — so
+ * `embeddings.source_id`/`fact_context.subject_id` are unambiguous the moment
+ * anything downstream references them.
+ *
+ * Never throws for an enrichment failure: a chunk whose `enrichChunk` call
+ * throws is still written, with its raw content embedded (no prefix) and
+ * empty prefix metadata (the degrade path, spec-indexing.md "Failure
+ * handling" — "layers are additive, never blocking").
+ */
+export async function buildDocumentWrite(
+  document: Document,
+  contextDefaults: ContextDefaults,
+  deps: IngestPipelineDeps,
+): Promise<DocumentWrite> {
+  const generateChunkId = deps.generateChunkId ?? defaultGenerateChunkId;
+
+  const chunksWithIds = deps.chunker.chunk(document).map((chunk) => ({ ...chunk, id: generateChunkId() }));
+
+  const chunks: ChunkWrite[] = [];
+  for (const chunk of chunksWithIds) {
+    chunks.push(await buildChunkWrite(chunk, document, contextDefaults, deps));
+  }
+
+  return {
+    source: document.source,
+    sourceID: document.sourceID,
+    sourceUrl: document.sourceUrl,
+    title: document.title,
+    content: document.content,
+    metadata: document.metadata,
+    chunks,
+  };
+}
+
+async function buildChunkWrite(
+  chunk: Chunk & { id: string },
+  document: Document,
+  contextDefaults: ContextDefaults,
+  deps: IngestPipelineDeps,
+): Promise<ChunkWrite> {
+  let embeddingInput = chunk.content;
+  let prefixMetadata: Record<string, unknown> = {};
+
+  try {
+    // Outside any DB transaction (rule 9) — a cross-module call.
+    const enrichment = await deps.enricher.enrichChunk(chunk.content, document.tenantId);
+    embeddingInput = assembleEmbeddingPrefix(enrichment, chunk.content);
+    prefixMetadata = { summary: enrichment.summary, intent: enrichment.intent, questions: enrichment.questions };
+  } catch {
+    // Degrade path: embed raw content, leave prefix metadata empty, continue.
+    // Never fails the whole IndexDocument/ReindexDocument call.
+  }
+
+  const embedding = await deps.embedder.embed(embeddingInput);
+  const factContext = deriveFactContext(contextDefaults, document.assertedAt);
+  const propositions = await buildPropositionWrites(chunk, document, factContext, deps);
+
+  return {
+    id: chunk.id,
+    content: chunk.content,
+    chunkIndex: chunk.chunkIndex,
+    tokenCount: chunk.tokenCount,
+    metadata: prefixMetadata,
+    embedding,
+    embeddingModel: deps.embedder.model,
+    factContext,
+    propositions,
+  };
+}
+
+/**
+ * Layer 2 (spec-indexing.md "Layer 2 — Proposition extraction"): calls
+ * `Enricher.extractPropositions`, embeds each returned proposition's content
+ * (no Layer 1 prefix — propositions have none of their own), and derives
+ * each proposition's own `FactContextWrite` from the chunk's row plus the
+ * extraction's `ExtractedContext` overlay (`derivePropositionFactContext`).
+ *
+ * Degrades to `[]` on ANY failure — a failed/malformed extraction call, or
+ * (defensively) a non-iterable/undefined result from a misbehaving fake —
+ * exactly like Layer 1's `enrichChunk` degrade above: the chunk is still
+ * indexed, it simply contributes no propositions this ingest
+ * (spec-indexing.md "Failure handling": "layers are additive, never
+ * blocking").
+ */
+async function buildPropositionWrites(
+  chunk: Chunk & { id: string },
+  document: Document,
+  chunkFactContext: FactContextWrite,
+  deps: IngestPipelineDeps,
+): Promise<PropositionWrite[]> {
+  const generateId = deps.generateChunkId ?? defaultGenerateChunkId;
+
+  try {
+    const extracted = await deps.enricher.extractPropositions(chunk.content, document.tenantId);
+
+    const propositions: PropositionWrite[] = [];
+    for (const proposition of extracted) {
+      const embedding = await deps.embedder.embed(proposition.content);
+      propositions.push({
+        id: generateId(),
+        content: proposition.content,
+        embedding,
+        embeddingModel: deps.embedder.model,
+        factContext: derivePropositionFactContext(chunkFactContext, proposition.context),
+        ...(proposition.context.supersedesRef !== undefined
+          ? { supersedesRef: proposition.context.supersedesRef }
+          : {}),
+      });
+    }
+    return propositions;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Layer 4 (spec-indexing.md "Layer 4 — GraphRAG entity graph + community
+ * detection"; this stage's task brief "indexing/'s WRITE PATH ONLY"): calls
+ * `Enricher.extractEntities` for every already-built chunk of a document and
+ * aggregates the results into ONE `GraphStore.upsertEntities`-shaped bundle
+ * for the whole document (`GraphStore.upsertEntities` is a single
+ * per-document call, not per-chunk — spec-indexing.md's frozen signature
+ * takes `documentId`, not a chunk id).
+ *
+ * - Entities are deduped across chunks by `(type, name)` — the same
+ *   resolution key `entities`' own `UNIQUE (tenant_id, type, name)`
+ *   constraint (and AgeGraphStore's internal `entityKey`) uses — so a name
+ *   mentioned in three chunks of the same document contributes one entry,
+ *   not three (AgeGraphStore's own upsert is idempotent either way; this is
+ *   purely an efficiency/clarity choice, documented as a judgment call).
+ * - Each relationship's `factContext` is derived from ITS OWN CHUNK's
+ *   already-computed `factContext` (`chunk.factContext`, from `ChunkWrite`)
+ *   via `derivePropositionFactContext` — REUSED verbatim from Layer 2 rather
+ *   than reimplemented, since `ExtractedContext`
+ *   (`enrichment/domain/dtos.ts`) and `PropositionContextOverlay`
+ *   (`domain/proposition-context.ts`) are structurally identical: explicit
+ *   scope replaces (never merges), sensitivity narrows only, same
+ *   epistemic/temporal/env/region overlay rules (spec-indexing.md
+ *   "Population at enrichment (Layers 2/4)": "each proposition/link context
+ *   row is initialized from its chunk's row, then the `ExtractedContext`
+ *   fields are overlaid" — the SAME sentence covers both layers).
+ * - `supersedesRef` is carried through UNRESOLVED (raw text) — the actual
+ *   lookup-and-write happens in `adapters/age/age-graph-store.ts`, which is
+ *   the only place that has the relationship's own freshly-generated
+ *   `fact_context` id in hand (`GraphStore.upsertEntities` returns `void`,
+ *   so this compute-phase function has no id to resolve against yet).
+ *
+ * Degrades to contributing NO entities/relationships for a chunk whose
+ * `extractEntities` call fails (or returns something non-iterable from a
+ * misbehaving fake) — exactly like Layer 1/2's degrade paths above: the
+ * chunk is still indexed, it simply contributes nothing to the graph this
+ * ingest (spec-indexing.md "Failure handling": "layers are additive, never
+ * blocking").
+ */
+export async function buildEntityExtractionWrite(
+  chunks: ChunkWrite[],
+  document: Document,
+  deps: IngestPipelineDeps,
+): Promise<EntityExtractionWrite> {
+  const entities: EntityExtractionEntityWrite[] = [];
+  const seenEntityKeys = new Set<string>();
+  const relationships: EntityExtractionRelationshipWrite[] = [];
+
+  for (const chunk of chunks) {
+    try {
+      const extraction = await deps.enricher.extractEntities(chunk.content, document.tenantId);
+
+      for (const entity of extraction.entities ?? []) {
+        const key = `${entity.type}::${entity.name}`;
+        if (!seenEntityKeys.has(key)) {
+          seenEntityKeys.add(key);
+          entities.push({ type: entity.type, name: entity.name });
+        }
+      }
+
+      for (const relationship of extraction.relationships ?? []) {
+        relationships.push({
+          fromEntity: relationship.fromEntity,
+          toEntity: relationship.toEntity,
+          rel: relationship.rel,
+          factContext: derivePropositionFactContext(chunk.factContext, relationship.context),
+          ...(relationship.context.supersedesRef !== undefined
+            ? { supersedesRef: relationship.context.supersedesRef }
+            : {}),
+        });
+      }
+    } catch {
+      // Degrade path: this chunk contributes no entities/relationships.
+      // Never fails the whole IndexDocument/ReindexDocument call.
+    }
+  }
+
+  return { entities, relationships };
+}

@@ -1,0 +1,4903 @@
+{
+  "meta": {
+    "mood": [
+      "sharp",
+      "technical",
+      "fast"
+    ],
+    "name": "KnowHow",
+    "slug": "knowhow",
+    "scheme": "dark",
+    "tagline": "Forest emerald on dark - grotesque, glowy elevation, fast.",
+    "archetype": "tech",
+    "narrative": "Born from scratch, not read from a site. Forest emerald carries every action, grotesque edge sets the type, sharp corners and the Tech personality tunes density, elevation and motion.",
+    "sourceUrl": null
+  },
+  "blocks": {
+    "streak": {
+      "description": "Consecutive-day streak counter - rewards consistent return without nagging.",
+      "base": {
+        "display": "inline-flex",
+        "alignItems": "center",
+        "gap": "{spacing.2xs}",
+        "padding": "{spacing.2xs} {spacing.sm}",
+        "borderRadius": "{radius.full}",
+        "background": "{color.semantic.surface}",
+        "color": "{color.semantic.foreground}",
+        "border": "1px solid {color.semantic.border}",
+        "fontFamily": "{typography.families.body}"
+      },
+      "variants": {},
+      "parts": {
+        "count": {
+          "base": {
+            "fontFamily": "{typography.families.display}",
+            "fontWeight": "{typography.weights.medium}",
+            "color": "{color.semantic.primary}"
+          }
+        },
+        "label": {
+          "base": {
+            "fontSize": "{typography.scale.xs.fontSize}",
+            "lineHeight": "{typography.scale.xs.lineHeight}",
+            "color": "{color.semantic.muted}"
+          }
+        }
+      },
+      "preview": {
+        "kind": "indicator"
+      }
+    },
+    "xp-bar": {
+      "description": "Experience / level progress bar - visualizes advancement toward a goal.",
+      "base": {
+        "display": "flex",
+        "flexDirection": "column",
+        "gap": "{spacing.2xs}",
+        "width": "100%",
+        "fontFamily": "{typography.families.body}"
+      },
+      "variants": {},
+      "parts": {
+        "label": {
+          "base": {
+            "display": "flex",
+            "justifyContent": "space-between",
+            "fontSize": "{typography.scale.xs.fontSize}",
+            "lineHeight": "{typography.scale.xs.lineHeight}",
+            "color": "{color.semantic.muted}"
+          }
+        },
+        "track": {
+          "base": {
+            "position": "relative",
+            "height": "{spacing.xs}",
+            "width": "100%",
+            "borderRadius": "{radius.full}",
+            "background": "{color.semantic.border}",
+            "overflow": "hidden"
+          }
+        },
+        "fill": {
+          "base": {
+            "position": "absolute",
+            "insetBlock": "0",
+            "insetInlineStart": "0",
+            "height": "100%",
+            "width": "var(--ds-xp, 60%)",
+            "borderRadius": "{radius.full}",
+            "background": "{color.semantic.primary}"
+          }
+        }
+      },
+      "preview": {
+        "kind": "indicator"
+      }
+    },
+    "progress-ring": {
+      "description": "Circular progress ring - goal completion at a glance. Set --ds-ring (e.g. 72%).",
+      "base": {
+        "position": "relative",
+        "display": "inline-grid",
+        "placeItems": "center",
+        "width": "72px",
+        "height": "72px",
+        "borderRadius": "{radius.full}",
+        "background": "conic-gradient({color.semantic.primary} var(--ds-ring, 65%), {color.semantic.border} 0)",
+        "fontFamily": "{typography.families.display}"
+      },
+      "variants": {},
+      "parts": {
+        "value": {
+          "base": {
+            "display": "grid",
+            "placeItems": "center",
+            "width": "72%",
+            "height": "72%",
+            "borderRadius": "{radius.full}",
+            "background": "{color.semantic.canvas}",
+            "color": "{color.semantic.foreground}",
+            "fontWeight": "{typography.weights.medium}"
+          }
+        }
+      },
+      "preview": {
+        "kind": "indicator"
+      }
+    },
+    "badge-level": {
+      "description": "Level / rank badge - recognizes earned status.",
+      "base": {
+        "display": "inline-flex",
+        "alignItems": "center",
+        "gap": "{spacing.3xs}",
+        "padding": "{spacing.3xs} {spacing.xs}",
+        "borderRadius": "{radius.md}",
+        "background": "{color.semantic.accent}",
+        "color": "{color.semantic.canvas}",
+        "fontFamily": "{typography.families.display}",
+        "fontWeight": "{typography.weights.medium}",
+        "fontSize": "{typography.scale.xs.fontSize}",
+        "lineHeight": "{typography.scale.xs.lineHeight}"
+      },
+      "variants": {
+        "tier": {
+          "bronze": {
+            "background": "{color.semantic.warning}"
+          },
+          "silver": {
+            "background": "{color.semantic.muted}"
+          },
+          "gold": {
+            "background": "{color.semantic.accent}"
+          }
+        }
+      },
+      "preview": {
+        "kind": "pill"
+      }
+    },
+    "leaderboard": {
+      "description": "Leaderboard - ranks peers to motivate progress (use sparingly in B2B).",
+      "base": {
+        "display": "flex",
+        "flexDirection": "column",
+        "width": "100%",
+        "borderRadius": "{radius.lg}",
+        "border": "1px solid {color.semantic.border}",
+        "background": "{color.semantic.surface}",
+        "overflow": "hidden",
+        "fontFamily": "{typography.families.body}"
+      },
+      "variants": {},
+      "parts": {
+        "row": {
+          "base": {
+            "display": "flex",
+            "alignItems": "center",
+            "gap": "{spacing.sm}",
+            "padding": "{spacing.xs} {spacing.md}",
+            "borderBottom": "1px solid {color.semantic.border}"
+          },
+          "variants": {
+            "place": {
+              "leader": {
+                "background": "{color.semantic.raised}"
+              }
+            }
+          }
+        },
+        "rank": {
+          "base": {
+            "fontFamily": "{typography.families.display}",
+            "fontWeight": "{typography.weights.medium}",
+            "color": "{color.semantic.muted}",
+            "width": "1.5em"
+          }
+        },
+        "name": {
+          "base": {
+            "flex": "1",
+            "color": "{color.semantic.foreground}"
+          }
+        },
+        "score": {
+          "base": {
+            "fontFamily": "{typography.families.mono}",
+            "color": "{color.semantic.primary}"
+          }
+        }
+      },
+      "preview": {
+        "kind": "surface"
+      }
+    }
+  },
+  "charts": {
+    "revenue": {
+      "description": "Monthly revenue - area with gradient fill and tooltip.",
+      "type": "area",
+      "series": [
+        "{color.series.1}",
+        "{color.series.2}"
+      ],
+      "grid": "{color.semantic.border}",
+      "axis": "{color.semantic.muted}",
+      "label": "{color.semantic.faint}",
+      "fill": {
+        "from": "{color.series.1}"
+      },
+      "tooltip": {
+        "background": "{color.semantic.raised}",
+        "border": "{color.semantic.border}",
+        "text": "{color.semantic.foreground}"
+      },
+      "legend": {
+        "text": "{color.semantic.muted}"
+      },
+      "base": {
+        "display": "block",
+        "width": "100%",
+        "height": "240px"
+      },
+      "preview": {
+        "kind": "chart"
+      }
+    },
+    "usage": {
+      "description": "Usage vs. limit - bars with a threshold line.",
+      "type": "bar",
+      "series": [
+        "{color.series.1}"
+      ],
+      "grid": "{color.semantic.border}",
+      "axis": "{color.semantic.muted}",
+      "threshold": "{color.semantic.danger}",
+      "base": {
+        "display": "block",
+        "width": "100%",
+        "height": "200px"
+      },
+      "preview": {
+        "kind": "chart"
+      }
+    },
+    "conversion": {
+      "description": "Conversion share by channel - donut with a center total.",
+      "type": "donut",
+      "series": [
+        "{color.series.1}",
+        "{color.series.2}",
+        "{color.series.3}"
+      ],
+      "label": "{color.semantic.foreground}",
+      "legend": {
+        "text": "{color.semantic.muted}"
+      },
+      "tooltip": {
+        "background": "{color.semantic.raised}",
+        "border": "{color.semantic.border}",
+        "text": "{color.semantic.foreground}"
+      },
+      "base": {
+        "display": "block",
+        "width": "100%",
+        "height": "220px"
+      },
+      "preview": {
+        "kind": "chart"
+      }
+    },
+    "trend-up": {
+      "description": "KPI sparkline - the metric is trending up.",
+      "type": "sparkline",
+      "series": [
+        "{color.semantic.success}"
+      ],
+      "base": {
+        "display": "block",
+        "width": "100%",
+        "height": "36px"
+      },
+      "preview": {
+        "kind": "chart"
+      }
+    },
+    "trend-down": {
+      "description": "KPI sparkline - the metric is trending down.",
+      "type": "sparkline",
+      "series": [
+        "{color.semantic.danger}"
+      ],
+      "base": {
+        "display": "block",
+        "width": "100%",
+        "height": "36px"
+      },
+      "preview": {
+        "kind": "chart"
+      }
+    }
+  },
+  "motion": {
+    "easings": {
+      "standard": "cubic-bezier(0.4, 0, 0.1, 1)"
+    },
+    "patterns": {
+      "entrance": {
+        "trigger": "enter",
+        "animation": "fade-up",
+        "description": "Content enters rising softly."
+      }
+    },
+    "durations": {
+      "base": "170ms",
+      "fast": "110ms",
+      "slow": "240ms"
+    },
+    "keyframes": {
+      "fade-up": {
+        "to": {
+          "opacity": "1",
+          "transform": "translateY(0)"
+        },
+        "from": {
+          "opacity": "0",
+          "transform": "translateY(12px)"
+        }
+      }
+    }
+  },
+  "layouts": {
+    "dashboard-sidebar": {
+      "description": "Dashboard - sidebar nav with a filled content area.",
+      "kind": "app-shell",
+      "root": {
+        "kind": "box",
+        "style": {
+          "display": "grid",
+          "gridTemplateColumns": "1fr",
+          "minHeight": "100vh",
+          "backgroundColor": "{color.semantic.canvas}"
+        },
+        "responsive": {
+          "md": {
+            "gridTemplateColumns": "220px 1fr"
+          }
+        },
+        "children": [
+          {
+            "kind": "box",
+            "role": "nav-panel",
+            "children": [
+              {
+                "kind": "component",
+                "component": "sidebar",
+                "children": [
+                  {
+                    "kind": "box",
+                    "role": "sticky",
+                    "style": {
+                      "display": "flex",
+                      "flexDirection": "column",
+                      "gap": "{spacing.3xs}"
+                    },
+                    "children": [
+                      {
+                        "kind": "box",
+                        "style": {
+                          "display": "flex",
+                          "alignItems": "center",
+                          "gap": "{spacing.xs}",
+                          "padding": "{spacing.xs} {spacing.sm}"
+                        },
+                        "children": [
+                          {
+                            "kind": "box",
+                            "style": {
+                              "width": "20px",
+                              "height": "20px",
+                              "borderRadius": "{radius.md}",
+                              "backgroundColor": "{color.semantic.primary}"
+                            },
+                            "children": []
+                          },
+                          {
+                            "kind": "text",
+                            "as": "strong",
+                            "value": "Workspace",
+                            "style": {
+                              "color": "{color.semantic.foreground}",
+                              "fontFamily": "{typography.families.display}"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "kind": "component",
+                        "component": "sidebar",
+                        "part": "item",
+                        "variants": {
+                          "active": "true"
+                        },
+                        "children": [
+                          {
+                            "kind": "icon",
+                            "name": "layout-dashboard",
+                            "size": "sm"
+                          },
+                          {
+                            "kind": "text",
+                            "as": "span",
+                            "value": "Overview"
+                          }
+                        ]
+                      },
+                      {
+                        "kind": "component",
+                        "component": "sidebar",
+                        "part": "item",
+                        "variants": {},
+                        "children": [
+                          {
+                            "kind": "icon",
+                            "name": "bar-chart",
+                            "size": "sm"
+                          },
+                          {
+                            "kind": "text",
+                            "as": "span",
+                            "value": "Analytics"
+                          }
+                        ]
+                      },
+                      {
+                        "kind": "component",
+                        "component": "sidebar",
+                        "part": "item",
+                        "variants": {},
+                        "children": [
+                          {
+                            "kind": "icon",
+                            "name": "folder-open",
+                            "size": "sm"
+                          },
+                          {
+                            "kind": "text",
+                            "as": "span",
+                            "value": "Projects"
+                          }
+                        ]
+                      },
+                      {
+                        "kind": "component",
+                        "component": "sidebar",
+                        "part": "item",
+                        "variants": {},
+                        "children": [
+                          {
+                            "kind": "icon",
+                            "name": "file-text",
+                            "size": "sm"
+                          },
+                          {
+                            "kind": "text",
+                            "as": "span",
+                            "value": "Docs"
+                          }
+                        ]
+                      },
+                      {
+                        "kind": "component",
+                        "component": "sidebar",
+                        "part": "item",
+                        "variants": {},
+                        "children": [
+                          {
+                            "kind": "icon",
+                            "name": "settings",
+                            "size": "sm"
+                          },
+                          {
+                            "kind": "text",
+                            "as": "span",
+                            "value": "Settings"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "box",
+            "as": "main",
+            "style": {
+              "display": "flex",
+              "flexDirection": "column",
+              "gap": "{spacing.lg}",
+              "padding": "{spacing.md} {spacing.2xl} {spacing.2xl}",
+              "width": "100%",
+              "maxWidth": "1440px",
+              "marginLeft": "auto",
+              "marginRight": "auto"
+            },
+            "children": [
+              {
+                "kind": "box",
+                "as": "header",
+                "style": {
+                  "display": "flex",
+                  "alignItems": "center",
+                  "flexWrap": "wrap",
+                  "gap": "{spacing.md}"
+                },
+                "children": [
+                  {
+                    "kind": "box",
+                    "role": "nav-toggle",
+                    "style": {
+                      "display": "inline-flex",
+                      "alignItems": "center",
+                      "color": "{color.semantic.foreground}"
+                    },
+                    "children": [
+                      {
+                        "kind": "icon",
+                        "name": "menu",
+                        "size": "md"
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "box",
+                    "style": {
+                      "flexGrow": "1"
+                    },
+                    "children": []
+                  },
+                  {
+                    "kind": "icon",
+                    "name": "bell",
+                    "size": "md"
+                  },
+                  {
+                    "kind": "component",
+                    "component": "avatar"
+                  }
+                ]
+              },
+              {
+                "kind": "box",
+                "style": {
+                  "display": "grid",
+                  "gridTemplateColumns": "1fr",
+                  "gap": "{spacing.md}"
+                },
+                "responsive": {
+                  "md": {
+                    "gridTemplateColumns": "repeat(2, 1fr)"
+                  },
+                  "lg": {
+                    "gridTemplateColumns": "repeat(4, 1fr)"
+                  }
+                },
+                "children": [
+                  {
+                    "kind": "component",
+                    "component": "card",
+                    "children": [
+                      {
+                        "kind": "component",
+                        "component": "stat",
+                        "children": [
+                          {
+                            "kind": "box",
+                            "style": {
+                              "display": "flex",
+                              "alignItems": "baseline",
+                              "justifyContent": "space-between",
+                              "gap": "{spacing.sm}"
+                            },
+                            "children": [
+                              {
+                                "kind": "component",
+                                "component": "stat",
+                                "part": "label",
+                                "text": "Revenue"
+                              },
+                              {
+                                "kind": "component",
+                                "component": "stat",
+                                "part": "delta",
+                                "variants": {
+                                  "tone": "up"
+                                },
+                                "text": "+12%"
+                              }
+                            ]
+                          },
+                          {
+                            "kind": "component",
+                            "component": "stat",
+                            "part": "value",
+                            "text": "$48.2k"
+                          },
+                          {
+                            "kind": "chart",
+                            "chart": "trend-up"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "component",
+                    "component": "card",
+                    "children": [
+                      {
+                        "kind": "component",
+                        "component": "stat",
+                        "children": [
+                          {
+                            "kind": "box",
+                            "style": {
+                              "display": "flex",
+                              "alignItems": "baseline",
+                              "justifyContent": "space-between",
+                              "gap": "{spacing.sm}"
+                            },
+                            "children": [
+                              {
+                                "kind": "component",
+                                "component": "stat",
+                                "part": "label",
+                                "text": "Active users"
+                              },
+                              {
+                                "kind": "component",
+                                "component": "stat",
+                                "part": "delta",
+                                "variants": {
+                                  "tone": "up"
+                                },
+                                "text": "+4%"
+                              }
+                            ]
+                          },
+                          {
+                            "kind": "component",
+                            "component": "stat",
+                            "part": "value",
+                            "text": "12,480"
+                          },
+                          {
+                            "kind": "chart",
+                            "chart": "trend-up"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "component",
+                    "component": "card",
+                    "children": [
+                      {
+                        "kind": "component",
+                        "component": "stat",
+                        "children": [
+                          {
+                            "kind": "box",
+                            "style": {
+                              "display": "flex",
+                              "alignItems": "baseline",
+                              "justifyContent": "space-between",
+                              "gap": "{spacing.sm}"
+                            },
+                            "children": [
+                              {
+                                "kind": "component",
+                                "component": "stat",
+                                "part": "label",
+                                "text": "Signups"
+                              },
+                              {
+                                "kind": "component",
+                                "component": "stat",
+                                "part": "delta",
+                                "variants": {
+                                  "tone": "up"
+                                },
+                                "text": "+9%"
+                              }
+                            ]
+                          },
+                          {
+                            "kind": "component",
+                            "component": "stat",
+                            "part": "value",
+                            "text": "1,204"
+                          },
+                          {
+                            "kind": "chart",
+                            "chart": "trend-up"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "component",
+                    "component": "card",
+                    "children": [
+                      {
+                        "kind": "component",
+                        "component": "stat",
+                        "children": [
+                          {
+                            "kind": "box",
+                            "style": {
+                              "display": "flex",
+                              "alignItems": "baseline",
+                              "justifyContent": "space-between",
+                              "gap": "{spacing.sm}"
+                            },
+                            "children": [
+                              {
+                                "kind": "component",
+                                "component": "stat",
+                                "part": "label",
+                                "text": "Churn"
+                              },
+                              {
+                                "kind": "component",
+                                "component": "stat",
+                                "part": "delta",
+                                "variants": {
+                                  "tone": "down"
+                                },
+                                "text": "-0.3%"
+                              }
+                            ]
+                          },
+                          {
+                            "kind": "component",
+                            "component": "stat",
+                            "part": "value",
+                            "text": "1.8%"
+                          },
+                          {
+                            "kind": "chart",
+                            "chart": "trend-down"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "box",
+                "style": {
+                  "display": "grid",
+                  "gridTemplateColumns": "1fr",
+                  "gap": "{spacing.md}"
+                },
+                "responsive": {
+                  "lg": {
+                    "gridTemplateColumns": "2fr 1fr"
+                  }
+                },
+                "children": [
+                  {
+                    "kind": "component",
+                    "component": "card",
+                    "children": [
+                      {
+                        "kind": "box",
+                        "style": {
+                          "display": "flex",
+                          "flexDirection": "column",
+                          "gap": "{spacing.sm}"
+                        },
+                        "children": [
+                          {
+                            "kind": "box",
+                            "style": {
+                              "display": "flex",
+                              "alignItems": "center",
+                              "justifyContent": "space-between",
+                              "gap": "{spacing.md}"
+                            },
+                            "children": [
+                              {
+                                "kind": "box",
+                                "style": {
+                                  "display": "flex",
+                                  "flexDirection": "column",
+                                  "gap": "{spacing.3xs}"
+                                },
+                                "children": [
+                                  {
+                                    "kind": "text",
+                                    "as": "strong",
+                                    "value": "Revenue",
+                                    "style": {
+                                      "color": "{color.semantic.foreground}"
+                                    }
+                                  },
+                                  {
+                                    "kind": "text",
+                                    "as": "small",
+                                    "value": "$48,240 this month",
+                                    "style": {
+                                      "color": "{color.semantic.muted}"
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "kind": "box",
+                                "style": {
+                                  "display": "flex",
+                                  "alignItems": "center",
+                                  "gap": "{spacing.3xs}",
+                                  "padding": "{spacing.3xs}",
+                                  "backgroundColor": "{color.semantic.overlay}",
+                                  "borderRadius": "{radius.full}"
+                                },
+                                "children": [
+                                  {
+                                    "kind": "text",
+                                    "as": "span",
+                                    "value": "7D",
+                                    "style": {
+                                      "padding": "{spacing.3xs} {spacing.xs}",
+                                      "borderRadius": "{radius.full}",
+                                      "fontFamily": "{typography.families.mono}",
+                                      "fontSize": "{typography.scale.xs.fontSize}",
+                                      "color": "{color.semantic.faint}"
+                                    }
+                                  },
+                                  {
+                                    "kind": "text",
+                                    "as": "span",
+                                    "value": "30D",
+                                    "style": {
+                                      "padding": "{spacing.3xs} {spacing.xs}",
+                                      "borderRadius": "{radius.full}",
+                                      "fontFamily": "{typography.families.mono}",
+                                      "fontSize": "{typography.scale.xs.fontSize}",
+                                      "backgroundColor": "{color.semantic.raised}",
+                                      "color": "{color.semantic.foreground}"
+                                    }
+                                  },
+                                  {
+                                    "kind": "text",
+                                    "as": "span",
+                                    "value": "90D",
+                                    "style": {
+                                      "padding": "{spacing.3xs} {spacing.xs}",
+                                      "borderRadius": "{radius.full}",
+                                      "fontFamily": "{typography.families.mono}",
+                                      "fontSize": "{typography.scale.xs.fontSize}",
+                                      "color": "{color.semantic.faint}"
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "kind": "chart",
+                            "chart": "revenue"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "component",
+                    "component": "card",
+                    "children": [
+                      {
+                        "kind": "box",
+                        "style": {
+                          "display": "flex",
+                          "flexDirection": "column",
+                          "gap": "{spacing.sm}"
+                        },
+                        "children": [
+                          {
+                            "kind": "text",
+                            "as": "strong",
+                            "value": "Conversion",
+                            "style": {
+                              "color": "{color.semantic.foreground}"
+                            }
+                          },
+                          {
+                            "kind": "chart",
+                            "chart": "conversion"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "box",
+                "style": {
+                  "display": "grid",
+                  "gridTemplateColumns": "1fr",
+                  "gap": "{spacing.md}"
+                },
+                "responsive": {
+                  "lg": {
+                    "gridTemplateColumns": "1fr 1fr"
+                  }
+                },
+                "children": [
+                  {
+                    "kind": "component",
+                    "component": "card",
+                    "children": [
+                      {
+                        "kind": "box",
+                        "style": {
+                          "display": "flex",
+                          "flexDirection": "column",
+                          "gap": "{spacing.sm}"
+                        },
+                        "children": [
+                          {
+                            "kind": "text",
+                            "as": "strong",
+                            "value": "Traffic",
+                            "style": {
+                              "color": "{color.semantic.foreground}"
+                            }
+                          },
+                          {
+                            "kind": "chart",
+                            "chart": "usage"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "component",
+                    "component": "card",
+                    "children": [
+                      {
+                        "kind": "box",
+                        "style": {
+                          "display": "flex",
+                          "flexDirection": "column",
+                          "gap": "{spacing.sm}"
+                        },
+                        "children": [
+                          {
+                            "kind": "text",
+                            "as": "strong",
+                            "value": "Recent activity",
+                            "style": {
+                              "color": "{color.semantic.foreground}"
+                            }
+                          },
+                          {
+                            "kind": "box",
+                            "as": "ul",
+                            "style": {
+                              "display": "flex",
+                              "flexDirection": "column"
+                            },
+                            "children": [
+                              {
+                                "kind": "box",
+                                "as": "li",
+                                "style": {
+                                  "display": "flex",
+                                  "alignItems": "center",
+                                  "gap": "{spacing.md}",
+                                  "padding": "{spacing.sm} {spacing.xs}",
+                                  "borderBottom": "1px solid {color.semantic.border}"
+                                },
+                                "children": [
+                                  {
+                                    "kind": "component",
+                                    "component": "avatar"
+                                  },
+                                  {
+                                    "kind": "box",
+                                    "style": {
+                                      "display": "flex",
+                                      "alignItems": "baseline",
+                                      "gap": "{spacing.2xs}",
+                                      "flexGrow": "1"
+                                    },
+                                    "children": [
+                                      {
+                                        "kind": "text",
+                                        "as": "strong",
+                                        "value": "Ada",
+                                        "style": {
+                                          "color": "{color.semantic.foreground}"
+                                        }
+                                      },
+                                      {
+                                        "kind": "text",
+                                        "as": "span",
+                                        "value": "shipped checkout",
+                                        "style": {
+                                          "color": "{color.semantic.muted}"
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "kind": "text",
+                                    "as": "span",
+                                    "value": "now",
+                                    "style": {
+                                      "color": "{color.semantic.faint}",
+                                      "fontFamily": "{typography.families.mono}",
+                                      "fontSize": "{typography.scale.xs.fontSize}"
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "kind": "box",
+                                "as": "li",
+                                "style": {
+                                  "display": "flex",
+                                  "alignItems": "center",
+                                  "gap": "{spacing.md}",
+                                  "padding": "{spacing.sm} {spacing.xs}",
+                                  "borderBottom": "1px solid {color.semantic.border}"
+                                },
+                                "children": [
+                                  {
+                                    "kind": "component",
+                                    "component": "avatar"
+                                  },
+                                  {
+                                    "kind": "box",
+                                    "style": {
+                                      "display": "flex",
+                                      "alignItems": "baseline",
+                                      "gap": "{spacing.2xs}",
+                                      "flexGrow": "1"
+                                    },
+                                    "children": [
+                                      {
+                                        "kind": "text",
+                                        "as": "strong",
+                                        "value": "Lin",
+                                        "style": {
+                                          "color": "{color.semantic.foreground}"
+                                        }
+                                      },
+                                      {
+                                        "kind": "text",
+                                        "as": "span",
+                                        "value": "merged #482",
+                                        "style": {
+                                          "color": "{color.semantic.muted}"
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "kind": "text",
+                                    "as": "span",
+                                    "value": "2m",
+                                    "style": {
+                                      "color": "{color.semantic.faint}",
+                                      "fontFamily": "{typography.families.mono}",
+                                      "fontSize": "{typography.scale.xs.fontSize}"
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "kind": "box",
+                                "as": "li",
+                                "style": {
+                                  "display": "flex",
+                                  "alignItems": "center",
+                                  "gap": "{spacing.md}",
+                                  "padding": "{spacing.sm} {spacing.xs}",
+                                  "borderBottom": "1px solid {color.semantic.border}"
+                                },
+                                "children": [
+                                  {
+                                    "kind": "component",
+                                    "component": "avatar"
+                                  },
+                                  {
+                                    "kind": "box",
+                                    "style": {
+                                      "display": "flex",
+                                      "alignItems": "baseline",
+                                      "gap": "{spacing.2xs}",
+                                      "flexGrow": "1"
+                                    },
+                                    "children": [
+                                      {
+                                        "kind": "text",
+                                        "as": "strong",
+                                        "value": "Max",
+                                        "style": {
+                                          "color": "{color.semantic.foreground}"
+                                        }
+                                      },
+                                      {
+                                        "kind": "text",
+                                        "as": "span",
+                                        "value": "deployed v10",
+                                        "style": {
+                                          "color": "{color.semantic.muted}"
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "kind": "text",
+                                    "as": "span",
+                                    "value": "14m",
+                                    "style": {
+                                      "color": "{color.semantic.faint}",
+                                      "fontFamily": "{typography.families.mono}",
+                                      "fontSize": "{typography.scale.xs.fontSize}"
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "kind": "box",
+                                "as": "li",
+                                "style": {
+                                  "display": "flex",
+                                  "alignItems": "center",
+                                  "gap": "{spacing.md}",
+                                  "padding": "{spacing.sm} {spacing.xs}",
+                                  "borderBottom": "1px solid {color.semantic.border}"
+                                },
+                                "children": [
+                                  {
+                                    "kind": "component",
+                                    "component": "avatar"
+                                  },
+                                  {
+                                    "kind": "box",
+                                    "style": {
+                                      "display": "flex",
+                                      "alignItems": "baseline",
+                                      "gap": "{spacing.2xs}",
+                                      "flexGrow": "1"
+                                    },
+                                    "children": [
+                                      {
+                                        "kind": "text",
+                                        "as": "strong",
+                                        "value": "Rio",
+                                        "style": {
+                                          "color": "{color.semantic.foreground}"
+                                        }
+                                      },
+                                      {
+                                        "kind": "text",
+                                        "as": "span",
+                                        "value": "opened a proposal",
+                                        "style": {
+                                          "color": "{color.semantic.muted}"
+                                        }
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "kind": "text",
+                                    "as": "span",
+                                    "value": "1h",
+                                    "style": {
+                                      "color": "{color.semantic.faint}",
+                                      "fontFamily": "{typography.families.mono}",
+                                      "fontSize": "{typography.scale.xs.fontSize}"
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "onboarding": {
+      "description": "Onboarding - one question per step, Typeform-style.",
+      "kind": "blank",
+      "states": {
+        "step": [
+          "welcome",
+          "profile",
+          "plan"
+        ]
+      },
+      "root": {
+        "kind": "box",
+        "as": "main",
+        "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "minHeight": "100vh",
+          "overflowX": "clip",
+          "backgroundColor": "{color.semantic.canvas}"
+        },
+        "children": [
+          {
+            "kind": "box",
+            "style": {
+              "width": "100%",
+              "height": "6px",
+              "position": "relative",
+              "overflow": "hidden",
+              "backgroundColor": "{color.semantic.overlay}"
+            },
+            "children": [
+              {
+                "kind": "box",
+                "visibleWhen": {
+                  "step": "welcome"
+                },
+                "style": {
+                  "position": "absolute",
+                  "inset": "0 auto 0 0",
+                  "width": "33%",
+                  "height": "6px",
+                  "backgroundColor": "{color.semantic.primary}"
+                },
+                "children": []
+              },
+              {
+                "kind": "box",
+                "visibleWhen": {
+                  "step": "profile"
+                },
+                "style": {
+                  "position": "absolute",
+                  "inset": "0 auto 0 0",
+                  "width": "66%",
+                  "height": "6px",
+                  "backgroundColor": "{color.semantic.primary}"
+                },
+                "children": []
+              },
+              {
+                "kind": "box",
+                "visibleWhen": {
+                  "step": "plan"
+                },
+                "style": {
+                  "position": "absolute",
+                  "inset": "0 auto 0 0",
+                  "width": "100%",
+                  "height": "6px",
+                  "backgroundColor": "{color.semantic.primary}"
+                },
+                "children": []
+              }
+            ]
+          },
+          {
+            "kind": "box",
+            "style": {
+              "display": "flex",
+              "flexGrow": "1",
+              "alignItems": "center",
+              "justifyContent": "center",
+              "padding": "{spacing.2xl}"
+            },
+            "children": [
+              {
+                "kind": "box",
+                "role": "steps",
+                "children": [
+                  {
+                    "kind": "box",
+                    "role": "step-panel",
+                    "visibleWhen": {
+                      "step": "welcome"
+                    },
+                    "children": [
+                      {
+                        "kind": "component",
+                        "component": "card",
+                        "children": [
+                          {
+                            "kind": "box",
+                            "style": {
+                              "display": "flex",
+                              "flexDirection": "column",
+                              "gap": "{spacing.md}",
+                              "width": "420px"
+                            },
+                            "children": [
+                              {
+                                "kind": "text",
+                                "as": "small",
+                                "value": "Step 1 of 3",
+                                "style": {
+                                  "color": "{color.semantic.muted}"
+                                }
+                              },
+                              {
+                                "kind": "text",
+                                "as": "h2",
+                                "value": "Welcome - let's set you up",
+                                "style": {
+                                  "color": "{color.semantic.foreground}",
+                                  "fontFamily": "{typography.families.display}"
+                                }
+                              },
+                              {
+                                "kind": "text",
+                                "as": "p",
+                                "value": "We'll tailor the workspace to your answers.",
+                                "style": {
+                                  "color": "{color.semantic.muted}"
+                                }
+                              },
+                              {
+                                "kind": "box",
+                                "style": {
+                                  "display": "flex",
+                                  "justifyContent": "flex-end",
+                                  "gap": "{spacing.sm}"
+                                },
+                                "children": [
+                                  {
+                                    "kind": "component",
+                                    "component": "button",
+                                    "variants": {
+                                      "intent": "primary"
+                                    },
+                                    "text": "Continue"
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "box",
+                    "role": "step-panel",
+                    "visibleWhen": {
+                      "step": "profile"
+                    },
+                    "children": [
+                      {
+                        "kind": "component",
+                        "component": "card",
+                        "children": [
+                          {
+                            "kind": "box",
+                            "style": {
+                              "display": "flex",
+                              "flexDirection": "column",
+                              "gap": "{spacing.md}",
+                              "width": "420px"
+                            },
+                            "children": [
+                              {
+                                "kind": "text",
+                                "as": "small",
+                                "value": "Step 2 of 3",
+                                "style": {
+                                  "color": "{color.semantic.muted}"
+                                }
+                              },
+                              {
+                                "kind": "text",
+                                "as": "h2",
+                                "value": "Tell us about you",
+                                "style": {
+                                  "color": "{color.semantic.foreground}",
+                                  "fontFamily": "{typography.families.display}"
+                                }
+                              },
+                              {
+                                "kind": "component",
+                                "component": "field",
+                                "children": [
+                                  {
+                                    "kind": "component",
+                                    "component": "field",
+                                    "part": "label",
+                                    "text": "Your name"
+                                  },
+                                  {
+                                    "kind": "component",
+                                    "component": "input",
+                                    "text": "Ada Lovelace"
+                                  }
+                                ]
+                              },
+                              {
+                                "kind": "component",
+                                "component": "field",
+                                "children": [
+                                  {
+                                    "kind": "component",
+                                    "component": "field",
+                                    "part": "label",
+                                    "text": "Work email"
+                                  },
+                                  {
+                                    "kind": "component",
+                                    "component": "input",
+                                    "text": "ada@acme.com"
+                                  }
+                                ]
+                              },
+                              {
+                                "kind": "box",
+                                "style": {
+                                  "display": "flex",
+                                  "justifyContent": "flex-end",
+                                  "gap": "{spacing.sm}"
+                                },
+                                "children": [
+                                  {
+                                    "kind": "component",
+                                    "component": "button",
+                                    "variants": {
+                                      "intent": "primary"
+                                    },
+                                    "text": "Continue"
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "box",
+                    "role": "step-panel",
+                    "visibleWhen": {
+                      "step": "plan"
+                    },
+                    "children": [
+                      {
+                        "kind": "component",
+                        "component": "card",
+                        "children": [
+                          {
+                            "kind": "box",
+                            "style": {
+                              "display": "flex",
+                              "flexDirection": "column",
+                              "gap": "{spacing.md}",
+                              "width": "420px"
+                            },
+                            "children": [
+                              {
+                                "kind": "text",
+                                "as": "small",
+                                "value": "Step 3 of 3",
+                                "style": {
+                                  "color": "{color.semantic.muted}"
+                                }
+                              },
+                              {
+                                "kind": "text",
+                                "as": "h2",
+                                "value": "Pick a plan to finish",
+                                "style": {
+                                  "color": "{color.semantic.foreground}",
+                                  "fontFamily": "{typography.families.display}"
+                                }
+                              },
+                              {
+                                "kind": "component",
+                                "component": "field",
+                                "children": [
+                                  {
+                                    "kind": "component",
+                                    "component": "field",
+                                    "part": "label",
+                                    "text": "Team size"
+                                  },
+                                  {
+                                    "kind": "component",
+                                    "component": "input",
+                                    "text": "1–10 people"
+                                  }
+                                ]
+                              },
+                              {
+                                "kind": "box",
+                                "style": {
+                                  "display": "flex",
+                                  "justifyContent": "flex-end",
+                                  "gap": "{spacing.sm}"
+                                },
+                                "children": [
+                                  {
+                                    "kind": "component",
+                                    "component": "button",
+                                    "variants": {
+                                      "intent": "primary"
+                                    },
+                                    "text": "Continue"
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "landing": {
+      "description": "Marketing landing - nav, split hero with art, logo strip, features, product sections, metrics, testimonial, CTA and footer.",
+      "kind": "landing",
+      "root": {
+        "kind": "box",
+        "style": {
+          "display": "flex",
+          "flexDirection": "column",
+          "backgroundColor": "{color.semantic.canvas}"
+        },
+        "children": [
+          {
+            "kind": "box",
+            "as": "header",
+            "style": {
+              "display": "flex",
+              "alignItems": "center",
+              "justifyContent": "space-between",
+              "gap": "{spacing.md}",
+              "paddingTop": "{spacing.sm}",
+              "paddingBottom": "{spacing.sm}",
+              "paddingLeft": "{spacing.md}",
+              "paddingRight": "{spacing.md}",
+              "borderBottom": "1px solid {color.semantic.border}"
+            },
+            "responsive": {
+              "md": {
+                "paddingLeft": "max({spacing.2xl}, calc((100vw - 1240px) / 2))",
+                "paddingRight": "max({spacing.2xl}, calc((100vw - 1240px) / 2))"
+              }
+            },
+            "children": [
+              {
+                "kind": "box",
+                "style": {
+                  "display": "flex",
+                  "alignItems": "center",
+                  "gap": "{spacing.2xs}"
+                },
+                "children": [
+                  {
+                    "kind": "box",
+                    "style": {
+                      "width": "20px",
+                      "height": "20px",
+                      "borderRadius": "{radius.md}",
+                      "backgroundColor": "{color.semantic.primary}"
+                    },
+                    "children": []
+                  },
+                  {
+                    "kind": "text",
+                    "as": "strong",
+                    "value": "Acme",
+                    "style": {
+                      "color": "{color.semantic.foreground}",
+                      "fontFamily": "{typography.families.display}"
+                    }
+                  }
+                ]
+              },
+              {
+                "kind": "box",
+                "style": {
+                  "display": "none"
+                },
+                "responsive": {
+                  "md": {
+                    "display": "flex",
+                    "alignItems": "center",
+                    "gap": "{spacing.md}"
+                  }
+                },
+                "children": [
+                  {
+                    "kind": "text",
+                    "as": "span",
+                    "value": "Product",
+                    "style": {
+                      "color": "{color.semantic.muted}",
+                      "fontSize": "{typography.scale.sm.fontSize}"
+                    }
+                  },
+                  {
+                    "kind": "text",
+                    "as": "span",
+                    "value": "Pricing",
+                    "style": {
+                      "color": "{color.semantic.muted}",
+                      "fontSize": "{typography.scale.sm.fontSize}"
+                    }
+                  },
+                  {
+                    "kind": "text",
+                    "as": "span",
+                    "value": "Docs",
+                    "style": {
+                      "color": "{color.semantic.muted}",
+                      "fontSize": "{typography.scale.sm.fontSize}"
+                    }
+                  },
+                  {
+                    "kind": "text",
+                    "as": "span",
+                    "value": "Changelog",
+                    "style": {
+                      "color": "{color.semantic.muted}",
+                      "fontSize": "{typography.scale.sm.fontSize}"
+                    }
+                  }
+                ]
+              },
+              {
+                "kind": "box",
+                "style": {
+                  "display": "flex",
+                  "alignItems": "center",
+                  "gap": "{spacing.xs}"
+                },
+                "children": [
+                  {
+                    "kind": "component",
+                    "component": "button",
+                    "text": "Sign in"
+                  },
+                  {
+                    "kind": "component",
+                    "component": "button",
+                    "variants": {
+                      "intent": "primary"
+                    },
+                    "text": "Get started"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "box",
+            "style": {
+              "width": "100%",
+              "maxWidth": "1240px",
+              "marginLeft": "auto",
+              "marginRight": "auto",
+              "display": "flex",
+              "flexDirection": "column"
+            },
+            "children": [
+              {
+                "kind": "box",
+                "as": "main",
+                "style": {
+                  "display": "flex",
+                  "flexDirection": "column"
+                },
+                "children": [
+                  {
+                    "kind": "box",
+                    "as": "section",
+                    "style": {
+                      "display": "grid",
+                      "gridTemplateColumns": "1fr",
+                      "alignItems": "center",
+                      "gap": "{spacing.xl}",
+                      "padding": "{spacing.lg} {spacing.md}"
+                    },
+                    "responsive": {
+                      "md": {
+                        "padding": "{spacing.2xl}"
+                      },
+                      "lg": {
+                        "gridTemplateColumns": "1fr 1fr"
+                      }
+                    },
+                    "children": [
+                      {
+                        "kind": "box",
+                        "style": {
+                          "display": "flex",
+                          "flexDirection": "column",
+                          "alignItems": "flex-start",
+                          "gap": "{spacing.md}"
+                        },
+                        "children": [
+                          {
+                            "kind": "component",
+                            "component": "badge",
+                            "text": "New · v2.0"
+                          },
+                          {
+                            "kind": "text",
+                            "as": "h1",
+                            "value": "Ship a coherent product, faster",
+                            "style": {
+                              "color": "{color.semantic.foreground}",
+                              "fontFamily": "{typography.families.display}",
+                              "fontSize": "{typography.scale.display.fontSize}",
+                              "lineHeight": "{typography.scale.display.lineHeight}"
+                            }
+                          },
+                          {
+                            "kind": "text",
+                            "as": "p",
+                            "value": "A complete design system, themed end to end - every token in its place, every screen already wearing your brand.",
+                            "style": {
+                              "color": "{color.semantic.muted}"
+                            }
+                          },
+                          {
+                            "kind": "box",
+                            "style": {
+                              "display": "flex",
+                              "flexWrap": "wrap",
+                              "gap": "{spacing.sm}"
+                            },
+                            "children": [
+                              {
+                                "kind": "component",
+                                "component": "button",
+                                "variants": {
+                                  "intent": "primary"
+                                },
+                                "text": "Get started"
+                              },
+                              {
+                                "kind": "component",
+                                "component": "button",
+                                "text": "View live demo"
+                              }
+                            ]
+                          },
+                          {
+                            "kind": "text",
+                            "as": "small",
+                            "value": "Free to start · no credit card required",
+                            "style": {
+                              "color": "{color.semantic.faint}"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "kind": "media",
+                        "media": "image",
+                        "alt": "Product screenshot",
+                        "fit": "cover",
+                        "ratio": "16/10",
+                        "style": {
+                          "borderRadius": "{radius.lg}",
+                          "border": "1px solid {color.semantic.border}"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "box",
+                    "as": "section",
+                    "style": {
+                      "display": "flex",
+                      "flexDirection": "column",
+                      "alignItems": "center",
+                      "gap": "{spacing.sm}",
+                      "padding": "{spacing.lg} {spacing.md}"
+                    },
+                    "responsive": {
+                      "md": {
+                        "padding": "{spacing.lg} {spacing.2xl}"
+                      }
+                    },
+                    "children": [
+                      {
+                        "kind": "text",
+                        "as": "small",
+                        "value": "Trusted by product teams everywhere",
+                        "style": {
+                          "color": "{color.semantic.faint}",
+                          "fontFamily": "{typography.families.mono}",
+                          "letterSpacing": "0.14em",
+                          "textTransform": "uppercase"
+                        }
+                      },
+                      {
+                        "kind": "box",
+                        "style": {
+                          "display": "flex",
+                          "flexWrap": "wrap",
+                          "alignItems": "center",
+                          "justifyContent": "center",
+                          "gap": "{spacing.lg}"
+                        },
+                        "children": [
+                          {
+                            "kind": "media",
+                            "media": "image",
+                            "alt": "Customer logo 1",
+                            "fit": "contain",
+                            "style": {
+                              "width": "104px",
+                              "height": "28px",
+                              "borderRadius": "{radius.sm}"
+                            }
+                          },
+                          {
+                            "kind": "media",
+                            "media": "image",
+                            "alt": "Customer logo 2",
+                            "fit": "contain",
+                            "style": {
+                              "width": "104px",
+                              "height": "28px",
+                              "borderRadius": "{radius.sm}"
+                            }
+                          },
+                          {
+                            "kind": "media",
+                            "media": "image",
+                            "alt": "Customer logo 3",
+                            "fit": "contain",
+                            "style": {
+                              "width": "104px",
+                              "height": "28px",
+                              "borderRadius": "{radius.sm}"
+                            }
+                          },
+                          {
+                            "kind": "media",
+                            "media": "image",
+                            "alt": "Customer logo 4",
+                            "fit": "contain",
+                            "style": {
+                              "width": "104px",
+                              "height": "28px",
+                              "borderRadius": "{radius.sm}"
+                            }
+                          },
+                          {
+                            "kind": "media",
+                            "media": "image",
+                            "alt": "Customer logo 5",
+                            "fit": "contain",
+                            "style": {
+                              "width": "104px",
+                              "height": "28px",
+                              "borderRadius": "{radius.sm}"
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "box",
+                    "as": "section",
+                    "style": {
+                      "display": "flex",
+                      "flexDirection": "column",
+                      "alignItems": "center",
+                      "gap": "{spacing.lg}",
+                      "padding": "{spacing.lg} {spacing.md}"
+                    },
+                    "responsive": {
+                      "md": {
+                        "padding": "{spacing.2xl}"
+                      }
+                    },
+                    "children": [
+                      {
+                        "kind": "box",
+                        "style": {
+                          "display": "flex",
+                          "flexDirection": "column",
+                          "alignItems": "center",
+                          "gap": "{spacing.xs}",
+                          "textAlign": "center"
+                        },
+                        "children": [
+                          {
+                            "kind": "text",
+                            "as": "span",
+                            "value": "Why Acme",
+                            "style": {
+                              "color": "{color.semantic.accent}",
+                              "fontFamily": "{typography.families.mono}",
+                              "fontSize": "{typography.scale.xs.fontSize}",
+                              "letterSpacing": "0.14em",
+                              "textTransform": "uppercase"
+                            }
+                          },
+                          {
+                            "kind": "text",
+                            "as": "h2",
+                            "value": "Everything ships on-system",
+                            "style": {
+                              "color": "{color.semantic.foreground}",
+                              "fontFamily": "{typography.families.display}"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "kind": "box",
+                        "style": {
+                          "display": "grid",
+                          "gridTemplateColumns": "1fr",
+                          "gap": "{spacing.md}",
+                          "width": "100%"
+                        },
+                        "responsive": {
+                          "md": {
+                            "gridTemplateColumns": "repeat(3, 1fr)"
+                          }
+                        },
+                        "children": [
+                          {
+                            "kind": "component",
+                            "component": "card",
+                            "children": [
+                              {
+                                "kind": "box",
+                                "style": {
+                                  "display": "flex",
+                                  "flexDirection": "column",
+                                  "gap": "{spacing.sm}"
+                                },
+                                "children": [
+                                  {
+                                    "kind": "icon",
+                                    "name": "trending-up",
+                                    "size": "lg"
+                                  },
+                                  {
+                                    "kind": "text",
+                                    "as": "h3",
+                                    "value": "Built to scale",
+                                    "style": {
+                                      "color": "{color.semantic.foreground}"
+                                    }
+                                  },
+                                  {
+                                    "kind": "text",
+                                    "as": "p",
+                                    "value": "Tokens compose into any surface you need.",
+                                    "style": {
+                                      "color": "{color.semantic.muted}"
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "kind": "component",
+                            "component": "card",
+                            "children": [
+                              {
+                                "kind": "box",
+                                "style": {
+                                  "display": "flex",
+                                  "flexDirection": "column",
+                                  "gap": "{spacing.sm}"
+                                },
+                                "children": [
+                                  {
+                                    "kind": "icon",
+                                    "name": "bar-chart",
+                                    "size": "lg"
+                                  },
+                                  {
+                                    "kind": "text",
+                                    "as": "h3",
+                                    "value": "Measured by design",
+                                    "style": {
+                                      "color": "{color.semantic.foreground}"
+                                    }
+                                  },
+                                  {
+                                    "kind": "text",
+                                    "as": "p",
+                                    "value": "Charts and dashboards inherit the theme for free.",
+                                    "style": {
+                                      "color": "{color.semantic.muted}"
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "kind": "component",
+                            "component": "card",
+                            "children": [
+                              {
+                                "kind": "box",
+                                "style": {
+                                  "display": "flex",
+                                  "flexDirection": "column",
+                                  "gap": "{spacing.sm}"
+                                },
+                                "children": [
+                                  {
+                                    "kind": "icon",
+                                    "name": "layout-dashboard",
+                                    "size": "lg"
+                                  },
+                                  {
+                                    "kind": "text",
+                                    "as": "h3",
+                                    "value": "Whole pages, themed",
+                                    "style": {
+                                      "color": "{color.semantic.foreground}"
+                                    }
+                                  },
+                                  {
+                                    "kind": "text",
+                                    "as": "p",
+                                    "value": "App shells and landings assume your shape instantly.",
+                                    "style": {
+                                      "color": "{color.semantic.muted}"
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "box",
+                    "as": "section",
+                    "style": {
+                      "display": "grid",
+                      "gridTemplateColumns": "1fr",
+                      "alignItems": "center",
+                      "gap": "{spacing.xl}",
+                      "padding": "{spacing.lg} {spacing.md}"
+                    },
+                    "responsive": {
+                      "md": {
+                        "padding": "{spacing.2xl}"
+                      },
+                      "lg": {
+                        "gridTemplateColumns": "1fr 1fr"
+                      }
+                    },
+                    "children": [
+                      {
+                        "kind": "box",
+                        "style": {
+                          "display": "flex",
+                          "flexDirection": "column",
+                          "alignItems": "flex-start",
+                          "gap": "{spacing.sm}"
+                        },
+                        "children": [
+                          {
+                            "kind": "text",
+                            "as": "span",
+                            "value": "Workflow",
+                            "style": {
+                              "color": "{color.semantic.accent}",
+                              "fontFamily": "{typography.families.mono}",
+                              "fontSize": "{typography.scale.xs.fontSize}",
+                              "letterSpacing": "0.14em",
+                              "textTransform": "uppercase"
+                            }
+                          },
+                          {
+                            "kind": "text",
+                            "as": "h2",
+                            "value": "From token to shipped page",
+                            "style": {
+                              "color": "{color.semantic.foreground}",
+                              "fontFamily": "{typography.families.display}"
+                            }
+                          },
+                          {
+                            "kind": "text",
+                            "as": "p",
+                            "value": "Design once at the foundation and every component, chart and template re-dresses itself - no per-screen rework.",
+                            "style": {
+                              "color": "{color.semantic.muted}"
+                            }
+                          },
+                          {
+                            "kind": "box",
+                            "style": {
+                              "display": "flex",
+                              "flexDirection": "column",
+                              "gap": "{spacing.xs}"
+                            },
+                            "children": [
+                              {
+                                "kind": "box",
+                                "style": {
+                                  "display": "flex",
+                                  "alignItems": "center",
+                                  "gap": "{spacing.2xs}",
+                                  "color": "{color.semantic.success}"
+                                },
+                                "children": [
+                                  {
+                                    "kind": "icon",
+                                    "name": "check",
+                                    "size": "sm"
+                                  },
+                                  {
+                                    "kind": "text",
+                                    "as": "span",
+                                    "value": "Foundations cascade to every surface",
+                                    "style": {
+                                      "color": "{color.semantic.foreground}"
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "kind": "box",
+                                "style": {
+                                  "display": "flex",
+                                  "alignItems": "center",
+                                  "gap": "{spacing.2xs}",
+                                  "color": "{color.semantic.success}"
+                                },
+                                "children": [
+                                  {
+                                    "kind": "icon",
+                                    "name": "check",
+                                    "size": "sm"
+                                  },
+                                  {
+                                    "kind": "text",
+                                    "as": "span",
+                                    "value": "Components stay on-system by construction",
+                                    "style": {
+                                      "color": "{color.semantic.foreground}"
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "kind": "box",
+                                "style": {
+                                  "display": "flex",
+                                  "alignItems": "center",
+                                  "gap": "{spacing.2xs}",
+                                  "color": "{color.semantic.success}"
+                                },
+                                "children": [
+                                  {
+                                    "kind": "icon",
+                                    "name": "check",
+                                    "size": "sm"
+                                  },
+                                  {
+                                    "kind": "text",
+                                    "as": "span",
+                                    "value": "Templates arrive already assembled",
+                                    "style": {
+                                      "color": "{color.semantic.foreground}"
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "kind": "component",
+                            "component": "button",
+                            "text": "Learn more"
+                          }
+                        ]
+                      },
+                      {
+                        "kind": "media",
+                        "media": "image",
+                        "alt": "From token to shipped page illustration",
+                        "fit": "cover",
+                        "ratio": "4/3",
+                        "style": {
+                          "borderRadius": "{radius.lg}",
+                          "border": "1px solid {color.semantic.border}"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "box",
+                    "as": "section",
+                    "style": {
+                      "display": "grid",
+                      "gridTemplateColumns": "1fr",
+                      "alignItems": "center",
+                      "gap": "{spacing.xl}",
+                      "padding": "{spacing.lg} {spacing.md}"
+                    },
+                    "responsive": {
+                      "md": {
+                        "padding": "{spacing.2xl}"
+                      },
+                      "lg": {
+                        "gridTemplateColumns": "1fr 1fr"
+                      }
+                    },
+                    "children": [
+                      {
+                        "kind": "media",
+                        "media": "image",
+                        "alt": "Excellent by default illustration",
+                        "fit": "cover",
+                        "ratio": "4/3",
+                        "style": {
+                          "borderRadius": "{radius.lg}",
+                          "border": "1px solid {color.semantic.border}"
+                        }
+                      },
+                      {
+                        "kind": "box",
+                        "style": {
+                          "display": "flex",
+                          "flexDirection": "column",
+                          "alignItems": "flex-start",
+                          "gap": "{spacing.sm}"
+                        },
+                        "children": [
+                          {
+                            "kind": "text",
+                            "as": "span",
+                            "value": "Quality",
+                            "style": {
+                              "color": "{color.semantic.accent}",
+                              "fontFamily": "{typography.families.mono}",
+                              "fontSize": "{typography.scale.xs.fontSize}",
+                              "letterSpacing": "0.14em",
+                              "textTransform": "uppercase"
+                            }
+                          },
+                          {
+                            "kind": "text",
+                            "as": "h2",
+                            "value": "Excellent by default",
+                            "style": {
+                              "color": "{color.semantic.foreground}",
+                              "fontFamily": "{typography.families.display}"
+                            }
+                          },
+                          {
+                            "kind": "text",
+                            "as": "p",
+                            "value": "Every piece ships measured: contrast, hierarchy and consistency are scored before anything reaches production.",
+                            "style": {
+                              "color": "{color.semantic.muted}"
+                            }
+                          },
+                          {
+                            "kind": "box",
+                            "style": {
+                              "display": "flex",
+                              "flexDirection": "column",
+                              "gap": "{spacing.xs}"
+                            },
+                            "children": [
+                              {
+                                "kind": "box",
+                                "style": {
+                                  "display": "flex",
+                                  "alignItems": "center",
+                                  "gap": "{spacing.2xs}",
+                                  "color": "{color.semantic.success}"
+                                },
+                                "children": [
+                                  {
+                                    "kind": "icon",
+                                    "name": "check",
+                                    "size": "sm"
+                                  },
+                                  {
+                                    "kind": "text",
+                                    "as": "span",
+                                    "value": "Accessibility checked at the source",
+                                    "style": {
+                                      "color": "{color.semantic.foreground}"
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "kind": "box",
+                                "style": {
+                                  "display": "flex",
+                                  "alignItems": "center",
+                                  "gap": "{spacing.2xs}",
+                                  "color": "{color.semantic.success}"
+                                },
+                                "children": [
+                                  {
+                                    "kind": "icon",
+                                    "name": "check",
+                                    "size": "sm"
+                                  },
+                                  {
+                                    "kind": "text",
+                                    "as": "span",
+                                    "value": "Design reviews built into the pipeline",
+                                    "style": {
+                                      "color": "{color.semantic.foreground}"
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "kind": "box",
+                                "style": {
+                                  "display": "flex",
+                                  "alignItems": "center",
+                                  "gap": "{spacing.2xs}",
+                                  "color": "{color.semantic.success}"
+                                },
+                                "children": [
+                                  {
+                                    "kind": "icon",
+                                    "name": "check",
+                                    "size": "sm"
+                                  },
+                                  {
+                                    "kind": "text",
+                                    "as": "span",
+                                    "value": "One source of truth for every team",
+                                    "style": {
+                                      "color": "{color.semantic.foreground}"
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "kind": "component",
+                            "component": "button",
+                            "text": "Learn more"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "box",
+                    "as": "section",
+                    "style": {
+                      "display": "grid",
+                      "gridTemplateColumns": "1fr",
+                      "gap": "{spacing.lg}",
+                      "padding": "{spacing.lg} {spacing.md}",
+                      "backgroundColor": "{color.semantic.surface}"
+                    },
+                    "responsive": {
+                      "md": {
+                        "gridTemplateColumns": "repeat(3, 1fr)",
+                        "padding": "{spacing.2xl}"
+                      }
+                    },
+                    "children": [
+                      {
+                        "kind": "box",
+                        "style": {
+                          "display": "flex",
+                          "justifyContent": "center",
+                          "textAlign": "center"
+                        },
+                        "children": [
+                          {
+                            "kind": "component",
+                            "component": "stat",
+                            "children": [
+                              {
+                                "kind": "component",
+                                "component": "stat",
+                                "part": "value",
+                                "text": "12k+"
+                              },
+                              {
+                                "kind": "component",
+                                "component": "stat",
+                                "part": "label",
+                                "text": "teams building on-system"
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "kind": "box",
+                        "style": {
+                          "display": "flex",
+                          "justifyContent": "center",
+                          "textAlign": "center"
+                        },
+                        "children": [
+                          {
+                            "kind": "component",
+                            "component": "stat",
+                            "children": [
+                              {
+                                "kind": "component",
+                                "component": "stat",
+                                "part": "value",
+                                "text": "99.9%"
+                              },
+                              {
+                                "kind": "component",
+                                "component": "stat",
+                                "part": "label",
+                                "text": "uptime across releases"
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "kind": "box",
+                        "style": {
+                          "display": "flex",
+                          "justifyContent": "center",
+                          "textAlign": "center"
+                        },
+                        "children": [
+                          {
+                            "kind": "component",
+                            "component": "stat",
+                            "children": [
+                              {
+                                "kind": "component",
+                                "component": "stat",
+                                "part": "value",
+                                "text": "4.9/5"
+                              },
+                              {
+                                "kind": "component",
+                                "component": "stat",
+                                "part": "label",
+                                "text": "average team rating"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "box",
+                    "as": "section",
+                    "style": {
+                      "display": "flex",
+                      "justifyContent": "center",
+                      "padding": "{spacing.lg} {spacing.md}"
+                    },
+                    "responsive": {
+                      "md": {
+                        "padding": "{spacing.2xl}"
+                      }
+                    },
+                    "children": [
+                      {
+                        "kind": "component",
+                        "component": "card",
+                        "children": [
+                          {
+                            "kind": "box",
+                            "style": {
+                              "display": "flex",
+                              "flexDirection": "column",
+                              "gap": "{spacing.md}",
+                              "maxWidth": "640px"
+                            },
+                            "children": [
+                              {
+                                "kind": "box",
+                                "style": {
+                                  "display": "flex",
+                                  "gap": "{spacing.3xs}",
+                                  "color": "{color.semantic.accent}"
+                                },
+                                "children": [
+                                  {
+                                    "kind": "icon",
+                                    "name": "star",
+                                    "size": "sm"
+                                  },
+                                  {
+                                    "kind": "icon",
+                                    "name": "star",
+                                    "size": "sm"
+                                  },
+                                  {
+                                    "kind": "icon",
+                                    "name": "star",
+                                    "size": "sm"
+                                  },
+                                  {
+                                    "kind": "icon",
+                                    "name": "star",
+                                    "size": "sm"
+                                  },
+                                  {
+                                    "kind": "icon",
+                                    "name": "star",
+                                    "size": "sm"
+                                  }
+                                ]
+                              },
+                              {
+                                "kind": "text",
+                                "as": "p",
+                                "value": "“We rebuilt our whole app on this system in a week - every screen came out consistent by default.”",
+                                "style": {
+                                  "color": "{color.semantic.foreground}",
+                                  "fontSize": "{typography.scale.lg.fontSize}",
+                                  "lineHeight": "{typography.scale.lg.lineHeight}"
+                                }
+                              },
+                              {
+                                "kind": "box",
+                                "style": {
+                                  "display": "flex",
+                                  "alignItems": "center",
+                                  "gap": "{spacing.sm}"
+                                },
+                                "children": [
+                                  {
+                                    "kind": "component",
+                                    "component": "avatar"
+                                  },
+                                  {
+                                    "kind": "box",
+                                    "style": {
+                                      "display": "flex",
+                                      "flexDirection": "column"
+                                    },
+                                    "children": [
+                                      {
+                                        "kind": "text",
+                                        "as": "strong",
+                                        "value": "Maya Chen",
+                                        "style": {
+                                          "color": "{color.semantic.foreground}"
+                                        }
+                                      },
+                                      {
+                                        "kind": "text",
+                                        "as": "small",
+                                        "value": "Head of Design, Numera",
+                                        "style": {
+                                          "color": "{color.semantic.muted}"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "box",
+                    "as": "section",
+                    "style": {
+                      "display": "flex",
+                      "flexDirection": "column",
+                      "alignItems": "center",
+                      "gap": "{spacing.sm}",
+                      "padding": "{spacing.xl} {spacing.md}",
+                      "marginTop": "{spacing.2xl}",
+                      "marginBottom": "{spacing.2xl}",
+                      "borderRadius": "{radius.lg}",
+                      "backgroundColor": "{color.semantic.surface}",
+                      "textAlign": "center"
+                    },
+                    "responsive": {
+                      "md": {
+                        "padding": "{spacing.2xl}"
+                      }
+                    },
+                    "children": [
+                      {
+                        "kind": "text",
+                        "as": "h2",
+                        "value": "Start building today",
+                        "style": {
+                          "color": "{color.semantic.foreground}",
+                          "fontFamily": "{typography.families.display}"
+                        }
+                      },
+                      {
+                        "kind": "text",
+                        "as": "p",
+                        "value": "Spin up your system and ship the first page before lunch.",
+                        "style": {
+                          "color": "{color.semantic.muted}"
+                        }
+                      },
+                      {
+                        "kind": "box",
+                        "style": {
+                          "display": "flex",
+                          "gap": "{spacing.sm}"
+                        },
+                        "children": [
+                          {
+                            "kind": "component",
+                            "component": "button",
+                            "variants": {
+                              "intent": "primary"
+                            },
+                            "text": "Get started"
+                          },
+                          {
+                            "kind": "component",
+                            "component": "button",
+                            "text": "Talk to us"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "box",
+            "as": "footer",
+            "style": {
+              "display": "flex",
+              "flexDirection": "column",
+              "gap": "{spacing.lg}",
+              "paddingTop": "{spacing.2xl}",
+              "paddingBottom": "{spacing.2xl}",
+              "paddingLeft": "{spacing.md}",
+              "paddingRight": "{spacing.md}",
+              "borderTop": "1px solid {color.semantic.border}"
+            },
+            "responsive": {
+              "md": {
+                "paddingLeft": "max({spacing.2xl}, calc((100vw - 1240px) / 2))",
+                "paddingRight": "max({spacing.2xl}, calc((100vw - 1240px) / 2))"
+              }
+            },
+            "children": [
+              {
+                "kind": "box",
+                "style": {
+                  "display": "grid",
+                  "gridTemplateColumns": "1fr",
+                  "gap": "{spacing.lg}"
+                },
+                "responsive": {
+                  "md": {
+                    "gridTemplateColumns": "2fr 1fr 1fr 1fr"
+                  }
+                },
+                "children": [
+                  {
+                    "kind": "box",
+                    "style": {
+                      "display": "flex",
+                      "flexDirection": "column",
+                      "alignItems": "flex-start",
+                      "gap": "{spacing.xs}"
+                    },
+                    "children": [
+                      {
+                        "kind": "box",
+                        "style": {
+                          "display": "flex",
+                          "alignItems": "center",
+                          "gap": "{spacing.2xs}"
+                        },
+                        "children": [
+                          {
+                            "kind": "box",
+                            "style": {
+                              "width": "20px",
+                              "height": "20px",
+                              "borderRadius": "{radius.md}",
+                              "backgroundColor": "{color.semantic.primary}"
+                            },
+                            "children": []
+                          },
+                          {
+                            "kind": "text",
+                            "as": "strong",
+                            "value": "Acme",
+                            "style": {
+                              "color": "{color.semantic.foreground}",
+                              "fontFamily": "{typography.families.display}"
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "kind": "text",
+                        "as": "small",
+                        "value": "Design once, ship everywhere.",
+                        "style": {
+                          "color": "{color.semantic.faint}"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "box",
+                    "style": {
+                      "display": "flex",
+                      "flexDirection": "column",
+                      "gap": "{spacing.xs}"
+                    },
+                    "children": [
+                      {
+                        "kind": "text",
+                        "as": "strong",
+                        "value": "Product",
+                        "style": {
+                          "color": "{color.semantic.foreground}"
+                        }
+                      },
+                      {
+                        "kind": "text",
+                        "as": "span",
+                        "value": "Features",
+                        "style": {
+                          "color": "{color.semantic.muted}"
+                        }
+                      },
+                      {
+                        "kind": "text",
+                        "as": "span",
+                        "value": "Pricing",
+                        "style": {
+                          "color": "{color.semantic.muted}"
+                        }
+                      },
+                      {
+                        "kind": "text",
+                        "as": "span",
+                        "value": "Changelog",
+                        "style": {
+                          "color": "{color.semantic.muted}"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "box",
+                    "style": {
+                      "display": "flex",
+                      "flexDirection": "column",
+                      "gap": "{spacing.xs}"
+                    },
+                    "children": [
+                      {
+                        "kind": "text",
+                        "as": "strong",
+                        "value": "Company",
+                        "style": {
+                          "color": "{color.semantic.foreground}"
+                        }
+                      },
+                      {
+                        "kind": "text",
+                        "as": "span",
+                        "value": "About",
+                        "style": {
+                          "color": "{color.semantic.muted}"
+                        }
+                      },
+                      {
+                        "kind": "text",
+                        "as": "span",
+                        "value": "Blog",
+                        "style": {
+                          "color": "{color.semantic.muted}"
+                        }
+                      },
+                      {
+                        "kind": "text",
+                        "as": "span",
+                        "value": "Careers",
+                        "style": {
+                          "color": "{color.semantic.muted}"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "kind": "box",
+                    "style": {
+                      "display": "flex",
+                      "flexDirection": "column",
+                      "gap": "{spacing.xs}"
+                    },
+                    "children": [
+                      {
+                        "kind": "text",
+                        "as": "strong",
+                        "value": "Resources",
+                        "style": {
+                          "color": "{color.semantic.foreground}"
+                        }
+                      },
+                      {
+                        "kind": "text",
+                        "as": "span",
+                        "value": "Docs",
+                        "style": {
+                          "color": "{color.semantic.muted}"
+                        }
+                      },
+                      {
+                        "kind": "text",
+                        "as": "span",
+                        "value": "Community",
+                        "style": {
+                          "color": "{color.semantic.muted}"
+                        }
+                      },
+                      {
+                        "kind": "text",
+                        "as": "span",
+                        "value": "Support",
+                        "style": {
+                          "color": "{color.semantic.muted}"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "kind": "box",
+                "style": {
+                  "display": "flex",
+                  "alignItems": "center",
+                  "justifyContent": "space-between",
+                  "gap": "{spacing.md}",
+                  "borderTop": "1px solid {color.semantic.border}",
+                  "paddingTop": "{spacing.md}"
+                },
+                "children": [
+                  {
+                    "kind": "text",
+                    "as": "small",
+                    "value": "© 2026 Acme Inc.",
+                    "style": {
+                      "color": "{color.semantic.faint}"
+                    }
+                  },
+                  {
+                    "kind": "box",
+                    "style": {
+                      "display": "flex",
+                      "alignItems": "center",
+                      "gap": "{spacing.sm}",
+                      "color": "{color.semantic.faint}"
+                    },
+                    "children": [
+                      {
+                        "kind": "icon",
+                        "name": "globe",
+                        "size": "sm"
+                      },
+                      {
+                        "kind": "icon",
+                        "name": "mail",
+                        "size": "sm"
+                      },
+                      {
+                        "kind": "icon",
+                        "name": "zap",
+                        "size": "sm"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "kicker": {
+      "description": "Mono uppercase eyebrow with wide tracking - the HUD microtype that labels a section (\"01 · ECOSYSTEM\"). Use above headings; data-tone=\"accent\" for the highlighted variant.",
+      "base": {
+        "color": "{color.semantic.muted}",
+        "display": "inline-block",
+        "fontFamily": "{typography.families.mono}",
+        "fontSize": "{typography.scale.xs.fontSize}",
+        "lineHeight": "{typography.scale.xs.lineHeight}",
+        "letterSpacing": "0.16em",
+        "textTransform": "uppercase"
+      },
+      "variants": {
+        "tone": {
+          "accent": {
+            "color": "{color.semantic.accent}"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text"
+      }
+    },
+    "readout": {
+      "description": "HUD data readout - a mono tabular value over a micro uppercase label (\"42s · AVG RENDER\"). The corner instrument of cinematic scenes; pair with the count-up hook for live-feeling numbers.",
+      "base": {
+        "display": "inline-flex",
+        "flexDirection": "column",
+        "gap": "{spacing.3xs}"
+      },
+      "variants": {},
+      "parts": {
+        "value": {
+          "base": {
+            "color": "{color.semantic.foreground}",
+            "fontFamily": "{typography.families.mono}",
+            "fontSize": "{typography.scale.base.fontSize}",
+            "lineHeight": "1.1",
+            "fontVariantNumeric": "tabular-nums",
+            "letterSpacing": "-0.01em"
+          }
+        },
+        "label": {
+          "base": {
+            "color": "{color.semantic.muted}",
+            "fontFamily": "{typography.families.mono}",
+            "fontSize": "{typography.scale.xs.fontSize}",
+            "lineHeight": "{typography.scale.xs.lineHeight}",
+            "letterSpacing": "0.14em",
+            "textTransform": "uppercase"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text"
+      }
+    },
+    "card": {
+      "description": "Surface container that groups related content. Use bare for a simple padded panel; or set data-padding=\"none\" and compose ds-card-header (title + description + an optional aside like a badge), ds-card-body and ds-card-footer (right-aligned actions on a subtle bar) for a structured card with full-bleed dividers. Static by default - a DS can add a hover state for interactive cards.",
+      "base": {
+        "display": "flex",
+        "flexDirection": "column",
+        "gap": "{spacing.sm}",
+        "padding": "{spacing.md}",
+        "borderRadius": "{radius.lg}",
+        "border": "1px solid {color.semantic.border}",
+        "backgroundColor": "{color.semantic.surface}",
+        "overflow": "hidden",
+        "transition": "border-color {motion.durations.fast} {motion.easings.standard}, background-color {motion.durations.fast} {motion.easings.standard}, transform {motion.durations.fast} {motion.easings.standard}"
+      },
+      "variants": {
+        "padding": {
+          "none": {
+            "padding": "0",
+            "gap": "0"
+          }
+        }
+      },
+      "parts": {
+        "header": {
+          "base": {
+            "display": "flex",
+            "alignItems": "flex-start",
+            "justifyContent": "space-between",
+            "gap": "{spacing.md}",
+            "padding": "{spacing.lg}",
+            "borderBottom": "1px solid {color.semantic.border}"
+          }
+        },
+        "title": {
+          "base": {
+            "fontFamily": "{typography.families.display}",
+            "fontSize": "{typography.scale.lg.fontSize}",
+            "lineHeight": "{typography.scale.lg.lineHeight}",
+            "fontWeight": "{typography.weights.medium}",
+            "color": "{color.semantic.foreground}"
+          }
+        },
+        "description": {
+          "base": {
+            "fontSize": "{typography.scale.sm.fontSize}",
+            "lineHeight": "{typography.scale.sm.lineHeight}",
+            "color": "{color.semantic.muted}"
+          }
+        },
+        "body": {
+          "base": {
+            "display": "flex",
+            "flexDirection": "column",
+            "gap": "{spacing.md}",
+            "padding": "{spacing.lg}",
+            "flex": "1"
+          }
+        },
+        "footer": {
+          "base": {
+            "display": "flex",
+            "flexWrap": "wrap",
+            "alignItems": "center",
+            "justifyContent": "flex-end",
+            "gap": "{spacing.sm}",
+            "padding": "{spacing.lg}",
+            "borderTop": "1px solid {color.semantic.border}",
+            "backgroundColor": "{color.semantic.canvas}"
+          }
+        }
+      },
+      "preview": {
+        "kind": "surface"
+      }
+    },
+    "heading": {
+      "description": "Display heading on the system's type scale - the display family at a semibold weight. Pick a `size` step (defaults to 2xl) so headings stay on-scale without hand-set styles.",
+      "base": {
+        "fontFamily": "{typography.families.display}",
+        "fontWeight": "{typography.weights.semibold}",
+        "color": "{color.semantic.foreground}",
+        "fontSize": "{typography.scale.2xl.fontSize}",
+        "lineHeight": "{typography.scale.2xl.lineHeight}"
+      },
+      "variants": {
+        "size": {
+          "lg": {
+            "fontSize": "{typography.scale.lg.fontSize}",
+            "lineHeight": "{typography.scale.lg.lineHeight}"
+          },
+          "xl": {
+            "fontSize": "{typography.scale.xl.fontSize}",
+            "lineHeight": "{typography.scale.xl.lineHeight}"
+          },
+          "2xl": {
+            "fontSize": "{typography.scale.2xl.fontSize}",
+            "lineHeight": "{typography.scale.2xl.lineHeight}"
+          },
+          "display": {
+            "fontSize": "{typography.scale.display.fontSize}",
+            "lineHeight": "{typography.scale.display.lineHeight}"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text"
+      }
+    },
+    "text": {
+      "description": "Body copy on the system's type scale. Pick a `size` step and a `tone`; defaults to base body text on the foreground color - so text stays on-system without hand-set styles.",
+      "base": {
+        "fontFamily": "{typography.families.body}",
+        "fontWeight": "{typography.weights.regular}",
+        "color": "{color.semantic.foreground}",
+        "fontSize": "{typography.scale.base.fontSize}",
+        "lineHeight": "{typography.scale.base.lineHeight}"
+      },
+      "variants": {
+        "size": {
+          "xs": {
+            "fontSize": "{typography.scale.xs.fontSize}",
+            "lineHeight": "{typography.scale.xs.lineHeight}"
+          },
+          "sm": {
+            "fontSize": "{typography.scale.sm.fontSize}",
+            "lineHeight": "{typography.scale.sm.lineHeight}"
+          },
+          "base": {
+            "fontSize": "{typography.scale.base.fontSize}",
+            "lineHeight": "{typography.scale.base.lineHeight}"
+          },
+          "lg": {
+            "fontSize": "{typography.scale.lg.fontSize}",
+            "lineHeight": "{typography.scale.lg.lineHeight}"
+          }
+        },
+        "tone": {
+          "default": {
+            "color": "{color.semantic.foreground}"
+          },
+          "muted": {
+            "color": "{color.semantic.muted}"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text"
+      }
+    },
+    "stack": {
+      "description": "Vertical layout primitive - a flex column with a token `gap` (defaults to md). Stack sections/cards without hand-set flex styles.",
+      "base": {
+        "display": "flex",
+        "flexDirection": "column",
+        "gap": "{spacing.md}"
+      },
+      "variants": {
+        "gap": {
+          "2xs": {
+            "gap": "{spacing.2xs}"
+          },
+          "xs": {
+            "gap": "{spacing.xs}"
+          },
+          "sm": {
+            "gap": "{spacing.sm}"
+          },
+          "md": {
+            "gap": "{spacing.md}"
+          },
+          "lg": {
+            "gap": "{spacing.lg}"
+          },
+          "xl": {
+            "gap": "{spacing.xl}"
+          }
+        },
+        "align": {
+          "start": {
+            "alignItems": "flex-start"
+          },
+          "center": {
+            "alignItems": "center"
+          },
+          "end": {
+            "alignItems": "flex-end"
+          },
+          "stretch": {
+            "alignItems": "stretch"
+          }
+        }
+      },
+      "preview": {
+        "kind": "surface"
+      }
+    },
+    "row": {
+      "description": "Horizontal layout primitive - a centered flex row with a token `gap` (defaults to sm). Compose toolbars/inline groups without hand-set flex styles.",
+      "base": {
+        "display": "flex",
+        "flexDirection": "row",
+        "alignItems": "center",
+        "gap": "{spacing.sm}"
+      },
+      "variants": {
+        "gap": {
+          "2xs": {
+            "gap": "{spacing.2xs}"
+          },
+          "xs": {
+            "gap": "{spacing.xs}"
+          },
+          "sm": {
+            "gap": "{spacing.sm}"
+          },
+          "md": {
+            "gap": "{spacing.md}"
+          },
+          "lg": {
+            "gap": "{spacing.lg}"
+          },
+          "xl": {
+            "gap": "{spacing.xl}"
+          }
+        },
+        "justify": {
+          "start": {
+            "justifyContent": "flex-start"
+          },
+          "center": {
+            "justifyContent": "center"
+          },
+          "between": {
+            "justifyContent": "space-between"
+          },
+          "end": {
+            "justifyContent": "flex-end"
+          }
+        },
+        "align": {
+          "start": {
+            "alignItems": "flex-start"
+          },
+          "center": {
+            "alignItems": "center"
+          },
+          "end": {
+            "alignItems": "flex-end"
+          },
+          "stretch": {
+            "alignItems": "stretch"
+          }
+        }
+      },
+      "preview": {
+        "kind": "surface"
+      }
+    },
+    "alert": {
+      "description": "Inline message. Tone maps onto the system's own semantic accents.",
+      "base": {
+        "display": "flex",
+        "alignItems": "flex-start",
+        "gap": "{spacing.2xs}",
+        "padding": "{spacing.sm}",
+        "borderRadius": "{radius.md}",
+        "border": "1px solid {color.semantic.border}",
+        "backgroundColor": "{color.semantic.surface}"
+      },
+      "variants": {
+        "tone": {
+          "neutral": {
+            "color": "{color.semantic.foreground}"
+          },
+          "accent": {
+            "color": "{color.semantic.accent}",
+            "borderColor": "{color.semantic.accent}"
+          },
+          "primary": {
+            "color": "{color.semantic.primary}",
+            "borderColor": "{color.semantic.primary}"
+          },
+          "success": {
+            "color": "{color.semantic.success}",
+            "borderColor": "{color.semantic.success}"
+          },
+          "warning": {
+            "color": "{color.semantic.warning}",
+            "borderColor": "{color.semantic.warning}"
+          },
+          "danger": {
+            "color": "{color.semantic.danger}",
+            "borderColor": "{color.semantic.danger}"
+          },
+          "info": {
+            "color": "{color.semantic.info}",
+            "borderColor": "{color.semantic.info}"
+          }
+        }
+      },
+      "preview": {
+        "kind": "surface"
+      }
+    },
+    "select": {
+      "description": "Select trigger. Two ways to use it: drop ds-select straight on a native <select> (its default chrome is stripped via appearance:none - wrap it and overlay your own chevron), or use it on a custom trigger (button/div) and nest a ds-select-chevron indicator. Reveals a focus ring on interaction.",
+      "base": {
+        "display": "inline-flex",
+        "alignItems": "center",
+        "justifyContent": "space-between",
+        "gap": "{spacing.2xs}",
+        "padding": "{spacing.2xs} {spacing.xs}",
+        "borderRadius": "{radius.md}",
+        "border": "1px solid {color.semantic.border}",
+        "backgroundColor": "{color.semantic.surface}",
+        "color": "{color.semantic.foreground}",
+        "fontFamily": "{typography.families.body}",
+        "fontSize": "{typography.scale.sm.fontSize}",
+        "lineHeight": "{typography.scale.sm.lineHeight}",
+        "appearance": "none",
+        "cursor": "pointer",
+        "transition": "border-color {motion.durations.fast} {motion.easings.standard}"
+      },
+      "variants": {},
+      "states": {
+        "focus": {
+          "borderColor": "{color.semantic.primary}"
+        },
+        "disabled": {
+          "opacity": "0.5",
+          "cursor": "not-allowed"
+        }
+      },
+      "parts": {
+        "chevron": {
+          "base": {
+            "flexShrink": "0",
+            "color": "{color.semantic.muted}"
+          }
+        }
+      },
+      "preview": {
+        "kind": "field"
+      }
+    },
+    "switch": {
+      "description": "Binary toggle - the track wears the system, on flips primary. Set data-state=\"on\" on the track and the thumb.",
+      "base": {
+        "display": "inline-flex",
+        "alignItems": "center",
+        "width": "44px",
+        "height": "24px",
+        "padding": "{spacing.3xs}",
+        "borderRadius": "{radius.full}",
+        "backgroundColor": "{color.semantic.overlay}",
+        "border": "none",
+        "cursor": "pointer",
+        "transition": "background-color {motion.durations.base} {motion.easings.standard}"
+      },
+      "variants": {
+        "state": {
+          "on": {
+            "backgroundColor": "{color.semantic.primary}"
+          }
+        }
+      },
+      "states": {
+        "focusVisible": {
+          "outline": "2px solid {color.semantic.primary}",
+          "outlineOffset": "2px"
+        },
+        "disabled": {
+          "opacity": "0.5",
+          "cursor": "not-allowed"
+        }
+      },
+      "parts": {
+        "thumb": {
+          "base": {
+            "display": "block",
+            "width": "16px",
+            "height": "16px",
+            "borderRadius": "{radius.full}",
+            "backgroundColor": "#ffffff",
+            "boxShadow": "0 1px 2px #00000040, 0 0 1px #00000033",
+            "transition": "transform {motion.durations.fast} {motion.easings.standard}"
+          },
+          "variants": {
+            "state": {
+              "on": {
+                "transform": "translateX(20px)"
+              }
+            }
+          }
+        }
+      },
+      "preview": {
+        "kind": "control"
+      }
+    },
+    "checkbox": {
+      "description": "Native checkbox/radio tinted to the system via accent-color. Put ds-checkbox on an <input type=\"checkbox\"> (or radio).",
+      "base": {
+        "width": "1rem",
+        "height": "1rem",
+        "accentColor": "{color.semantic.primary}",
+        "cursor": "pointer"
+      },
+      "variants": {},
+      "states": {
+        "focusVisible": {
+          "outline": "2px solid {color.semantic.primary}",
+          "outlineOffset": "2px"
+        },
+        "disabled": {
+          "opacity": "0.5",
+          "cursor": "not-allowed"
+        }
+      },
+      "preview": {
+        "kind": "control"
+      }
+    },
+    "slider": {
+      "description": "Native range slider tinted to the system via accent-color. Put ds-slider on an <input type=\"range\">.",
+      "base": {
+        "width": "100%",
+        "accentColor": "{color.semantic.primary}",
+        "cursor": "pointer"
+      },
+      "variants": {},
+      "states": {
+        "focusVisible": {
+          "outline": "2px solid {color.semantic.primary}",
+          "outlineOffset": "2px"
+        },
+        "disabled": {
+          "opacity": "0.5",
+          "cursor": "not-allowed"
+        }
+      },
+      "preview": {
+        "kind": "control"
+      }
+    },
+    "input": {
+      "description": "Single-line text field - the workhorse of forms. Put ds-input on an <input>; pair it with ds-field for a label/hint/error.",
+      "base": {
+        "display": "block",
+        "width": "100%",
+        "padding": "{spacing.2xs} {spacing.xs}",
+        "borderRadius": "{radius.md}",
+        "border": "1px solid {color.semantic.border}",
+        "backgroundColor": "{color.semantic.surface}",
+        "color": "{color.semantic.foreground}",
+        "fontFamily": "{typography.families.body}",
+        "fontSize": "{typography.scale.sm.fontSize}",
+        "lineHeight": "{typography.scale.sm.lineHeight}",
+        "transition": "border-color {motion.durations.fast} {motion.easings.standard}"
+      },
+      "variants": {},
+      "states": {
+        "focus": {
+          "borderColor": "{color.semantic.primary}"
+        },
+        "disabled": {
+          "opacity": "0.5",
+          "cursor": "not-allowed"
+        }
+      },
+      "preview": {
+        "kind": "field"
+      }
+    },
+    "radio": {
+      "description": "Native radio tinted to the system via accent-color. Put ds-radio on an <input type=\"radio\"> and give grouped radios a shared name.",
+      "base": {
+        "width": "1rem",
+        "height": "1rem",
+        "accentColor": "{color.semantic.primary}",
+        "cursor": "pointer"
+      },
+      "variants": {},
+      "states": {
+        "focusVisible": {
+          "outline": "2px solid {color.semantic.primary}",
+          "outlineOffset": "2px"
+        },
+        "disabled": {
+          "opacity": "0.5",
+          "cursor": "not-allowed"
+        }
+      },
+      "preview": {
+        "kind": "control"
+      }
+    },
+    "stepper": {
+      "description": "Numeric stepper - a value flanked by minus/plus controls. Compose ds-stepper with two ds-stepper-button (each a <button>; add the disabled attribute at a bound) and a ds-stepper-value between them.",
+      "base": {
+        "display": "inline-flex",
+        "alignItems": "center",
+        "borderRadius": "{radius.md}",
+        "border": "1px solid {color.semantic.border}",
+        "backgroundColor": "{color.semantic.surface}",
+        "overflow": "hidden"
+      },
+      "variants": {},
+      "parts": {
+        "button": {
+          "base": {
+            "display": "inline-flex",
+            "alignItems": "center",
+            "justifyContent": "center",
+            "width": "2rem",
+            "height": "2rem",
+            "border": "none",
+            "backgroundColor": "transparent",
+            "color": "{color.semantic.muted}",
+            "fontFamily": "{typography.families.body}",
+            "fontSize": "{typography.scale.base.fontSize}",
+            "lineHeight": "{typography.scale.base.lineHeight}",
+            "cursor": "pointer",
+            "transition": "color {motion.durations.fast} {motion.easings.standard}, background-color {motion.durations.fast} {motion.easings.standard}"
+          },
+          "states": {
+            "hover": {
+              "backgroundColor": "{color.semantic.overlay}",
+              "color": "{color.semantic.foreground}"
+            },
+            "focusVisible": {
+              "outline": "2px solid {color.semantic.primary}",
+              "outlineOffset": "-2px"
+            },
+            "disabled": {
+              "opacity": "0.4",
+              "cursor": "not-allowed"
+            }
+          }
+        },
+        "value": {
+          "base": {
+            "minWidth": "2.5rem",
+            "padding": "0 {spacing.2xs}",
+            "textAlign": "center",
+            "color": "{color.semantic.foreground}",
+            "fontFamily": "{typography.families.mono}",
+            "fontSize": "{typography.scale.sm.fontSize}",
+            "lineHeight": "{typography.scale.sm.lineHeight}",
+            "borderLeft": "1px solid {color.semantic.border}",
+            "borderRight": "1px solid {color.semantic.border}"
+          }
+        }
+      },
+      "preview": {
+        "kind": "control"
+      }
+    },
+    "steps": {
+      "description": "Step indicator for a multi-step flow (wizard/checkout/onboarding). Compose ds-steps with ds-steps-step and ds-steps-connector between them; nest a ds-steps-marker (the numbered circle) and ds-steps-label inside each step. Mirror data-state=\"done|active|upcoming\" on BOTH the step and its marker (like switch on/off).",
+      "base": {
+        "display": "flex",
+        "alignItems": "center",
+        "gap": "{spacing.2xs}"
+      },
+      "variants": {},
+      "parts": {
+        "step": {
+          "base": {
+            "display": "inline-flex",
+            "alignItems": "center",
+            "gap": "{spacing.2xs}",
+            "color": "{color.semantic.muted}",
+            "fontFamily": "{typography.families.body}",
+            "fontSize": "{typography.scale.sm.fontSize}",
+            "lineHeight": "{typography.scale.sm.lineHeight}"
+          },
+          "variants": {
+            "state": {
+              "done": {
+                "color": "{color.semantic.foreground}"
+              },
+              "active": {
+                "color": "{color.semantic.primary}"
+              },
+              "upcoming": {
+                "color": "{color.semantic.faint}"
+              }
+            }
+          }
+        },
+        "marker": {
+          "base": {
+            "display": "inline-flex",
+            "alignItems": "center",
+            "justifyContent": "center",
+            "width": "1.5rem",
+            "height": "1.5rem",
+            "flexShrink": "0",
+            "borderRadius": "{radius.full}",
+            "border": "1px solid {color.semantic.border}",
+            "backgroundColor": "{color.semantic.surface}",
+            "color": "currentColor",
+            "fontFamily": "{typography.families.mono}",
+            "fontSize": "{typography.scale.xs.fontSize}",
+            "lineHeight": "1",
+            "letterSpacing": "0"
+          },
+          "variants": {
+            "state": {
+              "done": {
+                "borderColor": "{color.semantic.foreground}",
+                "backgroundColor": "{color.semantic.foreground}",
+                "color": "{color.semantic.canvas}"
+              },
+              "active": {
+                "borderColor": "{color.semantic.primary}",
+                "color": "{color.semantic.primary}"
+              }
+            }
+          }
+        },
+        "label": {
+          "base": {
+            "whiteSpace": "nowrap"
+          }
+        },
+        "connector": {
+          "base": {
+            "flex": "1",
+            "minWidth": "{spacing.md}",
+            "height": "1px",
+            "backgroundColor": "{color.semantic.border}"
+          }
+        }
+      },
+      "preview": {
+        "kind": "indicator"
+      }
+    },
+    "divider": {
+      "description": "Hairline separator. Horizontal by default; data-orientation=\"vertical\" makes a vertical rule (stretches to the flex row height).",
+      "base": {
+        "border": "none",
+        "flexShrink": "0",
+        "alignSelf": "stretch",
+        "backgroundColor": "{color.semantic.border}",
+        "width": "100%",
+        "height": "1px"
+      },
+      "variants": {
+        "orientation": {
+          "vertical": {
+            "width": "1px",
+            "height": "auto"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text"
+      }
+    },
+    "tabs": {
+      "description": "Segmented control. The trigger marked data-active=\"true\" lifts onto a surface; panels carry the body.",
+      "base": {
+        "display": "inline-flex",
+        "alignItems": "center",
+        "gap": "{spacing.3xs}",
+        "padding": "{spacing.3xs}",
+        "borderRadius": "{radius.full}",
+        "backgroundColor": "{color.semantic.overlay}"
+      },
+      "variants": {},
+      "parts": {
+        "trigger": {
+          "base": {
+            "padding": "{spacing.3xs} {spacing.sm}",
+            "borderRadius": "{radius.full}",
+            "border": "none",
+            "backgroundColor": "transparent",
+            "color": "{color.semantic.muted}",
+            "fontFamily": "{typography.families.body}",
+            "fontSize": "{typography.scale.sm.fontSize}",
+            "lineHeight": "{typography.scale.sm.lineHeight}",
+            "cursor": "pointer",
+            "transition": "color {motion.durations.fast} {motion.easings.standard}"
+          },
+          "variants": {
+            "active": {
+              "true": {
+                "backgroundColor": "{color.semantic.surface}",
+                "color": "{color.semantic.foreground}"
+              }
+            }
+          },
+          "states": {
+            "focusVisible": {
+              "outline": "2px solid {color.semantic.primary}",
+              "outlineOffset": "2px"
+            },
+            "disabled": {
+              "opacity": "0.5",
+              "cursor": "not-allowed"
+            }
+          }
+        },
+        "panel": {
+          "base": {
+            "paddingTop": "{spacing.md}",
+            "color": "{color.semantic.foreground}"
+          }
+        }
+      },
+      "preview": {
+        "kind": "control"
+      }
+    },
+    "avatar": {
+      "description": "Identity token - a sized circle showing initials (the fallback) or an image via the ds-avatar-img part.",
+      "base": {
+        "display": "inline-flex",
+        "alignItems": "center",
+        "justifyContent": "center",
+        "width": "40px",
+        "height": "40px",
+        "borderRadius": "{radius.full}",
+        "backgroundColor": "{color.semantic.overlay}",
+        "color": "{color.semantic.foreground}",
+        "fontFamily": "{typography.families.body}",
+        "fontSize": "{typography.scale.sm.fontSize}",
+        "lineHeight": "{typography.scale.sm.lineHeight}",
+        "fontWeight": "{typography.weights.medium}"
+      },
+      "variants": {
+        "size": {
+          "sm": {
+            "width": "28px",
+            "height": "28px"
+          },
+          "md": {
+            "width": "40px",
+            "height": "40px"
+          },
+          "lg": {
+            "width": "56px",
+            "height": "56px",
+            "fontSize": "{typography.scale.lg.fontSize}",
+            "lineHeight": "{typography.scale.lg.lineHeight}"
+          }
+        }
+      },
+      "parts": {
+        "img": {
+          "base": {
+            "width": "100%",
+            "height": "100%",
+            "borderRadius": "{radius.full}",
+            "objectFit": "cover",
+            "display": "block"
+          }
+        }
+      },
+      "preview": {
+        "kind": "indicator"
+      }
+    },
+    "avatar-group": {
+      "description": "Cluster of overlapping avatars. Wrap ds-avatar elements in ds-avatar-group and add ds-avatar-group-item to each so they overlap and ring against the surface. Drop the item class (or reset margin-left) on the first avatar.",
+      "base": {
+        "display": "inline-flex",
+        "alignItems": "center"
+      },
+      "variants": {},
+      "parts": {
+        "item": {
+          "base": {
+            "marginLeft": "calc(-1 * {spacing.2xs})",
+            "borderRadius": "{radius.full}",
+            "boxShadow": "0 0 0 2px {color.semantic.surface}"
+          }
+        }
+      },
+      "preview": {
+        "kind": "indicator"
+      }
+    },
+    "chip": {
+      "description": "Compact entity/filter token - a pill holding an avatar/icon, a label and an optional ds-chip-remove. Set data-active=\"true\" for a selected filter (tints the primary); use a <button> or add ds-chip-remove for a dismissible chip.",
+      "base": {
+        "display": "inline-flex",
+        "alignItems": "center",
+        "gap": "{spacing.2xs}",
+        "padding": "{spacing.3xs} {spacing.xs}",
+        "borderRadius": "{radius.full}",
+        "border": "1px solid {color.semantic.border}",
+        "backgroundColor": "{color.semantic.overlay}",
+        "color": "{color.semantic.foreground}",
+        "fontFamily": "{typography.families.body}",
+        "fontSize": "{typography.scale.sm.fontSize}",
+        "lineHeight": "{typography.scale.sm.lineHeight}",
+        "cursor": "pointer",
+        "transition": "color {motion.durations.fast} {motion.easings.standard}, border-color {motion.durations.fast} {motion.easings.standard}"
+      },
+      "variants": {
+        "active": {
+          "true": {
+            "backgroundColor": "{color.semantic.surface}",
+            "borderColor": "{color.semantic.primary}",
+            "color": "{color.semantic.primary}"
+          }
+        }
+      },
+      "states": {
+        "hover": {
+          "borderColor": "{color.semantic.primary}"
+        },
+        "disabled": {
+          "opacity": "0.5",
+          "cursor": "not-allowed"
+        }
+      },
+      "parts": {
+        "remove": {
+          "base": {
+            "display": "inline-flex",
+            "alignItems": "center",
+            "justifyContent": "center",
+            "flexShrink": "0",
+            "marginLeft": "{spacing.3xs}",
+            "color": "{color.semantic.muted}",
+            "cursor": "pointer"
+          },
+          "states": {
+            "hover": {
+              "color": "{color.semantic.foreground}"
+            }
+          }
+        }
+      },
+      "preview": {
+        "kind": "pill"
+      }
+    },
+    "progress": {
+      "description": "Determinate track - the fill carries the primary.",
+      "base": {
+        "display": "block",
+        "width": "100%",
+        "height": "6px",
+        "borderRadius": "{radius.full}",
+        "backgroundColor": "{color.semantic.overlay}",
+        "overflow": "hidden"
+      },
+      "variants": {},
+      "parts": {
+        "fill": {
+          "base": {
+            "display": "block",
+            "height": "100%",
+            "borderRadius": "{radius.full}",
+            "backgroundColor": "{color.semantic.primary}"
+          }
+        }
+      },
+      "preview": {
+        "kind": "indicator"
+      }
+    },
+    "count": {
+      "description": "Notification indicator to overlay on an icon/button. ds-count shows a number on a high-contrast inverted bubble (portable in any DS); data-dot=\"true\" drops the label for a small alert dot tinted danger. Position it absolutely over the trigger.",
+      "base": {
+        "display": "inline-flex",
+        "alignItems": "center",
+        "justifyContent": "center",
+        "minWidth": "1.125rem",
+        "height": "1.125rem",
+        "padding": "0 {spacing.3xs}",
+        "borderRadius": "{radius.full}",
+        "backgroundColor": "{color.semantic.foreground}",
+        "color": "{color.semantic.canvas}",
+        "fontFamily": "{typography.families.mono}",
+        "fontSize": "{typography.scale.xs.fontSize}",
+        "lineHeight": "1"
+      },
+      "variants": {
+        "dot": {
+          "true": {
+            "minWidth": "0.5rem",
+            "width": "0.5rem",
+            "height": "0.5rem",
+            "padding": "0",
+            "backgroundColor": "{color.semantic.danger}"
+          }
+        }
+      },
+      "preview": {
+        "kind": "indicator"
+      }
+    },
+    "stat": {
+      "description": "KPI / metric - a label over a prominent value, with an optional delta. Compose ds-stat with ds-stat-label, ds-stat-value and ds-stat-delta (tone=up/down colors the change against neutral). Line several ds-stat in a flex row with a divider/border for a KPI strip.",
+      "base": {
+        "display": "flex",
+        "flexDirection": "column",
+        "gap": "{spacing.3xs}"
+      },
+      "variants": {},
+      "parts": {
+        "label": {
+          "base": {
+            "color": "{color.semantic.muted}",
+            "fontFamily": "{typography.families.body}",
+            "fontSize": "{typography.scale.xs.fontSize}",
+            "lineHeight": "{typography.scale.xs.lineHeight}"
+          }
+        },
+        "value": {
+          "base": {
+            "color": "{color.semantic.foreground}",
+            "fontFamily": "{typography.families.display}",
+            "fontSize": "{typography.scale.lg.fontSize}",
+            "fontWeight": "{typography.weights.medium}",
+            "lineHeight": "1.1",
+            "fontVariantNumeric": "tabular-nums",
+            "letterSpacing": "-0.02em"
+          }
+        },
+        "delta": {
+          "base": {
+            "display": "inline-flex",
+            "alignItems": "center",
+            "gap": "{spacing.3xs}",
+            "color": "{color.semantic.muted}",
+            "fontFamily": "{typography.families.mono}",
+            "fontSize": "{typography.scale.xs.fontSize}",
+            "lineHeight": "{typography.scale.xs.lineHeight}"
+          },
+          "variants": {
+            "tone": {
+              "up": {
+                "color": "{color.semantic.success}"
+              },
+              "down": {
+                "color": "{color.semantic.danger}"
+              }
+            }
+          }
+        }
+      },
+      "preview": {
+        "kind": "indicator"
+      }
+    },
+    "table": {
+      "description": "Data table. Compose <table class=\"ds-table\"> with ds-table-head, ds-table-row, ds-table-cell-head and ds-table-cell.",
+      "base": {
+        "display": "table",
+        "width": "100%",
+        "borderCollapse": "collapse",
+        "fontFamily": "{typography.families.body}",
+        "fontSize": "{typography.scale.sm.fontSize}",
+        "lineHeight": "{typography.scale.sm.lineHeight}",
+        "color": "{color.semantic.foreground}"
+      },
+      "variants": {},
+      "parts": {
+        "head": {
+          "base": {
+            "backgroundColor": "{color.semantic.surface}"
+          }
+        },
+        "row": {
+          "base": {
+            "borderBottom": "1px solid {color.semantic.border}"
+          },
+          "states": {
+            "hover": {
+              "backgroundColor": "{color.semantic.raised}"
+            }
+          }
+        },
+        "cell-head": {
+          "base": {
+            "padding": "{spacing.xs} {spacing.md}",
+            "textAlign": "left",
+            "color": "{color.semantic.muted}",
+            "fontFamily": "{typography.families.mono}",
+            "fontSize": "{typography.scale.xs.fontSize}",
+            "lineHeight": "{typography.scale.xs.lineHeight}",
+            "textTransform": "uppercase",
+            "letterSpacing": "0.04em"
+          },
+          "variants": {
+            "align": {
+              "end": {
+                "textAlign": "right"
+              },
+              "center": {
+                "textAlign": "center"
+              }
+            }
+          }
+        },
+        "cell": {
+          "base": {
+            "padding": "{spacing.sm} {spacing.md}",
+            "verticalAlign": "middle"
+          },
+          "variants": {
+            "align": {
+              "end": {
+                "textAlign": "right"
+              },
+              "center": {
+                "textAlign": "center"
+              }
+            }
+          }
+        }
+      },
+      "preview": {
+        "kind": "surface"
+      }
+    },
+    "modal": {
+      "description": "Centered dialog over a scrim. Compose ds-modal (the centering layer) with ds-modal-overlay, ds-modal-panel, and ds-modal-header/body/footer.",
+      "base": {
+        "position": "fixed",
+        "inset": "0",
+        "display": "flex",
+        "alignItems": "center",
+        "justifyContent": "center",
+        "padding": "{spacing.lg}"
+      },
+      "variants": {},
+      "parts": {
+        "overlay": {
+          "base": {
+            "position": "fixed",
+            "inset": "0",
+            "backgroundColor": "{color.semantic.scrim}"
+          }
+        },
+        "panel": {
+          "base": {
+            "position": "relative",
+            "width": "100%",
+            "maxWidth": "32rem",
+            "backgroundColor": "{color.semantic.raised}",
+            "border": "1px solid {color.semantic.border}",
+            "borderRadius": "{radius.lg}",
+            "padding": "{spacing.lg}"
+          }
+        },
+        "header": {
+          "base": {
+            "display": "flex",
+            "flexDirection": "column",
+            "gap": "{spacing.3xs}",
+            "marginBottom": "{spacing.md}",
+            "color": "{color.semantic.foreground}"
+          }
+        },
+        "body": {
+          "base": {
+            "color": "{color.semantic.muted}",
+            "fontSize": "{typography.scale.sm.fontSize}",
+            "lineHeight": "{typography.scale.sm.lineHeight}"
+          }
+        },
+        "footer": {
+          "base": {
+            "display": "flex",
+            "justifyContent": "flex-end",
+            "gap": "{spacing.2xs}",
+            "marginTop": "{spacing.lg}"
+          }
+        }
+      },
+      "preview": {
+        "kind": "surface"
+      }
+    },
+    "sheet": {
+      "description": "Off-canvas panel (drawer) for mobile nav and side detail. Compose ds-sheet (the fixed layer) with ds-sheet-overlay (the scrim) and ds-sheet-panel; the panel docks to the right by default - data-side=\"left\" docks it left.",
+      "base": {
+        "position": "fixed",
+        "inset": "0",
+        "display": "flex"
+      },
+      "variants": {},
+      "parts": {
+        "overlay": {
+          "base": {
+            "position": "fixed",
+            "inset": "0",
+            "backgroundColor": "{color.semantic.scrim}"
+          }
+        },
+        "panel": {
+          "base": {
+            "position": "relative",
+            "marginLeft": "auto",
+            "width": "20rem",
+            "maxWidth": "85vw",
+            "height": "100%",
+            "backgroundColor": "{color.semantic.raised}",
+            "borderLeft": "1px solid {color.semantic.border}",
+            "padding": "{spacing.lg}",
+            "overflowY": "auto"
+          },
+          "variants": {
+            "side": {
+              "left": {
+                "marginLeft": "0",
+                "marginRight": "auto",
+                "borderLeft": "none",
+                "borderRight": "1px solid {color.semantic.border}"
+              }
+            }
+          }
+        }
+      },
+      "preview": {
+        "kind": "surface"
+      }
+    },
+    "menu": {
+      "description": "Dropdown/popover surface. Compose ds-menu with ds-menu-item (tone=danger for destructive) and ds-menu-separator.",
+      "base": {
+        "display": "flex",
+        "flexDirection": "column",
+        "minWidth": "12rem",
+        "padding": "{spacing.3xs}",
+        "backgroundColor": "{color.semantic.raised}",
+        "border": "1px solid {color.semantic.border}",
+        "borderRadius": "{radius.md}"
+      },
+      "variants": {},
+      "parts": {
+        "item": {
+          "base": {
+            "display": "flex",
+            "alignItems": "center",
+            "gap": "{spacing.2xs}",
+            "padding": "{spacing.2xs} {spacing.xs}",
+            "borderRadius": "{radius.sm}",
+            "color": "{color.semantic.foreground}",
+            "fontSize": "{typography.scale.sm.fontSize}",
+            "lineHeight": "{typography.scale.sm.lineHeight}",
+            "cursor": "pointer"
+          },
+          "variants": {
+            "tone": {
+              "danger": {
+                "color": "{color.semantic.danger}"
+              }
+            }
+          },
+          "states": {
+            "hover": {
+              "backgroundColor": "{color.semantic.overlay}"
+            }
+          }
+        },
+        "separator": {
+          "base": {
+            "height": "1px",
+            "margin": "{spacing.3xs} 0",
+            "backgroundColor": "{color.semantic.border}"
+          }
+        }
+      },
+      "preview": {
+        "kind": "surface"
+      }
+    },
+    "field": {
+      "description": "Form field group. Compose ds-field with ds-field-label, the control, ds-field-hint and (when invalid) ds-field-error.",
+      "base": {
+        "display": "flex",
+        "flexDirection": "column",
+        "gap": "{spacing.3xs}"
+      },
+      "variants": {},
+      "parts": {
+        "label": {
+          "base": {
+            "color": "{color.semantic.foreground}",
+            "fontFamily": "{typography.families.body}",
+            "fontSize": "{typography.scale.sm.fontSize}",
+            "lineHeight": "{typography.scale.sm.lineHeight}"
+          }
+        },
+        "hint": {
+          "base": {
+            "color": "{color.semantic.muted}",
+            "fontSize": "{typography.scale.xs.fontSize}",
+            "lineHeight": "{typography.scale.xs.lineHeight}"
+          }
+        },
+        "error": {
+          "base": {
+            "color": "{color.semantic.danger}",
+            "fontSize": "{typography.scale.xs.fontSize}",
+            "lineHeight": "{typography.scale.xs.lineHeight}"
+          }
+        }
+      },
+      "preview": {
+        "kind": "field"
+      }
+    },
+    "sidebar": {
+      "description": "App navigation rail. Compose ds-sidebar with ds-sidebar-item (active=true marks the current route).",
+      "base": {
+        "display": "flex",
+        "flexDirection": "column",
+        "gap": "{spacing.3xs}",
+        "padding": "{spacing.sm}",
+        "backgroundColor": "{color.semantic.surface}",
+        "borderRight": "1px solid {color.semantic.border}"
+      },
+      "variants": {},
+      "parts": {
+        "item": {
+          "base": {
+            "display": "flex",
+            "alignItems": "center",
+            "gap": "{spacing.2xs}",
+            "padding": "{spacing.2xs} {spacing.sm}",
+            "borderRadius": "{radius.md}",
+            "color": "{color.semantic.muted}",
+            "fontSize": "{typography.scale.sm.fontSize}",
+            "lineHeight": "{typography.scale.sm.lineHeight}",
+            "cursor": "pointer",
+            "transition": "color {motion.durations.fast} {motion.easings.standard}"
+          },
+          "variants": {
+            "active": {
+              "true": {
+                "backgroundColor": "{color.semantic.overlay}",
+                "color": "{color.semantic.primary}"
+              }
+            }
+          },
+          "states": {
+            "hover": {
+              "backgroundColor": "{color.semantic.overlay}",
+              "color": "{color.semantic.foreground}"
+            }
+          }
+        }
+      },
+      "preview": {
+        "kind": "surface"
+      }
+    },
+    "topbar": {
+      "description": "App top bar - brand/search on the left, actions on the right.",
+      "base": {
+        "display": "flex",
+        "alignItems": "center",
+        "justifyContent": "space-between",
+        "gap": "{spacing.md}",
+        "padding": "{spacing.sm} {spacing.lg}",
+        "backgroundColor": "{color.semantic.canvas}",
+        "borderBottom": "1px solid {color.semantic.border}"
+      },
+      "variants": {},
+      "preview": {
+        "kind": "surface"
+      }
+    },
+    "navbar": {
+      "description": "Horizontal navigation bar. Compose ds-navbar with ds-navbar-item (active=true marks the current route; data-locked=\"true\" dims a disabled/\"soon\" item).",
+      "base": {
+        "display": "flex",
+        "alignItems": "center",
+        "gap": "{spacing.3xs}"
+      },
+      "variants": {},
+      "parts": {
+        "item": {
+          "base": {
+            "display": "inline-flex",
+            "alignItems": "center",
+            "gap": "{spacing.2xs}",
+            "padding": "{spacing.2xs} {spacing.sm}",
+            "borderRadius": "{radius.md}",
+            "color": "{color.semantic.muted}",
+            "fontSize": "{typography.scale.sm.fontSize}",
+            "lineHeight": "{typography.scale.sm.lineHeight}",
+            "cursor": "pointer",
+            "transition": "color {motion.durations.fast} {motion.easings.standard}"
+          },
+          "variants": {
+            "active": {
+              "true": {
+                "backgroundColor": "{color.semantic.overlay}",
+                "color": "{color.semantic.foreground}"
+              }
+            },
+            "locked": {
+              "true": {
+                "color": "{color.semantic.faint}",
+                "opacity": "0.6",
+                "cursor": "not-allowed"
+              }
+            }
+          },
+          "states": {
+            "hover": {
+              "color": "{color.semantic.foreground}"
+            }
+          }
+        }
+      },
+      "preview": {
+        "kind": "surface"
+      }
+    },
+    "textarea": {
+      "description": "Multi-line text field - the input's taller sibling.",
+      "base": {
+        "display": "block",
+        "width": "100%",
+        "minHeight": "5rem",
+        "padding": "{spacing.2xs} {spacing.xs}",
+        "borderRadius": "{radius.md}",
+        "border": "1px solid {color.semantic.border}",
+        "backgroundColor": "{color.semantic.surface}",
+        "color": "{color.semantic.foreground}",
+        "fontFamily": "{typography.families.body}",
+        "fontSize": "{typography.scale.sm.fontSize}",
+        "lineHeight": "{typography.scale.sm.lineHeight}",
+        "transition": "border-color {motion.durations.fast} {motion.easings.standard}"
+      },
+      "variants": {},
+      "states": {
+        "focus": {
+          "borderColor": "{color.semantic.primary}"
+        },
+        "disabled": {
+          "opacity": "0.5",
+          "cursor": "not-allowed"
+        }
+      },
+      "preview": {
+        "kind": "field"
+      }
+    },
+    "breadcrumb": {
+      "description": "Trail of ancestors. Compose ds-breadcrumb with ds-breadcrumb-item (current=true for the leaf) and ds-breadcrumb-separator.",
+      "base": {
+        "display": "flex",
+        "alignItems": "center",
+        "gap": "{spacing.3xs}",
+        "fontSize": "{typography.scale.sm.fontSize}",
+        "lineHeight": "{typography.scale.sm.lineHeight}",
+        "color": "{color.semantic.muted}"
+      },
+      "variants": {},
+      "parts": {
+        "item": {
+          "base": {
+            "color": "{color.semantic.muted}",
+            "cursor": "pointer"
+          },
+          "variants": {
+            "current": {
+              "true": {
+                "color": "{color.semantic.foreground}"
+              }
+            }
+          },
+          "states": {
+            "hover": {
+              "color": "{color.semantic.foreground}"
+            }
+          }
+        },
+        "separator": {
+          "base": {
+            "color": "{color.semantic.faint}"
+          }
+        }
+      },
+      "preview": {
+        "kind": "text"
+      }
+    },
+    "pagination": {
+      "description": "Page navigation. Compose ds-pagination with ds-pagination-item (active=true for the current page).",
+      "base": {
+        "display": "inline-flex",
+        "alignItems": "center",
+        "gap": "{spacing.3xs}"
+      },
+      "variants": {},
+      "parts": {
+        "item": {
+          "base": {
+            "display": "inline-flex",
+            "alignItems": "center",
+            "justifyContent": "center",
+            "minWidth": "32px",
+            "height": "32px",
+            "padding": "0 {spacing.2xs}",
+            "borderRadius": "{radius.md}",
+            "border": "1px solid transparent",
+            "backgroundColor": "transparent",
+            "color": "{color.semantic.muted}",
+            "fontSize": "{typography.scale.sm.fontSize}",
+            "lineHeight": "{typography.scale.sm.lineHeight}",
+            "cursor": "pointer"
+          },
+          "variants": {
+            "active": {
+              "true": {
+                "backgroundColor": "{color.semantic.overlay}",
+                "color": "{color.semantic.foreground}"
+              }
+            }
+          },
+          "states": {
+            "hover": {
+              "color": "{color.semantic.foreground}"
+            },
+            "focusVisible": {
+              "outline": "2px solid {color.semantic.primary}",
+              "outlineOffset": "2px"
+            },
+            "disabled": {
+              "opacity": "0.4",
+              "cursor": "not-allowed"
+            }
+          }
+        }
+      },
+      "preview": {
+        "kind": "control"
+      }
+    },
+    "empty-state": {
+      "description": "Zero-data placeholder. Compose ds-empty-state with ds-empty-state-icon, ds-empty-state-title and ds-empty-state-description.",
+      "base": {
+        "display": "flex",
+        "flexDirection": "column",
+        "alignItems": "center",
+        "textAlign": "center",
+        "gap": "{spacing.xs}",
+        "padding": "{spacing.2xl}"
+      },
+      "variants": {},
+      "parts": {
+        "icon": {
+          "base": {
+            "display": "flex",
+            "alignItems": "center",
+            "justifyContent": "center",
+            "width": "48px",
+            "height": "48px",
+            "borderRadius": "{radius.full}",
+            "backgroundColor": "{color.semantic.overlay}",
+            "color": "{color.semantic.muted}"
+          }
+        },
+        "title": {
+          "base": {
+            "color": "{color.semantic.foreground}",
+            "fontFamily": "{typography.families.display}",
+            "fontSize": "{typography.scale.lg.fontSize}",
+            "lineHeight": "{typography.scale.lg.lineHeight}"
+          }
+        },
+        "description": {
+          "base": {
+            "color": "{color.semantic.muted}",
+            "fontSize": "{typography.scale.sm.fontSize}",
+            "lineHeight": "{typography.scale.sm.lineHeight}",
+            "maxWidth": "36ch"
+          }
+        }
+      },
+      "preview": {
+        "kind": "surface"
+      }
+    },
+    "toast": {
+      "description": "Transient notification. Tone tints the border; compose ds-toast with ds-toast-title and ds-toast-description.",
+      "base": {
+        "display": "flex",
+        "flexDirection": "column",
+        "gap": "{spacing.3xs}",
+        "minWidth": "16rem",
+        "padding": "{spacing.sm}",
+        "borderRadius": "{radius.md}",
+        "border": "1px solid {color.semantic.border}",
+        "backgroundColor": "{color.semantic.raised}"
+      },
+      "variants": {
+        "tone": {
+          "neutral": {},
+          "success": {
+            "borderColor": "{color.semantic.success}"
+          },
+          "warning": {
+            "borderColor": "{color.semantic.warning}"
+          },
+          "danger": {
+            "borderColor": "{color.semantic.danger}"
+          },
+          "info": {
+            "borderColor": "{color.semantic.info}"
+          }
+        }
+      },
+      "parts": {
+        "title": {
+          "base": {
+            "color": "{color.semantic.foreground}",
+            "fontFamily": "{typography.families.body}",
+            "fontSize": "{typography.scale.sm.fontSize}",
+            "lineHeight": "{typography.scale.sm.lineHeight}"
+          }
+        },
+        "description": {
+          "base": {
+            "color": "{color.semantic.muted}",
+            "fontSize": "{typography.scale.xs.fontSize}",
+            "lineHeight": "{typography.scale.xs.lineHeight}"
+          }
+        }
+      },
+      "preview": {
+        "kind": "surface"
+      }
+    },
+    "tooltip": {
+      "description": "Small label bubble - inverted surface for contrast against the canvas.",
+      "base": {
+        "display": "inline-block",
+        "maxWidth": "16rem",
+        "padding": "{spacing.3xs} {spacing.2xs}",
+        "borderRadius": "{radius.sm}",
+        "backgroundColor": "{color.semantic.foreground}",
+        "color": "{color.semantic.canvas}",
+        "fontSize": "{typography.scale.xs.fontSize}",
+        "lineHeight": "{typography.scale.xs.lineHeight}"
+      },
+      "variants": {},
+      "preview": {
+        "kind": "surface"
+      }
+    },
+    "icon-button": {
+      "description": "Square, label-less action for toolbars and row controls - a quieter sibling of button.",
+      "base": {
+        "display": "inline-flex",
+        "alignItems": "center",
+        "justifyContent": "center",
+        "width": "36px",
+        "height": "36px",
+        "borderRadius": "{radius.md}",
+        "border": "none",
+        "backgroundColor": "transparent",
+        "color": "{color.semantic.muted}",
+        "cursor": "pointer",
+        "transition": "color {motion.durations.fast} {motion.easings.standard}, background-color {motion.durations.fast} {motion.easings.standard}"
+      },
+      "variants": {},
+      "states": {
+        "hover": {
+          "backgroundColor": "{color.semantic.overlay}",
+          "color": "{color.semantic.foreground}"
+        },
+        "active": {
+          "backgroundColor": "{color.semantic.raised}",
+          "color": "{color.semantic.foreground}"
+        },
+        "focusVisible": {
+          "outline": "2px solid {color.semantic.primary}",
+          "outlineOffset": "2px"
+        },
+        "disabled": {
+          "opacity": "0.5",
+          "cursor": "not-allowed"
+        }
+      },
+      "preview": {
+        "kind": "action"
+      }
+    },
+    "skeleton": {
+      "description": "Loading placeholder block. Ships the muted shape; animate it with Tailwind's `animate-pulse` (or a DS shimmer keyframe).",
+      "base": {
+        "display": "block",
+        "width": "100%",
+        "height": "1rem",
+        "borderRadius": "{radius.sm}",
+        "backgroundColor": "{color.semantic.overlay}"
+      },
+      "variants": {},
+      "preview": {
+        "kind": "surface"
+      }
+    },
+    "badge": {
+      "base": {
+        "color": "{color.semantic.foreground}",
+        "border": "1px solid {color.semantic.border}",
+        "display": "inline-flex",
+        "padding": "{spacing.3xs} {spacing.xs}",
+        "fontSize": "{typography.scale.xs.fontSize}",
+        "alignItems": "center",
+        "background": "{color.semantic.surface}",
+        "fontFamily": "{typography.families.body}",
+        "fontWeight": "{typography.weights.medium}",
+        "lineHeight": "{typography.scale.xs.lineHeight}",
+        "borderRadius": "{radius.full}"
+      },
+      "preview": {
+        "kind": "pill"
+      },
+      "variants": {
+        "tone": {
+          "danger": {
+            "color": "{color.semantic.canvas}",
+            "background": "{color.semantic.danger}",
+            "borderColor": "transparent"
+          },
+          "neutral": {},
+          "primary": {
+            "color": "{color.semantic.canvas}",
+            "background": "{color.semantic.primary}",
+            "borderColor": "transparent"
+          },
+          "success": {
+            "color": "{color.semantic.canvas}",
+            "background": "{color.semantic.success}",
+            "borderColor": "transparent"
+          }
+        }
+      },
+      "description": "Small status / label badge."
+    },
+    "button": {
+      "base": {
+        "gap": "{spacing.2xs}",
+        "border": "1px solid transparent",
+        "cursor": "pointer",
+        "display": "inline-flex",
+        "padding": "{spacing.2xs} {spacing.md}",
+        "alignItems": "center",
+        "fontFamily": "{typography.families.body}",
+        "fontWeight": "{typography.weights.medium}",
+        "whiteSpace": "nowrap",
+        "borderRadius": "{radius.md}",
+        "justifyContent": "center"
+      },
+      "states": {
+        "hover": {
+          "opacity": "0.92"
+        },
+        "active": {
+          "transform": "translateY(1px)"
+        },
+        "disabled": {
+          "opacity": "0.5"
+        },
+        "focusVisible": {
+          "outline": "2px solid {color.semantic.primary}",
+          "outlineOffset": "2px"
+        }
+      },
+      "preview": {
+        "kind": "action"
+      },
+      "variants": {
+        "intent": {
+          "ghost": {
+            "color": "{color.semantic.foreground}",
+            "background": "transparent"
+          },
+          "primary": {
+            "color": "{color.semantic.canvas}",
+            "background": "{color.semantic.primary}"
+          },
+          "secondary": {
+            "color": "{color.semantic.foreground}",
+            "background": "{color.semantic.surface}",
+            "borderColor": "{color.semantic.border}"
+          }
+        }
+      },
+      "description": "Action button."
+    }
+  },
+  "philosophy": {
+    "context": "An internal tool for our company that provides a knowledge base for AI agents.  It's modern and fresh and innovative.  It's intelligent and helpful."
+  },
+  "foundations": {
+    "color": {
+      "series": {
+        "1": "{color.blue.500}",
+        "2": "{color.green.500}",
+        "3": "{color.amber.500}",
+        "4": "{color.red.500}",
+        "5": "{color.sky.500}"
+      },
+      "semantic": {
+        "info": "{color.blue.400}",
+        "faint": "{color.gray.500}",
+        "muted": "{color.gray.400muted}",
+        "scrim": "{color.veil.500}",
+        "accent": "{color.sky.500}",
+        "border": "{color.gray.700}",
+        "canvas": "{color.gray.950}",
+        "danger": "{color.red.500}",
+        "raised": "{color.gray.800}",
+        "overlay": "{color.gray.800}",
+        "primary": "{color.blue.500}",
+        "success": "{color.green.500}",
+        "surface": "{color.gray.900}",
+        "warning": "{color.amber.500}",
+        "foreground": "{color.gray.100}"
+      },
+      "primitives": {
+        "red": {
+          "400": "#f87171",
+          "500": "#e53935",
+          "700": "#b91c1c"
+        },
+        "sky": {
+          "400": "#38bdf8",
+          "500": "#10b981",
+          "700": "#0369a1"
+        },
+        "blue": {
+          "400": "#60a5fa",
+          "500": "#0f9d58",
+          "600": "#2563eb",
+          "600primary": "#047857"
+        },
+        "gray": {
+          "50": "#fafafa",
+          "100": "#f4f4f5",
+          "200": "#e4e4e7",
+          "300": "#d4d4d8",
+          "400": "#a1a1aa",
+          "500": "#71717a",
+          "600": "#52525b",
+          "700": "#3f3f46",
+          "800": "#27272a",
+          "900": "#18181b",
+          "950": "#09090b",
+          "400muted": "#2bd27a"
+        },
+        "veil": {
+          "500": "#0f172ab3"
+        },
+        "amber": {
+          "400": "#fbbf24",
+          "500": "#f5a524",
+          "800": "#92400e"
+        },
+        "green": {
+          "400": "#34d399",
+          "500": "#26d07d",
+          "700": "#047857"
+        }
+      },
+      "semanticAlt": {
+        "info": "{color.blue.600}",
+        "faint": "{color.gray.400}",
+        "muted": "{color.gray.500}",
+        "accent": "{color.sky.700}",
+        "border": "{color.gray.200}",
+        "canvas": "{color.gray.50}",
+        "danger": "{color.red.700}",
+        "raised": "{color.gray.200}",
+        "overlay": "{color.gray.200}",
+        "primary": "{color.blue.600primary}",
+        "success": "{color.green.700}",
+        "surface": "{color.gray.100}",
+        "warning": "{color.amber.800}",
+        "foreground": "{color.gray.900}"
+      }
+    },
+    "radius": {
+      "lg": "0.25rem",
+      "md": "0.25rem",
+      "sm": "0.25rem",
+      "xl": "0.25rem",
+      "full": "9999px"
+    },
+    "shadow": {
+      "lg": "0 4px 10px -2px #0f172a1f",
+      "md": "0 12px 20px #05240f2b",
+      "sm": "0 6px 10px #0b1a0f1f"
+    },
+    "spacing": {
+      "lg": "1.75rem",
+      "md": "0 0.5rem 0.75rem 0.5rem",
+      "sm": "0.75rem",
+      "xl": "2.5rem",
+      "xs": "0.75rem",
+      "2xl": "3.5rem",
+      "2xs": "0.25rem",
+      "3xl": "5rem",
+      "3xs": "0.25rem"
+    },
+    "typography": {
+      "scale": {
+        "lg": {
+          "fontSize": "1.2rem",
+          "lineHeight": "1.4"
+        },
+        "sm": {
+          "fontSize": "0.833rem",
+          "lineHeight": "1.6",
+          "letterSpacing": "0.05em"
+        },
+        "xl": {
+          "family": "display",
+          "weight": "medium",
+          "fontSize": "1.44rem",
+          "lineHeight": "1.4"
+        },
+        "xs": {
+          "family": "mono",
+          "fontSize": "0.694rem",
+          "lineHeight": "1.6",
+          "letterSpacing": "0.1em"
+        },
+        "2xl": {
+          "family": "display",
+          "weight": "semibold",
+          "fontSize": "1.728rem",
+          "lineHeight": "1.2",
+          "letterSpacing": "-0.02em"
+        },
+        "base": {
+          "fontSize": "1rem",
+          "lineHeight": "1.6"
+        },
+        "display": {
+          "family": "display",
+          "weight": "semibold",
+          "fontSize": "2.488rem",
+          "lineHeight": "1.2",
+          "letterSpacing": "-0.025em"
+        }
+      },
+      "weights": {
+        "medium": 500,
+        "regular": 400,
+        "semibold": 600
+      },
+      "families": {
+        "body": "Inter",
+        "mono": "JetBrains Mono",
+        "display": "Space Grotesk"
+      }
+    },
+    "breakpoints": {
+      "lg": "1024px",
+      "md": "768px",
+      "sm": "640px",
+      "xl": "1280px"
+    }
+  },
+  "icons": {
+    "libraries": [
+      "lucide"
+    ],
+    "default": "lucide",
+    "sizes": {
+      "sm": "{spacing.sm}",
+      "md": "{spacing.md}",
+      "lg": "{spacing.lg}"
+    },
+    "strokeWidth": 1.75
+  }
+}

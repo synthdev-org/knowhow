@@ -1,0 +1,14 @@
+{
+  "packageManager": "pnpm",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "testRunner": "vitest",
+  "vitest": { "configFile": "vitest.mutation.config.ts" },
+  "ignorePatterns": ["packages/tenancy/tenancy"],
+  "mutate": ["packages/tenancy/src/domain/tenant-resolver.ts","packages/tenancy/src/domain/tenant-provisioner.ts","packages/tenancy/src/adapters/postgres/pg-tenant-resolver.ts","packages/tenancy/src/adapters/postgres/pg-tenant-provisioner.ts","packages/tenancy/src/adapters/postgres/rls-template.ts","packages/tenancy/src/app/provision-tenant.ts"],
+  "concurrency": 1,
+  "coverageAnalysis": "perTest",
+  "reporters": ["json", "clear-text"],
+  "jsonReporter": { "fileName": "reports/mutation/tenancy/mutation.json" },
+  "tempDirName": ".stryker-tmp-tenancy",
+  "thresholds": { "high": 85, "low": 60, "break": null }
+}

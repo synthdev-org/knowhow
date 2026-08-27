@@ -1,0 +1,14 @@
+{
+  "packageManager": "pnpm",
+  "ignorePatterns": ["packages/tenancy/tenancy"],
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "testRunner": "vitest",
+  "vitest": { "configFile": "vitest.mutation.config.ts" },
+  "mutate": ["packages/enrichment/src/domain/ports.ts","packages/enrichment/src/adapters/llm/enricher.ts","packages/enrichment/src/adapters/llm/layer1-prefix-fusion.ts","packages/enrichment/src/adapters/llm/layer5-hyde.ts"],
+  "concurrency": 1,
+  "coverageAnalysis": "perTest",
+  "reporters": ["json", "clear-text"],
+  "jsonReporter": { "fileName": "reports/mutation/enrichment-layer1/mutation.json" },
+  "tempDirName": ".stryker-tmp-enrichment-layer1",
+  "thresholds": { "high": 85, "low": 60, "break": null }
+}

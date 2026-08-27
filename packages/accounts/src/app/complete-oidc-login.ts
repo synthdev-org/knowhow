@@ -1,0 +1,109 @@
+// accounts/app's SSO-callback use case (spec-sso.md R9/R10, R11's
+// first-success flip, R13's flip-side): exchange the code, verify claims,
+// JIT-provision or resolve the existing identity (all delegated to
+// `OidcAuthenticationMethod`, the `AuthenticationMethod` seam's `oidc`
+// implementation), mint a session via Phase 1's shared `mintSession`, and —
+// on the tenant's FIRST successful completion — flip
+// `oidc_config.has_been_used_successfully` to `true`.
+//
+// R8's callback-time half: an unrecognized, already-consumed, or expired
+// `state` is rejected BEFORE any code exchange is attempted — the one
+// outcome reason (`invalid_or_expired_attempt`) that isn't part of
+// `AuthOutcome`'s own union, since it's about the pre-auth attempt record,
+// not the credential itself.
+
+import type { Clock } from "../domain/clock.js";
+import { hashOpaqueToken } from "../domain/hash-token.js";
+import type { AuthenticationMethod } from "../domain/authentication-method.js";
+import type { OidcConfigRepository } from "../domain/oidc-config-repository.js";
+import type { OidcLoginAttemptRepository } from "../domain/oidc-login-attempt-repository.js";
+import type { SecureTokenGenerator } from "../domain/secure-token-generator.js";
+import type { Session } from "../domain/session.js";
+import type { SessionStore } from "../domain/session-store.js";
+import { mintSession } from "./session-issuer.js";
+
+export interface CompleteOidcLoginDeps {
+  oidcLoginAttemptRepository: Pick<OidcLoginAttemptRepository, "findByStateHash" | "markConsumed">;
+  oidcAuthenticationMethod: Pick<AuthenticationMethod<"oidc">, "authenticate">;
+  oidcConfigRepository: Pick<OidcConfigRepository, "markUsedSuccessfully">;
+  sessionStore: SessionStore;
+  secureTokenGenerator: SecureTokenGenerator;
+  clock: Clock;
+  sessionTtlMs: number;
+}
+
+export interface CompleteOidcLoginInput {
+  /** The raw `state` query param the IdP redirect carried back. */
+  state: string;
+  authorizationCode: string;
+  /** Must exactly match what `StartOidcLogin` sent (the fixed
+   *  `ACCOUNTS_OIDC_REDIRECT_BASE_URL`-derived value, never caller-supplied). */
+  redirectUri: string;
+}
+
+export type CompleteOidcLoginResult =
+  | { ok: true; token: string; session: Session }
+  | { ok: false; reason: "invalid_or_expired_attempt" }
+  | { ok: false; reason: "unauthenticated" }
+  | { ok: false; reason: "domain_not_allowed" }
+  | { ok: false; reason: "email_not_verified" }
+  | { ok: false; reason: "idp_unavailable" };
+
+const INVALID_OR_EXPIRED_ATTEMPT: CompleteOidcLoginResult = { ok: false, reason: "invalid_or_expired_attempt" };
+
+export class CompleteOidcLogin {
+  constructor(private readonly deps: CompleteOidcLoginDeps) {}
+
+  async execute(input: CompleteOidcLoginInput): Promise<CompleteOidcLoginResult> {
+    const stateHash = hashOpaqueToken(input.state);
+    const attempt = await this.deps.oidcLoginAttemptRepository.findByStateHash(stateHash);
+
+    if (!attempt || attempt.consumedAt !== null || new Date(attempt.expiresAt) < this.deps.clock.now()) {
+      return INVALID_OR_EXPIRED_ATTEMPT;
+    }
+
+    // Single-use (R8) — consumed BEFORE the exchange is attempted; the
+    // authorization code itself is already one-shot per the OIDC spec (NFR
+    // "Reliability" — "no automatic retry of a consumed authorization code"),
+    // so there is no scenario where leaving `state` usable a moment longer
+    // would help a legitimate retry.
+    await this.deps.oidcLoginAttemptRepository.markConsumed(attempt.tenantId, attempt.id);
+
+    const outcome = await this.deps.oidcAuthenticationMethod.authenticate({
+      kind: "oidc",
+      tenantId: attempt.tenantId,
+      authorizationCode: input.authorizationCode,
+      redirectUri: input.redirectUri,
+      pkceVerifier: attempt.pkceVerifier,
+    });
+
+    if (!outcome.ok) {
+      switch (outcome.reason) {
+        case "domain_not_allowed":
+        case "email_not_verified":
+        case "idp_unavailable":
+          return { ok: false, reason: outcome.reason };
+        default:
+          // "unauthenticated" (identity resolved but the linked user is
+          // suspended/gone) and the never-actually-emitted-here
+          // "sso_required" (that reason only ever comes from `Login`'s
+          // password path, R12) both collapse to the same uniform rejection.
+          return { ok: false, reason: "unauthenticated" };
+      }
+    }
+
+    const { token, session } = await mintSession(outcome.user, {
+      sessionStore: this.deps.sessionStore,
+      secureTokenGenerator: this.deps.secureTokenGenerator,
+      clock: this.deps.clock,
+      sessionTtlMs: this.deps.sessionTtlMs,
+    });
+
+    // R11's precondition flag — idempotent no-op after the tenant's first
+    // success (PgOidcConfigRepository.markUsedSuccessfully's own WHERE
+    // has_been_used_successfully = false guard).
+    await this.deps.oidcConfigRepository.markUsedSuccessfully(attempt.tenantId);
+
+    return { ok: true, token, session };
+  }
+}

@@ -1,0 +1,46 @@
+@layer components {
+[data-ds="knowhow"] .ds-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-spacing-2xs);
+  padding: var(--ds-spacing-3xs) var(--ds-spacing-xs);
+  border-radius: var(--ds-radius-full);
+  border: 1px solid var(--ds-color-semantic-border);
+  background-color: var(--ds-color-semantic-overlay);
+  color: var(--ds-color-semantic-foreground);
+  font-family: var(--ds-typography-families-body);
+  font-size: var(--ds-typography-scale-sm-font-size);
+  line-height: var(--ds-typography-scale-sm-line-height);
+  cursor: pointer;
+  transition: color var(--ds-motion-durations-fast) var(--ds-motion-easings-standard), border-color var(--ds-motion-durations-fast) var(--ds-motion-easings-standard);
+}
+
+[data-ds="knowhow"] .ds-chip[data-active="true"] {
+  background-color: var(--ds-color-semantic-surface);
+  border-color: var(--ds-color-semantic-primary);
+  color: var(--ds-color-semantic-primary);
+}
+
+[data-ds="knowhow"] .ds-chip:hover {
+  border-color: var(--ds-color-semantic-primary);
+}
+
+[data-ds="knowhow"] .ds-chip[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+[data-ds="knowhow"] .ds-chip-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-left: var(--ds-spacing-3xs);
+  color: var(--ds-color-semantic-muted);
+  cursor: pointer;
+}
+
+[data-ds="knowhow"] .ds-chip-remove:hover {
+  color: var(--ds-color-semantic-foreground);
+}
+}

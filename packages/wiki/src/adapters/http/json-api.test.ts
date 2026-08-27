@@ -1,0 +1,218 @@
+import { describe, expect, it } from "vitest";
+
+import type { AnswerResult, PageContent, QueryContext, RedirectRecord, StructureTree } from "../../domain/dtos.js";
+import type { StructureStore } from "../../domain/ports.js";
+import { PageNotFoundError } from "../../app/errors.js";
+import {
+  InvalidAnswerRequestError,
+  InvalidSearchRequestError,
+  lookupPage,
+  lookupStructureTree,
+  MAX_ANSWER_LIMIT,
+  MAX_ANSWER_QUERY_LENGTH,
+  parseAnswerRequestBody,
+  parseSearchRequestBody,
+  runAnswer,
+  runSearch,
+} from "./json-api.js";
+import type { AnswerPort, GetPagePort, GetStructureTreePort, SearchPort } from "./ports.js";
+
+const QUERY_CONTEXT: QueryContext = {
+  tenantId: "t-1",
+  accessLevel: "internal",
+  asOf: "2026-07-24T00:00:00.000Z",
+  includeSuperseded: false,
+  includeExpired: false,
+};
+
+function samplePage(): PageContent {
+  return {
+    ref: "wikipage:1",
+    slug: "widgets",
+    title: "Widgets",
+    body: "# Widgets\n\nAll about widgets.",
+    citations: [],
+    memberEntities: [],
+    breadcrumbs: [],
+    updatedAt: "2026-07-24T00:00:00.000Z",
+  };
+}
+
+describe("lookupPage", () => {
+  it("returns the page when GetPage resolves it", async () => {
+    const getPage: GetPagePort = { execute: async () => samplePage() };
+    const structureStore: Pick<StructureStore, "getRedirect"> = { getRedirect: async () => null };
+
+    const result = await lookupPage({ getPage, structureStore }, "widgets", QUERY_CONTEXT);
+
+    expect(result).toEqual({ kind: "page", page: samplePage() });
+  });
+
+  it("checks wiki.redirect BEFORE reporting not-found, on a PageNotFoundError (FR6)", async () => {
+    const getPage: GetPagePort = {
+      execute: async () => {
+        throw new PageNotFoundError("old-slug");
+      },
+    };
+    const redirect: RedirectRecord = { id: "r-1", tenantId: "t-1", oldSlug: "old-slug", newSlug: "new-slug", retiredAt: "2026-07-24T00:00:00.000Z" };
+    const structureStore: Pick<StructureStore, "getRedirect"> = { getRedirect: async () => redirect };
+
+    const result = await lookupPage({ getPage, structureStore }, "old-slug", QUERY_CONTEXT);
+
+    expect(result).toEqual({ kind: "redirect", newSlug: "new-slug" });
+  });
+
+  it("reports not_found when there is neither a page nor a redirect", async () => {
+    const getPage: GetPagePort = {
+      execute: async () => {
+        throw new PageNotFoundError("nope");
+      },
+    };
+    const structureStore: Pick<StructureStore, "getRedirect"> = { getRedirect: async () => null };
+
+    const result = await lookupPage({ getPage, structureStore }, "nope", QUERY_CONTEXT);
+
+    expect(result).toEqual({ kind: "not_found" });
+  });
+
+  it("rethrows any error other than PageNotFoundError — never silently reinterpreted as not-found", async () => {
+    const getPage: GetPagePort = {
+      execute: async () => {
+        throw new Error("search/app is down");
+      },
+    };
+    const structureStore: Pick<StructureStore, "getRedirect"> = { getRedirect: async () => null };
+
+    await expect(lookupPage({ getPage, structureStore }, "widgets", QUERY_CONTEXT)).rejects.toThrow("search/app is down");
+  });
+});
+
+describe("lookupStructureTree", () => {
+  it("passes the QueryContext straight through to GetStructureTree", async () => {
+    const tree: StructureTree = { nodes: [{ slug: "widgets", title: "Widgets", kind: "cluster", children: [] }] };
+    const getStructureTree: GetStructureTreePort = { execute: async () => tree };
+
+    const result = await lookupStructureTree({ getStructureTree }, QUERY_CONTEXT);
+
+    expect(result).toBe(tree);
+  });
+});
+
+describe("runSearch", () => {
+  it("maps the request body onto Search.execute's opts argument", async () => {
+    let capturedArgs: unknown;
+    const search: SearchPort = {
+      execute: async (query, queryContext, opts) => {
+        capturedArgs = { query, queryContext, opts };
+        return { results: [] };
+      },
+    };
+
+    await runSearch({ search }, { query: "widgets", limit: 5, cursor: "c1", includeRelated: true }, QUERY_CONTEXT);
+
+    expect(capturedArgs).toEqual({
+      query: "widgets",
+      queryContext: QUERY_CONTEXT,
+      opts: { limit: 5, cursor: "c1", includeRelated: true },
+    });
+  });
+});
+
+describe("parseSearchRequestBody", () => {
+  it("accepts a minimal valid body", () => {
+    expect(parseSearchRequestBody({ query: "widgets" })).toEqual({
+      query: "widgets",
+      limit: undefined,
+      cursor: undefined,
+      includeRelated: undefined,
+    });
+  });
+
+  it("accepts every optional field when present with the right type", () => {
+    expect(parseSearchRequestBody({ query: "widgets", limit: 5, cursor: "c1", includeRelated: true })).toEqual({
+      query: "widgets",
+      limit: 5,
+      cursor: "c1",
+      includeRelated: true,
+    });
+  });
+
+  it("throws InvalidSearchRequestError when query is missing or not a string", () => {
+    expect(() => parseSearchRequestBody({})).toThrow(InvalidSearchRequestError);
+    expect(() => parseSearchRequestBody({ query: 5 })).toThrow(InvalidSearchRequestError);
+    expect(() => parseSearchRequestBody(null)).toThrow(InvalidSearchRequestError);
+    expect(() => parseSearchRequestBody("widgets")).toThrow(InvalidSearchRequestError);
+  });
+});
+
+describe("runAnswer", () => {
+  it("maps the request body onto Answer.execute's opts argument", async () => {
+    let capturedArgs: unknown;
+    const answer: AnswerPort = {
+      execute: async (query, queryContext, opts) => {
+        capturedArgs = { query, queryContext, opts };
+        return { status: "no_results" };
+      },
+    };
+
+    await runAnswer({ answer }, { query: "widgets", limit: 5 }, QUERY_CONTEXT);
+
+    expect(capturedArgs).toEqual({
+      query: "widgets",
+      queryContext: QUERY_CONTEXT,
+      opts: { limit: 5 },
+    });
+  });
+
+  it("returns the AnswerResult from Answer.execute verbatim", async () => {
+    const answerResult: AnswerResult = { status: "answered", answer: "The answer.", citations: [] };
+    const answer: AnswerPort = { execute: async () => answerResult };
+
+    const result = await runAnswer({ answer }, { query: "widgets" }, QUERY_CONTEXT);
+
+    expect(result).toEqual(answerResult);
+  });
+});
+
+describe("parseAnswerRequestBody", () => {
+  it("accepts a minimal valid body", () => {
+    expect(parseAnswerRequestBody({ query: "widgets" })).toEqual({ query: "widgets", limit: undefined });
+  });
+
+  it("accepts a valid body with a numeric limit within bounds", () => {
+    expect(parseAnswerRequestBody({ query: "widgets", limit: 5 })).toEqual({ query: "widgets", limit: 5 });
+  });
+
+  it("throws InvalidAnswerRequestError when query is missing or not a string", () => {
+    expect(() => parseAnswerRequestBody({})).toThrow(InvalidAnswerRequestError);
+    expect(() => parseAnswerRequestBody({ query: 5 })).toThrow(InvalidAnswerRequestError);
+    expect(() => parseAnswerRequestBody(null)).toThrow(InvalidAnswerRequestError);
+    expect(() => parseAnswerRequestBody("widgets")).toThrow(InvalidAnswerRequestError);
+  });
+
+  it("throws InvalidAnswerRequestError when the query exceeds MAX_ANSWER_QUERY_LENGTH", () => {
+    const tooLong = "a".repeat(MAX_ANSWER_QUERY_LENGTH + 1);
+    expect(() => parseAnswerRequestBody({ query: tooLong })).toThrow(InvalidAnswerRequestError);
+  });
+
+  it("accepts a query exactly at MAX_ANSWER_QUERY_LENGTH (boundary, not off-by-one)", () => {
+    const atLimit = "a".repeat(MAX_ANSWER_QUERY_LENGTH);
+    expect(() => parseAnswerRequestBody({ query: atLimit })).not.toThrow();
+  });
+
+  it("throws InvalidAnswerRequestError when limit exceeds MAX_ANSWER_LIMIT", () => {
+    expect(() => parseAnswerRequestBody({ query: "widgets", limit: MAX_ANSWER_LIMIT + 1 })).toThrow(InvalidAnswerRequestError);
+  });
+
+  it("throws InvalidAnswerRequestError when limit is below 1", () => {
+    expect(() => parseAnswerRequestBody({ query: "widgets", limit: 0 })).toThrow(InvalidAnswerRequestError);
+  });
+
+  it("accepts a limit exactly at MAX_ANSWER_LIMIT (boundary, not off-by-one)", () => {
+    expect(() => parseAnswerRequestBody({ query: "widgets", limit: MAX_ANSWER_LIMIT })).not.toThrow();
+  });
+
+  it("ignores a non-numeric limit field rather than rejecting the whole request", () => {
+    expect(parseAnswerRequestBody({ query: "widgets", limit: "five" })).toEqual({ query: "widgets", limit: undefined });
+  });
+});

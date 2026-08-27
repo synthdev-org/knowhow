@@ -1,0 +1,11 @@
+-- 0001's idx_llm_usage_tenant_time (tenant_id, created_at DESC) is now
+-- fully redundant with 0004's idx_llm_usage_tenant_time_id (tenant_id,
+-- created_at DESC, id DESC) — every query the narrower two-column index
+-- could serve is already served by the wider index's matching leading
+-- (tenant_id, created_at DESC) prefix, so nothing loses coverage (code-
+-- review finding). Left in place by 0004 itself pending this confirmation
+-- rather than dropped silently in the same migration — a shipped index is
+-- dropped via its own coordinated migration, not a same-file edit. Removing
+-- it stops every INSERT on the high-write llm_usage_log table from
+-- maintaining two overlapping indexes for no query benefit.
+DROP INDEX idx_llm_usage_tenant_time;

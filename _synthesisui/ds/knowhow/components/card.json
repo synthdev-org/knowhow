@@ -1,0 +1,74 @@
+{
+  "description": "Surface container that groups related content. Use bare for a simple padded panel; or set data-padding=\"none\" and compose ds-card-header (title + description + an optional aside like a badge), ds-card-body and ds-card-footer (right-aligned actions on a subtle bar) for a structured card with full-bleed dividers. Static by default - a DS can add a hover state for interactive cards.",
+  "base": {
+    "display": "flex",
+    "flexDirection": "column",
+    "gap": "{spacing.sm}",
+    "padding": "{spacing.md}",
+    "borderRadius": "{radius.lg}",
+    "border": "1px solid {color.semantic.border}",
+    "backgroundColor": "{color.semantic.surface}",
+    "overflow": "hidden",
+    "transition": "border-color {motion.durations.fast} {motion.easings.standard}, background-color {motion.durations.fast} {motion.easings.standard}, transform {motion.durations.fast} {motion.easings.standard}"
+  },
+  "variants": {
+    "padding": {
+      "none": {
+        "padding": "0",
+        "gap": "0"
+      }
+    }
+  },
+  "parts": {
+    "header": {
+      "base": {
+        "display": "flex",
+        "alignItems": "flex-start",
+        "justifyContent": "space-between",
+        "gap": "{spacing.md}",
+        "padding": "{spacing.lg}",
+        "borderBottom": "1px solid {color.semantic.border}"
+      }
+    },
+    "title": {
+      "base": {
+        "fontFamily": "{typography.families.display}",
+        "fontSize": "{typography.scale.lg.fontSize}",
+        "lineHeight": "{typography.scale.lg.lineHeight}",
+        "fontWeight": "{typography.weights.medium}",
+        "color": "{color.semantic.foreground}"
+      }
+    },
+    "description": {
+      "base": {
+        "fontSize": "{typography.scale.sm.fontSize}",
+        "lineHeight": "{typography.scale.sm.lineHeight}",
+        "color": "{color.semantic.muted}"
+      }
+    },
+    "body": {
+      "base": {
+        "display": "flex",
+        "flexDirection": "column",
+        "gap": "{spacing.md}",
+        "padding": "{spacing.lg}",
+        "flex": "1"
+      }
+    },
+    "footer": {
+      "base": {
+        "display": "flex",
+        "flexWrap": "wrap",
+        "alignItems": "center",
+        "justifyContent": "flex-end",
+        "gap": "{spacing.sm}",
+        "padding": "{spacing.lg}",
+        "borderTop": "1px solid {color.semantic.border}",
+        "backgroundColor": "{color.semantic.canvas}"
+      }
+    }
+  },
+  "preview": {
+    "kind": "surface"
+  }
+}

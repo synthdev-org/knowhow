@@ -1,0 +1,25 @@
+{
+  "description": "Determinate track - the fill carries the primary.",
+  "base": {
+    "display": "block",
+    "width": "100%",
+    "height": "6px",
+    "borderRadius": "{radius.full}",
+    "backgroundColor": "{color.semantic.overlay}",
+    "overflow": "hidden"
+  },
+  "variants": {},
+  "parts": {
+    "fill": {
+      "base": {
+        "display": "block",
+        "height": "100%",
+        "borderRadius": "{radius.full}",
+        "backgroundColor": "{color.semantic.primary}"
+      }
+    }
+  },
+  "preview": {
+    "kind": "indicator"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src"
+  },
+  "include": ["src"],
+  "references": [{ "path": "../crypto" }, { "path": "../tenancy" }, { "path": "../identity" }, { "path": "../licensing" }, { "path": "../net-guards" }, { "path": "../text-utils" }, { "path": "../oidc-test-fixtures" }]
+}

@@ -1,0 +1,12 @@
+@layer components {
+[data-ds="knowhow"] .ds-tooltip {
+  display: inline-block;
+  max-width: 16rem;
+  padding: var(--ds-spacing-3xs) var(--ds-spacing-2xs);
+  border-radius: var(--ds-radius-sm);
+  background-color: var(--ds-color-semantic-foreground);
+  color: var(--ds-color-semantic-canvas);
+  font-size: var(--ds-typography-scale-xs-font-size);
+  line-height: var(--ds-typography-scale-xs-line-height);
+}
+}

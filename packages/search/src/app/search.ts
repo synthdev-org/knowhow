@@ -1,0 +1,667 @@
+// Search use case — the full 6-stage pipeline (spec-search.md "The Search
+// pipeline"; docs/plans/plan-phase-4.md "B. The search/ Search pipeline"):
+// Plan -> Embed -> Retrieve -> Rank -> Relate -> Assemble. Stages 1, 4, 6 are
+// pure (no I/O); stages 2, 3, 5 are the only port calls.
+import type { Embedder } from "@knowhow/embedding";
+import type { InferredQueryContext, QueryRewriter } from "@knowhow/enrichment";
+import type { EmbeddableSourceType, IndexQuery, RelatedEntitiesForRequest } from "@knowhow/indexing";
+import { RerankerCapacityExceededError, type Reranker } from "@knowhow/reranking";
+
+import {
+  assertRerankScaleConsistent,
+  assertRerankWindowConsistent,
+  computeFilterHash,
+  type CursorAfter,
+  decodeCursorForContext,
+  encodeCursor,
+} from "../domain/cursor.js";
+import { SearchUnavailable } from "../domain/degradation.js";
+import { type HardFilterContext, toHardFilterContext, type QueryContext } from "../domain/query-context.js";
+import { mergeInferredQueryContext } from "../domain/query-context-inference.js";
+import type { QueryPlan, QueryPlanner } from "../domain/query-planner.js";
+import { compareScoredResults, type RankingContext, type RankingPolicy, type Ref, type ScoredResult } from "../domain/ranking-policy.js";
+import { applyRerankScores } from "../domain/rerank-blend.js";
+import type { InferenceOutcome, RerankApplication, RerankOutcome, SearchOpts, SearchResult } from "./dtos.js";
+import { computeOverfetchLimit, SEARCH_OVERFETCH_CAP, SEARCH_OVERFETCH_FACTOR, SEARCH_OVERFETCH_FLOOR } from "./overfetch.js";
+import { callWithOneRetry } from "./retry.js";
+import { HYDE_TIMEOUT_MS, sleep, withTimeout } from "./timeout.js";
+
+/** Draft v1 default (docs/plans/plan-cross-encoder-reranking.md Phase 3). Configurable via `SearchDeps.rerankTopN`. */
+export const DEFAULT_RERANK_TOP_N = 50;
+/**
+ * Draft v1 default. Configurable via `SearchDeps.rerankTimeoutMs`. Raised
+ * from an original 300ms (code-review finding, fixed 2026-08-13): this
+ * budget wraps the WHOLE `scorePairs` call, including the `setImmediate`
+ * yields `XenovaReranker` inserts between tokenize/infer chunks to keep one
+ * rerank from monopolizing the event loop — under concurrent load, those
+ * yields queue behind other pending callbacks, adding real wall-clock time
+ * that isn't inference itself. 300ms left too little headroom for that
+ * scheduling overhead before a healthy rerank spuriously timed out and fell
+ * back.
+ */
+export const DEFAULT_RERANK_TIMEOUT_MS = 500;
+/** Draft v1 default — see `Search.rerank`'s docstring for why capacity-exceeded
+ * gets exactly one short-delay retry, unlike every other rerank failure mode. */
+export const RERANK_CAPACITY_RETRY_DELAY_MS = 50;
+
+/** `knowhow_search`'s default `limit` (spec-mcp-server.md "Tools"). */
+export const DEFAULT_SEARCH_LIMIT = 10;
+
+/**
+ * v1 `sourceTypes` (spec-search.md's frozen-v1 value:
+ * `['chunk', 'proposition']`). Phase 4 originally narrowed this to `['chunk']`
+ * only (propositions had no backing data yet and would degrade-to-empty
+ * anyway); Layer 2 (plan-phase-5.md "Layer 2 — Propositions") widens it back
+ * to the spec's frozen value now that `IndexQuery` actually returns
+ * proposition candidates — a `search/`-internal config change, not a port
+ * change (the pipeline itself is source-type-agnostic; `IndexQuery.
+ * searchCandidates`'s `sourceTypes` union already accepted `'proposition'`
+ * from freeze #4 onward). Still overridable via `SearchDeps.sourceTypes` so a
+ * later phase's composition root can widen it further without touching this
+ * module's logic.
+ */
+export const DEFAULT_SEARCH_SOURCE_TYPES: EmbeddableSourceType[] = ["chunk", "proposition"];
+
+export interface SearchDeps {
+  embedder: Embedder;
+  queryRewriter: QueryRewriter;
+  indexQuery: IndexQuery;
+  /** Real instance, not faked in tests (rule-testing rule 4 — a pure domain type this module owns outright). */
+  queryPlanner: QueryPlanner;
+  /** Real instance, not faked in tests (rule-testing rule 4). */
+  rankingPolicy: RankingPolicy;
+  sourceTypes?: EmbeddableSourceType[];
+  hydeTimeoutMs?: number;
+  overfetchFactor?: number;
+  overfetchFloor?: number;
+  overfetchCap?: number;
+  defaultLimit?: number;
+  // Decision D3 (2026-08-09, docs/plans/plan-context-intelligence.md;
+  // Assumption A6) — SEARCH_INFER_CONTEXT's consumption gate, threaded
+  // here at construction (architecture rule 13: config resolved once, at
+  // the composition root). Default-off/undefined: `search/app` requests
+  // the plain (un-widened) rewrite from the port — no inference tokens
+  // spent. This is a search/-side consumption decision, not
+  // enrichment/-side (enrichment/'s adapter always CAN emit
+  // `inferredContext`; this flag decides whether search/ ever asks it to).
+  inferQueryContext?: boolean;
+  // Stage 4.5 (Rerank), docs/plans/plan-cross-encoder-reranking.md Phase 3.
+  // `reranker` is always wired at the composition root (same as `embedder`);
+  // `rerankEnabled` is search/'s own per-request consumption decision,
+  // mirroring `inferQueryContext`'s consumption-gate pattern above.
+  // Bounded concurrency for `scorePairs` is the reranking/ port's own
+  // concern, not search/app's (architecture rule 8/14 — the cap belongs to
+  // the shared resource it protects; see `@knowhow/reranking`'s
+  // `BoundedConcurrencyReranker`, wired around `reranker` at the
+  // composition root). This class only ever sees ONE outcome from a
+  // capacity-exceeded call: a thrown error, handled by the same generic
+  // fallback catch as a timeout or a model crash below — no special-casing.
+  reranker: Reranker;
+  rerankEnabled?: boolean;
+  rerankTopN?: number;
+  rerankTimeoutMs?: number;
+  /** Optional-callback convention `SynthesizeAnswer.onOutcome` already established for this module. */
+  onRerankOutcome?: (outcome: RerankOutcome) => void;
+}
+
+/**
+ * True iff `item` sorts strictly AFTER `marker` in RankingPolicy's
+ * deterministic total order (final_score desc, ref asc) — i.e. `item` is not
+ * yet-returned continuation content for a cursor whose `after` is `marker`.
+ * Delegates to `compareScoredResults` (ranking-policy.ts) instead of
+ * hand-writing the same tie-break comparison a second time, so the two can
+ * never drift apart (code-review finding, fixed 2026-08-13).
+ */
+function isAfterMarker(item: ScoredResult, marker: CursorAfter): boolean {
+  return compareScoredResults(item, marker) > 0;
+}
+
+function isRelatableRef(ref: Ref): ref is { type: "chunk" | "proposition"; id: string } {
+  return ref.type === "chunk" || ref.type === "proposition";
+}
+
+/** `RerankOutcome`'s single-source-of-truth projection onto the wire/plan-metadata shape (see dtos.ts). */
+function rerankApplicationFor(outcome: RerankOutcome): RerankApplication {
+  return outcome === "applied" ? { applied: true, fallback: false } : { applied: false, fallback: outcome === "fallback" };
+  // "disabled" and "skipped" both map to { applied: false, fallback: false }
+  // — neither is a real degradation, only "fallback" itself is.
+}
+
+export class Search {
+  constructor(private readonly deps: SearchDeps) {}
+
+  async execute(query: string, queryContext: QueryContext, opts: SearchOpts = {}): Promise<SearchResult> {
+    const limit = opts.limit ?? this.deps.defaultLimit ?? DEFAULT_SEARCH_LIMIT;
+    // Resolves includeExpired's tri-state to a definite boolean ( `?? false`
+    // — inference never touches this field, only includePastExpired below,
+    // so this is safe to compute up front regardless of cursor/page-1 path.
+    // `includePastExpired` starts false here and is overridden once its own
+    // value is known (from the cursor payload, or from this request's own
+    // merge) below — see query-context.ts's `toHardFilterContext` doc
+    // comment for why the two fields resolve on different schedules.
+    const baseHardFilterContext = toHardFilterContext(queryContext);
+
+    // Stage 1 (Plan) — pure, no I/O. Always run, even on a cursor-continued
+    // page: it's a cheap, deterministic regex classification (never the
+    // costly HyDE round-trip), and RankingPolicy needs
+    // `isQuestionShapedSeekingQuestions` for every page, not just page 1, to
+    // hold spec-search.md's determinism guarantee ("same vector, same corpus
+    // state, same context => identical result order, always") across pages.
+    // JUDGMENT CALL — see this stage's final report: the cursor's own packed
+    // shape (vector/filterHash/after only) has no room for this flag, so it
+    // cannot be carried on the cursor without a domain/cursor.ts contract
+    // change, which is out of this slice's scope.
+    const plan: QueryPlan = this.deps.queryPlanner.plan(query);
+
+    const {
+      vector,
+      hydeFallback,
+      afterMarker,
+      includePastExpired,
+      resolvedComponents,
+      componentsApplied,
+      inferenceOutcome,
+      cursorRerankApplied,
+      cursorRerankTopN,
+    } = await this.resolvePageState(query, queryContext, opts, baseHardFilterContext, plan);
+
+    const hardFilterContext: HardFilterContext = { ...baseHardFilterContext, includePastExpired };
+
+    // Stage 3 (Retrieve) — overfetch so ranking has room to reorder.
+    const overfetchLimit = computeOverfetchLimit(
+      limit,
+      this.deps.overfetchFactor ?? SEARCH_OVERFETCH_FACTOR,
+      this.deps.overfetchFloor ?? SEARCH_OVERFETCH_FLOOR,
+      this.deps.overfetchCap ?? SEARCH_OVERFETCH_CAP,
+    );
+    let candidates;
+    try {
+      candidates = await callWithOneRetry(() =>
+        this.deps.indexQuery.searchCandidates({
+          tenantId: queryContext.tenantId,
+          vector,
+          queryText: query,
+          sourceTypes: this.deps.sourceTypes ?? DEFAULT_SEARCH_SOURCE_TYPES,
+          accessLevel: queryContext.accessLevel,
+          asOf: queryContext.asOf,
+          includeSuperseded: queryContext.includeSuperseded,
+          includeExpired: hardFilterContext.includeExpired,
+          includePastExpired: hardFilterContext.includePastExpired,
+          limit: overfetchLimit,
+        }),
+      );
+    } catch (cause) {
+      throw new SearchUnavailable("indexQuery.searchCandidates failed", cause);
+    }
+
+    // Stage 4 (Rank) — pure, no I/O. Deterministic total order.
+    const rankingContext: RankingContext = {
+      asOf: queryContext.asOf,
+      callerScopes: queryContext.scopes,
+      callerEnvironment: queryContext.environment,
+      callerRegion: queryContext.region,
+      callerComponents: resolvedComponents,
+      isQuestionSeekingQuery: plan.isQuestionShapedSeekingQuestions,
+    };
+    const ranked = this.deps.rankingPolicy.rank(candidates, rankingContext);
+
+    // Stage 4.5 (Rerank) — runs on EVERY page (cursor or not), same as
+    // stages 3/4 above; not special-cased to page 1. `scorePairs` is a pure
+    // function of (query, candidate text) with no randomness, so
+    // recomputing it per page reproduces byte-identical ordering and
+    // `isAfterMarker` below needs no changes to correctly find the
+    // continuation point. Only ever demotes (never boosts) — the caller's
+    // total order is still `compareScoredResults`'s "final_score desc, ref
+    // asc" after this stage, via `applyRerankScores`'s own full re-sort.
+    //
+    // `after.score` was minted in whichever scale THAT page's rerank outcome
+    // produced (cursor.ts's `DecodedCursor.rerankApplied` doc comment), and
+    // reranking is a port call that can independently succeed or fall back
+    // on every page (timeout, concurrency cap, thrown error) — so this
+    // page's outcome is not guaranteed to match the cursor's mint-time one
+    // even though `scorePairs` itself is a pure function. When the cursor
+    // was minted with reranking NOT applied (`cursorRerankApplied ===
+    // false`), `forceSkip` below deterministically keeps this page in the
+    // SAME (plain) scale too — no port call needed to know that in advance,
+    // and never a reason to reject the cursor in this direction (plan-audit
+    // finding, fixed 2026-08-13: skipping a would-have-succeeded rerank
+    // costs only ranking quality on this one page, never a scale mismatch).
+    const forceSkip = cursorRerankApplied === false;
+    // A continuation page whose cursor was minted with reranking APPLIED
+    // must still attempt it even if `rerankEnabled` has since been flipped
+    // off — otherwise the documented "single env var flip, zero risk"
+    // rollback story (spec-search.md) hard-breaks every in-flight paginated
+    // agent loop with `InvalidCursorError` the instant an operator disables
+    // the flag (code-review finding, fixed 2026-08-13). `rerankEnabled` only
+    // ever gates whether a NEW (page-1) session starts reranking at all;
+    // it never interrupts a session already relying on the blended scale.
+    // This does not weaken the kill switch's incident-response value: the
+    // per-call timeout/fallback/capacity-cap safety net in `rerank` below
+    // still applies unconditionally, so a genuinely unhealthy reranker still
+    // degrades this page exactly as it would have before the flag flip.
+    const mustAttemptDespiteDisabled = cursorRerankApplied === true;
+    const rerankResult = await this.rerank(query, ranked, forceSkip, mustAttemptDespiteDisabled);
+
+    // The opposite direction (cursor minted with reranking APPLIED, but this
+    // page's own attempt — after `rerank`'s one capacity-exceeded retry —
+    // still didn't apply) has no such deterministic fix: comparing
+    // `afterMarker.score` against `reranked` scores across two different
+    // scales would silently duplicate or skip results (rather than fail
+    // loudly), so it's still caught here, the same way a hard-filter-context
+    // mismatch already is, before it ever reaches `isAfterMarker`.
+    assertRerankScaleConsistent(cursorRerankApplied, rerankResult.rerank.applied);
+    // Companion check, cursor.ts's `assertRerankWindowConsistent` (code-review
+    // finding, fixed 2026-08-13): `rerankApplied` alone pins the scale
+    // FAMILY, not which of two differently-windowed blended scales — a
+    // config change or rolling deploy mid-session could otherwise still
+    // silently misalign pagination even though both pages say "applied".
+    // Must be the WINDOW ACTUALLY BLENDED (`rerankResult.windowSize`, i.e.
+    // `min(configured rerankTopN, this page's candidate pool size)`), not the
+    // raw configured value — a candidate-pool-size change between mint and
+    // continuation (unrelated to any config change) shrinks/grows the actual
+    // window even when the config value itself never moves, and comparing
+    // the raw config value on both sides silently missed that (code-review
+    // finding, fixed 2026-08-13).
+    const actualRerankTopN = rerankResult.windowSize;
+    if (rerankResult.rerank.applied && actualRerankTopN !== undefined) {
+      assertRerankWindowConsistent(cursorRerankTopN, actualRerankTopN);
+    }
+
+    // Keyset continuation: skip everything up to and including the cursor's
+    // `after` marker (not an offset — spec-search.md "Pagination").
+    const reranked = rerankResult.results;
+    const startIndex =
+      afterMarker === undefined ? 0 : reranked.findIndex((item) => isAfterMarker(item, afterMarker));
+    const remaining = startIndex === -1 ? [] : reranked.slice(startIndex);
+    const page = remaining.slice(0, limit);
+    const hasMore = remaining.length > limit;
+
+    // Stage 5 (Relate) — only if include_related; exactly ONE batched call,
+    // never N per-hit calls (rule 12).
+    const resultsWithRelated = await this.attachRelatedEntities(page, queryContext, opts.includeRelated);
+
+    // Stage 6 (Assemble) — pure. Top `limit` results, nextCursor iff more remain.
+    const nextCursor = this.buildNextCursor({
+      hasMore,
+      page,
+      vector,
+      hardFilterContext,
+      resolvedComponents,
+      componentsApplied,
+      rerankApplied: rerankResult.rerank.applied,
+      rerankTopN: actualRerankTopN,
+    });
+
+    return {
+      results: resultsWithRelated,
+      nextCursor,
+      plan: {
+        strategy: plan.strategy,
+        hydeFallback,
+        rerank: rerankResult.rerank,
+        inference: {
+          outcome: inferenceOutcome,
+          widened: hardFilterContext.includePastExpired,
+          componentsApplied,
+        },
+      },
+    };
+  }
+
+  /**
+   * Resolves the vector/context state for this page — either decoded from a
+   * continuation cursor (pages 2+, no re-embed, no re-inference) or freshly
+   * computed via `resolveVector` + `mergeInferredQueryContext` (page 1).
+   * Extracted out of `execute` purely to keep that method's branching flat;
+   * see `execute`'s own inline comments (still there, on the call site's
+   * former branch) for why each field resolves the way it does.
+   */
+  private async resolvePageState(
+    query: string,
+    queryContext: QueryContext,
+    opts: SearchOpts,
+    baseHardFilterContext: HardFilterContext,
+    plan: QueryPlan,
+  ): Promise<{
+    vector: number[];
+    hydeFallback: boolean;
+    afterMarker: CursorAfter | undefined;
+    includePastExpired: boolean;
+    resolvedComponents: string[] | undefined;
+    componentsApplied: boolean;
+    inferenceOutcome: InferenceOutcome;
+    cursorRerankApplied: boolean | undefined;
+    cursorRerankTopN: number | undefined;
+  }> {
+    if (opts.cursor !== undefined) {
+      const decoded = decodeCursorForContext(opts.cursor, baseHardFilterContext);
+      return {
+        vector: decoded.vector,
+        hydeFallback: false,
+        afterMarker: decoded.after,
+        includePastExpired: decoded.includePastExpired,
+        // Reuses whatever page 1 actually ranked with (cursor-carried,
+        // Decision D3 Assumption A8) so a component demoted below the
+        // page-1 cutoff isn't rescored under different weights and skipped
+        // by isAfterMarker on later pages; falls back to the caller's own
+        // components only for a pre-this-field cursor that never carried
+        // any (component-less mint, or minted before this change).
+        resolvedComponents: decoded.components ?? queryContext.components,
+        componentsApplied: decoded.componentsInferred,
+        inferenceOutcome: "nothing",
+        cursorRerankApplied: decoded.rerankApplied,
+        cursorRerankTopN: decoded.rerankTopN,
+      };
+    }
+
+    const embedded = await this.resolveVector(query, queryContext, plan);
+    const merged = mergeInferredQueryContext({
+      includeExpired: queryContext.includeExpired,
+      components: queryContext.components,
+      inferredContext: embedded.inferredContext,
+    });
+    return {
+      vector: embedded.vector,
+      hydeFallback: embedded.hydeFallback,
+      afterMarker: undefined,
+      includePastExpired: merged.includePastExpired,
+      resolvedComponents: merged.components,
+      componentsApplied: merged.componentsInferred,
+      inferenceOutcome: embedded.inferenceOutcome,
+      cursorRerankApplied: undefined,
+      cursorRerankTopN: undefined,
+    };
+  }
+
+  /**
+   * Stage 5 (Relate). Exactly ONE batched call, never N per-hit calls (rule
+   * 12). Degrades to `page` unmodified (relatedEntities omitted) on any
+   * failure — spec-search.md's degradation table — since related-expansion
+   * is enrichment of an answer, not the answer.
+   */
+  private async attachRelatedEntities(
+    page: ScoredResult[],
+    queryContext: QueryContext,
+    includeRelated: boolean | undefined,
+  ): Promise<ScoredResult[]> {
+    if (includeRelated !== true || page.length === 0) {
+      return page;
+    }
+    const refs = page.map((result) => result.ref).filter(isRelatableRef);
+    if (refs.length === 0) {
+      return page;
+    }
+    try {
+      const relatedMap = await callWithOneRetry(() =>
+        this.deps.indexQuery.relatedEntitiesFor({
+          tenantId: queryContext.tenantId,
+          refs: refs satisfies RelatedEntitiesForRequest["refs"],
+          accessLevel: queryContext.accessLevel,
+        }),
+      );
+      return page.map((result) => ({
+        ...result,
+        relatedEntities: relatedMap[result.ref.id],
+      }));
+    } catch {
+      return page;
+    }
+  }
+
+  /** Stage 6 (Assemble)'s `nextCursor` — `undefined` unless there's a next page. */
+  private buildNextCursor(params: {
+    hasMore: boolean;
+    page: ScoredResult[];
+    vector: number[];
+    hardFilterContext: HardFilterContext;
+    resolvedComponents: string[] | undefined;
+    componentsApplied: boolean;
+    rerankApplied: boolean;
+    rerankTopN: number | undefined;
+  }): string | undefined {
+    const { hasMore, page, vector, hardFilterContext, resolvedComponents, componentsApplied, rerankApplied, rerankTopN } =
+      params;
+    if (!hasMore) {
+      return undefined;
+    }
+    const last = page[page.length - 1];
+    if (last === undefined) {
+      return undefined;
+    }
+    return encodeCursor(vector, computeFilterHash(hardFilterContext), { score: last.score, ref: last.ref }, {
+      includePastExpired: hardFilterContext.includePastExpired,
+      components: resolvedComponents,
+      componentsInferred: componentsApplied,
+      rerankApplied,
+      rerankTopN: rerankApplied ? rerankTopN : undefined,
+    });
+  }
+
+  /**
+   * Stage 4.5 (Rerank). Only calls the port when `rerankEnabled === true`;
+   * otherwise records `"disabled"` and makes no port call at all. On ANY
+   * failure — timeout, thrown error, or a `rawScores` length/finiteness
+   * mismatch — falls back to `ranked` UNMODIFIED and records `"fallback"`:
+   * Search must never fail because reranking did, the same posture the
+   * Degradation table already states for HyDE.
+   *
+   * `forceSkip` (set by `execute` iff this is a cursor-continuation page
+   * whose mint-time `rerankApplied` was `false`) skips the port call
+   * entirely, without even trying — deterministically keeping this page's
+   * scale identical to the cursor's, at the cost of ranking quality on this
+   * one page only, never a scale mismatch (plan-audit finding, fixed
+   * 2026-08-13).
+   *
+   * `mustAttemptDespiteDisabled` (set by `execute` iff this is a
+   * cursor-continuation page whose mint-time `rerankApplied` was `true`)
+   * bypasses the `rerankEnabled !== true` short-circuit below — the mirror
+   * of `forceSkip`, for the opposite direction. Without it, disabling
+   * `SEARCH_RERANK_ENABLED` mid-session would flip every such page's outcome
+   * to `"disabled"`, and `assertRerankScaleConsistent` in `execute` would
+   * hard-reject it, contradicting the documented "single env var flip, zero
+   * risk" rollback story (code-review finding, fixed 2026-08-13). This still
+   * costs nothing extra when the reranker itself is unhealthy: the
+   * timeout/fallback/capacity-cap handling below is unconditional, so an
+   * actually-struggling reranker still degrades this page to "fallback"
+   * exactly as before.
+   *
+   * The reranker's own concurrency cap (`RerankerCapacityExceededError`,
+   * thrown by `@knowhow/reranking`'s `BoundedConcurrencyReranker` when wired
+   * at the composition root) gets exactly ONE short-delay retry — unlike a
+   * timeout or a model crash, capacity contention is genuinely transient and
+   * CAN resolve differently a few milliseconds later once another in-flight
+   * `scorePairs` call settles. This matters most for a cursor-continuation
+   * page whose mint-time outcome was `applied: true`: without the retry, an
+   * unrelated concurrent search briefly saturating the shared cap would
+   * otherwise flip this page to `applied: false` and `execute`'s
+   * rerank-outcome-mismatch check (below, in `execute`) would hard-fail the
+   * whole page with `InvalidCursorError` for a reason that has nothing to do
+   * with the query itself.
+   */
+  private async rerank(
+    query: string,
+    ranked: ScoredResult[],
+    forceSkip: boolean,
+    mustAttemptDespiteDisabled: boolean,
+  ): Promise<{ results: ScoredResult[]; rerank: RerankApplication; windowSize?: number }> {
+    if (this.deps.rerankEnabled !== true && !mustAttemptDespiteDisabled) {
+      return this.rerankOutcomeResult("disabled", ranked);
+    }
+
+    if (forceSkip) {
+      // Distinct from a real degradation (code-review finding, fixed
+      // 2026-08-13): no port call was even attempted, so this must not be
+      // counted as "fallback" in search_rerank_total or reported as
+      // fallback: true on the wire — see RerankOutcome's doc comment.
+      return this.rerankOutcomeResult("skipped", ranked);
+    }
+
+    // Nothing to rerank — skip straight past the port call (and the
+    // MemoizingReranker cache-key hashing / BoundedConcurrencyReranker
+    // semaphore bookkeeping every layer in front of it would otherwise pay
+    // on the way to XenovaReranker's own `candidates.length === 0` check)
+    // rather than reaching that same short-circuit only after every outer
+    // decorator's scaffolding already ran (code-review finding, fixed
+    // 2026-08-13). Same "applied" outcome `attemptRerank` would have
+    // produced for an empty window (a trivial, vacuously successful blend).
+    if (ranked.length === 0) {
+      return this.rerankOutcomeResult("applied", ranked);
+    }
+
+    const rerankTopN = this.deps.rerankTopN ?? DEFAULT_RERANK_TOP_N;
+    const window = ranked.slice(0, rerankTopN);
+    const texts = window.map((result) => result.content);
+
+    // One batched call over every candidate's content (architecture rule
+    // 12 — never N per-candidate calls). Deliberately NOT wrapped in
+    // `callWithOneRetry`: that helper exists for idempotent REMOTE reads
+    // (retry.ts's own header comment — "cross-module port calls are
+    // handled like remote calls"), where a second attempt might succeed
+    // where the first hit transient network trouble. `scorePairs` is a
+    // pure, deterministic, local, CPU-bound function of (query, candidate
+    // text) — a timeout or a model crash will not resolve differently on a
+    // second attempt, so a generic retry would only burn another full
+    // tokenize+inference pass for the same outcome, AND would have silently
+    // shared this single `rerankTimeoutMs` budget with the first attempt —
+    // starving the "retry" of the fresh timeout window a remote read's
+    // retry is meant to get (plan-audit finding, fixed 2026-08-13).
+    // `RerankerCapacityExceededError` is the one exception (see this
+    // method's own docstring) and gets its own narrow, bounded retry below
+    // instead of going through that shared helper.
+    try {
+      return await this.attemptRerank(query, texts, ranked);
+    } catch (error) {
+      if (error instanceof RerankerCapacityExceededError) {
+        try {
+          await sleep(RERANK_CAPACITY_RETRY_DELAY_MS);
+          return await this.attemptRerank(query, texts, ranked);
+        } catch {
+          // Still no capacity (or a different failure entirely) — fall
+          // through to the generic fallback below, same as any other
+          // rerank failure.
+        }
+      }
+      return this.rerankOutcomeResult("fallback", ranked);
+    }
+  }
+
+  /** Derives both `onRerankOutcome`'s callback argument and the returned
+   * `RerankApplication` from one `RerankOutcome` value, so every branch
+   * above writes the outcome exactly once instead of a callback literal and
+   * an object literal that could silently drift apart (see `RerankOutcome`'s
+   * own doc comment in dtos.ts). */
+  private rerankOutcomeResult(
+    outcome: RerankOutcome,
+    results: ScoredResult[],
+    windowSize?: number,
+  ): { results: ScoredResult[]; rerank: RerankApplication; windowSize?: number } {
+    this.deps.onRerankOutcome?.(outcome);
+    return { results, rerank: rerankApplicationFor(outcome), windowSize };
+  }
+
+  /** One `scorePairs` + blend attempt, isolated so `rerank`'s
+   * capacity-exceeded retry can reuse it against the SAME already-sliced
+   * `texts` window without duplicating the call/blend logic. */
+  private async attemptRerank(
+    query: string,
+    texts: string[],
+    ranked: ScoredResult[],
+  ): Promise<{ results: ScoredResult[]; rerank: RerankApplication; windowSize?: number }> {
+    // Cooperative cancellation (code-review finding, fixed 2026-08-13): a JS
+    // promise keeps running once started regardless of whether anything
+    // still awaits it (`BoundedConcurrencyReranker`'s own docstring), so
+    // giving up on `withTimeout`'s race alone does not stop the real
+    // `scorePairs` work — it just stops THIS call from waiting on it. The
+    // `AbortSignal` gives an aborter-aware adapter (`XenovaReranker`,
+    // between chunks) a way to actually notice and bail out early, bounding
+    // how long a `BoundedConcurrencyReranker` slot stays held after this
+    // method has already moved on to its fallback. `controller.abort()`
+    // after an already-successful/already-rejected-for-other-reasons call is
+    // a harmless no-op — nothing is left checking the signal by then.
+    const controller = new AbortController();
+    let rawScores: number[];
+    try {
+      rawScores = await withTimeout(
+        this.deps.reranker.scorePairs(query, texts, controller.signal),
+        this.deps.rerankTimeoutMs ?? DEFAULT_RERANK_TIMEOUT_MS,
+        "Reranker.scorePairs",
+      );
+    } catch (error) {
+      controller.abort();
+      throw error;
+    }
+    const results = applyRerankScores(ranked, texts.length, rawScores);
+    return this.rerankOutcomeResult("applied", results, texts.length);
+  }
+
+  private async resolveVector(
+    query: string,
+    queryContext: QueryContext,
+    plan: QueryPlan,
+  ): Promise<{
+    vector: number[];
+    hydeFallback: boolean;
+    inferredContext?: InferredQueryContext;
+    inferenceOutcome: InferenceOutcome;
+  }> {
+    if (plan.strategy === "raw") {
+      // Assumption A4 — raw-path (symbol-like) queries get no inference in
+      // v1; they never call QueryRewriter at all, so there is nothing to
+      // infer from.
+      return { vector: await this.embedOrThrow(query), hydeFallback: false, inferenceOutcome: "nothing" };
+    }
+
+    const infer = this.deps.inferQueryContext === true;
+
+    // Mandatory raw-embed fallback (normative): on HyDE failure, timeout
+    // (draft budget 2s), or an empty hypothetical, fall back to embedding
+    // the RAW query, same request. Search must NEVER fail because HyDE did
+    // — and, per Decision D3, inference failing never fails the query
+    // either; it just silently degrades to "no inference" (`"fallback"`),
+    // exactly the same posture.
+    try {
+      // Called with exactly two args when not inferring — preserves the
+      // pre-D3 call shape byte-for-byte for every consumer that hasn't
+      // opted into SEARCH_INFER_CONTEXT.
+      const rewritten = await withTimeout(
+        infer
+          ? this.deps.queryRewriter.hypotheticalAnswer(query, queryContext.tenantId, { infer: true })
+          : this.deps.queryRewriter.hypotheticalAnswer(query, queryContext.tenantId),
+        this.deps.hydeTimeoutMs ?? HYDE_TIMEOUT_MS,
+        "QueryRewriter.hypotheticalAnswer",
+      );
+      if (rewritten.answer.trim().length === 0) {
+        throw new Error("QueryRewriter.hypotheticalAnswer returned an empty string");
+      }
+      return {
+        vector: await this.embedOrThrow(rewritten.answer),
+        hydeFallback: false,
+        // SEARCH_INFER_CONTEXT's consumption gate (Decision D3, Assumption
+        // A6): dropped here, not just left unrequested in the prompt — a
+        // non-strict model can emit `inferredContext` even when it wasn't
+        // asked to (layer5-hyde.ts's `parseLayer5Response` parses it
+        // unconditionally, defensively, same as any other untrusted LLM
+        // field). Without this gate a stray field would silently reactivate
+        // widening/ranking-by-components with the flag off, defeating the
+        // plan's "flip the env var, no schema involvement" rollback
+        // guarantee.
+        inferredContext: infer ? rewritten.inferredContext : undefined,
+        inferenceOutcome: infer && rewritten.inferredContext !== undefined ? "inferred" : "nothing",
+      };
+    } catch {
+      return {
+        vector: await this.embedOrThrow(query),
+        hydeFallback: true,
+        inferenceOutcome: infer ? "fallback" : "nothing",
+      };
+    }
+  }
+
+  private async embedOrThrow(text: string): Promise<number[]> {
+    try {
+      return await this.deps.embedder.embed(text);
+    } catch (cause) {
+      throw new SearchUnavailable("embedder.embed failed", cause);
+    }
+  }
+}

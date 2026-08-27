@@ -1,0 +1,52 @@
+{
+  "description": "Page navigation. Compose ds-pagination with ds-pagination-item (active=true for the current page).",
+  "base": {
+    "display": "inline-flex",
+    "alignItems": "center",
+    "gap": "{spacing.3xs}"
+  },
+  "variants": {},
+  "parts": {
+    "item": {
+      "base": {
+        "display": "inline-flex",
+        "alignItems": "center",
+        "justifyContent": "center",
+        "minWidth": "32px",
+        "height": "32px",
+        "padding": "0 {spacing.2xs}",
+        "borderRadius": "{radius.md}",
+        "border": "1px solid transparent",
+        "backgroundColor": "transparent",
+        "color": "{color.semantic.muted}",
+        "fontSize": "{typography.scale.sm.fontSize}",
+        "lineHeight": "{typography.scale.sm.lineHeight}",
+        "cursor": "pointer"
+      },
+      "variants": {
+        "active": {
+          "true": {
+            "backgroundColor": "{color.semantic.overlay}",
+            "color": "{color.semantic.foreground}"
+          }
+        }
+      },
+      "states": {
+        "hover": {
+          "color": "{color.semantic.foreground}"
+        },
+        "focusVisible": {
+          "outline": "2px solid {color.semantic.primary}",
+          "outlineOffset": "2px"
+        },
+        "disabled": {
+          "opacity": "0.4",
+          "cursor": "not-allowed"
+        }
+      }
+    }
+  },
+  "preview": {
+    "kind": "control"
+  }
+}

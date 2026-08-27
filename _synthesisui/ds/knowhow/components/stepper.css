@@ -1,0 +1,54 @@
+@layer components {
+[data-ds="knowhow"] .ds-stepper {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--ds-radius-md);
+  border: 1px solid var(--ds-color-semantic-border);
+  background-color: var(--ds-color-semantic-surface);
+  overflow: hidden;
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-stepper-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border: none;
+  background-color: transparent;
+  color: var(--ds-color-semantic-muted);
+  font-family: var(--ds-typography-families-body);
+  font-size: var(--ds-typography-scale-base-font-size);
+  line-height: var(--ds-typography-scale-base-line-height);
+  cursor: pointer;
+  transition: color var(--ds-motion-durations-fast) var(--ds-motion-easings-standard), background-color var(--ds-motion-durations-fast) var(--ds-motion-easings-standard);
+}
+
+[data-ds="knowhow"] .ds-stepper-button:hover {
+  background-color: var(--ds-color-semantic-overlay);
+  color: var(--ds-color-semantic-foreground);
+}
+
+[data-ds="knowhow"] .ds-stepper-button:focus-visible {
+  outline: 2px solid var(--ds-color-semantic-primary);
+  outline-offset: -2px;
+}
+
+[data-ds="knowhow"] .ds-stepper-button[disabled] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+[data-ds="knowhow"] .ds-stepper-value {
+  min-width: 2.5rem;
+  padding: 0 var(--ds-spacing-2xs);
+  text-align: center;
+  color: var(--ds-color-semantic-foreground);
+  font-family: var(--ds-typography-families-mono);
+  font-size: var(--ds-typography-scale-sm-font-size);
+  line-height: var(--ds-typography-scale-sm-line-height);
+  border-left: 1px solid var(--ds-color-semantic-border);
+  border-right: 1px solid var(--ds-color-semantic-border);
+}
+}

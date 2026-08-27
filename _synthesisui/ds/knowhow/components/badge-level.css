@@ -1,0 +1,27 @@
+@layer components {
+[data-ds="knowhow"] .ds-badge-level {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-spacing-3xs);
+  padding: var(--ds-spacing-3xs) var(--ds-spacing-xs);
+  border-radius: var(--ds-radius-md);
+  background: var(--ds-color-semantic-accent);
+  color: var(--ds-color-semantic-canvas);
+  font-family: var(--ds-typography-families-display);
+  font-weight: var(--ds-typography-weights-medium);
+  font-size: var(--ds-typography-scale-xs-font-size);
+  line-height: var(--ds-typography-scale-xs-line-height);
+}
+
+[data-ds="knowhow"] .ds-badge-level[data-tier="bronze"] {
+  background: var(--ds-color-semantic-warning);
+}
+
+[data-ds="knowhow"] .ds-badge-level[data-tier="silver"] {
+  background: var(--ds-color-semantic-muted);
+}
+
+[data-ds="knowhow"] .ds-badge-level[data-tier="gold"] {
+  background: var(--ds-color-semantic-accent);
+}
+}

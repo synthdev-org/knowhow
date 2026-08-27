@@ -1,0 +1,96 @@
+---
+# Role-local vars only. knowhow_service_user, knowhow_install_dir, and
+# knowhow_compose_project already live in infra/ansible/group_vars/all.yml
+# (shared across every role) and are deliberately not repeated/re-defaulted
+# here.
+#
+# Nothing in this file is a real secret value — every credential-shaped var
+# below is deliberately left empty so it has no safe generic default
+# (docs/plans/plan-setup-hosting.md's "secrets are never committed" rule).
+# Supply real values per run via --extra-vars or Ansible Vault. Every task
+# in tasks/main.yml that templates one of these into a file is `no_log:
+# true`, so a -v/-vvv run never prints them.
+
+# Where this role's script + secrets env file + log live on the target
+# host. Deliberately a subdirectory of knowhow_install_dir rather than
+# alongside it — keeps everything this role owns under one prefix.
+knowhow_backup_dir: "{{ knowhow_install_dir }}/backup"
+
+# --- Object storage target --------------------------------------------------
+#
+# Free text only (e.g. "b2" or "r2") — informational, folded into the
+# backup script's log lines so a given run's target is obvious at a glance.
+# Backblaze B2 and Cloudflare R2 are both S3-compatible, so the same
+# rclone-over-generic-S3 script (templates/backup.sh.j2) works unmodified
+# for either — the plan (Phase 7) deliberately leaves the choice open;
+# this var doesn't change behavior, only logging.
+knowhow_backup_target: ""
+
+# S3-compatible endpoint/bucket for the chosen target, e.g.
+# https://s3.us-west-000.backblazeb2.com (B2) or
+# https://<account_id>.r2.cloudflarestorage.com (R2).
+knowhow_backup_storage_endpoint: ""
+knowhow_backup_storage_bucket: ""
+# Path prefix inside the bucket. Also scopes what roles/backup's own
+# retention pruning step (rclone delete --min-age, see backup.sh.j2)
+# touches — keep this bucket/prefix dedicated to knowhow backups so
+# pruning can never delete anything else.
+knowhow_backup_storage_prefix: postgres-dumps
+
+# rclone's S3 backend "provider" tuning. "Other" (generic S3-compatible)
+# works for both B2 and R2 in practice; override to "Cloudflare" per
+# rclone's own docs if an R2-specific quirk is ever hit.
+knowhow_backup_storage_provider: Other
+
+# --- Object storage credentials (secret) ------------------------------------
+#
+# LEAST PRIVILEGE, ideally write-only: the nightly upload
+# (templates/backup.sh.j2's `rclone rcat`) only ever needs PutObject on
+# this bucket/prefix. The in-script retention step (`rclone delete
+# --min-age`, required by this role rather than deferred to a bucket
+# lifecycle rule — see README.md) additionally needs ListBucket +
+# DeleteObject scoped to the same bucket/prefix, so a *literally*
+# write-only key can't also do retention pruning; grant exactly
+# Put+List+Delete scoped to this bucket/prefix and nothing broader — no
+# GetObject, so a leaked key still can't read backup contents even though
+# it isn't pure write-only. Provisioning the actual scoped credential in
+# B2/R2's own console is a user-action step outside this role's reach;
+# this role only ever references it by variable, never creates it.
+knowhow_backup_storage_access_key_id: ""
+knowhow_backup_storage_secret_access_key: ""
+
+# --- Encryption --------------------------------------------------------------
+#
+# age (https://age-encryption.org), asymmetric/recipient mode — implementer
+# choice over gpg (simpler CLI, no keyring/trust ceremony) and over relying
+# on the object store's own server-side encryption alone (client-side means
+# the plaintext dump never exists anywhere the storage provider, or a
+# leaked storage credential, could read it). This is the PUBLIC recipient
+# (`age1...`, from `age-keygen`) — safe to store here, since it can only
+# encrypt, never decrypt. The matching PRIVATE key must never live on this
+# host; keep it offline (password manager / hardware key), used only
+# during a restore drill against disposable infra (README.md).
+knowhow_backup_encryption_recipient: ""
+
+# --- Retention ---------------------------------------------------------------
+#
+# Age-based (implementer's call) over count-based: a single `rclone delete
+# --min-age` one-liner is enough to implement and to verify by inspection,
+# where count-based pruning would need an extra listing/sort/skip-first-N
+# step for no real benefit at this scale (one dump/night). 14 days covers
+# two full weekly cycles of restore-drill slack without either the bucket
+# growing unbounded or a short-staffed week losing recoverability.
+knowhow_backup_retention_days: 14
+
+# --- Dead-man's-switch monitoring -------------------------------------------
+#
+# e.g. a healthchecks.io check URL. Empty by default — the backup script
+# pings it on SUCCESS ONLY, after dump+encrypt+upload+retention have all
+# genuinely completed; a failed step or an unset URL both mean no ping, so
+# a missed/failed backup surfaces as a monitoring alert within a day rather
+# than only being discovered at the next real restore.
+knowhow_backup_healthcheck_ping_url: ""
+
+# --- Schedule (UTC cron fields, ansible.builtin.cron) -----------------------
+knowhow_backup_cron_hour: "3"
+knowhow_backup_cron_minute: "30"

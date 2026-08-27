@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src"
+  },
+  "include": ["src"],
+  "references": [
+    { "path": "../search" },
+    { "path": "../identity" },
+    { "path": "../licensing" },
+    { "path": "../content-preview" }
+  ]
+}

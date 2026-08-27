@@ -1,0 +1,14 @@
+{
+  "packageManager": "pnpm",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "testRunner": "vitest",
+  "vitest": { "configFile": "vitest.mutation.config.ts" },
+  "mutate": ["apps/server/src/main.ts","apps/server/src/bootstrap/migration-order.ts","apps/server/src/bootstrap/otel.ts","apps/server/src/bootstrap/platform-bootstrap.ts","apps/server/src/config/*.config.ts"],
+  "concurrency": 1,
+  "ignorePatterns": ["packages/tenancy/tenancy"],
+  "coverageAnalysis": "perTest",
+  "reporters": ["json", "clear-text"],
+  "jsonReporter": { "fileName": "reports/mutation/apps-server-core/mutation.json" },
+  "tempDirName": ".stryker-tmp-apps-server-core",
+  "thresholds": { "high": 85, "low": 60, "break": null }
+}

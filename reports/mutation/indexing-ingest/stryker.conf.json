@@ -1,0 +1,14 @@
+{
+  "packageManager": "pnpm",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "testRunner": "vitest",
+  "vitest": { "configFile": "vitest.mutation.config.ts" },
+  "ignorePatterns": ["packages/tenancy/tenancy"],
+  "mutate": ["packages/indexing/src/domain/chunking/default-chunker.ts","packages/indexing/src/domain/chunking/packing.ts","packages/indexing/src/domain/chunking/units.ts","packages/indexing/src/app/index-document.ts","packages/indexing/src/app/delete-document.ts","packages/indexing/src/app/list-document-refs.ts","packages/indexing/src/app/reindex-document.ts","packages/indexing/src/app/document-ingest-service.ts","packages/indexing/src/app/ingest-pipeline.ts","packages/indexing/src/domain/fact-context.ts","packages/indexing/src/domain/prefix.ts","packages/indexing/src/adapters/postgres/pg-document-store.ts","packages/indexing/src/adapters/postgres/pg-vector-store.ts","packages/indexing/src/adapters/postgres/tenant-scoped.ts"],
+  "concurrency": 1,
+  "coverageAnalysis": "perTest",
+  "reporters": ["json", "clear-text"],
+  "jsonReporter": { "fileName": "reports/mutation/indexing-ingest/mutation.json" },
+  "tempDirName": ".stryker-tmp-indexing-ingest",
+  "thresholds": { "high": 85, "low": 60, "break": null }
+}

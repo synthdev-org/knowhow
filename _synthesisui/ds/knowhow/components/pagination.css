@@ -1,0 +1,43 @@
+@layer components {
+[data-ds="knowhow"] .ds-pagination {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-spacing-3xs);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-pagination-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 var(--ds-spacing-2xs);
+  border-radius: var(--ds-radius-md);
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: var(--ds-color-semantic-muted);
+  font-size: var(--ds-typography-scale-sm-font-size);
+  line-height: var(--ds-typography-scale-sm-line-height);
+  cursor: pointer;
+}
+
+[data-ds="knowhow"] .ds-pagination-item[data-active="true"] {
+  background-color: var(--ds-color-semantic-overlay);
+  color: var(--ds-color-semantic-foreground);
+}
+
+[data-ds="knowhow"] .ds-pagination-item:hover {
+  color: var(--ds-color-semantic-foreground);
+}
+
+[data-ds="knowhow"] .ds-pagination-item:focus-visible {
+  outline: 2px solid var(--ds-color-semantic-primary);
+  outline-offset: 2px;
+}
+
+[data-ds="knowhow"] .ds-pagination-item[disabled] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+}

@@ -1,0 +1,325 @@
+// The presentational half of the SSO settings screen split (mirrors
+// LicenseStatusPanel.tsx's own {loading, error, status, onRetry} prop shape/
+// skeleton/danger-alert pattern, and ConflictsPanel.tsx's own toast
+// convention — spec-sso.md UX "Admin settings — new 'Single Sign-On' panel",
+// plan-sso-delivery.md Phase 3): `SsoSettingsScreen` (sibling file) owns
+// fetch/mutation state (loading/error, the save-in-flight/save-error/toast
+// triple), this file owns every render decision from plain props alone —
+// loading, error+retry, the empty "no SSO configured yet" state, the
+// issuer/client-ID/client-secret/allowed-domain form, the "Test connection"
+// save action, the "Require SSO for this tenant" switch (inert until R11's
+// `hasBeenUsedSuccessfully` guard is satisfiable — Phase 4), the status
+// badge, and the success toast. It knows nothing about `fetch`, `apiDeps`,
+// `ApiHttpError`, or any of the `/api/accounts/oidc-config` routes — that is
+// entirely `SsoSettingsScreen`'s job (sibling file).
+//
+// Admin-only gating (plan-sso-delivery.md Assumptions: "disable-in-panel
+// only, no nav-hiding mechanism... every existing admin-only screen...
+// disables controls in-panel only, driven by the session's resolved role,
+// and always shows the nav entry"): a `member`-role viewer (granted `read
+// OidcConfig` server-side, spec-sso.md R6) sees the current configuration
+// and badge, but every mutating control (the three text inputs, the client
+// secret input, the "Test connection" button, and the switch) renders
+// `disabled` rather than being hidden — R6's server-side CASL gate is the
+// actual enforcement boundary; this is defense-in-depth only.
+//
+// Client secret handling (spec-sso.md "Client secret handling" / UX "Admin
+// settings"): the field is masked (`type="password"`), write-only, and
+// ALWAYS redisplays empty — even immediately after a successful save — the
+// same "shown once, never re-served" convention `ApiKeysScreen`'s issued-key
+// modal and `WebhookTokenDto`'s read path already establish, applied here to
+// a value the caller supplies rather than one the server generates.
+import { useEffect, useState, type FormEvent } from "react";
+
+import { Alert, Badge, Button, Field, FieldLabel, Heading, Input, Skeleton, Stack, Switch, SwitchThumb, Text, Toast, ToastTitle, Tooltip } from "@knowhow/ui";
+
+import type { OidcConfigDto } from "../../api/client";
+
+type BadgeTone = "neutral" | "success";
+
+/** spec-sso.md UX "Admin settings": "A `ds-badge` (tone: success/neutral)
+ * reflecting `status`/`hasBeenUsedSuccessfully` at a glance" — only those
+ * two tones are named, so a disabled config renders `neutral` (not
+ * `danger`) here, distinct from e.g. Connectors' "Quarantined" danger tone,
+ * which flags an operational problem rather than an admin's own deliberate
+ * choice to turn SSO off. */
+function ssoStatusBadge(config: OidcConfigDto): { tone: BadgeTone; label: string } {
+  if (config.status === "disabled") {
+    return { tone: "neutral", label: "Disabled" };
+  }
+  if (config.hasBeenUsedSuccessfully) {
+    return { tone: "success", label: "Active" };
+  }
+  return { tone: "neutral", label: "Configured — pending first sign-in" };
+}
+
+/** The form's own draft input — plaintext `clientSecret` in, exactly like
+ * `ConfigureOidcRequest`/`UpdateOidcConfigRequest`'s shared shape
+ * (contract.ts). `SsoSettingsScreen` decides create vs. update (`POST` vs.
+ * `PUT /oidc-config`) from whether `oidcConfig` is currently `null`. */
+export interface SsoConfigFormInput {
+  issuer: string;
+  clientId: string;
+  clientSecret: string;
+  allowedEmailDomain: string;
+}
+
+export interface SsoSettingsPanelProps {
+  /** True while the initial (or a retried) fetch is in flight. */
+  loading: boolean;
+  /** A user-facing message describing the last failed fetch, or `null`. */
+  error: string | null;
+  onRetry: () => void;
+  /** The tenant's current OIDC configuration, or `null` if never configured
+   *  (spec-sso.md UX "Empty/first-use" — not an error). */
+  oidcConfig: OidcConfigDto | null;
+  /** Whether the logged-in session may mutate this tenant's SSO config —
+   *  resolved by `SsoSettingsScreen` from `GET /session`, same mechanism
+   *  `MembersScreen`/`ConnectorsScreen` already use. */
+  isAdmin: boolean;
+  /** True while a "Test connection" save is in flight. */
+  saving: boolean;
+  /** A user-facing message describing the last failed save, or `null`. */
+  saveError: string | null;
+  onSave: (input: SsoConfigFormInput) => void;
+  /** A success message to show as a toast, or `null`. */
+  toast: string | null;
+}
+
+/** Renders the full `/admin/sso` screen body from props alone. */
+export function SsoSettingsPanel({ loading, error, onRetry, oidcConfig, isAdmin, saving, saveError, onSave, toast }: SsoSettingsPanelProps) {
+  return (
+    <Stack gap="lg" className="max-w-3xl mx-auto py-lg px-sm">
+      <Heading size="xl" as="h1">
+        Single Sign-On
+      </Heading>
+
+      {loading ? (
+        <Stack gap="xs" aria-label="Loading SSO settings">
+          <Skeleton className="h-6 w-64" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+        </Stack>
+      ) : null}
+
+      {error ? (
+        <Alert tone="danger" role="alert">
+          <Stack gap="2xs">
+            <Text>{error}</Text>
+            <Button intent="secondary" onClick={onRetry}>
+              Retry
+            </Button>
+          </Stack>
+        </Alert>
+      ) : null}
+
+      {!loading && !error ? (
+        <SsoSettingsBody
+          oidcConfig={oidcConfig}
+          isAdmin={isAdmin}
+          saving={saving}
+          saveError={saveError}
+          onSave={onSave}
+        />
+      ) : null}
+
+      {toast ? (
+        <div aria-live="polite" className="fixed bottom-md right-md">
+          <Toast tone="success" role="status">
+            <ToastTitle>{toast}</ToastTitle>
+          </Toast>
+        </div>
+      ) : null}
+    </Stack>
+  );
+}
+
+interface SsoSettingsBodyProps {
+  oidcConfig: OidcConfigDto | null;
+  isAdmin: boolean;
+  saving: boolean;
+  saveError: string | null;
+  onSave: (input: SsoConfigFormInput) => void;
+}
+
+function SsoSettingsBody({ oidcConfig, isAdmin, saving, saveError, onSave }: SsoSettingsBodyProps) {
+  // The three non-secret fields re-sync from `oidcConfig` whenever it
+  // changes (initial load, or a refresh after a successful save) — the
+  // client secret NEVER does, per this file's header comment; it always
+  // starts (and stays) blank until the admin explicitly types a new one.
+  const [issuer, setIssuer] = useState(oidcConfig?.issuer ?? "");
+  const [clientId, setClientId] = useState(oidcConfig?.clientId ?? "");
+  const [allowedEmailDomain, setAllowedEmailDomain] = useState(oidcConfig?.allowedEmailDomain ?? "");
+  const [clientSecret, setClientSecret] = useState("");
+
+  useEffect(() => {
+    setIssuer(oidcConfig?.issuer ?? "");
+    setClientId(oidcConfig?.clientId ?? "");
+    setAllowedEmailDomain(oidcConfig?.allowedEmailDomain ?? "");
+    setClientSecret("");
+  }, [oidcConfig?.id, oidcConfig?.issuer, oidcConfig?.clientId, oidcConfig?.allowedEmailDomain]);
+
+  // R11's guard (spec-sso.md): `ssoEnforced: true` is rejected server-side
+  // unless `hasBeenUsedSuccessfully` is already true. Phase 2 never sets
+  // that flag true (only Phase 4's CompleteOidcLogin does, on its first
+  // success), and this phase's `UpdateOidcConfig` doesn't accept/write
+  // `ssoEnforced` at all yet (see update-oidc-config.ts's own header
+  // comment) — so the switch is always disabled through this phase, exactly
+  // reflecting the guard it fronts, with no mutation wired to it yet.
+  const enforceUnlocked = oidcConfig?.hasBeenUsedSuccessfully ?? false;
+  const switchDisabled = !isAdmin || !enforceUnlocked;
+  const badge = oidcConfig ? ssoStatusBadge(oidcConfig) : null;
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    if (!isAdmin || saving) {
+      return;
+    }
+    onSave({ issuer, clientId, clientSecret, allowedEmailDomain });
+  }
+
+  return (
+    <Stack gap="md">
+      {oidcConfig === null ? (
+        <Text tone="muted">No SSO configured yet. Fill in the form below to connect your identity provider.</Text>
+      ) : (
+        <Stack gap="xs" align="start">
+          <Badge tone={badge?.tone}>{badge?.label}</Badge>
+        </Stack>
+      )}
+
+      <form onSubmit={handleSubmit} noValidate>
+        <Stack gap="md">
+          <Field>
+            <FieldLabel id="sso-issuer-label">Issuer</FieldLabel>
+            <Input
+              id="sso-issuer"
+              aria-labelledby="sso-issuer-label"
+              type="url"
+              required
+              disabled={!isAdmin}
+              value={issuer}
+              onChange={(event) => setIssuer(event.target.value)}
+            />
+          </Field>
+          <Field>
+            <FieldLabel id="sso-client-id-label">Client ID</FieldLabel>
+            <Input
+              id="sso-client-id"
+              aria-labelledby="sso-client-id-label"
+              type="text"
+              required
+              disabled={!isAdmin}
+              value={clientId}
+              onChange={(event) => setClientId(event.target.value)}
+            />
+          </Field>
+          <Field>
+            <FieldLabel id="sso-client-secret-label">Client secret</FieldLabel>
+            <Input
+              id="sso-client-secret"
+              aria-labelledby="sso-client-secret-label"
+              type="password"
+              autoComplete="off"
+              required
+              disabled={!isAdmin}
+              placeholder={oidcConfig ? "•••••••• (unchanged unless you enter a new one)" : undefined}
+              value={clientSecret}
+              onChange={(event) => setClientSecret(event.target.value)}
+            />
+          </Field>
+          <Field>
+            <FieldLabel id="sso-allowed-domain-label">Allowed email domain</FieldLabel>
+            <Input
+              id="sso-allowed-domain"
+              aria-labelledby="sso-allowed-domain-label"
+              type="text"
+              required
+              disabled={!isAdmin}
+              value={allowedEmailDomain}
+              onChange={(event) => setAllowedEmailDomain(event.target.value)}
+            />
+          </Field>
+
+          {saveError ? (
+            <Alert tone="danger" role="alert">
+              <Stack gap="2xs">
+                <Text>{saveError}</Text>
+                <Button
+                  type="button"
+                  intent="secondary"
+                  disabled={!isAdmin || saving}
+                  onClick={() => onSave({ issuer, clientId, clientSecret, allowedEmailDomain })}
+                >
+                  Retry
+                </Button>
+              </Stack>
+            </Alert>
+          ) : null}
+
+          <Button type="submit" intent="primary" disabled={!isAdmin || saving}>
+            {saving ? "Testing…" : "Test connection"}
+          </Button>
+        </Stack>
+      </form>
+
+      <SsoEnforcementSwitch checked={oidcConfig?.ssoEnforced ?? false} disabled={switchDisabled} unlocked={enforceUnlocked} />
+    </Stack>
+  );
+}
+
+interface SsoEnforcementSwitchProps {
+  checked: boolean;
+  disabled: boolean;
+  /** Whether R11's `hasBeenUsedSuccessfully` guard is satisfied — drives
+   *  which explanation the tooltip shows next to the (always disabled, in
+   *  this phase) switch. */
+  unlocked: boolean;
+}
+
+/** "Require SSO for this tenant" (spec-sso.md UX "Admin settings"): a
+ * `ds-switch`, disabled with a `ds-tooltip` explaining why until R11's
+ * `hasBeenUsedSuccessfully` guard is satisfied. Phase 4 wires the actual
+ * toggle mutation once a real login flow exists to satisfy that guard — this
+ * phase only surfaces the guard's current state, per plan-sso-delivery.md
+ * Phase 3's own scope note ("inert until Phase 4 ships a real login —
+ * expected, not a bug"). `@knowhow/ui`'s `Tooltip` is a plain styled `<div>`
+ * with no show/hide or positioning logic of its own (verified against
+ * tooltip.tsx) — rendered here as a persistent, always-visible explanation
+ * next to the switch while it's locked, linked via `aria-describedby` rather
+ * than a hover-only affordance, so a keyboard/screen-reader user gets the
+ * same explanation a sighted mouse user would from a hover tooltip. */
+function SsoEnforcementSwitch({ checked, disabled, unlocked }: SsoEnforcementSwitchProps) {
+  return (
+    <Field>
+      <FieldLabel id="sso-enforce-label">Require SSO for this tenant</FieldLabel>
+      <Stack gap="2xs" align="start">
+        <label className="inline-flex items-center gap-xs w-fit">
+          <span className="relative inline-flex">
+            <Switch
+              id="sso-enforce-switch"
+              aria-labelledby="sso-enforce-label"
+              aria-describedby={!unlocked ? "sso-enforce-hint" : undefined}
+              checked={checked}
+              state={checked ? "on" : undefined}
+              disabled={disabled}
+              onChange={() => {
+                // Read-only in this phase — see this component's header
+                // comment. Disabled inputs never fire a change event
+                // anyway; this is a deliberate no-op, not a missing
+                // handler.
+              }}
+            />
+            <SwitchThumb state={checked ? "on" : undefined} className="absolute top-2xs left-2xs pointer-events-none" />
+          </span>
+          <Text>{checked ? "Required" : "Not required"}</Text>
+        </label>
+        {!unlocked ? (
+          <Tooltip id="sso-enforce-hint" role="note">
+            Complete at least one successful SSO sign-in before requiring it for this tenant.
+          </Tooltip>
+        ) : null}
+      </Stack>
+    </Field>
+  );
+}

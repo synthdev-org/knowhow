@@ -1,0 +1,10 @@
+@layer components {
+[data-ds="knowhow"] .ds-skeleton {
+  display: block;
+  width: 100%;
+  height: 1rem;
+  border-radius: var(--ds-radius-sm);
+  background-color: var(--ds-color-semantic-overlay);
+  color: inherit;
+}
+}

@@ -1,0 +1,59 @@
+{
+  "description": "Centered dialog over a scrim. Compose ds-modal (the centering layer) with ds-modal-overlay, ds-modal-panel, and ds-modal-header/body/footer.",
+  "base": {
+    "position": "fixed",
+    "inset": "0",
+    "display": "flex",
+    "alignItems": "center",
+    "justifyContent": "center",
+    "padding": "{spacing.lg}"
+  },
+  "variants": {},
+  "parts": {
+    "overlay": {
+      "base": {
+        "position": "fixed",
+        "inset": "0",
+        "backgroundColor": "{color.semantic.scrim}"
+      }
+    },
+    "panel": {
+      "base": {
+        "position": "relative",
+        "width": "100%",
+        "maxWidth": "32rem",
+        "backgroundColor": "{color.semantic.raised}",
+        "border": "1px solid {color.semantic.border}",
+        "borderRadius": "{radius.lg}",
+        "padding": "{spacing.lg}"
+      }
+    },
+    "header": {
+      "base": {
+        "display": "flex",
+        "flexDirection": "column",
+        "gap": "{spacing.3xs}",
+        "marginBottom": "{spacing.md}",
+        "color": "{color.semantic.foreground}"
+      }
+    },
+    "body": {
+      "base": {
+        "color": "{color.semantic.muted}",
+        "fontSize": "{typography.scale.sm.fontSize}",
+        "lineHeight": "{typography.scale.sm.lineHeight}"
+      }
+    },
+    "footer": {
+      "base": {
+        "display": "flex",
+        "justifyContent": "flex-end",
+        "gap": "{spacing.2xs}",
+        "marginTop": "{spacing.lg}"
+      }
+    }
+  },
+  "preview": {
+    "kind": "surface"
+  }
+}

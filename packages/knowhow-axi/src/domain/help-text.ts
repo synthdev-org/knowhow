@@ -1,0 +1,115 @@
+// Top-level and per-subcommand `--help` text (docs/specs/spec-knowhow-axi.md
+// R10.1/R10.2; docs/plans/plan-deliver-axi-cli.md Phase 3). Pure string
+// constants/functions — no I/O, no adapter/vendor-SDK import — so this lives
+// in `domain/` per architecture rule 2, mirroring this package's other pure
+// "content this CLI prints" files (`render-format.ts`).
+//
+// R10.1: `knowhow-axi --help` and every `knowhow-axi <subcommand> --help`
+// each contain >= 2 concrete example invocations plus the ref-prefix
+// disambiguation rule — the `doc:`/`chunk:`/`prop:`/`entity:` scheme
+// `packages/mcp-server/src/adapters/http/tool-registrations.ts`'s
+// `SEARCH_TOOL_DESCRIPTION`/`FETCH_TOOL_DESCRIPTION`/`RELATED_TOOL_DESCRIPTION`
+// already document server-side, adapted here to shell invocation syntax.
+// R10.2: every documented flag from Phases 1-2 (`--full`, `--full-context`,
+// `--json`, `--mcp-url`, `--timeout-ms`) is listed in that SAME text — no
+// separate docs site required to discover them.
+export const REF_PREFIX_RULE =
+  "Ref prefixes disambiguate what a ref points to: doc:<uuid> (a whole document), " +
+  "chunk:<uuid> (one chunk of a document), prop:<uuid> (one extracted proposition), " +
+  "entity:<uuid> (a graph entity — pass to 'related', never to 'fetch').";
+
+const GLOBAL_FLAGS_BLOCK =
+  "  --mcp-url <url>       mcp-server URL (or KNOWHOW_MCP_URL env var)\n" +
+  "  --timeout-ms <ms>     Request timeout in ms, default 15000 (or KNOWHOW_AXI_TIMEOUT_MS env var)\n" +
+  "  --json                Print the raw tool response as plain JSON instead of TOON\n" +
+  "  --full                Show untruncated content and every field on each row\n" +
+  "  --full-context        Show the full fact_context object instead of the narrowed default\n" +
+  "  --help, -h            Show this help";
+
+export const TOP_LEVEL_HELP =
+  "knowhow-axi — a token-efficient CLI over knowhow's MCP search surface.\n\n" +
+  "Usage:\n" +
+  "  knowhow-axi <command> [args] [flags]\n\n" +
+  "Commands:\n" +
+  "  search <query>          Search the indexed knowledge base\n" +
+  "  fetch <ref>              Fetch full detail for a doc:/chunk:/prop: ref\n" +
+  "  related <entity_ref>     Find entities related to a given entity\n" +
+  "  setup                    Print (or --write) a ready-to-paste CLAUDE.md/AGENTS.md snippet\n\n" +
+  `${REF_PREFIX_RULE}\n\n` +
+  "Examples:\n" +
+  '  knowhow-axi search "how does tenant isolation work"\n' +
+  "  knowhow-axi fetch doc:3fa85f64-5717-4562-b3fc-2c963f66afa6\n" +
+  "  knowhow-axi related entity:3fa85f64-5717-4562-b3fc-2c963f66afa6 --depth 2\n\n" +
+  "Global flags:\n" +
+  `${GLOBAL_FLAGS_BLOCK}\n\n` +
+  "Run 'knowhow-axi <command> --help' for command-specific flags and examples.";
+
+export const SEARCH_HELP =
+  "knowhow-axi search — search the indexed knowledge base.\n\n" +
+  "Usage:\n" +
+  "  knowhow-axi search <query> [flags]\n\n" +
+  `${REF_PREFIX_RULE}\n\n` +
+  "Examples:\n" +
+  '  knowhow-axi search "how does tenant isolation work"\n' +
+  '  knowhow-axi search "webhook retry backoff" --json\n\n' +
+  "Flags:\n" +
+  `${GLOBAL_FLAGS_BLOCK}`;
+
+export const FETCH_HELP =
+  "knowhow-axi fetch — fetch full detail for a doc:/chunk:/prop: ref (entity: refs are invalid here — use 'related').\n\n" +
+  "Usage:\n" +
+  "  knowhow-axi fetch <ref> [flags]\n\n" +
+  `${REF_PREFIX_RULE}\n\n` +
+  "Examples:\n" +
+  "  knowhow-axi fetch doc:3fa85f64-5717-4562-b3fc-2c963f66afa6\n" +
+  "  knowhow-axi fetch chunk:9c858901-8a57-4791-81fe-4c455b099bc9 --full\n\n" +
+  "Flags:\n" +
+  `${GLOBAL_FLAGS_BLOCK}`;
+
+export const RELATED_HELP =
+  "knowhow-axi related — graph traversal from an entity_ref (entity:<uuid> or a bare name).\n\n" +
+  "Usage:\n" +
+  "  knowhow-axi related <entity_ref> [flags]\n\n" +
+  `${REF_PREFIX_RULE}\n\n` +
+  "A bare (unprefixed) name is resolved by lookup and may fail with AMBIGUOUS_REFERENCE (exit 2)\n" +
+  "if it matches entities of more than one type — pass --entity-type to disambiguate.\n\n" +
+  "Examples:\n" +
+  "  knowhow-axi related entity:3fa85f64-5717-4562-b3fc-2c963f66afa6 --depth 2\n" +
+  '  knowhow-axi related "Acme Corp" --entity-type organization --rel-filter mentions\n\n' +
+  "Flags:\n" +
+  `${GLOBAL_FLAGS_BLOCK}\n` +
+  "  --entity-type <type>  Disambiguate a bare entity name across entity types\n" +
+  "  --depth <n>           Traversal depth, 1-5, default 1\n" +
+  "  --rel-filter <rel>    Restrict to a relationship type (repeatable)";
+
+// R7.1 (docs/specs/spec-knowhow-axi.md) — `setup` never talks to
+// `mcp-server/`, so unlike the three help texts above it does not carry
+// `GLOBAL_FLAGS_BLOCK`/`REF_PREFIX_RULE` (`--mcp-url`/`--json`/etc. don't
+// apply to a purely local operation) and is deliberately NOT part of R10.1/
+// R10.2's own gated assertions in `help-text.test.ts` — those two
+// requirements are scoped to Phases 1-2's commands specifically.
+export const SETUP_HELP =
+  "knowhow-axi setup — print (or append) a ready-to-paste CLAUDE.md/AGENTS.md snippet that\n" +
+  "instructs an agent to prefer knowhow-axi over raw MCP tool calls for knowledge-base lookups.\n\n" +
+  "Usage:\n" +
+  "  knowhow-axi setup [flags]\n\n" +
+  "Examples:\n" +
+  "  knowhow-axi setup\n" +
+  "  knowhow-axi setup --write CLAUDE.md\n\n" +
+  "Flags:\n" +
+  "  --write <file>        Append the snippet to <file> (idempotent — a no-op if already present)\n" +
+  "  --help, -h            Show this help";
+
+export type HelpSubcommand = "search" | "fetch" | "related" | "setup";
+
+const HELP_BY_SUBCOMMAND: Readonly<Record<HelpSubcommand, string>> = Object.freeze({
+  search: SEARCH_HELP,
+  fetch: FETCH_HELP,
+  related: RELATED_HELP,
+  setup: SETUP_HELP,
+});
+
+/** Pure lookup — the one place a subcommand name becomes its own `--help` text. */
+export function helpTextFor(subcommand: HelpSubcommand): string {
+  return HELP_BY_SUBCOMMAND[subcommand];
+}

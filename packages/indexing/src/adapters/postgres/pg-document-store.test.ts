@@ -1,0 +1,442 @@
+// Unit coverage for PgDocumentStore's SQL-composition/ordering logic
+// (rule-testing rule 1 — "no exceptions for small functions with a branch or
+// invariant"; mirrors packages/llm-usage/src/adapters/postgres/pg-usage-recorder.test.ts's
+// fake-pool convention). A fake PgPool/PgPoolClient stands in for Postgres,
+// recording every statement issued so the compute-then-persist ORDERING
+// itself — the actual contract, per plan-phase-2.md's "Compute-then-persist
+// ordering" — can be asserted directly (rule-testing rule 2's stated
+// exception: assert on interaction order when the interaction itself is the
+// contract). The real-DB proof (real upsert/cleanup/cascade behavior against
+// real Postgres) lives in the one integration suite
+// (postgres-adapters.integration.test.ts).
+
+import { describe, expect, it } from "vitest";
+
+import type { TenantResolution, TenantResolver } from "@knowhow/tenancy";
+
+import type { DocumentWrite } from "../../domain/dtos.js";
+import type { PgPool, PgPoolClient } from "./pg-pool.js";
+import { PgDocumentStore } from "./pg-document-store.js";
+
+function fakeTenantResolver(resolution: TenantResolution): TenantResolver {
+  return { resolve: async () => resolution };
+}
+
+let fakeFactContextIdCounter = 0;
+
+function fakePool(opts: { existingChunkIds?: string[]; existingPropositionIds?: string[] } = {}) {
+  const executedSql: string[] = [];
+  const calls: Array<{ sql: string; params?: unknown[] }> = [];
+  let released = false;
+
+  const client: PgPoolClient = {
+    query: async (sql: string, params?: unknown[]) => {
+      executedSql.push(sql);
+      calls.push({ sql, params });
+
+      if (/INSERT INTO documents/i.test(sql)) {
+        return { rows: [{ id: "doc-1" }] as never[] };
+      }
+      if (/SELECT id FROM chunks WHERE document_id/i.test(sql)) {
+        return { rows: (opts.existingChunkIds ?? []).map((id) => ({ id })) as never[] };
+      }
+      if (/SELECT id FROM propositions WHERE chunk_id/i.test(sql)) {
+        return { rows: (opts.existingPropositionIds ?? []).map((id) => ({ id })) as never[] };
+      }
+      // Every INSERT ... fact_context RETURNING id — chunk and proposition
+      // inserts alike (insertFactContextRow reads rows[0].id either way).
+      if (/INSERT INTO fact_context/i.test(sql)) {
+        return { rows: [{ id: `fc-${fakeFactContextIdCounter++}` }] as never[] };
+      }
+      // No existing proposition content matches by default — supersession
+      // resolution finds nothing (resolveSupersessionTarget's not-found
+      // path), exercised explicitly by its own test below.
+      if (/FROM fact_context fc\s+JOIN propositions p/i.test(sql)) {
+        return { rows: [] as never[] };
+      }
+      return { rows: [] as never[] };
+    },
+    release: () => {
+      released = true;
+    },
+  };
+  const pool: PgPool = { connect: async () => client };
+  return { pool, executedSql, calls, isReleased: () => released };
+}
+
+function baseChunkWrite(overrides: Partial<DocumentWrite["chunks"][number]> = {}): DocumentWrite["chunks"][number] {
+  return {
+    id: "chunk-1",
+    content: "chunk content",
+    chunkIndex: 0,
+    tokenCount: 5,
+    metadata: {},
+    embedding: [0.1, 0.2],
+    embeddingModel: "test-model",
+    factContext: {
+      scopes: ["global"],
+      scopeSource: "inherited",
+      assertedAt: "2026-01-01T00:00:00Z",
+      trustTier: 2,
+      sensitivity: "internal",
+      epistemicStatus: "stated",
+      components: [],
+    },
+    propositions: [],
+    ...overrides,
+  };
+}
+
+const BASE_DOC: DocumentWrite = {
+  source: "confluence",
+  sourceID: "page-1",
+  sourceUrl: null,
+  title: "Title",
+  content: "content",
+  metadata: { format: "markdown" },
+  chunks: [baseChunkWrite()],
+};
+
+const TENANT_ID = "11111111-1111-1111-1111-111111111111";
+
+describe("PgDocumentStore.writeDocument", () => {
+  it("runs the fixed compute-then-persist sequence: upsert -> capture stale ids -> cleanup -> insert new rows", async () => {
+    const { pool, executedSql } = fakePool({ existingChunkIds: ["stale-chunk-1"] });
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    const result = await store.writeDocument(TENANT_ID, BASE_DOC);
+
+    expect(result).toEqual({ documentId: "doc-1", chunksIndexed: 1 });
+
+    const step = (pattern: RegExp) => executedSql.findIndex((sql) => pattern.test(sql));
+    const upsertIdx = step(/INSERT INTO documents/i);
+    const captureIdx = step(/SELECT id FROM chunks WHERE document_id/i);
+    const deleteEmbeddingsIdx = step(/DELETE FROM embeddings/i);
+    const deleteFactContextIdx = step(/DELETE FROM fact_context/i);
+    const deleteChunksIdx = step(/DELETE FROM chunks WHERE document_id/i);
+    const insertChunkIdx = step(/INSERT INTO chunks \(/i);
+    const insertEmbeddingIdx = step(/INSERT INTO embeddings/i);
+    const insertFactContextIdx = step(/INSERT INTO fact_context/i);
+
+    expect(upsertIdx).toBeGreaterThanOrEqual(0);
+    expect(captureIdx).toBeGreaterThan(upsertIdx);
+    expect(deleteEmbeddingsIdx).toBeGreaterThan(captureIdx);
+    expect(deleteFactContextIdx).toBeGreaterThan(deleteEmbeddingsIdx);
+    expect(deleteChunksIdx).toBeGreaterThan(deleteFactContextIdx);
+    expect(insertChunkIdx).toBeGreaterThan(deleteChunksIdx);
+    expect(insertEmbeddingIdx).toBeGreaterThan(insertChunkIdx);
+    expect(insertFactContextIdx).toBeGreaterThan(insertEmbeddingIdx);
+  });
+
+  it("wraps the whole sequence in BEGIN...COMMIT and releases the connection", async () => {
+    const { pool, executedSql, isReleased } = fakePool();
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.writeDocument(TENANT_ID, BASE_DOC);
+
+    expect(executedSql[0]).toBe("BEGIN");
+    expect(executedSql).toContain("COMMIT");
+    expect(isReleased()).toBe(true);
+  });
+
+  it("passes stale chunk ids captured before cleanup to the polymorphic deletes", async () => {
+    const { pool, calls } = fakePool({ existingChunkIds: ["stale-a", "stale-b"] });
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.writeDocument(TENANT_ID, BASE_DOC);
+
+    const embeddingsDelete = calls.find((c) => /DELETE FROM embeddings/i.test(c.sql));
+    const factContextDelete = calls.find((c) => /DELETE FROM fact_context/i.test(c.sql));
+    expect(embeddingsDelete?.params).toEqual([["stale-a", "stale-b"]]);
+    expect(factContextDelete?.params).toEqual([["stale-a", "stale-b"]]);
+  });
+
+  it("propagates a tenant-resolution failure instead of writing anything", async () => {
+    const { pool, executedSql } = fakePool();
+    const store = new PgDocumentStore(
+      { default: pool },
+      fakeTenantResolver({ ok: false, reason: "suspended" }),
+    );
+
+    await expect(store.writeDocument(TENANT_ID, BASE_DOC)).rejects.toThrow(/suspended/);
+    expect(executedSql).toEqual([]);
+  });
+});
+
+describe("PgDocumentStore.writeDocument — Layer 2 propositions", () => {
+  function docWithOneProposition(
+    propositionOverrides: Partial<DocumentWrite["chunks"][number]["propositions"][number]> = {},
+  ): DocumentWrite {
+    return {
+      ...BASE_DOC,
+      chunks: [
+        baseChunkWrite({
+          propositions: [
+            {
+              id: "prop-1",
+              content: "An atomic fact.",
+              embedding: [0.5, 0.6],
+              embeddingModel: "test-model",
+              factContext: {
+                scopes: ["global"],
+                scopeSource: "inherited",
+                assertedAt: "2026-01-01T00:00:00Z",
+                trustTier: 2,
+                sensitivity: "internal",
+                epistemicStatus: "stated",
+                components: [],
+              },
+              ...propositionOverrides,
+            },
+          ],
+        }),
+      ],
+    };
+  }
+
+  it("inserts a proposition's row, embedding, and fact_context AFTER its own chunk's row/embedding/fact_context", async () => {
+    const { pool, calls } = fakePool();
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.writeDocument(TENANT_ID, docWithOneProposition());
+
+    const step = (pattern: RegExp) => calls.findIndex((c) => pattern.test(c.sql));
+    const insertChunkIdx = step(/INSERT INTO chunks \(/i);
+    const insertPropositionIdx = step(/INSERT INTO propositions/i);
+    const insertEmbeddingIdxs = calls
+      .map((c, i) => (/INSERT INTO embeddings/i.test(c.sql) ? i : -1))
+      .filter((i) => i >= 0);
+    const insertFactContextIdxs = calls
+      .map((c, i) => (/INSERT INTO fact_context/i.test(c.sql) ? i : -1))
+      .filter((i) => i >= 0);
+
+    expect(insertPropositionIdx).toBeGreaterThan(insertChunkIdx);
+    // Two embeddings (chunk + proposition) and two fact_context rows (chunk + proposition).
+    expect(insertEmbeddingIdxs).toHaveLength(2);
+    expect(insertFactContextIdxs).toHaveLength(2);
+    expect(insertPropositionIdx).toBeLessThan(insertEmbeddingIdxs[1]!);
+  });
+
+  it("passes the proposition's own id/content/chunk_id/document_id to the propositions INSERT", async () => {
+    const { pool, calls } = fakePool();
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.writeDocument(TENANT_ID, docWithOneProposition());
+
+    const propositionInsert = calls.find((c) => /INSERT INTO propositions/i.test(c.sql));
+    expect(propositionInsert?.params).toEqual(["prop-1", TENANT_ID, "chunk-1", "doc-1", "An atomic fact."]);
+  });
+
+  it("does NOT query supersession candidates when the proposition has no supersedesRef", async () => {
+    const { pool, calls } = fakePool();
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.writeDocument(TENANT_ID, docWithOneProposition());
+
+    expect(calls.some((c) => /FROM fact_context fc\s+JOIN propositions p/i.test(c.sql))).toBe(false);
+    expect(calls.some((c) => /INSERT INTO fact_supersessions/i.test(c.sql))).toBe(false);
+  });
+
+  it("queries supersession candidates and, when one matches, writes fact_supersessions AFTER inserting the proposition's own fact_context", async () => {
+    const executedSql: string[] = [];
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    let factContextCounter = 0;
+    const client: PgPoolClient = {
+      query: async (sql: string, params?: unknown[]) => {
+        executedSql.push(sql);
+        calls.push({ sql, params });
+        if (/INSERT INTO documents/i.test(sql)) {
+          return { rows: [{ id: "doc-1" }] as never[] };
+        }
+        if (/INSERT INTO fact_context/i.test(sql)) {
+          return { rows: [{ id: `fc-${factContextCounter++}` }] as never[] };
+        }
+        if (/FROM fact_context fc\s+JOIN propositions p/i.test(sql)) {
+          return { rows: [{ fact_context_id: "fc-target", content: "the December 2025 policy text" }] as never[] };
+        }
+        return { rows: [] as never[] };
+      },
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.writeDocument(TENANT_ID, docWithOneProposition({ supersedesRef: "the December 2025 policy" }));
+
+    const step = (pattern: RegExp) => calls.findIndex((c) => pattern.test(c.sql));
+    const insertPropositionFactContextIdx = calls
+      .map((c, i) => (/INSERT INTO fact_context/i.test(c.sql) ? i : -1))
+      .filter((i) => i >= 0)[1]!; // second fact_context insert = the proposition's own
+    const candidatesQueryIdx = step(/FROM fact_context fc\s+JOIN propositions p/i);
+    const supersessionInsertIdx = step(/INSERT INTO fact_supersessions/i);
+
+    expect(candidatesQueryIdx).toBeGreaterThan(insertPropositionFactContextIdx);
+    expect(supersessionInsertIdx).toBeGreaterThan(candidatesQueryIdx);
+
+    const supersessionInsert = calls.find((c) => /INSERT INTO fact_supersessions/i.test(c.sql));
+    expect(supersessionInsert?.params).toEqual([TENANT_ID, "fc-1", "fc-target", "in_text"]);
+  });
+
+  it("skips writing fact_supersessions (never fails ingest) when supersedesRef matches no candidate", async () => {
+    const { pool, calls } = fakePool(); // default: no candidates match
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await expect(
+      store.writeDocument(TENANT_ID, docWithOneProposition({ supersedesRef: "nothing matches this" })),
+    ).resolves.toMatchObject({ chunksIndexed: 1 });
+
+    expect(calls.some((c) => /INSERT INTO fact_supersessions/i.test(c.sql))).toBe(false);
+  });
+});
+
+describe("PgDocumentStore.deleteDocument", () => {
+  it("captures chunk ids first, deletes the polymorphic rows, then the documents row itself", async () => {
+    const executedSql: string[] = [];
+    const client: PgPoolClient = {
+      query: async (sql: string) => {
+        executedSql.push(sql);
+        if (/SELECT c\.id/i.test(sql)) {
+          return { rows: [{ id: "chunk-x" }] as never[] };
+        }
+        return { rows: [] as never[] };
+      },
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.deleteDocument(TENANT_ID, "confluence", "page-1");
+
+    const step = (pattern: RegExp) => executedSql.findIndex((sql) => pattern.test(sql));
+    const captureIdx = step(/SELECT c\.id/i);
+    const deleteEmbeddingsIdx = step(/DELETE FROM embeddings/i);
+    const deleteFactContextIdx = step(/DELETE FROM fact_context/i);
+    const deleteDocumentIdx = step(/DELETE FROM documents/i);
+
+    expect(captureIdx).toBeGreaterThanOrEqual(0);
+    expect(deleteEmbeddingsIdx).toBeGreaterThan(captureIdx);
+    expect(deleteFactContextIdx).toBeGreaterThan(deleteEmbeddingsIdx);
+    expect(deleteDocumentIdx).toBeGreaterThan(deleteFactContextIdx);
+  });
+
+  it("is a no-op success (never throws) when no chunk ids are found for an absent document", async () => {
+    const { pool } = fakePool({ existingChunkIds: [] });
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await expect(store.deleteDocument(TENANT_ID, "confluence", "never-existed")).resolves.toBeUndefined();
+  });
+});
+
+describe("PgDocumentStore.listDocumentRefs / getStoredDocument", () => {
+  it("maps documents.source_id rows to DocumentRef[]", async () => {
+    const client: PgPoolClient = {
+      query: async () => ({ rows: [{ source_id: "a" }, { source_id: "b" }] as never[] }),
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    const refs = await store.listDocumentRefs(TENANT_ID, "confluence");
+
+    expect(refs).toEqual([{ sourceID: "a" }, { sourceID: "b" }]);
+  });
+
+  it("returns null (not an error) when getStoredDocument finds no matching row", async () => {
+    const client: PgPoolClient = {
+      query: async () => ({ rows: [] as never[] }),
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    const stored = await store.getStoredDocument(TENANT_ID, "confluence", "absent");
+
+    expect(stored).toBeNull();
+  });
+
+  it("maps the stored row's snake_case columns to StoredDocument's camelCase shape", async () => {
+    const client: PgPoolClient = {
+      query: async () => ({
+        rows: [
+          { content: "c", title: "t", source_url: "https://x", metadata: { format: "markdown" } },
+        ] as never[],
+      }),
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    const stored = await store.getStoredDocument(TENANT_ID, "confluence", "page-1");
+
+    expect(stored).toEqual({
+      content: "c",
+      title: "t",
+      sourceUrl: "https://x",
+      metadata: { format: "markdown" },
+    });
+  });
+});
+
+describe("PgDocumentStore.getSummariesByIds", () => {
+  it("maps source_id/source_url rows to DocumentSourceSummary[]", async () => {
+    const client: PgPoolClient = {
+      query: async () => ({
+        rows: [
+          { source_id: "page-1", source_url: "https://example.atlassian.net/wiki/page-1" },
+          { source_id: "page-2", source_url: null },
+        ] as never[],
+      }),
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    const summaries = await store.getSummariesByIds(TENANT_ID, "confluence", ["page-1", "page-2"]);
+
+    expect(summaries).toEqual([
+      { sourceId: "page-1", sourceUrl: "https://example.atlassian.net/wiki/page-1" },
+      { sourceId: "page-2", sourceUrl: null },
+    ]);
+  });
+
+  it("returns an empty array without querying when no sourceIds are requested", async () => {
+    let queried = false;
+    const client: PgPoolClient = {
+      query: async () => {
+        queried = true;
+        return { rows: [] as never[] };
+      },
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    const summaries = await store.getSummariesByIds(TENANT_ID, "confluence", []);
+
+    expect(summaries).toEqual([]);
+    expect(queried).toBe(false);
+  });
+
+  it("passes tenantID, source, and the sourceIds array as the query params", async () => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const client: PgPoolClient = {
+      query: async (sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        return { rows: [] as never[] };
+      },
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.getSummariesByIds(TENANT_ID, "confluence", ["page-1", "page-2"]);
+
+    // withTenantScopedConnection wraps the actual SELECT in its own
+    // BEGIN/SET LOCAL/COMMIT statements (tenant-scoped.ts) — find the one
+    // call that is this method's own query, same convention as this file's
+    // other describe blocks that don't assert on the full statement list.
+    const selectCall = calls.find((call) => /SELECT source_id, source_url/.test(call.sql));
+    expect(selectCall?.params).toEqual([TENANT_ID, "confluence", ["page-1", "page-2"]]);
+    expect(selectCall?.sql).toMatch(/source_id = ANY\(\$3::text\[\]\)/);
+  });
+});

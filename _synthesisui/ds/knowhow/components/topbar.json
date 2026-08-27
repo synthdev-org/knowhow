@@ -1,0 +1,16 @@
+{
+  "description": "App top bar - brand/search on the left, actions on the right.",
+  "base": {
+    "display": "flex",
+    "alignItems": "center",
+    "justifyContent": "space-between",
+    "gap": "{spacing.md}",
+    "padding": "{spacing.sm} {spacing.lg}",
+    "backgroundColor": "{color.semantic.canvas}",
+    "borderBottom": "1px solid {color.semantic.border}"
+  },
+  "variants": {},
+  "preview": {
+    "kind": "surface"
+  }
+}

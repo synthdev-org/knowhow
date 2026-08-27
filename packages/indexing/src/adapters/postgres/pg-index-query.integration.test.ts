@@ -1,0 +1,2574 @@
+// indexing's SECOND (and, per plan-phase-4.md, LAST Phase-4-owned)
+// integration suite — the one per-adapter suite for `PgIndexQuery`
+// (docs/rules/rule-testing.md rule 7 — real dependency only, never a mock).
+// Connects to the actual compose Postgres container and applies indexing/'s
+// OWN real migration files verbatim, same convention as
+// postgres-adapters.integration.test.ts (this module's Phase-2 suite).
+//
+// Proves, per plan-phase-4.md's "Testing requirements — indexing/
+// IndexQuery" list:
+//   1. Hard filters actually filter: sensitivity (narrow-only) and temporal
+//      window, each independently. Supersession exclusion (RESOLVED
+//      2026-08-06, spec-reconciliation.md final verification pass —
+//      pg-index-query.ts's own header comment on `CONFLICT_LATERAL_JOIN`/
+//      `SEARCH_CANDIDATES_SQL` has the full history): a superseded chunk is
+//      excluded from both `searchCandidates` and `getDetail` by default, and
+//      included when `includeSuperseded` is true — no longer a documented
+//      no-op.
+//   2. FORCE ROW LEVEL SECURITY blocks a cross-tenant read (tenancy's
+//      Phase-1 template, reused) — via a disposable, non-owner role, same
+//      reason every other module's suite does this (the compose/CI role is
+//      a superuser and always bypasses RLS regardless of FORCE).
+//   3. getDetail returns null for a filtered row INDISTINGUISHABLY from an
+//      absent one — asserted as strict equality of the two results, not
+//      merely "both are falsy".
+//   4. Base-score monotonicity holds for a realistic query (closer fixture
+//      embeddings score higher, in strictly descending order).
+//
+// Layer 4, this stage (plan-phase-5.md "Search-side arm unlocked — P3"):
+// additively proves resolveEntity's 0/1/many cases (incl. cross-tenant
+// non-resolution) and depth-1 neighbors' relational lookup + RLS, against
+// real seeded `entities`/`links` rows. The depth>1-via-AGE case is ALREADY
+// covered by adapters/age/age-graph-store.integration.test.ts — not
+// duplicated here (this suite's job is the relational depth-1 path and the
+// resolveEntity/relatedEntitiesFor logic that sits ABOVE the GraphStore
+// delegation, per this stage's brief). `neighbors`/`relatedEntitiesFor` are
+// exercised here with a poisoned `GraphStore` (throws if ever called) —
+// proving depth-1 and the batched lookup never delegate to it, same
+// discipline pg-index-query.test.ts's unit suite already applies.
+//
+// Requires the `postgres` compose service to be up:
+//   docker compose up -d --wait postgres
+
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import type { TenantResolution, TenantResolver } from "@knowhow/tenancy";
+
+import type { GraphStore } from "../../domain/ports.js";
+import { RECURRING_WINDOW_FIXTURES } from "../../domain/recurring-window-fixtures.js";
+import { pgVectorLiteral } from "./embedding-row.js";
+import { PgIndexQuery } from "./pg-index-query.js";
+import type { TenantPoolMap } from "./pg-pool.js";
+
+const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
+const MIGRATIONS = [
+  "migrations/0001_create_documents.sql",
+  "migrations/0002_create_chunks.sql",
+  "migrations/0003_create_embeddings.sql",
+  "migrations/0004_create_fact_context.sql",
+  "migrations/0005_create_propositions.sql",
+  "migrations/0006_create_fact_supersessions.sql",
+  "migrations/0007_create_summaries.sql",
+  "migrations/0008_create_entities.sql",
+  "migrations/0009_create_links.sql",
+  // Phase 6, this stage: communities joins the suite so listCommunities has
+  // real data to enumerate (the only inventory-arm table not already
+  // migrated here by an earlier phase).
+  "migrations/0010_create_communities.sql",
+  // "Wire conflictFlag through search/ and mcp-server/" stage: fact_conflicts
+  // joins the suite so searchCandidates/getDetail have a real table to join
+  // against. This file maintains its OWN migration list, separate from
+  // pg-reconciliation-source.integration.test.ts's (which already includes
+  // 0012) — confirmed by inspection before adding this line.
+  "migrations/0012_create_fact_conflicts.sql",
+  "migrations/0013_add_fact_conflicts_narrowed_fact_id.sql",
+  // Decision D1 (2026-08-09, docs/plans/plan-context-intelligence.md, WP3):
+  // fact_context.recurrence + its anchor-window CHECK — this suite's own
+  // "hard filters" section gains the recurring-window JS/SQL parity cases.
+  "migrations/0014_add_fact_context_recurrence.sql",
+  // Decision D2 (2026-08-09, docs/plans/plan-context-intelligence.md, WP4):
+  // fact_context.components — this suite's own "components survives the
+  // candidate read path" case exercises it.
+  "migrations/0015_add_fact_context_components.sql",
+].map((p) => path.join(CURRENT_DIR, p));
+
+// Depth > 1 delegates to GraphStore — never exercised by this suite (the AGE
+// adapter has its own integration suite). Throws if ever invoked, proving
+// this suite's depth-1/resolveEntity/relatedEntitiesFor calls never reach it.
+function poisonedGraphStore(): GraphStore {
+  return {
+    upsertEntities: () => {
+      throw new Error("upsertEntities should never be called by this suite");
+    },
+    detectCommunities: () => {
+      throw new Error("detectCommunities should never be called by this suite");
+    },
+    traverse: () => {
+      throw new Error("traverse (depth > 1) is covered by adapters/age's own integration suite, not this one");
+    },
+  };
+}
+
+const ROLE = "indexing_index_query_rls_test_role";
+const ASOF = "2026-06-01T00:00:00Z";
+
+const PG_CONNECTION = {
+  host: process.env.POSTGRES_HOST ?? "localhost",
+  port: Number(process.env.POSTGRES_PORT ?? 5432),
+  database: process.env.POSTGRES_DB,
+  user: process.env.POSTGRES_USER,
+  password: process.env.POSTGRES_PASSWORD,
+};
+
+/** A fixed-width fixture vector — `vector(384)` requires an exact width match. */
+function fixtureEmbedding(seed: number): number[] {
+  return Array.from({ length: 384 }, (_, i) => (i + seed) / 1000);
+}
+
+function fakeTenantResolver(resolution: TenantResolution): TenantResolver {
+  return { resolve: async () => resolution };
+}
+
+describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", () => {
+  const setupClient = new Client(PG_CONNECTION);
+  const pool = new Pool(PG_CONNECTION);
+  const pools: TenantPoolMap = { default: pool as unknown as TenantPoolMap["default"] };
+  const tenantResolver = fakeTenantResolver({ ok: true, dbTarget: null });
+  const indexQuery = new PgIndexQuery(pools, tenantResolver, poisonedGraphStore());
+
+  beforeAll(async () => {
+    await setupClient.connect();
+    await setupClient.query("CREATE EXTENSION IF NOT EXISTS vector;");
+
+    // indexing/ owns exactly these eleven tables (architecture rule 11) —
+    // drop only its own tables for idempotency across repeated local runs.
+    // `links` before `entities` (FK-free, but mirrors dependency order
+    // anyway); both before the tables their migrations don't depend on.
+    // `fact_conflicts` FK-references `fact_context`, so it drops first.
+    await setupClient.query("DROP TABLE IF EXISTS fact_conflicts CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS communities CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS links CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS entities CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS summaries CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS fact_supersessions CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS propositions CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS fact_context CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS embeddings CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS chunks CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS documents CASCADE;");
+
+    for (const migrationPath of MIGRATIONS) {
+      await setupClient.query(readFileSync(migrationPath, "utf-8"));
+    }
+
+    // Disposable, NOLOGIN role for the RLS-enforcement section below —
+    // reached only via SET LOCAL ROLE from this superuser connection, same
+    // convention as postgres-adapters.integration.test.ts.
+    await setupClient.query(`DROP ROLE IF EXISTS ${ROLE};`);
+    await setupClient.query(`CREATE ROLE ${ROLE} NOLOGIN;`);
+    await setupClient.query(
+      `GRANT SELECT ON documents, chunks, embeddings, fact_context, propositions, fact_supersessions, summaries, entities, links, communities, fact_conflicts TO ${ROLE};`,
+    );
+  });
+
+  afterAll(async () => {
+    await pool.end();
+    await setupClient.query("DROP TABLE IF EXISTS fact_conflicts CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS communities CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS links CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS entities CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS summaries CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS fact_supersessions CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS propositions CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS fact_context CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS embeddings CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS chunks CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS documents CASCADE;");
+    await setupClient.query(`DROP ROLE IF EXISTS ${ROLE};`);
+    await setupClient.end();
+  });
+
+  async function insertDocument(tenantId: string, sourceID: string): Promise<string> {
+    const { rows } = await setupClient.query<{ id: string }>(
+      `INSERT INTO documents (tenant_id, source, source_id, content)
+       VALUES ($1, 'fixture', $2, 'doc content') RETURNING id;`,
+      [tenantId, sourceID],
+    );
+    return rows[0]!.id;
+  }
+
+  async function insertChunk(opts: {
+    tenantId: string;
+    documentId: string;
+    content: string;
+    embeddingSeed: number;
+    sensitivity: string;
+    effectiveFrom?: string | null;
+    effectiveUntil?: string | null;
+    assertedAt?: string;
+    // Decision D1 (2026-08-09) — 'annual' turns effectiveFrom/effectiveUntil
+    // above into the anchor window; undefined/null on every other test row
+    // in this file (pre-D1 behavior, unaffected).
+    recurrence?: string | null;
+    // Decision D2 (2026-08-09, docs/plans/plan-context-intelligence.md, WP4)
+    // — defaults to `[]`, matching the column's own NOT NULL DEFAULT '{}'.
+    components?: string[];
+  }): Promise<string> {
+    const chunkId = randomUUID();
+    await setupClient.query(
+      `INSERT INTO chunks (id, tenant_id, document_id, content, chunk_index, metadata)
+       VALUES ($1, $2, $3, $4, 0, '{"summary":"a summary"}'::jsonb);`,
+      [chunkId, opts.tenantId, opts.documentId, opts.content],
+    );
+    await setupClient.query(
+      `INSERT INTO embeddings (tenant_id, source_type, source_id, embedding, model)
+       VALUES ($1, 'chunk', $2, $3, 'test-model');`,
+      [opts.tenantId, chunkId, pgVectorLiteral(fixtureEmbedding(opts.embeddingSeed))],
+    );
+    await setupClient.query(
+      `INSERT INTO fact_context (tenant_id, subject_type, subject_id, sensitivity, asserted_at, effective_from, effective_until, recurrence, components)
+       VALUES ($1, 'chunk', $2, $3, $4, $5, $6, $7, $8);`,
+      [
+        opts.tenantId,
+        chunkId,
+        opts.sensitivity,
+        opts.assertedAt ?? "2026-01-01T00:00:00Z",
+        opts.effectiveFrom ?? null,
+        opts.effectiveUntil ?? null,
+        opts.recurrence ?? null,
+        opts.components ?? [],
+      ],
+    );
+    return chunkId;
+  }
+
+  async function insertProposition(opts: {
+    tenantId: string;
+    chunkId: string;
+    documentId: string;
+    content: string;
+    embeddingSeed: number;
+    sensitivity: string;
+    effectiveFrom?: string | null;
+    effectiveUntil?: string | null;
+    assertedAt?: string;
+  }): Promise<string> {
+    const propositionId = randomUUID();
+    await setupClient.query(
+      `INSERT INTO propositions (id, tenant_id, chunk_id, document_id, content)
+       VALUES ($1, $2, $3, $4, $5);`,
+      [propositionId, opts.tenantId, opts.chunkId, opts.documentId, opts.content],
+    );
+    await setupClient.query(
+      `INSERT INTO embeddings (tenant_id, source_type, source_id, embedding, model)
+       VALUES ($1, 'proposition', $2, $3, 'test-model');`,
+      [opts.tenantId, propositionId, pgVectorLiteral(fixtureEmbedding(opts.embeddingSeed))],
+    );
+    await setupClient.query(
+      `INSERT INTO fact_context (tenant_id, subject_type, subject_id, sensitivity, asserted_at, effective_from, effective_until)
+       VALUES ($1, 'proposition', $2, $3, $4, $5, $6);`,
+      [
+        opts.tenantId,
+        propositionId,
+        opts.sensitivity,
+        opts.assertedAt ?? "2026-01-01T00:00:00Z",
+        opts.effectiveFrom ?? null,
+        opts.effectiveUntil ?? null,
+      ],
+    );
+    return propositionId;
+  }
+
+  async function insertSummary(opts: {
+    tenantId: string;
+    content: string;
+    embeddingSeed: number;
+    sensitivity?: string;
+    level?: number;
+  }): Promise<string> {
+    const { rows } = await setupClient.query<{ id: string }>(
+      `INSERT INTO summaries (tenant_id, level, content, chunk_ids, metadata)
+       VALUES ($1, $2, $3, '{}', $4::jsonb) RETURNING id;`,
+      [
+        opts.tenantId,
+        opts.level ?? 0,
+        opts.content,
+        JSON.stringify(opts.sensitivity === undefined ? {} : { sensitivity: opts.sensitivity }),
+      ],
+    );
+    const summaryId = rows[0]!.id;
+    await setupClient.query(
+      `INSERT INTO embeddings (tenant_id, source_type, source_id, embedding, model)
+       VALUES ($1, 'summary', $2, $3, 'test-model');`,
+      [opts.tenantId, summaryId, pgVectorLiteral(fixtureEmbedding(opts.embeddingSeed))],
+    );
+    return summaryId;
+  }
+
+  // Layer 4 fixture helpers (plan-phase-5.md "entities / links tables").
+  async function insertEntity(opts: { tenantId: string; type: string; name: string }): Promise<string> {
+    const { rows } = await setupClient.query<{ id: string }>(
+      `INSERT INTO entities (tenant_id, type, name) VALUES ($1, $2, $3) RETURNING id;`,
+      [opts.tenantId, opts.type, opts.name],
+    );
+    return rows[0]!.id;
+  }
+
+  // Mirrors adapters/age/age-graph-store.ts's own UPSERT_LINK_SQL +
+  // UPSERT_LINK_FACT_CONTEXT_SQL pair — a real Layer-4 link ALWAYS gets
+  // exactly one fact_context row alongside it (a link IS a claim).
+  // `fromType`/`toType` default to 'entity' (Layer 4's only current
+  // producer, `extractEntities`, always writes entity-entity — 0009's own
+  // header comment) but are overridable so relatedEntitiesFor's tests below
+  // can seed a chunk/proposition-to-entity link, the shape 0009's header
+  // comment names as a plausible future producer.
+  async function insertLink(opts: {
+    tenantId: string;
+    fromType?: string;
+    fromId: string;
+    toType?: string;
+    toId: string;
+    rel: string;
+    weight?: number;
+    sensitivity?: string;
+    effectiveFrom?: string | null;
+    effectiveUntil?: string | null;
+  }): Promise<string> {
+    const { rows } = await setupClient.query<{ id: string }>(
+      `INSERT INTO links (tenant_id, from_type, from_id, to_type, to_id, rel, weight)
+       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id;`,
+      [
+        opts.tenantId,
+        opts.fromType ?? "entity",
+        opts.fromId,
+        opts.toType ?? "entity",
+        opts.toId,
+        opts.rel,
+        opts.weight ?? 1,
+      ],
+    );
+    const linkId = rows[0]!.id;
+    await setupClient.query(
+      `INSERT INTO fact_context (tenant_id, subject_type, subject_id, sensitivity, asserted_at, effective_from, effective_until)
+       VALUES ($1, 'link', $2, $3, $4, $5, $6);`,
+      [
+        opts.tenantId,
+        linkId,
+        opts.sensitivity ?? "public",
+        "2026-01-01T00:00:00Z",
+        opts.effectiveFrom ?? null,
+        opts.effectiveUntil ?? null,
+      ],
+    );
+    return linkId;
+  }
+
+  // Phase 6, this stage: mirrors insertSummary's `metadata.sensitivity`
+  // convention exactly (0010_create_communities.sql's own header comment:
+  // "metadata MUST still record the max member sensitivity... the same rule
+  // summaries.metadata and BuildRaptorTree already follow").
+  async function insertCommunity(opts: {
+    tenantId: string;
+    title?: string | null;
+    content: string;
+    entityIds?: string[];
+    sensitivity?: string;
+    level?: number;
+  }): Promise<string> {
+    const { rows } = await setupClient.query<{ id: string }>(
+      `INSERT INTO communities (tenant_id, level, community_id, title, content, entity_ids, metadata)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb) RETURNING id;`,
+      [
+        opts.tenantId,
+        opts.level ?? 0,
+        `community-${randomUUID()}`,
+        opts.title ?? null,
+        opts.content,
+        opts.entityIds ?? [],
+        JSON.stringify(opts.sensitivity === undefined ? {} : { sensitivity: opts.sensitivity }),
+      ],
+    );
+    return rows[0]!.id;
+  }
+
+  // "Wire conflictFlag through search/ and mcp-server/" stage: seeds an
+  // active, unresolved `fact_conflicts` row between two already-created
+  // fact_context ids (identified by their SUBJECT ref, since insertChunk/
+  // insertProposition return the chunk/proposition id, not the fact_context
+  // row's own id — this helper resolves it the same way the real
+  // ReconciliationSource adapter's callers would, via subject_type/subject_id).
+  async function insertFactConflict(opts: {
+    tenantId: string;
+    factASubjectType: "chunk" | "proposition";
+    factASubjectId: string;
+    factBSubjectType: "chunk" | "proposition";
+    factBSubjectId: string;
+  }): Promise<void> {
+    const { rows: aRows } = await setupClient.query<{ id: string }>(
+      `SELECT id FROM fact_context WHERE tenant_id = $1 AND subject_type = $2 AND subject_id = $3;`,
+      [opts.tenantId, opts.factASubjectType, opts.factASubjectId],
+    );
+    const { rows: bRows } = await setupClient.query<{ id: string }>(
+      `SELECT id FROM fact_context WHERE tenant_id = $1 AND subject_type = $2 AND subject_id = $3;`,
+      [opts.tenantId, opts.factBSubjectType, opts.factBSubjectId],
+    );
+    const factAId = aRows[0]!.id;
+    const factBId = bRows[0]!.id;
+    // fact_conflicts' own CHECK (fact_a_id < fact_b_id) — canonical
+    // ordering, same convention pg-reconciliation-source.ts's adapter itself
+    // uses via LEAST/GREATEST.
+    const [lo, hi] = factAId < factBId ? [factAId, factBId] : [factBId, factAId];
+    await setupClient.query(
+      `INSERT INTO fact_conflicts (tenant_id, fact_a_id, fact_b_id, disposition, status, reasoning)
+       VALUES ($1, $2, $3, 'unresolved', 'active', 'fixture: two facts disagree');`,
+      [opts.tenantId, lo, hi],
+    );
+  }
+
+  describe("Inventory arm — listDocuments (plan-phase-6.md)", () => {
+    const tenantId = randomUUID();
+    let oldDocumentId: string;
+    let newDocumentId: string;
+
+    beforeAll(async () => {
+      oldDocumentId = await insertDocument(tenantId, `doc-old-${randomUUID()}`);
+      await setupClient.query(`UPDATE documents SET updated_at = '2020-01-01T00:00:00Z' WHERE id = $1;`, [
+        oldDocumentId,
+      ]);
+      newDocumentId = await insertDocument(tenantId, `doc-new-${randomUUID()}`);
+      await setupClient.query(`UPDATE documents SET updated_at = '2026-06-01T00:00:00Z' WHERE id = $1;`, [
+        newDocumentId,
+      ]);
+    });
+
+    it("returns DocumentSummary shapes for the tenant's documents", async () => {
+      const page = await indexQuery.listDocuments({ tenantId, accessLevel: "public", asOf: ASOF, limit: 50 });
+      const found = page.items.find((d) => d.id === newDocumentId);
+      expect(found).toMatchObject({ id: newDocumentId, source: "fixture" });
+      // toIso must convert node-pg's real `Date` object (this file's own
+      // header comment: "node-pg returns timestamptz columns as Date by
+      // default") into an ISO 8601 STRING — a raw Date object fails this
+      // string-shaped match, unlike the real converted value.
+      expect(found?.updatedAt).toEqual(expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/));
+    });
+
+    it("updatedSince filters out a document updated before the given timestamp", async () => {
+      const page = await indexQuery.listDocuments({
+        tenantId,
+        accessLevel: "public",
+        asOf: ASOF,
+        updatedSince: "2025-01-01T00:00:00Z",
+        limit: 50,
+      });
+      const ids = page.items.map((d) => d.id);
+      expect(ids).toContain(newDocumentId);
+      expect(ids).not.toContain(oldDocumentId);
+    });
+
+    it("pages via nextCursor — a limit of 1 returns exactly one item plus a cursor that yields the rest", async () => {
+      const firstPage = await indexQuery.listDocuments({ tenantId, accessLevel: "public", asOf: ASOF, limit: 1 });
+      expect(firstPage.items).toHaveLength(1);
+      expect(firstPage.nextCursor).toBeDefined();
+
+      const secondPage = await indexQuery.listDocuments({
+        tenantId,
+        accessLevel: "public",
+        asOf: ASOF,
+        limit: 50,
+        cursor: firstPage.nextCursor,
+      });
+      const combinedIds = new Set([...firstPage.items.map((d) => d.id), ...secondPage.items.map((d) => d.id)]);
+      expect(combinedIds.has(oldDocumentId)).toBe(true);
+      expect(combinedIds.has(newDocumentId)).toBe(true);
+      // No overlap between the two pages.
+      expect(secondPage.items.map((d) => d.id)).not.toContain(firstPage.items[0]!.id);
+    });
+
+    it("a full-limit page (no more rows) carries no nextCursor", async () => {
+      const page = await indexQuery.listDocuments({ tenantId, accessLevel: "public", asOf: ASOF, limit: 1000 });
+      expect(page.nextCursor).toBeUndefined();
+    });
+  });
+
+  describe("Inventory arm — listEntities (plan-phase-6.md)", () => {
+    const tenantId = randomUUID();
+    let entityId: string;
+    let newerEntityId: string;
+
+    beforeAll(async () => {
+      entityId = await insertEntity({ tenantId, type: "person", name: "Inventory Alice" });
+      await setupClient.query(`UPDATE entities SET created_at = '2020-01-01T00:00:00Z' WHERE id = $1;`, [entityId]);
+      newerEntityId = await insertEntity({ tenantId, type: "person", name: "Inventory Bob" });
+      await setupClient.query(`UPDATE entities SET created_at = '2026-06-01T00:00:00Z' WHERE id = $1;`, [
+        newerEntityId,
+      ]);
+    });
+
+    it("returns EntitySummary shapes for the tenant's entities", async () => {
+      const page = await indexQuery.listEntities({ tenantId, accessLevel: "public", asOf: ASOF, limit: 50 });
+      expect(page.items).toContainEqual({ id: entityId, name: "Inventory Alice", type: "person" });
+    });
+
+    it("updatedSince filters out an entity created before the given timestamp", async () => {
+      const page = await indexQuery.listEntities({
+        tenantId,
+        accessLevel: "public",
+        asOf: ASOF,
+        updatedSince: "2025-01-01T00:00:00Z",
+        limit: 50,
+      });
+      const ids = page.items.map((e) => e.id);
+      expect(ids).toContain(newerEntityId);
+      expect(ids).not.toContain(entityId);
+    });
+
+    it("pages via nextCursor — a limit of 1 returns exactly one item plus a cursor that yields the rest", async () => {
+      const firstPage = await indexQuery.listEntities({ tenantId, accessLevel: "public", asOf: ASOF, limit: 1 });
+      expect(firstPage.items).toHaveLength(1);
+      expect(firstPage.nextCursor).toBeDefined();
+
+      const secondPage = await indexQuery.listEntities({
+        tenantId,
+        accessLevel: "public",
+        asOf: ASOF,
+        limit: 50,
+        cursor: firstPage.nextCursor,
+      });
+      const combinedIds = new Set([...firstPage.items.map((e) => e.id), ...secondPage.items.map((e) => e.id)]);
+      expect(combinedIds.has(entityId)).toBe(true);
+      expect(combinedIds.has(newerEntityId)).toBe(true);
+      expect(secondPage.items.map((e) => e.id)).not.toContain(firstPage.items[0]!.id);
+    });
+  });
+
+  describe("Inventory arm — listSummaries (plan-phase-6.md)", () => {
+    const tenantId = randomUUID();
+    let publicSummaryId: string;
+    let confidentialSummaryId: string;
+
+    beforeAll(async () => {
+      publicSummaryId = await insertSummary({
+        tenantId,
+        content: "an inventory-visible summary",
+        embeddingSeed: 900,
+        sensitivity: "public",
+        level: 1,
+      });
+      confidentialSummaryId = await insertSummary({
+        tenantId,
+        content: "an inventory-hidden summary",
+        embeddingSeed: 901,
+        sensitivity: "confidential",
+        level: 1,
+      });
+      await setupClient.query(`UPDATE summaries SET created_at = '2020-01-01T00:00:00Z' WHERE id = $1;`, [
+        publicSummaryId,
+      ]);
+      await setupClient.query(`UPDATE summaries SET created_at = '2026-06-01T00:00:00Z' WHERE id = $1;`, [
+        confidentialSummaryId,
+      ]);
+    });
+
+    it("applies the narrow-only sensitivity hard filter, read from metadata", async () => {
+      const page = await indexQuery.listSummaries({ tenantId, accessLevel: "internal", asOf: ASOF, limit: 50 });
+      const ids = page.items.map((s) => s.id);
+      expect(ids).toContain(publicSummaryId);
+      expect(ids).not.toContain(confidentialSummaryId);
+    });
+
+    it("returns SummaryArtifactSummary shapes with chunkIDs", async () => {
+      const page = await indexQuery.listSummaries({ tenantId, accessLevel: "confidential", asOf: ASOF, limit: 50 });
+      const found = page.items.find((s) => s.id === publicSummaryId)!;
+      expect(found).toMatchObject({ id: publicSummaryId, level: 1, content: "an inventory-visible summary" });
+      expect(found.chunkIDs).toEqual([]);
+    });
+
+    it("updatedSince filters out a summary created before the given timestamp", async () => {
+      const page = await indexQuery.listSummaries({
+        tenantId,
+        accessLevel: "confidential",
+        asOf: ASOF,
+        updatedSince: "2025-01-01T00:00:00Z",
+        limit: 50,
+      });
+      const ids = page.items.map((s) => s.id);
+      expect(ids).toContain(confidentialSummaryId);
+      expect(ids).not.toContain(publicSummaryId);
+    });
+
+    it("pages via nextCursor — a limit of 1 returns exactly one item plus a cursor that yields the rest", async () => {
+      const firstPage = await indexQuery.listSummaries({
+        tenantId,
+        accessLevel: "confidential",
+        asOf: ASOF,
+        limit: 1,
+      });
+      expect(firstPage.items).toHaveLength(1);
+      expect(firstPage.nextCursor).toBeDefined();
+
+      const secondPage = await indexQuery.listSummaries({
+        tenantId,
+        accessLevel: "confidential",
+        asOf: ASOF,
+        limit: 50,
+        cursor: firstPage.nextCursor,
+      });
+      const combinedIds = new Set([...firstPage.items.map((s) => s.id), ...secondPage.items.map((s) => s.id)]);
+      expect(combinedIds.has(publicSummaryId)).toBe(true);
+      expect(combinedIds.has(confidentialSummaryId)).toBe(true);
+      expect(secondPage.items.map((s) => s.id)).not.toContain(firstPage.items[0]!.id);
+    });
+  });
+
+  describe("Inventory arm — listCommunities (plan-phase-6.md)", () => {
+    const tenantId = randomUUID();
+    let publicCommunityId: string;
+    let confidentialCommunityId: string;
+
+    beforeAll(async () => {
+      publicCommunityId = await insertCommunity({
+        tenantId,
+        title: "Billing domain",
+        content: "an inventory-visible community",
+        sensitivity: "public",
+      });
+      confidentialCommunityId = await insertCommunity({
+        tenantId,
+        title: "Secret domain",
+        content: "an inventory-hidden community",
+        sensitivity: "confidential",
+      });
+      await setupClient.query(`UPDATE communities SET created_at = '2020-01-01T00:00:00Z' WHERE id = $1;`, [
+        publicCommunityId,
+      ]);
+      await setupClient.query(`UPDATE communities SET created_at = '2026-06-01T00:00:00Z' WHERE id = $1;`, [
+        confidentialCommunityId,
+      ]);
+    });
+
+    it("applies the narrow-only sensitivity hard filter, read from metadata", async () => {
+      const page = await indexQuery.listCommunities({ tenantId, accessLevel: "internal", asOf: ASOF, limit: 50 });
+      const ids = page.items.map((c) => c.id);
+      expect(ids).toContain(publicCommunityId);
+      expect(ids).not.toContain(confidentialCommunityId);
+    });
+
+    it("returns CommunitySummary shapes with title/entityIDs", async () => {
+      const page = await indexQuery.listCommunities({ tenantId, accessLevel: "confidential", asOf: ASOF, limit: 50 });
+      const found = page.items.find((c) => c.id === publicCommunityId)!;
+      expect(found).toMatchObject({ id: publicCommunityId, title: "Billing domain" });
+      expect(found.entityIDs).toEqual([]);
+    });
+
+    it("updatedSince filters out a community created before the given timestamp", async () => {
+      const page = await indexQuery.listCommunities({
+        tenantId,
+        accessLevel: "confidential",
+        asOf: ASOF,
+        updatedSince: "2025-01-01T00:00:00Z",
+        limit: 50,
+      });
+      const ids = page.items.map((c) => c.id);
+      expect(ids).toContain(confidentialCommunityId);
+      expect(ids).not.toContain(publicCommunityId);
+    });
+
+    it("pages via nextCursor — a limit of 1 returns exactly one item plus a cursor that yields the rest", async () => {
+      const firstPage = await indexQuery.listCommunities({
+        tenantId,
+        accessLevel: "confidential",
+        asOf: ASOF,
+        limit: 1,
+      });
+      expect(firstPage.items).toHaveLength(1);
+      expect(firstPage.nextCursor).toBeDefined();
+
+      const secondPage = await indexQuery.listCommunities({
+        tenantId,
+        accessLevel: "confidential",
+        asOf: ASOF,
+        limit: 50,
+        cursor: firstPage.nextCursor,
+      });
+      const combinedIds = new Set([...firstPage.items.map((c) => c.id), ...secondPage.items.map((c) => c.id)]);
+      expect(combinedIds.has(publicCommunityId)).toBe(true);
+      expect(combinedIds.has(confidentialCommunityId)).toBe(true);
+      expect(secondPage.items.map((c) => c.id)).not.toContain(firstPage.items[0]!.id);
+    });
+  });
+
+  describe("Inventory arm — listLinks (plan-phase-6.md)", () => {
+    const tenantId = randomUUID();
+    let fromEntityId: string;
+    let toEntityId: string;
+    let publicLinkId: string;
+    let confidentialLinkId: string;
+    let expiredLinkId: string;
+
+    beforeAll(async () => {
+      fromEntityId = await insertEntity({ tenantId, type: "person", name: "Inventory Link Source" });
+      toEntityId = await insertEntity({ tenantId, type: "service", name: "Inventory Link Target" });
+      const confidentialTarget = await insertEntity({ tenantId, type: "service", name: "Inventory Secret Target" });
+      const expiredTarget = await insertEntity({ tenantId, type: "service", name: "Inventory Expired Target" });
+
+      publicLinkId = await insertLink({ tenantId, fromId: fromEntityId, toId: toEntityId, rel: "inventory-rel" });
+      confidentialLinkId = await insertLink({
+        tenantId,
+        fromId: fromEntityId,
+        toId: confidentialTarget,
+        rel: "inventory-secret-rel",
+        sensitivity: "confidential",
+      });
+      expiredLinkId = await insertLink({
+        tenantId,
+        fromId: fromEntityId,
+        toId: expiredTarget,
+        rel: "inventory-expired-rel",
+        effectiveUntil: "2020-01-01T00:00:00Z",
+      });
+      await setupClient.query(`UPDATE links SET created_at = '2020-01-01T00:00:00Z' WHERE id = $1;`, [
+        confidentialLinkId,
+      ]);
+      await setupClient.query(`UPDATE links SET created_at = '2026-06-01T00:00:00Z' WHERE id = $1;`, [
+        publicLinkId,
+      ]);
+    });
+
+    it("returns LinkSummary shapes with fromRef/toRef/rel/weight/factContext", async () => {
+      const page = await indexQuery.listLinks({ tenantId, accessLevel: "public", asOf: ASOF, limit: 50 });
+      const found = page.items.find((l) => l.id === publicLinkId)!;
+      expect(found).toMatchObject({
+        id: publicLinkId,
+        fromRef: { type: "entity", id: fromEntityId },
+        toRef: { type: "entity", id: toEntityId },
+        rel: "inventory-rel",
+        weight: 1,
+      });
+      expect(found.factContext).not.toBeNull();
+      expect(found.factContext?.sensitivity).toBe("public");
+    });
+
+    it("applies the narrow-only sensitivity hard filter to the link's own factContext", async () => {
+      const page = await indexQuery.listLinks({ tenantId, accessLevel: "public", asOf: ASOF, limit: 50 });
+      const ids = page.items.map((l) => l.id);
+      expect(ids).toContain(publicLinkId);
+      expect(ids).not.toContain(confidentialLinkId);
+    });
+
+    it("applies the temporal-window hard filter vs. asOf (ListReq has no includeExpired — always excluded)", async () => {
+      const page = await indexQuery.listLinks({ tenantId, accessLevel: "confidential", asOf: ASOF, limit: 50 });
+      const ids = page.items.map((l) => l.id);
+      expect(ids).toContain(publicLinkId);
+      expect(ids).not.toContain(expiredLinkId);
+    });
+
+    it("updatedSince filters out a link created before the given timestamp", async () => {
+      const page = await indexQuery.listLinks({
+        tenantId,
+        accessLevel: "confidential",
+        asOf: ASOF,
+        updatedSince: "2025-01-01T00:00:00Z",
+        limit: 50,
+      });
+      const ids = page.items.map((l) => l.id);
+      expect(ids).toContain(publicLinkId);
+      expect(ids).not.toContain(confidentialLinkId);
+    });
+
+    it("pages via nextCursor — a limit of 1 returns exactly one item plus a cursor that yields the rest", async () => {
+      // Scoped to accessLevel "confidential" so both publicLinkId and
+      // confidentialLinkId pass the sensitivity hard filter (expiredLinkId
+      // is excluded regardless — the temporal-window filter always applies)
+      // — exactly 2 eligible rows for this tenant.
+      const firstPage = await indexQuery.listLinks({ tenantId, accessLevel: "confidential", asOf: ASOF, limit: 1 });
+      expect(firstPage.items).toHaveLength(1);
+      expect(firstPage.nextCursor).toBeDefined();
+
+      const secondPage = await indexQuery.listLinks({
+        tenantId,
+        accessLevel: "confidential",
+        asOf: ASOF,
+        limit: 50,
+        cursor: firstPage.nextCursor,
+      });
+      const combinedIds = new Set([...firstPage.items.map((l) => l.id), ...secondPage.items.map((l) => l.id)]);
+      expect(combinedIds.has(publicLinkId)).toBe(true);
+      expect(combinedIds.has(confidentialLinkId)).toBe(true);
+      expect(secondPage.items.map((l) => l.id)).not.toContain(firstPage.items[0]!.id);
+    });
+  });
+
+  describe("Inventory arm — cross-tenant isolation (plan-phase-6.md: 'a wiki reader couldn't see it either')", () => {
+    const tenantA = randomUUID();
+    const tenantB = randomUUID();
+
+    it("listDocuments never returns another tenant's document", async () => {
+      await insertDocument(tenantA, `doc-a-${randomUUID()}`);
+      const otherDocId = await insertDocument(tenantB, `doc-b-${randomUUID()}`);
+
+      const page = await indexQuery.listDocuments({ tenantId: tenantA, accessLevel: "confidential", asOf: ASOF, limit: 50 });
+      expect(page.items.map((d) => d.id)).not.toContain(otherDocId);
+    });
+
+    it("listEntities never returns another tenant's entity", async () => {
+      await insertEntity({ tenantId: tenantA, type: "person", name: "Tenant A Only" });
+      const otherEntityId = await insertEntity({ tenantId: tenantB, type: "person", name: "Tenant B Only" });
+
+      const page = await indexQuery.listEntities({ tenantId: tenantA, accessLevel: "confidential", asOf: ASOF, limit: 50 });
+      expect(page.items.map((e) => e.id)).not.toContain(otherEntityId);
+    });
+
+    it("listSummaries never returns another tenant's summary", async () => {
+      await insertSummary({ tenantId: tenantA, content: "tenant a summary", embeddingSeed: 910, sensitivity: "public" });
+      const otherSummaryId = await insertSummary({
+        tenantId: tenantB,
+        content: "tenant b summary",
+        embeddingSeed: 911,
+        sensitivity: "public",
+      });
+
+      const page = await indexQuery.listSummaries({ tenantId: tenantA, accessLevel: "confidential", asOf: ASOF, limit: 50 });
+      expect(page.items.map((s) => s.id)).not.toContain(otherSummaryId);
+    });
+
+    it("listCommunities never returns another tenant's community", async () => {
+      await insertCommunity({ tenantId: tenantA, content: "tenant a community", sensitivity: "public" });
+      const otherCommunityId = await insertCommunity({ tenantId: tenantB, content: "tenant b community", sensitivity: "public" });
+
+      const page = await indexQuery.listCommunities({ tenantId: tenantA, accessLevel: "confidential", asOf: ASOF, limit: 50 });
+      expect(page.items.map((c) => c.id)).not.toContain(otherCommunityId);
+    });
+
+    it("listLinks never returns another tenant's link", async () => {
+      const aFrom = await insertEntity({ tenantId: tenantA, type: "person", name: "A From" });
+      const aTo = await insertEntity({ tenantId: tenantA, type: "person", name: "A To" });
+      await insertLink({ tenantId: tenantA, fromId: aFrom, toId: aTo, rel: "tenant-a-inventory-rel" });
+
+      const bFrom = await insertEntity({ tenantId: tenantB, type: "person", name: "B From" });
+      const bTo = await insertEntity({ tenantId: tenantB, type: "person", name: "B To" });
+      const otherLinkId = await insertLink({ tenantId: tenantB, fromId: bFrom, toId: bTo, rel: "tenant-b-inventory-rel" });
+
+      const page = await indexQuery.listLinks({ tenantId: tenantA, accessLevel: "confidential", asOf: ASOF, limit: 50 });
+      expect(page.items.map((l) => l.id)).not.toContain(otherLinkId);
+    });
+  });
+
+  describe("hard filters — sensitivity and temporal window", () => {
+    const tenantId = randomUUID();
+    let documentId: string;
+    let publicChunkId: string;
+    let confidentialChunkId: string;
+    let expiredChunkId: string;
+    let futureChunkId: string;
+    let currentWindowChunkId: string;
+
+    beforeAll(async () => {
+      documentId = await insertDocument(tenantId, `doc-${randomUUID()}`);
+      publicChunkId = await insertChunk({
+        tenantId,
+        documentId,
+        content: "public chunk",
+        embeddingSeed: 1,
+        sensitivity: "public",
+      });
+      confidentialChunkId = await insertChunk({
+        tenantId,
+        documentId,
+        content: "confidential chunk",
+        embeddingSeed: 2,
+        sensitivity: "confidential",
+      });
+      expiredChunkId = await insertChunk({
+        tenantId,
+        documentId,
+        content: "expired chunk",
+        embeddingSeed: 3,
+        sensitivity: "public",
+        effectiveUntil: "2020-01-01T00:00:00Z",
+      });
+      futureChunkId = await insertChunk({
+        tenantId,
+        documentId,
+        content: "future chunk",
+        embeddingSeed: 4,
+        sensitivity: "public",
+        effectiveFrom: "2999-01-01T00:00:00Z",
+      });
+      currentWindowChunkId = await insertChunk({
+        tenantId,
+        documentId,
+        content: "current window chunk",
+        embeddingSeed: 5,
+        sensitivity: "public",
+        effectiveFrom: "2020-01-01T00:00:00Z",
+        effectiveUntil: "2999-01-01T00:00:00Z",
+      });
+    });
+
+    it("excludes a confidential chunk when the caller's accessLevel is internal, and includes a public one", async () => {
+      const hits = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(1),
+        queryText: "",
+        sourceTypes: ["chunk"],
+        accessLevel: "internal",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+      const ids = hits.map((h) => h.ref.id);
+      expect(ids).toContain(publicChunkId);
+      expect(ids).not.toContain(confidentialChunkId);
+    });
+
+    it("searchCandidates includes the chunk's Layer 1 summary prefix, read from metadata", async () => {
+      const hits = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(1),
+        queryText: "",
+        sourceTypes: ["chunk"],
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+      const hit = hits.find((h) => h.ref.id === publicChunkId)!;
+      expect(hit.summary).toBe("a summary");
+    });
+
+    it("excludes a chunk outside its effective window unless includeExpired covers it", async () => {
+      const excluded = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(3),
+        queryText: "",
+        sourceTypes: ["chunk"],
+        accessLevel: "confidential",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+      const excludedIds = excluded.map((h) => h.ref.id);
+      expect(excludedIds).not.toContain(expiredChunkId);
+      expect(excludedIds).not.toContain(futureChunkId);
+      expect(excludedIds).toContain(currentWindowChunkId);
+
+      const included = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(3),
+        queryText: "",
+        sourceTypes: ["chunk"],
+        accessLevel: "confidential",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: true,
+        limit: 50,
+      });
+      expect(included.map((h) => h.ref.id)).toContain(expiredChunkId);
+    });
+
+    // Decision D3 (2026-08-09, docs/plans/plan-context-intelligence.md;
+    // Assumption A8.1) — the internal-only, past-only widening: admits a
+    // PAST-expired chunk but never a not-yet-effective (future) one, the
+    // asymmetry `include_expired`'s full bypass deliberately does NOT have
+    // (ground truth: `include_expired` bypasses both bounds).
+    it("includePastExpired admits a past-expired chunk but never a not-yet-effective (future) one", async () => {
+      const withPastExpired = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(3),
+        queryText: "",
+        sourceTypes: ["chunk"],
+        accessLevel: "confidential",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        includePastExpired: true,
+        limit: 50,
+      });
+      const ids = withPastExpired.map((h) => h.ref.id);
+      expect(ids).toContain(expiredChunkId); // past-expired -> admitted
+      expect(ids).not.toContain(futureChunkId); // not-yet-effective -> still excluded
+      expect(ids).toContain(currentWindowChunkId); // in-window -> unaffected
+    });
+
+    it("includePastExpired defaults to false when omitted from the request (backward compatible with every pre-D3 caller)", async () => {
+      const withoutField = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(3),
+        queryText: "",
+        sourceTypes: ["chunk"],
+        accessLevel: "confidential",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+      expect(withoutField.map((h) => h.ref.id)).not.toContain(expiredChunkId);
+    });
+
+    it("excludes a superseded chunk from searchCandidates by default, includes it when includeSuperseded is true (spec-reconciliation.md AC3/AC10 — pg-index-query.ts's resolved 2026-08-06 JUDGMENT CALL)", async () => {
+      const supersededChunkId = await insertChunk({
+        tenantId,
+        documentId,
+        content: "superseded chunk",
+        embeddingSeed: 6,
+        sensitivity: "public",
+      });
+      const supersedingChunkId = await insertChunk({
+        tenantId,
+        documentId,
+        content: "superseding chunk",
+        embeddingSeed: 7,
+        sensitivity: "public",
+      });
+
+      const { rows: factIdRows } = await setupClient.query<{ subject_id: string; id: string }>(
+        "SELECT subject_id, id FROM fact_context WHERE subject_id = ANY($1::uuid[]);",
+        [[supersededChunkId, supersedingChunkId]],
+      );
+      const supersededFactId = factIdRows.find((r) => r.subject_id === supersededChunkId)!.id;
+      const supersedingFactId = factIdRows.find((r) => r.subject_id === supersedingChunkId)!.id;
+
+      await setupClient.query(
+        `INSERT INTO fact_supersessions (tenant_id, superseding_id, superseded_id, detected_by)
+         VALUES ($1, $2, $3, 'in_text');`,
+        [tenantId, supersedingFactId, supersededFactId],
+      );
+
+      const excluded = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(6),
+        queryText: "",
+        sourceTypes: ["chunk"],
+        accessLevel: "confidential",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: true,
+        limit: 50,
+      });
+      expect(excluded.map((h) => h.ref.id)).not.toContain(supersededChunkId);
+      // The superseding fact itself is never excluded — only the SUPERSEDED
+      // side is filtered.
+      expect(excluded.map((h) => h.ref.id)).toContain(supersedingChunkId);
+
+      const included = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(6),
+        queryText: "",
+        sourceTypes: ["chunk"],
+        accessLevel: "confidential",
+        asOf: ASOF,
+        includeSuperseded: true,
+        includeExpired: true,
+        limit: 50,
+      });
+      expect(included.map((h) => h.ref.id)).toContain(supersededChunkId);
+    });
+
+    it("getDetail returns null for a superseded chunk by default, indistinguishable from an absent ref, and returns it when includeSuperseded is true", async () => {
+      const supersededChunkId = await insertChunk({
+        tenantId,
+        documentId,
+        content: "another superseded chunk",
+        embeddingSeed: 8,
+        sensitivity: "public",
+      });
+      const supersedingChunkId = await insertChunk({
+        tenantId,
+        documentId,
+        content: "another superseding chunk",
+        embeddingSeed: 9,
+        sensitivity: "public",
+      });
+
+      const { rows: factIdRows } = await setupClient.query<{ subject_id: string; id: string }>(
+        "SELECT subject_id, id FROM fact_context WHERE subject_id = ANY($1::uuid[]);",
+        [[supersededChunkId, supersedingChunkId]],
+      );
+      const supersededFactId = factIdRows.find((r) => r.subject_id === supersededChunkId)!.id;
+      const supersedingFactId = factIdRows.find((r) => r.subject_id === supersedingChunkId)!.id;
+
+      await setupClient.query(
+        `INSERT INTO fact_supersessions (tenant_id, superseding_id, superseded_id, detected_by)
+         VALUES ($1, $2, $3, 'in_text');`,
+        [tenantId, supersedingFactId, supersededFactId],
+      );
+
+      const filtered = await indexQuery.getDetail({
+        tenantId,
+        ref: { type: "chunk", id: supersededChunkId },
+        accessLevel: "confidential",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      const absent = await indexQuery.getDetail({
+        tenantId,
+        ref: { type: "chunk", id: randomUUID() },
+        accessLevel: "confidential",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      expect(filtered).toStrictEqual(absent);
+      expect(filtered).toBeNull();
+
+      const revealed = await indexQuery.getDetail({
+        tenantId,
+        ref: { type: "chunk", id: supersededChunkId },
+        accessLevel: "confidential",
+        asOf: ASOF,
+        includeSuperseded: true,
+        includeExpired: false,
+      });
+      expect(revealed?.ref).toEqual({ type: "chunk", id: supersededChunkId });
+    });
+
+    it("getDetail returns null for a filtered (over-sensitive) chunk, indistinguishable from an absent ref", async () => {
+      const filtered = await indexQuery.getDetail({
+        tenantId,
+        ref: { type: "chunk", id: confidentialChunkId },
+        accessLevel: "internal",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      const absent = await indexQuery.getDetail({
+        tenantId,
+        ref: { type: "chunk", id: randomUUID() },
+        accessLevel: "internal",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+
+      expect(filtered).toBeNull();
+      expect(absent).toBeNull();
+      // Strict equality, not merely "both falsy in some different way".
+      expect(filtered).toBe(absent);
+    });
+
+    it("getDetail returns the chunk detail when hard filters pass", async () => {
+      const detail = await indexQuery.getDetail({
+        tenantId,
+        ref: { type: "chunk", id: publicChunkId },
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      expect(detail).toMatchObject({
+        ref: { type: "chunk", id: publicChunkId },
+        documentRef: { type: "document", id: documentId },
+        content: "public chunk",
+        summary: "a summary",
+      });
+    });
+
+    it("getDetail returns the document detail for a document ref — tenant isolation is the only hard filter at this granularity", async () => {
+      const detail = await indexQuery.getDetail({
+        tenantId,
+        ref: { type: "document", id: documentId },
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      expect(detail).toMatchObject({ ref: { type: "document", id: documentId } });
+    });
+
+    it("getDetail returns null for an absent document id, indistinguishable from an absent chunk ref", async () => {
+      const filtered = await indexQuery.getDetail({
+        tenantId,
+        ref: { type: "document", id: randomUUID() },
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      const absent = await indexQuery.getDetail({
+        tenantId,
+        ref: { type: "chunk", id: randomUUID() },
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+
+      expect(filtered).toBeNull();
+      expect(absent).toBeNull();
+      // Strict equality, not merely "both falsy in some different way" — the
+      // same null-equals-absent invariant already proven for chunk refs
+      // above must hold for document refs too (both are new logic this
+      // phase: distinct tenant-scoped SELECT, zero-rows -> null).
+      expect(filtered).toBe(absent);
+    });
+
+    it("getDetail excludes a chunk that fails ONLY the temporal-window check (sensitivity: public) unless includeExpired covers it", async () => {
+      const excluded = await indexQuery.getDetail({
+        tenantId,
+        ref: { type: "chunk", id: expiredChunkId },
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      expect(excluded).toBeNull();
+
+      const excludedFuture = await indexQuery.getDetail({
+        tenantId,
+        ref: { type: "chunk", id: futureChunkId },
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      expect(excludedFuture).toBeNull();
+
+      const included = await indexQuery.getDetail({
+        tenantId,
+        ref: { type: "chunk", id: expiredChunkId },
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: true,
+      });
+      expect(included).toMatchObject({ content: "expired chunk" });
+    });
+
+    it("getDetail degrades to null for an absent proposition ref (Layer 2 real query — no row, not an error)", async () => {
+      const detail = await indexQuery.getDetail({
+        tenantId,
+        ref: { type: "proposition", id: randomUUID() },
+        accessLevel: "confidential",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      expect(detail).toBeNull();
+    });
+  });
+
+  // Decision D1 (2026-08-09, docs/plans/plan-context-intelligence.md, WP3) —
+  // annual recurring windows. searchCandidates' SQL twin
+  // (temporalWindowPredicateSql in pg-index-query.ts) is exercised here
+  // against the SAME shared fixture table isWithinRecurringWindow's own unit
+  // suite uses (index-query-filters.test.ts) — Assumption A7's "generated
+  // from the pure function's own fixture table... an edit to either side
+  // fails CI together" requirement.
+  describe("recurring windows — Decision D1 (JS/SQL parity, shared fixture table)", () => {
+    const tenantId = randomUUID();
+    let documentId: string;
+    // Flag OFF (A9): a second PgIndexQuery instance sharing the same
+    // pools/tenantResolver/graphStore, proving the kill switch is threaded
+    // to the adapter's constructor and actually changes SQL behavior, not
+    // just JS behavior.
+    const indexQueryFlagOff = new PgIndexQuery(pools, tenantResolver, poisonedGraphStore(), false);
+    const fixtureChunkIds = new Map<string, string>();
+
+    beforeAll(async () => {
+      documentId = await insertDocument(tenantId, `doc-recurring-${randomUUID()}`);
+      for (const [i, fixture] of RECURRING_WINDOW_FIXTURES.entries()) {
+        const chunkId = await insertChunk({
+          tenantId,
+          documentId,
+          content: `recurring fixture: ${fixture.label}`,
+          embeddingSeed: 1000 + i,
+          sensitivity: "public",
+          effectiveFrom: fixture.effectiveFrom,
+          effectiveUntil: fixture.effectiveUntil,
+          recurrence: "annual",
+        });
+        fixtureChunkIds.set(fixture.label, chunkId);
+      }
+    });
+
+    it.each(RECURRING_WINDOW_FIXTURES.map((f, i) => [f.label, f, i] as const))(
+      "%s — searchCandidates matches isWithinRecurringWindow's JS result",
+      async (label, fixture, i) => {
+        const chunkId = fixtureChunkIds.get(label)!;
+        const hits = await indexQuery.searchCandidates({
+          tenantId,
+          vector: fixtureEmbedding(1000 + i),
+          queryText: "",
+          sourceTypes: ["chunk"],
+          accessLevel: "public",
+          asOf: fixture.asOf,
+          includeSuperseded: false,
+          includeExpired: false,
+          limit: 50,
+        });
+        const included = hits.map((h) => h.ref.id).includes(chunkId);
+        expect(included).toBe(fixture.expected);
+      },
+    );
+
+    it("surfaces recurrence='annual' on a matched candidate's factContext", async () => {
+      const inSeason = RECURRING_WINDOW_FIXTURES.find((f) => f.label === "mid-window-in")!;
+      const i = RECURRING_WINDOW_FIXTURES.indexOf(inSeason);
+      const hits = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(1000 + i),
+        queryText: "",
+        sourceTypes: ["chunk"],
+        accessLevel: "public",
+        asOf: inSeason.asOf,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+      const hit = hits.find((h) => h.ref.id === fixtureChunkIds.get("mid-window-in"));
+      expect(hit?.factContext?.recurrence).toBe("annual");
+    });
+
+    it("out-of-season recurring fact is reachable via includeExpired (full bypass, unchanged)", async () => {
+      const outOfSeason = RECURRING_WINDOW_FIXTURES.find((f) => f.label === "out-of-window")!;
+      const i = RECURRING_WINDOW_FIXTURES.indexOf(outOfSeason);
+      const hits = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(1000 + i),
+        queryText: "",
+        sourceTypes: ["chunk"],
+        accessLevel: "public",
+        asOf: outOfSeason.asOf,
+        includeSuperseded: false,
+        includeExpired: true,
+        limit: 50,
+      });
+      expect(hits.map((h) => h.ref.id)).toContain(fixtureChunkIds.get("out-of-window"));
+    });
+
+    it("flag off (INDEXING_RECURRING_WINDOWS=false, A9): falls back to plain fixed-window semantics — the literal anchor year matches, any other December does not", async () => {
+      const anchor = RECURRING_WINDOW_FIXTURES.find((f) => f.label === "mid-window-in")!;
+      const i = RECURRING_WINDOW_FIXTURES.indexOf(anchor);
+      const chunkId = fixtureChunkIds.get("mid-window-in")!;
+
+      // The anchor's OWN literal year (2026-12-*) — still matches as a plain
+      // one-time window even with recurrence support disabled.
+      const withinLiteralYear = await indexQueryFlagOff.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(1000 + i),
+        queryText: "",
+        sourceTypes: ["chunk"],
+        accessLevel: "public",
+        asOf: "2026-12-10T00:00:00Z",
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+      expect(withinLiteralYear.map((h) => h.ref.id)).toContain(chunkId);
+
+      // Fixture's own asOf is a LATER year's December (2030) — with the flag
+      // on this is in-season (asserted above); with the flag off it must be
+      // excluded, since plain fixed-window semantics never repeat annually.
+      const laterYearFlagOff = await indexQueryFlagOff.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(1000 + i),
+        queryText: "",
+        sourceTypes: ["chunk"],
+        accessLevel: "public",
+        asOf: anchor.asOf,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+      expect(laterYearFlagOff.map((h) => h.ref.id)).not.toContain(chunkId);
+    });
+  });
+
+  describe("recurring windows — Decision D1 (DB CHECK negative cases)", () => {
+    const tenantId = randomUUID();
+
+    it("rejects an insert with recurrence='annual' and a NULL effective_until (anchor-required)", async () => {
+      await expect(
+        setupClient.query(
+          `INSERT INTO fact_context (tenant_id, subject_type, subject_id, sensitivity, asserted_at, effective_from, effective_until, recurrence)
+           VALUES ($1, 'chunk', $2, 'public', '2026-01-01T00:00:00Z', '2026-12-01T00:00:00Z', NULL, 'annual');`,
+          [tenantId, randomUUID()],
+        ),
+      ).rejects.toThrow(/violates check constraint/i);
+    });
+
+    it("rejects an insert with recurrence='annual' and a NULL effective_from (anchor-required)", async () => {
+      await expect(
+        setupClient.query(
+          `INSERT INTO fact_context (tenant_id, subject_type, subject_id, sensitivity, asserted_at, effective_from, effective_until, recurrence)
+           VALUES ($1, 'chunk', $2, 'public', '2026-01-01T00:00:00Z', NULL, '2026-12-26T00:00:00Z', 'annual');`,
+          [tenantId, randomUUID()],
+        ),
+      ).rejects.toThrow(/violates check constraint/i);
+    });
+
+    it("rejects an insert with recurrence='annual' and a >= 1 year span", async () => {
+      await expect(
+        setupClient.query(
+          `INSERT INTO fact_context (tenant_id, subject_type, subject_id, sensitivity, asserted_at, effective_from, effective_until, recurrence)
+           VALUES ($1, 'chunk', $2, 'public', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2027-06-01T00:00:00Z', 'annual');`,
+          [tenantId, randomUUID()],
+        ),
+      ).rejects.toThrow(/violates check constraint/i);
+    });
+
+    it("rejects an insert with recurrence outside the closed enum ('annual' only)", async () => {
+      await expect(
+        setupClient.query(
+          `INSERT INTO fact_context (tenant_id, subject_type, subject_id, sensitivity, asserted_at, effective_from, effective_until, recurrence)
+           VALUES ($1, 'chunk', $2, 'public', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z', '2026-01-15T00:00:00Z', 'monthly');`,
+          [tenantId, randomUUID()],
+        ),
+      ).rejects.toThrow(/violates check constraint/i);
+    });
+
+    it("accepts a well-formed recurring anchor (positive control for the negative cases above)", async () => {
+      await expect(
+        setupClient.query(
+          `INSERT INTO fact_context (tenant_id, subject_type, subject_id, sensitivity, asserted_at, effective_from, effective_until, recurrence)
+           VALUES ($1, 'chunk', $2, 'public', '2026-01-01T00:00:00Z', '2026-12-01T00:00:00Z', '2026-12-26T00:00:00Z', 'annual');`,
+          [tenantId, randomUUID()],
+        ),
+      ).resolves.toBeDefined();
+    });
+  });
+
+  // Decision D2 (2026-08-09, docs/plans/plan-context-intelligence.md, WP4;
+  // spec-fact-context.md axis 11) — proves `components` survives the real
+  // candidate read path into `CandidateHit.factContext` (WP4's one
+  // integration case).
+  describe("components — Decision D2", () => {
+    const tenantId = randomUUID();
+    let documentId: string;
+
+    beforeAll(async () => {
+      documentId = await insertDocument(tenantId, `doc-components-${randomUUID()}`);
+    });
+
+    it("surfaces components on a matched candidate's factContext, in insertion order, unmodified", async () => {
+      const chunkId = await insertChunk({
+        tenantId,
+        documentId,
+        content: "component-tagged chunk",
+        embeddingSeed: 2000,
+        sensitivity: "public",
+        components: ["billing", "auth"],
+      });
+
+      const hits = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(2000),
+        queryText: "",
+        sourceTypes: ["chunk"],
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+
+      const hit = hits.find((h) => h.ref.id === chunkId);
+      expect(hit?.factContext?.components).toEqual(["billing", "auth"]);
+    });
+
+    it("defaults to [] (never null) when no components were ever set", async () => {
+      const chunkId = await insertChunk({
+        tenantId,
+        documentId,
+        content: "untagged chunk",
+        embeddingSeed: 2010,
+        sensitivity: "public",
+      });
+
+      const hits = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(2010),
+        queryText: "",
+        sourceTypes: ["chunk"],
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+
+      const hit = hits.find((h) => h.ref.id === chunkId);
+      expect(hit?.factContext?.components).toEqual([]);
+    });
+
+    it("surfaces components via getDetail too (chunk detail read path)", async () => {
+      const chunkId = await insertChunk({
+        tenantId,
+        documentId,
+        content: "component-tagged detail chunk",
+        embeddingSeed: 2020,
+        sensitivity: "public",
+        components: ["pricing-engine"],
+      });
+
+      const detail = await indexQuery.getDetail({
+        tenantId,
+        ref: { type: "chunk", id: chunkId },
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+
+      expect(detail && "factContext" in detail ? detail.factContext?.components : undefined).toEqual([
+        "pricing-engine",
+      ]);
+    });
+  });
+
+  describe("Layer 2 — proposition candidates and detail (plan-phase-5.md)", () => {
+    const tenantId = randomUUID();
+    let documentId: string;
+    let chunkId: string;
+    let publicPropositionId: string;
+    let confidentialPropositionId: string;
+
+    beforeAll(async () => {
+      documentId = await insertDocument(tenantId, `doc-${randomUUID()}`);
+      chunkId = await insertChunk({
+        tenantId,
+        documentId,
+        content: "parent chunk",
+        embeddingSeed: 500,
+        sensitivity: "public",
+      });
+      publicPropositionId = await insertProposition({
+        tenantId,
+        chunkId,
+        documentId,
+        content: "a public proposition",
+        embeddingSeed: 501,
+        sensitivity: "public",
+      });
+      confidentialPropositionId = await insertProposition({
+        tenantId,
+        chunkId,
+        documentId,
+        content: "a confidential proposition",
+        embeddingSeed: 502,
+        sensitivity: "confidential",
+      });
+    });
+
+    it("searchCandidates returns proposition candidates when 'proposition' is requested, with their own factContext", async () => {
+      const hits = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(501),
+        queryText: "",
+        sourceTypes: ["proposition"],
+        accessLevel: "confidential",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+
+      const ids = hits.map((h) => h.ref.id);
+      expect(ids).toContain(publicPropositionId);
+      expect(ids).toContain(confidentialPropositionId);
+      const publicHit = hits.find((h) => h.ref.id === publicPropositionId)!;
+      expect(publicHit.ref.type).toBe("proposition");
+      expect(publicHit.summary).toBeNull(); // propositions have no Layer 1 prefix of their own
+    });
+
+    it("searchCandidates applies the narrow-only sensitivity hard filter to propositions too", async () => {
+      const hits = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(501),
+        queryText: "",
+        sourceTypes: ["proposition"],
+        accessLevel: "internal",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+
+      const ids = hits.map((h) => h.ref.id);
+      expect(ids).toContain(publicPropositionId);
+      expect(ids).not.toContain(confidentialPropositionId);
+    });
+
+    it("searchCandidates requesting both chunk and proposition returns candidates of both ref types", async () => {
+      const hits = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(501),
+        queryText: "",
+        sourceTypes: ["chunk", "proposition"],
+        accessLevel: "confidential",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+
+      const refTypes = new Set(hits.map((h) => h.ref.type));
+      expect(refTypes.has("chunk")).toBe(true);
+      expect(refTypes.has("proposition")).toBe(true);
+    });
+
+    it("getDetail returns PropositionDetail (no summary field) when hard filters pass", async () => {
+      const detail = await indexQuery.getDetail({
+        tenantId,
+        ref: { type: "proposition", id: publicPropositionId },
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+
+      expect(detail).toMatchObject({
+        ref: { type: "proposition", id: publicPropositionId },
+        chunkRef: { type: "chunk", id: chunkId },
+        documentRef: { type: "document", id: documentId },
+        content: "a public proposition",
+      });
+      expect(detail).not.toHaveProperty("summary");
+    });
+
+    it("getDetail returns null for an over-sensitive proposition, indistinguishable from an absent one", async () => {
+      const filtered = await indexQuery.getDetail({
+        tenantId,
+        ref: { type: "proposition", id: confidentialPropositionId },
+        accessLevel: "internal",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      const absent = await indexQuery.getDetail({
+        tenantId,
+        ref: { type: "proposition", id: randomUUID() },
+        accessLevel: "internal",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+
+      expect(filtered).toBeNull();
+      expect(absent).toBeNull();
+      expect(filtered).toBe(absent);
+    });
+  });
+
+  describe("Layer 3 — summary candidates (plan-phase-5.md)", () => {
+    const tenantId = randomUUID();
+    let publicSummaryId: string;
+    let confidentialSummaryId: string;
+    let unsetSensitivitySummaryId: string;
+
+    beforeAll(async () => {
+      publicSummaryId = await insertSummary({
+        tenantId,
+        content: "a public cluster summary",
+        embeddingSeed: 600,
+        sensitivity: "public",
+      });
+      confidentialSummaryId = await insertSummary({
+        tenantId,
+        content: "a confidential cluster summary",
+        embeddingSeed: 601,
+        sensitivity: "confidential",
+      });
+      // No metadata.sensitivity set at all — proves the SQL's own
+      // COALESCE(..., 'internal') fallback, distinct from
+      // PgRaptorStore.loadSummaryVectors' JS-side 'confidential' fallback
+      // (this adapter's own defensive default, applied only if a row
+      // somehow reached the DB with no sensitivity recorded at all).
+      unsetSensitivitySummaryId = await insertSummary({
+        tenantId,
+        content: "a summary with no recorded sensitivity",
+        embeddingSeed: 602,
+      });
+    });
+
+    it("searchCandidates returns summary candidates when 'summary' is requested, with a null factContext", async () => {
+      const hits = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(600),
+        queryText: "",
+        sourceTypes: ["summary"],
+        accessLevel: "confidential",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+
+      const ids = hits.map((h) => h.ref.id);
+      expect(ids).toContain(publicSummaryId);
+      expect(ids).toContain(confidentialSummaryId);
+      const publicHit = hits.find((h) => h.ref.id === publicSummaryId)!;
+      expect(publicHit.ref.type).toBe("summary");
+      expect(publicHit.factContext).toBeNull();
+      expect(publicHit.summary).toBeNull(); // summaries have no Layer 1 prefix field of their own
+    });
+
+    it("applies the max-member-sensitivity hard filter to summaries, read from metadata", async () => {
+      const hits = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(600),
+        queryText: "",
+        sourceTypes: ["summary"],
+        accessLevel: "internal",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+
+      const ids = hits.map((h) => h.ref.id);
+      expect(ids).toContain(publicSummaryId);
+      expect(ids).not.toContain(confidentialSummaryId);
+    });
+
+    it("falls back to 'internal' sensitivity in SQL when metadata carries no sensitivity at all", async () => {
+      const atInternal = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(602),
+        queryText: "",
+        sourceTypes: ["summary"],
+        accessLevel: "internal",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+      expect(atInternal.map((h) => h.ref.id)).toContain(unsetSensitivitySummaryId);
+
+      const atPublic = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(602),
+        queryText: "",
+        sourceTypes: ["summary"],
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+      expect(atPublic.map((h) => h.ref.id)).not.toContain(unsetSensitivitySummaryId);
+    });
+
+    it("requesting chunk/proposition/summary together returns candidates of all three ref types", async () => {
+      const documentId = await insertDocument(tenantId, `doc-${randomUUID()}`);
+      const chunkId = await insertChunk({
+        tenantId,
+        documentId,
+        content: "a chunk near the summary vector",
+        embeddingSeed: 600,
+        sensitivity: "public",
+      });
+      await insertProposition({
+        tenantId,
+        chunkId,
+        documentId,
+        content: "a proposition near the summary vector",
+        embeddingSeed: 600,
+        sensitivity: "public",
+      });
+
+      const hits = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(600),
+        queryText: "",
+        sourceTypes: ["chunk", "proposition", "summary"],
+        accessLevel: "confidential",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+
+      const refTypes = new Set(hits.map((h) => h.ref.type));
+      expect(refTypes.has("chunk")).toBe(true);
+      expect(refTypes.has("proposition")).toBe(true);
+      expect(refTypes.has("summary")).toBe(true);
+    });
+  });
+
+  describe("Layer 4 — resolveEntity (plan-phase-5.md 'Search-side arm unlocked — P3')", () => {
+    const tenantId = randomUUID();
+    let aliceId: string;
+    let personBobId: string;
+    let conceptBobId: string;
+
+    beforeAll(async () => {
+      aliceId = await insertEntity({ tenantId, type: "person", name: "Alice" });
+      // Two DIFFERENT entities sharing a bare name across `entities.type` —
+      // the UNIQUE (tenant_id, type, name) constraint permits this; a bare
+      // name lookup for "Bob" must return BOTH (ambiguous), a
+      // type-disambiguated lookup must return exactly one.
+      personBobId = await insertEntity({ tenantId, type: "person", name: "Bob" });
+      conceptBobId = await insertEntity({ tenantId, type: "concept", name: "Bob" });
+    });
+
+    it("0 matches -> empty array for an absent id", async () => {
+      const resolved = await indexQuery.resolveEntity({ tenantId, selector: { id: randomUUID() } });
+      expect(resolved).toEqual([]);
+    });
+
+    it("0 matches -> empty array for an absent bare name", async () => {
+      const resolved = await indexQuery.resolveEntity({ tenantId, selector: { name: "nobody-by-this-name" } });
+      expect(resolved).toEqual([]);
+    });
+
+    it("exactly 1 match -> single-element array, by id", async () => {
+      const resolved = await indexQuery.resolveEntity({ tenantId, selector: { id: aliceId } });
+      expect(resolved).toEqual([{ id: aliceId, name: "Alice", type: "person" }]);
+    });
+
+    it("exactly 1 match -> single-element array, by unambiguous bare name", async () => {
+      const resolved = await indexQuery.resolveEntity({ tenantId, selector: { name: "Alice" } });
+      expect(resolved).toEqual([{ id: aliceId, name: "Alice", type: "person" }]);
+    });
+
+    it(">1 match -> every match, for a bare name ambiguous across entities.type", async () => {
+      const resolved = await indexQuery.resolveEntity({ tenantId, selector: { name: "Bob" } });
+      expect(resolved).toHaveLength(2);
+      expect(resolved.map((e) => e.id).sort()).toEqual([personBobId, conceptBobId].sort());
+    });
+
+    it("a disambiguating type narrows an otherwise-ambiguous bare name to exactly 1 match", async () => {
+      const resolved = await indexQuery.resolveEntity({ tenantId, selector: { name: "Bob", type: "concept" } });
+      expect(resolved).toEqual([{ id: conceptBobId, name: "Bob", type: "concept" }]);
+    });
+  });
+
+  describe("Layer 4 — neighbors depth 1 (relational entities/links lookup, no GraphStore)", () => {
+    const tenantId = randomUUID();
+    let aliceId: string;
+    let bobId: string;
+    let billingApiId: string;
+    let aliceKnowsBobLinkId: string;
+    let bobWorksOnBillingApiLinkId: string;
+    let confidentialLinkNeighborId: string;
+
+    beforeAll(async () => {
+      aliceId = await insertEntity({ tenantId, type: "person", name: "Alice" });
+      bobId = await insertEntity({ tenantId, type: "person", name: "Bob" });
+      billingApiId = await insertEntity({ tenantId, type: "service", name: "billing-api" });
+      const confidentialNeighbor = await insertEntity({ tenantId, type: "service", name: "secret-service" });
+      confidentialLinkNeighborId = confidentialNeighbor;
+
+      // Undirected traversal: Alice is the `to_id` here, Bob the `from_id` —
+      // neighbors(aliceId) must still find Bob.
+      aliceKnowsBobLinkId = await insertLink({ tenantId, fromId: bobId, toId: aliceId, rel: "knows" });
+      bobWorksOnBillingApiLinkId = await insertLink({ tenantId, fromId: bobId, toId: billingApiId, rel: "works_on" });
+      await insertLink({
+        tenantId,
+        fromId: bobId,
+        toId: confidentialNeighbor,
+        rel: "knows",
+        sensitivity: "confidential",
+      });
+      void aliceKnowsBobLinkId;
+      void bobWorksOnBillingApiLinkId;
+    });
+
+    it("finds a neighbor reachable via EITHER side of the links row (undirected)", async () => {
+      const edges = await indexQuery.neighbors({
+        tenantId,
+        entityID: aliceId,
+        depth: 1,
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      expect(edges.map((e) => e.entity.id)).toContain(bobId);
+    });
+
+    it("returns the OTHER side's entity with its own name/type, the link's rel/weight, and the link's real factContext", async () => {
+      const edges = await indexQuery.neighbors({
+        tenantId,
+        entityID: bobId,
+        depth: 1,
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      const toAlice = edges.find((e) => e.entity.id === aliceId)!;
+      expect(toAlice).toMatchObject({
+        entity: { id: aliceId, name: "Alice", type: "person" },
+        rel: "knows",
+        weight: 1,
+        pathDepth: 1,
+      });
+      expect(toAlice.factContext).not.toBeNull();
+      expect(toAlice.factContext?.sensitivity).toBe("public");
+    });
+
+    it("applies relFilter, excluding a real edge whose rel is not in the allowed set", async () => {
+      const filtered = await indexQuery.neighbors({
+        tenantId,
+        entityID: bobId,
+        depth: 1,
+        relFilter: ["works_on"],
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      expect(filtered.map((e) => e.entity.id)).toContain(billingApiId);
+      expect(filtered.map((e) => e.entity.id)).not.toContain(aliceId);
+    });
+
+    it("an empty relFilter behaves like no filter at all (never excludes every edge)", async () => {
+      const edges = await indexQuery.neighbors({
+        tenantId,
+        entityID: bobId,
+        depth: 1,
+        relFilter: [],
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      const ids = edges.map((e) => e.entity.id);
+      expect(ids).toContain(aliceId);
+      expect(ids).toContain(billingApiId);
+    });
+
+    it("applies the narrow-only sensitivity hard filter to the link's own factContext", async () => {
+      const atPublic = await indexQuery.neighbors({
+        tenantId,
+        entityID: bobId,
+        depth: 1,
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      expect(atPublic.map((e) => e.entity.id)).not.toContain(confidentialLinkNeighborId);
+
+      const atConfidential = await indexQuery.neighbors({
+        tenantId,
+        entityID: bobId,
+        depth: 1,
+        accessLevel: "confidential",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      expect(atConfidential.map((e) => e.entity.id)).toContain(confidentialLinkNeighborId);
+    });
+
+    it("returns [] for an entity with no links, never throws", async () => {
+      const lonelyId = await insertEntity({ tenantId, type: "person", name: "Nobody Links To Me" });
+      const edges = await indexQuery.neighbors({
+        tenantId,
+        entityID: lonelyId,
+        depth: 1,
+        accessLevel: "confidential",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      expect(edges).toEqual([]);
+    });
+  });
+
+  describe("Layer 4 — relatedEntitiesFor (one batched call for a set of chunk/proposition refs)", () => {
+    const tenantId = randomUUID();
+    let documentId: string;
+    let chunkId: string;
+    let propositionId: string;
+    let mentionedEntityId: string;
+
+    beforeAll(async () => {
+      documentId = await insertDocument(tenantId, `doc-${randomUUID()}`);
+      chunkId = await insertChunk({
+        tenantId,
+        documentId,
+        content: "a chunk that mentions an entity",
+        embeddingSeed: 700,
+        sensitivity: "public",
+      });
+      propositionId = await insertProposition({
+        tenantId,
+        chunkId,
+        documentId,
+        content: "a proposition with no linked entity",
+        embeddingSeed: 701,
+        sensitivity: "public",
+      });
+      mentionedEntityId = await insertEntity({ tenantId, type: "service", name: "billing-api" });
+      // A `links` row from the chunk to the entity — a future ingest-path
+      // producer's shape (0009_create_links.sql's own header comment: "a
+      // future producer linking e.g. a chunk to an entity needs no migration
+      // to this table"); relatedEntitiesFor's query is written generically
+      // against `links.from_type`/`to_type` so it needs no change once that
+      // producer lands, only real rows to find.
+      await insertLink({ tenantId, fromType: "chunk", fromId: chunkId, toId: mentionedEntityId, rel: "mentions" });
+    });
+
+    it("returns the linked entity for a chunk ref, and an explicit empty array for a proposition ref with none", async () => {
+      const result = await indexQuery.relatedEntitiesFor({
+        tenantId,
+        refs: [
+          { type: "chunk", id: chunkId },
+          { type: "proposition", id: propositionId },
+        ],
+        accessLevel: "public",
+      });
+
+      expect(result[chunkId]).toEqual([{ entity: { id: mentionedEntityId, name: "billing-api", type: "service" }, rel: "mentions" }]);
+      expect(result[propositionId]).toEqual([]);
+    });
+
+    it("is exactly ONE batched call covering both refs (proven by the single query above returning both keys)", async () => {
+      // The previous test's single `relatedEntitiesFor` call already
+      // resolved BOTH refs' keys in one round trip — restated here as its
+      // own assertion so the batching guarantee has a dedicated test, not
+      // just an implicit side effect of the case above.
+      const result = await indexQuery.relatedEntitiesFor({
+        tenantId,
+        refs: [
+          { type: "chunk", id: chunkId },
+          { type: "proposition", id: propositionId },
+        ],
+        accessLevel: "public",
+      });
+      expect(Object.keys(result).sort()).toEqual([chunkId, propositionId].sort());
+    });
+  });
+
+  describe("conflictFlag — real fact_conflicts join (spec-reconciliation.md decision 6)", () => {
+    const tenantId = randomUUID();
+    let documentId: string;
+    let chunkAId: string;
+    let chunkBId: string;
+    let unconflictedChunkId: string;
+    let propositionId: string;
+
+    beforeAll(async () => {
+      documentId = await insertDocument(tenantId, `doc-conflict-${randomUUID()}`);
+      chunkAId = await insertChunk({
+        tenantId,
+        documentId,
+        content: "the API timeout is 30s",
+        embeddingSeed: 800,
+        sensitivity: "public",
+      });
+      chunkBId = await insertChunk({
+        tenantId,
+        documentId,
+        content: "the API timeout is 10s",
+        embeddingSeed: 801,
+        sensitivity: "public",
+      });
+      unconflictedChunkId = await insertChunk({
+        tenantId,
+        documentId,
+        content: "an entirely unrelated fact",
+        embeddingSeed: 802,
+        sensitivity: "public",
+      });
+      propositionId = await insertProposition({
+        tenantId,
+        chunkId: chunkAId,
+        documentId,
+        content: "a proposition that conflicts with chunk B",
+        embeddingSeed: 803,
+        sensitivity: "public",
+      });
+
+      // chunkA <-> chunkB: active, unresolved.
+      await insertFactConflict({
+        tenantId,
+        factASubjectType: "chunk",
+        factASubjectId: chunkAId,
+        factBSubjectType: "chunk",
+        factBSubjectId: chunkBId,
+      });
+      // propositionId <-> chunkB: active, unresolved — proves the join also
+      // works across ref types (proposition's other side is a chunk).
+      await insertFactConflict({
+        tenantId,
+        factASubjectType: "proposition",
+        factASubjectId: propositionId,
+        factBSubjectType: "chunk",
+        factBSubjectId: chunkBId,
+      });
+    });
+
+    it("searchCandidates populates conflictFlag for both sides of an active unresolved conflict", async () => {
+      const hits = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(800),
+        queryText: "",
+        sourceTypes: ["chunk"],
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+
+      const hitA = hits.find((h) => h.ref.id === chunkAId)!;
+      const hitB = hits.find((h) => h.ref.id === chunkBId)!;
+      // chunkA has exactly ONE active-unresolved partner (chunkB) — unambiguous.
+      expect(hitA.conflictFlag).toEqual({
+        conflictsWith: { type: "chunk", id: chunkBId },
+        detectedAt: expect.any(String),
+      });
+      // chunkB has TWO active-unresolved partners (chunkA and propositionId)
+      // — the LATERAL join caps at one (most-recently-detected); either
+      // valid partner is an acceptable pick, so assert only that SOME
+      // populated flag came back, not which one (same convention as the
+      // getDetail case below for the identical fixture).
+      expect(hitB.conflictFlag).not.toBeNull();
+      expect(hitB.conflictFlag?.detectedAt).toEqual(expect.any(String));
+      expect(["chunk", "proposition"]).toContain(hitB.conflictFlag?.conflictsWith.type);
+      expect([chunkAId, propositionId]).toContain(hitB.conflictFlag?.conflictsWith.id);
+    });
+
+    it("searchCandidates leaves conflictFlag null for a fact with no active unresolved conflict", async () => {
+      const hits = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(802),
+        queryText: "",
+        sourceTypes: ["chunk"],
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+      const hit = hits.find((h) => h.ref.id === unconflictedChunkId)!;
+      expect(hit.conflictFlag).toBeNull();
+    });
+
+    it("getDetail populates conflictFlag on ChunkDetail for both sides", async () => {
+      const detailA = await indexQuery.getDetail({
+        tenantId,
+        ref: { type: "chunk", id: chunkAId },
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      const detailB = await indexQuery.getDetail({
+        tenantId,
+        ref: { type: "chunk", id: chunkBId },
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+
+      expect(detailA).toMatchObject({
+        conflictFlag: { conflictsWith: { type: "chunk", id: chunkBId } },
+      });
+      // chunkB has TWO active-unresolved partners (chunkA and propositionId)
+      // — the LATERAL join caps at one (most-recently-detected); either
+      // valid partner is an acceptable pick, so assert only that SOME
+      // populated flag came back, not which one.
+      expect(detailB?.conflictFlag).not.toBeNull();
+      expect(["chunk", "proposition"]).toContain(detailB?.conflictFlag?.conflictsWith.type);
+    });
+
+    it("getDetail populates conflictFlag on PropositionDetail", async () => {
+      const detail = await indexQuery.getDetail({
+        tenantId,
+        ref: { type: "proposition", id: propositionId },
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      expect(detail).toMatchObject({
+        conflictFlag: { conflictsWith: { type: "chunk", id: chunkBId } },
+      });
+    });
+
+    it("getDetail leaves conflictFlag null for a fact with no active unresolved conflict", async () => {
+      const detail = await indexQuery.getDetail({
+        tenantId,
+        ref: { type: "chunk", id: unconflictedChunkId },
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      expect(detail?.conflictFlag).toBeNull();
+    });
+
+    it("getDetail leaves conflictFlag null for a document ref unconditionally (documents carry no fact_context)", async () => {
+      const detail = await indexQuery.getDetail({
+        tenantId,
+        ref: { type: "document", id: documentId },
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      expect(detail?.conflictFlag).toBeNull();
+    });
+  });
+
+  describe("base-score monotonicity", () => {
+    it("ranks the closest fixture embedding highest, in strictly descending baseScore order", async () => {
+      const tenantId = randomUUID();
+      const documentId = await insertDocument(tenantId, `doc-${randomUUID()}`);
+      const near = await insertChunk({
+        tenantId,
+        documentId,
+        content: "near",
+        embeddingSeed: 100,
+        sensitivity: "public",
+      });
+      const mid = await insertChunk({
+        tenantId,
+        documentId,
+        content: "mid",
+        embeddingSeed: 130,
+        sensitivity: "public",
+      });
+      const far = await insertChunk({
+        tenantId,
+        documentId,
+        content: "far",
+        embeddingSeed: 400,
+        sensitivity: "public",
+      });
+
+      const hits = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(100),
+        queryText: "",
+        sourceTypes: ["chunk"],
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+
+      const order = hits.map((h) => h.ref.id);
+      expect(order.indexOf(near)).toBeLessThan(order.indexOf(mid));
+      expect(order.indexOf(mid)).toBeLessThan(order.indexOf(far));
+
+      const scores = hits.map((h) => h.baseScore);
+      expect(scores).toEqual([...scores].sort((a, b) => b - a));
+    });
+  });
+
+  // docs/plans/plan-axi-mcp-adaptation.md Phase 1 (spec-axi.md R4.1, Unit 1
+  // acceptance criterion) — the real-Postgres-backed proof `has_more`'s
+  // derivation actually depends on: `search/app`'s `Search.execute` calls
+  // `searchCandidates` with an OVERFETCHED `limit` (computeOverfetchLimit),
+  // then compares `remaining.length > [the caller's requested] limit` after
+  // ranking (search.ts:322) to decide `hasMore`. That comparison is only
+  // trustworthy if `searchCandidates`'s own `limit` param genuinely caps
+  // (and does not silently under-return) the returned row count when more
+  // matching candidates exist in the DB than were asked for — this is
+  // exactly that guarantee, proven against a real Postgres LIMIT clause
+  // rather than assumed. Deliberately homed here (the `IndexQuery` adapter
+  // boundary), not duplicated inside mcp-server's own integration test
+  // (which fakes the Query port entirely — see that file's header comment).
+  describe("has_more's overfetch-margin foundation — searchCandidates' limit vs. a larger real candidate set (docs/plans/plan-axi-mcp-adaptation.md Phase 1)", () => {
+    const tenantId = randomUUID();
+    let documentId: string;
+    const seededChunkCount = 7;
+    const requestedLimit = 5;
+
+    beforeAll(async () => {
+      documentId = await insertDocument(tenantId, `doc-hasmore-${randomUUID()}`);
+      for (let i = 0; i < seededChunkCount; i++) {
+        await insertChunk({
+          tenantId,
+          documentId,
+          content: `has_more fixture chunk ${i}`,
+          embeddingSeed: 3000 + i,
+          sensitivity: "public",
+        });
+      }
+    });
+
+    it("returns exactly `limit` candidates (not fewer) when strictly more matching rows exist in Postgres than were requested", async () => {
+      const hits = await indexQuery.searchCandidates({
+        tenantId,
+        // Close to the first seeded fixture's embedding so ordering doesn't
+        // matter for this assertion — every seeded row is an equally valid
+        // match, only the COUNT returned is under test.
+        vector: fixtureEmbedding(3000),
+        queryText: "",
+        sourceTypes: ["chunk"],
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: requestedLimit,
+      });
+
+      // 7 seeded rows > requestedLimit (5) -> the LIMIT clause must cap the
+      // result at exactly 5, proving `remaining.length > limit`'s overfetch
+      // comparison in search/app's Search.execute is reading a real,
+      // honestly-capped candidate count, not an accidentally-truncated one.
+      expect(hits).toHaveLength(requestedLimit);
+    });
+
+    it("returns every matching candidate (fewer than `limit`) when the real candidate set is smaller than what was requested — the hasMore: false counterpart", async () => {
+      const hits = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(3000),
+        queryText: "",
+        sourceTypes: ["chunk"],
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: seededChunkCount + 10,
+      });
+
+      expect(hits).toHaveLength(seededChunkCount);
+    });
+  });
+
+  describe("cross-tenant RLS (mandatory) — reuses tenancy's Phase-1 template", () => {
+    const tenantA = randomUUID();
+    const tenantB = randomUUID();
+    let docAId: string;
+    let docBId: string;
+    let chunkAId: string;
+    let chunkBId: string;
+    let propositionAId: string;
+    let propositionBId: string;
+    let entityAId: string;
+    let entityBId: string;
+    let entityANeighborId: string;
+
+    beforeAll(async () => {
+      docAId = await insertDocument(tenantA, `doc-a-${randomUUID()}`);
+      docBId = await insertDocument(tenantB, `doc-b-${randomUUID()}`);
+      chunkAId = await insertChunk({
+        tenantId: tenantA,
+        documentId: docAId,
+        content: "tenant a content",
+        embeddingSeed: 200,
+        sensitivity: "public",
+      });
+      chunkBId = await insertChunk({
+        tenantId: tenantB,
+        documentId: docBId,
+        content: "tenant b content",
+        embeddingSeed: 201,
+        sensitivity: "public",
+      });
+      propositionAId = await insertProposition({
+        tenantId: tenantA,
+        chunkId: chunkAId,
+        documentId: docAId,
+        content: "tenant a proposition",
+        embeddingSeed: 210,
+        sensitivity: "public",
+      });
+      propositionBId = await insertProposition({
+        tenantId: tenantB,
+        chunkId: chunkBId,
+        documentId: docBId,
+        content: "tenant b proposition",
+        embeddingSeed: 211,
+        sensitivity: "public",
+      });
+
+      // Layer 4, this stage: the SAME entity name in TWO different tenants —
+      // the exact case this stage's brief calls out by name ("an entity
+      // named identically in two tenants must not resolve across tenant
+      // boundaries"). `entities.UNIQUE (tenant_id, type, name)` permits this
+      // (tenant_id is part of the key), so both rows legitimately coexist.
+      entityAId = await insertEntity({ tenantId: tenantA, type: "person", name: "Shared Name" });
+      entityBId = await insertEntity({ tenantId: tenantB, type: "person", name: "Shared Name" });
+      entityANeighborId = await insertEntity({ tenantId: tenantA, type: "service", name: "tenant-a-service" });
+      await insertLink({ tenantId: tenantA, fromId: entityAId, toId: entityANeighborId, rel: "owns" });
+    });
+
+    it("FORCE ROW LEVEL SECURITY blocks a cross-tenant read at the RLS layer, via a disposable non-owner role", async () => {
+      await setupClient.query("BEGIN");
+      try {
+        await setupClient.query(`SET LOCAL ROLE ${ROLE};`);
+        await setupClient.query("SELECT set_config('app.tenant_id', $1, true)", [tenantA]);
+
+        const { rows } = await setupClient.query<{ content: string }>(
+          "SELECT content FROM chunks WHERE id = ANY($1::uuid[]) ORDER BY content;",
+          [[chunkAId, chunkBId]],
+        );
+
+        expect(rows).toEqual([{ content: "tenant a content" }]);
+      } finally {
+        await setupClient.query("COMMIT");
+      }
+    });
+
+    it("PgIndexQuery.searchCandidates never returns another tenant's chunk even when it matches the vector query", async () => {
+      const hits = await indexQuery.searchCandidates({
+        tenantId: tenantA,
+        vector: fixtureEmbedding(201),
+        queryText: "",
+        sourceTypes: ["chunk"],
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+      expect(hits.map((h) => h.ref.id)).not.toContain(chunkBId);
+    });
+
+    it("PgIndexQuery.getDetail never returns another tenant's chunk even by id", async () => {
+      const detail = await indexQuery.getDetail({
+        tenantId: tenantA,
+        ref: { type: "chunk", id: chunkBId },
+        accessLevel: "confidential",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      expect(detail).toBeNull();
+    });
+
+    it("FORCE ROW LEVEL SECURITY blocks a cross-tenant read of propositions at the RLS layer", async () => {
+      await setupClient.query("BEGIN");
+      try {
+        await setupClient.query(`SET LOCAL ROLE ${ROLE};`);
+        await setupClient.query("SELECT set_config('app.tenant_id', $1, true)", [tenantA]);
+
+        const { rows } = await setupClient.query<{ content: string }>(
+          "SELECT content FROM propositions WHERE id = ANY($1::uuid[]) ORDER BY content;",
+          [[propositionAId, propositionBId]],
+        );
+
+        expect(rows).toEqual([{ content: "tenant a proposition" }]);
+      } finally {
+        await setupClient.query("COMMIT");
+      }
+    });
+
+    it("PgIndexQuery.searchCandidates never returns another tenant's proposition even when it matches the vector query", async () => {
+      const hits = await indexQuery.searchCandidates({
+        tenantId: tenantA,
+        vector: fixtureEmbedding(211),
+        queryText: "",
+        sourceTypes: ["proposition"],
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+      expect(hits.map((h) => h.ref.id)).not.toContain(propositionBId);
+    });
+
+    it("PgIndexQuery.getDetail never returns another tenant's proposition even by id", async () => {
+      const detail = await indexQuery.getDetail({
+        tenantId: tenantA,
+        ref: { type: "proposition", id: propositionBId },
+        accessLevel: "confidential",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      expect(detail).toBeNull();
+    });
+
+    it("PgIndexQuery.getDetail never returns another tenant's document even by id", async () => {
+      const detail = await indexQuery.getDetail({
+        tenantId: tenantA,
+        ref: { type: "document", id: docBId },
+        accessLevel: "confidential",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      expect(detail).toBeNull();
+    });
+
+    it("FORCE ROW LEVEL SECURITY blocks a cross-tenant read of entities at the RLS layer", async () => {
+      await setupClient.query("BEGIN");
+      try {
+        await setupClient.query(`SET LOCAL ROLE ${ROLE};`);
+        await setupClient.query("SELECT set_config('app.tenant_id', $1, true)", [tenantA]);
+
+        const { rows } = await setupClient.query<{ id: string }>(
+          "SELECT id FROM entities WHERE id = ANY($1::uuid[]) ORDER BY id;",
+          [[entityAId, entityBId]],
+        );
+
+        expect(rows).toEqual([{ id: entityAId }]);
+      } finally {
+        await setupClient.query("COMMIT");
+      }
+    });
+
+    it("FORCE ROW LEVEL SECURITY blocks a cross-tenant read of links at the RLS layer", async () => {
+      // Self-contained (its own dedicated rows, distinguishable by `rel`),
+      // same convention as the summaries/communities RLS cases in
+      // postgres-adapters.integration.test.ts — rather than relying on
+      // `beforeAll`'s single tenant-A-only link fixture.
+      const linkAId = await insertLink({ tenantId: tenantA, fromId: entityAId, toId: entityANeighborId, rel: "rls-tenant-a" });
+      const linkBId = await insertLink({ tenantId: tenantB, fromId: entityBId, toId: entityBId, rel: "rls-tenant-b" });
+
+      await setupClient.query("BEGIN");
+      try {
+        await setupClient.query(`SET LOCAL ROLE ${ROLE};`);
+        await setupClient.query("SELECT set_config('app.tenant_id', $1, true)", [tenantA]);
+
+        const { rows } = await setupClient.query<{ id: string }>(
+          "SELECT id FROM links WHERE id = ANY($1::uuid[]) ORDER BY id;",
+          [[linkAId, linkBId]],
+        );
+
+        expect(rows).toEqual([{ id: linkAId }]);
+      } finally {
+        await setupClient.query("COMMIT");
+      }
+    });
+
+    it("PgIndexQuery.resolveEntity never resolves another tenant's entity by id, even a valid id in that other tenant", async () => {
+      const resolved = await indexQuery.resolveEntity({ tenantId: tenantA, selector: { id: entityBId } });
+      expect(resolved).toEqual([]);
+    });
+
+    it("PgIndexQuery.resolveEntity by bare name returns ONLY the calling tenant's entity, never the other tenant's identically-named one", async () => {
+      const resolved = await indexQuery.resolveEntity({ tenantId: tenantA, selector: { name: "Shared Name" } });
+      expect(resolved).toEqual([{ id: entityAId, name: "Shared Name", type: "person" }]);
+
+      const resolvedB = await indexQuery.resolveEntity({ tenantId: tenantB, selector: { name: "Shared Name" } });
+      expect(resolvedB).toEqual([{ id: entityBId, name: "Shared Name", type: "person" }]);
+    });
+
+    it("PgIndexQuery.neighbors never returns another tenant's entity even when queried with that tenant's own valid entityID", async () => {
+      // tenantB has no link at all for entityBId, so a same-tenant query
+      // legitimately returns []; the cross-tenant guarantee under test is
+      // that passing tenantA's context can never surface tenantA's real
+      // neighbor of entityAId when scoped (by construction, RLS + the
+      // explicit tenant_id predicate) to a DIFFERENT resolved tenant. Proven
+      // directly: tenantA's own neighbors call still finds its real
+      // neighbor, and that neighbor's tenant-A-only entity id never leaks
+      // into a tenantB-scoped call for any entity.
+      const edgesForTenantA = await indexQuery.neighbors({
+        tenantId: tenantA,
+        entityID: entityAId,
+        depth: 1,
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      expect(edgesForTenantA.map((e) => e.entity.id)).toContain(entityANeighborId);
+
+      const edgesForTenantB = await indexQuery.neighbors({
+        tenantId: tenantB,
+        entityID: entityAId,
+        depth: 1,
+        accessLevel: "public",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+      });
+      expect(edgesForTenantB).toEqual([]);
+    });
+  });
+});

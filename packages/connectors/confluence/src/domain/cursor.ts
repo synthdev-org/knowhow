@@ -1,0 +1,141 @@
+// Confluence's cursor encoding + CQL construction (spec-connectors.md "The
+// four v1 connectors": delta mechanism = "CQL lastModified >= cursor
+// (hi-water timestamp)"; "Cursor opacity": the cursor is connector-defined
+// and opaque to the runtime). Pure functions, no I/O — unit-tested directly.
+//
+// The cursor the runtime persists carries two things, not just a bare
+// timestamp:
+//
+//   - `since` — the hi-water ISO instant from the last COMPLETED sync run
+//     (the property spec-connectors.md's table names). `null` means "no
+//     lower bound" (first sync / full enumeration).
+//   - `start` — Confluence's own offset-pagination position WITHIN the
+//     CURRENT run, reset to 0 once that run's terminal page is reached.
+//
+// This split is this connector's own internal design choice (the frozen SPI
+// only requires `cursor: string`, treated as fully opaque) made necessary by
+// a real constraint of Confluence Cloud's CQL: date literals in a CQL clause
+// are minute-granular (`yyyy-MM-dd HH:mm`), coarser than the millisecond-
+// precision ISO instant `version.when` actually carries. Querying
+// `lastModified >= "<since, truncated down to the minute>"` can therefore
+// legitimately re-return items at/before the exact `since` instant within
+// that boundary minute; `confluence-connector.ts` filters those back out
+// client-side by comparing full-precision instants, and `start` is what lets
+// a single logical CQL query span more results than fit in one HTTP page.
+export interface ConfluenceCursor {
+  readonly since: string | null;
+  readonly start: number;
+}
+
+const INITIAL_CURSOR: ConfluenceCursor = { since: null, start: 0 };
+
+export function decodeCursor(cursor: string | null): ConfluenceCursor {
+  if (cursor === null) return INITIAL_CURSOR;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(cursor);
+  } catch {
+    throw new Error(`confluence connector: unparseable cursor ${JSON.stringify(cursor)}`);
+  }
+
+  if (
+    typeof parsed === "object" &&
+    parsed !== null &&
+    "since" in parsed &&
+    "start" in parsed &&
+    (typeof (parsed as { since: unknown }).since === "string" || (parsed as { since: unknown }).since === null) &&
+    typeof (parsed as { start: unknown }).start === "number"
+  ) {
+    return parsed as ConfluenceCursor;
+  }
+
+  throw new Error(`confluence connector: malformed cursor ${JSON.stringify(cursor)}`);
+}
+
+export function encodeCursor(cursor: ConfluenceCursor): string {
+  return JSON.stringify(cursor);
+}
+
+/** Truncates DOWN to the minute (never up) so the CQL boundary never
+ *  excludes a page that is genuinely at-or-after `since`. */
+export function toCqlDateLiteral(isoInstant: string): string {
+  const date = new Date(isoInstant);
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return (
+    `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())} ` +
+    `${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`
+  );
+}
+
+/** Confluence CQL string literals are single-quoted with `\"` escaped by
+ *  doubling; a value containing a double quote is escaped the same way to
+ *  keep the query well-formed. */
+function escapeCqlLiteral(value: string): string {
+  return value.replaceAll('"', '\\"');
+}
+
+/**
+ * Describes what pages a single configured Confluence container is scoped
+ * to select (spec-manage-confluence-index.md Decision 1) — either every
+ * current page in a named space (`mode: 'space'`, `containerKey` is the
+ * space key, today's only behavior), or a page and its descendants
+ * (`mode: 'page_subtree'`, `containerKey` is the root page id, mirrored
+ * onto `rootPageId` for `buildCql`'s own use below). Owned by the domain
+ * layer since `buildCql` is pure domain logic; `confluence-connector.ts`
+ * (the adapter) reuses this exact shape for its own per-container config
+ * field rather than declaring a parallel duplicate.
+ */
+export interface ConfluenceContainerConfig {
+  readonly containerKey: string;
+  readonly mode: "space" | "page_subtree";
+  readonly rootPageId?: string;
+}
+
+function buildScopeClause(container: ConfluenceContainerConfig): string {
+  if (container.mode === "page_subtree") {
+    // Config-layer validation (apps/server/src/config/connectors.config.ts)
+    // fails fast at boot when a page_subtree container has no rootPageId,
+    // so this is unreachable in practice — but `rootPageId` is typed
+    // optional (it genuinely doesn't exist for a `space` container), so a
+    // loud failure here is cheap insurance against a future caller
+    // bypassing that validation, rather than silently building a broken
+    // CQL query.
+    if (!container.rootPageId) {
+      throw new Error(
+        `confluence connector: page_subtree container "${container.containerKey}" has no rootPageId (config validation should have prevented this)`,
+      );
+    }
+    // `ancestor` returns descendants but not the root page itself
+    // (spec-manage-confluence-index.md Decision 1), so the root's own id is
+    // OR'd in explicitly. Both interpolations are escaped exactly like the
+    // `space` branch's `containerKey` below — an unescaped `rootPageId`
+    // would let a crafted/compromised config value break out of the CQL
+    // literal and alter the query's logic.
+    const rootPageId = escapeCqlLiteral(container.rootPageId);
+    return `(ancestor = "${rootPageId}" or id = "${rootPageId}")`;
+  }
+  return `space = "${escapeCqlLiteral(container.containerKey)}"`;
+}
+
+/**
+ * Builds the CQL query for one page fetch. `includeTrashed` is the
+ * `fetchChanges` (delta, `true`) vs. `fetchAll` (full live enumeration,
+ * `false`) switch — trashed pages are partial deletion signal
+ * (spec-connectors.md "Deletion events: partial (trashed) -> sweep") and
+ * must never appear in a full-enumeration live-set sweep.
+ */
+export function buildCql(container: ConfluenceContainerConfig, cursor: ConfluenceCursor, includeTrashed: boolean): string {
+  const statusClause = includeTrashed ? 'status in ("current", "trashed")' : 'status = "current"';
+  const base = `${buildScopeClause(container)} and type = "page" and ${statusClause}`;
+  // A full enumeration (`includeTrashed === false`, i.e. `fetchAll`) must
+  // enumerate the ENTIRE current live set regardless of any hi-water mark —
+  // that's what makes it a valid backstop for the sweep-diff union
+  // (spec-connectors.md "Deletion events: partial (trashed) -> sweep").
+  // Applying `since` here would silently exclude a still-live-but-
+  // unmodified-since page from the live set, causing the whole-source
+  // sweep to wrongly delete it. Only `fetchChanges` (`includeTrashed ===
+  // true`) is a delta query, so only it honors the hi-water mark.
+  const withSince = includeTrashed && cursor.since ? `${base} and lastModified >= "${toCqlDateLiteral(cursor.since)}"` : base;
+  return `${withSince} order by lastModified asc`;
+}

@@ -1,0 +1,124 @@
+// accounts/'s own rate limiter (docs/plans/plan-management-plane.md §2 D3 —
+// "Copy the token-bucket *shape* from wiki/src/adapters/http/rate-limiter.ts
+// into accounts/adapters/http/ — NEVER import from @knowhow/wiki [...] each
+// module hand-rolls shared infra itself"). Mirrors
+// packages/wiki/src/adapters/http/rate-limiter.ts's `TokenBucketRateLimiter`
+// line for line: a per-key token bucket, deterministic via an injected
+// `now()` clock (rule-testing rule 6 — no sleep-based waits in tests).
+// In-memory only (v1; no distributed store) — same single-process-deployable
+// judgment call wiki's own header comment documents (architecture.md "Bet").
+//
+// Unlike wiki's ONE default bucket shape, accounts/adapters/http needs FOUR
+// independently-tunable buckets (WP3 §3's rate-limit column): a caller may
+// starve one (e.g. the invite-tenant bucket) without touching the others.
+// So, unlike wiki's `TokenBucketRateLimiter`, this one takes its
+// `TokenBucketConfig` as a REQUIRED constructor argument — there is no
+// single sensible "the" default here, only four named ones below.
+
+export interface TokenBucketConfig {
+  /** Maximum tokens a single key can hold (a burst allowance). */
+  capacity: number;
+  /** Tokens restored per second. */
+  refillPerSecond: number;
+}
+
+interface BucketState {
+  tokens: number;
+  lastRefillMs: number;
+}
+
+/** Per client IP (docs/plans/plan-management-plane.md WP3): shared across
+ * `/register`, `/login`, `/password-reset/*`, `/invitations/accept`,
+ * `/csrf` — a burst of 10, refilling one token every 5 seconds. */
+export const AUTH_IP_LIMIT: TokenBucketConfig = { capacity: 10, refillPerSecond: 0.2 };
+
+/** Per lowercased email (keyed `email:<value>`), on `/register`, `/login`,
+ * `/password-reset/request` — a burst of 5, refilling one token per minute. */
+export const AUTH_EMAIL_LIMIT: TokenBucketConfig = { capacity: 5, refillPerSecond: 1 / 60 };
+
+/** Per tenant (keyed `tenant:<id>`), on `POST /members/invite` (WP4) — bounds
+ * email-bombing from a hijacked admin session: a burst of 20, refilling one
+ * token every 3 minutes. */
+export const INVITE_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 180 };
+
+/** Per tenant (keyed `tenant:<id>`), on `POST /api-keys` (WP5): a burst of
+ * 20, refilling one token per hour. */
+export const APIKEY_ISSUE_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 3600 };
+
+/** Per tenant (keyed `tenant:<id>`), on `POST /webhook-tokens`
+ * (spec-webhook-connector.md's management-plane token trio) — same shape as
+ * `APIKEY_ISSUE_TENANT_LIMIT`, bounding token-issuance from a hijacked admin
+ * session: a burst of 20, refilling one token per hour. */
+export const WEBHOOK_TOKEN_ISSUE_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 3600 };
+
+/** Per tenant (keyed `tenant:<id>`), on `POST /oidc-config` and
+ * `PUT /oidc-config` (spec-sso.md R4; plan-sso-delivery.md Phase 2) — same
+ * shape as `APIKEY_ISSUE_TENANT_LIMIT`/`WEBHOOK_TOKEN_ISSUE_TENANT_LIMIT`:
+ * each save triggers a real outbound HTTP call to an admin-supplied URL
+ * (discovery-document validation), so an unthrottled admin session (or a
+ * hijacked one) could otherwise drive unlimited outbound requests at any
+ * frequency: a burst of 20, refilling one token per hour. */
+export const OIDC_CONFIG_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 3600 };
+
+/** Per tenant (keyed `tenant:<id>`), on `POST /connectors/{instance}/
+ * {container}/retry` (WP5) and (WP6) `POST /webhook-containers/{id}/
+ * redeliver` — spec-connector-health.md Decision 3: both routes place
+ * outbound load on a system outside knowhow's own infrastructure (the
+ * connector's source API, or a tenant's own webhook consumer), a risk
+ * per-container idempotency alone doesn't bound (it only stops two
+ * concurrent attempts on the SAME container, not a hijacked/overzealous
+ * admin session sequentially retrying many distinct containers). ONE shared
+ * bucket covers both routes (Decision 3: "Both routes are gated by a new
+ * tenant-scoped bucket"), not two separate ones. `ClearConnectorQuarantine`
+ * is deliberately NOT covered — a single fast idempotent DB field write
+ * with no third-party call, the same class of action every other unlimited
+ * route in this file already treats this way: a burst of 20, refilling one
+ * token every 30 seconds. */
+export const CONNECTOR_ACTION_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 30 };
+
+/** Per tenant (keyed `tenant:<id>`), on `GET /llm-usage/entries/export.csv`
+ * (docs/specs/spec-llm-usage-dashboard.md Decision 3; Assumption A5) — a
+ * DIFFERENT threat model than `CONNECTOR_ACTION_TENANT_LIMIT` above (a
+ * self-inflicted, repeated-request resource-exhaustion risk against
+ * knowhow's own Postgres from cursor-following a large export, not
+ * third-party load), so it gets its own bucket rather than reusing that one:
+ * a burst of 5, refilling one token every 60 seconds — generous for
+ * legitimate use (exporting the same filtered view twice in a minute is a
+ * plausible accident) while bounding sustained repeated triggering. The
+ * three other `/llm-usage/*` read routes (`summary`/`total-cost`/`entries`)
+ * are deliberately unrated-limited — each is a single bounded query
+ * (Decision 3). */
+export const LLM_USAGE_EXPORT_TENANT_LIMIT: TokenBucketConfig = { capacity: 5, refillPerSecond: 1 / 60 };
+
+/**
+ * A real per-key token bucket. `tryConsume` is the ONLY method callers need:
+ * it lazily creates a full bucket for a never-seen key, refills proportional
+ * to elapsed time since the key's last request, then attempts to take one
+ * token. Returns `true` (consumed) or `false` (rate-limited — the caller
+ * must respond 429, never proceed to any use-case call).
+ */
+export class TokenBucketRateLimiter {
+  private readonly buckets = new Map<string, BucketState>();
+
+  constructor(
+    private readonly config: TokenBucketConfig,
+    private readonly now: () => number = () => Date.now(),
+  ) {}
+
+  tryConsume(key: string): boolean {
+    const nowMs = this.now();
+    const existing = this.buckets.get(key);
+    const bucket: BucketState = existing ?? { tokens: this.config.capacity, lastRefillMs: nowMs };
+
+    const elapsedSeconds = Math.max(0, (nowMs - bucket.lastRefillMs) / 1000);
+    const refilled = Math.min(this.config.capacity, bucket.tokens + elapsedSeconds * this.config.refillPerSecond);
+
+    if (refilled < 1) {
+      this.buckets.set(key, { tokens: refilled, lastRefillMs: nowMs });
+      return false;
+    }
+
+    this.buckets.set(key, { tokens: refilled - 1, lastRefillMs: nowMs });
+    return true;
+  }
+}

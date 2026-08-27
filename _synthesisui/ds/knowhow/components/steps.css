@@ -1,0 +1,71 @@
+@layer components {
+[data-ds="knowhow"] .ds-steps {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-spacing-2xs);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-steps-step {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-spacing-2xs);
+  color: var(--ds-color-semantic-muted);
+  font-family: var(--ds-typography-families-body);
+  font-size: var(--ds-typography-scale-sm-font-size);
+  line-height: var(--ds-typography-scale-sm-line-height);
+}
+
+[data-ds="knowhow"] .ds-steps-step[data-state="done"] {
+  color: var(--ds-color-semantic-foreground);
+}
+
+[data-ds="knowhow"] .ds-steps-step[data-state="active"] {
+  color: var(--ds-color-semantic-primary);
+}
+
+[data-ds="knowhow"] .ds-steps-step[data-state="upcoming"] {
+  color: var(--ds-color-semantic-faint);
+}
+
+[data-ds="knowhow"] .ds-steps-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex-shrink: 0;
+  border-radius: var(--ds-radius-full);
+  border: 1px solid var(--ds-color-semantic-border);
+  background-color: var(--ds-color-semantic-surface);
+  color: currentColor;
+  font-family: var(--ds-typography-families-mono);
+  font-size: var(--ds-typography-scale-xs-font-size);
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+[data-ds="knowhow"] .ds-steps-marker[data-state="done"] {
+  border-color: var(--ds-color-semantic-foreground);
+  background-color: var(--ds-color-semantic-foreground);
+  color: var(--ds-color-semantic-canvas);
+}
+
+[data-ds="knowhow"] .ds-steps-marker[data-state="active"] {
+  border-color: var(--ds-color-semantic-primary);
+  color: var(--ds-color-semantic-primary);
+}
+
+[data-ds="knowhow"] .ds-steps-label {
+  white-space: nowrap;
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-steps-connector {
+  flex: 1;
+  min-width: var(--ds-spacing-md);
+  height: 1px;
+  background-color: var(--ds-color-semantic-border);
+  color: inherit;
+}
+}

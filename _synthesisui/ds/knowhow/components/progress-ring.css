@@ -1,0 +1,25 @@
+@layer components {
+[data-ds="knowhow"] .ds-progress-ring {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  border-radius: var(--ds-radius-full);
+  background: conic-gradient(var(--ds-color-semantic-primary) var(--ds-ring, 65%), var(--ds-color-semantic-border) 0);
+  font-family: var(--ds-typography-families-display);
+  background-clip: padding-box;
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-progress-ring-value {
+  display: grid;
+  place-items: center;
+  width: 72%;
+  height: 72%;
+  border-radius: var(--ds-radius-full);
+  background: var(--ds-color-semantic-canvas);
+  color: var(--ds-color-semantic-foreground);
+  font-weight: var(--ds-typography-weights-medium);
+}
+}

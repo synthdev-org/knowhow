@@ -1,0 +1,20 @@
+{
+  "description": "Cluster of overlapping avatars. Wrap ds-avatar elements in ds-avatar-group and add ds-avatar-group-item to each so they overlap and ring against the surface. Drop the item class (or reset margin-left) on the first avatar.",
+  "base": {
+    "display": "inline-flex",
+    "alignItems": "center"
+  },
+  "variants": {},
+  "parts": {
+    "item": {
+      "base": {
+        "marginLeft": "calc(-1 * {spacing.2xs})",
+        "borderRadius": "{radius.full}",
+        "boxShadow": "0 0 0 2px {color.semantic.surface}"
+      }
+    }
+  },
+  "preview": {
+    "kind": "indicator"
+  }
+}

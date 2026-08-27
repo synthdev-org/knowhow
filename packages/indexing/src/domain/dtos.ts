@@ -1,0 +1,574 @@
+// Plain DTOs / value objects for indexing/'s write (ingest) side
+// (docs/plans/plan-phase-2.md "Detailed technical requirements"; architecture
+// rule 10 — only plain data crosses a port). Owned by indexing/domain per
+// architecture rule 3.
+//
+// `Document`/`Chunk` are indexing/domain value objects mapped from
+// `IndexDocumentInput`/`ChunkWrite` at the boundary — the connector SPI's
+// `SourceDocument` type never crosses into this domain (architecture rule 10;
+// spec-connectors.md owns `SourceDocument`). The actual mapping function lives
+// with the `IndexDocument` use case (app/, a later stage) — this phase only
+// fixes the shapes both sides agree on.
+
+// `SourceDocument.format` handshake the Chunker selects a strategy from
+// (spec-connectors.md "Normalization contract"; spec-indexing.md "Chunking").
+// Shared verbatim with connectors/runtime's SPI — not indexing's own type in
+// spirit, but declared here since indexing/domain is what dispatches on it.
+export type DocumentFormat = "markdown" | "plaintext" | "html" | "code" | "thread";
+
+// indexing/domain's mapped view of one ingest input. Deliberately mirrors
+// IndexDocumentInput minus `contextDefaults` (which feeds fact-context
+// derivation directly, not the document itself) and minus `metadata`'s
+// unrelated ingest bookkeeping — kept close to the wire shape so the future
+// app-layer mapping function is a near-identity transform.
+export interface Document {
+  tenantId: string;
+  source: string;
+  sourceID: string;
+  sourceUrl: string | null;
+  title: string | null;
+  content: string;
+  format: DocumentFormat;
+  assertedAt: string;
+  metadata: Record<string, unknown>;
+}
+
+// One Chunker output unit. Deliberately has no `id`: chunk ids are generated
+// app-side, after the real Chunker runs (plan-phase-2.md "Compute-then-persist
+// ordering" step 1) — Chunker itself only knows content/position/size.
+export interface Chunk {
+  content: string;
+  chunkIndex: number;
+  tokenCount: number;
+}
+
+// ---------------------------------------------------------------------------
+// DocumentIngest port DTOs (connector-facing; freeze #2, plan-phase-2.md)
+// ---------------------------------------------------------------------------
+
+export interface IndexDocumentInput {
+  // required, server-injected, never inferred (named-DTO field -> lowercase `d`,
+  // per spec-tenancy.md's Port convention already applied in Phase 1)
+  tenantId: string;
+  source: string; // from ConnectorDescriptor.source
+  sourceID: string; // SourceDocument.sourceId - the upsert key
+  sourceUrl: string | null;
+  title: string | null;
+  content: string; // normalized text
+  format: DocumentFormat; // drives chunking strategy selection
+  assertedAt: string; // ISO; source timestamp, NEVER ingestion time
+  metadata: Record<string, unknown>;
+  contextDefaults: ContextDefaults; // resolved by the runtime from per-container config
+}
+
+// spec-fact-context.md axes 1/4/6; config-sourced, zero LLM.
+export interface ContextDefaults {
+  scopes: string[];
+  trustTier: 1 | 2 | 3;
+  sensitivity: "public" | "internal" | "restricted" | "confidential";
+}
+
+// FROZEN shape (plan-seams.md seam I, RESOLVED; pinned normatively in
+// spec-indexing.md). Deliberately no "enrichment degraded" field - enrichment
+// degradation is recorded in the llm-usage ledger, not here.
+export interface IndexDocumentResult {
+  documentId: string;
+  chunksIndexed: number;
+}
+
+export interface DocumentRef {
+  sourceID: string;
+}
+
+// ---------------------------------------------------------------------------
+// DocumentSummaryReader port DTO (docs/specs/spec-manage-confluence-
+// index.md Decision 3; docs/plans/plan-manage-confluence-index.md WP3,
+// Assumption A4) — a new, separate, exported cross-module read port, NOT a
+// widening of DocumentRef/DocumentIngest above (architecture rule 14: a
+// distinct consumer relationship). Its one real consumer, accounts/app's
+// GetConfluencePageReport, needs only `sourceUrl` per `sourceId`.
+// ---------------------------------------------------------------------------
+
+export interface DocumentSourceSummary {
+  sourceId: string;
+  sourceUrl: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// DocumentStore port DTOs (indexing-internal relational-persistence port)
+// ---------------------------------------------------------------------------
+
+export interface DocumentWrite {
+  source: string;
+  sourceID: string;
+  sourceUrl: string | null;
+  title: string | null;
+  content: string;
+  metadata: Record<string, unknown>; // carries `format` so ReindexDocument can reselect the Chunker strategy
+  chunks: ChunkWrite[];
+}
+
+export interface ChunkWrite {
+  id: string; // app-generated; reused verbatim as embeddings.source_id & fact_context.subject_id
+  content: string; // raw, unmodified original - never the prefixed string
+  chunkIndex: number;
+  tokenCount: number;
+  metadata: Record<string, unknown>; // Layer 1 keys summary/intent/questions when enriched; empty on degrade
+  embedding: number[]; // vector(384) of the prefix-fused string (or raw content, on degrade)
+  embeddingModel: string; // embedder.model, recorded on the embeddings row
+  factContext: FactContextWrite; // exactly one per chunk
+  // Layer 2 (additive, indexing-internal — plan-phase-5.md "Layer 2 —
+  // Propositions"). Zero or more atomic propositions extracted from this
+  // chunk's content; empty when extraction degraded (never blocks ingest).
+  propositions: PropositionWrite[];
+}
+
+// spec-fact-context.md axes 1/4/6. Widened (additive, indexing-internal —
+// not a cross-module DTO, see architecture rule 10's carve-out for
+// indexing-internal shapes) beyond Phase 2's chunk-only literal subset
+// (`scopeSource: "inherited"`, `epistemicStatus: "stated"`) so the SAME shape
+// also carries a Layer 2 proposition's fact-context row — Phase 2's
+// `deriveFactContext` still only ever produces the narrow "inherited"/"stated"
+// values it always has; this widening does not change its behavior.
+export interface FactContextWrite {
+  scopes: string[];
+  scopeSource: "inherited" | "explicit";
+  assertedAt: string; // ISO already validated -> TIMESTAMPTZ at the boundary
+  effectiveFrom?: string; // ISO; undefined on every chunk-level row (no enrichment populates it before Layer 2)
+  effectiveUntil?: string;
+  // Decision D1 (2026-08-09): undefined on every chunk-level row —
+  // LLM-extraction-only, same treatment as effectiveFrom/effectiveUntil
+  // (spec-fact-context.md axis 2). Requires effectiveFrom/effectiveUntil
+  // both set (DB CHECK enforces this at write time; the adapter never
+  // second-guesses the CHECK's own invariant).
+  recurrence?: Recurrence;
+  // Decision D1's `extra.recurrence_hint` fallback (spec-fact-context.md
+  // axis 2, "new required extraction behavior") — a narrow, purpose-built
+  // field mapped into the fact_context.extra JSONB column at the adapter
+  // boundary (pg-document-store.ts), NOT a generic passthrough blob (the
+  // schema's "typed columns for filterable/rankable fields, extra JSONB for
+  // deferred-axis hints only" principle). Set only when extraction detected
+  // recurring phrasing but could not extract a usable anchor.
+  recurrenceHint?: string;
+  trustTier: 1 | 2 | 3;
+  sensitivity: "public" | "internal" | "restricted" | "confidential";
+  epistemicStatus: "stated" | "decided" | "proposed" | "opinion" | "question";
+  environment?: string;
+  region?: string;
+  // Decision D2 (2026-08-09, docs/plans/plan-context-intelligence.md;
+  // spec-fact-context.md axis 11) — NOT-optional/defaulted (unlike
+  // effectiveFrom/effectiveUntil/recurrence/environment/region above): the
+  // `fact_context.components` column itself defaults to '{}' rather than
+  // allowing NULL, so every FactContextWrite (chunk-fallback or
+  // extraction-populated) always carries a real (possibly empty) array —
+  // `deriveFactContext` (chunk fallback) sets `[]`; `derivePropositionFactContext`
+  // (Layer 2/4 cascade) overlays the extraction's own value or falls through
+  // to the chunk's own `[]`.
+  components: string[];
+}
+
+// Layer 2 (propositions) write-side DTO — additive, indexing-internal
+// (plan-phase-5.md "Layer 2 — Propositions"; spec-indexing.md "propositions"
+// table). One per `ExtractedProposition` the Enricher returned for a chunk.
+export interface PropositionWrite {
+  id: string; // app-generated; reused verbatim as embeddings.source_id & fact_context.subject_id
+  content: string; // atomic, coreference-resolved statement — from ExtractedProposition.content
+  embedding: number[]; // vector(384) of the proposition's own content (no Layer 1 prefix — propositions have none)
+  embeddingModel: string; // embedder.model, recorded on the embeddings row
+  factContext: FactContextWrite; // initialized from the chunk's row, then the ExtractedContext overlay applied
+  // Raw, UNRESOLVED in-text supersession reference text
+  // (ExtractedContext.supersedesRef) — resolved to an existing fact_context
+  // id in a separate lookup step at write time (spec-indexing.md "Population
+  // at enrichment (Layers 2/4)"); absent when the extraction emitted none.
+  supersedesRef?: string;
+}
+
+export interface StoredDocument {
+  content: string;
+  title: string | null;
+  sourceUrl: string | null;
+  metadata: Record<string, unknown>;
+}
+
+// ---------------------------------------------------------------------------
+// RAPTOR (Layer 3) DTOs — indexing-internal (plan-phase-5.md "Layer 3 —
+// RAPTOR summaries"). BuildRaptorTree's own read/write shapes; no
+// cross-module contract crosses these (architecture rule 10's
+// indexing-internal carve-out, same convention as ChunkWrite/PropositionWrite
+// above).
+// ---------------------------------------------------------------------------
+
+/** One member BuildRaptorTree clusters — either a chunk (level 0) or a
+ * prior-level summary (level 1+), both loaded through the SAME shape so the
+ * recursion step (cluster level-0 summary embeddings into level 1, etc.)
+ * needs no special-casing (spec-indexing.md Layer 3 step 6). `chunkIds` is
+ * `[id]` for a chunk row (it covers only itself) and the summary's own
+ * already-recorded transitive leaf-chunk set for a summary row. */
+export interface RaptorMember {
+  id: string;
+  content: string;
+  embedding: number[];
+  sensitivity: Sensitivity;
+  chunkIds: string[];
+}
+
+/** BuildRaptorTree's write-side DTO for one new `summaries` row (+ its own
+ * `embeddings` row, written by the same adapter call — spec-indexing.md
+ * "summaries" table). `sensitivity` is the max-member-sensitivity the use
+ * case computed (domain/raptor-sensitivity.ts) — the adapter records it into
+ * `metadata`, not a dedicated column (spec-indexing.md "Retrieval
+ * interplay": "in summaries/communities metadata for now — promote to a real
+ * column if it proves hot"). */
+export interface SummaryWrite {
+  level: number;
+  content: string;
+  /** Optional source-type filter this summary covers (spec-indexing.md's
+   * `summaries.source` column) — left `null` at MVP: BuildRaptorTree
+   * clusters across the whole corpus regardless of a member's originating
+   * connector `source`, so there is no single value to record here yet
+   * (a judgment call, see this stage's report). */
+  source: string | null;
+  chunkIds: string[];
+  sensitivity: Sensitivity;
+  embedding: number[];
+  embeddingModel: string;
+}
+
+// ---------------------------------------------------------------------------
+// Layer 4 (entities/relationships) write-side DTOs — additive,
+// indexing-internal (plan-phase-5.md "Layer 4 — GraphRAG"; this stage's task
+// brief "indexing/'s WRITE PATH ONLY"). What `app/ingest-pipeline.ts` builds
+// from `Enricher.extractEntities`'s per-chunk output and passes into
+// `GraphStore.upsertEntities`'s `entities: { entities, relationships:
+// unknown[] }` parameter.
+//
+// JUDGMENT CALL: this is declared here, independently, rather than imported
+// from `adapters/age/relationship-record.ts`'s `UpsertRelationshipRecord` —
+// `indexing/app` must not depend on a concrete adapter's types (architecture
+// rules 2/3; `GraphStore`'s domain-owned port deliberately types
+// `relationships` as `unknown[]` precisely because no adapter-agnostic shape
+// is fixed at the port, see age-graph-store.ts's own header comment). This
+// type is structurally compatible with `UpsertRelationshipRecord` (both are
+// independently derived from the same spec-indexing.md "Layer 4"/
+// `EntityExtraction` shape) so a value built to this shape satisfies
+// `AgeGraphStore`'s runtime validation (`parseRelationshipRecord`) without
+// either file importing the other.
+// ---------------------------------------------------------------------------
+
+export interface EntityExtractionEntityWrite {
+  type: string; // 'person' | 'service' | 'symbol' | 'concept' | 'file' (entities.type)
+  name: string;
+}
+
+export interface EntityExtractionRelationshipWrite {
+  fromEntity: EntityExtractionEntityWrite;
+  toEntity: EntityExtractionEntityWrite;
+  rel: string;
+  // Initialized from the relationship's OWN CHUNK's fact_context row, then
+  // the extraction's ExtractedContext overlaid — SAME rule as
+  // PropositionWrite.factContext above (derivePropositionFactContext is
+  // reused verbatim; see app/ingest-pipeline.ts's buildEntityExtractionWrite).
+  factContext: FactContextWrite;
+  // Raw, UNRESOLVED in-text supersession reference text — same
+  // separate-lookup-step convention as PropositionWrite.supersedesRef above;
+  // resolved to an existing fact_context id and written to
+  // fact_supersessions (detected_by='in_text') by the adapter that has the
+  // relationship's own freshly-generated fact_context id in hand
+  // (adapters/age/age-graph-store.ts), since GraphStore.upsertEntities's
+  // frozen signature returns void — see that file's doc comment.
+  supersedesRef?: string;
+}
+
+// One `GraphStore.upsertEntities` call's worth of input — aggregated across
+// EVERY chunk of one document (entities deduped by (type, name); a
+// relationship's `factContext` already carries its own originating chunk's
+// derived context, so relationships need no further per-chunk grouping at
+// this shape).
+export interface EntityExtractionWrite {
+  entities: EntityExtractionEntityWrite[];
+  relationships: EntityExtractionRelationshipWrite[];
+}
+
+// ---------------------------------------------------------------------------
+// GraphStore port DTOs — declared, unimplemented, unreferenced this phase
+// (Phase 5). JUDGMENT CALL: declared with spec-indexing.md's full shape
+// (rather than the empty placeholder sketched in this phase's brief) since the
+// spec already fixes it normatively and declaring the real shape now costs
+// nothing and mirrors the "declare-all-at-freeze" pattern the Enricher port
+// already established in Phase 1 (plan-seams.md seam C). See ports.ts for the
+// interface itself.
+// ---------------------------------------------------------------------------
+
+export interface CommunityAssignment {
+  communityId: string;
+  level: number;
+  entityIds: string[];
+}
+
+export interface GraphNode {
+  entityId: string;
+  type: string;
+  name: string;
+  rel: string;
+  depth: number;
+}
+
+// ---------------------------------------------------------------------------
+// IndexQuery port DTOs (search/-facing read port; freeze #4,
+// docs/plans/plan-phase-4.md "IndexQuery — indexing's read port"; shape fixed
+// by spec-search.md "IndexQuery — indexing's read port, concrete contract").
+// Plain DTOs only (architecture rule 10); every request object carries
+// `tenantId` explicitly (named-DTO field -> lowercase `d`, spec-tenancy.md's
+// convention, same as IndexDocumentInput above). Refs cross as {type, id}
+// pairs — the `chunk:<uuid>` prefixed-string rendering is mcp-server/'s
+// presentation concern, never indexing's.
+// ---------------------------------------------------------------------------
+
+export type Sensitivity = "public" | "internal" | "restricted" | "confidential";
+export type EpistemicStatus = "stated" | "decided" | "proposed" | "opinion" | "question";
+export type EmbeddableSourceType = "chunk" | "proposition" | "summary" | "community";
+// Decision D1 (2026-08-09, docs/plans/plan-context-intelligence.md; spec-
+// fact-context.md axis 2, revised): v1 supports only 'annual' (Assumption
+// A1 — a CHECK-constrained TEXT so widening later is a one-line migration,
+// not a redesign).
+export type Recurrence = "annual";
+
+// Read-side rendering of a fact_context row — distinct from FactContextWrite
+// above (ingest's write shape). Every field a ranking signal needs
+// (spec-search.md's scoring-split boundary): indexing RETURNS these fields
+// on every candidate/detail, never folds them into its own score.
+export interface FactContext {
+  scopes: string[];
+  assertedAt: string;
+  effectiveFrom: string | null;
+  effectiveUntil: string | null;
+  // Decision D1 (2026-08-09): null = non-recurring (plain fixed window,
+  // pre-D1 semantics). When set, effectiveFrom/effectiveUntil are the
+  // ANCHOR window (both non-null by the DB's own CHECK) — see
+  // index-query-filters.ts's isWithinRecurringWindow.
+  recurrence: Recurrence | null;
+  epistemicStatus: EpistemicStatus;
+  trustTier: 1 | 2 | 3;
+  sensitivity: Sensitivity;
+  environment: string | null;
+  region: string | null;
+  // Decision D2 (2026-08-09, docs/plans/plan-context-intelligence.md;
+  // spec-fact-context.md axis 11) — NOT-optional, matching the column's own
+  // NOT NULL DEFAULT '{}' (never null on the read side, unlike
+  // effectiveFrom/effectiveUntil/environment/region above). Ranking-only —
+  // never a hard filter (search/domain's RankingPolicy is the only consumer
+  // that scores it; no SQL predicate in this package ever touches it).
+  components: string[];
+}
+
+// spec-search.md decision 6 / spec-reconciliation.md decision 6: an
+// unresolved-conflict annotation, not a ranking signal — null when no
+// unresolved flag exists (the common case), populated from the new
+// fact_conflicts table, joined by indexing/'s adapter. The type is added
+// here now; the adapter join that actually populates it is a later stage's
+// work.
+export interface ConflictFlag {
+  conflictsWith: { type: "proposition" | "chunk"; id: string };
+  detectedAt: string;
+}
+
+export interface CandidateHit {
+  ref: { type: EmbeddableSourceType; id: string };
+  content: string;
+  baseScore: number;
+  factContext: FactContext | null;
+  summary: string | null;
+  matchedExcerpt: string | null;
+  conflictFlag: ConflictFlag | null;
+}
+
+export interface SearchCandidatesRequest {
+  tenantId: string;
+  vector: number[];
+  queryText: string; // for the lexical arm, if indexing fuses one (opaque — see pg-index-query.ts)
+  sourceTypes: EmbeddableSourceType[];
+  accessLevel: Sensitivity;
+  asOf: string; // ISO; default "now" resolved by the caller (search/), never here
+  includeSuperseded: boolean;
+  includeExpired: boolean;
+  // Decision D3 (2026-08-09, docs/plans/plan-context-intelligence.md;
+  // Assumption A8.1) — the internal-only, past-only temporal widening
+  // search/'s query-context inference resolves. Optional (defaults to
+  // `false` in the adapter) so every existing caller that constructs this
+  // request without it keeps today's exact behavior. NEVER caller-facing on
+  // any wire shape — `search/app` is this field's only real producer, via
+  // its inference merge (never a raw pass-through of caller input).
+  includePastExpired?: boolean;
+  limit: number; // the overfetched candidate budget
+}
+
+export type DetailRefType = "document" | "chunk" | "proposition";
+
+export interface GetDetailRequest {
+  tenantId: string;
+  ref: { type: DetailRefType; id: string };
+  accessLevel: Sensitivity;
+  asOf: string;
+  includeSuperseded: boolean;
+  includeExpired: boolean;
+}
+
+export interface DocumentDetail {
+  ref: { type: "document"; id: string };
+  title: string | null;
+  source: string;
+  sourceURL: string | null;
+  content: string;
+  updatedAt: string;
+  conflictFlag: ConflictFlag | null;
+}
+
+export interface ChunkDetail {
+  ref: { type: "chunk"; id: string };
+  documentRef: { type: "document"; id: string };
+  content: string;
+  factContext: FactContext | null;
+  summary: string | null; // Layer 1's summary — same field as CandidateHit.summary
+  conflictFlag: ConflictFlag | null;
+}
+
+export interface PropositionDetail {
+  ref: { type: "proposition"; id: string };
+  chunkRef: { type: "chunk"; id: string };
+  documentRef: { type: "document"; id: string };
+  content: string;
+  factContext: FactContext | null;
+  conflictFlag: ConflictFlag | null;
+}
+
+export interface ResolveEntityRequest {
+  tenantId: string;
+  selector: { id: string } | { name: string; type?: string };
+}
+
+export interface ResolvedEntity {
+  id: string;
+  name: string;
+  type: string;
+}
+
+export interface NeighborsRequest {
+  tenantId: string;
+  entityID: string;
+  depth: number;
+  relFilter?: string[];
+  accessLevel: Sensitivity;
+  asOf: string;
+  includeSuperseded: boolean;
+  includeExpired: boolean;
+}
+
+export interface RelatedEdge {
+  entity: { id: string; name: string; type: string };
+  rel: string;
+  weight: number;
+  pathDepth: number;
+  factContext: FactContext | null; // from the links row's fact_context, when present
+}
+
+export interface RelatedEntitiesForRequest {
+  tenantId: string;
+  refs: Array<{ type: "chunk" | "proposition"; id: string }>;
+  accessLevel: Sensitivity;
+}
+
+// Keyed by the input ref's id (spec-search.md's return shape).
+export type RelatedEntitiesForResult = Record<
+  string,
+  Array<{ entity: { id: string; name: string; type: string }; rel: string }>
+>;
+
+// ---------------------------------------------------------------------------
+// Inventory arm DTOs — declared in the freeze-#4 IndexQuery interface (seam
+// M: the whole port freezes now, including these; Phase 6 IMPLEMENTS them,
+// it does not add methods). ListReq mirrors spec-search.md's shape exactly;
+// asOf/updatedSince are current-state filters, never "as-of-rerun-N".
+// ---------------------------------------------------------------------------
+
+export interface ListReq {
+  tenantId: string;
+  accessLevel: Sensitivity;
+  asOf: string;
+  updatedSince?: string;
+  limit: number;
+  cursor?: string;
+}
+
+export interface Page<T> {
+  items: T[];
+  nextCursor?: string;
+}
+
+export interface DocumentSummary {
+  id: string;
+  title: string | null;
+  source: string;
+  updatedAt: string;
+}
+
+export interface EntitySummary {
+  id: string;
+  name: string;
+  type: string;
+}
+
+export interface SummaryArtifactSummary {
+  id: string;
+  level: number;
+  content: string;
+  chunkIDs: string[];
+}
+
+export interface CommunitySummary {
+  id: string;
+  level: number;
+  title: string | null;
+  content: string;
+  entityIDs: string[];
+}
+
+export interface LinkSummary {
+  id: string;
+  fromRef: { type: string; id: string };
+  toRef: { type: string; id: string };
+  rel: string;
+  weight: number;
+  factContext: FactContext | null;
+}
+
+// ---------------------------------------------------------------------------
+// ReconciliationSource / ConflictAdmin DTOs (spec-reconciliation.md, decided/
+// implemented; spec-indexing.md's Ports section, verbatim). Plain DTOs only
+// (architecture rule 10) — every ref crosses as a {type, id} pair, same
+// convention as IndexQuery's DTOs above.
+// ---------------------------------------------------------------------------
+
+// A fact's full content + context, for ConflictJudge's LLM judgment call
+// (enrichment/'s fourth arm, consumed only by reconciliation/app).
+export interface FactWithContent {
+  id: string;
+  content: string;
+  context: FactContext;
+}
+
+export type ConflictDisposition = "supersede" | "split_scope" | "unresolved";
+export type ConflictStatus = "active" | "dismissed" | "reverted";
+
+// A row of the fact_conflicts audit log, rendered for ConflictAdmin.listConflicts —
+// every disposition, not only unresolved ones, so an admin can see and
+// potentially revert automated resolutions too (spec-reconciliation.md decision 7).
+export interface ConflictSummary {
+  id: string;
+  factA: { ref: { type: string; id: string }; excerpt: string };
+  factB: { ref: { type: string; id: string }; excerpt: string };
+  disposition: ConflictDisposition;
+  reasoning: string;
+  detectedAt: string;
+  status: ConflictStatus;
+  resolvedAt: string | null;
+}

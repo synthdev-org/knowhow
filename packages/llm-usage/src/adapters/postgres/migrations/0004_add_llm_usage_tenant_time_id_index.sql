@@ -1,0 +1,14 @@
+-- idx_llm_usage_tenant_time (tenant_id, created_at DESC) — 0001's own
+-- index for the default, unfiltered ListUsageEntries/GetUsageSummary/
+-- GetTotalCost read path — lacks the `id` tie-break pg-usage-query.ts's
+-- keyset pagination needs: it orders/filters by the composite
+-- `(created_at, id) DESC`, not `created_at` alone, because `created_at`
+-- isn't unique (code-review finding). 0003 already added this same `id
+-- DESC` tie-break, but only to the STATUS-filtered index
+-- (idx_llm_usage_tenant_status) — the more common no-status-filter path
+-- still forces an extra sort step for any `created_at` collision. Additive
+-- only, alongside the existing index rather than replacing it (0001 already
+-- shipped; editing it in place wouldn't retroactively apply to an existing
+-- database) — `idx_llm_usage_tenant_time` itself is left untouched in case
+-- another query still benefits from the narrower two-column index.
+CREATE INDEX idx_llm_usage_tenant_time_id ON llm_usage_log (tenant_id, created_at DESC, id DESC);

@@ -1,0 +1,24 @@
+---
+# Fires only when tasks/main.yml's sshd_config edits actually change
+# content (lineinfile's own idempotency) — never an unconditional
+# restart, per the plan's handler-only-on-change convention (see
+# infra/ansible/roles/docker/handlers/main.yml for the established
+# pattern in this repo).
+#
+# `reloaded`, not `restarted`: reload re-reads sshd_config in place
+# without dropping already-established sessions, including the one this
+# Ansible run is itself connected over — important since this role edits
+# PasswordAuthentication/PermitRootLogin directly.
+#
+# Implementer's-discretion call: service name "ssh" (Debian/Ubuntu
+# convention, matching roles/docker's use of the get.docker.com
+# convenience script which targets Debian-family hosts). RHEL-family
+# hosts name the unit "sshd" instead — revisit this if the managed host
+# ever moves off a Debian-based distro.
+
+- name: Reload sshd
+  become: true
+  ansible.builtin.systemd:
+    name: ssh
+    state: reloaded
+  listen: Reload sshd

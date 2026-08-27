@@ -1,0 +1,39 @@
+{
+  "base": {
+    "color": "{color.semantic.foreground}",
+    "border": "1px solid {color.semantic.border}",
+    "display": "inline-flex",
+    "padding": "{spacing.3xs} {spacing.xs}",
+    "fontSize": "{typography.scale.xs.fontSize}",
+    "alignItems": "center",
+    "background": "{color.semantic.surface}",
+    "fontFamily": "{typography.families.body}",
+    "fontWeight": "{typography.weights.medium}",
+    "lineHeight": "{typography.scale.xs.lineHeight}",
+    "borderRadius": "{radius.full}"
+  },
+  "preview": {
+    "kind": "pill"
+  },
+  "variants": {
+    "tone": {
+      "danger": {
+        "color": "{color.semantic.canvas}",
+        "background": "{color.semantic.danger}",
+        "borderColor": "transparent"
+      },
+      "neutral": {},
+      "primary": {
+        "color": "{color.semantic.canvas}",
+        "background": "{color.semantic.primary}",
+        "borderColor": "transparent"
+      },
+      "success": {
+        "color": "{color.semantic.canvas}",
+        "background": "{color.semantic.success}",
+        "borderColor": "transparent"
+      }
+    }
+  },
+  "description": "Small status / label badge."
+}

@@ -1,0 +1,12 @@
+---
+# Reload only fires on an actual Caddyfile content change (the notify in
+# tasks/managed.yml), never unconditionally — same handler discipline as
+# roles/docker/handlers/main.yml. A reload (not a full restart) is enough
+# for Caddy to pick up a changed config/cert requirements without dropping
+# in-flight connections.
+
+- name: Reload caddy
+  become: true
+  ansible.builtin.systemd:
+    name: caddy
+    state: reloaded

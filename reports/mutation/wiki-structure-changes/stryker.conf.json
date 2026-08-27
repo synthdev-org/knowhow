@@ -1,0 +1,14 @@
+{
+  "packageManager": "pnpm",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "testRunner": "vitest",
+  "vitest": { "configFile": "vitest.mutation.config.ts" },
+  "ignorePatterns": ["packages/tenancy/tenancy"],
+  "mutate": ["packages/wiki/src/app/propose-structure-change.ts","packages/wiki/src/app/approve-structure-change.ts","packages/wiki/src/app/reject-structure-change.ts","packages/wiki/src/app/evaluate-go-live-readiness.ts","packages/wiki/src/app/onboard-wiki-tenant.ts"],
+  "concurrency": 1,
+  "coverageAnalysis": "perTest",
+  "reporters": ["json", "clear-text"],
+  "jsonReporter": { "fileName": "reports/mutation/wiki-structure-changes/mutation.json" },
+  "tempDirName": ".stryker-tmp-wiki-structure-changes",
+  "thresholds": { "high": 85, "low": 60, "break": null }
+}

@@ -1,0 +1,55 @@
+{
+  "description": "Binary toggle - the track wears the system, on flips primary. Set data-state=\"on\" on the track and the thumb.",
+  "base": {
+    "display": "inline-flex",
+    "alignItems": "center",
+    "width": "44px",
+    "height": "24px",
+    "padding": "{spacing.3xs}",
+    "borderRadius": "{radius.full}",
+    "backgroundColor": "{color.semantic.overlay}",
+    "border": "none",
+    "cursor": "pointer",
+    "transition": "background-color {motion.durations.base} {motion.easings.standard}"
+  },
+  "variants": {
+    "state": {
+      "on": {
+        "backgroundColor": "{color.semantic.primary}"
+      }
+    }
+  },
+  "states": {
+    "focusVisible": {
+      "outline": "2px solid {color.semantic.primary}",
+      "outlineOffset": "2px"
+    },
+    "disabled": {
+      "opacity": "0.5",
+      "cursor": "not-allowed"
+    }
+  },
+  "parts": {
+    "thumb": {
+      "base": {
+        "display": "block",
+        "width": "16px",
+        "height": "16px",
+        "borderRadius": "{radius.full}",
+        "backgroundColor": "#ffffff",
+        "boxShadow": "0 1px 2px #00000040, 0 0 1px #00000033",
+        "transition": "transform {motion.durations.fast} {motion.easings.standard}"
+      },
+      "variants": {
+        "state": {
+          "on": {
+            "transform": "translateX(20px)"
+          }
+        }
+      }
+    }
+  },
+  "preview": {
+    "kind": "control"
+  }
+}

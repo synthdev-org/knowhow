@@ -1,0 +1,51 @@
+{
+  "base": {
+    "gap": "{spacing.2xs}",
+    "border": "1px solid transparent",
+    "cursor": "pointer",
+    "display": "inline-flex",
+    "padding": "{spacing.2xs} {spacing.md}",
+    "alignItems": "center",
+    "fontFamily": "{typography.families.body}",
+    "fontWeight": "{typography.weights.medium}",
+    "whiteSpace": "nowrap",
+    "borderRadius": "{radius.md}",
+    "justifyContent": "center"
+  },
+  "states": {
+    "hover": {
+      "opacity": "0.92"
+    },
+    "active": {
+      "transform": "translateY(1px)"
+    },
+    "disabled": {
+      "opacity": "0.5"
+    },
+    "focusVisible": {
+      "outline": "2px solid {color.semantic.primary}",
+      "outlineOffset": "2px"
+    }
+  },
+  "preview": {
+    "kind": "action"
+  },
+  "variants": {
+    "intent": {
+      "ghost": {
+        "color": "{color.semantic.foreground}",
+        "background": "transparent"
+      },
+      "primary": {
+        "color": "{color.semantic.canvas}",
+        "background": "{color.semantic.primary}"
+      },
+      "secondary": {
+        "color": "{color.semantic.foreground}",
+        "background": "{color.semantic.surface}",
+        "borderColor": "{color.semantic.border}"
+      }
+    }
+  },
+  "description": "Action button."
+}

@@ -1,0 +1,14 @@
+{
+  "packageManager": "pnpm",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "testRunner": "vitest",
+  "vitest": { "configFile": "vitest.mutation.config.ts" },
+  "mutate": ["packages/embedding/src/domain/embedder.ts","packages/embedding/src/adapters/xenova-embedder.ts"],
+  "concurrency": 1,
+  "ignorePatterns": ["/packages/tenancy/tenancy"],
+  "coverageAnalysis": "perTest",
+  "reporters": ["json", "clear-text"],
+  "jsonReporter": { "fileName": "reports/mutation/embedding/mutation.json" },
+  "tempDirName": ".stryker-tmp-embedding",
+  "thresholds": { "high": 85, "low": 60, "break": null }
+}

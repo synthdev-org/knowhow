@@ -1,0 +1,58 @@
+// Freeze-#1 contract (docs/plans/plan-phase-1.md "2. llm-usage/"; canonical
+// register: docs/plans/plan-seams.md, seam E). Owned here per architecture
+// rule 3 — `llm-provider/`'s `InstrumentedChatModel` and `enrichment/`'s
+// single implementation both consume this closed union; neither defines its
+// own copy or a parallel free-form string (spec-llm-observability.md "Open
+// decisions").
+//
+// A closed union of exactly EIGHT literals so a typo can never create an
+// unqueryable bucket in `llm_usage_log.call_site`. Set by the enrichment
+// implementation itself when it calls `ChatModel.generateJSON`, never by
+// enrichment's own callers (they supply only `tenantID`) — the fixed
+// method<->callSite map lives in spec-llm-observability.md / plan-seams.md
+// seam C:
+//   enrichChunk        -> layer1_prefix_fusion
+//   extractPropositions -> layer2_propositions
+//   summarizeCluster    -> layer3_raptor_summary
+//   extractEntities     -> layer4_entity_extraction
+//   summarizeCommunity  -> layer4_community_summary
+//   hypotheticalAnswer  -> layer5_hyde
+//   synthesizePage      -> wiki_page_synthesis
+//   judgeConflict       -> reconciliation_conflict_judgment
+//
+// `wiki_page_synthesis` and `reconciliation_conflict_judgment` were added
+// after the original freeze (spec-wiki.md accepted, then
+// spec-reconciliation.md decided per its "Required amendments to other
+// specs" #6) — each new arm gets one new literal, additive-only, never a
+// narrowing/renaming of an existing one. `search_answer_synthesis`
+// (docs/plans/plan-complete-wiki.md Phase 1/2 — enrichment/'s
+// AnswerSynthesizer arm, consumed by search/app's SynthesizeAnswer use
+// case) is the newest, same additive-only treatment.
+export type CallSite =
+  | "layer1_prefix_fusion"
+  | "layer2_propositions"
+  | "layer3_raptor_summary"
+  | "layer4_entity_extraction"
+  | "layer4_community_summary"
+  | "layer5_hyde"
+  | "wiki_page_synthesis"
+  | "reconciliation_conflict_judgment" // enrichment's ConflictJudge arm — spec-reconciliation.md
+  | "search_answer_synthesis"; // enrichment's AnswerSynthesizer arm — docs/plans/plan-complete-wiki.md
+
+/** Value-level mirror of `CallSite`, exported so consumers that need to
+ * enumerate/validate the closed union (e.g. accounts/adapters/http's
+ * request-shape checks) don't hand-copy their own literal array — a
+ * duplicate copy has no compiler-enforced way to stay in sync when a new
+ * call site is added here (code-review finding). Keep in the same order and
+ * membership as the `CallSite` type above. */
+export const CALL_SITES: readonly CallSite[] = [
+  "layer1_prefix_fusion",
+  "layer2_propositions",
+  "layer3_raptor_summary",
+  "layer4_entity_extraction",
+  "layer4_community_summary",
+  "layer5_hyde",
+  "wiki_page_synthesis",
+  "reconciliation_conflict_judgment",
+  "search_answer_synthesis",
+];

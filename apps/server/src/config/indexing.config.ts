@@ -1,0 +1,215 @@
+// Config namespace: INDEXING_* (docs/plans/plan-phase-0.md §D3; architecture
+// rule 13 — reads only its own module's env vars).
+//
+// Composition-root wiring stage: extended beyond the Phase 0 stub's single
+// `chunkSizeTokens` knob to surface the real `Chunker`'s tunable knobs
+// (indexing/'s `DEFAULT_CHUNKER_FORMAT_CONFIG` — `targetTokens`/
+// `prefixReserveTokens`/`overlapTokens`, spec-indexing.md "Chunking") plus an
+// optional tokenizer-model override for the `Tokenizer` adapter wired
+// alongside it.
+//
+// JUDGMENT CALL: these are exposed as ONE set of global override knobs
+// applied uniformly to every `DocumentFormat` via `buildChunkerOverrides`
+// below, not per-format env vars (5 formats × 3 knobs = 15 vars for an MVP
+// that has no operational signal yet to justify per-format tuning).
+// `indexing/`'s `ChunkerConfigOverrides` type still supports true per-format
+// overrides later — this is an additive config surface, not a narrowing of
+// what the port can express. The HNSW build parameters
+// (`m`/`ef_construction`) mentioned in plan-phase-2.md's "Cross-module
+// wiring" are deliberately NOT surfaced here: they are baked into
+// `0003_create_embeddings.sql`'s static DDL (`packages/indexing/src/adapters/
+// postgres/migrations/`), not read from config at apply time — there is
+// nothing for a config loader to plumb through until a later stage makes the
+// migration itself template-driven, which is out of this stage's scope.
+
+import type { ChunkerConfigOverrides, ChunkerFormatConfig, DocumentFormat } from "@knowhow/indexing";
+
+import { enabledUnlessLiterallyFalse } from "./parse-boolean.js";
+import { parseOptionalNumber } from "./parse-number.js";
+
+const ALL_DOCUMENT_FORMATS: DocumentFormat[] = ["markdown", "plaintext", "html", "code", "thread"];
+
+// Layer 3 (RAPTOR) config surface (plan-phase-5.md "Layer 3 — RAPTOR
+// summaries": "Add RAPTOR's own config surface to
+// apps/server/src/config/indexing.config.ts, under the SAME INDEXING_*
+// namespace ... a loop/cadence config, not a shared scheduler"). Every knob
+// below is a declared TUNING deferral (plan-phase-5.md "Seam issues/open
+// questions") — the STOPPING conditions (cluster count < 10, 3 levels total)
+// are normative and NOT configurable here (they live as constants in
+// @knowhow/indexing's app/build-raptor-tree.ts, not this config surface).
+export interface RaptorConfig {
+  /** Derived, not read directly from env — true only when at least one
+   * tenant id is configured (mirrors connectors.config.ts's
+   * `runtimeInstances.length > 0` convention: nothing configured means
+   * nothing to schedule, so no real timer is left running). */
+  enabled: boolean;
+  /** How often the RAPTOR loop attempts a tick. Default 6 hours — RAPTOR is
+   * "not incremental ... recomputes over the current corpus state" and
+   * "safe to re-run repeatedly" (spec-indexing.md), so this is a coarse
+   * cadence knob, not a correctness one. */
+  intervalMs: number;
+  /** Every tenant to run BuildRaptorTree for, on every tick — see
+   * RaptorScheduler's own doc comment for why this is config-driven rather
+   * than discovered (tenancy/ has no "list all tenants" port by design). */
+  tenantIds: string[];
+  /** GMM membership cutoff (spec-indexing.md gives "e.g. 0.1" as an example
+   * starting value). */
+  membershipThreshold?: number;
+  /** UMAP `n_neighbors` for the global pass (large — spec-indexing.md step
+   * 2). */
+  globalNNeighbors?: number;
+  /** UMAP `n_neighbors` for the local pass (small — spec-indexing.md step
+   * 2). */
+  localNNeighbors?: number;
+}
+
+// Layer 4's community-detection config surface (plan-phase-5.md "The
+// community-detection batch job (indexing-owned)": "Add DetectCommunities'
+// own config surface to apps/server/src/config/indexing.config.ts, same
+// INDEXING_* namespace as Layer 3's RAPTOR config ... its own loop/trigger at
+// the composition root — indexing's OWN loop, same ownership pattern as
+// RAPTOR"). Mirrors `RaptorConfig`'s shape exactly — same `enabled`-derived-
+// from-tenantIds convention, same coarse interval-cadence knob (community
+// detection is likewise "not incremental ... recomputes over the current
+// corpus state" and "safe to re-run repeatedly", spec-indexing.md) — but is
+// its OWN interface/env-var group, not a reuse of `RaptorConfig`, matching
+// `CommunityDetectionScheduler` being its own class rather than a reuse of
+// `RaptorScheduler` (see that adapter's own header comment for why).
+export interface CommunityDetectionConfig {
+  /** Derived, not read directly from env — true only when at least one
+   * tenant id is configured (same convention as `RaptorConfig.enabled`). */
+  enabled: boolean;
+  /** How often the community-detection loop attempts a tick. Default 6
+   * hours — same coarse-cadence reasoning as `RaptorConfig.intervalMs`. */
+  intervalMs: number;
+  /** Every tenant to run DetectCommunities for, on every tick — see
+   * CommunityDetectionScheduler's own doc comment for why this is
+   * config-driven rather than discovered. */
+  tenantIds: string[];
+}
+
+export interface IndexingConfig {
+  /** Legacy Phase 0 knob — retained for backward compatibility; superseded
+   * by `chunker.targetTokens` below. */
+  chunkSizeTokens?: number;
+  chunker: {
+    targetTokens?: number;
+    prefixReserveTokens?: number;
+    overlapTokens?: number;
+  };
+  /** Overrides the `Tokenizer` adapter's model id. Defaults to embedding/'s
+   * own pinned model (`EMBEDDING_MODEL`) when unset at the wiring call site,
+   * keeping token counts aligned with what is actually embedded unless
+   * deliberately pointed elsewhere. */
+  tokenizerModel?: string;
+  raptor: RaptorConfig;
+  communityDetection: CommunityDetectionConfig;
+  /** INDEXING_RECURRING_WINDOWS — Decision D1 / Assumption A9
+   * (docs/plans/plan-context-intelligence.md): the recurring-window
+   * filter's runtime kill switch, threaded to `PgIndexQuery`'s constructor
+   * at main.ts's wiring site. `enabledUnlessLiterallyFalse` default-on
+   * convention (`RECONCILIATION_ENABLED`'s pattern, connectors-webhook.
+   * config.ts's own header comment on why this deviates from the repo's
+   * more common `=== "true"` default-off idiom: a typo'd env value must
+   * never silently disable a surface that defaults open). Off ⇒ `recurrence`
+   * is ignored everywhere in `PgIndexQuery` and rows fall back to plain
+   * fixed-window semantics (pre-D1 behavior) — a month-day bug that wrongly
+   * hides in-season facts is mitigable in config, not only by
+   * revert-and-redeploy. */
+  readonly recurringWindowsEnabled: boolean;
+}
+
+const DEFAULT_RAPTOR_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const DEFAULT_COMMUNITY_DETECTION_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours
+
+function parseTenantIds(raw: string | undefined): string[] {
+  if (raw === undefined || raw.trim() === "") {
+    return [];
+  }
+  return raw
+    .split(",")
+    .map((id) => id.trim())
+    .filter((id) => id.length > 0);
+}
+
+export function loadIndexingConfig(): IndexingConfig {
+  const tenantIds = parseTenantIds(process.env.INDEXING_RAPTOR_TENANT_IDS);
+  const communityDetectionTenantIds = parseTenantIds(process.env.INDEXING_COMMUNITY_DETECTION_TENANT_IDS);
+
+  // Every numeric knob below goes through `parseOptionalNumber` (fail-fast:
+  // unset/blank falls through to the caller's default, a non-numeric value
+  // throws a named config error at load time) rather than a bare
+  // `Number(raw)` — this loader's boolean knob already made this switch;
+  // these numeric ones hadn't (code-review finding, fixed 2026-08-13): a bare
+  // `Number(raw)` silently turns a typo'd/blank env var into `NaN`, which
+  // then only explodes later, deep inside RAPTOR/chunking, instead of as a
+  // clear boot-time error.
+  return {
+    chunkSizeTokens: parseOptionalNumber("INDEXING_CHUNK_SIZE_TOKENS", process.env.INDEXING_CHUNK_SIZE_TOKENS),
+    chunker: {
+      targetTokens: parseOptionalNumber("INDEXING_CHUNK_TARGET_TOKENS", process.env.INDEXING_CHUNK_TARGET_TOKENS),
+      prefixReserveTokens: parseOptionalNumber(
+        "INDEXING_CHUNK_PREFIX_RESERVE_TOKENS",
+        process.env.INDEXING_CHUNK_PREFIX_RESERVE_TOKENS,
+      ),
+      overlapTokens: parseOptionalNumber("INDEXING_CHUNK_OVERLAP_TOKENS", process.env.INDEXING_CHUNK_OVERLAP_TOKENS),
+    },
+    tokenizerModel: process.env.INDEXING_TOKENIZER_MODEL,
+    raptor: {
+      enabled: tenantIds.length > 0,
+      intervalMs:
+        parseOptionalNumber("INDEXING_RAPTOR_INTERVAL_MS", process.env.INDEXING_RAPTOR_INTERVAL_MS) ??
+        DEFAULT_RAPTOR_INTERVAL_MS,
+      tenantIds,
+      membershipThreshold: parseOptionalNumber(
+        "INDEXING_RAPTOR_MEMBERSHIP_THRESHOLD",
+        process.env.INDEXING_RAPTOR_MEMBERSHIP_THRESHOLD,
+      ),
+      globalNNeighbors: parseOptionalNumber(
+        "INDEXING_RAPTOR_GLOBAL_N_NEIGHBORS",
+        process.env.INDEXING_RAPTOR_GLOBAL_N_NEIGHBORS,
+      ),
+      localNNeighbors: parseOptionalNumber(
+        "INDEXING_RAPTOR_LOCAL_N_NEIGHBORS",
+        process.env.INDEXING_RAPTOR_LOCAL_N_NEIGHBORS,
+      ),
+    },
+    communityDetection: {
+      enabled: communityDetectionTenantIds.length > 0,
+      intervalMs:
+        parseOptionalNumber(
+          "INDEXING_COMMUNITY_DETECTION_INTERVAL_MS",
+          process.env.INDEXING_COMMUNITY_DETECTION_INTERVAL_MS,
+        ) ?? DEFAULT_COMMUNITY_DETECTION_INTERVAL_MS,
+      tenantIds: communityDetectionTenantIds,
+    },
+    recurringWindowsEnabled: enabledUnlessLiterallyFalse(process.env.INDEXING_RECURRING_WINDOWS),
+  };
+}
+
+/**
+ * Builds `Chunker`'s per-format override map from this config's flat global
+ * knobs, applying the same override uniformly to every `DocumentFormat` (see
+ * the JUDGMENT CALL note above). Returns `{}` (every format keeps
+ * `DEFAULT_CHUNKER_FORMAT_CONFIG`'s defaults) when no knob is set.
+ */
+export function buildChunkerOverrides(config: IndexingConfig): ChunkerConfigOverrides {
+  const override: Partial<ChunkerFormatConfig> = {};
+  if (config.chunker.targetTokens !== undefined) {
+    override.targetTokens = config.chunker.targetTokens;
+  }
+  if (config.chunker.prefixReserveTokens !== undefined) {
+    override.prefixReserveTokens = config.chunker.prefixReserveTokens;
+  }
+  if (config.chunker.overlapTokens !== undefined) {
+    override.overlapTokens = config.chunker.overlapTokens;
+  }
+
+  if (Object.keys(override).length === 0) {
+    return {};
+  }
+
+  return Object.fromEntries(
+    ALL_DOCUMENT_FORMATS.map((format) => [format, override]),
+  ) as ChunkerConfigOverrides;
+}

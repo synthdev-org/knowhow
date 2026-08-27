@@ -1,0 +1,57 @@
+{
+  "description": "Compact entity/filter token - a pill holding an avatar/icon, a label and an optional ds-chip-remove. Set data-active=\"true\" for a selected filter (tints the primary); use a <button> or add ds-chip-remove for a dismissible chip.",
+  "base": {
+    "display": "inline-flex",
+    "alignItems": "center",
+    "gap": "{spacing.2xs}",
+    "padding": "{spacing.3xs} {spacing.xs}",
+    "borderRadius": "{radius.full}",
+    "border": "1px solid {color.semantic.border}",
+    "backgroundColor": "{color.semantic.overlay}",
+    "color": "{color.semantic.foreground}",
+    "fontFamily": "{typography.families.body}",
+    "fontSize": "{typography.scale.sm.fontSize}",
+    "lineHeight": "{typography.scale.sm.lineHeight}",
+    "cursor": "pointer",
+    "transition": "color {motion.durations.fast} {motion.easings.standard}, border-color {motion.durations.fast} {motion.easings.standard}"
+  },
+  "variants": {
+    "active": {
+      "true": {
+        "backgroundColor": "{color.semantic.surface}",
+        "borderColor": "{color.semantic.primary}",
+        "color": "{color.semantic.primary}"
+      }
+    }
+  },
+  "states": {
+    "hover": {
+      "borderColor": "{color.semantic.primary}"
+    },
+    "disabled": {
+      "opacity": "0.5",
+      "cursor": "not-allowed"
+    }
+  },
+  "parts": {
+    "remove": {
+      "base": {
+        "display": "inline-flex",
+        "alignItems": "center",
+        "justifyContent": "center",
+        "flexShrink": "0",
+        "marginLeft": "{spacing.3xs}",
+        "color": "{color.semantic.muted}",
+        "cursor": "pointer"
+      },
+      "states": {
+        "hover": {
+          "color": "{color.semantic.foreground}"
+        }
+      }
+    }
+  },
+  "preview": {
+    "kind": "pill"
+  }
+}

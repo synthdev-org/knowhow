@@ -1,0 +1,56 @@
+---
+# Included per-surface by tasks/dogfood.yml, once per loop iteration. Vars
+# supplied by the caller:
+#   knowhow_ingress_surface_item  - {key: surface name, value: local port}
+#   knowhow_ingress_https_port    - public tailnet HTTPS port for this mapping
+#   knowhow_ingress_mount_path    - path this surface is mounted at ("/" for
+#                                    a dedicated listener, a real path for
+#                                    the shared same-origin listener)
+#   knowhow_serve_web_current     - parsed `tailscale serve status --json`
+#                                    ".Web" section, set once by dogfood.yml
+#
+# Idempotency: compares the desired proxy target against whatever is
+# already configured for this HTTPS port + mount path in
+# `tailscale serve status --json`. The `when:` on the final task below is
+# what actually makes this an idempotency check rather than just an
+# accurate `changed_when` label — a rerun only *invokes* `tailscale serve`
+# for mappings that actually need to change (Phase 4's requirement — no
+# blind unconditional re-run).
+
+- name: "Determine currently-configured proxy for {{ knowhow_ingress_surface_item.key }}"
+  ansible.builtin.set_fact:
+    knowhow_ingress_desired_proxy: "http://127.0.0.1:{{ knowhow_ingress_surface_item.value }}"
+    knowhow_ingress_current_web_entries: >-
+      {{
+        knowhow_serve_web_current
+        | dict2items
+        | selectattr('key', 'match', '.*:' ~ (knowhow_ingress_https_port | string) ~ '$')
+        | map(attribute='value')
+        | list
+      }}
+
+- name: "Extract current proxy value for {{ knowhow_ingress_surface_item.key }}"
+  ansible.builtin.set_fact:
+    knowhow_ingress_current_proxy: >-
+      {{
+        knowhow_ingress_current_web_entries[0].Handlers[knowhow_ingress_mount_path].Proxy
+        if (knowhow_ingress_current_web_entries | length > 0
+            and knowhow_ingress_mount_path in (knowhow_ingress_current_web_entries[0].Handlers | default({})))
+        else ''
+      }}
+
+# `tailscale serve` CLI mount-point syntax has changed across releases —
+# confirm against `tailscale serve --help` on the target host before the
+# first real run. This uses the current (2026) documented form:
+#   tailscale serve --bg --https=<port> <mount-point> <target>
+- name: "Set tailscale serve mapping for {{ knowhow_ingress_surface_item.key }}"
+  ansible.builtin.command:
+    argv:
+      - tailscale
+      - serve
+      - --bg
+      - "--https={{ knowhow_ingress_https_port }}"
+      - "{{ knowhow_ingress_mount_path }}"
+      - "{{ knowhow_ingress_desired_proxy }}"
+  when: knowhow_ingress_current_proxy != knowhow_ingress_desired_proxy
+  changed_when: true

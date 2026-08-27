@@ -1,0 +1,39 @@
+@layer components {
+[data-ds="knowhow"] .ds-xp-bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-spacing-2xs);
+  width: 100%;
+  font-family: var(--ds-typography-families-body);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-xp-bar-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: var(--ds-typography-scale-xs-font-size);
+  line-height: var(--ds-typography-scale-xs-line-height);
+  color: var(--ds-color-semantic-muted);
+}
+
+[data-ds="knowhow"] .ds-xp-bar-track {
+  position: relative;
+  height: var(--ds-spacing-xs);
+  width: 100%;
+  border-radius: var(--ds-radius-full);
+  background: var(--ds-color-semantic-border);
+  overflow: hidden;
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-xp-bar-fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  height: 100%;
+  width: var(--ds-xp, 60%);
+  border-radius: var(--ds-radius-full);
+  background: var(--ds-color-semantic-primary);
+  color: inherit;
+}
+}

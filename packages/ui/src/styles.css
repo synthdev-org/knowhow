@@ -1,0 +1,17 @@
+/*
+ * Storybook-wide styles for @knowhow/ui.
+ *
+ * Order matters: Tailwind's base layer first, then the SynthesisUI token
+ * layer (which theme.css's @theme block reads from), then the Tailwind
+ * adapter itself. These import the *stable* re-export entrypoints under
+ * _synthesisui/ds/knowhow/ (not the versioned v3/ files directly) so a
+ * `synthesisui add knowhow` version bump doesn't require touching this file
+ * — see docs/synthesisui.md.
+ *
+ * Every story must be wrapped in an element carrying data-ds="knowhow"
+ * (and optionally data-scheme="light"/"dark") for any of this to apply —
+ * see .storybook/preview.tsx.
+ */
+@import "tailwindcss";
+@import "../../../_synthesisui/ds/knowhow/tokens.css";
+@import "../../../_synthesisui/ds/knowhow/theme.css";

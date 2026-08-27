@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>knowhow admin</title>
+    <!--
+      The "knowhow" DS ships token names for Space Grotesk/Inter/JetBrains
+      Mono, not the fonts themselves (_synthesisui/ds/knowhow/v3/GUIDE.md's
+      "Fonts" section) — without loading them, font-display/font-body/
+      font-mono fall back to a generic family. This is a plain Vite SPA
+      (no next/font), so this is the GUIDE's "Anywhere else" approach.
+    -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

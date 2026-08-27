@@ -1,0 +1,40 @@
+{
+  "description": "Trail of ancestors. Compose ds-breadcrumb with ds-breadcrumb-item (current=true for the leaf) and ds-breadcrumb-separator.",
+  "base": {
+    "display": "flex",
+    "alignItems": "center",
+    "gap": "{spacing.3xs}",
+    "fontSize": "{typography.scale.sm.fontSize}",
+    "lineHeight": "{typography.scale.sm.lineHeight}",
+    "color": "{color.semantic.muted}"
+  },
+  "variants": {},
+  "parts": {
+    "item": {
+      "base": {
+        "color": "{color.semantic.muted}",
+        "cursor": "pointer"
+      },
+      "variants": {
+        "current": {
+          "true": {
+            "color": "{color.semantic.foreground}"
+          }
+        }
+      },
+      "states": {
+        "hover": {
+          "color": "{color.semantic.foreground}"
+        }
+      }
+    },
+    "separator": {
+      "base": {
+        "color": "{color.semantic.faint}"
+      }
+    }
+  },
+  "preview": {
+    "kind": "text"
+  }
+}

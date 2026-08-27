@@ -1,0 +1,46 @@
+{
+  "description": "Inline message. Tone maps onto the system's own semantic accents.",
+  "base": {
+    "display": "flex",
+    "alignItems": "flex-start",
+    "gap": "{spacing.2xs}",
+    "padding": "{spacing.sm}",
+    "borderRadius": "{radius.md}",
+    "border": "1px solid {color.semantic.border}",
+    "backgroundColor": "{color.semantic.surface}"
+  },
+  "variants": {
+    "tone": {
+      "neutral": {
+        "color": "{color.semantic.foreground}"
+      },
+      "accent": {
+        "color": "{color.semantic.accent}",
+        "borderColor": "{color.semantic.accent}"
+      },
+      "primary": {
+        "color": "{color.semantic.primary}",
+        "borderColor": "{color.semantic.primary}"
+      },
+      "success": {
+        "color": "{color.semantic.success}",
+        "borderColor": "{color.semantic.success}"
+      },
+      "warning": {
+        "color": "{color.semantic.warning}",
+        "borderColor": "{color.semantic.warning}"
+      },
+      "danger": {
+        "color": "{color.semantic.danger}",
+        "borderColor": "{color.semantic.danger}"
+      },
+      "info": {
+        "color": "{color.semantic.info}",
+        "borderColor": "{color.semantic.info}"
+      }
+    }
+  },
+  "preview": {
+    "kind": "surface"
+  }
+}

@@ -1,0 +1,44 @@
+@layer components {
+[data-ds="knowhow"] .ds-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-spacing-3xs);
+  padding: var(--ds-spacing-3xs);
+  border-radius: var(--ds-radius-full);
+  background-color: var(--ds-color-semantic-overlay);
+  color: inherit;
+}
+
+[data-ds="knowhow"] .ds-tabs-trigger {
+  padding: var(--ds-spacing-3xs) var(--ds-spacing-sm);
+  border-radius: var(--ds-radius-full);
+  border: none;
+  background-color: transparent;
+  color: var(--ds-color-semantic-muted);
+  font-family: var(--ds-typography-families-body);
+  font-size: var(--ds-typography-scale-sm-font-size);
+  line-height: var(--ds-typography-scale-sm-line-height);
+  cursor: pointer;
+  transition: color var(--ds-motion-durations-fast) var(--ds-motion-easings-standard);
+}
+
+[data-ds="knowhow"] .ds-tabs-trigger[data-active="true"] {
+  background-color: var(--ds-color-semantic-surface);
+  color: var(--ds-color-semantic-foreground);
+}
+
+[data-ds="knowhow"] .ds-tabs-trigger:focus-visible {
+  outline: 2px solid var(--ds-color-semantic-primary);
+  outline-offset: 2px;
+}
+
+[data-ds="knowhow"] .ds-tabs-trigger[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+[data-ds="knowhow"] .ds-tabs-panel {
+  padding-top: var(--ds-spacing-md);
+  color: var(--ds-color-semantic-foreground);
+}
+}
