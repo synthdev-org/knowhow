@@ -1,0 +1,14 @@
+{
+  "packageManager": "pnpm",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "testRunner": "vitest",
+  "vitest": { "configFile": "vitest.mutation.config.ts" },
+  "mutate": ["packages/connectors/runtime/src/app/run-due-syncs.ts"],
+  "concurrency": 1,
+  "ignorePatterns": ["packages/tenancy/tenancy"],
+  "coverageAnalysis": "perTest",
+  "reporters": ["json", "clear-text"],
+  "jsonReporter": { "fileName": "reports/mutation/connectors-runtime-run-due-syncs-msi90/mutation.json" },
+  "tempDirName": ".stryker-tmp-connectors-runtime-run-due-syncs-msi90",
+  "thresholds": { "high": 90, "low": 60, "break": null }
+}

@@ -51,9 +51,13 @@ export type RunDueSyncsDeps = WholeSourceSweepDeps;
  *
  * A single container/source failing (e.g. a `ConnectorError` propagating
  * out of `SyncContainer`, or a tenant that became unusable between the
- * config load and this tick) is swallowed here and does not abort the rest
- * of the tick — "a failing container must never starve other containers or
- * tenants" (spec-connectors.md kernel responsibility #5).
+ * config load and this tick) does not abort the rest of the tick — "a
+ * failing container must never starve other containers or tenants"
+ * (spec-connectors.md kernel responsibility #5) — but is always logged
+ * (`console.error`) before being swallowed: architecture.md rule 12 requires
+ * cross-module port-call failures to be handled explicitly, and a silently
+ * eaten exception here means `connector_sync_state` stops advancing with no
+ * trace of why.
  */
 export class RunDueSyncs {
   private readonly syncContainer: SyncContainer;
@@ -114,8 +118,16 @@ export class RunDueSyncs {
         isFirstSync ? "full" : "incremental",
         { cadence: "fetch" },
       );
-    } catch {
-      // Isolation: one container's failure must not abort the tick.
+    } catch (error) {
+      // Isolation: one container's failure must not abort the tick — but it
+      // must be observable, or a persistently-failing container just stops
+      // advancing with no visible trace (see class doc above).
+      console.error("connectors/runtime: per-container fetch failed", {
+        tenantId: instance.tenantId,
+        connectorInstance: instance.connectorInstance,
+        containerKey: container.containerKey,
+        error,
+      });
     }
   }
 
@@ -155,8 +167,14 @@ export class RunDueSyncs {
         // comment). Avoids a second, fully redundant round of
         // listByInstance calls to Postgres on every sweep that fires.
         await runWholeSourceSweep(tenantId, source, this.deps, stateByRef);
-      } catch {
-        // Same isolation guarantee as the per-container loop above.
+      } catch (error) {
+        // Same isolation guarantee as the per-container loop above — and
+        // the same observability requirement.
+        console.error("connectors/runtime: whole-source sweep failed", {
+          tenantId,
+          source,
+          error,
+        });
       }
     }
   }

@@ -4,7 +4,8 @@
 // whole-source-sweep.test.ts's note on why FakeConnector alone can't
 // distinguish two containers both starting from `cursor: null`).
 
-import { describe, expect, it } from "vitest";
+import type { DocumentIngest } from "@knowhow/indexing";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ConnectorError } from "../domain/connector-error.js";
 import type { Connector, ConnectorDescriptor, FetchRequest, FetchResponse } from "../domain/spi.js";
@@ -795,5 +796,161 @@ describe("RunDueSyncs — per-source sweep cadence", () => {
 
     expect(documentIngest.listDocumentRefs).not.toHaveBeenCalled();
     expect(connector.calls).toEqual([]);
+  });
+});
+
+describe("RunDueSyncs — failure logging (architecture.md rule 12: cross-module port-call failures must be handled explicitly, not silently swallowed)", () => {
+  let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    consoleErrorSpy.mockRestore();
+  });
+
+  it("logs a due container's fetch failure — isolation must not mean invisibility", async () => {
+    const fetchError = new Error("boom — ARCH's connector is broken");
+    const connector = perContainerConnector({
+      ARCH: async () => {
+        throw fetchError;
+      },
+    });
+    const { store } = fakeSyncStateStore();
+
+    const runDueSyncs = new RunDueSyncs({
+      connectorRegistry: new Map([[SOURCE, connector]]),
+      syncStateStore: store,
+      documentIngest: fakeDocumentIngest(),
+      tenantResolver: fakeTenantResolver(),
+      instances: instancesWith([
+        { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
+      ]),
+      clock: fixedClock("2026-07-24T00:00:00.000Z"),
+      randomSource: fixedRandomSource(),
+    });
+
+    // Still resolves (isolation preserved) — but the failure is now logged.
+    await expect(runDueSyncs.execute()).resolves.toBeUndefined();
+
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "connectors/runtime: per-container fetch failed",
+      expect.objectContaining({
+        tenantId: TENANT_ID,
+        connectorInstance: CONNECTOR_INSTANCE,
+        containerKey: "ARCH",
+        error: fetchError,
+      }),
+    );
+  });
+
+  it("regression: a sync-state upsert failure on the page-success persist is logged, not silently lost — the cursor stays unadvanced and the container stays due next tick", async () => {
+    // Reproduces the production incident this fix was written for: a page
+    // delivers successfully, but persisting its cursor (SyncContainer's
+    // `syncStateStore.upsert` at the page-success step) throws. Before this
+    // fix, that thrown error propagated out of `SyncContainer.execute` and
+    // was caught by `runContainerFetchIfDue`'s bare `catch {}` with zero
+    // trace — `connector_sync_state` never advanced, the container looked
+    // permanently "due", and nothing in the logs said why. The fixture
+    // (`throwOnUpsertCall: 1`) is the same one already used to prove
+    // SyncContainer's own delivery-before-persist ordering in
+    // sync-container.test.ts's "delivers a page's events BEFORE persisting
+    // its cursor" test — this test proves the SAME failure is no longer
+    // invisible one layer up, at the scheduler.
+    const connector = perContainerConnector({
+      ARCH: async () => ({ events: [], cursor: "new-cursor", hasMore: false }),
+    });
+    // Seeded with a recent lastSweepAt so ONLY the fetch cadence is due this
+    // tick — isolates the scripted upsert failure to the ONE call under
+    // test (the fetch pass's page-success persist) instead of also letting
+    // an independently-due sweep pass make its own (unscripted, successful)
+    // upsert call and mask the assertion below.
+    const existingState = makeSyncState({
+      tenantId: TENANT_ID,
+      connectorInstance: CONNECTOR_INSTANCE,
+      containerKey: "ARCH",
+      cursor: "existing-cursor",
+      lastIncrementalAt: "2026-01-01T00:00:00.000Z", // stale -> fetch due
+      lastSweepAt: "2026-07-24T00:00:00.000Z", // recent -> sweep not due
+    });
+    const { store } = fakeSyncStateStore([existingState], { throwOnUpsertCall: 1 });
+
+    const runDueSyncs = new RunDueSyncs({
+      connectorRegistry: new Map([[SOURCE, connector]]),
+      syncStateStore: store,
+      documentIngest: fakeDocumentIngest(),
+      tenantResolver: fakeTenantResolver(),
+      instances: instancesWith([
+        { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
+      ]),
+      clock: fixedClock("2026-07-24T00:00:00.000Z"),
+      randomSource: fixedRandomSource(),
+    });
+
+    // Isolation is preserved — the tick still completes...
+    await expect(runDueSyncs.execute()).resolves.toBeUndefined();
+
+    // ...but the failure is now observable...
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "connectors/runtime: per-container fetch failed",
+      expect.objectContaining({
+        tenantId: TENANT_ID,
+        connectorInstance: CONNECTOR_INSTANCE,
+        containerKey: "ARCH",
+        error: expect.objectContaining({ message: expect.stringContaining("scripted upsert failure") }),
+      }),
+    );
+
+    // ...and, matching the real incident, the row never got updated: the
+    // pre-run cursor/lastIncrementalAt survive unchanged, so the container
+    // stays "due" and will be retried on the very next tick instead of
+    // being stuck forever with no way back in.
+    const state = await store.get(TENANT_ID, CONNECTOR_INSTANCE, "ARCH");
+    expect(state?.cursor).toBe("existing-cursor");
+    expect(state?.lastIncrementalAt).toBe("2026-01-01T00:00:00.000Z");
+  });
+
+  it("logs a whole-source sweep failure — isolation must not mean invisibility", async () => {
+    const connector = perContainerConnector({
+      ARCH: async () => ({ events: [], cursor: "c1", hasMore: false }),
+    });
+    const neverSwept = makeSyncState({
+      tenantId: TENANT_ID,
+      connectorInstance: CONNECTOR_INSTANCE,
+      containerKey: "ARCH",
+      cursor: "c1",
+      lastIncrementalAt: "2026-07-24T00:00:00.000Z", // fetch cadence not due
+      lastSweepAt: null, // sweep cadence due
+    });
+    const { store } = fakeSyncStateStore([neverSwept]);
+    const sweepError = new Error("boom — listDocumentRefs is down");
+    const documentIngest: DocumentIngest = {
+      indexDocument: vi.fn(),
+      deleteDocument: vi.fn(),
+      listDocumentRefs: vi.fn(async () => {
+        throw sweepError;
+      }),
+    } as unknown as DocumentIngest;
+
+    const runDueSyncs = new RunDueSyncs({
+      connectorRegistry: new Map([[SOURCE, connector]]),
+      syncStateStore: store,
+      documentIngest,
+      tenantResolver: fakeTenantResolver(),
+      instances: instancesWith([
+        // Huge sync interval -> only the sweep cadence is due this tick.
+        { containerKey: "ARCH", syncIntervalMs: 999_999_999_999, sweepIntervalMs: 3_600_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
+      ]),
+      clock: fixedClock("2026-07-24T00:00:00.000Z"),
+      randomSource: fixedRandomSource(),
+    });
+
+    await expect(runDueSyncs.execute()).resolves.toBeUndefined();
+
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "connectors/runtime: whole-source sweep failed",
+      expect.objectContaining({ tenantId: TENANT_ID, source: SOURCE, error: sweepError }),
+    );
   });
 });
