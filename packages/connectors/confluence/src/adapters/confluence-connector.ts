@@ -29,6 +29,10 @@ export interface ConfluenceInstanceConfig {
   readonly tenantId: string;
   readonly baseUrl: string;
   readonly apiToken: string;
+  /** Present for Atlassian Cloud instances — switches the API client to
+   *  Basic auth (email + token) instead of Bearer (see
+   *  ConfluenceApiClient's own doc comment). Absent for Data Center/Server. */
+  readonly email?: string;
   readonly containers: readonly ConfluenceContainerConfig[];
 }
 
@@ -77,7 +81,7 @@ export class ConfluenceConnector implements Connector {
     const index = new Map<string, ResolvedInstance>();
 
     for (const config of instances) {
-      const client = new ConfluenceApiClient(config.baseUrl, config.apiToken, fetchImpl);
+      const client = new ConfluenceApiClient(config.baseUrl, config.apiToken, fetchImpl, config.email);
       for (const container of config.containers) {
         const key = indexKey(config.tenantId, container.containerKey);
         const existing = index.get(key);

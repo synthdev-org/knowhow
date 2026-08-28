@@ -143,12 +143,15 @@ describe("ConfluenceConnector", () => {
     );
 
     // "Ignores the hi-water mark" means no `lastModified >=` filter clause —
-    // the harmless `order by lastModified asc` (kept for stable offset
-    // pagination across pages, per cursor.test.ts's "excludes trashed pages
-    // from a fetchAll" case) still legitimately contains the substring
-    // "lastModified" and must not be mistaken for the filter.
+    // the harmless `order by lastModified asc` still legitimately contains
+    // the substring "lastModified" and must not be mistaken for the filter.
+    // The CQL carries no `status` clause at all (cursor.ts's own doc comment
+    // — some real Confluence Cloud sites 400 on that field); "excluding
+    // trashed" below is `classifyResult`'s client-side job, proven by the
+    // scripted response including a trashed page (p3) that still doesn't
+    // surface in `response.events`.
     expect(calls[0].searchParams.get("cql")).not.toContain("lastModified >=");
-    expect(calls[0].searchParams.get("cql")).toContain('status = "current"');
+    expect(calls[0].searchParams.get("cql")).not.toContain("status");
     expect(response.events).toEqual([{ type: "upsert", document: expect.objectContaining({ sourceId: "1" }) }]);
   });
 

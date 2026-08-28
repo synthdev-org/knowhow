@@ -51,3 +51,4 @@ pnpm-debug.log*
 # committed; per-run logs already caught by *.log above, session-log.md is
 # not ignored (it's the persistent Coverage/Open-issues state).
 scripts/auto-testing/STOP
+cookies.txt

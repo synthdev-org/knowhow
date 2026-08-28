@@ -88,7 +88,7 @@ describe("ConfluenceApiClient#searchContent", () => {
       expect(headers.get("Accept")).toBe("application/json");
     });
 
-    it("sends the configured api token as a Bearer Authorization header", async () => {
+    it("sends the configured api token as a Bearer Authorization header when no email is configured", async () => {
       const { fetchImpl, calls } = capturingFetch(jsonResponse(EMPTY_PAGE));
       const client = new ConfluenceApiClient("https://acme.atlassian.net/wiki", "secret-token", fetchImpl);
 
@@ -96,6 +96,17 @@ describe("ConfluenceApiClient#searchContent", () => {
 
       const headers = new Headers(calls[0].init.headers);
       expect(headers.get("Authorization")).toBe("Bearer secret-token");
+    });
+
+    it("sends the configured email + api token as a Basic Authorization header when an email is configured (Atlassian Cloud)", async () => {
+      const { fetchImpl, calls } = capturingFetch(jsonResponse(EMPTY_PAGE));
+      const client = new ConfluenceApiClient("https://acme.atlassian.net/wiki", "secret-token", fetchImpl, "person@acme.com");
+
+      await client.searchContent("space = ARCH", 0, 25);
+
+      const headers = new Headers(calls[0].init.headers);
+      const expected = `Basic ${Buffer.from("person@acme.com:secret-token").toString("base64")}`;
+      expect(headers.get("Authorization")).toBe(expected);
     });
 
     it("issues a GET request", async () => {

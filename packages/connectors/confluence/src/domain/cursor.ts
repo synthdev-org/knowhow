@@ -121,13 +121,30 @@ function buildScopeClause(container: ConfluenceContainerConfig): string {
 /**
  * Builds the CQL query for one page fetch. `includeTrashed` is the
  * `fetchChanges` (delta, `true`) vs. `fetchAll` (full live enumeration,
- * `false`) switch — trashed pages are partial deletion signal
- * (spec-connectors.md "Deletion events: partial (trashed) -> sweep") and
- * must never appear in a full-enumeration live-set sweep.
+ * `false`) switch, used below to gate the hi-water-mark clause.
+ *
+ * Deliberately carries NO `status` clause. It used to (`status = "current"`
+ * / `status in ("current", "trashed")`), but at least one real Confluence
+ * Cloud site rejects `status` outright — `/rest/api/content/search` there
+ * 400s with `No field exists with the name: 'status'` regardless of space
+ * type (confirmed against both a regular `global` space and a
+ * `knowledge_base` space on the same site; this is a site/API-version
+ * difference, not a per-space one). Dropping the clause is safe rather than
+ * a functional regression: Confluence's own default (no `status` clause at
+ * all) already excludes trashed content — verified directly against the
+ * search API — matching the old explicit `status = "current"` behavior for
+ * a full/live enumeration for free. `classifyResult` (confluence-
+ * connector.ts) already does the status-aware current/trashed/other
+ * classification CLIENT-SIDE on whatever comes back, so it's unaffected —
+ * for an incremental fetch (`includeTrashed: true`) this only means a
+ * trashed page no longer surfaces inline as an immediate delete signal;
+ * the whole-source sweep (spec-connectors.md "Deletion events: partial
+ * (trashed) -> sweep") remains the backstop that already exists for exactly
+ * this "partial deletion signal" case, so eventual correctness is
+ * unaffected — only latency, and only for this signal.
  */
 export function buildCql(container: ConfluenceContainerConfig, cursor: ConfluenceCursor, includeTrashed: boolean): string {
-  const statusClause = includeTrashed ? 'status in ("current", "trashed")' : 'status = "current"';
-  const base = `${buildScopeClause(container)} and type = "page" and ${statusClause}`;
+  const base = `${buildScopeClause(container)} and type = "page"`;
   // A full enumeration (`includeTrashed === false`, i.e. `fetchAll`) must
   // enumerate the ENTIRE current live set regardless of any hi-water mark —
   // that's what makes it a valid backstop for the sweep-diff union

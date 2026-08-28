@@ -240,6 +240,11 @@ export interface ValidatedConfluenceInstance extends ValidatedInstanceDefaults {
   readonly tenantId: string;
   readonly baseUrl: string;
   readonly apiToken: string;
+  /** Optional — set for Atlassian Cloud instances to switch the connector
+   *  to Basic auth (see ConfluenceApiClient's doc comment); a Data
+   *  Center/Server instance omits it and keeps the existing Bearer PAT
+   *  behavior unchanged. */
+  readonly email?: string;
   readonly syncIntervalMs: number;
   readonly sweepIntervalMs: number;
   readonly backfillMaxPagesPerHour: number;
@@ -361,6 +366,7 @@ function parseConfluenceInstances(): ValidatedConfluenceInstance[] {
       ...instanceDefaults,
       baseUrl: requireString(auth.base_url, `${path}.auth.base_url`),
       apiToken: resolveAuthRef(auth.api_token_ref, `${path}.auth.api_token_ref`),
+      email: auth.email === undefined ? undefined : requireString(auth.email, `${path}.auth.email`),
       syncIntervalMs: parseDurationMs(defaults.sync_interval, `${path}.defaults.sync_interval`, DEFAULT_SYNC_INTERVAL_MS),
       sweepIntervalMs: parseDurationMs(defaults.sweep_interval, `${path}.defaults.sweep_interval`, DEFAULT_SWEEP_INTERVAL_MS),
       backfillMaxPagesPerHour: parseBackfillMaxPagesPerHour(defaults.backfill_max_pages_per_hour, `${path}.defaults.backfill_max_pages_per_hour`),
@@ -512,6 +518,7 @@ export function toConfluenceInstanceConfigs(instances: readonly ValidatedConflue
     tenantId: i.tenantId,
     baseUrl: i.baseUrl,
     apiToken: i.apiToken,
+    email: i.email,
     containers: i.containers.map((c) => ({ containerKey: c.containerKey, mode: c.mode, rootPageId: c.rootPageId })),
   }));
 }

@@ -77,21 +77,22 @@ describe("buildCql", () => {
   it("omits the lastModified clause on a from-scratch (since:null) query", () => {
     const cql = buildCql(spaceContainer("ARCH"), { since: null, start: 0 }, true);
 
-    expect(cql).toBe('space = "ARCH" and type = "page" and status in ("current", "trashed") order by lastModified asc');
+    expect(cql).toBe('space = "ARCH" and type = "page" order by lastModified asc');
   });
 
   it("adds a minute-truncated lastModified clause once a hi-water mark exists", () => {
     const cql = buildCql(spaceContainer("ARCH"), { since: "2026-06-01T10:15:30.000Z", start: 0 }, true);
 
-    expect(cql).toBe(
-      'space = "ARCH" and type = "page" and status in ("current", "trashed") and lastModified >= "2026-06-01 10:15" order by lastModified asc',
-    );
+    expect(cql).toBe('space = "ARCH" and type = "page" and lastModified >= "2026-06-01 10:15" order by lastModified asc');
   });
 
-  it("excludes trashed pages from a fetchAll (full live-set) query", () => {
-    const cql = buildCql(spaceContainer("ARCH"), { since: null, start: 0 }, false);
+  it("never includes a status clause — some Confluence Cloud sites 400 on it; classifyResult filters status client-side instead", () => {
+    const incremental = buildCql(spaceContainer("ARCH"), { since: null, start: 0 }, true);
+    const full = buildCql(spaceContainer("ARCH"), { since: null, start: 0 }, false);
 
-    expect(cql).toBe('space = "ARCH" and type = "page" and status = "current" order by lastModified asc');
+    expect(incremental).not.toContain("status");
+    expect(full).not.toContain("status");
+    expect(full).toBe('space = "ARCH" and type = "page" order by lastModified asc');
   });
 
   it("escapes a double quote in the container key (mode: 'space', regression)", () => {
@@ -104,15 +105,14 @@ describe("buildCql", () => {
     const cql = buildCql(pageSubtreeContainer("42", "100"), { since: "2026-06-01T10:15:30.000Z", start: 0 }, true);
 
     expect(cql).toBe(
-      '(ancestor = "100" or id = "100") and type = "page" and status in ("current", "trashed") ' +
-        'and lastModified >= "2026-06-01 10:15" order by lastModified asc',
+      '(ancestor = "100" or id = "100") and type = "page" and lastModified >= "2026-06-01 10:15" order by lastModified asc',
     );
   });
 
   it("builds an ancestor-plus-root query for a page_subtree container on a full (fetchAll) fetch, ignoring since", () => {
     const cql = buildCql(pageSubtreeContainer("42", "100"), { since: "2026-06-01T10:15:30.000Z", start: 0 }, false);
 
-    expect(cql).toBe('(ancestor = "100" or id = "100") and type = "page" and status = "current" order by lastModified asc');
+    expect(cql).toBe('(ancestor = "100" or id = "100") and type = "page" order by lastModified asc');
   });
 
   it("escapes a double quote in rootPageId, preventing it from breaking out of the CQL literal (injection regression)", () => {

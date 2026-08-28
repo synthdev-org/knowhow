@@ -18,6 +18,15 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    # Local-dev-only bind mount so the code/ connector can read real local
+    # git working trees for dogfooding (README.md "Dogfooding: indexing your
+    # own local projects"). Read-only, and deliberately outside this repo
+    # (~/knowhow-mirrors, sparse-checkout filtered mirrors, not the actual
+    # ~/projects/* working repos) so nothing here depends on a path only one
+    # developer's machine has. Not part of the ingress/production topology —
+    # dogfood/managed hosts never set this.
+    volumes:
+      - ${HOME}/knowhow-mirrors:/local-projects:ro
     # Every *_HTTP_PORT var below already exists in the environment: list.
     # Bound to loopback only — never 0.0.0.0 here. Public/tailnet reachability
     # is the Ansible `ingress` role's job (docs/plans/plan-setup-hosting.md
@@ -62,6 +71,10 @@ services:
       - INDEXING_CHUNK_SIZE_TOKENS
       - CONNECTORS_CONFLUENCE_ENABLED
       - CONNECTORS_CONFLUENCE_INSTANCES
+      # Referenced by CONNECTORS_CONFLUENCE_INSTANCES as "env:CONFLUENCE_API_TOKEN"
+      # (connectors.config.ts's resolveAuthRef — every credential is an
+      # env-var reference, never a literal in the JSON instance config).
+      - CONFLUENCE_API_TOKEN
       - CONNECTORS_SLACK_ENABLED
       - CONNECTORS_SLACK_INSTANCES
       - CONNECTORS_GITHUB_ENABLED

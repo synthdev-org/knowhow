@@ -32,6 +32,13 @@ export class ConfluenceApiClient {
     private readonly baseUrl: string,
     private readonly apiToken: string,
     private readonly fetchImpl: FetchImpl = fetch,
+    // Atlassian Cloud (`*.atlassian.net`) API tokens authenticate via HTTP
+    // Basic auth over the account email + token, never a bare Bearer token
+    // (that shape is Confluence Data Center/Server's PAT auth only) — a
+    // Cloud token sent as Bearer is rejected with a 403. `email` is the
+    // discriminator: present -> Basic (Cloud), absent -> Bearer (Data
+    // Center/Server), so existing Data Center configs are unaffected.
+    private readonly email?: string,
   ) {}
 
   /**
@@ -47,12 +54,15 @@ export class ConfluenceApiClient {
     url.searchParams.set("limit", String(limit));
     url.searchParams.set("expand", "body.storage,version,space");
 
+    const authorization =
+      this.email === undefined ? `Bearer ${this.apiToken}` : `Basic ${Buffer.from(`${this.email}:${this.apiToken}`).toString("base64")}`;
+
     let response: Response;
     try {
       response = await this.fetchImpl(url.toString(), {
         method: "GET",
         headers: {
-          Authorization: `Bearer ${this.apiToken}`,
+          Authorization: authorization,
           Accept: "application/json",
         },
       });

@@ -114,6 +114,17 @@ RUN pnpm install --prod
 FROM ${NODE_IMAGE} AS runtime
 ARG APP_NAME
 WORKDIR /app
+# connectors/code shells out to the real system `git` binary
+# (packages/connectors/code/src/adapters/git-cli.ts) — spec-connectors.md's
+# own "Open decisions" named this as the connector's chosen SDK approach.
+# Without it, every code/ container sync fails immediately with `spawn git
+# ENOENT`, classified `permanent` (packages/connectors/code/src/domain/
+# classify-error.ts) and quarantined on its very first attempt — silent
+# unless someone happens to check connector_sync_state, since
+# RunDueSyncs isolates and swallows per-container failures by design
+# (packages/connectors/runtime/src/app/run-due-syncs.ts). Installed before
+# switching to the unprivileged `node` user below.
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 COPY --from=build --chown=node:node /repo/apps/${APP_NAME}/dist/selected-runtime-root /app
 ENV NODE_ENV=production
 WORKDIR /app/apps/${APP_NAME}
