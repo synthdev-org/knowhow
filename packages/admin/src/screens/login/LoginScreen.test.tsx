@@ -93,6 +93,23 @@ describe("LoginScreen — email step", () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it("regression: a 404 from /login-method (SSO not configured — ACCOUNTS_SSO_ENABLED=false, so the route is never wired) reveals the password field instead of showing the route's raw {error:\"not_found\"} body as a login error", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }))
+      .mockResolvedValueOnce(jsonResponse(404, { error: "not_found" }));
+    const navigate = vi.fn();
+
+    render(<LoginScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+
+    await continueWithEmail("admin@example.com");
+
+    expect(await screen.findByLabelText("Password")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it("on {method:'sso', startUrl}, shows the 'Redirecting…' transient state (aria-live=polite) and navigates to startUrl, without ever revealing a password field", async () => {
     const fetchImpl = vi
       .fn()

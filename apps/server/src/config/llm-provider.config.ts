@@ -22,7 +22,7 @@
 
 import { parseOptionalPositiveInteger } from "./parse-number.js";
 
-export type LlmProviderSelector = "lm-studio" | "bedrock" | "vertex";
+export type LlmProviderSelector = "lm-studio" | "bedrock" | "vertex" | "feihoa";
 
 /** Claude Sonnet-class default (spec-indexing.md "Open decisions" — a
  * default, not a final pick; re-pinning to a newer Sonnet-class model is a
@@ -30,6 +30,20 @@ export type LlmProviderSelector = "lm-studio" | "bedrock" | "vertex";
  * change). Referenced from `packages/llm-provider/src/chat-model/bedrock.ts`'s
  * `BedrockConfig.modelId` doc comment. */
 const DEFAULT_BEDROCK_MODEL_ID = "anthropic.claude-3-5-sonnet-20241022-v2:0";
+
+// Feihoa (docs/plans/plan-feihoa-indexing-provider.md Phase 4; ADR 0008).
+// Unlike lmStudio's baseUrl/model (left unset here, defaulted at the
+// composition-root call site — see `selectRawChatModel`), feihoa's baseUrl
+// default is applied HERE, at load time, because `FEIHOA_BASE_URL` also
+// needs an `https://`-only validation against its *resolved* (post-default)
+// value (plan "Assumptions" — an operator-supplied outbound endpoint, not a
+// net-guards/-style SSRF concern). `FEIHOA_MODEL` gets the same load-time
+// default treatment for consistency with baseUrl. `maxQueueWaitMs`/
+// `requestTimeoutMs` stay unset-when-unset, matching lmStudio.timeoutMs's
+// convention exactly — `FeihoaChatModel` itself applies
+// `DEFAULT_FEIHOA_MAX_QUEUE_WAIT_MS`/`DEFAULT_FEIHOA_REQUEST_TIMEOUT_MS`.
+const DEFAULT_FEIHOA_BASE_URL = "https://api.feihoa.com/v1";
+const DEFAULT_FEIHOA_MODEL = "Qwen3.8-27B-Uncensored";
 
 export interface LlmProviderConfig {
   provider?: LlmProviderSelector;
@@ -52,9 +66,34 @@ export interface LlmProviderConfig {
     location?: string;
     modelId?: string;
   };
+  feihoa: {
+    /** `FEIHOA_API_KEY`. Never defaulted — `selectRawChatModel` fails loudly
+     * when unset, same discipline as bedrock/vertex's required fields. */
+    apiKey?: string;
+    /** `FEIHOA_BASE_URL` — defaulted to `DEFAULT_FEIHOA_BASE_URL` and
+     * validated `https://`-only AT LOAD TIME (see the module-level comment
+     * above for why this diverges from lmStudio's defer-to-call-site
+     * convention). */
+    baseUrl: string;
+    /** `FEIHOA_MODEL` — defaulted to `DEFAULT_FEIHOA_MODEL` at load time. */
+    model: string;
+    /** `FEIHOA_MAX_QUEUE_WAIT_MS` — see `FeihoaChatModel`'s own
+     * `DEFAULT_FEIHOA_MAX_QUEUE_WAIT_MS` for the applied fallback when
+     * unset. */
+    maxQueueWaitMs?: number;
+    /** `FEIHOA_REQUEST_TIMEOUT_MS` — see `FeihoaChatModel`'s own
+     * `DEFAULT_FEIHOA_REQUEST_TIMEOUT_MS` for the applied fallback when
+     * unset. */
+    requestTimeoutMs?: number;
+  };
 }
 
 export function loadLlmProviderConfig(): LlmProviderConfig {
+  const feihoaBaseUrl = process.env.FEIHOA_BASE_URL ?? DEFAULT_FEIHOA_BASE_URL;
+  if (!feihoaBaseUrl.startsWith("https://")) {
+    throw new Error(`FEIHOA_BASE_URL must start with "https://", got "${feihoaBaseUrl}"`);
+  }
+
   return {
     provider: process.env.LLM_PROVIDER as LlmProviderSelector | undefined,
     endpoint: process.env.LLM_PROVIDER_ENDPOINT,
@@ -71,6 +110,13 @@ export function loadLlmProviderConfig(): LlmProviderConfig {
       projectId: process.env.VERTEX_PROJECT_ID,
       location: process.env.VERTEX_LOCATION,
       modelId: process.env.VERTEX_MODEL_ID,
+    },
+    feihoa: {
+      apiKey: process.env.FEIHOA_API_KEY,
+      baseUrl: feihoaBaseUrl,
+      model: process.env.FEIHOA_MODEL ?? DEFAULT_FEIHOA_MODEL,
+      maxQueueWaitMs: parseOptionalPositiveInteger("FEIHOA_MAX_QUEUE_WAIT_MS", process.env.FEIHOA_MAX_QUEUE_WAIT_MS),
+      requestTimeoutMs: parseOptionalPositiveInteger("FEIHOA_REQUEST_TIMEOUT_MS", process.env.FEIHOA_REQUEST_TIMEOUT_MS),
     },
   };
 }

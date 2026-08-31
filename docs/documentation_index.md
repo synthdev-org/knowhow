@@ -7,7 +7,22 @@ optimistically.
 ## System overview
 
 knowhow is fully implemented — `apps/server` and every module under `packages/` are built,
-tested, and CI-gated. The most recent landing, 2026-08-18: **the `knowhow-axi` CLI**
+tested, and CI-gated. The most recent landing, 2026-08-31: **Feihoa as an indexing-scoped LLM
+provider** (`docs/adr/0008-indexing-scoped-llm-provider.md`, `docs/plans/plan-feihoa-indexing-
+provider.md`'s five phases — `llm-provider/` gains a new `FeihoaChatModel` `RawChatModel` adapter
+(idempotency-keyed retries, a queue-wait ceiling clamped against `Retry-After`, no response-body
+content in its error messages) alongside a widened `LlmProviderSelector`; `indexing/`'s three
+enrichment consumers — `DocumentIngestService`, `BuildRaptorTree`, `DetectCommunities` — are now
+wired at the composition root to a SECOND, indexing-scoped `LlmEnricher` instance, resolved via
+the new `INDEXING_LLM_PROVIDER` config (falling back to the general `LLM_PROVIDER`, unconditional
+construction, no identity-comparison short-circuit), while `search`/`wiki`/`reconciliation`'s
+`queryRewriter`/`answerSynthesizer`/`pageSynthesizer`/`conflictJudge` stay on the original shared
+instance — letting a self-hosted deployment route indexing's bulk, tenant-document-derived
+enrichment traffic to an unrestricted Feihoa model without touching end-user query/answer paths.
+Also fixed a pre-existing gap where `ingest-pipeline.ts`'s three enrichment-layer catch blocks
+silently swallowed errors — they now log structured failure fields before degrading, the same
+class of fix `RunDueSyncs` already got for its own per-container/sweep failures). Before it,
+2026-08-18: **the `knowhow-axi` CLI**
 (`spec-knowhow-axi.md`, `docs/plans/plan-deliver-axi-cli.md`'s five phases — a new, non-module
 client package, `packages/knowhow-axi/` (`docs/adr/0007`), that talks to an existing
 `mcp-server/` deployment over its MCP HTTP transport exactly like any other external MCP host,

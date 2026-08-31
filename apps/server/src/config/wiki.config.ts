@@ -15,12 +15,20 @@
 //
 // Synthesis model/prompt params are DELIBERATELY absent here: wiki/'s page
 // synthesis reuses the SAME `enrichment/` LlmEnricher instance (and hence the
-// SAME `LLM_PROVIDER`/`LLM_*` config) already wired for indexing/'s Enricher
-// and search/'s QueryRewriter arms — wiki/ has no `llm-provider/` edge of its
-// own (Key invariant: wiki/ never depends on llm-provider/ directly), so
-// there is no separate model/provider knob for this module to own (rule 13 —
-// a module's config lives under ITS OWN namespace; duplicating
-// `LLM_PROVIDER` here would violate that, not honor it).
+// SAME general `LLM_PROVIDER`/`LLM_*` config) already wired for search/'s
+// QueryRewriter/AnswerSynthesizer and reconciliation/'s ConflictJudge arms —
+// wiki/ has no `llm-provider/` edge of its own (Key invariant: wiki/ never
+// depends on llm-provider/ directly), so there is no separate model/provider
+// knob for THIS module to own (rule 13 — a module's config lives under ITS
+// OWN namespace; duplicating `LLM_PROVIDER` here would violate that, not
+// honor it). This invariant is specific to wiki/, not repo-wide: per
+// docs/adr/0008-indexing-scoped-llm-provider.md, indexing/ now has its own
+// independent `INDEXING_LLM_PROVIDER` selector (owned by its own
+// indexing.config.ts) and its own LlmEnricher instance, because its
+// scheduler-driven, degrade-on-failure enrichment calls can safely tolerate a
+// slower/queued provider in a way wiki's live, request-bound page synthesis
+// cannot. That divergence doesn't change wiki's own rule here — wiki still
+// has exactly one legitimate LLM config source, the general `LLM_PROVIDER`.
 //
 // The render-latency target (`WIKI_RENDER_P95_TARGET_MS`) is
 // INFORMATIONAL/CONFIG-ONLY this phase, per plan-phase-6.md's own risk note:

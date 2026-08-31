@@ -35,6 +35,7 @@ describe("loadIndexingConfig", () => {
         tenantIds: [],
       },
       recurringWindowsEnabled: true,
+      llmProvider: undefined,
     });
   });
 
@@ -220,6 +221,20 @@ describe("loadIndexingConfig", () => {
       vi.stubEnv("INDEXING_RECURRING_WINDOWS", "");
 
       expect(loadIndexingConfig().recurringWindowsEnabled).toBe(true);
+    });
+  });
+
+  // docs/plans/plan-feihoa-indexing-provider.md Phase 4; ADR 0008 — indexing's
+  // own, independent LLM_PROVIDER-shaped selector.
+  describe("llmProvider (INDEXING_LLM_PROVIDER)", () => {
+    it("is undefined when INDEXING_LLM_PROVIDER is unset", () => {
+      expect(loadIndexingConfig().llmProvider).toBeUndefined();
+    });
+
+    it("reads INDEXING_LLM_PROVIDER as a passthrough string", () => {
+      vi.stubEnv("INDEXING_LLM_PROVIDER", "feihoa");
+
+      expect(loadIndexingConfig().llmProvider).toBe("feihoa");
     });
   });
 });

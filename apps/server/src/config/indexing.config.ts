@@ -25,6 +25,17 @@
 import type { ChunkerConfigOverrides, ChunkerFormatConfig, DocumentFormat } from "@knowhow/indexing";
 
 import { enabledUnlessLiterallyFalse } from "./parse-boolean.js";
+// Type-only import of another composition-root config file's exported type
+// (docs/plans/plan-feihoa-indexing-provider.md Phase 4; ADR 0008) — a
+// deliberate, narrow, new pattern: both files live under
+// apps/server/src/config/ (composition-root wiring, outside any packages/*
+// module boundary), so this is NOT the credential/adapter commingling
+// architecture rule 13 prohibits (llm-provider.config.ts itself gains no
+// knowledge of "indexing" as a concept — see that file's own header
+// comment), and rule 14 ("no deep imports into a module's internals")
+// doesn't govern this either, since neither file is a packages/* module.
+// Only the TYPE crosses; no value/credential/adapter import.
+import type { LlmProviderSelector } from "./llm-provider.config.js";
 import { parseOptionalNumber } from "./parse-number.js";
 
 const ALL_DOCUMENT_FORMATS: DocumentFormat[] = ["markdown", "plaintext", "html", "code", "thread"];
@@ -117,6 +128,18 @@ export interface IndexingConfig {
    * hides in-season facts is mitigable in config, not only by
    * revert-and-redeploy. */
   readonly recurringWindowsEnabled: boolean;
+  /** INDEXING_LLM_PROVIDER (docs/plans/plan-feihoa-indexing-provider.md
+   * Phase 4; ADR 0008) — indexing's OWN, independent `LLM_PROVIDER`-shaped
+   * selector for its three `enrichment/` consumers (ingest, RAPTOR,
+   * community detection). Deliberately owned by `indexing/`'s own
+   * `INDEXING_*` namespace, not folded into `llm-provider.config.ts`'s
+   * `LlmProviderConfig` (architecture rule 13 — a module's config stays
+   * under its own namespace). `undefined` means "not set" — Phase 5's
+   * composition-root wiring resolves the effective provider as
+   * `indexingConfig.llmProvider ?? llmProviderConfig.provider ??
+   * "lm-studio"`, so no existing deployment's behavior changes until this is
+   * set explicitly. */
+  readonly llmProvider?: LlmProviderSelector;
 }
 
 const DEFAULT_RAPTOR_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours
@@ -184,6 +207,7 @@ export function loadIndexingConfig(): IndexingConfig {
       tenantIds: communityDetectionTenantIds,
     },
     recurringWindowsEnabled: enabledUnlessLiterallyFalse(process.env.INDEXING_RECURRING_WINDOWS),
+    llmProvider: process.env.INDEXING_LLM_PROVIDER as LlmProviderSelector | undefined,
   };
 }
 

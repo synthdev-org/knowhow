@@ -917,6 +917,18 @@ explicit operator-triggered command plus a passive `model`-mismatch scan).
 
 ## LLM provider abstraction
 
+**Amended (`docs/adr/0008-indexing-scoped-llm-provider.md`):** `feihoa`, a queued inference
+provider with no documented wait-time SLA, joins `lm-studio`/`bedrock`/`vertex` as a fourth
+`LLM_PROVIDER` value. Because Feihoa's queue delay is only tolerable for indexing's
+scheduler-driven, degrade-on-failure enrichment calls — not for search's/wiki's live,
+request-bound synthesis calls, which hold open an HTTP request with no upstream timeout —
+indexing now selects its provider independently via its own `INDEXING_LLM_PROVIDER` env var,
+owned by `indexing/`'s own config namespace (`apps/server/src/config/indexing.config.ts`) rather
+than by this section's `LlmProviderConfig`, defaulting to whatever `LLM_PROVIDER` resolves to
+when unset. search/, wiki/, and reconciliation/ are unaffected: they keep sharing the single
+`LLM_PROVIDER` selector and `LlmEnricher` instance this section otherwise describes. See ADR
+0008 for the full decision and its consequences.
+
 Layers 1, 2, 3, 4, and 5 (below) all call an LLM for generation, not for embedding. Which
 provider serves those calls **must differ by environment without any code change**:
 

@@ -20,7 +20,7 @@
 // `apps/server/src/__tests__/otel.test.ts` for module-scope side effects.
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { metrics, trace } from "@opentelemetry/api";
+import { metrics, trace, type Meter } from "@opentelemetry/api";
 // Real (unmocked) — the composition root's `RunDueSyncs`/`TriggerFullSync`
 // are spy-subclassed below via `@knowhow/connectors-runtime`'s own mock
 // (real behavior preserved, ctor args recorded), so this import resolves to
@@ -172,6 +172,11 @@ const loadLlmProviderConfigMock = vi.fn().mockReturnValue({
   lmStudio: { baseUrl: "http://fake-lm-studio:1234/v1", model: "fake-local-model" },
   bedrock: { region: undefined, modelId: "fake-bedrock-model" },
   vertex: { projectId: undefined, location: undefined, modelId: undefined },
+  // Kept in sync with the real LlmProviderConfig shape (feihoa is a
+  // required field, not optional) so a future test that flips to
+  // provider "feihoa" without overriding this default doesn't hit
+  // `config.feihoa.apiKey` on `undefined`.
+  feihoa: { apiKey: undefined, baseUrl: "https://api.feihoa.com/v1", model: "Qwen3.8-27B-Uncensored" },
 });
 vi.mock("../config/llm-provider.config.js", () => ({
   loadLlmProviderConfig: loadLlmProviderConfigMock,
@@ -981,6 +986,92 @@ describe("selectRawChatModel", () => {
     expect(result.provider).toBe("vertex");
     expect(result.host).toBe("us-central1");
     expect(result.model).toBe("gemini-x");
+  });
+
+  // docs/plans/plan-feihoa-indexing-provider.md Phase 4; ADR 0008.
+  it("throws the exact FEIHOA_API_KEY message when provider is feihoa and apiKey is unset", () => {
+    expect(() =>
+      mainModule.selectRawChatModel({
+        provider: "feihoa",
+        endpoint: undefined,
+        lmStudio: { baseUrl: undefined, model: undefined },
+        bedrock: { region: undefined, modelId: undefined },
+        vertex: { projectId: undefined, location: undefined, modelId: undefined },
+        feihoa: { apiKey: undefined, baseUrl: "https://api.feihoa.com/v1", model: "Qwen3.8-27B-Uncensored" },
+      } as never),
+    ).toThrow("FEIHOA_API_KEY is required when LLM_PROVIDER=feihoa");
+  });
+
+  it("selects FeihoaChatModel with the exact baseUrl/model when provider is feihoa and apiKey is set", () => {
+    const result = mainModule.selectRawChatModel({
+      provider: "feihoa",
+      endpoint: undefined,
+      lmStudio: { baseUrl: undefined, model: undefined },
+      bedrock: { region: undefined, modelId: undefined },
+      vertex: { projectId: undefined, location: undefined, modelId: undefined },
+      feihoa: {
+        apiKey: "feihoa-secret",
+        baseUrl: "https://custom.feihoa.example/v1",
+        model: "custom-feihoa-model",
+        maxQueueWaitMs: 60000,
+        requestTimeoutMs: 5000,
+      },
+    } as never);
+
+    expect(result.provider).toBe("feihoa");
+    expect(result.host).toBe("https://custom.feihoa.example/v1");
+    expect(result.model).toBe("custom-feihoa-model");
+  });
+
+  it("passes an optional meter through to FeihoaChatModel so its retry counter can be created, when one is supplied", () => {
+    const createCounter = vi.fn(() => ({ add: vi.fn() }));
+    const meter = { createCounter } as unknown as Meter;
+
+    mainModule.selectRawChatModel(
+      {
+        provider: "feihoa",
+        endpoint: undefined,
+        lmStudio: { baseUrl: undefined, model: undefined },
+        bedrock: { region: undefined, modelId: undefined },
+        vertex: { projectId: undefined, location: undefined, modelId: undefined },
+        feihoa: { apiKey: "feihoa-secret", baseUrl: "https://api.feihoa.com/v1", model: "Qwen3.8-27B-Uncensored" },
+      } as never,
+      meter,
+    );
+
+    expect(createCounter).toHaveBeenCalledWith(
+      "knowhow.llm_provider.feihoa.retry_total",
+      expect.objectContaining({ unit: "{retry}" }),
+    );
+  });
+
+  it("does not throw when meter is omitted for a feihoa provider (metrics are optional)", () => {
+    expect(() =>
+      mainModule.selectRawChatModel({
+        provider: "feihoa",
+        endpoint: undefined,
+        lmStudio: { baseUrl: undefined, model: undefined },
+        bedrock: { region: undefined, modelId: undefined },
+        vertex: { projectId: undefined, location: undefined, modelId: undefined },
+        feihoa: { apiKey: "feihoa-secret", baseUrl: "https://api.feihoa.com/v1", model: "Qwen3.8-27B-Uncensored" },
+      } as never),
+    ).not.toThrow();
+  });
+
+  it("works correctly when invoked with an overridden provider (Phase 5's indexing-scoped call shape), reading only config.feihoa.* regardless of config.provider's own value", () => {
+    // Simulates Phase 5's `selectRawChatModel({ ...llmProviderConfig, provider: indexingProvider })`
+    // call shape ahead of that phase landing — proves this branch never
+    // re-reads `config.provider` after the switch dispatched on it.
+    const result = mainModule.selectRawChatModel({
+      provider: "feihoa",
+      endpoint: undefined,
+      lmStudio: { baseUrl: undefined, model: undefined },
+      bedrock: { region: undefined, modelId: undefined },
+      vertex: { projectId: undefined, location: undefined, modelId: undefined },
+      feihoa: { apiKey: "feihoa-secret", baseUrl: "https://api.feihoa.com/v1", model: "Qwen3.8-27B-Uncensored" },
+    } as never);
+
+    expect(result.provider).toBe("feihoa");
   });
 });
 
@@ -2011,7 +2102,10 @@ describe("main", () => {
     expect(confluenceConnectorCtorMock).toHaveBeenCalledWith([]);
     expect(slackConnectorCtorMock).toHaveBeenCalledWith([]);
     expect(githubConnectorCtorMock).toHaveBeenCalledWith([]);
-    expect(codeConnectorCtorMock).toHaveBeenCalledWith([]);
+    // CodeConnector alone also takes an optional trailing `meter` (its own
+    // data-file-skipped counter) — the third arg here is the real
+    // `@opentelemetry/api` no-op Meter this test suite doesn't mock.
+    expect(codeConnectorCtorMock).toHaveBeenCalledWith([], undefined, expect.anything());
 
     expect(runDueSyncsCtorMock).toHaveBeenCalledTimes(1);
     const [runDueSyncsDeps] = runDueSyncsCtorMock.mock.calls[0] as [
@@ -2153,6 +2247,112 @@ describe("main", () => {
       executeSpy.mockRestore();
       deliverPushEventsExecuteSpy.mockRestore();
       deliverManifestReconciliationsExecuteSpy.mockRestore();
+    }
+  });
+
+  it("logs (rather than silently swallows) a connector POLL scheduler tick that rejects outside RunDueSyncs's own per-container/per-source isolation — e.g. a batched connector_sync_state read throwing before any per-container try/catch is even reached", async () => {
+    // Regression: main.ts's connector-scheduler IntervalScheduler used to be
+    // constructed WITHOUT an `onTickError` (unlike every other
+    // IntervalScheduler in this file — reconciliationScheduler,
+    // weeklyLicenseRefreshScheduler, the two drain-loop schedulers — all of
+    // which pass one). `IntervalScheduler.tick()`
+    // (adapters/scheduler/interval-scheduler.ts) only reports a rejected
+    // `runDueSyncs()` via `this.options.onTickError?.(error)` — with no
+    // callback wired, a rejection reaching the scheduler (anything NOT
+    // already caught inside RunDueSyncs's own per-container/per-source
+    // try/catch, e.g. a `syncStateStore.listByInstance` throwing before that
+    // loop even starts) vanished with zero trace, tick after tick, forever.
+    const rejection = new Error("boom — connector_sync_state read failed for this tick");
+    const runDueSyncsExecuteSpy = vi.spyOn(RunDueSyncs.prototype, "execute").mockRejectedValue(rejection);
+    const deliverPushEventsExecuteSpy = vi.spyOn(DeliverPushEvents.prototype, "execute").mockResolvedValue(undefined);
+    const deliverManifestReconciliationsExecuteSpy = vi.spyOn(DeliverManifestReconciliations.prototype, "execute").mockResolvedValue(undefined);
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    // Also asserts the schedulerTickFailures counter (added alongside the
+    // pre-existing console.error above). main.ts calls `metrics.getMeter`
+    // many times for many different modules' own counters/histograms during
+    // boot — this fake keys `.add` spies by counter NAME (not by meter
+    // instance) so this test observes only the one counter it cares about,
+    // regardless of what else main() wires up.
+    const counterAddsByName = new Map<string, ReturnType<typeof vi.fn>>();
+    const fakeMeter = {
+      createCounter: vi.fn((name: string) => {
+        const add = vi.fn();
+        counterAddsByName.set(name, add);
+        return { add };
+      }),
+      createHistogram: vi.fn(() => ({ record: vi.fn() })),
+    } as unknown as Meter;
+    const getMeterSpy = vi.spyOn(metrics, "getMeter").mockReturnValue(fakeMeter);
+    try {
+      loadConnectorsConfigMock.mockReturnValueOnce({
+        confluence: { enabled: false, instances: [] },
+        slack: { enabled: false, instances: [] },
+        github: { enabled: false, instances: [] },
+        code: {
+          enabled: true,
+          instances: [
+            {
+              connectorInstance: "code-1",
+              tenantId: "tenant-a",
+              trustTier: "verified",
+              sensitivity: "internal",
+              syncIntervalMs: 60_000,
+              sweepIntervalMs: 3_600_000,
+              backfillMaxPagesPerHour: 100,
+              containers: [],
+            },
+          ],
+        },
+        runtime: { schedulerTickIntervalMs: 45_000 },
+      });
+
+      await mainModule.main();
+
+      // Same behavior-based discrimination as the sibling test above (three
+      // schedulers share this interval): find the ONE whose `runDueSyncs`
+      // reaches `RunDueSyncs.execute`, by checking the spy's call count
+      // before/after invoking each candidate in turn (rejections are caught
+      // locally — this loop is purely identifying which scheduler is the
+      // poll one, not yet exercising `onTickError`).
+      const schedulerCallsAtThisInterval = intervalSchedulerCtorMock.mock.calls.filter(
+        (call) => (call[0] as { intervalMs: unknown }).intervalMs === 45_000,
+      );
+      expect(schedulerCallsAtThisInterval).toHaveLength(3);
+      let pollSchedulerOpts: { onTickError?: (error: unknown) => void; runDueSyncs: () => Promise<void> } | undefined;
+      for (const call of schedulerCallsAtThisInterval) {
+        const opts = call[0] as { onTickError?: (error: unknown) => void; runDueSyncs: () => Promise<void> };
+        const callsBefore = runDueSyncsExecuteSpy.mock.calls.length;
+        await opts.runDueSyncs().catch(() => {});
+        if (runDueSyncsExecuteSpy.mock.calls.length > callsBefore) {
+          pollSchedulerOpts = opts;
+        }
+      }
+      expect(pollSchedulerOpts?.onTickError).toBeInstanceOf(Function);
+
+      // The real IntervalScheduler.tick() catches the rejection and routes
+      // it to onTickError — exercise that exact contract, not just "a
+      // callback was passed somewhere".
+      const schedulerTickFailureCounterAdd = counterAddsByName.get(
+        "knowhow.connectors_runtime.scheduler_tick_failures_total",
+      );
+      expect(schedulerTickFailureCounterAdd).toBeDefined();
+      expect(schedulerTickFailureCounterAdd).not.toHaveBeenCalled();
+
+      pollSchedulerOpts?.onTickError?.(rejection);
+
+      expect(consoleErrorSpy).toHaveBeenCalledWith("connectors/runtime: scheduler tick failed", rejection);
+      // The scheduler tick's own failure counter — distinct from any
+      // per-container/per-source connector_sync_state signal
+      // (spec-connector-health.md) — so a dead scheduler is directly
+      // observable, not indistinguishable from "every source is failing".
+      expect(schedulerTickFailureCounterAdd).toHaveBeenCalledTimes(1);
+      expect(schedulerTickFailureCounterAdd).toHaveBeenCalledWith(1);
+    } finally {
+      runDueSyncsExecuteSpy.mockRestore();
+      deliverPushEventsExecuteSpy.mockRestore();
+      deliverManifestReconciliationsExecuteSpy.mockRestore();
+      consoleErrorSpy.mockRestore();
+      getMeterSpy.mockRestore();
     }
   });
 
@@ -2646,6 +2846,137 @@ describe("main", () => {
     // own label values are covered at the unit level in
     // packages/search/src/app/synthesize-answer.test.ts.
     expect(typeof synthesizeAnswerDeps.onOutcome).toBe("function");
+  });
+
+  // Regression-safety net ahead of docs/plans/plan-feihoa-indexing-provider.md
+  // Phase 5, which splits DocumentIngestService/BuildRaptorTree/
+  // DetectCommunities onto a SECOND `indexingEnricher` instance while
+  // queryRewriter/answerSynthesizer/pageSynthesizer/conflictJudge stay on the
+  // original shared one. Today, ALL SEVEN consumers share exactly one
+  // `LlmEnricher` instance, but no existing test asserted that as a single
+  // fact — coverage was two disjoint `.toBe()` pairs (BuildRaptorTree <->
+  // DocumentIngestService above; answerSynthesizer <-> pageSynthesizer in the
+  // wiki-Answer test above), with DetectCommunities/queryRewriter/
+  // conflictJudge never compared against anything. Split into two group
+  // invariants deliberately, not one "all seven identical" assertion: the
+  // first group (the eventual indexing-only consumers) and the second group
+  // (the eventual non-indexing consumers) are each expected to keep passing
+  // untouched after Phase 5 lands, since within-group sharing is preserved
+  // even though the two groups diverge onto separate `LlmEnricher` instances
+  // — exactly the invariant a partial/incomplete migration (e.g. only two of
+  // the three indexing consumers rewired) would violate.
+  it("shares one LlmEnricher instance across DocumentIngestService/BuildRaptorTree/DetectCommunities (today's baseline — expected to stay a group invariant after these three move to indexing's own instance)", async () => {
+    await mainModule.main();
+
+    const [documentIngestDeps] = documentIngestServiceCtorMock.mock.calls[0] as [{ enricher: unknown }];
+    const [buildRaptorTreeDeps] = buildRaptorTreeCtorMock.mock.calls[0] as [{ enricher: unknown }];
+    const [detectCommunitiesDeps] = detectCommunitiesCtorMock.mock.calls[0] as [{ enricher: unknown }];
+
+    expect(documentIngestDeps.enricher).toBeDefined();
+    expect(buildRaptorTreeDeps.enricher).toBe(documentIngestDeps.enricher);
+    expect(detectCommunitiesDeps.enricher).toBe(documentIngestDeps.enricher);
+  });
+
+  it("shares one LlmEnricher instance across queryRewriter/answerSynthesizer/pageSynthesizer/conflictJudge (must hold both before and after the indexing-only split)", async () => {
+    await mainModule.main();
+
+    const [mcpDeps] = createMcpServerMock.mock.calls[0] as [{ search: any }];
+    const queryRewriter = ((mcpDeps.search as { deps: Record<string, unknown> }).deps).queryRewriter;
+
+    const [wikiDeps] = createWikiServerMock.mock.calls[0] as [{ getPage: any; answer: any }];
+    const pageSynthesizer = (wikiDeps.getPage as { deps: Record<string, unknown> }).deps.pageSynthesizer;
+    const wikiAnswerDeps = (wikiDeps.answer as { deps: Record<string, unknown> }).deps;
+    const synthesizeAnswerDeps = (wikiAnswerDeps.answer as { deps: Record<string, unknown> }).deps;
+    const answerSynthesizer = synthesizeAnswerDeps.answerSynthesizer;
+
+    const [reconciliationSweepDeps] = reconciliationSweepCtorMock.mock.calls[0] as [{ conflictJudge: unknown }];
+
+    expect(queryRewriter).toBeDefined();
+    expect(pageSynthesizer).toBe(queryRewriter);
+    expect(answerSynthesizer).toBe(queryRewriter);
+    expect(reconciliationSweepDeps.conflictJudge).toBe(queryRewriter);
+  });
+
+  // docs/plans/plan-feihoa-indexing-provider.md Phase 5; ADR 0008 — the
+  // composition-root split itself. `INDEXING_LLM_PROVIDER` is unset here
+  // (loadIndexingConfigMock's default `llmProvider: undefined`), so the
+  // indexing-scoped trio falls back to the same `llmProviderConfig.provider`
+  // ("lm-studio") the general trio uses — but Phase 5's unconditional
+  // construction (no identity-comparison short-circuit, deliberately
+  // rejected as unnecessary complexity) still produces a SECOND, DISTINCT
+  // `LlmEnricher` instance for indexing's three consumers.
+  it("gives DocumentIngestService/BuildRaptorTree/DetectCommunities a DISTINCT LlmEnricher instance from queryRewriter/answerSynthesizer/pageSynthesizer/conflictJudge when INDEXING_LLM_PROVIDER is unset", async () => {
+    await mainModule.main();
+
+    const [documentIngestDeps] = documentIngestServiceCtorMock.mock.calls[0] as [{ enricher: unknown }];
+    const [buildRaptorTreeDeps] = buildRaptorTreeCtorMock.mock.calls[0] as [{ enricher: unknown }];
+    const [detectCommunitiesDeps] = detectCommunitiesCtorMock.mock.calls[0] as [{ enricher: unknown }];
+
+    const [mcpDeps] = createMcpServerMock.mock.calls[0] as [{ search: any }];
+    const queryRewriter = ((mcpDeps.search as { deps: Record<string, unknown> }).deps).queryRewriter;
+
+    expect(documentIngestDeps.enricher).toBeDefined();
+    expect(queryRewriter).toBeDefined();
+    expect(documentIngestDeps.enricher).not.toBe(queryRewriter);
+    expect(buildRaptorTreeDeps.enricher).not.toBe(queryRewriter);
+    expect(detectCommunitiesDeps.enricher).not.toBe(queryRewriter);
+  });
+
+  // Same split, but with `INDEXING_LLM_PROVIDER=feihoa` while the general
+  // `LLM_PROVIDER` stays `lm-studio` — proves the two trios don't just land
+  // on distinct `LlmEnricher` instances, they route through genuinely
+  // different `RawChatModel` providers, per ADR 0008's whole point. A fake
+  // `FEIHOA_API_KEY` is supplied in the mocked config (not real env) so
+  // `selectRawChatModel`'s fail-fast check for a missing key never fires.
+  it("routes indexing's enricher through feihoa's RawChatModel while the general enricher stays on lm-studio, when INDEXING_LLM_PROVIDER=feihoa and LLM_PROVIDER=lm-studio", async () => {
+    loadLlmProviderConfigMock.mockReturnValueOnce({
+      provider: "lm-studio",
+      endpoint: undefined,
+      lmStudio: { baseUrl: "http://fake-lm-studio:1234/v1", model: "fake-local-model" },
+      bedrock: { region: undefined, modelId: "fake-bedrock-model" },
+      vertex: { projectId: undefined, location: undefined, modelId: undefined },
+      feihoa: {
+        apiKey: "fake-feihoa-api-key",
+        baseUrl: "https://fake-feihoa.example/v1",
+        model: "fake-feihoa-model",
+        maxQueueWaitMs: undefined,
+        requestTimeoutMs: undefined,
+      },
+    });
+    loadIndexingConfigMock.mockReturnValueOnce({
+      chunkSizeTokens: undefined,
+      chunker: { targetTokens: undefined, prefixReserveTokens: undefined, overlapTokens: undefined },
+      tokenizerModel: undefined,
+      raptor: { enabled: false, intervalMs: 1000, tenantIds: [] },
+      communityDetection: { enabled: false, intervalMs: 1000, tenantIds: [] },
+      llmProvider: "feihoa",
+    });
+
+    await mainModule.main();
+
+    const [documentIngestDeps] = documentIngestServiceCtorMock.mock.calls[0] as [{ enricher: unknown }];
+    const [buildRaptorTreeDeps] = buildRaptorTreeCtorMock.mock.calls[0] as [{ enricher: unknown }];
+    const [detectCommunitiesDeps] = detectCommunitiesCtorMock.mock.calls[0] as [{ enricher: unknown }];
+
+    const [mcpDeps] = createMcpServerMock.mock.calls[0] as [{ search: any }];
+    const queryRewriter = ((mcpDeps.search as { deps: Record<string, unknown> }).deps).queryRewriter;
+
+    // The instance-split still holds under feihoa, and indexing's three
+    // consumers still share exactly one instance among themselves.
+    expect(documentIngestDeps.enricher).not.toBe(queryRewriter);
+    expect(buildRaptorTreeDeps.enricher).toBe(documentIngestDeps.enricher);
+    expect(detectCommunitiesDeps.enricher).toBe(documentIngestDeps.enricher);
+
+    // `LlmEnricher`'s private `chatModel` field and `InstrumentedChatModel`'s
+    // public `provider` field are both plain instance properties at runtime
+    // (TS `private`/`readonly` erase at compile time) — same bracket-notation
+    // access to a "private" field this suite already uses elsewhere (e.g.
+    // `deps.search`/`deps.getRef` above) to inspect DI wiring without a
+    // dedicated accessor.
+    const indexingChatModel = (documentIngestDeps.enricher as { chatModel: { provider: string } }).chatModel;
+    const generalChatModel = (queryRewriter as { chatModel: { provider: string } }).chatModel;
+    expect(indexingChatModel.provider).toBe("feihoa");
+    expect(generalChatModel.provider).toBe("lm-studio");
   });
 });
 

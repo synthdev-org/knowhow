@@ -4,6 +4,8 @@
 // mapping/normalization; the runtime never imports this class directly
 // (the composition root's one registration line injects it into the
 // runtime's registry, keyed by source name — architecture rule 3/5).
+import type { Counter, Meter } from "@opentelemetry/api";
+
 import {
   ConnectorError,
   type Connector,
@@ -14,6 +16,7 @@ import {
 } from "@knowhow/connectors-runtime";
 
 import { decodeCursor, encodeCursor, type CodeCursor } from "../domain/cursor.js";
+import { dataFileSkipReason } from "../domain/data-file-filter.js";
 import { mapCodeFileToSourceDocument } from "../domain/map-file.js";
 import type { DiffEntry } from "../domain/parse-git-output.js";
 import { GitCli, type GitExec } from "./git-cli.js";
@@ -84,8 +87,17 @@ export class CodeConnector implements Connector {
 
   private readonly byTenantAndContainer: ReadonlyMap<string, ResolvedContainer>;
   private readonly git: GitCli;
+  // Optional — created once, in the constructor, only when `meter` is
+  // supplied. `undefined` in every unit test that doesn't pass one, so the
+  // `.add()` call below is always guarded with `?.`.
+  private readonly skippedDataFiles: Counter | undefined;
 
-  constructor(instances: readonly CodeInstanceConfig[], gitExec?: GitExec) {
+  constructor(instances: readonly CodeInstanceConfig[], gitExec?: GitExec, meter?: Meter) {
+    this.skippedDataFiles = meter?.createCounter("knowhow.connectors_code.data_file_skipped_total", {
+      description: "Files excluded from indexing by the data-file size/lockfile filter.",
+      unit: "{file}",
+    });
+
     const index = new Map<string, ResolvedContainer>();
 
     for (const instanceConfig of instances) {
@@ -144,6 +156,40 @@ export class CodeConnector implements Connector {
         this.git.readFile(repoPath, targetSha, item.path),
         this.git.lastAuthorDate(repoPath, targetSha, item.path),
       ]);
+      // Low-value structured-data files (README.md "Known gap") — a size
+      // cap on a curated set of "data" extensions, plus an always-excluded
+      // lockfile list (data-file-filter.ts). Consumes this plan slot (the
+      // page/cursor math is unaffected) but emits no upsert.
+      const contentByteLength = Buffer.byteLength(content, "utf8");
+      const skipReason = dataFileSkipReason(item.path, contentByteLength);
+      if (skipReason !== null) {
+        // This is a brand-new heuristic (data-file-filter.ts) with a
+        // documented judgment-call size cap — the aggregate counter lets an
+        // operator notice a skip-rate spike (e.g. a mistuned extension list,
+        // or a growing reference file quietly crossing the cap) without
+        // correlating per-sync log lines by hand.
+        this.skippedDataFiles?.add(1, { reason: skipReason });
+        console.log("connectors/code: skipping data file", {
+          repo,
+          branch,
+          path: item.path,
+          bytes: contentByteLength,
+          reason: skipReason,
+        });
+        // A brand-new file (status "A", including every entry from a full
+        // fetchAll enumeration — buildPlan synthesizes "A" for all of them)
+        // was never indexed, so skipping it emits nothing further. A
+        // MODIFIED file (status "M") may have been indexed under an
+        // earlier, under-cap version — emit a delete so a file that grows
+        // past the cap (or gets renamed to an always-excluded lockfile
+        // basename) doesn't leave a stale, now-excluded document orphaned
+        // in the index forever. Idempotent/safe when nothing was actually
+        // indexed for this path yet.
+        if (item.status === "M") {
+          events.push({ type: "delete", sourceId: `${repo}:${branch}:${item.path}` });
+        }
+        continue;
+      }
       events.push({
         type: "upsert",
         document: mapCodeFileToSourceDocument({ repo, branch, path: item.path, content, assertedAt }),

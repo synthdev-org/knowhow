@@ -1,10 +1,19 @@
-import { describe, expect, it } from "vitest";
+import type { Meter } from "@opentelemetry/api";
+import { describe, expect, it, vi } from "vitest";
 
 import type { SyncEvent } from "@knowhow/connectors-runtime";
 
 import { decodeCursor, encodeCursor } from "../domain/cursor.js";
+import { MAX_DATA_FILE_SIZE_BYTES } from "../domain/data-file-filter.js";
 import { CodeConnector, type CodeInstanceConfig } from "./code-connector.js";
 import { scriptedGitExec } from "./code-test-support.js";
+
+function fakeMeter() {
+  const adds: Array<[number, Record<string, unknown> | undefined]> = [];
+  const counter = { add: vi.fn((value: number, attributes?: Record<string, unknown>) => adds.push([value, attributes])) };
+  const meter = { createCounter: vi.fn(() => counter) } as unknown as Meter;
+  return { meter, adds };
+}
 
 const INSTANCE: CodeInstanceConfig = {
   connectorInstance: "acme-code",
@@ -60,6 +69,142 @@ describe("CodeConnector", () => {
       },
     ]);
     expect(decodeCursor(response.cursor)).toEqual({ sinceSha: "shaHEAD", targetSha: null, offset: 0 });
+  });
+
+  it("regression: an oversized data file (README.md 'Known gap' — no include/exclude knob) is silently excluded from events but still consumes its plan slot for pagination", async () => {
+    const oversizedCsv = "x".repeat(MAX_DATA_FILE_SIZE_BYTES + 1);
+    const connector = new CodeConnector(
+      [INSTANCE],
+      scriptedGitExec({
+        "rev-parse --verify main": "shaHEAD\n",
+        "ls-tree -r shaHEAD": "100644 blob aaa\tit-tests-by-duration.csv\n100644 blob bbb\tsrc/index.ts\n",
+        "show shaHEAD:it-tests-by-duration.csv": oversizedCsv,
+        "log -1 --format=%aI shaHEAD -- it-tests-by-duration.csv": "2026-06-01T10:00:00.000Z\n",
+        "show shaHEAD:src/index.ts": "export const x = 1;\n",
+        "log -1 --format=%aI shaHEAD -- src/index.ts": "2026-06-01T11:00:00.000Z\n",
+      }),
+    );
+
+    const response = await connector.fetchAll(request({ limit: 1 }));
+
+    // The oversized CSV (sorted first: "it-tests..." < "src/index.ts") never
+    // becomes an event, but it's still item 0 of the plan — pagination must
+    // reflect that (hasMore stays true, the next cursor's offset advances
+    // past it) rather than treating a skip as "this page had fewer items
+    // than requested."
+    expect(response.events).toEqual([]);
+    expect(response.hasMore).toBe(true);
+    expect(decodeCursor(response.cursor)).toEqual({ sinceSha: null, targetSha: "shaHEAD", offset: 1 });
+  });
+
+  it("increments the data-file-skipped counter with reason 'size_cap' for an oversized data file", async () => {
+    const oversizedCsv = "x".repeat(MAX_DATA_FILE_SIZE_BYTES + 1);
+    const { meter, adds } = fakeMeter();
+    const connector = new CodeConnector(
+      [INSTANCE],
+      scriptedGitExec({
+        "rev-parse --verify main": "shaHEAD\n",
+        "ls-tree -r shaHEAD": "100644 blob aaa\tit-tests-by-duration.csv\n",
+        "show shaHEAD:it-tests-by-duration.csv": oversizedCsv,
+        "log -1 --format=%aI shaHEAD -- it-tests-by-duration.csv": "2026-06-01T10:00:00.000Z\n",
+      }),
+      meter,
+    );
+
+    await connector.fetchAll(request());
+
+    expect(adds).toEqual([[1, { reason: "size_cap" }]]);
+  });
+
+  it("increments the data-file-skipped counter with reason 'lockfile' for an always-excluded basename", async () => {
+    const { meter, adds } = fakeMeter();
+    const connector = new CodeConnector(
+      [INSTANCE],
+      scriptedGitExec({
+        "rev-parse --verify main": "shaHEAD\n",
+        "ls-tree -r shaHEAD": "100644 blob aaa\tpackage-lock.json\n",
+        "show shaHEAD:package-lock.json": "{}",
+        "log -1 --format=%aI shaHEAD -- package-lock.json": "2026-06-01T10:00:00.000Z\n",
+      }),
+      meter,
+    );
+
+    await connector.fetchAll(request());
+
+    expect(adds).toEqual([[1, { reason: "lockfile" }]]);
+  });
+
+  it("never increments the data-file-skipped counter for a file that is indexed", async () => {
+    const { meter, adds } = fakeMeter();
+    const connector = new CodeConnector(
+      [INSTANCE],
+      scriptedGitExec({
+        "rev-parse --verify main": "shaHEAD\n",
+        "ls-tree -r shaHEAD": "100644 blob bbb\tsrc/index.ts\n",
+        "show shaHEAD:src/index.ts": "export const x = 1;\n",
+        "log -1 --format=%aI shaHEAD -- src/index.ts": "2026-06-01T11:00:00.000Z\n",
+      }),
+      meter,
+    );
+
+    await connector.fetchAll(request());
+
+    expect(adds).toEqual([]);
+  });
+
+  it("works without a meter (metrics are optional, never required for correctness)", async () => {
+    const oversizedCsv = "x".repeat(MAX_DATA_FILE_SIZE_BYTES + 1);
+    const connector = new CodeConnector(
+      [INSTANCE],
+      scriptedGitExec({
+        "rev-parse --verify main": "shaHEAD\n",
+        "ls-tree -r shaHEAD": "100644 blob aaa\tit-tests-by-duration.csv\n",
+        "show shaHEAD:it-tests-by-duration.csv": oversizedCsv,
+        "log -1 --format=%aI shaHEAD -- it-tests-by-duration.csv": "2026-06-01T10:00:00.000Z\n",
+      }),
+    );
+
+    await expect(connector.fetchAll(request())).resolves.toEqual(
+      expect.objectContaining({ events: [] }),
+    );
+  });
+
+  it("regression: a tracked (status M) data file that grows past the size cap emits a delete instead of silently leaving a stale indexed version orphaned", async () => {
+    const oversizedCsv = "x".repeat(MAX_DATA_FILE_SIZE_BYTES + 1);
+    const connector = new CodeConnector(
+      [INSTANCE],
+      scriptedGitExec({
+        "rev-parse --verify main": "shaNew\n",
+        "diff --no-renames --name-status shaOld shaNew": "M\tdata.csv\n",
+        "show shaNew:data.csv": oversizedCsv,
+        "log -1 --format=%aI shaNew -- data.csv": "2026-06-02T09:00:00.000Z\n",
+      }),
+    );
+
+    const response = await connector.fetchChanges(
+      request({ cursor: encodeCursor({ sinceSha: "shaOld", targetSha: null, offset: 0 }) }),
+    );
+
+    expect(response.events).toEqual([{ type: "delete", sourceId: "backend:main:data.csv" }]);
+  });
+
+  it("regression: a brand-new (status A) oversized data file emits neither an upsert nor a delete — it was never indexed", async () => {
+    const oversizedCsv = "x".repeat(MAX_DATA_FILE_SIZE_BYTES + 1);
+    const connector = new CodeConnector(
+      [INSTANCE],
+      scriptedGitExec({
+        "rev-parse --verify main": "shaNew\n",
+        "diff --no-renames --name-status shaOld shaNew": "A\tdata.csv\n",
+        "show shaNew:data.csv": oversizedCsv,
+        "log -1 --format=%aI shaNew -- data.csv": "2026-06-02T09:00:00.000Z\n",
+      }),
+    );
+
+    const response = await connector.fetchChanges(
+      request({ cursor: encodeCursor({ sinceSha: "shaOld", targetSha: null, offset: 0 }) }),
+    );
+
+    expect(response.events).toEqual([]);
   });
 
   it("fetchChanges maps a diff's A/M lines to upserts and D lines to delete events", async () => {

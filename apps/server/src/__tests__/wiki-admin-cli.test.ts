@@ -17,7 +17,8 @@ import {
   type StructureObservationRecord,
 } from "@knowhow/wiki";
 
-import { runWikiAdminCli, type WikiAdminCliDeps } from "../tooling/wiki-admin-cli.js";
+import { runWikiAdminCli, selectRawChatModelForCli, type WikiAdminCliDeps } from "../tooling/wiki-admin-cli.js";
+import type { LlmProviderConfig } from "../config/llm-provider.config.js";
 
 function proposal(overrides: Partial<StructureChangeProposalRecord> = {}): StructureChangeProposalRecord {
   return {
@@ -331,5 +332,113 @@ describe("runWikiAdminCli", () => {
       expect(await runWikiAdminCli(["observe", "t-1", "rerun-1"], deps)).toBe(0);
       expect(await runWikiAdminCli(["reconcile", "t-1"], deps)).toBe(0);
     });
+  });
+});
+
+// Regression-safety net ahead of docs/plans/plan-feihoa-indexing-provider.md
+// Phase 4, which adds a `case "feihoa":` branch here and states that
+// skipping this file would leave it "silently wrong instead of failing
+// loudly" once LLM_PROVIDER's type widens. Before that lands, this file's
+// existing bedrock/vertex/lm-studio branches had ZERO test coverage — mirrors
+// apps/server/src/__tests__/main.test.ts's own `selectRawChatModel` suite so
+// a regression to any of the three existing branches is caught the same way
+// there, using this file's own CLI-specific defaults/fallback (documented in
+// `DEFAULT_BEDROCK_MODEL_ID_FOR_CLI`/`DEFAULT_LM_STUDIO_*_FOR_CLI`).
+function llmProviderConfig(overrides: Partial<LlmProviderConfig> = {}): LlmProviderConfig {
+  return {
+    provider: undefined,
+    endpoint: undefined,
+    lmStudio: { baseUrl: undefined, model: undefined },
+    bedrock: { region: undefined, modelId: undefined },
+    vertex: { projectId: undefined, location: undefined, modelId: undefined },
+    feihoa: { apiKey: undefined, baseUrl: "https://api.feihoa.com/v1", model: "Qwen3.8-27B-Uncensored" },
+    ...overrides,
+  };
+}
+
+describe("selectRawChatModelForCli", () => {
+  it("selects LmStudioChatModel with the CLI's own pinned defaults when provider is undefined", () => {
+    const result = selectRawChatModelForCli(llmProviderConfig());
+
+    expect(result.provider).toBe("lm-studio");
+    expect(result.host).toBe("http://localhost:1234/v1");
+    expect(result.model).toBe("local-model");
+  });
+
+  it("uses config.lmStudio.baseUrl/model verbatim when both are set, instead of the CLI's built-in defaults", () => {
+    const result = selectRawChatModelForCli(
+      llmProviderConfig({ provider: "lm-studio", lmStudio: { baseUrl: "http://custom-host:9999/v1", model: "custom-model-id" } }),
+    );
+
+    expect(result.host).toBe("http://custom-host:9999/v1");
+    expect(result.model).toBe("custom-model-id");
+  });
+
+  it("falls back to the lm-studio branch for an unrecognized provider string", () => {
+    const result = selectRawChatModelForCli(llmProviderConfig({ provider: "totally-bogus-provider" as never }));
+
+    expect(result.provider).toBe("lm-studio");
+  });
+
+  it("throws the exact BEDROCK_REGION message when provider is bedrock and region is unset", () => {
+    expect(() =>
+      selectRawChatModelForCli(llmProviderConfig({ provider: "bedrock", bedrock: { region: undefined, modelId: "claude-model" } })),
+    ).toThrow("BEDROCK_REGION is required when LLM_PROVIDER=bedrock");
+  });
+
+  it("selects BedrockChatModel with the exact region when provider is bedrock and region is set, defaulting modelId to the CLI's own constant when unset", () => {
+    const result = selectRawChatModelForCli(llmProviderConfig({ provider: "bedrock", bedrock: { region: "us-east-1", modelId: undefined } }));
+
+    expect(result.provider).toBe("bedrock");
+    expect(result.host).toBe("us-east-1");
+    expect(result.model).toBe("anthropic.claude-3-5-sonnet-20241022-v2:0");
+  });
+
+  it("throws the exact VERTEX_* message when provider is vertex and any of projectId/location/modelId is unset", () => {
+    expect(() =>
+      selectRawChatModelForCli(
+        llmProviderConfig({ provider: "vertex", vertex: { projectId: undefined, location: "us-central1", modelId: "gemini-x" } }),
+      ),
+    ).toThrow("VERTEX_PROJECT_ID, VERTEX_LOCATION, and VERTEX_MODEL_ID are all required when LLM_PROVIDER=vertex");
+  });
+
+  it("selects VertexChatModel with the exact projectId/location/modelId when all three are set", () => {
+    const result = selectRawChatModelForCli(
+      llmProviderConfig({ provider: "vertex", vertex: { projectId: "my-project", location: "us-central1", modelId: "gemini-x" } }),
+    );
+
+    expect(result.provider).toBe("vertex");
+    expect(result.host).toBe("us-central1");
+    expect(result.model).toBe("gemini-x");
+  });
+
+  // docs/plans/plan-feihoa-indexing-provider.md Phase 4; ADR 0008 — asserts
+  // this CLI's own selectRawChatModelForCli handles "feihoa" identically to
+  // main.ts's selectRawChatModel, not silently falling through to the
+  // "lm-studio" default branch now that "feihoa" is a valid LlmProviderSelector
+  // value.
+  it("throws the exact FEIHOA_API_KEY message when provider is feihoa and apiKey is unset", () => {
+    expect(() =>
+      selectRawChatModelForCli(llmProviderConfig({ provider: "feihoa" as never, feihoa: { apiKey: undefined, baseUrl: "https://api.feihoa.com/v1", model: "Qwen3.8-27B-Uncensored" } })),
+    ).toThrow("FEIHOA_API_KEY is required when LLM_PROVIDER=feihoa");
+  });
+
+  it("selects FeihoaChatModel with the exact baseUrl/model when provider is feihoa and apiKey is set, not silently falling through to lm-studio", () => {
+    const result = selectRawChatModelForCli(
+      llmProviderConfig({
+        provider: "feihoa" as never,
+        feihoa: {
+          apiKey: "feihoa-secret",
+          baseUrl: "https://custom.feihoa.example/v1",
+          model: "custom-feihoa-model",
+          maxQueueWaitMs: 60000,
+          requestTimeoutMs: 5000,
+        },
+      }),
+    );
+
+    expect(result.provider).toBe("feihoa");
+    expect(result.host).toBe("https://custom.feihoa.example/v1");
+    expect(result.model).toBe("custom-feihoa-model");
   });
 });

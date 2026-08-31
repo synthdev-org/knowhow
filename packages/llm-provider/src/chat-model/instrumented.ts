@@ -50,6 +50,18 @@ export interface InstrumentedChatModelOptions {
    * produce valid JSON.
    */
   maxJsonRetries?: number;
+
+  /**
+   * Distinguishes which composition-root call site constructed this
+   * instance (e.g. `"general"` vs `"indexing"`, ADR 0008) when more than one
+   * `InstrumentedChatModel` is wired up side by side. Attached as
+   * `knowhow.llm_scope` on every span/histogram this instance emits, so the
+   * two are distinguishable in telemetry queries — not just, as today,
+   * inferable after the fact from the `llm-usage` ledger's `callSite` +
+   * `provider`/`model` combination. Omitted entirely from attributes when
+   * unset, matching every other instance that never opts in.
+   */
+  scopeLabel?: string;
 }
 
 const DEFAULT_MAX_JSON_RETRIES = 2;
@@ -88,6 +100,7 @@ export class InstrumentedChatModel implements ChatModel {
   readonly model: string;
 
   private readonly maxAttempts: number;
+  private readonly scopeLabel: string | undefined;
   private readonly tokenUsageHistogram: ReturnType<Meter["createHistogram"]>;
   private readonly operationDurationHistogram: ReturnType<Meter["createHistogram"]>;
 
@@ -101,6 +114,7 @@ export class InstrumentedChatModel implements ChatModel {
     this.provider = raw.provider;
     this.model = raw.model;
     this.maxAttempts = 1 + (options.maxJsonRetries ?? DEFAULT_MAX_JSON_RETRIES);
+    this.scopeLabel = options.scopeLabel;
 
     // Instrument names/units per spec-llm-observability.md "OTel emission".
     // Created once, in the constructor (not per-call) — cheap, since OTel's
@@ -224,6 +238,7 @@ export class InstrumentedChatModel implements ChatModel {
           "gen_ai.usage.output_tokens": usage.outputTokens,
           "knowhow.tenant_id": context.tenantId,
           "knowhow.call_site": context.callSite,
+          ...(this.scopeLabel !== undefined ? { "knowhow.llm_scope": this.scopeLabel } : {}),
         },
       });
 
@@ -248,6 +263,7 @@ export class InstrumentedChatModel implements ChatModel {
         "gen_ai.request.model": this.model,
         "knowhow.tenant_id": context.tenantId,
         "knowhow.call_site": context.callSite,
+        ...(this.scopeLabel !== undefined ? { "knowhow.llm_scope": this.scopeLabel } : {}),
       };
 
       this.tokenUsageHistogram.record(usage.inputTokens, {

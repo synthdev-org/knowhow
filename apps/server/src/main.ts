@@ -64,6 +64,7 @@ import { PgTenantLister, PgTenantProvisioner, PgTenantResolver, type TenantProvi
 import { GetTotalCost, GetUsageSummary, ListUsageEntries, PgUsageQuery, PgUsageRecorder, RecordUsage } from "@knowhow/llm-usage";
 import {
   BedrockChatModel,
+  FeihoaChatModel,
   InstrumentedChatModel,
   LmStudioChatModel,
   VertexChatModel,
@@ -520,7 +521,7 @@ const DEFAULT_ADMIN_HTTP_PORT = 3640;
  * sub-path mount). */
 const DEFAULT_CONNECTORS_WEBHOOK_HTTP_PORT = 3650;
 
-export function selectRawChatModel(config: LlmProviderConfig): RawChatModel {
+export function selectRawChatModel(config: LlmProviderConfig, meter?: Meter): RawChatModel {
   const provider = config.provider ?? "lm-studio";
 
   switch (provider) {
@@ -541,6 +542,31 @@ export function selectRawChatModel(config: LlmProviderConfig): RawChatModel {
         );
       }
       return new VertexChatModel({ projectId, location, modelId });
+    }
+    case "feihoa": {
+      // docs/plans/plan-feihoa-indexing-provider.md Phase 4; ADR 0008. This
+      // branch works correctly regardless of which selector routed here
+      // (the general `LLM_PROVIDER` or indexing's own
+      // `INDEXING_LLM_PROVIDER`, wired in Phase 5 by passing a config object
+      // with `provider` overridden) — it only ever reads `config.feihoa.*`,
+      // never `config.provider` again after the switch dispatched on it.
+      if (!config.feihoa.apiKey) {
+        throw new Error(
+          "FEIHOA_API_KEY is required when LLM_PROVIDER=feihoa or INDEXING_LLM_PROVIDER=feihoa",
+        );
+      }
+      return new FeihoaChatModel(
+        {
+          apiKey: config.feihoa.apiKey,
+          baseUrl: config.feihoa.baseUrl,
+          model: config.feihoa.model,
+          maxQueueWaitMs: config.feihoa.maxQueueWaitMs,
+          requestTimeoutMs: config.feihoa.requestTimeoutMs,
+        },
+        undefined,
+        undefined,
+        meter,
+      );
     }
     case "lm-studio":
     default: {
@@ -1481,10 +1507,12 @@ async function main(): Promise<void> {
   // top of this file) that hands a raw adapter to enrichment/ directly. The
   // Tracer/Meter are obtained from the SAME global NodeSDK `initOtel()`
   // registered above — `llm-provider/` never constructs its own SDK/exporter.
-  const rawChatModel: RawChatModel = selectRawChatModel(llmProviderConfig);
   const tracer = trace.getTracer("@knowhow/llm-provider");
   const meter = metrics.getMeter("@knowhow/llm-provider");
-  const chatModel: ChatModel = new InstrumentedChatModel(rawChatModel, recordUsage, tracer, meter);
+  const rawChatModel: RawChatModel = selectRawChatModel(llmProviderConfig, meter);
+  const chatModel: ChatModel = new InstrumentedChatModel(rawChatModel, recordUsage, tracer, meter, {
+    scopeLabel: "general",
+  });
 
   // d.5 — enrichment/'s single implementation class, built only in terms of
   // the ChatModel port above (never a raw adapter — see d.4). `LlmEnricher`
@@ -1493,6 +1521,47 @@ async function main(): Promise<void> {
   // below at d.7; `QueryRewriter` (query arm) has no consumer until search/
   // (Phase 4).
   const enricher = new LlmEnricher(chatModel);
+
+  // docs/plans/plan-feihoa-indexing-provider.md Phase 5; ADR 0008 — indexing/'s
+  // three enrichment consumers (`DocumentIngestService`, `BuildRaptorTree`,
+  // `DetectCommunities`, all rewired below at d.7/d.7b/d.9b) get their OWN
+  // raw/instrumented/enricher trio, resolved from `INDEXING_LLM_PROVIDER`
+  // rather than sharing the general `enricher` instance just above. This is
+  // what lets a self-hosted deployment point indexing's bulk enrichment
+  // traffic at an unrestricted Feihoa model while `search`/`wiki`/
+  // `reconciliation` keep using the general `LLM_PROVIDER` (ADR 0008's
+  // "Decision" — the two concerns are allowed to diverge because indexing's
+  // enrichment prompts are drawn from tenant-controlled document content,
+  // not end-user queries).
+  //
+  // Constructed UNCONDITIONALLY, even when `INDEXING_LLM_PROVIDER` is unset
+  // (falls back to `llmProviderConfig.provider ?? "lm-studio"`, the SAME
+  // default-resolution order `selectRawChatModel` already applies internally
+  // for `provider`, kept in lockstep here so the two never diverge) — no
+  // identity-comparison short-circuit to reuse the general trio when the two
+  // providers happen to match. That optimization was deliberately rejected
+  // (plan-feihoa-indexing-provider.md Phase 5 "Why last"): a second cheap,
+  // one-time boot-time object is not worth the extra branching for future
+  // edits to get wrong. One accepted, real consequence: indexing's three
+  // consumers now record usage through a SECOND `InstrumentedChatModel`
+  // instance wrapping the same underlying provider as the general one in the
+  // common (unset `INDEXING_LLM_PROVIDER`) case, so `llm-usage`'s ledger gets
+  // two rows per logically-identical call pattern, distinguishable only by
+  // which `LlmEnricher` instance made the call — arguably a benefit
+  // (per-consumer usage attribution), not just redundancy.
+  // No `?? "lm-studio"` here — `selectRawChatModel` already applies that
+  // same default internally (`const provider = config.provider ?? "lm-studio"`),
+  // so resolving it a second time here would just be a second place to keep
+  // in lockstep with that default if it ever changes.
+  const indexingProvider = indexingConfig.llmProvider ?? llmProviderConfig.provider;
+  const indexingRawChatModel: RawChatModel = selectRawChatModel(
+    { ...llmProviderConfig, provider: indexingProvider },
+    meter,
+  );
+  const indexingChatModel: ChatModel = new InstrumentedChatModel(indexingRawChatModel, recordUsage, tracer, meter, {
+    scopeLabel: "indexing",
+  });
+  const indexingEnricher = new LlmEnricher(indexingChatModel);
 
   // d.6 — embedding/'s @xenova/transformers adapter, constructed with the
   // pinned model id from config (spec-indexing.md "Embedding model").
@@ -1588,9 +1657,17 @@ async function main(): Promise<void> {
   // indexing/'s barrel; consumed below at d.8 as connectors/runtime's
   // delivery-path dependency (docs/plans/plan-phase-2.md "Cross-module
   // wiring"; docs/plans/plan-phase-3.md "Cross-module wiring").
+  //
+  // `enricher` here is the indexing-scoped `indexingEnricher` instance
+  // constructed just above d.6 (docs/plans/plan-feihoa-indexing-provider.md
+  // Phase 5; ADR 0008), NOT the general `enricher` from d.5 — indexing's
+  // enrichment traffic is allowed to route to a different LLM provider than
+  // search/wiki/reconciliation's. `embedder` genuinely IS still the SAME
+  // shared instance constructed at d.6 below — only the enricher half of
+  // this construction is indexing-scoped.
   const documentIngest: DocumentIngest = new DocumentIngestService({
     chunker,
-    enricher,
+    enricher: indexingEnricher,
     embedder,
     tenantResolver,
     documentStore,
@@ -1602,10 +1679,13 @@ async function main(): Promise<void> {
   // loop, wired here rather than folded into d.7 above since it is a
   // background job, not part of the per-document ingest path — reuses the
   // SAME (pool map, TenantResolver) pair as every other indexing/ Postgres
-  // adapter (architecture rule 5), and the SAME `enricher`/`embedder`
-  // instances already constructed at d.5/d.6 (`summarizeCluster` is simply a
-  // new consumer of the already-wired `Enricher` -> `InstrumentedChatModel`
-  // path, same as `enrichChunk`/`extractPropositions`).
+  // adapter (architecture rule 5). `embedder` genuinely IS still the SAME
+  // instance already constructed at d.6. `enricher` is now the
+  // indexing-scoped `indexingEnricher` instance constructed just above d.6
+  // (docs/plans/plan-feihoa-indexing-provider.md Phase 5; ADR 0008), NOT the
+  // general `enricher` from d.5 — `summarizeCluster` is simply a new
+  // consumer of that already-wired indexing-scoped `Enricher` ->
+  // `InstrumentedChatModel` path, same as `enrichChunk`/`extractPropositions`.
   const raptorStore = new PgRaptorStore(pools, tenantResolver);
   const clusterEngine = new UmapGmmClusterEngine({
     membershipThreshold: indexingConfig.raptor.membershipThreshold,
@@ -1615,7 +1695,7 @@ async function main(): Promise<void> {
   const buildRaptorTree = new BuildRaptorTree({
     raptorStore,
     clusterEngine,
-    enricher,
+    enricher: indexingEnricher,
     embedder,
   });
 
@@ -1650,7 +1730,7 @@ async function main(): Promise<void> {
     ["confluence", new ConfluenceConnector(toConfluenceInstanceConfigs(connectorsConfig.confluence.instances))],
     ["slack", new SlackConnector(toSlackInstanceConfigs(connectorsConfig.slack.instances))],
     ["github", new GitHubConnector(toGitHubInstanceConfigs(connectorsConfig.github.instances))],
-    ["code", new CodeConnector(toCodeInstanceConfigs(connectorsConfig.code.instances))],
+    ["code", new CodeConnector(toCodeInstanceConfigs(connectorsConfig.code.instances), undefined, meter)],
   ]);
 
   // The sync-state Postgres adapter (connector_sync_state, RLS) — same
@@ -1726,9 +1806,25 @@ async function main(): Promise<void> {
   // (every dev/test environment's default), there is nothing to schedule,
   // so no real timer is left running.
   if (runtimeInstances.length > 0) {
+    // Counts scheduler-tick-level failures specifically — i.e. `RunDueSyncs`
+    // itself throwing, which stops sync system-wide across every tenant and
+    // source — distinct from a single connector/container's own sync
+    // failure (already tracked per-source via `connector_sync_state`,
+    // spec-connector-health.md). Without this, a dead scheduler is
+    // indistinguishable from "every source happens to be failing" without
+    // grepping logs.
+    const schedulerTickFailures = meter.createCounter("knowhow.connectors_runtime.scheduler_tick_failures_total", {
+      description: "RunDueSyncs invocations that threw before completing a scheduler tick.",
+      unit: "{failure}",
+    });
     const scheduler = new IntervalScheduler({
       intervalMs: connectorsConfig.runtime.schedulerTickIntervalMs,
       runDueSyncs: () => runDueSyncs.execute(),
+      onTickError: (error: unknown) => {
+        schedulerTickFailures.add(1);
+        // eslint-disable-next-line no-console
+        console.error("connectors/runtime: scheduler tick failed", error);
+      },
     });
     scheduler.start();
   }
@@ -2131,15 +2227,19 @@ async function main(): Promise<void> {
   // d.7b's RAPTOR block) because it depends on `graphStore`, which does not
   // exist until d.9 just above. Reuses the SAME `graphStore` instance d.9
   // already constructed for `PgIndexQuery.neighbors`' depth > 1 arm — never a
-  // second `AgeGraphStore` — and the SAME `enricher`/`embedder` instances
-  // from d.5/d.6 (`summarizeCommunity` is simply a new consumer of the
-  // already-wired `Enricher` -> `InstrumentedChatModel` path, same as
-  // `summarizeCluster`/`enrichChunk`/`extractPropositions`).
+  // second `AgeGraphStore`. `embedder` genuinely IS still the SAME instance
+  // from d.6. `enricher` is now the indexing-scoped `indexingEnricher`
+  // instance constructed just above d.6
+  // (docs/plans/plan-feihoa-indexing-provider.md Phase 5; ADR 0008), NOT the
+  // general `enricher` from d.5 — `summarizeCommunity` is simply a new
+  // consumer of that already-wired indexing-scoped `Enricher` ->
+  // `InstrumentedChatModel` path, same as
+  // `summarizeCluster`/`enrichChunk`/`extractPropositions`.
   const communityStore = new PgCommunityStore(pools, tenantResolver);
   const detectCommunities = new DetectCommunities({
     graphStore,
     communityStore,
-    enricher,
+    enricher: indexingEnricher,
     embedder,
   });
 

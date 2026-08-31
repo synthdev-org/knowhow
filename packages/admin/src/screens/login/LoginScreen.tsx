@@ -236,6 +236,17 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
       }
       setStep("password");
     } catch (cause) {
+      // `/login-method` only exists when SSO is configured (main.ts: the
+      // route "stay[s] undefined ... and 404s when SSO isn't wired" —
+      // ACCOUNTS_SSO_ENABLED=false, the common case for a deployment with no
+      // SSO). That 404 isn't a failure from this screen's perspective —
+      // every email is password-only when SSO is off — so fall through
+      // exactly as a real {method:'password'} response would, instead of
+      // surfacing the route's raw {error:"not_found"} body as a login error.
+      if (cause instanceof ApiHttpError && cause.status === 404) {
+        setStep("password");
+        return;
+      }
       setError(errorStateFrom(cause, () => void resolveMethodAndAdvance()));
     } finally {
       setSubmitting(false);

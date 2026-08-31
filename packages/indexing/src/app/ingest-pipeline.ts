@@ -38,6 +38,41 @@ function defaultGenerateChunkId(): string {
   return crypto.randomUUID();
 }
 
+/** Reduces an unknown thrown value to `{ name, message }` only — never the
+ * raw error object itself. Some provider errors (e.g. `llm-provider/`'s
+ * `MalformedJsonError`) carry additional own-enumerable fields (a `rawText`
+ * snapshot of the model's raw output) that can echo back tenant document
+ * content; `console.error`/`util.inspect` prints those extra fields for any
+ * Error instance handed to it directly, so this call site must never log the
+ * error object verbatim — only its name/message survive here. */
+function sanitizeErrorForLog(error: unknown): { name: string; message: string } {
+  if (error instanceof Error) {
+    return { name: error.name, message: error.message };
+  }
+  return { name: "UnknownError", message: String(error) };
+}
+
+/** Shared shape for the three enrichment-layer degrade-path logs below
+ * (enrichChunk/extractPropositions/extractEntities) — structured fields
+ * only, never request/response body content, which could leak tenant
+ * document content (same rationale each call site previously documented
+ * individually). */
+function logEnrichmentFailure(
+  layer: "enrichChunk" | "extractPropositions" | "extractEntities",
+  document: Document,
+  chunkId: string,
+  error: unknown,
+): void {
+  // eslint-disable-next-line no-console
+  console.error(`indexing: ${layer} enrichment failed`, {
+    tenantId: document.tenantId,
+    documentId: document.sourceID,
+    chunkId,
+    layer,
+    error: sanitizeErrorForLog(error),
+  });
+}
+
 /**
  * Runs chunk -> (generate ids) -> enrich -> embed -> fact-context over an
  * already-mapped `Document`, and assembles the in-memory `DocumentWrite`
@@ -93,9 +128,13 @@ async function buildChunkWrite(
     const enrichment = await deps.enricher.enrichChunk(chunk.content, document.tenantId);
     embeddingInput = assembleEmbeddingPrefix(enrichment, chunk.content);
     prefixMetadata = { summary: enrichment.summary, intent: enrichment.intent, questions: enrichment.questions };
-  } catch {
+  } catch (error) {
     // Degrade path: embed raw content, leave prefix metadata empty, continue.
-    // Never fails the whole IndexDocument/ReindexDocument call.
+    // Never fails the whole IndexDocument/ReindexDocument call — but must be
+    // observable, or a systemic enrichment-provider failure degrades every
+    // document silently (same class of fix as connectors/runtime's
+    // RunDueSyncs, commit cf514b4).
+    logEnrichmentFailure("enrichChunk", document, chunk.id, error);
   }
 
   const embedding = await deps.embedder.embed(embeddingInput);
@@ -155,7 +194,11 @@ async function buildPropositionWrites(
       });
     }
     return propositions;
-  } catch {
+  } catch (error) {
+    // Degrade path: no propositions this ingest, chunk is still indexed —
+    // but must be observable (see buildChunkWrite's identical rationale
+    // above).
+    logEnrichmentFailure("extractPropositions", document, chunk.id, error);
     return [];
   }
 }
@@ -231,9 +274,11 @@ export async function buildEntityExtractionWrite(
             : {}),
         });
       }
-    } catch {
+    } catch (error) {
       // Degrade path: this chunk contributes no entities/relationships.
-      // Never fails the whole IndexDocument/ReindexDocument call.
+      // Never fails the whole IndexDocument/ReindexDocument call — but must
+      // be observable (see buildChunkWrite's identical rationale above).
+      logEnrichmentFailure("extractEntities", document, chunk.id, error);
     }
   }
 

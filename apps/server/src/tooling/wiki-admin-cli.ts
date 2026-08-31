@@ -65,6 +65,7 @@ import {
 } from "@knowhow/search";
 import {
   BedrockChatModel,
+  FeihoaChatModel,
   InstrumentedChatModel,
   LmStudioChatModel,
   VertexChatModel,
@@ -441,8 +442,13 @@ const DEFAULT_LM_STUDIO_MODEL_FOR_CLI = "local-model";
  * concurrent unrelated fix is landing there). Callers must always wrap the
  * result in `InstrumentedChatModel` before handing it to `enrichment/`,
  * exactly as main.ts's own doc comment requires.
+ *
+ * Exported (a minimal production change, same precedent as this file's own
+ * `buildTenantPoolMap`-style exports in main.ts) so its bedrock/vertex/
+ * lm-studio branches can be unit-tested directly, mirroring main.ts's own
+ * `selectRawChatModel` coverage — this had zero test coverage until now.
  */
-function selectRawChatModelForCli(config: LlmProviderConfig): RawChatModel {
+export function selectRawChatModelForCli(config: LlmProviderConfig): RawChatModel {
   const provider = config.provider ?? "lm-studio";
 
   switch (provider) {
@@ -460,6 +466,25 @@ function selectRawChatModelForCli(config: LlmProviderConfig): RawChatModel {
         );
       }
       return new VertexChatModel({ projectId, location, modelId });
+    }
+    case "feihoa": {
+      // Matching main.ts's own `selectRawChatModel` case "feihoa" branch —
+      // same error message wording, same construction (docs/plans/plan-
+      // feihoa-indexing-provider.md Phase 4). NOT imported from main.ts —
+      // see this function's own doc comment for why this file duplicates
+      // rather than imports.
+      if (!config.feihoa.apiKey) {
+        throw new Error(
+          "FEIHOA_API_KEY is required when LLM_PROVIDER=feihoa or INDEXING_LLM_PROVIDER=feihoa",
+        );
+      }
+      return new FeihoaChatModel({
+        apiKey: config.feihoa.apiKey,
+        baseUrl: config.feihoa.baseUrl,
+        model: config.feihoa.model,
+        maxQueueWaitMs: config.feihoa.maxQueueWaitMs,
+        requestTimeoutMs: config.feihoa.requestTimeoutMs,
+      });
     }
     case "lm-studio":
     default: {

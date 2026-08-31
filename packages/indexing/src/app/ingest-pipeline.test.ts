@@ -5,7 +5,7 @@
 // tests focus on the NEW proposition-building logic this stage adds.
 
 import type { ChunkEnrichment, EntityExtraction, Enricher, ExtractedProposition } from "@knowhow/enrichment";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Chunk, ChunkWrite, ContextDefaults, Document, FactContextWrite } from "../domain/dtos.js";
 import type { Chunker } from "../domain/ports.js";
@@ -26,11 +26,12 @@ function fakeEmbedder(vectorFor: (text: string) => number[] = () => [0.1, 0.2, 0
 }
 
 function fakeEnricher(opts: {
+  enrichChunk?: (content: string, tenantID: string) => Promise<ChunkEnrichment>;
   extractPropositions?: (content: string, tenantID: string) => Promise<ExtractedProposition[]>;
   extractEntities?: (content: string, tenantID: string) => Promise<EntityExtraction>;
 }): Enricher {
   return {
-    enrichChunk: vi.fn(async () => ENRICHMENT),
+    enrichChunk: vi.fn(opts.enrichChunk ?? (async () => ENRICHMENT)),
     extractPropositions: vi.fn(opts.extractPropositions ?? (async () => [])),
     summarizeCluster: vi.fn(),
     extractEntities: vi.fn(opts.extractEntities ?? (async () => ({ entities: [], relationships: [] }))),
@@ -390,5 +391,144 @@ describe("buildEntityExtractionWrite", () => {
     const write = await buildEntityExtractionWrite(chunks, DOCUMENT, makeDeps({ enricher }));
 
     expect(write.entities).toEqual([{ type: "service", name: "surviving-entity" }]);
+  });
+});
+
+// Failure logging (architecture.md rule 12: cross-module port-call failures
+// must be handled explicitly, not silently swallowed) — same class of fix as
+// connectors/runtime's RunDueSyncs (commit cf514b4). Purely additive: proves
+// each degrade path both logs AND still degrades exactly as before.
+describe("ingest-pipeline — enrichment-failure logging", () => {
+  let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    consoleErrorSpy.mockRestore();
+  });
+
+  it("logs enrichChunk's failure with tenant/document/chunk identifiers, the layer name, and the error — and still degrades to raw-content embedding", async () => {
+    const enrichError = new Error("enrichChunk boom");
+    const enricher = fakeEnricher({
+      enrichChunk: async () => {
+        throw enrichError;
+      },
+    });
+
+    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }));
+
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "indexing: enrichChunk enrichment failed",
+      expect.objectContaining({
+        tenantId: DOCUMENT.tenantId,
+        documentId: DOCUMENT.sourceID,
+        chunkId: write.chunks[0]!.id,
+        layer: "enrichChunk",
+        error: expect.objectContaining({ message: "enrichChunk boom" }),
+      }),
+    );
+
+    // Exactly these fields — no request/response body content, headers, or anything else.
+    const loggedFields = consoleErrorSpy.mock.calls[0]![1] as Record<string, unknown>;
+    expect(Object.keys(loggedFields).sort()).toEqual(["chunkId", "documentId", "error", "layer", "tenantId"].sort());
+
+    // Degrade behavior unchanged: chunk is still written, with raw content
+    // embedded and empty prefix metadata.
+    expect(write.chunks[0]!.content).toBe("chunk content");
+    expect(write.chunks[0]!.metadata).toEqual({});
+  });
+
+  it("logs extractPropositions' failure with tenant/document/chunk identifiers, the layer name, and the error — and still degrades to []", async () => {
+    const extractError = new Error("extractPropositions boom");
+    const enricher = fakeEnricher({
+      extractPropositions: async () => {
+        throw extractError;
+      },
+    });
+
+    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }));
+
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "indexing: extractPropositions enrichment failed",
+      expect.objectContaining({
+        tenantId: DOCUMENT.tenantId,
+        documentId: DOCUMENT.sourceID,
+        chunkId: write.chunks[0]!.id,
+        layer: "extractPropositions",
+        error: expect.objectContaining({ message: "extractPropositions boom" }),
+      }),
+    );
+
+    const loggedFields = consoleErrorSpy.mock.calls[0]![1] as Record<string, unknown>;
+    expect(Object.keys(loggedFields).sort()).toEqual(["chunkId", "documentId", "error", "layer", "tenantId"].sort());
+
+    // Degrade behavior unchanged: propositions is [], chunk itself unaffected.
+    expect(write.chunks[0]!.propositions).toEqual([]);
+    expect(write.chunks[0]!.content).toBe("chunk content");
+  });
+
+  it("logs extractEntities' failure with tenant/document/chunk identifiers, the layer name, and the error — and still contributes nothing for that chunk without affecting others", async () => {
+    const extractError = new Error("extractEntities boom");
+    let call = 0;
+    const enricher = fakeEnricher({
+      extractEntities: async () => {
+        call++;
+        if (call === 1) throw extractError;
+        return { entities: [{ type: "service", name: "surviving-entity" }], relationships: [] };
+      },
+    });
+    const chunks = [baseChunkWrite({ id: "chunk-1" }), baseChunkWrite({ id: "chunk-2" })];
+
+    const write = await buildEntityExtractionWrite(chunks, DOCUMENT, makeDeps({ enricher }));
+
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "indexing: extractEntities enrichment failed",
+      expect.objectContaining({
+        tenantId: DOCUMENT.tenantId,
+        documentId: DOCUMENT.sourceID,
+        chunkId: "chunk-1",
+        layer: "extractEntities",
+        error: expect.objectContaining({ message: "extractEntities boom" }),
+      }),
+    );
+
+    const loggedFields = consoleErrorSpy.mock.calls[0]![1] as Record<string, unknown>;
+    expect(Object.keys(loggedFields).sort()).toEqual(["chunkId", "documentId", "error", "layer", "tenantId"].sort());
+
+    // Degrade behavior unchanged: the failing chunk contributes nothing, the
+    // other chunk's entities still come through.
+    expect(write.entities).toEqual([{ type: "service", name: "surviving-entity" }]);
+  });
+
+  // Regression: an error thrown by the provider layer (e.g. llm-provider/'s
+  // MalformedJsonError) can carry extra own-enumerable fields beyond
+  // name/message — a `rawText` snapshot of the model's raw output, which can
+  // echo back tenant document content. console.error/util.inspect prints
+  // those extra fields for any Error instance handed to it directly, so
+  // logEnrichmentFailure must never log the error object verbatim.
+  it("never logs an error's own-enumerable fields beyond name/message, even when the thrown error carries extra content-bearing fields", async () => {
+    class FakeMalformedJsonError extends Error {
+      constructor(
+        message: string,
+        readonly rawText: string,
+      ) {
+        super(message);
+        this.name = "FakeMalformedJsonError";
+      }
+    }
+    const enrichError = new FakeMalformedJsonError("failed to parse model output as JSON", "SECRET-TENANT-DOCUMENT-CONTENT");
+    const enricher = fakeEnricher({
+      enrichChunk: async () => {
+        throw enrichError;
+      },
+    });
+
+    await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }));
+
+    const loggedFields = consoleErrorSpy.mock.calls[0]![1] as Record<string, unknown>;
+    expect(loggedFields.error).toEqual({ name: "FakeMalformedJsonError", message: "failed to parse model output as JSON" });
+    expect(JSON.stringify(loggedFields)).not.toContain("SECRET-TENANT-DOCUMENT-CONTENT");
   });
 });

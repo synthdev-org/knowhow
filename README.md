@@ -58,12 +58,17 @@ MCP client (Claude Code, `knowhow-axi`, etc.). Rough steps:
    and indexes them via the real `git` binary (local CPU embeddings, no cloning).
 
    **Known gap:** the connector has no include/exclude/path-filtering knob — it walks every
-   file `git ls-tree -r` returns for the container's branch, whatever the size or content
-   type. For a large real-world repo this can mean sweeping in multi-megabyte generated
-   artifacts, sourcemaps, or even committed binaries alongside real source, which is slow and
-   low-value to index. There's no config-only fix for this today; the practical workaround is
-   pointing `repo_path` at a local sparse-checkout or filtered mirror containing only the
-   paths worth indexing, rather than the full working tree.
+   file `git ls-tree -r` returns for the container's branch, whatever the content type. It
+   does skip a curated set of low-value *data* files automatically
+   (`packages/connectors/code/src/domain/data-file-filter.ts`): `.csv`/`.tsv`/`.json`/
+   `.jsonl`/`.ndjson`/`.yaml`/`.yml`/`.xml`/`.sql`/`.parquet`/`.avro`/`.orc` files over 512KB
+   (small ones are usually curated reference data — a glossary, an error-code mapping — large
+   ones are usually generated dumps/exports/fixtures), plus lockfiles
+   (`package-lock.json`/`yarn.lock`/`pnpm-lock.yaml`/`composer.lock`/etc.) at any size. Large
+   *source* files (a big generated bundle, a huge hand-authored test) are NOT covered by this
+   — there's still no size/type filter for those, and no config-only way to add one today; the
+   practical workaround remains pointing `repo_path` at a local sparse-checkout or filtered
+   mirror containing only the paths worth indexing, rather than the full working tree.
 
 4. **Issue an MCP API key** (needs the session cookie from step 2):
    ```

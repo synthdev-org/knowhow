@@ -26,6 +26,7 @@ import { RecordUsage, type LlmCallContext, type UsageEntry } from "@knowhow/llm-
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RawChatModel, RawCompletion } from "../domain/raw-chat-model.js";
+import { FeihoaQueueTimeoutError } from "./feihoa.js";
 import { InstrumentedChatModel } from "./instrumented.js";
 
 type GenerateRawMock = ReturnType<typeof vi.fn<RawChatModel["generateRaw"]>>;
@@ -272,6 +273,22 @@ describe("InstrumentedChatModel", () => {
     expect(record.mock.calls[0]![0].errorType).toBe("timeout");
   });
 
+  it("classifies a FeihoaQueueTimeoutError as errorType 'timeout', not 'rate_limited' (docs/plans/plan-feihoa-indexing-provider.md Phase 3's classification claim)", async () => {
+    const raw = fakeRawChatModel();
+    // A real FeihoaQueueTimeoutError, thrown by a fake RawChatModel — its
+    // message is what classifyProviderError inspects; this proves the
+    // Phase 3 claim by actually exercising generateJSON end-to-end rather
+    // than asserting the substring is present in isolation.
+    raw.generateRaw.mockRejectedValue(new FeihoaQueueTimeoutError(180_000));
+    const { recordUsage, record } = createRecordUsageHarness();
+    const model = new InstrumentedChatModel(raw, recordUsage, traceHarness.tracer, metricsHarness.meter);
+
+    await expect(model.generateJSON("prompt", CONTEXT)).rejects.toBeInstanceOf(FeihoaQueueTimeoutError);
+
+    expect(raw.generateRaw).toHaveBeenCalledTimes(1);
+    expect(record.mock.calls[0]![0].errorType).toBe("timeout");
+  });
+
   it("classifies a rate-limit-flavored provider error as errorType 'rate_limited'", async () => {
     const raw = fakeRawChatModel();
     raw.generateRaw.mockRejectedValue(new Error("HTTP 429: rate limit exceeded"));
@@ -421,6 +438,46 @@ describe("InstrumentedChatModel", () => {
       "knowhow.call_site": "layer1_prefix_fusion",
     });
     expect(span.status.code).toBe(SpanStatusCode.OK);
+  });
+
+  it("omits knowhow.llm_scope from the span when scopeLabel is not configured", async () => {
+    const raw = fakeRawChatModel();
+    raw.generateRaw.mockResolvedValue(rawCompletion('{"foo":"bar"}'));
+    const { recordUsage } = createRecordUsageHarness();
+    const model = new InstrumentedChatModel(raw, recordUsage, traceHarness.tracer, metricsHarness.meter);
+
+    await model.generateJSON("prompt", CONTEXT);
+
+    const span = traceHarness.exporter.getFinishedSpans()[0]!;
+    expect(span.attributes["knowhow.llm_scope"]).toBeUndefined();
+  });
+
+  it("tags the span and both metrics with knowhow.llm_scope when scopeLabel is configured (ADR 0008 — distinguishing a general vs. indexing-scoped instance)", async () => {
+    const raw = fakeRawChatModel();
+    raw.generateRaw.mockResolvedValue(rawCompletion('{"foo":"bar"}', { inputTokens: 12, outputTokens: 7 }));
+    const { recordUsage } = createRecordUsageHarness();
+    const model = new InstrumentedChatModel(raw, recordUsage, traceHarness.tracer, metricsHarness.meter, {
+      scopeLabel: "indexing",
+    });
+
+    await model.generateJSON("prompt", CONTEXT);
+
+    const span = traceHarness.exporter.getFinishedSpans()[0]!;
+    expect(span.attributes["knowhow.llm_scope"]).toBe("indexing");
+
+    const [resourceMetrics] = await metricsHarness.flush();
+    const metricsByName = new Map<string, MetricData>();
+    for (const scope of resourceMetrics!.scopeMetrics) {
+      for (const metric of scope.metrics) {
+        metricsByName.set(metric.descriptor.name, metric);
+      }
+    }
+    const tokenUsage = metricsByName.get("gen_ai.client.token.usage")!;
+    for (const point of tokenUsage.dataPoints) {
+      expect(point.attributes["knowhow.llm_scope"]).toBe("indexing");
+    }
+    const duration = metricsByName.get("gen_ai.client.operation.duration")!;
+    expect(duration.dataPoints[0]!.attributes["knowhow.llm_scope"]).toBe("indexing");
   });
 
   it("emits an OTel span with Error status and error.type set on failure", async () => {

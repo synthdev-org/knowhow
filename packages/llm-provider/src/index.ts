@@ -35,6 +35,14 @@ export {
 export { BedrockChatModel, type BedrockConfig, type BedrockRuntimeClientLike } from "./chat-model/bedrock.js";
 export { VertexChatModel, type VertexConfig, type VertexGenerativeModelLike } from "./chat-model/vertex.js";
 export {
+  FeihoaChatModel,
+  FeihoaQueueTimeoutError,
+  FeihoaRequestTimeoutError,
+  DEFAULT_FEIHOA_MAX_QUEUE_WAIT_MS,
+  DEFAULT_FEIHOA_REQUEST_TIMEOUT_MS,
+  type FeihoaConfig,
+} from "./chat-model/feihoa.js";
+export {
   InstrumentedChatModel,
   type InstrumentedChatModelOptions,
 } from "./chat-model/instrumented.js";
