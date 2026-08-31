@@ -392,6 +392,99 @@ describe("RunDueSyncs — per-container fetch cadence", () => {
 
     expect(connector.calls).toEqual(["ARCH"]);
   });
+
+  it("does not let one still-running container's sync block a due sibling container in the same instance from starting", async () => {
+    // Regression test for a production incident: a `code` connector instance
+    // configured [ARCH, PRICING] (both due) never synced PRICING again once
+    // ARCH's sync started taking a very long time (a huge first-ever
+    // `fetchAll`) — the old sequential `for`-loop awaited ARCH to completion
+    // before even looking at PRICING, so PRICING silently stopped advancing
+    // with zero recorded failures (nothing ever threw; PRICING just never
+    // got its turn). This proves the fix: PRICING's `fetchChanges` is called
+    // — i.e. it started — while ARCH's is still unresolved, not queued
+    // behind it.
+    let resolveArch!: () => void;
+    const archStarted = new Promise<void>((resolve) => {
+      resolveArch = resolve;
+    });
+    let archResolved = false;
+
+    const connector: Connector & { calls: string[] } = {
+      calls: [],
+      descriptor: DESCRIPTOR,
+      fetchChanges: async (req: FetchRequest) => {
+        connector.calls.push(req.containerKey);
+        if (req.containerKey === "ARCH") {
+          // Never resolves until the test explicitly lets it, simulating a
+          // still-running long sync — mirrors the reported production
+          // symptom exactly (rule-testing rule 6: deterministic
+          // synchronization via an injected promise, never a sleep/timer).
+          await archStarted;
+          archResolved = true;
+        }
+        return { events: [], cursor: "c1", hasMore: false };
+      },
+      fetchAll: async () => {
+        throw new Error("fetchAll must not be called — both containers already have a cursor");
+      },
+    };
+
+    const archState = makeSyncState({
+      tenantId: TENANT_ID,
+      connectorInstance: CONNECTOR_INSTANCE,
+      containerKey: "ARCH",
+      cursor: "existing-cursor",
+      lastIncrementalAt: "2026-07-24T00:00:00.000Z",
+      lastSweepAt: "2026-07-24T00:00:00.000Z",
+    });
+    const priceState = makeSyncState({
+      tenantId: TENANT_ID,
+      connectorInstance: CONNECTOR_INSTANCE,
+      containerKey: "PRICING",
+      cursor: "existing-cursor",
+      lastIncrementalAt: "2026-07-24T00:00:00.000Z",
+      lastSweepAt: "2026-07-24T00:00:00.000Z",
+    });
+    const { store } = fakeSyncStateStore([archState, priceState]);
+
+    const runDueSyncs = new RunDueSyncs({
+      connectorRegistry: new Map([[SOURCE, connector]]),
+      syncStateStore: store,
+      documentIngest: fakeDocumentIngest(),
+      tenantResolver: fakeTenantResolver(),
+      instances: instancesWith([
+        // ARCH declared FIRST — the old sequential loop would await it
+        // before ever reaching PRICING.
+        { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
+        { containerKey: "PRICING", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
+      ]),
+      // Both containers' sync_interval has elapsed -> both due.
+      clock: fixedClock("2026-07-24T01:00:00.000Z"),
+      randomSource: fixedRandomSource(),
+    });
+
+    const executePromise = runDueSyncs.execute();
+
+    // Flush pending microtasks so every synchronously-startable container
+    // (PRICING) gets a chance to run, without waiting on ARCH's still-
+    // pending fetchChanges. Each hop on the way to `fetchChanges`
+    // (listByInstance -> assertTenantUsable's tenantResolver.resolve ->
+    // syncStateStore.get) is its own already-resolved promise, so draining
+    // enough microtask ticks (rather than a real timer/sleep — rule-testing
+    // rule 6) is deterministic, not time-dependent.
+    for (let i = 0; i < 20; i += 1) {
+      await Promise.resolve();
+    }
+
+    expect(connector.calls).toContain("PRICING");
+    expect(archResolved).toBe(false); // ARCH is still in flight, not starving PRICING
+
+    resolveArch();
+    await executePromise;
+
+    expect(archResolved).toBe(true);
+    expect(connector.calls).toEqual(expect.arrayContaining(["ARCH", "PRICING"]));
+  });
 });
 
 describe("RunDueSyncs — batched sync-state reads (one listByInstance per pass, not N gets)", () => {

@@ -218,6 +218,28 @@ async function buildPropositionWrites(
  *   mentioned in three chunks of the same document contributes one entry,
  *   not three (AgeGraphStore's own upsert is idempotent either way; this is
  *   purely an efficiency/clarity choice, documented as a judgment call).
+ * - Every relationship's `fromEntity`/`toEntity` is ALSO registered into that
+ *   same deduped entity set, even when the chunk's own `entities[]` array
+ *   didn't separately list it. Root cause (found investigating
+ *   `UnresolvableEntityReferenceError` recurring against live indexing
+ *   traffic, 2026-08-31): the Layer 4 prompt never requires the model to
+ *   echo a relationship endpoint into `entities[]` too, and this function's
+ *   per-chunk degrade-on-failure (below) can independently drop the ONE
+ *   chunk that would have listed an entity while a DIFFERENT chunk's
+ *   relationship still references it by name — either way, the aggregate
+ *   `entities[]` this function used to return could omit an entity a
+ *   relationship in the SAME aggregate `relationships[]` still pointed at.
+ *   `AgeGraphStore.upsertEntities` then had no row for that name (not in its
+ *   own entities, not already stored) and threw `UnresolvableEntityReferenceError`,
+ *   which — per `age-graph-store.ts`'s documented "propagate, don't degrade"
+ *   contract for its own adapter/DB write — rolled back BOTH transactions'
+ *   worth of work for the whole document, not just the one bad relationship.
+ *   A relationship's endpoints are never invented here: `fromEntity`/
+ *   `toEntity` already carry a fully-validated `{ type, name }` pair (the
+ *   same `parseEntity` shape as `entities[]` itself — enrichment/'s
+ *   `layer4-entity-extraction.ts`), so folding them into the entity set adds
+ *   no data the model didn't already assert, it just makes the aggregate
+ *   internally consistent before it ever reaches `GraphStore.upsertEntities`.
  * - Each relationship's `factContext` is derived from ITS OWN CHUNK's
  *   already-computed `factContext` (`chunk.factContext`, from `ChunkWrite`)
  *   via `derivePropositionFactContext` — REUSED verbatim from Layer 2 rather
@@ -251,19 +273,30 @@ export async function buildEntityExtractionWrite(
   const seenEntityKeys = new Set<string>();
   const relationships: EntityExtractionRelationshipWrite[] = [];
 
+  const registerEntity = (entity: EntityExtractionEntityWrite): void => {
+    const key = `${entity.type}::${entity.name}`;
+    if (!seenEntityKeys.has(key)) {
+      seenEntityKeys.add(key);
+      entities.push({ type: entity.type, name: entity.name });
+    }
+  };
+
   for (const chunk of chunks) {
     try {
       const extraction = await deps.enricher.extractEntities(chunk.content, document.tenantId);
 
       for (const entity of extraction.entities ?? []) {
-        const key = `${entity.type}::${entity.name}`;
-        if (!seenEntityKeys.has(key)) {
-          seenEntityKeys.add(key);
-          entities.push({ type: entity.type, name: entity.name });
-        }
+        registerEntity(entity);
       }
 
       for (const relationship of extraction.relationships ?? []) {
+        // Guarantee the aggregate entity set always contains both endpoints
+        // of every aggregate relationship — see this function's doc comment
+        // "root cause" note above for why this can't be assumed from the
+        // model's own `entities[]` array alone.
+        registerEntity(relationship.fromEntity);
+        registerEntity(relationship.toEntity);
+
         relationships.push({
           fromEntity: relationship.fromEntity,
           toEntity: relationship.toEntity,

@@ -374,6 +374,71 @@ describe("buildEntityExtractionWrite", () => {
     ]);
   });
 
+  it("registers a relationship's fromEntity/toEntity into the aggregate entities even when the chunk's own entities[] omitted them", async () => {
+    // Root-cause regression test for UnresolvableEntityReferenceError
+    // (age-graph-store.ts): a model response can assert a relationship
+    // whose endpoint it never separately echoed into "entities" — the
+    // aggregate entity set must still contain it, or GraphStore.upsertEntities
+    // has no row to resolve the edge against.
+    const enricher = fakeEnricher({
+      extractEntities: async () => ({
+        entities: [{ type: "concept", name: "event-purchase movement" }],
+        relationships: [
+          {
+            fromEntity: { type: "concept", name: "event-purchase movement" },
+            toEntity: { type: "concept", name: "commercial team" },
+            rel: "reviewed_by",
+            context: { epistemicStatus: "stated" },
+          },
+        ],
+      }),
+    });
+
+    const write = await buildEntityExtractionWrite([baseChunkWrite()], DOCUMENT, makeDeps({ enricher }));
+
+    expect(write.entities).toEqual(
+      expect.arrayContaining([
+        { type: "concept", name: "event-purchase movement" },
+        { type: "concept", name: "commercial team" },
+      ]),
+    );
+    expect(write.entities).toHaveLength(2);
+  });
+
+  it("registers a relationship's endpoint into the aggregate entities even when a DIFFERENT chunk's extraction (which would have listed it) degrades", async () => {
+    // The other half of the same root cause: per-chunk degrade-on-failure
+    // (below) can drop the one chunk that would have listed an entity while
+    // a different, successful chunk's relationship still names it.
+    let call = 0;
+    const enricher = fakeEnricher({
+      extractEntities: async () => {
+        call++;
+        if (call === 1) throw new Error("llm unavailable");
+        return {
+          entities: [],
+          relationships: [
+            {
+              fromEntity: { type: "symbol", name: "extend_booking" },
+              toEntity: { type: "symbol", name: "cancel_booking" },
+              rel: "calls",
+              context: { epistemicStatus: "stated" },
+            },
+          ],
+        };
+      },
+    });
+    const chunks = [baseChunkWrite({ id: "chunk-1" }), baseChunkWrite({ id: "chunk-2" })];
+
+    const write = await buildEntityExtractionWrite(chunks, DOCUMENT, makeDeps({ enricher }));
+
+    expect(write.entities).toEqual(
+      expect.arrayContaining([
+        { type: "symbol", name: "extend_booking" },
+        { type: "symbol", name: "cancel_booking" },
+      ]),
+    );
+  });
+
   it("degrades to contributing nothing for a chunk whose extractEntities call throws, without affecting other chunks", async () => {
     let call = 0;
     const enricher = fakeEnricher({

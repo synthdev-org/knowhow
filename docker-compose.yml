@@ -79,6 +79,20 @@ services:
       - ENRICHMENT_ENABLED
       - IDENTITY_API_KEY_HEADER
       - INDEXING_CHUNK_SIZE_TOKENS
+      # RAPTOR (Layer 3) and community-detection (Layer 4) batch-job config —
+      # same INDEXING_* namespace as above (plan-phase-5.md "Layer 3 —
+      # RAPTOR summaries" / "The community-detection batch job
+      # (indexing-owned)"). Without these, RaptorScheduler/
+      # CommunityDetectionScheduler never see a configured tenant id and
+      # both jobs stay permanently disabled regardless of what's set in
+      # Doppler.
+      - INDEXING_RAPTOR_TENANT_IDS
+      - INDEXING_RAPTOR_INTERVAL_MS
+      - INDEXING_RAPTOR_MEMBERSHIP_THRESHOLD
+      - INDEXING_RAPTOR_GLOBAL_N_NEIGHBORS
+      - INDEXING_RAPTOR_LOCAL_N_NEIGHBORS
+      - INDEXING_COMMUNITY_DETECTION_TENANT_IDS
+      - INDEXING_COMMUNITY_DETECTION_INTERVAL_MS
       - CONNECTORS_CONFLUENCE_ENABLED
       - CONNECTORS_CONFLUENCE_INSTANCES
       # Referenced by CONNECTORS_CONFLUENCE_INSTANCES as "env:CONFLUENCE_API_TOKEN"
