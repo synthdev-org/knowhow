@@ -489,6 +489,9 @@ importers:
       '@opentelemetry/api':
         specifier: ^1.9.1
         version: 1.9.1
+      eventsource-parser:
+        specifier: ^3.1.0
+        version: 3.1.0
     devDependencies:
       '@opentelemetry/sdk-metrics':
         specifier: ^2.10.0

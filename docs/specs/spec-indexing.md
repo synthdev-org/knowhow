@@ -919,7 +919,10 @@ explicit operator-triggered command plus a passive `model`-mismatch scan).
 
 **Amended (`docs/adr/0008-indexing-scoped-llm-provider.md`):** `feihoa`, a queued inference
 provider with no documented wait-time SLA, joins `lm-studio`/`bedrock`/`vertex` as a fourth
-`LLM_PROVIDER` value. Because Feihoa's queue delay is only tolerable for indexing's
+`LLM_PROVIDER` value. (Correction, 2026-08-31: Feihoa's docs do now give wait-time guidance —
+allow at least 30 minutes overall, with a 30-second figure for chunk delivery — sparse and only
+found after this amendment was first written; see ADR 0008's own 2026-08-31 amendment.) Because
+Feihoa's queue delay is only tolerable for indexing's
 scheduler-driven, degrade-on-failure enrichment calls — not for search's/wiki's live,
 request-bound synthesis calls, which hold open an HTTP request with no upstream timeout —
 indexing now selects its provider independently via its own `INDEXING_LLM_PROVIDER` env var,

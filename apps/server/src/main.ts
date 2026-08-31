@@ -562,6 +562,7 @@ export function selectRawChatModel(config: LlmProviderConfig, meter?: Meter): Ra
           model: config.feihoa.model,
           maxQueueWaitMs: config.feihoa.maxQueueWaitMs,
           requestTimeoutMs: config.feihoa.requestTimeoutMs,
+          chunkGapTimeoutMs: config.feihoa.chunkGapTimeoutMs,
         },
         undefined,
         undefined,

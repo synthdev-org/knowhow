@@ -25,6 +25,7 @@ const ALL_LLM_PROVIDER_ENV_VARS = [
   "FEIHOA_MODEL",
   "FEIHOA_MAX_QUEUE_WAIT_MS",
   "FEIHOA_REQUEST_TIMEOUT_MS",
+  "FEIHOA_CHUNK_GAP_TIMEOUT_MS",
 ] as const;
 
 describe("loadLlmProviderConfig", () => {
@@ -47,6 +48,7 @@ describe("loadLlmProviderConfig", () => {
     vi.stubEnv("FEIHOA_MODEL", "custom-feihoa-model");
     vi.stubEnv("FEIHOA_MAX_QUEUE_WAIT_MS", "60000");
     vi.stubEnv("FEIHOA_REQUEST_TIMEOUT_MS", "5000");
+    vi.stubEnv("FEIHOA_CHUNK_GAP_TIMEOUT_MS", "15000");
 
     expect(loadLlmProviderConfig()).toEqual({
       provider: "lm-studio",
@@ -60,6 +62,7 @@ describe("loadLlmProviderConfig", () => {
         model: "custom-feihoa-model",
         maxQueueWaitMs: 60000,
         requestTimeoutMs: 5000,
+        chunkGapTimeoutMs: 15000,
       },
     });
   });
@@ -83,14 +86,16 @@ describe("loadLlmProviderConfig", () => {
       // FEIHOA_BASE_URL/FEIHOA_MODEL fall back to their own defaults at load
       // time (see llm-provider.config.ts's module-level comment on why this
       // diverges from lmStudio's defer-to-call-site convention) —
-      // maxQueueWaitMs/requestTimeoutMs stay undefined, deferring to
-      // FeihoaChatModel's own defaults, matching lmStudio.timeoutMs.
+      // maxQueueWaitMs/requestTimeoutMs/chunkGapTimeoutMs stay undefined,
+      // deferring to FeihoaChatModel's own defaults, matching
+      // lmStudio.timeoutMs.
       feihoa: {
         apiKey: undefined,
         baseUrl: "https://api.feihoa.com/v1",
         model: "Qwen3.8-27B-Uncensored",
         maxQueueWaitMs: undefined,
         requestTimeoutMs: undefined,
+        chunkGapTimeoutMs: undefined,
       },
     });
   });
@@ -188,6 +193,34 @@ describe("feihoa sub-block", () => {
 
       expect(() => loadLlmProviderConfig()).toThrow(
         'FEIHOA_REQUEST_TIMEOUT_MS must be a positive integer, got "-1000"',
+      );
+    });
+  });
+
+  describe("FEIHOA_CHUNK_GAP_TIMEOUT_MS", () => {
+    it("parses a valid positive integer", () => {
+      vi.stubEnv("FEIHOA_CHUNK_GAP_TIMEOUT_MS", "5000");
+
+      expect(loadLlmProviderConfig().feihoa.chunkGapTimeoutMs).toBe(5000);
+    });
+
+    it("returns undefined when unset, deferring to FeihoaChatModel's own default", () => {
+      expect(loadLlmProviderConfig().feihoa.chunkGapTimeoutMs).toBeUndefined();
+    });
+
+    it("rejects 0, never a silent zero-wait", () => {
+      vi.stubEnv("FEIHOA_CHUNK_GAP_TIMEOUT_MS", "0");
+
+      expect(() => loadLlmProviderConfig()).toThrow(
+        'FEIHOA_CHUNK_GAP_TIMEOUT_MS must be a positive integer, got "0"',
+      );
+    });
+
+    it("rejects a negative value", () => {
+      vi.stubEnv("FEIHOA_CHUNK_GAP_TIMEOUT_MS", "-1000");
+
+      expect(() => loadLlmProviderConfig()).toThrow(
+        'FEIHOA_CHUNK_GAP_TIMEOUT_MS must be a positive integer, got "-1000"',
       );
     });
   });

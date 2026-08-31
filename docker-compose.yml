@@ -65,6 +65,16 @@ services:
       - VERTEX_PROJECT_ID
       - VERTEX_LOCATION
       - VERTEX_MODEL_ID
+      - FEIHOA_API_KEY
+      - FEIHOA_BASE_URL
+      - FEIHOA_MODEL
+      - FEIHOA_MAX_QUEUE_WAIT_MS
+      - FEIHOA_REQUEST_TIMEOUT_MS
+      - FEIHOA_CHUNK_GAP_TIMEOUT_MS
+      # indexing/'s own config namespace (docs/plans/plan-feihoa-indexing-
+      # provider.md ADR 0008) — NOT commingled with the LLM_PROVIDER/FEIHOA_*
+      # lines above, which belong to llm-provider/'s namespace.
+      - INDEXING_LLM_PROVIDER
       - EMBEDDING_MODEL
       - ENRICHMENT_ENABLED
       - IDENTITY_API_KEY_HEADER

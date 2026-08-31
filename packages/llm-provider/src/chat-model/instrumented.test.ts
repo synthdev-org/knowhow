@@ -26,7 +26,7 @@ import { RecordUsage, type LlmCallContext, type UsageEntry } from "@knowhow/llm-
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RawChatModel, RawCompletion } from "../domain/raw-chat-model.js";
-import { FeihoaQueueTimeoutError } from "./feihoa.js";
+import { FeihoaQueueTimeoutError, FeihoaStreamStalledError } from "./feihoa.js";
 import { InstrumentedChatModel } from "./instrumented.js";
 
 type GenerateRawMock = ReturnType<typeof vi.fn<RawChatModel["generateRaw"]>>;
@@ -287,6 +287,22 @@ describe("InstrumentedChatModel", () => {
 
     expect(raw.generateRaw).toHaveBeenCalledTimes(1);
     expect(record.mock.calls[0]![0].errorType).toBe("timeout");
+  });
+
+  it("classifies a FeihoaStreamStalledError as errorType 'provider_error', NOT 'timeout' (docs/plans/plan-update-feihoa.md Phase 2's classification claim — a mid-stream stall is a distinct, non-retryable outcome from a pre-first-chunk timeout)", async () => {
+    const raw = fakeRawChatModel();
+    // A real FeihoaStreamStalledError, thrown by a fake RawChatModel — its
+    // message is what classifyProviderError inspects; this proves the
+    // Phase 2 claim by actually exercising generateJSON end-to-end rather
+    // than asserting the substring absence in isolation.
+    raw.generateRaw.mockRejectedValue(new FeihoaStreamStalledError(30_000));
+    const { recordUsage, record } = createRecordUsageHarness();
+    const model = new InstrumentedChatModel(raw, recordUsage, traceHarness.tracer, metricsHarness.meter);
+
+    await expect(model.generateJSON("prompt", CONTEXT)).rejects.toBeInstanceOf(FeihoaStreamStalledError);
+
+    expect(raw.generateRaw).toHaveBeenCalledTimes(1);
+    expect(record.mock.calls[0]![0].errorType).toBe("provider_error");
   });
 
   it("classifies a rate-limit-flavored provider error as errorType 'rate_limited'", async () => {

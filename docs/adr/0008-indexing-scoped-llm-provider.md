@@ -129,3 +129,67 @@ instance**, used only by indexing's three background enrichment consumers:
   extending the same `*_LLM_PROVIDER` pattern to reconciliation later is a small, independent
   follow-up (one more instance-selection line at the composition root), not a reason to widen
   this ADR's scope now.
+
+## Amended (2026-08-31)
+
+`docs/plans/plan-update-feihoa.md` (its "Why this plan exists" section) reports what live testing
+against the real Feihoa account surfaced after this ADR was written, and what
+`https://feihoa.com/docs` — the only documentation that exists for the service, sparse but
+authoritative where it says anything — confirms with real citations. In order:
+
+1. A direct `curl` with `stream: true` against the real account returned HTTP `200` in `0.39s`,
+   then delivered only ~1KB over the next 200+ seconds with no completion — a fast response
+   start followed by a body that trickles or hangs for a very long time. Reproduced consistently,
+   not a network fluke.
+2. Our own non-streaming adapter, hitting the same account, sometimes got back `200` with a body
+   that failed `isChatCompletionResponse` — `"response body was not a chat-completion shape
+   (status 200, 1162 bytes)"`. Leading theory (not yet directly confirmed): our request never
+   sent a `stream` field at all, and Feihoa may default to streaming when it's omitted — a client
+   that only understands single-shot JSON can end up receiving an SSE frame stream it can't
+   parse.
+3. Both `curl` and our own server independently hit the same account-level condition, surfaced
+   inconsistently as `409 Conflict` *and* `429` with an identical JSON body:
+   `{"error":{"message":"Your current generation is still running. Please wait for it to finish
+   before scheduling the next request.","type":"rate_limit_error","param":null,
+   "code":"account_concurrency_limit"}}`. Aborting a request client-side does not cancel the
+   generation server-side.
+4. Reading `https://feihoa.com/docs` directly confirms and reframes all of the above with real
+   citations, not inference:
+   - *"Keep one request in flight per account. A second returns 429 `account_concurrency_limit`;
+     retry after the current generation finishes."* — the concurrency-limit behavior from finding
+     3 above is documented, stated Feihoa behavior, not a bug on Feihoa's side. `409` is not
+     mentioned anywhere in the docs; it appears to be an undocumented alternate status Feihoa uses
+     for the identical condition.
+   - *"Streaming is built in."* Nothing forbids `stream: false`, but nothing documents its
+     response shape either — finding 2 above is the observed consequence of that gap.
+   - Guidance for long-running generations: **allow at least 30 minutes overall**, with a
+     **30-second** figure given for chunk delivery.
+
+**Correction to this ADR's "Short default wait-ceiling tradeoff" consequence.** That bullet
+reasoned toward "a deliberately short default (on the order of minutes, not the much longer
+ceiling a first-pass design might otherwise pick)" as a virtue of choosing a short wait ceiling.
+That reasoning is now known to be wrong. Feihoa's own docs (finding 4 above) say to plan for **up
+to 30 minutes as the normal case for a single call**, not a worst case reserved for rare
+degraded conditions — so a "few minutes" ceiling was never actually compatible with the service
+this ADR was choosing to route indexing's enrichment calls to. This makes the
+`sync-container.ts` sequential-blocking consequence this same bullet already named **more severe
+than originally reasoned**: a slow document now plausibly costs tens of minutes of a sync tick,
+not a few minutes, since the ceiling has to be raised to match the documented normal case rather
+than shortened to bound it. As with the original bullet, redesigning `sync-container.ts`'s
+sequential-per-document processing to absorb this remains explicitly **out of scope** here — this
+amendment corrects the reasoning and its stated consequence, it does not reopen that redesign
+question. (`docs/plans/plan-update-feihoa.md` Phase 3 raises `FEIHOA_MAX_QUEUE_WAIT_MS`'s default
+accordingly.)
+
+**Correction to this ADR's Context section's characterization of the concurrency-limit
+behavior.** Context originally described Feihoa's inference as queued with documentation that
+"gives no wait-time SLA — only 'honor `Retry-After`, reuse the same `Idempotency-Key`.'" The
+`429`/`409` `account_concurrency_limit` behavior — one generation in flight per account at a
+time, a second concurrent request rejected, client-side abort not canceling the server-side
+generation — was, at the time this ADR was written, inferred from live evidence (repeated
+requests colliding against the real account) rather than confirmed by any documentation. Finding
+4 above changes that: it is now Feihoa's own stated, documented behavior (*"Keep one request in
+flight per account. A second returns 429 `account_concurrency_limit`; retry after the current
+generation finishes."*), not this project's best guess from observed evidence. The underlying
+behavior is unchanged; only its epistemic status is — worth recording precisely since the
+decision above was made and shipped before this confirmation existed.

@@ -30,7 +30,7 @@
 // assertions pass unmodified regardless of which adapter produced the
 // `RawCompletion`.
 
-import { createServer, type Server } from "node:http";
+import { createServer, type Server, type ServerResponse } from "node:http";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -86,6 +86,29 @@ async function setupLmStudio(): Promise<ProviderFixture> {
   };
 }
 
+// Feihoa's adapter no longer parses a single blocking JSON body on any
+// success path (docs/plans/plan-update-feihoa.md Phase 2 — feihoa.ts now
+// always sends `stream: true` and consumes the response as Server-Sent
+// Events via `eventsource-parser`, accumulating `choices[0].delta.content`
+// across frames). Every fixture below that returns a 200 must emit real
+// `text/event-stream` framing instead of one JSON blob. Split across two
+// frames (not one) to prove accumulation, not just single-frame passthrough.
+function writeFeihoaSseResponse(res: ServerResponse): void {
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  const firstPart = FIXED_RESPONSE_TEXT.slice(0, 10); // '{"foo":"ba'
+  const secondPart = FIXED_RESPONSE_TEXT.slice(10); // 'r","baz":42}'
+  res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: firstPart } }] })}\n\n`);
+  res.write(
+    `data: ${JSON.stringify({
+      choices: [{ delta: { content: secondPart } }],
+      // Conventional OpenAI-compatible placement: usage on the final frame.
+      usage: { prompt_tokens: FIXED_USAGE.inputTokens, completion_tokens: FIXED_USAGE.outputTokens },
+    })}\n\n`,
+  );
+  res.write("data: [DONE]\n\n");
+  res.end();
+}
+
 async function setupFeihoa(): Promise<ProviderFixture> {
   const server: Server = createServer((req, res) => {
     let body = "";
@@ -101,13 +124,7 @@ async function setupFeihoa(): Promise<ProviderFixture> {
       expect(req.headers["authorization"]).toBe("Bearer test-api-key");
       expect(typeof req.headers["idempotency-key"]).toBe("string");
 
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(
-        JSON.stringify({
-          choices: [{ message: { content: FIXED_RESPONSE_TEXT } }],
-          usage: { prompt_tokens: FIXED_USAGE.inputTokens, completion_tokens: FIXED_USAGE.outputTokens },
-        }),
-      );
+      writeFeihoaSseResponse(res);
     });
   });
 
@@ -170,13 +187,7 @@ describe("RawChatModel contract — feihoa (real local HTTP server, 429-then-200
           res.end();
         } else {
           secondIdempotencyKey = req.headers["idempotency-key"] as string;
-          res.writeHead(200, { "content-type": "application/json" });
-          res.end(
-            JSON.stringify({
-              choices: [{ message: { content: FIXED_RESPONSE_TEXT } }],
-              usage: { prompt_tokens: FIXED_USAGE.inputTokens, completion_tokens: FIXED_USAGE.outputTokens },
-            }),
-          );
+          writeFeihoaSseResponse(res);
         }
       });
     });

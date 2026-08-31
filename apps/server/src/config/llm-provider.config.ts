@@ -85,6 +85,10 @@ export interface LlmProviderConfig {
      * `DEFAULT_FEIHOA_REQUEST_TIMEOUT_MS` for the applied fallback when
      * unset. */
     requestTimeoutMs?: number;
+    /** `FEIHOA_CHUNK_GAP_TIMEOUT_MS` — see `FeihoaChatModel`'s own
+     * `DEFAULT_FEIHOA_CHUNK_GAP_TIMEOUT_MS` for the applied fallback when
+     * unset. */
+    chunkGapTimeoutMs?: number;
   };
 }
 
@@ -117,6 +121,10 @@ export function loadLlmProviderConfig(): LlmProviderConfig {
       model: process.env.FEIHOA_MODEL ?? DEFAULT_FEIHOA_MODEL,
       maxQueueWaitMs: parseOptionalPositiveInteger("FEIHOA_MAX_QUEUE_WAIT_MS", process.env.FEIHOA_MAX_QUEUE_WAIT_MS),
       requestTimeoutMs: parseOptionalPositiveInteger("FEIHOA_REQUEST_TIMEOUT_MS", process.env.FEIHOA_REQUEST_TIMEOUT_MS),
+      chunkGapTimeoutMs: parseOptionalPositiveInteger(
+        "FEIHOA_CHUNK_GAP_TIMEOUT_MS",
+        process.env.FEIHOA_CHUNK_GAP_TIMEOUT_MS,
+      ),
     },
   };
 }
