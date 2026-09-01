@@ -276,3 +276,72 @@ proprietary source code and internal documentation through it. The model-quality
 (closed-enum instruction-following) is now separately diagnosable via the logging fix above and
 would still need its own judgment call at that point — unrelated to, and not blocking, the data-
 handling question this amendment is actually about.
+
+## Amended (2026-09-01) — lm-studio concurrency gate added; cross-instance gap documented
+
+Follow-up investigation prompted by the reversal above: with `INDEXING_LLM_PROVIDER` unset,
+indexing's three enrichment consumers now fall back to `LLM_PROVIDER`'s value (`lm-studio` in
+dev) — the SAME physical local model server (`LLM_BASE_URL`) that search's `QueryRewriter`/
+`AnswerSynthesizer`, wiki's `PageSynthesizer`, and reconciliation's `ConflictJudge` already use
+through the general instance. This ADR's "Decision" already establishes that indexing and the
+general consumers get two SEPARATE `LlmEnricher`/`InstrumentedChatModel`/`RawChatModel`
+instances — re-verified true in the current wiring (`apps/server/src/main.ts`'s `rawChatModel`
+at ~L1513 vs. `indexingRawChatModel` at ~L1558, both constructed via `selectRawChatModel` off the
+same `llmProviderConfig.lmStudio` sub-block, i.e. the same `LLM_BASE_URL`/`LLM_MODEL`). Neither
+instance coordinated with the other, or with itself, in any way before this amendment.
+
+**Gap found, same shape as the Feihoa concurrency-limit fix above, different underlying cause.**
+`RunDueSyncs`'s per-container/per-source `Promise.all` fan-out (commit `e841291`) plus
+`RaptorScheduler` and `CommunityDetectionScheduler` running on their own independent
+`IntervalScheduler` ticks (verified: three separate scheduler wiring sites in `main.ts`, none
+serializing against the others) mean indexing's three consumers
+(`DocumentIngestService`/`BuildRaptorTree`/`DetectCommunities`) can genuinely fire concurrently
+against the ONE shared `indexingRawChatModel` instance. Unlike Feihoa, `lm-studio.ts` had (and
+still has) NO retry of any kind — `InstrumentedChatModel.generateJSON` never retries a raw
+provider error at all (only malformed-JSON output, a distinct, later failure mode), and
+`LmStudioChatModel` itself is deliberately fail-fast — so there is no Feihoa-shaped "retry storm"
+risk here; that gap genuinely does not apply. What DOES apply: a local model server generally
+loads one model and has limited real request parallelism, so concurrent calls don't get rejected
+(no documented LM Studio equivalent of Feihoa's `429`/`409 account_concurrency_limit`) but instead
+silently compete for the same compute — live evidence supports this: `docker logs
+knowhow-server-1` shows `LmStudioTimeoutError`s at `2026-09-01T08:07:11Z` and
+`2026-09-01T08:07:28Z`, only 17s apart even though each individual timeout takes the full
+`DEFAULT_LM_STUDIO_TIMEOUT_MS` (120s) to fire — consistent with two calls overlapping in flight
+around 08:05, not two independent unrelated slow calls.
+
+**Fix:** `packages/llm-provider/src/chat-model/lm-studio.ts`'s `LmStudioChatModel` now enforces
+size-1 concurrency on itself, the same `mutexTail` async-mutex pattern `feihoa.ts` uses — see that
+file's header comment for the full reasoning, including why no queue-wait ceiling was added
+(LM Studio has no documented queue-wait SLA to budget against, unlike Feihoa's "allow at least 30
+minutes"; indexing's existing per-layer graceful degradation already tolerates a queued call
+eventually failing its own timeout once dequeued) and why `DEFAULT_LM_STUDIO_TIMEOUT_MS` (120s)
+was left unchanged (the observed failures were contention-driven, not under-provisioned in
+isolation — the gate removes the contention at its source rather than papering over it with a
+longer per-call ceiling).
+
+**Known limitation, deliberately left open: no cross-instance coordination.** The gate is scoped
+per-instance, matching `feihoa.ts`'s own scoping — it fixes intra-instance contention (indexing's
+three consumers against each other; as a side effect, also the general instance's own
+search/wiki/reconciliation consumers against each other) but does nothing to prevent the
+INDEXING instance and the GENERAL instance from firing concurrently against each other, since
+they remain two independent objects with two independent gates. In today's dev environment
+(`INDEXING_LLM_PROVIDER` unset, both instances pointed at the same `LLM_BASE_URL`) that means a
+live wiki/search request and indexing's bulk backfill traffic can still contend for the same
+physical LM Studio process at the same time — the risk this whole investigation set out to
+assess remains real, just not compounded further by same-instance retry/contention storms
+anymore.
+
+Closing this fully would need something like a semaphore keyed by `LLM_BASE_URL`, shared across
+the two otherwise-independent `RawChatModel` instances constructed at `main.ts`'s d.4/d.7 sites —
+this does not fit cleanly into either instance's own adapter (each only knows about itself, per
+architecture rule 5 — wiring lives at the composition root) and would need a new object
+constructed once in `main.ts` and threaded into both `selectRawChatModel` call sites, a
+deliberate wiring change, not a same-day mechanical fix. Not implemented here, consistent with
+this ADR's existing posture of scoping fixes to what a specific investigation actually confirmed
+(e.g. the "Reconciliation is a candidate... not included here" consequence above) rather than
+speculatively building cross-cutting infrastructure. If cross-instance contention is later
+confirmed to matter in practice (e.g. live wiki/search timeouts correlated with indexing backfill
+activity, not just the same-instance clustering already observed), that shared semaphore is the
+next step — worth its own deliberate decision at that point, given it is genuinely
+architecture-adjacent (a new kind of cross-cutting composition-root object, not a port/adapter
+pattern already established elsewhere in this repo).

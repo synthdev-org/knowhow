@@ -3,6 +3,64 @@
 // No business logic here (architecture rule 3 — adapters implement the
 // domain-owned `RawChatModel` port; naming convention: `domain` defines
 // `RawChatModel`, this adapter provides `LmStudioChatModel`).
+//
+// **Client-side concurrency gate**
+// (docs/adr/0008-indexing-scoped-llm-provider.md's 2026-09-01 "lm-studio
+// concurrency gate" amendment). `apps/server/src/main.ts` shares exactly
+// ONE `LmStudioChatModel` instance across indexing's three enrichment
+// consumers (`DocumentIngestService`, `BuildRaptorTree`, `DetectCommunities`)
+// — and a SEPARATE one across search/wiki/reconciliation's general
+// `enricher` (ADR 0008's "Decision": two instances, same physical backend).
+// `RunDueSyncs`'s per-container/per-source `Promise.all` fan-out (commit
+// `e841291`) plus `RaptorScheduler`/`CommunityDetectionScheduler` running on
+// their own independent `IntervalScheduler` ticks mean indexing's three
+// consumers can genuinely fire concurrently against the ONE shared
+// `indexingRawChatModel` instance, with nothing today to stop them.
+//
+// Unlike Feihoa (`feihoa.ts`), LM Studio has no documented hard
+// per-account concurrency limit that rejects a second request outright —
+// this is a DIFFERENT, softer failure mode: a local model server typically
+// loads one model and runs inference on it with limited real parallelism
+// (CPU/GPU compute contention, not a queue that rejects). Concurrent calls
+// don't get a 429/409; they instead silently compete for the same compute,
+// which can push already-marginal per-call latency (cold starts observed at
+// ~110s, against a 120s `DEFAULT_LM_STUDIO_TIMEOUT_MS`) over the timeout
+// ceiling for BOTH callers instead of just slowing one — live dev evidence:
+// multiple `LmStudioTimeoutError`s firing within seconds of each other
+// (docker logs `knowhow-server-1`, 2026-09-01 08:07:11 and 08:07:28,
+// each preceded by ~120s of in-flight time — i.e. two calls overlapping),
+// consistent with contention-driven cascading timeouts rather than
+// independent unrelated slow calls.
+//
+// The gate is the same simple async-mutex promise chain (`mutexTail`)
+// Feihoa's fix uses, applied for a different underlying reason: it isn't
+// honoring an external rejection contract, it's simply not offering the
+// shared local backend more concurrent work than it can usefully do at
+// once, so a call that would otherwise contend and spuriously time out
+// instead queues FIFO and gets a clean, uncontended attempt window. Because
+// each `LmStudioChatModel` instance gates only ITSELF, this fixes
+// intra-instance contention (indexing's three consumers against each
+// other, and — as a side effect — the general instance's own consumers
+// against each other) without creating any new cross-instance coupling: the
+// indexing instance and the general instance remain two independent gates,
+// exactly as before. A live wiki/search request therefore never queues
+// behind indexing's bulk backfill traffic (different instance, different
+// gate) — see the file-level "Known limitation" note in this ADR amendment
+// for why that CROSS-instance gap is deliberately left open, not closed
+// here. Unlike `feihoa.ts`'s gate, this one has no queue-wait ceiling of its
+// own: LM Studio has no documented queue-wait SLA to budget against (unlike
+// Feihoa's "allow at least 30 minutes"), and indexing's existing per-layer
+// graceful degradation (`ingest-pipeline.ts`) already tolerates a queued
+// call eventually failing its own `LLM_REQUEST_TIMEOUT_MS` once dequeued —
+// adding a second, undocumented ceiling here would be speculative, not a
+// fix for an observed gap.
+//
+// `DEFAULT_LM_STUDIO_TIMEOUT_MS` is intentionally left UNCHANGED by this
+// fix. The observed timeouts were contention-driven (see above), not
+// under-provisioned in isolation — the gate removes the contention at its
+// source, so lengthening the per-call ceiling would only make a live
+// user-facing wiki/search call wait longer per attempt without addressing
+// why it was timing out.
 
 import type { RawChatModel, RawCompletion } from "../domain/raw-chat-model.js";
 
@@ -79,6 +137,14 @@ export class LmStudioChatModel implements RawChatModel {
   readonly model: string;
   readonly host: string;
 
+  // Size-1 concurrency gate (see this file's header comment). A simple
+  // async-mutex promise chain: each `generateRaw` call queues behind
+  // whatever is already running against THIS instance instead of firing in
+  // parallel and contending for the same local backend. `mutexTail` always
+  // resolves (never rejects) so a failed call never poisons the queue for
+  // the next one waiting behind it.
+  private mutexTail: Promise<void> = Promise.resolve();
+
   constructor(
     private readonly config: LmStudioConfig,
     private readonly fetchFn: FetchLike = fetch,
@@ -87,7 +153,31 @@ export class LmStudioChatModel implements RawChatModel {
     this.host = config.baseUrl;
   }
 
+  /** Public entry point — acquires the size-1 concurrency gate (see this
+   * file's header comment and `mutexTail`'s doc comment) before running the
+   * real call. Queued callers run strictly one-at-a-time, in FIFO order,
+   * regardless of how many fire concurrently against this one shared
+   * instance. */
   async generateRaw(prompt: string, opts?: { maxTokens?: number }): Promise<RawCompletion> {
+    const acquired = this.mutexTail;
+    let release!: () => void;
+    this.mutexTail = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await acquired;
+    try {
+      return await this.generateRawExclusive(prompt, opts);
+    } finally {
+      // Released even on failure — a failed call must not deadlock every
+      // subsequent call queued behind it.
+      release();
+    }
+  }
+
+  /** The actual call — everything `generateRaw` did before the concurrency
+   * gate was added. Never called directly; only ever reached holding the
+   * gate acquired by `generateRaw` above. */
+  private async generateRawExclusive(prompt: string, opts?: { maxTokens?: number }): Promise<RawCompletion> {
     const timeoutMs = this.config.timeoutMs ?? DEFAULT_LM_STUDIO_TIMEOUT_MS;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);

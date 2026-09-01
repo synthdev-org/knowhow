@@ -144,4 +144,62 @@ describe("LmStudioChatModel", () => {
       await vi.advanceTimersByTimeAsync(10_000);
     });
   });
+
+  describe("concurrency gate (size-1, serializes calls against ONE shared instance)", () => {
+    // apps/server/src/main.ts shares exactly one LmStudioChatModel instance
+    // across indexing's three enrichment consumers (DocumentIngestService,
+    // BuildRaptorTree, DetectCommunities) — RunDueSyncs' per-container/
+    // per-source Promise.all fan-out plus RaptorScheduler/
+    // CommunityDetectionScheduler's independent ticks mean those three can
+    // genuinely fire concurrently. This proves generateRaw serializes
+    // concurrent callers rather than firing them in parallel and
+    // contending for the same local inference backend (see the file
+    // header comment).
+    it("serializes N concurrent generateRaw calls against one instance — no two requests ever overlap in flight", async () => {
+      const concurrentCallCount = 5;
+      let inFlight = 0;
+      let maxObservedInFlight = 0;
+      const callOrder: number[] = [];
+
+      const fetchFn = vi.fn<FetchLike>(async (_url, init) => {
+        inFlight += 1;
+        maxObservedInFlight = Math.max(maxObservedInFlight, inFlight);
+        const body = JSON.parse(init.body as string) as { messages: Array<{ content: string }> };
+        const callIndex = Number(body.messages[0]!.content);
+        callOrder.push(callIndex);
+        // Yield the microtask/macrotask queue so a genuinely-concurrent
+        // implementation would have a real chance to overlap here.
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        inFlight -= 1;
+        return fakeResponse({ choices: [{ message: { content: `ok-${callIndex}` } }] });
+      });
+      const model = new LmStudioChatModel({ baseUrl: "http://localhost:1234/v1", model: "local-model" }, fetchFn);
+
+      const results = await Promise.all(
+        Array.from({ length: concurrentCallCount }, (_, i) => model.generateRaw(String(i))),
+      );
+
+      expect(maxObservedInFlight).toBe(1); // never more than one request in flight at once
+      expect(fetchFn).toHaveBeenCalledTimes(concurrentCallCount);
+      expect(callOrder).toEqual([0, 1, 2, 3, 4]); // FIFO — queued in call order
+      expect(results.map((r) => r.text)).toEqual(["ok-0", "ok-1", "ok-2", "ok-3", "ok-4"]);
+    });
+
+    it("still serializes subsequent calls after an earlier queued call fails — a failure never deadlocks the queue", async () => {
+      const fetchFn = vi
+        .fn<FetchLike>()
+        .mockResolvedValueOnce(fakeResponse({}, false))
+        .mockResolvedValueOnce(fakeResponse({ choices: [{ message: { content: "second call ok" } }] }));
+      const model = new LmStudioChatModel({ baseUrl: "http://localhost:1234/v1", model: "local-model" }, fetchFn);
+
+      const firstCall = model.generateRaw("first").catch((err: unknown) => err);
+      const secondCall = model.generateRaw("second");
+
+      const [firstResult, secondResult] = await Promise.all([firstCall, secondCall]);
+
+      expect(firstResult).toBeInstanceOf(Error);
+      expect(secondResult).toEqual(expect.objectContaining({ text: "second call ok" }));
+      expect(fetchFn).toHaveBeenCalledTimes(2);
+    });
+  });
 });
