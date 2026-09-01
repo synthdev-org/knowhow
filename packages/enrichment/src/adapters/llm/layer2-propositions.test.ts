@@ -535,7 +535,47 @@ describe("parseLayer2Response — shape errors", () => {
     ).toThrow(Layer2ResponseShapeError);
   });
 
-  it("throws when an individual proposition item is not an object", () => {
-    expect(() => parseLayer2Response({ propositions: ["not an object"] })).toThrow(Layer2ResponseShapeError);
+  it("throws when an individual proposition item is a genuinely invalid shape (e.g. a number)", () => {
+    expect(() => parseLayer2Response({ propositions: [42] })).toThrow(Layer2ResponseShapeError);
+  });
+
+  it("throws when an individual proposition item is an array, and includes the offending value in the message", () => {
+    expect(() => parseLayer2Response({ propositions: [["nested", "array"]] })).toThrow(/\["nested","array"\]/);
+  });
+});
+
+describe("parseLayer2Response — bare-string proposition coercion", () => {
+  // Confirmed root-cause: a low-frequency, stochastic model degenerate-output
+  // pattern, 100% correlated with Laravel lang/*.php translation-file content
+  // (flat, repetitive quoted key/value lists) — the model mirrors the input's
+  // own flat-string shape instead of emitting an object per array element.
+  // Defensive coercion rather than a hard throw, since this same content type
+  // also produces thousands of successful propositions elsewhere (not
+  // deterministic).
+  it("coerces a bare non-empty string proposition to { content, epistemicStatus: 'stated' }", () => {
+    const result = parseLayer2Response({
+      propositions: ["'welcome' => 'Welcome to the app'"],
+    });
+
+    expect(result).toEqual([
+      { content: "'welcome' => 'Welcome to the app'", context: { epistemicStatus: "stated" } },
+    ]);
+  });
+
+  it("coerces a bare string alongside well-shaped object propositions in the same response", () => {
+    const result = parseLayer2Response({
+      propositions: [
+        { content: "Fact one.", epistemicStatus: "decided" },
+        "A bare string fact.",
+      ],
+    });
+
+    expect(result).toHaveLength(2);
+    expect(result[0]).toEqual({ content: "Fact one.", context: { epistemicStatus: "decided" } });
+    expect(result[1]).toEqual({ content: "A bare string fact.", context: { epistemicStatus: "stated" } });
+  });
+
+  it("still throws for an empty/whitespace-only string proposition (not coerced)", () => {
+    expect(() => parseLayer2Response({ propositions: ["   "] })).toThrow(Layer2ResponseShapeError);
   });
 });

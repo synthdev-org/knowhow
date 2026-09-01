@@ -26,6 +26,15 @@
 // same default backoff used for a headerless 429/503 (Feihoa's docs don't
 // specify a `Retry-After` for it either).
 //
+// **Client-side concurrency gate (docs/adr/0008-indexing-scoped-llm-provider.md's
+// 2026-09-01 amendment).** Because Feihoa allows only one generation in
+// flight per account, and `apps/server/src/main.ts` shares exactly one
+// `FeihoaChatModel` instance across indexing's three enrichment consumers,
+// `generateRaw` (see below `mutexTail`'s doc comment) serializes calls
+// against this instance itself via a simple async-mutex promise chain —
+// concurrent callers queue FIFO rather than firing in parallel and
+// retry-storming the account's single concurrency slot.
+//
 // **Transport model: one SSE stream, consumed incrementally, bounded by two
 // independent timeout axes** (see docs/plans/plan-update-feihoa.md — this
 // corrects the original single-shot-JSON design, which was built against
@@ -135,21 +144,58 @@ export const DEFAULT_FEIHOA_MAX_QUEUE_WAIT_MS = 2_100_000;
 export const DEFAULT_FEIHOA_REQUEST_TIMEOUT_MS = 30_000;
 
 /** Bounds silence between SSE frames once streaming has started, re-armed
- * after every frame. Taken directly from Feihoa's own docs' chunk-delivery
- * figure. Firing here is TERMINAL, not retried (see the file header comment)
- * — deliberately NOT clamped against `maxQueueWaitMs` the way a retry
- * backoff is, since there is nothing left to retry once it fires.
- * Overridable via `FEIHOA_CHUNK_GAP_TIMEOUT_MS`. */
-export const DEFAULT_FEIHOA_CHUNK_GAP_TIMEOUT_MS = 30_000;
+ * after every frame. Feihoa's own docs give "30 seconds" as the
+ * chunk-delivery figure — but firing this timeout is TERMINAL, not retried
+ * (see the file header comment), so unlike `DEFAULT_FEIHOA_REQUEST_TIMEOUT_MS`
+ * (a cheap-to-retry pre-first-chunk timeout, fine to set at the documented
+ * figure exactly) a knife-edge default here has real teeth: ordinary network
+ * jitter around the documented 30s figure would spuriously abort a healthy
+ * stream and permanently orphan the in-flight server-side generation (it
+ * keeps occupying Feihoa's single per-account concurrency slot — see the
+ * file header comment's `409`/`account_concurrency_limit` discussion), for
+ * nothing. 75 seconds keeps the documented 30s figure as a floor with real
+ * headroom — the same "floor with headroom, not a knife-edge default"
+ * posture `DEFAULT_FEIHOA_MAX_QUEUE_WAIT_MS` already applies to Feihoa's
+ * other documented figure (30 minutes -> 35 minutes) — while still catching
+ * a genuinely stalled stream well before `maxQueueWaitMs`'s much longer
+ * backstop. Overridable via `FEIHOA_CHUNK_GAP_TIMEOUT_MS`. */
+export const DEFAULT_FEIHOA_CHUNK_GAP_TIMEOUT_MS = 75_000;
 
-/** Caps total bytes read from an SSE stream before the accumulated content
- * is treated as malformed/oversized rather than parsed further. A streaming
- * accumulator is more exposed to unbounded-length input than the old
- * single-shot body ever was (a compromised/MITM'd endpoint can stream
- * indefinitely, not just return one oversized blob) — see the plan's
- * "Security review". 1MB, a fresh constant with no existing analog in this
- * codebase to reuse. */
-export const MAX_ACCUMULATED_BYTES = 1_000_000;
+/** Caps accumulated DECODED CONTENT bytes (`delta.content` actually
+ * appended to the returned `text`, measured via `Buffer.byteLength(...,
+ * "utf8")`) before the stream is treated as oversized rather than parsed
+ * further. This is deliberately NOT the same thing as raw wire bytes read
+ * off the network (see `MAX_ACCUMULATED_RAW_BYTES` below) — a raw-byte cap
+ * alone was found (via DB investigation of real failures) to fire on tiny,
+ * legitimate inputs: Layer 4's entity-extraction output amplifies a small
+ * source chunk into a much larger JSON response, and every SSE frame
+ * carries its own per-token envelope overhead (id/object/created/model/
+ * choices[].index/finish_reason, repeated once per token) on top of the
+ * actual generated content, none of which is "content" a caller cares
+ * about. 4MB is sized for Layer 4's exhaustive-extraction shape — a chunk
+ * producing dozens of entities/relationships, each carrying a full
+ * per-relationship context object, comfortably fits well under this while
+ * still being a real, finite ceiling (never truly unbounded, preserving the
+ * original plan's "Security review" posture). Not overridable via env var
+ * (matches this file's existing byte-cap convention — no
+ * `FEIHOA_MAX_ACCUMULATED_BYTES` var existed before this correction
+ * either). */
+export const MAX_ACCUMULATED_CONTENT_BYTES = 4_000_000;
+
+/** Caps total RAW, undecoded wire bytes read from the stream — the actual
+ * bytes `reader.read()` hands back, BEFORE `decoder.decode()`/
+ * `parser.feed()` — independent of `MAX_ACCUMULATED_CONTENT_BYTES` above.
+ * This is the defense-in-depth backstop the original plan's "Security
+ * review" was closing: a truly runaway/malicious stream that never
+ * produces parseable content at all (e.g. endless SSE comment/keep-alive
+ * lines, or a compromised/MITM'd endpoint streaming garbage indefinitely)
+ * would never trip a content-based cap, since it never accumulates any
+ * real `delta.content`. 15MB is deliberately much higher than
+ * `MAX_ACCUMULATED_CONTENT_BYTES` — SSE envelope overhead alone (see above)
+ * can be several times the content it wraps, and this ceiling only exists
+ * to catch the "never produces real content" case, not to double as a
+ * tighter content limit by another name. */
+export const MAX_ACCUMULATED_RAW_BYTES = 15_000_000;
 
 /** Used when a retryable response is missing a `Retry-After` header or it
  * doesn't parse — the docs don't say what to do here, and failing the whole
@@ -291,6 +337,27 @@ export class FeihoaChatModel implements RawChatModel {
   // `retryCounter`.
   private readonly streamStallCounter: Counter | undefined;
 
+  // Size-1 concurrency gate (docs/adr/0008-indexing-scoped-llm-provider.md's
+  // 2026-09-01 amendment). Feihoa enforces exactly ONE generation in flight
+  // per account — a second concurrent request gets `429`/`409
+  // account_concurrency_limit`, and aborting our side does NOT cancel the
+  // server-side generation (see the file header comment). `apps/server/src/
+  // main.ts` constructs exactly one `FeihoaChatModel` instance for
+  // indexing's three enrichment consumers (`DocumentIngestService`,
+  // `BuildRaptorTree`, `DetectCommunities`, all sharing the one
+  // `indexingEnricher`/`indexingChatModel`/`indexingRawChatModel` chain) —
+  // until `RunDueSyncs`'s old sequential for-loop was removed (commit
+  // e841291, for an unrelated fix), that loop accidentally serialized
+  // demand across all three; now they can genuinely fire concurrently and
+  // retry-storm each other's single concurrency slot every
+  // `DEFAULT_RETRY_AFTER_MS`. Enforced HERE, inside the one shared instance,
+  // rather than via composition-root wiring — a simple async-mutex promise
+  // chain: each `generateRaw` call queues behind whatever is already
+  // running instead of firing in parallel. `mutexTail` always resolves
+  // (never rejects) so a failed call never poisons the queue for the next
+  // one waiting behind it.
+  private mutexTail: Promise<void> = Promise.resolve();
+
   constructor(
     private readonly config: FeihoaConfig,
     private readonly fetchFn: FetchLike = fetch,
@@ -318,7 +385,30 @@ export class FeihoaChatModel implements RawChatModel {
     });
   }
 
+  /** Public entry point — acquires the size-1 concurrency gate (see
+   * `mutexTail`'s doc comment) before running the real call. Queued callers
+   * run strictly one-at-a-time, in FIFO order, regardless of how many fire
+   * concurrently against this one shared instance. */
   async generateRaw(prompt: string, opts?: { maxTokens?: number }): Promise<RawCompletion> {
+    const acquired = this.mutexTail;
+    let release!: () => void;
+    this.mutexTail = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await acquired;
+    try {
+      return await this.generateRawExclusive(prompt, opts);
+    } finally {
+      // Released even on failure — a failed call must not deadlock every
+      // subsequent call queued behind it.
+      release();
+    }
+  }
+
+  /** The actual call — everything `generateRaw` did before the concurrency
+   * gate was added. Never called directly; only ever reached holding the
+   * gate acquired by `generateRaw` above. */
+  private async generateRawExclusive(prompt: string, opts?: { maxTokens?: number }): Promise<RawCompletion> {
     const requestTimeoutMs = this.config.requestTimeoutMs ?? DEFAULT_FEIHOA_REQUEST_TIMEOUT_MS;
     const chunkGapTimeoutMs = this.config.chunkGapTimeoutMs ?? DEFAULT_FEIHOA_CHUNK_GAP_TIMEOUT_MS;
     const maxQueueWaitMs = this.config.maxQueueWaitMs ?? DEFAULT_FEIHOA_MAX_QUEUE_WAIT_MS;
@@ -582,10 +672,29 @@ export class FeihoaChatModel implements RawChatModel {
     let streamDone = false; // saw a literal `data: [DONE]` event
     let text = "";
     let usage: FeihoaStreamChunk["usage"];
+    // Raw, undecoded wire bytes read off the network — accumulated in the
+    // read loop below, BEFORE decode/parse. Bounded by
+    // `MAX_ACCUMULATED_RAW_BYTES` (defense-in-depth only — see that
+    // constant's doc comment).
     let totalBytes = 0;
+    // Decoded CONTENT bytes only — accumulated inside `onEvent` below, each
+    // time real `delta.content` is appended to `text`. Bounded by
+    // `MAX_ACCUMULATED_CONTENT_BYTES`, the cap that actually matters for
+    // "is this response too big", since it excludes per-token SSE envelope
+    // overhead entirely (see that constant's doc comment for why the old
+    // raw-byte-only cap fired on tiny real inputs).
+    let contentBytes = 0;
 
     const malformedError = (): Error =>
       new Error(`Feihoa request failed: response stream contained a malformed SSE data frame (status ${response.status}, ${totalBytes} bytes)`);
+
+    const contentOversizedError = (): Error =>
+      new Error(
+        `Feihoa request failed: response stream exceeded the maximum accumulated content size (status ${response.status}, ${contentBytes} content bytes, ${totalBytes} raw bytes)`,
+      );
+
+    const rawOversizedError = (): Error =>
+      new Error(`Feihoa request failed: response stream exceeded the maximum accumulated raw size (status ${response.status}, ${totalBytes} bytes)`);
 
     // `onEvent` runs SYNCHRONOUSLY inside `parser.feed()` (no try/catch
     // around it in eventsource-parser's own implementation), so throwing
@@ -625,7 +734,18 @@ export class FeihoaChatModel implements RawChatModel {
         // chunk-gap axis's whole point (see the file header comment).
         rearmTimer(chunkGapTimeoutMs);
 
-        if (typeof deltaContent === "string") text += deltaContent;
+        if (typeof deltaContent === "string") {
+          // Checked BEFORE appending — same "never let the thing we're
+          // bounding grow past the check" discipline as `waitOrThrowCeiling`
+          // above, and measured in UTF-8 bytes (not `.length`/code units) so
+          // multi-byte content can't undercount against a byte-denominated
+          // cap.
+          contentBytes += Buffer.byteLength(deltaContent, "utf8");
+          if (contentBytes > MAX_ACCUMULATED_CONTENT_BYTES) {
+            throw contentOversizedError();
+          }
+          text += deltaContent;
+        }
         // Usage may appear on the first chunk, the final chunk, or not at
         // all — the docs don't say which for Feihoa (see the plan's
         // "Assumptions"). Whichever chunk carries a non-null `usage` wins;
@@ -668,12 +788,14 @@ export class FeihoaChatModel implements RawChatModel {
       if (readResult.done) break;
 
       totalBytes += readResult.value.byteLength;
-      if (totalBytes > MAX_ACCUMULATED_BYTES) {
+      if (totalBytes > MAX_ACCUMULATED_RAW_BYTES) {
         // Same "status + byte length, never content" discipline as every
         // other error in this file — see this method's own doc comment.
-        throw new Error(
-          `Feihoa request failed: response stream exceeded the maximum accumulated size (status ${response.status}, ${totalBytes} bytes)`,
-        );
+        // Defense-in-depth only (see `MAX_ACCUMULATED_RAW_BYTES`'s doc
+        // comment) — the content-based cap above is what actually fires for
+        // realistic oversized responses; this exists to catch a stream that
+        // never produces parseable content at all.
+        throw rawOversizedError();
       }
 
       parser.feed(decoder.decode(readResult.value, { stream: true }));

@@ -95,6 +95,22 @@ export class Layer4EntityExtractionResponseShapeError extends Error {
   }
 }
 
+// Bounded/truncated description of an offending value for inclusion in a
+// closed-enum validation error message — e.g. so `epistemicStatus: "maybe"`
+// shows up as `(got "maybe")` in the thrown message instead of vanishing
+// once `packages/indexing/src/app/ingest-pipeline.ts`'s `sanitizeErrorForLog`
+// strips everything but `{name, message}` before logging. Capped short
+// enough that this can never become the large-payload leak
+// `sanitizeErrorForLog` exists to prevent for the surrounding rawText-
+// carrying error — this only ever describes one short enum-typed field's
+// actual value, never the full document/response.
+const MAX_DESCRIBED_VALUE_LENGTH = 200;
+
+function describeInvalidValue(value: unknown): string {
+  const json = value === undefined ? "undefined" : (JSON.stringify(value) ?? String(value));
+  return json.length > MAX_DESCRIBED_VALUE_LENGTH ? `${json.slice(0, MAX_DESCRIBED_VALUE_LENGTH)}…` : json;
+}
+
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim() !== "";
 }
@@ -190,7 +206,9 @@ function parseEntity(raw: unknown, path: string): ExtractedEntity {
   const item = raw as Record<string, unknown>;
 
   if (!isEntityType(item["type"])) {
-    throw new Layer4EntityExtractionResponseShapeError(`${path}.type must be one of ${ENTITY_TYPES.join(", ")}`);
+    throw new Layer4EntityExtractionResponseShapeError(
+      `${path}.type must be one of ${ENTITY_TYPES.join(", ")} (got ${describeInvalidValue(item["type"])})`,
+    );
   }
   if (!isNonEmptyString(item["name"])) {
     throw new Layer4EntityExtractionResponseShapeError(`${path}.name must be a non-empty string`);
@@ -320,7 +338,7 @@ function parseRelationshipContext(
 ): ExtractedContext {
   if (!isEpistemicStatus(item["epistemicStatus"])) {
     throw new Layer4EntityExtractionResponseShapeError(
-      `${path}.epistemicStatus must be one of ${EPISTEMIC_STATUSES.join(", ")}`,
+      `${path}.epistemicStatus must be one of ${EPISTEMIC_STATUSES.join(", ")} (got ${describeInvalidValue(item["epistemicStatus"])})`,
     );
   }
 
@@ -349,7 +367,7 @@ function parseRelationshipContext(
   if (sensitivity !== undefined && sensitivity !== null) {
     if (!isSensitivity(sensitivity)) {
       throw new Layer4EntityExtractionResponseShapeError(
-        `${path}.sensitivity must be one of ${SENSITIVITIES.join(", ")} when present`,
+        `${path}.sensitivity must be one of ${SENSITIVITIES.join(", ")} when present (got ${describeInvalidValue(sensitivity)})`,
       );
     }
     context.sensitivity = sensitivity;

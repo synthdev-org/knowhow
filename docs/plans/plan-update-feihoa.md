@@ -431,3 +431,53 @@ Feihoa exactly like every other adapter in that shared suite.
   single-shot-JSON version, which is itself a real, working, tested state — not a broken
   intermediate) plus reverting Phase 1's ADR amendment if the streaming-based redesign is
   abandoned entirely, not just paused.
+
+## Amended (2026-09-01) — byte-cap unit correction and chunk-gap timeout margin
+
+Root-cause investigation of real production failures found two defects in what this plan actually
+shipped, both corrected in code (`packages/llm-provider/src/chat-model/feihoa.ts`) without
+reopening this plan's phased structure:
+
+- **The "Assumptions" section's proposed 1MB accumulated-byte cap was measuring the wrong unit.**
+  It was enforced against RAW, undecoded wire bytes read directly from `reader.read()` — BEFORE
+  `decoder.decode()`/`parser.feed()` — not the decoded `delta.content` text a caller actually
+  receives. DB investigation of real failures found tiny (~1.4KB) source chunks from PHP
+  translation files failing this cap: Layer 4's entity-extraction output amplifies a small source
+  chunk into a much larger JSON response, and every SSE frame repeats its own per-token envelope
+  overhead (`id`/`object`/`created`/`model`/`choices[].index`/`finish_reason`, etc.) on top of the
+  actual generated content — none of which the cap's original intent ("is the actual output too
+  big") cared about, but all of which counted against the raw-byte cap. Fixed by splitting into
+  two independent caps:
+  - `MAX_ACCUMULATED_CONTENT_BYTES` (4MB) — the cap that now actually matters, measured via
+    `Buffer.byteLength(deltaContent, "utf8")` and incremented only when real `delta.content` is
+    appended, inside the SSE event handler. Raised from the original 1MB proposal to 4MB, sized
+    for Layer 4's exhaustive-extraction shape (a chunk producing dozens of
+    entities/relationships, each with a full per-relationship context object).
+  - `MAX_ACCUMULATED_RAW_BYTES` (15MB) — kept as a separate, much higher defense-in-depth
+    backstop, preserving the original "Security review"'s actual threat model: a truly
+    runaway/malicious stream that never produces parseable content at all (endless
+    comment/keep-alive lines, or a compromised/MITM'd endpoint streaming garbage indefinitely).
+    A content-based cap alone would never catch this case, since it never accumulates any real
+    content.
+  - `feihoa.test.ts` gained fixtures modeling realistic per-chunk SSE envelope overhead (not the
+    prior minimal `{choices:[{delta:{content}}]}` shape) to exercise both caps against something
+    resembling real wire format.
+- **`FEIHOA_CHUNK_GAP_TIMEOUT_MS`'s default (30s) had zero safety margin over the documented
+  figure it was taken directly from**, unlike `FEIHOA_MAX_QUEUE_WAIT_MS` (deliberately given
+  headroom over its own documented 30-minute figure — 35 minutes — per this plan's own
+  Assumptions above). Firing this timeout is unconditionally terminal
+  (`FeihoaStreamStalledError`, never retried) and orphans the server-side generation, which
+  continues occupying Feihoa's single per-account concurrency slot (see the file's own
+  `account_concurrency_limit` discussion). A knife-edge default meant ordinary network jitter
+  could spuriously abort a healthy stream. Raised to 75 seconds — the same "floor with headroom,
+  not a knife-edge default" posture already applied to the queue-wait ceiling — while still
+  catching a genuinely stalled stream well before `maxQueueWaitMs`'s much longer backstop.
+
+Neither correction reopens this plan's Phase 1-4 structure or its Security Review's conclusions —
+the review's stated threat model (unbounded stream length as a new risk the old single-shot body
+didn't share) is unchanged; only the cap's measured unit and the chunk-gap timeout's margin were
+wrong in the shipped implementation. A third, structurally distinct issue found in the same
+investigation — no client-side concurrency admission control across indexing's three shared
+enrichment consumers — is out of this plan's scope entirely (it predates this plan and isn't a
+streaming-transport concern); see `docs/adr/0008-indexing-scoped-llm-provider.md`'s own
+2026-09-01 amendment for that fix.

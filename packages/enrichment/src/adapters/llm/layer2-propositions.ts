@@ -86,6 +86,10 @@ Respond with JSON only, no prose before or after, in exactly this shape:
 Omit any optional field entirely from an item when the text gives no signal for it — never set
 it to null. A chunk with no factual content can produce an empty "propositions" array.
 
+IMPORTANT — each element of the "propositions" array MUST be a JSON object — never a bare
+string. For example, {"propositions": ["some fact"]} is WRONG; {"propositions": [{"content":
+"some fact", "epistemicStatus": "stated"}]} is correct.
+
 Chunk content:
 """
 ${content}
@@ -382,16 +386,56 @@ function requireEpistemicStatus(item: Record<string, unknown>, index: number): E
   return value;
 }
 
+/** Bounded, safe-to-log rendering of an unexpected `propositions[]` element
+ * for {@link Layer2ResponseShapeError} messages — mirrors `MalformedJsonError`'s
+ * `rawText` field precedent (packages/llm-provider/src/chat-model/json-
+ * parsing.ts). Truncated to 200 chars: this is one bounded LLM-generated
+ * array element, never full document/tenant content, so surfacing it doesn't
+ * reopen the leak `packages/indexing/src/app/ingest-pipeline.ts`'s
+ * `sanitizeErrorForLog` intentionally guards against. */
+function describeInvalidElement(raw: unknown): string {
+  try {
+    const json = JSON.stringify(raw);
+    return (json ?? String(raw)).slice(0, 200);
+  } catch {
+    return String(raw);
+  }
+}
+
+/**
+ * A low-frequency, stochastic model degenerate-output pattern (confirmed
+ * root-cause investigation): a `propositions[]` element sometimes comes back
+ * as a bare string instead of an object, 100% correlated with Laravel
+ * `lang/*.php` translation-file content (flat, repetitive quoted key/value
+ * lists) — the model likely mirrors the input's own flat-string shape
+ * instead of the requested object-per-item schema. The same content type
+ * also produces thousands of successful, well-shaped propositions elsewhere,
+ * so this isn't deterministic and a prompt fix alone can't be trusted to
+ * close it — treat a non-empty bare string as shorthand for
+ * `{ content, epistemicStatus: "stated" }` (spec-fact-context.md axis 3's
+ * documented default epistemic status) instead of losing the whole
+ * proposition. This is the same "degrade rather than lose the whole chunk"
+ * posture `assignOptionalDateField`/`normalizeComponents` already take
+ * elsewhere in this file — genuinely unexpected shapes (arrays, numbers,
+ * booleans, null) still hard-throw, now with the offending value logged.
+ */
+function coerceProposition(raw: unknown, index: number): Record<string, unknown> {
+  if (isNonEmptyString(raw)) {
+    return { content: raw, epistemicStatus: "stated" };
+  }
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new Layer2ResponseShapeError(`propositions[${index}] must be an object — got ${describeInvalidElement(raw)}`);
+  }
+  return raw as Record<string, unknown>;
+}
+
 function parseOneProposition(
   raw: unknown,
   index: number,
   counts: RecurrenceExtractionCounts,
   componentsCounts: ComponentsExtractionCounts,
 ): ExtractedProposition {
-  if (typeof raw !== "object" || raw === null) {
-    throw new Layer2ResponseShapeError(`propositions[${index}] must be an object`);
-  }
-  const item = raw as Record<string, unknown>;
+  const item = coerceProposition(raw, index);
 
   const content = requireNonEmptyStringField(item, "content", index);
   const context: ExtractedContext = { epistemicStatus: requireEpistemicStatus(item, index) };

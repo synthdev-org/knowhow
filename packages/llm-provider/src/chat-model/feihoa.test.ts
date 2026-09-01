@@ -9,7 +9,8 @@ import {
   FeihoaQueueTimeoutError,
   FeihoaRequestTimeoutError,
   FeihoaStreamStalledError,
-  MAX_ACCUMULATED_BYTES,
+  MAX_ACCUMULATED_CONTENT_BYTES,
+  MAX_ACCUMULATED_RAW_BYTES,
   type FeihoaConfig,
 } from "./feihoa.js";
 import type { FetchLike } from "./lm-studio.js";
@@ -57,6 +58,38 @@ function sseFrame(payload: unknown): string {
 
 function streamChunkPayload(content: string | null, usage?: { prompt_tokens?: number; completion_tokens?: number }) {
   return { choices: [{ delta: { content } }], ...(usage !== undefined ? { usage } : {}) };
+}
+
+/** A realistically-shaped OpenAI-compatible streaming chunk — unlike
+ * `streamChunkPayload`'s minimal `{choices:[{delta:{content}}]}`, this
+ * carries the same per-token envelope fields a real server repeats on
+ * EVERY chunk (id/object/created/model/system_fingerprint/
+ * choices[].index/choices[].logprobs/choices[].finish_reason) — the
+ * overhead Bug 1's fix is specifically about excluding from the
+ * content-based size cap. Produces one full `"data: ...\n\n"` SSE frame,
+ * ~250-300 bytes of which only `content` is real generated text. */
+function realisticEnvelopeFrame(content: string | null): string {
+  return sseFrame({
+    id: `chatcmpl-${"a".repeat(29)}`,
+    object: "chat.completion.chunk",
+    created: 1_735_689_600,
+    model: "test-model",
+    system_fingerprint: `fp_${"b".repeat(16)}`,
+    choices: [{ index: 0, delta: { content }, logprobs: null, finish_reason: null }],
+  });
+}
+
+/** Splits one long string into fixed-size pieces — simulates realistic
+ * network chunk boundaries (a real TCP/HTTP stream doesn't hand back one
+ * `read()` per logical SSE frame) instead of one enormous single read, and
+ * keeps `fakeSseResponse`'s per-read microtask count low for tests that
+ * need many frames' worth of raw bytes. */
+function splitIntoReads(text: string, chunkSize: number): string[] {
+  const reads: string[] = [];
+  for (let i = 0; i < text.length; i += chunkSize) {
+    reads.push(text.slice(i, i + chunkSize));
+  }
+  return reads;
 }
 
 /** A fake `Response` whose `.body` is a minimal `getReader()`-compatible
@@ -887,9 +920,15 @@ describe("FeihoaChatModel", () => {
       await expect(model.generateRaw("hi")).rejects.toThrow("response body was not a chat-completion stream");
     });
 
-    it("throws the oversized-response error when accumulated stream content exceeds MAX_ACCUMULATED_BYTES", async () => {
-      const oversizedChunk = "x".repeat(MAX_ACCUMULATED_BYTES + 1);
-      const fetchFn = vi.fn<FetchLike>().mockResolvedValue(fakeSseResponse([oversizedChunk]));
+    // Bug 1 fix: the size cap is enforced against DECODED CONTENT bytes
+    // (delta.content actually appended to `text`), not raw wire bytes — see
+    // MAX_ACCUMULATED_CONTENT_BYTES's own doc comment for why a raw-byte-only
+    // cap fired on tiny real inputs (DB-confirmed: dense entity-extraction
+    // output from small source chunks, amplified further by per-token SSE
+    // envelope overhead).
+    it("throws the content-oversized error when accumulated DECODED CONTENT bytes exceed MAX_ACCUMULATED_CONTENT_BYTES, even though raw wire bytes stay far below MAX_ACCUMULATED_RAW_BYTES", async () => {
+      const oversizedContent = "x".repeat(MAX_ACCUMULATED_CONTENT_BYTES + 1);
+      const fetchFn = vi.fn<FetchLike>().mockResolvedValue(fakeSseResponse([sseFrame(streamChunkPayload(oversizedContent))]));
       const model = new FeihoaChatModel(BASE_CONFIG, fetchFn);
 
       let caught: unknown;
@@ -901,9 +940,55 @@ describe("FeihoaChatModel", () => {
 
       expect(caught).toBeInstanceOf(Error);
       const message = (caught as Error).message;
-      expect(message).toContain("maximum accumulated size");
-      expect(message).not.toContain(oversizedChunk);
+      expect(message).toContain("maximum accumulated content size");
+      expect(message).not.toContain(oversizedContent);
       expect(fetchFn).toHaveBeenCalledTimes(1); // not retried
+    });
+
+    // Regression for the actual bug: a stream made almost entirely of
+    // per-token SSE envelope overhead (id/object/created/model/
+    // system_fingerprint/choices[].index/finish_reason, repeated on EVERY
+    // frame) with only a handful of real content bytes used to trip the OLD
+    // raw-byte-based 1MB cap well before the content itself came anywhere
+    // close to any reasonable limit — this must now succeed.
+    it("succeeds on a stream whose raw wire bytes exceed the OLD 1MB raw-byte cap purely from per-frame SSE envelope overhead, while actual content stays tiny", async () => {
+      const frameCount = 4000; // ~250-300 bytes/frame of envelope => well past 1,000,000 raw bytes; content is 4000 single characters
+      const allFrames = Array.from({ length: frameCount }, () => realisticEnvelopeFrame("a")).join("");
+      expect(allFrames.length).toBeGreaterThan(1_000_000); // sanity: this really would have tripped the OLD raw-byte cap
+      const reads = splitIntoReads(allFrames, 64 * 1024); // realistic network chunk boundaries, not one-frame-per-read
+      const fetchFn = vi.fn<FetchLike>().mockResolvedValue(fakeSseResponse(reads));
+      const model = new FeihoaChatModel(BASE_CONFIG, fetchFn);
+
+      const result = await model.generateRaw("hi");
+
+      expect(result.text).toBe("a".repeat(frameCount));
+      expect(Buffer.byteLength(result.text, "utf8")).toBeLessThan(MAX_ACCUMULATED_CONTENT_BYTES);
+    });
+
+    // The defense-in-depth backstop Bug 1's fix still preserves: a stream
+    // that never produces any parseable content at all (e.g. an
+    // adversarial/MITM'd endpoint streaming endless SSE comment/keep-alive
+    // lines) would never trip a content-based cap, since it never
+    // accumulates any real delta.content — MAX_ACCUMULATED_RAW_BYTES exists
+    // specifically to still catch this case.
+    it("still throws the raw-oversized error via MAX_ACCUMULATED_RAW_BYTES when a stream produces raw byte volume without ever completing or producing parseable content", async () => {
+      const keepAliveLine = ": keep-alive\n\n"; // valid SSE comment — ignored by the parser, produces no content
+      const rawJunk = keepAliveLine.repeat(Math.ceil((MAX_ACCUMULATED_RAW_BYTES + 1) / keepAliveLine.length));
+      const reads = splitIntoReads(rawJunk, 512 * 1024);
+      const fetchFn = vi.fn<FetchLike>().mockResolvedValue(fakeSseResponse(reads));
+      const model = new FeihoaChatModel(BASE_CONFIG, fetchFn);
+
+      let caught: unknown;
+      try {
+        await model.generateRaw("hi");
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(Error);
+      const message = (caught as Error).message;
+      expect(message).toContain("maximum accumulated raw size");
+      expect(fetchFn).toHaveBeenCalledTimes(1); // a cleanly-read-but-oversized stream is not a transient disruption, never retried
     });
 
     it("extracts usage from the final chunk", async () => {
@@ -1012,9 +1097,71 @@ describe("FeihoaChatModel", () => {
     });
   });
 
-  it("pins the new streaming-era defaults: a short time-to-first-chunk timeout, a long queue-wait ceiling, and a 30s chunk-gap default", () => {
+  it("pins the new streaming-era defaults: a short time-to-first-chunk timeout, a long queue-wait ceiling, and a chunk-gap default with headroom over the documented 30s figure", () => {
     expect(DEFAULT_FEIHOA_REQUEST_TIMEOUT_MS).toBe(30_000);
     expect(DEFAULT_FEIHOA_MAX_QUEUE_WAIT_MS).toBe(2_100_000);
-    expect(DEFAULT_FEIHOA_CHUNK_GAP_TIMEOUT_MS).toBe(30_000);
+    // Bug 2 fix: deliberately NOT 30_000 (Feihoa's documented figure,
+    // exactly) — firing this timeout is terminal/never-retried, so a
+    // knife-edge default would let ordinary jitter spuriously abort a
+    // healthy stream. 75s keeps the documented 30s as a floor with real
+    // headroom, mirroring DEFAULT_FEIHOA_MAX_QUEUE_WAIT_MS's own
+    // floor-with-headroom treatment of its documented figure.
+    expect(DEFAULT_FEIHOA_CHUNK_GAP_TIMEOUT_MS).toBe(75_000);
+    expect(DEFAULT_FEIHOA_CHUNK_GAP_TIMEOUT_MS).toBeGreaterThan(30_000);
+  });
+
+  describe("concurrency gate (size-1, serializes calls against ONE shared instance)", () => {
+    // Feihoa allows only one generation in flight per account (see the file
+    // header comment); apps/server/src/main.ts shares exactly one
+    // FeihoaChatModel instance across indexing's three enrichment
+    // consumers. This proves generateRaw serializes concurrent callers
+    // rather than firing them in parallel and retry-storming the account's
+    // single concurrency slot.
+    it("serializes N concurrent generateRaw calls against one instance — no two requests ever overlap in flight", async () => {
+      const concurrentCallCount = 5;
+      let inFlight = 0;
+      let maxObservedInFlight = 0;
+      const callOrder: number[] = [];
+
+      const fetchFn = vi.fn<FetchLike>(async (_url, init) => {
+        inFlight += 1;
+        maxObservedInFlight = Math.max(maxObservedInFlight, inFlight);
+        const body = JSON.parse(init.body as string) as { messages: Array<{ content: string }> };
+        const callIndex = Number(body.messages[0]!.content);
+        callOrder.push(callIndex);
+        // Yield the microtask/macrotask queue so a genuinely-concurrent
+        // implementation would have a real chance to overlap here.
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        inFlight -= 1;
+        return fakeSseResponse([sseFrame(streamChunkPayload(`ok-${callIndex}`))]);
+      });
+      const model = new FeihoaChatModel(BASE_CONFIG, fetchFn);
+
+      const results = await Promise.all(
+        Array.from({ length: concurrentCallCount }, (_, i) => model.generateRaw(String(i))),
+      );
+
+      expect(maxObservedInFlight).toBe(1); // never more than one request in flight at once
+      expect(fetchFn).toHaveBeenCalledTimes(concurrentCallCount);
+      expect(callOrder).toEqual([0, 1, 2, 3, 4]); // FIFO — queued in call order
+      expect(results.map((r) => r.text)).toEqual(["ok-0", "ok-1", "ok-2", "ok-3", "ok-4"]);
+    });
+
+    it("still serializes subsequent calls after an earlier queued call fails — a failure never deadlocks the queue", async () => {
+      const fetchFn = vi
+        .fn<FetchLike>()
+        .mockResolvedValueOnce(fakeResponse({ ok: false, status: 401, statusText: "Unauthorized" }))
+        .mockResolvedValueOnce(fakeSseResponse([sseFrame(streamChunkPayload("second call ok"))]));
+      const model = new FeihoaChatModel(BASE_CONFIG, fetchFn);
+
+      const firstCall = model.generateRaw("first").catch((err: unknown) => err);
+      const secondCall = model.generateRaw("second");
+
+      const [firstResult, secondResult] = await Promise.all([firstCall, secondCall]);
+
+      expect(firstResult).toBeInstanceOf(Error);
+      expect(secondResult).toEqual(expect.objectContaining({ text: "second call ok" }));
+      expect(fetchFn).toHaveBeenCalledTimes(2);
+    });
   });
 });

@@ -43,9 +43,42 @@ services:
     # compose's own environment — i.e. whatever `doppler run` already
     # injected into the shell that invoked `docker compose up`. Run this
     # via `just dev`, never `docker compose up` directly, or these will be
-    # unset.
+    # unset. ONE deliberate exception: `NODE_OPTIONS` below, a literal
+    # `- KEY=value` — an infra/runtime tuning knob, not a module's business
+    # config, so it has no business living in Doppler.
     environment:
       - NODE_ENV
+      # STOPGAP, not a fix (2026-09-01 OOM investigation): knowhow-server-1
+      # hit V8's default old-space ceiling (~4140MB, per its own "Reached
+      # heap limit" GC log — nothing here was setting `--max-old-space-size`
+      # before this line, so Node was sizing the heap off its own built-in
+      # heuristic, well under this host's actual 62GB) and crashed with
+      # `FATAL ERROR: Reached heap limit ... JavaScript heap out of memory`
+      # (exit 139) mid-way through the `local/justpark` code connector's
+      # first 10,144-file backfill on a long-lived process (no restart since
+      # ~14:56 UTC that day). Static review of the ingest/enrichment/
+      # connector hot path (packages/indexing/src/app/ingest-pipeline.ts,
+      # packages/llm-provider/src/chat-model/feihoa.ts,
+      # packages/connectors/runtime/src/app/run-due-syncs.ts +
+      # sync-container.ts/whole-source-sweep.ts, packages/connectors/code/
+      # src/adapters/{code-connector,git-cli}.ts, packages/embedding/src/
+      # adapters/xenova-embedder.ts) found no module-level Map/Set/array that
+      # grows unbounded across documents — every accumulator found is
+      # function-scoped to one document or one sync run. Root cause is NOT
+      # confirmed; a genuine leak (the local ONNX embedding pipeline's
+      # per-inference Tensor is a plausible, unconfirmed suspect — embed() is
+      # called once per chunk AND once per proposition, tens of thousands of
+      # times across this one run) can't be ruled out from static analysis
+      # alone. This just gives the process real headroom (2x what was hit,
+      # still a finite ceiling — never `--max-old-space-size=0`/unbounded)
+      # so it survives longer / degrades more visibly instead of
+      # crash-looping, buying time to capture a heap snapshot
+      # (`--heapsnapshot-signal=SIGUSR2` or `node --inspect` + Chrome
+      # DevTools memory profiler) on the NEXT occurrence, which is what
+      # would actually pin down and fix the root cause. Follow-up: capture
+      # that snapshot next time this fires, or proactively before the next
+      # large first-backfill.
+      - NODE_OPTIONS=--max-old-space-size=8192
       # OTel SDK bootstrap (D8) — composition-root namespace, not a module's.
       - OTEL_EXPORTER_OTLP_ENDPOINT
       - OTEL_SERVICE_NAME

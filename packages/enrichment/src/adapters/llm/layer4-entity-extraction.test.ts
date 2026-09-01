@@ -357,6 +357,12 @@ describe("parseLayer4EntityExtractionResponse — entity shape errors", () => {
     ).toThrow(`${MESSAGE_PREFIX}entities[0].type must be one of person, service, symbol, concept, file`);
   });
 
+  it("includes the actual offending type value in the thrown message, for diagnosability", () => {
+    expect(() =>
+      parseLayer4EntityExtractionResponse({ entities: [{ type: "widget", name: "a" }], relationships: [] }),
+    ).toThrow(`${MESSAGE_PREFIX}entities[0].type must be one of person, service, symbol, concept, file (got "widget")`);
+  });
+
   it("throws with the entities[0] path when an entity item is a non-null non-object", () => {
     expect(() => parseLayer4EntityExtractionResponse({ entities: ["not an object"], relationships: [] })).toThrow(
       `${MESSAGE_PREFIX}entities[0] must be an object`,
@@ -470,6 +476,30 @@ describe("parseLayer4EntityExtractionResponse — relationship shape errors", ()
     );
   });
 
+  it("includes the actual offending epistemicStatus value in the thrown message, for diagnosability", () => {
+    expect(() =>
+      parseLayer4EntityExtractionResponse({
+        entities: [],
+        relationships: [
+          { fromEntity: validEntity, toEntity: otherEntity, rel: "calls", epistemicStatus: "definitely-true" },
+        ],
+      }),
+    ).toThrow(
+      `${MESSAGE_PREFIX}relationships[0].epistemicStatus must be one of stated, decided, proposed, opinion, question (got "definitely-true")`,
+    );
+  });
+
+  it("includes the actual offending epistemicStatus value even when it is not a string", () => {
+    expect(() =>
+      parseLayer4EntityExtractionResponse({
+        entities: [],
+        relationships: [{ fromEntity: validEntity, toEntity: otherEntity, rel: "calls", epistemicStatus: 42 }],
+      }),
+    ).toThrow(
+      `${MESSAGE_PREFIX}relationships[0].epistemicStatus must be one of stated, decided, proposed, opinion, question (got 42)`,
+    );
+  });
+
   it("throws with the relationships[0].scopes path when scopes is present but not a string array", () => {
     expect(() =>
       parseLayer4EntityExtractionResponse({
@@ -521,6 +551,39 @@ describe("parseLayer4EntityExtractionResponse — relationship shape errors", ()
     ).toThrow(
       `${MESSAGE_PREFIX}relationships[0].sensitivity must be one of public, internal, restricted, confidential when present`,
     );
+  });
+
+  it("includes the actual offending sensitivity value in the thrown message, for diagnosability", () => {
+    expect(() =>
+      parseLayer4EntityExtractionResponse({
+        entities: [],
+        relationships: [
+          { fromEntity: validEntity, toEntity: otherEntity, rel: "calls", epistemicStatus: "stated", sensitivity: "top-secret" },
+        ],
+      }),
+    ).toThrow(
+      `${MESSAGE_PREFIX}relationships[0].sensitivity must be one of public, internal, restricted, confidential when present (got "top-secret")`,
+    );
+  });
+
+  it("truncates a very long offending value in the thrown message rather than embedding it in full", () => {
+    const hugeValue = "x".repeat(500);
+    let thrown: unknown;
+    try {
+      parseLayer4EntityExtractionResponse({
+        entities: [],
+        relationships: [
+          { fromEntity: validEntity, toEntity: otherEntity, rel: "calls", epistemicStatus: "stated", sensitivity: hugeValue },
+        ],
+      });
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(Layer4EntityExtractionResponseShapeError);
+    const message = (thrown as Error).message;
+    expect(message.length).toBeLessThan(hugeValue.length);
+    expect(message).not.toContain(hugeValue);
   });
 
   it.each(["effectiveFrom", "effectiveUntil", "environment", "region"] as const)(

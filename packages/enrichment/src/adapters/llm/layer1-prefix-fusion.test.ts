@@ -72,8 +72,24 @@ describe("parseLayer1Response", () => {
     expect(() => parseLayer1Response({ summary: "x", intent: "y" })).toThrow(Layer1ResponseShapeError);
   });
 
-  it("throws when questions is an empty array", () => {
-    expect(() => parseLayer1Response({ summary: "x", intent: "y", questions: [] })).toThrow(Layer1ResponseShapeError);
+  it("throws when questions is not an array", () => {
+    expect(() => parseLayer1Response({ summary: "x", intent: "y", questions: "a?" })).toThrow(
+      Layer1ResponseShapeError,
+    );
+  });
+
+  it("returns a ChunkEnrichment with an empty questions array for content with no natural question", () => {
+    const result = parseLayer1Response({
+      summary: "Welsh translation strings for the validation error messages.",
+      intent: "Finding the Welsh validation error copy.",
+      questions: [],
+    });
+
+    expect(result).toEqual({
+      summary: "Welsh translation strings for the validation error messages.",
+      intent: "Finding the Welsh validation error copy.",
+      questions: [],
+    });
   });
 
   it("throws when questions contains a non-string element", () => {

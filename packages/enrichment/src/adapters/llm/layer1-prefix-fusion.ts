@@ -23,7 +23,12 @@ export function buildLayer1Prompt(content: string): string {
 Generate exactly three fields describing this chunk:
 1. "summary" — a single sentence summarizing what this chunk is about.
 2. "intent" — what a person trying to find this chunk would be searching for.
-3. "questions" — an array of 2 to 3 questions this chunk answers.
+3. "questions" — an array of 2 to 3 questions this chunk answers. Some chunks
+   are structured/config/data content (key-value pairs, translation strings,
+   raw code) with no natural question a person would be searching for. For
+   those, it is fine to return fewer questions than usual, down to an empty
+   array, rather than inventing one — only fall back to a loose,
+   paraphrase-of-the-topic-style question if something plausible truly fits.
 
 Respond with JSON only, no prose before or after, in exactly this shape:
 {"summary": "...", "intent": "...", "questions": ["...", "..."]}
@@ -57,8 +62,13 @@ export function parseLayer1Response(raw: unknown): ChunkEnrichment {
   if (typeof intent !== "string" || intent.trim() === "") {
     throw new Layer1ResponseShapeError('"intent" must be a non-empty string');
   }
-  if (!Array.isArray(questions) || questions.length === 0 || !questions.every((q) => typeof q === "string")) {
-    throw new Layer1ResponseShapeError('"questions" must be a non-empty array of strings');
+  // Empty is valid (not just non-empty): structured/config/data/translation
+  // content genuinely has no natural question it answers — a plausible,
+  // content-driven degenerate response from the model, not a shape
+  // violation. Non-array / non-string-element responses remain real shape
+  // violations and still throw.
+  if (!Array.isArray(questions) || !questions.every((q) => typeof q === "string")) {
+    throw new Layer1ResponseShapeError('"questions" must be an array of strings');
   }
 
   return { summary, intent, questions: questions as string[] };

@@ -193,3 +193,37 @@ flight per account. A second returns 429 `account_concurrency_limit`; retry afte
 generation finishes."*), not this project's best guess from observed evidence. The underlying
 behavior is unchanged; only its epistemic status is — worth recording precisely since the
 decision above was made and shipped before this confirmation existed.
+
+## Amended (2026-09-01) — client-side concurrency gate added inside `FeihoaChatModel`
+
+Root-cause follow-up to a starvation/retry-storm risk this ADR's own wiring created but never
+closed. `RunDueSyncs`'s old sequential `for` loop (removed in commit `e841291`, for an unrelated
+starvation fix) had been *accidentally* serializing demand against the account-level
+`account_concurrency_limit` documented in the amendment above: indexing's three enrichment
+consumers (`DocumentIngestService`, `BuildRaptorTree`, `DetectCommunities`) share exactly one
+`indexingEnricher`/`indexingChatModel`/`indexingRawChatModel` chain (`apps/server/src/main.ts`,
+this ADR's "Decision" — one `LlmEnricher` instance, one `INDEXING_LLM_PROVIDER` selector), so as
+long as only one call could be in flight at a time process-wide, that one shared instance never
+actually needed to enforce single-flight itself. Once the accidental serialization was removed,
+these three consumers can genuinely fire concurrently, and a second call collides with the first
+against Feihoa's single per-account concurrency slot — surfacing as a `409`/`429
+account_concurrency_limit`, retried every `DEFAULT_RETRY_AFTER_MS` (5s) against a queue-wait
+ceiling now raised to 35 minutes by the amendment above, i.e. a genuine retry-storm risk, not
+just wasted requests.
+
+**Fix:** `packages/llm-provider/src/chat-model/feihoa.ts`'s `FeihoaChatModel` now enforces size-1
+concurrency on itself — a simple async-mutex promise chain (`mutexTail`) wrapping `generateRaw` —
+rather than this being solved at `main.ts`'s composition root. This was possible, and preferable
+to a `main.ts`-level semaphore, because verification confirmed the wiring this ADR's "Decision"
+already describes: `main.ts` constructs exactly ONE `FeihoaChatModel` instance for indexing (via
+`selectRawChatModel` at the `indexingRawChatModel` call site), and all three consumers share that
+one instance through the one `indexingEnricher` chain — not three separately-constructed
+instances with matching config. A gate scoped to "one shared instance, one call at a time" is
+therefore both correct and simpler than composition-root wiring (no new port, no cross-cutting
+semaphore object threaded through `main.ts` past what already exists) — consistent with
+architecture rule 5 ("wire dependencies at the edge") not being violated here, since nothing
+outside `FeihoaChatModel`'s own adapter needs to know the gate exists; it's an internal
+implementation detail of honoring the port contract Feihoa's transport actually requires. If a
+future consumer ever constructs a SEPARATE `FeihoaChatModel` instance against the same account,
+this gate would not protect it — that would need the `main.ts`-level semaphore alternative
+instead, not a re-litigation of this fix.
