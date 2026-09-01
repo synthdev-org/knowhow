@@ -227,3 +227,52 @@ implementation detail of honoring the port contract Feihoa's transport actually 
 future consumer ever constructs a SEPARATE `FeihoaChatModel` instance against the same account,
 this gate would not protect it — that would need the `main.ts`-level semaphore alternative
 instead, not a re-litigation of this fix.
+
+## Amended (2026-09-01) — `INDEXING_LLM_PROVIDER=feihoa` reverted; unset in dev
+
+The same investigation that produced the amendment above also root-caused a distinct,
+non-transport failure class: Layer 4's `extractEntities` was repeatedly throwing
+shape-validation errors on closed-enum fields (`epistemicStatus`, `entity.type`, `sensitivity` —
+`packages/enrichment/src/adapters/llm/layer4-entity-extraction.ts`, schema/prompt unchanged since
+the repo's initial commit). Root cause: `INDEXING_LLM_PROVIDER=feihoa` (set live in Doppler by
+`d5e948a`, the commit that introduced this selector) was routing all three enrichment consumers
+to Feihoa's hosted `Qwen3.8-27B-Uncensored` model, which does not reliably follow closed-enum
+instructions — the same pattern recurred across multiple independent enum-typed fields in the
+same prompt.
+
+Fixing the resulting diagnosability gap (every closed-enum shape error now logs the actual
+offending value, bounded/truncated) shipped regardless of what happened next, and is unaffected
+by this amendment.
+
+**What changed the decision:** while assessing whether the model-quality issue alone was worth
+tolerating (mechanism 1's per-layer graceful degradation — see Context above — would have made it
+tolerable on its own), a separate and more serious question came up: `INDEXING_LLM_PROVIDER=feihoa`
+means every one of indexing's three enrichment consumers sends **raw chunk content** to Feihoa's
+hosted inference as part of the enrichment prompts (Layer 1's summary/questions, Layer 2's
+propositions, Layer 4's entities/relationships all embed the actual chunk text, not a derived
+representation). That includes the `code` connector's chunks — confirmed directly from this
+investigation's own evidence, real PHP source from the `local/justpark` backfill (10,144 files,
+effectively the whole repo by the time this was caught) — and the `confluence` connector's chunks
+(internal business documents). `feihoa.com/docs`, the only documentation found for this service
+(see the 2026-08-31 amendment above), says nothing about data retention or training use — it is
+"sparse but authoritative where it says anything," and what it says is entirely about
+streaming/concurrency transport behavior, not data handling. No confirmation exists, in either
+direction, of what Feihoa's operator does with received request content.
+
+**Decision: `INDEXING_LLM_PROVIDER` is unset in the `dev` Doppler config as of this date**,
+restoring the Decision section's documented default (indexing mirrors `LLM_PROVIDER`, currently
+`lm-studio` — a locally-hosted model, nothing leaves the network). This is a precautionary
+reversal, not a confirmed-bad-vendor finding: it was made without verifying Feihoa's actual
+retention/training policy one way or the other, because routing an entire private codebase and
+internal wiki through a third party by default is not a call to leave standing on an unconfirmed
+assumption. All of the transport robustness work in the amendment above (content-vs-raw byte cap,
+concurrency gate, chunk-gap timeout margin) remains in place and correct — it's about honoring
+Feihoa's transport contract correctly whenever it *is* used, independent of whether indexing is
+currently routed to it.
+
+**To re-enable `INDEXING_LLM_PROVIDER=feihoa`:** first confirm Feihoa's data retention/training
+policy (a vendor/contract question, not one this codebase can answer) is compatible with sending
+proprietary source code and internal documentation through it. The model-quality question
+(closed-enum instruction-following) is now separately diagnosable via the logging fix above and
+would still need its own judgment call at that point — unrelated to, and not blocking, the data-
+handling question this amendment is actually about.
