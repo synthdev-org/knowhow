@@ -35,14 +35,14 @@ export function Table({ className, ...props }: TableProps) {
 /** Part "head" of Table - compose it inside <Table>. */
 export function TableHead({ className, ...props }: ComponentPropsWithoutRef<"div">) {
   return (
-    <div className={["bg-surface", className].filter(Boolean).join(" ")} {...props} />
+    <div className={["[display:table-header-group] bg-surface", className].filter(Boolean).join(" ")} {...props} />
   );
 }
 
 /** Part "row" of Table - compose it inside <Table>. */
 export function TableRow({ className, ...props }: ComponentPropsWithoutRef<"div">) {
   return (
-    <div className={["[border-bottom:1px_solid_var(--ds-color-semantic-border)] hover:bg-raised", className].filter(Boolean).join(" ")} {...props} />
+    <div className={["[display:table-row] [border-bottom:1px_solid_var(--ds-color-semantic-border)] hover:bg-raised", className].filter(Boolean).join(" ")} {...props} />
   );
 }
 
@@ -53,7 +53,7 @@ type TableCellHeadProps = ComponentPropsWithoutRef<"div"> & {
 /** Part "cell-head" of Table - compose it inside <Table>. */
 export function TableCellHead({ align, className, ...props }: TableCellHeadProps) {
   return (
-    <div className={["py-xs px-md text-left text-muted font-mono text-xs [text-transform:uppercase] [letter-spacing:0.04em]", align ? ALIGN[align] : "", className].filter(Boolean).join(" ")} {...props} />
+    <div className={["[display:table-cell] py-xs px-md text-left text-muted font-mono text-xs [text-transform:uppercase] [letter-spacing:0.04em]", align ? ALIGN[align] : "", className].filter(Boolean).join(" ")} {...props} />
   );
 }
 
@@ -64,6 +64,6 @@ type TableCellProps = ComponentPropsWithoutRef<"div"> & {
 /** Part "cell" of Table - compose it inside <Table>. */
 export function TableCell({ align, className, ...props }: TableCellProps) {
   return (
-    <div className={["py-sm px-md [vertical-align:middle]", align ? ALIGN[align] : "", className].filter(Boolean).join(" ")} {...props} />
+    <div className={["[display:table-cell] py-sm px-md [vertical-align:middle]", align ? ALIGN[align] : "", className].filter(Boolean).join(" ")} {...props} />
   );
 }

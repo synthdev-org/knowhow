@@ -29,6 +29,35 @@ describe("Table", () => {
     expect(html).toContain("Value");
   });
 
+  // Table renders every part as a <div>, not a real <table>/<tr>/<td> - each
+  // part must declare its own CSS table-display role, or browsers fall back
+  // to block layout and rows/cells stack instead of sitting in a grid.
+  describe("CSS table-display roles", () => {
+    it("gives TableHead a table-header-group role", () => {
+      const html = renderToStaticMarkup(createElement(TableHead, null));
+
+      expect(html).toContain("[display:table-header-group]");
+    });
+
+    it("gives TableRow a table-row role", () => {
+      const html = renderToStaticMarkup(createElement(TableRow, null));
+
+      expect(html).toContain("[display:table-row]");
+    });
+
+    it("gives TableCellHead a table-cell role", () => {
+      const html = renderToStaticMarkup(createElement(TableCellHead, null, "Name"));
+
+      expect(html).toContain("[display:table-cell]");
+    });
+
+    it("gives TableCell a table-cell role", () => {
+      const html = renderToStaticMarkup(createElement(TableCell, null, "Value"));
+
+      expect(html).toContain("[display:table-cell]");
+    });
+  });
+
   describe("TableCellHead align", () => {
     it("applies the end alignment class", () => {
       const html = renderToStaticMarkup(createElement(TableCellHead, { align: "end" }, "Amount"));
