@@ -57,7 +57,15 @@ Coverage table in `session-log.md`:
   scenario to be silently skipped or double-covered.
 - Immediately write a Coverage row for the chosen scenario with status
   `in-progress` and the current UTC timestamp, before doing anything else,
-  so a crash from this point on is visible to the next run.
+  so a crash from this point on is visible to the next run. **Get that
+  timestamp by actually running `date -u +%Y-%m-%dT%H:%M:%SZ` — never
+  estimate/convert it yourself.** The picking rule above depends on these
+  timestamps being real and monotonic across runs; a guessed one (e.g.
+  converting local time to UTC in your head) throws it off silently. This
+  has already happened once: a wrong, hour-off timestamp on scenario 16
+  made it look like the most recent pass, so the very next run's "next
+  after most recent pass" wrapped straight back to scenario 1 instead of
+  advancing to 2 — a full scenario's coverage wasted on the mistake.
 
 ## 2. Bring the environment up
 
@@ -144,9 +152,10 @@ interfaces (browser UI or the `knowhow-axi` CLI), never a shortcut.
 Update `scripts/auto-testing/logs/session-log.md` in place:
 
 - **Coverage**: overwrite this scenario's row with its final status
-  (`pass`/`fail`/`blocked`) and the current UTC timestamp. One row per
-  scenario, never appended — this is current state, not a history. Git log
-  is the history.
+  (`pass`/`fail`/`blocked`) and the current UTC timestamp — again, get it
+  from `date -u +%Y-%m-%dT%H:%M:%SZ`, never a guess (see step 1's note on
+  why). One row per scenario, never appended — this is current state, not
+  a history. Git log is the history.
 - **Open issues**: one line per unresolved bug (file/scenario/short
   summary). Delete a line the moment its bug is fixed. No narration.
 - **Commit this update before you stop — every run, with no exception,
