@@ -16,16 +16,25 @@ end to end, then stop; the shell loop handles repetition, not you.
   coming, so the process exits immediately, the run-overnight.sh supervisor
   sees a clean zero exit, and it silently counts as a completed run even
   though nothing happened. Concretely:
-  - Never call `ScheduleWakeup` — there is no future turn for it to wake.
+  - Never call `ScheduleWakeup`. **Never call `Monitor` — not for `just
+    dev`, not for waiting on content to become searchable/indexed, not for
+    anything.** Both exist to notify you on a *later* turn; under `-p`
+    there is no later turn, so calling either one is itself the bug, not
+    just ending a turn after calling one. This has actually happened twice:
+    once waiting on `just dev`, once waiting on a document to finish
+    indexing before a scenario could proceed — the fix is the same both
+    times and for every future case like it: replace the "kick it off async
+    and get notified" instinct with one blocking Bash call that polls
+    in a loop and only returns once the condition is met or a timeout
+    fires, e.g. `timeout 300 bash -c 'until docker compose ps --format json
+    | ...; do sleep 5; done'` for environment readiness, or `timeout 600
+    bash -c "until knowhow-axi search ... --json | grep -q ...; do sleep
+    15; done"` for content becoming searchable. If a wait could plausibly
+    run past your per-scenario budget, that's a real signal to log it
+    (Open issue / blocked, per step 2 and step 5) rather than search for a
+    way to defer it to a future turn that will never come.
   - If you use the `Agent` tool, always pass `run_in_background: false` —
     a backgrounded agent's result will never arrive.
-  - `just dev` runs `docker compose ... up --build` in the foreground and
-    never returns on its own — background it deliberately (e.g. `nohup just
-    dev >dev.log 2>&1 & disown`), then block on readiness yourself inside
-    that same tool call with a bounded polling loop (e.g. `timeout 300 bash
-    -c 'until docker compose ps --format json | ...; do sleep 5; done'`) —
-    don't end your turn early expecting a Monitor/notification round trip to
-    tell you it's ready.
 - Read `scripts/auto-testing/scenarios.md` (the ordered checklist) and
   `scripts/auto-testing/logs/session-log.md` (current Coverage / Open
   issues — create it from the template at the bottom of this file if it
