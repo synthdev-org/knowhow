@@ -126,6 +126,21 @@ services:
       - INDEXING_RAPTOR_LOCAL_N_NEIGHBORS
       - INDEXING_COMMUNITY_DETECTION_TENANT_IDS
       - INDEXING_COMMUNITY_DETECTION_INTERVAL_MS
+      # reconciliation/'s own namespace (spec-reconciliation.md "Composition
+      # root wiring", docs/rules/architecture.md rule 13) — same
+      # config-driven tenant enumeration as INDEXING_RAPTOR_TENANT_IDS/
+      # INDEXING_COMMUNITY_DETECTION_TENANT_IDS above. Without
+      # RECONCILIATION_TENANT_IDS, ReconciliationScheduler never sees a
+      # configured tenant id and stays permanently disabled regardless of
+      # what's set in Doppler (main.ts only starts it when RECONCILIATION_ENABLED
+      # is true AND at least one tenant id is configured).
+      - RECONCILIATION_ENABLED
+      - RECONCILIATION_SWEEP_INTERVAL_MS
+      - RECONCILIATION_MAX_JUDGMENTS_PER_RUN
+      - RECONCILIATION_PRE_FILTER_THRESHOLD
+      - RECONCILIATION_TENANT_IDS
+      - RECONCILIATION_FIND_CANDIDATES_LIMIT
+      - RECONCILIATION_LIST_FACT_IDS_PAGE_SIZE
       - CONNECTORS_CONFLUENCE_ENABLED
       - CONNECTORS_CONFLUENCE_INSTANCES
       # Referenced by CONNECTORS_CONFLUENCE_INSTANCES as "env:CONFLUENCE_API_TOKEN"
