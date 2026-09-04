@@ -58,8 +58,13 @@ export const DEFAULT_GETPAGE_SEARCH_LIMIT = 12;
  * dozens of sequential port calls. */
 export const MAX_MEMBER_ENTITY_RESOLUTIONS = 25;
 
+// Plain text, deliberately no markdown emphasis: display.ts's renderInline
+// only supports **bold**, `code`, and [^footnote] — no single-underscore
+// italics (bug found by overnight-testing scenario 2, 2026-09-04: this
+// notice rendered with literal underscores instead of italics because the
+// renderer's minimal Markdown subset never supported the syntax it used).
 const RETRIEVAL_DEGRADED_NOTICE =
-  "_This page's underlying content is temporarily unavailable — the current search/synthesis pipeline could not be reached. Please try again shortly._";
+  "This page's underlying content is temporarily unavailable — the current search/synthesis pipeline could not be reached. Please try again shortly.";
 
 export interface GetPageDeps {
   structureStore: StructureStore;
@@ -111,10 +116,20 @@ export class GetPage {
       if (searchResult.results.length === 0) {
         throw new NoSynthesizableContentError(page.slug);
       }
-    } catch {
+    } catch (cause) {
       // Degrade explicitly (architecture rule 12) rather than crash the
       // request — a retrieval-degraded notice, not a thrown error, per
-      // plan-phase-6.md's own example of this exact behavior.
+      // plan-phase-6.md's own example of this exact behavior. Log every
+      // *genuine* failure (Search threw — e.g. an LLM-provider timeout under
+      // contention) so an operator watching logs has some signal a page is
+      // silently degrading; a `NoSynthesizableContentError` is the expected,
+      // non-error "nothing to show yet" case and would just be noise (bug
+      // found by overnight-testing scenario 2, 2026-09-04: this catch had no
+      // logging at all, so the degraded state left zero trace anywhere).
+      if (!(cause instanceof NoSynthesizableContentError)) {
+        // eslint-disable-next-line no-console
+        console.error("wiki: GetPage degraded — Search failed", { tenantId: queryContext.tenantId, slug: page.slug, cause });
+      }
       return degradedPageContent(page, breadcrumbs, memberEntities);
     }
 
@@ -128,7 +143,9 @@ export class GetPage {
     let body: string;
     try {
       body = await this.deps.pageSynthesizer.synthesizePage({ kind: page.kind, title: page.title, sources }, queryContext.tenantId);
-    } catch {
+    } catch (cause) {
+      // eslint-disable-next-line no-console
+      console.error("wiki: GetPage degraded — PageSynthesizer failed", { tenantId: queryContext.tenantId, slug: page.slug, cause });
       return degradedPageContent(page, breadcrumbs, memberEntities);
     }
 

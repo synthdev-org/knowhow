@@ -140,7 +140,7 @@ describe("GetPage — entity/cluster/source_hierarchy synthesize via search + Pa
     expect(result.citations[0]!.quote).toBe("quote");
   });
 
-  it("degrades to a retrieval-degraded notice, never crashes, when Search throws", async () => {
+  it("degrades to a retrieval-degraded notice, never crashes, when Search throws — and logs the failure", async () => {
     const store = createFakeStructureStore();
     seedPage(store.state, "tenant-a", { id: "1", slug: "p", title: "P", kind: "entity" });
     const search = fakeSearch({
@@ -150,25 +150,31 @@ describe("GetPage — entity/cluster/source_hierarchy synthesize via search + Pa
     });
     const pageSynthesizer = fakePageSynthesizer();
     const getPage = new GetPage({ structureStore: store, search, getRelated: fakeGetRelated(), pageSynthesizer });
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const result = await getPage.execute({ slug: "p" }, QUERY_CONTEXT);
 
     expect(pageSynthesizer.synthesizePage).not.toHaveBeenCalled();
     expect(result.citations).toEqual([]);
     expect(result.body).toContain("temporarily unavailable");
+    expect(consoleError).toHaveBeenCalledWith("wiki: GetPage degraded — Search failed", expect.objectContaining({ tenantId: "tenant-a", slug: "p" }));
+    consoleError.mockRestore();
   });
 
-  it("degrades when Search returns zero results (nothing to synthesize from)", async () => {
+  it("degrades when Search returns zero results (nothing to synthesize from) — without logging, since this is an expected non-error state", async () => {
     const store = createFakeStructureStore();
     seedPage(store.state, "tenant-a", { id: "1", slug: "p", title: "P", kind: "entity" });
     const getPage = new GetPage({ structureStore: store, search: fakeSearch(), getRelated: fakeGetRelated(), pageSynthesizer: fakePageSynthesizer() });
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const result = await getPage.execute({ slug: "p" }, QUERY_CONTEXT);
 
     expect(result.body).toContain("temporarily unavailable");
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
   });
 
-  it("degrades when PageSynthesizer throws", async () => {
+  it("degrades when PageSynthesizer throws — and logs the failure", async () => {
     const store = createFakeStructureStore();
     seedPage(store.state, "tenant-a", { id: "1", slug: "p", title: "P", kind: "entity" });
     const search = fakeSearch({
@@ -180,10 +186,13 @@ describe("GetPage — entity/cluster/source_hierarchy synthesize via search + Pa
       }),
     });
     const getPage = new GetPage({ structureStore: store, search, getRelated: fakeGetRelated(), pageSynthesizer });
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const result = await getPage.execute({ slug: "p" }, QUERY_CONTEXT);
 
     expect(result.body).toContain("temporarily unavailable");
+    expect(consoleError).toHaveBeenCalledWith("wiki: GetPage degraded — PageSynthesizer failed", expect.objectContaining({ tenantId: "tenant-a", slug: "p" }));
+    consoleError.mockRestore();
   });
 
   it("resolves memberEntities via GetRelated, skipping ids that resolve NotFound", async () => {

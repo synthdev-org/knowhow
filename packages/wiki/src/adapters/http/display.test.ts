@@ -77,6 +77,10 @@ describe("renderMarkdownToHtml", () => {
   it("consumes all whitespace after a list marker, not just one character", () => {
     expect(renderMarkdownToHtml("-   Item")).toBe("<ul><li>Item</li></ul>");
   });
+
+  it("does not treat single-underscore _text_ as italics — it is outside this renderer's minimal subset, so callers must not rely on it (overnight-testing scenario 2, 2026-09-04: get-page.ts's retrieval-degraded notice used to rely on this and rendered with literal underscores)", () => {
+    expect(renderMarkdownToHtml("_not italic_")).toBe("<p>_not italic_</p>");
+  });
 });
 
 function samplePage(overrides: Partial<PageContent> = {}): PageContent {
