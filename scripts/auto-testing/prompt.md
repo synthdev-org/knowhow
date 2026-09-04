@@ -8,6 +8,24 @@ end to end, then stop; the shell loop handles repetition, not you.
 
 ## 0. Orient
 
+- **You are `claude -p` — one turn, no wake-up.** This process exits the
+  moment you stop producing output; nothing resumes it afterward. Never end
+  your turn on the assumption that a background task's result will reach
+  you later (a backgrounded shell command you're "waiting to be notified
+  about", a Monitor, an Agent call left to run async) — no later turn is
+  coming, so the process exits immediately, the run-overnight.sh supervisor
+  sees a clean zero exit, and it silently counts as a completed run even
+  though nothing happened. Concretely:
+  - Never call `ScheduleWakeup` — there is no future turn for it to wake.
+  - If you use the `Agent` tool, always pass `run_in_background: false` —
+    a backgrounded agent's result will never arrive.
+  - `just dev` runs `docker compose ... up --build` in the foreground and
+    never returns on its own — background it deliberately (e.g. `nohup just
+    dev >dev.log 2>&1 & disown`), then block on readiness yourself inside
+    that same tool call with a bounded polling loop (e.g. `timeout 300 bash
+    -c 'until docker compose ps --format json | ...; do sleep 5; done'`) —
+    don't end your turn early expecting a Monitor/notification round trip to
+    tell you it's ready.
 - Read `scripts/auto-testing/scenarios.md` (the ordered checklist) and
   `scripts/auto-testing/logs/session-log.md` (current Coverage / Open
   issues — create it from the template at the bottom of this file if it
