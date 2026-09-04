@@ -140,6 +140,13 @@ Update `scripts/auto-testing/logs/session-log.md` in place:
   is the history.
 - **Open issues**: one line per unresolved bug (file/scenario/short
   summary). Delete a line the moment its bug is fixed. No narration.
+- **Commit this update before you stop — every run, with no exception,
+  even when no product bug was found and no other file changed.** Run
+  `git status --porcelain` yourself as your last action and confirm it is
+  empty before ending your turn. The next invocation's preflight check
+  refuses to start at all on a dirty tree, so a run that updates the log
+  but skips this commit doesn't just lose its own result — it blocks every
+  run after it until a human notices and commits it by hand.
 
 ## 7. Stop
 
