@@ -54,7 +54,7 @@ export function validateConfluenceExportConfigFields(input: {
   if (input.rootPageId.trim().length === 0) {
     throw new ValidationError("rootPageId", "must be a non-empty string");
   }
-  if (input.apiToken !== undefined && input.apiToken.length < MIN_API_TOKEN_LENGTH) {
+  if (input.apiToken !== undefined && input.apiToken.trim().length < MIN_API_TOKEN_LENGTH) {
     throw new ValidationError("apiToken", `must be at least ${MIN_API_TOKEN_LENGTH} characters`);
   }
 }

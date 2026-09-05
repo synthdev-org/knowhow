@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { MIN_API_TOKEN_LENGTH } from "./create-confluence-export-config.js";
 import { ConfluenceExportConfigNotFoundError, ExportInProgressError, ValidationError } from "./errors.js";
 import { UpdateConfluenceExportConfig } from "./update-confluence-export-config.js";
 import type { ConfluenceExportCredentialCipher } from "../domain/confluence-export-credential-cipher.js";
@@ -162,6 +163,21 @@ describe("UpdateConfluenceExportConfig", () => {
         apiTokenCiphertext: Buffer.from("encrypted:brand-new-sixteen-char"),
       });
       expect(result.status).toBe("active");
+    });
+
+    it("rejects a whitespace-only apiToken on rotation even when it is long enough to pass the raw length check", async () => {
+      const { store, update } = fakeStore(currentConfig({ status: "disabled" }));
+      const { cipher, encrypt } = fakeCipher();
+      const { pageMapStore } = fakePageMapStore();
+      const useCase = new UpdateConfluenceExportConfig({
+        confluenceExportConfigStore: store,
+        confluenceExportCredentialCipher: cipher,
+        confluenceExportPageMapStore: pageMapStore,
+      });
+
+      await expect(useCase.execute({ ...VALID_INPUT, apiToken: " ".repeat(MIN_API_TOKEN_LENGTH + 4) })).rejects.toBeInstanceOf(ValidationError);
+      expect(encrypt).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
     });
   });
 
