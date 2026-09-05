@@ -529,6 +529,29 @@ describe("parseLayer2Response — shape errors", () => {
     expect(result[0]!.context.effectiveUntil).toBe("2026-12-26");
   });
 
+  it("silently drops a calendar-invalid but ISO-shaped effectiveFrom, e.g. \"2024-02-30\" (never stores a Postgres-unsafe value)", () => {
+    const result = parseLayer2Response({
+      propositions: [{ content: "x", epistemicStatus: "stated", effectiveFrom: "2024-02-30", effectiveUntil: "2026-12-26T00:00:00Z" }],
+    });
+    expect(result[0]!.context.effectiveFrom).toBeUndefined();
+    expect(result[0]!.context.effectiveUntil).toBe("2026-12-26T00:00:00Z");
+  });
+
+  it("silently drops a calendar-invalid effectiveUntil on a non-leap year, e.g. \"2023-02-29\"", () => {
+    const result = parseLayer2Response({
+      propositions: [{ content: "x", epistemicStatus: "stated", effectiveFrom: "2026-12-01T00:00:00Z", effectiveUntil: "2023-02-29" }],
+    });
+    expect(result[0]!.context.effectiveFrom).toBe("2026-12-01T00:00:00Z");
+    expect(result[0]!.context.effectiveUntil).toBeUndefined();
+  });
+
+  it("accepts Feb 29 on an actual leap year", () => {
+    const result = parseLayer2Response({
+      propositions: [{ content: "x", epistemicStatus: "stated", effectiveFrom: "2024-02-29" }],
+    });
+    expect(result[0]!.context.effectiveFrom).toBe("2024-02-29");
+  });
+
   it("throws when supersedesRef is present but an empty string", () => {
     expect(() =>
       parseLayer2Response({ propositions: [{ content: "x", epistemicStatus: "stated", supersedesRef: "  " }] }),

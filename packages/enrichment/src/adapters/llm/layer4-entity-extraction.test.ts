@@ -647,6 +647,43 @@ describe("parseLayer4EntityExtractionResponse — relationship shape errors", ()
     },
   );
 
+  it.each(["effectiveFrom", "effectiveUntil"] as const)(
+    "silently drops a calendar-invalid but ISO-shaped %s, e.g. \"2024-02-30\" (never stores a Postgres-unsafe value)",
+    (field) => {
+      const result = parseLayer4EntityExtractionResponse({
+        entities: [],
+        relationships: [
+          {
+            fromEntity: validEntity,
+            toEntity: otherEntity,
+            rel: "calls",
+            epistemicStatus: "stated",
+            [field]: "2024-02-30",
+          },
+        ],
+      });
+
+      expect(result.relationships[0]!.context).not.toHaveProperty(field);
+    },
+  );
+
+  it("accepts Feb 29 on an actual leap year", () => {
+    const result = parseLayer4EntityExtractionResponse({
+      entities: [],
+      relationships: [
+        {
+          fromEntity: validEntity,
+          toEntity: otherEntity,
+          rel: "calls",
+          epistemicStatus: "stated",
+          effectiveFrom: "2024-02-29",
+        },
+      ],
+    });
+
+    expect(result.relationships[0]!.context.effectiveFrom).toBe("2024-02-29");
+  });
+
   it("drops recurrence too when its anchor bound was dropped for being a non-ISO date", () => {
     const result = parseLayer4EntityExtractionResponse({
       entities: [],

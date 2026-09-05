@@ -170,8 +170,27 @@ function isIso8601Shaped(value: string): boolean {
   return ISO_8601_DATE_ONLY_PATTERN.test(value.slice(0, timeStart)) && ISO_8601_TIME_SUFFIX_PATTERN.test(value.slice(timeStart));
 }
 
+// `Date.parse` silently rolls an out-of-range day-of-month into the next
+// month (e.g. `Date.parse("2024-02-30")` succeeds as 2024-03-01) instead of
+// rejecting it, so shape + Date.parse alone still lets a calendar-invalid
+// but ISO-shaped date (Feb 30, Apr 31, Feb 29 on a non-leap year — a
+// realistic LLM hallucination) through to the same Postgres timestamptz
+// column that rejects it outright, reintroducing the whole-document-write
+// crash this validation exists to prevent. Re-derive the date from its own
+// y/m/d literal via Date.UTC and check it round-trips exactly.
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
 function isValidIsoDate(value: string): boolean {
-  return isIso8601Shaped(value) && !Number.isNaN(Date.parse(value));
+  if (!isIso8601Shaped(value) || Number.isNaN(Date.parse(value))) {
+    return false;
+  }
+  const year = Number(value.slice(0, 4));
+  const month = Number(value.slice(5, 7));
+  const day = Number(value.slice(8, 10));
+  return isValidCalendarDate(year, month, day);
 }
 
 /** Assigns `context[key] = value` only when `value` is present, a non-empty
