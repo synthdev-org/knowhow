@@ -348,6 +348,30 @@ describe("GetPage — breadcrumbs (computeBreadcrumbs)", () => {
     expect(result.breadcrumbs).toEqual([]);
   });
 
+  it("stops at a draft ancestor instead of leaking its title into a published page's breadcrumb trail", async () => {
+    const store = createFakeStructureStore();
+    seedPage(store.state, "tenant-a", { id: "root", slug: "root", title: "Root", kind: "hub", sidebarPath: "" });
+    seedPage(store.state, "tenant-a", {
+      id: "unreleased",
+      slug: "unreleased",
+      title: "Unreleased Feature Q4",
+      kind: "hub",
+      sidebarPath: "root",
+      status: "draft",
+    });
+    seedPage(store.state, "tenant-a", { id: "leaf", slug: "leaf", title: "Leaf", kind: "entity", sidebarPath: "unreleased" });
+    const getPage = new GetPage({
+      structureStore: store,
+      search: fakeSearch({ execute: vi.fn(async () => searchResult([scoredResult({ ref: { type: "chunk", id: "c1" } })])) }),
+      getRelated: fakeGetRelated(),
+      pageSynthesizer: fakePageSynthesizer(),
+    });
+
+    const result = await getPage.execute({ slug: "leaf" }, QUERY_CONTEXT);
+
+    expect(result.breadcrumbs).toEqual([]);
+  });
+
   it("terminates and stops re-visiting a page on a cyclic sidebarPath chain instead of looping forever", async () => {
     const store = createFakeStructureStore();
     seedPage(store.state, "tenant-a", { id: "a", slug: "a", title: "A", kind: "hub", sidebarPath: "b" });

@@ -206,6 +206,12 @@ function computeBreadcrumbs(page: PageRecord, allPages: readonly PageRecord[]): 
   while (parentSlug !== "" && !visited.has(parentSlug)) {
     const parent = bySlug.get(parentSlug);
     if (parent === undefined) break; // dangling parent reference — stop, don't fabricate a breadcrumb
+    // A draft ancestor has no place in reader-facing navigation (same rule
+    // buildStructureTree/renderHubBody/renderFrontDoorBody already apply to
+    // children) — stop here rather than leaking its title into every
+    // published descendant's breadcrumb trail and linking to a page that
+    // GetPage.execute itself would 404 on direct access.
+    if (parent.status !== "published") break;
     chain.push({ slug: parent.slug, title: parent.title });
     visited.add(parentSlug);
     parentSlug = parent.sidebarPath;
