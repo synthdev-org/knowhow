@@ -35,6 +35,22 @@ describe("parseAssertedAt", () => {
     expect(() => parseAssertedAt("2024-13-45T00:00:00Z")).toThrow(InvalidAssertedAtError);
   });
 
+  it("throws InvalidAssertedAtError on Feb 30 (valid month, invalid day) instead of letting JS Date silently roll it into March", () => {
+    expect(() => parseAssertedAt("2024-02-30T00:00:00Z")).toThrow(InvalidAssertedAtError);
+  });
+
+  it("throws InvalidAssertedAtError on Feb 29 in a non-leap year", () => {
+    expect(() => parseAssertedAt("2023-02-29T00:00:00Z")).toThrow(InvalidAssertedAtError);
+  });
+
+  it("accepts Feb 29 in an actual leap year", () => {
+    expect(parseAssertedAt("2024-02-29T00:00:00Z")).toBe("2024-02-29T00:00:00Z");
+  });
+
+  it("throws InvalidAssertedAtError on April 31 (30-day month)", () => {
+    expect(() => parseAssertedAt("2024-04-31")).toThrow(InvalidAssertedAtError);
+  });
+
   it("includes the offending value in the error", () => {
     expect(() => parseAssertedAt("garbage")).toThrow(/garbage/);
   });

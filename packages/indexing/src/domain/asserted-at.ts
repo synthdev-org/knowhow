@@ -21,13 +21,34 @@ import { InvalidAssertedAtError } from "./errors.js";
 // recombines them with the exact same accept/reject behavior as the single
 // combined pattern this replaced (timezone optionally following either the
 // bare date or the time part).
-const ISO_8601_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}/;
+const ISO_8601_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})/;
 const ISO_8601_TIME_PATTERN = /^[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?/;
 const ISO_8601_TZ_PATTERN = /^(Z|[+-]\d{2}:?\d{2})$/;
+
+// `new Date(x)` silently rolls an out-of-range day-of-month into the next
+// month (e.g. `new Date("2024-02-30")` succeeds as 2024-03-01) instead of
+// rejecting it, so shape + Date parsing alone still lets a calendar-invalid
+// but ISO-shaped timestamp (Feb 30, Apr 31, Feb 29 on a non-leap year - a
+// realistic connector/source timestamp bug) through to the same Postgres
+// TIMESTAMPTZ column that rejects it outright, aborting the whole
+// document's transactional write (same bug class already fixed in
+// enrichment's layer2-propositions.ts for LLM-extracted dates). Re-derive
+// the date from its own y/m/d literal via Date.UTC and check it round-trips
+// exactly.
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
 
 function isIso8601(value: string): boolean {
   const dateMatch = ISO_8601_DATE_PATTERN.exec(value);
   if (!dateMatch) {
+    return false;
+  }
+  const year = Number(dateMatch[1]);
+  const month = Number(dateMatch[2]);
+  const day = Number(dateMatch[3]);
+  if (!isValidCalendarDate(year, month, day)) {
     return false;
   }
   let rest = value.slice(dateMatch[0].length);
