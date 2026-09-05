@@ -41,11 +41,25 @@ function citationAnchorId(citationKey: string): string {
  * front-door/hub pages' entire navigation purpose per spec-wiki.md "Hub and
  * front-door pages"). A bare target (no scheme, no leading `/`) is treated as
  * an internal page slug and routed through the same `wikiLink` + credential
- * propagation every other internal link in this file uses; anything else
- * (`http(s)://...`, or an already-absolute `/...` path) is left as-is. */
+ * propagation every other internal link in this file uses; an already-absolute
+ * `/...` path or `http(s)://...` URL is left as-is. Any OTHER scheme
+ * (`javascript:`, `data:`, `vbscript:`, ...) is a HARD SECURITY CONSTRAINT,
+ * same posture as `markdown-to-confluence-storage.ts`'s pinned
+ * `allowDangerousProtocol: false` — `target` comes from LLM-synthesized
+ * `PageContent.body`/`AnswerResult.answer` text derived from ingested,
+ * untrusted connector content, so a dangerous scheme is rendered as inert
+ * plain text instead of an `<a href>` a reader could click into script
+ * execution. */
 function renderLink(text: string, target: string, credential?: IngressCredentialParts): string {
-  const href = /^([a-z][a-z0-9+.-]*:|\/)/i.test(target) ? target : wikiLink(`/wiki/page/${encodeURIComponent(target)}`, credential);
-  return `<a href="${htmlEscape(href)}">${text}</a>`;
+  if (/^https?:\/\//i.test(target) || target.startsWith("/")) {
+    return `<a href="${htmlEscape(target)}">${text}</a>`;
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(target)) {
+    // text/target are already HTML-escaped by the caller (renderInline
+    // operates on an already-`htmlEscape`d line) — no further escaping here.
+    return `[${text}](${target})`;
+  }
+  return `<a href="${htmlEscape(wikiLink(`/wiki/page/${encodeURIComponent(target)}`, credential))}">${text}</a>`;
 }
 
 function renderInline(escapedLine: string, credential?: IngressCredentialParts): string {

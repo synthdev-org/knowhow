@@ -93,6 +93,18 @@ describe("renderMarkdownToHtml", () => {
   it("leaves an absolute-URL markdown link's href untouched, rather than mis-treating it as an internal page slug", () => {
     expect(renderMarkdownToHtml("[Docs](https://example.com/x)")).toBe('<p><a href="https://example.com/x">Docs</a></p>');
   });
+
+  it("leaves an absolute-path (leading '/') markdown link's href untouched, same as an http(s) URL", () => {
+    expect(renderMarkdownToHtml("[Assets](/static/x)")).toBe('<p><a href="/static/x">Assets</a></p>');
+  });
+
+  it("does not render a javascript: link as a clickable href — renders it as inert text instead (stored-XSS: PageContent.body/AnswerResult.answer are LLM-synthesized from untrusted ingested content, same threat model as markdown-to-confluence-storage.ts's allowDangerousProtocol:false)", () => {
+    expect(renderMarkdownToHtml("[Click here](javascript:alert%281%29)")).toBe("<p>[Click here](javascript:alert%281%29)</p>");
+  });
+
+  it("does not render a data: link as a clickable href", () => {
+    expect(renderMarkdownToHtml("[Open](data:text/html;base64,abc123)")).toBe("<p>[Open](data:text/html;base64,abc123)</p>");
+  });
 });
 
 function samplePage(overrides: Partial<PageContent> = {}): PageContent {
