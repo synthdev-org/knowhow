@@ -7,7 +7,7 @@
 // (rule-testing rule 6 — no sleep-based waits): the search debounce is
 // proven via `waitFor`'s own poll-with-timeout, never a fixed delay, and
 // its default timeout comfortably exceeds the debounce window under test.
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -151,5 +151,58 @@ describe("ConfluencePagesScreen — pagination", () => {
     expect(await screen.findByText("Page Two")).toBeInTheDocument();
     const secondUrl = (fetchImpl.mock.calls[1]![0] as string).toString();
     expect(secondUrl).toContain("cursor=cursor-2");
+  });
+
+  // Regression: `load()` had no request-generation guard, so a slower
+  // in-flight request (e.g. "Next page", whose response can be delayed by
+  // the empty-page-skip loop) could resolve AFTER a newer request (e.g. a
+  // filter toggle, which resets to page 1) and silently overwrite the
+  // screen with stale, non-matching rows/cursor — while the search
+  // box/toggle (kept mounted and interactive during a fetch, by design)
+  // showed the newer selection. Proven here by deferring the "Next page"
+  // response until after the toggle's own (faster) response has already
+  // landed.
+  it("does not let a slow 'Next page' response overwrite a newer filter-toggle response that resolves first", async () => {
+    let slowNextPage!: Promise<Response>;
+    let resolveSlowNextPage!: (response: Response) => void;
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, { pages: [page()], nextCursor: "cursor-2" }))
+      .mockImplementationOnce(() => {
+        slowNextPage = new Promise<Response>((resolve) => {
+          resolveSlowNextPage = resolve;
+        });
+        return slowNextPage;
+      })
+      .mockResolvedValueOnce(jsonResponse(200, { pages: [page({ sourceId: "acme-confluence:303", title: "Filtered Page" })], nextCursor: null }));
+    const user = userEvent.setup();
+    render(<ConfluencePagesScreen apiDeps={{ fetchImpl }} />);
+
+    expect(await screen.findByText("Runbook")).toBeInTheDocument();
+
+    // Kick off the slow "Next page" request but don't let it resolve yet.
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+
+    // A filter toggle starts a newer, faster request while the "Next page"
+    // request is still in flight, and resolves first.
+    await user.click(screen.getByRole("switch"));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
+    expect(await screen.findByText("Filtered Page")).toBeInTheDocument();
+
+    // Now let the stale "Next page" response land and deterministically
+    // flush its (JSON-parsing) promise chain — microtask flushing, not a
+    // fixed-time sleep (rule-testing rule 6).
+    await act(async () => {
+      resolveSlowNextPage(jsonResponse(200, { pages: [page({ sourceId: "acme-confluence:202", title: "Page Two" })], nextCursor: "cursor-3" }));
+      await slowNextPage;
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // It must not overwrite the newer, already-displayed filtered result.
+    expect(screen.queryByText("Page Two")).not.toBeInTheDocument();
+    expect(screen.getByText("Filtered Page")).toBeInTheDocument();
   });
 });

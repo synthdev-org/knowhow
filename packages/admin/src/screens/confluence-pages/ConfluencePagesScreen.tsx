@@ -15,7 +15,7 @@
 // explicitly visibility-only for pages — Out of scope: "Any new mutating/
 // remediation action"), so unlike ConnectorsScreen this file never fetches
 // `GET /session` or branches on viewer role.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ConfluencePageReportRowDto } from "@knowhow/accounts/http-contract";
 
@@ -113,8 +113,22 @@ export function ConfluencePagesScreen({ apiDeps = {} }: ConfluencePagesScreenPro
     return () => clearTimeout(timer);
   }, [searchInput]);
 
+  /** Request-generation guard (same purpose/shape as `use-async-section.ts`'s
+   * `requestIdRef`, hand-rolled here rather than adopted wholesale because
+   * this `load` also owns the empty-page-skip loop and three separate state
+   * setters that hook doesn't model). Without it, this screen's own
+   * `hasLoadedOnce` design keeps the search box/toggle mounted and
+   * interactive WHILE a fetch is in flight, so e.g. clicking "Next page"
+   * (whose response can be slowed by the empty-page-skip loop below) and
+   * then toggling "needs attention only" before it resolves starts a second,
+   * overlapping `load()` call; if the slower one resolves last it silently
+   * overwrites the screen with stale, non-matching `pages`/`nextCursor`
+   * while the filter controls show the newer selection. */
+  const requestIdRef = useRef(0);
+
   const load = useCallback(
     async (targetCursor?: string) => {
+      const requestId = ++requestIdRef.current;
       setLoading(true);
       setLoadError(null);
       try {
@@ -154,14 +168,22 @@ export function ConfluencePagesScreen({ apiDeps = {} }: ConfluencePagesScreenPro
             apiDeps,
           );
         }
+        if (requestId !== requestIdRef.current) {
+          return;
+        }
         setPages(response.pages);
         setCursor(targetCursor);
         setNextCursor(response.nextCursor ?? undefined);
       } catch (cause) {
+        if (requestId !== requestIdRef.current) {
+          return;
+        }
         setLoadError(describeApiError(cause));
       } finally {
-        setLoading(false);
-        setHasLoadedOnce(true);
+        if (requestId === requestIdRef.current) {
+          setLoading(false);
+          setHasLoadedOnce(true);
+        }
       }
       // apiDeps is a test-only seam that is stable for the component's
       // lifetime in real usage (see every other screen's identical
