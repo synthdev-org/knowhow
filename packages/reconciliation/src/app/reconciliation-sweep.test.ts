@@ -486,6 +486,47 @@ describe("ReconciliationSweep — resilience", () => {
     ]);
   });
 
+  it("a supersedingId naming neither fact of the judged pair (hallucinated id) is rejected, never written", async () => {
+    const facts = { "seed-1": fact("seed-1"), "cand-1": fact("cand-1") };
+    const { source, calls } = fakeReconciliationSource({
+      seedIds: ["seed-1"],
+      candidatesBySeed: { "seed-1": [{ factId: "cand-1", similarity: 0.9, fanIn: 2 }] },
+      facts,
+    });
+    // A well-formed but unrelated id — neither the seed nor the candidate of
+    // this judged pair. Without pair-membership validation this would have
+    // been written straight to recordSupersession, silently marking seed-1
+    // as superseded by a fact it was never actually judged against.
+    const { judge } = fakeConflictJudge(() => ({
+      disposition: "supersede",
+      supersedingId: "fact-from-a-different-pair",
+      reasoning: "hallucinated",
+    }));
+    const degradeEvents: Array<{ stage: string; message: string }> = [];
+
+    const sweep = new ReconciliationSweep({
+      ...baseDeps(),
+      reconciliationSource: source,
+      conflictJudge: judge,
+      tenantResolver: fakeTenantResolver({ ok: true, dbTarget: null }),
+      onDegrade: (event) => {
+        degradeEvents.push({ stage: event.stage, message: (event.error as Error).message });
+      },
+    });
+
+    const summary = await sweep.execute("tenant-1");
+
+    expect(summary.judgeFailures).toBe(1);
+    expect(calls.recordSupersession).toEqual([]);
+    expect(summary.dispositionCounts.supersede).toBe(0);
+    expect(degradeEvents).toEqual([
+      {
+        stage: "judgment-validation",
+        message: 'supersedingId must be one of the judged pair\'s fact ids (got "fact-from-a-different-pair")',
+      },
+    ]);
+  });
+
   it("a narrowFactScope rejection increments judgeFailures rather than aborting the sweep", async () => {
     const facts = { "seed-1": fact("seed-1"), "cand-1": fact("cand-1"), "cand-2": fact("cand-2") };
     const { source, calls } = fakeReconciliationSource({

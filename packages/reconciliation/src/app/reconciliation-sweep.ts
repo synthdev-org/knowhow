@@ -323,7 +323,7 @@ export class ReconciliationSweep {
       return;
     }
 
-    const validation = validateJudgment(rawJudgment);
+    const validation = validateJudgment(rawJudgment, [seedFact.id, candidate.candidateFact.id]);
     if (!validation.valid) {
       summary.judgeFailures += 1;
       onDegrade({

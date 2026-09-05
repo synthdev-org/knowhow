@@ -13,7 +13,11 @@
 // re-checks the SAME disposition/field-shape invariant one more time, right
 // here, so a bug in enrichment/'s parser, a future enrichment/ change that
 // weakens it, or any other producer of a `ConflictJudgment` never reaches
-// reconciliation/app's write dispatch unchecked.
+// reconciliation/app's write dispatch unchecked. Beyond shape, this also
+// checks that any fact id the judgment names back (`supersedingId`, each
+// `scopeNarrowing[].factId`) is actually a member of the judged pair — a
+// well-formed but hallucinated/unrelated id is exactly the kind of "looks
+// valid, isn't safe to act on" case this defense-in-depth layer exists for.
 //
 // Unlike the enrichment/ parser (which THROWS — a parse failure there is a
 // hard "the model gave us garbage" case with no partial data to act on),
@@ -35,9 +39,19 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.trim() !== "";
 }
 
-function validateSupersedeJudgment(supersedingId: unknown, reasoning: string): JudgmentValidationResult {
+function validateSupersedeJudgment(
+  supersedingId: unknown,
+  reasoning: string,
+  pairFactIds: readonly string[],
+): JudgmentValidationResult {
   if (!isNonEmptyString(supersedingId)) {
     return { valid: false, reason: 'supersedingId must be a non-empty string when disposition is "supersede"' };
+  }
+  if (!pairFactIds.includes(supersedingId)) {
+    return {
+      valid: false,
+      reason: `supersedingId must be one of the judged pair's fact ids (got ${JSON.stringify(supersedingId)})`,
+    };
   }
   return { valid: true, judgment: { disposition: "supersede", supersedingId, reasoning } };
 }
@@ -45,6 +59,7 @@ function validateSupersedeJudgment(supersedingId: unknown, reasoning: string): J
 function validateScopeNarrowingEntry(
   entry: unknown,
   index: number,
+  pairFactIds: readonly string[],
 ): { factId: string; newScopes: string[] } | { reason: string } {
   if (entry === null || typeof entry !== "object") {
     return { reason: `scopeNarrowing[${index}] must be an object` };
@@ -53,13 +68,20 @@ function validateScopeNarrowingEntry(
   if (!isNonEmptyString(factId)) {
     return { reason: `scopeNarrowing[${index}].factId must be a non-empty string` };
   }
+  if (!pairFactIds.includes(factId)) {
+    return { reason: `scopeNarrowing[${index}].factId must be one of the judged pair's fact ids (got ${JSON.stringify(factId)})` };
+  }
   if (!Array.isArray(newScopes) || !newScopes.every((scope) => typeof scope === "string")) {
     return { reason: `scopeNarrowing[${index}].newScopes must be an array of strings` };
   }
   return { factId, newScopes: newScopes as string[] };
 }
 
-function validateSplitScopeJudgment(scopeNarrowing: unknown, reasoning: string): JudgmentValidationResult {
+function validateSplitScopeJudgment(
+  scopeNarrowing: unknown,
+  reasoning: string,
+  pairFactIds: readonly string[],
+): JudgmentValidationResult {
   if (!Array.isArray(scopeNarrowing) || scopeNarrowing.length === 0) {
     return {
       valid: false,
@@ -69,7 +91,7 @@ function validateSplitScopeJudgment(scopeNarrowing: unknown, reasoning: string):
 
   const validatedNarrowing: { factId: string; newScopes: string[] }[] = [];
   for (let index = 0; index < scopeNarrowing.length; index++) {
-    const entryResult = validateScopeNarrowingEntry(scopeNarrowing[index], index);
+    const entryResult = validateScopeNarrowingEntry(scopeNarrowing[index], index, pairFactIds);
     if ("reason" in entryResult) {
       return { valid: false, reason: entryResult.reason };
     }
@@ -90,8 +112,18 @@ function validateSplitScopeJudgment(scopeNarrowing: unknown, reasoning: string):
  * unknown)`) rather than `ConflictJudgment` — a compile-time-only type would
  * let a genuinely malformed runtime value sail through unchecked, defeating
  * the entire point of a defense-in-depth re-validation.
+ *
+ * `pairFactIds` is the judged pair's own two fact ids (`[seedFact.id,
+ * candidateFact.id]`) — every fact id the model is allowed to name back
+ * (`supersedingId`, each `scopeNarrowing[].factId`) MUST be a member of this
+ * set. Shape-only validation (a non-empty string) is not enough: a
+ * hallucinated or adversarial id that happens to be well-formed but names
+ * neither fact in the pair would otherwise be written straight to
+ * `fact_supersessions`/`narrowFactScope` by `reconciliation/app` (an
+ * unrelated, possibly-unrelated fact silently "superseding" — and thus
+ * hiding from search — a fact it was never actually judged against).
  */
-export function validateJudgment(judgment: unknown): JudgmentValidationResult {
+export function validateJudgment(judgment: unknown, pairFactIds: readonly string[]): JudgmentValidationResult {
   if (judgment === null || typeof judgment !== "object") {
     return { valid: false, reason: "judgment is not an object" };
   }
@@ -110,11 +142,11 @@ export function validateJudgment(judgment: unknown): JudgmentValidationResult {
   }
 
   if (disposition === "supersede") {
-    return validateSupersedeJudgment(supersedingId, reasoning);
+    return validateSupersedeJudgment(supersedingId, reasoning, pairFactIds);
   }
 
   if (disposition === "split_scope") {
-    return validateSplitScopeJudgment(scopeNarrowing, reasoning);
+    return validateSplitScopeJudgment(scopeNarrowing, reasoning, pairFactIds);
   }
 
   // disposition === "unresolved": no disposition-specific fields required.
