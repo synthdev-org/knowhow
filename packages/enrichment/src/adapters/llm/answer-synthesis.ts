@@ -151,5 +151,21 @@ export function parseAnswerSynthesisResponse(raw: unknown, validCitationKeys: re
     }
   }
 
-  return { status: "answered" as const, answer, citedKeys };
+  // Return the keys actually EMBEDDED in `answer` (deduped), not the
+  // model's separately-declared `citedKeys` field (still validated above
+  // for shape/validity, but otherwise discarded). The two can legitimately
+  // desync — a real LLM self-consistency slip, not just a theoretical one —
+  // when the model writes an inline `[^key]` marker for a real source but
+  // forgets to also list it in `citedKeys`. `parseAnswerSynthesisResponse`
+  // only ever rejected an INVENTED inline marker; it never required every
+  // inline marker to also appear in `citedKeys`. Downstream,
+  // `SynthesizeAnswer` resolves the caller-facing citation list solely from
+  // the returned `citedKeys` (search/app/synthesize-answer.ts), so a marker
+  // missing from it renders as a dead in-page link (`display.ts`'s
+  // `[^key]` -> `<a href="#cite-key">` has no matching citation anchor to
+  // point at). Deriving the returned value from what's actually referenced
+  // closes that gap entirely, the same way `get-page.ts`'s page-synthesis
+  // citation list is filtered by `body.includes('[^ref]')` rather than
+  // trusted from a separate model-declared field.
+  return { status: "answered" as const, answer, citedKeys: [...new Set(referenceKeys)] };
 }

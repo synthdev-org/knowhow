@@ -237,6 +237,34 @@ describe("parseAnswerSynthesisResponse — 'answered' shape", () => {
     expect(result).toEqual({ status: "answered", answer: "Some answer.", citedKeys: [] });
   });
 
+  // Regression: a real LLM self-consistency slip this parser previously let
+  // through unnoticed. `[^chunk:2]` is a genuine, valid inline reference
+  // (would fail the injection guard below if it weren't), but the model
+  // forgot to also list it in the separate `citedKeys` field. Downstream,
+  // `SynthesizeAnswer` (search/app) resolves the reader-facing citation list
+  // solely from the returned `citedKeys` — trusting the model's field as-is
+  // here would leave `[^chunk:2]` rendered as a dead in-page link with no
+  // matching citation anchor. The returned `citedKeys` must reflect what's
+  // actually embedded in `answer`, not the model's separately-declared list.
+  it("derives citedKeys from the inline footnote references actually embedded in the answer, not the model's separate citedKeys field", () => {
+    const answer = "The timeout is 30 seconds[^chunk:1], per the design doc[^chunk:2].";
+
+    const result = parseAnswerSynthesisResponse(
+      { status: "answered", answer, citedKeys: ["chunk:1"] }, // "chunk:2" omitted here
+      ["chunk:1", "chunk:2"],
+    );
+
+    expect(result).toEqual({ status: "answered", answer, citedKeys: ["chunk:1", "chunk:2"] });
+  });
+
+  it("dedupes a citation key referenced by more than one inline marker", () => {
+    const answer = "First mention[^chunk:1]. Second mention of the same fact[^chunk:1].";
+
+    const result = parseAnswerSynthesisResponse({ status: "answered", answer, citedKeys: ["chunk:1"] }, ["chunk:1"]);
+
+    expect(result).toEqual({ status: "answered", answer, citedKeys: ["chunk:1"] });
+  });
+
   it("rejects an 'answered' response whose citedKeys references a key not among the input sources", () => {
     expect(() =>
       parseAnswerSynthesisResponse(
