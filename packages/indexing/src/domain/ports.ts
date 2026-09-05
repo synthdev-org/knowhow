@@ -168,7 +168,35 @@ export interface GraphStore {
   // — see age-graph-store.ts's `traverse` "SENSITIVITY HARD FILTER" note for
   // the full writeup). Required, not optional, so no caller can silently
   // fall back to "unfiltered".
-  traverse(entityID: string, depth: number, relFilter: string[] | undefined, accessLevel: Sensitivity): Promise<GraphNode[]>;
+  //
+  // `asOf`/`includeExpired`/`recurringWindowsEnabled` — added (closes the
+  // "Temporal/supersession hard-filtering at depth > 1" gap this port's
+  // comment used to document as known-and-open): depth>1 previously ignored
+  // a relationship's `effectiveFrom`/`effectiveUntil` window entirely, so an
+  // expired relationship fact (e.g. a time-boxed access grant or
+  // partnership) kept being traversed and returned as current forever, no
+  // matter what `asOf`/`includeExpired` the caller passed — unlike depth-1's
+  // `passesHardFilters`, which already enforces this via
+  // `isWithinTemporalWindow`. (Supersession is NOT part of this fix: a
+  // `links` row's `fact_context` can never actually become a
+  // `fact_supersessions` target — the in-text resolver's candidate pool is
+  // `subject_type = 'proposition'` only, and `PgReconciliationSource` only
+  // ever enumerates chunk/proposition facts — so depth-1's own
+  // `passesHardFilters` call for `links` already always passes a hard-coded
+  // `isSuperseded = false`; there is no real supersession state to mirror at
+  // depth>1 either.) All three are optional, defaulting to "no temporal
+  // filtering" (the exact pre-fix behavior) when `asOf` is omitted — the
+  // one real caller (`pg-index-query.ts`'s `neighbors`) always supplies all
+  // three from its own `NeighborsRequest`/`recurringWindowsEnabled`.
+  traverse(
+    entityID: string,
+    depth: number,
+    relFilter: string[] | undefined,
+    accessLevel: Sensitivity,
+    asOf?: string,
+    includeExpired?: boolean,
+    recurringWindowsEnabled?: boolean,
+  ): Promise<GraphNode[]>;
 }
 
 // -----------------------------------------------------------------------

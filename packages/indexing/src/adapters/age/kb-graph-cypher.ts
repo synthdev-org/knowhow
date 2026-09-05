@@ -178,3 +178,55 @@ export function parseAgtypeEdgeSensitivityRanks(raw: unknown): number[] {
     return [];
   }
 }
+
+/** One hop's mirrored temporal-window properties, read back by
+ * `age-graph-store.ts`'s `traverse` per-hop temporal hard filter (the
+ * depth>1 counterpart of `isWithinTemporalWindow`, `domain/
+ * index-query-filters.ts`, which depth-1's `passesHardFilters` already
+ * applies). */
+export interface AgtypeEdgeTemporalWindow {
+  effectiveFrom: string | null;
+  effectiveUntil: string | null;
+  recurrence: "annual" | null;
+}
+
+/**
+ * Parses `relationships(p)`'s raw agtype text into each edge's
+ * `effective_from`/`effective_until`/`recurrence` properties, in path
+ * order — the per-hop counterpart to `parseAgtypeEdgeSensitivityRanks`
+ * above, read from the SAME already-fetched `relationships(p)` column (no
+ * second query). Unlike a missing `sensitivity_rank` (which must fail
+ * closed — `MISSING_EDGE_SENSITIVITY_RANK`), a missing/non-string
+ * `effective_from`/`effective_until` defaults to `null`: `null` already
+ * means "no known bound" everywhere else this schema uses it
+ * (`fact_context.effective_from`/`effective_until` are nullable columns),
+ * so an edge mirrored before this property existed is correctly treated as
+ * unbounded/always-in-window, not excluded — there is no bypass risk
+ * symmetrical to the sensitivity case, since an absent bound was never a
+ * MORE permissive value than a real one to begin with.
+ */
+export function parseAgtypeEdgeTemporalWindows(raw: unknown): AgtypeEdgeTemporalWindow[] {
+  if (typeof raw !== "string") {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(stripAgtypeTypeAnnotations(raw));
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.map((edge) => {
+      const props = (
+        edge as {
+          properties?: { effective_from?: unknown; effective_until?: unknown; recurrence?: unknown };
+        } | null
+      )?.properties;
+      return {
+        effectiveFrom: typeof props?.effective_from === "string" ? props.effective_from : null,
+        effectiveUntil: typeof props?.effective_until === "string" ? props.effective_until : null,
+        recurrence: props?.recurrence === "annual" ? "annual" : null,
+      };
+    });
+  } catch {
+    return [];
+  }
+}

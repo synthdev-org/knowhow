@@ -355,10 +355,30 @@ interface GraphStore {
   // every depth" guarantee relFilter already had. Enforced via a `sensitivity_rank` property
   // mirrored onto each kb_graph RELATES edge at upsertEntities time and read back per-hop in
   // JS (age-graph-store.ts — the same per-hop-in-JS mechanism relFilter already uses, since
-  // AGE 1.6.0-rc0 has no working per-hop predicate syntax). Temporal/supersession hard-filtering
-  // at depth > 1 remains a known, separate, NOT-yet-closed gap — no per-hop asOf/effectiveFrom/
-  // effectiveUntil/superseded signal is mirrored onto kb_graph edges yet.
-  traverse(entityID: string, depth: number, relFilter: string[] | undefined, accessLevel: Sensitivity): Promise<GraphNode[]>
+  // AGE 1.6.0-rc0 has no working per-hop predicate syntax).
+  // asOf/includeExpired/recurringWindowsEnabled (added, closing this port's own prior
+  // "temporal/supersession hard-filtering at depth > 1 remains a known, separate,
+  // NOT-yet-closed gap" note): a relationship's effectiveFrom/effectiveUntil/recurrence are
+  // now mirrored onto its edge the same way sensitivity_rank is, and enforced per-hop via the
+  // same isWithinTemporalWindow predicate depth 1's passesHardFilters already applies — same
+  // "every hop must pass" shape as relFilter/accessLevel above. All three are optional,
+  // defaulting to "no temporal filtering" (the pre-fix behavior) when asOf is omitted; the one
+  // real caller (search/'s neighbors, via IndexQuery) always supplies all three. Supersession
+  // is NOT part of this fix and remains permanently out of scope for this port: a links row's
+  // fact_context can never actually become a fact_supersessions target (the in-text resolver's
+  // candidate pool is proposition-only, and ReconciliationSource only ever enumerates
+  // chunk/proposition facts), so depth 1's own passesHardFilters call for links already always
+  // passes a hard-coded isSuperseded = false — there is no real supersession state for depth > 1
+  // to mirror either.
+  traverse(
+    entityID: string,
+    depth: number,
+    relFilter: string[] | undefined,
+    accessLevel: Sensitivity,
+    asOf?: string,
+    includeExpired?: boolean,
+    recurringWindowsEnabled?: boolean,
+  ): Promise<GraphNode[]>
 }
 
 // Owned by indexing/domain. Consumed only by reconciliation/app (spec-reconciliation.md,

@@ -98,6 +98,45 @@ function edgeRowWithoutSensitivity(entityId: string, type: string, name: string,
   };
 }
 
+/** A single-hop {@link edgeRow} variant that also mirrors
+ * `effective_from`/`effective_until`/`recurrence` onto its one hop — used
+ * only by the dedicated temporal-hard-filter tests below. `window` fields
+ * left `undefined` are omitted from the hop's properties entirely (the same
+ * "mirrored before this fix existed" shape `edgeRowWithoutSensitivity`
+ * exercises for sensitivity_rank). */
+function temporalEdgeRow(
+  entityId: string,
+  type: string,
+  name: string,
+  rel: string,
+  window: { effectiveFrom?: string; effectiveUntil?: string; recurrence?: "annual" },
+) {
+  // sensitivity_rank: 0 ('public') on every hop - these tests are about the
+  // temporal filter specifically; without a mirrored rank at all, the
+  // pre-existing sensitivity fail-closed default (MISSING_EDGE_SENSITIVITY_RANK)
+  // would exclude every path regardless of the temporal window, for the wrong reason.
+  const props: Record<string, string> = { rel: JSON.stringify(rel), sensitivity_rank: "0" };
+  if (window.effectiveFrom !== undefined) {
+    props.effective_from = JSON.stringify(window.effectiveFrom);
+  }
+  if (window.effectiveUntil !== undefined) {
+    props.effective_until = JSON.stringify(window.effectiveUntil);
+  }
+  if (window.recurrence !== undefined) {
+    props.recurrence = JSON.stringify(window.recurrence);
+  }
+  const propsText = Object.entries(props)
+    .map(([key, value]) => `"${key}": ${value}`)
+    .join(", ");
+  return {
+    entity_id: JSON.stringify(entityId),
+    entity_type: JSON.stringify(type),
+    entity_name: JSON.stringify(name),
+    rels: `[{"properties": {${propsText}}}::edge]`,
+    path_depth: "1",
+  };
+}
+
 /** A single shared fake `default` pool: every `connect()` call returns a
  * fresh client whose `query` calls are all appended to the ONE shared
  * `calls` array (across every connection this test's code path opens),
@@ -318,6 +357,12 @@ describe("AgeGraphStore.upsertEntities — happy path, two-phase write", () => {
       // traverse()'s per-hop sensitivity hard filter has a real signal to
       // read back (kb-graph-cypher.ts's parseAgtypeEdgeSensitivityRanks).
       sensitivity_rank: 1,
+      // FACT_CONTEXT sets none of these - mirrored as null (unbounded),
+      // not omitted, so traverse()'s per-hop temporal filter can tell
+      // "no window" apart from "not yet mirrored".
+      effective_from: null,
+      effective_until: null,
+      recurrence: null,
     });
   });
 
@@ -461,6 +506,45 @@ describe("AgeGraphStore.upsertEntities — happy path, two-phase write", () => {
 
     const factContextInsert = calls.find((c) => c.sql.includes("INSERT INTO fact_context"))!;
     expect(factContextInsert.params[7]).toBeNull();
+  });
+
+  it("mirrors defined effectiveFrom/effectiveUntil/recurrence onto the kb_graph edge, not just the fact_context row", async () => {
+    const { pools, calls } = fakePools(responder);
+    const store = new AgeGraphStore(pools, fakeTenantResolver());
+
+    await store.upsertEntities(
+      {
+        entities: [
+          { type: "service", name: "billing-api" },
+          { type: "service", name: "payments-api" },
+        ],
+        relationships: [
+          {
+            fromEntity: { type: "service", name: "billing-api" },
+            toEntity: { type: "service", name: "payments-api" },
+            rel: "calls",
+            factContext: {
+              ...FACT_CONTEXT,
+              effectiveFrom: "2026-02-01T00:00:00Z",
+              effectiveUntil: "2026-03-01T00:00:00Z",
+              recurrence: "annual",
+            },
+          },
+        ],
+      },
+      DOCUMENT_ID,
+    );
+
+    const edgeMerge = calls.find((c) => c.sql.includes("MERGE (a)-[r:RELATES"))!;
+    const edgeParams = JSON.parse(edgeMerge.params[0] as string);
+    // traverse()'s per-hop temporal hard filter (parseAgtypeEdgeTemporalWindows)
+    // reads these back — without this mirror, an expired relationship fact
+    // would be traversed and returned as current forever at depth > 1.
+    expect(edgeParams).toMatchObject({
+      effective_from: "2026-02-01T00:00:00Z",
+      effective_until: "2026-03-01T00:00:00Z",
+      recurrence: "annual",
+    });
   });
 });
 
@@ -823,6 +907,138 @@ describe("AgeGraphStore.traverse — sensitivity hard filter (2026-09-05 fix: de
     const result = await store.traverse(ENTITY_ID, 2, undefined, "public");
 
     expect(result).toEqual([{ entityId: "e1", type: "service", name: "n1", rel: "mentions", depth: 2 }]);
+  });
+});
+
+describe("AgeGraphStore.traverse — temporal hard filter (closes the 'temporal/supersession hard-filtering at depth>1 remains a known, separate gap' note)", () => {
+  function poolsForRows(rows: unknown[]) {
+    return fakePools((sql) => {
+      if (sql.includes("resolve_entity_tenant")) {
+        return { rows: [{ tenant_id: TENANT_ID }] };
+      }
+      if (sql === "BEGIN" || sql === "COMMIT" || sql.includes("set_config") || sql.includes("search_path")) {
+        return { rows: [] };
+      }
+      if (sql.includes("DO $$")) {
+        return { rows: [] };
+      }
+      if (sql.includes("MATCH p = (start:Entity")) {
+        return { rows };
+      }
+      throw new Error(`unexpected query in this test: ${sql}`);
+    }).pools;
+  }
+
+  it("excludes a path whose only hop's mirrored window has already lapsed by asOf", async () => {
+    const pools = poolsForRows([
+      temporalEdgeRow("expired-entity", "service", "n1", "calls", { effectiveUntil: "2026-01-01T00:00:00Z" }),
+    ]);
+    const store = new AgeGraphStore(pools, fakeTenantResolver());
+
+    const result = await store.traverse(ENTITY_ID, 1, undefined, "public", "2026-06-01T00:00:00Z", false, true);
+
+    expect(result).toEqual([]);
+  });
+
+  it("includes a path whose hop is currently within its mirrored window", async () => {
+    const pools = poolsForRows([
+      temporalEdgeRow("current-entity", "service", "n1", "calls", {
+        effectiveFrom: "2026-01-01T00:00:00Z",
+        effectiveUntil: "2026-12-31T00:00:00Z",
+      }),
+    ]);
+    const store = new AgeGraphStore(pools, fakeTenantResolver());
+
+    const result = await store.traverse(ENTITY_ID, 1, undefined, "public", "2026-06-01T00:00:00Z", false, true);
+
+    expect(result.map((n) => n.entityId)).toEqual(["current-entity"]);
+  });
+
+  it("includes an otherwise-expired hop when includeExpired is true", async () => {
+    const pools = poolsForRows([
+      temporalEdgeRow("expired-entity", "service", "n1", "calls", { effectiveUntil: "2026-01-01T00:00:00Z" }),
+    ]);
+    const store = new AgeGraphStore(pools, fakeTenantResolver());
+
+    const result = await store.traverse(ENTITY_ID, 1, undefined, "public", "2026-06-01T00:00:00Z", true, true);
+
+    expect(result.map((n) => n.entityId)).toEqual(["expired-entity"]);
+  });
+
+  it("applies NO temporal filtering at all when asOf is omitted — the exact pre-fix behavior, for callers that don't supply it", async () => {
+    const pools = poolsForRows([
+      temporalEdgeRow("expired-entity", "service", "n1", "calls", { effectiveUntil: "2026-01-01T00:00:00Z" }),
+    ]);
+    const store = new AgeGraphStore(pools, fakeTenantResolver());
+
+    const result = await store.traverse(ENTITY_ID, 1, undefined, "public");
+
+    expect(result.map((n) => n.entityId)).toEqual(["expired-entity"]);
+  });
+
+  it("treats a hop with no mirrored temporal properties at all as unbounded (always in-window), unlike sensitivity's fail-closed default", async () => {
+    const pools = poolsForRows([edgeRow("no-window-entity", "service", "n1", ["calls"], 1)]);
+    const store = new AgeGraphStore(pools, fakeTenantResolver());
+
+    const result = await store.traverse(ENTITY_ID, 1, undefined, "public", "2026-06-01T00:00:00Z", false, true);
+
+    expect(result.map((n) => n.entityId)).toEqual(["no-window-entity"]);
+  });
+
+  it("excludes the WHOLE path when even one of several hops is out of window, even if the LAST hop (the one whose rel is reported) is in-window", async () => {
+    const pools = poolsForRows([
+      {
+        entity_id: JSON.stringify("e2"),
+        entity_type: JSON.stringify("service"),
+        entity_name: JSON.stringify("n2"),
+        rels:
+          `[{"properties": {"rel": "calls", "effective_until": ${JSON.stringify("2026-01-01T00:00:00Z")}}}::edge, ` +
+          `{"properties": {"rel": "depends_on"}}::edge]`,
+        path_depth: "2",
+      },
+    ]);
+    const store = new AgeGraphStore(pools, fakeTenantResolver());
+
+    const result = await store.traverse(ENTITY_ID, 2, undefined, "public", "2026-06-01T00:00:00Z", false, true);
+
+    expect(result).toEqual([]);
+  });
+
+  it("honors a mirrored annual recurrence when recurringWindowsEnabled is true — an in-season asOf is included even though the anchor year (2020) is long past", async () => {
+    const pools = poolsForRows([
+      temporalEdgeRow("seasonal-entity", "service", "n1", "calls", {
+        effectiveFrom: "2020-12-01T00:00:00Z",
+        effectiveUntil: "2020-12-31T00:00:00Z",
+        recurrence: "annual",
+      }),
+    ]);
+    const store = new AgeGraphStore(pools, fakeTenantResolver());
+
+    // Same month-day span (Dec 1-31) as the anchor, just a later year -
+    // in-season under the recurring reading regardless of the anchor's own
+    // year.
+    const result = await store.traverse(ENTITY_ID, 1, undefined, "public", "2026-12-15T00:00:00Z", false, true);
+
+    expect(result.map((n) => n.entityId)).toEqual(["seasonal-entity"]);
+  });
+
+  it("falls back to plain fixed-window semantics (ignores the mirrored recurrence) when recurringWindowsEnabled is false — the SAME asOf that recurrence includes above is excluded here", async () => {
+    const pools = poolsForRows([
+      temporalEdgeRow("seasonal-entity", "service", "n1", "calls", {
+        effectiveFrom: "2020-12-01T00:00:00Z",
+        effectiveUntil: "2020-12-31T00:00:00Z",
+        recurrence: "annual",
+      }),
+    ]);
+    const store = new AgeGraphStore(pools, fakeTenantResolver());
+
+    // Identical fixture and asOf to the test above, only the flag differs -
+    // under the FIXED-window reading, the window ended in 2020, so a 2026
+    // asOf is simply expired, proving the flag genuinely switches which
+    // predicate is applied rather than being a no-op.
+    const result = await store.traverse(ENTITY_ID, 1, undefined, "public", "2026-12-15T00:00:00Z", false, false);
+
+    expect(result).toEqual([]);
   });
 });
 

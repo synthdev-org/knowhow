@@ -403,6 +403,65 @@ describe("indexing/adapters/age — AgeGraphStore against real Postgres + Apache
       expect(asConfidential.map((n) => n.name).sort()).toEqual(["confidential-leaf", "public-leaf"]);
     });
 
+    it("temporal hard filter: an expired relationship fact is excluded at depth > 1 (asOf/includeExpired), against REAL AGE", async () => {
+      const tenantId = randomUUID();
+      const documentId = await insertDocument(tenantId);
+      const expiredContext: FactContextWrite = {
+        ...FACT_CONTEXT,
+        effectiveFrom: "2026-01-01T00:00:00Z",
+        effectiveUntil: "2026-02-01T00:00:00Z",
+      };
+
+      await store.upsertEntities(
+        {
+          entities: [
+            { type: "service", name: "hub" },
+            { type: "service", name: "current-leaf" },
+            { type: "concept", name: "expired-leaf" },
+          ],
+          relationships: [
+            {
+              fromEntity: { type: "service", name: "hub" },
+              toEntity: { type: "service", name: "current-leaf" },
+              rel: "calls",
+              factContext: FACT_CONTEXT, // no effectiveFrom/effectiveUntil - unbounded
+            },
+            {
+              fromEntity: { type: "service", name: "hub" },
+              toEntity: { type: "concept", name: "expired-leaf" },
+              rel: "calls",
+              factContext: expiredContext,
+            },
+          ],
+        },
+        documentId,
+      );
+
+      const { rows: hubRows } = await setupClient.query<{ id: string }>(
+        "SELECT id FROM entities WHERE tenant_id = $1 AND name = 'hub'",
+        [tenantId],
+      );
+      const hubId = hubRows[0]!.id;
+
+      // asOf well after expired-leaf's effectiveUntil, includeExpired: false
+      // - the expired link's target is excluded, but the unbounded one
+      // (this fix's PRE-EXISTING behavior for a fact with no window at all)
+      // is still returned. Before this fix, BOTH would have been returned
+      // unfiltered at depth > 1 regardless of asOf/includeExpired.
+      const excludesExpired = await store.traverse(hubId, 1, undefined, "internal", "2026-06-01T00:00:00Z", false, true);
+      expect(excludesExpired.map((n) => n.name)).toEqual(["current-leaf"]);
+
+      // includeExpired: true surfaces it again - proves the exclusion above
+      // is really driven by the temporal window, not some other filter.
+      const includesExpired = await store.traverse(hubId, 1, undefined, "internal", "2026-06-01T00:00:00Z", true, true);
+      expect(includesExpired.map((n) => n.name).sort()).toEqual(["current-leaf", "expired-leaf"]);
+
+      // asOf omitted entirely - no temporal filtering at all (back-compat
+      // for a caller that doesn't supply it).
+      const noAsOf = await store.traverse(hubId, 1, undefined, "internal");
+      expect(noAsOf.map((n) => n.name).sort()).toEqual(["current-leaf", "expired-leaf"]);
+    });
+
     it("returns [] for an entity with no relationships", async () => {
       const tenantId = randomUUID();
       const documentId = await insertDocument(tenantId);

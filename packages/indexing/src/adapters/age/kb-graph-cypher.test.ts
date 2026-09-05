@@ -8,6 +8,7 @@ import {
   cypherParams,
   InvalidTraversalDepthError,
   parseAgtypeEdgeRels,
+  parseAgtypeEdgeTemporalWindows,
   parseAgtypeNumber,
   parseAgtypeScalar,
   parseAgtypeString,
@@ -176,5 +177,53 @@ describe("parseAgtypeEdgeRels", () => {
     // `edge?.properties?.rel` — without it, `.properties` on null throws,
     // which the outer catch would turn into [] instead of [""].
     expect(parseAgtypeEdgeRels("[null]")).toEqual([""]);
+  });
+});
+
+describe("parseAgtypeEdgeTemporalWindows", () => {
+  it("extracts effective_from/effective_until/recurrence from each edge in path order", () => {
+    const raw =
+      '[{"properties": {"effective_from": "2026-01-01T00:00:00Z", "effective_until": "2026-02-01T00:00:00Z", "recurrence": "annual"}}::edge, ' +
+      '{"properties": {"effective_from": "2026-03-01T00:00:00Z"}}::edge]';
+
+    expect(parseAgtypeEdgeTemporalWindows(raw)).toEqual([
+      { effectiveFrom: "2026-01-01T00:00:00Z", effectiveUntil: "2026-02-01T00:00:00Z", recurrence: "annual" },
+      { effectiveFrom: "2026-03-01T00:00:00Z", effectiveUntil: null, recurrence: null },
+    ]);
+  });
+
+  it("defaults every field to null when an edge has no temporal properties at all — an edge mirrored before this fix existed", () => {
+    const raw = '[{"properties": {"rel": "calls"}}::edge]';
+
+    expect(parseAgtypeEdgeTemporalWindows(raw)).toEqual([{ effectiveFrom: null, effectiveUntil: null, recurrence: null }]);
+  });
+
+  it("treats a non-string effective_from/effective_until as null rather than passing it through", () => {
+    const raw = '[{"properties": {"effective_from": 42, "effective_until": null}}::edge]';
+
+    expect(parseAgtypeEdgeTemporalWindows(raw)).toEqual([{ effectiveFrom: null, effectiveUntil: null, recurrence: null }]);
+  });
+
+  it("treats any recurrence value other than the literal 'annual' as null", () => {
+    const raw = '[{"properties": {"recurrence": "monthly"}}::edge]';
+
+    expect(parseAgtypeEdgeTemporalWindows(raw)).toEqual([{ effectiveFrom: null, effectiveUntil: null, recurrence: null }]);
+  });
+
+  it("returns an empty array for non-string raw input", () => {
+    expect(parseAgtypeEdgeTemporalWindows(undefined)).toEqual([]);
+    expect(parseAgtypeEdgeTemporalWindows(null)).toEqual([]);
+  });
+
+  it("returns an empty array when the text is not valid JSON after stripping annotations", () => {
+    expect(parseAgtypeEdgeTemporalWindows("not json at all")).toEqual([]);
+  });
+
+  it("returns an empty array when the parsed value is not an array", () => {
+    expect(parseAgtypeEdgeTemporalWindows('{"properties": {}}::edge')).toEqual([]);
+  });
+
+  it("treats a null edge entry as all-null fields, not a thrown error", () => {
+    expect(parseAgtypeEdgeTemporalWindows("[null]")).toEqual([{ effectiveFrom: null, effectiveUntil: null, recurrence: null }]);
   });
 });

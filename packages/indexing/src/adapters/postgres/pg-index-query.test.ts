@@ -109,7 +109,15 @@ describe("PgIndexQuery.neighbors — depth-1-relational vs. depth>1-delegates-to
       includeExpired: false,
     });
 
-    expect(graphStore.traverse).toHaveBeenCalledWith("e1", 2, ["calls"], "public");
+    expect(graphStore.traverse).toHaveBeenCalledWith(
+      "e1",
+      2,
+      ["calls"],
+      "public",
+      "2026-01-01T00:00:00Z",
+      false,
+      true,
+    );
     expect(graphStore.traverse).toHaveBeenCalledTimes(1);
     expect(result).toEqual([
       { entity: { id: "e2", name: "billing-api", type: "service" }, rel: "calls", weight: 1, pathDepth: 2, factContext: null },

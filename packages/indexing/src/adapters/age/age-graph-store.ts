@@ -94,9 +94,9 @@ import { randomUUID } from "node:crypto";
 
 import type { TenantResolver } from "@knowhow/tenancy";
 
-import type { CommunityAssignment, GraphNode, Sensitivity } from "../../domain/dtos.js";
+import type { CommunityAssignment, GraphNode, Recurrence, Sensitivity } from "../../domain/dtos.js";
 import { detectCommunitiesLouvain, type WeightedEdge } from "../../domain/clustering/louvain-community-detection.js";
-import { sensitivityRank } from "../../domain/index-query-filters.js";
+import { isWithinTemporalWindow, sensitivityRank } from "../../domain/index-query-filters.js";
 import type { GraphStore } from "../../domain/ports.js";
 import type { PgConnection, TenantPoolMap } from "../postgres/pg-pool.js";
 import { resolveAndInsertSupersession } from "../postgres/supersession-write.js";
@@ -105,6 +105,7 @@ import {
   cypherParams,
   parseAgtypeEdgeRels,
   parseAgtypeEdgeSensitivityRanks,
+  parseAgtypeEdgeTemporalWindows,
   parseAgtypeNumber,
   parseAgtypeString,
   validatedDepthBound,
@@ -212,11 +213,21 @@ const MERGE_ENTITY_NODE_CYPHER_SQL = `
 // write's rank, not the most restrictive of the two — an accepted
 // pre-existing limitation of mirroring N `links` rows onto one AGE edge, not
 // a new one this fix introduces.
+//
+// `effective_from`/`effective_until`/`recurrence` mirror this link's own
+// `fact_context` temporal-window columns verbatim (ISO strings, or `null`
+// when unset) — closes the "temporal hard-filtering at depth > 1" gap this
+// file used to document as known-and-open (see `traverse`'s own doc comment
+// below). Read back per-hop via `parseAgtypeEdgeTemporalWindows`. Same
+// lossy-on-repeat-triple caveat as `sensitivity_rank` above: a later
+// `upsertEntities` call for the identical triple overwrites these
+// properties with its own window, not a union of both.
 const MERGE_RELATES_EDGE_CYPHER_SQL = `
   SELECT * FROM ag_catalog.cypher('kb_graph', $$
     MATCH (a:Entity {tenant_id: $tenant_id, id: $from_id}), (b:Entity {tenant_id: $tenant_id, id: $to_id})
     MERGE (a)-[r:RELATES {tenant_id: $tenant_id, rel: $rel}]->(b)
-    SET r.weight = $weight, r.sensitivity_rank = $sensitivity_rank
+    SET r.weight = $weight, r.sensitivity_rank = $sensitivity_rank,
+        r.effective_from = $effective_from, r.effective_until = $effective_until, r.recurrence = $recurrence
     RETURN r
   $$, $1::ag_catalog.agtype) AS (r ag_catalog.agtype);
 `;
@@ -256,11 +267,32 @@ const MERGE_RELATES_EDGE_CYPHER_SQL = `
 // `sensitivity_rank` property (mirrored at write time by
 // `MERGE_RELATES_EDGE_CYPHER_SQL` above) — see `parseAgtypeEdgeSensitivityRanks`.
 // A path is walkable only if EVERY hop's rank is within the caller's
-// `accessLevel`, exactly like relFilter's "every hop" rule. This closes the
-// sensitivity leak specifically; temporal/supersession hard-filtering at
-// depth>1 remains a known, separate gap (no per-hop asOf/effectiveFrom/
-// effectiveUntil/superseded signal is mirrored onto `kb_graph` edges yet) —
-// not silently claimed fixed here.
+// `accessLevel`, exactly like relFilter's "every hop" rule. This closed the
+// sensitivity leak specifically.
+//
+// TEMPORAL HARD FILTER (closes the "temporal/supersession hard-filtering at
+// depth>1" gap this comment used to document as known-and-open): a
+// relationship's `effectiveFrom`/`effectiveUntil`/`recurrence` are now
+// mirrored onto its edge the SAME way `sensitivity_rank` is
+// (`MERGE_RELATES_EDGE_CYPHER_SQL`) and read back per-hop via
+// `parseAgtypeEdgeTemporalWindows`, reusing `domain/index-query-filters.ts`'s
+// `isWithinTemporalWindow` — the exact same predicate depth-1's
+// `passesHardFilters` already applies. A path is walkable only if EVERY
+// hop's window admits the caller's `asOf` (or `includeExpired` is set),
+// same "every hop must pass" shape as relFilter/sensitivity above. Before
+// this fix, an expired relationship fact (e.g. a time-boxed access grant)
+// was traversed and returned as current forever at depth>1, regardless of
+// what `asOf`/`includeExpired` the caller passed.
+//
+// Supersession is deliberately NOT part of this fix: a `links` row's
+// `fact_context` can never actually become a `fact_supersessions` target —
+// `supersession-write.ts`'s in-text-resolution candidate pool is
+// `subject_type = 'proposition'` only, and `pg-reconciliation-source.ts`'s
+// `listFactIds`/`narrowFactScope` only ever enumerate chunk/proposition
+// facts — so depth-1's own `passesHardFilters` call for `links` already
+// always passes a hard-coded `isSuperseded = false` (see that function's own
+// doc comment). There is no real supersession state to mirror at depth>1
+// either, so none is added here.
 //
 // Per-hop TENANT filtering inside the query is dropped for the same reason
 // (no working predicate-function syntax to express it) but this is NOT a
@@ -313,7 +345,16 @@ export class AgeGraphStore implements GraphStore {
         entityIdByKey.set(entityKey(entity), id);
       }
 
-      const links: Array<{ fromId: string; toId: string; rel: string; weight: number; sensitivity: Sensitivity }> = [];
+      const links: Array<{
+        fromId: string;
+        toId: string;
+        rel: string;
+        weight: number;
+        sensitivity: Sensitivity;
+        effectiveFrom: string | null;
+        effectiveUntil: string | null;
+        recurrence: Recurrence | null;
+      }> = [];
       for (const relationship of relationships) {
         const fromId = await this.resolveEntityId(client, tenantId, relationship.fromEntity, entityIdByKey);
         const toId = await this.resolveEntityId(client, tenantId, relationship.toEntity, entityIdByKey);
@@ -360,7 +401,16 @@ export class AgeGraphStore implements GraphStore {
           await resolveAndInsertSupersession(client, tenantId, linkFactContextId, relationship.supersedesRef);
         }
 
-        links.push({ fromId, toId, rel: relationship.rel, weight, sensitivity: fc.sensitivity });
+        links.push({
+          fromId,
+          toId,
+          rel: relationship.rel,
+          weight,
+          sensitivity: fc.sensitivity,
+          effectiveFrom: fc.effectiveFrom ?? null,
+          effectiveUntil: fc.effectiveUntil ?? null,
+          recurrence: fc.recurrence ?? null,
+        });
       }
 
       return {
@@ -392,13 +442,24 @@ export class AgeGraphStore implements GraphStore {
             rel: link.rel,
             weight: link.weight,
             sensitivity_rank: sensitivityRank(link.sensitivity),
+            effective_from: link.effectiveFrom,
+            effective_until: link.effectiveUntil,
+            recurrence: link.recurrence,
           }),
         ]);
       }
     });
   }
 
-  async traverse(entityID: string, depth: number, relFilter: string[] | undefined, accessLevel: Sensitivity): Promise<GraphNode[]> {
+  async traverse(
+    entityID: string,
+    depth: number,
+    relFilter: string[] | undefined,
+    accessLevel: Sensitivity,
+    asOf?: string,
+    includeExpired = false,
+    recurringWindowsEnabled = true,
+  ): Promise<GraphNode[]> {
     const depthBound = validatedDepthBound(depth);
     const maxAllowedRank = sensitivityRank(accessLevel);
     const tenantId = await this.resolveEntityTenant(entityID);
@@ -443,6 +504,31 @@ export class AgeGraphStore implements GraphStore {
         const sensitivityRanks = parseAgtypeEdgeSensitivityRanks(row.rels);
         if (sensitivityRanks.some((rank) => rank > maxAllowedRank)) {
           continue;
+        }
+        // Temporal hard filter, same per-hop/every-hop-must-pass shape as
+        // relFilter/sensitivity above (see this file's "TEMPORAL HARD
+        // FILTER" header note on TRAVERSE_CYPHER_SQL_TEMPLATE) — only
+        // applied when the caller actually supplies `asOf` (the one real
+        // caller, `pg-index-query.ts`'s `neighbors`, always does; omitting
+        // it, e.g. from a caller that doesn't care about temporal
+        // filtering, reproduces the exact pre-fix "no temporal filtering at
+        // all" behavior rather than filtering against an arbitrary
+        // default).
+        if (asOf !== undefined) {
+          const temporalWindows = parseAgtypeEdgeTemporalWindows(row.rels);
+          const failsTemporalWindow = temporalWindows.some(
+            (window) =>
+              !isWithinTemporalWindow(
+                asOf,
+                window.effectiveFrom,
+                window.effectiveUntil,
+                includeExpired,
+                recurringWindowsEnabled ? window.recurrence : null,
+              ),
+          );
+          if (failsTemporalWindow) {
+            continue;
+          }
         }
         const lastRel = rels.length > 0 ? rels[rels.length - 1]! : "";
 

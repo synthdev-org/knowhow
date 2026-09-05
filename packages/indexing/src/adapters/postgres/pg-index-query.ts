@@ -1109,7 +1109,20 @@ export class PgIndexQuery implements IndexQuery {
   // pg-index-query.test.ts's poisoned-dependency unit tests).
   async neighbors(req: NeighborsRequest): Promise<RelatedEdge[]> {
     if (req.depth > 1) {
-      const nodes = await this.graphStore.traverse(req.entityID, req.depth, req.relFilter, req.accessLevel);
+      // asOf/includeExpired/recurringWindowsEnabled — closes the "temporal
+      // hard-filtering at depth > 1" gap (age-graph-store.ts's `traverse`
+      // own "TEMPORAL HARD FILTER" note): without these, depth>1 ignored
+      // req.asOf/req.includeExpired entirely, unlike this same method's
+      // depth-1 arm below (`passesHardFilters`).
+      const nodes = await this.graphStore.traverse(
+        req.entityID,
+        req.depth,
+        req.relFilter,
+        req.accessLevel,
+        req.asOf,
+        req.includeExpired,
+        this.recurringWindowsEnabled,
+      );
       return nodes.map(mapGraphNodeToRelatedEdge);
     }
 
