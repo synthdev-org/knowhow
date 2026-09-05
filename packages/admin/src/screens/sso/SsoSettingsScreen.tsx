@@ -119,8 +119,16 @@ export function SsoSettingsScreen({ apiDeps = {} }: SsoSettingsScreenProps) {
       // No config exists yet -> create (R3); one already exists -> a full
       // replacement (contract.ts: PUT carries every field, including a
       // freshly-typed client secret — there is no "leave unchanged"
-      // affordance in this phase).
-      const response = oidcConfig === null ? await configureOidc(request, apiDeps) : await updateOidcConfig(request, apiDeps);
+      // affordance in this phase). `ssoEnforced` (R11) rides along on the
+      // update call only — `ConfigureOidcRequest`'s own schema has no such
+      // field (a brand-new config can never satisfy R11's guard yet anyway,
+      // since `hasBeenUsedSuccessfully` starts false) — this is also the
+      // real toggle mutation `SsoEnforcementSwitch` now fires (bug fix: it
+      // used to be wired to nothing at all).
+      const response =
+        oidcConfig === null
+          ? await configureOidc(request, apiDeps)
+          : await updateOidcConfig({ ...request, ssoEnforced: input.ssoEnforced }, apiDeps);
       setOidcConfig(response.oidcConfig);
       setToast("SSO configuration saved.");
     } catch (cause) {

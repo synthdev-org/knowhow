@@ -80,7 +80,9 @@ describe("SsoSettingsScreen", () => {
     expect(screen.getByLabelText("Client secret")).toHaveValue("");
 
     // R11's guard (spec-sso.md): the switch stays disabled until
-    // `hasBeenUsedSuccessfully` is true — always false in this phase.
+    // `hasBeenUsedSuccessfully` is true — false for this fixture (a config
+    // that has never completed a successful sign-in). See the "toggling the
+    // unlocked 'Require SSO' switch" tests below for the unlocked case.
     expect(screen.getByRole("switch", { name: "Require SSO for this tenant" })).toBeDisabled();
   });
 
@@ -236,6 +238,74 @@ describe("SsoSettingsScreen", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Check that every field, including the client secret, is filled in.");
     expect(screen.queryByText("invalid_argument")).not.toBeInTheDocument();
+  });
+
+  // Regression test for a bug where the "Require SSO for this tenant"
+  // switch became enabled (clickable) once `hasBeenUsedSuccessfully` was
+  // true, but its `onChange` was permanently wired to a no-op — an admin
+  // whose tenant had completed one real SSO sign-in could click a live-
+  // looking switch that silently did nothing, with no way to ever enable
+  // SSO enforcement from this UI even though the backend
+  // (`UpdateOidcConfig`) has always accepted and enforced R11's
+  // `ssoEnforced`/`hasBeenUsedSuccessfully` guard.
+  it("toggling the unlocked 'Require SSO' switch calls PUT /oidc-config with ssoEnforced: true and refreshes the switch state", async () => {
+    const unlocked = oidcConfig({ hasBeenUsedSuccessfully: true });
+    const enforced = oidcConfig({ hasBeenUsedSuccessfully: true, ssoEnforced: true });
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: unlocked }))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: enforced }));
+    const user = userEvent.setup();
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    const enforceSwitch = await screen.findByRole("switch", { name: "Require SSO for this tenant" });
+    expect(enforceSwitch).not.toBeDisabled();
+    expect(enforceSwitch).not.toBeChecked();
+
+    // The full-replacement contract requires a freshly-typed client secret
+    // on every write, including one that only flips `ssoEnforced` (same
+    // rule the form's own "Test connection" save already follows).
+    await user.type(screen.getByLabelText("Client secret"), "s3cr3t");
+    await user.click(enforceSwitch);
+
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
+    const [url, init] = fetchImpl.mock.calls[2] as [string, RequestInit];
+    expect(url).toBe("/api/accounts/oidc-config");
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(init.body as string)).toEqual({
+      issuer: unlocked.issuer,
+      clientId: unlocked.clientId,
+      clientSecret: "s3cr3t",
+      allowedEmailDomain: unlocked.allowedEmailDomain,
+      ssoEnforced: true,
+    });
+
+    expect(await screen.findByRole("status")).toHaveTextContent("SSO configuration saved.");
+    expect(screen.getByRole("switch", { name: "Require SSO for this tenant" })).toBeChecked();
+  });
+
+  // Proves the switch reaches a REAL request (rather than being a no-op)
+  // even when the admin hasn't re-typed the client secret first — it must
+  // fail with the same friendly copy a blank-secret "Test connection" save
+  // already produces, not silently do nothing.
+  it("toggling the unlocked 'Require SSO' switch without a client secret surfaces the same 'fill in every field' error a blank-secret save does", async () => {
+    const unlocked = oidcConfig({ hasBeenUsedSuccessfully: true });
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: unlocked }))
+      .mockResolvedValueOnce(jsonResponse(400, { error: "invalid_argument" }));
+    const user = userEvent.setup();
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    const enforceSwitch = await screen.findByRole("switch", { name: "Require SSO for this tenant" });
+    await user.click(enforceSwitch);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Check that every field, including the client secret, is filled in.");
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
 
   it("renders every mutating control disabled (never hidden) for a member-role session", async () => {

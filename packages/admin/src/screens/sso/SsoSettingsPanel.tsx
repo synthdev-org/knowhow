@@ -62,6 +62,13 @@ export interface SsoConfigFormInput {
   clientId: string;
   clientSecret: string;
   allowedEmailDomain: string;
+  /** R11's enforcement flag, carried on every save (including a plain "Test
+   *  connection" resubmit of the other fields) so an ordinary save never
+   *  silently reverts a previously-set enforcement value back to whatever
+   *  the form's own local draft happened to default to. `SsoEnforcementSwitch`
+   *  is the only control that ever changes this to something other than the
+   *  server's own current value. */
+  ssoEnforced: boolean;
 }
 
 export interface SsoSettingsPanelProps {
@@ -172,22 +179,55 @@ function SsoSettingsBody({ oidcConfig, isAdmin, saving, saveError, onSave }: Sso
   }, [oidcConfig]);
 
   // R11's guard (spec-sso.md): `ssoEnforced: true` is rejected server-side
-  // unless `hasBeenUsedSuccessfully` is already true. Phase 2 never sets
-  // that flag true (only Phase 4's CompleteOidcLogin does, on its first
-  // success), and this phase's `UpdateOidcConfig` doesn't accept/write
-  // `ssoEnforced` at all yet (see update-oidc-config.ts's own header
-  // comment) — so the switch is always disabled through this phase, exactly
-  // reflecting the guard it fronts, with no mutation wired to it yet.
+  // unless `hasBeenUsedSuccessfully` is already true — `UpdateOidcConfig`
+  // has always accepted/written `ssoEnforced` (update-oidc-config.ts), so
+  // once a tenant's first successful SSO sign-in flips this flag true, the
+  // switch below unlocks (renders enabled) AND is now really wired to
+  // `handleToggleEnforce`, not just surfacing the guard's state inertly
+  // (bug fix — a stale comment here previously claimed the switch was
+  // "always disabled through this phase, ... with no mutation wired to it
+  // yet," but `hasBeenUsedSuccessfully` genuinely does flip true in normal
+  // production use, at which point the switch WAS enabled while its
+  // `onChange` remained a permanent no-op — an admin could click a live-
+  // looking control that silently did nothing, with no way to ever enable
+  // SSO enforcement for their tenant from this UI).
   const enforceUnlocked = oidcConfig?.hasBeenUsedSuccessfully ?? false;
-  const switchDisabled = !isAdmin || !enforceUnlocked;
+  const switchDisabled = !isAdmin || !enforceUnlocked || saving;
   const badge = oidcConfig ? ssoStatusBadge(oidcConfig) : null;
+
+  // R11's enforcement flag is never edited by this form's own fields — it
+  // rides along unchanged from the server's current value on every plain
+  // "Test connection"/Retry save (see `SsoConfigFormInput.ssoEnforced`'s own
+  // doc comment). Only `handleToggleEnforce` below ever passes a different
+  // value.
+  const currentSsoEnforced = oidcConfig?.ssoEnforced ?? false;
 
   function handleSubmit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     if (!isAdmin || saving) {
       return;
     }
-    onSave({ issuer, clientId, clientSecret, allowedEmailDomain });
+    onSave({ issuer, clientId, clientSecret, allowedEmailDomain, ssoEnforced: currentSsoEnforced });
+  }
+
+  // Bug fix (this switch was previously wired to a permanent no-op — see
+  // SsoEnforcementSwitch's own former header comment): once R11's guard is
+  // satisfied, this IS the real toggle mutation, reusing the exact same
+  // `onSave`/`updateOidcConfig` full-replacement call the form's own "Test
+  // connection" button uses (there is no separate, partial-update endpoint
+  // for `ssoEnforced` alone — `UpdateOidcConfig` requires a freshly-typed
+  // client secret on every write, same as any other field change). If the
+  // secret field is currently blank, this fails with the same friendly
+  // "Check that every field, including the client secret, is filled in."
+  // message a blank-secret "Test connection" save already produces
+  // (`SsoSettingsScreen`'s own `describeApiError` override) — informing the
+  // admin they need to re-enter it to change this too, rather than silently
+  // doing nothing.
+  function handleToggleEnforce(checked: boolean): void {
+    if (!isAdmin || saving) {
+      return;
+    }
+    onSave({ issuer, clientId, clientSecret, allowedEmailDomain, ssoEnforced: checked });
   }
 
   return (
@@ -261,7 +301,7 @@ function SsoSettingsBody({ oidcConfig, isAdmin, saving, saveError, onSave }: Sso
                   type="button"
                   intent="secondary"
                   disabled={!isAdmin || saving}
-                  onClick={() => onSave({ issuer, clientId, clientSecret, allowedEmailDomain })}
+                  onClick={() => onSave({ issuer, clientId, clientSecret, allowedEmailDomain, ssoEnforced: currentSsoEnforced })}
                 >
                   Retry
                 </Button>
@@ -275,7 +315,12 @@ function SsoSettingsBody({ oidcConfig, isAdmin, saving, saveError, onSave }: Sso
         </Stack>
       </form>
 
-      <SsoEnforcementSwitch checked={oidcConfig?.ssoEnforced ?? false} disabled={switchDisabled} unlocked={enforceUnlocked} />
+      <SsoEnforcementSwitch
+        checked={currentSsoEnforced}
+        disabled={switchDisabled}
+        unlocked={enforceUnlocked}
+        onToggle={handleToggleEnforce}
+      />
     </Stack>
   );
 }
@@ -284,24 +329,31 @@ interface SsoEnforcementSwitchProps {
   checked: boolean;
   disabled: boolean;
   /** Whether R11's `hasBeenUsedSuccessfully` guard is satisfied — drives
-   *  which explanation the tooltip shows next to the (always disabled, in
-   *  this phase) switch. */
+   *  which explanation the tooltip shows next to the switch, and (jointly
+   *  with `disabled`) whether it's actually interactive. */
   unlocked: boolean;
+  /** Fires the real toggle mutation (bug fix — see this component's own
+   *  header comment). Never called while `disabled` is true; native
+   *  `disabled` inputs don't fire `change` events anyway, but the parent's
+   *  `handleToggleEnforce` re-checks regardless, matching every other
+   *  mutating handler in this file. */
+  onToggle: (checked: boolean) => void;
 }
 
 /** "Require SSO for this tenant" (spec-sso.md UX "Admin settings"): a
  * `ds-switch`, disabled with a `ds-tooltip` explaining why until R11's
- * `hasBeenUsedSuccessfully` guard is satisfied. Phase 4 wires the actual
- * toggle mutation once a real login flow exists to satisfy that guard — this
- * phase only surfaces the guard's current state, per plan-sso-delivery.md
- * Phase 3's own scope note ("inert until Phase 4 ships a real login —
- * expected, not a bug"). `@knowhow/ui`'s `Tooltip` is a plain styled `<div>`
- * with no show/hide or positioning logic of its own (verified against
- * tooltip.tsx) — rendered here as a persistent, always-visible explanation
- * next to the switch while it's locked, linked via `aria-describedby` rather
- * than a hover-only affordance, so a keyboard/screen-reader user gets the
- * same explanation a sighted mouse user would from a hover tooltip. */
-function SsoEnforcementSwitch({ checked, disabled, unlocked }: SsoEnforcementSwitchProps) {
+ * `hasBeenUsedSuccessfully` guard is satisfied — then a REAL toggle, wired to
+ * `onToggle` (bug fix: this used to render enabled once unlocked while its
+ * `onChange` stayed a permanent no-op, a stale leftover from before
+ * `UpdateOidcConfig` accepted `ssoEnforced` at all — see the guard's own
+ * comment at this component's call site for the full history). `@knowhow/ui`'s
+ * `Tooltip` is a plain styled `<div>` with no show/hide or positioning logic
+ * of its own (verified against tooltip.tsx) — rendered here as a persistent,
+ * always-visible explanation next to the switch while it's locked, linked via
+ * `aria-describedby` rather than a hover-only affordance, so a keyboard/
+ * screen-reader user gets the same explanation a sighted mouse user would
+ * from a hover tooltip. */
+function SsoEnforcementSwitch({ checked, disabled, unlocked, onToggle }: SsoEnforcementSwitchProps) {
   return (
     <Field>
       <FieldLabel id="sso-enforce-label">Require SSO for this tenant</FieldLabel>
@@ -315,12 +367,7 @@ function SsoEnforcementSwitch({ checked, disabled, unlocked }: SsoEnforcementSwi
               checked={checked}
               state={checked ? "on" : undefined}
               disabled={disabled}
-              onChange={() => {
-                // Read-only in this phase — see this component's header
-                // comment. Disabled inputs never fire a change event
-                // anyway; this is a deliberate no-op, not a missing
-                // handler.
-              }}
+              onChange={(event) => onToggle(event.target.checked)}
             />
             <SwitchThumb state={checked ? "on" : undefined} className="absolute top-2xs left-2xs pointer-events-none" />
           </span>
