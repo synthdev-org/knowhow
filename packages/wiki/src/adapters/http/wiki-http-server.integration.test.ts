@@ -339,6 +339,21 @@ describe("createWikiServer — transport integration", () => {
     expect(response.headers.get("location")).toBe("/wiki/api/page/new-slug");
   });
 
+  it("GET /wiki/api/page/{slug} 302-redirects preserving the query-param credential, so a query-param-authenticated client following the redirect isn't left unauthenticated", async () => {
+    const getPage = { execute: vi.fn(async () => { throw new PageNotFoundError("old-slug"); }) };
+    const server = await startServer(
+      buildDeps({ getPage, structureStore: fakeStructureStore({ getRedirect: async () => ({ id: "r1", tenantId: TENANT_ID, oldSlug: "old-slug", newSlug: "new-slug", retiredAt: "2026-01-01T00:00:00.000Z" }) }) }),
+    );
+    close = server.close;
+
+    const url = new URL("/wiki/api/page/old-slug", server.baseURL);
+    url.searchParams.set("ingress_key", VALID_INGRESS_KEY);
+    const response = await fetch(url, { redirect: "manual" });
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(`/wiki/api/page/new-slug?ingress_key=${VALID_INGRESS_KEY}`);
+  });
+
   it("GET /wiki/api/page/{slug} returns 404 when the slug has no page and no redirect", async () => {
     const getPage = { execute: async () => { throw new PageNotFoundError("missing"); } };
     const server = await startServer(buildDeps({ getPage }));

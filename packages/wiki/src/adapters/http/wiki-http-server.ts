@@ -253,7 +253,7 @@ async function routeAuthenticated(
   const ctx: AuthenticatedRequestContext = { url, method, req, res, deps, queryContext };
 
   // --- (1) JSON API — the actual stable contract. ---
-  if (await routeJsonApi(ctx)) {
+  if (await routeJsonApi(ctx, credential)) {
     return;
   }
 
@@ -269,12 +269,12 @@ async function routeAuthenticated(
 /** Matches and handles every `/wiki/api/*` route. Returns `true` iff a route
  * matched (and therefore a response was already sent) so the caller knows
  * not to fall through to the next route group. */
-async function routeJsonApi(ctx: AuthenticatedRequestContext): Promise<boolean> {
+async function routeJsonApi(ctx: AuthenticatedRequestContext, credential: ReturnType<typeof browserLinkCredentialParams>): Promise<boolean> {
   const { url, method, deps, res, queryContext } = ctx;
 
   const apiPageMatch = /^\/wiki\/api\/page\/(.+)$/.exec(url.pathname);
   if (apiPageMatch && method === "GET") {
-    await handleApiPage(ctx, apiPageMatch[1]!);
+    await handleApiPage(ctx, apiPageMatch[1]!, credential);
     return true;
   }
 
@@ -301,14 +301,19 @@ async function routeJsonApi(ctx: AuthenticatedRequestContext): Promise<boolean> 
   return false;
 }
 
-async function handleApiPage(ctx: AuthenticatedRequestContext, encodedSlug: string): Promise<void> {
+async function handleApiPage(ctx: AuthenticatedRequestContext, encodedSlug: string, credential: ReturnType<typeof browserLinkCredentialParams>): Promise<void> {
   const { deps, res, queryContext } = ctx;
   const slug = decodeURIComponent(encodedSlug);
   const result = await lookupPage(deps, slug, queryContext);
   if (result.kind === "page") {
     sendJson(res, 200, result.page);
   } else if (result.kind === "redirect") {
-    res.writeHead(302, { location: `/wiki/api/page/${encodeURIComponent(result.newSlug)}` });
+    // Preserve the query-param credential (edge.ts's `extractIngressCredentialParts`
+    // source 2 of 3, a first-class scheme, not just a display-app convenience) on the
+    // redirect the same way `renderPageOrRedirect` already does below, so a
+    // query-param-authenticated JSON API client following a retired-slug redirect
+    // doesn't land on the new slug with no credential at all (code-review finding).
+    res.writeHead(302, { location: `/wiki/api/page/${encodeURIComponent(result.newSlug)}${credentialQuerySuffix(credential)}` });
     res.end();
   } else {
     sendJson(res, 404, { error: "not_found" });
