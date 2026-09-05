@@ -272,17 +272,36 @@ const LIST_PENDING_PROPOSALS_SQL = `
 
 const SELECT_PROPOSAL_SQL = `SELECT * FROM wiki.structure_change_proposal WHERE tenant_id = $1 AND id = $2`;
 
+// `AND status = 'pending'` closes a check-then-act race (bug found by
+// iteration-66 bug-hunting, 2026-09-05): the app layer (approve-structure-
+// change.ts/reject-structure-change.ts) reads the proposal's status in a
+// SEPARATE, EARLIER call before invoking this UPDATE — two concurrent
+// approve/reject calls for the same proposal (e.g. a double-submitted
+// click, or one admin approving while another rejects) can both pass that
+// earlier check and both reach this UPDATE. Without this guard the UPDATE
+// is unconditional on `id` alone, so whichever call commits last silently
+// overwrites the other's `status`/`reviewed_by`/`reviewed_at` — for approve,
+// even after its own transaction already deleted retired pages and upserted
+// new ones, so a "loses the race" reject can leave the row reading
+// `status = 'rejected'` while `wiki.page`/`wiki.redirect` already reflect
+// the approved diff, directly contradicting rejectStructureChange's own
+// documented contract (domain/ports.ts: "applies nothing to wiki.page/
+// wiki.redirect"). With the guard, the losing call's UPDATE affects zero
+// rows, `rows[0]` is undefined, and the surrounding
+// `withTenantScopedConnection` transaction (BEGIN/COMMIT wrapping this
+// entire method, including approveStructureChange's page deletes/upserts
+// above) rolls back atomically instead of partially applying.
 const APPROVE_PROPOSAL_SQL = `
   UPDATE wiki.structure_change_proposal
   SET status = 'approved', reviewed_by = $2, reviewed_at = now()
-  WHERE tenant_id = $1 AND id = $3
+  WHERE tenant_id = $1 AND id = $3 AND status = 'pending'
   RETURNING *
 `;
 
 const REJECT_PROPOSAL_SQL = `
   UPDATE wiki.structure_change_proposal
   SET status = 'rejected', reviewed_by = $2, reviewed_at = now()
-  WHERE tenant_id = $1 AND id = $3
+  WHERE tenant_id = $1 AND id = $3 AND status = 'pending'
   RETURNING *
 `;
 
@@ -577,7 +596,7 @@ export class PgStructureStore implements StructureStore {
       const row = rows[0];
       if (!row) {
         throw new Error(
-          `wiki: cannot approve proposal "${input.proposalId}" for tenant "${tenantId}" — no such proposal`,
+          `wiki: cannot approve proposal "${input.proposalId}" for tenant "${tenantId}" — no such proposal, or it is no longer pending`,
         );
       }
       return mapProposalRow(row);
@@ -594,7 +613,7 @@ export class PgStructureStore implements StructureStore {
       const row = rows[0];
       if (!row) {
         throw new Error(
-          `wiki: cannot reject proposal "${proposalId}" for tenant "${tenantId}" — no such proposal`,
+          `wiki: cannot reject proposal "${proposalId}" for tenant "${tenantId}" — no such proposal, or it is no longer pending`,
         );
       }
       return mapProposalRow(row);

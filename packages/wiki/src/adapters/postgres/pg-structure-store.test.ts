@@ -185,6 +185,30 @@ describe("PgStructureStore.approveStructureChange", () => {
 
     expect(deletedIds).toEqual([[TENANT_ID, retiredId]]);
   });
+
+  it("guards the status flip with 'AND status = pending' so a concurrent reject can't be silently overwritten", async () => {
+    // Simulates the losing side of a check-then-act race: a concurrent
+    // reject already flipped the row's status away from 'pending' between
+    // this call's own earlier getProposal() read and this UPDATE. Without
+    // the SQL-level status guard, this UPDATE would match on id alone and
+    // overwrite the reject with 'approved' — the guard makes it match zero
+    // rows instead, so the whole transaction (including the page
+    // deletes/upserts already run above) rolls back.
+    let capturedApproveSql: string | undefined;
+    const store = makeStore((sql) => {
+      const trimmed = sql.trim();
+      if (/^UPDATE wiki\.structure_change_proposal\s+SET status = 'approved'/.test(trimmed)) {
+        capturedApproveSql = trimmed;
+        return { rows: [] }; // 0 rows: status was no longer 'pending'
+      }
+      throw new Error(`unexpected query in test: ${sql}`);
+    });
+
+    await expect(store.approveStructureChange(TENANT_ID, input)).rejects.toThrow(
+      /no such proposal, or it is no longer pending/,
+    );
+    expect(capturedApproveSql).toMatch(/AND status = 'pending'/);
+  });
 });
 
 describe("PgStructureStore.rejectStructureChange", () => {
@@ -203,5 +227,29 @@ describe("PgStructureStore.rejectStructureChange", () => {
         "reviewer@example.com",
       ),
     ).rejects.toThrow(/no such proposal/);
+  });
+
+  it("guards the status flip with 'AND status = pending' so a concurrent approve can't be silently overwritten", async () => {
+    // Mirrors the approve-side test above: a concurrent approve already
+    // flipped the row's status away from 'pending' between this call's own
+    // earlier getProposal() read and this UPDATE. The guard makes this
+    // UPDATE match zero rows instead of overwriting the approve with
+    // 'rejected' (which would falsely suggest wiki.page/wiki.redirect were
+    // never touched, when the concurrent approve's transaction already
+    // committed those writes).
+    let capturedRejectSql: string | undefined;
+    const store = makeStore((sql) => {
+      const trimmed = sql.trim();
+      if (/^UPDATE wiki\.structure_change_proposal\s+SET status = 'rejected'/.test(trimmed)) {
+        capturedRejectSql = trimmed;
+        return { rows: [] }; // 0 rows: status was no longer 'pending'
+      }
+      throw new Error(`unexpected query in test: ${sql}`);
+    });
+
+    await expect(
+      store.rejectStructureChange(TENANT_ID, "33333333-3333-3333-3333-333333333333", "reviewer@example.com"),
+    ).rejects.toThrow(/no such proposal, or it is no longer pending/);
+    expect(capturedRejectSql).toMatch(/AND status = 'pending'/);
   });
 });
