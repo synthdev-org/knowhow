@@ -22,7 +22,7 @@
 // does for `hasSigningSecret`.
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { ConfluenceExportConfigNotFoundError, ExportInProgressError, ValidationError as WikiValidationError } from "@knowhow/wiki";
+import { ConfluenceExportConfigAlreadyExistsError, ConfluenceExportConfigNotFoundError, ExportInProgressError, ValidationError as WikiValidationError } from "@knowhow/wiki";
 import type { ConfluenceExportConfig } from "@knowhow/wiki";
 
 import type { CreateWikiConfluenceExportConfig } from "../../app/create-wiki-confluence-export-config.js";
@@ -120,6 +120,18 @@ function mapUseCaseError(error: unknown): { status: number; body: ErrorResponse 
   }
   if (error instanceof ConfluenceExportConfigNotFoundError) {
     return { status: 404, body: { error: "not_found" } };
+  }
+  // `ConfluenceExportConfigStore.insert`'s own documented contract (domain/
+  // confluence-export-config.ts) — the tenant_id PRIMARY KEY unique-violation
+  // a `create` for a tenant that already has a row hits. Mirrors
+  // oidc-handlers.ts's identical OidcConfigAlreadyExistsError -> 409
+  // already_exists mapping for the same singleton-per-tenant shape (this
+  // file's header comment's own "409-for-a-state-conflict" precedent list) —
+  // without this case the error fell through to the generic 503 branch
+  // below, misreporting a well-defined state conflict as "server
+  // unavailable."
+  if (error instanceof ConfluenceExportConfigAlreadyExistsError) {
+    return { status: 409, body: { error: "already_exists" } };
   }
   // docs/plans/plan-complete-wiki.md Phase 5: a destination-changing update
   // rejected because the tenant's export lease is currently held —

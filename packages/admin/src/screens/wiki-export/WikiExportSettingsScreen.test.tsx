@@ -125,6 +125,37 @@ describe("WikiExportSettingsScreen", () => {
     expect(screen.getByLabelText("Base URL")).toHaveValue("https://example.atlassian.net/wiki");
   });
 
+  // Unavoidable in this phase (no GET route for this singleton-per-tenant
+  // config — this file's own "fetches GET /session ... renders the empty
+  // state" test above): a returning admin who already configured Confluence
+  // export in an earlier session always starts from the empty-state form and
+  // submits a create, which the server rejects with 409 already_exists
+  // (packages/accounts/src/adapters/http/wiki-export-handlers.ts's
+  // ConfluenceExportConfigAlreadyExistsError mapping). This must surface as
+  // the specific, actionable message below, not the generic
+  // describeApiError fallback for an unrecognized status.
+  it("maps a 409 already_exists save failure to a specific, actionable message", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(409, { error: "already_exists" }));
+    const user = userEvent.setup();
+
+    render(<WikiExportSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    await screen.findByText("No Confluence export configured yet. Fill in the form below to connect a destination space.");
+
+    await user.type(screen.getByLabelText("Base URL"), "https://example.atlassian.net/wiki");
+    await user.type(screen.getByLabelText("Space key"), "KB");
+    await user.type(screen.getByLabelText("Root page ID"), "12345");
+    await user.type(screen.getByLabelText("API token"), "a-sixteen-char-token");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This tenant already has a Confluence export configuration. Reload the page to see the latest version.",
+    );
+  });
+
   it("submitting again with a blank API token updates (PUT) the existing config, leaving the credential unchanged", async () => {
     const created = confluenceExportConfig();
     const updated = confluenceExportConfig({ baseUrl: "https://new.atlassian.net/wiki" });

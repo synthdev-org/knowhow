@@ -67,6 +67,9 @@ function describeApiError(cause: unknown): string {
       if (status === 404 && body?.error === "not_found") {
         return "No Confluence export configuration exists for this tenant yet.";
       }
+      if (status === 409 && body?.error === "already_exists") {
+        return "This tenant already has a Confluence export configuration. Reload the page to see the latest version.";
+      }
       return undefined;
     },
   });

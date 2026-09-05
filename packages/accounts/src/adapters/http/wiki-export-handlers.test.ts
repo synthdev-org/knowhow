@@ -13,7 +13,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable, Writable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
-import { ConfluenceExportConfigNotFoundError, ExportInProgressError, ValidationError as WikiValidationError } from "@knowhow/wiki";
+import { ConfluenceExportConfigAlreadyExistsError, ConfluenceExportConfigNotFoundError, ExportInProgressError, ValidationError as WikiValidationError } from "@knowhow/wiki";
 import type { ConfluenceExportConfig } from "@knowhow/wiki";
 
 import type { ResolveSession } from "../../app/resolve-session.js";
@@ -179,6 +179,31 @@ describe("handleCreateWikiConfluenceExportConfig", () => {
     const res = await dispatch(handleCreateWikiConfluenceExportConfig, { deps }, { body: VALID_CREATE_BODY });
 
     expect(res.status).toBe(403);
+  });
+
+  // `ConfluenceExportConfigStore.insert`'s own documented contract (domain/
+  // confluence-export-config.ts) throws this on the `tenant_id` primary-key
+  // violation whenever a tenant that already has a row hits `create` again —
+  // an unavoidable path today since there is no `GET` route for this
+  // singleton-per-tenant config (WikiExportSettingsScreen.tsx's own header
+  // comment: the admin UI always starts from `config === null` and can only
+  // ever call `create`, never `update`, once a row already exists from an
+  // earlier session). Mirrors oidc-handlers.ts's identical
+  // OidcConfigAlreadyExistsError -> 409 already_exists mapping for the same
+  // singleton-per-tenant shape — this file's own `mapUseCaseError` was
+  // missing the equivalent case, so this error fell through to the generic
+  // 503 bucket (a false "server unavailable" reading of a well-defined,
+  // expected state conflict, plus a spurious console.error).
+  it("maps a use-case ConfluenceExportConfigAlreadyExistsError to 409 already_exists", async () => {
+    const execute = vi.fn(async () => {
+      throw new ConfluenceExportConfigAlreadyExistsError("tenant-1");
+    });
+    const deps = fakeDeps({ createWikiConfluenceExportConfig: { execute } });
+
+    const res = await dispatch(handleCreateWikiConfluenceExportConfig, { deps }, { body: VALID_CREATE_BODY });
+
+    expect(res.status).toBe(409);
+    expect(JSON.parse(res.body)).toEqual({ error: "already_exists" });
   });
 });
 
