@@ -19,8 +19,12 @@ export interface ConfirmAction<TId extends string> {
   confirmingId: TId | null;
   /** Arms `id` for confirmation — the row's first click. */
   confirm: (id: TId) => void;
-  /** Disarms without running anything — the row's "Cancel" click. */
-  cancel: () => void;
+  /** Disarms without running anything — the row's "Cancel" click. Also
+   *  clears any error recorded for `id` (bug fix — see this function's own
+   *  implementation comment): otherwise a prior failed `run()` leaves a
+   *  live "Retry" button behind that survives Cancel and re-issues the
+   *  mutation with NO further confirmation at all. */
+  cancel: (id: TId) => void;
   /** Per-id error message from the most recently failed run, if any. */
   errors: Record<string, string>;
   /** Runs the action for `id` — the row's second ("Confirm …") click, and
@@ -60,10 +64,30 @@ export function useConfirmAction<TId extends string>(
     }
   }
 
+  function cancel(id: TId): void {
+    setConfirmingId((current) => (current === id ? null : current));
+    // Bug fix: `cancel` previously only disarmed `confirmingId`, leaving a
+    // prior failed run's error (and the "Retry" button `ConfirmActionCell`
+    // renders for it, independent of the armed/disarmed state) behind
+    // forever — a single stray click on that stale "Retry" then re-ran the
+    // mutation with no confirmation step at all. Clearing the error here
+    // means Cancel truly cancels: nothing further can happen for `id`
+    // without the admin re-arming (first click) and re-confirming (second
+    // click) from scratch, same as if nothing had ever failed.
+    setErrors((prev) => {
+      if (!(id in prev)) {
+        return prev;
+      }
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+  }
+
   return {
     confirmingId,
     confirm: setConfirmingId,
-    cancel: () => setConfirmingId(null),
+    cancel,
     errors,
     run,
   };

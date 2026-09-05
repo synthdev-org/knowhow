@@ -47,7 +47,7 @@ export function ConfirmActionCell<TId extends string>({ action, id, activeLabel,
            *  dismissing a confirm step is a pure local UI action, not a
            *  mutation, so MembersScreen's own two call sites never gated it
            *  on `isAdmin` either. */}
-          <Button intent="ghost" onClick={() => action.cancel()}>
+          <Button intent="ghost" onClick={() => action.cancel(id)}>
             Cancel
           </Button>
         </Stack>

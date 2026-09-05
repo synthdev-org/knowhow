@@ -294,6 +294,41 @@ describe("MembersScreen", () => {
     await waitFor(() => expect(screen.queryByText("leaving@example.com")).not.toBeInTheDocument());
   });
 
+  it("cancelling a failed remove clears the stale error/Retry — a later Remove click starts a fresh, unconfirmed arm (bug fix)", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, ADMIN_SESSION))
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          members: [member({ id: "m3", email: "leaving@example.com", role: "member" })],
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse(500, { error: "internal_error" }));
+    const user = userEvent.setup();
+
+    render(<MembersScreen apiDeps={{ fetchImpl }} />);
+
+    await screen.findByText("leaving@example.com");
+
+    await user.click(screen.getByRole("button", { name: /^remove$/i }));
+    await user.click(screen.getByRole("button", { name: /^confirm remove$/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("internal_error");
+
+    // Cancelling the failed attempt must leave NO way to re-run the DELETE
+    // without arming and confirming again from scratch — previously `cancel`
+    // only reset the armed state, leaving the error and its "Retry" button
+    // (which re-issues the DELETE immediately, no confirmation) rendered
+    // forever.
+    await user.click(screen.getByRole("button", { name: /^cancel$/i }));
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /retry/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^remove$/i })).toBeInTheDocument();
+
+    // The DELETE was never re-issued just by cancelling.
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+  });
+
   it("revoking a pending invitation: Revoke then Confirm revoke fires an exact DELETE and drops it", async () => {
     const fetchImpl = vi
       .fn()

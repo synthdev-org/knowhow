@@ -28,10 +28,49 @@ describe("useConfirmAction", () => {
     expect(result.current.confirmingId).toBe("row-1");
 
     act(() => {
-      result.current.cancel();
+      result.current.cancel("row-1");
     });
     expect(result.current.confirmingId).toBeNull();
     expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("cancel() also clears a previously recorded error for that id, so no live 'Retry' survives a Cancel click (bug fix)", async () => {
+    const execute = vi.fn().mockRejectedValueOnce(new Error("boom"));
+    const { result } = renderHook(() => useConfirmAction<string>(execute));
+
+    act(() => {
+      result.current.confirm("row-1");
+    });
+    await act(async () => {
+      await result.current.run("row-1");
+    });
+    expect(result.current.errors["row-1"]).toBeDefined();
+
+    act(() => {
+      result.current.cancel("row-1");
+    });
+
+    expect(result.current.confirmingId).toBeNull();
+    expect(result.current.errors["row-1"]).toBeUndefined();
+  });
+
+  it("cancel() for one id never clears another id's recorded error", async () => {
+    const execute = vi.fn().mockRejectedValue(new Error("boom"));
+    const { result } = renderHook(() => useConfirmAction<string>(execute));
+
+    await act(async () => {
+      await result.current.run("row-1");
+    });
+    await act(async () => {
+      await result.current.run("row-2");
+    });
+
+    act(() => {
+      result.current.cancel("row-1");
+    });
+
+    expect(result.current.errors["row-1"]).toBeUndefined();
+    expect(result.current.errors["row-2"]).toBeDefined();
   });
 
   it("run() disarms the confirming id on success and clears any prior error for that id", async () => {
