@@ -61,8 +61,14 @@ runConnectorConformanceSuite({
     freshRequest: request(),
     // The first page (one root, hasNext: true) advances the historyCursor to
     // `next:<firstKey>` — the persisted-cursor value a prior partial sync
-    // would have saved.
-    resumeRequest: request({ cursor: JSON.stringify({ sinceTs: null, historyCursor: `next:${firstKey}` }) }),
+    // would have saved. It also would have recorded rootA as a newly
+    // discovered, still-possibly-growing thread (see cursor.ts's
+    // `SlackOpenThread` doc comment) — the resumed cursor must carry that
+    // forward too, or this fixture would compare a straight-through run
+    // against a resumed run that silently lost track of rootA.
+    resumeRequest: request({
+      cursor: JSON.stringify({ sinceTs: null, historyCursor: `next:${firstKey}`, openThreads: [{ rootTs: rootA.ts, replyCount: 0 }] }),
+    }),
   },
 
   deletionSweep: {

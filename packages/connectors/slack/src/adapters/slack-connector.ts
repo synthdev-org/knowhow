@@ -6,7 +6,7 @@
 // into the runtime's registry, keyed by source name — architecture rule 3/5).
 import { ConnectorError, type Connector, type ConnectorDescriptor, type FetchRequest, type FetchResponse, type SyncEvent } from "@knowhow/connectors-runtime";
 
-import { compareTs, decodeCursor, encodeCursor, maxTs, type SlackCursor } from "../domain/cursor.js";
+import { compareTs, decodeCursor, encodeCursor, maxTs, type SlackCursor, type SlackOpenThread } from "../domain/cursor.js";
 import { digestBucketBounds, digestQueryOldest, groupByDigestBucket, type SlackDigestGranularity } from "../domain/digest-bucket.js";
 import { mapDigestToSourceDocument } from "../domain/map-digest.js";
 import { mapThreadToSourceDocument } from "../domain/map-thread.js";
@@ -153,10 +153,17 @@ export class SlackConnector implements Connector {
 
     const events: SyncEvent[] = [];
 
+    // Newly-discovered thread roots this page — drained/emitted in full, and
+    // recorded so a FUTURE incremental sync can tell whether they're still
+    // gaining replies once their root's `ts` has scrolled behind the next
+    // `sinceTs` hi-water mark (see cursor.ts's `SlackOpenThread` doc
+    // comment for why this exists).
+    const newlyTrackedThreads: SlackOpenThread[] = [];
     for (const root of threadRoots) {
       const threadMessages = await this.drainReplies(client, req.containerKey, root.ts, req.limit);
       const displayNames = await this.resolveDisplayNames(client, displayNameCache, threadMessages);
       events.push({ type: "upsert", document: mapThreadToSourceDocument(req.containerKey, threadMessages, displayNames) });
+      newlyTrackedThreads.push({ rootTs: root.ts, replyCount: threadMessages.length - 1 });
     }
 
     const granularity = channelConfig.digestGranularity ?? instance.config.digestGranularity ?? DEFAULT_DIGEST_GRANULARITY;
@@ -173,11 +180,74 @@ export class SlackConnector implements Connector {
       });
     }
 
+    // `openThreads` carry-forward (see cursor.ts's doc comment):
+    //   - A full sweep already re-drains every live thread root
+    //     unconditionally, so it needs no tracked state of its own — reset.
+    //   - The FIRST page of a fresh incremental sync (`historyCursor: null`
+    //     on the way in) is the one place a full sync's worth of previously
+    //     tracked threads is known to be complete, so it's the only point
+    //     re-checking them exactly once is safe — re-checking them again on
+    //     a later page of the SAME sync would compare against readings taken
+    //     moments earlier instead of the start of the cycle, and could
+    //     mistake real growth for no growth.
+    //   - A later page of the same incremental sync just keeps accumulating
+    //     this page's newly discovered roots onto what the first page
+    //     already produced.
+    let openThreads: readonly SlackOpenThread[];
+    if (opts.fullSweep) {
+      openThreads = [];
+    } else if (cursor.historyCursor === null) {
+      const survivors: SlackOpenThread[] = [];
+      for (const openThread of cursor.openThreads) {
+        const recheck = await this.recheckOpenThread(client, req.containerKey, displayNameCache, req.limit, openThread);
+        if (recheck.event) events.push(recheck.event);
+        if (recheck.survivor) survivors.push(recheck.survivor);
+      }
+      openThreads = [...survivors, ...newlyTrackedThreads];
+    } else {
+      openThreads = [...cursor.openThreads, ...newlyTrackedThreads];
+    }
+
     const nextCursor: SlackCursor = page.hasMore
-      ? { sinceTs: cursor.sinceTs, historyCursor: page.nextCursor }
-      : { sinceTs: maxSeenTs, historyCursor: null };
+      ? { sinceTs: cursor.sinceTs, historyCursor: page.nextCursor, openThreads }
+      : { sinceTs: maxSeenTs, historyCursor: null, openThreads };
 
     return { events, cursor: encodeCursor(nextCursor), hasMore: page.hasMore };
+  }
+
+  /** Re-drains a thread tracked from a PREVIOUS incremental sync as still
+   *  possibly-growing (see cursor.ts's `SlackOpenThread` doc comment) and
+   *  compares its actual message count against the count last observed.
+   *  Growth re-emits the updated thread document and keeps tracking it;
+   *  no growth (the thread has gone quiet) or the thread being unreachable
+   *  at all (deleted, or a transient Slack error) both stop tracking it —
+   *  a dropped thread that's actually still live falls back to the
+   *  whole-source sweep's existing staleness bound, never a hard failure of
+   *  the whole incremental sync over one thread. */
+  private async recheckOpenThread(
+    client: SlackApiClient,
+    containerKey: string,
+    displayNameCache: Map<string, string>,
+    limit: number,
+    openThread: SlackOpenThread,
+  ): Promise<{ event: SyncEvent | null; survivor: SlackOpenThread | null }> {
+    let threadMessages: SlackMessageApiPayload[];
+    try {
+      threadMessages = await this.drainReplies(client, containerKey, openThread.rootTs, limit);
+    } catch {
+      return { event: null, survivor: null };
+    }
+
+    const replyCount = threadMessages.length - 1;
+    if (replyCount === openThread.replyCount) {
+      return { event: null, survivor: null };
+    }
+
+    const displayNames = await this.resolveDisplayNames(client, displayNameCache, threadMessages);
+    return {
+      event: { type: "upsert", document: mapThreadToSourceDocument(containerKey, threadMessages, displayNames) },
+      survivor: { rootTs: openThread.rootTs, replyCount },
+    };
   }
 
   /** Drains `conversations.replies` to completion — a thread document must

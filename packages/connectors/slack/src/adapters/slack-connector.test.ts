@@ -168,7 +168,7 @@ describe("SlackConnector", () => {
         }),
       },
     ]);
-    expect(decodeCursor(response.cursor)).toEqual({ sinceTs: m2.ts, historyCursor: null });
+    expect(decodeCursor(response.cursor)).toEqual({ sinceTs: m2.ts, historyCursor: null, openThreads: [] });
   });
 
   it("pages across multiple HTTP responses, advancing the historyCursor and honoring hasMore", async () => {
@@ -190,14 +190,14 @@ describe("SlackConnector", () => {
 
     const firstPage = await connector.fetchChanges(request());
     expect(firstPage.hasMore).toBe(true);
-    expect(decodeCursor(firstPage.cursor)).toEqual({ sinceTs: null, historyCursor: `next:${firstKey}` });
+    expect(decodeCursor(firstPage.cursor)).toEqual({ sinceTs: null, historyCursor: `next:${firstKey}`, openThreads: [{ rootTs: rootA.ts, replyCount: 0 }] });
 
     const secondPage = await connector.fetchChanges(request({ cursor: firstPage.cursor }));
     expect(secondPage.hasMore).toBe(false);
     expect(secondPage.events).toEqual([
       { type: "upsert", document: expect.objectContaining({ sourceId: `C1:${rootB.ts}` }) },
     ]);
-    expect(decodeCursor(secondPage.cursor)).toEqual({ sinceTs: rootB.ts, historyCursor: null });
+    expect(decodeCursor(secondPage.cursor)).toEqual({ sinceTs: rootB.ts, historyCursor: null, openThreads: [{ rootTs: rootA.ts, replyCount: 0 }, { rootTs: rootB.ts, replyCount: 0 }] });
   });
 
   it("fetchAll ignores the sinceTs hi-water mark, passing no 'oldest' bound", async () => {
@@ -374,7 +374,101 @@ describe("SlackConnector", () => {
     const connector = new SlackConnector([INSTANCE], combineFetch({ history }));
     const response = await connector.fetchChanges(request());
 
-    expect(decodeCursor(response.cursor)).toEqual({ sinceTs: m1.ts, historyCursor: null });
+    expect(decodeCursor(response.cursor)).toEqual({ sinceTs: m1.ts, historyCursor: null, openThreads: [] });
+  });
+
+  it("re-detects and re-emits a tracked thread that gained replies after its root scrolled out of the incremental window", async () => {
+    // Bug this test guards against: `conversations.history`'s `oldest=cursor`
+    // delta mechanism only ever re-surfaces a thread by its ROOT message's
+    // `ts`, which never changes when a reply is added — so once a thread's
+    // root has been synced past (sinceTs advances beyond it), a naive
+    // incremental sync would never notice it gaining new replies again until
+    // the next whole-source sweep. See cursor.ts's `SlackOpenThread` doc
+    // comment.
+    const root = threadRoot({ ts: "1784887200.000100" });
+    const firstOuterKey = historyKeyFor(undefined, undefined, "");
+    const firstHistory = scriptedHistoryFetch({ [firstOuterKey]: { messages: [root], hasNext: false } });
+    const firstReplies = scriptedRepliesFetch({ [repliesKeyFor(root.ts, "")]: { messages: [root], hasNext: false } });
+
+    const firstSyncConnector = new SlackConnector([INSTANCE], combineFetch({ history: firstHistory, replies: firstReplies }));
+    const firstResponse = await firstSyncConnector.fetchChanges(request());
+    const firstCursor = decodeCursor(firstResponse.cursor);
+    expect(firstCursor.openThreads).toEqual([{ rootTs: root.ts, replyCount: 0 }]);
+
+    // Second incremental sync: no NEW messages/threads at all (the outer
+    // history page — bounded by the new sinceTs — comes back empty), but the
+    // tracked thread has since gained two replies.
+    const secondOuterKey = historyKeyFor(root.ts, undefined, "");
+    const secondHistory = scriptedHistoryFetch({ [secondOuterKey]: { messages: [], hasNext: false } });
+    const reply1 = threadReply(root.ts, { ts: "1784887250.000100", user: "U2", text: "first reply" });
+    const reply2 = threadReply(root.ts, { ts: "1784887300.000100", user: "U3", text: "second reply" });
+    const secondReplies = scriptedRepliesFetch({
+      [repliesKeyFor(root.ts, "")]: { messages: [root, reply1, reply2], hasNext: false },
+    });
+
+    const secondSyncConnector = new SlackConnector([INSTANCE], combineFetch({ history: secondHistory, replies: secondReplies }));
+    const secondResponse = await secondSyncConnector.fetchChanges(request({ cursor: firstResponse.cursor }));
+
+    expect(secondResponse.events).toEqual([
+      {
+        type: "upsert",
+        document: expect.objectContaining({
+          sourceId: `C1:${root.ts}`,
+          content: "U1: hello\nU2: first reply\nU3: second reply",
+        }),
+      },
+    ]);
+    expect(decodeCursor(secondResponse.cursor).openThreads).toEqual([{ rootTs: root.ts, replyCount: 2 }]);
+  });
+
+  it("stops tracking a thread once a recheck finds it has gone quiet (no new replies)", async () => {
+    const root = threadRoot({ ts: "1784887200.000100" });
+    const firstOuterKey = historyKeyFor(undefined, undefined, "");
+    const firstHistory = scriptedHistoryFetch({ [firstOuterKey]: { messages: [root], hasNext: false } });
+    const firstReplies = scriptedRepliesFetch({ [repliesKeyFor(root.ts, "")]: { messages: [root], hasNext: false } });
+    const firstSyncConnector = new SlackConnector([INSTANCE], combineFetch({ history: firstHistory, replies: firstReplies }));
+    const firstResponse = await firstSyncConnector.fetchChanges(request());
+
+    const secondOuterKey = historyKeyFor(root.ts, undefined, "");
+    const secondHistory = scriptedHistoryFetch({ [secondOuterKey]: { messages: [], hasNext: false } });
+    // Re-drained with the SAME single message as before — no growth.
+    const secondReplies = scriptedRepliesFetch({ [repliesKeyFor(root.ts, "")]: { messages: [root], hasNext: false } });
+    const secondSyncConnector = new SlackConnector([INSTANCE], combineFetch({ history: secondHistory, replies: secondReplies }));
+
+    const secondResponse = await secondSyncConnector.fetchChanges(request({ cursor: firstResponse.cursor }));
+
+    expect(secondResponse.events).toEqual([]);
+    expect(decodeCursor(secondResponse.cursor).openThreads).toEqual([]);
+  });
+
+  it("drops a tracked thread from tracking (without failing the sync) when it's no longer reachable", async () => {
+    const root = threadRoot({ ts: "1784887200.000100" });
+    const firstOuterKey = historyKeyFor(undefined, undefined, "");
+    const firstHistory = scriptedHistoryFetch({ [firstOuterKey]: { messages: [root], hasNext: false } });
+    const firstReplies = scriptedRepliesFetch({ [repliesKeyFor(root.ts, "")]: { messages: [root], hasNext: false } });
+    const firstSyncConnector = new SlackConnector([INSTANCE], combineFetch({ history: firstHistory, replies: firstReplies }));
+    const firstResponse = await firstSyncConnector.fetchChanges(request());
+
+    // A new, unrelated message arrives this round too, proving one
+    // unreachable tracked thread doesn't abort the rest of the sync.
+    const m1 = message({ ts: "1784887500.000100", user: "U4", text: "unrelated new message" });
+    const label = digestBucketLabel(m1.ts, "day");
+    const bounds = digestBucketBounds(label, "day");
+    const secondOuterKey = historyKeyFor(root.ts, undefined, "");
+    const digestKey = historyKeyFor(digestQueryOldest(bounds.startTs), bounds.endTs, "");
+    const secondHistory = scriptedHistoryFetch({
+      [secondOuterKey]: { messages: [m1], hasNext: false },
+      [digestKey]: { messages: [m1], hasNext: false },
+    });
+    const secondReplies = errorFetch(200, {}, { ok: false, error: "thread_not_found" });
+
+    const secondSyncConnector = new SlackConnector([INSTANCE], combineFetch({ history: secondHistory, replies: secondReplies }));
+    const secondResponse = await secondSyncConnector.fetchChanges(request({ cursor: firstResponse.cursor }));
+
+    expect(secondResponse.events).toEqual([
+      { type: "upsert", document: expect.objectContaining({ sourceId: `C1:${label}` }) },
+    ]);
+    expect(decodeCursor(secondResponse.cursor).openThreads).toEqual([]);
   });
 
   it("makes exactly MAX_INNER_PAGES(1000) conversations.replies calls before aborting a runaway thread drain", async () => {

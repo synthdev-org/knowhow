@@ -4,25 +4,41 @@ import { compareTs, decodeCursor, encodeCursor, maxTs, tsToIso } from "./cursor.
 
 describe("decodeCursor", () => {
   it("decodes a null cursor (never-synced) to the initial state", () => {
-    expect(decodeCursor(null)).toEqual({ sinceTs: null, historyCursor: null });
+    expect(decodeCursor(null)).toEqual({ sinceTs: null, historyCursor: null, openThreads: [] });
   });
 
-  it("round-trips a sinceTs+historyCursor cursor through encode/decode", () => {
-    const original = { sinceTs: "1753315200.000100", historyCursor: "abc123" };
+  it("round-trips a sinceTs+historyCursor+openThreads cursor through encode/decode", () => {
+    const original = {
+      sinceTs: "1753315200.000100",
+      historyCursor: "abc123",
+      openThreads: [{ rootTs: "1753315100.000100", replyCount: 3 }],
+    };
 
     expect(decodeCursor(encodeCursor(original))).toEqual(original);
   });
 
   it("round-trips a sinceTs:null, in-progress-run cursor (mid-pagination first sync)", () => {
-    const original = { sinceTs: null, historyCursor: "abc123" };
+    const original = { sinceTs: null, historyCursor: "abc123", openThreads: [] };
 
     expect(decodeCursor(encodeCursor(original))).toEqual(original);
   });
 
   it("round-trips a cursor where both sinceTs and historyCursor are null (post-completed-run reset)", () => {
-    const original = { sinceTs: null, historyCursor: null };
+    const original = { sinceTs: null, historyCursor: null, openThreads: [] };
 
     expect(decodeCursor(encodeCursor(original))).toEqual(original);
+  });
+
+  it("defaults openThreads to an empty array for a pre-existing persisted cursor that predates this field", () => {
+    const legacyCursor = JSON.stringify({ sinceTs: "1753315200.000100", historyCursor: null });
+
+    expect(decodeCursor(legacyCursor)).toEqual({ sinceTs: "1753315200.000100", historyCursor: null, openThreads: [] });
+  });
+
+  it("defaults openThreads to an empty array when the persisted value is malformed", () => {
+    const corrupted = JSON.stringify({ sinceTs: "1753315200.000100", historyCursor: null, openThreads: [{ rootTs: 123 }] });
+
+    expect(decodeCursor(corrupted)).toEqual({ sinceTs: "1753315200.000100", historyCursor: null, openThreads: [] });
   });
 
   it("throws a clear error for an unparseable cursor string", () => {
