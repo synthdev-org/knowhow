@@ -85,7 +85,13 @@ export function renderSource(source: SynthesizableSource): string {
 // so prose that quotes literal HTML or footnote syntax as a documented
 // example inside a ```...``` fence doesn't false-positive.
 export const FENCED_CODE_BLOCK_PATTERN = /```[\s\S]*?```/g;
-export const HTML_TAG_PATTERN = /<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^<>]*)?>/;
+// Trailing `\/?` catches a self-closing void-element tag with no attributes
+// (`<br/>`, `<hr/>`, `<img/>`) — without it, the tag name is immediately
+// followed by `/` instead of `>`, and with no space there's no attribute
+// chunk (`(?:\s[^<>]*)?`) left to absorb that `/` the way `<img src=x/>`
+// already does (code-review finding: this narrow, common shape slipped
+// through the guard undetected).
+export const HTML_TAG_PATTERN = /<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^<>]*)?\/?>/;
 
 export function stripFencedCodeBlocks(text: string): string {
   return text.replace(FENCED_CODE_BLOCK_PATTERN, "");

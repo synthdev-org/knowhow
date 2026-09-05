@@ -348,6 +348,14 @@ describe("parseAnswerSynthesisResponse — 'answered' shape", () => {
 
     expect(result).toEqual({ status: "answered", answer, citedKeys: [] });
   });
+
+  it("throws when the answer contains a self-closing void-element tag with no attributes (e.g. <br/>)", () => {
+    const answer = "The service restarts automatically.<br/>No manual action is needed.";
+
+    expect(() => parseAnswerSynthesisResponse({ status: "answered", answer, citedKeys: [] }, [])).toThrow(
+      AnswerSynthesisResponseShapeError,
+    );
+  });
 });
 
 describe("parseAnswerSynthesisResponse — citation-marker injection guard", () => {

@@ -497,6 +497,12 @@ describe("parsePageSynthesisResponse", () => {
     expect(() => parsePageSynthesisResponse({ page })).toThrow(PageSynthesisHtmlOutputError);
   });
 
+  it("throws PageSynthesisHtmlOutputError for a self-closing void-element tag with no attributes (e.g. <br/>)", () => {
+    const page = "## Overview\n\nThe service restarts automatically.<br/>No manual action is needed.";
+
+    expect(() => parsePageSynthesisResponse({ page })).toThrow(PageSynthesisHtmlOutputError);
+  });
+
   it("does not throw for a bare '<' immediately followed by '>' once an intervening fenced block is stripped", () => {
     // Once the fenced code block between `<` and `>` is stripped to nothing,
     // the page reads "text <> rest" — `<>` has no tag-name letter right
