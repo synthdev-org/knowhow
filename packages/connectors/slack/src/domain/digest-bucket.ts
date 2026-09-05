@@ -92,6 +92,25 @@ export function digestBucketBounds(label: string, granularity: SlackDigestGranul
   return { startTs: dateToTs(start), endTs: dateToTs(end) };
 }
 
+/** The `oldest` value to actually send to `conversations.history` when
+ *  draining a bucket's `[startTs, endTs)` range. Slack's `oldest` param is an
+ *  EXCLUSIVE lower bound by default (no `inclusive` param is sent — see
+ *  slack-connector.ts's `drainDigestRange`), so querying with `oldest:
+ *  startTs` verbatim would silently drop a message whose `ts` lands exactly
+ *  on the bucket's lower boundary — it belongs in this bucket per
+ *  `digestBucketBounds`'s own half-open contract, but Slack would exclude it
+ *  from BOTH this bucket's query (`ts` not `> startTs`) and the previous
+ *  bucket's (its `latest: startTs` is exclusive too), losing it from every
+ *  digest permanently. Nudging the queried lower bound one Slack-`ts` tick
+ *  (one microsecond) below `startTs` makes Slack's exclusive comparison
+ *  include `startTs` itself while still excluding the previous bucket's
+ *  messages (whose `ts` values are always more than one tick below `startTs`
+ *  in practice, and even a message exactly at the nudged value stays
+ *  excluded by the same exclusive comparison). */
+export function digestQueryOldest(startTs: string): string {
+  return (Number(startTs) - 0.000001).toFixed(6);
+}
+
 export function digestSourceId(containerKey: string, bucketLabel: string): string {
   return `${containerKey}:${bucketLabel}`;
 }

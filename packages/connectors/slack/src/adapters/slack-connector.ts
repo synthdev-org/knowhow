@@ -7,7 +7,7 @@
 import { ConnectorError, type Connector, type ConnectorDescriptor, type FetchRequest, type FetchResponse, type SyncEvent } from "@knowhow/connectors-runtime";
 
 import { compareTs, decodeCursor, encodeCursor, maxTs, type SlackCursor } from "../domain/cursor.js";
-import { digestBucketBounds, groupByDigestBucket, type SlackDigestGranularity } from "../domain/digest-bucket.js";
+import { digestBucketBounds, digestQueryOldest, groupByDigestBucket, type SlackDigestGranularity } from "../domain/digest-bucket.js";
 import { mapDigestToSourceDocument } from "../domain/map-digest.js";
 import { mapThreadToSourceDocument } from "../domain/map-thread.js";
 import { isBareReply, isThreadRoot, type SlackMessageApiPayload } from "../domain/slack-message.js";
@@ -219,6 +219,7 @@ export class SlackConnector implements Connector {
     limit: number,
   ): Promise<SlackMessageApiPayload[]> {
     const { startTs, endTs } = digestBucketBounds(bucketLabel, granularity);
+    const oldest = digestQueryOldest(startTs);
     const messages: SlackMessageApiPayload[] = [];
     let cursor: string | null = null;
     let hasMore = true;
@@ -229,7 +230,7 @@ export class SlackConnector implements Connector {
       if (pagesSeen > MAX_INNER_PAGES) {
         throw new Error(`SlackConnector: conversations.history digest range "${bucketLabel}" exceeded ${MAX_INNER_PAGES} pages`);
       }
-      const page = await client.history(containerKey, { oldest: startTs, latest: endTs, cursor, limit });
+      const page = await client.history(containerKey, { oldest, latest: endTs, cursor, limit });
       for (const message of page.messages) {
         if (message.subtype === undefined && !isThreadRoot(message) && !isBareReply(message)) {
           messages.push(message);

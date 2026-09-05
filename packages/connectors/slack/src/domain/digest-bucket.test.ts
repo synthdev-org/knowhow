@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   digestBucketBounds,
   digestBucketLabel,
+  digestQueryOldest,
   digestSourceId,
   groupByDigestBucket,
   threadSourceId,
@@ -55,6 +56,21 @@ describe("digestBucketBounds", () => {
 
     expect(digestBucketLabel(startTs, "week")).toBe("2026-07-20");
     expect(Number(endTs) - Number(startTs)).toBe(7 * 24 * 60 * 60);
+  });
+});
+
+describe("digestQueryOldest", () => {
+  it("nudges the queried lower bound one Slack-ts tick below startTs", () => {
+    expect(digestQueryOldest("1784887200.000000")).toBe("1784887199.999999");
+  });
+
+  it("stays strictly below startTs so Slack's exclusive `oldest` comparison still includes a message AT startTs", () => {
+    const { startTs } = digestBucketBounds("2026-07-24", "day");
+    const oldest = digestQueryOldest(startTs);
+
+    // A message exactly on the bucket boundary must satisfy Slack's real
+    // (exclusive) "ts > oldest" filter once queried with the nudged bound.
+    expect(Number(startTs)).toBeGreaterThan(Number(oldest));
   });
 });
 

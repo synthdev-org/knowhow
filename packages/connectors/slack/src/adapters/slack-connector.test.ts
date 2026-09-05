@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { decodeCursor } from "../domain/cursor.js";
-import { digestBucketBounds, digestBucketLabel } from "../domain/digest-bucket.js";
+import { digestBucketBounds, digestBucketLabel, digestQueryOldest } from "../domain/digest-bucket.js";
 import type { FetchImpl } from "./slack-api-client.js";
 import { SlackConnector, type SlackInstanceConfig } from "./slack-connector.js";
 import {
@@ -149,7 +149,7 @@ describe("SlackConnector", () => {
     const bounds = digestBucketBounds(label, "day");
 
     const outerKey = historyKeyFor(undefined, undefined, "");
-    const digestKey = historyKeyFor(bounds.startTs, bounds.endTs, "");
+    const digestKey = historyKeyFor(digestQueryOldest(bounds.startTs), bounds.endTs, "");
     const history = scriptedHistoryFetch({
       [outerKey]: { messages: [m1, m2], hasNext: false },
       [digestKey]: { messages: [m1, m2], hasNext: false },
@@ -284,7 +284,7 @@ describe("SlackConnector", () => {
     const bounds = digestBucketBounds(hourLabel, "hour");
 
     const outerKey = historyKeyFor(undefined, undefined, "");
-    const digestKey = historyKeyFor(bounds.startTs, bounds.endTs, "");
+    const digestKey = historyKeyFor(digestQueryOldest(bounds.startTs), bounds.endTs, "");
     const history = scriptedHistoryFetch({
       [outerKey]: { messages: [m1], hasNext: false },
       [digestKey]: { messages: [m1], hasNext: false },
@@ -305,7 +305,7 @@ describe("SlackConnector", () => {
     const bounds = digestBucketBounds(label, "day");
 
     const outerKey = historyKeyFor(undefined, undefined, "");
-    const digestKey = historyKeyFor(bounds.startTs, bounds.endTs, "");
+    const digestKey = historyKeyFor(digestQueryOldest(bounds.startTs), bounds.endTs, "");
     const history = scriptedHistoryFetch({
       // The outer page carries the system message inline alongside a real one.
       [outerKey]: { messages: [sys, m1], hasNext: false },
@@ -365,7 +365,7 @@ describe("SlackConnector", () => {
     const bounds = digestBucketBounds(label, "day");
 
     const outerKey = historyKeyFor(undefined, undefined, "");
-    const digestKey = historyKeyFor(bounds.startTs, bounds.endTs, "");
+    const digestKey = historyKeyFor(digestQueryOldest(bounds.startTs), bounds.endTs, "");
     const history = scriptedHistoryFetch({
       [outerKey]: { messages: [m1, sysLater], hasNext: false },
       [digestKey]: { messages: [m1, sysLater], hasNext: false },
@@ -399,7 +399,7 @@ describe("SlackConnector", () => {
     let digestCalls = 0;
     const history: FetchImpl = async (input) => {
       const url = new URL(String(input));
-      if (url.searchParams.get("oldest") === bounds.startTs) {
+      if (url.searchParams.get("oldest") === digestQueryOldest(bounds.startTs)) {
         digestCalls += 1;
         return new Response(
           JSON.stringify({ ok: true, messages: [], has_more: true, response_metadata: { next_cursor: `p${digestCalls}` } }),
@@ -425,7 +425,7 @@ describe("SlackConnector", () => {
     const label = digestBucketLabel(m1.ts, "day");
     const bounds = digestBucketBounds(label, "day");
     const outerKey = historyKeyFor(undefined, undefined, "");
-    const digestKey = historyKeyFor(bounds.startTs, bounds.endTs, "");
+    const digestKey = historyKeyFor(digestQueryOldest(bounds.startTs), bounds.endTs, "");
     const { fetchImpl: history, calls } = recordingScriptedHistoryFetch({
       [outerKey]: { messages: [m1], hasNext: false },
       [digestKey]: { messages: [m1], hasNext: false },
@@ -434,9 +434,32 @@ describe("SlackConnector", () => {
     const connector = new SlackConnector([INSTANCE], combineFetch({ history }));
     await connector.fetchChanges(request({ limit: 42 }));
 
-    const digestCall = calls.find((u) => u.searchParams.get("oldest") === bounds.startTs);
+    const digestCall = calls.find((u) => u.searchParams.get("oldest") === digestQueryOldest(bounds.startTs));
     expect(digestCall?.searchParams.get("latest")).toBe(bounds.endTs);
     expect(digestCall?.searchParams.get("limit")).toBe("42");
+  });
+
+  it("regression: queries the digest range with 'oldest' nudged one tick below startTs, not startTs itself, so a message exactly on the bucket's lower boundary isn't silently excluded by Slack's exclusive-'oldest' default", async () => {
+    const m1 = message({ ts: "1784887200.000100", user: "U1", text: "morning all" });
+    const label = digestBucketLabel(m1.ts, "day");
+    const bounds = digestBucketBounds(label, "day");
+    const outerKey = historyKeyFor(undefined, undefined, "");
+    const digestKey = historyKeyFor(digestQueryOldest(bounds.startTs), bounds.endTs, "");
+    const { fetchImpl: history, calls } = recordingScriptedHistoryFetch({
+      [outerKey]: { messages: [m1], hasNext: false },
+      [digestKey]: { messages: [m1], hasNext: false },
+    });
+
+    const connector = new SlackConnector([INSTANCE], combineFetch({ history }));
+    await connector.fetchChanges(request());
+
+    const digestCall = calls.find((u) => u.searchParams.get("latest") === bounds.endTs);
+    // Pre-fix, this call sent `oldest: bounds.startTs` verbatim, which Slack's
+    // real API treats as an EXCLUSIVE lower bound — silently dropping any
+    // message whose `ts` lands exactly on the bucket boundary from every
+    // digest, forever.
+    expect(digestCall?.searchParams.get("oldest")).not.toBe(bounds.startTs);
+    expect(digestCall?.searchParams.get("oldest")).toBe(digestQueryOldest(bounds.startTs));
   });
 
   it("sorts re-drained digest messages chronologically even when pages arrive out of order", async () => {
@@ -446,8 +469,8 @@ describe("SlackConnector", () => {
     const bounds = digestBucketBounds(label, "day");
 
     const outerKey = historyKeyFor(undefined, undefined, "");
-    const digestKey1 = historyKeyFor(bounds.startTs, bounds.endTs, "");
-    const digestKey2 = historyKeyFor(bounds.startTs, bounds.endTs, `next:${digestKey1}`);
+    const digestKey1 = historyKeyFor(digestQueryOldest(bounds.startTs), bounds.endTs, "");
+    const digestKey2 = historyKeyFor(digestQueryOldest(bounds.startTs), bounds.endTs, `next:${digestKey1}`);
     const history = scriptedHistoryFetch({
       [outerKey]: { messages: [early, late], hasNext: false },
       // Digest re-drain pages arrive out of chronological order.
@@ -471,7 +494,7 @@ describe("SlackConnector", () => {
     const label = digestBucketLabel(anonymous.ts, "day");
     const bounds = digestBucketBounds(label, "day");
     const outerKey = historyKeyFor(undefined, undefined, "");
-    const digestKey = historyKeyFor(bounds.startTs, bounds.endTs, "");
+    const digestKey = historyKeyFor(digestQueryOldest(bounds.startTs), bounds.endTs, "");
     const history = scriptedHistoryFetch({
       [outerKey]: { messages: [anonymous], hasNext: false },
       [digestKey]: { messages: [anonymous], hasNext: false },
