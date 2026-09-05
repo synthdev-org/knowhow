@@ -137,12 +137,24 @@ function WikiExportSettingsBody({ config, isAdmin, saving, saveError, onSave, on
   const [rootPageId, setRootPageId] = useState(config?.rootPageId ?? "");
   const [apiToken, setApiToken] = useState("");
 
+  // Depends on the `config` object reference itself, NOT its destructured
+  // fields (bug fix — a prior version depended on `config?.baseUrl`/
+  // `.spaceKey`/`.rootPageId`/`.status`): a save that rotates ONLY the API
+  // token leaves every one of those fields byte-for-byte identical to the
+  // previous config, so a field-keyed dependency array saw no change and
+  // skipped this effect — silently breaking this file's own "ALWAYS
+  // redisplays empty, even immediately after a successful save" contract for
+  // exactly the realistic case (a token-only rotation) that contract exists
+  // to cover. `WikiExportSettingsScreen` always calls `setConfig` with a
+  // freshly-constructed object from the latest HTTP response (never the same
+  // reference twice), so keying on the object itself re-runs this effect on
+  // every save, regardless of which fields actually changed.
   useEffect(() => {
     setBaseUrl(config?.baseUrl ?? "");
     setSpaceKey(config?.spaceKey ?? "");
     setRootPageId(config?.rootPageId ?? "");
     setApiToken("");
-  }, [config?.baseUrl, config?.spaceKey, config?.rootPageId, config?.status]);
+  }, [config]);
 
   const isActive = config?.status === "active";
   // Turning the switch OFF calls `onDisable` directly (the pause switch —

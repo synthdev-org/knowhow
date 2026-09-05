@@ -152,12 +152,24 @@ function SsoSettingsBody({ oidcConfig, isAdmin, saving, saveError, onSave }: Sso
   const [allowedEmailDomain, setAllowedEmailDomain] = useState(oidcConfig?.allowedEmailDomain ?? "");
   const [clientSecret, setClientSecret] = useState("");
 
+  // Depends on the `oidcConfig` object reference itself, NOT its destructured
+  // fields (bug fix — a prior version depended on `oidcConfig?.issuer`/
+  // `.clientId`/`.allowedEmailDomain`/`.id`): a save that rotates ONLY the
+  // client secret leaves every one of those fields byte-for-byte identical
+  // to the previous config, so a field-keyed dependency array saw no change
+  // and skipped this effect — silently breaking this file's own "ALWAYS
+  // redisplays empty, even immediately after a successful save" contract
+  // for exactly the realistic case (a secret-only rotation) that contract
+  // exists to cover. `SsoSettingsScreen` always calls `setOidcConfig` with a
+  // freshly-constructed object from the latest HTTP response (never the same
+  // reference twice), so keying on the object itself re-runs this effect on
+  // every load and every save, regardless of which fields actually changed.
   useEffect(() => {
     setIssuer(oidcConfig?.issuer ?? "");
     setClientId(oidcConfig?.clientId ?? "");
     setAllowedEmailDomain(oidcConfig?.allowedEmailDomain ?? "");
     setClientSecret("");
-  }, [oidcConfig?.id, oidcConfig?.issuer, oidcConfig?.clientId, oidcConfig?.allowedEmailDomain]);
+  }, [oidcConfig]);
 
   // R11's guard (spec-sso.md): `ssoEnforced: true` is rejected server-side
   // unless `hasBeenUsedSuccessfully` is already true. Phase 2 never sets

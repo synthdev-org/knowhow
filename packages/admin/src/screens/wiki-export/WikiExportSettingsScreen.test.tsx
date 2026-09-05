@@ -167,6 +167,48 @@ describe("WikiExportSettingsScreen", () => {
     expect(screen.getByLabelText("API token")).toHaveValue("");
   });
 
+  // Regression test for a bug where the API token field failed to blank
+  // out after a save that rotated ONLY the token — the realistic case a
+  // token-only rotation feature exists for. The panel's effect used to key
+  // off `config?.baseUrl`/`.spaceKey`/`.rootPageId`/`.status` individually;
+  // when a save leaves every one of those fields unchanged (as a pure
+  // token rotation does), that field-keyed dependency array saw no change
+  // and skipped resetting the field, leaving the just-typed plaintext
+  // token sitting in state/the DOM despite the "ALWAYS redisplays empty,
+  // even immediately after a successful save" contract.
+  it("blanks the API token field after a save that rotates ONLY the token (every other field unchanged)", async () => {
+    const created = confluenceExportConfig();
+    // Deliberately identical to `created` in every field the old
+    // dependency array checked — only a real backend would actually accept
+    // a token-only PUT, but the DTO it returns back is indistinguishable
+    // from the pre-save config in every field this panel renders.
+    const rotated = confluenceExportConfig();
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(201, { confluenceExportConfig: created }))
+      .mockResolvedValueOnce(jsonResponse(200, { confluenceExportConfig: rotated }));
+    const user = userEvent.setup();
+
+    render(<WikiExportSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    await screen.findByText("No Confluence export configured yet. Fill in the form below to connect a destination space.");
+    await user.type(screen.getByLabelText("Base URL"), "https://example.atlassian.net/wiki");
+    await user.type(screen.getByLabelText("Space key"), "KB");
+    await user.type(screen.getByLabelText("Root page ID"), "12345");
+    await user.type(screen.getByLabelText("API token"), "a-sixteen-char-token");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+    expect(screen.getByLabelText("API token")).toHaveValue("");
+
+    await user.type(screen.getByLabelText("API token"), "a-brand-new-token");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
+    expect(await screen.findByRole("status")).toHaveTextContent("Confluence export settings saved.");
+    expect(screen.getByLabelText("API token")).toHaveValue("");
+  });
+
   it("toggling the 'Export enabled' switch off calls the disable endpoint and updates the panel in place", async () => {
     const created = confluenceExportConfig();
     const fetchImpl = vi

@@ -161,6 +161,40 @@ describe("SsoSettingsScreen", () => {
     expect(init.method).toBe("PUT");
   });
 
+  // Regression test for a bug where the client secret field failed to
+  // blank out after a save that rotated ONLY the secret — the realistic
+  // case a secret-only rotation exists for. The panel's effect used to key
+  // off `oidcConfig?.id`/`.issuer`/`.clientId`/`.allowedEmailDomain`
+  // individually; when a save leaves every one of those fields unchanged
+  // (as a pure secret rotation does), that field-keyed dependency array
+  // saw no change and skipped resetting the field, leaving the just-typed
+  // plaintext secret sitting in state/the DOM despite the "ALWAYS
+  // redisplays empty, even immediately after a successful save" contract.
+  it("blanks the client secret field after a save that rotates ONLY the secret (every other field unchanged)", async () => {
+    const existing = oidcConfig();
+    // Deliberately identical to `existing` in every field the old
+    // dependency array checked (including `id`) — a secret-only rotation's
+    // response is indistinguishable from the pre-save config in every field
+    // this panel renders.
+    const rotated = oidcConfig();
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: existing }))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: rotated }));
+    const user = userEvent.setup();
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    await screen.findByLabelText("Client secret");
+    await user.type(screen.getByLabelText("Client secret"), "rotated-secret");
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
+    expect(await screen.findByRole("status")).toHaveTextContent("SSO configuration saved.");
+    expect(screen.getByLabelText("Client secret")).toHaveValue("");
+  });
+
   it("renders every mutating control disabled (never hidden) for a member-role session", async () => {
     const fetchImpl = vi
       .fn()
