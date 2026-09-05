@@ -59,7 +59,7 @@ const NARROW_VIEWPORT_QUERY = "(max-width: 768px)";
 const NAV_ITEMS: ReadonlyArray<{ label: string; href: string; role?: RoleDto }> = [
   { label: "Home", href: "/admin" },
   { label: "Members", href: "/admin/members" },
-  { label: "API keys", href: "/admin/api-keys" },
+  { label: "API keys", href: "/admin/api-keys", role: "admin" },
   { label: "License", href: "/admin/license" },
   { label: "Conflicts", href: "/admin/conflicts" },
   { label: "Connectors", href: "/admin/connectors" },

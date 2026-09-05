@@ -73,7 +73,7 @@ function queryKnownScreenHeadings(): Record<keyof typeof SCREEN_HEADINGS, boolea
  * export" added by plan-complete-wiki.md Phase 4), in the order they
  * render — present on every route, regardless of whether that route
  * matches a known screen. */
-const NAV_LABELS = ["Home", "Members", "API keys", "License", "Conflicts", "Connectors", "Single Sign-On", "Confluence export"] as const;
+const NAV_LABELS = ["Home", "Members", "License", "Conflicts", "Connectors", "Single Sign-On", "Confluence export"] as const;
 
 /** Asserts the shell's nav landmark is present with exactly the six known
  * items, and that `activeLabel` (if given) is the only one carrying
@@ -120,9 +120,13 @@ describe("App", () => {
     expectShellNav("Members");
   });
 
-  it("renders the api keys screen for /admin/api-keys, with API keys active in the shell's nav", () => {
+  it("renders the api keys screen for /admin/api-keys", () => {
     render(<App pathname="/admin/api-keys" />);
 
+    // The stubbed `fetch` above never resolves, so AppShell's own
+    // session-role lookup never resolves either — its admin-only "API
+    // keys" nav entry stays hidden (AppShell's own dedicated test proves
+    // the gate itself; this is only a routing regression check).
     expect(screen.getByRole("heading", { name: SCREEN_HEADINGS.apiKeys })).toBeInTheDocument();
     expect(queryKnownScreenHeadings()).toEqual({
       login: false,
@@ -131,7 +135,7 @@ describe("App", () => {
       license: false,
       conflicts: false,
     });
-    expectShellNav("API keys");
+    expect(screen.queryByRole("link", { name: "API keys" })).not.toBeInTheDocument();
   });
 
   it("renders the license screen for /admin/license, with License active in the shell's nav", () => {

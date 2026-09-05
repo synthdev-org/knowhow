@@ -40,7 +40,6 @@ afterEach(() => {
 const NAV_LABELS = [
   "Home",
   "Members",
-  "API keys",
   "License",
   "Conflicts",
   "Connectors",
@@ -156,7 +155,6 @@ describe("AppShell", () => {
       for (const [label, href] of [
         ["Home", "/admin"],
         ["Members", "/admin/members"],
-        ["API keys", "/admin/api-keys"],
         ["License", "/admin/license"],
         ["Conflicts", "/admin/conflicts"],
         ["Connectors", "/admin/connectors"],
@@ -343,11 +341,53 @@ describe("AppShell", () => {
   // docs/plans/plan-oidc-machine-credentials.md Phase 4: the concrete
   // mechanism behind "OAuth clients" being admin-only — the nav entry itself
   // is hidden from a `member`-role session, so they never reach the screen.
-  // A `plan-review` finding noted `ApiKeysScreen.tsx` has no equivalent
-  // client-side gate to mirror; this is the first, real, dedicated test of
-  // this kind in the package. Server-side CASL enforcement of the routes
-  // this nav entry links to is Phase 3's own coverage, not re-tested here.
+  // Server-side CASL enforcement of the routes this nav entry links to is
+  // Phase 3's own coverage, not re-tested here.
+  //
+  // Bug fix (found by codebase-wide bug sweep): `ApiKeysScreen` is governed
+  // by the exact same admin-only CASL shape as `OAuthClientsScreen`
+  // (`accounts/domain/authorization.ts` only grants `manage ApiKey` inside
+  // its `role === "admin"` block, with no unconditional `read ApiKey` grant
+  // for members) — but the "API keys" nav entry had no `role: "admin"`
+  // restriction, so a member saw a normal-looking nav link that always 403'd
+  // once clicked, with no client-side gate to hide it. Now mirrors "OAuth
+  // clients" exactly.
   describe("admin-only nav gating", () => {
+    it("never renders the API keys nav item for a member-role session", async () => {
+      const fetchImpl = vi.fn().mockResolvedValueOnce(sessionResponse("member"));
+      render(
+        <AppShell pathname="/admin" apiDeps={{ fetchImpl }}>
+          <div>content</div>
+        </AppShell>,
+      );
+
+      await waitFor(() => expect(fetchImpl).toHaveBeenCalled());
+      expect(screen.queryByRole("link", { name: "API keys" })).not.toBeInTheDocument();
+    });
+
+    it("renders the API keys nav item for an admin-role session", async () => {
+      const fetchImpl = vi.fn().mockResolvedValueOnce(sessionResponse("admin"));
+      render(
+        <AppShell pathname="/admin" apiDeps={{ fetchImpl }}>
+          <div>content</div>
+        </AppShell>,
+      );
+
+      expect(await screen.findByRole("link", { name: "API keys" })).toHaveAttribute("href", "/admin/api-keys");
+    });
+
+    it("never renders the API keys nav item before the session lookup resolves, or if it fails", async () => {
+      const fetchImpl = vi.fn().mockRejectedValue(new TypeError("network down"));
+      render(
+        <AppShell pathname="/admin" apiDeps={{ fetchImpl }}>
+          <div>content</div>
+        </AppShell>,
+      );
+
+      await waitFor(() => expect(fetchImpl).toHaveBeenCalled());
+      expect(screen.queryByRole("link", { name: "API keys" })).not.toBeInTheDocument();
+    });
+
     it("never renders the OAuth clients nav item for a member-role session", async () => {
       const fetchImpl = vi.fn().mockResolvedValueOnce(sessionResponse("member"));
       render(
