@@ -58,6 +58,21 @@ export interface GitHubCommentApiPayload {
   readonly user?: GitHubUserApiPayload | null;
 }
 
+/** The subset of `GET /repos/{owner}/{repo}/pulls/{number}/reviews` this
+ *  connector reads. `submitted_at` is `null` for a still-in-progress
+ *  (`PENDING`) review the author hasn't submitted yet — never surfaced,
+ *  same as an unsubmitted draft comment would never appear via the issue-
+ *  comments endpoint either. `state` is GitHub's verdict
+ *  (`APPROVED`/`CHANGES_REQUESTED`/`COMMENTED`/`DISMISSED`), carried into
+ *  the transcript because it's often the only signal for *why* a review
+ *  comment thread exists at all. */
+export interface GitHubReviewApiPayload {
+  readonly body: string | null;
+  readonly submitted_at: string | null;
+  readonly state: string;
+  readonly user?: GitHubUserApiPayload | null;
+}
+
 export type GitHubItemType = "issue" | "pull";
 
 export function githubItemType(issue: GitHubIssueApiPayload): GitHubItemType {
@@ -68,6 +83,14 @@ export function mapGitHubIssueToSourceDocument(
   issue: GitHubIssueApiPayload,
   comments: readonly GitHubCommentApiPayload[],
   repoFullName: string,
+  // Pull-request-only content (both default to `[]` for a plain issue, which
+  // never has reviews/review-comments): inline diff comments and review
+  // verdicts. Without these, a PR whose entire discussion happened through
+  // GitHub's review UI (the common workflow) would index only its bare
+  // description — see this stage's report for why that was a real gap, not
+  // an accepted v1 scoping call like GitHub "discussions" above.
+  reviewComments: readonly GitHubCommentApiPayload[] = [],
+  reviews: readonly GitHubReviewApiPayload[] = [],
 ): SourceDocument {
   const type = githubItemType(issue);
 
@@ -80,7 +103,7 @@ export function mapGitHubIssueToSourceDocument(
     sourceId: `${repoFullName}#${type}/${issue.number}`,
     sourceUrl: issue.html_url,
     title: issue.title,
-    content: renderTranscript(issue, comments),
+    content: renderTranscript(issue, comments, reviewComments, reviews),
     format: "markdown",
     assertedAt: issue.updated_at,
     metadata: {
@@ -93,18 +116,54 @@ export function mapGitHubIssueToSourceDocument(
   };
 }
 
+interface TranscriptEntry {
+  readonly author: string;
+  readonly timestamp: string;
+  readonly body: string | null;
+  /** Set only for a review verdict entry — rendered alongside the author so
+   *  a reader can tell "why" the entry exists without reading GitHub itself. */
+  readonly reviewState?: string;
+}
+
 /** Renders the issue/PR body plus every comment as one speaker-attributed
  *  markdown transcript — this connector's only normalization job (no
  *  chunking, no enrichment; those belong to indexing/enrichment). Mirrors
  *  the shape spec-connectors.md prescribes for Slack's thread transcripts,
- *  applied here to a GitHub conversation instead. */
-function renderTranscript(issue: GitHubIssueApiPayload, comments: readonly GitHubCommentApiPayload[]): string {
+ *  applied here to a GitHub conversation instead.
+ *
+ *  Issue comments, PR review (inline diff) comments, and PR review verdicts
+ *  come from three separate API calls with no combined ordering guarantee
+ *  across the three, so they're merged and sorted by timestamp here rather
+ *  than concatenated call-by-call — otherwise a review submitted between two
+ *  issue comments would render out of chronological order. A review with no
+ *  body text (a bare approval/dismissal with nothing written) is omitted:
+ *  its state carries no content worth indexing. */
+function renderTranscript(
+  issue: GitHubIssueApiPayload,
+  comments: readonly GitHubCommentApiPayload[],
+  reviewComments: readonly GitHubCommentApiPayload[],
+  reviews: readonly GitHubReviewApiPayload[],
+): string {
   const author = issue.user?.login ?? "unknown";
   const sections = [`# ${issue.title}\n\n**${author}**:\n\n${issue.body ?? "_(no description)_"}`];
 
-  for (const comment of comments) {
-    const commentAuthor = comment.user?.login ?? "unknown";
-    sections.push(`---\n\n**${commentAuthor}** (${comment.created_at}):\n\n${comment.body ?? "_(empty comment)_"}`);
+  const entries: TranscriptEntry[] = [
+    ...comments.map((comment) => ({ author: comment.user?.login ?? "unknown", timestamp: comment.created_at, body: comment.body })),
+    ...reviewComments.map((comment) => ({ author: comment.user?.login ?? "unknown", timestamp: comment.created_at, body: comment.body })),
+    ...reviews
+      .filter((review) => review.submitted_at !== null && review.body !== null && review.body !== "")
+      .map((review) => ({
+        author: review.user?.login ?? "unknown",
+        timestamp: review.submitted_at as string,
+        body: review.body,
+        reviewState: review.state,
+      })),
+  ];
+  entries.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+
+  for (const entry of entries) {
+    const label = entry.reviewState ? `review: ${entry.reviewState}, ${entry.timestamp}` : entry.timestamp;
+    sections.push(`---\n\n**${entry.author}** (${label}):\n\n${entry.body ?? "_(empty comment)_"}`);
   }
 
   return sections.join("\n\n");

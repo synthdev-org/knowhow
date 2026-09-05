@@ -17,7 +17,7 @@ import {
 } from "@knowhow/connectors-runtime";
 
 import { decodeCursor, encodeCursor, type GitHubCursor } from "../domain/cursor.js";
-import { mapGitHubIssueToSourceDocument } from "../domain/map-issue.js";
+import { githubItemType, mapGitHubIssueToSourceDocument } from "../domain/map-issue.js";
 import { GITHUB_MAX_PAGE_SIZE, GitHubApiClient, type FetchImpl } from "./github-api-client.js";
 
 /**
@@ -133,7 +133,20 @@ export class GitHubConnector implements Connector {
       // Comments are fetched only when the issue reports having any — an
       // issue/PR with zero comments needs no second request.
       const comments = issue.comments > 0 ? await client.listComments(req.containerKey, issue.number) : [];
-      events.push({ type: "upsert", document: mapGitHubIssueToSourceDocument(issue, comments, req.containerKey) });
+      // Review comments/verdicts only exist on pull requests — the issues
+      // listing carries no count for either, so a plain issue skips both
+      // requests entirely rather than always paying for them speculatively.
+      const [reviewComments, reviews] =
+        githubItemType(issue) === "pull"
+          ? await Promise.all([
+              client.listReviewComments(req.containerKey, issue.number),
+              client.listReviews(req.containerKey, issue.number),
+            ])
+          : [[], []];
+      events.push({
+        type: "upsert",
+        document: mapGitHubIssueToSourceDocument(issue, comments, req.containerKey, reviewComments, reviews),
+      });
 
       if (maxSeenIso === null || issue.updated_at > maxSeenIso) {
         maxSeenIso = issue.updated_at;

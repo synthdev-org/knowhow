@@ -3,7 +3,7 @@
 // `confluence-test-support.ts` naming/pattern). NOT exported from the
 // barrel (`index.ts`) — this is a cross-test-file helper internal to the
 // github module, not part of its public surface.
-import type { GitHubCommentApiPayload, GitHubIssueApiPayload } from "../domain/map-issue.js";
+import type { GitHubCommentApiPayload, GitHubIssueApiPayload, GitHubReviewApiPayload } from "../domain/map-issue.js";
 import type { FetchImpl } from "./github-api-client.js";
 
 export interface ScriptedGitHubPage {
@@ -16,12 +16,16 @@ export interface ScriptedGitHubPage {
  * confluence-test-support.ts's `scriptedFetch`, keyed there by Confluence's
  * own offset) — so a resumed request against a FRESH stub genuinely resumes
  * rather than replaying by call count. Also serves the per-issue comments
- * endpoint (keyed by issue number via `commentsByIssue`), since a single
- * `GitHubConnector.fetch` call can make both kinds of request.
+ * endpoint (keyed by issue number via `commentsByIssue`) and the per-PR
+ * review-comments/reviews endpoints (keyed by PR number via
+ * `reviewCommentsByPr`/`reviewsByPr`), since a single `GitHubConnector.fetch`
+ * call can make any combination of these requests.
  */
 export function scriptedFetch(
   pagesByPage: Record<number, ScriptedGitHubPage>,
   commentsByIssue: Record<number, readonly GitHubCommentApiPayload[]> = {},
+  reviewCommentsByPr: Record<number, readonly GitHubCommentApiPayload[]> = {},
+  reviewsByPr: Record<number, readonly GitHubReviewApiPayload[]> = {},
 ): FetchImpl {
   const fetchImpl: FetchImpl = async (input) => {
     const url = new URL(String(input));
@@ -31,6 +35,20 @@ export function scriptedFetch(
       const issueNumber = Number(commentsMatch[1]);
       const comments = commentsByIssue[issueNumber] ?? [];
       return new Response(JSON.stringify(comments), { status: 200, headers: { "content-type": "application/json" } });
+    }
+
+    const reviewCommentsMatch = /\/pulls\/(\d+)\/comments$/.exec(url.pathname);
+    if (reviewCommentsMatch) {
+      const prNumber = Number(reviewCommentsMatch[1]);
+      const comments = reviewCommentsByPr[prNumber] ?? [];
+      return new Response(JSON.stringify(comments), { status: 200, headers: { "content-type": "application/json" } });
+    }
+
+    const reviewsMatch = /\/pulls\/(\d+)\/reviews$/.exec(url.pathname);
+    if (reviewsMatch) {
+      const prNumber = Number(reviewsMatch[1]);
+      const reviews = reviewsByPr[prNumber] ?? [];
+      return new Response(JSON.stringify(reviews), { status: 200, headers: { "content-type": "application/json" } });
     }
 
     const page = Number(url.searchParams.get("page") ?? "1");
@@ -54,9 +72,11 @@ export function scriptedFetch(
 export function recordingScriptedFetch(
   pagesByPage: Record<number, ScriptedGitHubPage>,
   commentsByIssue: Record<number, readonly GitHubCommentApiPayload[]> = {},
+  reviewCommentsByPr: Record<number, readonly GitHubCommentApiPayload[]> = {},
+  reviewsByPr: Record<number, readonly GitHubReviewApiPayload[]> = {},
 ): { fetchImpl: FetchImpl; calls: URL[] } {
   const calls: URL[] = [];
-  const inner = scriptedFetch(pagesByPage, commentsByIssue);
+  const inner = scriptedFetch(pagesByPage, commentsByIssue, reviewCommentsByPr, reviewsByPr);
   const fetchImpl: FetchImpl = async (input, init) => {
     calls.push(new URL(String(input)));
     return inner(input, init);
@@ -104,6 +124,16 @@ export function comment(overrides: Partial<GitHubCommentApiPayload> = {}): GitHu
     body: "comment body",
     created_at: "2026-06-01T10:01:00.000Z",
     user: { login: "bob" },
+    ...overrides,
+  };
+}
+
+export function review(overrides: Partial<GitHubReviewApiPayload> = {}): GitHubReviewApiPayload {
+  return {
+    body: "Looks good overall, one nit inline.",
+    submitted_at: "2026-06-01T10:02:00.000Z",
+    state: "APPROVED",
+    user: { login: "carol" },
     ...overrides,
   };
 }

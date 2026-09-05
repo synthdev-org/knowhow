@@ -5,6 +5,7 @@ import {
   mapGitHubIssueToSourceDocument,
   type GitHubCommentApiPayload,
   type GitHubIssueApiPayload,
+  type GitHubReviewApiPayload,
 } from "./map-issue.js";
 
 function issue(overrides: Partial<GitHubIssueApiPayload> = {}): GitHubIssueApiPayload {
@@ -26,6 +27,16 @@ function comment(overrides: Partial<GitHubCommentApiPayload> = {}): GitHubCommen
     body: "Confirmed, reproduced.",
     created_at: "2026-06-01T11:00:00.000Z",
     user: { login: "bob" },
+    ...overrides,
+  };
+}
+
+function review(overrides: Partial<GitHubReviewApiPayload> = {}): GitHubReviewApiPayload {
+  return {
+    body: "Please extract this into a helper.",
+    submitted_at: "2026-06-01T12:00:00.000Z",
+    state: "CHANGES_REQUESTED",
+    user: { login: "carol" },
     ...overrides,
   };
 }
@@ -123,5 +134,71 @@ describe("mapGitHubIssueToSourceDocument", () => {
 
     expect(result.content).toContain("**unknown**:");
     expect(result.content).toContain("**unknown** (");
+  });
+
+  it("includes PR review (inline diff) comments in the transcript, not just issue-style comments", () => {
+    const result = mapGitHubIssueToSourceDocument(
+      issue({ pull_request: {} }),
+      [],
+      "acme/widgets",
+      [comment({ user: { login: "carol" }, body: "nit: rename this variable" })],
+    );
+
+    expect(result.content).toContain("**carol**");
+    expect(result.content).toContain("nit: rename this variable");
+  });
+
+  it("includes a PR review's own body, labeled with its verdict state", () => {
+    const result = mapGitHubIssueToSourceDocument(issue({ pull_request: {} }), [], "acme/widgets", [], [review()]);
+
+    expect(result.content).toContain("**carol**");
+    expect(result.content).toContain("CHANGES_REQUESTED");
+    expect(result.content).toContain("Please extract this into a helper.");
+  });
+
+  it("omits a review with no body text (a bare approval carries no content worth indexing)", () => {
+    const result = mapGitHubIssueToSourceDocument(
+      issue({ pull_request: {} }),
+      [],
+      "acme/widgets",
+      [],
+      [review({ body: null }), review({ body: "" })],
+    );
+
+    expect(result.content).not.toContain("carol");
+  });
+
+  it("omits an unsubmitted (PENDING) review, which is never visible to anyone but its own author", () => {
+    const result = mapGitHubIssueToSourceDocument(
+      issue({ pull_request: {} }),
+      [],
+      "acme/widgets",
+      [],
+      [review({ submitted_at: null, state: "PENDING" })],
+    );
+
+    expect(result.content).not.toContain("carol");
+  });
+
+  it("merges issue comments, review comments, and reviews into one chronologically ordered transcript", () => {
+    const result = mapGitHubIssueToSourceDocument(
+      issue({ pull_request: {} }),
+      [comment({ user: { login: "alice-commenter" }, created_at: "2026-06-01T13:00:00.000Z", body: "third" })],
+      "acme/widgets",
+      [comment({ user: { login: "dave" }, created_at: "2026-06-01T11:00:00.000Z", body: "first" })],
+      [review({ submitted_at: "2026-06-01T12:00:00.000Z", body: "second" })],
+    );
+
+    const firstIdx = result.content.indexOf("first");
+    const secondIdx = result.content.indexOf("second");
+    const thirdIdx = result.content.indexOf("third");
+    expect(firstIdx).toBeLessThan(secondIdx);
+    expect(secondIdx).toBeLessThan(thirdIdx);
+  });
+
+  it("never fetches or renders review content for a plain issue (reviewComments/reviews default to empty)", () => {
+    const result = mapGitHubIssueToSourceDocument(issue(), [], "acme/widgets");
+
+    expect(result.content).not.toContain("review:");
   });
 });

@@ -9,6 +9,7 @@ import {
   openIssue,
   pullRequest,
   recordingScriptedFetch,
+  review,
   scriptedFetch,
 } from "./github-test-support.js";
 
@@ -87,6 +88,32 @@ describe("GitHubConnector", () => {
     await connector.fetchChanges(baseRequest());
 
     expect(calls.some((url) => url.pathname.includes("/comments"))).toBe(false);
+  });
+
+  it("fetches and inlines PR review comments and review verdicts for a pull request", async () => {
+    const pr = pullRequest({ number: 9 });
+    const reviewComment = comment({ user: { login: "carol" }, body: "nit: extract this" });
+    const prReview = review({ user: { login: "dave" }, body: "Ship it once addressed." });
+    const connector = new GitHubConnector(
+      [INSTANCE],
+      scriptedFetch({ 1: { issues: [pr], hasNext: false } }, {}, { 9: [reviewComment] }, { 9: [prReview] }),
+    );
+
+    const response = await connector.fetchChanges(baseRequest());
+
+    const content = (response.events[0] as { document: { content: string } }).document.content;
+    expect(content).toContain("nit: extract this");
+    expect(content).toContain("Ship it once addressed.");
+  });
+
+  it("never requests review comments/reviews for a plain issue (not a pull request)", async () => {
+    const i1 = openIssue({ number: 1 });
+    const { fetchImpl, calls } = recordingScriptedFetch({ 1: { issues: [i1], hasNext: false } });
+    const connector = new GitHubConnector([INSTANCE], fetchImpl);
+
+    await connector.fetchChanges(baseRequest());
+
+    expect(calls.some((url) => url.pathname.includes("/pulls/"))).toBe(false);
   });
 
   it("pages across multiple HTTP responses, advancing the page cursor and honoring hasMore", async () => {

@@ -130,6 +130,52 @@ describe("GitHubApiClient", () => {
     });
   });
 
+  describe("listReviewComments", () => {
+    it("requests the max page size on the PR's review-comments endpoint (not the issue-comments one)", async () => {
+      const { fetchImpl, calls } = recordingFetch(() => ({ status: 200, body: [] }));
+      const client = new GitHubApiClient(BASE_URL, TOKEN, fetchImpl);
+
+      await client.listReviewComments("acme/widgets", 42);
+
+      expect(calls).toHaveLength(1);
+      expect(calls[0].url.pathname).toBe("/repos/acme/widgets/pulls/42/comments");
+      expect(calls[0].url.searchParams.get("per_page")).toBe(String(GITHUB_MAX_PAGE_SIZE));
+    });
+
+    it("returns the parsed review-comment payloads from the response body", async () => {
+      const payload = [{ body: "nit: rename this", created_at: "2026-06-01T10:00:00.000Z", user: { login: "carol" } }];
+      const { fetchImpl } = recordingFetch(() => ({ status: 200, body: payload }));
+      const client = new GitHubApiClient(BASE_URL, TOKEN, fetchImpl);
+
+      const result = await client.listReviewComments("acme/widgets", 42);
+
+      expect(result).toEqual(payload);
+    });
+  });
+
+  describe("listReviews", () => {
+    it("requests the max page size on the PR's reviews endpoint", async () => {
+      const { fetchImpl, calls } = recordingFetch(() => ({ status: 200, body: [] }));
+      const client = new GitHubApiClient(BASE_URL, TOKEN, fetchImpl);
+
+      await client.listReviews("acme/widgets", 42);
+
+      expect(calls).toHaveLength(1);
+      expect(calls[0].url.pathname).toBe("/repos/acme/widgets/pulls/42/reviews");
+      expect(calls[0].url.searchParams.get("per_page")).toBe(String(GITHUB_MAX_PAGE_SIZE));
+    });
+
+    it("returns the parsed review payloads from the response body", async () => {
+      const payload = [{ body: "LGTM", submitted_at: "2026-06-01T10:00:00.000Z", state: "APPROVED", user: { login: "carol" } }];
+      const { fetchImpl } = recordingFetch(() => ({ status: 200, body: payload }));
+      const client = new GitHubApiClient(BASE_URL, TOKEN, fetchImpl);
+
+      const result = await client.listReviews("acme/widgets", 42);
+
+      expect(result).toEqual(payload);
+    });
+  });
+
   describe("request headers", () => {
     it("sends the bearer token and the exact GitHub JSON Accept header on every request", async () => {
       const { fetchImpl, calls } = recordingFetch(() => ({ status: 200, body: [] }));

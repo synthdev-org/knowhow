@@ -12,7 +12,7 @@
 // (not called as a bare global) so tests can substitute a scripted stub with
 // no network I/O.
 import { classifyHttpError, classifyNetworkError } from "../domain/classify-error.js";
-import type { GitHubCommentApiPayload, GitHubIssueApiPayload } from "../domain/map-issue.js";
+import type { GitHubCommentApiPayload, GitHubIssueApiPayload, GitHubReviewApiPayload } from "../domain/map-issue.js";
 
 export type FetchImpl = typeof fetch;
 
@@ -78,6 +78,34 @@ export class GitHubApiClient {
 
     const response = await this.request(url);
     return (await response.json()) as GitHubCommentApiPayload[];
+  }
+
+  /**
+   * All inline diff (review) comments for one pull request. Same JUDGMENT
+   * CALL as `listComments`: a single page at the API's own maximum
+   * `per_page`, not followed through its own Link-header pagination.
+   * `/issues/{number}/comments` (above) never includes these — GitHub keeps
+   * PR review comments on a wholly separate endpoint.
+   */
+  async listReviewComments(repoFullName: string, pullNumber: number): Promise<readonly GitHubCommentApiPayload[]> {
+    const url = new URL(`${this.baseUrl}/repos/${repoFullName}/pulls/${pullNumber}/comments`);
+    url.searchParams.set("per_page", String(GITHUB_MAX_PAGE_SIZE));
+
+    const response = await this.request(url);
+    return (await response.json()) as GitHubCommentApiPayload[];
+  }
+
+  /**
+   * All submitted reviews (approve/request-changes/comment verdicts, each
+   * with its own optional body) for one pull request. Same single-page
+   * JUDGMENT CALL as `listComments`/`listReviewComments`.
+   */
+  async listReviews(repoFullName: string, pullNumber: number): Promise<readonly GitHubReviewApiPayload[]> {
+    const url = new URL(`${this.baseUrl}/repos/${repoFullName}/pulls/${pullNumber}/reviews`);
+    url.searchParams.set("per_page", String(GITHUB_MAX_PAGE_SIZE));
+
+    const response = await this.request(url);
+    return (await response.json()) as GitHubReviewApiPayload[];
   }
 
   private async request(url: URL): Promise<Response> {
