@@ -412,7 +412,7 @@ function ConflictActionModal({ target, submitting, error, onCancel, onConfirm }:
               ) : null}
             </Stack>
             <ModalFooter>
-              <Button type="button" intent="ghost" onClick={onCancel}>
+              <Button type="button" intent="ghost" onClick={onCancel} disabled={submitting}>
                 Cancel
               </Button>
               <Button type="submit" intent="primary" disabled={submitting || noteIsEmpty}>

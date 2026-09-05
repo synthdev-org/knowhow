@@ -123,6 +123,14 @@ export function ConflictsScreen({ apiDeps = {} }: ConflictsScreenProps) {
   }
 
   function handleCloseAction(): void {
+    // A dismiss/revert POST has no abort mechanism (see api/client.ts) —
+    // disarming the modal mid-flight would still let the in-flight mutation
+    // land afterward (row status flips, a success toast fires) with no
+    // further confirmation, misleading an admin who explicitly cancelled.
+    // Mirrors use-confirm-action.ts's identical submittingId guard.
+    if (actionSubmitting) {
+      return;
+    }
     setActionTarget(null);
     setActionError(null);
   }

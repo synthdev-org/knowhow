@@ -449,6 +449,36 @@ describe("ConflictsPanel", () => {
     expect(triggerButton).toHaveFocus();
   });
 
+  it("disables Cancel while a dismiss/revert is submitting, so it cannot be clicked mid-flight", async () => {
+    const onCloseAction = vi.fn();
+    const user = userEvent.setup();
+    const target: ConflictActionTarget = { conflict: conflict({ disposition: "unresolved" }), action: "dismiss" };
+
+    render(
+      <ConflictsPanel
+        loading={false}
+        error={null}
+        raceMessage={null}
+        conflicts={[conflict({ disposition: "unresolved" })]}
+        isAdmin
+        nextCursor={undefined}
+        actionTarget={target}
+        actionSubmitting
+        actionError={null}
+        toast={null}
+        {...NOOP_PROPS}
+        onCloseAction={onCloseAction}
+      />,
+    );
+
+    const cancelButton = screen.getByRole("button", { name: /^cancel$/i });
+    expect(cancelButton).toBeDisabled();
+
+    await user.click(cancelButton);
+
+    expect(onCloseAction).not.toHaveBeenCalled();
+  });
+
   it("calls onCloseAction when the modal is cancelled", async () => {
     const onCloseAction = vi.fn();
     const user = userEvent.setup();

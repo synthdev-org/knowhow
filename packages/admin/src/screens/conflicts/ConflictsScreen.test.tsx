@@ -201,6 +201,39 @@ describe("ConflictsScreen", () => {
     expect(await screen.findByText("Dismissed")).toBeInTheDocument();
   });
 
+  it("disables Cancel while a dismiss is in flight, so a click during submission does not disarm it and mislead the admin", async () => {
+    let resolveDismiss!: (response: Response) => void;
+    const dismissPromise = new Promise<Response>((resolve) => {
+      resolveDismiss = resolve;
+    });
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { conflicts: [conflict({ disposition: "unresolved", status: "active" })] }))
+      .mockReturnValueOnce(dismissPromise);
+    const user = userEvent.setup();
+
+    render(<ConflictsScreen apiDeps={{ fetchImpl }} />);
+
+    await user.click(await screen.findByRole("button", { name: /^dismiss$/i }));
+    await user.type(screen.getByLabelText("Note"), "Reviewed and confirmed no real conflict.");
+    await user.click(screen.getByRole("button", { name: /^confirm dismiss$/i }));
+
+    const cancelButton = await screen.findByRole("button", { name: /^cancel$/i });
+    await waitFor(() => expect(cancelButton).toBeDisabled());
+
+    // Clicking Cancel while the DELETE-equivalent POST is still in flight
+    // must not close the modal — it has no abort mechanism, so disarming
+    // here would only hide the confirm UI while the mutation still lands.
+    await user.click(cancelButton);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    resolveDismiss(noContent());
+
+    expect(await screen.findByText("Dismissed")).toBeInTheDocument();
+    expect(await screen.findByRole("status")).toHaveTextContent(/dismissed/i);
+  });
+
   it("surfaces a 409 already-resolved failure via the top-level alert and refreshes the current page instead of leaving stale data", async () => {
     const fetchImpl = vi
       .fn()
