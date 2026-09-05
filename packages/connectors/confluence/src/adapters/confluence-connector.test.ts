@@ -132,6 +132,23 @@ describe("ConfluenceConnector", () => {
     expect(calls[0].searchParams.get("cql")).toContain('lastModified >= "2026-06-01 10:00"');
   });
 
+  it("does not re-emit a page whose full-precision lastModified is at/before the exact hi-water instant, even though CQL's minute-truncated boundary would legitimately re-return it (cursor.ts's documented client-side de-duplication)", async () => {
+    // p1 is the same page that produced the prior run's hi-water mark
+    // (10:05:10.123Z, unchanged) and p2 is a genuinely new edit one minute
+    // later. Confluence's CQL boundary truncates `since` down to "10:05" and
+    // so legitimately re-returns p1 alongside p2 — the connector must filter
+    // p1 back out itself rather than re-upserting unchanged content forever.
+    const since = "2026-06-01T10:05:10.123Z";
+    const p1 = currentPage({ id: "1", version: { number: 3, when: since } });
+    const p2 = currentPage({ id: "2", version: { number: 1, when: "2026-06-01T10:06:00.000Z" } });
+    const connector = new ConfluenceConnector([INSTANCE], scriptedFetch({ 0: { results: [p1, p2], hasNext: false } }));
+
+    const response = await connector.fetchChanges(baseRequest({ cursor: encodeCursor({ since, start: 0 }) }));
+
+    expect(response.events).toEqual([{ type: "upsert", document: expect.objectContaining({ sourceId: "2" }) }]);
+    expect(decodeCursor(response.cursor)).toEqual({ since: "2026-06-01T10:06:00.000Z", start: 0 });
+  });
+
   it("fetchAll ignores the lastModified hi-water mark and enumerates every current page, excluding trashed", async () => {
     const p1 = currentPage({ id: "1" });
     const p3 = trashedPage({ id: "3" });

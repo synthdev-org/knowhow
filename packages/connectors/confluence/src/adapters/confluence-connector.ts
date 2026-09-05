@@ -155,6 +155,20 @@ export class ConfluenceConnector implements Connector {
  * Classifies each raw Confluence result into a `SyncEvent` (or skips it) and
  * tracks the hi-water mark `since` advances to (see `fetch`'s former inline
  * loop, extracted only to shrink Cognitive Complexity — behavior unchanged).
+ *
+ * Also implements the client-side de-duplication `cursor.ts`'s own doc
+ * comment promises: because the CQL `lastModified >=` bound is truncated
+ * down to the minute (`toCqlDateLiteral`), a page whose full-precision
+ * `version.when` is at/before the exact `since` instant can legitimately be
+ * re-returned by Confluence within that boundary minute. Without this
+ * filter, such a page is re-emitted as an `upsert` on every subsequent
+ * incremental tick for as long as no newer edit lands in a later minute —
+ * wasted re-ingestion, and each re-ingest resets the page's extracted facts'
+ * `assertedAt`, artificially keeping them "fresh" in `RankingPolicy`'s
+ * staleness decay forever. Only relevant to a delta query with a `since`
+ * bound (`opts.includeTrashed && since !== null`) — `fetchAll` never applies
+ * `since` to its CQL at all, so it has nothing to re-return that this needs
+ * to filter.
  */
 function collectSyncEvents(
   results: readonly ConfluencePageApiPayload[],
@@ -167,6 +181,7 @@ function collectSyncEvents(
 
   for (const result of results) {
     if (result.type !== "page") continue;
+    if (opts.includeTrashed && since !== null && result.version.when <= since) continue;
 
     const event = classifyResult(result, opts.includeTrashed, config.baseUrl);
     if (!event) continue;
