@@ -784,7 +784,12 @@ function ClearQuarantineConfirmModal({ target, submitting, error, onCancel, onCo
               ) : null}
             </Stack>
             <ModalFooter>
-              <Button type="button" intent="ghost" onClick={onCancel}>
+              {/* Disabled while `submitting` (bug fix — see `ConnectorsScreen`'s
+                  `handleCloseClearQuarantine` for the full race this closes):
+                  the mutation has no abort mechanism, so an admin must not be
+                  able to click Cancel and be misled into thinking an in-flight
+                  clear-quarantine request was stopped when it wasn't. */}
+              <Button type="button" intent="ghost" disabled={submitting} onClick={onCancel}>
                 Cancel
               </Button>
               <Button type="button" intent="primary" disabled={submitting} onClick={onConfirm}>

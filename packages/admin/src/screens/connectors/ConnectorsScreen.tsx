@@ -336,7 +336,19 @@ export function ConnectorsScreen({ apiDeps = {} }: ConnectorsScreenProps) {
     setQuarantineTarget(row);
   }
 
+  // Guarded against `quarantineSubmitting` (bug fix — mirrors iteration 65's
+  // `use-confirm-action.ts`/iteration 69's `ConflictsScreen` fix for the
+  // identical class of race): `handleConfirmClearQuarantine`'s
+  // `clearConnectorQuarantine` call has no abort mechanism, so previously a
+  // Cancel click (or Escape, which wires to this same handler via
+  // `useModalFocusTrap`) while the request was still in flight only hid the
+  // modal — the mutation still completed, still refreshed the row, and still
+  // popped a "Quarantine cleared" success Toast, silently doing the exact
+  // thing the admin had just explicitly cancelled.
   function handleCloseClearQuarantine(): void {
+    if (quarantineSubmitting) {
+      return;
+    }
     setQuarantineTarget(null);
     setQuarantineError(null);
   }

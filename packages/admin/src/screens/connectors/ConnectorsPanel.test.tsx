@@ -254,6 +254,36 @@ describe("ConnectorsPanel — Clear quarantine confirm Modal failure", () => {
   });
 });
 
+// Regression coverage (bug fix — mirrors ConflictsPanel's own "disables
+// Cancel while a dismiss/revert is submitting" test for the identical class
+// of race): clearConnectorQuarantine has no abort mechanism, so the Cancel
+// button must be disabled while a clear-quarantine request is in flight,
+// otherwise an admin could click it and be misled into thinking the
+// in-flight mutation was stopped when it wasn't.
+describe("ConnectorsPanel — Clear quarantine confirm Modal disables Cancel while submitting", () => {
+  it("disables Cancel while clearing quarantine is submitting, so it cannot be clicked mid-flight", async () => {
+    const onCloseClearQuarantine = vi.fn();
+    const user = userEvent.setup();
+    const row = connector({ status: "quarantined", quarantined: true, lastError: "auth failed" });
+
+    render(
+      <ConnectorsPanel
+        {...baseProps({ visibleConnectors: [row] })}
+        quarantineTarget={row}
+        quarantineSubmitting
+        onCloseClearQuarantine={onCloseClearQuarantine}
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog", { name: "Clear quarantine" });
+    const cancelButton = within(dialog).getByRole("button", { name: "Cancel" });
+    expect(cancelButton).toBeDisabled();
+
+    await user.click(cancelButton);
+    expect(onCloseClearQuarantine).not.toHaveBeenCalled();
+  });
+});
+
 describe("ConnectorsPanel — Toast accessibility", () => {
   it("renders the request-accepted/success toast with role=\"status\" inside an aria-live=\"polite\" region", () => {
     render(<ConnectorsPanel {...baseProps({ toast: "Sync retry requested for acme-confluence/ARCH" })} />);

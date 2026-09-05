@@ -311,6 +311,53 @@ describe("ConnectorsScreen — Clear quarantine toast reflects the post-clear re
   });
 });
 
+// Regression coverage (bug fix — mirrors iteration 65's use-confirm-action.ts/
+// iteration 69's ConflictsScreen fix for the identical class of race, applied
+// here to a third, independently-implemented confirm modal that never got the
+// same treatment): clicking Cancel on the "Clear quarantine" modal while the
+// POST is still in flight must not silently let the mutation land anyway.
+describe("ConnectorsScreen — Cancel during an in-flight Clear quarantine does not disarm it", () => {
+  const quarantined = connector({ status: "quarantined", quarantined: true, lastError: "auth failed" });
+
+  it("disables Cancel while clearing quarantine is in flight, and a click during submission does not close the modal or skip the mutation's effect", async () => {
+    let resolveClear!: (response: Response) => void;
+    const clearPromise = new Promise<Response>((resolve) => {
+      resolveClear = resolve;
+    });
+    const fetchImpl = routedFetchImpl({
+      "/session": [ADMIN_SESSION_RESPONSE],
+      "/connectors/webhook-health": [EMPTY_WEBHOOK_RESPONSE],
+      "/clear-quarantine": [() => clearPromise],
+      "/connectors/health": [
+        () => jsonResponse(200, { connectorHealth: [quarantined] }),
+        () => jsonResponse(200, { connectorHealth: [{ ...quarantined, status: "healthy", quarantined: false, lastError: null }] }),
+      ],
+    });
+    const user = userEvent.setup();
+
+    render(<ConnectorsScreen apiDeps={{ fetchImpl }} />);
+
+    await user.click(await screen.findByRole("button", { name: "Clear quarantine for acme-confluence ARCH" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Confirm clear quarantine" }));
+
+    const cancelButton = within(dialog).getByRole("button", { name: /^cancel$/i });
+    await vi.waitFor(() => expect(cancelButton).toBeDisabled());
+
+    // Clicking Cancel (or, equivalently, Escape — both wire to the same
+    // handler) while the request is still in flight must not close the
+    // modal — clearConnectorQuarantine has no abort mechanism, so disarming
+    // here would only hide the confirm UI while the mutation still lands.
+    await user.click(cancelButton);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    resolveClear(new Response(null, { status: 204 }));
+
+    const toast = await screen.findByRole("status");
+    expect(toast).toHaveTextContent("Quarantine cleared for acme-confluence/ARCH");
+  });
+});
+
 describe("ConnectorsScreen — Webhook connectors (WP3)", () => {
   it("shows a loading skeleton while the initial webhook fetch is in flight", () => {
     const fetchImpl = routedFetchImpl({
