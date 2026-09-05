@@ -17,13 +17,30 @@ export interface ConfirmAction<TId extends string> {
   /** The id currently armed for confirmation, or null when no row is in the
    *  confirm step. */
   confirmingId: TId | null;
+  /** The id whose `execute` call is currently in flight, or null. Distinct
+   *  from `confirmingId` (which stays set for the whole confirm-step render,
+   *  including while a run is pending) — callers use this to disable the
+   *  "Cancel"/"Confirm"/"Retry" buttons while a mutation is actually
+   *  underway (bug fix — see `cancel`'s own doc comment for why). */
+  submittingId: TId | null;
   /** Arms `id` for confirmation — the row's first click. */
   confirm: (id: TId) => void;
   /** Disarms without running anything — the row's "Cancel" click. Also
    *  clears any error recorded for `id` (bug fix — see this function's own
    *  implementation comment): otherwise a prior failed `run()` leaves a
    *  live "Retry" button behind that survives Cancel and re-issues the
-   *  mutation with NO further confirmation at all. */
+   *  mutation with NO further confirmation at all.
+   *
+   *  A no-op while `submittingId === id` (bug fix): `execute` has no
+   *  cancellation mechanism (it's a bare `Promise`, e.g. `apiDelete(...)`),
+   *  so a `cancel()` mid-flight previously only hid the confirm UI while the
+   *  mutation kept running underneath — it would still complete (removing
+   *  the member/revoking the key, etc.) with no further confirmation at
+   *  all, exactly contradicting the admin's explicit Cancel click. Callers
+   *  additionally disable the Cancel button itself while `submittingId ===
+   *  id` (`ConfirmActionCell`) so this guard is normally unreachable from
+   *  the UI — it stays here as the state machine's own invariant, not
+   *  something only enforced one layer up. */
   cancel: (id: TId) => void;
   /** Per-id error message from the most recently failed run, if any. */
   errors: Record<string, string>;
@@ -45,9 +62,11 @@ export function useConfirmAction<TId extends string>(
 ): ConfirmAction<TId> {
   const describeError = options.describeError ?? describeApiError;
   const [confirmingId, setConfirmingId] = useState<TId | null>(null);
+  const [submittingId, setSubmittingId] = useState<TId | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   async function run(id: TId): Promise<void> {
+    setSubmittingId(id);
     try {
       await execute(id);
       setConfirmingId((current) => (current === id ? null : current));
@@ -61,10 +80,18 @@ export function useConfirmAction<TId extends string>(
       });
     } catch (cause) {
       setErrors((prev) => ({ ...prev, [id]: describeError(cause) }));
+    } finally {
+      setSubmittingId((current) => (current === id ? null : current));
     }
   }
 
   function cancel(id: TId): void {
+    if (submittingId === id) {
+      // See this field's own doc comment on `ConfirmAction.cancel`: `run`
+      // has no way to actually abort `execute`, so disarming here would
+      // just hide the confirm UI while the mutation completed anyway.
+      return;
+    }
     setConfirmingId((current) => (current === id ? null : current));
     // Bug fix: `cancel` previously only disarmed `confirmingId`, leaving a
     // prior failed run's error (and the "Retry" button `ConfirmActionCell`
@@ -86,6 +113,7 @@ export function useConfirmAction<TId extends string>(
 
   return {
     confirmingId,
+    submittingId,
     confirm: setConfirmingId,
     cancel,
     errors,

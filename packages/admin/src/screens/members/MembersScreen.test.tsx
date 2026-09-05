@@ -260,6 +260,47 @@ describe("MembersScreen", () => {
     await waitFor(() => expect(screen.queryByText("leaving@example.com")).not.toBeInTheDocument());
   });
 
+  it("Cancel is disabled while a Confirm remove DELETE is in flight, so it can't be used to (falsely) dismiss an in-progress removal (bug fix)", async () => {
+    let resolveDelete!: (value: Response) => void;
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, ADMIN_SESSION))
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          members: [member({ id: "m9", email: "leaving@example.com", role: "member" })],
+        }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveDelete = resolve;
+          }),
+      );
+    const user = userEvent.setup();
+
+    render(<MembersScreen apiDeps={{ fetchImpl }} />);
+
+    await screen.findByText("leaving@example.com");
+
+    await user.click(screen.getByRole("button", { name: /^remove$/i }));
+    await user.click(screen.getByRole("button", { name: /^confirm remove$/i }));
+
+    const cancelButton = await screen.findByRole("button", { name: /^cancel$/i });
+    await waitFor(() => expect(cancelButton).toBeDisabled());
+
+    // Clicking a disabled button is a no-op, but this also proves the
+    // underlying state machine itself refuses to disarm mid-flight (see
+    // useConfirmAction's own cancel() guard) — the row must still be
+    // showing the confirm step, not silently back to "Remove", while the
+    // DELETE is still pending.
+    await user.click(cancelButton);
+    expect(screen.getByRole("button", { name: /^confirm remove$/i })).toBeInTheDocument();
+    expect(screen.getByText("leaving@example.com")).toBeInTheDocument();
+
+    resolveDelete(jsonResponse(200, {}));
+    await waitFor(() => expect(screen.queryByText("leaving@example.com")).not.toBeInTheDocument());
+  });
+
   it("does not auto-retry a failed remove — it offers an explicit retry that re-issues the same DELETE", async () => {
     const fetchImpl = vi
       .fn()

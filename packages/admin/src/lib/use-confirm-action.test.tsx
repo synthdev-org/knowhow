@@ -125,6 +125,71 @@ describe("useConfirmAction", () => {
     expect(result.current.errors["row-1"]).toBeUndefined();
   });
 
+  it("submittingId is set for the duration of run() and cleared afterward", async () => {
+    let resolveExecute!: () => void;
+    const execute = vi.fn().mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveExecute = resolve;
+        }),
+    );
+    const { result } = renderHook(() => useConfirmAction<string>(execute));
+
+    act(() => {
+      result.current.confirm("row-1");
+    });
+    expect(result.current.submittingId).toBeNull();
+
+    let runPromise!: Promise<void>;
+    act(() => {
+      runPromise = result.current.run("row-1");
+    });
+    expect(result.current.submittingId).toBe("row-1");
+
+    await act(async () => {
+      resolveExecute();
+      await runPromise;
+    });
+    expect(result.current.submittingId).toBeNull();
+  });
+
+  it("cancel() is a no-op while the id's run() is still in flight (bug fix: execute cannot be aborted, so disarming early would hide the confirm UI while the mutation completed anyway)", async () => {
+    let resolveExecute!: () => void;
+    const execute = vi.fn().mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveExecute = resolve;
+        }),
+    );
+    const { result } = renderHook(() => useConfirmAction<string>(execute));
+
+    act(() => {
+      result.current.confirm("row-1");
+    });
+    let runPromise!: Promise<void>;
+    act(() => {
+      runPromise = result.current.run("row-1");
+    });
+
+    // The admin clicks "Cancel" while the DELETE is still in flight.
+    act(() => {
+      result.current.cancel("row-1");
+    });
+    expect(result.current.confirmingId).toBe("row-1");
+
+    await act(async () => {
+      resolveExecute();
+      await runPromise;
+    });
+    expect(execute).toHaveBeenCalledTimes(1);
+
+    // Once the run has actually finished, cancel() works normally again.
+    act(() => {
+      result.current.cancel("row-1");
+    });
+    expect(result.current.confirmingId).toBeNull();
+  });
+
   it("uses the caller-supplied describeError override instead of the shared default", async () => {
     const execute = vi.fn().mockRejectedValue(new Error("boom"));
     const describeError = vi.fn().mockReturnValue("custom copy");

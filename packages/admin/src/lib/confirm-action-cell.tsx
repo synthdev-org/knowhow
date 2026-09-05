@@ -36,18 +36,27 @@ export interface ConfirmActionCellProps<TId extends string> {
  *  succeeded (see `useConfirmAction`'s `run` — a successful call clears the
  *  entry in the same tick it applies the mutation's effect). */
 export function ConfirmActionCell<TId extends string>({ action, id, activeLabel, confirmLabel, disabled }: ConfirmActionCellProps<TId>) {
+  // Bug fix: `execute` (e.g. `apiDelete(...)`) has no cancellation
+  // mechanism, so a "Cancel" click while the mutation is actually in flight
+  // previously only hid the confirm UI — the mutation completed anyway,
+  // silently applying its effect after the admin had explicitly cancelled.
+  // Disabling Cancel (and Confirm/Retry, to also stop a double-submit) for
+  // the rest of the in-flight window closes that gap; `action.cancel`
+  // itself additionally no-ops in this window as a second layer of defense
+  // (see its own doc comment).
+  const submitting = action.submittingId === id;
   return (
     <>
       {action.confirmingId === id ? (
         <Stack gap="2xs">
-          <Button intent="secondary" onClick={() => action.run(id)} disabled={disabled}>
+          <Button intent="secondary" onClick={() => action.run(id)} disabled={disabled || submitting}>
             {confirmLabel}
           </Button>
-          {/* Never disabled, even when `disabled` is set for the others —
-           *  dismissing a confirm step is a pure local UI action, not a
-           *  mutation, so MembersScreen's own two call sites never gated it
-           *  on `isAdmin` either. */}
-          <Button intent="ghost" onClick={() => action.cancel(id)}>
+          {/* Otherwise never disabled, even when `disabled` is set for the
+           *  others — dismissing a confirm step is a pure local UI action,
+           *  not a mutation, so MembersScreen's own two call sites never
+           *  gated it on `isAdmin` either. */}
+          <Button intent="ghost" onClick={() => action.cancel(id)} disabled={submitting}>
             Cancel
           </Button>
         </Stack>
@@ -61,7 +70,7 @@ export function ConfirmActionCell<TId extends string>({ action, id, activeLabel,
           <Text size="xs" role="alert">
             {action.errors[id]}
           </Text>
-          <Button intent="secondary" onClick={() => action.run(id)} disabled={disabled}>
+          <Button intent="secondary" onClick={() => action.run(id)} disabled={disabled || submitting}>
             Retry
           </Button>
         </Stack>
