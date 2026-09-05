@@ -140,6 +140,7 @@ describe("PgStructureStore.approveStructureChange", () => {
     reviewedBy: "reviewer@example.com",
     pages: [],
     redirects: [],
+    retiredPageIds: [],
   };
 
   it("throws when the proposal id does not exist for the tenant", async () => {
@@ -151,6 +152,38 @@ describe("PgStructureStore.approveStructureChange", () => {
     });
 
     await expect(store.approveStructureChange(TENANT_ID, input)).rejects.toThrow(/no such proposal/);
+  });
+
+  it("deletes every retiredPageIds row in the same transaction as the page upserts and redirects (FR6)", async () => {
+    const retiredId = "44444444-4444-4444-4444-444444444444";
+    const deletedIds: unknown[][] = [];
+    const store = makeStore((sql, params) => {
+      const trimmed = sql.trim();
+      if (/^DELETE FROM wiki\.page/.test(trimmed)) {
+        deletedIds.push(params!);
+        return { rows: [] };
+      }
+      if (/^UPDATE wiki\.structure_change_proposal\s+SET status = 'approved'/.test(trimmed)) {
+        return {
+          rows: [
+            {
+              id: input.proposalId,
+              tenant_id: TENANT_ID,
+              diff: { entries: [] },
+              proposed_at: new Date().toISOString(),
+              status: "approved",
+              reviewed_by: input.reviewedBy,
+              reviewed_at: new Date().toISOString(),
+            },
+          ],
+        };
+      }
+      throw new Error(`unexpected query in test: ${sql}`);
+    });
+
+    await store.approveStructureChange(TENANT_ID, { ...input, retiredPageIds: [retiredId] });
+
+    expect(deletedIds).toEqual([[TENANT_ID, retiredId]]);
   });
 });
 

@@ -2,18 +2,18 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { StructureDiff } from "../domain/dtos.js";
 import { ApproveStructureChange } from "./approve-structure-change.js";
-import { createFakeStructureStore } from "./fakes.js";
+import { createFakeStructureStore, seedPage } from "./fakes.js";
 import { ProposeStructureChange } from "./propose-structure-change.js";
 
 const TENANT = "tenant-a";
 
-function splitDiff(): StructureDiff {
+function splitDiff(previousPageId: string): StructureDiff {
   return {
     entries: [
       {
         page: { slug: "child-1", title: "Child 1", kind: "cluster", memberEntityIds: ["e1"], sidebarPath: "topic-hub", status: "published", origin: "reconciled" },
         reason: "split",
-        previousPageIds: ["old-page-id"],
+        previousPageIds: [previousPageId],
         signals: {},
       },
       {
@@ -35,7 +35,7 @@ describe("ApproveStructureChange", () => {
   it("applies every page write AND writes the retired-slug redirect in the SAME call (FR6)", async () => {
     const store = createFakeStructureStore();
     const propose = new ProposeStructureChange({ structureStore: store });
-    const proposal = await propose.execute(TENANT, splitDiff());
+    const proposal = await propose.execute(TENANT, splitDiff("old-page-id"));
     const approve = new ApproveStructureChange({ structureStore: store });
 
     await approve.execute(TENANT, proposal.id, "maintainer@example.com");
@@ -51,7 +51,7 @@ describe("ApproveStructureChange", () => {
   it("creates the split's hub page in the same transaction as its children (FR13) — never separately", async () => {
     const store = createFakeStructureStore();
     const propose = new ProposeStructureChange({ structureStore: store });
-    const proposal = await propose.execute(TENANT, splitDiff());
+    const proposal = await propose.execute(TENANT, splitDiff("old-page-id"));
     const approve = new ApproveStructureChange({ structureStore: store });
 
     await approve.execute(TENANT, proposal.id, "maintainer@example.com");
@@ -67,7 +67,7 @@ describe("ApproveStructureChange", () => {
   it("marks the proposal approved with the reviewer", async () => {
     const store = createFakeStructureStore();
     const propose = new ProposeStructureChange({ structureStore: store });
-    const proposal = await propose.execute(TENANT, splitDiff());
+    const proposal = await propose.execute(TENANT, splitDiff("old-page-id"));
     const approve = new ApproveStructureChange({ structureStore: store });
 
     const result = await approve.execute(TENANT, proposal.id, "maintainer@example.com");
@@ -86,10 +86,58 @@ describe("ApproveStructureChange", () => {
   it("throws when the proposal isn't pending (already approved)", async () => {
     const store = createFakeStructureStore();
     const propose = new ProposeStructureChange({ structureStore: store });
-    const proposal = await propose.execute(TENANT, splitDiff());
+    const proposal = await propose.execute(TENANT, splitDiff("old-page-id"));
     const approve = new ApproveStructureChange({ structureStore: store });
     await approve.execute(TENANT, proposal.id, "first-reviewer");
 
     await expect(approve.execute(TENANT, proposal.id, "second-reviewer")).rejects.toThrow(/not "pending"/);
+  });
+
+  it("retires every entry's previousPageIds (FR6) so the old page stops resolving under its own slug", async () => {
+    const store = createFakeStructureStore();
+    const oldPage = seedPage(store.state, TENANT, { kind: "cluster", slug: "old-topic", title: "Old Topic" });
+    const propose = new ProposeStructureChange({ structureStore: store });
+    const proposal = await propose.execute(TENANT, splitDiff(oldPage.id));
+    const approve = new ApproveStructureChange({ structureStore: store });
+
+    await approve.execute(TENANT, proposal.id, "maintainer@example.com");
+
+    const [, input] = vi.mocked(store.approveStructureChange).mock.calls[0]!;
+    expect(input.retiredPageIds).toEqual([oldPage.id]);
+    // The absorbed source page must actually be gone — otherwise it keeps
+    // answering its own ("retired") slug directly and the wiki.redirect row
+    // written above (old-topic -> topic-hub) is never reached, since
+    // GetPage only consults wiki.redirect after a PageNotFoundError.
+    expect(store.state.pages.some((p) => p.id === oldPage.id)).toBe(false);
+  });
+
+  it("retires every merged page (multiple previousPageIds on one entry), not just the first", async () => {
+    const store = createFakeStructureStore();
+    const pageA = seedPage(store.state, TENANT, { kind: "cluster", slug: "topic-a", title: "Topic A" });
+    const pageB = seedPage(store.state, TENANT, { kind: "cluster", slug: "topic-b", title: "Topic B" });
+    const mergeDiff: StructureDiff = {
+      entries: [
+        {
+          page: { slug: "topic-merged", title: "Merged Topic", kind: "cluster", memberEntityIds: ["e1", "e2"], sidebarPath: "", status: "published", origin: "reconciled" },
+          reason: "merged",
+          previousPageIds: [pageA.id, pageB.id],
+          retiredSlugs: [pageA.slug, pageB.slug],
+          signals: {},
+        },
+      ],
+    };
+    const propose = new ProposeStructureChange({ structureStore: store });
+    const proposal = await propose.execute(TENANT, mergeDiff);
+    const approve = new ApproveStructureChange({ structureStore: store });
+
+    await approve.execute(TENANT, proposal.id, "maintainer@example.com");
+
+    expect(store.state.pages.some((p) => p.id === pageA.id || p.id === pageB.id)).toBe(false);
+    expect(store.state.redirects).toEqual(
+      expect.arrayContaining([
+        { id: expect.any(String), tenantId: TENANT, oldSlug: pageA.slug, newSlug: "topic-merged", retiredAt: expect.any(String) },
+        { id: expect.any(String), tenantId: TENANT, oldSlug: pageB.slug, newSlug: "topic-merged", retiredAt: expect.any(String) },
+      ]),
+    );
   });
 });

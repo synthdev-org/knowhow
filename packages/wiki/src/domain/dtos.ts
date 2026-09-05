@@ -337,6 +337,15 @@ export interface ApproveStructureChangeInput {
   pages: PageWrite[];
   /** Every redirect to write for a retired slug (FR6). */
   redirects: RedirectWrite[];
+  /** Every `wiki.page.id` a merge/split absorbs (the diff's own
+   * `StructureDiffEntry.previousPageIds`, collected across every entry) —
+   * removed in this SAME transaction so the retiring slug actually stops
+   * resolving directly and `redirects` above takes effect (FR6). Without
+   * this, the old page row keeps answering its own slug forever, the
+   * `wiki.redirect` row it's paired with is never reached (`GetPage` never
+   * 404s on it), and the retired page keeps appearing in the sidebar next
+   * to its replacement. */
+  retiredPageIds: string[];
 }
 
 // --- wiki.structure_observation ---

@@ -247,6 +247,12 @@ export function createFakeStructureStore(): FakeStructureStore {
       for (const redirect of input.redirects) {
         state.redirects.push({ id: randomUUID(), tenantId, oldSlug: redirect.oldSlug, newSlug: redirect.newSlug, retiredAt: NOW });
       }
+      for (const retiredPageId of input.retiredPageIds) {
+        const retiredIndex = state.pages.findIndex((page) => page.id === retiredPageId && page.tenantId === tenantId);
+        if (retiredIndex !== -1) {
+          state.pages.splice(retiredIndex, 1);
+        }
+      }
       const updated: StructureChangeProposalRecord = {
         ...state.proposals[index]!,
         status: "approved",

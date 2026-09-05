@@ -37,8 +37,14 @@ export class ApproveStructureChange {
     const redirects: RedirectWrite[] = proposal.diff.entries.flatMap((entry) =>
       (entry.retiredSlugs ?? []).map((oldSlug): RedirectWrite => ({ oldSlug, newSlug: entry.page.slug })),
     );
+    // Every source page a merge/split absorbs must stop existing as a live,
+    // separately-published row in the SAME transaction — otherwise it keeps
+    // answering its own (now "retired") slug directly, the redirect above is
+    // never reached, and it keeps showing up in the sidebar next to its
+    // replacement (see ApproveStructureChangeInput.retiredPageIds doc comment).
+    const retiredPageIds = [...new Set(proposal.diff.entries.flatMap((entry) => entry.previousPageIds ?? []))];
 
-    const input: ApproveStructureChangeInput = { proposalId: proposalID, reviewedBy, pages, redirects };
+    const input: ApproveStructureChangeInput = { proposalId: proposalID, reviewedBy, pages, redirects, retiredPageIds };
     return this.deps.structureStore.approveStructureChange(tenantID, input);
   }
 }

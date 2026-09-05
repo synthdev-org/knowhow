@@ -234,6 +234,12 @@ const UPDATE_PAGE_SQL = `
   RETURNING *
 `;
 
+// A merge/split's absorbed source pages (ApproveStructureChangeInput.retiredPageIds)
+// are removed outright, not soft-retired — wiki.page has no "retired" status
+// (only published|draft, migrations/0002) and the diff's own previousPageIds
+// already preserves which pages were absorbed for audit purposes.
+const DELETE_PAGE_SQL = `DELETE FROM wiki.page WHERE tenant_id = $1 AND id = $2`;
+
 // --- wiki.redirect ---
 
 const SELECT_REDIRECT_SQL = `SELECT * FROM wiki.redirect WHERE tenant_id = $1 AND old_slug = $2`;
@@ -546,6 +552,9 @@ export class PgStructureStore implements StructureStore {
       }
       for (const redirect of input.redirects) {
         await writeRedirectRow(client, tenantId, redirect);
+      }
+      for (const retiredPageId of input.retiredPageIds) {
+        await client.query(DELETE_PAGE_SQL, [tenantId, retiredPageId]);
       }
 
       const { rows } = await client.query<ProposalRow>(APPROVE_PROPOSAL_SQL, [

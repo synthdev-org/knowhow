@@ -273,6 +273,16 @@ describe("wiki/adapters/postgres — real Postgres", () => {
       it("createProposal -> getProposal -> listPendingProposals -> approveStructureChange applies pages+redirects atomically (FR6/FR13) -> rejectStructureChange", async () => {
         const tenantID = randomUUID();
 
+        const retiredPage = await store.upsertPage(tenantID, {
+          slug: "retired-page",
+          title: "Retired Page",
+          kind: "cluster",
+          memberEntityIds: [],
+          sidebarPath: "",
+          status: "published",
+          origin: "reconciled",
+        });
+
         const proposal = await store.createProposal(tenantID, {
           diff: {
             entries: [
@@ -315,6 +325,7 @@ describe("wiki/adapters/postgres — real Postgres", () => {
             },
           ],
           redirects: [{ oldSlug: "retired-page", newSlug: "new-page" }],
+          retiredPageIds: [retiredPage.id],
         });
         expect(approved).toMatchObject({ status: "approved", reviewedBy: "maintainer@example.com" });
 
@@ -322,6 +333,10 @@ describe("wiki/adapters/postgres — real Postgres", () => {
         await expect(store.getPage(tenantID, { slug: "new-page" })).resolves.not.toBeNull();
         const redirect = await store.getRedirect(tenantID, "retired-page");
         expect(redirect?.newSlug).toBe("new-page");
+        // The absorbed source page must actually be gone, or its own slug
+        // ("retired-page") would keep resolving directly instead of ever
+        // falling through to the redirect above (FR6).
+        await expect(store.getPage(tenantID, { slug: "retired-page" })).resolves.toBeNull();
 
         const pendingAfter = await store.listPendingProposals(tenantID);
         expect(pendingAfter.map((p) => p.id)).not.toContain(proposal.id);
