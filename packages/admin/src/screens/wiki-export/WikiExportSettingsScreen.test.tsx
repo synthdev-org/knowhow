@@ -269,6 +269,27 @@ describe("WikiExportSettingsScreen", () => {
     expect(await screen.findByLabelText("Confluence export needs attention")).toHaveTextContent("Needs attention — export appears stalled");
   });
 
+  it("renders a non-null lastExportAt as a formatted date/time, not the raw ISO string", async () => {
+    const created = confluenceExportConfig({ lastExportAt: "2026-09-01T12:34:00.000Z" });
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(201, { confluenceExportConfig: created }));
+    const user = userEvent.setup();
+
+    render(<WikiExportSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    await screen.findByText("No Confluence export configured yet. Fill in the form below to connect a destination space.");
+    await user.type(screen.getByLabelText("Base URL"), "https://example.atlassian.net/wiki");
+    await user.type(screen.getByLabelText("Space key"), "KB");
+    await user.type(screen.getByLabelText("Root page ID"), "12345");
+    await user.type(screen.getByLabelText("API token"), "a-sixteen-char-token");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText(/^Sep 1, 2026, \d{2}:\d{2} (AM|PM)$/)).toBeInTheDocument();
+    expect(screen.queryByText("2026-09-01T12:34:00.000Z")).not.toBeInTheDocument();
+  });
+
   it("renders every mutating control disabled (never hidden) for a member-role session", async () => {
     const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(200, session("member")));
 

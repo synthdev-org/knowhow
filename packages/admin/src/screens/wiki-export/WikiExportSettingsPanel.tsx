@@ -37,6 +37,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Alert, Badge, Button, Field, FieldHint, FieldLabel, Heading, Input, Skeleton, Stack, Switch, SwitchThumb, Text, Toast, ToastTitle } from "@knowhow/ui";
 
 import type { ConfluenceExportConfigDto } from "../../api/client";
+import { formatDateTime } from "../../lib/format-date.js";
 import { confluenceExportNeedsAttention } from "./wiki-export-health-rules";
 
 /** The form's own draft input — plaintext `apiToken` in (mirrors
@@ -281,7 +282,7 @@ function WikiExportStatus({ config }: WikiExportStatusProps) {
       <Field>
         <FieldLabel id="wiki-export-last-export-at-label">Last export</FieldLabel>
         <Text id="wiki-export-last-export-at" aria-labelledby="wiki-export-last-export-at-label">
-          {config.lastExportAt ?? "Never"}
+          {config.lastExportAt === null ? "Never" : formatDateTime(config.lastExportAt)}
         </Text>
       </Field>
       <Field>
