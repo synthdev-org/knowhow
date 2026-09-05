@@ -33,6 +33,11 @@
 //    media-query listener — the concrete breakpoint value UX & Design →
 //    Responsive states (no such token exists in the KnowHow design system
 //    today, verified against `_synthesisui/ds/knowhow/v3/GUIDE.md`).
+//  - the mobile drawer's focus-trap/Escape/focus-return behavior (bug fix
+//    — see `NavigationDrawer`'s own header comment below): `Sheet`/
+//    `SheetPanel` provide none of it, so this `role="dialog" aria-modal`
+//    drawer used to leave Tab free to wander into the page behind it and
+//    Escape doing nothing, despite promising assistive tech otherwise.
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 
 import { IconButton, Navbar, NavbarItem, Sheet, SheetOverlay, SheetPanel, Text, Topbar } from "@knowhow/ui";
@@ -40,6 +45,7 @@ import { IconButton, Navbar, NavbarItem, Sheet, SheetOverlay, SheetPanel, Text, 
 import type { RoleDto } from "@knowhow/accounts/http-contract";
 
 import { getSession, LOGIN_ROUTE, type ApiClientDeps } from "../api/client";
+import { useModalFocusTrap } from "../lib/use-modal-focus-trap.js";
 
 /** UX & Design → Responsive's literal value: "at and below the 768px
  * breakpoint" — inclusive of 768px itself, not the more common
@@ -271,24 +277,7 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
       </Topbar>
 
       {isNarrow && sheetOpen ? (
-        <Sheet role="dialog" aria-modal="true" aria-label="Navigation">
-          <SheetOverlay onClick={() => setSheetOpen(false)} />
-          <SheetPanel>
-            <div className="flex items-center justify-between mb-md">
-              <Text as="strong">Menu</Text>
-              <IconButton
-                style={TOUCH_TARGET_STYLE}
-                aria-label="Close navigation menu"
-                onClick={() => setSheetOpen(false)}
-              >
-                <CloseGlyph />
-              </IconButton>
-            </div>
-            <Navbar role="navigation" aria-label="Main" className="flex-col items-stretch">
-              {renderNavItems(true)}
-            </Navbar>
-          </SheetPanel>
-        </Sheet>
+        <NavigationDrawer onClose={() => setSheetOpen(false)}>{renderNavItems(true)}</NavigationDrawer>
       ) : null}
 
       {/* `tabIndex={-1}` makes this a valid, non-tab-order focus target
@@ -305,6 +294,49 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
         {children}
       </main>
     </div>
+  );
+}
+
+interface NavigationDrawerProps {
+  onClose: () => void;
+  children: ReactNode;
+}
+
+/** The mobile nav `Sheet`, split out purely so `useModalFocusTrap` (bug fix
+ * — see this hook's own header comment) only mounts/unmounts alongside the
+ * drawer itself, exactly matching every other `Modal` caller's pattern in
+ * this package (`ConnectorsPanel.tsx`'s `ClearQuarantineConfirmModal`, etc.):
+ * this drawer renders `role="dialog" aria-modal="true"` (same as those
+ * Modals), which promises assistive tech that background content is
+ * inaccessible while it's open — but until this fix, nothing actually
+ * enforced that: Tab/Shift+Tab could wander past the drawer into the
+ * (visually hidden, but still in the DOM and still focusable) desktop nav
+ * and page content behind it, Escape did nothing, and focus was never moved
+ * into the drawer on open or back to the trigger button on close. `@knowhow/ui`'s
+ * `Sheet`/`SheetPanel` are plain styled `<div>`s with none of this behavior
+ * of their own (verified against `sheet.tsx`), same gap `use-modal-focus-
+ * trap.ts`'s header comment already documents for `Modal`. */
+function NavigationDrawer({ onClose, children }: NavigationDrawerProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useModalFocusTrap(panelRef, onClose);
+
+  return (
+    <Sheet role="dialog" aria-modal="true" aria-label="Navigation">
+      <SheetOverlay onClick={onClose} />
+      <SheetPanel>
+        <div ref={panelRef}>
+          <div className="flex items-center justify-between mb-md">
+            <Text as="strong">Menu</Text>
+            <IconButton style={TOUCH_TARGET_STYLE} aria-label="Close navigation menu" onClick={onClose}>
+              <CloseGlyph />
+            </IconButton>
+          </div>
+          <Navbar role="navigation" aria-label="Main" className="flex-col items-stretch">
+            {children}
+          </Navbar>
+        </div>
+      </SheetPanel>
+    </Sheet>
   );
 }
 

@@ -276,6 +276,74 @@ describe("AppShell", () => {
     });
   });
 
+  // Bug fix: the mobile drawer renders `role="dialog" aria-modal="true"` —
+  // a promise to assistive tech that background content is inert while it's
+  // open — but `@knowhow/ui`'s `Sheet`/`SheetPanel` provide no focus-trap,
+  // Escape handling, or focus management of their own (verified against
+  // sheet.tsx), and AppShell never wired in the shared `useModalFocusTrap`
+  // hook every other Modal-in-this-package caller (MembersScreen,
+  // ApiKeysScreen, OAuthClientsScreen, ConnectorsPanel, ConflictsPanel)
+  // already uses for the identical gap. Tab could wander past the drawer
+  // into the desktop nav/page content behind it, Escape did nothing, and
+  // focus never moved into the drawer on open or back to the trigger button
+  // on close.
+  describe("mobile drawer focus-trap/return", () => {
+    it("moves focus into the drawer (first focusable element) on open, traps Tab/Shift+Tab inside it, and returns focus to the trigger button on overlay click", async () => {
+      stubMatchMedia(true);
+      const user = userEvent.setup();
+      render(
+        <AppShell pathname="/admin">
+          <div>content</div>
+        </AppShell>,
+      );
+
+      const triggerButton = screen.getByRole("button", { name: "Open navigation menu" });
+      triggerButton.focus();
+      await user.click(triggerButton);
+
+      const dialog = await screen.findByRole("dialog", { name: "Navigation" });
+      const closeButton = within(dialog).getByRole("button", { name: "Close navigation menu" });
+
+      // First focusable element inside the drawer gets focus on open.
+      expect(closeButton).toHaveFocus();
+
+      // Shift+Tab from the FIRST element wraps to the LAST — never escapes
+      // the drawer into the (visually hidden) desktop nav/page behind it.
+      await user.tab({ shift: true });
+      const lastNavLink = within(dialog).getAllByRole("link").at(-1)!;
+      expect(lastNavLink).toHaveFocus();
+
+      // Tab from the LAST element wraps back to the FIRST.
+      await user.tab();
+      expect(closeButton).toHaveFocus();
+
+      const overlay = dialog.firstElementChild as HTMLElement;
+      fireEvent.click(overlay);
+
+      expect(screen.queryByRole("dialog", { name: "Navigation" })).not.toBeInTheDocument();
+      expect(triggerButton).toHaveFocus();
+    });
+
+    it("Escape closes the drawer and returns focus to the trigger button", async () => {
+      stubMatchMedia(true);
+      const user = userEvent.setup();
+      render(
+        <AppShell pathname="/admin">
+          <div>content</div>
+        </AppShell>,
+      );
+
+      const triggerButton = screen.getByRole("button", { name: "Open navigation menu" });
+      await user.click(triggerButton);
+      await screen.findByRole("dialog", { name: "Navigation" });
+
+      await user.keyboard("{Escape}");
+
+      expect(screen.queryByRole("dialog", { name: "Navigation" })).not.toBeInTheDocument();
+      expect(triggerButton).toHaveFocus();
+    });
+  });
+
   describe("mobile / accessibility combined pass (narrow viewport)", () => {
     it("keeps the skip link reachable and functional at a narrow viewport", async () => {
       stubMatchMedia(true);
