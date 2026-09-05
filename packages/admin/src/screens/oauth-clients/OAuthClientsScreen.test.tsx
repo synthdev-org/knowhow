@@ -103,6 +103,22 @@ describe("OAuthClientsScreen", () => {
     });
   });
 
+  it("Escape closes the register-client modal and returns focus to the triggering button, same as Cancel", async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(200, { oauthClients: [] }));
+    const user = userEvent.setup();
+
+    render(<OAuthClientsScreen apiDeps={{ fetchImpl }} />);
+
+    const triggerButton = await screen.findByRole("button", { name: /register new client/i });
+    await user.click(triggerButton);
+    await screen.findByRole("dialog");
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(triggerButton).toHaveFocus();
+  });
+
   it("shows the never-stored helper text under the access token field", async () => {
     const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(200, { oauthClients: [] }));
     const user = userEvent.setup();

@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -403,6 +405,48 @@ describe("ConflictsPanel", () => {
     await user.click(submit);
 
     expect(onConfirmAction).toHaveBeenCalledWith("Confirmed correct after manual review.");
+  });
+
+  it("Escape closes the action modal and returns focus to the triggering Dismiss button, same as Cancel", async () => {
+    const user = userEvent.setup();
+    const row = conflict({ disposition: "unresolved", status: "active" });
+
+    /** A small stateful harness driving a REAL open -> close cycle through
+     *  ConflictsPanel's own callbacks — needed to prove focus-trap/return
+     *  end-to-end, mirroring ConnectorsPanel.test.tsx's ClearQuarantineHarness. */
+    function DismissHarness() {
+      const [actionTarget, setActionTarget] = useState<ConflictActionTarget | null>(null);
+      return (
+        <ConflictsPanel
+          loading={false}
+          error={null}
+          raceMessage={null}
+          conflicts={[row]}
+          isAdmin
+          nextCursor={undefined}
+          actionTarget={actionTarget}
+          actionSubmitting={false}
+          actionError={null}
+          toast={null}
+          onNextPage={vi.fn()}
+          onRetry={vi.fn()}
+          onOpenAction={(conflict, action) => setActionTarget({ conflict, action })}
+          onCloseAction={() => setActionTarget(null)}
+          onConfirmAction={() => setActionTarget(null)}
+        />
+      );
+    }
+
+    render(<DismissHarness />);
+
+    const triggerButton = screen.getByRole("button", { name: /^dismiss$/i });
+    await user.click(triggerButton);
+    await screen.findByRole("dialog");
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(triggerButton).toHaveFocus();
   });
 
   it("calls onCloseAction when the modal is cancelled", async () => {

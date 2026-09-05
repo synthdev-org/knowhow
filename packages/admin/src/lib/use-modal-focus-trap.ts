@@ -1,15 +1,16 @@
 // Shared Modal focus-trap + focus-return hook (code-review finding —
-// `ConnectorsPanel.tsx`'s `ClearQuarantineConfirmModal` was the only one of
-// this package's several form-in-`Modal` components (`MembersScreen`'s
-// invite modal, `ApiKeysScreen`'s issue modal, `OAuthClientsScreen`'s
-// register modal, `ConflictsPanel`'s dismiss/revert modal) that ever got
-// this treatment — every other modal left a keyboard/screen-reader user
-// with no Escape-to-close, and Tab/Shift+Tab free to wander into background
-// page content while the dialog was open, an ARIA APG modal-dialog-pattern
-// gap (UX & Design → Accessibility). `@knowhow/ui`'s `Modal` provides
-// neither today (same limitation `ConnectorsPanel.tsx`'s original header
-// comment on this hook noted) — this is every modal caller's own behavior
-// to provide, not the shared component's.
+// `ConnectorsPanel.tsx`'s `ClearQuarantineConfirmModal` was originally the
+// only one of this package's several form-in-`Modal` components
+// (`MembersScreen`'s invite modal, `ApiKeysScreen`'s issue modal,
+// `OAuthClientsScreen`'s register modal, `ConflictsPanel`'s dismiss/revert
+// modal) that got this treatment — every other modal left a keyboard/
+// screen-reader user with no Escape-to-close, and Tab/Shift+Tab free to
+// wander into background page content while the dialog was open, an ARIA
+// APG modal-dialog-pattern gap (UX & Design → Accessibility). All five now
+// wire this hook in. `@knowhow/ui`'s `Modal` provides neither today (same
+// limitation `ConnectorsPanel.tsx`'s original header comment on this hook
+// noted) — this is every modal caller's own behavior to provide, not the
+// shared component's.
 import { useEffect, useRef, type RefObject } from "react";
 
 const FOCUSABLE_SELECTOR =

@@ -23,7 +23,7 @@
 // Status is encoded by label text as well as `Badge` tone
 // ("Accessibility": status must not be color-only) — every `Badge` below
 // always renders a text label, never an icon/color alone.
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import {
   Alert,
@@ -59,6 +59,7 @@ import {
 import type { ConflictDispositionDto, ConflictStatusDto, ConflictSummaryDto } from "@knowhow/accounts/http-contract";
 
 import { formatDate } from "../../lib/format-date.js";
+import { useModalFocusTrap } from "../../lib/use-modal-focus-trap.js";
 
 type BadgeTone = "danger" | "neutral" | "primary" | "success";
 
@@ -352,6 +353,8 @@ function ConflictActionModal({ target, submitting, error, onCancel, onConfirm }:
   const confirmLabel = isDismiss ? "Confirm dismiss" : "Confirm revert";
   const submittingLabel = isDismiss ? "Dismissing…" : "Reverting…";
   const noteIsEmpty = note.trim().length === 0;
+  const panelRef = useRef<HTMLDivElement>(null);
+  useModalFocusTrap(panelRef, onCancel);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -365,6 +368,7 @@ function ConflictActionModal({ target, submitting, error, onCancel, onConfirm }:
     <Modal>
       <ModalOverlay />
       <ModalPanel role="dialog" aria-modal="true" aria-labelledby="conflict-action-title">
+        <div ref={panelRef}>
         <ModalHeader>
           <Heading size="lg" as="h2" id="conflict-action-title">
             {title}
@@ -417,6 +421,7 @@ function ConflictActionModal({ target, submitting, error, onCancel, onConfirm }:
             </ModalFooter>
           </form>
         </ModalBody>
+        </div>
       </ModalPanel>
     </Modal>
   );

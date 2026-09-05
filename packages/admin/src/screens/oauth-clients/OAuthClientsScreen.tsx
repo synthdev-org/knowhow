@@ -22,7 +22,7 @@
 // D12 (no mutation is ever auto-retried) applies to register/revoke here
 // the same way it does on the API keys screen: failures surface inline with
 // an explicit "Retry" action that re-issues the *same* request.
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import {
   Alert,
@@ -74,6 +74,7 @@ import { ConfirmActionCell } from "../../lib/confirm-action-cell.js";
 import { describeApiError } from "../../lib/describe-api-error.js";
 import { formatDateTime } from "../../lib/format-date.js";
 import { useConfirmAction } from "../../lib/use-confirm-action.js";
+import { useModalFocusTrap } from "../../lib/use-modal-focus-trap.js";
 
 export interface OAuthClientsScreenProps {
   /** Injectable fetch/navigate seams — default to the real `fetch`/401
@@ -287,6 +288,8 @@ function RegisterOAuthClientModal({ apiDeps, onClose, onRegistered }: RegisterOA
   const [accessLevel, setAccessLevel] = useState<AccessLevelDto>("internal");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useModalFocusTrap(panelRef, onClose);
 
   async function submitRegister(): Promise<void> {
     setSubmitting(true);
@@ -319,6 +322,7 @@ function RegisterOAuthClientModal({ apiDeps, onClose, onRegistered }: RegisterOA
     <Modal>
       <ModalOverlay />
       <ModalPanel role="dialog" aria-modal="true" aria-labelledby="register-oauth-client-title">
+        <div ref={panelRef}>
         <ModalHeader>
           <Heading size="lg" as="h2" id="register-oauth-client-title">
             Register an OAuth client
@@ -404,6 +408,7 @@ function RegisterOAuthClientModal({ apiDeps, onClose, onRegistered }: RegisterOA
             </ModalFooter>
           </form>
         </ModalBody>
+        </div>
       </ModalPanel>
     </Modal>
   );
