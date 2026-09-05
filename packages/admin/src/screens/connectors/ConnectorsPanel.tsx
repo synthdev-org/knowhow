@@ -45,7 +45,7 @@
 // "Retry sync now" (async, request-accepted acknowledgment; no confirm
 // Modal, since redelivery is non-destructive and idempotent, per Decision
 // 3/Consistency section).
-import { useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useRef, type ReactNode } from "react";
 
 import {
   Alert,
@@ -80,6 +80,7 @@ import {
 import type { ConnectorHealthStatusDto, ConnectorHealthSummaryDto, WebhookContainerHealthSummaryDto } from "@knowhow/accounts/http-contract";
 
 import { formatDateTime, formatTime } from "../../lib/format-date.js";
+import { useModalFocusTrap } from "../../lib/use-modal-focus-trap.js";
 import { webhookNeedsAttention } from "./connector-health-rules.js";
 
 export type BadgeTone = "danger" | "neutral" | "success";
@@ -736,12 +737,15 @@ interface ClearQuarantineConfirmModalProps {
 
 /** The "Clear quarantine" confirm Modal (Decision 3/UX & Design →
  * Accessibility) — composed the same way `ConflictsPanel`'s own
- * dismiss/revert `ConflictActionModal` is, but with its own LOCAL focus-trap
- * (Tab/Shift+Tab cycles stay inside the dialog while open) and focus-return
+ * dismiss/revert `ConflictActionModal` is, but with a focus-trap (Tab/
+ * Shift+Tab cycles stay inside the dialog while open) and focus-return
  * (focus moves back to the triggering row's button on close — confirm,
- * cancel, or Escape) wired in via `useModalFocusTrap` below. `@knowhow/ui`'s
- * `Modal` provides neither today (this file's own header comment), and this
- * is this feature's own behavior to prove, not the shared component's. */
+ * cancel, or Escape) wired in via the shared `useModalFocusTrap`
+ * (`../../lib/use-modal-focus-trap.js` — code-review finding: this was
+ * this package's only modal with the treatment; extracted so every other
+ * form-in-`Modal` screen can share it instead of leaving the gap in place).
+ * `@knowhow/ui`'s `Modal` provides neither today, and this is every modal
+ * caller's own behavior to provide, not the shared component's. */
 function ClearQuarantineConfirmModal({ target, submitting, error, onCancel, onConfirm }: ClearQuarantineConfirmModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   useModalFocusTrap(panelRef, onCancel);
@@ -792,67 +796,4 @@ function ClearQuarantineConfirmModal({ target, submitting, error, onCancel, onCo
       </ModalPanel>
     </Modal>
   );
-}
-
-const FOCUSABLE_SELECTOR =
-  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-/** Local focus-trap + focus-return for exactly this feature's one Modal
- * usage (UX & Design → Accessibility) — NOT a `packages/ui` change. On
- * mount: remembers the element that had focus (the triggering row's
- * button), moves focus to the Modal's first focusable element. While
- * mounted: Tab/Shift+Tab cycles stay inside the panel; Escape invokes
- * `onEscape` (the same as Cancel). On unmount (confirm, cancel, or Escape —
- * every path that removes this Modal from the tree): returns focus to the
- * remembered triggering element. */
-function useModalFocusTrap(panelRef: RefObject<HTMLElement | null>, onEscape: () => void): void {
-  useEffect(() => {
-    const previouslyFocused = document.activeElement as HTMLElement | null;
-    const panel = panelRef.current;
-
-    function focusableElements(): HTMLElement[] {
-      if (!panel) return [];
-      return Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
-    }
-
-    focusableElements()[0]?.focus();
-
-    function handleKeyDown(event: KeyboardEvent): void {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        onEscape();
-        return;
-      }
-      if (event.key !== "Tab") {
-        return;
-      }
-      const elements = focusableElements();
-      if (elements.length === 0) {
-        return;
-      }
-      const first = elements[0]!;
-      const last = elements[elements.length - 1]!;
-      const active = document.activeElement;
-      if (event.shiftKey) {
-        if (active === first || !panel?.contains(active)) {
-          event.preventDefault();
-          last.focus();
-        }
-      } else if (active === last || !panel?.contains(active)) {
-        event.preventDefault();
-        first.focus();
-      }
-    }
-
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown);
-      previouslyFocused?.focus();
-    };
-    // Runs once per mount/unmount of the Modal that owns this hook — the
-    // Modal itself is only ever mounted while `quarantineTarget` is set
-    // (conditionally rendered by the parent), so there is no "same
-    // instance, target changed" case to react to.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 }

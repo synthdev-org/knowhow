@@ -95,6 +95,25 @@ describe("MembersScreen", () => {
     expect(screen.getByText("new@example.com")).toBeInTheDocument();
   });
 
+  it("Escape closes the invite modal and returns focus to the triggering button, same as Cancel", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, ADMIN_SESSION))
+      .mockResolvedValueOnce(jsonResponse(200, { members: [] }));
+    const user = userEvent.setup();
+
+    render(<MembersScreen apiDeps={{ fetchImpl }} />);
+
+    const triggerButton = await screen.findByRole("button", { name: /invite member/i });
+    await user.click(triggerButton);
+    await screen.findByRole("dialog");
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(triggerButton).toHaveFocus();
+  });
+
   it("disables every admin-only control for a member-role viewer", async () => {
     const fetchImpl = vi
       .fn()
