@@ -27,6 +27,17 @@ interface BucketState {
   lastRefillMs: number;
 }
 
+/** How often `tryConsume` sweeps `buckets` for stale entries (mirrors
+ *  packages/wiki/src/adapters/http/rate-limiter.ts's own `DEFAULT_SWEEP_INTERVAL_MS`
+ *  — a code-review finding there, ported to packages/connectors/webhook's
+ *  own copy, and now here: `buckets` grows one entry per distinct key seen
+ *  — IP, email, or tenant id — with no eviction, an unbounded leak in this
+ *  module's long-running process as distinct callers accumulate over time.
+ *  A full pass over the map is cheap relative to this interval, so gating it
+ *  behind an elapsed-time check (rather than sweeping every call) keeps the
+ *  common case at its original O(1) cost. */
+const DEFAULT_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+
 /** Per client IP (docs/plans/plan-management-plane.md WP3): shared across
  * `/register`, `/login`, `/password-reset/*`, `/invitations/accept`,
  * `/csrf` — a burst of 10, refilling one token every 5 seconds. */
@@ -99,14 +110,33 @@ export const LLM_USAGE_EXPORT_TENANT_LIMIT: TokenBucketConfig = { capacity: 5, r
  */
 export class TokenBucketRateLimiter {
   private readonly buckets = new Map<string, BucketState>();
+  /** Any bucket idle at least this long is guaranteed refilled back to
+   *  `capacity` (refill is capped there) — indistinguishable from a
+   *  never-seen key, since `tryConsume` lazily recreates an identical full
+   *  bucket for one anyway. Safe to evict, never a behavior change. */
+  private readonly fullRefillMs: number;
+  private lastSweepMs: number;
 
   constructor(
     private readonly config: TokenBucketConfig,
     private readonly now: () => number = () => Date.now(),
-  ) {}
+    private readonly sweepIntervalMs: number = DEFAULT_SWEEP_INTERVAL_MS,
+  ) {
+    this.fullRefillMs = (this.config.capacity / this.config.refillPerSecond) * 1000;
+    this.lastSweepMs = this.now();
+  }
+
+  /** Exposed for tests/observability only — never read by `tryConsume`'s own
+   *  logic. Proves the sweep actually shrinks `buckets` rather than just
+   *  trusting the implementation. */
+  get bucketCount(): number {
+    return this.buckets.size;
+  }
 
   tryConsume(key: string): boolean {
     const nowMs = this.now();
+    this.sweepStaleBucketsIfDue(nowMs);
+
     const existing = this.buckets.get(key);
     const bucket: BucketState = existing ?? { tokens: this.config.capacity, lastRefillMs: nowMs };
 
@@ -120,5 +150,17 @@ export class TokenBucketRateLimiter {
 
     this.buckets.set(key, { tokens: refilled - 1, lastRefillMs: nowMs });
     return true;
+  }
+
+  private sweepStaleBucketsIfDue(nowMs: number): void {
+    if (nowMs - this.lastSweepMs < this.sweepIntervalMs) {
+      return;
+    }
+    this.lastSweepMs = nowMs;
+    for (const [key, bucket] of this.buckets) {
+      if (nowMs - bucket.lastRefillMs >= this.fullRefillMs) {
+        this.buckets.delete(key);
+      }
+    }
   }
 }
