@@ -66,6 +66,7 @@ import {
 import { ACCESS_LEVELS } from "../../lib/access-levels.js";
 import { ConfirmActionCell } from "../../lib/confirm-action-cell.js";
 import { describeApiError } from "../../lib/describe-api-error.js";
+import { formatDateTime } from "../../lib/format-date.js";
 import { useConfirmAction } from "../../lib/use-confirm-action.js";
 
 /** Maps a rejected api-client call to the message this screen renders — same
@@ -166,7 +167,7 @@ export function ApiKeysScreen({ apiDeps = {} }: ApiKeysScreenProps) {
               <TableCell>
                 <Badge tone={key.status === "active" ? "success" : "neutral"}>{key.status}</Badge>
               </TableCell>
-              <TableCell>{key.lastUsedAt ?? "Never"}</TableCell>
+              <TableCell>{key.lastUsedAt === null ? "Never" : formatDateTime(key.lastUsedAt)}</TableCell>
               <TableCell align="end">
                 {key.status === "active" ? (
                   <ConfirmActionCell action={revokeAction} id={key.id} activeLabel="Revoke" confirmLabel="Confirm revoke" />

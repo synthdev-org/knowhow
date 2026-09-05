@@ -45,6 +45,20 @@ describe("ApiKeysScreen", () => {
     expect(url).toBe("/api/accounts/api-keys");
   });
 
+  it("renders a non-null lastUsedAt as a formatted date/time, not the raw ISO string", async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(
+      jsonResponse(200, {
+        apiKeys: [apiKey({ id: "k1", subject: "ci-pipeline", lastUsedAt: "2026-09-01T12:34:00.000Z" })],
+      }),
+    );
+
+    render(<ApiKeysScreen apiDeps={{ fetchImpl }} />);
+
+    await screen.findByText("ci-pipeline");
+    expect(screen.getByText(/^Sep 1, 2026, \d{2}:\d{2} (AM|PM)$/)).toBeInTheDocument();
+    expect(screen.queryByText("2026-09-01T12:34:00.000Z")).not.toBeInTheDocument();
+  });
+
   it("renders an empty state, not a bare table with only headers, when the tenant has no API keys", async () => {
     const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(200, { apiKeys: [] }));
 
