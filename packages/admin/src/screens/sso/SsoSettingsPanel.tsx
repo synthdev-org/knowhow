@@ -235,7 +235,7 @@ function SsoSettingsBody({ oidcConfig, isAdmin, saving, saveError, onSave }: Sso
               autoComplete="off"
               required
               disabled={!isAdmin}
-              placeholder={oidcConfig ? "•••••••• (unchanged unless you enter a new one)" : undefined}
+              placeholder={oidcConfig ? "Required — re-enter your client secret to save any change" : undefined}
               value={clientSecret}
               onChange={(event) => setClientSecret(event.target.value)}
             />

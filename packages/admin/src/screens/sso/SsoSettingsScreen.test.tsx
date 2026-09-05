@@ -195,6 +195,49 @@ describe("SsoSettingsScreen", () => {
     expect(screen.getByLabelText("Client secret")).toHaveValue("");
   });
 
+  // Regression test for a bug where the client secret field's placeholder
+  // claimed "unchanged unless you enter a new one" while the backend has no
+  // leave-unchanged affordance for this field at all (a full PUT replacement
+  // — see update-oidc-config.ts's own header comment) — so an admin editing
+  // only, say, the allowed email domain would reasonably leave the secret
+  // blank per the UI's own text, and the save would then fail.
+  it("shows an accurate 'required every save' placeholder on the client secret field, not a false 'unchanged' claim", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: oidcConfig() }));
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    const secretInput = await screen.findByLabelText("Client secret");
+    expect(secretInput).toHaveAttribute("placeholder", "Required — re-enter your client secret to save any change");
+  });
+
+  // Regression test for the same bug's downstream symptom: since the
+  // placeholder used to imply leaving the secret blank was safe, a save with
+  // a blank secret against an existing config hits the server's generic
+  // `invalid_argument` validation failure — previously surfaced to the admin
+  // as the raw, cryptic string "invalid_argument" via describeApiError's
+  // unmapped-default fallback.
+  it("maps a blank-client-secret save failure (400 invalid_argument) to a clear message instead of the raw error code", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: oidcConfig() }))
+      .mockResolvedValueOnce(jsonResponse(400, { error: "invalid_argument" }));
+    const user = userEvent.setup();
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    await screen.findByLabelText("Client secret");
+    // Deliberately leave the client secret blank — the exact scenario the
+    // old placeholder text made look safe.
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Check that every field, including the client secret, is filled in.");
+    expect(screen.queryByText("invalid_argument")).not.toBeInTheDocument();
+  });
+
   it("renders every mutating control disabled (never hidden) for a member-role session", async () => {
     const fetchImpl = vi
       .fn()

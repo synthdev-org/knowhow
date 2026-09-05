@@ -47,6 +47,15 @@ function describeApiError(cause: unknown): string {
       if (status === 409 && body?.error === "already_exists") {
         return "This tenant already has an SSO configuration. Reload the page to see the latest version.";
       }
+      if (status === 400 && body?.error === "invalid_argument") {
+        // The server accepts no partial update for this resource (see
+        // update-oidc-config.ts's own header comment: "no 'leave unchanged'
+        // affordance"), so every field — including the client secret — must
+        // be re-typed on every save, or this is the failure a blank secret
+        // produces. Without this override the shared default falls through
+        // to the raw `invalid_argument` error code.
+        return "Check that every field, including the client secret, is filled in.";
+      }
       return undefined;
     },
   });
