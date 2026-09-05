@@ -118,8 +118,12 @@ export class UpdateConfluenceExportConfig {
 
     let apiTokenCiphertext: Buffer | undefined;
     if (rotating) {
+      // Encrypt the TRIMMED value, matching what `validateConfluenceExportConfigFields`
+      // actually length-checked — see create-confluence-export-config.ts's identical fix
+      // for the full reasoning (a copy-paste artifact with surrounding whitespace must
+      // not pass validation but get stored verbatim).
       // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- `rotating` is only true when `input.apiToken !== undefined`.
-      apiTokenCiphertext = this.deps.confluenceExportCredentialCipher.encrypt(input.apiToken!);
+      apiTokenCiphertext = this.deps.confluenceExportCredentialCipher.encrypt(input.apiToken!.trim());
     } else {
       apiTokenCiphertext = undefined; // "leave unchanged" (clearing or neither) — the store COALESCEs.
     }

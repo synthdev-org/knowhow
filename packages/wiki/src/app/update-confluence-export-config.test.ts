@@ -179,6 +179,22 @@ describe("UpdateConfluenceExportConfig", () => {
       expect(encrypt).not.toHaveBeenCalled();
       expect(update).not.toHaveBeenCalled();
     });
+
+    it("encrypts and stores the TRIMMED apiToken on rotation, not the raw copy-pasted value with surrounding whitespace", async () => {
+      const { store, update } = fakeStore(currentConfig({ status: "disabled" }));
+      const { cipher, encrypt } = fakeCipher();
+      const { pageMapStore } = fakePageMapStore();
+      const useCase = new UpdateConfluenceExportConfig({
+        confluenceExportConfigStore: store,
+        confluenceExportCredentialCipher: cipher,
+        confluenceExportPageMapStore: pageMapStore,
+      });
+
+      await useCase.execute({ ...VALID_INPUT, apiToken: "  brand-new-sixteen-char\n" });
+
+      expect(encrypt).toHaveBeenCalledWith("brand-new-sixteen-char");
+      expect(update).toHaveBeenCalledWith(expect.objectContaining({ apiTokenCiphertext: Buffer.from("encrypted:brand-new-sixteen-char") }));
+    });
   });
 
   it("rejects an invalid baseUrl/spaceKey/rootPageId the same way create does", async () => {

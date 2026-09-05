@@ -93,4 +93,15 @@ describe("CreateConfluenceExportConfig", () => {
 
     await expect(useCase.execute({ ...VALID_INPUT, apiToken: " ".repeat(MIN_API_TOKEN_LENGTH + 4) })).rejects.toBeInstanceOf(ValidationError);
   });
+
+  it("encrypts and stores the TRIMMED apiToken, not the raw copy-pasted value with surrounding whitespace", async () => {
+    const { store, insert } = fakeStore();
+    const { cipher, encrypt } = fakeCipher();
+    const useCase = new CreateConfluenceExportConfig({ confluenceExportConfigStore: store, confluenceExportCredentialCipher: cipher });
+
+    await useCase.execute({ ...VALID_INPUT, apiToken: "  sixteen-char-token\n" });
+
+    expect(encrypt).toHaveBeenCalledWith("sixteen-char-token");
+    expect(insert).toHaveBeenCalledWith(expect.objectContaining({ apiTokenCiphertext: Buffer.from("encrypted:sixteen-char-token") }));
+  });
 });

@@ -76,7 +76,8 @@ export class CreateConfluenceExportConfig {
     // "unconfigured" state (domain/confluence-export-config.ts's own header
     // comment); an empty/whitespace-only value is rejected here rather than
     // silently encrypted into a useless ciphertext.
-    if (input.apiToken.trim().length === 0) {
+    const trimmedApiToken = input.apiToken.trim();
+    if (trimmedApiToken.length === 0) {
       throw new ValidationError("apiToken", "is required");
     }
 
@@ -85,7 +86,14 @@ export class CreateConfluenceExportConfig {
       baseUrl: input.baseUrl,
       spaceKey: input.spaceKey,
       rootPageId: input.rootPageId,
-      apiTokenCiphertext: this.deps.confluenceExportCredentialCipher.encrypt(input.apiToken),
+      // Encrypt the TRIMMED value, matching what `validateConfluenceExportConfigFields`
+      // actually length-checked (bug found by wiki bug-hunting, 2026-09-06): encrypting
+      // the raw, untrimmed `input.apiToken` let a copy-paste artifact (leading/trailing
+      // whitespace or a trailing newline) pass validation but get stored verbatim, so
+      // every subsequent RunConfluenceExport call sent a malformed Bearer token and
+      // failed auth forever, with no way for the admin to tell why since the plaintext
+      // token is never re-displayed anywhere.
+      apiTokenCiphertext: this.deps.confluenceExportCredentialCipher.encrypt(trimmedApiToken),
     });
   }
 }
