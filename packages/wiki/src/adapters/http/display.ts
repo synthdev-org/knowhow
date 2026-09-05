@@ -51,7 +51,14 @@ function citationAnchorId(citationKey: string): string {
  * plain text instead of an `<a href>` a reader could click into script
  * execution. */
 function renderLink(text: string, target: string, credential?: IngressCredentialParts): string {
-  if (/^https?:\/\//i.test(target) || target.startsWith("/")) {
+  // A leading "//" is a scheme-relative URL to an ARBITRARY host (e.g.
+  // "//evil.example/phish"), not a same-origin absolute path — `target.
+  // startsWith("/")` alone would wrongly treat it as the latter and emit it
+  // as a bare, same-origin-looking href a reader has every reason to trust.
+  // Excluded from the safe absolute-path branch below so it falls through
+  // to the internal-page-slug branch instead (same fail-safe posture as any
+  // other untrusted target this renderer can't positively identify as safe).
+  if (/^https?:\/\//i.test(target) || (target.startsWith("/") && !target.startsWith("//"))) {
     return `<a href="${htmlEscape(target)}">${text}</a>`;
   }
   if (/^[a-z][a-z0-9+.-]*:/i.test(target)) {

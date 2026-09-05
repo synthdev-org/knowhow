@@ -105,6 +105,12 @@ describe("renderMarkdownToHtml", () => {
   it("does not render a data: link as a clickable href", () => {
     expect(renderMarkdownToHtml("[Open](data:text/html;base64,abc123)")).toBe("<p>[Open](data:text/html;base64,abc123)</p>");
   });
+
+  it("does not treat a protocol-relative '//host' link as a safe same-origin absolute path — it points at an arbitrary external host and would otherwise render as a trustworthy-looking bare href (a leading '/' alone matched this before it was distinguished from a genuine single-slash absolute path)", () => {
+    expect(renderMarkdownToHtml("[Reset your password](//evil.example/phish)")).toBe(
+      '<p><a href="/wiki/page/%2F%2Fevil.example%2Fphish">Reset your password</a></p>',
+    );
+  });
 });
 
 function samplePage(overrides: Partial<PageContent> = {}): PageContent {
