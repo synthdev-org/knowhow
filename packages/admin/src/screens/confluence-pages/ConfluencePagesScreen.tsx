@@ -48,13 +48,21 @@ const SEARCH_DEBOUNCE_MS = 300;
  * `indexing/` document summary to a delete race). */
 const MAX_EMPTY_PAGE_SKIPS = 20;
 
-function compareConfluencePages(a: ConfluencePageReportRowDto, b: ConfluencePageReportRowDto, column: ConfluencePageSortColumn, direction: SortDirection): number {
+/** Exported so its null-fallback behavior can be unit-tested directly
+ * (`UsageEntriesTable.tsx`'s `compareUsageEntries` precedent). The
+ * fallbacks used here for a null `title`/`spaceKey` MUST match
+ * `ConfluencePagesPanel.tsx`'s row renderer's own fallbacks exactly
+ * (`row.title ?? row.sourceId`, `row.spaceKey ?? "—"`) — otherwise a row
+ * with a null field sorts as if it were an empty string while displaying
+ * different text, producing a sort order that visibly contradicts what's
+ * shown on screen. */
+export function compareConfluencePages(a: ConfluencePageReportRowDto, b: ConfluencePageReportRowDto, column: ConfluencePageSortColumn, direction: SortDirection): number {
   const dir = direction === "ascending" ? 1 : -1;
   switch (column) {
     case "title":
-      return dir * (a.title ?? "").localeCompare(b.title ?? "");
+      return dir * (a.title ?? a.sourceId).localeCompare(b.title ?? b.sourceId);
     case "spaceKey":
-      return dir * (a.spaceKey ?? "").localeCompare(b.spaceKey ?? "");
+      return dir * (a.spaceKey ?? "—").localeCompare(b.spaceKey ?? "—");
     case "status":
       return dir * deriveConfluencePageStatus(a).localeCompare(deriveConfluencePageStatus(b));
     case "lastAttemptedAt":

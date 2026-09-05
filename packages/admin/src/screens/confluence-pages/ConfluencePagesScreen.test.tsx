@@ -11,7 +11,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { ConfluencePagesScreen } from "./ConfluencePagesScreen";
+import { compareConfluencePages, ConfluencePagesScreen } from "./ConfluencePagesScreen";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -33,6 +33,43 @@ function page(overrides: Partial<Record<string, unknown>> = {}) {
     ...overrides,
   };
 }
+
+describe("compareConfluencePages", () => {
+  // ConfluencePagesPanel.tsx's row renderer falls back a null `title` to
+  // the row's `sourceId` (never to "") — the comparator's fallback must
+  // match exactly, or a null-title row sorts as if it were "" while
+  // displaying completely different text, contradicting the visible order.
+  // Proven here by asserting a null-title row sorts identically to an
+  // otherwise-equal row whose real `title` equals its `sourceId` string.
+  it("sorts by title, falling back a null title to sourceId (matching the renderer's own fallback)", () => {
+    const withNullTitle = page({ sourceId: "acme-confluence:101", title: null });
+    const withSourceIdAsTitle = page({ sourceId: "other-id", title: "acme-confluence:101" });
+    expect(compareConfluencePages(withNullTitle, withSourceIdAsTitle, "title", "ascending")).toBe(0);
+  });
+
+  it("sorts two null-title rows by their (displayed) sourceId, not as equal", () => {
+    const a = page({ sourceId: "acme-confluence:1", title: null });
+    const b = page({ sourceId: "acme-confluence:2", title: null });
+    expect(compareConfluencePages(a, b, "title", "ascending")).toBeLessThan(0);
+    expect(compareConfluencePages(a, a, "title", "ascending")).toBe(0);
+  });
+
+  // ConfluencePagesPanel.tsx's row renderer falls back a null `spaceKey` to
+  // the literal string "—" — the comparator must match, not fall back to
+  // "". Proven by asserting a null-spaceKey row sorts identically to an
+  // otherwise-equal row whose real `spaceKey` is literally "—".
+  it("sorts by spaceKey, falling back a null spaceKey to '—' (matching the renderer's own fallback)", () => {
+    const withNullSpaceKey = page({ spaceKey: null });
+    const withEmDashSpaceKey = page({ spaceKey: "—" });
+    expect(compareConfluencePages(withNullSpaceKey, withEmDashSpaceKey, "spaceKey", "ascending")).toBe(0);
+  });
+
+  it("treats two null spaceKeys as equal", () => {
+    const a = page({ spaceKey: null });
+    const b = page({ spaceKey: null });
+    expect(compareConfluencePages(a, b, "spaceKey", "ascending")).toBe(0);
+  });
+});
 
 describe("ConfluencePagesScreen — initial load + retry", () => {
   it("fetches the report on mount and renders the returned rows", async () => {
