@@ -168,7 +168,7 @@ describe("SlackConnector", () => {
         }),
       },
     ]);
-    expect(decodeCursor(response.cursor)).toEqual({ sinceTs: m2.ts, historyCursor: null, openThreads: [] });
+    expect(decodeCursor(response.cursor)).toEqual({ sinceTs: m2.ts, historyCursor: null, openThreads: [], runMaxTs: null });
   });
 
   it("pages across multiple HTTP responses, advancing the historyCursor and honoring hasMore", async () => {
@@ -190,14 +190,56 @@ describe("SlackConnector", () => {
 
     const firstPage = await connector.fetchChanges(request());
     expect(firstPage.hasMore).toBe(true);
-    expect(decodeCursor(firstPage.cursor)).toEqual({ sinceTs: null, historyCursor: `next:${firstKey}`, openThreads: [{ rootTs: rootA.ts, replyCount: 0 }] });
+    expect(decodeCursor(firstPage.cursor)).toEqual({
+      sinceTs: null,
+      historyCursor: `next:${firstKey}`,
+      openThreads: [{ rootTs: rootA.ts, replyCount: 0 }],
+      runMaxTs: rootA.ts,
+    });
 
     const secondPage = await connector.fetchChanges(request({ cursor: firstPage.cursor }));
     expect(secondPage.hasMore).toBe(false);
     expect(secondPage.events).toEqual([
       { type: "upsert", document: expect.objectContaining({ sourceId: `C1:${rootB.ts}` }) },
     ]);
-    expect(decodeCursor(secondPage.cursor)).toEqual({ sinceTs: rootB.ts, historyCursor: null, openThreads: [{ rootTs: rootA.ts, replyCount: 0 }, { rootTs: rootB.ts, replyCount: 0 }] });
+    expect(decodeCursor(secondPage.cursor)).toEqual({
+      sinceTs: rootB.ts,
+      historyCursor: null,
+      openThreads: [{ rootTs: rootA.ts, replyCount: 0 }, { rootTs: rootB.ts, replyCount: 0 }],
+      runMaxTs: null,
+    });
+  });
+
+  it("advances sinceTs to the OVERALL max ts seen across all pages of a run, not just the terminal page's own max", async () => {
+    // Mirrors Slack's real `conversations.history` ordering: newest messages
+    // first, paging toward older ones — the opposite of confluence's
+    // ascending CQL ordering. Page 1 (non-terminal) carries the newest
+    // message; page 2 (terminal) carries an OLDER one. A correct
+    // implementation must still advance `sinceTs` to page 1's newer ts, not
+    // regress to page 2's older one (see cursor.ts's `runMaxTs` doc comment
+    // for the production bug this guards against).
+    const rootNewest = threadRoot({ ts: "1784887300.000100" });
+    const rootOldest = threadRoot({ ts: "1784887200.000100" });
+
+    const firstKey = historyKeyFor(undefined, undefined, "");
+    const secondKey = historyKeyFor(undefined, undefined, `next:${firstKey}`);
+    const history = scriptedHistoryFetch({
+      [firstKey]: { messages: [rootNewest], hasNext: true },
+      [secondKey]: { messages: [rootOldest], hasNext: false },
+    });
+    const replies = scriptedRepliesFetch({
+      [repliesKeyFor(rootNewest.ts, "")]: { messages: [rootNewest], hasNext: false },
+      [repliesKeyFor(rootOldest.ts, "")]: { messages: [rootOldest], hasNext: false },
+    });
+
+    const connector = new SlackConnector([INSTANCE], combineFetch({ history, replies }));
+
+    const firstPage = await connector.fetchChanges(request());
+    expect(firstPage.hasMore).toBe(true);
+
+    const secondPage = await connector.fetchChanges(request({ cursor: firstPage.cursor }));
+    expect(secondPage.hasMore).toBe(false);
+    expect(decodeCursor(secondPage.cursor).sinceTs).toBe(rootNewest.ts);
   });
 
   it("fetchAll ignores the sinceTs hi-water mark, passing no 'oldest' bound", async () => {
@@ -374,7 +416,7 @@ describe("SlackConnector", () => {
     const connector = new SlackConnector([INSTANCE], combineFetch({ history }));
     const response = await connector.fetchChanges(request());
 
-    expect(decodeCursor(response.cursor)).toEqual({ sinceTs: m1.ts, historyCursor: null, openThreads: [] });
+    expect(decodeCursor(response.cursor)).toEqual({ sinceTs: m1.ts, historyCursor: null, openThreads: [], runMaxTs: null });
   });
 
   it("re-detects and re-emits a tracked thread that gained replies after its root scrolled out of the incremental window", async () => {

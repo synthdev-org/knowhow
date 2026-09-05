@@ -32,6 +32,20 @@
 //     thread root unconditionally, so it needs no separately-tracked state
 //     and starting the next incremental cycle from a clean slate keeps this
 //     from ever accumulating sweep-scale history.
+//   - `runMaxTs` — the highest message `ts` observed across every page seen
+//     so far THIS run (reset to `null` once the run's terminal page is
+//     reached, exactly like `historyCursor`). Unlike confluence's CQL results
+//     (always `order by lastModified asc`, so a run's terminal page is
+//     guaranteed to hold the overall max), Slack's `conversations.history`
+//     returns messages NEWEST-first, paging toward older ones — so the
+//     terminal page of a multi-page run typically holds the OLDEST messages
+//     seen, not the newest. Without a running max carried forward across
+//     pages, `sinceTs` only ever advanced to the terminal page's own max,
+//     silently losing ground on every newer message seen on an earlier page
+//     of the same run — the next incremental sync would then re-fetch and
+//     re-process those already-synced messages forever, for as long as the
+//     channel keeps producing more than one page's worth of messages between
+//     syncs (bug found in production use).
 export interface SlackOpenThread {
   readonly rootTs: string;
   readonly replyCount: number;
@@ -41,9 +55,10 @@ export interface SlackCursor {
   readonly sinceTs: string | null;
   readonly historyCursor: string | null;
   readonly openThreads: readonly SlackOpenThread[];
+  readonly runMaxTs: string | null;
 }
 
-const INITIAL_CURSOR: SlackCursor = { sinceTs: null, historyCursor: null, openThreads: [] };
+const INITIAL_CURSOR: SlackCursor = { sinceTs: null, historyCursor: null, openThreads: [], runMaxTs: null };
 
 function isValidOpenThreads(value: unknown): value is readonly SlackOpenThread[] {
   return (
@@ -83,7 +98,20 @@ export function decodeCursor(cursor: string | null): SlackCursor {
     // deploying this change never breaks an in-flight sync.
     const rawOpenThreads = (parsed as { openThreads?: unknown }).openThreads;
     const openThreads = isValidOpenThreads(rawOpenThreads) ? rawOpenThreads : [];
-    return { sinceTs: (parsed as { sinceTs: string | null }).sinceTs, historyCursor: (parsed as { historyCursor: string | null }).historyCursor, openThreads };
+    // Same backward-compat treatment for `runMaxTs`: a pre-existing persisted
+    // cursor from before this field existed decodes to `null` (meaning "no
+    // in-progress run to resume a running max for"), never a thrown error —
+    // the worst case is a resumed multi-page run recomputing its max from
+    // just its remaining pages, which self-corrects (or requires at most one
+    // extra `fetchAll` reconciliation sweep), not a broken deploy.
+    const rawRunMaxTs = (parsed as { runMaxTs?: unknown }).runMaxTs;
+    const runMaxTs = typeof rawRunMaxTs === "string" ? rawRunMaxTs : null;
+    return {
+      sinceTs: (parsed as { sinceTs: string | null }).sinceTs,
+      historyCursor: (parsed as { historyCursor: string | null }).historyCursor,
+      openThreads,
+      runMaxTs,
+    };
   }
 
   throw new Error(`slack connector: malformed cursor ${JSON.stringify(cursor)}`);

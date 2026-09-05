@@ -139,7 +139,19 @@ export class SlackConnector implements Connector {
 
     const threadRoots: SlackMessageApiPayload[] = [];
     const unthreaded: SlackMessageApiPayload[] = [];
-    let maxSeenTs = cursor.sinceTs;
+    // Slack's `conversations.history` returns messages NEWEST-first, paging
+    // toward older ones — the opposite of confluence's `order by
+    // lastModified asc` CQL results. So a multi-page run's terminal page
+    // typically holds the OLDEST messages seen, not the overall max: the
+    // running max must be carried forward across every page of the SAME run
+    // (via `cursor.runMaxTs`), not recomputed from just the terminal page's
+    // messages, or `sinceTs` silently loses ground on every earlier page's
+    // newer messages (bug found in production use — see cursor.ts's
+    // `runMaxTs` doc comment). The first page of a run (`historyCursor ===
+    // null` on the way in) has no running max to resume — full sweeps always
+    // start fresh (they ignore `sinceTs`'s bound entirely) and a fresh
+    // incremental run starts from the persisted hi-water mark.
+    let maxSeenTs: string | null = cursor.historyCursor === null ? (opts.fullSweep ? null : cursor.sinceTs) : cursor.runMaxTs;
 
     for (const message of page.messages) {
       if (message.subtype !== undefined) continue; // system messages carry no document content
@@ -209,8 +221,8 @@ export class SlackConnector implements Connector {
     }
 
     const nextCursor: SlackCursor = page.hasMore
-      ? { sinceTs: cursor.sinceTs, historyCursor: page.nextCursor, openThreads }
-      : { sinceTs: maxSeenTs, historyCursor: null, openThreads };
+      ? { sinceTs: cursor.sinceTs, historyCursor: page.nextCursor, openThreads, runMaxTs: maxSeenTs }
+      : { sinceTs: maxSeenTs, historyCursor: null, openThreads, runMaxTs: null };
 
     return { events, cursor: encodeCursor(nextCursor), hasMore: page.hasMore };
   }
