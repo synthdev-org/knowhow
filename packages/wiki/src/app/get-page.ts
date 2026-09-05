@@ -83,7 +83,13 @@ export class GetPage {
 
   async execute(ref: PageRef, queryContext: QueryContext): Promise<PageContent> {
     const page = await this.deps.structureStore.getPage(queryContext.tenantId, ref);
-    if (page === null) {
+    // A draft page has no place in the reader-facing tree (structure-tree.ts,
+    // renderHubBody/renderFrontDoorBody below all already filter children on
+    // `status === "published"`) — but a direct fetch by slug/id bypassed all
+    // of that and rendered a draft's live-synthesized body to any caller who
+    // knew (or guessed) its slug. Treat non-published the same as not-found,
+    // exactly like the sibling child-listing code paths already do.
+    if (page === null || page.status !== "published") {
       throw new PageNotFoundError(describePageRef(ref));
     }
 

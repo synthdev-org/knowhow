@@ -225,6 +225,26 @@ describe("GetPage — entity/cluster/source_hierarchy synthesize via search + Pa
     await expect(getPage.execute({ slug: "does-not-exist" }, QUERY_CONTEXT)).rejects.toThrow(/no page found/);
   });
 
+  it("throws PageNotFoundError for a draft page fetched directly by slug, instead of rendering it", async () => {
+    const store = createFakeStructureStore();
+    seedPage(store.state, "tenant-a", { id: "1", slug: "unreleased-feature", title: "Unreleased Feature", kind: "entity", status: "draft" });
+    const search = fakeSearch();
+    const pageSynthesizer = fakePageSynthesizer();
+    const getPage = new GetPage({ structureStore: store, search, getRelated: fakeGetRelated(), pageSynthesizer });
+
+    await expect(getPage.execute({ slug: "unreleased-feature" }, QUERY_CONTEXT)).rejects.toThrow(/no page found/);
+    expect(search.execute).not.toHaveBeenCalled();
+    expect(pageSynthesizer.synthesizePage).not.toHaveBeenCalled();
+  });
+
+  it("throws PageNotFoundError for a draft hub page fetched directly by slug", async () => {
+    const store = createFakeStructureStore();
+    seedPage(store.state, "tenant-a", { id: "1", slug: "unreleased-hub", title: "Unreleased Hub", kind: "hub", status: "draft" });
+    const getPage = new GetPage({ structureStore: store, search: fakeSearch(), getRelated: fakeGetRelated(), pageSynthesizer: fakePageSynthesizer() });
+
+    await expect(getPage.execute({ slug: "unreleased-hub" }, QUERY_CONTEXT)).rejects.toThrow(/no page found/);
+  });
+
   it("does not truncate a source title when content length is exactly at the 80-char limit", async () => {
     const store = createFakeStructureStore();
     seedPage(store.state, "tenant-a", { id: "1", slug: "p", title: "P", kind: "entity" });
