@@ -183,7 +183,7 @@ describe("discoverModuleMigrations", () => {
     ]);
   });
 
-  it("discovers indexing/'s real fifteen migrations on disk, sorted by filename (Phase 2: documents/chunks/embeddings/fact_context; Layer 2/plan-phase-5.md: propositions/fact_supersessions; Layer 3/plan-phase-5.md: summaries; Layer 4/plan-phase-5.md: entities/links/communities/graph_tenant_resolution; spec-reconciliation.md: fact_conflicts + its narrowed_fact_id column; Decision D1/docs/plans/plan-context-intelligence.md WP3: fact_context.recurrence; Decision D2/WP4: fact_context.components)", () => {
+  it("discovers indexing/'s real sixteen migrations on disk, sorted by filename (Phase 2: documents/chunks/embeddings/fact_context; Layer 2/plan-phase-5.md: propositions/fact_supersessions; Layer 3/plan-phase-5.md: summaries; Layer 4/plan-phase-5.md: entities/links/communities/graph_tenant_resolution; spec-reconciliation.md: fact_conflicts + its narrowed_fact_id column; Decision D1/docs/plans/plan-context-intelligence.md WP3: fact_context.recurrence; Decision D2/WP4: fact_context.components; docs/plans/plan-improve-code-indexing.md Phase 2: enrichment_layer_config)", () => {
     expect(discoverModuleMigrations("indexing")).toEqual([
       {
         module: "indexing",
@@ -259,6 +259,11 @@ describe("discoverModuleMigrations", () => {
         module: "indexing",
         filename: "0015_add_fact_context_components.sql",
         path: path.join(INDEXING_MIGRATIONS_DIR, "0015_add_fact_context_components.sql"),
+      },
+      {
+        module: "indexing",
+        filename: "0016_create_enrichment_layer_config.sql",
+        path: path.join(INDEXING_MIGRATIONS_DIR, "0016_create_enrichment_layer_config.sql"),
       },
     ]);
   });
@@ -532,7 +537,7 @@ describe("runMigrations", () => {
     expect(createTableIndex).toBe(2);
   });
 
-  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 4 files, indexing: 15 files, connectors-runtime: 8 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 6 files, licensing: 2 files)", async () => {
+  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 4 files, indexing: 16 files, connectors-runtime: 8 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 6 files, licensing: 2 files)", async () => {
     const client = createFakeClient();
 
     await expect(runMigrations(client)).resolves.toBeUndefined();
@@ -555,7 +560,7 @@ describe("runMigrations", () => {
     // index + 0003's webhook_token/resolve_webhook_token
     // (plan-deliver-webhook-connector.md Phase 1a) + 0004's
     // oauth_client/resolve_oauth_client (plan-oidc-machine-credentials.md
-    // Phase 1) — indexing: 15 — Layer
+    // Phase 1) — indexing: 16 — Layer
     // 2/plan-phase-5.md added propositions/fact_supersessions, Layer
     // 3/plan-phase-5.md added summaries, Layer 4/plan-phase-5.md added
     // entities/links/communities/graph_tenant_resolution, spec-reconciliation.md
@@ -564,7 +569,9 @@ describe("runMigrations", () => {
     // (docs/plans/plan-context-intelligence.md WP3) added
     // 0014_add_fact_context_recurrence.sql, Decision D2
     // (docs/plans/plan-context-intelligence.md WP4) added
-    // 0015_add_fact_context_components.sql — connectors-runtime:
+    // 0015_add_fact_context_components.sql, docs/plans/plan-improve-code-
+    // indexing.md Phase 2 added 0016_create_enrichment_layer_config.sql —
+    // connectors-runtime:
     // 8 (0001_create_connector_sync_state.sql +
     // 0002_add_next_attempt_at.sql, the retry-policy.ts backoff column +
     // 0003_add_consecutive_reschedules.sql, the rate-limited backoff
@@ -606,7 +613,7 @@ describe("runMigrations", () => {
     // plan-deliver-licensing.md's 0001_create_deployment_state.sql +
     // 0002_create_tenant_state.sql) applying as exactly one alreadyApplied()
     // SELECT + one migration-SQL execution + one recordApplied() INSERT
-    // (3 statements each) — 3 + 54*3 = 165. (llm-usage: 5 files now —
+    // (3 statements each) — 3 + 55*3 = 168. (llm-usage: 5 files now —
     // 0004_add_llm_usage_tenant_time_id_index.sql +
     // 0005_drop_redundant_llm_usage_tenant_time_index.sql, both code-review
     // findings — two more than the 51-file/156-statement count this test
@@ -616,8 +623,12 @@ describe("runMigrations", () => {
     // docs/plans/plan-oidc-machine-credentials.md Phase 1; wiki: 8 files —
     // 0008_create_confluence_export_config_active_tenant_ids_fn.sql, the
     // SECURITY DEFINER function backing
-    // ConfluenceExportConfigStore.listActiveTenantIds.)
-    expect(client.executedSql).toHaveLength(165);
+    // ConfluenceExportConfigStore.listActiveTenantIds; indexing: 16 files
+    // now — 0016_create_enrichment_layer_config.sql, docs/plans/
+    // plan-improve-code-indexing.md Phase 2 — one more than the 15-file/
+    // 165-statement count this test pinned once
+    // 0015_add_fact_context_components.sql (Decision D2) landed.)
+    expect(client.executedSql).toHaveLength(168);
   });
 
   it("is safe to run twice in a row (idempotent) against the current real migration set", async () => {

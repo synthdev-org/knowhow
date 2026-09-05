@@ -123,6 +123,18 @@ export const CONNECTOR_HEALTH_SUBJECT = "ConnectorHealth";
  * unconditional `read OAuthClient` grant exists (same "no standalone read
  * use case" shape as `WikiConfluenceExportConfig` above) — list is itself
  * gated by `manage`, not split into a separate visibility tier.
+ *
+ * `read EnrichmentLayerConfig` (docs/plans/plan-improve-code-indexing.md
+ * Phase 3) — granted to BOTH roles, unconditionally: an admin's toggle
+ * choice for Layer 2/4 enrichment is something a member should be able to
+ * see, same visibility-tier shape as `read TenantSettings`/`read
+ * ConnectorHealth`/`read OidcConfig`/`read LlmUsage` above. `manage
+ * EnrichmentLayerConfig` gates UpdateEnrichmentLayerConfig — admin-only, same
+ * shape as `manage ApiKey`/`manage WebhookContainer`/`manage OidcConfig`
+ * above. A NEW, dedicated subject rather than a reuse of `TenantSettings`
+ * (the plan's own Assumptions section: `manage TenantSettings` has zero real
+ * consumers today, and every comparable tenant-level setting already gets
+ * its own dedicated subject).
  */
 export function defineAbilityFor(role: Role): AppAbility {
   const { can, build } = new AbilityBuilder(createMongoAbility);
@@ -148,6 +160,12 @@ export function defineAbilityFor(role: Role): AppAbility {
   // same shape as `read TenantSettings`/`read FactConflict`/`read
   // ConnectorHealth`/`read OidcConfig` above.
   can("read", "LlmUsage");
+  // docs/plans/plan-improve-code-indexing.md Phase 3: an admin's Layer 2/4
+  // toggle choice is informational, not a mutation — granted to BOTH roles,
+  // unconditionally, same shape as `read TenantSettings`/`read
+  // FactConflict`/`read ConnectorHealth`/`read OidcConfig`/`read LlmUsage`
+  // above.
+  can("read", "EnrichmentLayerConfig");
   if (role === "admin") {
     can("invite", "Member");
     can("changeRole", "Member");
@@ -169,6 +187,9 @@ export function defineAbilityFor(role: Role): AppAbility {
     // RegisterAccountOAuthClient/ListAccountOAuthClients/
     // RevokeAccountOAuthClient.
     can("manage", "OAuthClient");
+    // docs/plans/plan-improve-code-indexing.md Phase 3 — gates
+    // UpdateEnrichmentLayerConfig.
+    can("manage", "EnrichmentLayerConfig");
   }
   return build();
 }

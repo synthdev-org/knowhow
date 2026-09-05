@@ -48,6 +48,11 @@ const cases: Array<{ role: Role; action: string; subject: string; allowed: boole
   // shape as `manage ApiKey`/`manage WebhookContainer`/`manage OidcConfig`/
   // `manage WikiConfluenceExportConfig` above.
   { role: "member", action: "manage", subject: "OAuthClient", allowed: false },
+  // docs/plans/plan-improve-code-indexing.md Phase 3 — read is unconditional
+  // (any active member); manage (UpdateEnrichmentLayerConfig) is admin-only,
+  // same shape as `read OidcConfig`/`manage OidcConfig` above.
+  { role: "member", action: "read", subject: "EnrichmentLayerConfig", allowed: true },
+  { role: "member", action: "manage", subject: "EnrichmentLayerConfig", allowed: false },
 
   { role: "admin", action: "read", subject: "Member", allowed: true },
   { role: "admin", action: "invite", subject: "Member", allowed: true },
@@ -67,6 +72,8 @@ const cases: Array<{ role: Role; action: string; subject: string; allowed: boole
   { role: "admin", action: "read", subject: "LlmUsage", allowed: true },
   { role: "admin", action: "manage", subject: "WikiConfluenceExportConfig", allowed: true },
   { role: "admin", action: "manage", subject: "OAuthClient", allowed: true },
+  { role: "admin", action: "read", subject: "EnrichmentLayerConfig", allowed: true },
+  { role: "admin", action: "manage", subject: "EnrichmentLayerConfig", allowed: true },
 ];
 
 describe("defineAbilityFor", () => {

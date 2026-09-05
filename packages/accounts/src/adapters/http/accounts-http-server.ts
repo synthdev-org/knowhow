@@ -34,6 +34,7 @@ import type { GetAccountWebhookContainerHealth } from "../../app/get-webhook-con
 import type { ExportLlmUsageCsv } from "../../app/export-llm-usage-csv.js";
 import type { GetConfluencePageReport } from "../../app/get-confluence-page-report.js";
 import type { GetConnectorHealth } from "../../app/get-connector-health.js";
+import type { GetEnrichmentLayerConfig } from "../../app/get-enrichment-layer-config.js";
 import type { GetLicenseStatus } from "../../app/get-license-status.js";
 import type { GetLlmTotalCost } from "../../app/get-llm-total-cost.js";
 import type { GetLlmUsageSummary } from "../../app/get-llm-usage-summary.js";
@@ -65,6 +66,7 @@ import type { RevokeAccountOAuthClient } from "../../app/revoke-oauth-client.js"
 import type { RevokeInvitation } from "../../app/revoke-invitation.js";
 import type { RevokeWebhookToken } from "../../app/revoke-webhook-token.js";
 import type { UpdateAccountWebhookContainer } from "../../app/update-webhook-container.js";
+import type { UpdateEnrichmentLayerConfig } from "../../app/update-enrichment-layer-config.js";
 import type { UpdateOidcConfig } from "../../app/update-oidc-config.js";
 import type { UpdateWikiConfluenceExportConfig } from "../../app/update-wiki-confluence-export-config.js";
 import { handleIssueApiKey, handleListApiKeys, handleRevokeApiKey, type ApiKeyRouteContext } from "./api-key-handlers.js";
@@ -93,6 +95,11 @@ import {
 } from "./connector-action-handlers.js";
 import { handleGetConnectorHealth, handleGetWebhookHealth, type ConnectorHealthRouteContext } from "./connector-health-handlers.js";
 import { handleGetConfluencePageReport, type ConfluencePageRouteContext } from "./confluence-page-handlers.js";
+import {
+  handleGetEnrichmentLayerConfig,
+  handleUpdateEnrichmentLayerConfig,
+  type EnrichmentConfigRouteContext,
+} from "./enrichment-config-handlers.js";
 import { handleGetLicenseStatus, type LicenseRouteContext } from "./license-handlers.js";
 import {
   handleExportLlmUsageCsv,
@@ -298,6 +305,13 @@ export interface AccountsServerDeps {
   /** docs/specs/spec-connector-health.md Decision 1/2 (plan-deliver-
    * connector-health.md WP3) — `GET /api/accounts/connectors/webhook-health`. */
   getWebhookHealth: Pick<GetWebhookHealth, "execute">;
+  /** docs/plans/plan-improve-code-indexing.md Phase 3 — `GET`/`PUT
+   * /api/accounts/enrichment-config`, thin wrappers over indexing/'s
+   * `EnrichmentLayerConfigAdmin` port. Always wired (no kill-switch-gated
+   * `undefined`, unlike the OIDC-config/wiki-export-config quartets/trios
+   * below) — this feature carries no optional-provisioning gate. */
+  getEnrichmentLayerConfig: Pick<GetEnrichmentLayerConfig, "execute">;
+  updateEnrichmentLayerConfig: Pick<UpdateEnrichmentLayerConfig, "execute">;
   /** docs/specs/spec-manage-confluence-index.md Decision 3 (plan-manage-
    * confluence-index.md WP3) — `GET /api/accounts/confluence-pages`. */
   getConfluencePageReport: Pick<GetConfluencePageReport, "execute">;
@@ -521,6 +535,9 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
   // No rate limiter/metrics of its own — same "no bucket needed" treatment
   // as connectorHealthRouteContext above.
   const confluencePageRouteContext: ConfluencePageRouteContext = { deps };
+  // No rate limiter/metrics of its own — same "no bucket needed" treatment
+  // as connectorHealthRouteContext/confluencePageRouteContext above.
+  const enrichmentConfigRouteContext: EnrichmentConfigRouteContext = { deps };
   // The SAME rate-limit-rejections counter as every other context above
   // (D13) — only webhookTokenIssueTenant is webhook-handlers-specific.
   const webhookRouteContext: WebhookRouteContext = {
@@ -606,6 +623,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
       conflict: conflictRouteContext,
       connectorHealth: connectorHealthRouteContext,
       confluencePage: confluencePageRouteContext,
+      enrichmentConfig: enrichmentConfigRouteContext,
       connectorAction: connectorActionRouteContext,
       llmUsage: llmUsageRouteContext,
       oidcConfig: oidcConfigRouteContext,
@@ -642,6 +660,7 @@ interface RouteContexts {
   conflict: ConflictRouteContext;
   connectorHealth: ConnectorHealthRouteContext;
   confluencePage: ConfluencePageRouteContext;
+  enrichmentConfig: EnrichmentConfigRouteContext;
   connectorAction: ConnectorActionRouteContext;
   llmUsage: LlmUsageRouteContext;
   oidcConfig: OidcConfigRouteContext | undefined;
@@ -669,6 +688,7 @@ async function handleRequest(
     conflict: conflictRouteContext,
     connectorHealth: connectorHealthRouteContext,
     confluencePage: confluencePageRouteContext,
+    enrichmentConfig: enrichmentConfigRouteContext,
     connectorAction: connectorActionRouteContext,
     llmUsage: llmUsageRouteContext,
     oidcConfig: oidcConfigRouteContext,
@@ -715,6 +735,9 @@ async function handleRequest(
     return;
   }
   if (await routeConflictAndConnectorActionRoutes(req, res, url, method, conflictRouteContext, connectorActionRouteContext)) {
+    return;
+  }
+  if (await routeEnrichmentConfigRoutes(req, res, url, method, enrichmentConfigRouteContext)) {
     return;
   }
   if (await routeOptionalConfigRoutes(req, res, url, method, oidcConfigRouteContext, wikiExportRouteContext)) {
@@ -1152,6 +1175,32 @@ async function routeConnectorActionRoutes(
   const redeliverParkedEventsMatch = /^\/api\/accounts\/webhook-containers\/([^/]+)\/redeliver$/.exec(url.pathname);
   if (redeliverParkedEventsMatch && method === "POST") {
     await handleRedeliverParkedEvents(req, res, connectorActionRouteContext, decodeURIComponent(redeliverParkedEventsMatch[1]!));
+    return true;
+  }
+  return false;
+}
+
+/** docs/plans/plan-improve-code-indexing.md Phase 3's two enrichment-layer-
+ * config routes — same `isBasePath`-style pathname check `routeWikiExportRoutes`
+ * below uses, but always wired (no kill-switch-gated `undefined` context —
+ * `EnrichmentLayerConfigAdmin` carries no optional-provisioning gate the way
+ * wiki's export-config encryption key does). */
+async function routeEnrichmentConfigRoutes(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  method: string,
+  enrichmentConfigRouteContext: EnrichmentConfigRouteContext,
+): Promise<boolean> {
+  if (url.pathname !== "/api/accounts/enrichment-config") {
+    return false;
+  }
+  if (method === "GET") {
+    await handleGetEnrichmentLayerConfig(req, res, enrichmentConfigRouteContext);
+    return true;
+  }
+  if (method === "PUT") {
+    await handleUpdateEnrichmentLayerConfig(req, res, enrichmentConfigRouteContext);
     return true;
   }
   return false;

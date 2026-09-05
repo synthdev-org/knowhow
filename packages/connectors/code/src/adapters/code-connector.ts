@@ -18,6 +18,7 @@ import {
 import { decodeCursor, encodeCursor, type CodeCursor } from "../domain/cursor.js";
 import { dataFileSkipReason } from "../domain/data-file-filter.js";
 import { mapCodeFileToSourceDocument } from "../domain/map-file.js";
+import { shouldSkipPath } from "../domain/path-filter.js";
 import type { DiffEntry } from "../domain/parse-git-output.js";
 import { GitCli, type GitExec } from "./git-cli.js";
 
@@ -39,6 +40,16 @@ export interface CodeContainerConfig {
   readonly repo: string;
   readonly repoPath: string;
   readonly branch: string;
+  /**
+   * Glob pattern arrays evaluated against each candidate file's
+   * repository-relative path (spec-connectors.md's Amended "Configuration"
+   * note; `path-filter.ts`'s `shouldSkipPath`) — both optional, no
+   * instance-level default. Omitted means no filtering at all, byte-for-byte
+   * today's behavior; when both are omitted this connector indexes exactly
+   * as it did before this field existed.
+   */
+  readonly include?: readonly string[];
+  readonly exclude?: readonly string[];
 }
 
 /**
@@ -94,7 +105,7 @@ export class CodeConnector implements Connector {
 
   constructor(instances: readonly CodeInstanceConfig[], gitExec?: GitExec, meter?: Meter) {
     this.skippedDataFiles = meter?.createCounter("knowhow.connectors_code.data_file_skipped_total", {
-      description: "Files excluded from indexing by the data-file size/lockfile filter.",
+      description: "Files excluded from indexing by the data-file size/lockfile filter or the path include/exclude filter.",
       unit: "{file}",
     });
 
@@ -135,7 +146,7 @@ export class CodeConnector implements Connector {
         `CodeConnector: no configured container for tenant "${req.tenantId}" key "${req.containerKey}"`,
       );
     }
-    const { repo, repoPath, branch } = resolved.config;
+    const { repo, repoPath, branch, include, exclude } = resolved.config;
 
     const cursor = decodeCursor(req.cursor);
     // Resolved ONCE per run — see cursor.ts's module doc for why this must
@@ -150,6 +161,32 @@ export class CodeConnector implements Connector {
     for (const item of page) {
       if (item.status === "D") {
         events.push({ type: "delete", sourceId: `${repo}:${branch}:${item.path}` });
+        continue;
+      }
+      // Operator-configured include/exclude path filtering (this
+      // connector's own long-documented gap, now closed — path-filter.ts).
+      // Checked before the data-file check below (and before ever reading
+      // file content) so a path-filtered file never even reaches the
+      // byte-length/data-extension check, or costs a git read at all.
+      if (shouldSkipPath(item.path, include, exclude)) {
+        this.skippedDataFiles?.add(1, { reason: "path_filtered" });
+        console.log("connectors/code: skipping path-filtered file", {
+          repo,
+          branch,
+          path: item.path,
+          reason: "path_filtered",
+        });
+        // Same "status M -> emit delete" rule as the data-file check below:
+        // a brand-new file (status "A") was never indexed, so skipping it
+        // emits nothing further. A MODIFIED file (status "M") may have been
+        // indexed before an exclude pattern started matching it (e.g. an
+        // operator added `vendor/**` after `vendor/` was already indexed) —
+        // emit a delete so it doesn't leave a stale, now-excluded document
+        // orphaned in the index forever. Idempotent/safe when nothing was
+        // actually indexed for this path yet.
+        if (item.status === "M") {
+          events.push({ type: "delete", sourceId: `${repo}:${branch}:${item.path}` });
+        }
         continue;
       }
       const [content, assertedAt] = await Promise.all([

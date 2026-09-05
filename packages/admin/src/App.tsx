@@ -42,6 +42,15 @@
 // `ApiKeysScreen` as its closest UI precedent). Its nav entry is admin-only,
 // gated inside `AppShell` (see that file's `NAV_ITEMS`); server-side CASL
 // enforcement of the routes it calls is unchanged (Phase 3).
+//
+// `/admin/indexing` (docs/plans/plan-improve-code-indexing.md Phase 4)
+// renders the real `EnrichmentSettingsScreen` — the tenant's `source =
+// "code"` enrichment-layer (propositions/GraphRAG) overrides, following the
+// exact same Screen/Panel split and nav-registration pattern as
+// `/admin/sso`/`/admin/wiki-export` above (that screen's own header comment
+// names `SsoSettingsScreen`/`SsoSettingsPanel` as its closest UI precedent).
+// No `role: "admin"` nav filter, per that plan's Assumptions — visible to
+// both roles, same as SSO/Confluence export.
 import { Heading } from "@knowhow/ui";
 
 import { AppShell } from "./shell/AppShell";
@@ -50,6 +59,7 @@ import { ConflictsScreen } from "./screens/conflicts/ConflictsScreen";
 import { ConfluencePagesScreen } from "./screens/confluence-pages/ConfluencePagesScreen";
 import { ConnectorsScreen } from "./screens/connectors/ConnectorsScreen";
 import { DashboardScreen } from "./screens/dashboard/DashboardScreen";
+import { EnrichmentSettingsScreen } from "./screens/enrichment/EnrichmentSettingsScreen";
 import { LicenseScreen } from "./screens/license/LicenseScreen";
 import { LlmUsageScreen } from "./screens/llm-usage/LlmUsageScreen";
 import { LoginScreen } from "./screens/login/LoginScreen";
@@ -71,6 +81,7 @@ const KNOWN_ROUTES = [
   "/admin/wiki-export",
   "/admin/oauth-clients",
   "/admin/llm-usage",
+  "/admin/indexing",
 ] as const;
 type KnownRoute = (typeof KNOWN_ROUTES)[number];
 
@@ -117,6 +128,8 @@ export function App({ pathname = window.location.pathname }: AppProps) {
             return <OAuthClientsScreen />;
           case "/admin/llm-usage":
             return <LlmUsageScreen />;
+          case "/admin/indexing":
+            return <EnrichmentSettingsScreen />;
           default:
             return <NotFoundPlaceholder />;
         }

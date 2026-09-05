@@ -283,6 +283,23 @@ export {
 } from "./app/redeliver-account-parked-events.js";
 
 // `accounts/app`'s thin authorize-then-delegate wrappers around indexing/'s
+// EnrichmentLayerConfigAdmin port (docs/plans/plan-improve-code-indexing.md
+// Phase 3). No naming collision with indexing/'s own barrel (it exports only
+// the port/adapter, no same-named app-layer classes), so these keep their
+// literal names, same as ListConflicts/DismissConflict/RevertResolution
+// below.
+export {
+  GetEnrichmentLayerConfig,
+  type GetEnrichmentLayerConfigDeps,
+  type GetEnrichmentLayerConfigInput,
+} from "./app/get-enrichment-layer-config.js";
+export {
+  UpdateEnrichmentLayerConfig,
+  type UpdateEnrichmentLayerConfigDeps,
+  type UpdateEnrichmentLayerConfigInput,
+} from "./app/update-enrichment-layer-config.js";
+
+// `accounts/app`'s thin authorize-then-delegate wrappers around indexing/'s
 // ConflictAdmin port (spec-reconciliation.md decision 7). Unlike the
 // ApiKey/WebhookContainer trios above, indexing/ exports no same-named
 // app-layer classes for `ConflictAdmin`'s three methods (only the port

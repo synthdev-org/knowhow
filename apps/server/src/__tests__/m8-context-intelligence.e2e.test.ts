@@ -71,6 +71,7 @@ import {
   DocumentIngestService,
   EmbeddingTokenizer,
   PgDocumentStore,
+  PgEnrichmentLayerConfigStore,
   PgIndexQuery,
   type ContextDefaults,
   type DocumentFormat,
@@ -298,7 +299,7 @@ describe("M8 context intelligence — recurrence, components, staleness, and que
     await acquireSchemaResetLock(setupClient);
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await runMigrations(setupClient);
@@ -322,6 +323,7 @@ describe("M8 context intelligence — recurrence, components, staleness, and que
     const chunker = new DefaultChunker(tokenizer);
     const documentStore = new PgDocumentStore({ default: pool }, tenantResolver);
     const graphStore: GraphStore = new AgeGraphStore({ default: pool }, tenantResolver);
+    const enrichmentLayerConfigResolver = new PgEnrichmentLayerConfigStore({ default: pool }, tenantResolver);
     const documentIngest: DocumentIngest = new DocumentIngestService({
       chunker,
       enricher: fakeEnrichment,
@@ -329,6 +331,7 @@ describe("M8 context intelligence — recurrence, components, staleness, and que
       tenantResolver,
       documentStore,
       graphStore,
+      enrichmentLayerConfigResolver,
     });
 
     // --- Seed the fixture corpus through the PUBLIC, connector-facing
@@ -400,7 +403,7 @@ describe("M8 context intelligence — recurrence, components, staleness, and que
     await teardownStep("mcpServer.close", () => mcpServer.close());
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     // `runMigrations` (this suite's `beforeAll`) applies every module's

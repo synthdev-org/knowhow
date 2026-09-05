@@ -101,6 +101,7 @@ import {
   EmbeddingTokenizer,
   PgConflictAdmin,
   PgDocumentStore,
+  PgEnrichmentLayerConfigStore,
   PgIndexQuery,
   PgReconciliationSource,
   type ConflictAdmin,
@@ -364,6 +365,7 @@ describe("M7 reconciliation sweep — real ingest -> real ReconciliationSweep.ex
     const chunker = new DefaultChunker(tokenizer);
     const documentStore = new PgDocumentStore({ default: pool }, tenantResolver);
     const graphStore: GraphStore = new AgeGraphStore({ default: pool }, tenantResolver);
+    const enrichmentLayerConfigResolver = new PgEnrichmentLayerConfigStore({ default: pool }, tenantResolver);
 
     documentIngest = new DocumentIngestService({
       chunker,
@@ -372,6 +374,7 @@ describe("M7 reconciliation sweep — real ingest -> real ReconciliationSweep.ex
       tenantResolver,
       documentStore,
       graphStore,
+      enrichmentLayerConfigResolver,
     });
 
     reconciliationSource = new PgReconciliationSource({ default: pool }, tenantResolver);
@@ -430,7 +433,7 @@ describe("M7 reconciliation sweep — real ingest -> real ReconciliationSweep.ex
     // suite in this repo relies on (support/schema-reset.ts).
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     // `runMigrations` applies every module's migrations, not only

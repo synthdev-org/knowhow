@@ -17,7 +17,7 @@ import type { Enricher } from "@knowhow/enrichment";
 import type { TenantResolver } from "@knowhow/tenancy";
 
 import type { DocumentRef, IndexDocumentInput, IndexDocumentResult } from "../domain/dtos.js";
-import type { Chunker, DocumentIngest, DocumentStore, GraphStore } from "../domain/ports.js";
+import type { Chunker, DocumentIngest, DocumentStore, EnrichmentLayerConfigResolver, GraphStore } from "../domain/ports.js";
 import { DeleteDocument } from "./delete-document.js";
 import { IndexDocument } from "./index-document.js";
 import { ListDocumentRefs } from "./list-document-refs.js";
@@ -32,6 +32,8 @@ export interface DocumentIngestServiceDeps {
   documentStore: DocumentStore;
   /** Layer 4 (plan-phase-5.md "Layer 4 — GraphRAG") — see IndexDocumentDeps's own doc comment (index-document.ts) for the full reasoning. */
   graphStore: GraphStore;
+  /** docs/plans/plan-improve-code-indexing.md Phase 5 — threaded to IndexDocument/ReindexDocument below exactly like every other cross-module dependency in this same three-file chain. */
+  enrichmentLayerConfigResolver: EnrichmentLayerConfigResolver;
   /** Overridable for deterministic tests; defaults to `crypto.randomUUID`. */
   generateChunkId?: () => string;
 }

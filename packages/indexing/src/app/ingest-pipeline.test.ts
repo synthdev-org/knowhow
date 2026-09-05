@@ -8,8 +8,15 @@ import type { ChunkEnrichment, EntityExtraction, Enricher, ExtractedProposition 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Chunk, ChunkWrite, ContextDefaults, Document, FactContextWrite } from "../domain/dtos.js";
+import type { EnrichmentLayerDefaults } from "../domain/enrichment-layer-defaults.js";
 import type { Chunker } from "../domain/ports.js";
 import { buildDocumentWrite, buildEntityExtractionWrite, type IngestPipelineDeps } from "./ingest-pipeline.js";
+
+// Today's always-on default — used by every pre-existing test in this file
+// (they exercise Layer 2's OWN behavior, not the gating this stage adds; the
+// dedicated "enrichment layer config gating" describe block below covers
+// layer2Enabled: false).
+const ALWAYS_ON: EnrichmentLayerDefaults = { layer2Enabled: true, layer4Enabled: true };
 
 const ENRICHMENT: ChunkEnrichment = { summary: "s", intent: "i", questions: ["q?"] };
 
@@ -68,13 +75,13 @@ function makeDeps(overrides: Partial<IngestPipelineDeps> = {}): IngestPipelineDe
 describe("buildDocumentWrite — Layer 2 propositions", () => {
   it("calls extractPropositions with the chunk's content and the document's tenantId", async () => {
     const enricher = fakeEnricher({});
-    await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }));
+    await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }), ALWAYS_ON);
 
     expect(enricher.extractPropositions).toHaveBeenCalledWith("chunk content", DOCUMENT.tenantId);
   });
 
   it("attaches an empty propositions array to the chunk when extraction returns none", async () => {
-    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps());
+    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps(), ALWAYS_ON);
 
     expect(write.chunks[0]!.propositions).toEqual([]);
   });
@@ -85,7 +92,7 @@ describe("buildDocumentWrite — Layer 2 propositions", () => {
       extractPropositions: async () => [{ content: "A proposition.", context: { epistemicStatus: "stated" } }],
     });
 
-    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ embedder, enricher }));
+    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ embedder, enricher }), ALWAYS_ON);
 
     const [proposition] = write.chunks[0]!.propositions;
     expect(proposition!.content).toBe("A proposition.");
@@ -102,7 +109,7 @@ describe("buildDocumentWrite — Layer 2 propositions", () => {
       ],
     });
 
-    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }));
+    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }), ALWAYS_ON);
 
     const [chunk] = write.chunks;
     const propositionIds = chunk!.propositions.map((p) => p.id);
@@ -119,7 +126,7 @@ describe("buildDocumentWrite — Layer 2 propositions", () => {
       ],
     });
 
-    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }));
+    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }), ALWAYS_ON);
 
     const [proposition] = write.chunks[0]!.propositions;
     expect(proposition!.factContext).toMatchObject({
@@ -141,7 +148,7 @@ describe("buildDocumentWrite — Layer 2 propositions", () => {
       ],
     });
 
-    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }));
+    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }), ALWAYS_ON);
 
     const [withComponents, withoutComponents] = write.chunks[0]!.propositions;
     expect(withComponents!.factContext.components).toEqual(["auth", "billing"]);
@@ -158,7 +165,7 @@ describe("buildDocumentWrite — Layer 2 propositions", () => {
       ],
     });
 
-    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }));
+    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }), ALWAYS_ON);
 
     expect(write.chunks[0]!.propositions[0]!.supersedesRef).toBe("the December 2025 policy");
   });
@@ -168,7 +175,7 @@ describe("buildDocumentWrite — Layer 2 propositions", () => {
       extractPropositions: async () => [{ content: "A plain fact.", context: { epistemicStatus: "stated" } }],
     });
 
-    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }));
+    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }), ALWAYS_ON);
 
     expect(write.chunks[0]!.propositions[0]!).not.toHaveProperty("supersedesRef");
   });
@@ -180,7 +187,7 @@ describe("buildDocumentWrite — Layer 2 propositions", () => {
       },
     });
 
-    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }));
+    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }), ALWAYS_ON);
 
     expect(write.chunks[0]!.propositions).toEqual([]);
     // The chunk itself is still fully written — Layer 2 failure never blocks Layer 1/chunk indexing.
@@ -194,7 +201,7 @@ describe("buildDocumentWrite — Layer 2 propositions", () => {
       },
     });
 
-    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }));
+    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }), ALWAYS_ON);
 
     expect(write.chunks[0]!.metadata).toEqual({ summary: "s", intent: "i", questions: ["q?"] });
   });
@@ -482,7 +489,7 @@ describe("ingest-pipeline — enrichment-failure logging", () => {
       },
     });
 
-    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }));
+    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }), ALWAYS_ON);
 
     expect(consoleErrorSpy).toHaveBeenCalledWith(
       "indexing: enrichChunk enrichment failed",
@@ -513,7 +520,7 @@ describe("ingest-pipeline — enrichment-failure logging", () => {
       },
     });
 
-    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }));
+    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }), ALWAYS_ON);
 
     expect(consoleErrorSpy).toHaveBeenCalledWith(
       "indexing: extractPropositions enrichment failed",
@@ -590,10 +597,43 @@ describe("ingest-pipeline — enrichment-failure logging", () => {
       },
     });
 
-    await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }));
+    await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }), ALWAYS_ON);
 
     const loggedFields = consoleErrorSpy.mock.calls[0]![1] as Record<string, unknown>;
     expect(loggedFields.error).toEqual({ name: "FakeMalformedJsonError", message: "failed to parse model output as JSON" });
     expect(JSON.stringify(loggedFields)).not.toContain("SECRET-TENANT-DOCUMENT-CONTENT");
+  });
+});
+
+// Layer 2 gating (docs/plans/plan-improve-code-indexing.md Phase 5): when
+// layerConfig.layer2Enabled is false, buildPropositionWrites — and therefore
+// Enricher.extractPropositions — must NEVER be called at all (not
+// called-then-discarded). This is a legitimate spy-call assertion per
+// rule-testing rule 2: "the call never happens at all" is the actual
+// contract under test here, not an implementation detail.
+describe("buildDocumentWrite — Layer 2 gating (layerConfig.layer2Enabled)", () => {
+  it("never calls extractPropositions and attaches an empty propositions array when layer2Enabled is false", async () => {
+    const enricher = fakeEnricher({
+      extractPropositions: async () => [{ content: "should never be reached", context: { epistemicStatus: "stated" } }],
+    });
+
+    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }), {
+      layer2Enabled: false,
+      layer4Enabled: true,
+    });
+
+    expect(enricher.extractPropositions).not.toHaveBeenCalled();
+    expect(write.chunks[0]!.propositions).toEqual([]);
+  });
+
+  it("still calls extractPropositions when layer2Enabled is true (regression — unchanged behavior)", async () => {
+    const enricher = fakeEnricher({
+      extractPropositions: async () => [{ content: "A fact.", context: { epistemicStatus: "stated" } }],
+    });
+
+    const write = await buildDocumentWrite(DOCUMENT, CONTEXT_DEFAULTS, makeDeps({ enricher }), ALWAYS_ON);
+
+    expect(enricher.extractPropositions).toHaveBeenCalled();
+    expect(write.chunks[0]!.propositions).toHaveLength(1);
   });
 });

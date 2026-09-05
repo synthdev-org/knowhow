@@ -16,7 +16,7 @@ import type {
   IndexDocumentInput,
   IndexDocumentResult,
 } from "../domain/dtos.js";
-import type { DocumentStore, GraphStore, Tokenizer } from "../domain/ports.js";
+import type { DocumentStore, EnrichmentLayerConfigResolver, GraphStore, Tokenizer } from "../domain/ports.js";
 import { IndexDocument } from "./index-document.js";
 
 const wordCountTokenizer: Tokenizer = {
@@ -25,6 +25,15 @@ const wordCountTokenizer: Tokenizer = {
 
 function fakeTenantResolver(resolution: TenantResolution = { ok: true, dbTarget: null }): TenantResolver {
   return { resolve: vi.fn(async () => resolution) };
+}
+
+// Always resolves to today's always-on default — the dedicated "Layer 2/4
+// gating" and "resolver failure" tests below construct their own resolver
+// fakes with different behavior.
+function fakeEnrichmentLayerConfigResolver(
+  result: { layer2Enabled: boolean; layer4Enabled: boolean } = { layer2Enabled: true, layer4Enabled: true },
+): EnrichmentLayerConfigResolver {
+  return { resolve: vi.fn(async () => result) };
 }
 
 function fakeEmbedder(vector: number[] = [0.1, 0.2, 0.3]) {
@@ -112,6 +121,7 @@ function makeUseCase(opts: {
   enricher?: Enricher;
   embedder?: ReturnType<typeof fakeEmbedder>;
   graphStore?: ReturnType<typeof fakeGraphStore>;
+  enrichmentLayerConfigResolver?: EnrichmentLayerConfigResolver;
   ids?: string[];
 }) {
   const tenantResolver = opts.tenantResolver ?? fakeTenantResolver();
@@ -119,6 +129,7 @@ function makeUseCase(opts: {
   const enricher = opts.enricher ?? succeedingEnricher({ summary: "s", intent: "i", questions: ["q?"] });
   const embedder = opts.embedder ?? fakeEmbedder();
   const graphStore = opts.graphStore ?? fakeGraphStore();
+  const enrichmentLayerConfigResolver = opts.enrichmentLayerConfigResolver ?? fakeEnrichmentLayerConfigResolver();
   const chunker = new DefaultChunker(wordCountTokenizer, {
     plaintext: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 },
   });
@@ -134,10 +145,11 @@ function makeUseCase(opts: {
     tenantResolver,
     documentStore,
     graphStore,
+    enrichmentLayerConfigResolver,
     generateChunkId,
   });
 
-  return { useCase, tenantResolver, documentStore, enricher, embedder, graphStore };
+  return { useCase, tenantResolver, documentStore, enricher, embedder, graphStore, enrichmentLayerConfigResolver };
 }
 
 describe("IndexDocument", () => {
@@ -200,6 +212,7 @@ describe("IndexDocument", () => {
       tenantResolver: fakeTenantResolver(),
       documentStore,
       graphStore: fakeGraphStore(),
+      enrichmentLayerConfigResolver: fakeEnrichmentLayerConfigResolver(),
       generateChunkId: () => {
         idsGenerated++;
         return `id-${idsGenerated}`;
@@ -277,6 +290,7 @@ describe("IndexDocument", () => {
       tenantResolver: fakeTenantResolver(),
       documentStore,
       graphStore: fakeGraphStore(),
+      enrichmentLayerConfigResolver: fakeEnrichmentLayerConfigResolver(),
     });
 
     const result = await useCase.execute(
@@ -474,5 +488,128 @@ describe("IndexDocument — Layer 4 (entities/relationships)", () => {
       "service::doc-b-only",
       "service::shared-entity",
     ]);
+  });
+});
+
+// Enrichment-layer-config gating (docs/plans/plan-improve-code-indexing.md
+// Phase 5 — the default flip going live). Layer 2's own gating behavior
+// (extractPropositions never called, ChunkWrite.propositions === []) is
+// covered in ingest-pipeline.test.ts, since that's where the actual skip
+// lives; these tests cover Layer 4's gating (the skip lives at THIS call
+// site, not inside ingest-pipeline.ts) plus the resolver-failure degrade path
+// and the regression guarantees this phase must not break.
+describe("IndexDocument — enrichment layer config gating", () => {
+  it("skips extractEntities and graphStore.upsertEntities entirely when layer4Enabled is false", async () => {
+    const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: ["q?"] });
+    const graphStore = fakeGraphStore();
+    const enrichmentLayerConfigResolver = fakeEnrichmentLayerConfigResolver({ layer2Enabled: true, layer4Enabled: false });
+
+    const { useCase } = makeUseCase({ enricher, graphStore, enrichmentLayerConfigResolver });
+    await useCase.execute(makeInput());
+
+    expect(enricher.extractEntities).not.toHaveBeenCalled();
+    expect(graphStore.upsertEntities).not.toHaveBeenCalled();
+  });
+
+  it("still calls extractEntities and graphStore.upsertEntities when layer4Enabled is true", async () => {
+    const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: ["q?"] });
+    (enricher.extractEntities as ReturnType<typeof vi.fn>).mockResolvedValue({
+      entities: [{ type: "service", name: "x" }],
+      relationships: [],
+    });
+    const graphStore = fakeGraphStore();
+    const enrichmentLayerConfigResolver = fakeEnrichmentLayerConfigResolver({ layer2Enabled: true, layer4Enabled: true });
+
+    const { useCase } = makeUseCase({ enricher, graphStore, enrichmentLayerConfigResolver });
+    await useCase.execute(makeInput());
+
+    expect(enricher.extractEntities).toHaveBeenCalled();
+    expect(graphStore.upsertEntities).toHaveBeenCalledTimes(1);
+  });
+
+  it("degrades to defaultEnrichmentLayerConfig(document.source) and still indexes when resolve() throws, logging the failure", async () => {
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const consoleLogSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: ["q?"] });
+      const resolverError = new Error("db unreachable");
+      const enrichmentLayerConfigResolver: EnrichmentLayerConfigResolver = {
+        resolve: vi.fn(async () => {
+          throw resolverError;
+        }),
+      };
+
+      const { useCase, documentStore } = makeUseCase({ enricher, enrichmentLayerConfigResolver });
+      // source "confluence" (makeInput's default) -> defaultEnrichmentLayerConfig
+      // falls back to { layer2Enabled: true, layer4Enabled: true }.
+      const result = await useCase.execute(makeInput());
+
+      // Never throws — the whole ingest still succeeds, degraded.
+      expect(result.chunksIndexed).toBeGreaterThan(0);
+      expect(documentStore.writeDocument).toHaveBeenCalledTimes(1);
+
+      // The failure is logged, not silently swallowed.
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        "indexing: resolveEnrichmentLayerConfig failed, falling back to source-type default",
+        expect.objectContaining({
+          tenantId: expect.any(String),
+          source: "confluence",
+          error: expect.objectContaining({ message: "db unreachable" }),
+        }),
+      );
+
+      // The resolved (fallback) value is always logged too.
+      expect(consoleLogSpy).toHaveBeenCalledWith(
+        "indexing: resolved enrichment layer config",
+        expect.objectContaining({ source: "confluence", layer2Enabled: true, layer4Enabled: true }),
+      );
+
+      // Degraded to the default for a non-code source -> both layers still ran.
+      expect(enricher.extractPropositions).toHaveBeenCalled();
+      expect(enricher.extractEntities).toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+      consoleLogSpy.mockRestore();
+    }
+  });
+
+  it("regression: a code document with an explicit layer2Enabled/layer4Enabled: true override still calls both layers exactly as today", async () => {
+    const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: ["q?"] });
+    (enricher.extractEntities as ReturnType<typeof vi.fn>).mockResolvedValue({
+      entities: [{ type: "symbol", name: "handler" }],
+      relationships: [],
+    });
+    const graphStore = fakeGraphStore();
+    const enrichmentLayerConfigResolver = fakeEnrichmentLayerConfigResolver({ layer2Enabled: true, layer4Enabled: true });
+
+    const { useCase } = makeUseCase({ enricher, graphStore, enrichmentLayerConfigResolver });
+    await useCase.execute(makeInput({ source: "code" }));
+
+    expect(enricher.extractPropositions).toHaveBeenCalled();
+    expect(enricher.extractEntities).toHaveBeenCalled();
+    expect(graphStore.upsertEntities).toHaveBeenCalledTimes(1);
+  });
+
+  it("regression: a non-code source is behaviorally unaffected (defaultEnrichmentLayerConfig keeps both layers on)", async () => {
+    const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: ["q?"] });
+    (enricher.extractEntities as ReturnType<typeof vi.fn>).mockResolvedValue({
+      entities: [{ type: "concept", name: "roadmap" }],
+      relationships: [],
+    });
+    const graphStore = fakeGraphStore();
+    // A resolver standing in for the real PgEnrichmentLayerConfigStore with
+    // no override row saved — falls through to defaultEnrichmentLayerConfig.
+    const enrichmentLayerConfigResolver: EnrichmentLayerConfigResolver = {
+      resolve: vi.fn(async (_tenantId: string, source: string) =>
+        source === "code" ? { layer2Enabled: false, layer4Enabled: false } : { layer2Enabled: true, layer4Enabled: true },
+      ),
+    };
+
+    const { useCase } = makeUseCase({ enricher, graphStore, enrichmentLayerConfigResolver });
+    await useCase.execute(makeInput({ source: "slack" }));
+
+    expect(enricher.extractPropositions).toHaveBeenCalled();
+    expect(enricher.extractEntities).toHaveBeenCalled();
+    expect(graphStore.upsertEntities).toHaveBeenCalledTimes(1);
   });
 });

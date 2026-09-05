@@ -287,6 +287,9 @@ importers:
       '@knowhow/connectors-runtime':
         specifier: workspace:*
         version: link:../runtime
+      picomatch:
+        specifier: ^4.0.5
+        version: 4.0.5
 
   packages/connectors/confluence:
     dependencies:

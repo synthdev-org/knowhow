@@ -1030,6 +1030,41 @@ Ingested document
   └─ Layer 4: GraphRAG entity graph + communities ← ships fourth
 ```
 
+**Amended 2026-09-05** (`docs/plans/plan-improve-code-indexing.md`): Layers 2 and 4 gain a
+per-tenant, per-source-type `layer2Enabled`/`layer4Enabled` override, resolved against this
+source-type default table:
+
+| `source` | `layer2Enabled` default | `layer4Enabled` default |
+|---|---|---|
+| `code` | `false` | `false` |
+| every other source (`confluence`, `slack`, `github`, `webhook`, ...) | `true` | `true` |
+
+Live measurement against this deployment's corpus showed Layer 2 (proposition extraction) and
+Layer 4 (LLM entity/relationship extraction) are the two largest LLM-token consumers in the
+system, and that their output against `source = 'code'` documents is low-signal (propositions
+mostly translation strings/message literals; entities mostly junk pulled from non-source files
+the code connector has no path filter for yet) — hence `code` defaults both layers off, while
+every other source keeps today's always-on behavior unchanged. `IndexDocument`/
+`ReindexDocument` (see "Ports" and the use cases that consume them) resolve this configuration
+**once per call**, immediately after the document is mapped to its domain shape (so
+`document.source` is known) and before either layer's build step runs. When a layer resolves
+disabled, its corresponding `Enricher` method — `extractPropositions` for Layer 2,
+`extractEntities` for Layer 4 — is **not called at all**; the pipeline returns the same empty
+shape it already returns on a degrade-on-failure path (`[]` propositions, no entities/links),
+so no downstream caller distinguishes "disabled by config" from "extraction failed." This is a
+skip, not a call-then-discard — the whole point is that the LLM call itself never fires, since
+it is the cost this amendment exists to avoid.
+
+The configuration is exposed through two new ports, mirroring `ReconciliationSource`/
+`ConflictAdmin`'s existing split in `packages/indexing/src/domain/ports.ts` (different consumer
+relationship, different port, even though both read/write the same table — architecture rule
+14): `EnrichmentLayerConfigResolver`, a single `resolve(tenantId, source)` read consumed only by
+`indexing/app`'s `IndexDocument`/`ReindexDocument`; and `EnrichmentLayerConfigAdmin`, a
+`get`/`set` pair consumed only by `accounts/app`'s management-plane wrapper behind a new
+`EnrichmentLayerConfig` CASL subject. A resolver failure degrades to the pure
+source-type default table above rather than failing the ingest, consistent with this spec's
+"layers are additive, never blocking" philosophy (see "Failure handling").
+
 ### Layer 1 — Prefix-fusion metadata embedding
 
 **Closes:** the vocabulary gap, at index time.

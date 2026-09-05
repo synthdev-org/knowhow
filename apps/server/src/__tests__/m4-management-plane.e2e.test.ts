@@ -240,7 +240,7 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
     // .test.ts this file supersedes).
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");
@@ -413,6 +413,11 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
     // above.
     const getConnectorHealth = unexercisedUseCase("getConnectorHealth");
     const getWebhookHealth = unexercisedUseCase("getWebhookHealth");
+    // docs/plans/plan-improve-code-indexing.md Phase 3 — same "this suite
+    // never exercises this route" stub convention as the pair immediately
+    // above.
+    const getEnrichmentLayerConfig = unexercisedUseCase("getEnrichmentLayerConfig");
+    const updateEnrichmentLayerConfig = unexercisedUseCase("updateEnrichmentLayerConfig");
     // docs/specs/spec-manage-confluence-index.md Decision 3 (plan-manage-
     // confluence-index.md WP3) — same "this suite never exercises this
     // route" stub convention as the pair immediately above.
@@ -465,6 +470,8 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
       revertResolution,
       getConnectorHealth,
       getWebhookHealth,
+      getEnrichmentLayerConfig,
+      updateEnrichmentLayerConfig,
       getConfluencePageReport,
       retryAccountConnectorSync,
       clearAccountConnectorQuarantine,
@@ -491,7 +498,7 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
     // with beforeAll's own extra-table cleanup above.
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");

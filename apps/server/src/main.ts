@@ -165,6 +165,18 @@ import { CommunityDetectionScheduler, DetectCommunities, PgCommunityStore } from
 // enrichment/ implementation instance every other arm is wired to, never a
 // separate instantiation").
 import { PgConflictAdmin, PgReconciliationSource } from "@knowhow/indexing";
+
+// --- docs/plans/plan-improve-code-indexing.md Phase 2/3 real imports —
+// indexing/'s FIFTH/SIXTH public ports (indexing/domain/ports.ts's own
+// header comments): `PgEnrichmentLayerConfigStore` is the ONE Postgres
+// adapter class implementing BOTH `EnrichmentLayerConfigResolver` (Phase 5's
+// job to wire into the ingest pipeline — not yet consumed anywhere) and
+// `EnrichmentLayerConfigAdmin` (this phase's own accounts/ management-plane
+// wrapper). Same "own loop/adapter, no shared scheduler" wiring shape as
+// PgConflictAdmin/PgReconciliationSource just above — constructed on the SAME
+// (pools, tenantResolver) pair every other indexing/ Postgres adapter in this
+// file already uses.
+import { PgEnrichmentLayerConfigStore } from "@knowhow/indexing";
 import { ReconciliationScheduler, ReconciliationSweep } from "@knowhow/reconciliation";
 
 // --- Phase 3 real imports — connectors/runtime/ and the four connector
@@ -336,6 +348,10 @@ import {
   // immediately below.
   GetConfluencePageReport,
   GetConnectorHealth,
+  // docs/plans/plan-improve-code-indexing.md Phase 3 — thin authorize-then-
+  // delegate wrappers around indexing/'s EnrichmentLayerConfigAdmin port,
+  // mirroring GetConnectorHealth/GetWebhookHealth immediately above.
+  GetEnrichmentLayerConfig,
   GetLicenseStatus,
   GetLlmTotalCost,
   GetLlmUsageSummary,
@@ -385,6 +401,7 @@ import {
   StartOidcLogin,
   SYSTEM_CLOCK as ACCOUNTS_SYSTEM_CLOCK,
   UpdateAccountWebhookContainer,
+  UpdateEnrichmentLayerConfig,
   UpdateOidcConfig,
   UpdateWikiConfluenceExportConfig,
   createAccountsServer,
@@ -586,6 +603,7 @@ interface AccountsHttpWiringDeps {
   disableWikiConfluenceExportConfigForHttp: DisableWikiConfluenceExportConfig | undefined;
   documentStatusStore: DocumentStatusStore;
   documentStore: DocumentStore;
+  enrichmentLayerConfigAdmin: PgEnrichmentLayerConfigStore;
   getTotalCost: GetTotalCost;
   getUsageSummary: GetUsageSummary;
   getWebhookContainerHealth: GetWebhookContainerHealth;
@@ -751,6 +769,13 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     // wrapper, mirroring getConnectorHealth immediately above.
     const listWebhookContainerHealth = new ListWebhookContainerHealth({ webhookContainerStore: deps.webhookContainerStore, pushInboxStore: deps.pushInboxStore });
     const getWebhookHealth = new GetWebhookHealth({ listWebhookContainerHealth });
+
+    // docs/plans/plan-improve-code-indexing.md Phase 3 — thin authorize-
+    // then-delegate wrappers around d.9c's SAME `deps.enrichmentLayerConfigAdmin`
+    // instance (constructed above, alongside conflictAdmin), mirroring
+    // getConnectorHealth/getWebhookHealth immediately above line for line.
+    const getEnrichmentLayerConfig = new GetEnrichmentLayerConfig({ enrichmentLayerConfigAdmin: deps.enrichmentLayerConfigAdmin });
+    const updateEnrichmentLayerConfig = new UpdateEnrichmentLayerConfig({ enrichmentLayerConfigAdmin: deps.enrichmentLayerConfigAdmin });
 
     // docs/specs/spec-connector-health.md Decision 3 (plan-deliver-
     // connector-health.md WP5) — thin authorize-then-delegate wrappers
@@ -1025,6 +1050,8 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       revertResolution,
       getConnectorHealth,
       getWebhookHealth,
+      getEnrichmentLayerConfig,
+      updateEnrichmentLayerConfig,
       getConfluencePageReport,
       retryAccountConnectorSync,
       clearAccountConnectorQuarantine,
@@ -1654,6 +1681,19 @@ async function main(): Promise<void> {
   // caught by typecheck.
   const graphStore: GraphStore = new AgeGraphStore(pools, tenantResolver);
 
+  // docs/plans/plan-improve-code-indexing.md Phase 5 — indexing/'s FIFTH/
+  // SIXTH public ports' single shared Postgres adapter, moved up from its
+  // originally-drafted d.9c spot (see the reconciliation/community-detection
+  // wiring below for that convention) because `DocumentIngestService`
+  // immediately below now needs its `EnrichmentLayerConfigResolver` half
+  // injected at construction time — the exact same "moved up once an
+  // ordering dependency was caught by typecheck" reasoning `graphStore`'s own
+  // comment above already documents for Layer 4. Same (pool map,
+  // TenantResolver) pair every other indexing/ Postgres adapter in this file
+  // already uses; this ONE instance is reused, unconstructed a second time,
+  // as `enrichmentLayerConfigAdmin` for d.13's accounts wrapper further down.
+  const enrichmentLayerConfigAdmin = new PgEnrichmentLayerConfigStore(pools, tenantResolver);
+
   // The single `DocumentIngest` implementation (freeze #2). Exposed via
   // indexing/'s barrel; consumed below at d.8 as connectors/runtime's
   // delivery-path dependency (docs/plans/plan-phase-2.md "Cross-module
@@ -1666,6 +1706,12 @@ async function main(): Promise<void> {
   // search/wiki/reconciliation's. `embedder` genuinely IS still the SAME
   // shared instance constructed at d.6 below — only the enricher half of
   // this construction is indexing-scoped.
+  //
+  // `enrichmentLayerConfigResolver` (docs/plans/plan-improve-code-indexing.md
+  // Phase 5 — the default flip going live): the SAME `enrichmentLayerConfigAdmin`
+  // instance constructed just above, injected here through its narrower
+  // `EnrichmentLayerConfigResolver` face (architecture rule 14 — one class,
+  // two ports, each consumer depends only on the narrow port it needs).
   const documentIngest: DocumentIngest = new DocumentIngestService({
     chunker,
     enricher: indexingEnricher,
@@ -1673,6 +1719,7 @@ async function main(): Promise<void> {
     tenantResolver,
     documentStore,
     graphStore,
+    enrichmentLayerConfigResolver: enrichmentLayerConfigAdmin,
   });
 
   // d.7b — Layer 3's RAPTOR batch job (docs/plans/plan-phase-5.md "Layer 3 —
@@ -2271,6 +2318,14 @@ async function main(): Promise<void> {
   const reconciliationSource = new PgReconciliationSource(pools, tenantResolver);
   const conflictAdmin = new PgConflictAdmin(pools, tenantResolver);
 
+  // `enrichmentLayerConfigAdmin` (indexing/'s SIXTH public port) is now
+  // constructed earlier, alongside `graphStore`/`documentIngest` above — see
+  // that construction site's own comment (docs/plans/plan-improve-code-
+  // indexing.md Phase 5) for why: `DocumentIngestService` needs its
+  // `EnrichmentLayerConfigResolver` half injected at construction time, which
+  // happens well before this point in the file. d.13's accounts wrapper
+  // further down still consumes the same instance via this variable name.
+
   // reconciliation/'s dependency on enrichment/'s ConflictJudge arm reuses
   // the SAME `enricher` (`LlmEnricher`) instance already constructed at d.5
   // — it implements Enricher/QueryRewriter/PageSynthesizer/ConflictJudge on
@@ -2756,6 +2811,7 @@ async function main(): Promise<void> {
     disableWikiConfluenceExportConfigForHttp,
     documentStatusStore,
     documentStore,
+    enrichmentLayerConfigAdmin,
     getTotalCost,
     getUsageSummary,
     getWebhookContainerHealth,

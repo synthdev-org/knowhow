@@ -9,7 +9,8 @@ import type { TenantResolver } from "@knowhow/tenancy";
 
 import { DocumentNotFound } from "../domain/errors.js";
 import type { IndexDocumentResult } from "../domain/dtos.js";
-import type { Chunker, DocumentStore, GraphStore } from "../domain/ports.js";
+import { defaultEnrichmentLayerConfig, type EnrichmentLayerDefaults } from "../domain/enrichment-layer-defaults.js";
+import type { Chunker, DocumentStore, EnrichmentLayerConfigResolver, GraphStore } from "../domain/ports.js";
 import { mapStoredDocumentToDomain } from "./document-mapper.js";
 import { buildDocumentWrite, buildEntityExtractionWrite } from "./ingest-pipeline.js";
 import { assertTenantUsable } from "./tenant-usability.js";
@@ -22,6 +23,8 @@ export interface ReindexDocumentDeps {
   documentStore: DocumentStore;
   /** Layer 4 (plan-phase-5.md "Layer 4 — GraphRAG") — see IndexDocumentDeps's own doc comment (index-document.ts) for the full reasoning; identical convention here. */
   graphStore: GraphStore;
+  /** docs/plans/plan-improve-code-indexing.md Phase 5 — see IndexDocumentDeps's own doc comment (index-document.ts) for the full reasoning; identical convention here (the try/catch degrade logic is independently duplicated in each class, not shared). */
+  enrichmentLayerConfigResolver: EnrichmentLayerConfigResolver;
   generateChunkId?: () => string;
 }
 
@@ -81,8 +84,34 @@ export class ReindexDocument {
 
     const { document, contextDefaults } = mapStoredDocumentToDomain(tenantID, source, sourceID, stored);
 
-    const write = await buildDocumentWrite(document, contextDefaults, this.deps);
-    const entityExtraction = await buildEntityExtractionWrite(write.chunks, document, this.deps);
+    // docs/plans/plan-improve-code-indexing.md Phase 5 — see IndexDocument's
+    // own identical block (index-document.ts) for the full reasoning; this
+    // try/catch degrade logic is independently duplicated here, not shared.
+    let layerConfig: EnrichmentLayerDefaults;
+    try {
+      layerConfig = await this.deps.enrichmentLayerConfigResolver.resolve(tenantID, document.source);
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error("indexing: resolveEnrichmentLayerConfig failed, falling back to source-type default", {
+        tenantId: tenantID,
+        documentId: document.sourceID,
+        source: document.source,
+        error: error instanceof Error ? { name: error.name, message: error.message } : { name: "UnknownError", message: String(error) },
+      });
+      layerConfig = defaultEnrichmentLayerConfig(document.source);
+    }
+    // eslint-disable-next-line no-console
+    console.log("indexing: resolved enrichment layer config", {
+      tenantId: tenantID,
+      source: document.source,
+      layer2Enabled: layerConfig.layer2Enabled,
+      layer4Enabled: layerConfig.layer4Enabled,
+    });
+
+    const write = await buildDocumentWrite(document, contextDefaults, this.deps, layerConfig);
+    const entityExtraction = layerConfig.layer4Enabled
+      ? await buildEntityExtractionWrite(write.chunks, document, this.deps)
+      : { entities: [], relationships: [] };
 
     const result = await this.deps.documentStore.writeDocument(tenantID, write);
 

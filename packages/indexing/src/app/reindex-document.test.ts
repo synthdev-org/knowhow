@@ -14,7 +14,7 @@ import type {
   StoredDocument,
 } from "../domain/dtos.js";
 import { DocumentNotFound } from "../domain/errors.js";
-import type { DocumentStore, GraphStore, Tokenizer } from "../domain/ports.js";
+import type { DocumentStore, EnrichmentLayerConfigResolver, GraphStore, Tokenizer } from "../domain/ports.js";
 import { mapInputToDocument } from "./document-mapper.js";
 import { ReindexDocument } from "./reindex-document.js";
 
@@ -38,6 +38,13 @@ function fakeEnricher(enrichment: ChunkEnrichment): Enricher {
 
 function fakeEmbedder() {
   return { embed: vi.fn(async () => [0.1, 0.2]), dimensions: 2, model: "fake-embedder-v1" };
+}
+
+// Always resolves to today's always-on default unless overridden.
+function fakeEnrichmentLayerConfigResolver(
+  result: { layer2Enabled: boolean; layer4Enabled: boolean } = { layer2Enabled: true, layer4Enabled: true },
+): EnrichmentLayerConfigResolver {
+  return { resolve: vi.fn(async () => result) };
 }
 
 function fakeGraphStore() {
@@ -99,6 +106,7 @@ describe("ReindexDocument", () => {
       tenantResolver: fakeTenantResolver(),
       documentStore,
       graphStore: fakeGraphStore(),
+      enrichmentLayerConfigResolver: fakeEnrichmentLayerConfigResolver(),
     });
 
     await expect(useCase.execute("tenant-1", "confluence", "absent-page")).rejects.toBeInstanceOf(DocumentNotFound);
@@ -114,6 +122,7 @@ describe("ReindexDocument", () => {
       tenantResolver: fakeTenantResolver({ ok: false, reason: "suspended" }),
       documentStore,
       graphStore: fakeGraphStore(),
+      enrichmentLayerConfigResolver: fakeEnrichmentLayerConfigResolver(),
     });
 
     await expect(useCase.execute("tenant-1", "confluence", "page-1")).rejects.toThrow(/suspended/);
@@ -146,6 +155,7 @@ describe("ReindexDocument", () => {
       tenantResolver: fakeTenantResolver(),
       documentStore,
       graphStore: fakeGraphStore(),
+      enrichmentLayerConfigResolver: fakeEnrichmentLayerConfigResolver(),
     });
 
     const result = await useCase.execute("tenant-1", "confluence", "page-1");
@@ -195,6 +205,7 @@ describe("ReindexDocument", () => {
       tenantResolver: fakeTenantResolver(),
       documentStore,
       graphStore: fakeGraphStore(),
+      enrichmentLayerConfigResolver: fakeEnrichmentLayerConfigResolver(),
     });
 
     const result = await useCase.execute("tenant-1", "confluence", "page-1");
@@ -230,6 +241,7 @@ describe("ReindexDocument — Layer 4 (entities/relationships)", () => {
       tenantResolver: fakeTenantResolver(),
       documentStore,
       graphStore,
+      enrichmentLayerConfigResolver: fakeEnrichmentLayerConfigResolver(),
     });
 
     await useCase.execute("tenant-1", "confluence", "page-1");
@@ -250,6 +262,7 @@ describe("ReindexDocument — Layer 4 (entities/relationships)", () => {
       tenantResolver: fakeTenantResolver(),
       documentStore,
       graphStore,
+      enrichmentLayerConfigResolver: fakeEnrichmentLayerConfigResolver(),
     });
 
     await useCase.execute("tenant-1", "confluence", "page-1");
@@ -299,6 +312,7 @@ describe("ReindexDocument — Layer 4 (entities/relationships)", () => {
       tenantResolver: fakeTenantResolver(),
       documentStore,
       graphStore,
+      enrichmentLayerConfigResolver: fakeEnrichmentLayerConfigResolver(),
     });
 
     await useCase.execute("tenant-1", "confluence", "page-1");
@@ -308,5 +322,144 @@ describe("ReindexDocument — Layer 4 (entities/relationships)", () => {
     // deleted, because nothing in this path ever calls anything but
     // upsertEntities.
     expect([...entityKeys].sort()).toEqual(["concept::doc-a-new-entity", "concept::shared-entity"]);
+  });
+});
+
+// Enrichment-layer-config gating (docs/plans/plan-improve-code-indexing.md
+// Phase 5). The try/catch degrade logic is independently duplicated in
+// ReindexDocument (not shared with IndexDocument) — this describe block is
+// the equivalent coverage for that class.
+describe("ReindexDocument — enrichment layer config gating", () => {
+  function storedFor(input: IndexDocumentInput): StoredDocument {
+    const document = mapInputToDocument(input, input.assertedAt);
+    return { content: document.content, title: document.title, sourceUrl: document.sourceUrl, metadata: document.metadata };
+  }
+
+  it("skips extractEntities and graphStore.upsertEntities entirely when layer4Enabled is false", async () => {
+    const originalInput = baseInput();
+    const enricher = fakeEnricher({ summary: "s", intent: "i", questions: ["q?"] });
+    const documentStore = fakeDocumentStore(storedFor(originalInput));
+    const graphStore = fakeGraphStore();
+    const useCase = new ReindexDocument({
+      chunker: makeChunker(),
+      enricher,
+      embedder: fakeEmbedder(),
+      tenantResolver: fakeTenantResolver(),
+      documentStore,
+      graphStore,
+      enrichmentLayerConfigResolver: fakeEnrichmentLayerConfigResolver({ layer2Enabled: true, layer4Enabled: false }),
+    });
+
+    await useCase.execute("tenant-1", "confluence", "page-1");
+
+    expect(enricher.extractEntities).not.toHaveBeenCalled();
+    expect(graphStore.upsertEntities).not.toHaveBeenCalled();
+  });
+
+  it("degrades to defaultEnrichmentLayerConfig(document.source) and still indexes when resolve() throws, logging the failure", async () => {
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const consoleLogSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const originalInput = baseInput();
+      const enricher = fakeEnricher({ summary: "s", intent: "i", questions: ["q?"] });
+      const documentStore = fakeDocumentStore(storedFor(originalInput));
+      const resolverError = new Error("db unreachable");
+      const useCase = new ReindexDocument({
+        chunker: makeChunker(),
+        enricher,
+        embedder: fakeEmbedder(),
+        tenantResolver: fakeTenantResolver(),
+        documentStore,
+        graphStore: fakeGraphStore(),
+        enrichmentLayerConfigResolver: {
+          resolve: vi.fn(async () => {
+            throw resolverError;
+          }),
+        },
+      });
+
+      // source "confluence" -> defaultEnrichmentLayerConfig falls back to
+      // { layer2Enabled: true, layer4Enabled: true }.
+      const result = await useCase.execute("tenant-1", "confluence", "page-1");
+
+      expect(result.chunksIndexed).toBeGreaterThan(0);
+      expect(documentStore.writeDocument).toHaveBeenCalledTimes(1);
+
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        "indexing: resolveEnrichmentLayerConfig failed, falling back to source-type default",
+        expect.objectContaining({
+          tenantId: "tenant-1",
+          source: "confluence",
+          error: expect.objectContaining({ message: "db unreachable" }),
+        }),
+      );
+      expect(consoleLogSpy).toHaveBeenCalledWith(
+        "indexing: resolved enrichment layer config",
+        expect.objectContaining({ source: "confluence", layer2Enabled: true, layer4Enabled: true }),
+      );
+
+      expect(enricher.extractPropositions).toHaveBeenCalled();
+      expect(enricher.extractEntities).toHaveBeenCalled();
+    } finally {
+      consoleErrorSpy.mockRestore();
+      consoleLogSpy.mockRestore();
+    }
+  });
+
+  it("regression: a code document with an explicit layer2Enabled/layer4Enabled: true override still calls both layers exactly as today", async () => {
+    const originalInput = baseInput({ source: "code" });
+    const enricher = fakeEnricher({ summary: "s", intent: "i", questions: ["q?"] });
+    (enricher.extractEntities as ReturnType<typeof vi.fn>).mockResolvedValue({
+      entities: [{ type: "symbol", name: "handler" }],
+      relationships: [],
+    });
+    const documentStore = fakeDocumentStore(storedFor(originalInput));
+    const graphStore = fakeGraphStore();
+    const useCase = new ReindexDocument({
+      chunker: makeChunker(),
+      enricher,
+      embedder: fakeEmbedder(),
+      tenantResolver: fakeTenantResolver(),
+      documentStore,
+      graphStore,
+      enrichmentLayerConfigResolver: fakeEnrichmentLayerConfigResolver({ layer2Enabled: true, layer4Enabled: true }),
+    });
+
+    await useCase.execute("tenant-1", "code", "page-1");
+
+    expect(enricher.extractPropositions).toHaveBeenCalled();
+    expect(enricher.extractEntities).toHaveBeenCalled();
+    expect(graphStore.upsertEntities).toHaveBeenCalledTimes(1);
+  });
+
+  it("regression: a non-code source is behaviorally unaffected (defaultEnrichmentLayerConfig keeps both layers on)", async () => {
+    const originalInput = baseInput({ source: "slack" });
+    const enricher = fakeEnricher({ summary: "s", intent: "i", questions: ["q?"] });
+    (enricher.extractEntities as ReturnType<typeof vi.fn>).mockResolvedValue({
+      entities: [{ type: "concept", name: "roadmap" }],
+      relationships: [],
+    });
+    const documentStore = fakeDocumentStore(storedFor(originalInput));
+    const graphStore = fakeGraphStore();
+    const useCase = new ReindexDocument({
+      chunker: makeChunker(),
+      enricher,
+      embedder: fakeEmbedder(),
+      tenantResolver: fakeTenantResolver(),
+      documentStore,
+      graphStore,
+      // Standing in for the real resolver with no override row saved.
+      enrichmentLayerConfigResolver: {
+        resolve: vi.fn(async (_tenantId: string, source: string) =>
+          source === "code" ? { layer2Enabled: false, layer4Enabled: false } : { layer2Enabled: true, layer4Enabled: true },
+        ),
+      },
+    });
+
+    await useCase.execute("tenant-1", "slack", "page-1");
+
+    expect(enricher.extractPropositions).toHaveBeenCalled();
+    expect(enricher.extractEntities).toHaveBeenCalled();
+    expect(graphStore.upsertEntities).toHaveBeenCalledTimes(1);
   });
 });

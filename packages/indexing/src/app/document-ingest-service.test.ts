@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 import { DefaultChunker } from "../domain/chunking/default-chunker.js";
 import type { ContextDefaults, DocumentRef, DocumentWrite, IndexDocumentInput, IndexDocumentResult, StoredDocument } from "../domain/dtos.js";
 import { DocumentNotFound } from "../domain/errors.js";
-import type { DocumentStore, GraphStore, Tokenizer } from "../domain/ports.js";
+import type { DocumentStore, EnrichmentLayerConfigResolver, GraphStore, Tokenizer } from "../domain/ports.js";
 import { DocumentIngestService } from "./document-ingest-service.js";
 
 const wordCountTokenizer: Tokenizer = {
@@ -45,6 +45,12 @@ function fakeTenantResolver(): TenantResolver {
   return { resolve: vi.fn(async (): Promise<TenantResolution> => ({ ok: true, dbTarget: null })) };
 }
 
+// Always resolves to today's always-on default — this suite tests
+// delegation, not Layer 2/4 gating (that's ingest-pipeline.test.ts's job).
+function fakeEnrichmentLayerConfigResolver(): EnrichmentLayerConfigResolver {
+  return { resolve: vi.fn(async () => ({ layer2Enabled: true, layer4Enabled: true })) };
+}
+
 function fakeDocumentStore(opts: { refs?: DocumentRef[]; stored?: StoredDocument | null } = {}): DocumentStore {
   return {
     writeDocument: vi.fn(async (_tenantID: string, doc: DocumentWrite): Promise<IndexDocumentResult> => ({
@@ -67,6 +73,7 @@ function makeService(documentStore: DocumentStore) {
     tenantResolver: fakeTenantResolver(),
     documentStore,
     graphStore: fakeGraphStore(),
+    enrichmentLayerConfigResolver: fakeEnrichmentLayerConfigResolver(),
   });
 }
 

@@ -48,7 +48,7 @@
 // or pause automatic syncing without deleting/re-validating its config.
 
 import type { ConfluenceInstanceConfig } from "@knowhow/connectors-confluence";
-import type { CodeContainerConfig, CodeInstanceConfig } from "@knowhow/connectors-code";
+import { isValidGlobPattern, type CodeContainerConfig, type CodeInstanceConfig } from "@knowhow/connectors-code";
 import type { GitHubInstanceConfig } from "@knowhow/connectors-github";
 import type { SlackChannelConfig, SlackDigestGranularity, SlackInstanceConfig } from "@knowhow/connectors-slack";
 import type { ConnectorInstanceConfig, ContainerScheduleConfig } from "@knowhow/connectors-runtime";
@@ -133,6 +133,27 @@ function requireSensitivity(value: unknown, path: string): Sensitivity {
 
 function optionalSensitivity(value: unknown, path: string): Sensitivity | undefined {
   return value === undefined ? undefined : requireSensitivity(value, path);
+}
+
+/** `code/` containers' `include`/`exclude` glob pattern arrays
+ *  (spec-connectors.md's Amended "Configuration" note) — optional, no
+ *  instance-level default (unlike `scopes`/`trust_tier`/`sensitivity`).
+ *  Each pattern is validated eagerly under picomatch here (via
+ *  `@knowhow/connectors-code`'s `isValidGlobPattern`, keeping the picomatch
+ *  dependency itself encapsulated in that module — architecture rule 14):
+ *  an invalid glob is a config error, failing fast at boot rather than at
+ *  first sync, same convention as `scopes`/`root_page_id` above. */
+function optionalGlobPatterns(value: unknown, path: string): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || !value.every((s) => typeof s === "string" && s.length > 0)) {
+    throw new Error(`${path}: must be an array of non-empty glob pattern strings, got ${JSON.stringify(value)}`);
+  }
+  for (const pattern of value as string[]) {
+    if (!isValidGlobPattern(pattern)) {
+      throw new Error(`${path}: invalid glob pattern ${JSON.stringify(pattern)}`);
+    }
+  }
+  return value as string[];
 }
 
 function requireScopes(value: unknown, path: string): string[] {
@@ -281,6 +302,8 @@ export interface ValidatedCodeContainer extends ValidatedContainerBase {
   readonly repo: string;
   readonly repoPath: string;
   readonly branch: string;
+  readonly include?: readonly string[];
+  readonly exclude?: readonly string[];
 }
 
 export interface ValidatedCodeInstance extends ValidatedInstanceDefaults {
@@ -483,6 +506,8 @@ function parseCodeInstances(): ValidatedCodeInstance[] {
           repo: requireString(cr.repo, `${containerPath}.repo`),
           repoPath: requireString(cr.repo_path, `${containerPath}.repo_path`),
           branch: requireString(cr.branch, `${containerPath}.branch`),
+          include: optionalGlobPatterns(cr.include, `${containerPath}.include`),
+          exclude: optionalGlobPatterns(cr.exclude, `${containerPath}.exclude`),
         };
       }),
     };
@@ -550,7 +575,14 @@ export function toCodeInstanceConfigs(instances: readonly ValidatedCodeInstance[
     connectorInstance: i.connectorInstance,
     tenantId: i.tenantId,
     containers: i.containers.map(
-      (c): CodeContainerConfig => ({ key: c.containerKey, repo: c.repo, repoPath: c.repoPath, branch: c.branch }),
+      (c): CodeContainerConfig => ({
+        key: c.containerKey,
+        repo: c.repo,
+        repoPath: c.repoPath,
+        branch: c.branch,
+        include: c.include,
+        exclude: c.exclude,
+      }),
     ),
   }));
 }

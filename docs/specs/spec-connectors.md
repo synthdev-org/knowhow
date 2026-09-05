@@ -436,6 +436,37 @@ pattern. `slack/` instances additionally accept `digest_granularity: day | hour 
 (default `day`, per-container overridable) — omitted from the example above since it's
 meaningless for non-Slack sources.
 
+**Amended (2026-09-05, `docs/plans/plan-improve-code-indexing.md`):** `code/` containers
+additionally accept `include?: string[]` and `exclude?: string[]` — glob pattern arrays
+evaluated against each candidate file's repository-relative path, closing
+`packages/connectors/code/src/domain/data-file-filter.ts`'s own documented gap ("no
+include/exclude/path-filtering knob"). Both fields are optional and per-container only (no
+instance-level default, unlike `scopes`/`trust_tier`/`sensitivity`); omitted means no
+filtering, byte-for-byte today's behavior. Semantics when present: a path is skipped
+(never fetched into the pipeline, not fetched-then-discarded) if `include` is non-empty and
+the path matches none of its patterns, or if `exclude` is non-empty and the path matches any
+of its patterns — `exclude` wins over `include` for a path matching both. This mechanism is
+generic and opt-in: it ships with no hardcoded default exclude list, so an already-deployed
+`code/` instance with neither field set keeps indexing every file it does today. An operator
+who wants to stop common non-source trees from being indexed adds them explicitly, e.g.:
+
+```yaml
+containers:
+  - key: acme/monorepo
+    scopes: [global]
+    exclude:
+      - "vendor/**"
+      - "node_modules/**"
+      - "dist/**"
+      - "build/**"
+      - ".git/**"
+```
+
+Fields are meaningless for non-`code` sources and are omitted from other connectors' config
+surface, same convention as `slack/`'s `digest_granularity` above. Patterns are validated at
+composition-root startup (an invalid glob is a config error → fail fast at boot, same
+convention as a missing `scopes`/`root_page_id`), not deferred to first sync.
+
 Config is validated at composition-root startup (unknown source name, missing required
 defaults, a container without scopes → fail fast at boot, not at first sync).
 

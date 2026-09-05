@@ -60,6 +60,8 @@ function buildDeps(overrides: Partial<AccountsServerDeps> = {}): AccountsServerD
     revertResolution: unexercisedUseCase("revertResolution"),
     getConnectorHealth: unexercisedUseCase("getConnectorHealth"),
     getWebhookHealth: unexercisedUseCase("getWebhookHealth"),
+    getEnrichmentLayerConfig: unexercisedUseCase("getEnrichmentLayerConfig"),
+    updateEnrichmentLayerConfig: unexercisedUseCase("updateEnrichmentLayerConfig"),
     getConfluencePageReport: unexercisedUseCase("getConfluencePageReport"),
     retryAccountConnectorSync: unexercisedUseCase("retryAccountConnectorSync"),
     clearAccountConnectorQuarantine: unexercisedUseCase("clearAccountConnectorQuarantine"),

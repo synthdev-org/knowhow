@@ -253,7 +253,7 @@ describe("M6 connector health — pull-connector remediation actions over real H
     // CREATE TABLE once `dropModuleSchemas` has already wiped
     // `schema_migrations`'s bookkeeping of what's "already applied").
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");
@@ -426,6 +426,8 @@ describe("M6 connector health — pull-connector remediation actions over real H
       revertResolution: unexercisedUseCase("revertResolution"),
       getConnectorHealth,
       getWebhookHealth,
+      getEnrichmentLayerConfig: unexercisedUseCase("getEnrichmentLayerConfig"),
+      updateEnrichmentLayerConfig: unexercisedUseCase("updateEnrichmentLayerConfig"),
       getConfluencePageReport: unexercisedUseCase("getConfluencePageReport"),
       retryAccountConnectorSync,
       clearAccountConnectorQuarantine,
@@ -449,7 +451,7 @@ describe("M6 connector health — pull-connector remediation actions over real H
     await accountsServer.close();
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");

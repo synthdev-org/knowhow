@@ -150,6 +150,7 @@ import {
   DocumentIngestService,
   EmbeddingTokenizer,
   PgDocumentStore,
+  PgEnrichmentLayerConfigStore,
   PgIndexQuery,
   type ContextDefaults,
   type DocumentIngest,
@@ -345,6 +346,7 @@ describe("M6 webhook ingestion -> retrieval — real POST -> real drain -> real 
     const chunker = new DefaultChunker(tokenizer);
     const documentStore = new PgDocumentStore({ default: pool }, tenantResolver);
     const graphStore: GraphStore = new AgeGraphStore({ default: pool }, tenantResolver);
+    const enrichmentLayerConfigResolver = new PgEnrichmentLayerConfigStore({ default: pool }, tenantResolver);
 
     documentIngest = new DocumentIngestService({
       chunker,
@@ -353,6 +355,7 @@ describe("M6 webhook ingestion -> retrieval — real POST -> real drain -> real 
       tenantResolver,
       documentStore,
       graphStore,
+      enrichmentLayerConfigResolver,
     });
 
     // --- Step 2: real webhook container via connectors/webhook/app's real
@@ -527,7 +530,7 @@ describe("M6 webhook ingestion -> retrieval — real POST -> real drain -> real 
     // suite's own responsibility to drop, alongside dropModuleSchemas).
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");

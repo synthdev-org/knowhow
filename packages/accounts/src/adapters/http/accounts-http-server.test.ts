@@ -63,6 +63,8 @@ function fakeDeps(overrides: Partial<AccountsServerDeps> = {}): AccountsServerDe
     revertResolution: unexercisedUseCase(),
     getConnectorHealth: unexercisedUseCase(),
     getWebhookHealth: unexercisedUseCase(),
+    getEnrichmentLayerConfig: unexercisedUseCase(),
+    updateEnrichmentLayerConfig: unexercisedUseCase(),
     getConfluencePageReport: unexercisedUseCase(),
     retryAccountConnectorSync: unexercisedUseCase(),
     clearAccountConnectorQuarantine: unexercisedUseCase(),

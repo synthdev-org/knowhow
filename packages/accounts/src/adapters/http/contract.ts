@@ -890,3 +890,52 @@ export const updateWikiConfluenceExportConfigRequestSchema = z.object({
   clearApiToken: z.boolean().optional(),
 });
 export type UpdateWikiConfluenceExportConfigRequest = z.infer<typeof updateWikiConfluenceExportConfigRequestSchema>;
+
+// --- enrichment layer config (docs/plans/plan-improve-code-indexing.md Phase 3) ---
+
+/** `source` bounds — feeds `enrichment_layer_config`'s `(tenant_id, source)`
+ * unique index and a `GET` query parameter. Unlike a free-form value, it gets
+ * an explicit `.min(1).max(64)` bound (every comparable field in this file is
+ * already length- or enum-bounded); kept a plain bounded string rather than a
+ * hard `z.enum(...)` since indexing treats `source` as opaque (same as
+ * `documents.source` itself, which has no CHECK). */
+export const enrichmentLayerConfigSourceSchema = z.string().min(1).max(64);
+
+/** Same shape as indexing/'s `EnrichmentLayerConfigView` (@knowhow/indexing)
+ * — `layer2IsDefault`/`layer4IsDefault` tell the admin UI whether the shown
+ * value is a stored per-tenant override or the source-type default it fell
+ * back to. */
+export interface EnrichmentLayerConfigDto {
+  source: string;
+  layer2Enabled: boolean;
+  layer4Enabled: boolean;
+  layer2IsDefault: boolean;
+  layer4IsDefault: boolean;
+}
+
+export interface EnrichmentLayerConfigResponse {
+  enrichmentLayerConfig: EnrichmentLayerConfigDto;
+}
+
+// --- GET /api/accounts/enrichment-config ------------------------------------
+
+export const getEnrichmentLayerConfigRequestSchema = z.object({
+  source: enrichmentLayerConfigSourceSchema,
+});
+export type GetEnrichmentLayerConfigRequest = z.infer<typeof getEnrichmentLayerConfigRequestSchema>;
+
+// --- PUT /api/accounts/enrichment-config ------------------------------------
+
+/** At least one of `layer2Enabled`/`layer4Enabled` must be present — an
+ * empty `{}` body is a `400`, not a silent no-op write (docs/plans/
+ * plan-improve-code-indexing.md Phase 3). */
+export const updateEnrichmentLayerConfigRequestSchema = z
+  .object({
+    source: enrichmentLayerConfigSourceSchema,
+    layer2Enabled: z.boolean().optional(),
+    layer4Enabled: z.boolean().optional(),
+  })
+  .refine((body) => body.layer2Enabled !== undefined || body.layer4Enabled !== undefined, {
+    message: "at least one of layer2Enabled/layer4Enabled must be provided",
+  });
+export type UpdateEnrichmentLayerConfigRequest = z.infer<typeof updateEnrichmentLayerConfigRequestSchema>;

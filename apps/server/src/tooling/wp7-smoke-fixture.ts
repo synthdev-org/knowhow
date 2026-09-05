@@ -290,6 +290,8 @@ async function main(): Promise<void> {
     revertResolution: unexercisedUseCase("revertResolution"),
     getConnectorHealth,
     getWebhookHealth,
+    getEnrichmentLayerConfig: unexercisedUseCase("getEnrichmentLayerConfig"),
+    updateEnrichmentLayerConfig: unexercisedUseCase("updateEnrichmentLayerConfig"),
     getConfluencePageReport: unexercisedUseCase("getConfluencePageReport"),
     retryAccountConnectorSync,
     clearAccountConnectorQuarantine,

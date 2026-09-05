@@ -9,6 +9,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@knowhow/connectors-runtime": "workspace:*"
+    "@knowhow/connectors-runtime": "workspace:*",
+    "picomatch": "^4.0.5"
   }
 }

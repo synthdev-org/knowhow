@@ -83,6 +83,9 @@ export type {
   DocumentIngest,
   DocumentStore,
   DocumentSummaryReader,
+  EnrichmentLayerConfigAdmin,
+  EnrichmentLayerConfigResolver,
+  EnrichmentLayerConfigView,
   GraphStore,
   IndexQuery,
   ReconciliationSource,
@@ -107,6 +110,13 @@ export {
 export { parseAssertedAt } from "./domain/asserted-at.js";
 export { assembleEmbeddingPrefix } from "./domain/prefix.js";
 export { deriveFactContext } from "./domain/fact-context.js";
+
+// EnrichmentLayerConfigResolver/EnrichmentLayerConfigAdmin's pure default-
+// table function (additive, docs/plans/plan-improve-code-indexing.md Phase
+// 2) — exported per the same convention as deriveFactContext above: a pure
+// domain function other modules or tests may want directly, not
+// deep-imported.
+export { defaultEnrichmentLayerConfig, type EnrichmentLayerDefaults } from "./domain/enrichment-layer-defaults.js";
 
 // Layer 2 (additive, plan-phase-5.md "Layer 2 — Propositions") — pure domain
 // functions, exported per the same convention as deriveFactContext above.
@@ -177,6 +187,13 @@ export type { PgConnection, PgPool, PgPoolClient, TenantPoolMap } from "./adapte
 // PgRaptorStore's own barrel-export treatment above/below).
 export { PgReconciliationSource } from "./adapters/postgres/pg-reconciliation-source.js";
 export { PgConflictAdmin, ConflictAlreadyResolvedError, MalformedConflictCursorError } from "./adapters/postgres/pg-conflict-admin.js";
+
+// PgEnrichmentLayerConfigStore (additive, docs/plans/plan-improve-code-
+// indexing.md Phase 2) — the EnrichmentLayerConfigResolver/
+// EnrichmentLayerConfigAdmin ports' single shared Postgres implementation,
+// same (pool map, TenantResolver) constructor convention as every other
+// Postgres adapter in this package.
+export { PgEnrichmentLayerConfigStore } from "./adapters/postgres/pg-enrichment-layer-config-store.js";
 
 // PgRaptorStore (additive, Layer 3) — the RaptorStore port's Postgres
 // implementation, same (pool map, TenantResolver) constructor convention as

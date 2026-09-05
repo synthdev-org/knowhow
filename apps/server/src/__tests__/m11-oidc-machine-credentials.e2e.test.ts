@@ -158,7 +158,7 @@ describe("M11 OIDC machine credentials — real admin registration, a real knowh
     await acquireSchemaResetLock(setupClient);
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");
@@ -258,6 +258,8 @@ describe("M11 OIDC machine credentials — real admin registration, a real knowh
       revertResolution: unexercisedUseCase("revertResolution"),
       getConnectorHealth: unexercisedUseCase("getConnectorHealth"),
       getWebhookHealth: unexercisedUseCase("getWebhookHealth"),
+      getEnrichmentLayerConfig: unexercisedUseCase("getEnrichmentLayerConfig"),
+      updateEnrichmentLayerConfig: unexercisedUseCase("updateEnrichmentLayerConfig"),
       getConfluencePageReport: unexercisedUseCase("getConfluencePageReport"),
       retryAccountConnectorSync: unexercisedUseCase("retryAccountConnectorSync"),
       clearAccountConnectorQuarantine: unexercisedUseCase("clearAccountConnectorQuarantine"),
@@ -309,7 +311,7 @@ describe("M11 OIDC machine credentials — real admin registration, a real knowh
     await mockIdp.close();
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");

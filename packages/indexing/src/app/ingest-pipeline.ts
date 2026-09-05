@@ -20,6 +20,7 @@ import type {
   FactContextWrite,
   PropositionWrite,
 } from "../domain/dtos.js";
+import type { EnrichmentLayerDefaults } from "../domain/enrichment-layer-defaults.js";
 import { deriveFactContext } from "../domain/fact-context.js";
 import type { Chunker } from "../domain/ports.js";
 import { assembleEmbeddingPrefix } from "../domain/prefix.js";
@@ -93,6 +94,7 @@ export async function buildDocumentWrite(
   document: Document,
   contextDefaults: ContextDefaults,
   deps: IngestPipelineDeps,
+  layerConfig: EnrichmentLayerDefaults,
 ): Promise<DocumentWrite> {
   const generateChunkId = deps.generateChunkId ?? defaultGenerateChunkId;
 
@@ -100,7 +102,7 @@ export async function buildDocumentWrite(
 
   const chunks: ChunkWrite[] = [];
   for (const chunk of chunksWithIds) {
-    chunks.push(await buildChunkWrite(chunk, document, contextDefaults, deps));
+    chunks.push(await buildChunkWrite(chunk, document, contextDefaults, deps, layerConfig));
   }
 
   return {
@@ -119,6 +121,7 @@ async function buildChunkWrite(
   document: Document,
   contextDefaults: ContextDefaults,
   deps: IngestPipelineDeps,
+  layerConfig: EnrichmentLayerDefaults,
 ): Promise<ChunkWrite> {
   let embeddingInput = chunk.content;
   let prefixMetadata: Record<string, unknown> = {};
@@ -139,7 +142,13 @@ async function buildChunkWrite(
 
   const embedding = await deps.embedder.embed(embeddingInput);
   const factContext = deriveFactContext(contextDefaults, document.assertedAt);
-  const propositions = await buildPropositionWrites(chunk, document, factContext, deps);
+  // Layer 2 gate (docs/plans/plan-improve-code-indexing.md Phase 5): when
+  // disabled, `buildPropositionWrites` — and therefore
+  // `Enricher.extractPropositions` — is NEVER CALLED, not called-then-
+  // discarded. The whole point of the gate is to avoid the LLM call itself.
+  const propositions = layerConfig.layer2Enabled
+    ? await buildPropositionWrites(chunk, document, factContext, deps)
+    : [];
 
   return {
     id: chunk.id,

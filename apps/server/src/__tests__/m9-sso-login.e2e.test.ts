@@ -147,7 +147,7 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
     // Same defensive reset every integration/E2E suite in this repo applies.
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");
@@ -287,6 +287,8 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
       revertResolution: unexercisedUseCase("revertResolution"),
       getConnectorHealth: unexercisedUseCase("getConnectorHealth"),
       getWebhookHealth: unexercisedUseCase("getWebhookHealth"),
+      getEnrichmentLayerConfig: unexercisedUseCase("getEnrichmentLayerConfig"),
+      updateEnrichmentLayerConfig: unexercisedUseCase("updateEnrichmentLayerConfig"),
       getConfluencePageReport: unexercisedUseCase("getConfluencePageReport"),
       retryAccountConnectorSync: unexercisedUseCase("retryAccountConnectorSync"),
       clearAccountConnectorQuarantine: unexercisedUseCase("clearAccountConnectorQuarantine"),
@@ -323,7 +325,7 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
     await mockIdp.close();
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");

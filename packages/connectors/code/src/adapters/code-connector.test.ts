@@ -394,4 +394,108 @@ describe("CodeConnector", () => {
 
     expect(() => new CodeConnector([INSTANCE, otherTenant], scriptedGitExec({}))).not.toThrow();
   });
+
+  describe("path filtering (include/exclude)", () => {
+    const FILTERED_INSTANCE: CodeInstanceConfig = {
+      connectorInstance: "acme-code",
+      tenantId: "acme",
+      containers: [
+        {
+          key: "backend",
+          repo: "backend",
+          repoPath: "/repos/backend",
+          branch: "main",
+          exclude: ["vendor/**"],
+        },
+      ],
+    };
+
+    it("emits no upsert for a path matching a configured exclude pattern on an 'A' status, and never reads its content", async () => {
+      const connector = new CodeConnector(
+        [FILTERED_INSTANCE],
+        scriptedGitExec({
+          "rev-parse --verify main": "shaHEAD\n",
+          "ls-tree -r shaHEAD": "100644 blob aaa\tvendor/lib.js\n100644 blob bbb\tsrc/index.ts\n",
+          // Deliberately NOT scripting "show shaHEAD:vendor/lib.js" or its
+          // "log -1 ..." companion — if the excluded path's content were
+          // ever read, scriptedGitExec's "no scripted response" error would
+          // fail this test instead of resolving.
+          "show shaHEAD:src/index.ts": "export const x = 1;\n",
+          "log -1 --format=%aI shaHEAD -- src/index.ts": "2026-06-01T11:00:00.000Z\n",
+        }),
+      );
+
+      const response = await connector.fetchAll(request());
+
+      expect(response.events).toEqual([
+        { type: "upsert", document: expect.objectContaining({ sourceId: "backend:main:src/index.ts" }) },
+      ]);
+    });
+
+    it("emits a delete for a path that newly matches exclude on an 'M' status", async () => {
+      const connector = new CodeConnector(
+        [FILTERED_INSTANCE],
+        scriptedGitExec({
+          "rev-parse --verify main": "shaNew\n",
+          "diff --no-renames --name-status shaOld shaNew": "M\tvendor/lib.js\n",
+        }),
+      );
+
+      const response = await connector.fetchChanges(
+        request({ cursor: encodeCursor({ sinceSha: "shaOld", targetSha: null, offset: 0 }) }),
+      );
+
+      expect(response.events).toEqual([{ type: "delete", sourceId: "backend:main:vendor/lib.js" }]);
+    });
+
+    it("emits neither an upsert nor a delete for a path matching exclude on an 'A' status", async () => {
+      const connector = new CodeConnector(
+        [FILTERED_INSTANCE],
+        scriptedGitExec({
+          "rev-parse --verify main": "shaNew\n",
+          "diff --no-renames --name-status shaOld shaNew": "A\tvendor/lib.js\n",
+        }),
+      );
+
+      const response = await connector.fetchChanges(
+        request({ cursor: encodeCursor({ sinceSha: "shaOld", targetSha: null, offset: 0 }) }),
+      );
+
+      expect(response.events).toEqual([]);
+    });
+
+    it("increments the data-file-skipped counter with reason 'path_filtered' for an excluded path", async () => {
+      const { meter, adds } = fakeMeter();
+      const connector = new CodeConnector(
+        [FILTERED_INSTANCE],
+        scriptedGitExec({
+          "rev-parse --verify main": "shaHEAD\n",
+          "ls-tree -r shaHEAD": "100644 blob aaa\tvendor/lib.js\n",
+        }),
+        meter,
+      );
+
+      await connector.fetchAll(request());
+
+      expect(adds).toEqual([[1, { reason: "path_filtered" }]]);
+    });
+
+    it("indexes exactly as before this field existed when a container declares neither include nor exclude", async () => {
+      const connector = new CodeConnector(
+        [INSTANCE],
+        scriptedGitExec({
+          "rev-parse --verify main": "shaHEAD\n",
+          "ls-tree -r shaHEAD": "100644 blob aaa\tvendor/lib.js\n",
+          "show shaHEAD:vendor/lib.js": "module.exports = {};\n",
+          "log -1 --format=%aI shaHEAD -- vendor/lib.js": "2026-06-01T10:00:00.000Z\n",
+        }),
+      );
+
+      const response = await connector.fetchAll(request());
+
+      expect(response.events).toEqual([
+        { type: "upsert", document: expect.objectContaining({ sourceId: "backend:main:vendor/lib.js" }) },
+      ]);
+    });
+  });
 });

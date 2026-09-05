@@ -25,6 +25,8 @@ import type {
   ConflictStatusDto,
   CreateWikiConfluenceExportConfigRequest,
   DismissConflictRequest,
+  EnrichmentLayerConfigDto,
+  EnrichmentLayerConfigResponse,
   ErrorResponse,
   GetLlmTotalCostResponse,
   GetLlmUsageSummaryResponse,
@@ -44,6 +46,7 @@ import type {
   RetryConnectorSyncResponse,
   RevertResolutionRequest,
   SessionResponse,
+  UpdateEnrichmentLayerConfigRequest,
   UpdateOidcConfigRequest,
   UpdateWikiConfluenceExportConfigRequest,
   WikiConfluenceExportConfigResponse,
@@ -55,7 +58,7 @@ import type {
 // (plan-deliver-licensing.md) landed GET /api/accounts/license on that
 // contract file in this same change, so the shape below is imported, not
 // hand-duplicated.
-export type { ConfluenceExportConfigDto, ErrorResponse, LicenseStatusResponse, NotValidReasonDto, OidcConfigDto };
+export type { ConfluenceExportConfigDto, EnrichmentLayerConfigDto, ErrorResponse, LicenseStatusResponse, NotValidReasonDto, OidcConfigDto };
 
 export const API_BASE_PATH = "/api/accounts";
 export const REQUEST_TIMEOUT_MS = 10_000;
@@ -479,6 +482,26 @@ export function updateWikiConfluenceExportConfig(
  * `Promise<void>`. */
 export function disableWikiConfluenceExportConfig(deps: ApiClientDeps = {}): Promise<void> {
   return apiPost<void, undefined>("/wiki/confluence-export-config/disable", undefined, deps);
+}
+
+/** `GET /api/accounts/enrichment-config?source=<source>` — docs/plans/
+ * plan-improve-code-indexing.md Phase 3/4. Available to any active member
+ * (`read EnrichmentLayerConfig` is granted unconditionally; the mutation
+ * below is admin-only, enforced server-side) — always resolves to a real
+ * `EnrichmentLayerConfigDto`, falling back to the source-type default when
+ * no per-tenant override row exists yet (unlike `getOidcConfig`, there is no
+ * `null`/"never configured" state here). */
+export function getEnrichmentLayerConfig(source: string, deps: ApiClientDeps = {}): Promise<EnrichmentLayerConfigResponse> {
+  const search = new URLSearchParams({ source });
+  return apiGet<EnrichmentLayerConfigResponse>(`/enrichment-config?${search.toString()}`, deps);
+}
+
+/** `PUT /api/accounts/enrichment-config` — admin-only. Partial: only the
+ * provided field(s) are written (`UpdateEnrichmentLayerConfigRequest`'s own
+ * `.refine` requires at least one of `layer2Enabled`/`layer4Enabled`, per
+ * `contract.ts`). */
+export function updateEnrichmentLayerConfig(input: UpdateEnrichmentLayerConfigRequest, deps: ApiClientDeps = {}): Promise<EnrichmentLayerConfigResponse> {
+  return apiPut<EnrichmentLayerConfigResponse, UpdateEnrichmentLayerConfigRequest>("/enrichment-config", input, deps);
 }
 
 /** `GET /api/accounts/llm-usage/summary` params — docs/specs/spec-llm-usage-

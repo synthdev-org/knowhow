@@ -7,7 +7,8 @@ import type { TenantResolver } from "@knowhow/tenancy";
 
 import { parseAssertedAt } from "../domain/asserted-at.js";
 import type { IndexDocumentInput, IndexDocumentResult } from "../domain/dtos.js";
-import type { Chunker, DocumentStore, GraphStore } from "../domain/ports.js";
+import { defaultEnrichmentLayerConfig, type EnrichmentLayerDefaults } from "../domain/enrichment-layer-defaults.js";
+import type { Chunker, DocumentStore, EnrichmentLayerConfigResolver, GraphStore } from "../domain/ports.js";
 import { mapInputToDocument } from "./document-mapper.js";
 import { buildDocumentWrite, buildEntityExtractionWrite } from "./ingest-pipeline.js";
 import { assertTenantUsable } from "./tenant-usability.js";
@@ -21,6 +22,8 @@ export interface IndexDocumentDeps {
   documentStore: DocumentStore;
   /** Layer 4 (plan-phase-5.md "Layer 4 — GraphRAG"; this stage's task brief). Called AFTER `documentStore.writeDocument` resolves, since `GraphStore.upsertEntities`'s frozen signature takes the just-generated `documentId` (spec-indexing.md `GraphStore`) — never during the compute phase alongside `enricher`/`embedder` above. */
   graphStore: GraphStore;
+  /** docs/plans/plan-improve-code-indexing.md Phase 5 — resolved ONCE per `execute()` call, right after `mapInputToDocument`, and used to gate both Layer 2 and Layer 4. A resolver failure degrades to `defaultEnrichmentLayerConfig(document.source)` rather than propagating (see `execute`'s own try/catch). */
+  enrichmentLayerConfigResolver: EnrichmentLayerConfigResolver;
   generateChunkId?: () => string;
 }
 
@@ -67,14 +70,50 @@ export class IndexDocument {
 
     const document = mapInputToDocument(input, assertedAt);
 
+    // docs/plans/plan-improve-code-indexing.md Phase 5 — resolved exactly
+    // once, right after mapInputToDocument (document.source is now known),
+    // before buildDocumentWrite/buildEntityExtractionWrite. A resolver
+    // failure degrades to the pure defaultEnrichmentLayerConfig rather than
+    // failing the whole ingest (spec-indexing.md "Failure handling": "layers
+    // are additive, never blocking" — a config-resolution hiccup shouldn't be
+    // a harder failure than an enrichment-provider hiccup already degrades
+    // from today).
+    let layerConfig: EnrichmentLayerDefaults;
+    try {
+      layerConfig = await this.deps.enrichmentLayerConfigResolver.resolve(input.tenantId, document.source);
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error("indexing: resolveEnrichmentLayerConfig failed, falling back to source-type default", {
+        tenantId: input.tenantId,
+        documentId: document.sourceID,
+        source: document.source,
+        error: error instanceof Error ? { name: error.name, message: error.message } : { name: "UnknownError", message: String(error) },
+      });
+      layerConfig = defaultEnrichmentLayerConfig(document.source);
+    }
+    // Always logged, success or fallback — a skipped call writes zero
+    // llm_usage_log rows either way, so this is the only signal
+    // distinguishing "correctly disabled" from "resolver bug".
+    // eslint-disable-next-line no-console
+    console.log("indexing: resolved enrichment layer config", {
+      tenantId: input.tenantId,
+      source: document.source,
+      layer2Enabled: layerConfig.layer2Enabled,
+      layer4Enabled: layerConfig.layer4Enabled,
+    });
+
     // (b)-(e): chunk -> generate ids -> enrich/embed (degrade-safe) ->
     // fact-context -> assemble DocumentWrite, all outside any DB transaction.
-    const write = await buildDocumentWrite(document, input.contextDefaults, this.deps);
+    const write = await buildDocumentWrite(document, input.contextDefaults, this.deps, layerConfig);
 
     // Layer 4, additive: same compute-phase, cross-module-call-outside-any-
     // transaction rule as (b)-(e) above — `extractEntities` is an Enricher
     // (cross-module) call, so it completes here, before any DB write begins.
-    const entityExtraction = await buildEntityExtractionWrite(write.chunks, document, this.deps);
+    // Skipped entirely (not called-then-discarded) when layer4 is disabled —
+    // same gating rule as Layer 2's buildPropositionWrites skip above.
+    const entityExtraction = layerConfig.layer4Enabled
+      ? await buildEntityExtractionWrite(write.chunks, document, this.deps)
+      : { entities: [], relationships: [] };
 
     // (f) One DocumentStore.writeDocument call — the only place the actual
     // persistence transaction happens.

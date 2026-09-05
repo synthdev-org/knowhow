@@ -957,6 +957,83 @@ describe("loadConnectorsConfig", () => {
         "CONNECTORS_CODE_INSTANCES[0].defaults.backfill_max_pages_per_hour: backfill_max_pages_per_hour must be a positive number, got 0",
       );
     });
+
+    it("parses valid include/exclude glob pattern arrays onto the container", () => {
+      const container = {
+        key: "widgets-main",
+        repo: "acme/widgets",
+        repo_path: "/repos/widgets",
+        branch: "main",
+        scopes: ["global"],
+        include: ["src/**"],
+        exclude: ["src/generated/**", "vendor/**"],
+      };
+      vi.stubEnv("CONNECTORS_CODE_INSTANCES", JSON.stringify([validCodeInstance({ containers: [container] })]));
+
+      const [instance] = loadConnectorsConfig().code.instances;
+
+      expect(instance.containers[0]).toMatchObject({
+        include: ["src/**"],
+        exclude: ["src/generated/**", "vendor/**"],
+      });
+    });
+
+    it("leaves include/exclude undefined when a container declares neither", () => {
+      vi.stubEnv("CONNECTORS_CODE_INSTANCES", JSON.stringify([validCodeInstance()]));
+
+      const [instance] = loadConnectorsConfig().code.instances;
+
+      expect(instance.containers[0]!.include).toBeUndefined();
+      expect(instance.containers[0]!.exclude).toBeUndefined();
+    });
+
+    it("fails fast at load time with the exact path when a container's exclude pattern is an invalid glob", () => {
+      const container = {
+        key: "widgets-main",
+        repo: "acme/widgets",
+        repo_path: "/repos/widgets",
+        branch: "main",
+        scopes: ["global"],
+        exclude: ["src/[a-z.ts"],
+      };
+      vi.stubEnv("CONNECTORS_CODE_INSTANCES", JSON.stringify([validCodeInstance({ containers: [container] })]));
+
+      expect(() => loadConnectorsConfig()).toThrow(
+        'CONNECTORS_CODE_INSTANCES[0].containers[0].exclude: invalid glob pattern "src/[a-z.ts"',
+      );
+    });
+
+    it("fails fast at load time with the exact path when a container's include pattern is an invalid glob", () => {
+      const container = {
+        key: "widgets-main",
+        repo: "acme/widgets",
+        repo_path: "/repos/widgets",
+        branch: "main",
+        scopes: ["global"],
+        include: ["src/**/*.{ts"],
+      };
+      vi.stubEnv("CONNECTORS_CODE_INSTANCES", JSON.stringify([validCodeInstance({ containers: [container] })]));
+
+      expect(() => loadConnectorsConfig()).toThrow(
+        'CONNECTORS_CODE_INSTANCES[0].containers[0].include: invalid glob pattern "src/**/*.{ts"',
+      );
+    });
+
+    it("rejects a non-array include/exclude value", () => {
+      const container = {
+        key: "widgets-main",
+        repo: "acme/widgets",
+        repo_path: "/repos/widgets",
+        branch: "main",
+        scopes: ["global"],
+        exclude: "vendor/**",
+      };
+      vi.stubEnv("CONNECTORS_CODE_INSTANCES", JSON.stringify([validCodeInstance({ containers: [container] })]));
+
+      expect(() => loadConnectorsConfig()).toThrow(
+        'CONNECTORS_CODE_INSTANCES[0].containers[0].exclude: must be an array of non-empty glob pattern strings, got "vendor/**"',
+      );
+    });
   });
 });
 
@@ -1078,6 +1155,34 @@ describe("mapping helpers", () => {
         containers: [{ key: "widgets-main", repo: "acme/widgets", repoPath: "/repos/widgets", branch: "main" }],
       },
     ]);
+  });
+
+  it("toCodeInstanceConfigs passes through a container's include/exclude patterns", () => {
+    vi.stubEnv(
+      "CONNECTORS_CODE_INSTANCES",
+      JSON.stringify([
+        {
+          key: "acme-code",
+          tenant_id: "44444444-4444-4444-4444-444444444444",
+          defaults: { trust_tier: 2, sensitivity: "internal" },
+          containers: [
+            {
+              key: "widgets-main",
+              repo: "acme/widgets",
+              repo_path: "/repos/widgets",
+              branch: "main",
+              scopes: ["global"],
+              include: ["src/**"],
+              exclude: ["vendor/**"],
+            },
+          ],
+        },
+      ]),
+    );
+
+    const mapped = toCodeInstanceConfigs(loadConnectorsConfig().code.instances);
+
+    expect(mapped[0]!.containers[0]).toMatchObject({ include: ["src/**"], exclude: ["vendor/**"] });
   });
 
   describe("toRuntimeInstanceConfigs", () => {

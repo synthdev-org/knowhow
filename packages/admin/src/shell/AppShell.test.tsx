@@ -48,6 +48,7 @@ const NAV_LABELS = [
   "Single Sign-On",
   "Confluence export",
   "LLM Usage",
+  "Indexing",
 ] as const;
 
 describe("AppShell", () => {
@@ -162,6 +163,8 @@ describe("AppShell", () => {
         ["Confluence Pages", "/admin/confluence-pages"],
         ["Single Sign-On", "/admin/sso"],
         ["Confluence export", "/admin/wiki-export"],
+        ["LLM Usage", "/admin/llm-usage"],
+        ["Indexing", "/admin/indexing"],
       ] as const) {
         const link = screen.getByRole("link", { name: label });
         expect(link.tagName).toBe("A");

@@ -42,6 +42,7 @@ import type {
   SummaryArtifactSummary,
   SummaryWrite,
 } from "./dtos.js";
+import type { EnrichmentLayerDefaults } from "./enrichment-layer-defaults.js";
 
 // -----------------------------------------------------------------------
 // Connector-facing ingest port (freeze #2). One narrow door
@@ -495,4 +496,53 @@ export interface ConflictAdmin {
   // fact_supersessions edge, or restores previous_scopes, per disposition —
   // indexing/'s adapter branches on the stored disposition internally.
   revertResolution(req: { tenantId: string; conflictId: string; note: string }): Promise<void>;
+}
+
+// -----------------------------------------------------------------------
+// EnrichmentLayerConfigResolver — indexing's FIFTH public port
+// (docs/plans/plan-improve-code-indexing.md Phase 2; spec-indexing.md
+// Amended, "Indexing layers"). Mirrors ReconciliationSource/ConflictAdmin
+// above (architecture rule 14 — "a module should still expose several
+// narrow, purpose-built ports, one per real consumer relationship... indexing
+// exposes a separate port each to connectors, search, and reconciliation"):
+// a background ingest read and a human admin read/write are different
+// consumer relationships with different failure semantics, even though both
+// read/write the SAME `enrichment_layer_config` table (migrations/0016).
+//
+// Consumed only by indexing/app's IndexDocument/ReindexDocument (Phase 5) —
+// never by accounts/app, which gets its own port (EnrichmentLayerConfigAdmin
+// below). A resolver failure degrades to the pure defaultEnrichmentLayerConfig
+// fallback at the call site (Phase 5) rather than propagating; this port
+// itself just reports what it finds.
+// -----------------------------------------------------------------------
+export interface EnrichmentLayerConfigResolver {
+  resolve(tenantId: string, source: string): Promise<EnrichmentLayerDefaults>;
+}
+
+// -----------------------------------------------------------------------
+// EnrichmentLayerConfigAdmin — indexing's SIXTH public port
+// (docs/plans/plan-improve-code-indexing.md Phase 2; spec-indexing.md
+// Amended, "Indexing layers"). Deliberately separate from
+// EnrichmentLayerConfigResolver above, even though both read/write
+// `enrichment_layer_config`, per architecture rule 14 — the same
+// "different consumer relationship, different port" split
+// ReconciliationSource/ConflictAdmin already establish for fact_conflicts.
+//
+// Consumed only by accounts/app's management-plane wrapper (Phase 3) —
+// never by indexing/app's ingest use cases, which get their own narrower
+// read-only port above.
+// -----------------------------------------------------------------------
+export interface EnrichmentLayerConfigView extends EnrichmentLayerDefaults {
+  source: string;
+  layer2IsDefault: boolean; // true when no override row exists for layer2
+  layer4IsDefault: boolean;
+}
+
+export interface EnrichmentLayerConfigAdmin {
+  get(tenantId: string, source: string): Promise<EnrichmentLayerConfigView>;
+  set(
+    tenantId: string,
+    source: string,
+    input: { layer2Enabled?: boolean; layer4Enabled?: boolean },
+  ): Promise<EnrichmentLayerConfigView>;
 }
