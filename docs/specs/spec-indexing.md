@@ -867,8 +867,11 @@ runs itself, in one transaction, before inserting freshly-chunked content:
    `propositions` (a real FK: `propositions.chunk_id REFERENCES chunks (id) ON DELETE CASCADE`).
 
 **Duplicate/update handling:** `documents` enforces `UNIQUE (tenant_id, source, source_id)`.
-Re-ingestion does `ON CONFLICT ... DO UPDATE SET content = EXCLUDED.content, updated_at = now()`
-on the `documents` row, then runs the explicit cleanup sequence above before rebuilding
+Re-ingestion does `ON CONFLICT ... DO UPDATE SET source_url = EXCLUDED.source_url, title =
+EXCLUDED.title, content = EXCLUDED.content, metadata = EXCLUDED.metadata, updated_at = now()`
+on the `documents` row — refreshing every re-derivable column, not just `content`, so a renamed
+source page/issue/channel doesn't leave a stale title or a dead "view source" link behind
+forever — then runs the explicit cleanup sequence above before rebuilding
 `chunks`/`embeddings`/`propositions`/`fact_context`/`fact_supersessions` from the new content. A
 document's `updated_at` is the signal that everything downstream (chunks → embeddings →
 propositions; and eventually its cluster/community membership) needs recomputation.

@@ -37,7 +37,12 @@ const UPSERT_DOCUMENT_SQL = `
   INSERT INTO documents (tenant_id, source, source_id, source_url, title, content, metadata)
   VALUES ($1, $2, $3, $4, $5, $6, $7)
   ON CONFLICT (tenant_id, source, source_id)
-  DO UPDATE SET content = EXCLUDED.content, updated_at = now()
+  DO UPDATE SET
+    source_url = EXCLUDED.source_url,
+    title = EXCLUDED.title,
+    content = EXCLUDED.content,
+    metadata = EXCLUDED.metadata,
+    updated_at = now()
   RETURNING id
 `;
 

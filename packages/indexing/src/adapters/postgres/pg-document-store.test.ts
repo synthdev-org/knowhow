@@ -151,6 +151,33 @@ describe("PgDocumentStore.writeDocument", () => {
     expect(factContextDelete?.params).toEqual([["stale-a", "stale-b"]]);
   });
 
+  it("refreshes title/source_url/metadata (not just content) on re-ingest, so a renamed source doc doesn't stay stale forever", async () => {
+    const { pool, calls } = fakePool();
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.writeDocument(TENANT_ID, {
+      ...BASE_DOC,
+      sourceUrl: "https://renamed.example/page-1",
+      title: "Renamed Title",
+      metadata: { format: "markdown", renamed: true },
+    });
+
+    const upsert = calls.find((c) => /INSERT INTO documents/i.test(c.sql));
+    expect(upsert?.sql).toMatch(/DO UPDATE SET[\s\S]*source_url = EXCLUDED\.source_url/i);
+    expect(upsert?.sql).toMatch(/title = EXCLUDED\.title/i);
+    expect(upsert?.sql).toMatch(/metadata = EXCLUDED\.metadata/i);
+    expect(upsert?.sql).toMatch(/content = EXCLUDED\.content/i);
+    expect(upsert?.params).toEqual([
+      TENANT_ID,
+      "confluence",
+      "page-1",
+      "https://renamed.example/page-1",
+      "Renamed Title",
+      "content",
+      JSON.stringify({ format: "markdown", renamed: true }),
+    ]);
+  });
+
   it("propagates a tenant-resolution failure instead of writing anything", async () => {
     const { pool, executedSql } = fakePool();
     const store = new PgDocumentStore(
