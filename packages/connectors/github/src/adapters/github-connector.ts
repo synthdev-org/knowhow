@@ -130,6 +130,22 @@ export class GitHubConnector implements Connector {
     let maxSeenIso = cursor.since;
 
     for (const issue of issues) {
+      // Client-side de-duplication mirroring confluence-connector.ts's
+      // `collectSyncEvents`: despite the GitHub REST docs wording `since` as
+      // "last updated AFTER the given time", the live API's `since` filter
+      // is actually INCLUSIVE (>=) of results exactly at that instant
+      // (verified empirically against api.github.com — a query with
+      // `since` set to an issue's own `updated_at` re-returns that same
+      // issue). Without this skip, the issue whose `updated_at` produced the
+      // persisted hi-water mark is re-fetched (comments/review-comments/
+      // reviews included) and re-upserted on every subsequent incremental
+      // tick forever, wasting API-rate-limit budget and resetting that
+      // issue's extracted facts' `assertedAt` on every tick. Only relevant
+      // to an incremental request with a real lower bound — `fetchAll`
+      // never applies `since` to its query at all (`opts.includeSince`
+      // false), so it has nothing to re-return that this needs to filter.
+      if (opts.includeSince && cursor.since !== null && issue.updated_at <= cursor.since) continue;
+
       // Comments are fetched only when the issue reports having any — an
       // issue/PR with zero comments needs no second request.
       const comments = issue.comments > 0 ? await client.listComments(req.containerKey, issue.number) : [];

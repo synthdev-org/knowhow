@@ -150,6 +150,23 @@ describe("GitHubConnector", () => {
     expect(calls[0].searchParams.get("since")).toBe("2026-06-01T10:00:00.000Z");
   });
 
+  it("skips re-emitting an issue whose updated_at exactly equals the since hi-water mark, since GitHub's since filter is inclusive", async () => {
+    const stale = openIssue({ number: 1, updated_at: "2026-06-01T10:00:00.000Z" });
+    const fresh = openIssue({ number: 2, updated_at: "2026-06-01T10:05:00.000Z" });
+    const { fetchImpl, calls } = recordingScriptedFetch({ 1: { issues: [stale, fresh], hasNext: false } });
+    const connector = new GitHubConnector([INSTANCE], fetchImpl);
+
+    const response = await connector.fetchChanges(
+      baseRequest({ cursor: encodeCursor({ since: "2026-06-01T10:00:00.000Z", page: 1 }) }),
+    );
+
+    expect(response.events).toEqual([
+      { type: "upsert", document: expect.objectContaining({ sourceId: "acme/widgets#issue/2" }) },
+    ]);
+    expect(calls.some((url) => url.pathname.includes("/issues/1/comments"))).toBe(false);
+    expect(decodeCursor(response.cursor)).toEqual({ since: "2026-06-01T10:05:00.000Z", page: 1 });
+  });
+
   it("fetchAll omits the since filter even when a hi-water cursor is present, enumerating the full live set", async () => {
     const i1 = openIssue({ number: 1 });
     const { fetchImpl, calls } = recordingScriptedFetch({ 1: { issues: [i1], hasNext: false } });
