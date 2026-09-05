@@ -366,7 +366,8 @@ describe("GetPage — hub body rendering", () => {
 
     const result = await getPage.execute({ slug: "empty-hub" }, QUERY_CONTEXT);
 
-    expect(result.body).toContain("_No child pages yet._");
+    expect(result.body).toContain("No child pages yet.");
+    expect(result.body).not.toContain("_No child pages yet._");
   });
 });
 
@@ -396,6 +397,7 @@ describe("GetPage — front_door body rendering", () => {
 
     const result = await getPage.execute({ slug: "front-door" }, QUERY_CONTEXT);
 
-    expect(result.body).toContain("_Nothing published yet._");
+    expect(result.body).toContain("Nothing published yet.");
+    expect(result.body).not.toContain("_Nothing published yet._");
   });
 });

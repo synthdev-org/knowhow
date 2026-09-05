@@ -207,9 +207,13 @@ function computeBreadcrumbs(page: PageRecord, allPages: readonly PageRecord[]): 
   return chain.reverse(); // root-first
 }
 
+// Plain text, deliberately no markdown emphasis — same reasoning as
+// RETRIEVAL_DEGRADED_NOTICE above: display.ts's renderInline has no
+// single-underscore italics support, so these empty-state strings must not
+// rely on it either (the same bug class, missed here on the first fix pass).
 function renderHubBody(hub: PageRecord, allPages: readonly PageRecord[]): string {
   const children = allPages.filter((p) => p.sidebarPath === hub.slug && p.status === "published").sort((a, b) => a.title.localeCompare(b.title));
-  const childList = children.length > 0 ? children.map((child) => `- [${child.title}](${child.slug})`).join("\n") : "_No child pages yet._";
+  const childList = children.length > 0 ? children.map((child) => `- [${child.title}](${child.slug})`).join("\n") : "No child pages yet.";
   return `## What this covers\n\n${hub.title}\n\n## Child pages\n\n${childList}\n`;
 }
 
@@ -218,6 +222,6 @@ function renderFrontDoorBody(allPages: readonly PageRecord[]): string {
     .filter((p) => p.sidebarPath === "" && p.status === "published" && p.kind !== "front_door")
     .sort((a, b) => a.title.localeCompare(b.title));
   const neighborhoods =
-    topLevel.length > 0 ? topLevel.map((page) => `- [${page.title}](${page.slug})`).join("\n") : "_Nothing published yet._";
+    topLevel.length > 0 ? topLevel.map((page) => `- [${page.title}](${page.slug})`).join("\n") : "Nothing published yet.";
   return `## What's here\n\nA browsable, searchable view over the knowledge base.\n\n## Neighborhoods\n\n${neighborhoods}\n\n## Where to start\n\nUse the search box, or pick a neighborhood above.\n`;
 }
