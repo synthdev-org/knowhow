@@ -20,7 +20,13 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 import { classifyGitError } from "../domain/classify-error.js";
-import { parseDiffNameStatus, parseLsTreeOutput, type DiffEntry, type TreeEntry } from "../domain/parse-git-output.js";
+import {
+  parseDiffNameStatus,
+  parseLsTreeOutput,
+  parseSingleLsTreeMode,
+  type DiffEntry,
+  type TreeEntry,
+} from "../domain/parse-git-output.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -51,11 +57,21 @@ export class GitCli {
     return parseLsTreeOutput(out);
   }
 
-  /** `--no-renames` guarantees only A/M/D statuses — see
+  /** `--no-renames` guarantees only A/M/D/T statuses — see
    *  parse-git-output.ts's module doc. */
   async diffNameStatus(repoPath: string, fromRef: string, toRef: string): Promise<DiffEntry[]> {
     const out = await this.run(repoPath, ["diff", "--no-renames", "--name-status", fromRef, toRef]);
     return parseDiffNameStatus(out);
+  }
+
+  /** Resolves a `T` (typechange) diff entry's *new* mode at `ref` —
+   *  `--name-status` reports only the status letter, never old/new modes,
+   *  so the caller needs this separate lookup to tell a real-file<-symlink
+   *  typechange apart from a real-file<-submodule (gitlink) one before
+   *  deciding upsert vs. delete. */
+  async statMode(repoPath: string, ref: string, path: string): Promise<string | null> {
+    const out = await this.run(repoPath, ["ls-tree", ref, "--", path]);
+    return parseSingleLsTreeMode(out);
   }
 
   async readFile(repoPath: string, ref: string, path: string): Promise<string> {

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { parseDiffNameStatus, parseLsTreeOutput } from "./parse-git-output.js";
+import {
+  isRegularFileMode,
+  parseDiffNameStatus,
+  parseLsTreeOutput,
+  parseSingleLsTreeMode,
+} from "./parse-git-output.js";
 
 describe("parseLsTreeOutput", () => {
   it("keeps only blob entries, dropping submodule gitlinks", () => {
@@ -78,11 +83,54 @@ describe("parseDiffNameStatus", () => {
     expect(parseDiffNameStatus("")).toEqual([]);
   });
 
-  it("ignores entries whose status is not A, M, or D", () => {
+  it("parses a typechange (T) line — NOT suppressed by --no-renames, unlike R/C", () => {
+    // A regular file replaced by a symlink (or vice versa) reports as `T`,
+    // a real status distinct from A/M/D that `--no-renames` does nothing to
+    // suppress. Dropping it silently (as this parser once did) leaves a
+    // stale document indexed forever after such a typechange.
+    const output = "T\tsrc/now-a-symlink.ts";
+
+    expect(parseDiffNameStatus(output)).toEqual([{ status: "T", path: "src/now-a-symlink.ts" }]);
+  });
+
+  it("ignores entries whose status is not A, M, D, or T", () => {
     // `R` (rename) shouldn't appear given `--no-renames`, but the parser
     // must still defend against it rather than passing it through.
     const output = ["R\trenamed-from.ts", "A\tsrc/new.ts"].join("\n");
 
     expect(parseDiffNameStatus(output)).toEqual([{ status: "A", path: "src/new.ts" }]);
+  });
+});
+
+describe("parseSingleLsTreeMode", () => {
+  it("returns the mode of a single-path ls-tree lookup", () => {
+    expect(parseSingleLsTreeMode("100644 blob aaaa111\tsrc/file.ts")).toBe("100644");
+  });
+
+  it("returns the symlink mode when the path is now a symlink", () => {
+    expect(parseSingleLsTreeMode("120000 blob bbbb222\tsrc/file.ts")).toBe("120000");
+  });
+
+  it("returns null for empty output (path doesn't exist at that ref)", () => {
+    expect(parseSingleLsTreeMode("")).toBeNull();
+  });
+});
+
+describe("isRegularFileMode", () => {
+  it("accepts both regular-file modes", () => {
+    expect(isRegularFileMode("100644")).toBe(true);
+    expect(isRegularFileMode("100755")).toBe(true);
+  });
+
+  it("rejects a symlink mode", () => {
+    expect(isRegularFileMode("120000")).toBe(false);
+  });
+
+  it("rejects a submodule gitlink mode", () => {
+    expect(isRegularFileMode("160000")).toBe(false);
+  });
+
+  it("rejects null (path missing at that ref)", () => {
+    expect(isRegularFileMode(null)).toBe(false);
   });
 });

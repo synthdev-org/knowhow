@@ -19,7 +19,7 @@ import { decodeCursor, encodeCursor, type CodeCursor } from "../domain/cursor.js
 import { dataFileSkipReason } from "../domain/data-file-filter.js";
 import { mapCodeFileToSourceDocument } from "../domain/map-file.js";
 import { shouldSkipPath } from "../domain/path-filter.js";
-import type { DiffEntry } from "../domain/parse-git-output.js";
+import { isRegularFileMode, type DiffEntry } from "../domain/parse-git-output.js";
 import { GitCli, type GitExec } from "./git-cli.js";
 
 /**
@@ -162,6 +162,21 @@ export class CodeConnector implements Connector {
       if (item.status === "D") {
         events.push({ type: "delete", sourceId: `${repo}:${branch}:${item.path}` });
         continue;
+      }
+      if (item.status === "T") {
+        // A typechange (e.g. a previously-indexed regular file replaced by
+        // a symlink or submodule, or the reverse) needs its *new* mode
+        // resolved before deciding upsert vs. delete — `--name-status`
+        // reports only the `T` letter, never old/new modes. If the new mode
+        // isn't a plain file, whatever was indexed under this path before
+        // (if anything) is now stale and must be removed; if it IS a plain
+        // file, fall through to the normal upsert path below exactly like
+        // an "A"/"M" entry.
+        const mode = await this.git.statMode(repoPath, targetSha, item.path);
+        if (!isRegularFileMode(mode)) {
+          events.push({ type: "delete", sourceId: `${repo}:${branch}:${item.path}` });
+          continue;
+        }
       }
       // Operator-configured include/exclude path filtering (this
       // connector's own long-documented gap, now closed — path-filter.ts).

@@ -207,6 +207,48 @@ describe("CodeConnector", () => {
     expect(response.events).toEqual([]);
   });
 
+  it("regression: a typechange (status T) from a previously-indexed file to a symlink emits a delete, not a stale upsert", async () => {
+    const connector = new CodeConnector(
+      [INSTANCE],
+      scriptedGitExec({
+        "rev-parse --verify main": "shaNew\n",
+        "diff --no-renames --name-status shaOld shaNew": "T\tdocs/latest.md\n",
+        "ls-tree shaNew -- docs/latest.md": "120000 blob ccc\tdocs/latest.md\n",
+      }),
+    );
+
+    const response = await connector.fetchChanges(
+      request({ cursor: encodeCursor({ sinceSha: "shaOld", targetSha: null, offset: 0 }) }),
+    );
+
+    // Deliberately NOT scripting "show shaNew:docs/latest.md" — if the fix
+    // regressed and fell through to reading file content for a
+    // typechanged-to-symlink path, scriptedGitExec's "no scripted response"
+    // error would fail the test instead of silently indexing the link target.
+    expect(response.events).toEqual([{ type: "delete", sourceId: "backend:main:docs/latest.md" }]);
+  });
+
+  it("regression: a typechange (status T) from a symlink to a real file emits an upsert with the new content", async () => {
+    const connector = new CodeConnector(
+      [INSTANCE],
+      scriptedGitExec({
+        "rev-parse --verify main": "shaNew\n",
+        "diff --no-renames --name-status shaOld shaNew": "T\tdocs/latest.md\n",
+        "ls-tree shaNew -- docs/latest.md": "100644 blob ddd\tdocs/latest.md\n",
+        "show shaNew:docs/latest.md": "# Latest\n",
+        "log -1 --format=%aI shaNew -- docs/latest.md": "2026-06-03T09:00:00.000Z\n",
+      }),
+    );
+
+    const response = await connector.fetchChanges(
+      request({ cursor: encodeCursor({ sinceSha: "shaOld", targetSha: null, offset: 0 }) }),
+    );
+
+    expect(response.events).toEqual([
+      { type: "upsert", document: expect.objectContaining({ sourceId: "backend:main:docs/latest.md" }) },
+    ]);
+  });
+
   it("fetchChanges maps a diff's A/M lines to upserts and D lines to delete events", async () => {
     const connector = new CodeConnector(
       [INSTANCE],
