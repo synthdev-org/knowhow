@@ -55,10 +55,17 @@ function renderLink(text: string, target: string, credential?: IngressCredential
   // "//evil.example/phish"), not a same-origin absolute path — `target.
   // startsWith("/")` alone would wrongly treat it as the latter and emit it
   // as a bare, same-origin-looking href a reader has every reason to trust.
-  // Excluded from the safe absolute-path branch below so it falls through
-  // to the internal-page-slug branch instead (same fail-safe posture as any
-  // other untrusted target this renderer can't positively identify as safe).
-  if (/^https?:\/\//i.test(target) || (target.startsWith("/") && !target.startsWith("//"))) {
+  // The WHATWG URL parser (every browser, and Node's own URL) treats a
+  // leading "/\" or "\/" identically to "//" when detecting the authority
+  // component for special schemes (backslash is a "/" alias there), so
+  // "/\evil.example/phish" resolves off-origin exactly like "//evil.example
+  // /phish" despite not starting with "//" — the regex below must reject
+  // that shape too, not just the literal two-slash prefix. All three
+  // (leading "//", "/\", "\/") are excluded from the safe absolute-path
+  // branch below so they fall through to the internal-page-slug branch
+  // instead (same fail-safe posture as any other untrusted target this
+  // renderer can't positively identify as safe).
+  if (/^https?:\/\//i.test(target) || (target.startsWith("/") && !/^[/\\]{2}/.test(target))) {
     return `<a href="${htmlEscape(target)}">${text}</a>`;
   }
   if (/^[a-z][a-z0-9+.-]*:/i.test(target)) {

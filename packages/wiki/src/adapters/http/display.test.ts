@@ -111,6 +111,12 @@ describe("renderMarkdownToHtml", () => {
       '<p><a href="/wiki/page/%2F%2Fevil.example%2Fphish">Reset your password</a></p>',
     );
   });
+
+  it("does not treat a '/\\host' link as a safe same-origin absolute path — browsers' URL parser treats a leading backslash as an alias for '/' when detecting the authority component, so this resolves off-origin identically to a '//host' link and must be blocked the same way", () => {
+    expect(renderMarkdownToHtml("[Reset your password](/\\evil.example/phish)")).toBe(
+      '<p><a href="/wiki/page/%2F%5Cevil.example%2Fphish">Reset your password</a></p>',
+    );
+  });
 });
 
 function samplePage(overrides: Partial<PageContent> = {}): PageContent {
