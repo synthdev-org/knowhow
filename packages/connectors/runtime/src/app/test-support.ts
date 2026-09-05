@@ -373,10 +373,15 @@ export function fakeManifestReconciliationStore(initial: ManifestReconciliationR
         return leased;
       });
     }),
+    // Every terminal write below is GUARDED by receivedAt — mirrors the real
+    // PgManifestReconciliationStore's `WHERE ... AND received_at = $N`
+    // (manifest-reconciliation-store.ts's `delete` doc comment): a no-op,
+    // not an error, if a concurrent `enqueue` has since superseded this row
+    // (its receivedAt no longer matches what the caller claimed).
     reschedule: vi.fn(async (input: ManifestReconciliationRescheduleInput) => {
       rescheduleCalls.push(input);
       const existing = rows.get(input.id);
-      if (!existing) return;
+      if (!existing || existing.receivedAt !== input.receivedAt) return;
       rows.set(input.id, {
         ...existing,
         attempts: input.attempts,
@@ -385,18 +390,22 @@ export function fakeManifestReconciliationStore(initial: ManifestReconciliationR
         deletedCount: input.deletedCount,
       });
     }),
-    delete: vi.fn(async (tenantId: string, id: string) => {
+    delete: vi.fn(async (tenantId: string, id: string, receivedAt: string) => {
       deleteCalls.push({ tenantId, id });
+      const existing = rows.get(id);
+      if (!existing || existing.receivedAt !== receivedAt) return;
       rows.delete(id);
     }),
-    discard: vi.fn(async (tenantId: string, id: string) => {
+    discard: vi.fn(async (tenantId: string, id: string, receivedAt: string) => {
       discardCalls.push({ tenantId, id });
+      const existing = rows.get(id);
+      if (!existing || existing.receivedAt !== receivedAt) return;
       rows.delete(id);
     }),
-    quarantine: vi.fn(async (tenantId: string, id: string, lastError: string | null) => {
+    quarantine: vi.fn(async (tenantId: string, id: string, lastError: string | null, receivedAt: string) => {
       quarantineCalls.push({ tenantId, id, lastError });
       const existing = rows.get(id);
-      if (!existing) return;
+      if (!existing || existing.receivedAt !== receivedAt) return;
       rows.set(id, {
         ...existing,
         quarantined: true,

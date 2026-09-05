@@ -167,7 +167,7 @@ describe("connectors/runtime adapters/postgres — connector_manifest_reconcilia
       const containerRef = `container-${randomUUID()}`;
       await store.enqueue({ tenantId: tenantID, source: "webhook", containerRef, liveSourceIds: ["stale"] });
       const [row] = await store.claimDue(tenantID, containerRef, DEFINITELY_DUE);
-      await store.quarantine(tenantID, row!.id, null);
+      await store.quarantine(tenantID, row!.id, null, row!.receivedAt);
       expect(await store.countQuarantined(tenantID, containerRef)).toBe(1);
 
       await store.enqueue({ tenantId: tenantID, source: "webhook", containerRef, liveSourceIds: ["fresh"] });
@@ -216,6 +216,7 @@ describe("connectors/runtime adapters/postgres — connector_manifest_reconcilia
         nextAttemptAt: "2099-01-01T00:00:00.000Z",
         lastError: "transient blip",
         deletedCount: 2,
+        receivedAt: row!.receivedAt,
       });
 
       const dueNow = await store.claimDue(tenantID, containerRef, new Date());
@@ -241,6 +242,7 @@ describe("connectors/runtime adapters/postgres — connector_manifest_reconcilia
         nextAttemptAt: DEFINITELY_DUE.toISOString(),
         lastError: "transient blip",
         deletedCount: 1,
+        receivedAt: firstClaim!.receivedAt,
       });
       const [reclaimed] = await store.claimDue(tenantID, containerRef, new Date(DEFINITELY_DUE.getTime() + 1));
       expect(reclaimed?.deletedCount).toBe(1); // carried forward from the reschedule, not reset to 0
@@ -257,9 +259,27 @@ describe("connectors/runtime adapters/postgres — connector_manifest_reconcilia
       await store.enqueue({ tenantId: tenantID, source: "webhook", containerRef, liveSourceIds: [] });
       const [row] = await store.claimDue(tenantID, containerRef, DEFINITELY_DUE);
 
-      await store.delete(tenantID, row!.id);
+      await store.delete(tenantID, row!.id, row!.receivedAt);
 
       expect(await store.claimDue(tenantID, containerRef, new Date())).toHaveLength(0);
+    });
+
+    it("delete is a no-op (never removes the row) when receivedAt no longer matches — the row was superseded by a fresh enqueue since it was claimed", async () => {
+      const containerRef = `container-${randomUUID()}`;
+      await store.enqueue({ tenantId: tenantID, source: "webhook", containerRef, liveSourceIds: ["stale"] });
+      const [row] = await store.claimDue(tenantID, containerRef, DEFINITELY_DUE);
+
+      // A fresh manifest lands for the same container while the stale
+      // drain above is still "in flight" (it already has its own claimed
+      // row snapshot with the OLD receivedAt).
+      await store.enqueue({ tenantId: tenantID, source: "webhook", containerRef, liveSourceIds: ["fresh"] });
+
+      await store.delete(tenantID, row!.id, row!.receivedAt);
+
+      // The superseding row must survive — it was never diffed/processed.
+      const stillDue = await store.claimDue(tenantID, containerRef, DEFINITELY_DUE);
+      expect(stillDue).toHaveLength(1);
+      expect(stillDue[0]?.liveSourceIds).toEqual(["fresh"]);
     });
 
     it("discard removes the row, same as delete", async () => {
@@ -267,7 +287,7 @@ describe("connectors/runtime adapters/postgres — connector_manifest_reconcilia
       await store.enqueue({ tenantId: tenantID, source: "webhook", containerRef, liveSourceIds: [] });
       const [row] = await store.claimDue(tenantID, containerRef, DEFINITELY_DUE);
 
-      await store.discard(tenantID, row!.id);
+      await store.discard(tenantID, row!.id, row!.receivedAt);
 
       expect(await store.claimDue(tenantID, containerRef, new Date())).toHaveLength(0);
     });
@@ -277,7 +297,7 @@ describe("connectors/runtime adapters/postgres — connector_manifest_reconcilia
       await store.enqueue({ tenantId: tenantID, source: "webhook", containerRef, liveSourceIds: [] });
       const [row] = await store.claimDue(tenantID, containerRef, DEFINITELY_DUE);
 
-      await store.quarantine(tenantID, row!.id, "delete failed: connection reset");
+      await store.quarantine(tenantID, row!.id, "delete failed: connection reset", row!.receivedAt);
 
       expect(await store.claimDue(tenantID, containerRef, new Date("9999-01-01T00:00:00.000Z"))).toHaveLength(0);
       expect(await store.countQuarantined(tenantID, containerRef)).toBe(1);
@@ -298,15 +318,15 @@ describe("connectors/runtime adapters/postgres — connector_manifest_reconcilia
 
       await store.enqueue({ tenantId: tenantID, source: "webhook", containerRef, liveSourceIds: [] });
       const [row] = await store.claimDue(tenantID, containerRef, DEFINITELY_DUE);
-      await store.quarantine(tenantID, row!.id, null);
+      await store.quarantine(tenantID, row!.id, null, row!.receivedAt);
 
       await store.enqueue({ tenantId: tenantID, source: "webhook", containerRef: otherContainerRef, liveSourceIds: [] });
       const [otherRow] = await store.claimDue(tenantID, otherContainerRef, DEFINITELY_DUE);
-      await store.quarantine(tenantID, otherRow!.id, null);
+      await store.quarantine(tenantID, otherRow!.id, null, otherRow!.receivedAt);
 
       await store.enqueue({ tenantId: otherTenantID, source: "webhook", containerRef, liveSourceIds: [] });
       const [otherTenantRow] = await store.claimDue(otherTenantID, containerRef, DEFINITELY_DUE);
-      await store.quarantine(otherTenantID, otherTenantRow!.id, null);
+      await store.quarantine(otherTenantID, otherTenantRow!.id, null, otherTenantRow!.receivedAt);
 
       expect(await store.countQuarantined(tenantID, containerRef)).toBe(1);
     });

@@ -84,6 +84,47 @@ describe("DeliverManifestReconciliations", () => {
     expect(onReconciliationCompleted).toHaveBeenCalledWith(TENANT_ID, CONTAINER_REF, { deletedCount: 2, error: null });
   });
 
+  it("never loses a superseding manifest that lands mid-drain — the stale drain's terminal delete is a no-op, and the fresh row survives to be picked up on the next tick", async () => {
+    const row = makeManifestReconciliationRow({
+      tenantId: TENANT_ID,
+      containerRef: CONTAINER_REF,
+      liveSourceIds: ["stale-live"],
+    });
+    const { store, rows } = fakeManifestReconciliationStore([row]);
+    const documentIngest = fakeDocumentIngest({
+      listDocumentRefsResult: [{ sourceID: qualifySourceId(CONTAINER_REF, "gone-1") }],
+    });
+    // Simulate a second manifest webhook (a corrected/updated full_sync)
+    // landing for the SAME container while this drain is still mid-flight —
+    // enqueue's upsert reuses the same row id but stamps a fresh receivedAt.
+    documentIngest.deleteDocument = vi.fn(async (tenantID: string, source: string, sourceID: string) => {
+      await store.enqueue({
+        tenantId: TENANT_ID,
+        source: "webhook",
+        containerRef: CONTAINER_REF,
+        liveSourceIds: ["fresh-live"],
+      });
+      documentIngest.deleteDocumentCalls.push({ tenantID, source, sourceID });
+    });
+    const { deps, onOutcome, onReconciliationCompleted } = makeDeps({ manifestReconciliationStore: store, documentIngest });
+
+    await new DeliverManifestReconciliations(deps).execute();
+
+    // The stale drain still reports "done" for the manifest it was actually
+    // processing — that part of its own work genuinely succeeded.
+    expect(onOutcome).toHaveBeenCalledWith("done", TENANT_ID, CONTAINER_REF);
+    expect(onReconciliationCompleted).toHaveBeenCalledWith(TENANT_ID, CONTAINER_REF, { deletedCount: 1, error: null });
+    // But the row itself must NOT have been deleted — the superseding
+    // manifest (liveSourceIds: ["fresh-live"]) is still there, untouched,
+    // ready to be claimed on the next tick. Before the fix, the stale
+    // delete(tenantId, row.id) call was unconditional and silently removed
+    // this row, permanently discarding the fresh manifest.
+    const remaining = rows.get(row.id);
+    expect(remaining).toBeDefined();
+    expect(remaining?.liveSourceIds).toEqual(["fresh-live"]);
+    expect(remaining?.attempts).toBe(0); // enqueue's own reset, never touched by the stale delete
+  });
+
   it("claimDue sets nextAttemptAt to asOf + 30 minutes — the manifest-reconciliation-specific lease, distinct from push-inbox's 5-minute one", async () => {
     expect(MANIFEST_RECONCILIATION_CLAIM_LEASE_MS).toBe(30 * 60 * 1000);
 

@@ -197,7 +197,7 @@ export class DeliverManifestReconciliations {
 
     const eligible = await this.deps.isReconciliationEligible(tenantId, containerRef);
     if (!eligible) {
-      await this.deps.manifestReconciliationStore.discard(tenantId, row.id);
+      await this.deps.manifestReconciliationStore.discard(tenantId, row.id, row.receivedAt);
       // eslint-disable-next-line no-console
       console.info("connectors/runtime: reconciliation cancelled — container ineligible", { tenantId, containerRef });
       this.deps.onOutcome("discarded", tenantId, containerRef);
@@ -251,7 +251,7 @@ export class DeliverManifestReconciliations {
       console.info("connectors/runtime: manifest reconciliation deleted a document", { tenantId, containerRef, sourceID });
     }
 
-    await this.deps.manifestReconciliationStore.delete(tenantId, row.id);
+    await this.deps.manifestReconciliationStore.delete(tenantId, row.id, row.receivedAt);
     this.deps.onOutcome("done", tenantId, containerRef);
     await this.callOnReconciliationCompleted(tenantId, containerRef, { deletedCount, error: null });
   }
@@ -274,7 +274,7 @@ export class DeliverManifestReconciliations {
     });
 
     if (outcome.action === "quarantine") {
-      await this.deps.manifestReconciliationStore.quarantine(row.tenantId, row.id, message);
+      await this.deps.manifestReconciliationStore.quarantine(row.tenantId, row.id, message, row.receivedAt);
       // eslint-disable-next-line no-console
       console.error("connectors/runtime: manifest reconciliation quarantined after repeated failures", {
         tenantId: row.tenantId,
@@ -305,6 +305,7 @@ export class DeliverManifestReconciliations {
       nextAttemptAt,
       lastError: message,
       deletedCount,
+      receivedAt: row.receivedAt,
     });
   }
 

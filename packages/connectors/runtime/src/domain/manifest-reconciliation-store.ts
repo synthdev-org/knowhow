@@ -119,6 +119,10 @@ export interface ManifestReconciliationRescheduleInput {
    *  `nextAttemptAt`'s own "full replacement, not a patch" convention on
    *  this same input. */
   readonly deletedCount: number;
+  /** The `receivedAt` of the row exactly as `claimDue` returned it —
+   *  see `delete`'s doc comment below for why every terminal write on a
+   *  claimed row is guarded by this field, not just `id`. */
+  readonly receivedAt: string;
 }
 
 /**
@@ -191,15 +195,36 @@ export interface ManifestReconciliationStore {
    *  This method applies no ceiling/backoff logic of its own;
    *  `DeliverManifestReconciliations` (app-layer) owns that decision via
    *  `retry-policy.ts`, the same domain/app split `PushInboxStore.reschedule`
-   *  already establishes. */
+   *  already establishes. GUARDED by `input.receivedAt` — see `delete`'s doc
+   *  comment for why. */
   reschedule(input: ManifestReconciliationRescheduleInput): Promise<void>;
 
-  /** Removes the row on successful completion — full success (every diffed
-   *  id deleted) is the only path that calls this, mirroring
-   *  `PushInboxStore.delete`'s own "the ONLY method that removes a row"
-   *  framing (`quarantine`/`discard`, below, keep the row so its
-   *  `last_error`/`quarantined` state stays operator-visible). */
-  delete(tenantId: string, id: string): Promise<void>;
+  /**
+   * Removes the row on successful completion — full success (every diffed
+   * id deleted) is the only path that calls this, mirroring
+   * `PushInboxStore.delete`'s own "the ONLY method that removes a row"
+   * framing (`quarantine`/`discard`, below, keep the row so its
+   * `last_error`/`quarantined` state stays operator-visible).
+   *
+   * GUARDED by `receivedAt`: because `enqueue` is an UPSERT that reuses the
+   * SAME row id (its own doc comment above — "supersedes it entirely"), a
+   * second manifest for this `(tenant, containerRef)` can land — and be
+   * durably persisted under this exact `id` — WHILE a previously-claimed
+   * drain of the OLD manifest is still mid-flight (the drain loop can run
+   * for as long as `MANIFEST_RECONCILIATION_CLAIM_LEASE_MS` covers, up to
+   * 5,000 sequential deletes). Without this guard, the old drain's terminal
+   * `delete(tenantId, id)` — keyed on `id` alone — would silently remove the
+   * row that now represents the NEW, not-yet-diffed manifest, permanently
+   * and silently discarding it (no error, no operator-visible signal; the
+   * old drain still reports `done`). This method must therefore only delete
+   * the row if its CURRENT `received_at` still equals the caller-supplied
+   * `receivedAt` (the value `claimDue` returned when this drain claimed it)
+   * — i.e., a no-op, not an error, when the row has since been superseded;
+   * the superseding row is left exactly as `enqueue` left it (already due,
+   * `next_attempt_at = now()`), so it is simply picked up on the next tick
+   * instead of being lost.
+   */
+  delete(tenantId: string, id: string, receivedAt: string): Promise<void>;
 
   /** Marks a row permanently failed — sets `quarantined = true` AND pushes
    *  `next_attempt_at` to `MANIFEST_RECONCILIATION_QUARANTINE_NEXT_ATTEMPT_AT`
@@ -211,15 +236,19 @@ export interface ManifestReconciliationStore {
    *  tick, so this is the only write that can capture it. Called when
    *  `retry-policy.ts`'s `decideOutcomeForError` returns a `'quarantine'`
    *  outcome after this row's transient failures cross
-   *  `TRANSIENT_FAILURE_QUARANTINE_CEILING`. */
-  quarantine(tenantId: string, id: string, lastError: string | null): Promise<void>;
+   *  `TRANSIENT_FAILURE_QUARANTINE_CEILING`. GUARDED by `receivedAt` — same
+   *  supersede-race reasoning as `delete`'s doc comment: without it, a stale
+   *  drain could permanently quarantine a just-superseded, not-yet-tried
+   *  manifest. */
+  quarantine(tenantId: string, id: string, lastError: string | null, receivedAt: string): Promise<void>;
 
   /** Removes a row WITHOUT it ever completing — a distinct call site/log
    *  line from `delete` (same DB effect, different meaning: a cancellation,
    *  not a completion). Called when `isReconciliationEligible` returns
    *  `false` for a just-claimed row (the container was disabled, or its
-   *  tokens were all revoked, since the manifest was enqueued). */
-  discard(tenantId: string, id: string): Promise<void>;
+   *  tokens were all revoked, since the manifest was enqueued). GUARDED by
+   *  `receivedAt` — same supersede-race reasoning as `delete`'s doc comment. */
+  discard(tenantId: string, id: string, receivedAt: string): Promise<void>;
 
   /** Count of rows currently quarantined for one `(tenant, containerRef)`
    *  pair — the manifest-reconciliation quarter of the health surface,
