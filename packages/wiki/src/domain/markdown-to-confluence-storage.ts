@@ -119,6 +119,72 @@ function remapFootnotes(html: string): string {
   return out;
 }
 
+/** Matches a plain `<a href="...">...</a>` anchor with no other attributes —
+ *  exactly what `micromark`'s compiler emits for a Markdown link, and
+ *  distinct in shape from the footnote anchors `remapFootnotes` above
+ *  already consumed (those always carry extra `id`/`data-footnote-ref`/
+ *  `aria-describedby` attributes, so they never match this pattern; this
+ *  must run AFTER `remapFootnotes`, not before, so its inline-reference
+ *  rewrite — `<a href="#cite-fn-KEY">[N]</a>` — has already happened and
+ *  would otherwise coincidentally match here too, were it not already
+ *  excluded by the leading-`#` check in `isInternalPageLinkHref` below). */
+const PLAIN_ANCHOR_PATTERN = /<a href="([^"]*)">([^<]*)<\/a>/g;
+
+/** `get-page.ts`'s `renderHubBody`/`renderFrontDoorBody` are the only
+ *  callers that ever emit a Markdown link into `PageContent.body`
+ *  (`display.ts`'s own header comment documents this as "the one Markdown
+ *  link shape this renderer's callers actually emit"), always shaped
+ *  `[${page.title}](${page.slug})` — a bare relative target, no scheme, no
+ *  leading `/`. Anything else reaching this function is either an absolute
+ *  external URL, a same-page footnote/citation fragment (`#...`), another
+ *  scheme, or `micromark`'s own dangerous-protocol neutralization (`href=""`
+ *  — see `allowDangerousProtocol: false` above) — none of those are an
+ *  internal wiki-page reference, and must be left as an ordinary anchor. */
+function isInternalPageLinkHref(href: string): boolean {
+  if (href === "" || href.startsWith("#")) return false;
+  if (/^https?:\/\//i.test(href)) return false;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return false;
+  return true;
+}
+
+/**
+ * Rewrites an internal wiki-page link (a bare-slug anchor from
+ * `renderHubBody`/`renderFrontDoorBody` — see `isInternalPageLinkHref`'s own
+ * doc comment) into Confluence's storage-format page-link macro
+ * (`<ac:link><ri:page ri:content-title="..."/></ac:link>`), which Confluence
+ * resolves BY TITLE at render time, rather than leaving it as a plain
+ * `<a href="slug">` — a relative href that resolves against the CONFLUENCE
+ * page's own URL, not the wiki's, and 404s on every click (bug found by
+ * wiki bug-hunting, 2026-09-05: every hub/front-door page's entire
+ * navigation-list content is exactly this link shape, so every such link in
+ * every exported hub/front-door page was silently dead in the Confluence
+ * UI).
+ *
+ * Resolving BY TITLE (rather than looking up the target's Confluence page id
+ * via `ConfluenceExportPageMapStore`) deliberately avoids a forward-reference
+ * problem this file has no way to solve anyway: `run-confluence-export.ts`
+ * walks the tree depth-first, so a hub/front-door page's links to its own
+ * children are always written BEFORE those children have been exported and
+ * mapped. Confluence's page-link macro tolerates this natively — it renders
+ * a normal "unresolved"/broken-link placeholder for a title that doesn't
+ * exist yet, then automatically starts resolving once a same-titled page is
+ * created, with no re-export of the linking page required. This relies on
+ * `run-confluence-export.ts` always calling `createPage`/`updatePage` with
+ * the wiki page's own `page.title` verbatim as the Confluence title (true
+ * today — see that file's `exportOneNode`), which is exactly the same string
+ * `renderHubBody`/`renderFrontDoorBody` already used as the link's text.
+ * `ri:space-key` is deliberately omitted: it defaults to the current space,
+ * which is always correct here since every page this function's caller ever
+ * exports for one tenant's run goes into that tenant's single configured
+ * space.
+ */
+function remapInternalPageLinks(html: string): string {
+  return html.replace(PLAIN_ANCHOR_PATTERN, (match, href: string, text: string) => {
+    if (!isInternalPageLinkHref(href)) return match;
+    return `<ac:link><ri:page ri:content-title="${text}" /></ac:link>`;
+  });
+}
+
 /**
  * Converts `PageContent.body` (CommonMark + GFM tables/footnotes) into a
  * Confluence storage-format XHTML fragment suitable for
@@ -130,5 +196,5 @@ function remapFootnotes(html: string): string {
  */
 export function markdownToConfluenceStorage(markdown: string): string {
   const html = micromark(markdown, MICROMARK_HTML_OPTIONS);
-  return remapFootnotes(html);
+  return remapInternalPageLinks(remapFootnotes(html));
 }

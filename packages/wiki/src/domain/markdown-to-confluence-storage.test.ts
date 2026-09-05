@@ -64,6 +64,12 @@ describe("markdownToConfluenceStorage — the hard security constraint", () => {
     expect(output).not.toContain("javascript:alert");
   });
 
+  it("does not rewrite micromark's neutralized javascript: link (empty href) into an internal page-link macro", () => {
+    const output = markdownToConfluenceStorage("[click me](javascript:alert(1))\n");
+
+    expect(output).not.toContain("<ac:link>");
+  });
+
   it("escapes a raw inline HTML tag attempt in the Markdown source, never passes it through", () => {
     const output = markdownToConfluenceStorage("Raw <script>alert(1)</script> attempt\n");
 
@@ -135,6 +141,30 @@ describe("markdownToConfluenceStorage — construct coverage (each produces a va
     expect(referenceCount).toBe(2);
     expect(output).toContain('<li id="cite-fn-x">');
     assertWellFormedXhtmlFragment(output);
+  });
+
+  it("rewrites a bare-slug internal wiki-page link (get-page.ts's renderHubBody/renderFrontDoorBody shape) into Confluence's page-link macro, not a dead relative href", () => {
+    const output = markdownToConfluenceStorage("- [Apple](apple)\n- [Blue Berry](blue-berry)\n");
+
+    expect(output).toContain('<ac:link><ri:page ri:content-title="Apple" /></ac:link>');
+    expect(output).toContain('<ac:link><ri:page ri:content-title="Blue Berry" /></ac:link>');
+    expect(output).not.toContain('href="apple"');
+    expect(output).not.toContain('href="blue-berry"');
+    assertWellFormedXhtmlFragment(output);
+  });
+
+  it("leaves an absolute external URL link as a plain anchor, not a page-link macro", () => {
+    const output = markdownToConfluenceStorage("[External](https://example.com)\n");
+
+    expect(output).toContain('<a href="https://example.com">External</a>');
+    expect(output).not.toContain("<ac:link>");
+    assertWellFormedXhtmlFragment(output);
+  });
+
+  it("does not mistake a footnote citation anchor's same-page fragment href for an internal page link", () => {
+    const output = markdownToConfluenceStorage("A claim.[^src]\n\n[^src]: The supporting source.\n");
+
+    expect(output).not.toContain("<ac:link>");
   });
 });
 
