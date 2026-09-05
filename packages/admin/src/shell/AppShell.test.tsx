@@ -258,6 +258,31 @@ describe("AppShell", () => {
       expect(screen.queryByRole("dialog", { name: "Navigation" })).not.toBeInTheDocument();
     });
 
+    // Bug fix: `SheetPanel` (sheet.tsx's `PANEL_BASE`) renders on `bg-raised`,
+    // but the drawer's inactive nav items use `text-muted` — a pairing that
+    // fails WCAG AA in light mode (3.81:1, below the 4.5:1 minimum;
+    // AppShell.contrast.test.tsx only proves `text-muted` against
+    // `bg-canvas`, the desktop Topbar's background, never against
+    // `bg-raised`). AppShell.tsx now overrides the drawer panel's background
+    // to the canvas token via inline style — this test is the DOM-level
+    // regression guard the token-level contrast test can't provide on its
+    // own, since that test never renders the component.
+    it("renders the drawer panel against the canvas background token, not the raised token its bg-raised class would otherwise resolve to", async () => {
+      stubMatchMedia(true);
+      const user = userEvent.setup();
+      render(
+        <AppShell pathname="/admin">
+          <div>content</div>
+        </AppShell>,
+      );
+
+      await user.click(screen.getByRole("button", { name: "Open navigation menu" }));
+
+      const dialog = screen.getByRole("dialog", { name: "Navigation" });
+      const panel = dialog.lastElementChild as HTMLElement;
+      expect(panel.style.backgroundColor).toBe("var(--ds-color-semantic-canvas)");
+    });
+
     it("closes the drawer and navigates when a drawer nav item is activated", async () => {
       stubMatchMedia(true);
       const navigate = vi.fn();

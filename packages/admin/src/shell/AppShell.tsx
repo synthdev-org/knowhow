@@ -90,6 +90,22 @@ const NAV_ITEMS: ReadonlyArray<{ label: string; href: string; role?: RoleDto }> 
  * there is no cascade/specificity race to lose either. */
 const TOUCH_TARGET_STYLE = { minWidth: 44, minHeight: 44 } as const;
 
+/** `SheetPanel` renders on `bg-raised` (`sheet.tsx`'s `PANEL_BASE`), but this
+ * drawer's inactive nav text/icons use `text-muted` — a pairing never proven
+ * accessible by `AppShell.contrast.test.tsx` (which only checks `text-muted`
+ * against `bg-canvas`, the desktop Topbar's background) and which actually
+ * fails WCAG AA in light mode: `--ds-color-semantic-muted` (#71717a) against
+ * `--ds-color-semantic-raised` (#e4e4e7) is 3.81:1, below the 4.5:1 minimum
+ * for normal text (dark mode passes at 5.81:1). Overriding just this panel's
+ * background to the canvas token reuses the pairing `AppShell.contrast.test.tsx`
+ * already proves compliant (4.63:1) instead of introducing a third pairing to
+ * prove. Inline style, not a second `bg-*` utility class stacked onto
+ * `SheetPanel`'s own `bg-raised` (per `sheet.tsx`'s own "never stack two
+ * utilities for the same CSS property" rule, echoed by `TOUCH_TARGET_STYLE`
+ * above) — same-specificity classes would make the winner depend on
+ * stylesheet emission order, not source order. */
+const DRAWER_PANEL_STYLE = { backgroundColor: "var(--ds-color-semantic-canvas)" } as const;
+
 /** Tracks `NARROW_VIEWPORT_QUERY` with a live listener (not a one-time
  * read) so a real resize/rotate updates the shell without a reload.
  * Degrades to `false` (desktop layout) when `matchMedia` isn't available
@@ -323,7 +339,7 @@ function NavigationDrawer({ onClose, children }: NavigationDrawerProps) {
   return (
     <Sheet role="dialog" aria-modal="true" aria-label="Navigation">
       <SheetOverlay onClick={onClose} />
-      <SheetPanel>
+      <SheetPanel style={DRAWER_PANEL_STYLE}>
         <div ref={panelRef}>
           <div className="flex items-center justify-between mb-md">
             <Text as="strong">Menu</Text>
