@@ -547,14 +547,26 @@ export class PgStructureStore implements StructureStore {
       // every retired-slug redirect happen in this SAME transaction as the
       // proposal's status flip (withTenantScopedConnection already wraps
       // this whole callback in BEGIN...COMMIT), never best-effort.
+      //
+      // Retired pages are deleted FIRST, before any new page is upserted
+      // (bug found by iteration-49 bug-hunting, 2026-09-05): a merge's
+      // surviving page slug is `slugify(candidate.candidateId)`
+      // (reconcile-structure.ts), which routinely already equals one of the
+      // matched/absorbed pages' own current slug (the common case of a
+      // grouping absorbing others while keeping its own stable id). Since
+      // wiki.page has a UNIQUE(tenant_id, slug) constraint and the new page
+      // is always a plain INSERT (no `id`), upserting it while that absorbed
+      // page's row was still live threw a duplicate-key error and rolled
+      // back the whole approval — deleting the retired rows first frees the
+      // slug before anything tries to claim it.
+      for (const retiredPageId of input.retiredPageIds) {
+        await client.query(DELETE_PAGE_SQL, [tenantId, retiredPageId]);
+      }
       for (const page of input.pages) {
         await upsertPageRow(client, tenantId, page);
       }
       for (const redirect of input.redirects) {
         await writeRedirectRow(client, tenantId, redirect);
-      }
-      for (const retiredPageId of input.retiredPageIds) {
-        await client.query(DELETE_PAGE_SQL, [tenantId, retiredPageId]);
       }
 
       const { rows } = await client.query<ProposalRow>(APPROVE_PROPOSAL_SQL, [

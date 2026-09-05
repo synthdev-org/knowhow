@@ -345,6 +345,60 @@ describe("wiki/adapters/postgres — real Postgres", () => {
         const rejected = await store.rejectStructureChange(tenantID, secondProposal.id, "maintainer@example.com");
         expect(rejected).toMatchObject({ status: "rejected", reviewedBy: "maintainer@example.com" });
       });
+
+      it("approveStructureChange survives a merge whose surviving page reuses ONE absorbed page's own slug (reconcile-structure.ts's baseSlug is the surviving grouping's own stable candidateId, which routinely already equals one of the matched pages' current slug)", async () => {
+        const tenantID = randomUUID();
+
+        const pageA = await store.upsertPage(tenantID, {
+          slug: "community-a",
+          title: "Community A",
+          kind: "cluster",
+          memberEntityIds: [],
+          sidebarPath: "",
+          status: "published",
+          origin: "reconciled",
+        });
+        const pageB = await store.upsertPage(tenantID, {
+          slug: "community-b",
+          title: "Community B",
+          kind: "cluster",
+          memberEntityIds: [],
+          sidebarPath: "",
+          status: "published",
+          origin: "reconciled",
+        });
+
+        const proposal = await store.createProposal(tenantID, { diff: { entries: [] } });
+
+        // The merged page's slug ("community-a") is IDENTICAL to pageA's own
+        // current slug, and pageA is itself one of the two retiredPageIds —
+        // if the adapter upserts the new page before deleting the retired
+        // ones, this INSERT collides with pageA's still-live row on
+        // wiki.page's UNIQUE(tenant_id, slug) constraint.
+        const approved = await store.approveStructureChange(tenantID, {
+          proposalId: proposal.id,
+          reviewedBy: "maintainer@example.com",
+          pages: [
+            {
+              slug: "community-a",
+              title: "Community A+B",
+              kind: "cluster",
+              memberEntityIds: [],
+              sidebarPath: "",
+              status: "published",
+              origin: "reconciled",
+            },
+          ],
+          redirects: [{ oldSlug: "community-b", newSlug: "community-a" }],
+          retiredPageIds: [pageA.id, pageB.id],
+        });
+        expect(approved).toMatchObject({ status: "approved" });
+
+        const merged = await store.getPage(tenantID, { slug: "community-a" });
+        expect(merged?.title).toBe("Community A+B");
+        const redirect = await store.getRedirect(tenantID, "community-b");
+        expect(redirect?.newSlug).toBe("community-a");
+      });
     });
 
     describe("wiki.structure_observation", () => {
