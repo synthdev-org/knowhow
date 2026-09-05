@@ -48,6 +48,19 @@ describe("parseLsTreeOutput", () => {
     const output = "100644  blob   aaaa111\tREADME.md";
     expect(parseLsTreeOutput(output)).toEqual([{ path: "README.md" }]);
   });
+
+  it("drops a symlink even though git reports it as type 'blob'", () => {
+    // A symlink is stored as a blob too — mode 120000 is the ONLY signal
+    // that distinguishes it from a real file. Without filtering on mode,
+    // this symlink would be indexed with its link-target string as content.
+    const output = [
+      "100644 blob aaaa111\tREADME.md",
+      "120000 blob bbbb222\tdocs/latest.md",
+      "",
+    ].join("\n");
+
+    expect(parseLsTreeOutput(output)).toEqual([{ path: "README.md" }]);
+  });
 });
 
 describe("parseDiffNameStatus", () => {

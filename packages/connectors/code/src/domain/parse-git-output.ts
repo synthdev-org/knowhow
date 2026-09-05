@@ -10,10 +10,15 @@ export interface TreeEntry {
 
 /**
  * Parses `git ls-tree -r <ref>` output — one entry per line,
- * `<mode> <type> <sha>\t<path>` — keeping only `blob` entries (ordinary
- * tracked files). Submodule gitlinks (`type: 'commit'`) carry no content of
- * their own to index and are dropped; `-r` already means no `tree` (folder)
- * entries appear.
+ * `<mode> <type> <sha>\t<path>` — keeping only ordinary-file `blob` entries.
+ * Submodule gitlinks (`type: 'commit'`) carry no content of their own to
+ * index and are dropped; `-r` already means no `tree` (folder) entries
+ * appear. A symlink is ALSO reported as `type: blob` — git distinguishes it
+ * from a real file only via `mode` (`120000` vs `100644`/`100755`) — so mode
+ * `120000` is excluded too: `readFile`'s `git show <ref>:<path>` on a
+ * symlink blob returns the literal link-target string (e.g. "../README.md"),
+ * not real file content, and indexing that string as a document's body would
+ * pollute search results with garbage masquerading as real content.
  */
 export function parseLsTreeOutput(output: string): TreeEntry[] {
   const entries: TreeEntry[] = [];
@@ -24,10 +29,11 @@ export function parseLsTreeOutput(output: string): TreeEntry[] {
     if (tabIndex === -1) continue;
 
     const meta = line.slice(0, tabIndex).trim().split(/\s+/);
+    const mode = meta[0];
     const type = meta[1];
     const path = line.slice(tabIndex + 1);
 
-    if (type === "blob") entries.push({ path });
+    if (type === "blob" && mode !== "120000") entries.push({ path });
   }
 
   return entries;
