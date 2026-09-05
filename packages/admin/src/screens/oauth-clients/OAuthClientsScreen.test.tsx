@@ -309,7 +309,8 @@ describe("OAuthClientsScreen", () => {
 
       const indicator = await screen.findByTestId("oauth-client-last-error");
       expect(indicator.getAttribute("title")).toContain("jwks_fetch_failed");
-      expect(indicator.getAttribute("title")).toContain("2026-08-10T12:00:00.000Z");
+      expect(indicator.getAttribute("title")).toMatch(/Aug 10, 2026, \d{2}:\d{2} (AM|PM)/);
+      expect(indicator.getAttribute("title")).not.toContain("2026-08-10T12:00:00.000Z");
       expect(indicator.getAttribute("aria-label")).toContain("jwks_fetch_failed");
     });
 

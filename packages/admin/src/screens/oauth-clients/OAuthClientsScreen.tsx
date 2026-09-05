@@ -72,6 +72,7 @@ import {
 import { ACCESS_LEVELS } from "../../lib/access-levels.js";
 import { ConfirmActionCell } from "../../lib/confirm-action-cell.js";
 import { describeApiError } from "../../lib/describe-api-error.js";
+import { formatDateTime } from "../../lib/format-date.js";
 import { useConfirmAction } from "../../lib/use-confirm-action.js";
 
 export interface OAuthClientsScreenProps {
@@ -224,7 +225,9 @@ interface LastVerificationErrorIndicatorProps {
  * doubles as the accessible name via `aria-label`, so the same copy reaches
  * a sighted mouse user hovering and a screen-reader user tabbing to it. */
 function LastVerificationErrorIndicator({ error, at }: LastVerificationErrorIndicatorProps) {
-  const label = at ? `Last verification error (${at}): ${error}` : `Last verification error: ${error}`;
+  const label = at
+    ? `Last verification error (${formatDateTime(at)}): ${error}`
+    : `Last verification error: ${error}`;
   return (
     <Text
       size="xs"
