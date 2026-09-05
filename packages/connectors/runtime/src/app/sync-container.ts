@@ -91,6 +91,18 @@ export type SyncContainerOutcome =
        *  (`whole-source-sweep.ts`); ignored by ordinary per-container
        *  fetch-cadence callers. */
       readonly qualifiedSourceIdsUpserted: readonly string[];
+      /** Non-null when at least one per-document `indexDocument`/
+       *  `deleteDocument` call failed this run (see `deliverPageEvents`'s
+       *  per-document failure isolation) even though the connector's own
+       *  `fetchAll`/`fetchChanges` completed without throwing a
+       *  `ConnectorError`. `status: "ok"` alone does NOT mean this run's
+       *  live-set is complete — `whole-source-sweep.ts` must treat a
+       *  non-null value here the same as a `ConnectorError` for the
+       *  sweep-diff incomplete-live-set guard (sweep-diff.ts's own "completed
+       *  its fetchAll cleanly" invariant), or a document that transiently
+       *  failed to index gets silently deleted on the next sweep despite
+       *  still existing at the source. */
+      readonly lastDocumentError: string | null;
     }
   | {
       readonly status: "quarantined" | "rescheduled" | "retrying";
@@ -470,6 +482,6 @@ export class SyncContainer {
       hasMore = page.hasMore;
     }
 
-    return { status: "ok", qualifiedSourceIdsUpserted };
+    return { status: "ok", qualifiedSourceIdsUpserted, lastDocumentError };
   }
 }

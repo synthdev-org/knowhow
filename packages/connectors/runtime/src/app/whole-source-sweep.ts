@@ -108,9 +108,16 @@ export async function runWholeSourceSweep(
         cadence: "sweep",
       });
       if (result.status === "ok") {
+        // A per-document delivery failure (recorded but isolated by
+        // `SyncContainer`, per its own doc comment) still leaves the
+        // connector's `fetchAll` itself un-thrown — but the resulting live
+        // set is incomplete, exactly like a `ConnectorError`: the failed
+        // document is still indexed from a prior cycle and would otherwise
+        // read as "no longer live" and get deleted by the guard below.
         liveSourceIds.push(...result.qualifiedSourceIdsUpserted);
-        outcomes.push("ok");
-        containerOutcomes.set(key, "ok");
+        const outcome: ContainerFetchOutcome = result.lastDocumentError === null ? "ok" : "errored";
+        outcomes.push(outcome);
+        containerOutcomes.set(key, outcome);
       } else {
         // A ConnectorError-driven outcome (quarantined/rescheduled/retrying)
         // means this container's fetchAll did not complete cleanly this

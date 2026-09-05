@@ -105,6 +105,57 @@ describe("runWholeSourceSweep", () => {
     expect(documentIngest.deleteDocumentCalls.map((c) => c.sourceID)).toEqual(["acme-confluence:deleted-page"]);
   });
 
+  it("suppresses deletes when a container's fetchAll succeeds but one of its documents fails to index (incomplete live set, not just a thrown ConnectorError)", async () => {
+    // ARCH's fetchAll itself completes cleanly (no ConnectorError) but one
+    // of its two documents fails at indexDocument — SyncContainer isolates
+    // that per-document failure (still returns status: "ok"), so the guard
+    // must key off `lastDocumentError`, not just the connector-level
+    // outcome, or this document gets wrongly diffed as "no longer live" and
+    // deleted despite still existing at the source.
+    const connector = perContainerConnector({
+      ARCH: async () => ({
+        events: [upsertEvent("bad-page"), upsertEvent("good-page")],
+        cursor: "c1",
+        hasMore: false,
+      }),
+      PRICING: async () => ({ events: [upsertEvent("pricing-page")], cursor: "c1", hasMore: false }),
+    });
+
+    const documentIngest = fakeDocumentIngest({
+      indexDocumentImpl: async (input) => {
+        if (input.sourceID.endsWith("bad-page")) throw new Error("transient index failure");
+        return { documentId: input.sourceID, chunksIndexed: 1 };
+      },
+      listDocumentRefsResult: [
+        { sourceID: "acme-confluence:bad-page" },
+        { sourceID: "acme-confluence:pricing-page" },
+      ],
+    });
+    const { store } = fakeSyncStateStore();
+
+    const result = await runWholeSourceSweep(TENANT_ID, SOURCE, {
+      connectorRegistry: new Map([[SOURCE, connector]]),
+      syncStateStore: store,
+      documentIngest,
+      tenantResolver: fakeTenantResolver(),
+      instances: twoContainerInstances(),
+      clock: fixedClock("2026-07-24T00:00:00.000Z"),
+      randomSource: fixedRandomSource(),
+    });
+
+    // Without the fix, ARCH reads as "ok", "bad-page" is absent from the
+    // live set (its indexDocument call failed) but still present in
+    // listDocumentRefs from a prior cycle, and the diff wrongly schedules
+    // it for deletion even though it still exists at the source.
+    expect(result.skipped).toBe(true);
+    expect(result.deleted).toEqual([]);
+    expect(documentIngest.deleteDocumentCalls).toEqual([]);
+    expect(result.containerOutcomes.get("acme-confluence:ARCH")).toBe("errored");
+    // PRICING's own healing upsert still landed even though the whole
+    // source's delete phase was suppressed.
+    expect(documentIngest.indexDocumentCalls.map((c) => c.sourceID)).toContain("acme-confluence:pricing-page");
+  });
+
   it("suppresses ALL deletes when any contributing container's fetchAll errors (incomplete-live-set skip guard) — but healing upserts from OK containers still land", async () => {
     const connector = perContainerConnector({
       ARCH: async () => {

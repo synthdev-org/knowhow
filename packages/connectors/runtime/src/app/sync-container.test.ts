@@ -542,6 +542,10 @@ describe("SyncContainer", () => {
     const outcome = await useCase.execute(TENANT_ID, CONNECTOR_INSTANCE, CONTAINER_KEY, "incremental");
 
     expect(outcome.status).toBe("ok");
+    // A per-document failure is surfaced on the outcome itself (not just
+    // sync state) — callers like whole-source-sweep.ts need this to tell an
+    // "ok but incomplete" run apart from a genuinely clean one.
+    expect(outcome.status === "ok" && outcome.lastDocumentError).toContain("malformed document");
     // Both documents were attempted — the failing one didn't abort the page.
     expect(documentIngest.indexDocumentCalls.map((c) => c.sourceID)).toEqual([
       `${CONNECTOR_INSTANCE}:bad-page`,
