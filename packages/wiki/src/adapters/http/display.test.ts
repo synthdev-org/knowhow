@@ -81,6 +81,18 @@ describe("renderMarkdownToHtml", () => {
   it("does not treat single-underscore _text_ as italics — it is outside this renderer's minimal subset, so callers must not rely on it (overnight-testing scenario 2, 2026-09-04: get-page.ts's retrieval-degraded notice used to rely on this and rendered with literal underscores)", () => {
     expect(renderMarkdownToHtml("_not italic_")).toBe("<p>_not italic_</p>");
   });
+
+  it("renders a bare-slug markdown link as a clickable internal page link, not literal bracket/paren text (bug found by iteration-3 bug-hunting, 2026-09-05: get-page.ts's renderHubBody/renderFrontDoorBody emit exactly this `[Title](slug)` shape for a page's 'Child pages'/'Neighborhoods' list, but this renderer had no link support at all, so every hub and front-door page — the wiki's own navigation entry points — showed unclickable raw markdown syntax instead of links)", () => {
+    expect(renderMarkdownToHtml("- [Apple](apple)")).toBe('<ul><li><a href="/wiki/page/apple">Apple</a></li></ul>');
+  });
+
+  it("propagates the ingress credential onto an internal markdown link's href, same as every other internal link in this file", () => {
+    expect(renderMarkdownToHtml("[Apple](apple)", CREDENTIAL)).toBe('<p><a href="/wiki/page/apple?ingress_key=acme">Apple</a></p>');
+  });
+
+  it("leaves an absolute-URL markdown link's href untouched, rather than mis-treating it as an internal page slug", () => {
+    expect(renderMarkdownToHtml("[Docs](https://example.com/x)")).toBe('<p><a href="https://example.com/x">Docs</a></p>');
+  });
 });
 
 function samplePage(overrides: Partial<PageContent> = {}): PageContent {

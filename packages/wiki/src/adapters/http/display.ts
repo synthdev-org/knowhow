@@ -32,15 +32,32 @@ function citationAnchorId(citationKey: string): string {
   return `cite-${citationKey.replace(/[^a-zA-Z0-9]+/g, "-")}`;
 }
 
-function renderInline(escapedLine: string): string {
+/** `[text](target)` — the one markdown link shape this renderer's callers
+ * actually emit: `get-page.ts`'s `renderHubBody`/`renderFrontDoorBody` link
+ * to a sibling page by bare slug (e.g. `[Apple](apple)`), never a full path
+ * (bug found by iteration-3 bug-hunting, 2026-09-05: this pattern rendered as
+ * literal, non-clickable `[Apple](apple)` text — `renderInline` supported
+ * bold/code/footnotes only, no link syntax at all, silently breaking the
+ * front-door/hub pages' entire navigation purpose per spec-wiki.md "Hub and
+ * front-door pages"). A bare target (no scheme, no leading `/`) is treated as
+ * an internal page slug and routed through the same `wikiLink` + credential
+ * propagation every other internal link in this file uses; anything else
+ * (`http(s)://...`, or an already-absolute `/...` path) is left as-is. */
+function renderLink(text: string, target: string, credential?: IngressCredentialParts): string {
+  const href = /^([a-z][a-z0-9+.-]*:|\/)/i.test(target) ? target : wikiLink(`/wiki/page/${encodeURIComponent(target)}`, credential);
+  return `<a href="${htmlEscape(href)}">${text}</a>`;
+}
+
+function renderInline(escapedLine: string, credential?: IngressCredentialParts): string {
   return escapedLine
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
     .replace(/`(.+?)`/g, "<code>$1</code>")
-    .replace(/\[\^([^\]]+)\]/g, (_match, key: string) => `<sup><a href="#${citationAnchorId(key)}">[${htmlEscape(key)}]</a></sup>`);
+    .replace(/\[\^([^\]]+)\]/g, (_match, key: string) => `<sup><a href="#${citationAnchorId(key)}">[${htmlEscape(key)}]</a></sup>`)
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_match, linkText: string, target: string) => renderLink(linkText, target, credential));
 }
 
 /** A minimal Markdown-subset -> HTML renderer — see this file's header comment. */
-export function renderMarkdownToHtml(markdown: string): string {
+export function renderMarkdownToHtml(markdown: string, credential?: IngressCredentialParts): string {
   const lines = markdown.split("\n");
   const htmlParts: string[] = [];
   let paragraphBuffer: string[] = [];
@@ -48,14 +65,14 @@ export function renderMarkdownToHtml(markdown: string): string {
 
   function flushParagraph(): void {
     if (paragraphBuffer.length > 0) {
-      htmlParts.push(`<p>${renderInline(paragraphBuffer.join(" "))}</p>`);
+      htmlParts.push(`<p>${renderInline(paragraphBuffer.join(" "), credential)}</p>`);
       paragraphBuffer = [];
     }
   }
 
   function flushList(): void {
     if (listBuffer.length > 0) {
-      const items = listBuffer.map((item) => `<li>${renderInline(item)}</li>`).join("");
+      const items = listBuffer.map((item) => `<li>${renderInline(item, credential)}</li>`).join("");
       htmlParts.push(`<ul>${items}</ul>`);
       listBuffer = [];
     }
@@ -83,7 +100,7 @@ export function renderMarkdownToHtml(markdown: string): string {
       flushParagraph();
       flushList();
       const level = headingMatch.groups.hashes!.length;
-      htmlParts.push(`<h${level}>${renderInline(headingMatch.groups.content!)}</h${level}>`);
+      htmlParts.push(`<h${level}>${renderInline(headingMatch.groups.content!, credential)}</h${level}>`);
       continue;
     }
     if (listMatch?.groups) {
@@ -274,7 +291,7 @@ export function renderPageHtml(page: PageContent, bannerHtml = "", credential?: 
 ${searchFormHtml("", credential)}
 ${renderBreadcrumbsHtml(page.breadcrumbs, credential)}
 <h1>${htmlEscape(page.title)}</h1>
-<article>${renderMarkdownToHtml(page.body)}</article>
+<article>${renderMarkdownToHtml(page.body, credential)}</article>
 ${renderCitationsHtml(page.citations)}
 <p><a href="${wikiLink("/wiki/structure", credential)}">Browse all pages</a></p>`;
   return pageShell(page.title, body, bannerHtml);
@@ -334,7 +351,7 @@ ${searchFormHtml(query, credential)}
 export function renderAnswerResultHtml(query: string, result: AnswerResult, bannerHtml = "", credential?: IngressCredentialParts): string {
   let resultHtml: string;
   if (result.status === "answered") {
-    resultHtml = `<article>${renderMarkdownToHtml(result.answer)}</article>${renderCitationsHtml(result.citations)}`;
+    resultHtml = `<article>${renderMarkdownToHtml(result.answer, credential)}</article>${renderCitationsHtml(result.citations)}`;
   } else if (result.status === "abstained") {
     resultHtml = `<p class="ask-status" role="status">Insufficient evidence to answer this question.</p>`;
   } else {
