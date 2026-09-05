@@ -47,18 +47,31 @@ export function normalizeConfluenceStorageHtml(storageHtml: string): string {
  *  (macro parameters — `ac:parameter` — carry no document content and are
  *  discarded either way). */
 function stripNoiseAndUnwrapMacros(html: string): string {
-  // The negative lookbehind `(?<!\/)>` on the open-tag terminator is
-  // load-bearing: without it, a SELF-CLOSING macro earlier in the document
-  // (`<ac:structured-macro .../>`) would still satisfy "some chars then a
-  // bare >", and the lazy body-match `[\s\S]*?` would then greedily search
-  // forward past unrelated content for the NEXT paired macro's closing tag
-  // — silently swallowing everything in between. Excluding a "/>"-terminated
-  // open tag keeps this pattern matching only genuinely paired macros.
-  let out = html.replace(
-    /<ac:structured-macro\s+ac:name="([^"]*)"[^>]*(?<!\/)>([\s\S]*?)<\/ac:structured-macro>/g,
-    (fullMatch: string, name: string, body: string) => (NOISE_MACRO_NAMES.has(name) ? "" : extractMacroBody(body)),
-  );
-  out = out.replace(/<ac:structured-macro\s+ac:name="[^"]*"[^>]*\/>/g, "");
+  // Self-closing macros carry no body and can never contain another macro,
+  // so they're safe to strip in one pass regardless of nesting elsewhere.
+  let out = html.replace(/<ac:structured-macro\s+ac:name="[^"]*"[^>]*\/>/g, "");
+
+  // Paired macros can nest (e.g. an `expand` or `panel` wrapping a `code`
+  // macro, or `tabs-group`/`tab`) — a real, common Confluence authoring
+  // pattern. The body-exclusion `(?:(?!<ac:structured-macro)[\s\S])*?` below
+  // is load-bearing: it forbids the lazy body match from crossing into
+  // another macro's open tag, so a single pass only ever matches macros with
+  // no remaining nested macro inside them (the innermost ones). Repeating
+  // the pass until nothing changes peels nesting from the inside out, one
+  // level per pass — without this, an outer macro's open tag would pair
+  // with an INNER macro's closing tag instead of its own, silently dropping
+  // everything between the outer open tag and that inner closing tag and
+  // leaking the real closing tags as stray text.
+  const innermostPairedMacro =
+    /<ac:structured-macro\s+ac:name="([^"]*)"[^>]*>((?:(?!<ac:structured-macro)[\s\S])*?)<\/ac:structured-macro>/g;
+  let previous: string;
+  do {
+    previous = out;
+    out = out.replace(innermostPairedMacro, (_fullMatch: string, name: string, body: string) =>
+      NOISE_MACRO_NAMES.has(name) ? "" : extractMacroBody(body),
+    );
+  } while (out !== previous);
+
   return out;
 }
 

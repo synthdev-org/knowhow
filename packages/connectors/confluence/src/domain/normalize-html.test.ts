@@ -182,6 +182,28 @@ describe("normalizeConfluenceStorageHtml", () => {
     expect(result).toBe("<p>Before</p><p>After</p>");
   });
 
+  it("unwraps a paired macro nested inside another paired macro's rich-text-body without losing surrounding content", () => {
+    const html =
+      '<ac:structured-macro ac:name="expand"><ac:rich-text-body><p>See details:</p>' +
+      '<ac:structured-macro ac:name="code"><ac:plain-text-body><![CDATA[const x = 1;]]></ac:plain-text-body></ac:structured-macro>' +
+      "<p>End</p></ac:rich-text-body></ac:structured-macro>";
+
+    const result = normalizeConfluenceStorageHtml(html);
+
+    expect(result).toBe("<p>See details:</p><pre><code>const x = 1;</code></pre><p>End</p>");
+  });
+
+  it("drops a noise macro nested inside a content-bearing macro, keeping the outer macro's other content", () => {
+    const html =
+      '<ac:structured-macro ac:name="info"><ac:rich-text-body><p>Before</p>' +
+      '<ac:structured-macro ac:name="toc"><ac:parameter ac:name="maxLevel">2</ac:parameter></ac:structured-macro>' +
+      "<p>After</p></ac:rich-text-body></ac:structured-macro>";
+
+    const result = normalizeConfluenceStorageHtml(html);
+
+    expect(result).toBe("<p>Before</p><p>After</p>");
+  });
+
   it("strips a paired resource identifier tag with a single-character tag name and attributes", () => {
     const html = '<p>Before</p><ri:a foo="1">Some Value</ri:a><p>After</p>';
 
