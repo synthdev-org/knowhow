@@ -59,6 +59,11 @@ const SHARED_SECRET_QUERY_PARAM = "secret";
 /** A subdomain match needs at least this many dot-separated labels
  * (`<ingressKey>.<...rest>`) — see this file's header comment, source 3. */
 const MIN_SUBDOMAIN_LABELS = 3;
+/** A bare IPv4 literal (e.g. `127.0.0.1`) has 4 dot-separated labels — enough
+ * to clear MIN_SUBDOMAIN_LABELS — but is not a subdomain of anything, so it
+ * must be excluded explicitly to honor this file's header comment's promise
+ * that `127.0.0.1` falls through to "no credential" like `localhost` does. */
+const IPV4_LITERAL_PATTERN = /^\d{1,3}(?:\.\d{1,3}){3}$/;
 
 function headerValue(headers: RequestHeaders, name: string): string | undefined {
   const raw = headers[name];
@@ -86,10 +91,12 @@ export function extractIngressCredentialParts(headers: RequestHeaders, url: URL)
   const host = headerValue(headers, "host");
   if (host !== undefined) {
     const hostname = host.split(":")[0] ?? "";
-    const labels = hostname.split(".");
-    const firstLabel = nonEmpty(labels[0]);
-    if (labels.length >= MIN_SUBDOMAIN_LABELS && firstLabel !== undefined) {
-      return { ingressKey: firstLabel, sharedSecret: undefined };
+    if (!IPV4_LITERAL_PATTERN.test(hostname)) {
+      const labels = hostname.split(".");
+      const firstLabel = nonEmpty(labels[0]);
+      if (labels.length >= MIN_SUBDOMAIN_LABELS && firstLabel !== undefined) {
+        return { ingressKey: firstLabel, sharedSecret: undefined };
+      }
     }
   }
 

@@ -60,6 +60,12 @@ describe("extractIngressCredentialParts", () => {
     expect(extractIngressCredentialParts(headers, url)).toBeUndefined();
   });
 
+  it("never treats a bare IPv4 host (local dev without DNS) as a subdomain match", () => {
+    const headers = { host: "127.0.0.1:3000" };
+    const url = new URL("http://internal/wiki/api/structure");
+    expect(extractIngressCredentialParts(headers, url)).toBeUndefined();
+  });
+
   it("returns undefined when nothing is present", () => {
     expect(extractIngressCredentialParts({}, new URL("http://internal/wiki"))).toBeUndefined();
   });
