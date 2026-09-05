@@ -2,7 +2,7 @@ import { InvalidCursorError } from "@knowhow/search";
 import { describe, expect, it, vi } from "vitest";
 
 import { McpToolError } from "../domain/errors.js";
-import { handleSearchTool } from "./search-tool.js";
+import { handleSearchTool, MAX_SEARCH_QUERY_LENGTH } from "./search-tool.js";
 import type { SearchQueryPort } from "./ports.js";
 
 const identity = { tenantId: "tenant-1", accessLevel: "internal" as const };
@@ -183,6 +183,23 @@ describe("handleSearchTool", () => {
     const execute = vi.fn(async () => ({ results: [], plan: { strategy: "raw" as const, hydeFallback: false, rerank: { applied: false, fallback: false } as const, inference: { outcome: "nothing" as const, widened: false, componentsApplied: false } } }));
     await handleSearchTool({ query: "hi", limit: 50 }, identity, { search: { execute }, compactFactContextEnabled: false });
     expect(execute).toHaveBeenCalledWith("hi", expect.anything(), expect.objectContaining({ limit: 50 }));
+  });
+
+  it("rejects a query exceeding MAX_SEARCH_QUERY_LENGTH as INVALID_ARGUMENT without calling the port", async () => {
+    const execute = vi.fn();
+    const tooLong = "a".repeat(MAX_SEARCH_QUERY_LENGTH + 1);
+    await expect(handleSearchTool({ query: tooLong }, identity, { search: { execute }, compactFactContextEnabled: false })).rejects.toMatchObject({
+      code: "INVALID_ARGUMENT",
+      message: `query must be at most ${MAX_SEARCH_QUERY_LENGTH} characters (got ${tooLong.length})`,
+    });
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it("accepts a query exactly at MAX_SEARCH_QUERY_LENGTH (boundary, not off-by-one)", async () => {
+    const execute = vi.fn(async () => ({ results: [], plan: { strategy: "raw" as const, hydeFallback: false, rerank: { applied: false, fallback: false } as const, inference: { outcome: "nothing" as const, widened: false, componentsApplied: false } } }));
+    const atLimit = "a".repeat(MAX_SEARCH_QUERY_LENGTH);
+    await handleSearchTool({ query: atLimit }, identity, { search: { execute }, compactFactContextEnabled: false });
+    expect(execute).toHaveBeenCalledWith(atLimit, expect.anything(), expect.anything());
   });
 
   it("maps a malformed cursor (InvalidCursorError) to INVALID_ARGUMENT", async () => {

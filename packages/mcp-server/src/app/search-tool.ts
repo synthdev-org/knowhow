@@ -20,6 +20,14 @@ const MIN_LIMIT = 1;
 const MAX_LIMIT = 50;
 export const DEFAULT_WIRE_SEARCH_LIMIT = 10;
 
+// Mirrors packages/wiki/src/adapters/http/json-api.ts's MAX_SEARCH_QUERY_LENGTH/
+// MAX_ANSWER_QUERY_LENGTH — an uncapped query here reaches the exact same
+// search/app.Search HyDE round-trip (enrichment/'s layer5-hyde.ts interpolates
+// the raw query text verbatim into an LLM prompt with no length cap of its
+// own), so a caller sending an oversized `query` can inflate LLM token cost
+// through this tool just as easily as through wiki's HTTP routes.
+export const MAX_SEARCH_QUERY_LENGTH = 500;
+
 export interface WireSearchInput {
   query: string;
   query_context?: WireQueryContext;
@@ -83,6 +91,12 @@ function validateLimit(limit: number | undefined): number {
   return limit;
 }
 
+function validateQuery(query: string): void {
+  if (query.length > MAX_SEARCH_QUERY_LENGTH) {
+    throw invalidArgument(`query must be at most ${MAX_SEARCH_QUERY_LENGTH} characters (got ${query.length})`);
+  }
+}
+
 export async function handleSearchTool(
   input: WireSearchInput,
   identity: ResolvedIdentityForQuery,
@@ -91,6 +105,7 @@ export async function handleSearchTool(
   } & FullContextDeps,
 ): Promise<WireSearchOutput> {
   const limit = validateLimit(input.limit);
+  validateQuery(input.query);
   const queryContext = buildQueryContext(identity, input.query_context);
 
   let result;
