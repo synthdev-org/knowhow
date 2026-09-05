@@ -157,7 +157,12 @@ export async function runAnswer(deps: { answer: AnswerPort }, body: AnswerReques
 
 /** Validates a parsed JSON answer request body — a real branch worth its own
  * unit test (rule-testing rule 1), not folded silently into the route
- * handler. */
+ * handler. Rejects a non-integer `limit` (e.g. `5.5`) same as
+ * `parseSearchRequestBody` does: `search/app.Search`'s downstream Postgres
+ * query binds `limit` straight into a `LIMIT $n` clause with no explicit
+ * cast, and Postgres infers that placeholder as `bigint` — a fractional
+ * value there is a 500 ("invalid input syntax for type bigint"), not a
+ * graceful degradation, so this must be caught here as a clean 400 instead. */
 export function parseAnswerRequestBody(raw: unknown): AnswerRequestBody {
   if (typeof raw !== "object" || raw === null || !("query" in raw) || typeof (raw as { query: unknown }).query !== "string") {
     throw new InvalidAnswerRequestError();
@@ -167,7 +172,7 @@ export function parseAnswerRequestBody(raw: unknown): AnswerRequestBody {
     throw new InvalidAnswerRequestError();
   }
   const limit = typeof body.limit === "number" ? body.limit : undefined;
-  if (limit !== undefined && (limit < 1 || limit > MAX_ANSWER_LIMIT)) {
+  if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > MAX_ANSWER_LIMIT)) {
     throw new InvalidAnswerRequestError();
   }
   return { query: body.query, limit };
@@ -176,7 +181,7 @@ export function parseAnswerRequestBody(raw: unknown): AnswerRequestBody {
 export class InvalidAnswerRequestError extends Error {
   constructor() {
     super(
-      `wiki/adapters/http: POST /wiki/api/answer requires a JSON body with a string "query" field (<=${MAX_ANSWER_QUERY_LENGTH} chars) and an optional numeric "limit" field (1-${MAX_ANSWER_LIMIT})`,
+      `wiki/adapters/http: POST /wiki/api/answer requires a JSON body with a string "query" field (<=${MAX_ANSWER_QUERY_LENGTH} chars) and an optional numeric "limit" field (integer, 1-${MAX_ANSWER_LIMIT})`,
     );
     this.name = "InvalidAnswerRequestError";
   }

@@ -226,6 +226,10 @@ describe("parseAnswerRequestBody", () => {
     expect(() => parseAnswerRequestBody({ query: "widgets", limit: 0 })).toThrow(InvalidAnswerRequestError);
   });
 
+  it("throws InvalidAnswerRequestError when limit is not an integer", () => {
+    expect(() => parseAnswerRequestBody({ query: "widgets", limit: 5.5 })).toThrow(InvalidAnswerRequestError);
+  });
+
   it("accepts a limit exactly at MAX_ANSWER_LIMIT (boundary, not off-by-one)", () => {
     expect(() => parseAnswerRequestBody({ query: "widgets", limit: MAX_ANSWER_LIMIT })).not.toThrow();
   });
