@@ -86,6 +86,21 @@ export async function runSearch(deps: { search: SearchPort }, body: SearchReques
 }
 
 /**
+ * Bound on `POST /wiki/api/search`'s `query` length — the SAME reasoning
+ * `MAX_ANSWER_QUERY_LENGTH` below documents, applied to search instead of
+ * answer: `search/app.Search`'s query-planner routes any non-symbol-like
+ * query through HyDE (`enrichment/`'s `layer5-hyde.ts`), which interpolates
+ * the RAW query text verbatim into an LLM prompt with no length cap of its
+ * own (`buildLayer5Prompt`). `rateLimiterFor`'s bucket only bounds request
+ * VOLUME, not per-request LLM TOKEN COST, so an oversized query on this route
+ * — or `GET /wiki/search`, the display route calling the exact same
+ * `WikiContent.search`/HyDE path underneath — could inflate synthesis cost
+ * or serve as a cost-based DoS lever exactly like the gap
+ * `MAX_ANSWER_QUERY_LENGTH` already closes for `/wiki/api/answer`/`/wiki/ask`.
+ */
+export const MAX_SEARCH_QUERY_LENGTH = 500;
+
+/**
  * Bounds on `POST /wiki/api/search`'s `limit`, matching `knowhow_search`'s
  * own `MIN_LIMIT`/`MAX_LIMIT` (mcp-server/app/search-tool.ts) since both are
  * a thin pass-through to the SAME `search/app.Search.execute` call
@@ -109,6 +124,9 @@ export function parseSearchRequestBody(raw: unknown): SearchRequestBody {
     throw new InvalidSearchRequestError();
   }
   const body = raw as { query: string; limit?: unknown; cursor?: unknown; includeRelated?: unknown };
+  if (body.query.length > MAX_SEARCH_QUERY_LENGTH) {
+    throw new InvalidSearchRequestError();
+  }
   const limit = typeof body.limit === "number" ? body.limit : undefined;
   if (limit !== undefined && (!Number.isInteger(limit) || limit < MIN_SEARCH_LIMIT || limit > MAX_SEARCH_LIMIT)) {
     throw new InvalidSearchRequestError();
@@ -124,7 +142,7 @@ export function parseSearchRequestBody(raw: unknown): SearchRequestBody {
 export class InvalidSearchRequestError extends Error {
   constructor() {
     super(
-      `wiki/adapters/http: POST /wiki/api/search requires a JSON body with a string "query" field and an optional numeric "limit" field (integer, ${MIN_SEARCH_LIMIT}-${MAX_SEARCH_LIMIT})`,
+      `wiki/adapters/http: POST /wiki/api/search requires a JSON body with a string "query" field (<=${MAX_SEARCH_QUERY_LENGTH} chars) and an optional numeric "limit" field (integer, ${MIN_SEARCH_LIMIT}-${MAX_SEARCH_LIMIT})`,
     );
     this.name = "InvalidSearchRequestError";
   }

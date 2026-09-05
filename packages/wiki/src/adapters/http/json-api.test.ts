@@ -11,6 +11,7 @@ import {
   MAX_ANSWER_LIMIT,
   MAX_ANSWER_QUERY_LENGTH,
   MAX_SEARCH_LIMIT,
+  MAX_SEARCH_QUERY_LENGTH,
   parseAnswerRequestBody,
   parseSearchRequestBody,
   runAnswer,
@@ -160,6 +161,16 @@ describe("parseSearchRequestBody", () => {
 
   it("accepts a limit exactly at MAX_SEARCH_LIMIT (boundary, not off-by-one)", () => {
     expect(() => parseSearchRequestBody({ query: "widgets", limit: MAX_SEARCH_LIMIT })).not.toThrow();
+  });
+
+  it("throws InvalidSearchRequestError when the query exceeds MAX_SEARCH_QUERY_LENGTH", () => {
+    const tooLong = "a".repeat(MAX_SEARCH_QUERY_LENGTH + 1);
+    expect(() => parseSearchRequestBody({ query: tooLong })).toThrow(InvalidSearchRequestError);
+  });
+
+  it("accepts a query exactly at MAX_SEARCH_QUERY_LENGTH (boundary, not off-by-one)", () => {
+    const atLimit = "a".repeat(MAX_SEARCH_QUERY_LENGTH);
+    expect(() => parseSearchRequestBody({ query: atLimit })).not.toThrow();
   });
 });
 

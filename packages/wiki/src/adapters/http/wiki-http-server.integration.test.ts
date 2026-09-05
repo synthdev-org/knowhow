@@ -17,7 +17,7 @@ import { InvalidCursorError } from "@knowhow/search";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createWikiServer } from "./wiki-http-server.js";
-import { MAX_ANSWER_QUERY_LENGTH } from "./json-api.js";
+import { MAX_ANSWER_QUERY_LENGTH, MAX_SEARCH_QUERY_LENGTH } from "./json-api.js";
 import { TokenBucketRateLimiter } from "./rate-limiter.js";
 import type { RateLimiter, WikiServerDeps } from "./ports.js";
 import type { AnswerResult, PageContent, StructureTree } from "../../domain/dtos.js";
@@ -515,6 +515,31 @@ describe("createWikiServer — transport integration", () => {
     expect(search.execute).toHaveBeenCalledWith("hello", expect.objectContaining({ tenantId: TENANT_ID }), expect.objectContaining({ limit: undefined }));
     const html = await response.text();
     expect(html).toContain("hello");
+  });
+
+  it("GET /wiki/search returns 400 invalid_argument for a query exceeding MAX_SEARCH_QUERY_LENGTH, without calling search", async () => {
+    const search = { execute: vi.fn(async () => ({ results: [] })) };
+    const server = await startServer(buildDeps({ search }));
+    close = server.close;
+
+    const tooLong = "a".repeat(MAX_SEARCH_QUERY_LENGTH + 1);
+    const response = await authedGet(server.baseURL, `/wiki/search?q=${tooLong}`);
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "invalid_argument" });
+    expect(search.execute).not.toHaveBeenCalled();
+  });
+
+  it("GET /wiki/search accepts a query exactly at MAX_SEARCH_QUERY_LENGTH (boundary, not off-by-one)", async () => {
+    const search = { execute: vi.fn(async () => ({ results: [] })) };
+    const server = await startServer(buildDeps({ search }));
+    close = server.close;
+
+    const atLimit = "a".repeat(MAX_SEARCH_QUERY_LENGTH);
+    const response = await authedGet(server.baseURL, `/wiki/search?q=${atLimit}`);
+
+    expect(response.status).toBe(200);
+    expect(search.execute).toHaveBeenCalledTimes(1);
   });
 
   it("GET /wiki renders the tenant's front-door page", async () => {

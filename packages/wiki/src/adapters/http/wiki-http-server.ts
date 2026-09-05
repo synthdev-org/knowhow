@@ -25,7 +25,7 @@ import type { LicenseStatus } from "@knowhow/licensing";
 import { InvalidCursorError } from "@knowhow/search";
 
 import { browserLinkCredentialParams, extractIngressCredentialParts, resolveWikiRequest } from "./edge.js";
-import { lookupPage, lookupStructureTree, MAX_ANSWER_QUERY_LENGTH, parseAnswerRequestBody, parseSearchRequestBody, runAnswer, runSearch } from "./json-api.js";
+import { lookupPage, lookupStructureTree, MAX_ANSWER_QUERY_LENGTH, MAX_SEARCH_QUERY_LENGTH, parseAnswerRequestBody, parseSearchRequestBody, runAnswer, runSearch } from "./json-api.js";
 import { credentialQuerySuffix, renderAnswerResultHtml, renderLicenseBannerHtml, renderLicenseRefusalHtml, renderNotFoundHtml, renderPageHtml, renderSearchResultsHtml, renderStructureHtml } from "./display.js";
 import { decideWikiLicenseGate, type WikiLicenseGateDecision } from "./license-gate.js";
 import {
@@ -413,6 +413,15 @@ async function handleDisplaySearch(
   const query = url.searchParams.get("q") ?? "";
   if (query.length === 0) {
     sendHtml(res, 200, renderSearchResultsHtml("", { results: [] }, bannerHtml, credential));
+    return;
+  }
+  // Same cap POST /wiki/api/search's parseSearchRequestBody enforces
+  // (json-api.ts's MAX_SEARCH_QUERY_LENGTH) — this display route calls the
+  // exact same WikiContent.search/HyDE path underneath, so leaving it
+  // uncapped would let an oversized query bypass the cost guard by simply
+  // using this route instead of the JSON API.
+  if (query.length > MAX_SEARCH_QUERY_LENGTH) {
+    sendJson(res, 400, { error: "invalid_argument" });
     return;
   }
   const results = await runSearch(deps, { query }, queryContext);
