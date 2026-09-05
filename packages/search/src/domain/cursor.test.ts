@@ -5,9 +5,11 @@ import { createHash } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 import {
+  assertQueryConsistent,
   assertRerankScaleConsistent,
   assertRerankWindowConsistent,
   computeFilterHash,
+  computeQueryHash,
   CURSOR_VECTOR_DIMENSIONS,
   decodeCursor,
   decodeCursorForContext,
@@ -385,6 +387,57 @@ describe("cursor codec", () => {
       expect(error).toBeInstanceOf(InvalidCursorError);
       expect(error.message).toBe(
         "invalid or tampered cursor: rerank window mismatch: cursor was minted with a rerankTopN of 50, but this page's rerankTopN is 20 — continuing would compare scores from two different blended scales",
+      );
+    });
+  });
+
+  describe("queryHash (code-review finding: reranker is query-conditioned, cursor must pin the query too)", () => {
+    it("encodeCursor + decodeCursor roundtrips queryHash", () => {
+      const filterHash = computeFilterHash(BASE_CONTEXT);
+      const cursor = encodeCursor(fakeVector(30), filterHash, AFTER, { queryHash: computeQueryHash("original wording") });
+
+      expect(decodeCursor(cursor).queryHash).toBe(computeQueryHash("original wording"));
+    });
+
+    it("absent-field compatibility: a pre-this-field cursor decodes queryHash as undefined, never throws", () => {
+      const filterHash = computeFilterHash(BASE_CONTEXT);
+      const preDeployCursor = encodeCursor(fakeVector(31), filterHash, AFTER); // old call shape, no queryHash
+
+      expect(decodeCursor(preDeployCursor).queryHash).toBeUndefined();
+    });
+
+    it("computeFilterHash ignores queryHash entirely — a request differing only in query text still accepts the cursor at the filterHash stage (assertQueryConsistent is the one that must reject it)", () => {
+      const filterHash = computeFilterHash(BASE_CONTEXT);
+      const cursor = encodeCursor(fakeVector(32), filterHash, AFTER, { queryHash: computeQueryHash("original wording") });
+
+      expect(() => decodeCursorForContext(cursor, BASE_CONTEXT)).not.toThrow();
+    });
+
+    it("computeQueryHash is deterministic and distinguishes different query strings", () => {
+      expect(computeQueryHash("same query")).toBe(computeQueryHash("same query"));
+      expect(computeQueryHash("original wording")).not.toBe(computeQueryHash("original wording, rephrased"));
+    });
+  });
+
+  describe("assertQueryConsistent", () => {
+    it("does not throw when the cursor carried no query hash at all (undefined)", () => {
+      expect(() => assertQueryConsistent(undefined, computeQueryHash("anything"))).not.toThrow();
+    });
+
+    it("does not throw when the cursor's minted query hash matches this page's actual query hash", () => {
+      const hash = computeQueryHash("original wording");
+      expect(() => assertQueryConsistent(hash, hash)).not.toThrow();
+    });
+
+    it("throws InvalidCursorError when this page's query diverges from the cursor's minted query — the exact bug this guards: a rephrased continuation query would otherwise silently re-score candidates and duplicate/skip results", () => {
+      const mintHash = computeQueryHash("original wording");
+      const continuationHash = computeQueryHash("original wording, rephrased");
+
+      const error = captureError(() => assertQueryConsistent(mintHash, continuationHash));
+
+      expect(error).toBeInstanceOf(InvalidCursorError);
+      expect(error.message).toBe(
+        "invalid or tampered cursor: query mismatch: cursor was minted for a different query text — continuing would silently re-score candidates against a different query, duplicating or skipping results",
       );
     });
   });

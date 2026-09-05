@@ -8,9 +8,11 @@ import type { EmbeddableSourceType, IndexQuery, RelatedEntitiesForRequest } from
 import { RerankerCapacityExceededError, type Reranker } from "@knowhow/reranking";
 
 import {
+  assertQueryConsistent,
   assertRerankScaleConsistent,
   assertRerankWindowConsistent,
   computeFilterHash,
+  computeQueryHash,
   type CursorAfter,
   decodeCursorForContext,
   encodeCursor,
@@ -290,6 +292,7 @@ export class Search {
       componentsApplied,
       rerankApplied: rerankResult.rerank.applied,
       rerankTopN: actualRerankTopN,
+      queryHash: computeQueryHash(query),
     });
 
     return {
@@ -335,6 +338,12 @@ export class Search {
   }> {
     if (opts.cursor !== undefined) {
       const decoded = decodeCursorForContext(opts.cursor, baseHardFilterContext);
+      // See `DecodedCursor.queryHash`'s doc comment: stage 4.5's reranker
+      // re-scores every page against whatever `query` string THIS call
+      // passes, so a cursor replayed alongside a different query text must
+      // be rejected here — before `isAfterMarker` walks a candidate order
+      // computed against a query the cursor was never minted for.
+      assertQueryConsistent(decoded.queryHash, computeQueryHash(query));
       return {
         vector: decoded.vector,
         hydeFallback: false,
@@ -418,9 +427,19 @@ export class Search {
     componentsApplied: boolean;
     rerankApplied: boolean;
     rerankTopN: number | undefined;
+    queryHash: string;
   }): string | undefined {
-    const { hasMore, page, vector, hardFilterContext, resolvedComponents, componentsApplied, rerankApplied, rerankTopN } =
-      params;
+    const {
+      hasMore,
+      page,
+      vector,
+      hardFilterContext,
+      resolvedComponents,
+      componentsApplied,
+      rerankApplied,
+      rerankTopN,
+      queryHash,
+    } = params;
     if (!hasMore) {
       return undefined;
     }
@@ -434,6 +453,7 @@ export class Search {
       componentsInferred: componentsApplied,
       rerankApplied,
       rerankTopN: rerankApplied ? rerankTopN : undefined,
+      queryHash,
     });
   }
 

@@ -98,6 +98,20 @@ export interface DecodedCursor {
   // applied at mint, or a pre-this-field cursor) — same absent-field
   // compatibility convention as `components`.
   rerankTopN: number | undefined;
+  // SHA-256 hex digest of the exact query string that minted this cursor
+  // (code-review finding: stage 4.5's cross-encoder reranker is a
+  // query-conditioned scorer re-run on EVERY page against whatever `query`
+  // string the CURRENT call passes — see `execute`'s stage 4.5 comment —
+  // but nothing previously pinned that string across pages the way `vector`
+  // and `filterHash` pin the embedding/hard-filter context. A caller that
+  // sends a different (rephrased/edited) query alongside an otherwise-valid
+  // cursor gets a silently re-scored candidate order: `isAfterMarker`'s
+  // keyset walk can then either repeat an already-shown result or skip a
+  // now-top-ranked one forever, with no error. `undefined` means "nothing
+  // carried" (a pre-this-field cursor) — same absent-field compatibility
+  // convention as `components`/`rerankTopN` above, so an in-flight
+  // pagination session across the deploy that adds this field isn't broken.
+  queryHash: string | undefined;
 }
 
 export class InvalidCursorError extends Error {
@@ -149,6 +163,29 @@ export function assertRerankWindowConsistent(
       `rerank window mismatch: cursor was minted with a rerankTopN of ${cursorRerankTopN}, but this page's rerankTopN is ${actualRerankTopN} — continuing would compare scores from two different blended scales`,
     );
   }
+}
+
+// Sibling to `assertRerankScaleConsistent`/`assertRerankWindowConsistent`
+// above (same "own function, not a shared one" reasoning) — rejects a
+// continuation page whose query text doesn't match the one that minted the
+// cursor. See `DecodedCursor.queryHash`'s own doc comment for why this
+// matters: without it, a caller resending a different query alongside a
+// valid cursor gets a silently re-scored candidate order from stage 4.5's
+// query-conditioned reranker.
+export function assertQueryConsistent(cursorQueryHash: string | undefined, actualQueryHash: string): void {
+  if (cursorQueryHash !== undefined && cursorQueryHash !== actualQueryHash) {
+    throw new InvalidCursorError(
+      "query mismatch: cursor was minted for a different query text — continuing would silently re-score candidates against a different query, duplicating or skipping results",
+    );
+  }
+}
+
+// SHA-256 hex digest of the raw query string — deliberately hashed rather
+// than carried verbatim (unlike `after`) so an arbitrarily long query never
+// inflates cursor size, mirroring `filterHash`'s own hash-not-payload
+// choice for the same reason.
+export function computeQueryHash(query: string): string {
+  return createHash("sha256").update(query, "utf8").digest("hex");
 }
 
 // Canonical (stable key-ordered) serialization over HardFilterContext's
@@ -229,6 +266,8 @@ export interface EncodeCursorOptions {
    * finding, fixed 2026-08-13). See `DecodedCursor.rerankTopN`'s own doc
    * comment for why `rerankApplied` alone isn't enough to pin the scale. */
   rerankTopN?: number;
+  /** `DecodedCursor.queryHash`'s own doc comment — the mint-time query's `computeQueryHash` digest. */
+  queryHash?: string;
 }
 
 // A 4th positional param here previously grew to 7, ending in three adjacent
@@ -245,9 +284,12 @@ export function encodeCursor(
   after: CursorAfter,
   options: EncodeCursorOptions = {},
 ): string {
-  const { includePastExpired, components, componentsInferred, rerankApplied, rerankTopN } = options;
+  const { includePastExpired, components, componentsInferred, rerankApplied, rerankTopN, queryHash } = options;
   const vectorBuffer = packVector(vector);
   const meta: Record<string, unknown> = { v: 1, filterHash, after };
+  if (queryHash !== undefined) {
+    meta.queryHash = queryHash;
+  }
   if (includePastExpired) {
     meta.includePastExpired = true;
   }
@@ -354,6 +396,7 @@ export function decodeCursor(cursor: string): DecodedCursor {
       componentsInferred: meta.componentsInferred === true,
       rerankApplied: meta.rerankApplied === true,
       rerankTopN: readCursorRerankTopN(meta),
+      queryHash: typeof meta.queryHash === "string" ? meta.queryHash : undefined,
     };
   } catch (error) {
     if (error instanceof InvalidCursorError) {

@@ -1374,6 +1374,31 @@ describe("Search — Rerank (stage 4.5)", () => {
     expect(page2.plan.rerank).toEqual({ applied: true, fallback: false });
   });
 
+  it("rejects a continuation page whose query text differs from the cursor's mint-time query, rather than silently re-scoring candidates against the new query and corrupting keyset pagination", async () => {
+    // A real cross-encoder's scores depend on the query string — this fake
+    // reranker mimics that by returning different scores for a different
+    // query, exactly the "rephrased follow-up call" scenario that used to
+    // desync `isAfterMarker`'s keyset walk with no error at all.
+    const scorePairs = vi.fn(async (query: string) =>
+      query === "original wording" ? [-1000, 5, 5] : [-1000, 20, 5],
+    );
+    const reranker = fakeReranker({ scorePairs });
+    const { search } = makeSearch({
+      rerankEnabled: true,
+      rerankTopN: 3,
+      reranker,
+      indexQuery: fakeIndexQuery({ searchCandidates: vi.fn(async () => rerankHits) }),
+      queryPlanner: new QueryPlanner(fixedClassifier({ isSymbolLike: true })),
+    });
+
+    const page1 = await search.execute("original wording", FULL_QUERY_CONTEXT, { limit: 1 });
+    expect(page1.nextCursor).toBeDefined();
+
+    await expect(
+      search.execute("original wording, rephrased", FULL_QUERY_CONTEXT, { cursor: page1.nextCursor, limit: 1 }),
+    ).rejects.toThrow(InvalidCursorError);
+  });
+
   describe("cursor rerank-outcome consistency (score-scale mismatch guard)", () => {
     it("rejects a continuation page whose rerank outcome (fallback) differs from the marker's mint-time outcome (applied) rather than silently comparing scores from different scales", async () => {
       const workingReranker = fakeReranker({ scorePairs: vi.fn(async () => [5, 5, 5]) });
