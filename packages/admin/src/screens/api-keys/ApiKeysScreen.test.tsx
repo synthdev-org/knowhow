@@ -245,4 +245,53 @@ describe("ApiKeysScreen", () => {
     // Success renders the raw token after the retried attempt.
     expect(await screen.findByText("kh_live_retrytoken_5d6e7f")).toBeInTheDocument();
   });
+
+  it("Escape closes the issue-key modal and returns focus to the triggering button, same as Cancel", async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(200, { apiKeys: [] }));
+    const user = userEvent.setup();
+
+    render(<ApiKeysScreen apiDeps={{ fetchImpl }} />);
+
+    const triggerButton = await screen.findByRole("button", { name: /issue new key/i });
+    await user.click(triggerButton);
+    await screen.findByRole("dialog");
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(triggerButton).toHaveFocus();
+  });
+
+  it("Escape on the issued-key view acknowledges it (same as Done) instead of bypassing the copy-it-now warning", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, { apiKeys: [] }))
+      .mockResolvedValueOnce(
+        jsonResponse(201, {
+          id: "k5",
+          token: "kh_live_escapetoken_2c3d4e",
+          accessLevel: "internal",
+          subject: "escape-target",
+        }),
+      )
+      .mockResolvedValueOnce(jsonResponse(200, { apiKeys: [apiKey({ id: "k5", subject: "escape-target" })] }));
+    const user = userEvent.setup();
+
+    render(<ApiKeysScreen apiDeps={{ fetchImpl }} />);
+
+    await user.click(await screen.findByRole("button", { name: /issue new key/i }));
+    await user.type(screen.getByLabelText("Subject"), "escape-target");
+    await user.click(screen.getByRole("button", { name: /^issue key$/i }));
+
+    await screen.findByText("kh_live_escapetoken_2c3d4e");
+
+    await user.keyboard("{Escape}");
+
+    // Same end state as clicking "Done": modal closes, list is re-fetched,
+    // and the raw token is gone from the DOM rather than left dangling
+    // behind an un-trapped dialog.
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByText("kh_live_escapetoken_2c3d4e")).not.toBeInTheDocument();
+  });
 });

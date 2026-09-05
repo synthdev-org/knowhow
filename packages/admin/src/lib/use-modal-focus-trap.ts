@@ -10,7 +10,7 @@
 // neither today (same limitation `ConnectorsPanel.tsx`'s original header
 // comment on this hook noted) — this is every modal caller's own behavior
 // to provide, not the shared component's.
-import { useEffect, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 
 const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -22,6 +22,14 @@ const FOCUSABLE_SELECTOR =
  *  removes the Modal from the tree): returns focus to the remembered
  *  triggering element. */
 export function useModalFocusTrap(panelRef: RefObject<HTMLElement | null>, onEscape: () => void): void {
+  // Latest-ref: some callers (e.g. ApiKeysScreen's issue modal, which swaps
+  // between a "collect fields" view and a subsequent "key issued" view
+  // inside the same mounted Modal) need Escape's behavior to follow current
+  // state rather than whatever `onEscape` closure existed when this hook's
+  // effect first ran.
+  const onEscapeRef = useRef(onEscape);
+  onEscapeRef.current = onEscape;
+
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
     const panel = panelRef.current;
@@ -36,7 +44,7 @@ export function useModalFocusTrap(panelRef: RefObject<HTMLElement | null>, onEsc
     function handleKeyDown(event: KeyboardEvent): void {
       if (event.key === "Escape") {
         event.preventDefault();
-        onEscape();
+        onEscapeRef.current();
         return;
       }
       if (event.key !== "Tab") {

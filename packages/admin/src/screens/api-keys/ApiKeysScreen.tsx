@@ -18,7 +18,7 @@
 // D12 (no mutation is ever auto-retried) applies to issue/revoke here the
 // same way it does on the members screen: failures surface inline with an
 // explicit "Retry" action that re-issues the *same* request.
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import {
   Alert,
@@ -68,6 +68,7 @@ import { ConfirmActionCell } from "../../lib/confirm-action-cell.js";
 import { describeApiError } from "../../lib/describe-api-error.js";
 import { formatDateTime } from "../../lib/format-date.js";
 import { useConfirmAction } from "../../lib/use-confirm-action.js";
+import { useModalFocusTrap } from "../../lib/use-modal-focus-trap.js";
 
 /** Maps a rejected api-client call to the message this screen renders — same
  * §3.6 status rows the members screen (WP9a) establishes the pattern for. */
@@ -203,6 +204,22 @@ function IssueApiKeyModal({ apiDeps, onClose, onIssued }: IssueApiKeyModalProps)
   const [issued, setIssued] = useState<IssueApiKeyResponse | null>(null);
   const [copied, setCopied] = useState(false);
 
+  // Focus-trap + Escape-to-close (UX & Design → Accessibility) — this modal
+  // previously had neither, unlike MembersScreen's invite modal and
+  // ConnectorsPanel.tsx's quarantine-confirm modal (see
+  // use-modal-focus-trap.js's header comment: this screen was one of the
+  // still-missing rollouts it names). One ref/hook call covers both this
+  // component's views (the "collect fields" form and the subsequent "key
+  // issued" view) since they render the identical Modal/ModalOverlay/
+  // ModalPanel/div shape at the same tree position, so React keeps the same
+  // underlying DOM node across the transition instead of unmounting it;
+  // Escape closes the form view but acknowledges/dismisses the issued view
+  // (same action as its "Done" button, so a keyboard user can't press
+  // Escape to bypass ever seeing the copy-it-now warning silently — it
+  // still requires having reached that view first).
+  const panelRef = useRef<HTMLDivElement>(null);
+  useModalFocusTrap(panelRef, () => (issued ? handleDone() : onClose()));
+
   async function submitIssue(): Promise<void> {
     setSubmitting(true);
     setError(null);
@@ -255,38 +272,40 @@ function IssueApiKeyModal({ apiDeps, onClose, onIssued }: IssueApiKeyModalProps)
       <Modal>
         <ModalOverlay />
         <ModalPanel role="dialog" aria-modal="true" aria-labelledby="issued-key-title">
-          <ModalHeader>
-            <Heading size="lg" as="h2" id="issued-key-title">
-              API key issued
-            </Heading>
-          </ModalHeader>
-          <ModalBody>
-            <Stack gap="md">
-              <Alert tone="warning" role="alert">
-                You will not see this key again after you close this dialog. Copy it now.
-              </Alert>
-              <Field>
-                <FieldLabel id="issued-key-label">Key</FieldLabel>
-                <Stack gap="2xs">
-                  <Text
-                    aria-labelledby="issued-key-label"
-                    className="font-mono break-all"
-                    data-testid="issued-api-key-token"
-                  >
-                    {issued.token}
-                  </Text>
-                  <Button type="button" intent="secondary" onClick={handleCopy}>
-                    {copied ? "Copied" : "Copy"}
-                  </Button>
-                </Stack>
-              </Field>
-            </Stack>
-          </ModalBody>
-          <ModalFooter>
-            <Button type="button" intent="primary" onClick={handleDone}>
-              Done
-            </Button>
-          </ModalFooter>
+          <div ref={panelRef}>
+            <ModalHeader>
+              <Heading size="lg" as="h2" id="issued-key-title">
+                API key issued
+              </Heading>
+            </ModalHeader>
+            <ModalBody>
+              <Stack gap="md">
+                <Alert tone="warning" role="alert">
+                  You will not see this key again after you close this dialog. Copy it now.
+                </Alert>
+                <Field>
+                  <FieldLabel id="issued-key-label">Key</FieldLabel>
+                  <Stack gap="2xs">
+                    <Text
+                      aria-labelledby="issued-key-label"
+                      className="font-mono break-all"
+                      data-testid="issued-api-key-token"
+                    >
+                      {issued.token}
+                    </Text>
+                    <Button type="button" intent="secondary" onClick={handleCopy}>
+                      {copied ? "Copied" : "Copy"}
+                    </Button>
+                  </Stack>
+                </Field>
+              </Stack>
+            </ModalBody>
+            <ModalFooter>
+              <Button type="button" intent="primary" onClick={handleDone}>
+                Done
+              </Button>
+            </ModalFooter>
+          </div>
         </ModalPanel>
       </Modal>
     );
@@ -296,66 +315,68 @@ function IssueApiKeyModal({ apiDeps, onClose, onIssued }: IssueApiKeyModalProps)
     <Modal>
       <ModalOverlay />
       <ModalPanel role="dialog" aria-modal="true" aria-labelledby="issue-key-title">
-        <ModalHeader>
-          <Heading size="lg" as="h2" id="issue-key-title">
-            Issue an API key
-          </Heading>
-        </ModalHeader>
-        <ModalBody>
-          <form onSubmit={handleSubmit} noValidate>
-            <Stack gap="md">
-              <Field>
-                <FieldLabel id="issue-subject-label">Subject</FieldLabel>
-                <Input
-                  id="issue-subject"
-                  aria-labelledby="issue-subject-label"
-                  type="text"
-                  required
-                  value={subject}
-                  onChange={(event) => setSubject(event.target.value)}
-                />
-              </Field>
-              <Field>
-                <FieldLabel id="issue-access-level-label">Access level</FieldLabel>
-                <div className="relative inline-block">
-                  <Select
-                    id="issue-access-level"
-                    aria-labelledby="issue-access-level-label"
-                    value={accessLevel}
-                    onChange={(event) => setAccessLevel(event.target.value as AccessLevelDto)}
-                  >
-                    {ACCESS_LEVELS.map((level) => (
-                      <option key={level} value={level}>
-                        {level}
-                      </option>
-                    ))}
-                  </Select>
-                  <SelectChevron className="absolute right-xs top-1/2 -translate-y-1/2 pointer-events-none">
-                    ▾
-                  </SelectChevron>
-                </div>
-              </Field>
-              {error ? (
-                <Alert tone="danger" role="alert">
-                  <Stack gap="2xs">
-                    <Text>{error}</Text>
-                    <Button type="button" intent="secondary" onClick={() => submitIssue()}>
-                      Retry
-                    </Button>
-                  </Stack>
-                </Alert>
-              ) : null}
-            </Stack>
-            <ModalFooter>
-              <Button type="button" intent="ghost" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button type="submit" intent="primary" disabled={submitting}>
-                {submitting ? "Issuing…" : "Issue key"}
-              </Button>
-            </ModalFooter>
-          </form>
-        </ModalBody>
+        <div ref={panelRef}>
+          <ModalHeader>
+            <Heading size="lg" as="h2" id="issue-key-title">
+              Issue an API key
+            </Heading>
+          </ModalHeader>
+          <ModalBody>
+            <form onSubmit={handleSubmit} noValidate>
+              <Stack gap="md">
+                <Field>
+                  <FieldLabel id="issue-subject-label">Subject</FieldLabel>
+                  <Input
+                    id="issue-subject"
+                    aria-labelledby="issue-subject-label"
+                    type="text"
+                    required
+                    value={subject}
+                    onChange={(event) => setSubject(event.target.value)}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel id="issue-access-level-label">Access level</FieldLabel>
+                  <div className="relative inline-block">
+                    <Select
+                      id="issue-access-level"
+                      aria-labelledby="issue-access-level-label"
+                      value={accessLevel}
+                      onChange={(event) => setAccessLevel(event.target.value as AccessLevelDto)}
+                    >
+                      {ACCESS_LEVELS.map((level) => (
+                        <option key={level} value={level}>
+                          {level}
+                        </option>
+                      ))}
+                    </Select>
+                    <SelectChevron className="absolute right-xs top-1/2 -translate-y-1/2 pointer-events-none">
+                      ▾
+                    </SelectChevron>
+                  </div>
+                </Field>
+                {error ? (
+                  <Alert tone="danger" role="alert">
+                    <Stack gap="2xs">
+                      <Text>{error}</Text>
+                      <Button type="button" intent="secondary" onClick={() => submitIssue()}>
+                        Retry
+                      </Button>
+                    </Stack>
+                  </Alert>
+                ) : null}
+              </Stack>
+              <ModalFooter>
+                <Button type="button" intent="ghost" onClick={onClose}>
+                  Cancel
+                </Button>
+                <Button type="submit" intent="primary" disabled={submitting}>
+                  {submitting ? "Issuing…" : "Issue key"}
+                </Button>
+              </ModalFooter>
+            </form>
+          </ModalBody>
+        </div>
       </ModalPanel>
     </Modal>
   );
