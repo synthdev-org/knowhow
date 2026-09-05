@@ -579,6 +579,23 @@ describe("RunConfluenceExport — top-level (pre-walk) failures", () => {
     expect(configStore.releaseExportLease).toHaveBeenCalledWith(TENANT_ID, NOW_ISO);
   });
 
+  it("a recordExportResult failure AFTER a fully successful walk still reports completed with the real per-node counts, not run_failed", async () => {
+    const { run, writeClient, writeClientPages, configStore } = buildHarness([{ slug: "a", title: "Page A" }]);
+    configStore.recordExportResult.mockRejectedValueOnce(new Error("DB write failed"));
+
+    const result = await run.execute({ tenantId: TENANT_ID });
+
+    // The walk itself succeeded — a real Confluence page was created — so
+    // the outcome must stay "completed" with the true counts, never
+    // "run_failed" (which would contradict created=1/failed=0 and the
+    // per-node onPageOutcome callbacks already fired as "created").
+    expect(result).toEqual({ outcome: "completed", created: 1, updated: 0, skippedVersionConflict: 0, failed: 0 });
+    expect(writeClient.createPage).toHaveBeenCalledWith(SPACE_KEY, ROOT_PAGE_ID, "Page A", expect.any(String));
+    expect([...writeClientPages.values()]).toHaveLength(1);
+    // The lease is still released even though recordExportResult rejected.
+    expect(configStore.releaseExportLease).toHaveBeenCalledWith(TENANT_ID, NOW_ISO);
+  });
+
   it("threads the tenant's configured accessLevel into QueryContext for both getStructureTree and getPage", async () => {
     const structureStore: Pick<StructureStore, "getTenantConfig"> = {
       getTenantConfig: vi.fn(async (tenantId: string) => ({

@@ -249,7 +249,23 @@ export class RunConfluenceExport {
       };
       await walk(tree.nodes, config.rootPageId);
 
-      await this.deps.confluenceExportConfigStore.recordExportResult(tenantId, claimedAt, firstNodeError);
+      // Best-effort, own try/catch (NOT the outer catch below): the walk
+      // itself already succeeded (real Confluence pages may have been
+      // created/updated, `stats` already reflects the true per-node
+      // outcomes) — a failure to persist last_export_at/last_export_error
+      // here is a bookkeeping failure, not an export failure, and must not
+      // fall into the outer catch and report `run_failed` with non-zero
+      // created/updated counts and `failed: 0`, a self-contradictory signal
+      // against `wiki_confluence_export_pages_total` (bug found by
+      // bug-hunting, 2026-09-05: this call previously sat outside its own
+      // try/catch, so exactly that happened on a transient DB blip after an
+      // otherwise fully successful run).
+      try {
+        await this.deps.confluenceExportConfigStore.recordExportResult(tenantId, claimedAt, firstNodeError);
+      } catch (cause) {
+        // eslint-disable-next-line no-console
+        console.error("wiki: RunConfluenceExport — recordExportResult failed after a successful walk", { tenantId, cause });
+      }
       this.deps.onRunOutcome?.("completed");
       return { outcome: "completed", ...stats };
     } catch (error) {
