@@ -317,5 +317,11 @@ export function isExportLeaseActive(exportClaimedAt: string | null, now: Date, l
   if (exportClaimedAt === null) {
     return false;
   }
-  return now.getTime() - new Date(exportClaimedAt).getTime() < leaseDurationMs;
+  // `<=`, not `<`: `claimExportLease`'s own SQL only reclaims a lease once
+  // `export_claimed_at < claimedAt - leaseDurationMs` (elapsed strictly
+  // GREATER than leaseDurationMs) — so at elapsed === leaseDurationMs
+  // exactly, the SQL still refuses to reclaim it (treats it as active). This
+  // predicate must agree at that exact boundary, or `hasActiveLease` can
+  // report "not active" for a lease `claimExportLease` still considers held.
+  return now.getTime() - new Date(exportClaimedAt).getTime() <= leaseDurationMs;
 }

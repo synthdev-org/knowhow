@@ -311,6 +311,17 @@ describe("PgConfluenceExportConfigStore.hasActiveLease", () => {
     expect(await store.hasActiveLease(TENANT_ID, "2026-08-12T01:00:00.000Z", 60_000)).toBe(false);
   });
 
+  it("returns true at the exact leaseDurationMs boundary, matching claimExportLease's own strict-greater-than-elapsed reclaim rule", async () => {
+    const store = makeStore((sql) => {
+      if (/^SELECT export_claimed_at FROM wiki\.confluence_export_config/.test(sql.trim())) {
+        return { rows: [{ export_claimed_at: "2026-08-12T00:00:00.000Z" }] };
+      }
+      throw new Error(`unexpected query in test: ${sql}`);
+    });
+
+    expect(await store.hasActiveLease(TENANT_ID, "2026-08-12T00:01:00.000Z", 60_000)).toBe(true);
+  });
+
   it("returns false when no row exists for the tenant", async () => {
     const store = makeStore((sql) => {
       if (/^SELECT export_claimed_at FROM wiki\.confluence_export_config/.test(sql.trim())) {
