@@ -301,6 +301,42 @@ describe("createWebhookReceiverServer — routing", () => {
     expect(JSON.parse(res.body).problems).toEqual([{ field: "body", path: "", problem: "invalid_json" }]);
     expect(receiveWebhook.execute).not.toHaveBeenCalled();
   });
+
+  it("preserves a source id larger than Number.MAX_SAFE_INTEGER exactly, as a string, instead of losing precision to float rounding", async () => {
+    const receiveWebhook = fakeReceiveWebhook({ ok: true, tenantId: "t", containerRef: "c" });
+    const { server } = createWebhookReceiverServer({ receiveWebhook });
+    // 9007199254740993 (2^53 + 1) is not representable as a float64 — plain
+    // JSON.parse would silently round it down to 9007199254740992, the same
+    // value a *different* record's id (9007199254740992 itself) would parse
+    // to, causing one webhook-ingested document to overwrite the other.
+    const rawBody = '{"id":9007199254740993,"other":9007199254740992}';
+
+    const res = await dispatch(server, { url: TOKEN_URL, rawBody });
+
+    expect(res.status).toBe(202);
+    expect(receiveWebhook.execute).toHaveBeenCalledWith(
+      { kind: "webhook_token", token: "abc123" },
+      { id: "9007199254740993", other: "9007199254740992" },
+      rawBody,
+      { "content-type": "application/json" },
+    );
+  });
+
+  it("leaves ordinary small numbers and string content untouched", async () => {
+    const receiveWebhook = fakeReceiveWebhook({ ok: true, tenantId: "t", containerRef: "c" });
+    const { server } = createWebhookReceiverServer({ receiveWebhook });
+    const rawBody = '{"id":42,"price":19.99,"note":"call 9007199254740993 for support"}';
+
+    const res = await dispatch(server, { url: TOKEN_URL, rawBody });
+
+    expect(res.status).toBe(202);
+    expect(receiveWebhook.execute).toHaveBeenCalledWith(
+      { kind: "webhook_token", token: "abc123" },
+      { id: 42, price: 19.99, note: "call 9007199254740993 for support" },
+      rawBody,
+      { "content-type": "application/json" },
+    );
+  });
 });
 
 // Pins the check ordering itself (spec "Request flow": method -> content-type

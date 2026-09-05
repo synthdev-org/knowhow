@@ -173,6 +173,38 @@ function sendJson(res: ServerResponse, status: number, body: unknown, extraHeade
 
 const INVALID_JSON_PROBLEM: MappingProblem = { field: "body", path: "", problem: "invalid_json" };
 
+/** Matches either a complete JSON string literal (left untouched, so nothing
+ *  inside quotes is ever considered) or a bare integer literal not followed
+ *  by a decimal point/exponent character (so floats/exponents, which are
+ *  already inexact, are never touched). Used only to decide which bare
+ *  integers `preserveUnsafeIntegerLiterals` re-quotes. */
+const JSON_STRING_OR_BARE_INTEGER_REGEX = /"(?:[^"\\]|\\.)*"|-?\d+(?![.eE\d])/g;
+
+/**
+ * `payload-mapper.ts`'s `sourceId`/`title`/`sourceUrl` mapping accepts a
+ * number and stringifies it (spec "Field mapping": "numbers are stringified
+ * — no-code tools routinely emit numeric ids"). Plain `JSON.parse` decodes
+ * every bare numeric literal as an IEEE-754 double, which silently loses
+ * precision beyond `Number.MAX_SAFE_INTEGER` (2^53) — two distinct large
+ * source ids (e.g. 64-bit/snowflake-style ids a no-code tool emits
+ * unquoted) can round to the identical double, so `String(raw)` for both
+ * produces the same `sourceId`, and one caller's document silently
+ * overwrites another's via `indexing/`'s `(tenant, source, source_id)`
+ * upsert key. Re-quoting the literal in the raw text before `JSON.parse`
+ * preserves the exact original digits losslessly as a string instead —
+ * exactly the shape `payload-mapper.ts` already accepts, so no downstream
+ * change is needed. Values legitimately used as JSON string content are
+ * skipped by the same regex pass (see `JSON_STRING_OR_BARE_INTEGER_REGEX`).
+ */
+export function preserveUnsafeIntegerLiterals(rawText: string): string {
+  return rawText.replace(JSON_STRING_OR_BARE_INTEGER_REGEX, (match) => {
+    if (match.startsWith('"')) {
+      return match;
+    }
+    return Number.isSafeInteger(Number(match)) ? match : `"${match}"`;
+  });
+}
+
 export function createWebhookReceiverServer(deps: WebhookReceiverDeps, options: WebhookReceiverServerOptions = {}): { server: Server; close: () => Promise<void> } {
   const readinessCheck = options.readinessCheck ?? (() => Promise.resolve(true));
   const maxBodyBytes = options.maxBodyBytes ?? MAX_BODY_BYTES;
@@ -248,7 +280,7 @@ async function readAndParseBody(
 
   let body: unknown;
   try {
-    body = rawText.length === 0 ? undefined : JSON.parse(rawText);
+    body = rawText.length === 0 ? undefined : JSON.parse(preserveUnsafeIntegerLiterals(rawText));
   } catch {
     respond(res, deps, logger, 422, { problems: [INVALID_JSON_PROBLEM] });
     return null;
