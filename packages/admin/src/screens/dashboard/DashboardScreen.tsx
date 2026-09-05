@@ -58,6 +58,14 @@ export function DashboardScreen({ apiDeps = {} }: DashboardScreenProps) {
   const [webhookLoading, setWebhookLoading] = useState(true);
   const [webhookError, setWebhookError] = useState<string | null>(null);
 
+  // Sticky "has this family ever produced a result" flags — set once on the
+  // first settle and never reset, so a later per-family Retry (which clears
+  // that family's error the instant it starts, before new data/error
+  // arrives) can't be mistaken for "still on the initial load" (see
+  // initialLoading below).
+  const [connectorsEverSettled, setConnectorsEverSettled] = useState(false);
+  const [webhookEverSettled, setWebhookEverSettled] = useState(false);
+
   const loadConnectors = useCallback(async () => {
     setConnectorsLoading(true);
     setConnectorsError(null);
@@ -68,6 +76,7 @@ export function DashboardScreen({ apiDeps = {} }: DashboardScreenProps) {
       setConnectorsError(describeApiError(cause));
     } finally {
       setConnectorsLoading(false);
+      setConnectorsEverSettled(true);
     }
     // apiDeps is a test-only seam that is stable for the component's
     // lifetime in real usage (see ConflictsScreen/ConnectorsScreen's
@@ -85,6 +94,7 @@ export function DashboardScreen({ apiDeps = {} }: DashboardScreenProps) {
       setWebhookError(describeApiError(cause));
     } finally {
       setWebhookLoading(false);
+      setWebhookEverSettled(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -96,8 +106,15 @@ export function DashboardScreen({ apiDeps = {} }: DashboardScreenProps) {
     loadWebhookContainers();
   }, [loadConnectors, loadWebhookContainers]);
 
-  const loading = connectorsLoading || webhookLoading;
-  const bothFailed = !loading && connectorsError !== null && webhookError !== null;
+  // The full-page skeleton is only for the one-time initial load — a later
+  // per-family Retry must never blank out the other family's already-loaded
+  // Stat by reverting to it (bug fixed here: `loading` used to be
+  // `connectorsLoading || webhookLoading`, so retrying just the failed
+  // family re-triggered the full-page skeleton and hid the succeeding
+  // family's real count for the duration of that retry).
+  const initialLoading = !connectorsEverSettled || !webhookEverSettled;
+
+  const bothFailed = !initialLoading && !connectorsLoading && !webhookLoading && connectorsError !== null && webhookError !== null;
 
   function handleRetryBoth(): void {
     loadConnectors();
@@ -106,7 +123,7 @@ export function DashboardScreen({ apiDeps = {} }: DashboardScreenProps) {
 
   const pullCount = connectors?.filter(connectorNeedsAttention).length ?? 0;
   const webhookCount = webhookContainers?.filter(webhookNeedsAttention).length ?? 0;
-  const bothSucceeded = !loading && connectorsError === null && webhookError === null;
+  const bothSucceeded = !initialLoading && !connectorsLoading && !webhookLoading && connectorsError === null && webhookError === null;
   const totalCount = pullCount + webhookCount;
   const totalSummary = `${totalCount} connector${totalCount === 1 ? "" : "s"} ${totalCount === 1 ? "needs" : "need"} attention`;
 
@@ -116,7 +133,7 @@ export function DashboardScreen({ apiDeps = {} }: DashboardScreenProps) {
         Dashboard
       </Heading>
 
-      {loading ? (
+      {initialLoading ? (
         <Stack gap="xs" aria-label="Loading dashboard summary">
           <Skeleton className="h-10 w-64" />
           <Skeleton className="h-10 w-48" />
@@ -134,7 +151,7 @@ export function DashboardScreen({ apiDeps = {} }: DashboardScreenProps) {
         </Alert>
       ) : null}
 
-      {!loading && !bothFailed ? (
+      {!initialLoading && !bothFailed ? (
         <Stack gap="md">
           {bothSucceeded ? (
             <Stat>
@@ -144,7 +161,9 @@ export function DashboardScreen({ apiDeps = {} }: DashboardScreenProps) {
           ) : null}
 
           <Row gap="lg" align="start">
-            {connectorsError ? (
+            {connectorsLoading ? (
+              <Skeleton aria-label="Reloading pull connector health" className="h-10 w-32" />
+            ) : connectorsError ? (
               <Alert tone="danger" role="alert">
                 <Stack gap="2xs">
                   <Text>Pull connectors: unable to load — {connectorsError}</Text>
@@ -160,7 +179,9 @@ export function DashboardScreen({ apiDeps = {} }: DashboardScreenProps) {
               </Stat>
             )}
 
-            {webhookError ? (
+            {webhookLoading ? (
+              <Skeleton aria-label="Reloading webhook connector health" className="h-10 w-32" />
+            ) : webhookError ? (
               <Alert tone="danger" role="alert">
                 <Stack gap="2xs">
                   <Text>Webhook connectors: unable to load — {webhookError}</Text>

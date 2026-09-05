@@ -201,6 +201,36 @@ describe("DashboardScreen", () => {
     expect(pullCalls).toHaveLength(1);
   });
 
+  it("keeps showing the succeeding family's Stat while the other family's own retry is still in flight", async () => {
+    let resolveWebhookRetry: (() => void) | undefined;
+    const webhookRetryPromise = new Promise<Response>((resolve) => {
+      resolveWebhookRetry = () => resolve(jsonResponse(200, { webhookHealth: [webhookContainer()] }));
+    });
+    const fetchImpl = routedFetchImpl({
+      "/connectors/health": [() => jsonResponse(200, { connectorHealth: [] })],
+      "/connectors/webhook-health": [() => jsonResponse(503, { error: "unavailable" }), () => webhookRetryPromise],
+    });
+    const user = userEvent.setup();
+
+    render(<DashboardScreen apiDeps={{ fetchImpl }} />);
+
+    // Initial load settles: pull connectors succeeded, webhook failed.
+    expect(await screen.findByText("Pull connectors")).toBeInTheDocument();
+    await screen.findByRole("alert");
+
+    await user.click(screen.getByRole("button", { name: /retry/i }));
+
+    // While the webhook retry is still in flight, the pull family's already-
+    // loaded Stat must remain visible — the whole dashboard must NOT revert
+    // to the full-page loading skeleton (that would hide it).
+    expect(screen.queryByLabelText("Loading dashboard summary")).not.toBeInTheDocument();
+    expect(screen.getByText("Pull connectors")).toBeInTheDocument();
+
+    resolveWebhookRetry?.();
+    expect(await screen.findByText("Webhook connectors")).toBeInTheDocument();
+    expect(screen.getByText("Pull connectors")).toBeInTheDocument();
+  });
+
   it("shows a single danger alert with a manual retry (no auto-retry) when both families fail on initial load", async () => {
     const fetchImpl = routedFetchImpl({
       "/connectors/health": [() => jsonResponse(503, { error: "unavailable" }), () => jsonResponse(200, { connectorHealth: [] })],
