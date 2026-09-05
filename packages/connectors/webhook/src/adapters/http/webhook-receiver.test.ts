@@ -337,6 +337,27 @@ describe("createWebhookReceiverServer — routing", () => {
       { "content-type": "application/json" },
     );
   });
+
+  it("accepts a legitimate float whose fractional digits alone exceed Number.MAX_SAFE_INTEGER", async () => {
+    const receiveWebhook = fakeReceiveWebhook({ ok: true, tenantId: "t", containerRef: "c" });
+    const { server } = createWebhookReceiverServer({ receiveWebhook });
+    // The fractional part "987654321987654321" read as a bare integer is
+    // larger than Number.MAX_SAFE_INTEGER — preserveUnsafeIntegerLiterals
+    // must not mistake it for a bare integer literal and re-quote it, since
+    // doing so splices a stray `"` into the middle of a valid JSON number
+    // and makes the whole body fail to parse.
+    const rawBody = '{"value":3.987654321987654321,"id":"abc"}';
+
+    const res = await dispatch(server, { url: TOKEN_URL, rawBody });
+
+    expect(res.status).toBe(202);
+    expect(receiveWebhook.execute).toHaveBeenCalledWith(
+      { kind: "webhook_token", token: "abc123" },
+      { value: 3.987654321987654321, id: "abc" },
+      rawBody,
+      { "content-type": "application/json" },
+    );
+  });
 });
 
 // Pins the check ordering itself (spec "Request flow": method -> content-type

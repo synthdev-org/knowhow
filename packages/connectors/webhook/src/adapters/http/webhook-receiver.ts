@@ -174,11 +174,14 @@ function sendJson(res: ServerResponse, status: number, body: unknown, extraHeade
 const INVALID_JSON_PROBLEM: MappingProblem = { field: "body", path: "", problem: "invalid_json" };
 
 /** Matches either a complete JSON string literal (left untouched, so nothing
- *  inside quotes is ever considered) or a bare integer literal not followed
- *  by a decimal point/exponent character (so floats/exponents, which are
- *  already inexact, are never touched). Used only to decide which bare
- *  integers `preserveUnsafeIntegerLiterals` re-quotes. */
-const JSON_STRING_OR_BARE_INTEGER_REGEX = /"(?:[^"\\]|\\.)*"|-?\d+(?![.eE\d])/g;
+ *  inside quotes is ever considered) or a bare integer literal neither
+ *  preceded by a decimal point nor followed by a decimal point/exponent
+ *  character (so floats/exponents, which are already inexact, are never
+ *  touched — this includes the fractional digits *after* a `.`, which are
+ *  themselves a bare digit run with nothing after them but are not a bare
+ *  integer literal). Used only to decide which bare integers
+ *  `preserveUnsafeIntegerLiterals` re-quotes. */
+const JSON_STRING_OR_BARE_INTEGER_REGEX = /"(?:[^"\\]|\\.)*"|(?<![.\d])-?\d+(?![.eE\d])/g;
 
 /**
  * `payload-mapper.ts`'s `sourceId`/`title`/`sourceUrl` mapping accepts a
