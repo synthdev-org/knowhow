@@ -190,6 +190,39 @@ describe("ConfluenceWriteClient — the baseUrl guard is re-checked before every
   });
 });
 
+describe("ConfluenceWriteClient — baseUrl with a context path is preserved, not dropped", () => {
+  it("appends the API path onto a baseUrl that already has a path segment (e.g. Confluence Cloud's /wiki base)", async () => {
+    const fetchImpl = vi.fn(async (url: RequestInfo | URL) => {
+      const parsed = new URL(url as string);
+      expect(parsed.origin).toBe("https://acme.atlassian.net");
+      expect(parsed.pathname).toBe("/wiki/rest/api/content");
+      return jsonResponse(200, { results: [] });
+    });
+
+    await client({ fetchImpl, baseUrl: "https://acme.atlassian.net/wiki" }).findPageByTitle("SPACE", "Title");
+  });
+
+  it("appends the API path onto a baseUrl with a context path and a trailing slash", async () => {
+    const fetchImpl = vi.fn(async (url: RequestInfo | URL) => {
+      const parsed = new URL(url as string);
+      expect(parsed.pathname).toBe("/wiki/rest/api/content/789");
+      return jsonResponse(200, { id: "789", version: { number: 6 } });
+    });
+
+    await client({ fetchImpl, baseUrl: "https://acme.atlassian.net/wiki/" }).updatePage("789", "Title", "<p>x</p>", 5);
+  });
+
+  it("still resolves a bare-origin baseUrl (no path) to just the API path, unchanged from before", async () => {
+    const fetchImpl = vi.fn(async (url: RequestInfo | URL) => {
+      const parsed = new URL(url as string);
+      expect(parsed.pathname).toBe("/rest/api/content");
+      return jsonResponse(200, { results: [] });
+    });
+
+    await client({ fetchImpl, baseUrl: "https://confluence.example.com" }).findPageByTitle("SPACE", "Title");
+  });
+});
+
 describe("ConfluenceWriteClient — never logs the token", () => {
   it("a simulated 401/403 failure's resulting message never contains the Authorization header value or a raw response body", async () => {
     const secretToken = "sk-super-secret-do-not-leak-12345";

@@ -140,7 +140,17 @@ export class ConfluenceWriteClient {
   /** Parses `deps.baseUrl` + `path`, re-checks `isAllowedBaseUrl` against
    *  it (never cached — see this file's header comment), and throws a
    *  classified error rather than an invalid-URL exception if `baseUrl`
-   *  itself is malformed. */
+   *  itself is malformed.
+   *
+   *  `path` is APPENDED to `base`'s existing pathname, never resolved
+   *  against it as an absolute-path reference: `new URL(path, base)` with a
+   *  leading-slash `path` (which every call site here passes) replaces
+   *  `base`'s entire pathname per the WHATWG URL spec rather than extending
+   *  it — silently dropping any context path a real Confluence Cloud base
+   *  URL includes (e.g. `https://acme.atlassian.net/wiki`, the base URL an
+   *  admin would actually copy from their browser) and sending every write
+   *  request to the wrong host path (bug found by iteration-9 bug-hunting,
+   *  2026-09-05). */
   private async authorizedUrl(path: string): Promise<URL> {
     let base: URL;
     try {
@@ -151,7 +161,8 @@ export class ConfluenceWriteClient {
     if (!(await this.deps.isAllowedBaseUrl(base))) {
       throw new ConfluenceWriteError("permanent", "Confluence write request blocked: baseUrl not allowed");
     }
-    return new URL(path, base);
+    const joinedPath = `${base.pathname.replace(/\/$/, "")}${path}`;
+    return new URL(joinedPath, base);
   }
 
   private async request(url: URL, init: { method: string; body?: string }): Promise<Response> {
