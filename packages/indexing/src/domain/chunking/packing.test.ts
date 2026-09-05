@@ -51,6 +51,22 @@ describe("packUnits", () => {
     expect(result.map((c) => c.content)).toEqual(["a b\n\nc d", "c d\n\ne f", "e f\n\ng h"]);
   });
 
+  it("trims carried overlap so a chunk never exceeds the budget even when overlap + next unit would overflow it", () => {
+    // Overlap carried from the previous chunk (2 tokens: "d e") plus the next
+    // ordinary (non-oversized) unit (4 tokens: "f g h i") would total 6 tokens
+    // against a budget of 5 - neither piece is individually oversized, so the
+    // hard-split branch never engages, but the combination still must not
+    // exceed maxTokens.
+    const result = packUnits(["a b c", "d e", "f g h i"], wordCountTokenizer, 5, 3);
+
+    for (const chunk of result) {
+      expect(chunk.tokenCount).toBeLessThanOrEqual(5);
+    }
+    // The overlap is dropped entirely to make room, rather than silently
+    // exceeding the budget - the last chunk is just the new unit on its own.
+    expect(result.map((c) => c.content)).toEqual(["a b c\n\nd e", "f g h i"]);
+  });
+
   it("hard-splits a single oversized unit so every resulting piece fits the budget", () => {
     const oversizedUnit = Array.from({ length: 10 }, (_, i) => `w${i + 1}`).join(" "); // 10 "words"
 

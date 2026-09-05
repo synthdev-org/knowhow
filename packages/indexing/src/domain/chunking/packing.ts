@@ -62,6 +62,17 @@ export function packUnits(units: string[], tokenizer: Tokenizer, maxTokens: numb
       const { overlapUnits, overlapTokenCount } = carryOverlap(currentUnits, tokenizer, overlapTokens);
       currentUnits = overlapUnits;
       currentTokens = overlapTokenCount;
+
+      // The carried overlap was sized against overlapTokens, not against this
+      // specific next unit - it can still combine with unitTokens to exceed
+      // maxTokens (unitTokens is only guaranteed <= maxTokens on its own, per
+      // the oversized-unit branch above). Trim the oldest overlap units until
+      // the new unit fits, so the invariant this function documents actually
+      // holds instead of only holding when overlap + next unit happens to fit.
+      while (currentUnits.length > 0 && currentTokens + unitTokens > maxTokens) {
+        const dropped = currentUnits.shift()!;
+        currentTokens -= tokenizer.countTokens(dropped);
+      }
     }
 
     currentUnits.push(unit);
