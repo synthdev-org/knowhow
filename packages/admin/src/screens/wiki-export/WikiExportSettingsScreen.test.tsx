@@ -240,7 +240,7 @@ describe("WikiExportSettingsScreen", () => {
     expect(screen.getByLabelText("API token")).toHaveValue("");
   });
 
-  it("toggling the 'Export enabled' switch off calls the disable endpoint and updates the panel in place", async () => {
+  it("toggling the 'Export enabled' switch off arms a confirm step without calling the disable endpoint, and only 'Confirm disable' calls it", async () => {
     const created = confluenceExportConfig();
     const fetchImpl = vi
       .fn()
@@ -263,6 +263,17 @@ describe("WikiExportSettingsScreen", () => {
     expect(toggle).not.toBeDisabled();
     await user.click(toggle);
 
+    // Regression: the switch's own onChange used to call the disable
+    // endpoint directly. Clicking it must only arm a confirm step — no
+    // third request yet, and the switch itself must still read "Enabled"
+    // (it is not an optimistic toggle; it only reflects the config once the
+    // disable actually succeeds).
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole("button", { name: "Confirm disable" })).toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Export enabled" })).toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: "Confirm disable" }));
+
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
     const [url, init] = fetchImpl.mock.calls[2] as [string, RequestInit];
     expect(url).toBe("/api/accounts/wiki/confluence-export-config/disable");
@@ -271,6 +282,33 @@ describe("WikiExportSettingsScreen", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Confluence export disabled.");
     expect(screen.getByRole("switch", { name: "Export enabled" })).toBeDisabled();
     expect(screen.getByText("Enter a new API token and save to re-enable exports.")).toBeInTheDocument();
+  });
+
+  it("clicking 'Cancel' on the disable confirm step never calls the disable endpoint", async () => {
+    const created = confluenceExportConfig();
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(201, { confluenceExportConfig: created }));
+    const user = userEvent.setup();
+
+    render(<WikiExportSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    await screen.findByText("No Confluence export configured yet. Fill in the form below to connect a destination space.");
+    await user.type(screen.getByLabelText("Base URL"), "https://example.atlassian.net/wiki");
+    await user.type(screen.getByLabelText("Space key"), "KB");
+    await user.type(screen.getByLabelText("Root page ID"), "12345");
+    await user.type(screen.getByLabelText("API token"), "a-sixteen-char-token");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+
+    await user.click(await screen.findByRole("switch", { name: "Export enabled" }));
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("button", { name: "Confirm disable" })).not.toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "Export enabled" })).not.toBeDisabled();
+    expect(screen.getByRole("switch", { name: "Export enabled" })).toBeChecked();
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 
   // Closes the gap where the badge could only ever compare against a

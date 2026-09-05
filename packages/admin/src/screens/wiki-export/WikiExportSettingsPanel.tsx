@@ -311,12 +311,30 @@ interface WikiExportPauseSwitchProps {
 }
 
 /** "Export enabled" — a `ds-switch` mirroring `SsoEnforcementSwitch`'s own
- * shape/structure exactly, but wired to a real mutation (`onDisable`)
- * instead of being permanently inert: switching it off calls
- * `disableWikiConfluenceExportConfig` directly (this file's header comment).
- * There is no client-side "switch back on" — see `switchDisabled`'s own
- * comment in `WikiExportSettingsBody` above. */
+ * shape/structure, but — unlike SSO's enforcement toggle, which flips freely
+ * both ways — turning THIS switch off is destructive and hard to reverse:
+ * `switchDisabled`'s own comment notes the only way back on is submitting
+ * the form with a brand-new API token. Every other destructive admin action
+ * in this package (e.g. ConnectorsPanel's "Clear quarantine") requires an
+ * explicit confirm step before it mutates anything; this switch used to be
+ * the one exception, calling `disableWikiConfluenceExportConfig` straight
+ * from `onChange` with no confirmation at all (bug fix). The first click now
+ * only arms a local, mutation-free confirm step (`armed`) — the switch's own
+ * `checked` stays driven by `config.status`, so it does not visually flip
+ * until `onDisable` actually succeeds — and only the "Confirm disable"
+ * button below calls `onDisable`. Cancelling before that point never
+ * touches the server, so there is no in-flight-mutation race here (contrast
+ * `use-confirm-action.ts`'s `cancel`, which has to guard exactly that case
+ * because its own confirm step already ran the mutation by the time Cancel
+ * is reachable). */
 function WikiExportPauseSwitch({ checked, disabled, unlocked, onDisable }: WikiExportPauseSwitchProps) {
+  const [armed, setArmed] = useState(false);
+  // `disabled` already folds in `saving` (see `switchDisabled` in
+  // `WikiExportSettingsBody`), so once armed it doubles as "a disable
+  // request for this config is in flight" — reused here to disable the
+  // confirm/cancel pair and swap the button label while `onDisable` runs.
+  const confirmDisabled = disabled;
+
   return (
     <Field>
       <FieldLabel id="wiki-export-enabled-label">Export enabled</FieldLabel>
@@ -334,14 +352,30 @@ function WikiExportPauseSwitch({ checked, disabled, unlocked, onDisable }: WikiE
                 // Only reachable while `checked` is true (see this
                 // component's header comment) — the switch renders
                 // `disabled` in every other state, and disabled inputs never
-                // fire a change event.
-                onDisable();
+                // fire a change event. Arms the confirm step below instead
+                // of disabling immediately.
+                setArmed(true);
               }}
             />
             <SwitchThumb state={checked ? "on" : undefined} className="absolute top-2xs left-2xs pointer-events-none" />
           </span>
           <Text>{checked ? "Enabled" : "Disabled"}</Text>
         </label>
+        {armed && checked ? (
+          <Stack gap="2xs" align="start">
+            <Text tone="muted" role="alert">
+              Disable Confluence export? You&rsquo;ll need to enter a new API token and save to re-enable it.
+            </Text>
+            <Stack gap="2xs" className="flex-row">
+              <Button type="button" intent="primary" disabled={confirmDisabled} onClick={onDisable}>
+                {confirmDisabled ? "Disabling…" : "Confirm disable"}
+              </Button>
+              <Button type="button" intent="ghost" disabled={confirmDisabled} onClick={() => setArmed(false)}>
+                Cancel
+              </Button>
+            </Stack>
+          </Stack>
+        ) : null}
         {!unlocked ? (
           <FieldHint id="wiki-export-enabled-hint">Enter a new API token and save to re-enable exports.</FieldHint>
         ) : null}
