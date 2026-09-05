@@ -10,6 +10,7 @@ import {
   lookupStructureTree,
   MAX_ANSWER_LIMIT,
   MAX_ANSWER_QUERY_LENGTH,
+  MAX_SEARCH_LIMIT,
   parseAnswerRequestBody,
   parseSearchRequestBody,
   runAnswer,
@@ -142,6 +143,23 @@ describe("parseSearchRequestBody", () => {
     expect(() => parseSearchRequestBody({ query: 5 })).toThrow(InvalidSearchRequestError);
     expect(() => parseSearchRequestBody(null)).toThrow(InvalidSearchRequestError);
     expect(() => parseSearchRequestBody("widgets")).toThrow(InvalidSearchRequestError);
+  });
+
+  it("throws InvalidSearchRequestError when limit is 0 or negative", () => {
+    expect(() => parseSearchRequestBody({ query: "widgets", limit: 0 })).toThrow(InvalidSearchRequestError);
+    expect(() => parseSearchRequestBody({ query: "widgets", limit: -1 })).toThrow(InvalidSearchRequestError);
+  });
+
+  it("throws InvalidSearchRequestError when limit exceeds MAX_SEARCH_LIMIT", () => {
+    expect(() => parseSearchRequestBody({ query: "widgets", limit: MAX_SEARCH_LIMIT + 1 })).toThrow(InvalidSearchRequestError);
+  });
+
+  it("throws InvalidSearchRequestError when limit is not an integer", () => {
+    expect(() => parseSearchRequestBody({ query: "widgets", limit: 1.5 })).toThrow(InvalidSearchRequestError);
+  });
+
+  it("accepts a limit exactly at MAX_SEARCH_LIMIT (boundary, not off-by-one)", () => {
+    expect(() => parseSearchRequestBody({ query: "widgets", limit: MAX_SEARCH_LIMIT })).not.toThrow();
   });
 });
 

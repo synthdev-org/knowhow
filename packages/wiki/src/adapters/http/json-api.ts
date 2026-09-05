@@ -85,6 +85,22 @@ export async function runSearch(deps: { search: SearchPort }, body: SearchReques
   });
 }
 
+/**
+ * Bounds on `POST /wiki/api/search`'s `limit`, matching `knowhow_search`'s
+ * own `MIN_LIMIT`/`MAX_LIMIT` (mcp-server/app/search-tool.ts) since both are
+ * a thin pass-through to the SAME `search/app.Search.execute` call
+ * (spec-mcp-server.md "Pagination/limit defaults": "limit default 10, max
+ * 50"). Without this bound, `search/app.Search.execute`'s `page =
+ * remaining.slice(0, limit)` silently drops every result for `limit <= 0`
+ * (bug found by code review: an empty page is returned with `hasMore: true`
+ * but no `nextCursor`, since `buildNextCursor` requires a last page item to
+ * anchor on — a dead-end for the caller) and, for a negative `limit`,
+ * `hasMore = remaining.length > limit` is always `true`, so pagination never
+ * terminates.
+ */
+export const MIN_SEARCH_LIMIT = 1;
+export const MAX_SEARCH_LIMIT = 50;
+
 /** Validates a parsed JSON search request body — a real branch worth its own
  * unit test (rule-testing rule 1), not folded silently into the route
  * handler. */
@@ -93,9 +109,13 @@ export function parseSearchRequestBody(raw: unknown): SearchRequestBody {
     throw new InvalidSearchRequestError();
   }
   const body = raw as { query: string; limit?: unknown; cursor?: unknown; includeRelated?: unknown };
+  const limit = typeof body.limit === "number" ? body.limit : undefined;
+  if (limit !== undefined && (!Number.isInteger(limit) || limit < MIN_SEARCH_LIMIT || limit > MAX_SEARCH_LIMIT)) {
+    throw new InvalidSearchRequestError();
+  }
   return {
     query: body.query,
-    limit: typeof body.limit === "number" ? body.limit : undefined,
+    limit,
     cursor: typeof body.cursor === "string" ? body.cursor : undefined,
     includeRelated: typeof body.includeRelated === "boolean" ? body.includeRelated : undefined,
   };
@@ -103,7 +123,9 @@ export function parseSearchRequestBody(raw: unknown): SearchRequestBody {
 
 export class InvalidSearchRequestError extends Error {
   constructor() {
-    super('wiki/adapters/http: POST /wiki/api/search requires a JSON body with a string "query" field');
+    super(
+      `wiki/adapters/http: POST /wiki/api/search requires a JSON body with a string "query" field and an optional numeric "limit" field (integer, ${MIN_SEARCH_LIMIT}-${MAX_SEARCH_LIMIT})`,
+    );
     this.name = "InvalidSearchRequestError";
   }
 }
