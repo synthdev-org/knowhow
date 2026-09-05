@@ -80,11 +80,31 @@ function extractMacroBody(macroBody: string): string {
   if (richText) return richText[1];
 
   const plainText = /<ac:plain-text-body>\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*<\/ac:plain-text-body>/.exec(macroBody);
-  if (plainText) return `<pre><code>${plainText[1]}</code></pre>`;
+  if (plainText) return `<pre><code>${escapeHtmlText(plainText[1])}</code></pre>`;
 
   // No recognized content body (e.g. only `ac:parameter` children) — the
   // macro carried no document content of its own.
   return "";
+}
+
+/**
+ * CDATA content (`ac:plain-text-body`, e.g. the `code` macro) is, by
+ * definition, NOT HTML-escaped in Confluence's storage format — that's the
+ * whole point of CDATA. A real code sample very commonly contains `<`/`>`/`&`
+ * (generics like `Map<string, number>`, comparisons like `a < b`, JSX
+ * snippets, `&&`) — splicing that text verbatim into `<pre><code>...</code>
+ * </pre>` (as this used to) produces output that is no longer well-formed
+ * HTML, breaking this module's own contract that everything downstream of
+ * normalization is "ordinary HTML for indexing's Chunker to parse
+ * structurally" (this file's header comment). Left unescaped, a real HTML
+ * parser reads e.g. `Array<string>` as an opening `<string>` tag rather than
+ * literal text — silently swallowing "string" out of the indexed/embedded
+ * content, or worse, a code sample that happens to contain
+ * `<script>`/`<img onerror=...>` would round-trip as live markup wherever
+ * this content is ever rendered as HTML.
+ */
+function escapeHtmlText(text: string): string {
+  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
 /** Removes a wrapper tag (open + close), keeping whatever was between them

@@ -142,6 +142,17 @@ describe("normalizeConfluenceStorageHtml", () => {
     expect(result).toBe("<pre><code>const x = 1;</code></pre>");
   });
 
+  it("HTML-escapes angle brackets and ampersands in a CDATA code block so the output stays well-formed HTML", () => {
+    const html =
+      '<ac:structured-macro ac:name="code"><ac:plain-text-body><![CDATA[if (a < b && b > 0) { const m: Map<string, number> = new Map(); }]]></ac:plain-text-body></ac:structured-macro>';
+
+    const result = normalizeConfluenceStorageHtml(html);
+
+    expect(result).toBe(
+      "<pre><code>if (a &lt; b &amp;&amp; b &gt; 0) { const m: Map&lt;string, number&gt; = new Map(); }</code></pre>",
+    );
+  });
+
   it("returns an empty string for a content-bearing macro whose body has neither rich-text-body nor plain-text-body", () => {
     const html = '<ac:structured-macro ac:name="info"><ac:parameter ac:name="foo">bar</ac:parameter></ac:structured-macro>';
 
