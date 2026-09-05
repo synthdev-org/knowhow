@@ -89,6 +89,12 @@ export interface ConfluencePagesPanelProps {
   /** True while the initial (or a retried/paged/filtered) fetch is in
    * flight. */
   loading: boolean;
+  /** True once the very first fetch has resolved (success or failure) —
+   * lets the search box / "needs attention only" toggle stay mounted across
+   * every SUBSEQUENT `loading` transition (see `ConfluencePagesScreen`'s own
+   * header comment on this flag); only the pre-first-load state hides them
+   * outright. */
+  hasLoadedOnce: boolean;
   /** A user-facing message describing the last failed fetch, or `null`. */
   error: string | null;
   onRetry: () => void;
@@ -141,7 +147,7 @@ interface ConfluencePagesDisplayState {
  * `trimmedSearch === ""`), so at most one of the three EmptyStates ever
  * renders. */
 function deriveConfluencePagesDisplayState(props: ConfluencePagesPanelProps): ConfluencePagesDisplayState {
-  const { loading, error, pages, needsAttentionOnly, searchValue } = props;
+  const { loading, hasLoadedOnce, error, pages, needsAttentionOnly, searchValue } = props;
   const trimmedSearch = searchValue.trim();
   const isEmptyResult = !loading && !error && pages.length === 0;
   const zeroConfigured = isEmptyResult && !needsAttentionOnly && trimmedSearch === "";
@@ -155,8 +161,16 @@ function deriveConfluencePagesDisplayState(props: ConfluencePagesPanelProps): Co
     // every state except "zero pages configured at all" (mirrors
     // ConnectorsPanel.tsx's own `allCount > 0` gate for its Switch) — an
     // admin filtered/searched to zero still needs to see and clear the
-    // control that got them there.
-    showControls: !loading && !error && !zeroConfigured,
+    // control that got them there. Gating this on `!loading` directly (as
+    // opposed to `hasLoadedOnce`) would unmount the search Input/Switch on
+    // every reload THEY themselves trigger (a debounced keystroke, a toggle
+    // click, a page change) — dropping keyboard focus out of the box an
+    // admin is actively typing into. Only the pre-first-load state (when we
+    // don't yet know whether anything is configured at all) hides them
+    // outright; every reload after that keeps them mounted, matching
+    // `UsageEntriesTable.tsx`'s own filter `Select`s, which are never gated
+    // on `loading` at all.
+    showControls: !error && !zeroConfigured && (hasLoadedOnce || !loading),
   };
 }
 

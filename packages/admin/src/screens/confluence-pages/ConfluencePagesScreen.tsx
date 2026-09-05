@@ -76,6 +76,18 @@ export function ConfluencePagesScreen({ apiDeps = {} }: ConfluencePagesScreenPro
   const [nextCursor, setNextCursor] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  /** True once the very first fetch has resolved (success or failure) — lets
+   * `ConfluencePagesPanel` keep the search box and "needs attention only"
+   * toggle mounted (and therefore focusable/interactive) across every
+   * SUBSEQUENT reload it itself triggers (typing, toggling, paging), instead
+   * of unmounting them on every `loading` transition the way the initial
+   * (pre-first-load) state needs to. Without this, every debounced keystroke
+   * or toggle click sets `loading` true and unmounts the very control the
+   * admin is mid-interaction with, dropping focus out of the search box —
+   * matching `UsageEntriesTable.tsx`'s own established precedent of keeping
+   * its filter `Select`s mounted unconditionally, only gating the results
+   * table itself on `loading`. */
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
 
   const [needsAttentionOnly, setNeedsAttentionOnly] = useState(false);
   /** The raw, every-keystroke value bound to the search `Input` — kept
@@ -141,6 +153,7 @@ export function ConfluencePagesScreen({ apiDeps = {} }: ConfluencePagesScreenPro
         setLoadError(describeApiError(cause));
       } finally {
         setLoading(false);
+        setHasLoadedOnce(true);
       }
       // apiDeps is a test-only seam that is stable for the component's
       // lifetime in real usage (see every other screen's identical
@@ -177,6 +190,7 @@ export function ConfluencePagesScreen({ apiDeps = {} }: ConfluencePagesScreenPro
   return (
     <ConfluencePagesPanel
       loading={loading}
+      hasLoadedOnce={hasLoadedOnce}
       error={loadError}
       onRetry={() => load(cursor)}
       pages={sortedPages}

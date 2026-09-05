@@ -26,6 +26,7 @@ function page(overrides: Partial<ConfluencePageReportRowDto> = {}): ConfluencePa
 function baseProps(overrides: Partial<ConfluencePagesPanelProps> = {}): ConfluencePagesPanelProps {
   return {
     loading: false,
+    hasLoadedOnce: true,
     error: null,
     onRetry: () => {},
     pages: [page()],
@@ -44,9 +45,25 @@ function baseProps(overrides: Partial<ConfluencePagesPanelProps> = {}): Confluen
 
 describe("ConfluencePagesPanel — loading/error/pagination", () => {
   it("renders Skeleton placeholders while loading", () => {
-    render(<ConfluencePagesPanel {...baseProps({ loading: true, pages: [] })} />);
+    render(<ConfluencePagesPanel {...baseProps({ loading: true, hasLoadedOnce: false, pages: [] })} />);
     expect(screen.getByLabelText("Loading Confluence pages")).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("hides the search box/toggle before the very first load resolves (pre-first-load state)", () => {
+    render(<ConfluencePagesPanel {...baseProps({ loading: true, hasLoadedOnce: false, pages: [] })} />);
+    expect(screen.queryByLabelText("Search by title or space")).not.toBeInTheDocument();
+  });
+
+  it("keeps the search box mounted (and therefore focusable) while a SUBSEQUENT reload it triggered is in flight, instead of unmounting mid-interaction", () => {
+    // Regression: a debounced keystroke (or the "needs attention only"
+    // toggle, or Next page) sets `loading` true again after the first
+    // successful load — the search Input/Switch must stay mounted through
+    // that reload (mirroring UsageEntriesTable.tsx's filter Selects, which
+    // are never gated on `loading` at all), or the admin loses keyboard
+    // focus out of the box they're actively typing into on every pause.
+    render(<ConfluencePagesPanel {...baseProps({ loading: true, hasLoadedOnce: true, pages: [], searchValue: "arch" })} />);
+    expect(screen.getByLabelText("Search by title or space")).toBeInTheDocument();
   });
 
   it("renders a danger Alert with a Retry button on error, and calls onRetry when clicked", async () => {
