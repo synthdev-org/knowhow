@@ -349,7 +349,16 @@ interface GraphStore {
   // relFilter restricts which links.rel values the traversal follows; undefined/empty means no
   // restriction. GetRelated applies the same rel_filter at depth: 1 directly via SQL against
   // `links`, so filtering behaves identically at every depth.
-  traverse(entityID: string, depth: number, relFilter?: string[]): Promise<GraphNode[]>
+  // accessLevel (added 2026-09-05, fixing a real gap: depth > 1 previously applied NO
+  // sensitivity check at all, unlike depth 1's `passesHardFilters`) — a path is walkable only
+  // if EVERY hop's mirrored sensitivity is within accessLevel, same "same ... semantics at
+  // every depth" guarantee relFilter already had. Enforced via a `sensitivity_rank` property
+  // mirrored onto each kb_graph RELATES edge at upsertEntities time and read back per-hop in
+  // JS (age-graph-store.ts — the same per-hop-in-JS mechanism relFilter already uses, since
+  // AGE 1.6.0-rc0 has no working per-hop predicate syntax). Temporal/supersession hard-filtering
+  // at depth > 1 remains a known, separate, NOT-yet-closed gap — no per-hop asOf/effectiveFrom/
+  // effectiveUntil/superseded signal is mirrored onto kb_graph edges yet.
+  traverse(entityID: string, depth: number, relFilter: string[] | undefined, accessLevel: Sensitivity): Promise<GraphNode[]>
 }
 
 // Owned by indexing/domain. Consumed only by reconciliation/app (spec-reconciliation.md,

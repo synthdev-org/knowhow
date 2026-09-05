@@ -62,8 +62,33 @@ function fakeTenantResolver(): TenantResolver {
  * text for a `relationships(p)`/scalar `agtype` column (confirmed against
  * live AGE 1.6.0-rc0 — see kb-graph-cypher.ts's `parseAgtypeEdgeRels` doc
  * comment) — a quoted-JSON string per scalar, and a JSON-array-like string
- * with a `::edge` suffix per element for the edge list. */
-function edgeRow(entityId: string, type: string, name: string, rels: string[], depth: number) {
+ * with a `::edge` suffix per element for the edge list. `sensitivityRanks`
+ * (one per hop, same length as `rels`) defaults every hop to `0` ('public') —
+ * the "not what this test is about" default that lets every pre-existing
+ * happy-path test keep passing an `accessLevel` of `'public'` unaffected;
+ * only the dedicated sensitivity-gate tests below pass a real value. */
+function edgeRow(
+  entityId: string,
+  type: string,
+  name: string,
+  rels: string[],
+  depth: number,
+  sensitivityRanks?: number[],
+) {
+  const ranks = sensitivityRanks ?? rels.map(() => 0);
+  return {
+    entity_id: JSON.stringify(entityId),
+    entity_type: JSON.stringify(type),
+    entity_name: JSON.stringify(name),
+    rels: `[${rels.map((rel, i) => `{"properties": {"rel": ${JSON.stringify(rel)}, "sensitivity_rank": ${ranks[i]}}}::edge`).join(", ")}]`,
+    path_depth: String(depth),
+  };
+}
+
+/** Same shape as {@link edgeRow} but with NO `sensitivity_rank` property on
+ * any hop at all — an edge mirrored before this fix existed. Used only by
+ * the dedicated "missing sensitivity_rank" fail-closed test below. */
+function edgeRowWithoutSensitivity(entityId: string, type: string, name: string, rels: string[], depth: number) {
   return {
     entity_id: JSON.stringify(entityId),
     entity_type: JSON.stringify(type),
@@ -97,7 +122,7 @@ function fakePools(responder: (sql: string, params: unknown[]) => { rows: unknow
 describe("AgeGraphStore — validation failures never touch a connection", () => {
   it("traverse rejects an out-of-range depth before resolving any tenant", async () => {
     const store = new AgeGraphStore(poisonedPools(), poisonedTenantResolver());
-    await expect(store.traverse(ENTITY_ID, 0)).rejects.toThrow(InvalidTraversalDepthError);
+    await expect(store.traverse(ENTITY_ID, 0, undefined, "public")).rejects.toThrow(InvalidTraversalDepthError);
   });
 
   it("upsertEntities rejects a malformed relationship before resolving the document's tenant", async () => {
@@ -118,7 +143,7 @@ describe("AgeGraphStore.traverse — degrades to empty for an entity with no res
     });
     const store = new AgeGraphStore(pools, poisonedTenantResolver());
 
-    await expect(store.traverse(ENTITY_ID, 2)).resolves.toEqual([]);
+    await expect(store.traverse(ENTITY_ID, 2, undefined, "public")).resolves.toEqual([]);
     expect(calls).toHaveLength(1); // only the resolve_entity_tenant lookup - no BEGIN/SET LOCAL ever issued
   });
 
@@ -131,7 +156,7 @@ describe("AgeGraphStore.traverse — degrades to empty for an entity with no res
     });
     const store = new AgeGraphStore(pools, poisonedTenantResolver());
 
-    await expect(store.traverse(ENTITY_ID, 2)).resolves.toEqual([]);
+    await expect(store.traverse(ENTITY_ID, 2, undefined, "public")).resolves.toEqual([]);
     expect(calls).toHaveLength(1);
   });
 });
@@ -288,6 +313,11 @@ describe("AgeGraphStore.upsertEntities — happy path, two-phase write", () => {
       to_id: "entity-payments-api",
       rel: "calls",
       weight: 2,
+      // FACT_CONTEXT.sensitivity is "internal" -> sensitivityRank 1
+      // (domain/index-query-filters.ts) - mirrored onto the edge so
+      // traverse()'s per-hop sensitivity hard filter has a real signal to
+      // read back (kb-graph-cypher.ts's parseAgtypeEdgeSensitivityRanks).
+      sensitivity_rank: 1,
     });
   });
 
@@ -570,7 +600,7 @@ describe("AgeGraphStore.traverse — happy path, min-depth dedup + last-hop rel"
     });
     const store = new AgeGraphStore(pools, fakeTenantResolver());
 
-    const result = await store.traverse(ENTITY_ID, 3);
+    const result = await store.traverse(ENTITY_ID, 3, undefined, "public");
 
     expect(result).toHaveLength(2);
     const e2 = result.find((n) => n.entityId === "e2")!;
@@ -610,7 +640,7 @@ describe("AgeGraphStore.traverse — happy path, min-depth dedup + last-hop rel"
     });
     const store = new AgeGraphStore(pools, fakeTenantResolver());
 
-    const result = await store.traverse(ENTITY_ID, 3, ["calls"]);
+    const result = await store.traverse(ENTITY_ID, 3, ["calls"], "public");
 
     expect(result.map((n) => n.entityId).sort()).toEqual(["allowed"]);
   });
@@ -633,7 +663,7 @@ describe("AgeGraphStore.traverse — happy path, min-depth dedup + last-hop rel"
     });
     const store = new AgeGraphStore(pools, fakeTenantResolver());
 
-    const result = await store.traverse(ENTITY_ID, 1, []);
+    const result = await store.traverse(ENTITY_ID, 1, [], "public");
 
     expect(result.map((n) => n.entityId)).toEqual(["e1"]);
   });
@@ -656,7 +686,7 @@ describe("AgeGraphStore.traverse — happy path, min-depth dedup + last-hop rel"
     });
     const store = new AgeGraphStore(pools, fakeTenantResolver());
 
-    const result = await store.traverse(ENTITY_ID, 1);
+    const result = await store.traverse(ENTITY_ID, 1, undefined, "public");
 
     expect(result).toEqual([{ entityId: "e1", type: "service", name: "n1", rel: "", depth: 0 }]);
   });
@@ -688,7 +718,7 @@ describe("AgeGraphStore.traverse — happy path, min-depth dedup + last-hop rel"
     });
     const store = new AgeGraphStore(pools, fakeTenantResolver());
 
-    const result = await store.traverse(ENTITY_ID, 3);
+    const result = await store.traverse(ENTITY_ID, 3, undefined, "public");
 
     expect(result).toEqual([{ entityId: "e1", type: "service", name: "n1", rel: "mentions", depth: 1 }]);
   });
@@ -716,9 +746,83 @@ describe("AgeGraphStore.traverse — happy path, min-depth dedup + last-hop rel"
     });
     const store = new AgeGraphStore(pools, fakeTenantResolver());
 
-    const result = await store.traverse(ENTITY_ID, 3);
+    const result = await store.traverse(ENTITY_ID, 3, undefined, "public");
 
     expect(result).toEqual([{ entityId: "e1", type: "service", name: "n1", rel: "first-rel", depth: 1 }]);
+  });
+});
+
+describe("AgeGraphStore.traverse — sensitivity hard filter (2026-09-05 fix: depth>1 used to leak every reachable node regardless of the caller's accessLevel)", () => {
+  function poolsForRows(rows: unknown[]) {
+    return fakePools((sql) => {
+      if (sql.includes("resolve_entity_tenant")) {
+        return { rows: [{ tenant_id: TENANT_ID }] };
+      }
+      if (sql === "BEGIN" || sql === "COMMIT" || sql.includes("set_config") || sql.includes("search_path")) {
+        return { rows: [] };
+      }
+      if (sql.includes("DO $$")) {
+        return { rows: [] };
+      }
+      if (sql.includes("MATCH p = (start:Entity")) {
+        return { rows };
+      }
+      throw new Error(`unexpected query in this test: ${sql}`);
+    }).pools;
+  }
+
+  it("excludes a path whose only hop is more restrictive than the caller's accessLevel", async () => {
+    const pools = poolsForRows([edgeRow("confidential-entity", "service", "n1", ["calls"], 1, [3])]);
+    const store = new AgeGraphStore(pools, fakeTenantResolver());
+
+    const result = await store.traverse(ENTITY_ID, 1, undefined, "internal");
+
+    expect(result).toEqual([]);
+  });
+
+  it("includes a path whose hop sensitivity is within the caller's accessLevel", async () => {
+    const pools = poolsForRows([edgeRow("internal-entity", "service", "n1", ["calls"], 1, [1])]);
+    const store = new AgeGraphStore(pools, fakeTenantResolver());
+
+    const result = await store.traverse(ENTITY_ID, 1, undefined, "internal");
+
+    expect(result.map((n) => n.entityId)).toEqual(["internal-entity"]);
+  });
+
+  it("excludes the WHOLE path when even one of several hops exceeds accessLevel, even if the LAST hop (the one whose rel is reported) is within it", async () => {
+    const pools = poolsForRows([
+      edgeRow("e2", "service", "n2", ["calls", "depends_on"], 2, [0, 3]),
+    ]);
+    const store = new AgeGraphStore(pools, fakeTenantResolver());
+
+    const result = await store.traverse(ENTITY_ID, 2, undefined, "internal");
+
+    expect(result).toEqual([]);
+  });
+
+  it("fails closed for an edge with no mirrored sensitivity_rank at all (a pre-fix AGE mirror), regardless of accessLevel", async () => {
+    const pools = poolsForRows([edgeRowWithoutSensitivity("e1", "service", "n1", ["calls"], 1)]);
+    const store = new AgeGraphStore(pools, fakeTenantResolver());
+
+    // Even the MOST permissive accessLevel must not let a missing-signal
+    // edge through - "no recorded sensitivity" must never mean "public".
+    const result = await store.traverse(ENTITY_ID, 1, undefined, "confidential");
+
+    expect(result).toEqual([]);
+  });
+
+  it("prefers a longer but permitted path over a shorter but forbidden one to the same entity", async () => {
+    const pools = poolsForRows([
+      // Shortest path (depth 1) is too sensitive; a longer path (depth 2)
+      // to the SAME entity is within accessLevel and must still surface.
+      edgeRow("e1", "service", "n1", ["calls"], 1, [3]),
+      edgeRow("e1", "service", "n1", ["calls", "mentions"], 2, [0, 0]),
+    ]);
+    const store = new AgeGraphStore(pools, fakeTenantResolver());
+
+    const result = await store.traverse(ENTITY_ID, 2, undefined, "public");
+
+    expect(result).toEqual([{ entityId: "e1", type: "service", name: "n1", rel: "mentions", depth: 2 }]);
   });
 });
 
@@ -741,8 +845,8 @@ describe("AgeGraphStore — ensureGraph's create-graph round-trip is issued once
     });
     const store = new AgeGraphStore(pools, fakeTenantResolver());
 
-    await store.traverse(ENTITY_ID, 1);
-    await store.traverse(ENTITY_ID, 1);
+    await store.traverse(ENTITY_ID, 1, undefined, "public");
+    await store.traverse(ENTITY_ID, 1, undefined, "public");
 
     const ensureCalls = calls.filter((c) => c.sql.includes("DO $$"));
     expect(ensureCalls).toHaveLength(1);

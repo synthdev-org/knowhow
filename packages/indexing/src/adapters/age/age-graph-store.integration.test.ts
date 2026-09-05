@@ -226,16 +226,19 @@ describe("indexing/adapters/age — AgeGraphStore against real Postgres + Apache
 
       expect(await graphNodeCount(tenantId)).toBe(2);
 
-      const { rows: edgeRows } = await setupClient.query<{ rel: string; weight: string }>(
+      const { rows: edgeRows } = await setupClient.query<{ rel: string; weight: string; sensitivity_rank: string }>(
         `SELECT * FROM ag_catalog.cypher('kb_graph', $$
            MATCH (:Entity {tenant_id: $tenant_id})-[r:RELATES]->(:Entity {tenant_id: $tenant_id})
-           RETURN r.rel, r.weight
-         $$, $1::ag_catalog.agtype) AS (rel ag_catalog.agtype, weight ag_catalog.agtype);`,
+           RETURN r.rel, r.weight, r.sensitivity_rank
+         $$, $1::ag_catalog.agtype) AS (rel ag_catalog.agtype, weight ag_catalog.agtype, sensitivity_rank ag_catalog.agtype);`,
         [JSON.stringify({ tenant_id: tenantId })],
       );
       expect(edgeRows).toHaveLength(1);
       expect(JSON.parse(edgeRows[0]!.rel)).toBe("calls");
       expect(JSON.parse(edgeRows[0]!.weight)).toBe(3);
+      // FACT_CONTEXT.sensitivity is "internal" -> sensitivityRank 1 (this
+      // fix's mirror onto the edge, read back by traverse()'s hard filter).
+      expect(JSON.parse(edgeRows[0]!.sensitivity_rank)).toBe(1);
     });
 
     it("persists a relationship's recurrence onto its fact_context row (Decision D1 — link facts, not just document facts)", async () => {
@@ -331,20 +334,73 @@ describe("indexing/adapters/age — AgeGraphStore against real Postgres + Apache
       );
       const hubId = hubRows[0]!.id;
 
-      const depth1 = await store.traverse(hubId, 1);
+      const depth1 = await store.traverse(hubId, 1, undefined, "internal");
       expect(depth1.map((n) => n.name).sort()).toEqual(["n1", "n2"]);
       expect(depth1.every((n) => n.depth === 1)).toBe(true);
 
-      const depth2 = await store.traverse(hubId, 2);
+      const depth2 = await store.traverse(hubId, 2, undefined, "internal");
       expect(depth2.map((n) => n.name).sort()).toEqual(["n1", "n2", "n3"]);
       const n3 = depth2.find((n) => n.name === "n3")!;
       expect(n3.depth).toBe(2);
       expect(n3.rel).toBe("calls"); // the closest (last) hop reaching n3
 
-      const filtered = await store.traverse(hubId, 2, ["calls"]);
+      const filtered = await store.traverse(hubId, 2, ["calls"], "internal");
       // Only edges typed 'calls' are walkable - hub->n2 (depends_on) is
       // excluded, and so is anything only reachable through it.
       expect(filtered.map((n) => n.name).sort()).toEqual(["n1", "n3"]);
+    });
+
+    it("sensitivity hard filter (2026-09-05 fix): a caller's accessLevel excludes nodes only reachable through a more-restrictive link, at depth > 1, against REAL AGE", async () => {
+      const tenantId = randomUUID();
+      const documentId = await insertDocument(tenantId);
+      const confidentialContext: FactContextWrite = { ...FACT_CONTEXT, sensitivity: "confidential" };
+
+      await store.upsertEntities(
+        {
+          entities: [
+            { type: "service", name: "hub" },
+            { type: "service", name: "public-leaf" },
+            { type: "concept", name: "confidential-leaf" },
+          ],
+          relationships: [
+            {
+              fromEntity: { type: "service", name: "hub" },
+              toEntity: { type: "service", name: "public-leaf" },
+              rel: "calls",
+              factContext: FACT_CONTEXT, // sensitivity: "internal"
+            },
+            {
+              fromEntity: { type: "service", name: "hub" },
+              toEntity: { type: "concept", name: "confidential-leaf" },
+              rel: "calls",
+              factContext: confidentialContext,
+            },
+          ],
+        },
+        documentId,
+      );
+
+      const { rows: hubRows } = await setupClient.query<{ id: string }>(
+        "SELECT id FROM entities WHERE tenant_id = $1 AND name = 'hub'",
+        [tenantId],
+      );
+      const hubId = hubRows[0]!.id;
+
+      // 'public' accessLevel: neither link is visible ('internal' already
+      // exceeds it) - proves the gate applies even to the least-restrictive
+      // hop, not just the most-restrictive one.
+      const asPublic = await store.traverse(hubId, 1, undefined, "public");
+      expect(asPublic).toEqual([]);
+
+      // 'internal' accessLevel: the internal-sensitivity link is visible,
+      // the confidential one is not - this is the actual leak this fix
+      // closes (previously BOTH would have been returned unfiltered).
+      const asInternal = await store.traverse(hubId, 1, undefined, "internal");
+      expect(asInternal.map((n) => n.name)).toEqual(["public-leaf"]);
+
+      // 'confidential' accessLevel: both are visible.
+      const asConfidential = await store.traverse(hubId, 1, undefined, "confidential");
+      expect(asConfidential.map((n) => n.name).sort()).toEqual(["confidential-leaf", "public-leaf"]);
     });
 
     it("returns [] for an entity with no relationships", async () => {
@@ -356,11 +412,11 @@ describe("indexing/adapters/age — AgeGraphStore against real Postgres + Apache
         "SELECT id FROM entities WHERE tenant_id = $1 AND name = 'lonely'",
         [tenantId],
       );
-      await expect(store.traverse(rows[0]!.id, 3)).resolves.toEqual([]);
+      await expect(store.traverse(rows[0]!.id, 3, undefined, "internal")).resolves.toEqual([]);
     });
 
     it("returns [] for an entity id that does not exist at all", async () => {
-      await expect(store.traverse(randomUUID(), 2)).resolves.toEqual([]);
+      await expect(store.traverse(randomUUID(), 2, undefined, "internal")).resolves.toEqual([]);
     });
   });
 
@@ -517,7 +573,7 @@ describe("indexing/adapters/age — AgeGraphStore against real Postgres + Apache
       const hubAId = hubARows[0]!.id;
       const leafBId = leafBRows[0]!.id;
 
-      const result = await store.traverse(hubAId, 3);
+      const result = await store.traverse(hubAId, 3, undefined, "internal");
 
       expect(result).toHaveLength(1);
       expect(result[0]!.name).toBe("leaf");

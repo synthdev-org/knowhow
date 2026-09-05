@@ -141,3 +141,40 @@ export function parseAgtypeEdgeRels(raw: unknown): string[] {
     return [];
   }
 }
+
+/** A `sensitivity_rank` value missing from an edge's properties (an edge
+ * mirrored before this property existed, or any other malformed/absent
+ * case) MUST NOT be read as "unrestricted" — that would silently reopen the
+ * exact bypass this parser exists to close. `age-graph-store.ts`'s
+ * `traverse` treats this sentinel as "more restrictive than every real
+ * `Sensitivity` value" (`sensitivityRank`'s range is 0-3), so a hop with no
+ * recorded sensitivity is excluded from any accessLevel until the next
+ * `upsertEntities` mirror pass writes the property. */
+export const MISSING_EDGE_SENSITIVITY_RANK = Number.POSITIVE_INFINITY;
+
+/**
+ * Parses `relationships(p)`'s raw agtype text into each edge's
+ * `sensitivity_rank` property, in path order — the per-hop counterpart to
+ * `parseAgtypeEdgeRels` above, read from the SAME already-fetched
+ * `relationships(p)` column (no second query, no cypher-side predicate —
+ * this file's header comment on why per-hop filtering happens in JS applies
+ * identically here). `age-graph-store.ts`'s `traverse` rejects a whole path
+ * the moment any one hop's rank exceeds the caller's `accessLevel`.
+ */
+export function parseAgtypeEdgeSensitivityRanks(raw: unknown): number[] {
+  if (typeof raw !== "string") {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(stripAgtypeTypeAnnotations(raw));
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.map((edge) => {
+      const rank = (edge as { properties?: { sensitivity_rank?: unknown } } | null)?.properties?.sensitivity_rank;
+      return typeof rank === "number" && Number.isFinite(rank) ? rank : MISSING_EDGE_SENSITIVITY_RANK;
+    });
+  } catch {
+    return [];
+  }
+}

@@ -38,6 +38,7 @@ import type {
   ResolveEntityRequest,
   ResolvedEntity,
   SearchCandidatesRequest,
+  Sensitivity,
   StoredDocument,
   SummaryArtifactSummary,
   SummaryWrite,
@@ -161,7 +162,13 @@ export interface GraphStore {
     documentId: string,
   ): Promise<void>;
   detectCommunities(): Promise<CommunityAssignment[]>;
-  traverse(entityID: string, depth: number, relFilter?: string[]): Promise<GraphNode[]>;
+  // `accessLevel` — added 2026-09-05 (fixed a real, unflagged authz gap: the
+  // depth>1 arm previously returned every reachable node with NO sensitivity
+  // check at all, unlike depth-1's `passesHardFilters`
+  // — see age-graph-store.ts's `traverse` "SENSITIVITY HARD FILTER" note for
+  // the full writeup). Required, not optional, so no caller can silently
+  // fall back to "unfiltered".
+  traverse(entityID: string, depth: number, relFilter: string[] | undefined, accessLevel: Sensitivity): Promise<GraphNode[]>;
 }
 
 // -----------------------------------------------------------------------

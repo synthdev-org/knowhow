@@ -94,8 +94,9 @@ import { randomUUID } from "node:crypto";
 
 import type { TenantResolver } from "@knowhow/tenancy";
 
-import type { CommunityAssignment, GraphNode } from "../../domain/dtos.js";
+import type { CommunityAssignment, GraphNode, Sensitivity } from "../../domain/dtos.js";
 import { detectCommunitiesLouvain, type WeightedEdge } from "../../domain/clustering/louvain-community-detection.js";
+import { sensitivityRank } from "../../domain/index-query-filters.js";
 import type { GraphStore } from "../../domain/ports.js";
 import type { PgConnection, TenantPoolMap } from "../postgres/pg-pool.js";
 import { resolveAndInsertSupersession } from "../postgres/supersession-write.js";
@@ -103,6 +104,7 @@ import { withTenantScopedConnection } from "../postgres/tenant-scoped.js";
 import {
   cypherParams,
   parseAgtypeEdgeRels,
+  parseAgtypeEdgeSensitivityRanks,
   parseAgtypeNumber,
   parseAgtypeString,
   validatedDepthBound,
@@ -198,11 +200,23 @@ const MERGE_ENTITY_NODE_CYPHER_SQL = `
   $$, $1::ag_catalog.agtype) AS (n ag_catalog.agtype);
 `;
 
+// `sensitivity_rank` mirrors this link's own `fact_context.sensitivity`
+// (as `sensitivityRank`'s numeric ordering, `domain/index-query-filters.ts`
+// — an AGE edge property has no enum/CHECK to enforce the string union, so
+// the already-ranked number is what's stored) — the per-hop signal
+// `traverse`'s hard-filter below reads back via
+// `parseAgtypeEdgeSensitivityRanks`. Same lossy-on-repeat-triple caveat as
+// `weight` already carries (this file's header "TENANT-ID GAP" neighbor
+// note): if the identical (from, rel, to) triple is asserted twice with two
+// different sensitivities, MERGE + SET means the edge keeps only the LATEST
+// write's rank, not the most restrictive of the two — an accepted
+// pre-existing limitation of mirroring N `links` rows onto one AGE edge, not
+// a new one this fix introduces.
 const MERGE_RELATES_EDGE_CYPHER_SQL = `
   SELECT * FROM ag_catalog.cypher('kb_graph', $$
     MATCH (a:Entity {tenant_id: $tenant_id, id: $from_id}), (b:Entity {tenant_id: $tenant_id, id: $to_id})
     MERGE (a)-[r:RELATES {tenant_id: $tenant_id, rel: $rel}]->(b)
-    SET r.weight = $weight
+    SET r.weight = $weight, r.sensitivity_rank = $sensitivity_rank
     RETURN r
   $$, $1::ag_catalog.agtype) AS (r ag_catalog.agtype);
 `;
@@ -226,6 +240,27 @@ const MERGE_RELATES_EDGE_CYPHER_SQL = `
 // query this way. Given that, per-hop `relFilter` filtering is done in JS
 // against the full returned edge list (`parseAgtypeEdgeRels`, traverse()
 // below) instead of in cypher.
+//
+// SENSITIVITY HARD FILTER (2026-09-05 fix — previously a real, unflagged
+// authz gap): `neighbors()`'s depth-1 relational arm (pg-index-query.ts)
+// enforces `isSensitivityWithinAccess` on every row via `passesHardFilters`
+// — this depth>1 arm used to return every reachable node with NO sensitivity
+// check at all, since `mapGraphNodeToRelatedEdge` always sets `factContext:
+// null` for a multi-hop edge and nothing else stood in for it. A caller with
+// e.g. `accessLevel: 'public'` could request `depth: 2..5` via the
+// `knowhow_related` MCP tool and see entities reachable only through a
+// `restricted`/`confidential` link — precisely the class of leak
+// `spec-search.md`'s `neighbors` port comment ("same relFilter semantics at
+// every depth") already implied should never happen. Fixed the SAME way
+// `relFilter` is: per-hop, in JS, against `relationships(p)`'s own
+// `sensitivity_rank` property (mirrored at write time by
+// `MERGE_RELATES_EDGE_CYPHER_SQL` above) — see `parseAgtypeEdgeSensitivityRanks`.
+// A path is walkable only if EVERY hop's rank is within the caller's
+// `accessLevel`, exactly like relFilter's "every hop" rule. This closes the
+// sensitivity leak specifically; temporal/supersession hard-filtering at
+// depth>1 remains a known, separate gap (no per-hop asOf/effectiveFrom/
+// effectiveUntil/superseded signal is mirrored onto `kb_graph` edges yet) —
+// not silently claimed fixed here.
 //
 // Per-hop TENANT filtering inside the query is dropped for the same reason
 // (no working predicate-function syntax to express it) but this is NOT a
@@ -278,7 +313,7 @@ export class AgeGraphStore implements GraphStore {
         entityIdByKey.set(entityKey(entity), id);
       }
 
-      const links: Array<{ fromId: string; toId: string; rel: string; weight: number }> = [];
+      const links: Array<{ fromId: string; toId: string; rel: string; weight: number; sensitivity: Sensitivity }> = [];
       for (const relationship of relationships) {
         const fromId = await this.resolveEntityId(client, tenantId, relationship.fromEntity, entityIdByKey);
         const toId = await this.resolveEntityId(client, tenantId, relationship.toEntity, entityIdByKey);
@@ -325,7 +360,7 @@ export class AgeGraphStore implements GraphStore {
           await resolveAndInsertSupersession(client, tenantId, linkFactContextId, relationship.supersedesRef);
         }
 
-        links.push({ fromId, toId, rel: relationship.rel, weight });
+        links.push({ fromId, toId, rel: relationship.rel, weight, sensitivity: fc.sensitivity });
       }
 
       return {
@@ -350,14 +385,22 @@ export class AgeGraphStore implements GraphStore {
       }
       for (const link of written.links) {
         await client.query(MERGE_RELATES_EDGE_CYPHER_SQL, [
-          cypherParams({ tenant_id: tenantId, from_id: link.fromId, to_id: link.toId, rel: link.rel, weight: link.weight }),
+          cypherParams({
+            tenant_id: tenantId,
+            from_id: link.fromId,
+            to_id: link.toId,
+            rel: link.rel,
+            weight: link.weight,
+            sensitivity_rank: sensitivityRank(link.sensitivity),
+          }),
         ]);
       }
     });
   }
 
-  async traverse(entityID: string, depth: number, relFilter?: string[]): Promise<GraphNode[]> {
+  async traverse(entityID: string, depth: number, relFilter: string[] | undefined, accessLevel: Sensitivity): Promise<GraphNode[]> {
     const depthBound = validatedDepthBound(depth);
+    const maxAllowedRank = sensitivityRank(accessLevel);
     const tenantId = await this.resolveEntityTenant(entityID);
     if (tenantId === null) {
       // No entity, no tenant to scope to - degrade to empty rather than
@@ -389,6 +432,16 @@ export class AgeGraphStore implements GraphStore {
         // hops has a rel in the allowed set.
         const rels = parseAgtypeEdgeRels(row.rels);
         if (relFilter && relFilter.length > 0 && !rels.every((r) => relFilter.includes(r))) {
+          continue;
+        }
+        // Sensitivity hard filter, same per-hop/every-hop-must-pass shape as
+        // relFilter above (see this file's "SENSITIVITY HARD FILTER" header
+        // note on TRAVERSE_CYPHER_SQL_TEMPLATE) — a path is walkable only if
+        // EVERY hop's mirrored sensitivity_rank is within the caller's
+        // accessLevel; a missing/unmirrored rank
+        // (MISSING_EDGE_SENSITIVITY_RANK) always fails this check.
+        const sensitivityRanks = parseAgtypeEdgeSensitivityRanks(row.rels);
+        if (sensitivityRanks.some((rank) => rank > maxAllowedRank)) {
           continue;
         }
         const lastRel = rels.length > 0 ? rels[rels.length - 1]! : "";

@@ -1109,7 +1109,7 @@ export class PgIndexQuery implements IndexQuery {
   // pg-index-query.test.ts's poisoned-dependency unit tests).
   async neighbors(req: NeighborsRequest): Promise<RelatedEdge[]> {
     if (req.depth > 1) {
-      const nodes = await this.graphStore.traverse(req.entityID, req.depth, req.relFilter);
+      const nodes = await this.graphStore.traverse(req.entityID, req.depth, req.relFilter, req.accessLevel);
       return nodes.map(mapGraphNodeToRelatedEdge);
     }
 
