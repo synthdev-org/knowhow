@@ -169,7 +169,7 @@ export class GetPage {
     const candidateIds = page.memberEntityIds.slice(0, MAX_MEMBER_ENTITY_RESOLUTIONS);
     const resolved: MemberEntityRef[] = [];
     for (const id of candidateIds) {
-      const result = await this.deps.getRelated.execute(id, undefined, 0, undefined, queryContext);
+      const result = await this.deps.getRelated.execute(`entity:${id}`, undefined, 0, undefined, queryContext);
       if (isNotFoundOrAmbiguous(result)) {
         continue; // not a resolvable graph entity (e.g. a chunk id) — skip, no crash
       }

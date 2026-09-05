@@ -199,7 +199,7 @@ describe("GetPage — entity/cluster/source_hierarchy synthesize via search + Pa
     const store = createFakeStructureStore();
     seedPage(store.state, "tenant-a", { id: "1", slug: "p", title: "P", kind: "cluster", memberEntityIds: ["e1", "chunk-id-not-an-entity"] });
     const getRelated = fakeGetRelated({
-      execute: vi.fn(async (id: string) => (id === "e1" ? { entity: { id: "e1", name: "Entity One", type: "service" }, related: [] } : NOT_FOUND)),
+      execute: vi.fn(async (entityRef: string) => (entityRef === "entity:e1" ? { entity: { id: "e1", name: "Entity One", type: "service" }, related: [] } : NOT_FOUND)),
     });
     const search = fakeSearch({
       execute: vi.fn(async () => searchResult([scoredResult({ ref: { type: "chunk", id: "c1" } })])),
@@ -208,6 +208,13 @@ describe("GetPage — entity/cluster/source_hierarchy synthesize via search + Pa
 
     const result = await getPage.execute({ slug: "p" }, QUERY_CONTEXT);
 
+    // Real GetRelated (search/app.GetRelated via ref-codec.parseEntitySelector) only treats a
+    // ref as an ID lookup when it carries the "entity:" prefix — a bare id like the raw
+    // memberEntityIds UUID falls through to a name lookup and would always resolve NotFound in
+    // production. Asserting the exact outgoing ref (not just the returned mapping) is what
+    // catches that regression, which a looser id-shaped fake previously missed entirely.
+    expect(getRelated.execute).toHaveBeenCalledWith("entity:e1", undefined, 0, undefined, QUERY_CONTEXT);
+    expect(getRelated.execute).toHaveBeenCalledWith("entity:chunk-id-not-an-entity", undefined, 0, undefined, QUERY_CONTEXT);
     expect(result.memberEntities).toEqual([{ ref: "entity:e1", name: "Entity One", type: "service" }]);
   });
 
