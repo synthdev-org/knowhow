@@ -89,6 +89,13 @@ export function WikiExportSettingsScreen({ apiDeps = {} }: WikiExportSettingsScr
 
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // Kept separate from `saveError` (bug fix): `handleSave` and `handleDisable`
+  // are two different mutations against two different endpoints, so a failed
+  // disable must never surface in the same alert as a failed save — that
+  // alert's own "Retry" button (WikiExportSettingsPanel) re-issues `onSave`,
+  // which would silently fire an unrelated (and, with a blank apiToken, no-op)
+  // update instead of retrying the disable the admin actually asked for.
+  const [disableError, setDisableError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -153,7 +160,7 @@ export function WikiExportSettingsScreen({ apiDeps = {} }: WikiExportSettingsScr
 
   async function handleDisable(): Promise<void> {
     setSaving(true);
-    setSaveError(null);
+    setDisableError(null);
     try {
       await disableWikiConfluenceExportConfig(apiDeps);
       // `disable` returns no body (204) — reflect the pause locally rather
@@ -162,7 +169,7 @@ export function WikiExportSettingsScreen({ apiDeps = {} }: WikiExportSettingsScr
       setConfig((current) => (current === null ? current : { ...current, status: "disabled" }));
       setToast("Confluence export disabled.");
     } catch (cause) {
-      setSaveError(describeApiError(cause));
+      setDisableError(describeApiError(cause));
     } finally {
       setSaving(false);
     }
@@ -178,6 +185,7 @@ export function WikiExportSettingsScreen({ apiDeps = {} }: WikiExportSettingsScr
       saving={saving}
       saveError={saveError}
       onSave={handleSave}
+      disableError={disableError}
       onDisable={handleDisable}
       toast={toast}
     />

@@ -284,6 +284,50 @@ describe("WikiExportSettingsScreen", () => {
     expect(screen.getByText("Enter a new API token and save to re-enable exports.")).toBeInTheDocument();
   });
 
+  // Regression test for a bug where a failed disable shared the same
+  // `saveError` state (and the save form's own "Retry" button) as a failed
+  // save: a failed disable's "Retry" must re-issue the disable request, not
+  // silently fire an unrelated (and, with the token field always blank
+  // here, no-op) save/update — see WikiExportSettingsScreen.tsx's
+  // `disableError` state and WikiExportSettingsPanel.tsx's `WikiExportPause
+  // Switch`.
+  it("a failed disable surfaces its own error next to 'Confirm disable', and its Retry re-issues the disable (not a save)", async () => {
+    const created = confluenceExportConfig();
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(201, { confluenceExportConfig: created }))
+      .mockResolvedValueOnce(jsonResponse(503, { error: "unavailable" }))
+      .mockResolvedValueOnce(emptyResponse(204));
+    const user = userEvent.setup();
+
+    render(<WikiExportSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    await screen.findByText("No Confluence export configured yet. Fill in the form below to connect a destination space.");
+    await user.type(screen.getByLabelText("Base URL"), "https://example.atlassian.net/wiki");
+    await user.type(screen.getByLabelText("Space key"), "KB");
+    await user.type(screen.getByLabelText("Root page ID"), "12345");
+    await user.type(screen.getByLabelText("API token"), "a-sixteen-char-token");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+
+    await user.click(await screen.findByRole("switch", { name: "Export enabled" }));
+    await user.click(await screen.findByRole("button", { name: "Confirm disable" }));
+
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
+    expect(await screen.findByText("The server is temporarily unavailable. Try again shortly.")).toBeInTheDocument();
+    // The switch is still armed/checked — the disable never succeeded.
+    expect(screen.getByRole("switch", { name: "Export enabled" })).toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(4));
+    const [url, init] = fetchImpl.mock.calls[3] as [string, RequestInit];
+    expect(url).toBe("/api/accounts/wiki/confluence-export-config/disable");
+    expect(init.method).toBe("POST");
+    expect(await screen.findByRole("status")).toHaveTextContent("Confluence export disabled.");
+  });
+
   it("clicking 'Cancel' on the disable confirm step never calls the disable endpoint", async () => {
     const created = confluenceExportConfig();
     const fetchImpl = vi

@@ -68,17 +68,20 @@ export interface WikiExportSettingsPanelProps {
   isAdmin: boolean;
   /** True while a save or disable is in flight. */
   saving: boolean;
-  /** A user-facing message describing the last failed save/disable, or
-   *  `null`. */
+  /** A user-facing message describing the last failed save, or `null`. */
   saveError: string | null;
   onSave: (input: WikiExportConfigFormInput) => void;
+  /** A user-facing message describing the last failed disable, or `null` —
+   *  kept separate from `saveError` so its own "Retry" retries the disable,
+   *  not an unrelated save (bug fix). */
+  disableError: string | null;
   onDisable: () => void;
   /** A success message to show as a toast, or `null`. */
   toast: string | null;
 }
 
 /** Renders the full `/admin/wiki-export` screen body from props alone. */
-export function WikiExportSettingsPanel({ loading, error, onRetry, config, isAdmin, saving, saveError, onSave, onDisable, toast }: WikiExportSettingsPanelProps) {
+export function WikiExportSettingsPanel({ loading, error, onRetry, config, isAdmin, saving, saveError, onSave, disableError, onDisable, toast }: WikiExportSettingsPanelProps) {
   return (
     <Stack gap="lg" className="max-w-3xl mx-auto py-lg px-sm">
       <Heading size="xl" as="h1">
@@ -105,7 +108,15 @@ export function WikiExportSettingsPanel({ loading, error, onRetry, config, isAdm
       ) : null}
 
       {!loading && !error ? (
-        <WikiExportSettingsBody config={config} isAdmin={isAdmin} saving={saving} saveError={saveError} onSave={onSave} onDisable={onDisable} />
+        <WikiExportSettingsBody
+          config={config}
+          isAdmin={isAdmin}
+          saving={saving}
+          saveError={saveError}
+          onSave={onSave}
+          disableError={disableError}
+          onDisable={onDisable}
+        />
       ) : null}
 
       {toast ? (
@@ -125,10 +136,11 @@ interface WikiExportSettingsBodyProps {
   saving: boolean;
   saveError: string | null;
   onSave: (input: WikiExportConfigFormInput) => void;
+  disableError: string | null;
   onDisable: () => void;
 }
 
-function WikiExportSettingsBody({ config, isAdmin, saving, saveError, onSave, onDisable }: WikiExportSettingsBodyProps) {
+function WikiExportSettingsBody({ config, isAdmin, saving, saveError, onSave, disableError, onDisable }: WikiExportSettingsBodyProps) {
   // The three non-secret fields re-sync from `config` whenever it changes
   // (a successful create/update response) — `apiToken` NEVER does, per this
   // file's header comment; it always starts (and stays) blank until the
@@ -255,7 +267,9 @@ function WikiExportSettingsBody({ config, isAdmin, saving, saveError, onSave, on
         </Stack>
       </form>
 
-      {config !== null ? <WikiExportPauseSwitch checked={isActive} disabled={switchDisabled} unlocked={isActive} onDisable={onDisable} /> : null}
+      {config !== null ? (
+        <WikiExportPauseSwitch checked={isActive} disabled={switchDisabled} unlocked={isActive} disableError={disableError} onDisable={onDisable} />
+      ) : null}
     </Stack>
   );
 }
@@ -307,6 +321,10 @@ interface WikiExportPauseSwitchProps {
   /** Whether the config is currently active — drives which explanation the
    *  hint shows next to the switch once it's locked (disabled again). */
   unlocked: boolean;
+  /** A user-facing message describing the last failed disable, or `null` —
+   *  scoped to this switch (not the save form's `saveError`) so its own
+   *  "Retry" re-issues `onDisable`, never an unrelated save (bug fix). */
+  disableError: string | null;
   onDisable: () => void;
 }
 
@@ -327,7 +345,7 @@ interface WikiExportPauseSwitchProps {
  * `use-confirm-action.ts`'s `cancel`, which has to guard exactly that case
  * because its own confirm step already ran the mutation by the time Cancel
  * is reachable). */
-function WikiExportPauseSwitch({ checked, disabled, unlocked, onDisable }: WikiExportPauseSwitchProps) {
+function WikiExportPauseSwitch({ checked, disabled, unlocked, disableError, onDisable }: WikiExportPauseSwitchProps) {
   const [armed, setArmed] = useState(false);
   // `disabled` already folds in `saving` (see `switchDisabled` in
   // `WikiExportSettingsBody`), so once armed it doubles as "a disable
@@ -374,6 +392,16 @@ function WikiExportPauseSwitch({ checked, disabled, unlocked, onDisable }: WikiE
                 Cancel
               </Button>
             </Stack>
+            {disableError ? (
+              <Alert tone="danger" role="alert">
+                <Stack gap="2xs">
+                  <Text>{disableError}</Text>
+                  <Button type="button" intent="secondary" disabled={confirmDisabled} onClick={onDisable}>
+                    Retry
+                  </Button>
+                </Stack>
+              </Alert>
+            ) : null}
           </Stack>
         ) : null}
         {!unlocked ? (
