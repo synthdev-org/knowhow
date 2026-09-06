@@ -11,6 +11,24 @@
 //     lower bound" (first sync / full enumeration).
 //   - `start` — Confluence's own offset-pagination position WITHIN the
 //     CURRENT run, reset to 0 once that run's terminal page is reached.
+//   - `runMaxSeen` — the highest `version.when` instant seen across every
+//     page of THIS run so far (reset to `null` once the run's terminal page
+//     is reached, exactly like `start`). `order by lastModified asc` only
+//     guarantees the terminal page's own RAW results hold the run's overall
+//     max — it says nothing about which of those raw results survive
+//     `classifyResult`'s client-side status filtering. If the terminal
+//     page's `current`-status items happen to be filtered out (e.g. it
+//     contains only draft/historical pages interleaved with real ones by
+//     `lastModified`), the terminal page's own `maxSeenIso` never advances
+//     past the run's starting `since`, silently discarding a strictly newer
+//     max already observed (and already emitted as real upserts) on an
+//     earlier, non-terminal page of the SAME run — the persisted cursor
+//     would revert to the pre-run watermark and the next incremental sync
+//     would re-fetch and re-process everything already synced this run,
+//     forever, for as long as that trailing draft page keeps sorting last
+//     (bug found in production use; mirrors Slack's `runMaxTs` fix for the
+//     analogous "hi-water mark lost mid-run" shape, though the underlying
+//     cause here is status filtering rather than descending page order).
 //
 // This split is this connector's own internal design choice (the frozen SPI
 // only requires `cursor: string`, treated as fully opaque) made necessary by
@@ -25,9 +43,10 @@
 export interface ConfluenceCursor {
   readonly since: string | null;
   readonly start: number;
+  readonly runMaxSeen: string | null;
 }
 
-const INITIAL_CURSOR: ConfluenceCursor = { since: null, start: 0 };
+const INITIAL_CURSOR: ConfluenceCursor = { since: null, start: 0, runMaxSeen: null };
 
 export function decodeCursor(cursor: string | null): ConfluenceCursor {
   if (cursor === null) return INITIAL_CURSOR;
@@ -47,7 +66,15 @@ export function decodeCursor(cursor: string | null): ConfluenceCursor {
     (typeof (parsed as { since: unknown }).since === "string" || (parsed as { since: unknown }).since === null) &&
     typeof (parsed as { start: unknown }).start === "number"
   ) {
-    return parsed as ConfluenceCursor;
+    // `runMaxSeen` didn't exist before this field was added — a
+    // previously-persisted cursor (or one missing/malformed on this field
+    // alone) decodes to `null` (meaning "no in-progress run to resume a
+    // running max for") rather than throwing, so deploying this change
+    // never breaks an in-flight sync. Same backward-compat treatment as
+    // Slack's `runMaxTs`.
+    const rawRunMaxSeen = (parsed as { runMaxSeen?: unknown }).runMaxSeen;
+    const runMaxSeen = typeof rawRunMaxSeen === "string" ? rawRunMaxSeen : null;
+    return { ...(parsed as ConfluenceCursor), runMaxSeen };
   }
 
   throw new Error(`confluence connector: malformed cursor ${JSON.stringify(cursor)}`);
@@ -55,6 +82,14 @@ export function decodeCursor(cursor: string | null): ConfluenceCursor {
 
 export function encodeCursor(cursor: ConfluenceCursor): string {
   return JSON.stringify(cursor);
+}
+
+/** Returns the later of two nullable ISO instants (`null` sorts before any
+ *  real instant) — used to accumulate `runMaxSeen` across pages of a run. */
+export function maxIso(a: string | null, b: string | null): string | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return a > b ? a : b;
 }
 
 /** Truncates DOWN to the minute (never up) so the CQL boundary never

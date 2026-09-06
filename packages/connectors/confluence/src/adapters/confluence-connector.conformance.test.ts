@@ -46,7 +46,7 @@ runConnectorConformanceSuite({
     // The first page (one result, start=0) advances the offset cursor to
     // start=1 — the persisted-cursor value a prior partial sync would have
     // saved.
-    resumeRequest: request({ cursor: encodeCursor({ since: null, start: 1 }) }),
+    resumeRequest: request({ cursor: encodeCursor({ since: null, start: 1, runMaxSeen: null }) }),
   },
 
   deletionSweep: {

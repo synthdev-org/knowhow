@@ -54,7 +54,7 @@ describe("ConfluenceConnector", () => {
       { type: "upsert", document: expect.objectContaining({ sourceId: "1" }) },
       { type: "upsert", document: expect.objectContaining({ sourceId: "2" }) },
     ]);
-    expect(decodeCursor(response.cursor)).toEqual({ since: "2026-06-01T10:05:00.000Z", start: 0 });
+    expect(decodeCursor(response.cursor)).toEqual({ since: "2026-06-01T10:05:00.000Z", start: 0, runMaxSeen: null });
   });
 
   it("maps a trashed page into a delete event", async () => {
@@ -96,7 +96,8 @@ describe("ConfluenceConnector", () => {
 
     // Two results occupied this page's result slots (Confluence's own
     // `start` offset counts both), even though only one produced an event.
-    expect(decodeCursor(response.cursor)).toEqual({ since: null, start: 2 });
+    // `runMaxSeen` carries the kept page's own `when` forward mid-run.
+    expect(decodeCursor(response.cursor)).toEqual({ since: null, start: 2, runMaxSeen: "2026-06-01T10:00:00.000Z" });
     expect(response.events).toEqual([{ type: "upsert", document: expect.objectContaining({ sourceId: "1" }) }]);
   });
 
@@ -113,12 +114,14 @@ describe("ConfluenceConnector", () => {
 
     const firstPage = await connector.fetchChanges(baseRequest());
     expect(firstPage.hasMore).toBe(true);
-    expect(decodeCursor(firstPage.cursor)).toEqual({ since: null, start: 1 });
+    // Mid-run: `since` stays at the run's starting value (null), but
+    // `runMaxSeen` carries p1's `when` forward to the next page.
+    expect(decodeCursor(firstPage.cursor)).toEqual({ since: null, start: 1, runMaxSeen: "2026-06-01T10:00:00.000Z" });
 
     const secondPage = await connector.fetchChanges(baseRequest({ cursor: firstPage.cursor }));
     expect(secondPage.hasMore).toBe(false);
     expect(secondPage.events).toEqual([{ type: "upsert", document: expect.objectContaining({ sourceId: "2" }) }]);
-    expect(decodeCursor(secondPage.cursor)).toEqual({ since: "2026-06-01T10:05:00.000Z", start: 0 });
+    expect(decodeCursor(secondPage.cursor)).toEqual({ since: "2026-06-01T10:05:00.000Z", start: 0, runMaxSeen: null });
   });
 
   it("resumes from a persisted hi-water cursor, applying the lastModified >= filter on the next request", async () => {
@@ -126,7 +129,7 @@ describe("ConfluenceConnector", () => {
     const { fetchImpl, calls } = recordingScriptedFetch({ 0: { results: [p1], hasNext: false } });
     const connector = new ConfluenceConnector([INSTANCE], fetchImpl);
 
-    await connector.fetchChanges(baseRequest({ cursor: encodeCursor({ since: "2026-06-01T10:00:00.000Z", start: 0 }) }));
+    await connector.fetchChanges(baseRequest({ cursor: encodeCursor({ since: "2026-06-01T10:00:00.000Z", start: 0, runMaxSeen: null }) }));
 
     expect(calls).toHaveLength(1);
     expect(calls[0].searchParams.get("cql")).toContain('lastModified >= "2026-06-01 10:00"');
@@ -143,10 +146,42 @@ describe("ConfluenceConnector", () => {
     const p2 = currentPage({ id: "2", version: { number: 1, when: "2026-06-01T10:06:00.000Z" } });
     const connector = new ConfluenceConnector([INSTANCE], scriptedFetch({ 0: { results: [p1, p2], hasNext: false } }));
 
-    const response = await connector.fetchChanges(baseRequest({ cursor: encodeCursor({ since, start: 0 }) }));
+    const response = await connector.fetchChanges(baseRequest({ cursor: encodeCursor({ since, start: 0, runMaxSeen: null }) }));
 
     expect(response.events).toEqual([{ type: "upsert", document: expect.objectContaining({ sourceId: "2" }) }]);
-    expect(decodeCursor(response.cursor)).toEqual({ since: "2026-06-01T10:06:00.000Z", start: 0 });
+    expect(decodeCursor(response.cursor)).toEqual({ since: "2026-06-01T10:06:00.000Z", start: 0, runMaxSeen: null });
+  });
+
+  it("carries the hi-water mark forward across a multi-page run even when the terminal page's own items are all filtered out by status (regression)", async () => {
+    // p1 (non-terminal page) is a real, current-status upsert with a newer
+    // lastModified than the run's starting `since`. The terminal page
+    // returns only a draft — sorted last by `lastModified asc`, but
+    // filtered out entirely by classifyResult — so its own maxSeenIso never
+    // advances past the pre-run `since`. Without carrying p1's max forward
+    // across pages, the persisted cursor would revert to the pre-run value,
+    // causing the next incremental sync to re-fetch and re-upsert p1 forever.
+    const since = "2026-06-01T09:00:00.000Z";
+    const p1 = currentPage({ id: "1", version: { number: 2, when: "2026-06-01T10:00:00.000Z" } });
+    const draftTail = draftPage({ id: "2", version: { number: 1, when: "2026-06-01T11:00:00.000Z" } });
+    const connector = new ConfluenceConnector(
+      [INSTANCE],
+      scriptedFetch({
+        0: { results: [p1], hasNext: true },
+        1: { results: [draftTail], hasNext: false },
+      }),
+    );
+
+    const firstPage = await connector.fetchChanges(baseRequest({ cursor: encodeCursor({ since, start: 0, runMaxSeen: null }) }));
+    expect(firstPage.hasMore).toBe(true);
+    expect(firstPage.events).toEqual([{ type: "upsert", document: expect.objectContaining({ sourceId: "1" }) }]);
+
+    const secondPage = await connector.fetchChanges(baseRequest({ cursor: firstPage.cursor }));
+    expect(secondPage.hasMore).toBe(false);
+    expect(secondPage.events).toEqual([]);
+    // The terminal page's own max (still `since`, since its only result was
+    // filtered out) must not overwrite p1's already-observed, strictly
+    // newer max from the earlier page.
+    expect(decodeCursor(secondPage.cursor)).toEqual({ since: "2026-06-01T10:00:00.000Z", start: 0, runMaxSeen: null });
   });
 
   it("fetchAll ignores the lastModified hi-water mark and enumerates every current page, excluding trashed", async () => {
@@ -156,7 +191,7 @@ describe("ConfluenceConnector", () => {
     const connector = new ConfluenceConnector([INSTANCE], fetchImpl);
 
     const response = await connector.fetchAll(
-      baseRequest({ cursor: encodeCursor({ since: "2026-06-01T10:00:00.000Z", start: 0 }) }),
+      baseRequest({ cursor: encodeCursor({ since: "2026-06-01T10:00:00.000Z", start: 0, runMaxSeen: null }) }),
     );
 
     // "Ignores the hi-water mark" means no `lastModified >=` filter clause —

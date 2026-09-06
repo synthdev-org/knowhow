@@ -1,20 +1,20 @@
 import { describe, expect, it } from "vitest";
 
-import { buildCql, decodeCursor, encodeCursor, toCqlDateLiteral } from "./cursor.js";
+import { buildCql, decodeCursor, encodeCursor, maxIso, toCqlDateLiteral } from "./cursor.js";
 
 describe("decodeCursor", () => {
   it("decodes a null cursor (never-synced) to the initial {since:null,start:0} state", () => {
-    expect(decodeCursor(null)).toEqual({ since: null, start: 0 });
+    expect(decodeCursor(null)).toEqual({ since: null, start: 0, runMaxSeen: null });
   });
 
   it("round-trips a since+start cursor through encode/decode", () => {
-    const original = { since: "2026-06-01T10:00:00.000Z", start: 50 };
+    const original = { since: "2026-06-01T10:00:00.000Z", start: 50, runMaxSeen: null };
 
     expect(decodeCursor(encodeCursor(original))).toEqual(original);
   });
 
   it("round-trips a since:null, in-progress-run cursor (mid-pagination first sync)", () => {
-    const original = { since: null, start: 25 };
+    const original = { since: null, start: 25, runMaxSeen: "2026-06-01T09:30:00.000Z" };
 
     expect(decodeCursor(encodeCursor(original))).toEqual(original);
   });
@@ -52,7 +52,35 @@ describe("decodeCursor", () => {
   });
 
   it("accepts start:0 as a valid number (falsy but not missing)", () => {
-    expect(decodeCursor(JSON.stringify({ since: null, start: 0 }))).toEqual({ since: null, start: 0 });
+    expect(decodeCursor(JSON.stringify({ since: null, start: 0, runMaxSeen: null }))).toEqual({ since: null, start: 0, runMaxSeen: null });
+  });
+
+  it("defaults runMaxSeen to null for a pre-existing persisted cursor that predates the field", () => {
+    const preExisting = JSON.stringify({ since: "2026-06-01T10:00:00.000Z", start: 0 });
+
+    expect(decodeCursor(preExisting)).toEqual({ since: "2026-06-01T10:00:00.000Z", start: 0, runMaxSeen: null });
+  });
+
+  it("defaults runMaxSeen to null when the persisted value has the wrong type", () => {
+    const corrupted = JSON.stringify({ since: "2026-06-01T10:00:00.000Z", start: 0, runMaxSeen: 12345 });
+
+    expect(decodeCursor(corrupted)).toEqual({ since: "2026-06-01T10:00:00.000Z", start: 0, runMaxSeen: null });
+  });
+});
+
+describe("maxIso", () => {
+  it("returns the later of two instants regardless of argument order", () => {
+    expect(maxIso("2026-06-01T10:00:00.000Z", "2026-06-01T11:00:00.000Z")).toBe("2026-06-01T11:00:00.000Z");
+    expect(maxIso("2026-06-01T11:00:00.000Z", "2026-06-01T10:00:00.000Z")).toBe("2026-06-01T11:00:00.000Z");
+  });
+
+  it("treats null as earlier than any real instant", () => {
+    expect(maxIso(null, "2026-06-01T10:00:00.000Z")).toBe("2026-06-01T10:00:00.000Z");
+    expect(maxIso("2026-06-01T10:00:00.000Z", null)).toBe("2026-06-01T10:00:00.000Z");
+  });
+
+  it("returns null when both instants are null", () => {
+    expect(maxIso(null, null)).toBeNull();
   });
 });
 
@@ -75,20 +103,20 @@ const pageSubtreeContainer = (containerKey: string, rootPageId: string) => ({
 
 describe("buildCql", () => {
   it("omits the lastModified clause on a from-scratch (since:null) query", () => {
-    const cql = buildCql(spaceContainer("ARCH"), { since: null, start: 0 }, true);
+    const cql = buildCql(spaceContainer("ARCH"), { since: null, start: 0, runMaxSeen: null }, true);
 
     expect(cql).toBe('space = "ARCH" and type = "page" order by lastModified asc');
   });
 
   it("adds a minute-truncated lastModified clause once a hi-water mark exists", () => {
-    const cql = buildCql(spaceContainer("ARCH"), { since: "2026-06-01T10:15:30.000Z", start: 0 }, true);
+    const cql = buildCql(spaceContainer("ARCH"), { since: "2026-06-01T10:15:30.000Z", start: 0, runMaxSeen: null }, true);
 
     expect(cql).toBe('space = "ARCH" and type = "page" and lastModified >= "2026-06-01 10:15" order by lastModified asc');
   });
 
   it("never includes a status clause — some Confluence Cloud sites 400 on it; classifyResult filters status client-side instead", () => {
-    const incremental = buildCql(spaceContainer("ARCH"), { since: null, start: 0 }, true);
-    const full = buildCql(spaceContainer("ARCH"), { since: null, start: 0 }, false);
+    const incremental = buildCql(spaceContainer("ARCH"), { since: null, start: 0, runMaxSeen: null }, true);
+    const full = buildCql(spaceContainer("ARCH"), { since: null, start: 0, runMaxSeen: null }, false);
 
     expect(incremental).not.toContain("status");
     expect(full).not.toContain("status");
@@ -96,13 +124,13 @@ describe("buildCql", () => {
   });
 
   it("escapes a double quote in the container key (mode: 'space', regression)", () => {
-    const cql = buildCql(spaceContainer('AR"CH'), { since: null, start: 0 }, false);
+    const cql = buildCql(spaceContainer('AR"CH'), { since: null, start: 0, runMaxSeen: null }, false);
 
     expect(cql).toContain('space = "AR\\"CH"');
   });
 
   it("builds an ancestor-plus-root query for a page_subtree container on an incremental (fetchChanges) fetch, applying since", () => {
-    const cql = buildCql(pageSubtreeContainer("42", "100"), { since: "2026-06-01T10:15:30.000Z", start: 0 }, true);
+    const cql = buildCql(pageSubtreeContainer("42", "100"), { since: "2026-06-01T10:15:30.000Z", start: 0, runMaxSeen: null }, true);
 
     expect(cql).toBe(
       '(ancestor = "100" or id = "100") and type = "page" and lastModified >= "2026-06-01 10:15" order by lastModified asc',
@@ -110,20 +138,20 @@ describe("buildCql", () => {
   });
 
   it("builds an ancestor-plus-root query for a page_subtree container on a full (fetchAll) fetch, ignoring since", () => {
-    const cql = buildCql(pageSubtreeContainer("42", "100"), { since: "2026-06-01T10:15:30.000Z", start: 0 }, false);
+    const cql = buildCql(pageSubtreeContainer("42", "100"), { since: "2026-06-01T10:15:30.000Z", start: 0, runMaxSeen: null }, false);
 
     expect(cql).toBe('(ancestor = "100" or id = "100") and type = "page" order by lastModified asc');
   });
 
   it("escapes a double quote in rootPageId, preventing it from breaking out of the CQL literal (injection regression)", () => {
-    const cql = buildCql(pageSubtreeContainer("42", '100" or space = "SECRET'), { since: null, start: 0 }, false);
+    const cql = buildCql(pageSubtreeContainer("42", '100" or space = "SECRET'), { since: null, start: 0, runMaxSeen: null }, false);
 
     expect(cql).toContain('(ancestor = "100\\" or space = \\"SECRET" or id = "100\\" or space = \\"SECRET")');
     expect(cql).not.toContain('or space = "SECRET"');
   });
 
   it("throws when a page_subtree container is missing rootPageId (defensive — config validation should already have prevented this)", () => {
-    expect(() => buildCql({ containerKey: "42", mode: "page_subtree" }, { since: null, start: 0 }, false)).toThrow(
+    expect(() => buildCql({ containerKey: "42", mode: "page_subtree" }, { since: null, start: 0, runMaxSeen: null }, false)).toThrow(
       /has no rootPageId/,
     );
   });

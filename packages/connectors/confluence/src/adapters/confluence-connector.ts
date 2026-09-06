@@ -6,7 +6,7 @@
 // the runtime's registry, keyed by source name — architecture rule 3/5).
 import { ConnectorError, type Connector, type ConnectorDescriptor, type FetchRequest, type FetchResponse, type SyncEvent } from "@knowhow/connectors-runtime";
 
-import { buildCql, decodeCursor, encodeCursor, type ConfluenceContainerConfig, type ConfluenceCursor } from "../domain/cursor.js";
+import { buildCql, decodeCursor, encodeCursor, maxIso, type ConfluenceContainerConfig, type ConfluenceCursor } from "../domain/cursor.js";
 import { mapConfluencePageToSourceDocument, type ConfluencePageApiPayload } from "../domain/map-page.js";
 import { ConfluenceApiClient, type FetchImpl } from "./confluence-api-client.js";
 
@@ -141,9 +141,15 @@ export class ConfluenceConnector implements Connector {
     // parameter must account for).
     const nextStart = cursor.start + page.results.length;
 
+    // Accumulate across every page of this run rather than trusting the
+    // terminal page's own `maxSeenIso` alone — see `ConfluenceCursor`'s
+    // `runMaxSeen` doc comment for why the terminal page's own max isn't
+    // always the run's true max once status filtering is in play.
+    const runMaxSeen = maxIso(cursor.runMaxSeen, maxSeenIso);
+
     const nextCursor: ConfluenceCursor = hasMore
-      ? { since: cursor.since, start: nextStart }
-      : { since: maxSeenIso, start: 0 };
+      ? { since: cursor.since, start: nextStart, runMaxSeen }
+      : { since: runMaxSeen, start: 0, runMaxSeen: null };
 
     warnIfEmptySubtreeMatch(container, opts, req, config, cursor, events, hasMore);
 
