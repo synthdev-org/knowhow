@@ -65,8 +65,14 @@ function renderLink(text: string, target: string, credential?: IngressCredential
   // branch below so they fall through to the internal-page-slug branch
   // instead (same fail-safe posture as any other untrusted target this
   // renderer can't positively identify as safe).
+  // text/target are already HTML-escaped by the caller (renderInline
+  // operates on an already-`htmlEscape`d line, same as the dangerous-scheme
+  // branch below) — escaping target again here double-encodes entities
+  // (e.g. a query string's "&" becomes "&amp;" in the already-escaped line,
+  // then "&amp;amp;" here), corrupting every external link whose URL
+  // contains "&", "<", ">", '"', or "'" (any multi-parameter query string).
   if (/^https?:\/\//i.test(target) || (target.startsWith("/") && !/^[/\\]{2}/.test(target))) {
-    return `<a href="${htmlEscape(target)}">${text}</a>`;
+    return `<a href="${target}">${text}</a>`;
   }
   if (/^[a-z][a-z0-9+.-]*:/i.test(target)) {
     // text/target are already HTML-escaped by the caller (renderInline

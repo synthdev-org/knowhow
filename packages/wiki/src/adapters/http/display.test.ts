@@ -98,6 +98,12 @@ describe("renderMarkdownToHtml", () => {
     expect(renderMarkdownToHtml("[Assets](/static/x)")).toBe('<p><a href="/static/x">Assets</a></p>');
   });
 
+  it("does not double-escape a multi-parameter query string in an external link's href (the whole markdown line is already HTML-escaped before the link is extracted, so re-escaping target turns a query string's '&' into '&amp;amp;', which a browser decodes back to the literal '&amp;' instead of the original '&', corrupting the URL)", () => {
+    expect(renderMarkdownToHtml("[the docs](https://example.com/path?a=1&b=2)")).toBe(
+      '<p><a href="https://example.com/path?a=1&amp;b=2">the docs</a></p>',
+    );
+  });
+
   it("does not render a javascript: link as a clickable href — renders it as inert text instead (stored-XSS: PageContent.body/AnswerResult.answer are LLM-synthesized from untrusted ingested content, same threat model as markdown-to-confluence-storage.ts's allowDangerousProtocol:false)", () => {
     expect(renderMarkdownToHtml("[Click here](javascript:alert%281%29)")).toBe("<p>[Click here](javascript:alert%281%29)</p>");
   });
