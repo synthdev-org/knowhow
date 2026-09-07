@@ -479,8 +479,11 @@ describe("discoverModuleMigrations", () => {
   });
 });
 
-/** In-memory fake pg client (rule-testing rule 4: fake at the port, not a real DB). */
-function createFakeClient(): PgClient & {
+/** In-memory fake pg client (rule-testing rule 4: fake at the port, not a real DB).
+ * `failOn`, when given, makes `query()` throw for any SQL it matches — used
+ * to prove `runMigrations`' per-migration BEGIN/COMMIT/ROLLBACK behavior
+ * without a real DB connection to actually crash. */
+function createFakeClient(options: { failOn?: (sql: string) => boolean } = {}): PgClient & {
   readonly executedSql: string[];
   readonly calls: ReadonlyArray<{ sql: string; params?: unknown[] }>;
 } {
@@ -494,6 +497,10 @@ function createFakeClient(): PgClient & {
     async query<T = unknown>(sql: string, params?: unknown[]): Promise<{ rows: T[] }> {
       executedSql.push(sql);
       calls.push({ sql, params });
+
+      if (options.failOn?.(sql)) {
+        throw new Error(`fake client: forced failure for SQL: ${sql}`);
+      }
 
       const normalized = sql.trim().toUpperCase();
 
@@ -612,8 +619,10 @@ describe("runMigrations", () => {
     // licensing: 2 —
     // plan-deliver-licensing.md's 0001_create_deployment_state.sql +
     // 0002_create_tenant_state.sql) applying as exactly one alreadyApplied()
-    // SELECT + one migration-SQL execution + one recordApplied() INSERT
-    // (3 statements each) — 3 + 55*3 = 168. (llm-usage: 5 files now —
+    // SELECT + BEGIN + one migration-SQL execution + one recordApplied()
+    // INSERT + COMMIT (5 statements each, since 2026-09-07's transaction-
+    // safety fix wraps the SQL+ledger-write pair in one transaction — see
+    // runMigrations' own header comment) — 3 + 55*5 = 278. (llm-usage: 5 files now —
     // 0004_add_llm_usage_tenant_time_id_index.sql +
     // 0005_drop_redundant_llm_usage_tenant_time_index.sql, both code-review
     // findings — two more than the 51-file/156-statement count this test
@@ -628,7 +637,7 @@ describe("runMigrations", () => {
     // plan-improve-code-indexing.md Phase 2 — one more than the 15-file/
     // 165-statement count this test pinned once
     // 0015_add_fact_context_components.sql (Decision D2) landed.)
-    expect(client.executedSql).toHaveLength(168);
+    expect(client.executedSql).toHaveLength(278);
   });
 
   it("is safe to run twice in a row (idempotent) against the current real migration set", async () => {
@@ -753,5 +762,65 @@ describe("runMigrations when a module has migration files", () => {
     // check must find them and skip via `continue`, not re-run the SQL.
     expect(client.executedSql.filter((sql) => sql === FIRST_SQL)).toHaveLength(1);
     expect(client.executedSql.filter((sql) => sql === SECOND_SQL)).toHaveLength(1);
+  });
+
+  it("wraps each migration's SQL and its ledger record in one BEGIN/COMMIT transaction", async () => {
+    stageTenancyMigrations();
+    const client = createFakeClient();
+
+    await runMigrations(client);
+
+    const sqlIndex = client.executedSql.indexOf(FIRST_SQL);
+    // BEGIN immediately precedes the migration's own SQL; the
+    // recordApplied() INSERT immediately follows it; COMMIT immediately
+    // follows that — one atomic unit, not three independent statements.
+    expect(client.executedSql[sqlIndex - 1]).toBe("BEGIN");
+    expect(client.executedSql[sqlIndex + 1]).toMatch(/^INSERT INTO schema_migrations/i);
+    expect(client.executedSql[sqlIndex + 2]).toBe("COMMIT");
+  });
+
+  it("rolls back and never records the ledger row if a migration's SQL throws", async () => {
+    stageTenancyMigrations();
+    const client = createFakeClient({ failOn: (sql) => sql === FIRST_SQL });
+
+    await expect(runMigrations(client)).rejects.toThrow(/forced failure/);
+
+    expect(client.executedSql).toContain("ROLLBACK");
+    expect(client.executedSql).not.toContain("COMMIT");
+    expect(
+      client.calls.some(
+        (call) =>
+          call.sql.trim().toUpperCase().startsWith("INSERT INTO SCHEMA_MIGRATIONS") &&
+          Array.isArray(call.params) &&
+          call.params[1] === FIRST_FILE,
+      ),
+    ).toBe(false);
+    // The failure aborts the whole run (no try/catch around the outer
+    // loops) — the second file is never even attempted this call.
+    expect(client.executedSql).not.toContain(SECOND_SQL);
+  });
+
+  it("retries a rolled-back migration in full on the next call instead of treating it as done", async () => {
+    stageTenancyMigrations();
+    let shouldFail = true;
+    const client = createFakeClient({ failOn: (sql) => shouldFail && sql === FIRST_SQL });
+
+    await expect(runMigrations(client)).rejects.toThrow(/forced failure/);
+    shouldFail = false;
+    await expect(runMigrations(client)).resolves.toBeUndefined();
+
+    // FIRST_SQL ran twice (the failed attempt, then the successful retry)
+    // but was only ever recorded once, and SECOND_SQL — never reached on
+    // the first, aborted call — completes on the retry.
+    expect(client.executedSql.filter((sql) => sql === FIRST_SQL)).toHaveLength(2);
+    expect(client.executedSql.filter((sql) => sql === SECOND_SQL)).toHaveLength(1);
+    expect(
+      client.calls.filter(
+        (call) =>
+          call.sql.trim().toUpperCase().startsWith("INSERT INTO SCHEMA_MIGRATIONS") &&
+          Array.isArray(call.params) &&
+          call.params[1] === FIRST_FILE,
+      ),
+    ).toHaveLength(1);
   });
 });

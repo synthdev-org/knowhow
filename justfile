@@ -105,9 +105,22 @@ test-unit:
     pnpm run test:unit
 
 # Needs the compose Postgres up (`just dev`, or `docker compose up postgres`
-# on its own) and Doppler env — same DB the `dev` recipe's containers use.
+# on its own) and Doppler env. Overrides POSTGRES_DB to a dedicated
+# `knowhow_test` database (docker/postgres-initdb/002-test-database.sql) —
+# NEVER the real `knowhow` dev database. Integration/e2e suites run real
+# migrations and real DROP SCHEMA/TABLE teardown (docs/rules/rule-testing.md
+# rule 7), which destroyed real indexed data once already (2026-09-07) when
+# this pointed at the shared dev DB. tools/assert-safe-test-postgres.ts is
+# the backstop if this override is ever bypassed.
+#
+# The override is `env POSTGRES_DB=... <cmd>`, placed AFTER `doppler run --`,
+# not a `POSTGRES_DB=... doppler run ...` prefix — Doppler's `dev` config
+# already defines POSTGRES_DB=knowhow, and doppler run's own secret value
+# wins over an inherited/ambient one by default (verified directly: a
+# prefixed override here is silently discarded). `env` sets it for the
+# actual test process, one layer downstream of doppler's own injection.
 test-integration:
-    doppler run --project {{doppler_project}} --config dev -- pnpm run test:integration
+    doppler run --project {{doppler_project}} --config dev -- env POSTGRES_DB=knowhow_test pnpm run test:integration
 
 # Syntax-checks infra/ansible/ (inventory, playbook, every role) without
 # applying anything. No local `ansible-playbook` binary is assumed to exist

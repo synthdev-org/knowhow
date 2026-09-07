@@ -18,6 +18,11 @@ import { defineConfig } from "vitest/config";
 // budget (plan-high-level.md "Testing gates") without duplicating config.
 export default defineConfig({
   test: {
+    // Fail loudly before any suite starts if POSTGRES_DB resolves to the
+    // real dogfood/dev database (docs/rules/rule-testing.md rule 10,
+    // 2026-09-07 incident) — see tools/assert-safe-test-postgres.ts's own
+    // header comment for the full story.
+    globalSetup: ["./tools/assert-safe-test-postgres.ts"],
     include: ["**/*.integration.test.ts", "**/*.e2e.test.ts"],
     // `**/.stryker-tmp*/**` (a glob-star SUFFIX on the directory name, not
     // `**/.stryker-tmp/**` — fixed 2026-08-06 final verification pass): a

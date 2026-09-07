@@ -53,6 +53,17 @@ Every feature's test coverage must follow the testing pyramid shape:
 9. **Coverage of edge cases lives in unit tests.** Error paths, boundary
    values, and invalid input belong at the cheapest layer that can exercise
    them.
+10. **Integration/E2E/mutation tests must run against a dedicated test
+    database, never one also used by a running dev/dogfood/production
+    stack.** These suites run real migrations and real schema-reset
+    teardown (rule 7) — pointing them at shared data is how a test run
+    destroys real data, not a hypothetical (2026-09-07: a local test/
+    mutation-testing run against the shared dev database dropped two
+    modules' real schema while leaving their migration ledger rows in
+    place). The isolation must be enforced in code (see
+    `tools/assert-safe-test-postgres.ts`, wired into
+    `vitest.integration.config.ts`/`vitest.mutation.config.ts`), not left to
+    every future invocation remembering to pass the right env var.
 
 ## Red flags — stop and reconsider
 
