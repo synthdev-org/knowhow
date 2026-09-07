@@ -45,7 +45,7 @@ Every environment is a single host running the same `docker-compose.yml` service
 | Doppler config | `dev` (service token) | `prd` (service token) |
 | LLM provider | LM Studio, local — zero enrichment cost | Bedrock, cheap model tier — pay-per-token |
 | Ingress | `tailscale serve` (tailnet-only, free TLS, zero open ports) | Caddy, automatic Let's Encrypt |
-| Backups | none (dogfood data is expendable, though the named volume below protects it day-to-day) | nightly `pg_dump` → B2/R2 object storage |
+| Backups | manual stopgap only — `just db-backup` (see "Local backup" below); real dogfood data is NOT expendable (2026-09-07 incident) and the automated `roles/backup` pg_dump pipeline doesn't run until this host is actually provisioned as resident dogfood (Rollout order below) | nightly `pg_dump` → B2/R2 object storage |
 
 Baseline managed cost: **≈ €10–15/mo + LLM tokens.** Enrichment tokens are the only
 usage-scaling cost, they are ingestion-driven (spiky, then quiet), and `llm-usage/`
@@ -98,6 +98,7 @@ infra/ansible/
     knowhow/             # compose file, systemd unit, Doppler service token, image pull/build
     ingress/             # tailscale serve (dogfood) vs caddy + TLS (managed)
     backup/              # pg_dump cron + object-storage upload (managed only)
+    hardening/           # sshd key-only auth, ufw allowlist (managed only)
 ```
 
 Everything previously tribal becomes declared and idempotent: restart policies, systemd
@@ -131,33 +132,79 @@ discipline from the `justfile` carries over unchanged: the VPS pull configuratio
 references the `-managed` tag explicitly, never a bare/default tag. Deploying a new
 version = push new image, bump the pinned tag in Ansible vars, re-run the playbook.
 
-## Prerequisites — compose hardening (must land before dogfooding)
+## Prerequisites — compose hardening (LANDED)
 
-Three gaps in `docker-compose.yml` today, all required for resident use:
+The three gaps `docker-compose.yml` originally had, all now fixed:
 
-1. **Named Postgres data volume.** Data currently lands on an anonymous volume — one
-   `docker compose down -v` away from losing the indexed knowledge base. Add
-   `pgdata:/var/lib/postgresql/data`.
-2. **Restart policies.** Nothing has one; add `restart: unless-stopped` to both services.
-3. **Server port exposure.** The `server` service publishes no ports — MCP, wiki, and
-   admin are unreachable from the host. Publish them (bound to loopback/tailnet as the
-   ingress role dictates, never 0.0.0.0 on the VPS except via Caddy).
+1. **Named Postgres data volume.** ~~Data currently lands on an anonymous volume~~ —
+   `pgdata:/var/lib/postgresql/data` landed, and `docker-compose.yml` additionally now
+   pins an explicit top-level `name: knowhow` (2026-09-07) so the project/volume identity
+   (`knowhow_pgdata`, etc.) can never silently change if this checkout is moved to a
+   differently-named directory.
+2. **Restart policies.** `restart: unless-stopped` is set on all three services
+   (`server`, `postgres`, `proxy`).
+3. **Server port exposure.** The `server` service now publishes every `*_HTTP_PORT`
+   surface, bound to `127.0.0.1` (never `0.0.0.0` — the ingress role/Caddy is still the
+   only thing that should ever bind a public interface).
+
+**This did NOT prevent real data loss** (see "2026-09-07 data-loss incident" below) —
+a named, restart-policy'd, port-published volume is still just as vulnerable to something
+*inside* the database dropping its own tables, which is what actually happened. These
+three items were the right fixes for what they targeted (accidental `docker compose down
+-v`, container churn, unreachability) but were never a complete data-safety story on their
+own.
 
 Non-interactive startup additionally needs a Doppler **service token** per environment
 (`DOPPLER_TOKEN` in the systemd unit's environment) — `doppler login`'s interactive auth
-is a dev-loop convenience, not a service pattern.
+is a dev-loop convenience, not a service pattern. **Not yet needed**: no systemd unit has
+ever actually been installed on this machine (see Rollout order below), so this remains a
+documented requirement for when that happens, not a currently-satisfied one.
 
-## Local backup (dogfood stopgap, decided 2026-09-07)
+## 2026-09-07 data-loss incident — root cause and fix
 
+Real indexed data (Confluence + code connector output) was lost from this dev/dogfood
+database. Timeline reconstruction (cross-referencing `schema_migrations` timestamps,
+`licensing.tenant_state`'s first state transition, and `journalctl`'s container
+network-join event, all agreeing to the same second) showed the entire schema was
+bootstrapped from nothing on 2026-09-05 ~12:08:54 UTC — so the actual window for data to
+have existed on this specific volume before the loss was discovered (2026-09-07 ~09:19
+UTC) was at most ~45 hours, not the "a week" initially assumed. Root cause, found via
+systematic debugging: `indexing`/`wiki`'s
+integration/e2e test suites run real migrations and real `DROP SCHEMA`/`TABLE` teardown
+(`docs/rules/rule-testing.md` rule 7), and — because `POSTGRES_DB` locally resolved to the
+*same* database `just dev`'s containers use — a local test or mutation-testing run dropped
+those two modules' real schema without rolling back their `schema_migrations` ledger rows.
+Not a `docker compose down -v`, not a volume issue, not this host's compose config at all —
+a test run pointed at production-shaped data because nothing stopped it from being able to.
+
+Fixed at the source, not papered over:
+- A dedicated `knowhow_test` database (`docker/postgres-initdb/002-test-database.sql`) —
+  `just test-integration` now points there, never at the real `knowhow` database.
+- A hard `vitest` `globalSetup` guard (`tools/assert-safe-test-postgres.ts`, wired into
+  `vitest.integration.config.ts`/`vitest.mutation.config.ts`) that refuses to run *any*
+  integration/e2e/mutation suite if `POSTGRES_DB` ever resolves to `knowhow` again — a
+  backstop for invocations that don't go through the justfile (e.g. an ad hoc mutation run).
+- Codified as `docs/rules/rule-testing.md` rule 10.
+- A related latent defect fixed alongside: `runMigrations`
+  (`apps/server/src/bootstrap/migrate.ts`) applied a migration's DDL and recorded it in
+  `schema_migrations` as two independent, non-transactional statements; now one atomic
+  transaction, so a crash between them can never desync the ledger from the real schema.
+
+Verified end-to-end: the exact suites implicated (indexing's and wiki's full integration
+tests, 345 tests) run clean against `knowhow_test`, and the real dev database's
+tenant/migration/table counts are provably unchanged before and after.
+
+## Local backup (dogfood stopgap, added 2026-09-07)
+
+Independent of the root-cause fix above (defense in depth, not redundant with it):
 `infra/ansible/roles/backup/` (nightly `pg_dump` → age → object storage) only ever runs
 against `hosts: managed` (see that role's README) — until this machine actually runs the
-resident systemd deployment described above, it gets none of that. Real indexed data was
-lost on this dev machine with no way to recover it, which is what prompted this.
+resident systemd deployment described above, it gets none of that automated protection.
 
 Stopgap until dogfood is actually provisioned via Ansible: `just db-backup` /
 `just db-restore <file>` (justfile) do a plain, unencrypted, disk-local `pg_dump`/`psql`
-round-trip against the local compose stack. Run `db-backup` by hand before anything risky
-(`just down`, a migration, a large reindex). `just db-status` prints tenant/migration/
+round-trip against the local compose stack, and `just down` now runs `db-backup`
+automatically before stopping anything. `just db-status` prints tenant/migration/
 connector-state row counts — run it after any stop/start cycle as a canary; a count that
 unexpectedly drops to zero is the signal to stop and investigate immediately rather than
 discover it days later.
@@ -169,19 +216,23 @@ this host is provisioned via `infra/ansible` as real dogfood (Rollout order belo
 it into `roles/backup` (or a dogfood-scoped variant of it) instead of leaving this manual
 step as the permanent answer.
 
-`docker-compose.yml` also now pins `name: knowhow` explicitly, so the compose
-project/volume identity (`knowhow_pgdata`, etc.) no longer depends on this checkout's
-directory name — moving the repo to a differently-named directory can no longer silently
-resolve to a different volume.
-
 ## Rollout order
 
-1. Compose hardening (prerequisites above) — small PR, unblocks everything.
-2. Ansible skeleton targeting `dogfood` (localhost) only → resident service + Tailscale
-   serve ingress.
-3. Dogfood for a few weeks; let `llm-usage/` establish real per-source enrichment cost.
-4. Decide GHCR owner; complete the `docker-push` stub.
-5. Provision the VPS, add to inventory as `managed`, go live.
+1. **DONE.** Compose hardening (prerequisites above).
+2. **Code complete, NOT yet applied.** `infra/ansible/roles/{docker,knowhow,ingress}` are
+   fully written (systemd unit template, `tailscale serve` mapping, the daemon.json DNS
+   fix, everything `playbook.yml`'s `dogfood` play wires) — but `ansible-playbook` has
+   never actually been run against this machine. There is no `/opt/knowhow`, no
+   `knowhow.service`. What's running today is still the plain `just dev` foreground loop
+   from this git checkout, functioning as a de facto (not actual) dogfood instance — which
+   is exactly the gap the 2026-09-07 incident exposed. Running this playbook for real is
+   the highest-leverage remaining step: it separates the persistent knowledge base from
+   whatever's being actively edited in this checkout, and gets automated backups
+   (once `roles/backup` is extended to the `dogfood` group, currently `managed`-only).
+3. **Not started.** Dogfood for a few weeks; let `llm-usage/` establish real per-source
+   enrichment cost. Blocked on step 2 actually running.
+4. **Not started.** Decide GHCR owner; complete the `docker-push` stub.
+5. **Not started.** Provision the VPS, add to inventory as `managed`, go live.
 
 ## Decision log
 
