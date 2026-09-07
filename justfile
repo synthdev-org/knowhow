@@ -20,6 +20,64 @@ doppler_project := "knowhow"
 dev:
     doppler run --project {{doppler_project}} --config dev -- docker compose --profile dev up --build
 
+# Stops and removes containers/networks for the local dev stack WITHOUT
+# touching the pgdata volume (no -v) — the indexed knowledge base survives.
+# `just dev` again brings everything back against the same data. Always
+# takes a local db-backup first (see below) so a down/up cycle is never the
+# thing that loses data even if something unrelated goes wrong with the
+# volume in between. Never add -v/--volumes to this recipe; if you
+# genuinely want to wipe local data, do it as an explicit, separate,
+# deliberate command — not a default recipe.
+down: db-backup
+    doppler run --project {{doppler_project}} --config dev -- docker compose --profile dev down
+
+# Local, plaintext, disk-resident Postgres dump for THIS dev machine only —
+# not a substitute for infra/ansible/roles/backup's nightly age+rclone
+# pipeline to object storage, which only runs on the `managed` host. There
+# is currently no automated backup for this dogfood/local stack. Runs
+# automatically as part of `just down`; also safe to run standalone before
+# anything else risky (a migration, a big reindex). Skips itself (rather
+# than failing) if postgres isn't actually running, so `just down` still
+# works to clean up an already-stopped/crashed stack.
+db-backup:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    running="$(doppler run --project {{doppler_project}} --config dev -- \
+        docker compose --profile dev ps --status running --format '{{{{.Name}}}}' postgres 2>/dev/null || true)"
+    if [ -z "${running}" ]; then
+        echo "db-backup: postgres is not running, nothing to back up — skipping" >&2
+        exit 0
+    fi
+    mkdir -p backups
+    ts="$(date -u +%Y%m%dT%H%M%SZ)"
+    out="backups/knowhow-${ts}.sql"
+    doppler run --project {{doppler_project}} --config dev -- \
+        docker compose --profile dev exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' \
+        > "${out}"
+    echo "wrote ${out} ($(du -h "${out}" | cut -f1))"
+
+# Restores a dump written by `just db-backup` into the running local
+# postgres container. Destructive to whatever is currently in the DB for
+# any object that also exists in the dump — this is a restore, not a merge.
+db-restore file:
+    doppler run --project {{doppler_project}} --config dev -- \
+        docker compose --profile dev exec -T postgres sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"' \
+        < "{{file}}"
+
+# Quick sanity check of what's actually in the local DB — run this after
+# any `just dev`/`down` cycle. A tenant/document count that unexpectedly
+# drops to zero is the canary that would have caught today's incident
+# immediately instead of a week later.
+db-status:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    doppler run --project {{doppler_project}} --config dev -- \
+        docker compose --profile dev exec -T postgres sh -c '\
+            psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+                -c "SELECT count(*) AS tenants FROM tenancy.tenant" \
+                -c "SELECT count(*) AS schema_migrations FROM schema_migrations" \
+                -c "SELECT count(*) AS connector_sync_state FROM connector_sync_state"'
+
 # Every test type this repo has, except Playwright/browser e2e (none exists
 # yet — add it here the day one does). Runs in cheapest-first order so a
 # broken story or a unit failure is reported before paying for the slower

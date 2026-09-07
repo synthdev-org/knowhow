@@ -1,3 +1,10 @@
+# Pinned explicitly so the project/volume identity (knowhow_pgdata, etc.)
+# never depends on the checkout's directory name — compose otherwise
+# defaults the project name to the current directory's basename, which
+# would silently pick a *different* volume if this repo ever lived in a
+# directory not literally named "knowhow".
+name: knowhow
+
 services:
   server:
     build:

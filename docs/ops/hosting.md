@@ -147,6 +147,33 @@ Non-interactive startup additionally needs a Doppler **service token** per envir
 (`DOPPLER_TOKEN` in the systemd unit's environment) — `doppler login`'s interactive auth
 is a dev-loop convenience, not a service pattern.
 
+## Local backup (dogfood stopgap, decided 2026-09-07)
+
+`infra/ansible/roles/backup/` (nightly `pg_dump` → age → object storage) only ever runs
+against `hosts: managed` (see that role's README) — until this machine actually runs the
+resident systemd deployment described above, it gets none of that. Real indexed data was
+lost on this dev machine with no way to recover it, which is what prompted this.
+
+Stopgap until dogfood is actually provisioned via Ansible: `just db-backup` /
+`just db-restore <file>` (justfile) do a plain, unencrypted, disk-local `pg_dump`/`psql`
+round-trip against the local compose stack. Run `db-backup` by hand before anything risky
+(`just down`, a migration, a large reindex). `just db-status` prints tenant/migration/
+connector-state row counts — run it after any stop/start cycle as a canary; a count that
+unexpectedly drops to zero is the signal to stop and investigate immediately rather than
+discover it days later.
+
+This is explicitly **not** equivalent to `roles/backup`'s guarantees: the dump lives on
+the same disk as the live data (no protection against disk failure, and `backups/` is
+gitignored so it doesn't even leave the machine), and nothing runs it automatically. Once
+this host is provisioned via `infra/ansible` as real dogfood (Rollout order below), fold
+it into `roles/backup` (or a dogfood-scoped variant of it) instead of leaving this manual
+step as the permanent answer.
+
+`docker-compose.yml` also now pins `name: knowhow` explicitly, so the compose
+project/volume identity (`knowhow_pgdata`, etc.) no longer depends on this checkout's
+directory name — moving the repo to a differently-named directory can no longer silently
+resolve to a different volume.
+
 ## Rollout order
 
 1. Compose hardening (prerequisites above) — small PR, unblocks everything.

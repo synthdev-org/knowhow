@@ -26,6 +26,10 @@ packages/marketing/out/
 # graphify output (regenerated on demand — see graphify skill)
 graphify-out/
 
+# `just db-backup` output — local dev/dogfood Postgres dumps. Plaintext,
+# disk-resident, never committed (see justfile db-backup/db-restore).
+backups/
+
 # Env / secrets — env vars come from Doppler only (see CLAUDE.md), never
 # checked-in files, but ignore them defensively in case one shows up locally
 .env
