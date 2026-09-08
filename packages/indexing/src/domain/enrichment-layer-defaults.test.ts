@@ -58,4 +58,64 @@ describe("defaultEnrichmentLayerConfig", () => {
       layer4Enabled: true,
     });
   });
+
+  // Widened `language` branch (docs/plans/plan-code-ast-analysis.md Phase 3):
+  // for source='code', layer4Enabled now depends on whether `language` is a
+  // Tier 1 (AST-covered) language. layer2Enabled stays false for 'code'
+  // regardless of language — no AST-derived proposition path exists.
+  describe("widened language branch (source='code')", () => {
+    it.each(["typescript", "javascript", "php", "go", "python"])(
+      "returns layer4Enabled=true for AST-covered Tier 1 language %s",
+      (language) => {
+        expect(defaultEnrichmentLayerConfig("code", language)).toEqual({
+          layer2Enabled: false,
+          layer4Enabled: true,
+        });
+      },
+    );
+
+    // docs/plans/plan-code-ast-analysis.md Phase 6 — Tier 2 languages get the identical
+    // layer4Enabled flip Tier 1 already gets; only AST_COVERED_LANGUAGES membership matters here,
+    // not tier. (Kotlin/Swift are the PRD's proposed remaining Tier 2 languages NOT shipped this
+    // phase — no prebuilt tree-sitter WASM grammar exists for either on the npm registry, so they
+    // stay Tier 3/unrecognized for now, same as any other unsupported language.)
+    it.each(["ruby", "java", "rust", "c", "cpp", "csharp"])("returns layer4Enabled=true for AST-covered Tier 2 language %s", (language) => {
+      expect(defaultEnrichmentLayerConfig("code", language)).toEqual({
+        layer2Enabled: false,
+        layer4Enabled: true,
+      });
+    });
+
+    it("returns layer4Enabled=false for an unrecognized/Tier-3 language (e.g. terraform)", () => {
+      expect(defaultEnrichmentLayerConfig("code", "terraform")).toEqual({
+        layer2Enabled: false,
+        layer4Enabled: false,
+      });
+    });
+
+    it("returns layer4Enabled=false when language is null", () => {
+      expect(defaultEnrichmentLayerConfig("code", null)).toEqual({
+        layer2Enabled: false,
+        layer4Enabled: false,
+      });
+    });
+
+    it("returns layer4Enabled=false when language is omitted entirely (backward-compatible 2-arg call)", () => {
+      expect(defaultEnrichmentLayerConfig("code")).toEqual({
+        layer2Enabled: false,
+        layer4Enabled: false,
+      });
+    });
+
+    it("a non-code source is unaffected by language regardless of value (both layers stay enabled)", () => {
+      expect(defaultEnrichmentLayerConfig("confluence", "typescript")).toEqual({
+        layer2Enabled: true,
+        layer4Enabled: true,
+      });
+      expect(defaultEnrichmentLayerConfig("confluence", null)).toEqual({
+        layer2Enabled: true,
+        layer4Enabled: true,
+      });
+    });
+  });
 });

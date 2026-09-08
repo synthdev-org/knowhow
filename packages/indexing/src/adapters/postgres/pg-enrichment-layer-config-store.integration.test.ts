@@ -102,6 +102,65 @@ describe("indexing/adapters/postgres — PgEnrichmentLayerConfigStore against re
 
       expect(result).toEqual({ layer2Enabled: true, layer4Enabled: true });
     });
+
+    // docs/plans/plan-code-ast-analysis.md Phase 3 — the widened `language`
+    // parameter, no-override-row branch: language-tiered default applies.
+    describe("widened language parameter — no override row", () => {
+      it("returns layer4Enabled=true for source='code' when language is an AST-covered Tier 1 language", async () => {
+        const tenantID = randomUUID();
+
+        const result = await store.resolve(tenantID, "code", "typescript");
+
+        expect(result).toEqual({ layer2Enabled: false, layer4Enabled: true });
+      });
+
+      it("returns layer4Enabled=false for source='code' when language is NOT AST-covered", async () => {
+        const tenantID = randomUUID();
+
+        const result = await store.resolve(tenantID, "code", "terraform");
+
+        expect(result).toEqual({ layer2Enabled: false, layer4Enabled: false });
+      });
+
+      it("returns layer4Enabled=false for source='code' when language is omitted (backward-compatible 2-arg call)", async () => {
+        const tenantID = randomUUID();
+
+        const result = await store.resolve(tenantID, "code");
+
+        expect(result).toEqual({ layer2Enabled: false, layer4Enabled: false });
+      });
+
+      it("a non-code source stays both-enabled regardless of language", async () => {
+        const tenantID = randomUUID();
+
+        const result = await store.resolve(tenantID, "confluence", "typescript");
+
+        expect(result).toEqual({ layer2Enabled: true, layer4Enabled: true });
+      });
+    });
+
+    // An explicit admin override row applies uniformly regardless of
+    // language (PRD Decision 8) — the override branch is untouched by this
+    // phase's language widening.
+    describe("widened language parameter — override row present", () => {
+      it("an explicit override row wins over the language-tiered default, even when language would otherwise default layer4 on", async () => {
+        const tenantID = randomUUID();
+        await store.set(tenantID, "code", { layer2Enabled: false, layer4Enabled: false });
+
+        const result = await store.resolve(tenantID, "code", "typescript");
+
+        expect(result).toEqual({ layer2Enabled: false, layer4Enabled: false });
+      });
+
+      it("an explicit override row wins over the language-tiered default, even when language would otherwise default layer4 off", async () => {
+        const tenantID = randomUUID();
+        await store.set(tenantID, "code", { layer2Enabled: true, layer4Enabled: true });
+
+        const result = await store.resolve(tenantID, "code", "terraform");
+
+        expect(result).toEqual({ layer2Enabled: true, layer4Enabled: true });
+      });
+    });
   });
 
   describe("set() then resolve()/get() — round-trip", () => {

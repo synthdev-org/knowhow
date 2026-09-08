@@ -128,7 +128,7 @@ function EnrichmentSettingsBody({ config, isAdmin, saving, saveError, onToggleLa
       <EnrichmentLayerSwitch
         id="enrichment-layer4"
         label="Build a code entity/relationship graph (GraphRAG)"
-        hint="Uses an LLM to guess at symbols and relationships in each code chunk, for corpus-wide questions like 'what are the major subsystems here?' Off by default for code — without path filtering (see your connector config) this can extract junk from non-source files, and it is the second-largest driver of indexing LLM cost. Turning it on will noticeably increase LLM usage for every code file indexed."
+        hint="Builds a code entity/relationship graph using real static analysis (parsing, not an LLM) for supported languages — free and deterministic. TypeScript/JavaScript, PHP, Go, and Python also get cross-file call resolution; other supported languages get file-local analysis only. Unsupported languages fall back to the older LLM-based extraction if you turn this on for them. Applies the next time a file is re-indexed — it does not re-process files already in the graph."
         checked={config.layer4Enabled}
         isDefault={config.layer4IsDefault}
         disabled={switchDisabled}

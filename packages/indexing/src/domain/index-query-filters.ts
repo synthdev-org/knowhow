@@ -12,7 +12,7 @@
 // directly in JS, since a single-ref lookup has no LIMIT budget to protect.
 // Both paths implement the identical semantics documented here.
 
-import type { EmbeddableSourceType, Page, Recurrence, Sensitivity } from "./dtos.js";
+import type { EmbeddableSourceType, Page, Recurrence, ResolvedEntity, Sensitivity } from "./dtos.js";
 
 const SENSITIVITY_RANK: Record<Sensitivity, number> = {
   public: 0,
@@ -34,6 +34,41 @@ export function sensitivityRank(level: Sensitivity): number {
  */
 export function isSensitivityWithinAccess(sensitivity: Sensitivity, accessLevel: Sensitivity): boolean {
   return sensitivityRank(sensitivity) <= sensitivityRank(accessLevel);
+}
+
+/**
+ * Direct-entity-ref sensitivity hard filter (docs/plans/plan-code-ast-
+ * analysis.md Phase 3, "Entity sensitivity enforcement"; this plan's own
+ * Security review, "Sensitivity/access-level bypass via direct entity
+ * resolution"). `entities` rows carry no `fact_context` row of their own
+ * (0008_create_entities.sql), so unlike every other hard filter in this
+ * file, this one reads a JSONB metadata KEY (`sourceSensitivity`,
+ * `EntityExtractionEntityWrite.metadata`/`AgeGraphStore.upsertEntityRow`'s
+ * merge) rather than a real `fact_context.sensitivity` column.
+ *
+ * Narrow-only, same semantics as `isSensitivityWithinAccess` above — but
+ * BACKWARD-COMPATIBLE BY CONSTRUCTION: an entity whose metadata has no
+ * `sourceSensitivity` key (every entity written before this phase, or one
+ * from a non-AST source) is NEVER filtered, since there is nothing to
+ * compare against. This is not a special-cased branch bolted on top of the
+ * filter — it falls out of only ever narrowing when a real value is present.
+ */
+export function passesEntitySensitivity(entity: ResolvedEntity, accessLevel: Sensitivity): boolean {
+  const sourceSensitivity = entity.metadata["sourceSensitivity"];
+  if (typeof sourceSensitivity !== "string") {
+    return true;
+  }
+  return isSensitivityWithinAccess(sourceSensitivity as Sensitivity, accessLevel);
+}
+
+/** Applies `passesEntitySensitivity` across a whole `resolveEntity` result
+ * array — the JS-side half of the fix (the SQL-side half is the widened
+ * `SELECT metadata` in `RESOLVE_ENTITY_BY_ID_SQL`/`RESOLVE_ENTITY_BY_NAME_SQL`,
+ * pg-index-query.ts). Kept here, pure and DB-free, so it is unit-testable
+ * against a fake `ResolvedEntity[]` fixture without a real Postgres call
+ * (rule-testing rule 1). */
+export function filterEntitiesBySensitivity(entities: readonly ResolvedEntity[], accessLevel: Sensitivity): ResolvedEntity[] {
+  return entities.filter((entity) => passesEntitySensitivity(entity, accessLevel));
 }
 
 /**

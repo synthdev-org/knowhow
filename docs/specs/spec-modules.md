@@ -160,13 +160,29 @@ billing/          (reserved 2026-08-18 — module boundary only, no PRD yet: see
                   future spec-billing-paddle.md implements within an already-settled boundary
                   instead of re-litigating it.
 
+code-analysis/    (speced: spec-code-ast-analysis.md — see Amendments 2026-09-07)
+                  Tree-sitter-backed source parsing: real AST-derived chunk boundaries plus
+                  static (zero-`ChatModel`) intra-file entity/relationship extraction and
+                  cross-file import/call resolution for code documents. A true leaf — depends
+                  on nothing else in this graph, same shape as reranking/ (a distinct
+                  technique/domain concept with its own model/grammar artifact, architecture
+                  rule 1) — and deliberately not folded into enrichment/, since enrichment/'s
+                  whole reason for existing is being the sole `ChatModel` caller
+                  (spec-llm-observability.md) and this module never calls it. Exposes
+                  `CodeParser` (per-file parse → chunk units + intra-file symbols/calls +
+                  unresolved imports, one Tier 1/2 language adapter each) and
+                  `CrossFileResolver` (periodic batch import resolution, Tier 1 languages only:
+                  TypeScript/JavaScript, PHP, Go, Python) to indexing/.
+
 indexing/         (speced: spec-indexing.md, spec-fact-context.md)
                   Chunking, index-build use cases, owns the Postgres/AGE schema
                   (documents, chunks, embeddings, propositions, summaries, communities,
                   entities, links, fact_context, fact_supersessions).
                   Depends on embedding/ (Embedder), enrichment/ (Enricher — the ingest
-                  arm), and tenancy/ (TenantResolver, connection routing for its
-                  tenant-scoped tables — spec-tenancy.md) via their ports, plus the shared
+                  arm), tenancy/ (TenantResolver, connection routing for its
+                  tenant-scoped tables — spec-tenancy.md), and — since spec-code-ast-
+                  analysis.md — code-analysis/ (CodeParser/CrossFileResolver, code documents
+                  only; see Amendments 2026-09-07) via their ports, plus the shared
                   cursor-codec/ non-module leaf (its ConflictAdmin Postgres adapter's cursor
                   pagination — see Amendments 2026-08-25, same amendment that added this
                   dependency to llm-usage/); depends on nothing else beyond those.
@@ -279,9 +295,13 @@ connectors/code       ─┘
                  connectors/webhook  ──uses (request edge)──▶  identity/ (port: IdentityResolver,
                          │                                      webhook_token credential)
                          ▼
-                    indexing/app  ──uses──▶  embedding/  (port: Embedder)
-                         │                   enrichment/ (port: Enricher — ingest arm)
-                         │                   tenancy/    (port: TenantResolver)
+                    indexing/app  ──uses──▶  embedding/      (port: Embedder)
+                         │                   enrichment/     (port: Enricher — ingest arm)
+                         │                   tenancy/        (port: TenantResolver)
+                         │                   code-analysis/  (ports: CodeParser,
+                         │                                    CrossFileResolver — code
+                         │                                    documents only; see Amendments
+                         │                                    2026-09-07)
                          ▼
                  indexing's read port
                          ▲
@@ -401,7 +421,11 @@ call its `LicenseStatusProvider` at the same request edge as their `identity/` c
 query-time enforcement; `accounts/` calls it too, but for a management-plane read and (via
 `TenantEntitlementWriter`) a write, never for enforcement. `connectors/<source>/` plugins depend on
 nothing but the Connector SPI they implement — they never call `indexing/app` or `tenancy/`
-directly, per `spec-connectors.md`'s "the runtime, not each connector" rule.
+directly, per `spec-connectors.md`'s "the runtime, not each connector" rule. `code-analysis/`
+is a fourth true leaf, since `spec-code-ast-analysis.md` (Amendments 2026-09-07): unlike
+`llm-usage/`/`identity/`/`licensing/` it has no `tenancy/` dependency at all — `CodeParser`/
+`CrossFileResolver` are pure per-file/per-container compute with no storage of their own — and
+it is consumed only by `indexing/app`, never by `search/`, `mcp-server/`, or any transport edge.
 
 ## Data ownership
 
@@ -828,6 +852,26 @@ diagram edge, matching how every other non-module leaf (`crypto/`, `net-guards/`
 `framing/`) is documented: prose-only in the Module list, never drawn in the Dependency graph
 diagram, since none of them represent a first-class module-to-module port relationship the way
 `accounts/ → llm-usage/` above does.
+
+## Amendments (2026-09-07, following `spec-code-ast-analysis.md`)
+
+**`spec-code-ast-analysis.md` (Draft, "ready to hand to a planning agent") — Phase 1 of
+`docs/plans/plan-code-ast-analysis.md`, applied ahead of the module actually being built** —
+adds `code-analysis/`, a new leaf module (tree-sitter-backed `CodeParser`/`CrossFileResolver`,
+zero `ChatModel` dependency — deliberately not folded into `enrichment/`, whose whole reason
+for existing is being the sole `ChatModel` caller per `spec-llm-observability.md`). Same shape
+as `reranking/`'s existing entry: a true leaf, one narrow port pair, one real consumer.
+`indexing/`'s dependency edge widens to include it, the same way `search/`'s widened to include
+`reranking/`.
+
+Applied: Module list (new `code-analysis/` entry; `indexing/`'s entry widened to name it),
+Dependency graph (new `indexing/app ──uses──▶ code-analysis/` edge), the "Nothing points upward
+or sideways..." leaf-module prose (new paragraph naming `code-analysis/` as a fourth true leaf
+alongside `llm-usage/`/`identity/`/`licensing/`, with no `tenancy/` dependency at all). No
+change to Data ownership — `code-analysis/` owns no tables. `spec-indexing.md`,
+`spec-connectors.md`, `spec-llm-observability.md`, and `spec-fact-context.md` carry the
+corresponding ports/chunking/Layer-4/scope amendments — see `spec-code-ast-analysis.md`'s own
+"Required amendments to other specs" checklist (marked APPLIED).
 
 ## Non-goals
 

@@ -402,6 +402,28 @@ export type LlmUsageGroupByDto = "provider" | "model" | "call_site" | "day";
 export type LlmUsageStatusDto = "success" | "error";
 export type LlmUsageErrorTypeDto = "timeout" | "rate_limited" | "malformed_json" | "provider_error";
 
+// --- llm-usage licensing (spec-llm-usage-dashboard.md "Licensing") --------
+
+/** Attached to the three JSON-returning llm-usage routes' success bodies when
+ * the tenant's license is in `warning` state; the CSV export route (its body
+ * streams CSV, not JSON) carries the same two fields via an
+ * `X-License-Warning: <reason>` response header instead — the same shape
+ * `mcp-server/`'s tool responses used to carry before ADR 0003's 2026-09-07
+ * revision removed it there. */
+export interface LlmUsageLicenseWarningDto {
+  reason: NotValidReasonDto;
+  disablesAt: string;
+}
+
+/** `402` body for a `disabled` license or a caught `getStatus` failure.
+ * `"license_check_failed"` is a caught-failure-only reason with no
+ * corresponding `NotValidReasonDto` member — there is no persisted license
+ * state for a status check that never completed. */
+export interface LlmUsageLicenseInvalidResponse {
+  error: "license_invalid";
+  reason: NotValidReasonDto | "license_check_failed";
+}
+
 // --- GET /api/accounts/llm-usage/summary --------------------------------
 
 /** Mirrors llm-usage/'s `UsageSummaryRow` fields exactly. */
@@ -416,6 +438,8 @@ export interface UsageSummaryRowDto {
 
 export interface GetLlmUsageSummaryResponse {
   summary: UsageSummaryRowDto[];
+  /** Present only when the tenant's license is in `warning` state. */
+  license_warning?: LlmUsageLicenseWarningDto;
 }
 
 // --- GET /api/accounts/llm-usage/total-cost -------------------------------
@@ -426,6 +450,8 @@ export interface GetLlmTotalCostResponse {
   totalInputTokens: number;
   totalOutputTokens: number;
   callCount: number;
+  /** Present only when the tenant's license is in `warning` state. */
+  license_warning?: LlmUsageLicenseWarningDto;
 }
 
 // --- GET /api/accounts/llm-usage/entries ----------------------------------
@@ -451,6 +477,8 @@ export interface UsageLogEntryDto {
 export interface ListLlmUsageEntriesResponse {
   entries: UsageLogEntryDto[];
   nextCursor: string | null;
+  /** Present only when the tenant's license is in `warning` state. */
+  license_warning?: LlmUsageLicenseWarningDto;
 }
 
 // --- GET /api/accounts/llm-usage/entries/export.csv -----------------------

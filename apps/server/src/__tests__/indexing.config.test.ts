@@ -34,6 +34,10 @@ describe("loadIndexingConfig", () => {
         intervalMs: 6 * 60 * 60 * 1000,
         tenantIds: [],
       },
+      resolution: {
+        intervalMs: 24 * 60 * 60 * 1000,
+        containerTimeoutMs: 2 * 60 * 60 * 1000,
+      },
       recurringWindowsEnabled: true,
       llmProvider: undefined,
     });
@@ -61,6 +65,8 @@ describe("loadIndexingConfig", () => {
       ["INDEXING_RAPTOR_GLOBAL_N_NEIGHBORS"],
       ["INDEXING_RAPTOR_LOCAL_N_NEIGHBORS"],
       ["INDEXING_COMMUNITY_DETECTION_INTERVAL_MS"],
+      ["INDEXING_RESOLUTION_INTERVAL_MS"],
+      ["INDEXING_RESOLUTION_CONTAINER_TIMEOUT_MS"],
     ])("throws a named config error for a non-numeric %s instead of silently producing NaN", (envVar) => {
       vi.stubEnv(envVar, "not-a-number");
 
@@ -196,6 +202,37 @@ describe("loadIndexingConfig", () => {
     });
   });
 
+  // docs/plans/plan-code-ast-analysis.md Phase 4 — deliberately carries no
+  // tenantIds/enabled of its own; the composition root reuses raptor's
+  // verbatim (this config's own doc comment on `ResolutionConfig`).
+  describe("resolution (docs/plans/plan-code-ast-analysis.md Phase 4)", () => {
+    it("defaults intervalMs to 24 hours (nightly) when unset", () => {
+      expect(loadIndexingConfig().resolution.intervalMs).toBe(24 * 60 * 60 * 1000);
+    });
+
+    it("parses INDEXING_RESOLUTION_INTERVAL_MS when set", () => {
+      vi.stubEnv("INDEXING_RESOLUTION_INTERVAL_MS", "5000");
+
+      expect(loadIndexingConfig().resolution.intervalMs).toBe(5000);
+    });
+
+    it("defaults containerTimeoutMs to 2 hours when unset", () => {
+      expect(loadIndexingConfig().resolution.containerTimeoutMs).toBe(2 * 60 * 60 * 1000);
+    });
+
+    it("parses INDEXING_RESOLUTION_CONTAINER_TIMEOUT_MS when set", () => {
+      vi.stubEnv("INDEXING_RESOLUTION_CONTAINER_TIMEOUT_MS", "9000");
+
+      expect(loadIndexingConfig().resolution.containerTimeoutMs).toBe(9000);
+    });
+
+    it("treats a blank INDEXING_RESOLUTION_INTERVAL_MS as unset, falling back to the 24-hour default", () => {
+      vi.stubEnv("INDEXING_RESOLUTION_INTERVAL_MS", "");
+
+      expect(loadIndexingConfig().resolution.intervalMs).toBe(24 * 60 * 60 * 1000);
+    });
+  });
+
   // Decision D1 / Assumption A9 (docs/plans/plan-context-intelligence.md):
   // the recurring-window filter's runtime kill switch — same
   // `enabledUnlessLiterallyFalse` default-on convention as
@@ -248,12 +285,14 @@ describe("buildChunkerOverrides", () => {
 
   const MINIMAL_RAPTOR_CONFIG = { enabled: false, intervalMs: 1, tenantIds: [] };
   const MINIMAL_COMMUNITY_DETECTION_CONFIG = { enabled: false, intervalMs: 1, tenantIds: [] };
+  const MINIMAL_RESOLUTION_CONFIG = { intervalMs: 1, containerTimeoutMs: 1 };
 
   it("applies every set knob uniformly to every DocumentFormat", () => {
     const overrides = buildChunkerOverrides({
       chunker: { targetTokens: 600, prefixReserveTokens: undefined, overlapTokens: 50 },
       raptor: MINIMAL_RAPTOR_CONFIG,
       communityDetection: MINIMAL_COMMUNITY_DETECTION_CONFIG,
+      resolution: MINIMAL_RESOLUTION_CONFIG,
       recurringWindowsEnabled: true,
     });
 
@@ -271,6 +310,7 @@ describe("buildChunkerOverrides", () => {
       chunker: { prefixReserveTokens: 80 },
       raptor: MINIMAL_RAPTOR_CONFIG,
       communityDetection: MINIMAL_COMMUNITY_DETECTION_CONFIG,
+      resolution: MINIMAL_RESOLUTION_CONFIG,
       recurringWindowsEnabled: true,
     });
 

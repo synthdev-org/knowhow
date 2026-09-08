@@ -86,7 +86,6 @@ async function buildDeps(): Promise<WikiServerDeps> {
     structureStore,
     wikiIngressStore: fakeWikiIngressStore(),
     identityResolver: fakeIdentityResolver(),
-    licenseStatusProvider: { getStatus: async () => ({ state: "valid" }) },
     answerSynthesisEnabled: true,
   };
 }

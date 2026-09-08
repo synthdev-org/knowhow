@@ -284,7 +284,7 @@ describe("Phase 2 exit demonstration — real IndexDocument, two tenants, real s
     // `connector_sync_state`) are dropped alongside it here.
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");

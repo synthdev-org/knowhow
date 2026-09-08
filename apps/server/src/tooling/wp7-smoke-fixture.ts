@@ -285,6 +285,7 @@ async function main(): Promise<void> {
     revokeAccountWebhookToken: unexercisedUseCase("revokeAccountWebhookToken"),
     getAccountWebhookContainerHealth: unexercisedUseCase("getAccountWebhookContainerHealth"),
     getLicenseStatus,
+    licenseStatusProvider,
     listConflicts: unexercisedUseCase("listConflicts"),
     dismissConflict: unexercisedUseCase("dismissConflict"),
     revertResolution: unexercisedUseCase("revertResolution"),

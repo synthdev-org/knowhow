@@ -110,7 +110,7 @@ describe("toToolResult", () => {
   describe("response_format: \"toon\"", () => {
     it("produces valid, parseable TOON text encoding the same logical data as the JSON-mode response", async () => {
       const output = { results: [{ ref: "chunk:1", content: "hello", score: 0.9 }], has_more: false };
-      const result = await toToolResult(async () => output, undefined, {
+      const result = await toToolResult(async () => output, {
         responseFormat: "toon",
         toonEncodingEnabled: true,
       });
@@ -125,7 +125,7 @@ describe("toToolResult", () => {
     it("response_format omitted is byte-identical to pre-Phase-3 JSON output (regression)", async () => {
       const output = { results: [], has_more: false };
       const withoutFormat = await toToolResult(async () => output);
-      const withJsonFormat = await toToolResult(async () => output, undefined, {
+      const withJsonFormat = await toToolResult(async () => output, {
         responseFormat: "json",
         toonEncodingEnabled: true,
       });
@@ -135,7 +135,7 @@ describe("toToolResult", () => {
 
     it("toonEncodingEnabled: false returns INVALID_ARGUMENT WITHOUT ever calling the encoder (kill switch short-circuits before the library)", async () => {
       const encode = vi.fn(() => "should never run");
-      const result = await toToolResult(async () => ({ ok: true }), undefined, {
+      const result = await toToolResult(async () => ({ ok: true }), {
         responseFormat: "toon",
         toonEncodingEnabled: false,
         encoder: { encode },
@@ -148,7 +148,7 @@ describe("toToolResult", () => {
 
     it("toonEncodingEnabled: false never calls run() — the kill switch sheds the query cost, not just the encoded output (code-review finding)", async () => {
       const run = vi.fn(async () => ({ ok: true }));
-      const result = await toToolResult(run, undefined, {
+      const result = await toToolResult(run, {
         responseFormat: "toon",
         toonEncodingEnabled: false,
       });
@@ -162,7 +162,7 @@ describe("toToolResult", () => {
       const encode = vi.fn(() => {
         throw new Error("encoder blew up");
       });
-      const result = await toToolResult(async () => ({ ok: true }), undefined, {
+      const result = await toToolResult(async () => ({ ok: true }), {
         responseFormat: "toon",
         toonEncodingEnabled: true,
         encoder: { encode },
@@ -184,7 +184,7 @@ describe("toToolResult", () => {
       const encode = vi.fn(() => {
         throw new ToonInputTooLargeError(250_000, 200_000);
       });
-      const result = await toToolResult(async () => ({ ok: true }), undefined, {
+      const result = await toToolResult(async () => ({ ok: true }), {
         responseFormat: "toon",
         toonEncodingEnabled: true,
         encoder: { encode },
@@ -196,7 +196,7 @@ describe("toToolResult", () => {
 
     it("reports outcome 'disabled' via onOutcome when the kill switch is off, without incrementing 'success' or calling the encoder", async () => {
       const outcomes: Array<{ format: string; outcome: string }> = [];
-      await toToolResult(async () => ({ ok: true }), undefined, {
+      await toToolResult(async () => ({ ok: true }), {
         responseFormat: "toon",
         toonEncodingEnabled: false,
         onOutcome: (format, outcome) => outcomes.push({ format, outcome }),
@@ -206,7 +206,7 @@ describe("toToolResult", () => {
 
     it("reports outcome 'input_too_large' distinctly from 'encode_failed' when the encoder throws ToonInputTooLargeError", async () => {
       const outcomes: Array<{ format: string; outcome: string }> = [];
-      await toToolResult(async () => ({ ok: true }), undefined, {
+      await toToolResult(async () => ({ ok: true }), {
         responseFormat: "toon",
         toonEncodingEnabled: true,
         encoder: {
@@ -228,7 +228,7 @@ describe("toToolResult", () => {
 
     it("reports outcome 'success' when TOON encoding succeeds", async () => {
       const outcomes: Array<{ format: string; outcome: string }> = [];
-      await toToolResult(async () => ({ ok: true }), undefined, {
+      await toToolResult(async () => ({ ok: true }), {
         responseFormat: "toon",
         toonEncodingEnabled: true,
         onOutcome: (format, outcome) => outcomes.push({ format, outcome }),
@@ -247,7 +247,6 @@ describe("toToolResult", () => {
         async () => {
           throw notFound("entity not found");
         },
-        undefined,
         { responseFormat: "toon", toonEncodingEnabled: true, encoder: toonEncoder },
       );
       expect(result.isError).toBe(true);
@@ -320,7 +319,7 @@ describe("recordEncodingFailureOnSpan (span diagnostics on TOON failure)", () =>
     const span = fakeSpan();
     const ctx = otelTrace.setSpan(otelContext.active(), span);
     await otelContext.with(ctx, async () => {
-      await toToolResult(async () => ({ ok: true }), undefined, {
+      await toToolResult(async () => ({ ok: true }), {
         responseFormat: "toon",
         toonEncodingEnabled: true,
         tenantId: "tenant-span-1",
@@ -351,7 +350,7 @@ describe("recordEncodingFailureOnSpan (span diagnostics on TOON failure)", () =>
     const encode = vi.fn(() => "should never run");
     const ctx = otelTrace.setSpan(otelContext.active(), span);
     await otelContext.with(ctx, async () => {
-      await toToolResult(async () => ({ ok: true }), undefined, {
+      await toToolResult(async () => ({ ok: true }), {
         responseFormat: "toon",
         toonEncodingEnabled: false,
         encoder: { encode },
@@ -368,7 +367,7 @@ describe("recordEncodingFailureOnSpan (span diagnostics on TOON failure)", () =>
     // No `otelContext.with(...)` wrapper here — `active()` returns
     // `ROOT_CONTEXT`, so `trace.getActiveSpan()` is `undefined` and
     // `recordEncodingFailureOnSpan` must no-op rather than throw.
-    const result = await toToolResult(async () => ({ ok: true }), undefined, {
+    const result = await toToolResult(async () => ({ ok: true }), {
       responseFormat: "toon",
       toonEncodingEnabled: true,
       encoder: {
@@ -406,7 +405,6 @@ describe("registerTools", () => {
       getRef: { execute: async () => ({ kind: "NotFound" as const }) },
       getRelated: { execute: async () => ({ kind: "NotFound" as const }) },
       identityResolver: { resolve: async () => ({ ok: false, reason: "unauthenticated" }) },
-      licenseStatusProvider: { getStatus: async () => ({ state: "valid" as const }) },
       // docs/plans/plan-axi-mcp-adaptation.md Phase 2 — `McpServerDeps`'s
       // new required field; `false` (pre-Phase-2 behavior: always full)
       // keeps every test in this file that doesn't override it byte-
@@ -724,10 +722,10 @@ describe("registerTools", () => {
     const deps = baseDeps({
       getRelated: {
         execute: async () => ({
-          entity: { id: "e42", name: "Widget", type: "product" },
+          entity: { id: "e42", name: "Widget", type: "product", metadata: {} },
           related: [
             {
-              entity: { id: "e43", name: "Gadget", type: "product" },
+              entity: { id: "e43", name: "Gadget", type: "product", metadata: {} },
               rel: "mentions",
               weight: 0.5,
               pathDepth: 1,
@@ -866,7 +864,7 @@ describe("registerTools", () => {
       const deps = baseDeps({
         getRelated: {
           execute: async () => ({
-            entity: { id: "e1", name: "Widget", type: "product" },
+            entity: { id: "e1", name: "Widget", type: "product", metadata: {} },
             related: [],
           }),
         },

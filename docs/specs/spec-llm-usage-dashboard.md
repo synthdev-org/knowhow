@@ -1,6 +1,6 @@
 # LLM Usage & Cost Dashboard (Admin) — Technical PRD
 
-**Status:** Draft · **Owner:** Andy Beak · **Last updated:** 2026-08-24
+**Status:** Draft · **Owner:** Andy Beak · **Last updated:** 2026-09-08
 
 Amends `docs/specs/spec-llm-observability.md` (adds a new `ListUsageEntries` read port and
 `UsageLogEntry` DTO — the aggregate-only `GetUsageSummary`/`GetTotalCost` ports it fixed have no
@@ -327,6 +327,44 @@ Cursor-paginated identically to `ConflictsPanel` (no page numbers, one "Next" co
 rows — the same threshold `spec-connector-health.md` Decision established for its own tables (no
 new number to justify).
 
+## Licensing
+
+**Added 2026-09-08** (`docs/plans/plan-knowhow-conversion-phase-0-1.md` Phase 1, implementing the
+2026-09-07 revision of `docs/adr/0003-open-core-licensing-and-distribution-model.md`): this
+screen's four routes are the concrete "usage/cost governance dashboard" Tier 2 capability ADR 0003
+names, and are now the *only* code path in the whole system that consults `licensing/`'s
+`LicenseStatusProvider` — `mcp-server/` and `wiki/adapters/http` were both de-gated by the same
+revision (`spec-licensing.md`'s "Required amendments to other specs" items 2, 3, and 8). This is
+Phase 2's implementation target (`docs/plans/plan-knowhow-conversion-phase-0-1.md`), documented
+here first so Phase 2 implements a spec that already matches what it builds.
+
+`resolveUsageSessionAndRange` (used by `GetLlmUsageSummary`/`GetLlmTotalCost`/
+`ListLlmUsageEntries`) and `ExportLlmUsageCsv`'s own session-resolution step each gain a
+`licensingStatusProvider.getStatus(session.tenantId)` call, checked immediately after CASL's
+existing `read, "LlmUsage"` check (Decision 2) and before any of Decision 1's `UsageQuery` reads
+run:
+
+- **`disabled`, or a caught `getStatus` failure** — the route refuses with `402`
+  (`{ error: "license_invalid", reason }`) before any use case executes; no `UsageQuery` call is
+  made. A caught failure additionally logs a distinct, greppable `console.error` (matching this
+  spec's existing "Observability" posture) before the `402` response, so a licensing-backend
+  outage on this route is visibly distinct from an ordinary license lapse.
+- **`warning`** — the route executes normally. The three JSON-returning routes (`summary`,
+  `total-cost`, `entries`) gain one additional top-level response field,
+  `license_warning: { reason, disablesAt }` — the same shape `mcp-server/`'s tool responses used
+  to carry before this revision removed it there (`spec-mcp-server.md`'s superseded "Licensing"
+  section). `GET /llm-usage/entries/export.csv` cannot carry this in its body (a streamed CSV, not
+  JSON), so it carries the same information in an `X-License-Warning` response header instead — a
+  small, transport-specific mapping of the one shared outcome onto this route's own vocabulary,
+  not a second decision.
+- **`valid`** — no change to any route's response.
+
+This does not widen `accounts/`'s dependency list beyond what it already tolerates for
+`licensing/` — `accounts/` is already a consumer of `LicenseStatusProvider` (`spec-licensing.md`
+Decision 5's `GetLicenseStatus` management-plane read); this is a second, narrower call against
+the same injected instance, at these four routes' own request edge, never inside `llm-usage/app`'s
+business logic.
+
 ## Non-Functional Requirements
 
 **Performance:** the summary/KPI/chart reads (`GetLlmUsageSummary`/`GetLlmTotalCost`) target 2s p95
@@ -636,3 +674,11 @@ Per `docs/rules/rule-testing.md`'s pyramid — unit-heavy, few integration, mini
   0` in the mean rather than being silently excluded from the denominator); clarified Unit 6's
   dependency on Unit 3 (a nav link needs a real route behind it) rather than the previous "could land
   alongside it" hedge; added matching test coverage for both fixes.
+- 2026-09-08: Amended per `docs/plans/plan-knowhow-conversion-phase-0-1.md` Phase 1, implementing
+  the 2026-09-07 revision of `docs/adr/0003-open-core-licensing-and-distribution-model.md` — added
+  a new "Licensing" section: `disabled`/a caught `getStatus` failure refuses all four routes with a
+  `402` before any use case executes; `warning` adds a `license_warning` field to the three
+  JSON-returning routes' responses and an `X-License-Warning` header to the CSV export route;
+  `valid` is unchanged. This is the first and, per this revision, the *only* code path in knowhow
+  that still consults `licensing/`'s `LicenseStatusProvider` — `mcp-server/`/`wiki/` were de-gated
+  by the same revision. No prior Decision (1–7) changed.

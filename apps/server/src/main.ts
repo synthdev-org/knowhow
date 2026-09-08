@@ -46,6 +46,7 @@ import { loadRerankingConfig } from "./config/reranking.config.js";
 import { loadEnrichmentConfig } from "./config/enrichment.config.js";
 import { loadIdentityConfig } from "./config/identity.config.js";
 import { buildChunkerOverrides, loadIndexingConfig } from "./config/indexing.config.js";
+import { loadCodeAnalysisConfig } from "./config/code-analysis.config.js";
 import { loadConnectorsConfig } from "./config/connectors.config.js";
 import { loadConnectorsWebhookConfig } from "./config/connectors-webhook.config.js";
 import { loadMcpServerConfig } from "./config/mcp-server.config.js";
@@ -132,6 +133,24 @@ import {
   type VectorStore,
 } from "@knowhow/indexing";
 
+// --- docs/plans/plan-code-ast-analysis.md Phase 3 real import —
+// `code-analysis/`'s one concrete `CodeParser` implementation. No kill
+// switch (decided 2026-09-07, this system has never been deployed): wired
+// unconditionally into `IndexDocument`/`ReindexDocument` below, the same way
+// any other already-decided dependency is wired (see d.7's own comment for
+// where). `code-analysis/` is otherwise a leaf module with no other
+// consumer in this file.
+import {
+  TreeSitterCodeParser,
+  TypeScriptCrossFileResolver,
+  PhpCrossFileResolver,
+  GoCrossFileResolver,
+  PythonCrossFileResolver,
+  SUPPORTED_LANGUAGE_FAMILIES,
+  type CodeParseFailureContext,
+  type CodeParseFailureReason,
+} from "@knowhow/code-analysis";
+
 // --- Phase 5 Layer 3 real imports — indexing/'s RAPTOR batch job
 // (docs/plans/plan-phase-5.md "Layer 3 — RAPTOR summaries"). NOT part of
 // DocumentIngest — a background job with its own store/cluster-engine
@@ -147,6 +166,27 @@ import { BuildRaptorTree, PgRaptorStore, RaptorScheduler, UmapGmmClusterEngine }
 // from RaptorScheduler (see community-detection-scheduler.ts's own header
 // comment for why).
 import { CommunityDetectionScheduler, DetectCommunities, PgCommunityStore } from "@knowhow/indexing";
+
+// --- docs/plans/plan-code-ast-analysis.md Phase 4 real imports —
+// indexing/'s cross-file-resolution batch job. Same background-job status as
+// RAPTOR/community-detection above: its own store adapters + its own
+// composition-root-wired loop (spec-modules.md "Background work"), a THIRD,
+// genuinely distinct scheduler class from RaptorScheduler/
+// CommunityDetectionScheduler (see resolution-scheduler.ts's own header
+// comment for why: per-tenant CONTAINER DISCOVERY plus per-container
+// timeout/isolation, not just "run execute(tenantID) per configured
+// tenant"). `CodeAnalysisWorkerThreadRunner`/`PgCodeResolutionCursorStore`
+// are this phase's own new adapters; `TypeScriptCrossFileResolver`
+// (imported alongside `TreeSitterCodeParser` above) is `@knowhow/code-
+// analysis`'s Phase-4 resolver (TS/JS only this phase — Phase 5 adds PHP/
+// Go/Python to the SAME `crossFileResolvers` list, no orchestration change
+// here).
+import {
+  CodeAnalysisWorkerThreadRunner,
+  PgCodeResolutionCursorStore,
+  ResolutionScheduler,
+  ResolveCrossFileEdges,
+} from "@knowhow/indexing";
 
 // --- reconciliation/ real imports (spec-reconciliation.md, decided/
 // implemented). Same "own loop, own Postgres adapters" background-job shape
@@ -1045,6 +1085,13 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       revokeAccountWebhookToken,
       getAccountWebhookContainerHealth,
       getLicenseStatus,
+      // docs/plans/plan-knowhow-conversion-phase-0-1.md Phase 2 — the SAME
+      // shared `deps.licenseStatusProvider` instance `getLicenseStatus` above
+      // is built from, now also handed to `AccountsServerDeps` directly so
+      // `llmUsageRouteContext`'s four routes (accounts-http-server.ts) can
+      // enforce their own new Tier 2 gate — no new instance, no new
+      // composition-root decision.
+      licenseStatusProvider: deps.licenseStatusProvider,
       listConflicts,
       dismissConflict,
       revertResolution,
@@ -1254,6 +1301,7 @@ async function main(): Promise<void> {
   const _enrichmentConfig = loadEnrichmentConfig();
   const identityConfig = loadIdentityConfig();
   const indexingConfig = loadIndexingConfig();
+  const codeAnalysisConfig = loadCodeAnalysisConfig();
   const connectorsConfig = loadConnectorsConfig();
   const connectorsWebhookConfig = loadConnectorsWebhookConfig();
   const mcpServerConfig = loadMcpServerConfig();
@@ -1712,6 +1760,54 @@ async function main(): Promise<void> {
   // instance constructed just above, injected here through its narrower
   // `EnrichmentLayerConfigResolver` face (architecture rule 14 — one class,
   // two ports, each consumer depends only on the narrow port it needs).
+  //
+  // `codeParser`/`codeAnalysisConfig` (docs/plans/plan-code-ast-analysis.md
+  // Phase 3, "Composition root" — no kill switch, decided 2026-09-07, this
+  // system has never been deployed): a real `TreeSitterCodeParser`, wired
+  // unconditionally into both `IndexDocument` and `ReindexDocument` below
+  // via `DocumentIngestService`, the same way any other already-decided
+  // dependency in this constructor call is wired. `onParseFailure` is the
+  // adapter-level half of this phase's observability requirement: fires
+  // once per null-returning `parseFile` call with the SPECIFIC
+  // guard-size/guard-node-count/guard-timeout/syntax-error reason
+  // (tree-sitter-code-parser.ts's own doc comment: "Surfaced only via the
+  // adapter's own onParseFailure callback, so a later phase's
+  // composition-root logging can report it"). The complementary per-call
+  // branch-outcome log (ast | fallback-unsupported-language |
+  // fallback-parse-failed) is logged separately, inside
+  // `IndexDocument`/`ReindexDocument` themselves (the only place that
+  // decision is actually knowable — see their own doc comments) —
+  // correlatable with this log by `path`/`language`, both emitted
+  // synchronously within the same `parseFile` call.
+  const codeParser = new TreeSitterCodeParser({
+    guards: codeAnalysisConfig.guards,
+    onParseFailure: (reason: CodeParseFailureReason, context: CodeParseFailureContext) => {
+      // eslint-disable-next-line no-console
+      console.info("indexing: code-analysis parse failure", {
+        language: context.language,
+        path: context.path,
+        failureReason: reason,
+      });
+    },
+  });
+  // Grammars load lazily, per language, on first use (`lazyAsync`) — but
+  // `parseFile` THROWS if called before its language's grammar is preloaded
+  // (tree-sitter-code-parser.ts's own doc comment: a genuine programming
+  // error, not a parse-quality failure). Preload every language `supports()`
+  // recognizes — Tier 1 AND Tier 2 (Phase 6) — up front (Promise.all, not
+  // eight sequential awaits) so the very first real `IndexDocument`/
+  // `ReindexDocument` call for ANY supported language never hits that throw:
+  // `index-document.ts`/`reindex-document.ts` call `parseFile` whenever
+  // `codeParser.supports(language)` is true, which is true for every Tier 2
+  // language too, so a Tier 2-only preload list would silently throw (and
+  // permanently fail to index) on the first Ruby/Java/Rust/C/C++/C# file.
+  // "javascript" is not preloaded separately — it resolves to the SAME
+  // "typescript" grammar family internally (tree-sitter-code-parser.ts's
+  // `normalizeLanguage`). Reads `SUPPORTED_LANGUAGE_FAMILIES` — the package's
+  // own canonical list — rather than a hand-maintained copy of it here, so a
+  // future language addition to `normalizeLanguage` can't silently drift out
+  // of sync with what this composition root actually preloads.
+  await Promise.all(SUPPORTED_LANGUAGE_FAMILIES.map((family) => codeParser.preloadLanguage(family)));
   const documentIngest: DocumentIngest = new DocumentIngestService({
     chunker,
     enricher: indexingEnricher,
@@ -1720,6 +1816,8 @@ async function main(): Promise<void> {
     documentStore,
     graphStore,
     enrichmentLayerConfigResolver: enrichmentLayerConfigAdmin,
+    codeParser,
+    codeAnalysisConfig: { ingestTimeoutMicros: codeAnalysisConfig.ingestTimeoutMicros },
   });
 
   // d.7b — Layer 3's RAPTOR batch job (docs/plans/plan-phase-5.md "Layer 3 —
@@ -2305,6 +2403,103 @@ async function main(): Promise<void> {
     communityDetectionScheduler.start();
   }
 
+  // d.9b2 — Phase 4's cross-file-resolution batch job (docs/plans/plan-code-
+  // ast-analysis.md Phase 4, "Own scheduling loop at the composition root").
+  // Same background-job wiring shape as RAPTOR (d.7b)/community-detection
+  // (d.9b) above: indexing/'s own store adapter on the SAME (pool map,
+  // TenantResolver) pair every other indexing/ Postgres adapter in this file
+  // already uses, and `graphStore`/`documentStore` are the SAME instances
+  // already constructed at d.9/d.7 — never a second `AgeGraphStore` or a
+  // second `PgDocumentStore`. `typeScriptCrossFileResolver.preload()` mirrors
+  // `codeParser`'s own up-front grammar preload just above (d.7's own
+  // `Promise.all` block) — required once before this resolver's first real
+  // `resolve()` call (its own doc comment).
+  const codeResolutionCursorStore = new PgCodeResolutionCursorStore(pools, tenantResolver);
+  // Share the already-preloaded ingest-time `codeParser` (d.7 above) instead of letting each
+  // resolver default to its own private `TreeSitterCodeParser` — that would reload every Tier 1
+  // grammar four more times at startup for zero behavioral benefit (each resolver's `codeParser`
+  // option exists precisely for this; the default is only meant for tests).
+  const typeScriptCrossFileResolver = new TypeScriptCrossFileResolver({ codeParser });
+  const phpCrossFileResolver = new PhpCrossFileResolver({ codeParser });
+  const goCrossFileResolver = new GoCrossFileResolver({ codeParser });
+  const pythonCrossFileResolver = new PythonCrossFileResolver({ codeParser });
+  await Promise.all([
+    typeScriptCrossFileResolver.preload(),
+    phpCrossFileResolver.preload(),
+    goCrossFileResolver.preload(),
+    pythonCrossFileResolver.preload(),
+  ]);
+  const resolveCrossFileEdges = new ResolveCrossFileEdges({
+    documentStore,
+    cursorStore: codeResolutionCursorStore,
+    // Phase 5 (docs/plans/plan-code-ast-analysis.md) adds PHP/Go/Python
+    // resolver instances to the SAME list Phase 4 introduced for TS/JS — no
+    // orchestration change here; `resolve-cross-file-edges.ts` dispatches by
+    // each resolver's own `supports()`.
+    crossFileResolvers: [typeScriptCrossFileResolver, phpCrossFileResolver, goCrossFileResolver, pythonCrossFileResolver],
+    graphStore,
+    workerRunner: new CodeAnalysisWorkerThreadRunner(),
+    onLanguageResolveFailure: (context, error) => {
+      // eslint-disable-next-line no-console
+      console.warn("indexing: cross-file resolver failed for one language — will retry next run", { ...context, error });
+    },
+    onFileWriteFailure: (context, error) => {
+      // eslint-disable-next-line no-console
+      console.warn("indexing: cross-file edge write failed for one file — will retry next run", { file: context, error });
+    },
+    onWorkerCrash: (context, error) => {
+      // eslint-disable-next-line no-console
+      console.error("code-analysis-worker-crashed", { file: context, error });
+    },
+  });
+
+  // Only started when at least one tenant is configured for RAPTOR —
+  // REUSES `indexingConfig.raptor`'s own tenant-id list/enabled flag
+  // (docs/plans/plan-code-ast-analysis.md Phase 4: "the tick iterates the
+  // same tenant-id list RAPTOR's own scheduler already enumerates"), not a
+  // separate `INDEXING_RESOLUTION_TENANT_IDS` var — mirrors d.7b's/d.9b's
+  // "only start the scheduler if something is actually configured"
+  // convention; with nothing configured (every dev/test environment's
+  // default), no real timer is left running.
+  if (indexingConfig.raptor.enabled) {
+    const resolutionScheduler = new ResolutionScheduler({
+      intervalMs: indexingConfig.resolution.intervalMs,
+      tenantIds: indexingConfig.raptor.tenantIds,
+      containerTimeoutMs: indexingConfig.resolution.containerTimeoutMs,
+      resolveCrossFileEdges,
+      // PgDocumentStore already satisfies ContainerDiscovery structurally
+      // (its own `listCodeContainers` method) — no adapter wrapper needed.
+      containerDiscovery: documentStore,
+      onTenantDiscoveryError: (tenantID, error) => {
+        // eslint-disable-next-line no-console
+        console.error("indexing: resolution container discovery failed for tenant", { tenantId: tenantID, error });
+      },
+      onContainerError: (tenantID, repo, branch, error) => {
+        // eslint-disable-next-line no-console
+        console.error("indexing: resolution run failed for a container — will retry next tick", { tenantId: tenantID, repo, branch, error });
+      },
+      onContainerTimeout: (tenantID, repo, branch) => {
+        // Distinct event name from onContainerError above (docs/plans/
+        // plan-code-ast-analysis.md Phase 4: "a distinct logged event
+        // (resolution-job-timeout) separate from a normal low-import-count
+        // completion").
+        // eslint-disable-next-line no-console
+        console.error("resolution-job-timeout", { tenantId: tenantID, repo, branch });
+      },
+    });
+    resolutionScheduler.start();
+  } else {
+    // Cross-file import/call resolution never runs for any tenant while RAPTOR is off, even
+    // though code-analysis chunking (d.7 above) still runs unconditionally — flag this at
+    // startup rather than leaving it silently inferable only from an empty resolution graph.
+    // eslint-disable-next-line no-console
+    console.warn(
+      "indexing: cross-file edge resolution disabled — ResolutionScheduler reuses RAPTOR's tenant list " +
+        "(indexingConfig.raptor.enabled/tenantIds) and RAPTOR is not enabled, so code documents will chunk " +
+        "and index but their import/call edges will never resolve for any tenant",
+    );
+  }
+
   // d.9c — reconciliation/'s own background sweep (spec-reconciliation.md,
   // decided/implemented). Same background-job wiring shape as RAPTOR
   // (d.7b)/community-detection (d.9b) just above: indexing/'s THIRD and
@@ -2495,11 +2690,6 @@ async function main(): Promise<void> {
     getRef: getRefUseCase,
     getRelated: getRelatedUseCase,
     identityResolver: mcpIdentityResolver,
-    // licensing/'s query-edge gate (spec-mcp-server.md's Licensing section,
-    // plan-deliver-licensing.md Phase 1) — the SAME `licenseStatusProvider`
-    // instance d.2b constructed above, shared with wiki/'s and accounts/'s
-    // own wiring below (Decision 4: "same instance for all three").
-    licenseStatusProvider,
     // docs/plans/plan-axi-mcp-adaptation.md Phase 2 (spec-axi.md R2.1-R2.3)
     // — MCP_COMPACT_FACT_CONTEXT_ENABLED, resolved once here at the
     // composition root (architecture rule 13) and threaded flat, mirroring
@@ -2622,10 +2812,6 @@ async function main(): Promise<void> {
     structureStore: wikiStructureStore,
     wikiIngressStore,
     identityResolver: wikiRequestResolver,
-    // licensing/'s query-edge gate (spec-wiki.md's Licensing section,
-    // plan-deliver-licensing.md Phase 1) — same shared instance as
-    // mcp-server/'s wiring above.
-    licenseStatusProvider,
     // WIKI_ANSWER_SYNTHESIS_ENABLED (Phase 3) — boot-time kill switch,
     // default `false` until manually verified in a real environment
     // ("Compatibility & rollout").

@@ -14,8 +14,8 @@ describe("degradation vocabulary", () => {
 
   it("ambiguousReference carries the resolved candidates for the caller to disambiguate", () => {
     const candidates = [
-      { id: "e1", name: "PricingEngine", type: "service" },
-      { id: "e2", name: "PricingEngine", type: "team" },
+      { id: "e1", name: "PricingEngine", type: "service", metadata: {} },
+      { id: "e2", name: "PricingEngine", type: "team", metadata: {} },
     ];
     const result = ambiguousReference(candidates);
     expect(result).toEqual({ kind: "AmbiguousReference", candidates });

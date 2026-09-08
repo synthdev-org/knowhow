@@ -4,6 +4,7 @@
 // reindex-document.test.ts, which both call through this same module — these
 // tests focus on the NEW proposition-building logic this stage adds.
 
+import type { CodeFileAnalysis, DeclaredSymbol } from "@knowhow/code-analysis";
 import type { ChunkEnrichment, EntityExtraction, Enricher, ExtractedProposition } from "@knowhow/enrichment";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -463,6 +464,135 @@ describe("buildEntityExtractionWrite", () => {
     const write = await buildEntityExtractionWrite(chunks, DOCUMENT, makeDeps({ enricher }));
 
     expect(write.entities).toEqual([{ type: "service", name: "surviving-entity" }]);
+  });
+});
+
+// buildEntityExtractionWrite's STATIC path (docs/plans/plan-code-ast-
+// analysis.md Phase 3, "Intra-file entity/relationship extraction") — built
+// directly from a fixture CodeFileAnalysis, never touching deps.enricher.
+describe("buildEntityExtractionWrite — static AST path (docs/plans/plan-code-ast-analysis.md Phase 3)", () => {
+  const FOO_SYMBOL: DeclaredSymbol = {
+    kind: "function",
+    name: "foo",
+    qualifiedName: "acme/repo:main:src/a.ts#foo",
+    localCalls: ["bar", "unknownFn"],
+  };
+  const BAR_SYMBOL: DeclaredSymbol = {
+    kind: "function",
+    name: "bar",
+    qualifiedName: "acme/repo:main:src/a.ts#bar",
+    localCalls: [],
+  };
+  const CODE_ANALYSIS: CodeFileAnalysis = {
+    units: [
+      { content: "function foo() { bar(); unknownFn(); }", symbol: FOO_SYMBOL },
+      { content: "function bar() {}", symbol: BAR_SYMBOL },
+    ],
+    imports: [],
+  };
+
+  it("never calls deps.enricher.extractEntities (zero LLM calls)", async () => {
+    const enricher = fakeEnricher({});
+
+    await buildEntityExtractionWrite([baseChunkWrite()], DOCUMENT, makeDeps({ enricher }), CODE_ANALYSIS);
+
+    expect(enricher.extractEntities).not.toHaveBeenCalled();
+  });
+
+  it("builds one entities row per DeclaredSymbol plus one anchoring file entity, each carrying metadata.sourceSensitivity", async () => {
+    const write = await buildEntityExtractionWrite([baseChunkWrite()], DOCUMENT, makeDeps(), CODE_ANALYSIS);
+
+    expect(write.entities).toEqual([
+      { type: "file", name: "acme/repo:main:src/a.ts", metadata: { sourceSensitivity: "internal" } },
+      { type: "symbol", name: "acme/repo:main:src/a.ts#foo", metadata: { sourceSensitivity: "internal" } },
+      { type: "symbol", name: "acme/repo:main:src/a.ts#bar", metadata: { sourceSensitivity: "internal" } },
+    ]);
+  });
+
+  it("gives every declared symbol a defined_in edge to its file entity, explicitly asserted as part of the expected shape", async () => {
+    const write = await buildEntityExtractionWrite([baseChunkWrite()], DOCUMENT, makeDeps(), CODE_ANALYSIS);
+
+    const fileEntity = { type: "file", name: "acme/repo:main:src/a.ts", metadata: { sourceSensitivity: "internal" } };
+    const definedInEdges = write.relationships.filter((r) => r.rel === "defined_in");
+    expect(definedInEdges).toEqual([
+      {
+        fromEntity: { type: "symbol", name: "acme/repo:main:src/a.ts#foo", metadata: { sourceSensitivity: "internal" } },
+        toEntity: fileEntity,
+        rel: "defined_in",
+        factContext: { ...CHUNK_FACT_CONTEXT, epistemicStatus: "stated" },
+      },
+      {
+        fromEntity: { type: "symbol", name: "acme/repo:main:src/a.ts#bar", metadata: { sourceSensitivity: "internal" } },
+        toEntity: fileEntity,
+        rel: "defined_in",
+        factContext: { ...CHUNK_FACT_CONTEXT, epistemicStatus: "stated" },
+      },
+    ]);
+  });
+
+  it("builds a calls edge for a localCalls entry resolved to another declared symbol, and drops an unresolved one", async () => {
+    const write = await buildEntityExtractionWrite([baseChunkWrite()], DOCUMENT, makeDeps(), CODE_ANALYSIS);
+
+    const callsEdges = write.relationships.filter((r) => r.rel === "calls");
+    // "bar" resolves (a declared symbol in this file); "unknownFn" does not
+    // and is silently dropped, never guessed at — exactly one calls edge.
+    expect(callsEdges).toEqual([
+      {
+        fromEntity: { type: "symbol", name: "acme/repo:main:src/a.ts#foo", metadata: { sourceSensitivity: "internal" } },
+        toEntity: { type: "symbol", name: "acme/repo:main:src/a.ts#bar", metadata: { sourceSensitivity: "internal" } },
+        rel: "calls",
+        factContext: { ...CHUNK_FACT_CONTEXT, epistemicStatus: "stated" },
+      },
+    ]);
+  });
+
+  it("produces the exact expected entities/relationships shape end to end for the fixture CodeFileAnalysis", async () => {
+    const write = await buildEntityExtractionWrite([baseChunkWrite()], DOCUMENT, makeDeps(), CODE_ANALYSIS);
+
+    const fileEntity = { type: "file", name: "acme/repo:main:src/a.ts", metadata: { sourceSensitivity: "internal" } };
+    const fooEntity = { type: "symbol", name: "acme/repo:main:src/a.ts#foo", metadata: { sourceSensitivity: "internal" } };
+    const barEntity = { type: "symbol", name: "acme/repo:main:src/a.ts#bar", metadata: { sourceSensitivity: "internal" } };
+    const relFactContext = { ...CHUNK_FACT_CONTEXT, epistemicStatus: "stated" };
+
+    expect(write).toEqual({
+      entities: [fileEntity, fooEntity, barEntity],
+      relationships: [
+        { fromEntity: fooEntity, toEntity: fileEntity, rel: "defined_in", factContext: relFactContext },
+        { fromEntity: fooEntity, toEntity: barEntity, rel: "calls", factContext: relFactContext },
+        { fromEntity: barEntity, toEntity: fileEntity, rel: "defined_in", factContext: relFactContext },
+      ],
+    });
+  });
+
+  it("collision-avoidance: two same-named symbols in different documents (different repo/branch/path) produce different entities.name", async () => {
+    const otherDocSymbol: DeclaredSymbol = {
+      kind: "function",
+      name: "foo", // same bare name as FOO_SYMBOL above
+      qualifiedName: "other/repo:main:src/b.ts#foo",
+      localCalls: [],
+    };
+    const otherCodeAnalysis: CodeFileAnalysis = {
+      units: [{ content: "function foo() {}", symbol: otherDocSymbol }],
+      imports: [],
+    };
+
+    const writeA = await buildEntityExtractionWrite([baseChunkWrite()], DOCUMENT, makeDeps(), CODE_ANALYSIS);
+    const writeB = await buildEntityExtractionWrite([baseChunkWrite()], DOCUMENT, makeDeps(), otherCodeAnalysis);
+
+    const fooEntityNameA = writeA.entities.find((e) => e.type === "symbol" && e.name.endsWith("#foo"))!.name;
+    const fooEntityNameB = writeB.entities.find((e) => e.type === "symbol" && e.name.endsWith("#foo"))!.name;
+
+    expect(fooEntityNameA).not.toEqual(fooEntityNameB);
+    expect(fooEntityNameA).toBe("acme/repo:main:src/a.ts#foo");
+    expect(fooEntityNameB).toBe("other/repo:main:src/b.ts#foo");
+  });
+
+  it("returns empty entities/relationships when the CodeFileAnalysis has no declared symbols (imports-only file — nothing to anchor a file entity to)", async () => {
+    const codeAnalysis: CodeFileAnalysis = { units: [{ content: "import { x } from './y';" }], imports: [] };
+
+    const write = await buildEntityExtractionWrite([baseChunkWrite()], DOCUMENT, makeDeps(), codeAnalysis);
+
+    expect(write).toEqual({ entities: [], relationships: [] });
   });
 });
 

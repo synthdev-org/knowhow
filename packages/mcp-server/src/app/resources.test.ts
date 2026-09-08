@@ -32,7 +32,7 @@ describe("handleGraphResource", () => {
 
   it("returns the same wire shape as knowhow_related on success", async () => {
     const fake: GetRelatedQueryPort = {
-      execute: async () => ({ entity: { id: "e1", name: "Widget", type: "product" }, related: [] }),
+      execute: async () => ({ entity: { id: "e1", name: "Widget", type: "product", metadata: {} }, related: [] }),
     };
     const result = await handleGraphResource("entity:e1", identity, { getRelated: fake, compactFactContextEnabled: false });
     expect(result).toEqual({ entity: { ref: "entity:e1", name: "Widget", type: "product" }, related: [] });

@@ -18,19 +18,17 @@
 // `metadata` blob at IndexDocument-time, and read them back out at
 // ReindexDocument-time. This is a metadata *content* convention, invisible to
 // both frozen port signatures — not a port change.
+//
+// `REINDEX_DEFAULTS_METADATA_KEY`/`ReindexDefaults` — promoted to
+// domain/reindex-defaults.ts (docs/plans/plan-code-ast-analysis.md Phase 4):
+// `PgDocumentStore.listCodeContainerFiles` needs this exact same convention
+// to parse `contextDefaults`/`assertedAt` back out of `documents.metadata`
+// for a `code`-source file, so the reserved key/shape now live in domain/
+// (depended on inward by both this file and the adapter) rather than being
+// private to this file — see that file's own header comment.
 
 import type { ContextDefaults, Document, DocumentFormat, IndexDocumentInput, StoredDocument } from "../domain/dtos.js";
-
-/** Reserved key indexing/app uses inside `documents.metadata` to carry what
- * `ReindexDocument` needs to recompute fact-context without a connector
- * fetch. Namespaced (not top-level, unlike `format`) to avoid colliding with
- * arbitrary connector-supplied metadata keys. */
-const REINDEX_DEFAULTS_METADATA_KEY = "__knowhowIndexingReindexDefaults";
-
-interface ReindexDefaults {
-  contextDefaults: ContextDefaults;
-  assertedAt: string;
-}
+import { REINDEX_DEFAULTS_METADATA_KEY, type ReindexDefaults } from "../domain/reindex-defaults.js";
 
 /** Builds the `documents.metadata` blob persisted on `IndexDocument`/
  * `ReindexDocument`: the connector's own metadata, plus `format` (top-level,

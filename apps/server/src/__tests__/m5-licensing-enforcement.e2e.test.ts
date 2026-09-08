@@ -5,24 +5,33 @@
 // .e2e.test.ts continued: the fifth E2E file this suite gains.
 //
 // WHY THIS FILE EXISTS (docs/plans/plan-deliver-licensing.md's own audit —
-// the two missing E2E acceptance criteria):
+// the missing E2E acceptance criterion, and — after
+// docs/plans/plan-knowhow-conversion-phase-0-1.md Phase 2 — the criterion
+// this file's Scenario B now proves the OPPOSITE of):
 //   * Phase 0 acceptance (spec-licensing.md "Phase 0 ... Acceptance: the E2E
 //     smoke test (Testing implications — an expired token reaching `disabled`
 //     through public entry points)"; Behavioral acceptance criterion #3,
 //     "Long-expired token is disabled immediately, not after a fresh 30-day
-//     window ... refused (`disabled`) on the very first request").
-//   * Phase 1 acceptance (spec-licensing.md "Phase 1 ... Acceptance: an
-//     `mcp-server` tool call against a `disabled` self-hosted deployment
-//     returns `LICENSE_INVALID`; a `wiki/` request returns the refusal page;
-//     both continue serving normally during `warning`" — the plan's §9 test
-//     matrix names the `disabled` case for BOTH transports).
+//     window ... refused (`disabled`) on the very first request") — Scenario
+//     A below, UNCHANGED by Phase 2: the real state machine's own behavior.
+//   * Scenario B originally proved spec-licensing.md's then-current "Phase 1
+//     ... an `mcp-server` tool call against a `disabled` self-hosted
+//     deployment returns `LICENSE_INVALID`; a `wiki/` request returns the
+//     refusal page" acceptance criterion. `docs/plans/plan-knowhow-
+//     conversion-phase-0-1.md` Phase 1 supersedes that criterion (ADR 0003's
+//     revision: `mcp-server`/`wiki` are core product surface, never
+//     license-gated) — Scenario B below now proves the real `disabled`
+//     provider from Scenario A is wired into both transports and NEVER
+//     consulted, the ADR 0003 item 3a regression guard.
 //
 // Every licensing test that existed before this file substituted a hand-built
 // `licenseStatusProvider` fake (`{ getStatus: async () => ({ state: "valid" }) }`
 // — see m3/m4's own wiring comments, and mcp-server/wiki's own transport
-// integration tests). That is exactly the gap: nothing proved the REAL
-// `licensing/` state machine, over REAL Postgres, actually reaches `disabled`
-// and actually refuses at a REAL public HTTP entry point. This file closes it.
+// integration tests). That was the original gap: nothing proved the REAL
+// `licensing/` state machine, over REAL Postgres, actually reaches `disabled`.
+// This file still closes that gap (Scenario A); Scenario B now closes the
+// mirror-image gap Phase 2 introduced — nothing proved a REAL `disabled`
+// state genuinely never reaches either transport's HTTP edge.
 //
 // REAL dependencies (no fakes anywhere on the licensing axis):
 //   - REAL Postgres 16 (docker compose `postgres` service), REAL
@@ -45,23 +54,21 @@
 //     driven ONLY via `fetch` / the real MCP SDK client (rule-testing rule 8).
 //
 // THE ONE DELIBERATE FAKE, and why (rule-testing rule 4 — fakes only at
-// ports): the downstream READ ports each transport gates access to —
-// `mcp-server`'s `search`/`getRef`/`getRelated` (`McpServerDeps`) and
-// `wiki`'s `getPage`/`getStructureTree`/`search` (`WikiServerDeps`) — are
-// call-RECORDING fakes here, not the real `search/app`/`wiki/app` use cases.
-// This is not a shortcut around the thing under test; it IS part of the thing
-// under test. The licensing gate's whole contract is that it decides BEFORE
-// any of those ports is touched (mcp-http-server.ts: "before any search/app
-// call"; wiki-http-server.ts: "BEFORE any WikiContent call"), and a recording
-// fake is the only way to ASSERT that no downstream call was made — the
-// assertion `searchCalled === false` below is strictly stronger than anything
-// a real `search/app` could give us. Substituting the real ones would drag
-// the entire embedding/LLM/ingest stack (XenovaEmbedder's multi-minute model
-// warmup, an LM Studio stub, a Confluence stub, a full index build — see
-// m2/m3, which already prove that path) into a test about entitlement
-// enforcement, for zero additional licensing coverage. Identity, tenancy and
-// wiki tenant-config are NOT faked, because the gate runs after tenant
-// resolution and must receive a genuinely resolved `tenantId`.
+// ports): the downstream READ ports each transport depends on — `mcp-
+// server`'s `search`/`getRef`/`getRelated` (`McpServerDeps`) and `wiki`'s
+// `getPage`/`getStructureTree`/`search` (`WikiServerDeps`) — are call-
+// RECORDING fakes here, not the real `search/app`/`wiki/app` use cases. This
+// is not a shortcut around the thing under test; it IS part of the thing
+// under test: Scenario B's assertions are that these ports ARE reached even
+// while the real composition says `disabled` (`log.calls` contains the
+// expected entry), the mirror image of what a recording fake proved before
+// Phase 2 removed the gate (that a port was NOT reached). Substituting the
+// real ones would drag the entire embedding/LLM/ingest stack (XenovaEmbedder's
+// multi-minute model warmup, an LM Studio stub, a Confluence stub, a full
+// index build — see m2/m3, which already prove that path) into a test about
+// entitlement enforcement, for zero additional licensing coverage. Identity,
+// tenancy and wiki tenant-config are NOT faked, because both transports still
+// resolve a genuine `tenantId` before reaching these ports.
 //
 // NO `jose` IMPORT (unlike packages/licensing's own
 // adapters/jwt/jwt-license-validator.test.ts, which signs its fixtures with
@@ -170,9 +177,19 @@ function base64url(value: string | Buffer): string {
  * .setExpirationTime().sign()` produces, built with `node:crypto` only (see
  * this file's header comment for why `jose` isn't imported here). The claim
  * set is exactly what `JwtLicenseValidator` requires: `licenseId`,
- * `licenseeName`, and numeric-seconds `nbf`/`exp`.
+ * `licenseeName`, numeric-seconds `nbf`/`exp`, and `products` (defaults to
+ * `["knowhow"]` — docs/plans/plan-knowhow-conversion-phase-0-1.md Phase 3 —
+ * for every call site in this file, none of which cares about this
+ * dimension).
  */
-function signLicenseToken(options: { privateKey: KeyObject; kid: string; licenseId: string; notBefore: Date; notAfter: Date }): string {
+function signLicenseToken(options: {
+  privateKey: KeyObject;
+  kid: string;
+  licenseId: string;
+  notBefore: Date;
+  notAfter: Date;
+  products?: string[];
+}): string {
   const header = base64url(JSON.stringify({ alg: "EdDSA", kid: options.kid }));
   const payload = base64url(
     JSON.stringify({
@@ -180,6 +197,7 @@ function signLicenseToken(options: { privateKey: KeyObject; kid: string; license
       licenseeName: "M5 E2E Licensee",
       nbf: Math.floor(options.notBefore.getTime() / 1000),
       exp: Math.floor(options.notAfter.getTime() / 1000),
+      products: options.products ?? ["knowhow"],
     }),
   );
   // `null` algorithm — Ed25519 carries its own hash; node:crypto rejects an
@@ -226,9 +244,8 @@ interface CallLog {
   calls: string[];
 }
 
-function buildMcpDeps(licenseStatusProvider: LicenseStatusProvider, identityResolver: IdentityResolver, log: CallLog): McpServerDeps {
+function buildMcpDeps(identityResolver: IdentityResolver, log: CallLog): McpServerDeps {
   return {
-    licenseStatusProvider,
     identityResolver,
     search: {
       execute: async () => {
@@ -256,21 +273,28 @@ function buildMcpDeps(licenseStatusProvider: LicenseStatusProvider, identityReso
 }
 
 function buildWikiDeps(
-  licenseStatusProvider: LicenseStatusProvider,
   identityResolver: IdentityResolver,
   structureStore: PgStructureStore,
   wikiIngressStore: PgWikiIngressStore,
   log: CallLog,
 ): WikiServerDeps {
   return {
-    licenseStatusProvider,
     identityResolver,
     structureStore,
     wikiIngressStore,
     getPage: {
       execute: async () => {
         log.calls.push("getPage");
-        throw new Error("m5: getPage should never be reached while the license gate refuses");
+        return {
+          ref: "wikipage:1",
+          slug: "anything",
+          title: "M5 E2E Page",
+          body: "# M5 E2E Page\nServed normally regardless of license state.",
+          citations: [],
+          memberEntities: [],
+          breadcrumbs: [],
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        };
       },
     },
     getStructureTree: {
@@ -291,11 +315,10 @@ function buildWikiDeps(
         return { status: "no_results" };
       },
     },
-    // docs/plans/plan-complete-wiki.md Phase 3 — irrelevant to this E2E's
-    // own concern (the license gate, checked before ANY WikiContent call
-    // including this one), so left on so a future accidental regression in
-    // the gate itself would still be caught the same way this file's other
-    // WikiContent methods already are (via `log.calls`).
+    // docs/plans/plan-complete-wiki.md Phase 3 — irrelevant to this E2E's own
+    // concern (whether license state reaches wiki's HTTP edge at all, which
+    // it no longer does), left on so any WikiContent method this suite does
+    // exercise is still recorded via `log.calls`.
     answerSynthesisEnabled: true,
   };
 }
@@ -346,7 +369,7 @@ describe("M5 licensing enforcement — a real expired Ed25519 license token reac
     // beforeAll).
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");
@@ -414,14 +437,20 @@ describe("M5 licensing enforcement — a real expired Ed25519 license token reac
     validLicenseStatusProvider = await bootSelfHostedLicensing({ keys, licenseToken: validToken, deploymentLicenseStore });
     disabledLicenseStatusProvider = await bootSelfHostedLicensing({ keys, licenseToken: expiredToken, deploymentLicenseStore });
 
-    // --- The REAL transports, one per (transport x license state). ---
-    mcpDisabled = await listen(createMcpServer(buildMcpDeps(disabledLicenseStatusProvider, apiKeyResolver, mcpDisabledLog)));
-    mcpValid = await listen(createMcpServer(buildMcpDeps(validLicenseStatusProvider, apiKeyResolver, mcpValidLog)));
+    // --- The REAL transports, one per (transport x license state). Neither
+    // `McpServerDeps` nor `WikiServerDeps` takes a `licenseStatusProvider`
+    // any more (docs/plans/plan-knowhow-conversion-phase-0-1.md Phase 2) —
+    // `disabledLicenseStatusProvider`/`validLicenseStatusProvider` above
+    // still prove the real state machine reaches each state (Scenario A);
+    // Scenario B below proves that state no longer reaches either transport
+    // at all. ---
+    mcpDisabled = await listen(createMcpServer(buildMcpDeps(apiKeyResolver, mcpDisabledLog)));
+    mcpValid = await listen(createMcpServer(buildMcpDeps(apiKeyResolver, mcpValidLog)));
     wikiDisabled = await listen(
-      createWikiServer(buildWikiDeps(disabledLicenseStatusProvider, wikiRequestResolver, structureStore, wikiIngressStore, wikiDisabledLog)),
+      createWikiServer(buildWikiDeps(wikiRequestResolver, structureStore, wikiIngressStore, wikiDisabledLog)),
     );
     wikiValid = await listen(
-      createWikiServer(buildWikiDeps(validLicenseStatusProvider, wikiRequestResolver, structureStore, wikiIngressStore, wikiValidLog)),
+      createWikiServer(buildWikiDeps(wikiRequestResolver, structureStore, wikiIngressStore, wikiValidLog)),
     );
   });
 
@@ -435,7 +464,7 @@ describe("M5 licensing enforcement — a real expired Ed25519 license token reac
     // suite in this repo relies on — symmetric with beforeAll above.
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");
@@ -488,25 +517,29 @@ describe("M5 licensing enforcement — a real expired Ed25519 license token reac
   });
 
   // ---------------------------------------------------------------------
-  // Scenario B — Phase 1 acceptance: that same REAL provider, wired into
-  // the REAL mcp-server and wiki HTTP transports, refuses at the edge.
+  // Scenario B — Phase 2 acceptance (docs/plans/plan-knowhow-conversion-
+  // phase-0-1.md, superseding this file's original Phase 1 refusal
+  // assertions): that same REAL `disabled` provider is now wired into the
+  // REAL mcp-server and wiki HTTP transports and NEVER consulted — both
+  // serve normally regardless of license state. ADR 0003 item 3a regression
+  // guard: "a self-hosted deployment with no license installed serves wiki
+  // pages and MCP tool calls normally, indefinitely."
   // ---------------------------------------------------------------------
 
-  it("mcp-server refuses a real authenticated /mcp request with LICENSE_INVALID when the real licensing composition says `disabled`, before any search/app call", async () => {
-    const response = await fetch(new URL("/mcp", mcpDisabled.baseURL), {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${apiKeyToken}` },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
+  it("mcp-server serves a real authenticated /mcp knowhow_search tool call normally even when the real licensing composition says `disabled` — mcp-server is core product surface, never license-gated", async () => {
+    const client = new McpClient({ name: "m5-e2e-client", version: "0.0.0" });
+    const transport = new StreamableHTTPClientTransport(new URL("/mcp", mcpDisabled.baseURL), {
+      requestInit: { headers: { Authorization: `Bearer ${apiKeyToken}` } },
     });
 
-    // 402 Payment Required — McpLicenseError's mapping for a CONFIRMED
-    // `disabled` status (503 is reserved for a thrown getStatus).
-    expect(response.status).toBe(402);
-    const body = (await response.json()) as { error_code: string; message: string };
-    expect(body.error_code).toBe("LICENSE_INVALID");
-    expect(body.message).toContain("expired");
-    // The gate decided before the gated ports were touched.
-    expect(mcpDisabledLog.calls).toEqual([]);
+    await client.connect(transport);
+    try {
+      const result = await client.callTool({ name: "knowhow_search", arguments: { query: "anything" } });
+      expect(result.isError).not.toBe(true);
+    } finally {
+      await client.close();
+    }
+    expect(mcpDisabledLog.calls).toContain("search");
   });
 
   it("mcp-server serves a real knowhow_search tool call normally against the same real composition holding a valid token", async () => {
@@ -525,32 +558,30 @@ describe("M5 licensing enforcement — a real expired Ed25519 license token reac
     expect(mcpValidLog.calls).toContain("search");
   });
 
-  it("wiki renders the static license-refusal page for a real authenticated /wiki request when the real licensing composition says `disabled`, before any WikiContent call", async () => {
+  it("wiki renders a real page for a real authenticated /wiki request normally even when the real licensing composition says `disabled` — wiki is core product surface, never license-gated", async () => {
     const response = await fetch(new URL("/wiki/page/anything", wikiDisabled.baseURL), {
       headers: { "x-wiki-ingress-key": ingressKey },
     });
 
-    expect(response.status).toBe(402);
+    expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
     const html = await response.text();
-    expect(html).toContain("License disabled");
-    expect(html).toContain("the installed license token has expired");
-    // The gate decided before the gated ports were touched — the fake
-    // `getPage` above throws if reached, so an empty log here is the proof
-    // that the refusal page is served WITHOUT any WikiContent call.
-    expect(wikiDisabledLog.calls).toEqual([]);
+    expect(html).toContain("M5 E2E Page");
+    expect(html).not.toContain("License disabled");
+    expect(html).not.toContain("License warning");
+    expect(wikiDisabledLog.calls).toContain("getPage");
   });
 
-  it("wiki's JSON API is refused identically (not just the HTML display route) while `disabled`", async () => {
+  it("wiki's JSON API also serves normally (not just the HTML display route) while `disabled`", async () => {
     const response = await fetch(new URL("/wiki/api/search", wikiDisabled.baseURL), {
       method: "POST",
       headers: { "x-wiki-ingress-key": ingressKey, "content-type": "application/json" },
       body: JSON.stringify({ query: "anything" }),
     });
 
-    expect(response.status).toBe(402);
-    expect(await response.text()).toContain("License disabled");
-    expect(wikiDisabledLog.calls).toEqual([]);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ results: [] });
+    expect(wikiDisabledLog.calls).toContain("search");
   });
 
   it("wiki serves normally against the same real composition holding a valid token", async () => {

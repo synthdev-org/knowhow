@@ -145,6 +145,36 @@
 //                                        (its `prebundle` build step was
 //                                        skipped) instead of crash-looping
 //                                        the deployable at startup.
+//   <manifest-declared worker bundles>   each entry of the target app
+//                                        package.json's
+//                                        "knowhow.workerBundles" array
+//                                        ({ entry, outfile }) is bundled as
+//                                        its OWN standalone, minified,
+//                                        source-free esbuild output —
+//                                        separately from the main
+//                                        apps/<appName>/dist/bundle/main.js
+//                                        bundle above, reusing the same
+//                                        `external` third-party list — and
+//                                        written to <runtime root>/<outfile>.
+//                                        This is how an app ships a
+//                                        `worker_threads.Worker` entry point:
+//                                        a Worker is spawned pointed at a
+//                                        file path Node resolves itself, so
+//                                        esbuild's own main-entry-point graph
+//                                        never sees or bundles it just by
+//                                        being referenced from application
+//                                        code. E.g. apps/server declares
+//                                        packages/indexing's code-analysis
+//                                        worker thread script here, emitted
+//                                        as a sibling of the main bundle
+//                                        (apps/server/dist/bundle/code-
+//                                        analysis-worker-thread.js) so
+//                                        `CodeAnalysisWorkerRunner` can find
+//                                        it via a same-directory lookup from
+//                                        its own `import.meta.url` at
+//                                        runtime (spec-self-hosted.md
+//                                        Decision 1 — no raw .ts source, no
+//                                        `tsx`, ships in this image).
 
 import { build } from "esbuild";
 import {
@@ -319,6 +349,66 @@ export function selectBundleAssets(pkgJson) {
       throw new Error(`${label}.required must be a boolean when present (got: ${JSON.stringify(required)})`);
     }
     return { from, to, required: required === true };
+  });
+}
+
+/**
+ * Reads the target app package.json's `knowhow.workerBundles` manifest — the
+ * app-declared list of extra `worker_threads` entry points that must ship as
+ * their OWN standalone, source-free bundle (same rationale as
+ * `bundleAssets` above, but for code rather than static assets): a
+ * `worker_threads.Worker` is spawned pointed at a file path Node resolves
+ * itself, entirely outside esbuild's own module graph for the main
+ * `apps/<app>/src/main.ts` entry point, so it never gets bundled just by
+ * being imported/referenced from application code (it isn't — it's handed
+ * to `new Worker(...)` as a string path at runtime). Without this manifest,
+ * a worker script ships as raw, unbundled `.ts` source (or not at all) in
+ * the production image, defeating spec-self-hosted.md Decision 1.
+ *
+ * Absent manifest (no "knowhow" field, or no "workerBundles" in it) means
+ * the app declares no extra worker entry points: returns []. Anything
+ * malformed throws — a typo here must fail the build, not silently ship an
+ * image missing a runtime asset.
+ *
+ * Each entry is `{ entry, outfile }`:
+ *   - `entry`: repo-relative path to the worker's own TypeScript source file
+ *     (the `worker_threads` WORKER side, e.g.
+ *     "packages/indexing/src/adapters/code-analysis/code-analysis-worker-thread.ts").
+ *   - `outfile`: repo-relative path, rooted at the runtime root (NOT the
+ *     source repo), where the bundled `.js` worker is written — conventionally
+ *     a sibling of the main bundle (e.g.
+ *     "apps/server/dist/bundle/code-analysis-worker-thread.js") so the
+ *     consuming adapter can find it via a same-directory lookup from its own
+ *     `import.meta.url` at runtime, exactly like every bundled module's
+ *     `import.meta.url` already collapses to the main bundle's own location
+ *     (see this file's header "Path-depth note").
+ */
+export function selectWorkerBundleEntries(pkgJson) {
+  const manifest = pkgJson?.knowhow?.workerBundles;
+  if (manifest === undefined) return [];
+  if (!Array.isArray(manifest)) {
+    throw new Error(
+      `${pkgJson?.name ?? "app"} package.json's knowhow.workerBundles must be an array ` +
+        `(got: ${JSON.stringify(manifest)})`,
+    );
+  }
+  return manifest.map((item, i) => {
+    const label = `${pkgJson?.name ?? "app"} knowhow.workerBundles[${i}]`;
+    if (item === null || typeof item !== "object" || Array.isArray(item)) {
+      throw new Error(`${label} must be an object with "entry" and "outfile" (got: ${JSON.stringify(item)})`);
+    }
+    const { entry, outfile } = item;
+    for (const [key, value] of [["entry", entry], ["outfile", outfile]]) {
+      if (typeof value !== "string" || value.trim() === "") {
+        throw new Error(`${label}.${key} must be a non-empty string (got: ${JSON.stringify(value)})`);
+      }
+      if (path.isAbsolute(value) || value.split(/[\\/]/).includes("..")) {
+        throw new Error(
+          `${label}.${key} must be a repo-relative path without ".." segments (got: ${JSON.stringify(value)})`,
+        );
+      }
+    }
+    return { entry, outfile };
   });
 }
 
@@ -761,6 +851,34 @@ export function buildEsbuildOptions({ appDir, appName, outfile, external, isSelf
   };
 }
 
+/** Builds the `esbuild.build()` options object for one `knowhow.workerBundles`
+ * entry (see `selectWorkerBundleEntries`'s header comment) — pure, no I/O, so
+ * `main()`'s per-entry `build()` call site stays a thin driver. Deliberately
+ * simpler than {@link buildEsbuildOptions}: a worker script never touches
+ * `licensing/`, so there is no managed/self-hosted `define`/plugin branch to
+ * carry here, and no `metafile` is requested since nothing verifies a worker
+ * bundle's module graph the way `verifySelfHostedBundle` does for the main
+ * one. `external` is the SAME list `main()` already computed by walking the
+ * app's own `@knowhow/*` dependency graph — a worker entry point declared in
+ * `knowhow.workerBundles` is only reachable at all because the app already
+ * depends (directly or transitively) on the `@knowhow/*` package that owns
+ * it, so every third-party dependency the worker's module graph needs was
+ * already collected into that same list. */
+export function buildWorkerBundleEsbuildOptions({ entryPoint, outfile, external }) {
+  return {
+    entryPoints: [entryPoint],
+    outfile,
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: "node22",
+    minify: true,
+    sourcemap: false,
+    logLevel: "info",
+    external,
+  };
+}
+
 /** Runs both self-hosted-only bundle checks (module-graph + schema-string)
  * and logs each pass — `main()` only needs to know whether to `exit(1)` and
  * with which message, same "one exit point" shape `resolveBuildTarget`
@@ -1002,6 +1120,19 @@ async function main() {
   if (!assetResult.ok) {
     console.error(assetResult.message);
     process.exit(1);
+  }
+
+  // Extra worker_threads entry points (knowhow.workerBundles) — each becomes
+  // its OWN standalone, minified, source-free bundle (never inlined into the
+  // main bundle above, since a worker script is handed to `new Worker(path)`
+  // as a runtime file path, not `import`ed from application code — see
+  // selectWorkerBundleEntries's header comment for why that means esbuild's
+  // main-entry-point bundling never sees it on its own).
+  for (const workerBundle of selectWorkerBundleEntries(appPkg)) {
+    const workerEntryPoint = path.join(repoRoot, workerBundle.entry);
+    const workerOutfile = path.join(runtimeRoot, workerBundle.outfile);
+    await build(buildWorkerBundleEsbuildOptions({ entryPoint: workerEntryPoint, outfile: workerOutfile, external }));
+    console.log(`[build-bundle] wrote worker bundle ${workerBundle.entry} -> ${workerOutfile}`);
   }
 
   writeRuntimeManifests({ appName, pinnedDeps, runtimeRoot });

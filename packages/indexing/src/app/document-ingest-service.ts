@@ -12,12 +12,13 @@
 // under test"), while the composition root still gets exactly one object
 // satisfying the frozen port, per this stage's brief.
 
+import type { CodeParser } from "@knowhow/code-analysis";
 import type { Embedder } from "@knowhow/embedding";
 import type { Enricher } from "@knowhow/enrichment";
 import type { TenantResolver } from "@knowhow/tenancy";
 
 import type { DocumentRef, IndexDocumentInput, IndexDocumentResult } from "../domain/dtos.js";
-import type { Chunker, DocumentIngest, DocumentStore, EnrichmentLayerConfigResolver, GraphStore } from "../domain/ports.js";
+import type { CodeAnalysisConfig, Chunker, DocumentIngest, DocumentStore, EnrichmentLayerConfigResolver, GraphStore } from "../domain/ports.js";
 import { DeleteDocument } from "./delete-document.js";
 import { IndexDocument } from "./index-document.js";
 import { ListDocumentRefs } from "./list-document-refs.js";
@@ -34,6 +35,10 @@ export interface DocumentIngestServiceDeps {
   graphStore: GraphStore;
   /** docs/plans/plan-improve-code-indexing.md Phase 5 — threaded to IndexDocument/ReindexDocument below exactly like every other cross-module dependency in this same three-file chain. */
   enrichmentLayerConfigResolver: EnrichmentLayerConfigResolver;
+  /** docs/plans/plan-code-ast-analysis.md Phase 3 — threaded to IndexDocument/ReindexDocument below exactly like every other cross-module dependency in this same three-file chain; see IndexDocumentDeps's own doc comment (index-document.ts) for the full reasoning. */
+  codeParser?: CodeParser;
+  /** docs/plans/plan-code-ast-analysis.md Phase 3 — required whenever `codeParser` is present. */
+  codeAnalysisConfig?: CodeAnalysisConfig;
   /** Overridable for deterministic tests; defaults to `crypto.randomUUID`. */
   generateChunkId?: () => string;
 }

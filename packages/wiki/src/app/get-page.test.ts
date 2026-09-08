@@ -199,7 +199,7 @@ describe("GetPage — entity/cluster/source_hierarchy synthesize via search + Pa
     const store = createFakeStructureStore();
     seedPage(store.state, "tenant-a", { id: "1", slug: "p", title: "P", kind: "cluster", memberEntityIds: ["e1", "chunk-id-not-an-entity"] });
     const getRelated = fakeGetRelated({
-      execute: vi.fn(async (entityRef: string) => (entityRef === "entity:e1" ? { entity: { id: "e1", name: "Entity One", type: "service" }, related: [] } : NOT_FOUND)),
+      execute: vi.fn(async (entityRef: string) => (entityRef === "entity:e1" ? { entity: { id: "e1", name: "Entity One", type: "service", metadata: {} }, related: [] } : NOT_FOUND)),
     });
     const search = fakeSearch({
       execute: vi.fn(async () => searchResult([scoredResult({ ref: { type: "chunk", id: "c1" } })])),
@@ -297,7 +297,7 @@ describe("GetPage — entity/cluster/source_hierarchy synthesize via search + Pa
     const memberEntityIds = Array.from({ length: 30 }, (_, i) => `e${i}`);
     seedPage(store.state, "tenant-a", { id: "1", slug: "p", title: "P", kind: "cluster", memberEntityIds });
     const getRelated = fakeGetRelated({
-      execute: vi.fn(async (id: string) => ({ entity: { id, name: id, type: "service" }, related: [] })),
+      execute: vi.fn(async (id: string) => ({ entity: { id, name: id, type: "service", metadata: {} }, related: [] })),
     });
     const search = fakeSearch({
       execute: vi.fn(async () => searchResult([scoredResult({ ref: { type: "chunk", id: "c1" } })])),

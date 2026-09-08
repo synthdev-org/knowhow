@@ -51,7 +51,6 @@ const fakeIdentityResolver: IdentityResolver = {
 
 function buildDeps(): McpServerDeps {
   return {
-    licenseStatusProvider: { getStatus: async () => ({ state: "valid" }) },
     search: {
       execute: async () => ({
         results: [

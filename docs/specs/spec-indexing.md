@@ -205,6 +205,34 @@ interface QueryRewriter {
   hypotheticalAnswer(question: string, tenantID: string): Promise<string>        // Layer 5 (query-time)
 }
 
+// Amended 2026-09-07 (docs/plans/plan-code-ast-analysis.md's Phase 1, sequencing
+// spec-code-ast-analysis.md). Owned by code-analysis/domain (spec-modules.md) — indexing
+// depends on these ports, does not implement them, same convention as Embedder/Enricher/
+// ChatModel above. PROPOSED shape (see spec-code-ast-analysis.md's "Ports" section for the
+// full, not-yet-frozen type detail — reproduced here only at the level "Chunking" and "Layer
+// 4" below reference).
+interface CodeParser {
+  supports(language: string): boolean          // true for Tier 1 AND Tier 2 languages
+  // One parse call per code document produces everything both the Chunker adapter (AST-based
+  // chunk units) and Layer 4's static extraction step (declared symbols + intra-file calls +
+  // unresolved imports) need — deliberately one tree walk, not two. Returns null on parse
+  // failure (malformed syntax, unsupported construct, or the file exceeds this port's own
+  // size/complexity guard) — never throws for a parse-quality reason, see "Failure handling".
+  parseFile(content: string, language: string, path: string): CodeFileAnalysis | null
+}
+
+// Consumed only by indexing/app's periodic cross-file resolution job (see "Layer 4" below) —
+// Tier 1 languages only (TypeScript/JavaScript, PHP, Go, Python); `supports` returns false for
+// every Tier 2 language. `repoFiles` is one container's (one repository+branch's) current file
+// listing — this port never reaches across containers.
+interface CrossFileResolver {
+  supports(language: string): boolean
+  resolve(
+    imports: UnresolvedImport[],
+    repoFiles: { path: string; language: string }[],
+  ): ResolvedImportEdge[]
+}
+
 // Layer 2/4 emit fact context alongside the fact itself — context is only reliably
 // inferable at extraction time, with the surrounding text in view (spec-fact-context.md).
 // EntityExtraction likewise carries one ExtractedContext per relationship (not per entity —
@@ -931,6 +959,20 @@ usable window subtracts a **configurable prefix reserve (default ~96 tokens**, c
 chunk target — so a chunk that later gets prefix-fused still fits the window. The reserve is part of
 `indexing/`'s own config namespace, tunable without touching domain code.
 
+**Amended 2026-09-07** (`docs/plans/plan-code-ast-analysis.md`'s Phase 1, sequencing
+`spec-code-ast-analysis.md`): `DefaultChunker` (`packages/indexing/src/domain/chunking/
+default-chunker.ts`) gains an injected, optional `code-analysis/`-backed unit source for
+`doc.format === 'code'`. When `CodeParser.supports(document.metadata.language)` is true and
+`parseFile` succeeds, its `CodeFileAnalysis.units` — real AST-derived declaration boundaries —
+replace `splitIntoUnits`'s `case "code":` output (today's regex-based `splitCodeUnits`
+heuristic) before `packUnits` runs; the packing step itself (token-budgeting + overlap against
+the constraint above) is untouched, since it already operates on whatever unit list it is
+handed. **Fallback:** when the language is unsupported (`CodeParser.supports` returns false) or
+`parseFile` returns `null` (a parse failure), `splitIntoUnits`'s existing `splitCodeUnits`
+heuristic runs exactly as it does today — this is not new code, it is today's code, unchanged.
+The `Chunker` port's own signature (`chunk(doc): Chunk[]`) stays frozen; the change is entirely
+inside the one adapter that implements it.
+
 ## Embedding model
 
 Local, not an external API call — no network dependency, no per-document cost, private by
@@ -1070,6 +1112,38 @@ source-type default table:
 |---|---|---|
 | `code` | `false` | `false` |
 | every other source (`confluence`, `slack`, `github`, `webhook`, ...) | `true` | `true` |
+
+**Amended 2026-09-07** (`docs/plans/plan-code-ast-analysis.md`'s Phase 1, sequencing
+`spec-code-ast-analysis.md`): `defaultEnrichmentLayerConfig` widens from a pure
+`(source) → { layer2Enabled, layer4Enabled }` function to `(source, language) → {
+layer2Enabled, layer4Enabled }`. `layer2Enabled`'s default is **unaffected** — still `false` for
+every `code` document, any language (unchanged from the table above; the AST-based paths below
+only ever concern chunking and Layer 4). `layer4Enabled`'s default for `source = 'code'` becomes
+language-dependent, per the three-tier language table below:
+
+| `source = 'code'`, `language` is... | `layer4Enabled` default |
+|---|---|
+| Tier 1 or Tier 2 (has a `CodeParser` adapter) | `true` |
+| Tier 3 or unknown (no `CodeParser` adapter) | `false` (unchanged) |
+
+Every non-`code` source's defaults are unaffected. An admin's explicit per-tenant override row,
+when present, still applies uniformly to the whole `code` source regardless of language — the
+override grain stays tenant + source-type, unchanged by this amendment; only the *unconfigured*
+baseline gets smarter. `IndexDocument`/`ReindexDocument` already resolve
+`document.metadata.language` before this call (populated by the code connector at fetch time —
+`map-file.ts`'s `inferLanguage`), so `EnrichmentLayerConfigResolver.resolve` widens to
+`resolve(tenantId, source, language)` — a narrow, additive widening of an existing port, not a
+new cross-module contract.
+
+**Language tiers** (verbatim from `spec-code-ast-analysis.md`'s "Language tiers"; normative for
+which languages get `layer4Enabled: true` above and which `CodeParser`/`CrossFileResolver`
+adapters `code-analysis/` ships):
+
+| Tier | Coverage | Languages at launch | Layer 4 default |
+|---|---|---|---|
+| **1 — full** | AST chunking + intra-file entities/relationships + cross-file resolved call graph | TypeScript/JavaScript, PHP, Go, Python | **on** |
+| **2 — intra-file only** | AST chunking + intra-file entities/relationships, no cross-file edges | Every other language with an available, maintained tree-sitter grammar and a real "code" semantic — proposed initial list: Ruby, Java, Rust, C, C++, C#, Kotlin, Swift (see `spec-code-ast-analysis.md`'s "Open questions" — this list is a judgment call, not user-confirmed) | **on** |
+| **3 — unsupported** | Today's behavior, unchanged | Everything else in `map-file.ts`'s table without a usable grammar, or without a real call-graph semantic (YAML, JSON, CSS/SCSS, HTML, GraphQL, Terraform, Markdown-as-code) | **off** (unchanged) |
 
 Live measurement against this deployment's corpus showed Layer 2 (proposition extraction) and
 Layer 4 (LLM entity/relationship extraction) are the two largest LLM-token consumers in the
@@ -1233,6 +1307,48 @@ like every other generation in the system.
 If graph workload outgrows AGE, the relational `entities`/`links` copy is the migration
 fallback to a dedicated graph DB (Neo4j or similar) — do not treat AGE as the sole source of
 truth for entity/relationship data.
+
+**Amended 2026-09-07** (`docs/plans/plan-code-ast-analysis.md`'s Phase 1, sequencing
+`spec-code-ast-analysis.md`): for a document whose `document.metadata.language`
+`CodeParser` supports, `packages/indexing/src/app/ingest-pipeline.ts`'s
+`buildEntityExtractionWrite` takes a **static-analysis path** instead of the LLM path described
+above — **`Enricher.extractEntities` is never called for that document.** This is a different
+code path entirely, not a conditional inside the old one, the same "layers are additive, not
+call-then-discard" shape this section's `layer2Enabled`/`layer4Enabled` amendment already
+established. Entities/relationships are built directly from the `CodeFileAnalysis` the chunker
+step already computed (`IndexDocument`/`ReindexDocument` call `CodeParser.parseFile` once per
+code document, before chunking, feeding both the AST-chunking path above and this one — no
+second parse):
+
+- Every `DeclaredSymbol` becomes an `entities` row (`type: 'symbol'`, `name: qualifiedName` —
+  file-path-qualified, e.g. `packages/pricing/calc.go#Calculate`, not the bare name, since
+  `entities` is `UNIQUE (tenant_id, type, name)` and bare names like `main`/`New`/`Init` collide
+  across files in a way that would merge unrelated code into one nonsensical graph node). No new
+  `entities.type` value — `'symbol'` and the existing `'file'` (anchoring each source file) cover
+  this.
+- Every `localCalls` entry becomes a `links` row (`rel: 'calls'`, existing enum value) once
+  resolved to another declared symbol in the same file; an unresolved local call (e.g. a name
+  from a `*` wildcard import this file can't statically pin down) is dropped, not guessed at.
+  Every declared symbol also gets a `defined_in` edge (existing `links.rel` value) to its file's
+  `entities` row.
+- Cross-file edges (also `rel: 'calls'`) are added once `CrossFileResolver` resolves an
+  `ImportReference` — a **periodic, per-container batch job**, mirroring this section's own
+  RAPTOR/community-detection cadence, not a per-sync step — for Tier 1 languages only
+  (TypeScript/JavaScript, PHP, Go, Python; see "Layer shipping plan" language table above).
+  `imports` collected at parse time (still unresolved) are written to a small,
+  indexing-owned staging structure for this job to consume.
+- **Relationship context for a deterministic fact.** Every `links` row still carries a
+  `FactContextWrite` (`fact_context` is populated for every subject, no exceptions —
+  `spec-fact-context.md`). Since a static-analysis fact isn't an LLM-asserted claim, every
+  AST-derived relationship's context is `{ epistemicStatus: 'stated', ...inherited chunk/file
+  defaults for scope/trust/sensitivity }` — no `sensitivity`/`scopes`/temporal override, since
+  none of those are things a call-graph edge can meaningfully assert about itself. Flagged in
+  `spec-code-ast-analysis.md` as an assumption pending validation, not a settled LLM-prompt
+  judgment call (there is no prompt on this path).
+
+When `CodeParser` is unsupported or `parseFile` fails, this whole path is skipped and today's
+LLM-based Layer 4 (gated by the language-aware `layer4Enabled` default above) runs exactly as it
+does now.
 
 ### Layer shipping plan
 

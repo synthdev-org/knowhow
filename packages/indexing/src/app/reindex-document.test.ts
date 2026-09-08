@@ -1,6 +1,7 @@
 // Unit tests for ReindexDocument (plan-phase-2.md "ReindexDocument:
 // recompute-from-stored-content path + DocumentNotFound on absent").
 
+import type { CodeFileAnalysis, CodeParser } from "@knowhow/code-analysis";
 import type { ChunkEnrichment, EntityExtraction, Enricher } from "@knowhow/enrichment";
 import type { TenantResolution, TenantResolver } from "@knowhow/tenancy";
 import { describe, expect, it, vi } from "vitest";
@@ -71,6 +72,11 @@ function fakeDocumentStore(stored: StoredDocument | null) {
     listDocumentRefs: vi.fn(async () => []),
     getStoredDocument: vi.fn(async () => stored),
     getSummariesByIds: vi.fn(async () => []),
+    // Not exercised by this suite (docs/plans/plan-code-ast-analysis.md
+    // Phase 4 — DocumentStore-widening prerequisite); a minimal stub is
+    // legitimate per that phase's own brief.
+    listCodeContainerFiles: vi.fn(async () => []),
+    listCodeContainers: vi.fn(async () => []),
   } satisfies DocumentStore & { writes: Array<{ tenantID: string; doc: DocumentWrite }> };
 }
 
@@ -461,5 +467,93 @@ describe("ReindexDocument — enrichment layer config gating", () => {
     expect(enricher.extractPropositions).toHaveBeenCalled();
     expect(enricher.extractEntities).toHaveBeenCalled();
     expect(graphStore.upsertEntities).toHaveBeenCalledTimes(1);
+  });
+});
+
+// docs/plans/plan-code-ast-analysis.md Phase 3 — the SAME three edits as
+// index-document.ts's own identical block (index-document.test.ts): every
+// port faked, no real Postgres. Proves ReindexDocument's own independent
+// codeAnalysis computation actually wires through, not just IndexDocument's.
+describe("ReindexDocument — code-analysis (docs/plans/plan-code-ast-analysis.md Phase 3)", () => {
+  function storedFor(input: IndexDocumentInput): StoredDocument {
+    const document = mapInputToDocument(input, input.assertedAt);
+    return { content: document.content, title: document.title, sourceUrl: document.sourceUrl, metadata: document.metadata };
+  }
+
+  const CODE_ANALYSIS: CodeFileAnalysis = {
+    units: [
+      {
+        content: "function foo() {}",
+        symbol: { kind: "function", name: "foo", qualifiedName: "acme/repo:main:src/a.ts#foo", localCalls: [] },
+      },
+    ],
+    imports: [],
+  };
+
+  function fakeCodeParser(opts: { supports?: boolean; parseFile?: CodeFileAnalysis | null } = {}): CodeParser {
+    return {
+      supports: vi.fn(() => opts.supports ?? true),
+      parseFile: vi.fn(() => (opts.parseFile === undefined ? CODE_ANALYSIS : opts.parseFile)),
+    };
+  }
+
+  function codeInput(overrides: Partial<IndexDocumentInput> = {}): IndexDocumentInput {
+    return baseInput({
+      source: "code",
+      format: "code",
+      content: "function foo() {}",
+      metadata: { language: "typescript", path: "src/a.ts", repo: "acme/repo", branch: "main" },
+      ...overrides,
+    });
+  }
+
+  it("calls codeParser.parseFile exactly once, and NEVER calls enricher.extractEntities, when the stored document's language is supported and it parses successfully", async () => {
+    const enricher = fakeEnricher({ summary: "s", intent: "i", questions: ["q?"] });
+    const codeParser = fakeCodeParser();
+    const documentStore = fakeDocumentStore(storedFor(codeInput()));
+    const graphStore = fakeGraphStore();
+
+    const useCase = new ReindexDocument({
+      chunker: makeChunker(),
+      enricher,
+      embedder: fakeEmbedder(),
+      tenantResolver: fakeTenantResolver(),
+      documentStore,
+      graphStore,
+      enrichmentLayerConfigResolver: fakeEnrichmentLayerConfigResolver({ layer2Enabled: false, layer4Enabled: true }),
+      codeParser,
+      codeAnalysisConfig: { ingestTimeoutMicros: 500_000 },
+    });
+
+    await useCase.execute("tenant-1", "code", "page-1");
+
+    expect(codeParser.parseFile).toHaveBeenCalledTimes(1);
+    expect(enricher.extractEntities).not.toHaveBeenCalled();
+    expect(graphStore.upsertEntities).toHaveBeenCalledTimes(1);
+    const write = documentStore.writes[0]!.doc;
+    expect(write.chunks.map((c) => c.content)).toEqual(["function foo() {}"]);
+  });
+
+  it("falls back to enricher.extractEntities when codeParser.parseFile returns null (parse failure)", async () => {
+    const enricher = fakeEnricher({ summary: "s", intent: "i", questions: ["q?"] });
+    const codeParser = fakeCodeParser({ parseFile: null });
+    const documentStore = fakeDocumentStore(storedFor(codeInput()));
+
+    const useCase = new ReindexDocument({
+      chunker: makeChunker(),
+      enricher,
+      embedder: fakeEmbedder(),
+      tenantResolver: fakeTenantResolver(),
+      documentStore,
+      graphStore: fakeGraphStore(),
+      enrichmentLayerConfigResolver: fakeEnrichmentLayerConfigResolver({ layer2Enabled: false, layer4Enabled: true }),
+      codeParser,
+      codeAnalysisConfig: { ingestTimeoutMicros: 500_000 },
+    });
+
+    await useCase.execute("tenant-1", "code", "page-1");
+
+    expect(codeParser.parseFile).toHaveBeenCalledTimes(1);
+    expect(enricher.extractEntities).toHaveBeenCalled();
   });
 });

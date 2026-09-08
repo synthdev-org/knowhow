@@ -9,6 +9,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@knowhow/code-analysis": "workspace:*",
     "@knowhow/cursor-codec": "workspace:*",
     "@knowhow/embedding": "workspace:*",
     "@knowhow/enrichment": "workspace:*",

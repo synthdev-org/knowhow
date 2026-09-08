@@ -210,6 +210,7 @@ const loadIndexingConfigMock = vi.fn().mockReturnValue({
   // `if (indexingConfig.communityDetection.enabled)` branch never starts a
   // real scheduler/timer here either.
   communityDetection: { enabled: false, intervalMs: 1000, tenantIds: [] },
+  resolution: { intervalMs: 1000, containerTimeoutMs: 1000 },
 });
 vi.mock("../config/indexing.config.js", async (importActual) => {
   const actual = await importActual<typeof import("../config/indexing.config.js")>();
@@ -485,6 +486,9 @@ const {
   raptorSchedulerStartMock,
   communityDetectionSchedulerCtorMock,
   communityDetectionSchedulerStartMock,
+  resolveCrossFileEdgesCtorMock,
+  resolutionSchedulerCtorMock,
+  resolutionSchedulerStartMock,
 } = vi.hoisted(() => ({
   documentIngestServiceCtorMock: vi.fn(),
   umapGmmClusterEngineCtorMock: vi.fn(),
@@ -494,6 +498,15 @@ const {
   raptorSchedulerStartMock: vi.fn(),
   communityDetectionSchedulerCtorMock: vi.fn(),
   communityDetectionSchedulerStartMock: vi.fn(),
+  // docs/plans/plan-code-ast-analysis.md Phase 4 — `ResolveCrossFileEdges`
+  // is spy-subclassed (real behavior, recorded ctor args, same rationale as
+  // `DetectCommunities`/`BuildRaptorTree` above); `ResolutionScheduler` is a
+  // full fake for the identical real-timer reason `RaptorScheduler`/
+  // `CommunityDetectionScheduler` are faked (own `.start()` -> a real
+  // `setInterval`, since main() never injects a custom `scheduleTick`).
+  resolveCrossFileEdgesCtorMock: vi.fn(),
+  resolutionSchedulerCtorMock: vi.fn(),
+  resolutionSchedulerStartMock: vi.fn(),
 }));
 
 vi.mock("@knowhow/indexing", async (importActual) => {
@@ -539,6 +552,20 @@ vi.mock("@knowhow/indexing", async (importActual) => {
       communityDetectionSchedulerStartMock();
     }
   }
+  class SpyResolveCrossFileEdges extends actual.ResolveCrossFileEdges {
+    constructor(...args: any[]) {
+      super(...(args as [any]));
+      resolveCrossFileEdgesCtorMock(...args);
+    }
+  }
+  class FakeResolutionScheduler {
+    constructor(opts: unknown) {
+      resolutionSchedulerCtorMock(opts);
+    }
+    start() {
+      resolutionSchedulerStartMock();
+    }
+  }
 
   return {
     ...actual,
@@ -548,6 +575,8 @@ vi.mock("@knowhow/indexing", async (importActual) => {
     DetectCommunities: SpyDetectCommunities,
     RaptorScheduler: FakeRaptorScheduler,
     CommunityDetectionScheduler: FakeCommunityDetectionScheduler,
+    ResolveCrossFileEdges: SpyResolveCrossFileEdges,
+    ResolutionScheduler: FakeResolutionScheduler,
   };
 });
 
@@ -1865,6 +1894,7 @@ describe("main", () => {
       tokenizerModel: "custom-tokenizer-model",
       raptor: { enabled: false, intervalMs: 1000, tenantIds: [] },
       communityDetection: { enabled: false, intervalMs: 1000, tenantIds: [] },
+      resolution: { intervalMs: 1000, containerTimeoutMs: 1000 },
     });
     loadEmbeddingConfigMock.mockReturnValueOnce({ model: "custom-embedding-model" });
 
@@ -1880,6 +1910,7 @@ describe("main", () => {
       tokenizerModel: undefined,
       raptor: { enabled: false, intervalMs: 1000, tenantIds: [] },
       communityDetection: { enabled: false, intervalMs: 1000, tenantIds: [] },
+      resolution: { intervalMs: 1000, containerTimeoutMs: 1000 },
     });
     loadEmbeddingConfigMock.mockReturnValueOnce({ model: "custom-embedding-model" });
 
@@ -1900,6 +1931,7 @@ describe("main", () => {
       tokenizerModel: undefined,
       raptor: { enabled: false, intervalMs: 1000, tenantIds: [], membershipThreshold: 0.42, globalNNeighbors: 11, localNNeighbors: 3 },
       communityDetection: { enabled: false, intervalMs: 1000, tenantIds: [] },
+      resolution: { intervalMs: 1000, containerTimeoutMs: 1000 },
     });
 
     await mainModule.main();
@@ -1948,6 +1980,7 @@ describe("main", () => {
       tokenizerModel: undefined,
       raptor: { enabled: true, intervalMs: 5000, tenantIds: ["tenant-a"] },
       communityDetection: { enabled: false, intervalMs: 1000, tenantIds: [] },
+      resolution: { intervalMs: 1000, containerTimeoutMs: 1000 },
     });
 
     await mainModule.main();
@@ -1960,6 +1993,43 @@ describe("main", () => {
     expect(opts.tenantIds).toEqual(["tenant-a"]);
     expect(opts.buildRaptorTree).toBeDefined();
     expect(raptorSchedulerStartMock).toHaveBeenCalledTimes(1);
+  });
+
+  // docs/plans/plan-code-ast-analysis.md Phase 4 — the resolution scheduler
+  // deliberately reuses `indexingConfig.raptor`'s own `enabled`/`tenantIds`
+  // (not a separate `INDEXING_RESOLUTION_TENANT_IDS`), so it is gated by the
+  // SAME `indexingConfig.raptor.enabled` flag the two tests above exercise.
+  it("does not start the resolution scheduler when indexingConfig.raptor.enabled is false", async () => {
+    await mainModule.main();
+
+    expect(resolutionSchedulerCtorMock).not.toHaveBeenCalled();
+    expect(resolutionSchedulerStartMock).not.toHaveBeenCalled();
+  });
+
+  it("starts the resolution scheduler with resolution's own interval/containerTimeoutMs and RAPTOR's tenantIds when indexingConfig.raptor.enabled is true", async () => {
+    loadIndexingConfigMock.mockReturnValueOnce({
+      chunkSizeTokens: undefined,
+      chunker: { targetTokens: undefined, prefixReserveTokens: undefined, overlapTokens: undefined },
+      tokenizerModel: undefined,
+      raptor: { enabled: true, intervalMs: 5000, tenantIds: ["tenant-a"] },
+      communityDetection: { enabled: false, intervalMs: 1000, tenantIds: [] },
+      resolution: { intervalMs: 9000, containerTimeoutMs: 4000 },
+    });
+
+    await mainModule.main();
+
+    expect(resolveCrossFileEdgesCtorMock).toHaveBeenCalledTimes(1);
+    expect(resolutionSchedulerCtorMock).toHaveBeenCalledTimes(1);
+    const [opts] = resolutionSchedulerCtorMock.mock.calls[0] as [
+      { intervalMs: unknown; tenantIds: unknown; containerTimeoutMs: unknown; resolveCrossFileEdges: unknown; containerDiscovery: unknown },
+    ];
+    expect(opts.intervalMs).toBe(9000);
+    expect(opts.containerTimeoutMs).toBe(4000);
+    // REUSES raptor's own tenantIds — never a separate config list.
+    expect(opts.tenantIds).toEqual(["tenant-a"]);
+    expect(opts.resolveCrossFileEdges).toBeDefined();
+    expect(opts.containerDiscovery).toBeDefined();
+    expect(resolutionSchedulerStartMock).toHaveBeenCalledTimes(1);
   });
 
   it("wires DetectCommunities with the shared graphStore/enricher/embedder instances", async () => {
@@ -1989,6 +2059,7 @@ describe("main", () => {
       tokenizerModel: undefined,
       raptor: { enabled: false, intervalMs: 1000, tenantIds: [] },
       communityDetection: { enabled: true, intervalMs: 7000, tenantIds: ["tenant-b"] },
+      resolution: { intervalMs: 1000, containerTimeoutMs: 1000 },
     });
 
     await mainModule.main();
@@ -2949,6 +3020,7 @@ describe("main", () => {
       tokenizerModel: undefined,
       raptor: { enabled: false, intervalMs: 1000, tenantIds: [] },
       communityDetection: { enabled: false, intervalMs: 1000, tenantIds: [] },
+      resolution: { intervalMs: 1000, containerTimeoutMs: 1000 },
       llmProvider: "feihoa",
     });
 

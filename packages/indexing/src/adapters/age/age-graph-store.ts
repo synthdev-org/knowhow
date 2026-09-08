@@ -624,17 +624,27 @@ export class AgeGraphStore implements GraphStore {
     this.graphEnsured = true;
   }
 
+  // `entity.metadata` — added (docs/plans/plan-code-ast-analysis.md Phase 3,
+  // "Entity sensitivity enforcement"): folded into `EXCLUDED.metadata`'s JSON
+  // payload BEFORE `UPSERT_ENTITY_SQL`'s own already-correct JSONB merge
+  // (`metadata = entities.metadata || EXCLUDED.metadata`) runs — that SQL is
+  // NOT changed here, only the JS payload this method builds for it. Lets a
+  // caller-supplied `sourceSensitivity` (from `EntityExtractionEntityWrite.
+  // metadata`, dtos.ts) reach the row without disturbing any prior write's
+  // other metadata keys, since the merge itself is untouched. Optional and
+  // defaults to `{}` so a caller with no metadata (every pre-Phase-3 write)
+  // reproduces the exact previous payload.
   private async upsertEntityRow(
     client: PgConnection,
     tenantId: string,
-    entity: { type: string; name: string },
+    entity: { type: string; name: string; metadata?: Record<string, unknown> },
     documentId: string,
   ): Promise<string> {
     const { rows } = await client.query<{ id: string }>(UPSERT_ENTITY_SQL, [
       tenantId,
       entity.type,
       entity.name,
-      JSON.stringify({ lastSeenDocumentId: documentId }),
+      JSON.stringify({ ...(entity.metadata ?? {}), lastSeenDocumentId: documentId }),
     ]);
     return rows[0]!.id;
   }

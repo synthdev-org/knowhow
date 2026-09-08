@@ -494,6 +494,11 @@ All trust defaults are overridable per container in config (an official architec
 Sensitivity defaults to `internal` everywhere; a container holding public docs or
 confidential material overrides it in config — safe by construction, never inferred.
 
+**Amended (2026-09-07, `spec-code-ast-analysis.md`):** no change to this row — `metadata.language`
+is already populated by the `code/` connector today (`map-file.ts`'s `inferLanguage`); see
+`spec-indexing.md`'s "Chunking" and "Layer 4" sections for how indexing now *consumes* that
+existing field (AST-based chunking, static entity/relationship extraction).
+
 **Confluence container-selection mode** (`spec-manage-confluence-index.md`, applied): a
 Confluence container carries an additional `mode: 'space' | 'page_subtree'` field (default
 `'space'`, so every existing config behaves byte-for-byte identically). A `'page_subtree'`

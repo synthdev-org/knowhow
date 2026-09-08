@@ -14,8 +14,6 @@
 // "Pluggability") is to be ONE swappable consumer of the Markdown-DTO
 // contract — a production-grade display adapter would drop in a real
 // Markdown library without touching `WikiContent`/`PageContent.body` at all.
-import type { NotValidReason } from "@knowhow/licensing";
-
 import type { AnswerResult, Breadcrumb, Citation, PageContent, SearchResults, StructureTree, StructureTreeNode } from "../../domain/dtos.js";
 import type { IngressCredentialParts } from "./edge.js";
 
@@ -153,9 +151,7 @@ export function renderMarkdownToHtml(markdown: string, credential?: IngressCrede
 
 /** `bannerHtml`, when present, renders directly under `<body>` — before any
  * page content — so it precedes the content in both visual and DOM/reading
- * order on every page during a `warning`-state request (spec-licensing.md
- * "Performance as UX": populated from the SAME request-edge `getStatus`
- * call already on the request path, never fetched separately). */
+ * order. */
 function pageShell(title: string, bodyHtml: string, bannerHtml = ""): string {
   return `<!doctype html>
 <html>
@@ -171,78 +167,12 @@ function pageShell(title: string, bodyHtml: string, bannerHtml = ""): string {
   ul.results { list-style: none; padding: 0; }
   .ask-status { border: 1px solid #ddd; background: #f7f7f7; padding: 0.75rem 1rem; border-radius: 4px; }
   ul.results li { margin-bottom: 1rem; }
-  .license-banner { display: flex; gap: 0.5rem; align-items: baseline; border: 1px solid #b8860b; background: #fff8e1; color: #6b4e00; padding: 0.75rem 1rem; margin-bottom: 1.5rem; border-radius: 4px; }
-  .license-banner .license-banner-label { font-weight: 700; }
-  .license-refusal { border: 1px solid #a33; background: #fdecea; color: #611; padding: 1rem 1.25rem; border-radius: 4px; }
-  .license-refusal .license-refusal-label { font-weight: 700; }
 </style>
 </head>
 <body>
 ${bannerHtml}${bodyHtml}
 </body>
 </html>`;
-}
-
-const REASON_LABEL: Record<NotValidReason, string> = {
-  not_installed: "no license token is installed",
-  invalid_signature: "the installed license token failed verification",
-  expired: "the installed license token has expired",
-  revoked: "the license token has been revoked",
-  subscription_lapsed: "the subscription has lapsed",
-  suspended: "the account has been suspended",
-  trial_expired: "the trial period has ended",
-  data_integrity_error: "the license record could not be read reliably",
-};
-
-const SELF_HOSTED_REASONS = new Set<NotValidReason>(["not_installed", "invalid_signature", "expired", "revoked"]);
-
-// `data_integrity_error` deliberately falls into neither remediation branch
-// below — it can occur against either store, and the fix isn't something an
-// end user can resolve either way — so it gets its own message directing to
-// support rather than either the self-hosted docs or the account page.
-function remediationHtml(reason: NotValidReason): string {
-  if (reason === "data_integrity_error") {
-    return "This looks like a data issue on our end, not something you can fix — please contact support.";
-  }
-  return SELF_HOSTED_REASONS.has(reason)
-    ? `See the <a href="https://docs.knowhow.dev/self-hosted/licensing">self-hosted licensing docs</a> for how to install or renew a license token.`
-    : `Visit your <a href="/admin/license">account &amp; license page</a> to resolve this.`;
-}
-
-/** `role="status"` — a semantic landmark so assistive tech announces it
- * without requiring a full-page re-read (spec-licensing.md "UX
- * requirements" / "Accessibility"). The text label ("License warning:")
- * ahead of the reason encodes the warning-vs-disabled distinction by more
- * than color alone, matching `renderLicenseRefusalHtml`'s own "License
- * disabled:" label below. */
-export function renderLicenseBannerHtml(reason: NotValidReason, disablesAt: Date): string {
-  return `<div class="license-banner" role="status">
-  <span class="license-banner-label">License warning:</span>
-  <span>${htmlEscape(REASON_LABEL[reason])}. Access will be disabled on ${htmlEscape(disablesAt.toISOString().slice(0, 10))} unless resolved. ${remediationHtml(reason)}</span>
-</div>
-`;
-}
-
-/** The static refusal page served for every `/wiki` route while `disabled`
- * (spec-wiki.md "Licensing") — no `WikiContent`/`search/app` call is made
- * to produce it. `reason` is `undefined` for the `refuse_error` gate
- * outcome (a thrown `getStatus`), whose caller deliberately does not
- * fabricate a `NotValidReason` it doesn't actually know. */
-export function renderLicenseRefusalHtml(reason: NotValidReason | undefined, notValidSince?: Date): string {
-  let body: string;
-  if (reason === undefined) {
-    body = `<div class="license-refusal">
-  <p><span class="license-refusal-label">License disabled:</span> this tenant's license status could not be verified.</p>
-  <p>Please try again shortly. If this persists, contact support.</p>
-</div>`;
-  } else {
-    const notValidSinceSuffix = notValidSince ? ` since ${htmlEscape(notValidSince.toISOString().slice(0, 10))}` : "";
-    body = `<div class="license-refusal">
-  <p><span class="license-refusal-label">License disabled:</span> ${htmlEscape(REASON_LABEL[reason])}${notValidSinceSuffix}.</p>
-  <p>${remediationHtml(reason)}</p>
-</div>`;
-  }
-  return pageShell("License disabled", body);
 }
 
 /** `?ingress_key=...&secret=...` (or `""`) — appended to every internal

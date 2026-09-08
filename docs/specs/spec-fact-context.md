@@ -157,6 +157,10 @@ A fact's scope is a **multi-valued set** of tags, not a single hierarchy positio
 - **Proposed → decided transition:** the later decision is a new fact that supersedes the
   proposal via `fact_supersessions`. No in-place mutation of the proposal's status — history
   stays queryable ("when was this proposed, when was it decided").
+- **Cross-reference (2026-09-07, `spec-code-ast-analysis.md`):** an AST-derived relationship
+  (Layer 4's static code-analysis path, `spec-indexing.md`'s amended "Layer 4") has no LLM call
+  to assign this field, so its context defaults to `epistemicStatus: 'stated'` with no other
+  override — the existing default value above, not a new enum member.
 
 ### 4. Source authority / trust tier — DECIDED: per-source configuration, three tiers, never LLM-assigned
 

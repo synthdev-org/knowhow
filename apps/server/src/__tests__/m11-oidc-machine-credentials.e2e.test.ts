@@ -158,7 +158,7 @@ describe("M11 OIDC machine credentials — real admin registration, a real knowh
     await acquireSchemaResetLock(setupClient);
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");
@@ -253,6 +253,7 @@ describe("M11 OIDC machine credentials — real admin registration, a real knowh
       revokeAccountWebhookToken: unexercisedUseCase("revokeAccountWebhookToken"),
       getAccountWebhookContainerHealth: unexercisedUseCase("getAccountWebhookContainerHealth"),
       getLicenseStatus,
+      licenseStatusProvider,
       listConflicts: unexercisedUseCase("listConflicts"),
       dismissConflict: unexercisedUseCase("dismissConflict"),
       revertResolution: unexercisedUseCase("revertResolution"),
@@ -295,7 +296,6 @@ describe("M11 OIDC machine credentials — real admin registration, a real knowh
         getRef: { execute: async () => ({ kind: "NotFound" as const }) },
         getRelated: { execute: async () => ({ kind: "NotFound" as const }) },
         identityResolver: dispatchingIdentityResolver,
-        licenseStatusProvider: { getStatus: async () => ({ state: "valid" as const }) },
         ...TEST_TOON_MCP_DEPS,
       },
       { readinessCheck: () => Promise.resolve(true) },
@@ -311,7 +311,7 @@ describe("M11 OIDC machine credentials — real admin registration, a real knowh
     await mockIdp.close();
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");

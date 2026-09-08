@@ -54,6 +54,7 @@ function fakeDeps(overrides: Partial<AccountsServerDeps> = {}): AccountsServerDe
     revokeAccountWebhookToken: unexercisedUseCase("revokeAccountWebhookToken"),
     getAccountWebhookContainerHealth: unexercisedUseCase("getAccountWebhookContainerHealth"),
     getLicenseStatus: unexercisedUseCase("getLicenseStatus"),
+    licenseStatusProvider: { getStatus: async () => ({ state: "valid" as const }) },
     listConflicts: unexercisedUseCase("listConflicts"),
     dismissConflict: unexercisedUseCase("dismissConflict"),
     revertResolution: unexercisedUseCase("revertResolution"),
@@ -672,6 +673,184 @@ describe("GET /api/accounts/llm-usage/entries/export.csv", () => {
     await new Promise((resolve) => setImmediate(resolve));
 
     expect(errorSpy).not.toHaveBeenCalledWith("accounts: llm usage export client disconnected before completion", expect.anything());
+  });
+});
+
+// spec-llm-usage-dashboard.md "Licensing" (plan-knowhow-conversion-phase-0-
+// 1.md Phase 2) — the Tier 2 gate on all four routes above. One `disabled` /
+// `warning` / thrown-`getStatus` case per route, mirroring the "maps
+// ForbiddenError to 403"/"logs a structured console.error" style already
+// used throughout this file.
+describe("llm-usage license gate", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const ROUTES: { name: string; url: string }[] = [
+    { name: "llm-usage/summary", url: `/api/accounts/llm-usage/summary?${RANGE}&groupBy=day` },
+    { name: "llm-usage/total-cost", url: `/api/accounts/llm-usage/total-cost?${RANGE}` },
+    { name: "llm-usage/entries", url: `/api/accounts/llm-usage/entries?${RANGE}` },
+  ];
+
+  it.each(ROUTES)("$name: returns 402 license_invalid without calling the use case when the license is disabled", async ({ url }) => {
+    const resolveSession = fakeResolvedSession({ tenantId: "tenant-disabled" });
+    const licenseStatusProvider = {
+      getStatus: vi.fn().mockResolvedValue({ state: "disabled", reason: "trial_expired", notValidSince: new Date("2026-07-01T00:00:00.000Z") }),
+    };
+    const getLlmUsageSummary = vi.fn();
+    const getLlmTotalCost = vi.fn();
+    const listLlmUsageEntries = vi.fn();
+    const deps = fakeDeps({
+      resolveSession,
+      licenseStatusProvider,
+      getLlmUsageSummary: { execute: getLlmUsageSummary },
+      getLlmTotalCost: { execute: getLlmTotalCost },
+      listLlmUsageEntries: { execute: listLlmUsageEntries },
+    });
+    const { server } = createAccountsServer(deps);
+
+    const res = await dispatch(server, { url, headers: SESSION_COOKIE_HEADER });
+
+    expect(res.status).toBe(402);
+    expect(JSON.parse(res.body)).toEqual({ error: "license_invalid", reason: "trial_expired" });
+    expect(licenseStatusProvider.getStatus).toHaveBeenCalledWith("tenant-disabled");
+    expect(getLlmUsageSummary).not.toHaveBeenCalled();
+    expect(getLlmTotalCost).not.toHaveBeenCalled();
+    expect(listLlmUsageEntries).not.toHaveBeenCalled();
+  });
+
+  it.each(ROUTES)("$name: returns 402 license_invalid and logs a distinct console.error when getStatus throws, without calling the use case", async ({ name, url }) => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const resolveSession = fakeResolvedSession({ tenantId: "tenant-broken" });
+    const backendFailure = new Error("licensing backend unreachable");
+    const licenseStatusProvider = { getStatus: vi.fn().mockRejectedValue(backendFailure) };
+    const getLlmUsageSummary = vi.fn();
+    const getLlmTotalCost = vi.fn();
+    const listLlmUsageEntries = vi.fn();
+    const deps = fakeDeps({
+      resolveSession,
+      licenseStatusProvider,
+      getLlmUsageSummary: { execute: getLlmUsageSummary },
+      getLlmTotalCost: { execute: getLlmTotalCost },
+      listLlmUsageEntries: { execute: listLlmUsageEntries },
+    });
+    const { server } = createAccountsServer(deps);
+
+    const res = await dispatch(server, { url, headers: SESSION_COOKIE_HEADER });
+
+    expect(res.status).toBe(402);
+    expect(JSON.parse(res.body)).toEqual({ error: "license_invalid", reason: "license_check_failed" });
+    expect(errorSpy).toHaveBeenCalledWith(
+      "accounts: licenseStatusProvider.getStatus threw; refusing llm-usage request",
+      expect.objectContaining({ tenantId: "tenant-broken", route: "llm-usage", error: backendFailure }),
+    );
+    expect(getLlmUsageSummary).not.toHaveBeenCalled();
+    expect(getLlmTotalCost).not.toHaveBeenCalled();
+    expect(listLlmUsageEntries).not.toHaveBeenCalled();
+  });
+
+  it("GET .../summary: attaches license_warning to the 200 body when the license is in warning state", async () => {
+    const resolveSession = fakeResolvedSession({ tenantId: "tenant-warn" });
+    const disablesAt = new Date("2026-09-30T00:00:00.000Z");
+    const licenseStatusProvider = {
+      getStatus: vi.fn().mockResolvedValue({ state: "warning", reason: "trial_expired", notValidSince: new Date("2026-08-31T00:00:00.000Z"), disablesAt }),
+    };
+    const rows = [{ groupKey: "2026-08-01", inputTokens: 1, outputTokens: 1, costUsd: 0, callCount: 1, errorCount: 0 }];
+    const getLlmUsageSummary = { execute: vi.fn().mockResolvedValue(rows) };
+    const deps = fakeDeps({ resolveSession, licenseStatusProvider, getLlmUsageSummary });
+    const { server } = createAccountsServer(deps);
+
+    const res = await dispatch(server, { url: `/api/accounts/llm-usage/summary?${RANGE}&groupBy=day`, headers: SESSION_COOKIE_HEADER });
+
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({ summary: rows, license_warning: { reason: "trial_expired", disablesAt: disablesAt.toISOString() } });
+  });
+
+  it("GET .../total-cost: attaches license_warning to the 200 body when the license is in warning state", async () => {
+    const resolveSession = fakeResolvedSession({ tenantId: "tenant-warn" });
+    const disablesAt = new Date("2026-09-30T00:00:00.000Z");
+    const licenseStatusProvider = {
+      getStatus: vi.fn().mockResolvedValue({ state: "warning", reason: "subscription_lapsed", notValidSince: new Date("2026-08-31T00:00:00.000Z"), disablesAt }),
+    };
+    const result = { totalCostUsd: 1, totalInputTokens: 1, totalOutputTokens: 1, callCount: 1 };
+    const getLlmTotalCost = { execute: vi.fn().mockResolvedValue(result) };
+    const deps = fakeDeps({ resolveSession, licenseStatusProvider, getLlmTotalCost });
+    const { server } = createAccountsServer(deps);
+
+    const res = await dispatch(server, { url: `/api/accounts/llm-usage/total-cost?${RANGE}`, headers: SESSION_COOKIE_HEADER });
+
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({ ...result, license_warning: { reason: "subscription_lapsed", disablesAt: disablesAt.toISOString() } });
+  });
+
+  it("GET .../entries: attaches license_warning to the 200 body when the license is in warning state", async () => {
+    const resolveSession = fakeResolvedSession({ tenantId: "tenant-warn" });
+    const disablesAt = new Date("2026-09-30T00:00:00.000Z");
+    const licenseStatusProvider = {
+      getStatus: vi.fn().mockResolvedValue({ state: "warning", reason: "not_installed", notValidSince: new Date("2026-08-31T00:00:00.000Z"), disablesAt }),
+    };
+    const page = { entries: [], nextCursor: null };
+    const listLlmUsageEntries = { execute: vi.fn().mockResolvedValue(page) };
+    const deps = fakeDeps({ resolveSession, licenseStatusProvider, listLlmUsageEntries });
+    const { server } = createAccountsServer(deps);
+
+    const res = await dispatch(server, { url: `/api/accounts/llm-usage/entries?${RANGE}`, headers: SESSION_COOKIE_HEADER });
+
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({ ...page, license_warning: { reason: "not_installed", disablesAt: disablesAt.toISOString() } });
+  });
+
+  it("GET .../entries/export.csv: returns 402 license_invalid without calling the use case when the license is disabled", async () => {
+    const resolveSession = fakeResolvedSession({ tenantId: "tenant-disabled" });
+    const licenseStatusProvider = {
+      getStatus: vi.fn().mockResolvedValue({ state: "disabled", reason: "revoked", notValidSince: new Date("2026-07-01T00:00:00.000Z") }),
+    };
+    const exportLlmUsageCsv = vi.fn();
+    const deps = fakeDeps({ resolveSession, licenseStatusProvider, exportLlmUsageCsv: { execute: exportLlmUsageCsv } });
+    const { server } = createAccountsServer(deps);
+
+    const res = await dispatch(server, { url: `/api/accounts/llm-usage/entries/export.csv?${RANGE}`, headers: SESSION_COOKIE_HEADER });
+
+    expect(res.status).toBe(402);
+    expect(JSON.parse(res.body)).toEqual({ error: "license_invalid", reason: "revoked" });
+    expect(exportLlmUsageCsv).not.toHaveBeenCalled();
+  });
+
+  it("GET .../entries/export.csv: returns 402 license_invalid and logs a distinct console.error when getStatus throws, without calling the use case", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const resolveSession = fakeResolvedSession({ tenantId: "tenant-broken" });
+    const backendFailure = new Error("licensing backend unreachable");
+    const licenseStatusProvider = { getStatus: vi.fn().mockRejectedValue(backendFailure) };
+    const exportLlmUsageCsv = vi.fn();
+    const deps = fakeDeps({ resolveSession, licenseStatusProvider, exportLlmUsageCsv: { execute: exportLlmUsageCsv } });
+    const { server } = createAccountsServer(deps);
+
+    const res = await dispatch(server, { url: `/api/accounts/llm-usage/entries/export.csv?${RANGE}`, headers: SESSION_COOKIE_HEADER });
+
+    expect(res.status).toBe(402);
+    expect(JSON.parse(res.body)).toEqual({ error: "license_invalid", reason: "license_check_failed" });
+    expect(errorSpy).toHaveBeenCalledWith(
+      "accounts: licenseStatusProvider.getStatus threw; refusing llm-usage request",
+      expect.objectContaining({ tenantId: "tenant-broken", route: "llm-usage/entries/export.csv", error: backendFailure }),
+    );
+    expect(exportLlmUsageCsv).not.toHaveBeenCalled();
+  });
+
+  it("GET .../entries/export.csv: sets X-License-Warning instead of a body field when the license is in warning state (its body streams CSV, not JSON)", async () => {
+    const resolveSession = fakeResolvedSession({ tenantId: "tenant-warn" });
+    const licenseStatusProvider = {
+      getStatus: vi.fn().mockResolvedValue({ state: "warning", reason: "suspended", notValidSince: new Date("2026-08-31T00:00:00.000Z"), disablesAt: new Date("2026-09-30T00:00:00.000Z") }),
+    };
+    async function* generator() {
+      yield "timestamp\n";
+      yield "# export complete,rows=0\n";
+    }
+    const exportLlmUsageCsv = { execute: vi.fn(generator) };
+    const deps = fakeDeps({ resolveSession, licenseStatusProvider, exportLlmUsageCsv });
+    const { server } = createAccountsServer(deps);
+
+    const res = await dispatch(server, { url: `/api/accounts/llm-usage/entries/export.csv?${RANGE}`, headers: SESSION_COOKIE_HEADER });
+
+    expect(res.status).toBe(200);
+    expect(res.headers?.["x-license-warning"]).toBe("suspended");
   });
 });
 

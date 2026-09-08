@@ -24,10 +24,8 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import type { Principal } from "@knowhow/identity";
 
 import { McpAuthError } from "../../domain/auth-error.js";
-import { McpLicenseError } from "../../domain/license-error.js";
 import type { McpServerDeps } from "../../app/ports.js";
 import { authenticateRequest } from "./edge.js";
-import { decideLicenseGate, type LicenseGateDecision } from "./license-gate.js";
 import { registerTools } from "./tool-registrations.js";
 
 export interface McpHttpServerOptions {
@@ -74,33 +72,10 @@ async function handleMcpRequest(req: IncomingMessage, res: ServerResponse, deps:
     throw cause;
   }
 
-  // Second request-edge gate, immediately after identity resolves and before any
-  // search/app call (spec-mcp-server.md "Licensing"; spec-licensing.md §8.3) — a
-  // thrown getStatus() is a caught port failure, mapped to the SAME refusal
-  // response as a confirmed `disabled` status (never silently served), but logged
-  // distinctly here at error severity so a licensing-backend outage is visible.
-  let gateDecision: LicenseGateDecision;
-  try {
-    const status = await deps.licenseStatusProvider.getStatus(principal.tenantId);
-    gateDecision = decideLicenseGate({ ok: true, status });
-  } catch (cause) {
-    // eslint-disable-next-line no-console
-    console.error("mcp-server: licenseStatusProvider.getStatus threw — refusing request", cause);
-    gateDecision = decideLicenseGate({ ok: false });
-  }
-
-  if (gateDecision.kind === "refuse_license_invalid" || gateDecision.kind === "refuse_error") {
-    const licenseError = McpLicenseError.fromDecision(gateDecision);
-    sendJson(res, licenseError.httpStatus, { error_code: "LICENSE_INVALID", message: licenseError.message });
-    return;
-  }
-
-  const licenseWarning = gateDecision.kind === "serve_with_warning" ? { reason: gateDecision.reason, disablesAt: gateDecision.disablesAt } : undefined;
-
   const parsedBody = await readJsonBody(req);
 
   const server = new McpServer({ name: "knowhow", version: "0.0.0" });
-  registerTools(server, deps, principal, licenseWarning);
+  registerTools(server, deps, principal);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
 
   res.on("close", () => {

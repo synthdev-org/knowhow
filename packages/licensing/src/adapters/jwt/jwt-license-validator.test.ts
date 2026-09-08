@@ -22,12 +22,14 @@ interface SignTokenOptions {
   licenseeName?: string;
   notBefore: Date;
   notAfter: Date;
+  products?: unknown;
 }
 
 async function signToken(options: SignTokenOptions): Promise<string> {
   return new SignJWT({
     licenseId: options.licenseId ?? "license-123",
     licenseeName: options.licenseeName ?? "Acme Corp",
+    ...("products" in options ? { products: options.products } : { products: ["knowhow"] }),
   })
     .setProtectedHeader({ alg: "EdDSA", kid: options.kid })
     .setNotBefore(options.notBefore)
@@ -205,6 +207,108 @@ describe("JwtLicenseValidator", () => {
     const validator = new JwtLicenseValidator(keys);
 
     const result = validator.verify("not-a-jwt", NOW);
+
+    expect(result).toEqual({ ok: false, reason: "invalid_signature" });
+  });
+
+  it("rejects a token whose products claim doesn't include knowhow", async () => {
+    const { publicKeyPem, privateKey } = generateEd25519KeyPair();
+    const keys: JwtLicenseValidatorKeys = { "key-v1": { publicKeyPem, revoked: false } };
+    const token = await signToken({
+      kid: "key-v1",
+      privateKey,
+      notBefore: new Date(NOW.getTime() - HOUR_MS),
+      notAfter: new Date(NOW.getTime() + HOUR_MS),
+      products: ["kungu"],
+    });
+
+    const validator = new JwtLicenseValidator(keys);
+    const result = validator.verify(token, NOW);
+
+    expect(result).toEqual({ ok: false, reason: "invalid_signature" });
+  });
+
+  it("rejects a token whose products claim is omitted entirely", async () => {
+    const { publicKeyPem, privateKey } = generateEd25519KeyPair();
+    const keys: JwtLicenseValidatorKeys = { "key-v1": { publicKeyPem, revoked: false } };
+    const token = await signToken({
+      kid: "key-v1",
+      privateKey,
+      notBefore: new Date(NOW.getTime() - HOUR_MS),
+      notAfter: new Date(NOW.getTime() + HOUR_MS),
+      products: undefined,
+    });
+
+    const validator = new JwtLicenseValidator(keys);
+    const result = validator.verify(token, NOW);
+
+    expect(result).toEqual({ ok: false, reason: "invalid_signature" });
+  });
+
+  it("accepts a token whose products claim co-presents knowhow with another product, order-independent", async () => {
+    const { publicKeyPem, privateKey } = generateEd25519KeyPair();
+    const keys: JwtLicenseValidatorKeys = { "key-v1": { publicKeyPem, revoked: false } };
+    const token = await signToken({
+      kid: "key-v1",
+      privateKey,
+      notBefore: new Date(NOW.getTime() - HOUR_MS),
+      notAfter: new Date(NOW.getTime() + HOUR_MS),
+      products: ["kungu", "knowhow"],
+    });
+
+    const validator = new JwtLicenseValidator(keys);
+    const result = validator.verify(token, NOW);
+
+    expect(result.ok).toBe(true);
+  });
+
+  it("rejects a token whose products claim is present but empty", async () => {
+    const { publicKeyPem, privateKey } = generateEd25519KeyPair();
+    const keys: JwtLicenseValidatorKeys = { "key-v1": { publicKeyPem, revoked: false } };
+    const token = await signToken({
+      kid: "key-v1",
+      privateKey,
+      notBefore: new Date(NOW.getTime() - HOUR_MS),
+      notAfter: new Date(NOW.getTime() + HOUR_MS),
+      products: [],
+    });
+
+    const validator = new JwtLicenseValidator(keys);
+    const result = validator.verify(token, NOW);
+
+    expect(result).toEqual({ ok: false, reason: "invalid_signature" });
+  });
+
+  it("rejects a token whose products claim has a case mismatch — no case-insensitive matching", async () => {
+    const { publicKeyPem, privateKey } = generateEd25519KeyPair();
+    const keys: JwtLicenseValidatorKeys = { "key-v1": { publicKeyPem, revoked: false } };
+    const token = await signToken({
+      kid: "key-v1",
+      privateKey,
+      notBefore: new Date(NOW.getTime() - HOUR_MS),
+      notAfter: new Date(NOW.getTime() + HOUR_MS),
+      products: ["KNOWHOW"],
+    });
+
+    const validator = new JwtLicenseValidator(keys);
+    const result = validator.verify(token, NOW);
+
+    expect(result).toEqual({ ok: false, reason: "invalid_signature" });
+  });
+
+  it("rejects a token whose products claim has a non-string entry alongside a valid one", async () => {
+    const { publicKeyPem, privateKey } = generateEd25519KeyPair();
+    const keys: JwtLicenseValidatorKeys = { "key-v1": { publicKeyPem, revoked: false } };
+    const token = await signToken({
+      kid: "key-v1",
+      privateKey,
+      notBefore: new Date(NOW.getTime() - HOUR_MS),
+      notAfter: new Date(NOW.getTime() + HOUR_MS),
+      products: [123, "knowhow"],
+    });
+
+    const validator = new JwtLicenseValidator(keys);
+    const result = validator.verify(token, NOW);
 
     expect(result).toEqual({ ok: false, reason: "invalid_signature" });
   });

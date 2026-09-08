@@ -410,7 +410,6 @@ describe("M7 reconciliation sweep — real ingest -> real ReconciliationSweep.ex
         getRef: getRefUseCase,
         getRelated: getRelatedUseCase,
         identityResolver: apiKeyResolver,
-        licenseStatusProvider: { getStatus: async () => ({ state: "valid" as const }) },
         ...TEST_TOON_MCP_DEPS,
       },
       { readinessCheck: () => Promise.resolve(true) },
@@ -433,7 +432,7 @@ describe("M7 reconciliation sweep — real ingest -> real ReconciliationSweep.ex
     // suite in this repo relies on (support/schema-reset.ts).
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     // `runMigrations` applies every module's migrations, not only

@@ -12,7 +12,7 @@ import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import type { IdentityResolver, WikiIngressRecord, WikiIngressStore } from "@knowhow/identity";
-import type { LicenseStatus, LicenseStatusProvider } from "@knowhow/licensing";
+import { LicenseStatusProviderImpl, type LicenseSource } from "@knowhow/licensing";
 import { InvalidCursorError } from "@knowhow/search";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -69,12 +69,6 @@ function fakeIdentityResolver(overrides: Partial<IdentityResolver> = {}): Identi
   };
 }
 
-function fakeLicenseStatusProvider(status: LicenseStatus | (() => Promise<LicenseStatus>) = { state: "valid" }): LicenseStatusProvider {
-  return {
-    getStatus: async () => (typeof status === "function" ? status() : status),
-  };
-}
-
 const DEFAULT_PAGE: PageContent = {
   ref: "wikipage:1",
   slug: "hello",
@@ -99,7 +93,6 @@ function buildDeps(overrides: Partial<WikiServerDeps> = {}): WikiServerDeps {
     structureStore: fakeStructureStore(),
     wikiIngressStore: fakeWikiIngressStore(),
     identityResolver: fakeIdentityResolver(),
-    licenseStatusProvider: fakeLicenseStatusProvider(),
     rateLimiter: { tryConsume: () => true },
     answerRateLimiter: { tryConsume: () => true },
     answerSynthesisEnabled: true,
@@ -775,23 +768,21 @@ describe("createWikiServer — transport integration", () => {
     expect(tryConsume).toHaveBeenCalledWith(expect.any(String));
   });
 
-  it("changes nothing about a rendered page when the license is valid", async () => {
-    const server = await startServer(buildDeps({ licenseStatusProvider: fakeLicenseStatusProvider({ state: "valid" }) }));
-    close = server.close;
+  it("serves a request normally even when the underlying LicenseSource reports a disabled entitlement — the license gate no longer exists on this surface (ADR 0003 item 3a regression guard)", async () => {
+    // wiki/adapters/http no longer holds a `licenseStatusProvider` field at
+    // all (ports.ts), so there is nothing to wire a fake into here — that IS
+    // the regression guard. This still builds the exact lower-level
+    // `LicenseSource` port a `LicenseStatusProvider` used to read from, and
+    // proves it would in fact resolve to `disabled`, to rule out "the fake
+    // was just wrong" as an explanation for the request succeeding below.
+    const disabledSource: LicenseSource = {
+      resolve: async () => ({ notValidSince: new Date("2026-01-01T00:00:00.000Z"), notValidReason: "subscription_lapsed" }),
+    };
+    const licenseStatusProvider = new LicenseStatusProviderImpl({ licenseSource: disabledSource, clock: { now: () => new Date("2026-09-08T00:00:00.000Z") } });
+    expect((await licenseStatusProvider.getStatus(TENANT_ID)).state).toBe("disabled");
 
-    const response = await authedGet(server.baseURL, "/wiki/page/hello");
-
-    expect(response.status).toBe(200);
-    const html = await response.text();
-    expect(html).not.toContain("License warning");
-    expect(html).not.toContain("License disabled");
-  });
-
-  it("renders every page with a persistent banner naming the reason and disable date when the license is in its warning window", async () => {
-    const disablesAt = new Date("2026-09-01T00:00:00.000Z");
-    const server = await startServer(
-      buildDeps({ licenseStatusProvider: fakeLicenseStatusProvider({ state: "warning", reason: "expired", notValidSince: new Date("2026-08-01T00:00:00.000Z"), disablesAt }) }),
-    );
+    const getPage = { execute: vi.fn(async () => DEFAULT_PAGE) };
+    const server = await startServer(buildDeps({ getPage }));
     close = server.close;
 
     const pageResponse = await authedGet(server.baseURL, "/wiki/page/hello");
@@ -799,49 +790,10 @@ describe("createWikiServer — transport integration", () => {
 
     expect(pageResponse.status).toBe(200);
     const pageHtml = await pageResponse.text();
-    expect(pageHtml).toContain("License warning");
-    expect(pageHtml).toContain("2026-09-01");
-    // "every rendered wiki page" (spec-licensing.md Decision 3) — not just the page route.
+    expect(pageHtml).not.toContain("License warning");
+    expect(pageHtml).not.toContain("License disabled");
     expect(structureResponse.status).toBe(200);
-    expect(await structureResponse.text()).toContain("License warning");
-  });
-
-  it("serves the static refusal page instead of any WikiContent for every /wiki route when the license is disabled, with no downstream call made", async () => {
-    const getPage = { execute: vi.fn(async () => DEFAULT_PAGE) };
-    const getStructureTree = { execute: vi.fn(async () => EMPTY_STRUCTURE_TREE) };
-    const server = await startServer(
-      buildDeps({
-        getPage,
-        getStructureTree,
-        licenseStatusProvider: fakeLicenseStatusProvider({ state: "disabled", reason: "subscription_lapsed", notValidSince: new Date("2026-07-01T00:00:00.000Z") }),
-      }),
-    );
-    close = server.close;
-
-    const pageResponse = await authedGet(server.baseURL, "/wiki/page/hello");
-    const structureResponse = await authedGet(server.baseURL, "/wiki/structure");
-
-    expect(pageResponse.status).toBe(402);
-    expect(await pageResponse.text()).toContain("License disabled");
-    expect(structureResponse.status).toBe(402);
-    expect(getPage.execute).not.toHaveBeenCalled();
-    expect(getStructureTree.execute).not.toHaveBeenCalled();
-  });
-
-  it("serves the static refusal page, without fabricating a reason, when getStatus itself throws", async () => {
-    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const getPage = { execute: vi.fn(async () => DEFAULT_PAGE) };
-    const server = await startServer(
-      buildDeps({ getPage, licenseStatusProvider: { getStatus: async () => { throw new Error("licensing db is down"); } } }),
-    );
-    close = server.close;
-
-    const response = await authedGet(server.baseURL, "/wiki/page/hello");
-
-    expect(response.status).toBe(402);
-    expect(await response.text()).toContain("License disabled");
-    expect(getPage.execute).not.toHaveBeenCalled();
-    consoleError.mockRestore();
+    expect(getPage.execute).toHaveBeenCalled();
   });
 
   it("renders the empty-query search page with an actually-empty query, not a placeholder", async () => {

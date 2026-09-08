@@ -152,10 +152,8 @@ uses its `QueryRewriter` arm: each consumer depends only on its own narrow arm o
 dependency is load-bearing, not optional. It owns its own Postgres schema for structural bookkeeping, separate from `indexing/`'s
 schema. At its `adapters/http` edge it additionally depends on `identity/`'s `IdentityResolver`
 port (via a `WikiRequestResolver` credential adapter) to resolve *which tenant* an incoming request
-is for, before any `WikiContent` call — see `spec-identity.md` and "Multi-tenancy" below. Since
-`spec-licensing.md`, that same edge also depends on `licensing/`'s `LicenseStatusProvider` port,
-checked immediately after tenant resolution and before any `WikiContent` call — see "Licensing"
-below.
+is for, before any `WikiContent` call — see `spec-identity.md` and "Multi-tenancy" below. It does
+**not** depend on `licensing/` — see "Licensing" below.
 
 ```
 connectors/*  ──────────┐
@@ -176,11 +174,9 @@ connectors/*  ──────────┐
                                    ├─owns──▶  `wiki` schema (Postgres, same instance,
                                    │           separate from indexing's schema)
                                    ├─uses──▶  tenancy/  (port: TenantResolver, own connection routing)
-                                   ├─uses──▶  identity/ (port: IdentityResolver — WikiRequestResolver
-                                   │           credential adapter at the /wiki edge; tenant resolution)
-                                   └─uses──▶  licensing/ (port: LicenseStatusProvider — checked at
-                                               the /wiki edge, right after tenant resolution;
-                                               spec-licensing.md)
+                                   └─uses──▶  identity/ (port: IdentityResolver — WikiRequestResolver
+                                               credential adapter at the /wiki edge; tenant resolution)
+                                               (no licensing/ edge — see "Licensing" below)
 ```
 
 Directory shape, per `docs/rules/architecture.md`'s template:
@@ -919,25 +915,11 @@ because getting them confused is the actual risk:
 
 ## Licensing
 
-Per `spec-licensing.md`, `wiki/adapters/http` gains a request-edge dependency on `licensing/`'s
-`LicenseStatusProvider` — the same shape as its `identity/`/`WikiRequestResolver` dependency
-above, checked immediately after tenant resolution and before any `WikiContent` call:
-
-- **`disabled`** — the request is served a static "license expired/invalid" page instead of any
-  wiki content (a page render, the structure tree, or a search result) — the same refusal for
-  every route under `/wiki` for that tenant/deployment. No `WikiContent` call is made.
-- **`warning`** — every rendered page (including the front door and any structure/search view)
-  carries a persistent banner naming the reason and the disable date, alongside its normal
-  content. Nothing is blocked.
-- **`valid`** — no change to any page.
-
-This is enforcement only — `wiki/` never resolves a `LicenseStatus` itself, the same "resolves
-inputs, enforces nothing" separation `identity/` already draws for authentication (`spec-identity
-.md`'s access-control boundary table). The banner/refusal page are `wiki/adapters/http`
-rendering concerns, not `wiki/domain`/`wiki/app` ones — consistent with this spec's own
-"Pluggability" split between the stable `WikiContent` port and its swappable display consumer:
-a future display app still has to implement this check at its own edge, the same way it would
-re-implement tenant resolution, since neither lives inside `WikiContent`.
+**Amended 2026-09-08** (`docs/plans/plan-knowhow-conversion-phase-0-1.md` Phase 1, implementing
+the 2026-09-07 revision of `docs/adr/0003-open-core-licensing-and-distribution-model.md`):
+`wiki/adapters/http`'s pages are core product surface and are never license-gated — the persistent
+warning banner and static refusal page this section previously specified are removed. See
+`spec-licensing.md`'s "Required amendments to other specs" item 3 for the amendment.
 
 ## Relationship to other systems
 
@@ -962,10 +944,7 @@ re-implement tenant resolution, since neither lives inside `WikiContent`.
   `WikiContent` call — the resolution mechanism OQ3 previously left open, now decided.
   `search/`/`mcp-server/` don't share this edge; request-time tenant resolution is a `wiki/`-specific
   transport concern, not a `wiki/domain`/`wiki/app` one.
-- Depends on `licensing/` (`spec-licensing.md`) at the same `adapters/http` edge, right after
-  tenant resolution: a `LicenseStatusProvider` check gating every route with a warning banner or
-  a refusal page — see "Licensing" above. `mcp-server/` shares this edge (its own request-edge
-  `LicenseStatusProvider` call, per `spec-mcp-server.md`); `search/`/`indexing/` never do.
+- Does **not** depend on `licensing/` — see "Licensing" above.
 - `spec-modules.md`'s module list and dependency graph now carry a line for `wiki/` — it's a real
   bounded context (owns a schema, exposes an HTTP adapter), not an external process outside that
   spec's scope the way the previous design's `wiki-builder` was.
@@ -1143,10 +1122,7 @@ Both feed back into the synthesis prompt ("Page synthesis" above) and the review
   Postgres or a real model. Additionally, a `WikiContent` contract test (given a fixed KB state,
   `GetPage`/`GetStructureTree`/`Search` return the documented DTO shapes) — this is what lets a
   future display or export adapter be added with only adapter-level tests, never new
-  business-logic tests, per "Pluggability." `wiki/adapters/http`'s licensing check tested against
-  a faked `LicenseStatusProvider`: `disabled` serves the refusal page with no `WikiContent` call
-  made (the interaction itself is the contract here, per `docs/rules/rule-testing.md` rule 2);
-  `warning` renders normally with the banner present; `valid` changes nothing.
+  business-logic tests, per "Pluggability."
 - **Integration (few, one per adapter):** one for `wiki/adapters/postgres` (real Postgres, proving
   the `wiki` schema's RLS policies actually block cross-tenant reads — this is exactly the kind of
   thing a unit test with a faked port can't catch, since the fake doesn't enforce RLS); one

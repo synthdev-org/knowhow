@@ -1,0 +1,343 @@
+// ResolveCrossFileEdges — Phase 4's cross-file import-resolution batch job
+// (docs/plans/plan-code-ast-analysis.md Phase 4). A background job, NOT part
+// of the request-time ingest path (same status as `BuildRaptorTree`/
+// `DetectCommunities`) — wired at the composition root under its own
+// loop/config namespace (spec-modules.md "Background work"), never invoked
+// from ingest-pipeline.ts. indexing/ owns this write (rule 11 — it owns
+// `entities`/`links`, and now `code_resolution_cursor`).
+//
+// NO NEW GRAPHSTORE METHOD, NO NEW WRITE PATH (this phase's own "Design
+// revised substantially after plan-review" — the load-bearing decision):
+// every resolved edge is mapped onto the EXISTING
+// `EntityExtractionRelationshipWrite` shape and written via the EXISTING,
+// UNMODIFIED `GraphStore.upsertEntities({entities:[], relationships}, documentId)`
+// — `AgeGraphStore.resolveEntityId`'s tenant-wide name lookup already reaches
+// entities outside the anchoring `documentId`'s own document, which is
+// exactly what a cross-file edge needs.
+//
+// Runs the six numbered steps this phase's plan text specifies, in order:
+//   1. `documentStore.listCodeContainerFiles` — every current file in the
+//      container.
+//   2. Read the cursor; filter to files changed since `resolved_as_of`, PLUS
+//      any file this SAME PROCESS carried over from a prior run's own
+//      unresolved imports (`carryOverByContainer` below — an in-memory set,
+//      not a new persisted table, per this phase's own "Incremental
+//      resolution cursor" design; lost on a process restart, which simply
+//      means that one file waits for its own next real change instead of
+//      being retried immediately — an explicitly tolerated, self-healing
+//      degrade, not a correctness gap).
+//   3. Dispatch the filtered file set to a single worker-thread run
+//      (`CodeAnalysisWorkerRunner.parseFiles`) — never inline, never one
+//      worker per file.
+//   4. Aggregate `UnresolvedImport`s per language; call
+//      `crossFileResolver.resolve` once PER LANGUAGE, individually
+//      try/caught (one language's failure contributes zero edges for that
+//      language only).
+//   5. Map `ResolvedImportEdge[]` to `EntityExtractionRelationshipWrite[]`,
+//      grouped by the calling file; call `graphStore.upsertEntities` once
+//      per file, individually try/caught (one file's write failure drops
+//      only that file's edges this run, and adds its `sourceID` to the next
+//      run's carry-over set).
+//   6. On full success (or a run whose only failures were the per-language/
+//      per-file isolations above), upsert the cursor with
+//      `resolved_as_of = now()`. Any OTHER failure (steps 1/2/3's own calls,
+//      or the cursor read/write itself) propagates out of `execute()`
+//      uncaught — the cursor is simply never reached, so it stays untouched.
+
+import type { CrossFileResolver, ResolvedImportEdge, UnresolvedImport } from "@knowhow/code-analysis";
+import { DEFAULT_TIMEOUT_MICROS } from "@knowhow/code-analysis";
+
+import { deriveFactContext } from "../domain/fact-context.js";
+import type { CodeContainerFile, EntityExtractionEntityWrite, EntityExtractionRelationshipWrite } from "../domain/dtos.js";
+import type { CodeAnalysisWorkerRunner, CodeResolutionCursorStore, DocumentStore, GraphStore } from "../domain/ports.js";
+
+export interface ResolveCrossFileEdgesDeps {
+  documentStore: Pick<DocumentStore, "listCodeContainerFiles">;
+  cursorStore: CodeResolutionCursorStore;
+  /** One resolver per language this deployment covers — Phase 4 wires
+   * exactly one (`TypeScriptCrossFileResolver`); Phase 5 adds PHP/Go/Python
+   * to the SAME list, no orchestration change needed here. */
+  crossFileResolvers: readonly CrossFileResolver[];
+  graphStore: Pick<GraphStore, "upsertEntities">;
+  workerRunner: CodeAnalysisWorkerRunner;
+  /** Batch-job re-parse timeout budget, in microseconds — defaults to
+   * `@knowhow/code-analysis`'s own `DEFAULT_TIMEOUT_MICROS` (5s), which that
+   * package's own doc comment already names as "aimed at Phase 4's batch
+   * job" (deliberately looser than ingest-time's 500ms single-file budget). */
+  parseTimeoutMicros?: number;
+  /** Injected so tests never depend on the real clock (rule-testing rule 6). */
+  now?: () => Date;
+  /** Fires once per language whose `resolve()` call threw — carries the
+   * failing language, this container's `(repo, branch)`, and the raw error.
+   * Defaults to a `console.warn` (same convention as `BuildRaptorTree`'s
+   * `onClusterFailure`). */
+  onLanguageResolveFailure?: (context: { language: string; repo: string; branch: string }, error: unknown) => void;
+  /** Fires once per file whose `upsertEntities` call threw — carries the
+   * file's path/sourceID and the raw error (whose own message already names
+   * the unresolved target reference for an `UnresolvableEntityReferenceError`
+   * — see `age-graph-store.ts`'s own message format). Defaults to a
+   * `console.warn`. */
+  onFileWriteFailure?: (context: { sourceID: string; path: string }, error: unknown) => void;
+  /** Fires once per worker crash — carries the in-flight file's path/
+   * sourceID and the raw error, logged under a DISTINCT event name
+   * (`code-analysis-worker-crashed`) from either failure above. Defaults to
+   * a `console.warn`. */
+  onWorkerCrash?: (context: { sourceID: string; path: string }, error: unknown) => void;
+}
+
+export interface ResolveCrossFileEdgesResult {
+  /** Every current file in the container, before cursor filtering. */
+  filesConsidered: number;
+  /** The subset actually re-parsed this run (cursor-stale + carried-over). */
+  filesParsed: number;
+  /** `filesConsidered - filesParsed` — the Performance NFR's own headline
+   * "re-parses nothing" number on an unchanged second run. */
+  filesSkippedByCursor: number;
+  /** Resolved cross-file edges written this run (across every calling file
+   * that succeeded). */
+  importsResolved: number;
+  /** Languages whose `resolve()` call threw this run (isolated — did not
+   * abort other languages). */
+  languageFailures: number;
+  /** Files whose `upsertEntities` call threw this run (isolated — did not
+   * abort other files). */
+  fileWriteFailures: number;
+  /** Files carried over into the NEXT run's own filter (unresolved imports,
+   * a worker crash, or a write failure this run). */
+  carriedOverFileCount: number;
+  /** Whether `code_resolution_cursor` was advanced this run. Always `true`
+   * on return (a failure OUTSIDE the isolated per-language/per-file/
+   * worker-crash paths propagates out of `execute()` instead of reaching
+   * this return at all — see this file's own header). */
+  cursorAdvanced: boolean;
+}
+
+function defaultOnLanguageResolveFailure(context: { language: string; repo: string; branch: string }, error: unknown): void {
+  // eslint-disable-next-line no-console
+  console.warn(`indexing/: ResolveCrossFileEdges skipped a language's resolve() after a failure — will retry next run`, {
+    ...context,
+    error: error instanceof Error ? { name: error.name, message: error.message } : error,
+  });
+}
+
+function defaultOnFileWriteFailure(context: { sourceID: string; path: string }, error: unknown): void {
+  // eslint-disable-next-line no-console
+  console.warn(
+    `indexing/: ResolveCrossFileEdges dropped one file's resolved cross-file edges after a write failure — will retry next run`,
+    { file: context, error },
+  );
+}
+
+function defaultOnWorkerCrash(context: { sourceID: string; path: string }, error: unknown): void {
+  // eslint-disable-next-line no-console
+  console.warn("code-analysis-worker-crashed", { file: context, error });
+}
+
+/** `${repo}:${branch}:${path}` — the exact `entities.name` convention
+ * `ingest-pipeline.ts`'s `buildStaticEntityExtractionWrite` already writes
+ * for a file entity (this file's own qualifiedName-prefix convention, kept
+ * in exactly one place there and mirrored here, not reimplemented). */
+function fileEntityName(repo: string, branch: string, path: string): string {
+  return `${repo}:${branch}:${path}`;
+}
+
+/** A `DeclaredSymbol.qualifiedName`'s owning file entity name is everything
+ * before its own `#symbolPath` suffix (same convention). */
+function fileEntityNameOfQualifiedName(qualifiedName: string): string {
+  const hashIndex = qualifiedName.indexOf("#");
+  return hashIndex === -1 ? qualifiedName : qualifiedName.slice(0, hashIndex);
+}
+
+/** Step 5's write batch size — bounds how many `graphStore.upsertEntities` calls run
+ *  concurrently within one container's run rather than firing every changed file's write at
+ *  once. Deliberately conservative: `main.ts`'s default pool (no explicit `max`, so `pg`'s own
+ *  default of 10) is SHARED with migrations, mcp-server, wiki, and every other indexing job, so
+ *  this leaves headroom rather than claiming most of the pool for one container's resolution
+ *  run. */
+const WRITE_CONCURRENCY_LIMIT = 8;
+
+export class ResolveCrossFileEdges {
+  /** In-memory, per-container carry-over set from each container's own
+   * PRIOR run — see this file's own header for why this is deliberately
+   * not persisted. Keyed by `${tenantID}:${repo}:${branch}`. */
+  private readonly carryOverByContainer = new Map<string, Set<string>>();
+
+  constructor(private readonly deps: ResolveCrossFileEdgesDeps) {}
+
+  async execute(tenantID: string, repo: string, branch: string): Promise<ResolveCrossFileEdgesResult> {
+    const onLanguageResolveFailure = this.deps.onLanguageResolveFailure ?? defaultOnLanguageResolveFailure;
+    const onFileWriteFailure = this.deps.onFileWriteFailure ?? defaultOnFileWriteFailure;
+    const onWorkerCrash = this.deps.onWorkerCrash ?? defaultOnWorkerCrash;
+    const parseTimeoutMicros = this.deps.parseTimeoutMicros ?? DEFAULT_TIMEOUT_MICROS;
+    const now = this.deps.now ?? (() => new Date());
+
+    const containerKey = `${tenantID}:${repo}:${branch}`;
+    const priorCarryOver = this.carryOverByContainer.get(containerKey) ?? new Set<string>();
+
+    // Snapshot the cursor watermark before fetching files, not after this run's writes complete —
+    // otherwise a file updated concurrently between the fetch below and the cursor advance at the
+    // end of this method would have its (stale, already-parsed) `updatedAt` fall before the
+    // advanced cursor, permanently hiding its real update from every future run's `filesToParse`
+    // filter until it changes again (code-review finding).
+    const runStartedAt = now();
+
+    // Step 1.
+    const allFiles = await this.deps.documentStore.listCodeContainerFiles(tenantID, repo, branch);
+
+    // Step 2.
+    const resolvedAsOf = await this.deps.cursorStore.getResolvedAsOf(tenantID, repo, branch);
+    const resolvedAsOfMs = resolvedAsOf === null ? null : new Date(resolvedAsOf).getTime();
+    const filesToParse = allFiles.filter(
+      (file) => resolvedAsOfMs === null || new Date(file.updatedAt).getTime() > resolvedAsOfMs || priorCarryOver.has(file.sourceID),
+    );
+
+    // Step 3.
+    const nextCarryOver = new Set<string>();
+    const parseResults = await this.deps.workerRunner.parseFiles(
+      filesToParse.map((file) => ({
+        sourceID: file.sourceID,
+        content: file.content,
+        language: file.language,
+        path: file.path,
+        repo,
+        branch,
+      })),
+      parseTimeoutMicros,
+      (context, error) => {
+        nextCarryOver.add(context.sourceID);
+        onWorkerCrash(context, error);
+      },
+    );
+
+    // Step 4: aggregate per language, resolve per language (isolated).
+    const importsByLanguage = new Map<string, UnresolvedImport[]>();
+    for (const file of filesToParse) {
+      const analysis = parseResults.get(file.sourceID);
+      if (!analysis) continue; // crashed, or the worker's own try/catch degrade — nothing to aggregate.
+      for (const imp of analysis.imports) {
+        const list = importsByLanguage.get(file.language) ?? [];
+        list.push({
+          documentSourceID: file.sourceID,
+          path: file.path,
+          language: file.language,
+          importedName: imp.importedName,
+          fromModule: imp.fromModule,
+          usedBy: imp.usedBy,
+        });
+        importsByLanguage.set(file.language, list);
+      }
+    }
+
+    const repoFiles = allFiles.map((file) => ({ path: file.path, language: file.language, content: file.content }));
+
+    let languageFailures = 0;
+    const resolvedEdges: ResolvedImportEdge[] = [];
+    for (const [language, imports] of importsByLanguage) {
+      const resolver = this.deps.crossFileResolvers.find((candidate) => candidate.supports(language));
+      if (!resolver) continue; // no resolver wired for this language yet — zero edges, not a failure.
+      try {
+        resolvedEdges.push(...resolver.resolve(imports, repoFiles));
+      } catch (error) {
+        languageFailures++;
+        onLanguageResolveFailure({ language, repo, branch }, error);
+      }
+    }
+
+    // Files whose raw imports (with at least one referencing symbol) never
+    // produced a matching resolved edge this run — carried over so a
+    // now-existing target gets picked up next run without waiting for the
+    // file itself to change again (this file's own header, step 2).
+    const resolvedModulesByFile = new Map<string, Set<string>>();
+    for (const edge of resolvedEdges) {
+      const owningFile = fileEntityNameOfQualifiedName(edge.fromQualifiedName);
+      const modules = resolvedModulesByFile.get(owningFile) ?? new Set<string>();
+      modules.add(edge.toModule);
+      resolvedModulesByFile.set(owningFile, modules);
+    }
+    for (const file of filesToParse) {
+      const analysis = parseResults.get(file.sourceID);
+      if (!analysis) continue; // already carried over via the worker-crash path above.
+      const owningFile = fileEntityName(repo, branch, file.path);
+      const resolvedModules = resolvedModulesByFile.get(owningFile) ?? new Set<string>();
+      const hasUnresolvedImport = analysis.imports.some(
+        (imp) => imp.usedBy.length > 0 && !resolvedModules.has(imp.fromModule),
+      );
+      if (hasUnresolvedImport) {
+        nextCarryOver.add(file.sourceID);
+      }
+    }
+
+    // Step 5: map + write, grouped by calling file, isolated per file.
+    const filesByEntityName = new Map<string, CodeContainerFile>(allFiles.map((file) => [fileEntityName(repo, branch, file.path), file]));
+    const edgesByFile = new Map<string, ResolvedImportEdge[]>();
+    for (const edge of resolvedEdges) {
+      const owningFile = fileEntityNameOfQualifiedName(edge.fromQualifiedName);
+      const list = edgesByFile.get(owningFile) ?? [];
+      list.push(edge);
+      edgesByFile.set(owningFile, list);
+    }
+
+    // Each file's write is isolated (try/caught) and targets a distinct
+    // documentId anchor, so there's no ordering dependency between them —
+    // dispatched concurrently rather than one sequential round trip per
+    // file, but capped in batches of WRITE_CONCURRENCY_LIMIT rather than
+    // all-at-once: resolution-scheduler.ts's own container loop runs
+    // strictly sequentially specifically to avoid pool exhaustion for a
+    // large batch, and an unbounded Promise.all here would reintroduce that
+    // exact risk within a single container (a big rebase/first-ever run can
+    // touch hundreds of files at once).
+    let fileWriteFailures = 0;
+    let importsResolved = 0;
+    const fileWrites = Array.from(edgesByFile.entries());
+    for (let i = 0; i < fileWrites.length; i += WRITE_CONCURRENCY_LIMIT) {
+      await Promise.all(
+        fileWrites.slice(i, i + WRITE_CONCURRENCY_LIMIT).map(async ([owningFileEntityName, edges]) => {
+          const callingFile = filesByEntityName.get(owningFileEntityName);
+          if (!callingFile) return; // defensive — every fromQualifiedName's file must exist in this container.
+
+          const relationships: EntityExtractionRelationshipWrite[] = edges.map((edge) => {
+            // `edge.toPath` is already `${repo}:${branch}:${path}`
+            // (`TypeScriptCrossFileResolver`'s own doc comment/implementation) —
+            // exactly `fileEntityName`'s own format, so it IS the target file's
+            // `entities.name` directly; never re-derived or re-prefixed here.
+            const toEntity: EntityExtractionEntityWrite =
+              edge.toQualifiedName !== null ? { type: "symbol", name: edge.toQualifiedName } : { type: "file", name: edge.toPath };
+            return {
+              fromEntity: { type: "symbol", name: edge.fromQualifiedName },
+              toEntity,
+              rel: "calls",
+              factContext: deriveFactContext(callingFile.contextDefaults, callingFile.assertedAt),
+            };
+          });
+
+          try {
+            await this.deps.graphStore.upsertEntities({ entities: [], relationships }, callingFile.documentId);
+            importsResolved += relationships.length;
+          } catch (error) {
+            fileWriteFailures++;
+            nextCarryOver.add(callingFile.sourceID);
+            onFileWriteFailure({ sourceID: callingFile.sourceID, path: callingFile.path }, error);
+          }
+        }),
+      );
+    }
+
+    // Step 6: full success (or only isolated failures above) -> advance the
+    // cursor. Any OTHER failure already propagated out of this method by
+    // now (steps 1-3's own calls are not wrapped), so reaching this line at
+    // all already means only isolated failures occurred, if any.
+    this.carryOverByContainer.set(containerKey, nextCarryOver);
+    await this.deps.cursorStore.upsertResolvedAsOf(tenantID, repo, branch, runStartedAt.toISOString());
+
+    return {
+      filesConsidered: allFiles.length,
+      filesParsed: filesToParse.length,
+      filesSkippedByCursor: allFiles.length - filesToParse.length,
+      importsResolved,
+      languageFailures,
+      fileWriteFailures,
+      carriedOverFileCount: nextCarryOver.size,
+      cursorAdvanced: true,
+    };
+  }
+}

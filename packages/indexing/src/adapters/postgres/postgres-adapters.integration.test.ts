@@ -45,7 +45,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { TenantResolution, TenantResolver } from "@knowhow/tenancy";
 
-import type { DocumentWrite, Sensitivity } from "../../domain/dtos.js";
+import type { ContextDefaults, DocumentWrite, Sensitivity } from "../../domain/dtos.js";
+import { REINDEX_DEFAULTS_METADATA_KEY } from "../../domain/reindex-defaults.js";
+import { PgCodeResolutionCursorStore } from "./pg-code-resolution-cursor-store.js";
 import { PgCommunityStore } from "./pg-community-store.js";
 import { PgDocumentStore } from "./pg-document-store.js";
 import { pgVectorLiteral } from "./embedding-row.js";
@@ -86,6 +88,14 @@ const MIGRATIONS = [
   "migrations/0013_add_fact_conflicts_narrowed_fact_id.sql",
   "migrations/0014_add_fact_context_recurrence.sql",
   "migrations/0015_add_fact_context_components.sql",
+  // code_resolution_cursor (0017, docs/plans/plan-code-ast-analysis.md
+  // Phase 4's DocumentStore-widening prerequisite) — added so this suite's
+  // own migration-applies-cleanly/cross-tenant-RLS checks (below) also
+  // cover indexing's twelfth RLS-scoped table. `listCodeContainerFiles`'s
+  // own read-path coverage lives in its own describe block below (reuses
+  // `documentStore`, needs no new migration of its own — it only reads the
+  // existing `documents` table).
+  "migrations/0017_create_code_resolution_cursor.sql",
 ].map((p) => path.join(CURRENT_DIR, p));
 
 const ROLE = "indexing_rls_test_role";
@@ -158,6 +168,33 @@ function fixtureChunk(
   };
 }
 
+// Minimal `source='code'` document fixture for `listCodeContainers`'s own
+// describe block below — deliberately simpler than the sibling
+// `listCodeContainerFiles` describe block's own local `fixtureCodeDocument`
+// (that one also needs `content`/`contextDefaults`/`assertedAt` fidelity;
+// container DISCOVERY only needs `repo`/`branch` to be present and correct).
+function fixtureCodeDocumentForContainers(sourceID: string, repo: string, branch: string, filePath: string): DocumentWrite {
+  return {
+    source: "code",
+    sourceID,
+    sourceUrl: null,
+    title: null,
+    content: `// ${filePath}`,
+    metadata: {
+      format: "code",
+      repo,
+      branch,
+      path: filePath,
+      language: "typescript",
+      [REINDEX_DEFAULTS_METADATA_KEY]: {
+        contextDefaults: { scopes: ["global"], trustTier: 2, sensitivity: "internal" } satisfies ContextDefaults,
+        assertedAt: "2026-01-01T00:00:00.000Z",
+      },
+    },
+    chunks: [fixtureChunk(randomUUID(), 0, 900)],
+  };
+}
+
 function fixtureDocument(sourceID: string, chunks: ReturnType<typeof fixtureChunk>[]): DocumentWrite {
   return {
     source: "confluence",
@@ -191,6 +228,7 @@ describe("indexing/adapters/postgres — real Postgres", () => {
     // fact_conflicts (0012) FKs into fact_context (ON DELETE CASCADE) — drop
     // it before fact_context, same dependents-first ordering discipline as
     // fact_supersessions/propositions below.
+    await setupClient.query("DROP TABLE IF EXISTS code_resolution_cursor CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS fact_conflicts CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS communities CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS links CASCADE;");
@@ -214,11 +252,12 @@ describe("indexing/adapters/postgres — real Postgres", () => {
     await setupClient.query(`DROP ROLE IF EXISTS ${ROLE};`);
     await setupClient.query(`CREATE ROLE ${ROLE} NOLOGIN;`);
     await setupClient.query(
-      `GRANT SELECT, INSERT ON documents, propositions, fact_supersessions, summaries, entities, links, communities, fact_conflicts TO ${ROLE};`,
+      `GRANT SELECT, INSERT ON documents, propositions, fact_supersessions, summaries, entities, links, communities, fact_conflicts, code_resolution_cursor TO ${ROLE};`,
     );
   });
 
   afterAll(async () => {
+    await setupClient.query("DROP TABLE IF EXISTS code_resolution_cursor CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS fact_conflicts CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS communities CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS links CASCADE;");
@@ -1386,6 +1425,331 @@ describe("indexing/adapters/postgres — real Postgres", () => {
         ]);
         expect(rows).toHaveLength(0);
       });
+    });
+  });
+
+  // docs/plans/plan-code-ast-analysis.md Phase 4's DocumentStore-widening
+  // prerequisite — `listCodeContainerFiles` backs `resolve-cross-file-
+  // edges.ts` (a later phase's own use case, not built here). Proves the
+  // real query returns exactly the current `source='code'` files for one
+  // `(repo, branch)` container, with `content`/`contextDefaults`/
+  // `assertedAt` correctly parsed out of the `REINDEX_DEFAULTS_METADATA_KEY`
+  // convention document-mapper.ts/pg-document-store.ts both depend on
+  // (domain/reindex-defaults.ts), and the MANDATORY tenant-isolation case
+  // this phase's own brief calls out by name ("test it directly, not by
+  // claim").
+  describe("PgDocumentStore.listCodeContainerFiles — real Postgres", () => {
+    const pool = new Pool(PG_CONNECTION);
+    const pools: TenantPoolMap = { default: pool as unknown as TenantPoolMap["default"] };
+    const tenantResolver = fakeTenantResolver({ ok: true, dbTarget: null });
+    const documentStore = new PgDocumentStore(pools, tenantResolver);
+
+    afterAll(async () => {
+      await pool.end();
+    });
+
+    const DEFAULT_CONTEXT: ContextDefaults = { scopes: ["global"], trustTier: 2, sensitivity: "internal" };
+
+    function fixtureCodeDocument(
+      sourceID: string,
+      repo: string,
+      branch: string,
+      filePath: string,
+      language: string,
+      content: string,
+      contextDefaults: ContextDefaults = DEFAULT_CONTEXT,
+      assertedAt = "2026-01-01T00:00:00.000Z",
+    ): DocumentWrite {
+      return {
+        source: "code",
+        sourceID,
+        sourceUrl: null,
+        title: null,
+        content,
+        metadata: {
+          format: "code",
+          repo,
+          branch,
+          path: filePath,
+          language,
+          [REINDEX_DEFAULTS_METADATA_KEY]: { contextDefaults, assertedAt },
+        },
+        chunks: [fixtureChunk(randomUUID(), 0, 900)],
+      };
+    }
+
+    it("returns every current source='code' file for one (repo, branch) container, with content/contextDefaults/assertedAt parsed correctly, and excludes a different branch", async () => {
+      const tenantID = randomUUID();
+      const repo = `acme/repo-${randomUUID()}`;
+
+      const fileA = fixtureCodeDocument(
+        `${repo}:main:src/a.ts`,
+        repo,
+        "main",
+        "src/a.ts",
+        "typescript",
+        "export function a() {}",
+        { scopes: ["global"], trustTier: 1, sensitivity: "restricted" },
+        "2025-06-01T00:00:00.000Z",
+      );
+      const fileB = fixtureCodeDocument(`${repo}:main:src/b.ts`, repo, "main", "src/b.ts", "typescript", "export function b() {}");
+      const otherBranchFile = fixtureCodeDocument(
+        `${repo}:feature:src/c.ts`,
+        repo,
+        "feature",
+        "src/c.ts",
+        "typescript",
+        "export function c() {}",
+      );
+
+      const [resultA, resultB] = await Promise.all([
+        documentStore.writeDocument(tenantID, fileA),
+        documentStore.writeDocument(tenantID, fileB),
+      ]);
+      await documentStore.writeDocument(tenantID, otherBranchFile);
+
+      const files = await documentStore.listCodeContainerFiles(tenantID, repo, "main");
+
+      expect(files).toHaveLength(2);
+      const bySourceID = new Map(files.map((f) => [f.sourceID, f]));
+
+      const gotA = bySourceID.get(fileA.sourceID);
+      expect(gotA).toBeDefined();
+      expect(gotA).toMatchObject({
+        sourceID: fileA.sourceID,
+        documentId: resultA.documentId,
+        path: "src/a.ts",
+        language: "typescript",
+        content: "export function a() {}",
+        contextDefaults: { scopes: ["global"], trustTier: 1, sensitivity: "restricted" },
+        assertedAt: "2025-06-01T00:00:00.000Z",
+      });
+      expect(typeof gotA?.updatedAt).toBe("string");
+      expect(Number.isNaN(Date.parse(gotA!.updatedAt))).toBe(false);
+
+      const gotB = bySourceID.get(fileB.sourceID);
+      expect(gotB).toMatchObject({ documentId: resultB.documentId, path: "src/b.ts" });
+
+      expect(bySourceID.has(otherBranchFile.sourceID)).toBe(false);
+    });
+
+    it("MANDATORY tenant isolation — never returns another tenant's files for a same-named repo/branch container", async () => {
+      const tenantA = randomUUID();
+      const tenantB = randomUUID();
+      const sharedRepo = `shared/repo-${randomUUID()}`;
+
+      await documentStore.writeDocument(
+        tenantA,
+        fixtureCodeDocument(`${sharedRepo}:main:src/a.ts`, sharedRepo, "main", "src/a.ts", "typescript", "// tenant A file"),
+      );
+      await documentStore.writeDocument(
+        tenantB,
+        fixtureCodeDocument(`${sharedRepo}:main:src/a.ts`, sharedRepo, "main", "src/a.ts", "typescript", "// tenant B file"),
+      );
+
+      const filesForA = await documentStore.listCodeContainerFiles(tenantA, sharedRepo, "main");
+      const filesForB = await documentStore.listCodeContainerFiles(tenantB, sharedRepo, "main");
+
+      expect(filesForA).toHaveLength(1);
+      expect(filesForA[0]!.content).toBe("// tenant A file");
+      expect(filesForB).toHaveLength(1);
+      expect(filesForB[0]!.content).toBe("// tenant B file");
+    });
+
+    it("returns an empty array for a container with no code files", async () => {
+      const tenantID = randomUUID();
+      const files = await documentStore.listCodeContainerFiles(tenantID, "no/such-repo", "main");
+      expect(files).toEqual([]);
+    });
+  });
+
+  // docs/plans/plan-code-ast-analysis.md Phase 4's own scheduling-loop
+  // prerequisite — tenant-scoped container DISCOVERY, distinct from
+  // `listCodeContainerFiles` above (which reads one already-known
+  // container's files). Backs `ResolutionScheduler`'s own per-tenant tick.
+  describe("PgDocumentStore.listCodeContainers — real Postgres", () => {
+    const pool = new Pool(PG_CONNECTION);
+    const pools: TenantPoolMap = { default: pool as unknown as TenantPoolMap["default"] };
+    const tenantResolver = fakeTenantResolver({ ok: true, dbTarget: null });
+    const documentStore = new PgDocumentStore(pools, tenantResolver);
+
+    afterAll(async () => {
+      await pool.end();
+    });
+
+    it("returns every distinct (repo, branch) pair among this tenant's source='code' documents, deduped", async () => {
+      const tenantID = randomUUID();
+      const repoA = `acme/repo-a-${randomUUID()}`;
+      const repoB = `acme/repo-b-${randomUUID()}`;
+
+      await documentStore.writeDocument(
+        tenantID,
+        fixtureCodeDocumentForContainers(`${repoA}:main:src/a.ts`, repoA, "main", "src/a.ts"),
+      );
+      // A second file in the SAME (repo, branch) container must not
+      // duplicate the pair.
+      await documentStore.writeDocument(
+        tenantID,
+        fixtureCodeDocumentForContainers(`${repoA}:main:src/b.ts`, repoA, "main", "src/b.ts"),
+      );
+      await documentStore.writeDocument(
+        tenantID,
+        fixtureCodeDocumentForContainers(`${repoA}:feature:src/c.ts`, repoA, "feature", "src/c.ts"),
+      );
+      await documentStore.writeDocument(
+        tenantID,
+        fixtureCodeDocumentForContainers(`${repoB}:main:src/d.ts`, repoB, "main", "src/d.ts"),
+      );
+
+      const containers = await documentStore.listCodeContainers(tenantID);
+
+      expect(containers).toHaveLength(3);
+      expect(new Set(containers.map((c) => `${c.repo}:${c.branch}`))).toEqual(
+        new Set([`${repoA}:main`, `${repoA}:feature`, `${repoB}:main`]),
+      );
+    });
+
+    it("MANDATORY tenant isolation — never returns another tenant's containers", async () => {
+      const tenantA = randomUUID();
+      const tenantB = randomUUID();
+      const repo = `shared/repo-${randomUUID()}`;
+
+      await documentStore.writeDocument(tenantA, fixtureCodeDocumentForContainers(`${repo}:main:src/a.ts`, repo, "main", "src/a.ts"));
+
+      const containersForA = await documentStore.listCodeContainers(tenantA);
+      const containersForB = await documentStore.listCodeContainers(tenantB);
+
+      expect(containersForA).toEqual([{ repo, branch: "main" }]);
+      expect(containersForB).toEqual([]);
+    });
+
+    it("returns an empty array for a tenant with no code documents", async () => {
+      const containers = await documentStore.listCodeContainers(randomUUID());
+      expect(containers).toEqual([]);
+    });
+  });
+
+  // docs/plans/plan-code-ast-analysis.md Phase 4 — the CodeResolutionCursorStore
+  // port's real Postgres implementation. `code_resolution_cursor`'s own
+  // migration-applies-cleanly/RLS-policy proof lives in the describe block
+  // right below this one (unchanged from a prior phase); this block proves
+  // the ADAPTER's own get/upsert round trip and tenant isolation.
+  describe("PgCodeResolutionCursorStore — real Postgres", () => {
+    const pool = new Pool(PG_CONNECTION);
+    const pools: TenantPoolMap = { default: pool as unknown as TenantPoolMap["default"] };
+    const tenantResolver = fakeTenantResolver({ ok: true, dbTarget: null });
+    const cursorStore = new PgCodeResolutionCursorStore(pools, tenantResolver);
+
+    afterAll(async () => {
+      await pool.end();
+    });
+
+    it("returns null for a container that has never been resolved", async () => {
+      const resolvedAsOf = await cursorStore.getResolvedAsOf(randomUUID(), `acme/repo-${randomUUID()}`, "main");
+      expect(resolvedAsOf).toBeNull();
+    });
+
+    it("upsertResolvedAsOf then getResolvedAsOf round-trips the same timestamp, and a second upsert overwrites the first", async () => {
+      const tenantID = randomUUID();
+      const repo = `acme/repo-${randomUUID()}`;
+
+      await cursorStore.upsertResolvedAsOf(tenantID, repo, "main", "2026-01-01T00:00:00.000Z");
+      expect(await cursorStore.getResolvedAsOf(tenantID, repo, "main")).toBe("2026-01-01T00:00:00.000Z");
+
+      await cursorStore.upsertResolvedAsOf(tenantID, repo, "main", "2026-02-01T00:00:00.000Z");
+      expect(await cursorStore.getResolvedAsOf(tenantID, repo, "main")).toBe("2026-02-01T00:00:00.000Z");
+    });
+
+    it("upsertResolvedAsOf is monotonic — an older resolvedAsOf never regresses an already-newer cursor (resolution-scheduler.ts's own late-timeout-completion race can otherwise write out of order)", async () => {
+      const tenantID = randomUUID();
+      const repo = `acme/repo-${randomUUID()}`;
+
+      await cursorStore.upsertResolvedAsOf(tenantID, repo, "main", "2026-03-01T00:00:00.000Z");
+      expect(await cursorStore.getResolvedAsOf(tenantID, repo, "main")).toBe("2026-03-01T00:00:00.000Z");
+
+      await cursorStore.upsertResolvedAsOf(tenantID, repo, "main", "2026-01-01T00:00:00.000Z");
+      expect(await cursorStore.getResolvedAsOf(tenantID, repo, "main")).toBe("2026-03-01T00:00:00.000Z");
+    });
+
+    it("MANDATORY tenant isolation — never returns another tenant's cursor for a same-named repo/branch container", async () => {
+      const tenantA = randomUUID();
+      const tenantB = randomUUID();
+      const repo = `shared/repo-${randomUUID()}`;
+
+      await cursorStore.upsertResolvedAsOf(tenantA, repo, "main", "2026-01-01T00:00:00.000Z");
+      await cursorStore.upsertResolvedAsOf(tenantB, repo, "main", "2026-03-01T00:00:00.000Z");
+
+      expect(await cursorStore.getResolvedAsOf(tenantA, repo, "main")).toBe("2026-01-01T00:00:00.000Z");
+      expect(await cursorStore.getResolvedAsOf(tenantB, repo, "main")).toBe("2026-03-01T00:00:00.000Z");
+    });
+  });
+
+  // docs/plans/plan-code-ast-analysis.md Phase 4's DocumentStore-widening
+  // prerequisite — `code_resolution_cursor` (migrations/0017)'s own
+  // migration-applies-cleanly/RLS-policy proof (the adapter's own
+  // read/write-path coverage lives in the "PgCodeResolutionCursorStore —
+  // real Postgres" describe block just above): this suite proves the
+  // migration applies cleanly and its RLS policy actually blocks a
+  // cross-tenant read directly via raw SQL through the disposable ROLE —
+  // same "MANDATORY cross-tenant RLS case" pattern as the "cross-tenant RLS
+  // case (mandatory)" describe block above (tenancy's Phase-1 template,
+  // reused verbatim).
+  describe("code_resolution_cursor migration + RLS (mandatory) — reuses tenancy's Phase-1 template", () => {
+    it("applies cleanly: the table exists with FORCE ROW LEVEL SECURITY and the expected primary key columns", async () => {
+      const { rows: classRows } = await setupClient.query<{
+        relrowsecurity: boolean;
+        relforcerowsecurity: boolean;
+      }>(`SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'code_resolution_cursor';`);
+
+      expect(classRows).toHaveLength(1);
+      expect(classRows[0]!.relrowsecurity).toBe(true);
+      expect(classRows[0]!.relforcerowsecurity).toBe(true);
+
+      const { rows: pkRows } = await setupClient.query<{ attname: string }>(
+        `SELECT a.attname
+         FROM pg_index i
+         JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey)
+         WHERE i.indrelid = 'code_resolution_cursor'::regclass AND i.indisprimary
+         ORDER BY a.attname;`,
+      );
+      expect(pkRows.map((r) => r.attname)).toEqual(["branch", "repo", "tenant_id"]);
+    });
+
+    it("blocks a cross-tenant read of another tenant's cursor row (a real query with a different app.tenant_id session setting returns zero rows)", async () => {
+      const tenantA = randomUUID();
+      const tenantB = randomUUID();
+      const repo = `acme/repo-${randomUUID()}`;
+
+      await setupClient.query(
+        `INSERT INTO code_resolution_cursor (tenant_id, repo, branch, resolved_as_of)
+         VALUES ($1, $3, 'main', now()), ($2, $3, 'main', now());`,
+        [tenantA, tenantB, repo],
+      );
+
+      await setupClient.query("BEGIN");
+      try {
+        await setupClient.query(`SET LOCAL ROLE ${ROLE};`);
+        await setupClient.query("SELECT set_config('app.tenant_id', $1, true)", [tenantA]);
+
+        // Scoped to tenant A: tenant A's own row IS visible...
+        const { rows: ownRows } = await setupClient.query<{ tenant_id: string }>(
+          "SELECT tenant_id FROM code_resolution_cursor WHERE repo = $1 AND branch = 'main';",
+          [repo],
+        );
+        expect(ownRows).toEqual([{ tenant_id: tenantA }]);
+
+        // ...and an explicit attempt to read tenant B's row by its own
+        // primary key, while still scoped to tenant A, returns zero rows —
+        // RLS blocking the read, not merely an app-level filter that
+        // happened not to ask for it.
+        const { rows: crossTenantRows } = await setupClient.query(
+          "SELECT tenant_id FROM code_resolution_cursor WHERE tenant_id = $1 AND repo = $2 AND branch = 'main';",
+          [tenantB, repo],
+        );
+        expect(crossTenantRows).toHaveLength(0);
+      } finally {
+        await setupClient.query("COMMIT");
+      }
     });
   });
 });

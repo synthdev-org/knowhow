@@ -47,7 +47,7 @@ describe("GetRelated", () => {
   });
 
   it("1 resolved entity with a resolved-but-EMPTY traversal -> an empty RelatedResult, NOT NotFound (seam D)", async () => {
-    const entity: ResolvedEntity = { id: "e1", name: "Acme", type: "organization" };
+    const entity: ResolvedEntity = { id: "e1", name: "Acme", type: "organization", metadata: {} };
     const indexQuery = fakeIndexQuery({
       resolveEntity: vi.fn(async () => [entity]),
       neighbors: vi.fn(async () => []),
@@ -61,7 +61,7 @@ describe("GetRelated", () => {
   });
 
   it("1 resolved entity with non-empty neighbors -> RelatedResult carrying every edge", async () => {
-    const entity: ResolvedEntity = { id: "e1", name: "Acme", type: "organization" };
+    const entity: ResolvedEntity = { id: "e1", name: "Acme", type: "organization", metadata: {} };
     const edges = [
       {
         entity: { id: "e2", name: "Beta", type: "organization" },
@@ -84,8 +84,8 @@ describe("GetRelated", () => {
 
   it(">1 resolved entities -> AmbiguousReference carrying every candidate, never guessed", async () => {
     const candidates: ResolvedEntity[] = [
-      { id: "e1", name: "Acme", type: "organization" },
-      { id: "e2", name: "Acme", type: "person" },
+      { id: "e1", name: "Acme", type: "organization", metadata: {} },
+      { id: "e2", name: "Acme", type: "person", metadata: {} },
     ];
     const indexQuery = fakeIndexQuery({ resolveEntity: vi.fn(async () => candidates) });
     const useCase = new GetRelated({ indexQuery });
@@ -101,19 +101,24 @@ describe("GetRelated", () => {
     const useCase = new GetRelated({ indexQuery });
 
     await useCase.execute("entity:e1", undefined, 1, undefined, QUERY_CONTEXT);
-    const expectedIdSelector: ResolveEntityRequest = { tenantId: QUERY_CONTEXT.tenantId, selector: { id: "e1" } };
+    const expectedIdSelector: ResolveEntityRequest = {
+      tenantId: QUERY_CONTEXT.tenantId,
+      selector: { id: "e1" },
+      accessLevel: QUERY_CONTEXT.accessLevel,
+    };
     expect(resolveEntity).toHaveBeenCalledWith(expectedIdSelector);
 
     await useCase.execute("Acme", "organization", 1, undefined, QUERY_CONTEXT);
     const expectedNameSelector: ResolveEntityRequest = {
       tenantId: QUERY_CONTEXT.tenantId,
       selector: { name: "Acme", type: "organization" },
+      accessLevel: QUERY_CONTEXT.accessLevel,
     };
     expect(resolveEntity).toHaveBeenCalledWith(expectedNameSelector);
   });
 
   it("forwards depth/relFilter and every hard-filter QueryContext field verbatim into neighbors", async () => {
-    const entity: ResolvedEntity = { id: "e1", name: "Acme", type: "organization" };
+    const entity: ResolvedEntity = { id: "e1", name: "Acme", type: "organization", metadata: {} };
     const neighbors = vi.fn(async () => []);
     const indexQuery = fakeIndexQuery({ resolveEntity: vi.fn(async () => [entity]), neighbors });
     const useCase = new GetRelated({ indexQuery });
@@ -138,7 +143,7 @@ describe("GetRelated", () => {
   // identical case) — resolves the caller-omitted tri-state itself.
   it("resolves an omitted (undefined) includeExpired to false before calling IndexQuery.neighbors", async () => {
     const omittedContext: QueryContext = { ...QUERY_CONTEXT, includeExpired: undefined };
-    const entity: ResolvedEntity = { id: "e1", name: "Acme", type: "organization" };
+    const entity: ResolvedEntity = { id: "e1", name: "Acme", type: "organization", metadata: {} };
     const neighbors = vi.fn(async () => []);
     const indexQuery = fakeIndexQuery({ resolveEntity: vi.fn(async () => [entity]), neighbors });
     const useCase = new GetRelated({ indexQuery });
@@ -163,7 +168,7 @@ describe("GetRelated", () => {
   });
 
   it("degradation: throws IndexQueryUnavailable when neighbors fails after one retry", async () => {
-    const entity: ResolvedEntity = { id: "e1", name: "Acme", type: "organization" };
+    const entity: ResolvedEntity = { id: "e1", name: "Acme", type: "organization", metadata: {} };
     const neighbors = vi.fn(async () => {
       throw new Error("db down");
     });
@@ -194,7 +199,7 @@ describe("GetRelated", () => {
   // gap"), so a real-Postgres-backed test belongs in indexing/'s own suite
   // (already extended by the Layer 4c stage), never here.
   it("the additive-not-breaking guarantee: the SAME GetRelated call goes from Phase-4 NotFound to a real, complete RelatedResult once IndexQuery has Layer-4 data — zero GetRelated code involved in the transition", async () => {
-    const alice: ResolvedEntity = { id: "alice-id", name: "Alice", type: "person" };
+    const alice: ResolvedEntity = { id: "alice-id", name: "Alice", type: "person", metadata: {} };
     const bobEdge = {
       entity: { id: "bob-id", name: "Bob", type: "person" },
       rel: "knows",

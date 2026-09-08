@@ -99,6 +99,30 @@ export interface CommunityDetectionConfig {
   tenantIds: string[];
 }
 
+// Phase 4's cross-file-resolution batch job config surface (docs/plans/
+// plan-code-ast-analysis.md Phase 4, "Own scheduling loop at the
+// composition root" — nightly, per container, per tenant). Deliberately
+// carries NO `tenantIds`/`enabled` of its own — this job REUSES
+// `RaptorConfig.tenantIds`/`.enabled` verbatim at the main.ts wiring site
+// (the plan's own words: "the tick iterates the same tenant-id list
+// RAPTOR's own scheduler already enumerates"), so only the two knobs that
+// are genuinely THIS job's own (cadence, per-container timeout cap) live
+// here.
+export interface ResolutionConfig {
+  /** How often the resolution loop attempts a tick. Default 24h (nightly) —
+   * per the plan's own "nightly, per container, per tenant" cadence;
+   * deliberately coarser than RAPTOR/community-detection's 6h default,
+   * since a stale cross-file edge degrades gracefully (Rollback: "edges
+   * stay at their last-resolved state") rather than blocking any live
+   * query path. */
+  intervalMs: number;
+  /** Per-container wall-clock cap, in milliseconds. Default 2h (Reliability
+   * NFR, Assumptions) — see `ResolutionScheduler`'s own doc comment for how
+   * this bounds the SCHEDULER's own wait, not a forceful kill of in-flight
+   * work. */
+  containerTimeoutMs: number;
+}
+
 export interface IndexingConfig {
   /** Legacy Phase 0 knob — retained for backward compatibility; superseded
    * by `chunker.targetTokens` below. */
@@ -115,6 +139,7 @@ export interface IndexingConfig {
   tokenizerModel?: string;
   raptor: RaptorConfig;
   communityDetection: CommunityDetectionConfig;
+  resolution: ResolutionConfig;
   /** INDEXING_RECURRING_WINDOWS — Decision D1 / Assumption A9
    * (docs/plans/plan-context-intelligence.md): the recurring-window
    * filter's runtime kill switch, threaded to `PgIndexQuery`'s constructor
@@ -144,6 +169,8 @@ export interface IndexingConfig {
 
 const DEFAULT_RAPTOR_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours
 const DEFAULT_COMMUNITY_DETECTION_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours
+const DEFAULT_RESOLUTION_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours (nightly)
+const DEFAULT_RESOLUTION_CONTAINER_TIMEOUT_MS = 2 * 60 * 60 * 1000; // 2 hours
 
 function parseTenantIds(raw: string | undefined): string[] {
   if (raw === undefined || raw.trim() === "") {
@@ -205,6 +232,16 @@ export function loadIndexingConfig(): IndexingConfig {
           process.env.INDEXING_COMMUNITY_DETECTION_INTERVAL_MS,
         ) ?? DEFAULT_COMMUNITY_DETECTION_INTERVAL_MS,
       tenantIds: communityDetectionTenantIds,
+    },
+    resolution: {
+      intervalMs:
+        parseOptionalNumber("INDEXING_RESOLUTION_INTERVAL_MS", process.env.INDEXING_RESOLUTION_INTERVAL_MS) ??
+        DEFAULT_RESOLUTION_INTERVAL_MS,
+      containerTimeoutMs:
+        parseOptionalNumber(
+          "INDEXING_RESOLUTION_CONTAINER_TIMEOUT_MS",
+          process.env.INDEXING_RESOLUTION_CONTAINER_TIMEOUT_MS,
+        ) ?? DEFAULT_RESOLUTION_CONTAINER_TIMEOUT_MS,
     },
     recurringWindowsEnabled: enabledUnlessLiterallyFalse(process.env.INDEXING_RECURRING_WINDOWS),
     llmProvider: process.env.INDEXING_LLM_PROVIDER as LlmProviderSelector | undefined,

@@ -12,12 +12,23 @@
 // integration suite already covers route status codes, the 90-day cap, the
 // export rate limit, and multi-page cursor-following) — this file's own
 // scenarios begin at the first real HTTP call exercising the PRD's three E2E
-// scenarios (spec-llm-usage-dashboard.md "Testing / Key Scenarios" → E2E).
+// scenarios (spec-llm-usage-dashboard.md "Testing / Key Scenarios" → E2E),
+// plus a fourth added by docs/plans/plan-knowhow-conversion-phase-0-1.md
+// Phase 2 (E2E: "extend ... with a disabled-license scenario proving a 402
+// with no use case executed" across all four routes) — spec-llm-usage-
+// dashboard.md's own new "Licensing" section, the Tier 2 gate `mcp-server`/
+// `wiki/adapters/http` used to carry before ADR 0003's revision narrowed it
+// to this feature instead.
 //
-// Real dependencies throughout — no fakes/mocks anywhere in this file
-// (unlike m6, this feature has no third-party-API-shaped seam to fake at
-// all: every read here goes straight to real Postgres via the real
-// llm-usage/ Postgres adapter).
+// Real dependencies throughout — no fakes/mocks anywhere in this file except
+// the disabled-license scenario's own deliberately-unexercised use-case
+// fakes (see `unexercisedUseCase`/`unexercisedExportUseCase` below — the
+// SAME "call-recording/throw-if-reached fake proves a gate ran before a
+// downstream port was touched" convention m5-licensing-enforcement.e2e.test
+// .ts's own header comment documents, reused here since this file now shares
+// that same concern). Every OTHER read in this file goes straight to real
+// Postgres via the real llm-usage/ Postgres adapter (unlike m6, this
+// feature has no third-party-API-shaped seam to fake at all).
 //
 // Backend-only harness (no real browser) — "verifying KPI/chart/spike/
 // error-click-through-to-drilldown" and "renders identically" below means
@@ -200,6 +211,20 @@ function unexercisedUseCase(label: string): { execute: () => Promise<never> } {
   };
 }
 
+/** `ExportLlmUsageCsv.execute` is an async GENERATOR, not a `Promise`-
+ * returning method (`unexercisedUseCase` above doesn't structurally fit it)
+ * — same "throws if ever reached" contract, but the throw only fires once
+ * the generator is actually iterated, which the license gate below must
+ * prevent from ever happening. */
+function unexercisedExportUseCase(label: string): { execute: () => AsyncGenerator<string, void, void> } {
+  return {
+    // eslint-disable-next-line require-yield
+    execute: async function* () {
+      throw new Error(`not exercised by this test: ${label}`);
+    },
+  };
+}
+
 interface UsageSummaryRowDto {
   groupKey: string;
   inputTokens: number;
@@ -235,12 +260,21 @@ describe("M12 LLM usage dashboard — read routes + CSV export over real HTTP + 
   let adminSessionCookie: string;
   let memberSessionCookie: string;
 
+  // spec-llm-usage-dashboard.md "Licensing" (docs/plans/plan-knowhow-
+  // conversion-phase-0-1.md Phase 2) — a SECOND real accounts server, same
+  // real sessions/tenant (session validity depends only on the shared
+  // Postgres-backed sessionStore, not on which server instance issued the
+  // cookie), differing ONLY in `licenseStatusProvider` (disabled) and the
+  // four llm-usage use cases (unexercised fakes — see below).
+  let disabledLicenseAccountsServer: { server: import("node:http").Server; close: () => Promise<void> };
+  let disabledLicenseBaseURL: URL;
+
   beforeAll(async () => {
     await setupClient.connect();
     await acquireSchemaResetLock(setupClient);
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");
@@ -315,8 +349,12 @@ describe("M12 LLM usage dashboard — read routes + CSV export over real HTTP + 
     const listLlmUsageEntries = new ListLlmUsageEntries({ listUsageEntries });
     const exportLlmUsageCsv = new ExportLlmUsageCsv({ listLlmUsageEntries });
 
-    // A minimal always-valid LicenseStatusProvider — this suite has no
-    // opinion on licensing gating (same as m6).
+    // A minimal always-valid LicenseStatusProvider for the primary server —
+    // every scenario above this file's own new disabled-license one expects
+    // normal service, exactly as an installed/valid license behaves. The
+    // `disabled` case gets its own SEPARATE server below (this suite does
+    // have an opinion on licensing gating now, unlike m6 — this feature IS
+    // one of the two Tier 2 capabilities ADR 0003 names).
     const licenseStatusProvider: LicenseStatusProvider = { getStatus: async () => ({ state: "valid" }) };
     const getLicenseStatus = new GetLicenseStatus({ licenseStatusProvider });
 
@@ -350,6 +388,7 @@ describe("M12 LLM usage dashboard — read routes + CSV export over real HTTP + 
       revokeAccountWebhookToken: unexercisedUseCase("revokeAccountWebhookToken"),
       getAccountWebhookContainerHealth: unexercisedUseCase("getAccountWebhookContainerHealth"),
       getLicenseStatus,
+      licenseStatusProvider,
       listConflicts: unexercisedUseCase("listConflicts"),
       dismissConflict: unexercisedUseCase("dismissConflict"),
       revertResolution: unexercisedUseCase("revertResolution"),
@@ -375,6 +414,32 @@ describe("M12 LLM usage dashboard — read routes + CSV export over real HTTP + 
     const address = accountsServer.server.address() as AddressInfo;
     baseURL = new URL(`http://127.0.0.1:${address.port}/`);
 
+    // --- A second real server, differing ONLY in licenseStatusProvider
+    // (disabled) and the four llm-usage use cases (unexercised — throw if
+    // ever reached), spec-llm-usage-dashboard.md "Licensing"'s Tier 2 gate:
+    // "disabled ... the route refuses before any use case executes". Every
+    // other field is the SAME real objects `deps` above already built
+    // (registerAccount/login/logout/resolveSession, in particular — session
+    // validity depends only on the shared Postgres-backed sessionStore, not
+    // on which server instance issued the cookie, so `adminSessionCookie`/
+    // `memberSessionCookie` authenticate against this server too). ---
+    const disabledLicenseStatusProvider: LicenseStatusProvider = {
+      getStatus: async () => ({ state: "disabled", reason: "revoked", notValidSince: new Date("2026-07-01T00:00:00.000Z") }),
+    };
+    const disabledDeps: AccountsServerDeps = {
+      ...deps,
+      getLicenseStatus: new GetLicenseStatus({ licenseStatusProvider: disabledLicenseStatusProvider }),
+      licenseStatusProvider: disabledLicenseStatusProvider,
+      getLlmUsageSummary: unexercisedUseCase("getLlmUsageSummary"),
+      getLlmTotalCost: unexercisedUseCase("getLlmTotalCost"),
+      listLlmUsageEntries: unexercisedUseCase("listLlmUsageEntries"),
+      exportLlmUsageCsv: unexercisedExportUseCase("exportLlmUsageCsv"),
+    };
+    disabledLicenseAccountsServer = createAccountsServer(disabledDeps, { readinessCheck: () => Promise.resolve(true) });
+    await new Promise<void>((resolve) => disabledLicenseAccountsServer.server.listen(0, "127.0.0.1", resolve));
+    const disabledAddress = disabledLicenseAccountsServer.server.address() as AddressInfo;
+    disabledLicenseBaseURL = new URL(`http://127.0.0.1:${disabledAddress.port}/`);
+
     // --- Fixture: seed llm_usage_log directly (fixture setup, not the
     // scenario under test — mirrors m6's own quarantined-row/parked-event
     // seeding convention). ---
@@ -390,9 +455,10 @@ describe("M12 LLM usage dashboard — read routes + CSV export over real HTTP + 
 
   afterAll(async () => {
     await accountsServer.close();
+    await disabledLicenseAccountsServer.close();
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");
@@ -405,8 +471,8 @@ describe("M12 LLM usage dashboard — read routes + CSV export over real HTTP + 
     await pool.end();
   });
 
-  async function fetchJson<T>(path: string, params: Record<string, string>, cookie: string): Promise<{ status: number; body: T }> {
-    const url = new URL(`/api/accounts/llm-usage/${path}`, baseURL);
+  async function fetchJson<T>(path: string, params: Record<string, string>, cookie: string, base: URL = baseURL): Promise<{ status: number; body: T }> {
+    const url = new URL(`/api/accounts/llm-usage/${path}`, base);
     for (const [key, value] of Object.entries(params)) {
       url.searchParams.set(key, value);
     }
@@ -586,5 +652,55 @@ describe("M12 LLM usage dashboard — read routes + CSV export over real HTTP + 
     expect(memberExportResponse.status).toBe(200);
     const memberCsvText = await memberExportResponse.text();
     expect(memberCsvText.trim().endsWith(`# export complete,rows=${TOTAL_CALL_COUNT}`)).toBe(true);
+  });
+
+  // spec-llm-usage-dashboard.md "Licensing" (docs/plans/plan-knowhow-
+  // conversion-phase-0-1.md Phase 2) — the Tier 2 gate all four llm-usage
+  // routes now enforce, over a real HTTP socket: "disabled ... the route
+  // refuses before any use case executes". Driven against
+  // `disabledLicenseAccountsServer` (a real server wired with a `disabled`
+  // `licenseStatusProvider` and unexercised-fake use cases — see beforeAll):
+  // a 402 body proves the gate refused, and getting 402 rather than the
+  // `unexercisedUseCase`/`unexercisedExportUseCase` fakes' own 503/thrown
+  // error is itself the proof that the gated use case was never reached.
+  it("all four llm-usage routes return 402 license_invalid with no use case executed when the license is disabled", async () => {
+    const summary = await fetchJson<{ error: string; reason: string }>(
+      "summary",
+      { from: RANGE_FROM, to: RANGE_TO, groupBy: "day" },
+      adminSessionCookie,
+      disabledLicenseBaseURL,
+    );
+    expect(summary.status).toBe(402);
+    expect(summary.body).toEqual({ error: "license_invalid", reason: "revoked" });
+
+    const totalCost = await fetchJson<{ error: string; reason: string }>(
+      "total-cost",
+      { from: RANGE_FROM, to: RANGE_TO },
+      adminSessionCookie,
+      disabledLicenseBaseURL,
+    );
+    expect(totalCost.status).toBe(402);
+    expect(totalCost.body).toEqual({ error: "license_invalid", reason: "revoked" });
+
+    const entries = await fetchJson<{ error: string; reason: string }>(
+      "entries",
+      { from: RANGE_FROM, to: RANGE_TO },
+      adminSessionCookie,
+      disabledLicenseBaseURL,
+    );
+    expect(entries.status).toBe(402);
+    expect(entries.body).toEqual({ error: "license_invalid", reason: "revoked" });
+
+    // The export route's own gate call site (handleExportLlmUsageCsv, before
+    // any query-param parsing, the rate-limiter check, or res.writeHead) —
+    // a 402 JSON body here, not a streamed 200 text/csv response, is what
+    // proves the gate ran before ANY byte of the export was written.
+    const exportUrl = new URL("/api/accounts/llm-usage/entries/export.csv", disabledLicenseBaseURL);
+    exportUrl.searchParams.set("from", RANGE_FROM);
+    exportUrl.searchParams.set("to", RANGE_TO);
+    const exportResponse = await fetch(exportUrl, { headers: { cookie: adminSessionCookie } });
+    expect(exportResponse.status).toBe(402);
+    expect(exportResponse.headers.get("content-type")).not.toContain("text/csv");
+    expect(await exportResponse.json()).toEqual({ error: "license_invalid", reason: "revoked" });
   });
 });

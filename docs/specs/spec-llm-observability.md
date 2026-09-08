@@ -80,6 +80,11 @@ with no per-call-site code to remember.
 - **A gateway/proxy layer** (Helicone/Portkey-style). knowhow's `ChatModel` adapters call
   providers directly, in-process — there's no separate network hop to intercept, so a proxy
   pattern solves a problem this system doesn't have.
+- **`code-analysis/`'s static extraction path** (added 2026-09-07, `spec-code-ast-analysis.md`).
+  Deliberately out of scope, stated explicitly so a future reader doesn't read the absence as a
+  gap: for a code document `CodeParser` supports, AST-based chunking and Layer 4 entity/
+  relationship extraction make zero `ChatModel` calls (`spec-indexing.md`'s amended "Layer 4"),
+  so there is nothing for this module to instrument on that path.
 
 ## Architecture position
 

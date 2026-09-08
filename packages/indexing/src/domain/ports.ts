@@ -5,10 +5,14 @@
 // doc-comments). No adapters are built this phase — only VectorStore,
 // DocumentStore, and Tokenizer get a real adapter, in a later stage.
 
+import type { CodeFileAnalysis, CodeUnit } from "@knowhow/code-analysis";
+
 import type {
   CandidateHit,
   Chunk,
   ChunkDetail,
+  CodeContainerFile,
+  CodeContainerRef,
   CommunityAssignment,
   CommunitySummary,
   ConflictDisposition,
@@ -119,6 +123,113 @@ export interface DocumentStore {
   // relies on exactly this to omit a status row whose document was
   // deleted from indexing/ between its two reads.
   getSummariesByIds(tenantID: string, source: string, sourceIDs: readonly string[]): Promise<DocumentSourceSummary[]>;
+
+  // Backs `resolve-cross-file-edges.ts` (docs/plans/plan-code-ast-analysis.md
+  // Phase 4) — a new, genuinely REQUIRED (not optional) method, so every
+  // implementer of this interface must gain it in the same change (this
+  // phase updates all three: the real PgDocumentStore below, and both
+  // `satisfies DocumentStore` test doubles in index-document.test.ts/
+  // reindex-document.test.ts, which may legitimately stub it to return `[]`
+  // since neither of those tests exercises it). Every current file in ONE
+  // container (`source = 'code'`, `metadata->>'repo' = repo`,
+  // `metadata->>'branch' = branch`), tenant-scoped — never reaches across
+  // containers or tenants.
+  listCodeContainerFiles(tenantID: string, repo: string, branch: string): Promise<CodeContainerFile[]>;
+
+  // Backs `resolve-cross-file-edges.ts`'s OWN composition-root scheduling loop
+  // (docs/plans/plan-code-ast-analysis.md Phase 4, "Own scheduling loop at the
+  // composition root") — container DISCOVERY, distinct from
+  // `listCodeContainerFiles` above (which reads one ALREADY-KNOWN container's
+  // files). Every distinct `(repo, branch)` pair currently present among this
+  // tenant's `source = 'code'` documents, tenant-scoped (the same
+  // tenant_id-parameterized + RLS double-scoping convention as every other
+  // tenant-scoped method in this file). A tenant with no code documents at all
+  // returns `[]`, never an error — the resolution scheduler's own per-tenant
+  // tick simply has nothing to iterate that tick. Required, not optional, so
+  // every implementer of this interface gains it in the same change (this
+  // phase updates all three: the real `PgDocumentStore` below, and both
+  // `satisfies DocumentStore` test doubles in index-document.test.ts/
+  // reindex-document.test.ts, which may legitimately stub it to return `[]`
+  // since neither of those tests exercises it — same convention already
+  // established for `listCodeContainerFiles` above).
+  listCodeContainers(tenantID: string): Promise<CodeContainerRef[]>;
+}
+
+// -----------------------------------------------------------------------
+// CodeResolutionCursorStore - indexing-internal port (not a cross-module
+// contract; `resolve-cross-file-edges.ts`'s only consumer), owning
+// `code_resolution_cursor` (migrations/0017_create_code_resolution_cursor.sql
+// — docs/plans/plan-code-ast-analysis.md Phase 4). Deliberately a SEPARATE
+// port from `DocumentStore` even though both are indexing-internal
+// relational-persistence concerns: `DocumentStore` owns
+// `documents`/`chunks`/`fact_context` (its own header comment); this table is
+// a distinct concept (a per-container incremental-resolution watermark, not a
+// document), so it gets its own narrow port — same "one port per real,
+// distinct data concept" convention `RaptorStore`/`CommunityStore` already
+// established for `summaries`/`communities` in this same file.
+// -----------------------------------------------------------------------
+export interface CodeResolutionCursorStore {
+  /** `null` means "never run for this container" — a full pass (Phase 4's
+   * "Incremental resolution cursor" design). */
+  getResolvedAsOf(tenantID: string, repo: string, branch: string): Promise<string | null>;
+  /** Upserts on `(tenant_id, repo, branch)` — the table's own primary key
+   * (migrations/0017). Idempotent; safe to call every run. */
+  upsertResolvedAsOf(tenantID: string, repo: string, branch: string, resolvedAsOf: string): Promise<void>;
+}
+
+// -----------------------------------------------------------------------
+// CodeAnalysisWorkerRunner - indexing-internal port (not a cross-module
+// contract; `resolve-cross-file-edges.ts`'s only consumer). Wraps
+// `@knowhow/code-analysis`'s synchronous, CPU-bound `CodeParser.parseFile`
+// behind a single, long-lived Node `worker_threads` worker (Phase 4, step 3
+// — "dispatched, one file at a time, to a single long-lived Node
+// worker_threads worker ... spawned once per resolution run and reused
+// across every file in that run"), so that work never blocks
+// `apps/server`'s single event loop (the same process serving live
+// MCP/search requests). Owned by domain (rule 3) so `resolve-cross-file-
+// edges.ts` (app) never imports `node:worker_threads` directly (rule 2 —
+// app orchestrates domain + ports, never infrastructure) and so its own
+// orchestration unit tests can fake this entirely (no real worker spawned),
+// while the worker mechanism itself gets its own dedicated test against a
+// real `worker_threads.Worker` (this phase's own testing brief).
+// -----------------------------------------------------------------------
+export interface CodeAnalysisWorkerParseInput {
+  /** Matches `documents.source_id` — carried through so a crash/result can be
+   * attributed back to the originating `CodeContainerFile`. */
+  sourceID: string;
+  content: string;
+  language: string;
+  path: string;
+  repo: string;
+  branch: string;
+}
+
+export interface CodeAnalysisWorkerRunner {
+  /**
+   * Parses every file in `files`, one at a time, on a single worker thread
+   * spawned for (and reused across) this whole call — never one worker per
+   * file. Returns a map keyed by `sourceID`; a file that crashed the worker
+   * (see `onWorkerCrash` below) or otherwise produced no result is simply
+   * ABSENT from the map, never a thrown error or a `null` entry (`null` is
+   * reserved for `CodeParser.parseFile`'s own "parse failure, not a crash"
+   * contract — a genuinely different case the worker forwards verbatim).
+   *
+   * A worker crash (`error` event, or a non-zero `exit`) is reported via
+   * `onWorkerCrash` — carrying the in-flight file's path/sourceID — and a
+   * FRESH worker is spawned to continue the remaining files in `files`; this
+   * method itself NEVER rejects because of a worker crash (Phase 4's own
+   * "one crashed file doesn't silently truncate the rest of the container's
+   * run"). It rejects only for a genuine caller-error case (e.g. `files`
+   * containing an unsupported/empty `content` the worker script itself
+   * cannot even attempt) — the exact boundary is an adapter concern; callers
+   * should treat any rejection as "outside the isolated crash-handling path"
+   * per `resolve-cross-file-edges.ts`'s own cursor-advancement rule.
+   */
+  parseFiles(
+    files: readonly CodeAnalysisWorkerParseInput[],
+    timeoutMicros: number,
+    onWorkerCrash: (context: { sourceID: string; path: string }, error: unknown) => void,
+  ): Promise<Map<string, CodeFileAnalysis | null>>;
 }
 
 // -----------------------------------------------------------------------
@@ -204,10 +315,53 @@ export interface GraphStore {
 // dependency is the injected Tokenizer (itself pure). Per rule-testing rule
 // 4, Chunker is a type indexing owns outright - it is exercised directly (not
 // faked) in its own tests; other stages fake Tokenizer only.
+//
+// `precomputed?.codeUnits` - added (docs/plans/plan-code-ast-analysis.md
+// Phase 3; strictly additive optional second parameter, verified against
+// this port's one real call site so every existing caller stays valid
+// as-is). When supplied (a Tier-1-language `code` document that parsed
+// successfully - app/index-document.ts's/reindex-document.ts's own guard),
+// `DefaultChunker.chunk` uses these AST-derived units directly instead of
+// running `splitIntoUnits`'s regex heuristic - see default-chunker.ts.
 // -----------------------------------------------------------------------
 export interface Chunker {
-  chunk(doc: Document): Chunk[];
+  chunk(doc: Document, precomputed?: { codeUnits?: CodeUnit[] }): Chunk[];
 }
+
+// -----------------------------------------------------------------------
+// CodeAnalysisConfig - a new, small, indexing-internal Deps type (docs/plans/
+// plan-code-ast-analysis.md Phase 3, "Ingest-time parse stays on the main
+// thread"), NOT a port (there is exactly one implementation shape - plain
+// config data, not swappable behavior). Carries the ingest-time
+// `CodeParser.parseFile` timeout budget, deliberately separate from Phase
+// 4's own batch-job timeout config (own config namespace, architecture rule
+// 13): a single-file-per-`IndexDocument`/`ReindexDocument`-call parse is one
+// part of an otherwise-fast pipeline, not a bulk operation, so it gets a
+// tighter budget (proposed 500,000 microseconds / 500ms) than the batch
+// job's looser one. Shared by `IndexDocumentDeps`/`ReindexDocumentDeps`/
+// `DocumentIngestServiceDeps` (app/index-document.ts, app/reindex-
+// document.ts, app/document-ingest-service.ts) so the composition root wires
+// exactly one value into exactly one place - not duplicated per Deps type.
+// -----------------------------------------------------------------------
+export interface CodeAnalysisConfig {
+  ingestTimeoutMicros: number;
+}
+
+/** Fallback used only when `codeAnalysisConfig` itself is omitted (every
+ * pre-Phase-3 `IndexDocumentDeps`/`ReindexDocumentDeps`/
+ * `DocumentIngestServiceDeps` construction, including this repo's own
+ * existing unit tests, none of which care about `codeParser` at all) — kept
+ * optional, rather than required, specifically so this phase's addition
+ * doesn't force an unrelated edit onto every one of those pre-existing call
+ * sites (out of this phase's scope). The REAL composition root always wires
+ * a real `codeAnalysisConfig` alongside `codeParser` (main.ts's own `code-
+ * analysis.config.ts`), so this fallback is never exercised in production —
+ * it exists purely so `codeParser` being present without a matching
+ * `codeAnalysisConfig` degrades to a sane budget instead of a
+ * `.ingestTimeoutMicros` crash on `undefined`. Matches the value
+ * `plan-code-ast-analysis.md`'s own Phase 3 text proposes (500,000
+ * microseconds / 500ms). */
+export const DEFAULT_INGEST_TIMEOUT_MICROS = 500_000;
 
 // -----------------------------------------------------------------------
 // Tokenizer - owned by indexing/domain, indexing-INTERNAL (not a
@@ -549,9 +703,19 @@ export interface ConflictAdmin {
 // below). A resolver failure degrades to the pure defaultEnrichmentLayerConfig
 // fallback at the call site (Phase 5) rather than propagating; this port
 // itself just reports what it finds.
+//
+// `language` — added (docs/plans/plan-code-ast-analysis.md Phase 3):
+// genuinely OPTIONAL, not a required third parameter (corrected after
+// `plan-review` — a required parameter would have broken every existing
+// 2-arg call site). Passing it lets a `code` document's language-aware
+// default (AST-covered languages default Layer 4 ON) apply; omitting it
+// reproduces the exact pre-Phase-3 behavior. `PgEnrichmentLayerConfigStore`
+// (the sole real adapter) threads it into `defaultEnrichmentLayerConfig`
+// only on its no-override-row branch — an explicit admin override row still
+// applies uniformly regardless of language (PRD Decision 8).
 // -----------------------------------------------------------------------
 export interface EnrichmentLayerConfigResolver {
-  resolve(tenantId: string, source: string): Promise<EnrichmentLayerDefaults>;
+  resolve(tenantId: string, source: string, language?: string | null): Promise<EnrichmentLayerDefaults>;
 }
 
 // -----------------------------------------------------------------------

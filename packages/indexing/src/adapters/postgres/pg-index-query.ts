@@ -146,6 +146,7 @@ import type {
 } from "../../domain/dtos.js";
 import {
   decodeListCursor,
+  filterEntitiesBySensitivity,
   isSensitivityWithinAccess,
   isWithinTemporalWindow,
   monthDayOrdinal,
@@ -477,9 +478,14 @@ const SELECT_PROPOSITION_DETAIL_SQL = `
 // -----------------------------------------------------------------------
 
 // `{ id }` selector — exact-match lookup, tenant-scoped. 0/1 rows only
-// (entities.id is a PRIMARY KEY).
+// (entities.id is a PRIMARY KEY). `metadata` — added
+// (docs/plans/plan-code-ast-analysis.md Phase 3, "Entity sensitivity
+// enforcement"): feeds `resolveEntity`'s JS-side
+// `filterEntitiesBySensitivity` post-filter below; this SQL itself applies
+// no sensitivity predicate (unlike `SEARCH_CANDIDATES_SQL`'s fact_context
+// join, `entities` carries no fact_context row of its own to filter in SQL).
 const RESOLVE_ENTITY_BY_ID_SQL = `
-  SELECT id, name, type FROM entities WHERE tenant_id = $1 AND id = $2
+  SELECT id, name, type, metadata FROM entities WHERE tenant_id = $1 AND id = $2
 `;
 
 // `{ name, type? }` selector — bare-name lookup, tenant-scoped. Returns
@@ -489,9 +495,10 @@ const RESOLVE_ENTITY_BY_ID_SQL = `
 // uniqueness constraint caps the result at exactly 0 or 1 row. Ambiguity
 // (>1) is never resolved here — search/app's GetRelated already maps it to
 // AmbiguousReference{candidates} (spec-search.md; plan-phase-5.md "0 -> NotFound,
-// >1 (ambiguous bare name) -> return all matches").
+// >1 (ambiguous bare name) -> return all matches"). `metadata` — same
+// addition/reasoning as RESOLVE_ENTITY_BY_ID_SQL above.
 const RESOLVE_ENTITY_BY_NAME_SQL = `
-  SELECT id, name, type FROM entities
+  SELECT id, name, type, metadata FROM entities
   WHERE tenant_id = $1 AND name = $2 AND ($3::text IS NULL OR type = $3)
 `;
 
@@ -1081,6 +1088,14 @@ export class PgIndexQuery implements IndexQuery {
   // the 0/1/many contract. Only the resolved `entities.id` is meant to cross
   // further into indexing's own internals (spec-mcp-server.md) — this method
   // itself never receives anything but the caller-supplied selector.
+  //
+  // `req.accessLevel` — added (docs/plans/plan-code-ast-analysis.md Phase 3,
+  // "Entity sensitivity enforcement"): the SQL above applies no sensitivity
+  // predicate (entities carry no fact_context row), so the hard filter runs
+  // in JS, post-query, via `filterEntitiesBySensitivity` — same "narrow-only,
+  // backward-compatible-by-construction" semantics as every other hard
+  // filter in this file, applied here to close the direct-entity-ref
+  // sensitivity bypass this plan's Security review names.
   async resolveEntity(req: ResolveEntityRequest): Promise<ResolvedEntity[]> {
     return withTenantScopedConnection(this.pools, this.tenantResolver, req.tenantId, async (client) => {
       if ("id" in req.selector) {
@@ -1088,7 +1103,7 @@ export class PgIndexQuery implements IndexQuery {
           req.tenantId,
           req.selector.id,
         ]);
-        return rows;
+        return filterEntitiesBySensitivity(rows, req.accessLevel);
       }
 
       const { rows } = await client.query<ResolvedEntity>(RESOLVE_ENTITY_BY_NAME_SQL, [
@@ -1096,7 +1111,7 @@ export class PgIndexQuery implements IndexQuery {
         req.selector.name,
         req.selector.type ?? null,
       ]);
-      return rows;
+      return filterEntitiesBySensitivity(rows, req.accessLevel);
     });
   }
 

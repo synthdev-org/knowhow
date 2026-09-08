@@ -20,6 +20,8 @@
 import type { TenantResolver } from "@knowhow/tenancy";
 
 import type {
+  CodeContainerFile,
+  CodeContainerRef,
   DocumentRef,
   DocumentSourceSummary,
   DocumentWrite,
@@ -28,6 +30,7 @@ import type {
   StoredDocument,
 } from "../../domain/dtos.js";
 import type { DocumentStore } from "../../domain/ports.js";
+import { REINDEX_DEFAULTS_METADATA_KEY, type ReindexDefaults } from "../../domain/reindex-defaults.js";
 import { insertEmbeddingRow } from "./embedding-row.js";
 import type { PgConnection, TenantPoolMap } from "./pg-pool.js";
 import { resolveAndInsertSupersession } from "./supersession-write.js";
@@ -149,11 +152,63 @@ const SELECT_DOCUMENT_SUMMARIES_BY_IDS_SQL = `
   WHERE tenant_id = $1 AND source = $2 AND source_id = ANY($3::text[])
 `;
 
+// Backs `listCodeContainerFiles` (docs/plans/plan-code-ast-analysis.md
+// Phase 4). `source = 'code'` is a literal, not a bind parameter — this
+// method is specifically the code-container read, not a generic
+// per-source lookup (mirrors `UPSERT_DOCUMENT_SQL`'s use of literal SQL for
+// fixed values elsewhere in this file). `metadata->>'repo'`/`'branch'` match
+// the `repo:branch:path` metadata shape `connectors/code` writes
+// (packages/connectors/code/src/domain/map-file.ts).
+const SELECT_CODE_CONTAINER_FILES_SQL = `
+  SELECT id, source_id, content, updated_at, metadata
+  FROM documents
+  WHERE tenant_id = $1 AND source = 'code' AND metadata->>'repo' = $2 AND metadata->>'branch' = $3
+`;
+
+// Backs `listCodeContainers` (docs/plans/plan-code-ast-analysis.md Phase 4,
+// "Own scheduling loop at the composition root") — tenant-scoped CONTAINER
+// DISCOVERY, distinct from `SELECT_CODE_CONTAINER_FILES_SQL` above (which
+// reads one already-known container's files). `DISTINCT` over the same
+// `metadata->>'repo'`/`'branch'` shape.
+const SELECT_CODE_CONTAINERS_SQL = `
+  SELECT DISTINCT metadata->>'repo' AS repo, metadata->>'branch' AS branch
+  FROM documents
+  WHERE tenant_id = $1 AND source = 'code'
+`;
+
 interface StoredDocumentRow {
   content: string;
   title: string | null;
   source_url: string | null;
   metadata: Record<string, unknown>;
+}
+
+interface CodeContainerFileRow {
+  id: string;
+  source_id: string;
+  content: string;
+  updated_at: string | Date;
+  metadata: Record<string, unknown>;
+}
+
+function toIso(value: string | Date): string {
+  return value instanceof Date ? value.toISOString() : value;
+}
+
+/** Thrown when a `source='code'` document's metadata predates (or was
+ * corrupted relative to) the `REINDEX_DEFAULTS_METADATA_KEY` convention
+ * every `code` document written through `IndexDocument`/`ReindexDocument`
+ * carries (app/document-mapper.ts's `buildStoredMetadata`) — a resolver run
+ * must never silently derive a resolved edge's `factContext` from missing
+ * defaults. */
+export class MissingCodeContainerFileMetadataError extends Error {
+  constructor(tenantID: string, repo: string, branch: string, sourceID: string) {
+    super(
+      `cannot list code container files: document metadata is missing required reindex ` +
+        `fields for tenant=${tenantID} repo=${repo} branch=${branch} sourceID=${sourceID}`,
+    );
+    this.name = "MissingCodeContainerFileMetadataError";
+  }
 }
 
 /**
@@ -377,6 +432,52 @@ export class PgDocumentStore implements DocumentStore {
         [tenantID, source, sourceIDs as string[]],
       );
       return rows.map((row) => ({ sourceId: row.source_id, sourceUrl: row.source_url }));
+    });
+  }
+
+  async listCodeContainerFiles(tenantID: string, repo: string, branch: string): Promise<CodeContainerFile[]> {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, tenantID, async (client) => {
+      const { rows } = await client.query<CodeContainerFileRow>(SELECT_CODE_CONTAINER_FILES_SQL, [
+        tenantID,
+        repo,
+        branch,
+      ]);
+
+      return rows.map((row) => {
+        const reindexDefaults = row.metadata[REINDEX_DEFAULTS_METADATA_KEY] as ReindexDefaults | undefined;
+        if (!reindexDefaults) {
+          throw new MissingCodeContainerFileMetadataError(tenantID, repo, branch, row.source_id);
+        }
+
+        return {
+          sourceID: row.source_id,
+          documentId: row.id,
+          path: typeof row.metadata.path === "string" ? row.metadata.path : "",
+          language: typeof row.metadata.language === "string" ? row.metadata.language : "",
+          content: row.content,
+          updatedAt: toIso(row.updated_at),
+          contextDefaults: reindexDefaults.contextDefaults,
+          assertedAt: reindexDefaults.assertedAt,
+        };
+      });
+    });
+  }
+
+  async listCodeContainers(tenantID: string): Promise<CodeContainerRef[]> {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, tenantID, async (client) => {
+      const { rows } = await client.query<{ repo: string | null; branch: string | null }>(
+        SELECT_CODE_CONTAINERS_SQL,
+        [tenantID],
+      );
+      // `repo`/`branch` are only ever `null` here if a `source='code'`
+      // document was somehow written without either metadata key — should
+      // not happen given every code write goes through IndexDocument's own
+      // `CodeDocumentMetadata` guard, but skipped defensively rather than
+      // surfaced as a malformed container (nothing a resolution run could
+      // usefully do with an unnamed container anyway).
+      return rows
+        .filter((row): row is { repo: string; branch: string } => row.repo !== null && row.branch !== null)
+        .map((row) => ({ repo: row.repo, branch: row.branch }));
     });
   }
 }

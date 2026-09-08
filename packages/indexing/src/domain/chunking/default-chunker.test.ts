@@ -167,4 +167,82 @@ describe("DefaultChunker", () => {
     expect(chunks).toEqual([{ content: "short thread content", chunkIndex: 0, tokenCount: 3 }]);
     expect(DEFAULT_CHUNKER_FORMAT_CONFIG.targetTokens - DEFAULT_CHUNKER_FORMAT_CONFIG.prefixReserveTokens).toBe(416);
   });
+
+  // docs/plans/plan-code-ast-analysis.md Phase 3 — `precomputed?.codeUnits`,
+  // both branches (this stage's own testing requirement).
+  describe("precomputed.codeUnits (docs/plans/plan-code-ast-analysis.md Phase 3)", () => {
+    it("uses codeUnits directly, skipping splitIntoUnits's regex heuristic, when precomputed.codeUnits is present", () => {
+      const chunker = new DefaultChunker(wordCountTokenizer, {
+        code: { targetTokens: 6, prefixReserveTokens: 0, overlapTokens: 0 },
+      });
+      // Content deliberately does NOT look like the AST units below (proves
+      // the regex heuristic never ran — a same-content case wouldn't
+      // distinguish the two code paths).
+      const doc = makeDocument({ format: "code", content: "this text is never read when codeUnits is supplied" });
+
+      const chunks = chunker.chunk(doc, {
+        codeUnits: [{ content: "function foo() {}" }, { content: "function bar() {}", symbol: undefined }],
+      });
+
+      expect(chunks.map((c) => c.content)).toEqual(["function foo() {}\n\nfunction bar() {}"]);
+    });
+
+    it("still applies packUnits' token-budgeting/overlap to precomputed codeUnits", () => {
+      const chunker = new DefaultChunker(wordCountTokenizer, {
+        code: { targetTokens: 3, prefixReserveTokens: 0, overlapTokens: 0 },
+      });
+      const doc = makeDocument({ format: "code", content: "irrelevant" });
+
+      const chunks = chunker.chunk(doc, {
+        codeUnits: [{ content: "one two three" }, { content: "four five six" }],
+      });
+
+      // Budget of 3 tokens forces each 3-word unit into its own chunk —
+      // proves packUnits' own budgeting logic (untouched) still runs over
+      // the precomputed unit list, not just a bare passthrough.
+      expect(chunks.map((c) => c.content)).toEqual(["one two three", "four five six"]);
+    });
+
+    it("dispatches to splitIntoUnits exactly as today when precomputed is omitted", () => {
+      const chunker = new DefaultChunker(wordCountTokenizer, {
+        code: { targetTokens: 6, prefixReserveTokens: 0, overlapTokens: 0 },
+      });
+      const doc = makeDocument({
+        format: "code",
+        content: "function foo() {\n  return 1;\n}\n\nfunction bar() {\n  return 2;\n}",
+      });
+
+      const chunks = chunker.chunk(doc);
+
+      expect(chunks.map((c) => c.content)).toEqual(["function foo() {\n  return 1;\n}", "function bar() {\n  return 2;\n}"]);
+    });
+
+    it("dispatches to splitIntoUnits when precomputed is given but codeUnits itself is undefined", () => {
+      const chunker = new DefaultChunker(wordCountTokenizer, {
+        code: { targetTokens: 6, prefixReserveTokens: 0, overlapTokens: 0 },
+      });
+      const doc = makeDocument({
+        format: "code",
+        content: "function foo() {\n  return 1;\n}",
+      });
+
+      const chunks = chunker.chunk(doc, { codeUnits: undefined });
+
+      expect(chunks.map((c) => c.content)).toEqual(["function foo() {\n  return 1;\n}"]);
+    });
+
+    it("dispatches to splitIntoUnits (not zero chunks) when codeUnits is a present-but-empty array — e.g. an import-only file with no top-level declaration for tree-sitter's query to match", () => {
+      const chunker = new DefaultChunker(wordCountTokenizer, {
+        code: { targetTokens: 6, prefixReserveTokens: 0, overlapTokens: 0 },
+      });
+      const doc = makeDocument({
+        format: "code",
+        content: "import foo from './foo';",
+      });
+
+      const chunks = chunker.chunk(doc, { codeUnits: [] });
+
+      expect(chunks.map((c) => c.content)).toEqual(["import foo from './foo';"]);
+    });
+  });
 });

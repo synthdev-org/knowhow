@@ -1,4 +1,5 @@
 {
+  "code-analysis": [],
   "tenancy": [],
   "llm-usage": ["tenancy"],
   "llm-provider": ["llm-usage"],
@@ -8,7 +9,7 @@
   "embedding": [],
   "reranking": [],
   "enrichment": ["llm-provider"],
-  "indexing": ["embedding", "enrichment", "tenancy"],
+  "indexing": ["embedding", "enrichment", "tenancy", "code-analysis"],
   "connectors-runtime": ["tenancy", "indexing"],
   "connectors-confluence": ["connectors-runtime"],
   "connectors-slack": ["connectors-runtime"],

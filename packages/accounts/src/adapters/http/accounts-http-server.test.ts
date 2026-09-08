@@ -58,6 +58,7 @@ function fakeDeps(overrides: Partial<AccountsServerDeps> = {}): AccountsServerDe
     revokeAccountWebhookToken: unexercisedUseCase(),
     getAccountWebhookContainerHealth: unexercisedUseCase(),
     getLicenseStatus: unexercisedUseCase(),
+    licenseStatusProvider: { getStatus: async () => ({ state: "valid" as const }) },
     listConflicts: unexercisedUseCase(),
     dismissConflict: unexercisedUseCase(),
     revertResolution: unexercisedUseCase(),

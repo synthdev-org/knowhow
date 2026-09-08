@@ -190,6 +190,35 @@ export interface StoredDocument {
   metadata: Record<string, unknown>;
 }
 
+// Backing `DocumentStore.listCodeContainerFiles` (docs/plans/plan-code-ast-
+// analysis.md Phase 4, "DocumentStore-widening prerequisite" — the read
+// `resolve-cross-file-edges.ts`'s `CrossFileResolver` orchestration needs:
+// every current `source='code'` file in one `(repo, branch)` container,
+// tenant-scoped). `content`/`contextDefaults`/`assertedAt` are carried here
+// (not just `path`/`language`) so a resolver can read a config file's own
+// content (e.g. tsconfig.json) and so the calling file's own
+// `contextDefaults`/`assertedAt` are available to `deriveFactContext` for a
+// resolved cross-file edge's `factContext`, without a second document fetch.
+export interface CodeContainerFile {
+  sourceID: string;
+  documentId: string;
+  path: string;
+  language: string;
+  content: string;
+  updatedAt: string;
+  contextDefaults: ContextDefaults;
+  assertedAt: string;
+}
+
+// Backing `DocumentStore.listCodeContainers` (docs/plans/plan-code-ast-
+// analysis.md Phase 4, "Own scheduling loop at the composition root" —
+// tenant-scoped CONTAINER DISCOVERY, distinct from `CodeContainerFile` above,
+// which reads one already-known container's files).
+export interface CodeContainerRef {
+  repo: string;
+  branch: string;
+}
+
 // ---------------------------------------------------------------------------
 // RAPTOR (Layer 3) DTOs — indexing-internal (plan-phase-5.md "Layer 3 —
 // RAPTOR summaries"). BuildRaptorTree's own read/write shapes; no
@@ -258,6 +287,20 @@ export interface SummaryWrite {
 export interface EntityExtractionEntityWrite {
   type: string; // 'person' | 'service' | 'symbol' | 'concept' | 'file' (entities.type)
   name: string;
+  // Added (docs/plans/plan-code-ast-analysis.md Phase 3, "Entity sensitivity
+  // enforcement") — optional, strictly additive. The static AST-extraction
+  // path (app/ingest-pipeline.ts's buildEntityExtractionWrite) sets
+  // `{ sourceSensitivity: contextDefaults.sensitivity }` on every
+  // DeclaredSymbol/anchoring `type: 'file'` entity it builds, the same
+  // sensitivity value already used to derive the document's chunk-level
+  // `factContext.sensitivity`. Folded into `entities.metadata`'s existing
+  // JSONB merge by AgeGraphStore.upsertEntityRow (age-graph-store.ts) —
+  // never overwrites the row's other metadata keys. Consumed on the read
+  // side by pg-index-query.ts's `resolveEntity` sensitivity filter, closing
+  // a direct-entity-ref sensitivity-bypass gap (see this plan's Security
+  // review). Absent for every non-AST entity write — that is the
+  // backward-compatible default, not a special case.
+  metadata?: Record<string, unknown>;
 }
 
 export interface EntityExtractionRelationshipWrite {
@@ -444,12 +487,30 @@ export interface PropositionDetail {
 export interface ResolveEntityRequest {
   tenantId: string;
   selector: { id: string } | { name: string; type?: string };
+  // Added (docs/plans/plan-code-ast-analysis.md Phase 3, "Entity sensitivity
+  // enforcement") — reuses the SAME accessLevel-shaped value every other
+  // read on IndexQuery's Postgres adapter already threads through
+  // `passesHardFilters`. PgIndexQuery.resolveEntity filters its result in
+  // JS against `ResolvedEntity.metadata.sourceSensitivity` using this value
+  // (isSensitivityWithinAccess, index-query-filters.ts) — closing a direct
+  // entity-ref lookup's sensitivity bypass that this port's SQL-only
+  // tenant/id filtering never covered.
+  accessLevel: Sensitivity;
 }
 
 export interface ResolvedEntity {
   id: string;
   name: string;
   type: string;
+  // Added (docs/plans/plan-code-ast-analysis.md Phase 3) — NOT optional,
+  // matching `entities.metadata`'s own `NOT NULL DEFAULT '{}'` column
+  // (0008_create_entities.sql), so this is always a real (possibly empty)
+  // object, never `undefined`. `metadata.sourceSensitivity`, when present,
+  // is what `resolveEntity`'s sensitivity filter reads; every entity written
+  // before this phase (or from a non-AST source) simply has no
+  // `sourceSensitivity` key and is never filtered — backward-compatible by
+  // construction.
+  metadata: Record<string, unknown>;
 }
 
 export interface NeighborsRequest {

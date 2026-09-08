@@ -13,7 +13,6 @@
 // edge.ts) and identity/'s `WikiIngressStore` + `IdentityResolver`
 // (constructor-injected, never self-constructed — rule 5).
 import type { IdentityResolver, WikiIngressStore } from "@knowhow/identity";
-import type { LicenseStatusProvider } from "@knowhow/licensing";
 
 import type { Answer } from "../../app/answer.js";
 import type { GetPage } from "../../app/get-page.js";
@@ -43,11 +42,6 @@ export interface WikiServerDeps {
   structureStore: StructureStore;
   wikiIngressStore: WikiIngressStore;
   identityResolver: IdentityResolver;
-  /** Checked immediately after tenant resolution, before any `WikiContent`
-   * call (spec-wiki.md "Licensing"; license-gate.ts). Required, not
-   * optional — unlike `rateLimiter` there is no safe no-op default for a
-   * licensing check. */
-  licenseStatusProvider: LicenseStatusProvider;
   /** Defaults to a real `TokenBucketRateLimiter` (rate-limiter.ts) when omitted — never a no-op (plan-phase-6.md: "must be REAL, not a no-op stub"). */
   rateLimiter?: RateLimiter;
   /** `/wiki/api/answer`'s OWN dedicated bucket (Phase 3) — defaults to a

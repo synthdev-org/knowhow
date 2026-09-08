@@ -13,10 +13,10 @@ function fakeGetRelated(executeImpl: GetRelatedQueryPort["execute"]): GetRelated
 describe("handleRelatedTool", () => {
   it("maps a successful RelatedResult to the wire shape", async () => {
     const fake = fakeGetRelated(async () => ({
-      entity: { id: "e1", name: "Widget", type: "product" },
+      entity: { id: "e1", name: "Widget", type: "product", metadata: {} },
       related: [
         {
-          entity: { id: "e2", name: "Gadget", type: "product" },
+          entity: { id: "e2", name: "Gadget", type: "product", metadata: {} },
           rel: "depends_on",
           weight: 0.8,
           pathDepth: 1,
@@ -42,7 +42,7 @@ describe("handleRelatedTool", () => {
   });
 
   it("maps a resolved-but-empty traversal to an empty related array, not NOT_FOUND (seam D)", async () => {
-    const fake = fakeGetRelated(async () => ({ entity: { id: "e1", name: "Widget", type: "product" }, related: [] }));
+    const fake = fakeGetRelated(async () => ({ entity: { id: "e1", name: "Widget", type: "product", metadata: {} }, related: [] }));
     const result = await handleRelatedTool({ entity_ref: "entity:e1" }, identity, { getRelated: fake, compactFactContextEnabled: false });
     expect(result.related).toEqual([]);
   });
@@ -58,8 +58,8 @@ describe("handleRelatedTool", () => {
   it("maps a multi-candidate resolution to AMBIGUOUS_REFERENCE with rendered candidates", async () => {
     const fake = fakeGetRelated(async () =>
       ambiguousReference([
-        { id: "e1", name: "Acme", type: "org" },
-        { id: "e2", name: "Acme", type: "person" },
+        { id: "e1", name: "Acme", type: "org", metadata: {} },
+        { id: "e2", name: "Acme", type: "person", metadata: {} },
       ]),
     );
 
@@ -135,7 +135,7 @@ describe("handleRelatedTool", () => {
 
   it("accepts a bare name disambiguated by entity_type down to exactly one real match, returning a full related result (Layer 4c's resolveEntity 1-match path through the full mcp-server surface)", async () => {
     const execute = vi.fn<GetRelatedQueryPort["execute"]>(async () => ({
-      entity: { id: "bob-concept-id", name: "Bob", type: "concept" },
+      entity: { id: "bob-concept-id", name: "Bob", type: "concept", metadata: {} },
       related: [],
     }));
 
@@ -184,10 +184,10 @@ describe("handleRelatedTool", () => {
 
     function fakeGetRelatedWithFactContext(): GetRelatedQueryPort {
       return fakeGetRelated(async () => ({
-        entity: { id: "e1", name: "Widget", type: "product" },
+        entity: { id: "e1", name: "Widget", type: "product", metadata: {} },
         related: [
           {
-            entity: { id: "e2", name: "Gadget", type: "product" },
+            entity: { id: "e2", name: "Gadget", type: "product", metadata: {} },
             rel: "depends_on",
             weight: 0.8,
             pathDepth: 1,

@@ -6,8 +6,6 @@ import {
   credentialQuerySuffix,
   htmlEscape,
   renderAnswerResultHtml,
-  renderLicenseBannerHtml,
-  renderLicenseRefusalHtml,
   renderMarkdownToHtml,
   renderNotFoundHtml,
   renderPageHtml,
@@ -375,50 +373,6 @@ describe("renderSearchResultsHtml", () => {
   it("carries the ingress credential forward as a hidden input on the search form, so re-submitting a search doesn't drop auth", () => {
     const html = renderSearchResultsHtml("widgets", { results: [] }, "", CREDENTIAL);
     expect(html).toContain('<input type="hidden" name="ingress_key" value="acme">');
-  });
-});
-
-describe("renderLicenseBannerHtml", () => {
-  it("uses a role=status landmark and names the reason and disable date", () => {
-    const html = renderLicenseBannerHtml("expired", new Date("2026-09-01T00:00:00.000Z"));
-    expect(html).toContain('role="status"');
-    expect(html).toContain("expired");
-    expect(html).toContain("2026-09-01");
-  });
-
-  it("points self-hosted reasons at the licensing docs, not the admin license page", () => {
-    const html = renderLicenseBannerHtml("not_installed", new Date("2026-09-01T00:00:00.000Z"));
-    expect(html).toContain("docs.knowhow.dev/self-hosted/licensing");
-    expect(html).not.toContain("/admin/license");
-  });
-
-  it("points managed-mode reasons at the admin license page, not the licensing docs", () => {
-    const html = renderLicenseBannerHtml("subscription_lapsed", new Date("2026-09-01T00:00:00.000Z"));
-    expect(html).toContain("/admin/license");
-    expect(html).not.toContain("docs.knowhow.dev");
-  });
-
-  it("labels the state as a warning in text, not just via color, to satisfy the a11y distinction requirement", () => {
-    expect(renderLicenseBannerHtml("expired", new Date("2026-09-01T00:00:00.000Z"))).toContain("License warning");
-  });
-});
-
-describe("renderLicenseRefusalHtml", () => {
-  it("names the reason and offers a remediation pointer for a known reason", () => {
-    const html = renderLicenseRefusalHtml("suspended", new Date("2026-07-01T00:00:00.000Z"));
-    expect(html).toContain("suspended");
-    expect(html).toContain("/admin/license");
-  });
-
-  it("labels the state as disabled in text, distinct from the warning banner's own label", () => {
-    const html = renderLicenseRefusalHtml("revoked");
-    expect(html).toContain("License disabled");
-    expect(html).not.toContain("License warning");
-  });
-
-  it("does not fabricate a reason when none is known (the refuse_error gate outcome)", () => {
-    const html = renderLicenseRefusalHtml(undefined);
-    expect(html).toContain("could not be verified");
   });
 });
 

@@ -159,6 +159,23 @@ describe("EnrichmentSettingsScreen", () => {
     expect(JSON.parse(init.body as string)).toEqual({ source: "code", layer4Enabled: true });
   });
 
+  it("renders the GraphRAG layer's static-analysis hint text exactly", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { enrichmentLayerConfig: enrichmentLayerConfig() }));
+
+    render(<EnrichmentSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    await screen.findByRole("switch", { name: "Build a code entity/relationship graph (GraphRAG)" });
+
+    expect(
+      screen.getByText(
+        "Builds a code entity/relationship graph using real static analysis (parsing, not an LLM) for supported languages — free and deterministic. TypeScript/JavaScript, PHP, Go, and Python also get cross-file call resolution; other supported languages get file-local analysis only. Unsupported languages fall back to the older LLM-based extraction if you turn this on for them. Applies the next time a file is re-indexed — it does not re-process files already in the graph.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("shows the 'Default' badge for a layer with no saved override and 'Custom' once one exists", async () => {
     const fetchImpl = vi
       .fn()

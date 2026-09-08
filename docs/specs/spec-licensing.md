@@ -5,7 +5,7 @@ format and key-management approach (Decision 1, and the key-compromise response 
 on the anti-tamper mechanisms added by the 2026-08-04 security review (the clock-rollback
 watermark and state-integrity tag, Decisions 1 and 3; the signed phone-home response, Decision 2),
 is required before implementation begins, given the security sensitivity of a forgeable-license
-bug. **Last updated:** 2026-08-04 — see "Changelog" at the end of this document for what changed
+bug. **Last updated:** 2026-09-08 — see "Changelog" at the end of this document for what changed
 and why; prior revisions were not separately dated.
 
 This spec fixes `licensing/`, the **one** module enforcing product
@@ -89,11 +89,31 @@ padding footguns, well-supported for Node), carrying:
 interface License {
   licenseId: string       // opaque identifier, matched against phone-home responses
   licenseeName: string    // display-only
+  products: string[]      // which products this license covers — shape and semantics owned by
+                           // license-server/docs/wire-contract.md (the locked wire contract);
+                           // see "Amended (2026-09-08, ...)" below for what knowhow does with it
   notBefore: Date
   notAfter: Date          // the license's term end — the offline-verifiable expiry
   keyVersion: string      // which embedded public key verifies this token's signature
 }
 ```
+
+**Amended (2026-09-08, `plan-knowhow-conversion-phase-0-1.md`):** `products` above is new — the
+wire shape itself is not redecided here, only pointed at: `license-server/docs/wire-contract.md`
+is the locked wire contract for this claim (`products: string[]`, non-empty, drawn from
+`knowhow`/`kungu`/`fabrikant`), and this spec adds no shape of its own beyond that pointer.
+`LicenseValidator.verify`'s contract (Ports, below) is amended to match: a structurally valid,
+unexpired token whose `products` claim is absent, malformed, or doesn't include `"knowhow"` is
+`{ ok: false, reason: 'invalid_signature' }` — reusing the existing reason value rather than
+introducing a new one, since the caller-observable outcome (this deployment/tenant is not
+entitled to serve) is the same either way. This check runs only *after* signature and
+`notBefore`/`notAfter` validation succeed, never before: a forged token still fails on signature
+first and never learns, from the response alone, whether it would have passed the `products`
+check too — the same "don't leak more than the caller needs to know" posture `spec-mcp-server.md`
+already applies to `NOT_FOUND`/`ACCESS_DENIED`. This claim exists because `license-server` is now
+shared across `knowhow`/`kungu`/`fabrikant` (one issuer, one token format) — without it, a token
+issued for a different product would verify as valid here too, since nothing else in this token's
+shape is product-specific.
 
 The signing **private** key never leaves the vendor's issuance process (out of scope here — see
 Non-goals). One or more **public** keys, indexed by `keyVersion`, are baked into the image at
@@ -330,6 +350,18 @@ infrastructure they control retains a read channel that never touches the licens
 would directly contradict the reason ingestion is exempted (never let licensing cause data loss or
 a coverage gap) and connector configuration is `spec-connectors.md`'s concern, not this module's —
 so this is accepted, not fixed, and recorded here so it isn't mistaken for an oversight.
+
+**Note (2026-09-08, `plan-knowhow-conversion-phase-0-1.md`): no "audit logging" capability exists
+anywhere in this codebase today.** Verified by a repo-wide search for `audit`/`AuditLog`/
+`audit-trail`/`activity-log` across `packages/` — the only hits are this module's own internal
+tamper-detection auditing (the integrity-tag and clock-rollback mechanics above) and
+`reconciliation/`'s unrelated `fact_conflicts` table, neither of which is a customer-facing
+audit-logging feature. Tier 2 enforcement in this round (see "Required amendments to other specs"
+below) covers only the usage/cost dashboard (`spec-llm-usage-dashboard.md`'s four routes) — it is
+not a general-purpose "gate anything that looks Tier 2" mechanism. A future audit-logging feature
+must be gated the same way this round gates the usage/cost dashboard: at its own routes, with its
+own `LicenseStatusProvider.getStatus` call designed in from day one, never retrofitted onto a
+whole-product gate the way `mcp-server/`/`wiki/` were gated before this revision.
 
 ### 4. New module — DECIDED: `licensing/`, one module, two pluggable entitlement sources
 
@@ -840,6 +872,11 @@ see Testing implications).
 
 // Composed by SelfHostedTokenSource only.
 interface LicenseValidator {
+  // Amended (2026-09-08, Decision 1): checked in this order — signature, then notBefore/notAfter,
+  // then products. A token that is unsigned/wrong-signature or expired never reaches the products
+  // check at all. Only once both of those pass is products consulted: absent, malformed, or
+  // missing "knowhow" also yields 'invalid_signature' (not a new reason) — the caller can't tell
+  // "bad signature" apart from "valid signature, wrong product" from the response alone.
   verify(token: string, now: Date):
     | { ok: true; license: License }
     | { ok: false; reason: 'invalid_signature' | 'expired' }
@@ -959,10 +996,18 @@ recorded here as the record of what changed.
 2. **`spec-mcp-server.md`** — added a new error code, `LICENSE_INVALID`, returned when
    `LicenseStatusProvider` reports `disabled` (no query executed), and a non-error
    `license_warning` field on tool responses for the `warning` state. See its new "Licensing"
-   section and Decision log #6.
+   section and Decision log #6. **SUPERSEDED (2026-09-08, `plan-knowhow-conversion-phase-0-1.md`,
+   `docs/adr/0003-open-core-licensing-and-distribution-model.md` revision):** `mcp-server/` no
+   longer consumes `LicenseStatusProvider` at all — it is core product surface, never
+   license-gated (ADR 0003 item 3's "gate on capabilities that correlate with company size," not
+   on core product surface, and `mcp-server/`'s tools serve neither a Tier 1 nor a Tier 2
+   capability). `LICENSE_INVALID` and `license_warning` are removed from that spec.
 3. **`spec-wiki.md`** — added a persistent warning-banner requirement (rendered on every page
    during `warning`) and a static refusal page (served instead of any content during `disabled`)
-   to its rendering path. See its new "Licensing" section.
+   to its rendering path. See its new "Licensing" section. **SUPERSEDED (2026-09-08, same
+   revision as item 2 above):** `wiki/adapters/http` no longer consumes `LicenseStatusProvider`
+   either, for the identical reason — it serves no Tier 1/Tier 2 capability. The banner/refusal
+   page are removed from that spec.
 4. **`docs/documentation_index.md`** — added rows for this spec and `spec-self-hosted.md`,
    updated the system overview, and added a row to the subsystem summary table for each.
 5. **`spec-accounts.md`** — added `licensing/` as a new dependency (`LicenseStatusProvider` read
@@ -983,6 +1028,11 @@ recorded here as the record of what changed.
    than one hour without `licensing/` depending on `tenancy/` or either module reaching into the
    other's schema (architecture rule 11). See that spec's own "A UI or API for tenant CRUD"
    Non-goal amendment and Decision log #8.
+8. **`spec-llm-usage-dashboard.md`** *(2026-09-08, `plan-knowhow-conversion-phase-0-1.md`,
+   following the ADR 0003 revision that superseded items 2 and 3 above)* — gains a new
+   "Licensing" section: its four `GET /api/accounts/llm-usage/*` routes are the concrete
+   "usage/cost governance dashboard" Tier 2 capability ADR 0003 names, and are now the *only*
+   code path this spec's gate covers. See that spec's own new "Licensing" section.
 
 ## Behavioral acceptance criteria
 
@@ -1127,6 +1177,7 @@ lives.
 | 21 | What stops a `tenancy.tenant` row from ever getting a permanently-unrestricted "orphan" status? | Convention (every tenant-creation path must call `TenantEntitlementWriter`) plus a reconciliation metric/alert on orphaned tenants older than one hour, which also covers Decision 5's accepted crash-window edge case (Decision 4 amendment) |
 | 22 | What does `ManagedTenantSource` do on an ordinary Postgres read failure (not the RLS-mismatch case)? | Serves the last successfully-cached `RawEntitlement` for that tenant, bounded by `LICENSING_STATUS_STALE_ON_ERROR_MS`; past that bound it rethrows, handled by the same query-time-gate failure branch as the RLS-mismatch case — no new `LicenseStatus`/`NotValidReason` value (Decision 4 amendment, 2026-08-04 delivery-plan review) |
 | 23 | How does a periodic job enumerate `tenancy.tenant` rows for reconciliation without `licensing/` depending on `tenancy/` or reaching into its schema? | A new, narrow, additive `tenancy/` port, `TenantLister.listCreatedBefore(cutoff)`, consumed only by a composition-root-adjacent job outside every module's own package — `spec-tenancy.md` amendment, 2026-08-04 delivery-plan review |
+| 24 | Which product(s) does a given (now cross-product) license token cover, and which capabilities does `licensing/` gate at all? | A new `products: string[]` claim (shape owned by `license-server/docs/wire-contract.md`), checked by `LicenseValidator.verify` only after signature and `notBefore`/`notAfter` succeed, folding a missing/wrong `products` claim into the existing `invalid_signature` reason; and, per the ADR 0003 revision this implements, `licensing/` now gates only Tier 2 capabilities (`spec-llm-usage-dashboard.md`'s four routes) — `mcp-server/`/`wiki/` are core product surface and no longer call `LicenseStatusProvider` at all (Decision 1 amendment, "Required amendments to other specs" items 2/3/8) |
 
 ## Open questions
 
@@ -1238,3 +1289,22 @@ lives.
   `spec-tenancy.md`'s numbering.
   Neither change reverses a prior Decision — both fill a gap the plan review found while
   implementing what Decision 4 already fixed at the port level.
+- **2026-09-08** — Amended per `docs/plans/plan-knowhow-conversion-phase-0-1.md` Phase 1,
+  implementing the 2026-09-07 revision of
+  `docs/adr/0003-open-core-licensing-and-distribution-model.md`: Decision 1's `License` interface
+  gains a `products: string[]` claim (shape owned by the now-shared `license-server`'s
+  `docs/wire-contract.md`, pointed at rather than redefined here), and `LicenseValidator.verify`'s
+  contract is amended so a structurally valid, unexpired token whose `products` claim is absent,
+  malformed, or doesn't include `"knowhow"` fails with the existing `invalid_signature` reason,
+  checked only after signature and `notBefore`/`notAfter` succeed. "Required amendments to other
+  specs" items 2 and 3 (`spec-mcp-server.md`, `spec-wiki.md`) are marked **SUPERSEDED** — neither
+  module serves a Tier 1/Tier 2 capability, so neither consumes `LicenseStatusProvider` anymore —
+  and a new item 8 records `spec-llm-usage-dashboard.md` gaining a "Licensing" section, now the
+  *only* code path this spec's gate covers. A new note under Decision 3 records that no
+  audit-logging capability exists anywhere in this codebase today, so this round's Tier 2
+  enforcement is scoped to the usage/cost dashboard only; a future audit-logging feature must be
+  gated the same way, at its own routes, from day one. Decision log row 24 records the above. No
+  prior Decision's state machine, schema, or enforcement mechanism (Decisions 2–5) changed — this
+  is a narrowing of *which* request paths ever call `LicenseStatusProvider`, plus the new
+  product-scoping claim Decision 1's token now needs now that `license-server` is shared across
+  more than one product, not a reversal of anything already decided.

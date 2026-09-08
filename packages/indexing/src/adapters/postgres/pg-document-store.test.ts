@@ -467,3 +467,123 @@ describe("PgDocumentStore.getSummariesByIds", () => {
     expect(selectCall?.sql).toMatch(/source_id = ANY\(\$3::text\[\]\)/);
   });
 });
+
+describe("PgDocumentStore.listCodeContainerFiles", () => {
+  const REINDEX_DEFAULTS_METADATA_KEY = "__knowhowIndexingReindexDefaults";
+
+  function rowFor(overrides: Partial<Record<string, unknown>> = {}) {
+    return {
+      id: "doc-1",
+      source_id: "acme/repo:main:src/index.ts",
+      content: "export function add(a, b) { return a + b; }",
+      updated_at: "2026-01-01T00:00:00.000Z",
+      metadata: {
+        repo: "acme/repo",
+        branch: "main",
+        path: "src/index.ts",
+        language: "typescript",
+        [REINDEX_DEFAULTS_METADATA_KEY]: {
+          contextDefaults: { scopes: ["global"], trustTier: 2, sensitivity: "internal" },
+          assertedAt: "2025-12-01T00:00:00.000Z",
+        },
+      },
+      ...overrides,
+    };
+  }
+
+  it("maps a code container row to CodeContainerFile, including contextDefaults/assertedAt parsed from the reserved metadata key", async () => {
+    const client: PgPoolClient = {
+      query: async () => ({ rows: [rowFor()] as never[] }),
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    const files = await store.listCodeContainerFiles(TENANT_ID, "acme/repo", "main");
+
+    expect(files).toEqual([
+      {
+        sourceID: "acme/repo:main:src/index.ts",
+        documentId: "doc-1",
+        path: "src/index.ts",
+        language: "typescript",
+        content: "export function add(a, b) { return a + b; }",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        contextDefaults: { scopes: ["global"], trustTier: 2, sensitivity: "internal" },
+        assertedAt: "2025-12-01T00:00:00.000Z",
+      },
+    ]);
+  });
+
+  it("converts a Date updated_at column to an ISO string", async () => {
+    const client: PgPoolClient = {
+      query: async () => ({ rows: [rowFor({ updated_at: new Date("2026-02-02T00:00:00.000Z") })] as never[] }),
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    const [file] = await store.listCodeContainerFiles(TENANT_ID, "acme/repo", "main");
+
+    expect(file?.updatedAt).toBe("2026-02-02T00:00:00.000Z");
+  });
+
+  it("defaults path/language to empty strings when absent from metadata, rather than throwing", async () => {
+    const client: PgPoolClient = {
+      query: async () => ({
+        rows: [rowFor({ metadata: { ...rowFor().metadata, path: undefined, language: undefined } })] as never[],
+      }),
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    const [file] = await store.listCodeContainerFiles(TENANT_ID, "acme/repo", "main");
+
+    expect(file?.path).toBe("");
+    expect(file?.language).toBe("");
+  });
+
+  it("throws MissingCodeContainerFileMetadataError when the reserved reindex-defaults key is absent", async () => {
+    const client: PgPoolClient = {
+      query: async () => ({
+        rows: [rowFor({ metadata: { repo: "acme/repo", branch: "main", path: "x", language: "typescript" } })] as never[],
+      }),
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await expect(store.listCodeContainerFiles(TENANT_ID, "acme/repo", "main")).rejects.toThrow(
+      /missing required reindex fields/,
+    );
+  });
+
+  it("passes tenantID, repo, and branch as the query params against a source='code' filter", async () => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const client: PgPoolClient = {
+      query: async (sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        return { rows: [] as never[] };
+      },
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.listCodeContainerFiles(TENANT_ID, "acme/repo", "main");
+
+    const selectCall = calls.find((call) => /FROM documents/.test(call.sql) && /metadata->>'repo'/.test(call.sql));
+    expect(selectCall?.sql).toMatch(/source = 'code'/);
+    expect(selectCall?.params).toEqual([TENANT_ID, "acme/repo", "main"]);
+  });
+
+  it("returns an empty array when no files match the container", async () => {
+    const { pool } = fakePool();
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    const files = await store.listCodeContainerFiles(TENANT_ID, "acme/repo", "nonexistent-branch");
+
+    expect(files).toEqual([]);
+  });
+});

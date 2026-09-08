@@ -8,6 +8,7 @@
   "references": [
     { "path": "../embedding" },
     { "path": "../enrichment" },
-    { "path": "../tenancy" }
+    { "path": "../tenancy" },
+    { "path": "../code-analysis" }
   ]
 }

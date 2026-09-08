@@ -11,6 +11,8 @@
 export type {
   Chunk,
   ChunkWrite,
+  CodeContainerFile,
+  CodeContainerRef,
   CommunityAssignment,
   ContextDefaults,
   Document,
@@ -76,9 +78,22 @@ export type {
   FactWithContent,
 } from "./domain/dtos.js";
 
+export { DEFAULT_INGEST_TIMEOUT_MICROS } from "./domain/ports.js";
 export type {
   ClusterEngine,
   Chunker,
+  CodeAnalysisConfig,
+  // CodeAnalysisWorkerRunner/CodeAnalysisWorkerParseInput/
+  // CodeResolutionCursorStore (additive, docs/plans/plan-code-ast-
+  // analysis.md Phase 4) — indexing-internal ports backing `resolve-cross-
+  // file-edges.ts`'s own worker dispatch and incremental cursor, exported so
+  // the composition root (and this package's own tests) can reference the
+  // same types their Postgres/worker adapters (below) implement — same
+  // "indexing-internal port, exported for its adapter + the composition
+  // root" convention `RaptorStore`/`ClusterEngine` already establish.
+  CodeAnalysisWorkerParseInput,
+  CodeAnalysisWorkerRunner,
+  CodeResolutionCursorStore,
   ConflictAdmin,
   DocumentIngest,
   DocumentStore,
@@ -108,6 +123,11 @@ export {
 } from "./domain/index-query-filters.js";
 
 export { parseAssertedAt } from "./domain/asserted-at.js";
+export {
+  determineCodeAnalysisBranch,
+  type CodeAnalysisBranch,
+  type CodeDocumentMetadata,
+} from "./domain/code-analysis-branch.js";
 export { assembleEmbeddingPrefix } from "./domain/prefix.js";
 export { deriveFactContext } from "./domain/fact-context.js";
 
@@ -200,6 +220,23 @@ export { PgEnrichmentLayerConfigStore } from "./adapters/postgres/pg-enrichment-
 // every other Postgres adapter in this package.
 export { PgRaptorStore } from "./adapters/postgres/pg-raptor-store.js";
 
+// PgCodeResolutionCursorStore (additive, docs/plans/plan-code-ast-
+// analysis.md Phase 4) — the CodeResolutionCursorStore port's Postgres
+// implementation, same (pool map, TenantResolver) constructor convention as
+// every other Postgres adapter in this package.
+export { PgCodeResolutionCursorStore } from "./adapters/postgres/pg-code-resolution-cursor-store.js";
+
+// CodeAnalysisWorkerRunner (additive, Phase 4) — the CodeAnalysisWorkerRunner
+// port's Node worker_threads implementation. Pairs with the WORKER-SIDE
+// entry script (adapters/code-analysis/code-analysis-worker-thread.ts),
+// which is never imported directly — only spawned by path (see that file's
+// own header, and this adapter's own "DEPLOYMENT NOTE").
+export {
+  CodeAnalysisWorkerRunner as CodeAnalysisWorkerThreadRunner,
+  CodeAnalysisWorkerScriptNotFoundError,
+  type CodeAnalysisWorkerRunnerOptions,
+} from "./adapters/code-analysis/code-analysis-worker-runner.js";
+
 // supersession-write.ts (additive, Layer 2/4 shared) — the in-text
 // supersession resolve-and-write step, extracted out of `PgDocumentStore`
 // (Layer 2's original home) so `AgeGraphStore` (Layer 4) reuses the exact
@@ -249,6 +286,23 @@ export {
   type ScheduledCommunityDetectionTick,
   type ScheduleCommunityDetectionTick,
 } from "./adapters/scheduler/community-detection-scheduler.js";
+
+// ResolutionScheduler (additive, docs/plans/plan-code-ast-analysis.md
+// Phase 4) — indexing/'s OWN interval-loop driver for the cross-file-
+// resolution batch job (spec-modules.md "Background work": no shared
+// scheduler module). A THIRD, genuinely distinct shape from RaptorScheduler/
+// CommunityDetectionScheduler above — see that file's own header comment for
+// why (per-tenant CONTAINER DISCOVERY plus per-container timeout/isolation,
+// not just "run execute(tenantID) per configured tenant").
+export {
+  nodeResolutionIntervalTick,
+  ResolutionScheduler,
+  type ContainerDiscovery,
+  type CrossFileEdgeResolver,
+  type ResolutionSchedulerOptions,
+  type ScheduledResolutionTick,
+  type ScheduleResolutionTick,
+} from "./adapters/scheduler/resolution-scheduler.js";
 
 // AgeGraphStore (additive, Layer 4) — the GraphStore port's concrete Apache
 // AGE implementation (plan-phase-5.md "The AGE GraphStore adapter"), wired
@@ -303,5 +357,14 @@ export {
   type CommunityDetectionResult,
   type DetectCommunitiesDeps,
 } from "./app/detect-communities.js";
+// ResolveCrossFileEdges (additive, docs/plans/plan-code-ast-analysis.md
+// Phase 4) — the cross-file import-resolution batch job use case, NOT part
+// of DocumentIngest — a background job wired at the composition root under
+// ResolutionScheduler above, never called from the per-document ingest path.
+export {
+  ResolveCrossFileEdges,
+  type ResolveCrossFileEdgesDeps,
+  type ResolveCrossFileEdgesResult,
+} from "./app/resolve-cross-file-edges.js";
 export { TenantUnusableError } from "./app/tenant-usability.js";
 export { MissingReindexMetadataError } from "./app/document-mapper.js";

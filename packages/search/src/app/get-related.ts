@@ -38,7 +38,16 @@ export class GetRelated {
     let resolved;
     try {
       resolved = await callWithOneRetry(() =>
-        this.deps.indexQuery.resolveEntity({ tenantId: queryContext.tenantId, selector }),
+        this.deps.indexQuery.resolveEntity({
+          tenantId: queryContext.tenantId,
+          selector,
+          // Added (docs/plans/plan-code-ast-analysis.md Phase 3, "Entity
+          // sensitivity enforcement") — reuses the same accessLevel already
+          // threaded into the neighbors() call below, closing the
+          // direct-entity-ref sensitivity bypass this plan's Security review
+          // names.
+          accessLevel: queryContext.accessLevel,
+        }),
       );
     } catch (cause) {
       throw new IndexQueryUnavailable("indexQuery.resolveEntity failed", cause);

@@ -11,6 +11,7 @@ import {
   extractOnlyBuiltDependencies,
   extractAllowBuilds,
   selectBundleAssets,
+  selectWorkerBundleEntries,
   pinVersions,
   findExcludedModulesInMetafile,
   SELF_HOSTED_EXCLUDED_MODULE_FRAGMENTS,
@@ -25,6 +26,7 @@ import {
   collectWorkspacePackagesByName,
   walkDependencyGraph,
   buildEsbuildOptions,
+  buildWorkerBundleEsbuildOptions,
   verifySelfHostedBundle,
   copyModuleGraphIfPresent,
   copyModuleMigrations,
@@ -234,6 +236,60 @@ describe("selectBundleAssets", () => {
         knowhow: { bundleAssets: [{ from: "a", to: "b", required: "yes" }] },
       }),
     ).toThrow(/required must be a boolean/);
+  });
+});
+
+describe("selectWorkerBundleEntries", () => {
+  it("returns [] when the app declares no manifest", () => {
+    expect(selectWorkerBundleEntries({ name: "@knowhow/x" })).toEqual([]);
+    expect(selectWorkerBundleEntries({ name: "@knowhow/x", knowhow: {} })).toEqual([]);
+  });
+
+  it("normalizes declared worker bundle entries", () => {
+    const pkg = {
+      name: "@knowhow/server",
+      knowhow: {
+        workerBundles: [
+          {
+            entry: "packages/indexing/src/adapters/code-analysis/code-analysis-worker-thread.ts",
+            outfile: "apps/server/dist/bundle/code-analysis-worker-thread.js",
+          },
+        ],
+      },
+    };
+    expect(selectWorkerBundleEntries(pkg)).toEqual([
+      {
+        entry: "packages/indexing/src/adapters/code-analysis/code-analysis-worker-thread.ts",
+        outfile: "apps/server/dist/bundle/code-analysis-worker-thread.js",
+      },
+    ]);
+  });
+
+  it("rejects a non-array manifest", () => {
+    expect(() =>
+      selectWorkerBundleEntries({ name: "@knowhow/x", knowhow: { workerBundles: { entry: "a", outfile: "b" } } }),
+    ).toThrow(/must be an array/);
+  });
+
+  it("rejects entries missing entry/outfile", () => {
+    expect(() =>
+      selectWorkerBundleEntries({ name: "@knowhow/x", knowhow: { workerBundles: [{ entry: "a" }] } }),
+    ).toThrow(/\.outfile must be a non-empty string/);
+  });
+
+  it("rejects absolute and dot-dot-escaping paths", () => {
+    expect(() =>
+      selectWorkerBundleEntries({
+        name: "@knowhow/x",
+        knowhow: { workerBundles: [{ entry: "/etc/passwd", outfile: "a" }] },
+      }),
+    ).toThrow(/repo-relative path/);
+    expect(() =>
+      selectWorkerBundleEntries({
+        name: "@knowhow/x",
+        knowhow: { workerBundles: [{ entry: "a", outfile: "../outside" }] },
+      }),
+    ).toThrow(/repo-relative path/);
   });
 });
 
@@ -732,6 +788,28 @@ describe("buildEsbuildOptions", () => {
     const options = buildEsbuildOptions({ ...baseArgs, isSelfHosted: true, env: {} });
     expect(options.define["process.env.LICENSING_PUBLIC_KEYS"]).toBe(JSON.stringify(""));
     expect(options.define["process.env.LICENSING_STATE_INTEGRITY_SECRET"]).toBe(JSON.stringify(""));
+  });
+});
+
+describe("buildWorkerBundleEsbuildOptions", () => {
+  it("builds a standalone, minified, sourcemap-free options object with no define/plugins/metafile", () => {
+    const options = buildWorkerBundleEsbuildOptions({
+      entryPoint: "/repo/packages/indexing/src/adapters/code-analysis/code-analysis-worker-thread.ts",
+      outfile: "/repo/apps/server/dist/runtime-root/apps/server/dist/bundle/code-analysis-worker-thread.js",
+      external: ["web-tree-sitter", "tree-sitter-typescript"],
+    });
+    expect(options).toEqual({
+      entryPoints: ["/repo/packages/indexing/src/adapters/code-analysis/code-analysis-worker-thread.ts"],
+      outfile: "/repo/apps/server/dist/runtime-root/apps/server/dist/bundle/code-analysis-worker-thread.js",
+      bundle: true,
+      platform: "node",
+      format: "esm",
+      target: "node22",
+      minify: true,
+      sourcemap: false,
+      logLevel: "info",
+      external: ["web-tree-sitter", "tree-sitter-typescript"],
+    });
   });
 });
 

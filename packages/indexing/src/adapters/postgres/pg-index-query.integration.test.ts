@@ -1803,34 +1803,42 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     });
 
     it("0 matches -> empty array for an absent id", async () => {
-      const resolved = await indexQuery.resolveEntity({ tenantId, selector: { id: randomUUID() } });
+      const resolved = await indexQuery.resolveEntity({ tenantId, selector: { id: randomUUID() }, accessLevel: "public" });
       expect(resolved).toEqual([]);
     });
 
     it("0 matches -> empty array for an absent bare name", async () => {
-      const resolved = await indexQuery.resolveEntity({ tenantId, selector: { name: "nobody-by-this-name" } });
+      const resolved = await indexQuery.resolveEntity({
+        tenantId,
+        selector: { name: "nobody-by-this-name" },
+        accessLevel: "public",
+      });
       expect(resolved).toEqual([]);
     });
 
     it("exactly 1 match -> single-element array, by id", async () => {
-      const resolved = await indexQuery.resolveEntity({ tenantId, selector: { id: aliceId } });
-      expect(resolved).toEqual([{ id: aliceId, name: "Alice", type: "person" }]);
+      const resolved = await indexQuery.resolveEntity({ tenantId, selector: { id: aliceId }, accessLevel: "public" });
+      expect(resolved).toEqual([{ id: aliceId, name: "Alice", type: "person", metadata: {} }]);
     });
 
     it("exactly 1 match -> single-element array, by unambiguous bare name", async () => {
-      const resolved = await indexQuery.resolveEntity({ tenantId, selector: { name: "Alice" } });
-      expect(resolved).toEqual([{ id: aliceId, name: "Alice", type: "person" }]);
+      const resolved = await indexQuery.resolveEntity({ tenantId, selector: { name: "Alice" }, accessLevel: "public" });
+      expect(resolved).toEqual([{ id: aliceId, name: "Alice", type: "person", metadata: {} }]);
     });
 
     it(">1 match -> every match, for a bare name ambiguous across entities.type", async () => {
-      const resolved = await indexQuery.resolveEntity({ tenantId, selector: { name: "Bob" } });
+      const resolved = await indexQuery.resolveEntity({ tenantId, selector: { name: "Bob" }, accessLevel: "public" });
       expect(resolved).toHaveLength(2);
       expect(resolved.map((e) => e.id).sort()).toEqual([personBobId, conceptBobId].sort());
     });
 
     it("a disambiguating type narrows an otherwise-ambiguous bare name to exactly 1 match", async () => {
-      const resolved = await indexQuery.resolveEntity({ tenantId, selector: { name: "Bob", type: "concept" } });
-      expect(resolved).toEqual([{ id: conceptBobId, name: "Bob", type: "concept" }]);
+      const resolved = await indexQuery.resolveEntity({
+        tenantId,
+        selector: { name: "Bob", type: "concept" },
+        accessLevel: "public",
+      });
+      expect(resolved).toEqual([{ id: conceptBobId, name: "Bob", type: "concept", metadata: {} }]);
     });
   });
 
@@ -2527,16 +2535,24 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     });
 
     it("PgIndexQuery.resolveEntity never resolves another tenant's entity by id, even a valid id in that other tenant", async () => {
-      const resolved = await indexQuery.resolveEntity({ tenantId: tenantA, selector: { id: entityBId } });
+      const resolved = await indexQuery.resolveEntity({ tenantId: tenantA, selector: { id: entityBId }, accessLevel: "public" });
       expect(resolved).toEqual([]);
     });
 
     it("PgIndexQuery.resolveEntity by bare name returns ONLY the calling tenant's entity, never the other tenant's identically-named one", async () => {
-      const resolved = await indexQuery.resolveEntity({ tenantId: tenantA, selector: { name: "Shared Name" } });
-      expect(resolved).toEqual([{ id: entityAId, name: "Shared Name", type: "person" }]);
+      const resolved = await indexQuery.resolveEntity({
+        tenantId: tenantA,
+        selector: { name: "Shared Name" },
+        accessLevel: "public",
+      });
+      expect(resolved).toEqual([{ id: entityAId, name: "Shared Name", type: "person", metadata: {} }]);
 
-      const resolvedB = await indexQuery.resolveEntity({ tenantId: tenantB, selector: { name: "Shared Name" } });
-      expect(resolvedB).toEqual([{ id: entityBId, name: "Shared Name", type: "person" }]);
+      const resolvedB = await indexQuery.resolveEntity({
+        tenantId: tenantB,
+        selector: { name: "Shared Name" },
+        accessLevel: "public",
+      });
+      expect(resolvedB).toEqual([{ id: entityBId, name: "Shared Name", type: "person", metadata: {} }]);
     });
 
     it("PgIndexQuery.neighbors never returns another tenant's entity even when queried with that tenant's own valid entityID", async () => {

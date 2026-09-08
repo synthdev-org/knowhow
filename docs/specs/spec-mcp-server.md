@@ -33,6 +33,13 @@ text (see "Tools" below). Field names below are re-checked against what actually
 `adapters/http/tool-registrations.ts`), not `spec-axi.md`'s originally proposed names verbatim —
 they matched, but this amendment records the shipped contract, not the PRD's draft of it.
 
+**Amended 2026-09-08** (`docs/plans/plan-knowhow-conversion-phase-0-1.md` Phase 1, implementing
+the 2026-09-07 revision of `docs/adr/0003-open-core-licensing-and-distribution-model.md`):
+`mcp-server/`'s tools are core product surface and are never license-gated — the `LICENSE_INVALID`
+error code and `license_warning` response field this spec previously added are removed. See
+`spec-licensing.md`'s "Required amendments to other specs" item 2 and its 2026-09-08 changelog
+entry for the full amendment.
+
 ## Problem
 
 The system needs an agent-facing query surface over the knowledge base `indexing/` builds.
@@ -436,33 +443,17 @@ transport-level failures, so the calling agent can branch on `error_code`:
 | `NOT_FOUND` | ref doesn't exist, or exists but fails `query_context` hard filters | Deliberately conflated — see `knowhow_fetch` above |
 | `AMBIGUOUS_REFERENCE` | bare-name `entity_ref` matches multiple `entities.type` values | Response includes `candidates: [{ref, type}]` |
 | `INVALID_ARGUMENT` | malformed input (bad ref prefix, `depth` out of range, etc.) | |
-| `LICENSE_INVALID` | `licensing/`'s `LicenseStatusProvider` reports `disabled` for the resolved tenant/deployment (`spec-licensing.md`) | Returned instead of executing the search — no `search/app` call is made. See "Licensing" below. |
 
 No `ACCESS_DENIED` code exists deliberately — collapsing it into `NOT_FOUND` is the same
-existence-hiding rule applied consistently, not an oversight. `LICENSE_INVALID` is a different
-axis from both: it's a product-entitlement gate checked before any query, not a result-visibility
-rule, so it doesn't collapse into `NOT_FOUND`'s "existence-hiding" reasoning.
+existence-hiding rule applied consistently, not an oversight.
 
 ## Licensing
 
-Per `spec-licensing.md`, `mcp-server/` gains a request-edge dependency on `licensing/`'s
-`LicenseStatusProvider` — the same shape as its `identity/` dependency (see "Access control &
-request context" below), checked immediately after `identity/` resolves the `Principal` and
-before any `search/app` call:
-
-- **`disabled`** — the tool call returns `LICENSE_INVALID` (above); no query runs.
-- **`warning`** — the tool executes normally, but its response gains one additional top-level
-  key, `license_warning: { reason, disables_at }`, placed in the same structured JSON payload
-  each tool already returns — a sibling of that tool's normal top-level fields (`results`,
-  `next_cursor`, …), one placement shared by all three tools, never a per-tool invention. A
-  calling agent (and whatever surfaces its output to a human) can react ahead of the disable
-  date. Absent entirely when the status is `valid`.
-- **`valid`** — no change to any response shape.
-
-This does not widen `mcp-server/`'s dependency list beyond what "depends on nothing but
-`search/app`" already tolerates for `identity/` — `licensing/` is consumed at the same adapter
-edge, for the same reason: an infrastructure/entitlement concern resolved in the transport, never
-inside `search/app`'s business logic.
+**Amended 2026-09-08** (`docs/plans/plan-knowhow-conversion-phase-0-1.md` Phase 1, implementing
+the 2026-09-07 revision of `docs/adr/0003-open-core-licensing-and-distribution-model.md`):
+`mcp-server/`'s tools are core product surface and are never license-gated — the `LICENSE_INVALID`
+error code and `license_warning` response field this section previously specified are removed. See
+`spec-licensing.md`'s "Required amendments to other specs" item 2 for the amendment.
 
 ## Resources
 
@@ -510,9 +501,8 @@ token }` and is handed to `identity/`'s `OAuthResolver`, anything else normalize
 behind one composed `DispatchingIdentityResolver` — still a single injected `IdentityResolver` at
 `mcp-server/`'s boundary, so this remains a thin adapter with zero business logic of its own; the
 routing switch lives in `identity/app`, not here. Credential issuance/rotation (the operational side) remains out of scope here, per
-`spec-identity.md`'s Open questions. Immediately after that resolution, `mcp-server/` makes one
-more request-edge call, to `licensing/`'s `LicenseStatusProvider` (`spec-licensing.md`) — see
-"Licensing" above — before any `search/app` call is made.
+`spec-identity.md`'s Open questions. No further request-edge call follows that resolution —
+`mcp-server/` never consumes `licensing/`; see "Licensing" above.
 
 ## Transport & operational endpoints
 
@@ -570,7 +560,9 @@ existing tool's schema.
 6. **Where license enforcement lives** — resolved by `spec-licensing.md`: a second request-edge
    port call, alongside `identity/`'s, never inside `search/app`. `disabled` → new
    `LICENSE_INVALID` error code, no query executed; `warning` → an additional non-error
-   `license_warning` response field; `valid` → no change. See "Licensing".
+   `license_warning` response field; `valid` → no change. See "Licensing". **Superseded
+   (2026-09-08):** `spec-licensing.md`'s ADR 0003 revision removed this dependency entirely —
+   `mcp-server/` never calls `LicenseStatusProvider`; see "Licensing" above.
 
 ## Remaining open decisions
 
@@ -594,10 +586,6 @@ existing tool's schema.
 - **Unit (majority):** each tool handler's request/response mapping tested against a faked
   `search/app` port for all three use cases, including the `NOT_FOUND`/`AMBIGUOUS_REFERENCE`/
   `INVALID_ARGUMENT` paths and the "caller-supplied `access_level` is ignored" rule specifically.
-  Also against a faked `LicenseStatusProvider`: `disabled` returns `LICENSE_INVALID` with no
-  `search/app` call made (asserted via the fake's call count, since here the interaction itself
-  is the contract per `docs/rules/rule-testing.md` rule 2); `warning` executes normally and adds
-  `license_warning`; `valid` changes nothing.
 - **Integration (few):** one transport-level test (tool call in over `/mcp` → response out) — the
   only adapter `mcp-server` owns is the MCP transport itself; use-case correctness is `search/`'s
   to integration-test.

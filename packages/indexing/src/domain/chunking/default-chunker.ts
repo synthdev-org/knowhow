@@ -5,6 +5,8 @@
 // (domain/chunking/units.ts), then packs those units into token-budgeted
 // chunks with modest overlap (domain/chunking/packing.ts).
 
+import type { CodeUnit } from "@knowhow/code-analysis";
+
 import type { Chunk, Document, DocumentFormat } from "../dtos.js";
 import type { Chunker, Tokenizer } from "../ports.js";
 import { packUnits } from "./packing.js";
@@ -54,14 +56,27 @@ export class DefaultChunker implements Chunker {
     private readonly overrides: ChunkerConfigOverrides = {},
   ) {}
 
-  chunk(doc: Document): Chunk[] {
+  // `precomputed?.codeUnits` (docs/plans/plan-code-ast-analysis.md Phase 3):
+  // when the caller (IndexDocument/ReindexDocument) already ran a
+  // `CodeParser.parseFile` for this document and it succeeded, its
+  // `CodeFileAnalysis.units[].content` — real AST-derived declaration
+  // boundaries — is used DIRECTLY as the unit list, skipping
+  // `splitIntoUnits`'s regex heuristic entirely. `packUnits`/token-budgeting
+  // is untouched either way — it already operates on whatever unit content
+  // list it's handed (ports.ts's own doc comment on `Chunker`).
+  chunk(doc: Document, precomputed?: { codeUnits?: CodeUnit[] }): Chunk[] {
     const config: ChunkerFormatConfig = {
       ...DEFAULT_CHUNKER_FORMAT_CONFIG,
       ...this.overrides[doc.format],
     };
     const maxTokens = config.targetTokens - config.prefixReserveTokens;
 
-    const units = splitIntoUnits(doc.format, doc.content);
+    // `codeUnits?.length` (not a bare truthy check): a present-but-EMPTY array is a legitimate
+    // `CodeParser.parseFile` result (e.g. an import-only file with no top-level function/class/
+    // interface/type/method declaration for tree-sitter's query to match) — falling through to
+    // `splitIntoUnits`'s heuristic here keeps the document's real content chunked/searchable
+    // instead of silently producing zero chunks for it.
+    const units = precomputed?.codeUnits?.length ? precomputed.codeUnits.map((u) => u.content) : splitIntoUnits(doc.format, doc.content);
     const packed = packUnits(units, this.tokenizer, maxTokens, config.overlapTokens);
 
     return packed.map((p, index) => ({

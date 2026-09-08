@@ -4,15 +4,17 @@ import {
   baseScoreFromCosineDistance,
   decodeListCursor,
   encodeListCursor,
+  filterEntitiesBySensitivity,
   isSensitivityWithinAccess,
   isWithinRecurringWindow,
   isWithinTemporalWindow,
   paginateRows,
+  passesEntitySensitivity,
   readSummary,
   selectSupportedSourceTypes,
   sensitivityRank,
 } from "./index-query-filters.js";
-import type { Sensitivity } from "./dtos.js";
+import type { ResolvedEntity, Sensitivity } from "./dtos.js";
 import { RECURRING_WINDOW_FIXTURES } from "./recurring-window-fixtures.js";
 
 const LEVELS: Sensitivity[] = ["public", "internal", "restricted", "confidential"];
@@ -38,6 +40,73 @@ describe("isSensitivityWithinAccess — narrow-only hard filter", () => {
   it("blocks a row MORE sensitive than the caller's access level — never widens", () => {
     expect(isSensitivityWithinAccess("confidential", "public")).toBe(false);
     expect(isSensitivityWithinAccess("restricted", "internal")).toBe(false);
+  });
+});
+
+// docs/plans/plan-code-ast-analysis.md Phase 3, "Entity sensitivity
+// enforcement" — the query-independent half of the fix: given a fake
+// ResolvedEntity array with varying metadata.sourceSensitivity values, the
+// JS-side filter keeps/drops correctly per accessLevel. The real Postgres
+// write->read round-trip lives in pg-index-query.integration.test.ts.
+function entityWithSensitivity(id: string, sourceSensitivity?: Sensitivity): ResolvedEntity {
+  return {
+    id,
+    name: `entity-${id}`,
+    type: "symbol",
+    metadata: sourceSensitivity === undefined ? {} : { sourceSensitivity },
+  };
+}
+
+describe("passesEntitySensitivity — direct-entity-ref sensitivity hard filter", () => {
+  it("allows an entity whose metadata.sourceSensitivity is exactly the caller's access level", () => {
+    for (const level of LEVELS) {
+      expect(passesEntitySensitivity(entityWithSensitivity("e1", level), level)).toBe(true);
+    }
+  });
+
+  it("allows an entity LESS sensitive than the caller's access level", () => {
+    expect(passesEntitySensitivity(entityWithSensitivity("e1", "public"), "confidential")).toBe(true);
+    expect(passesEntitySensitivity(entityWithSensitivity("e1", "internal"), "restricted")).toBe(true);
+  });
+
+  it("blocks an entity MORE sensitive than the caller's access level", () => {
+    expect(passesEntitySensitivity(entityWithSensitivity("e1", "confidential"), "public")).toBe(false);
+    expect(passesEntitySensitivity(entityWithSensitivity("e1", "restricted"), "internal")).toBe(false);
+  });
+
+  it("NEVER filters an entity with no sourceSensitivity key — backward-compatible by construction, for every access level", () => {
+    for (const level of LEVELS) {
+      expect(passesEntitySensitivity(entityWithSensitivity("e1", undefined), level)).toBe(true);
+    }
+  });
+});
+
+describe("filterEntitiesBySensitivity — applied across a whole resolveEntity result array", () => {
+  it("keeps entities within access, drops entities more sensitive than access, keeps entities with no sourceSensitivity", () => {
+    const entities: ResolvedEntity[] = [
+      entityWithSensitivity("public-entity", "public"),
+      entityWithSensitivity("restricted-entity", "restricted"),
+      entityWithSensitivity("confidential-entity", "confidential"),
+      entityWithSensitivity("legacy-entity", undefined),
+    ];
+
+    const result = filterEntitiesBySensitivity(entities, "internal");
+
+    expect(result.map((e) => e.id)).toEqual(["public-entity", "legacy-entity"]);
+  });
+
+  it("returns every entity unchanged when accessLevel is confidential (the widest level)", () => {
+    const entities: ResolvedEntity[] = [
+      entityWithSensitivity("e1", "public"),
+      entityWithSensitivity("e2", "restricted"),
+      entityWithSensitivity("e3", "confidential"),
+    ];
+
+    expect(filterEntitiesBySensitivity(entities, "confidential")).toEqual(entities);
+  });
+
+  it("returns an empty array for an empty input", () => {
+    expect(filterEntitiesBySensitivity([], "confidential")).toEqual([]);
   });
 });
 

@@ -5,9 +5,11 @@
 // cross-module calls); the caller makes the single `DocumentStore.writeDocument`
 // call itself once this returns, so this module has zero DB/adapter dependency.
 
+import type { CodeFileAnalysis, CodeParser, DeclaredSymbol } from "@knowhow/code-analysis";
 import type { Embedder } from "@knowhow/embedding";
 import type { Enricher } from "@knowhow/enrichment";
 
+import { determineCodeAnalysisBranch, type CodeDocumentMetadata } from "../domain/code-analysis-branch.js";
 import type {
   Chunk,
   ChunkWrite,
@@ -22,9 +24,66 @@ import type {
 } from "../domain/dtos.js";
 import type { EnrichmentLayerDefaults } from "../domain/enrichment-layer-defaults.js";
 import { deriveFactContext } from "../domain/fact-context.js";
-import type { Chunker } from "../domain/ports.js";
+import { DEFAULT_INGEST_TIMEOUT_MICROS, type CodeAnalysisConfig, type Chunker } from "../domain/ports.js";
 import { assembleEmbeddingPrefix } from "../domain/prefix.js";
 import { derivePropositionFactContext } from "../domain/proposition-context.js";
+
+/** docs/plans/plan-code-ast-analysis.md Phase 3, "one parse, two consumers" —
+ *  shared by both `IndexDocument`/`ReindexDocument.execute()` (previously
+ *  independently duplicated in each, per those files' own comments) since
+ *  both call sites take identical inputs (a mapped `Document` plus the same
+ *  two optional deps) and have no reason to diverge. Only meaningful for
+ *  `document.format === "code"` — `codeAnalysis` is `null` for every other
+ *  format, an unsupported language, or a failed parse. */
+export function computeCodeAnalysis(
+  document: Pick<Document, "format" | "metadata" | "content">,
+  codeParser: CodeParser | undefined,
+  codeAnalysisConfig: CodeAnalysisConfig | undefined,
+): { codeMetadata: Partial<CodeDocumentMetadata>; codeAnalysis: CodeFileAnalysis | null } {
+  const codeMetadata = document.metadata as Partial<CodeDocumentMetadata>;
+  const codeAnalysis: CodeFileAnalysis | null =
+    codeParser &&
+    document.format === "code" &&
+    typeof codeMetadata.language === "string" &&
+    typeof codeMetadata.path === "string" &&
+    typeof codeMetadata.repo === "string" &&
+    typeof codeMetadata.branch === "string" &&
+    codeParser.supports(codeMetadata.language)
+      ? codeParser.parseFile({
+          content: document.content,
+          language: codeMetadata.language,
+          path: codeMetadata.path,
+          repo: codeMetadata.repo,
+          branch: codeMetadata.branch,
+          timeoutMicros: codeAnalysisConfig?.ingestTimeoutMicros ?? DEFAULT_INGEST_TIMEOUT_MICROS,
+        })
+      : null;
+  return { codeMetadata, codeAnalysis };
+}
+
+/** Per-call branch-outcome log (plan-review observability finding — "invisible until someone
+ *  reads code" otherwise), shared by `IndexDocument`/`ReindexDocument.execute()` for the same
+ *  DRY reason as `computeCodeAnalysis` above (previously independently duplicated in each). A
+ *  no-op for every non-code document — see `determineCodeAnalysisBranch`'s own doc comment for
+ *  why "unsupported language"/"parse failed" has no meaning there. */
+export function logCodeAnalysisBranch(
+  tenantId: string,
+  documentId: string,
+  format: Document["format"],
+  codeMetadata: Partial<CodeDocumentMetadata>,
+  codeParser: CodeParser | undefined,
+  codeAnalysis: CodeFileAnalysis | null,
+): void {
+  const branch = determineCodeAnalysisBranch(format, codeMetadata, codeParser, codeAnalysis);
+  if (branch === null) return;
+  // eslint-disable-next-line no-console
+  console.info("indexing: code-analysis branch", {
+    tenantId,
+    documentId,
+    language: codeMetadata.language ?? null,
+    branch,
+  });
+}
 
 export interface IngestPipelineDeps {
   chunker: Chunker;
@@ -89,16 +148,27 @@ function logEnrichmentFailure(
  * throws is still written, with its raw content embedded (no prefix) and
  * empty prefix metadata (the degrade path, spec-indexing.md "Failure
  * handling" — "layers are additive, never blocking").
+ *
+ * `codeAnalysis` (docs/plans/plan-code-ast-analysis.md Phase 3, "one parse,
+ * two consumers"): when non-null (the caller's own `codeParser.parseFile`
+ * already succeeded for this document), its `.units` are handed to
+ * `deps.chunker.chunk` as `precomputed.codeUnits` — `DefaultChunker` then
+ * uses them directly instead of running `splitIntoUnits`'s regex heuristic
+ * (default-chunker.ts). `null`/omitted preserves today's behavior exactly
+ * (`deps.chunker.chunk(document)`, no second argument).
  */
 export async function buildDocumentWrite(
   document: Document,
   contextDefaults: ContextDefaults,
   deps: IngestPipelineDeps,
   layerConfig: EnrichmentLayerDefaults,
+  codeAnalysis: CodeFileAnalysis | null = null,
 ): Promise<DocumentWrite> {
   const generateChunkId = deps.generateChunkId ?? defaultGenerateChunkId;
 
-  const chunksWithIds = deps.chunker.chunk(document).map((chunk) => ({ ...chunk, id: generateChunkId() }));
+  const chunksWithIds = deps.chunker
+    .chunk(document, codeAnalysis ? { codeUnits: codeAnalysis.units } : undefined)
+    .map((chunk) => ({ ...chunk, id: generateChunkId() }));
 
   const chunks: ChunkWrite[] = [];
   for (const chunk of chunksWithIds) {
@@ -272,12 +342,28 @@ async function buildPropositionWrites(
  * chunk is still indexed, it simply contributes nothing to the graph this
  * ingest (spec-indexing.md "Failure handling": "layers are additive, never
  * blocking").
+ *
+ * `codeAnalysis` (docs/plans/plan-code-ast-analysis.md Phase 3, "Intra-file
+ * entity/relationship extraction" — DECIDED): when non-null, branches into
+ * `buildStaticEntityExtractionWrite` below — a STATIC path built directly
+ * from the already-computed `CodeFileAnalysis`, which never references
+ * `deps.enricher`/calls the LLM at all, closing the "zero LLM calls"
+ * requirement structurally (this is a different code path entirely, not a
+ * conditional inside the loop below). `null`/omitted (every non-AST-covered
+ * document, or an AST-covered one whose parse failed) runs the existing
+ * per-chunk `deps.enricher.extractEntities` loop exactly as it does today —
+ * unchanged code, not new code with a condition bolted on.
  */
 export async function buildEntityExtractionWrite(
   chunks: ChunkWrite[],
   document: Document,
   deps: IngestPipelineDeps,
+  codeAnalysis: CodeFileAnalysis | null = null,
 ): Promise<EntityExtractionWrite> {
+  if (codeAnalysis) {
+    return buildStaticEntityExtractionWrite(chunks, codeAnalysis);
+  }
+
   const entities: EntityExtractionEntityWrite[] = [];
   const seenEntityKeys = new Set<string>();
   const relationships: EntityExtractionRelationshipWrite[] = [];
@@ -321,6 +407,120 @@ export async function buildEntityExtractionWrite(
       // Never fails the whole IndexDocument/ReindexDocument call — but must
       // be observable (see buildChunkWrite's identical rationale above).
       logEnrichmentFailure("extractEntities", document, chunk.id, error);
+    }
+  }
+
+  return { entities, relationships };
+}
+
+/**
+ * The static, zero-LLM-call entity/relationship extraction path
+ * (docs/plans/plan-code-ast-analysis.md Phase 3, "Intra-file entity/
+ * relationship extraction"). Builds `entities`/`relationships` directly from
+ * `codeAnalysis.units[].symbol` — no `Enricher` involved.
+ *
+ * - Every `DeclaredSymbol` becomes ONE `entities` row (`type: 'symbol'`,
+ *   `name: qualifiedName`) — already unique per real declaration
+ *   (spec-code-ast-analysis.md "Entity identity"), so no `(type, name)`
+ *   dedup pass is needed the way the LLM path above needs one.
+ * - Every declared symbol ALSO gets a `defined_in` edge to a `type: 'file'`
+ *   entity anchoring this document, named the same
+ *   `${repo}:${branch}:${path}` prefix every symbol's own `qualifiedName`
+ *   already carries (before its `#symbolPath` suffix) — derived from the
+ *   first symbol's own `qualifiedName` rather than re-reading
+ *   `document.metadata` a second time, so this function has exactly one
+ *   source of truth for repo/branch/path (whatever the parser itself used).
+ *   No file entity (and therefore no `defined_in` edges) is created when
+ *   there are no declared symbols at all (an imports-only file) — nothing to
+ *   anchor.
+ * - Every `localCalls` entry resolved to another declared symbol IN THIS
+ *   FILE (matched by bare name — `DeclaredSymbol.localCalls`'s own contract)
+ *   becomes a `calls` edge; an unresolved local call is dropped, never
+ *   guessed at (spec-code-ast-analysis.md "never invent a fact"). A bare
+ *   name shared by more than one declared symbol in the same file (a real
+ *   but rare ambiguity — e.g. two classes each declaring an identically
+ *   named method) resolves to whichever declaration was encountered FIRST,
+ *   same "first binding wins" convention `TreeSitterCodeParser`'s own
+ *   import-resolution already uses for an analogous ambiguity.
+ * - Every entity — symbol AND file alike — carries `metadata: {
+ *   sourceSensitivity }`, the SAME sensitivity value already used to derive
+ *   this document's own chunk-level `factContext.sensitivity` (`chunks[0]`
+ *   — every chunk of one document shares the identical `factContext`,
+ *   since `deriveFactContext` depends only on document-level
+ *   `contextDefaults`/`assertedAt`, never chunk content, so any chunk's
+ *   `factContext` is representative). This closes the direct-entity-ref
+ *   sensitivity-bypass gap (this plan's Security review; consumed by
+ *   `pg-index-query.ts`'s `resolveEntity` sensitivity filter).
+ * - Every relationship's `factContext` is `{ epistemicStatus: 'stated',
+ *   ...inherited chunk defaults }`, built via the SAME
+ *   `derivePropositionFactContext` helper the LLM path above already uses
+ *   (PRD Decision 6 — no LLM prompt exists to have inferred anything
+ *   richer, so there is nothing to overlay beyond the required
+ *   `epistemicStatus`).
+ *
+ * Returns `{ entities: [], relationships: [] }` when there is nothing to
+ * anchor against (no declared symbols, or — defensively — no chunks at all,
+ * which should not happen whenever `codeAnalysis.units` is non-empty, since
+ * `packUnits` always produces at least one chunk from at least one non-empty
+ * unit).
+ */
+function buildStaticEntityExtractionWrite(chunks: ChunkWrite[], codeAnalysis: CodeFileAnalysis): EntityExtractionWrite {
+  const symbols = codeAnalysis.units
+    .map((unit) => unit.symbol)
+    .filter((symbol): symbol is DeclaredSymbol => symbol !== undefined);
+
+  if (symbols.length === 0 || chunks.length === 0) {
+    return { entities: [], relationships: [] };
+  }
+
+  const chunkFactContext = chunks[0]!.factContext;
+  const sourceSensitivity = chunkFactContext.sensitivity;
+
+  const symbolEntity = (symbol: DeclaredSymbol): EntityExtractionEntityWrite => ({
+    type: "symbol",
+    name: symbol.qualifiedName,
+    metadata: { sourceSensitivity },
+  });
+
+  const relationshipFactContext = (): FactContextWrite => derivePropositionFactContext(chunkFactContext, { epistemicStatus: "stated" });
+
+  // Derived from the first symbol's own qualifiedName (`${repo}:${branch}:${path}#${symbolPath}`)
+  // rather than re-reading document.metadata — see this function's doc comment.
+  const firstQualifiedName = symbols[0]!.qualifiedName;
+  const fileEntityName = firstQualifiedName.slice(0, firstQualifiedName.indexOf("#"));
+  const fileEntity: EntityExtractionEntityWrite = { type: "file", name: fileEntityName, metadata: { sourceSensitivity } };
+
+  // First declaration to bind a given bare name wins a `localCalls`
+  // ambiguity — see this function's doc comment.
+  const symbolByBareName = new Map<string, DeclaredSymbol>();
+  for (const symbol of symbols) {
+    if (!symbolByBareName.has(symbol.name)) {
+      symbolByBareName.set(symbol.name, symbol);
+    }
+  }
+
+  const entities: EntityExtractionEntityWrite[] = [fileEntity];
+  const relationships: EntityExtractionRelationshipWrite[] = [];
+
+  for (const symbol of symbols) {
+    entities.push(symbolEntity(symbol));
+
+    relationships.push({
+      fromEntity: symbolEntity(symbol),
+      toEntity: fileEntity,
+      rel: "defined_in",
+      factContext: relationshipFactContext(),
+    });
+
+    for (const calleeName of symbol.localCalls) {
+      const callee = symbolByBareName.get(calleeName);
+      if (!callee) continue; // unresolved local call — dropped, never guessed at.
+      relationships.push({
+        fromEntity: symbolEntity(symbol),
+        toEntity: symbolEntity(callee),
+        rel: "calls",
+        factContext: relationshipFactContext(),
+      });
     }
   }
 

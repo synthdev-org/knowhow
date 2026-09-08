@@ -9,11 +9,15 @@
 //
 // Reuses `packages/mcp-server/src/adapters/http/mcp-http-server.integration.test.ts`'s
 // own `createMcpServer(deps)` construction, `buildDeps()` fake-port pattern
-// (faked search/getRef/getRelated/identityResolver/licenseStatusProvider —
-// the exact boundary that file already draws), its unauthenticated-request
-// fixture (a wrong bearer token against the real `authenticateRequest` gate),
-// and its disabled-license (402) / getStatus-throws (503) fixtures — both
-// reused directly, not reinvented, per this task's own instruction.
+// (faked search/getRef/getRelated/identityResolver — the exact boundary that
+// file already draws) and its unauthenticated-request fixture (a wrong
+// bearer token against the real `authenticateRequest` gate), reused
+// directly, not reinvented. `mcp-server/` no longer consults license state
+// at all (docs/plans/plan-knowhow-conversion-phase-0-1.md Phase 2 — core
+// product surface is never license-gated), so there is no more 402/503
+// LICENSE_INVALID fixture to reuse here; that regression is guarded by
+// mcp-http-server.integration.test.ts's own "succeeds despite disabled
+// license" case instead.
 import { spawn } from "node:child_process";
 import { createServer, type AddressInfo } from "node:net";
 import path from "node:path";
@@ -43,7 +47,6 @@ const fakeIdentityResolver: IdentityResolver = {
 
 function buildDeps(overrides: Partial<McpServerDeps> = {}): McpServerDeps {
   return {
-    licenseStatusProvider: { getStatus: async () => ({ state: "valid" }) },
     search: {
       execute: async () => ({
         results: [
@@ -215,59 +218,6 @@ describe("knowhow-axi CLI — real MCP transport integration", () => {
     expect(stderr).toMatch(/unauthenticated/);
   });
 
-  // Reuses mcp-http-server.integration.test.ts's own disabled-license (402)
-  // fixture directly.
-  it("exits 12 (LICENSE_INVALID) for a disabled license status (402), reusing the real license gate", async () => {
-    const listening = await listen(
-      buildDeps({
-        licenseStatusProvider: {
-          getStatus: async () => ({ state: "disabled", reason: "revoked", notValidSince: new Date("2026-01-01T00:00:00Z") }),
-        },
-      }),
-    );
-    try {
-      const { status, stdout, stderr } = await runCli(["search", "hello"], {
-        KNOWHOW_MCP_URL: listening.baseUrl,
-        KNOWHOW_API_KEY: VALID_TOKEN,
-      });
-
-      expect(status).toBe(12);
-      expect(stdout).toBe("");
-      expect(stderr).toMatch(/revoked/);
-    } finally {
-      await listening.close();
-    }
-  });
-
-  // Reuses mcp-http-server.integration.test.ts's own getStatus-throws (503)
-  // fixture directly — a distinct real-server failure mode from the
-  // confirmed-disabled case above, mapped to the SAME exit code (12) per
-  // mcp-client.ts's own translation, which reads the response body's shape
-  // (`error_code: "LICENSE_INVALID"`) rather than the numeric HTTP status.
-  it("exits 12 (LICENSE_INVALID) when licenseStatusProvider.getStatus throws (503), distinct real-server case from disabled", async () => {
-    const listening = await listen(
-      buildDeps({
-        licenseStatusProvider: {
-          getStatus: async () => {
-            throw new Error("licensing backend unreachable");
-          },
-        },
-      }),
-    );
-    try {
-      const { status, stdout, stderr } = await runCli(["search", "hello"], {
-        KNOWHOW_MCP_URL: listening.baseUrl,
-        KNOWHOW_API_KEY: VALID_TOKEN,
-      });
-
-      expect(status).toBe(12);
-      expect(stdout).toBe("");
-      expect(stderr).toMatch(/license_check_failed/);
-    } finally {
-      await listening.close();
-    }
-  });
-
   // Phase 3 (R6.1/R6.2) — three tool-level structured-error cases, each
   // driving the REAL mcp-server/ toToolResult path (an isError: true,
   // successful CallToolResult, not a thrown network error) via a fixture
@@ -319,8 +269,8 @@ describe("knowhow-axi CLI — real MCP transport integration", () => {
         getRelated: {
           execute: async () =>
             ambiguousReference([
-              { id: "e1", name: "Acme", type: "organization" },
-              { id: "e2", name: "Acme", type: "person" },
+              { id: "e1", name: "Acme", type: "organization", metadata: {} },
+              { id: "e2", name: "Acme", type: "person", metadata: {} },
             ]),
         },
       }),

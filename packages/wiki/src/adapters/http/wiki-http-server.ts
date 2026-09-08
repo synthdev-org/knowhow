@@ -21,13 +21,11 @@
 // claiming either is ignored").
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 
-import type { LicenseStatus } from "@knowhow/licensing";
 import { InvalidCursorError } from "@knowhow/search";
 
 import { browserLinkCredentialParams, extractIngressCredentialParts, resolveWikiRequest } from "./edge.js";
 import { lookupPage, lookupStructureTree, MAX_ANSWER_QUERY_LENGTH, MAX_SEARCH_QUERY_LENGTH, parseAnswerRequestBody, parseSearchRequestBody, runAnswer, runSearch } from "./json-api.js";
-import { credentialQuerySuffix, renderAnswerResultHtml, renderLicenseBannerHtml, renderLicenseRefusalHtml, renderNotFoundHtml, renderPageHtml, renderSearchResultsHtml, renderStructureHtml } from "./display.js";
-import { decideWikiLicenseGate, type WikiLicenseGateDecision } from "./license-gate.js";
+import { credentialQuerySuffix, renderAnswerResultHtml, renderNotFoundHtml, renderPageHtml, renderSearchResultsHtml, renderStructureHtml } from "./display.js";
 import {
   DEFAULT_ANSWER_RATE_LIMIT_CAPACITY,
   DEFAULT_ANSWER_RATE_LIMIT_REFILL_PER_SECOND,
@@ -186,42 +184,7 @@ async function handleRequest(
     throw cause;
   }
 
-  // License gate immediately after tenant resolution, BEFORE any
-  // WikiContent call (spec-wiki.md "Licensing"). `/health`/`/ready` are
-  // already handled above and never reach here.
-  const gateDecision = await evaluateLicenseGate(deps, queryContext.tenantId);
-  if (gateDecision.kind === "refuse_static_page") {
-    // JUDGMENT CALL (see final report): 402 Payment Required — distinct from
-    // the 401/403 codes resolveWikiRequest already uses for auth/tenant-
-    // usability failures, and the closest standard HTTP semantics for "this
-    // resource is unavailable because of an entitlement/billing state."
-    sendHtml(res, 402, renderLicenseRefusalHtml(gateDecision.reason));
-    return;
-  }
-  if (gateDecision.kind === "refuse_error") {
-    // Logged distinctly at error severity here (unlike a genuine `disabled`
-    // state) — spec-licensing.md: "a config bug that could mean tenant
-    // isolation is unanswerable is a worse outcome to serve through than a
-    // temporarily-blocked read path," but the operator still needs to be
-    // able to tell the two apart.
-    // eslint-disable-next-line no-console
-    console.error("wiki: LicenseStatusProvider.getStatus failed; refusing request", { tenantId: queryContext.tenantId });
-    sendHtml(res, 402, renderLicenseRefusalHtml(undefined));
-    return;
-  }
-  const bannerHtml = gateDecision.kind === "render_with_banner" ? renderLicenseBannerHtml(gateDecision.reason, gateDecision.disablesAt) : "";
-
-  await routeAuthenticated(url, method, req, res, deps, queryContext, bannerHtml);
-}
-
-async function evaluateLicenseGate(deps: WikiServerDeps, tenantId: string): Promise<WikiLicenseGateDecision> {
-  let status: LicenseStatus;
-  try {
-    status = await deps.licenseStatusProvider.getStatus(tenantId);
-  } catch {
-    return decideWikiLicenseGate({ ok: false });
-  }
-  return decideWikiLicenseGate({ ok: true, status });
+  await routeAuthenticated(url, method, req, res, deps, queryContext, "");
 }
 
 /** Bundles the per-request values `routeJsonApi`/`routeDisplayApp` and their

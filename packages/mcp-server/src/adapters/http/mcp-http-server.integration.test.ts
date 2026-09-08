@@ -14,6 +14,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { decode } from "@toon-format/toon";
 import type { IdentityResolver } from "@knowhow/identity";
+import { deriveLicenseStatus } from "@knowhow/licensing";
+import type { LicenseSource } from "@knowhow/licensing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createMcpServer } from "./mcp-http-server.js";
@@ -34,7 +36,6 @@ const fakeIdentityResolver: IdentityResolver = {
 
 function buildDeps(overrides: Partial<McpServerDeps> = {}): McpServerDeps {
   return {
-    licenseStatusProvider: { getStatus: async () => ({ state: "valid" }) },
     search: {
       execute: async (_query, queryContext) => ({
         results: [
@@ -520,77 +521,34 @@ describe("createMcpServer — transport integration", () => {
     }
   });
 
-  it("refuses a request with a disabled license status: LICENSE_INVALID, no search/app call made", async () => {
-    let searchCalled = false;
-    const deps = buildDeps({
-      licenseStatusProvider: {
-        getStatus: async () => ({ state: "disabled", reason: "revoked", notValidSince: new Date("2026-01-01T00:00:00Z") }),
-      },
-    });
-    const wrappedSearch = deps.search;
-    deps.search = {
-      execute: async (...args) => {
-        searchCalled = true;
-        return wrappedSearch.execute(...args);
-      },
+  // ADR 0003 item 3a regression guard: `mcp-server/` is core product surface
+  // and must never consult license state at all (spec-mcp-server.md
+  // "Licensing" — superseded, docs/plans/plan-knowhow-conversion-phase-0-1.md
+  // Phase 1). This constructs a `LicenseSource` fake that would have driven
+  // the now-removed request-edge gate to `disabled` (proven below via the
+  // real `deriveLicenseStatus`, the same derivation `LicenseStatusProviderImpl`
+  // used to call), then proves a real tool call still SUCCEEDS end to end —
+  // not just "no 402/503", but a real result with real content, the same
+  // "assert success, not just absence of failure" discipline this file's
+  // other tests already apply.
+  it("serves a real knowhow_search tool call successfully, even though the tenant's underlying license state would have been disabled", async () => {
+    const disabledLicenseSource: LicenseSource = {
+      resolve: async () => ({ notValidSince: new Date("2026-01-01T00:00:00Z"), notValidReason: "revoked" }),
     };
-    const { server, close: closeServer } = createMcpServer(deps);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    try {
-      const address = server.address() as AddressInfo;
-      const response = await fetch(`http://127.0.0.1:${address.port}/mcp`, {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${VALID_TOKEN}` },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
-      });
-      expect(response.status).toBe(402);
-      const body = (await response.json()) as { error_code: string };
-      expect(body.error_code).toBe("LICENSE_INVALID");
-      expect(searchCalled).toBe(false);
-    } finally {
-      await closeServer();
-    }
-  });
-
-  it("refuses a request when licenseStatusProvider.getStatus throws, distinct from a confirmed disabled status", async () => {
-    const deps = buildDeps({
-      licenseStatusProvider: {
-        getStatus: async () => {
-          throw new Error("licensing backend unreachable");
-        },
-      },
+    const raw = await disabledLicenseSource.resolve(REAL_TENANT);
+    expect(deriveLicenseStatus(raw, new Date("2026-09-08T00:00:00Z"))).toEqual({
+      state: "disabled",
+      reason: "revoked",
+      notValidSince: raw.notValidSince,
     });
-    const { server, close: closeServer } = createMcpServer(deps);
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    try {
-      const address = server.address() as AddressInfo;
-      const response = await fetch(`http://127.0.0.1:${address.port}/mcp`, {
-        method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${VALID_TOKEN}` },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
-      });
-      expect(response.status).toBe(503);
-      const body = (await response.json()) as { error_code: string };
-      expect(body.error_code).toBe("LICENSE_INVALID");
-    } finally {
-      await closeServer();
-    }
-  });
 
-  it("serves normally but adds license_warning to a successful tool response when the license status is warning", async () => {
-    const disablesAt = new Date("2026-09-01T00:00:00Z");
-    const deps = buildDeps({
-      licenseStatusProvider: {
-        getStatus: async () => ({ state: "warning", reason: "trial_expired", notValidSince: new Date("2026-08-01T00:00:00Z"), disablesAt }),
-      },
-    });
-    const { server, close: closeServer } = createMcpServer(deps);
+    const { server, close: closeServer } = createMcpServer(buildDeps());
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     try {
       const address = server.address() as AddressInfo;
-      const baseUrl = new URL(`http://127.0.0.1:${address.port}/mcp`);
+      const disabledBaseURL = new URL(`http://127.0.0.1:${address.port}/mcp`);
       const client = new Client({ name: "test-client", version: "0.0.0" });
-      const transport = new StreamableHTTPClientTransport(baseUrl, {
+      const transport = new StreamableHTTPClientTransport(disabledBaseURL, {
         requestInit: { headers: { Authorization: `Bearer ${VALID_TOKEN}` } },
       });
       await client.connect(transport);
@@ -598,8 +556,10 @@ describe("createMcpServer — transport integration", () => {
         const result = await client.callTool({ name: "knowhow_search", arguments: { query: "hello" } });
         expect(result.isError).not.toBe(true);
         const textContent = (result.content as Array<{ type: string; text?: string }>).find((block) => block.type === "text");
-        const parsed = JSON.parse(textContent!.text!) as { license_warning: { reason: string; disables_at: string } };
-        expect(parsed.license_warning).toEqual({ reason: "trial_expired", disables_at: disablesAt.toISOString() });
+        const parsed = JSON.parse(textContent!.text!) as { results: Array<{ ref: string; content: string }> };
+        expect(parsed.results).toEqual([
+          expect.objectContaining({ ref: "chunk:c1", content: "hello world" }),
+        ]);
       } finally {
         await client.close();
       }

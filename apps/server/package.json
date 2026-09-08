@@ -21,6 +21,12 @@
         "to": "packages/admin/dist",
         "required": true
       }
+    ],
+    "workerBundles": [
+      {
+        "entry": "packages/indexing/src/adapters/code-analysis/code-analysis-worker-thread.ts",
+        "outfile": "apps/server/dist/bundle/code-analysis-worker-thread.js"
+      }
     ]
   },
   "dependencies": {
@@ -38,6 +44,7 @@
     "@knowhow/embedding": "workspace:*",
     "@knowhow/reranking": "workspace:*",
     "@knowhow/enrichment": "workspace:*",
+    "@knowhow/code-analysis": "workspace:*",
     "@knowhow/indexing": "workspace:*",
     "@knowhow/reconciliation": "workspace:*",
     "@knowhow/connectors-runtime": "workspace:*",

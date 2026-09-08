@@ -4,6 +4,7 @@
 // not faked); faked Embedder/Enricher/TenantResolver/DocumentStore at their
 // port boundaries.
 
+import type { CodeFileAnalysis, CodeParser } from "@knowhow/code-analysis";
 import type { ChunkEnrichment, EntityExtraction, Enricher } from "@knowhow/enrichment";
 import type { TenantResolution, TenantResolver } from "@knowhow/tenancy";
 import { describe, expect, it, vi } from "vitest";
@@ -90,6 +91,11 @@ function fakeDocumentStore(result: IndexDocumentResult = { documentId: "doc-1", 
     listDocumentRefs: vi.fn(async () => []),
     getStoredDocument: vi.fn(async () => null),
     getSummariesByIds: vi.fn(async () => []),
+    // Not exercised by this suite (docs/plans/plan-code-ast-analysis.md
+    // Phase 4 — DocumentStore-widening prerequisite); a minimal stub is
+    // legitimate per that phase's own brief.
+    listCodeContainerFiles: vi.fn(async () => []),
+    listCodeContainers: vi.fn(async () => []),
   } satisfies DocumentStore & { writes: Array<{ tenantID: string; doc: DocumentWrite }> };
 }
 
@@ -611,5 +617,143 @@ describe("IndexDocument — enrichment layer config gating", () => {
     expect(enricher.extractPropositions).toHaveBeenCalled();
     expect(enricher.extractEntities).toHaveBeenCalled();
     expect(graphStore.upsertEntities).toHaveBeenCalledTimes(1);
+  });
+});
+
+// docs/plans/plan-code-ast-analysis.md Phase 3 — every port faked, no real
+// Postgres (this stage's own testing requirement: "a companion fast unit
+// test also pins the same 'codeParser present + language supported ->
+// enricher.extractEntities never called' branch decision the integration
+// test proves for real").
+describe("IndexDocument — code-analysis (docs/plans/plan-code-ast-analysis.md Phase 3)", () => {
+  const CODE_ANALYSIS: CodeFileAnalysis = {
+    units: [
+      {
+        content: "function foo() {}",
+        symbol: { kind: "function", name: "foo", qualifiedName: "acme/repo:main:src/a.ts#foo", localCalls: [] },
+      },
+    ],
+    imports: [],
+  };
+
+  function fakeCodeParser(opts: { supports?: boolean; parseFile?: CodeFileAnalysis | null } = {}): CodeParser {
+    return {
+      supports: vi.fn(() => opts.supports ?? true),
+      parseFile: vi.fn(() => (opts.parseFile === undefined ? CODE_ANALYSIS : opts.parseFile)),
+    };
+  }
+
+  function makeCodeInput(overrides: Partial<IndexDocumentInput> = {}): IndexDocumentInput {
+    return makeInput({
+      source: "code",
+      format: "code",
+      content: "function foo() {}",
+      metadata: { language: "typescript", path: "src/a.ts", repo: "acme/repo", branch: "main" },
+      ...overrides,
+    });
+  }
+
+  it("calls codeParser.parseFile exactly once, and NEVER calls enricher.extractEntities, when the document's language is supported and it parses successfully", async () => {
+    const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: ["q?"] });
+    const codeParser = fakeCodeParser();
+    const documentStore = fakeDocumentStore();
+    const graphStore = fakeGraphStore();
+    const enrichmentLayerConfigResolver = fakeEnrichmentLayerConfigResolver({ layer2Enabled: false, layer4Enabled: true });
+
+    const useCase = new IndexDocument({
+      chunker: new DefaultChunker(wordCountTokenizer, { code: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 } }),
+      enricher,
+      embedder: fakeEmbedder(),
+      tenantResolver: fakeTenantResolver(),
+      documentStore,
+      graphStore,
+      enrichmentLayerConfigResolver,
+      codeParser,
+      codeAnalysisConfig: { ingestTimeoutMicros: 500_000 },
+    });
+
+    await useCase.execute(makeCodeInput());
+
+    expect(codeParser.parseFile).toHaveBeenCalledTimes(1);
+    expect(enricher.extractEntities).not.toHaveBeenCalled();
+    expect(graphStore.upsertEntities).toHaveBeenCalledTimes(1);
+    const write = documentStore.writes[0]!.doc;
+    // AST-derived chunk boundary — the fixture unit's content verbatim, not
+    // a regex approximation.
+    expect(write.chunks.map((c) => c.content)).toEqual(["function foo() {}"]);
+  });
+
+  it("falls back to enricher.extractEntities when codeParser.parseFile returns null (parse failure)", async () => {
+    const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: ["q?"] });
+    (enricher.extractEntities as ReturnType<typeof vi.fn>).mockResolvedValue({ entities: [], relationships: [] });
+    const codeParser = fakeCodeParser({ parseFile: null });
+    const enrichmentLayerConfigResolver = fakeEnrichmentLayerConfigResolver({ layer2Enabled: false, layer4Enabled: true });
+
+    const useCase = new IndexDocument({
+      chunker: new DefaultChunker(wordCountTokenizer, { code: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 } }),
+      enricher,
+      embedder: fakeEmbedder(),
+      tenantResolver: fakeTenantResolver(),
+      documentStore: fakeDocumentStore(),
+      graphStore: fakeGraphStore(),
+      enrichmentLayerConfigResolver,
+      codeParser,
+      codeAnalysisConfig: { ingestTimeoutMicros: 500_000 },
+    });
+
+    await useCase.execute(makeCodeInput());
+
+    expect(codeParser.parseFile).toHaveBeenCalledTimes(1);
+    expect(enricher.extractEntities).toHaveBeenCalled();
+  });
+
+  it("degrades to the fallback path (never calls parseFile, never crashes) when the code document's metadata is missing a required field", async () => {
+    const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: ["q?"] });
+    (enricher.extractEntities as ReturnType<typeof vi.fn>).mockResolvedValue({ entities: [], relationships: [] });
+    const codeParser = fakeCodeParser();
+    const enrichmentLayerConfigResolver = fakeEnrichmentLayerConfigResolver({ layer2Enabled: false, layer4Enabled: true });
+
+    const useCase = new IndexDocument({
+      chunker: new DefaultChunker(wordCountTokenizer, { code: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 } }),
+      enricher,
+      embedder: fakeEmbedder(),
+      tenantResolver: fakeTenantResolver(),
+      documentStore: fakeDocumentStore(),
+      graphStore: fakeGraphStore(),
+      enrichmentLayerConfigResolver,
+      codeParser,
+      codeAnalysisConfig: { ingestTimeoutMicros: 500_000 },
+    });
+
+    // repo/branch deliberately omitted from metadata.
+    await expect(
+      useCase.execute(makeCodeInput({ metadata: { language: "typescript", path: "src/a.ts" } })),
+    ).resolves.toBeDefined();
+
+    expect(codeParser.parseFile).not.toHaveBeenCalled();
+    expect(enricher.extractEntities).toHaveBeenCalled();
+  });
+
+  it("never calls codeParser at all for a non-code document", async () => {
+    const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: ["q?"] });
+    const codeParser = fakeCodeParser();
+    const enrichmentLayerConfigResolver = fakeEnrichmentLayerConfigResolver({ layer2Enabled: true, layer4Enabled: true });
+
+    const useCase = new IndexDocument({
+      chunker: new DefaultChunker(wordCountTokenizer, { plaintext: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 } }),
+      enricher,
+      embedder: fakeEmbedder(),
+      tenantResolver: fakeTenantResolver(),
+      documentStore: fakeDocumentStore(),
+      graphStore: fakeGraphStore(),
+      enrichmentLayerConfigResolver,
+      codeParser,
+      codeAnalysisConfig: { ingestTimeoutMicros: 500_000 },
+    });
+
+    await useCase.execute(makeInput({ source: "confluence", format: "plaintext" }));
+
+    expect(codeParser.supports).not.toHaveBeenCalled();
+    expect(codeParser.parseFile).not.toHaveBeenCalled();
   });
 });

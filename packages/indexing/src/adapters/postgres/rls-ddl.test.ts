@@ -37,6 +37,10 @@ const TABLES_AND_MIGRATIONS: Array<{ table: string; migration: string }> = [
   { table: "links", migration: "migrations/0009_create_links.sql" },
   { table: "communities", migration: "migrations/0010_create_communities.sql" },
   { table: "fact_conflicts", migration: "migrations/0012_create_fact_conflicts.sql" },
+  // code_resolution_cursor (0017, docs/plans/plan-code-ast-analysis.md
+  // Phase 4's DocumentStore-widening prerequisite) — added this stage, same
+  // template.
+  { table: "code_resolution_cursor", migration: "migrations/0017_create_code_resolution_cursor.sql" },
 ];
 
 describe("indexing/'s tables' RLS DDL", () => {

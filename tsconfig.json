@@ -17,6 +17,7 @@
     { "path": "./packages/licensing" },
     { "path": "./packages/embedding" },
     { "path": "./packages/reranking" },
+    { "path": "./packages/code-analysis" },
     { "path": "./packages/enrichment" },
     { "path": "./packages/indexing" },
     { "path": "./packages/connectors/runtime" },

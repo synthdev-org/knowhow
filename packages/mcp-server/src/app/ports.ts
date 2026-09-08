@@ -15,7 +15,6 @@
 // already-frozen barrel (a JUDGMENT CALL — see this stage's final report).
 import type { GetRelated, QueryContext, SearchOpts, SearchResult } from "@knowhow/search";
 import type { IdentityResolver } from "@knowhow/identity";
-import type { LicenseStatusProvider } from "@knowhow/licensing";
 
 import type { DetailResult } from "../domain/detail-types.js";
 import type { ToonEncoderPort } from "../domain/toon-encoder.js";
@@ -58,13 +57,6 @@ export interface McpServerDeps {
   getRef: GetRefQueryPort;
   getRelated: GetRelatedQueryPort;
   identityResolver: IdentityResolver;
-  /**
-   * The second request-edge port call, alongside `identityResolver` (spec-mcp-server.md
-   * "Licensing"; spec-licensing.md) — checked immediately after identity resolves and before
-   * any `search/app` call. `mcp-server/` consumes only this narrow port, never a concrete
-   * `LicenseSource`/adapter (architecture rule 3/14).
-   */
-  licenseStatusProvider: LicenseStatusProvider;
   /**
    * docs/plans/plan-axi-mcp-adaptation.md Phase 2 (spec-axi.md R2.1-R2.3) —
    * `MCP_COMPACT_FACT_CONTEXT_ENABLED`'s resolved value, read once at the

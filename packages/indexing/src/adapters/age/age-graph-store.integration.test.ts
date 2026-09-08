@@ -43,6 +43,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { TenantResolution, TenantResolver } from "@knowhow/tenancy";
 
 import type { FactContextWrite } from "../../domain/dtos.js";
+import { PgIndexQuery } from "../postgres/pg-index-query.js";
 import type { TenantPoolMap } from "../postgres/pg-pool.js";
 import { AgeGraphStore } from "./age-graph-store.js";
 
@@ -288,6 +289,129 @@ describe("indexing/adapters/age — AgeGraphStore against real Postgres + Apache
       await store.upsertEntities(input, documentId);
 
       expect(await graphNodeCount(tenantId)).toBe(1);
+    });
+  });
+
+  // docs/plans/plan-code-ast-analysis.md Phase 3, "Entity sensitivity
+  // enforcement" — the real write->read round-trip for `sourceSensitivity`
+  // (this plan's Security review, "Sensitivity/access-level bypass via
+  // direct entity resolution"). Proves the corrected SQL/DTO wiring itself,
+  // not just the filter logic (index-query-filters.test.ts already covers
+  // that query-independent half against a fake `ResolvedEntity[]`).
+  //
+  // `indexQuery` here reuses the SAME `store` instance as its (unused)
+  // `GraphStore` dependency — `resolveEntity` never delegates to it (only
+  // `neighbors`' depth>1 arm does), so this is just a convenient real
+  // instance, not a claim this suite exercises traversal here.
+  describe("resolveEntity — sourceSensitivity write->read round-trip (Phase 3 'Entity sensitivity enforcement')", () => {
+    const indexQuery = new PgIndexQuery(pools, tenantResolver, store);
+
+    it("a written sourceSensitivity survives the merge-based UPSERT_ENTITY_SQL and comes back through the widened SELECT/ResolvedEntity shape intact", async () => {
+      const tenantId = randomUUID();
+      const documentId = await insertDocument(tenantId);
+      const entityName = `restricted-file-${randomUUID()}`;
+
+      // Passed through a typed variable (not an inline object literal) so
+      // TypeScript's excess-property check doesn't fire against
+      // `upsertEntities`'s own still-`{type,name}`-only declared parameter
+      // type (GraphStore is deliberately left untouched by this phase,
+      // Compatibility & rollout) — this is exactly how the real production
+      // caller (`buildEntityExtractionWrite`'s `EntityExtractionWrite`)
+      // reaches this method too, never via an inline literal.
+      const entities: Array<{ type: string; name: string; metadata?: Record<string, unknown> }> = [
+        { type: "symbol", name: entityName, metadata: { sourceSensitivity: "restricted" } },
+      ];
+      await store.upsertEntities({ entities, relationships: [] }, documentId);
+
+      const resolved = await indexQuery.resolveEntity({
+        tenantId,
+        selector: { name: entityName },
+        accessLevel: "confidential",
+      });
+
+      expect(resolved).toEqual([
+        {
+          id: expect.any(String),
+          name: entityName,
+          type: "symbol",
+          metadata: expect.objectContaining({ sourceSensitivity: "restricted" }),
+        },
+      ]);
+    });
+
+    it("a second write to the SAME entity with different metadata content but the same sourceSensitivity proves the JSONB merge doesn't silently drop it", async () => {
+      const tenantId = randomUUID();
+      const documentId = await insertDocument(tenantId);
+      const entityName = `merge-proof-${randomUUID()}`;
+
+      const firstWrite: Array<{ type: string; name: string; metadata?: Record<string, unknown> }> = [
+        { type: "symbol", name: entityName, metadata: { sourceSensitivity: "restricted" } },
+      ];
+      await store.upsertEntities({ entities: firstWrite, relationships: [] }, documentId);
+
+      // A second write from a DIFFERENT document, with different metadata
+      // content, same sourceSensitivity — the merge SQL
+      // (`metadata = entities.metadata || EXCLUDED.metadata`) must keep
+      // BOTH prior and new keys, not overwrite wholesale.
+      const secondDocumentId = await insertDocument(tenantId);
+      const secondWrite: Array<{ type: string; name: string; metadata?: Record<string, unknown> }> = [
+        { type: "symbol", name: entityName, metadata: { sourceSensitivity: "restricted", otherKey: "otherValue" } },
+      ];
+      await store.upsertEntities({ entities: secondWrite, relationships: [] }, secondDocumentId);
+
+      const { rows } = await setupClient.query<{ metadata: Record<string, unknown> }>(
+        "SELECT metadata FROM entities WHERE tenant_id = $1 AND name = $2",
+        [tenantId, entityName],
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.metadata).toMatchObject({
+        sourceSensitivity: "restricted",
+        otherKey: "otherValue",
+        lastSeenDocumentId: secondDocumentId,
+      });
+
+      const resolved = await indexQuery.resolveEntity({
+        tenantId,
+        selector: { name: entityName },
+        accessLevel: "confidential",
+      });
+      expect(resolved[0]!.metadata).toMatchObject({ sourceSensitivity: "restricted", otherKey: "otherValue" });
+    });
+
+    it("a caller with accessLevel 'restricted'/'confidential' sees a restricted entity; 'public'/'internal' does not", async () => {
+      const tenantId = randomUUID();
+      const documentId = await insertDocument(tenantId);
+      const entityName = `access-gated-${randomUUID()}`;
+
+      const entities: Array<{ type: string; name: string; metadata?: Record<string, unknown> }> = [
+        { type: "symbol", name: entityName, metadata: { sourceSensitivity: "restricted" } },
+      ];
+      await store.upsertEntities({ entities, relationships: [] }, documentId);
+
+      for (const accessLevel of ["restricted", "confidential"] as const) {
+        const resolved = await indexQuery.resolveEntity({ tenantId, selector: { name: entityName }, accessLevel });
+        expect(resolved).toHaveLength(1);
+      }
+
+      for (const accessLevel of ["public", "internal"] as const) {
+        const resolved = await indexQuery.resolveEntity({ tenantId, selector: { name: entityName }, accessLevel });
+        expect(resolved).toEqual([]);
+      }
+    });
+
+    it("an entity with no sourceSensitivity is present for every access level (backward compatibility)", async () => {
+      const tenantId = randomUUID();
+      const documentId = await insertDocument(tenantId);
+      const entityName = `legacy-no-sensitivity-${randomUUID()}`;
+
+      // No metadata at all — every entity written before this phase, or one
+      // from a non-AST source.
+      await store.upsertEntities({ entities: [{ type: "concept", name: entityName }], relationships: [] }, documentId);
+
+      for (const accessLevel of ["public", "internal", "restricted", "confidential"] as const) {
+        const resolved = await indexQuery.resolveEntity({ tenantId, selector: { name: entityName }, accessLevel });
+        expect(resolved).toHaveLength(1);
+      }
     });
   });
 

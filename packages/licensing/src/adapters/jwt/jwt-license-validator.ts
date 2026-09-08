@@ -38,6 +38,7 @@ interface LicenseClaims {
   licenseeName?: unknown;
   nbf?: unknown;
   exp?: unknown;
+  products?: unknown;
 }
 
 const EXPECTED_ALG = "EdDSA";
@@ -126,13 +127,17 @@ export class JwtLicenseValidator implements LicenseValidator {
       return { ok: false, reason: "invalid_signature" };
     }
 
-    const { licenseId, licenseeName, nbf, exp } = claims;
+    const { licenseId, licenseeName, nbf, exp, products } = claims;
     if (
       typeof licenseId !== "string" ||
       typeof licenseeName !== "string" ||
       typeof nbf !== "number" ||
       typeof exp !== "number"
     ) {
+      return { ok: false, reason: "invalid_signature" };
+    }
+
+    if (!Array.isArray(products) || !products.every((p) => typeof p === "string") || !products.includes("knowhow")) {
       return { ok: false, reason: "invalid_signature" };
     }
 

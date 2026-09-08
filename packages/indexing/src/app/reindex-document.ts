@@ -3,6 +3,7 @@
 // fetch; v1 caller is ops re-embed/reindex tooling, not connectors/runtime
 // (plan-seams.md seam G, RESOLVED).
 
+import type { CodeParser } from "@knowhow/code-analysis";
 import type { Embedder } from "@knowhow/embedding";
 import type { Enricher } from "@knowhow/enrichment";
 import type { TenantResolver } from "@knowhow/tenancy";
@@ -10,9 +11,9 @@ import type { TenantResolver } from "@knowhow/tenancy";
 import { DocumentNotFound } from "../domain/errors.js";
 import type { IndexDocumentResult } from "../domain/dtos.js";
 import { defaultEnrichmentLayerConfig, type EnrichmentLayerDefaults } from "../domain/enrichment-layer-defaults.js";
-import type { Chunker, DocumentStore, EnrichmentLayerConfigResolver, GraphStore } from "../domain/ports.js";
+import type { CodeAnalysisConfig, Chunker, DocumentStore, EnrichmentLayerConfigResolver, GraphStore } from "../domain/ports.js";
 import { mapStoredDocumentToDomain } from "./document-mapper.js";
-import { buildDocumentWrite, buildEntityExtractionWrite } from "./ingest-pipeline.js";
+import { buildDocumentWrite, buildEntityExtractionWrite, computeCodeAnalysis, logCodeAnalysisBranch } from "./ingest-pipeline.js";
 import { assertTenantUsable } from "./tenant-usability.js";
 
 export interface ReindexDocumentDeps {
@@ -25,6 +26,10 @@ export interface ReindexDocumentDeps {
   graphStore: GraphStore;
   /** docs/plans/plan-improve-code-indexing.md Phase 5 — see IndexDocumentDeps's own doc comment (index-document.ts) for the full reasoning; identical convention here (the try/catch degrade logic is independently duplicated in each class, not shared). */
   enrichmentLayerConfigResolver: EnrichmentLayerConfigResolver;
+  /** docs/plans/plan-code-ast-analysis.md Phase 3 — see IndexDocumentDeps's own doc comment (index-document.ts) for the full reasoning; identical convention here (the "same call site, real read tooling" reasoning given there is why this v1-ops-tooling caller needs it too — without it, ReindexDocument would silently never move an already-indexed document onto AST-derived chunking/entities). */
+  codeParser?: CodeParser;
+  /** docs/plans/plan-code-ast-analysis.md Phase 3 — required whenever `codeParser` is present; see IndexDocumentDeps's own doc comment. */
+  codeAnalysisConfig?: CodeAnalysisConfig;
   generateChunkId?: () => string;
 }
 
@@ -84,12 +89,22 @@ export class ReindexDocument {
 
     const { document, contextDefaults } = mapStoredDocumentToDomain(tenantID, source, sourceID, stored);
 
+    // docs/plans/plan-code-ast-analysis.md Phase 3 — see IndexDocument's own
+    // identical block (index-document.ts) for the full reasoning. Shared via
+    // `computeCodeAnalysis`/`logCodeAnalysisBranch` (ingest-pipeline.ts) —
+    // both call sites take identical inputs, so this is ordinary DRY reuse.
+    const { codeMetadata, codeAnalysis } = computeCodeAnalysis(document, this.deps.codeParser, this.deps.codeAnalysisConfig);
+    logCodeAnalysisBranch(tenantID, document.sourceID, document.format, codeMetadata, this.deps.codeParser, codeAnalysis);
+
     // docs/plans/plan-improve-code-indexing.md Phase 5 — see IndexDocument's
     // own identical block (index-document.ts) for the full reasoning; this
     // try/catch degrade logic is independently duplicated here, not shared.
+    // docs/plans/plan-code-ast-analysis.md Phase 3: both calls gain
+    // `document.metadata.language ?? null` as a real third argument.
+    const language = codeMetadata.language ?? null;
     let layerConfig: EnrichmentLayerDefaults;
     try {
-      layerConfig = await this.deps.enrichmentLayerConfigResolver.resolve(tenantID, document.source);
+      layerConfig = await this.deps.enrichmentLayerConfigResolver.resolve(tenantID, document.source, language);
     } catch (error) {
       // eslint-disable-next-line no-console
       console.error("indexing: resolveEnrichmentLayerConfig failed, falling back to source-type default", {
@@ -98,7 +113,7 @@ export class ReindexDocument {
         source: document.source,
         error: error instanceof Error ? { name: error.name, message: error.message } : { name: "UnknownError", message: String(error) },
       });
-      layerConfig = defaultEnrichmentLayerConfig(document.source);
+      layerConfig = defaultEnrichmentLayerConfig(document.source, language);
     }
     // eslint-disable-next-line no-console
     console.log("indexing: resolved enrichment layer config", {
@@ -108,9 +123,9 @@ export class ReindexDocument {
       layer4Enabled: layerConfig.layer4Enabled,
     });
 
-    const write = await buildDocumentWrite(document, contextDefaults, this.deps, layerConfig);
+    const write = await buildDocumentWrite(document, contextDefaults, this.deps, layerConfig, codeAnalysis);
     const entityExtraction = layerConfig.layer4Enabled
-      ? await buildEntityExtractionWrite(write.chunks, document, this.deps)
+      ? await buildEntityExtractionWrite(write.chunks, document, this.deps, codeAnalysis)
       : { entities: [], relationships: [] };
 
     const result = await this.deps.documentStore.writeDocument(tenantID, write);

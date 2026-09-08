@@ -18,7 +18,7 @@
 // lives in `accounts/app`/`accounts/domain`.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Meter } from "@opentelemetry/api";
-
+import type { LicenseStatusProvider } from "@knowhow/licensing";
 import type { AcceptInvitation } from "../../app/accept-invitation.js";
 import type { ChangeRole } from "../../app/change-role.js";
 import type { ClearAccountConnectorQuarantine } from "../../app/clear-account-connector-quarantine.js";
@@ -331,6 +331,13 @@ export interface AccountsServerDeps {
   getLlmTotalCost: Pick<GetLlmTotalCost, "execute">;
   listLlmUsageEntries: Pick<ListLlmUsageEntries, "execute">;
   exportLlmUsageCsv: Pick<ExportLlmUsageCsv, "execute">;
+  /** docs/specs/spec-llm-usage-dashboard.md "Licensing" (plan-knowhow-
+   * conversion-phase-0-1.md Phase 2) — the Tier 2 gate on the four llm-usage
+   * routes above, checked by llm-usage-handlers.ts at each route's own
+   * request edge. The SAME shared instance `getLicenseStatus` above is built
+   * from (composition root wires one `LicenseStatusProvider` per process),
+   * not a second one. */
+  licenseStatusProvider: Pick<LicenseStatusProvider, "getStatus">;
 
   /** spec-sso.md R3-R6 (plan-sso-delivery.md Phase 2) — the four OIDC-config
    * management-plane use cases behind `/api/accounts/oidc-config`.

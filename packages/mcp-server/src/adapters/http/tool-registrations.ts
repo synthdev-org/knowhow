@@ -33,8 +33,6 @@ import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { SpanStatusCode, trace } from "@opentelemetry/api";
 import { z } from "zod";
 
-import type { NotValidReason } from "@knowhow/licensing";
-
 import { encodingFailed, McpToolError } from "../../domain/errors.js";
 import type { ResolvedIdentityForQuery } from "../../domain/query-context.js";
 import type { ToonEncoderPort } from "../../domain/toon-encoder.js";
@@ -50,17 +48,6 @@ import { toonEncoder as defaultToonEncoder, ToonInputTooLargeError } from "../to
 // comment for why); this file's public surface (and index.ts's barrel,
 // which re-exports these two FROM this file) stays unchanged.
 export type { ResponseFormat, ResponseFormatOutcome };
-
-/**
- * Non-`undefined` only when the request-edge license gate (`license-gate.ts`)
- * decided `serve_with_warning` — threaded into every tool call this
- * `McpServer` instance handles, per spec-mcp-server.md "Licensing": "one
- * placement shared by all three tools, never a per-tool invention."
- */
-export interface LicenseWarning {
-  reason: NotValidReason;
-  disablesAt: Date;
-}
 
 const wireQueryContextShape = z
   .object({
@@ -105,8 +92,8 @@ export type ToolCallResult = {
 /**
  * Everything `successResult`/`toToolResult` need to resolve `response_format`
  * for one tool call, all optional so every pre-Phase-3 call site (a bare
- * `toToolResult(run, licenseWarning)`, still used nowhere in production code
- * after this phase but kept possible for tests) is unaffected. `tenantId`/
+ * `toToolResult(run)`, still used nowhere in production code after this
+ * phase but kept possible for tests) is unaffected. `tenantId`/
  * `ref` are "where available" span-diagnostic context (Phase 3 Step 3) —
  * never required for correctness, only for an operator's post-hoc
  * "which tenant, which ref" trace lookup on an encoding failure.
@@ -267,15 +254,8 @@ function renderErrorText(errorPayload: Record<string, unknown>, format?: Respons
 // invariant — gets a unit test of its own (rule-testing rule 1) instead of
 // being exercised only incidentally through the module's one transport
 // integration test.
-export function successResult(output: unknown, licenseWarning?: LicenseWarning, format?: ResponseFormatOptions): ToolCallResult {
-  const payload =
-    licenseWarning === undefined
-      ? output
-      : {
-          ...(output as Record<string, unknown>),
-          license_warning: { reason: licenseWarning.reason, disables_at: licenseWarning.disablesAt.toISOString() },
-        };
-  const text = renderContentText(payload, format);
+export function successResult(output: unknown, format?: ResponseFormatOptions): ToolCallResult {
+  const text = renderContentText(output, format);
   return {
     content: [{ type: "text", text }],
     // docs/plans/plan-axi-mcp-adaptation.md Phase 3 Step 4 — `structuredContent`
@@ -284,7 +264,7 @@ export function successResult(output: unknown, licenseWarning?: LicenseWarning, 
     // output, orthogonal to `content[0].text`'s serialization choice. DO NOT
     // "fix" this into also being TOON-shaped later — that would be
     // undoing a deliberate design decision, not fixing an oversight.
-    structuredContent: payload as Record<string, unknown>,
+    structuredContent: output as Record<string, unknown>,
   };
 }
 
@@ -306,11 +286,7 @@ export function successResult(output: unknown, licenseWarning?: LicenseWarning, 
  * one clause used to always `JSON.stringify` regardless of format, giving a
  * TOON-opted-in caller an inconsistent encoding on the error path.
  */
-export function toToolResult(
-  run: () => Promise<unknown>,
-  licenseWarning?: LicenseWarning,
-  format?: ResponseFormatOptions,
-): Promise<ToolCallResult> {
+export function toToolResult(run: () => Promise<unknown>, format?: ResponseFormatOptions): Promise<ToolCallResult> {
   return Promise.resolve()
     .then(() => {
       // Kill-switch fast path (code-review finding) — checked BEFORE
@@ -324,7 +300,7 @@ export function toToolResult(
       }
       return run();
     })
-    .then((output) => successResult(output, licenseWarning, format))
+    .then((output) => successResult(output, format))
     .catch((cause: unknown) => {
       if (cause instanceof McpToolError) {
         return {
@@ -478,12 +454,7 @@ const RELATED_TOOL_INPUT_SCHEMA = {
   response_format: responseFormatShape,
 };
 
-export function registerTools(
-  server: McpServer,
-  deps: McpServerDeps,
-  identity: ResolvedIdentityForQuery,
-  licenseWarning?: LicenseWarning,
-): void {
+export function registerTools(server: McpServer, deps: McpServerDeps, identity: ResolvedIdentityForQuery): void {
   server.registerTool(
     "knowhow_search",
     {
@@ -510,7 +481,6 @@ export function registerTools(
               onFullContextRequested: deps.onFullContextRequested,
             },
           ),
-        licenseWarning,
         resolveResponseFormat(args.response_format, deps, identity, undefined),
       ),
   );
@@ -525,7 +495,6 @@ export function registerTools(
     async (args) =>
       toToolResult(
         () => handleFetchTool({ ref: args.ref, query_context: args.query_context }, identity, { getRef: deps.getRef }),
-        licenseWarning,
         resolveResponseFormat(args.response_format, deps, identity, args.ref),
       ),
   );
@@ -556,7 +525,6 @@ export function registerTools(
               onFullContextRequested: deps.onFullContextRequested,
             },
           ),
-        licenseWarning,
         resolveResponseFormat(args.response_format, deps, identity, args.entity_ref),
       ),
   );

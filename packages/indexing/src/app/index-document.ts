@@ -1,6 +1,7 @@
 // IndexDocument use case (plan-phase-2.md "Ingest use cases — IndexDocument";
 // this stage's task brief steps a-f). Upsert, idempotent — see class doc.
 
+import type { CodeParser } from "@knowhow/code-analysis";
 import type { Embedder } from "@knowhow/embedding";
 import type { Enricher } from "@knowhow/enrichment";
 import type { TenantResolver } from "@knowhow/tenancy";
@@ -8,9 +9,9 @@ import type { TenantResolver } from "@knowhow/tenancy";
 import { parseAssertedAt } from "../domain/asserted-at.js";
 import type { IndexDocumentInput, IndexDocumentResult } from "../domain/dtos.js";
 import { defaultEnrichmentLayerConfig, type EnrichmentLayerDefaults } from "../domain/enrichment-layer-defaults.js";
-import type { Chunker, DocumentStore, EnrichmentLayerConfigResolver, GraphStore } from "../domain/ports.js";
+import type { CodeAnalysisConfig, Chunker, DocumentStore, EnrichmentLayerConfigResolver, GraphStore } from "../domain/ports.js";
 import { mapInputToDocument } from "./document-mapper.js";
-import { buildDocumentWrite, buildEntityExtractionWrite } from "./ingest-pipeline.js";
+import { buildDocumentWrite, buildEntityExtractionWrite, computeCodeAnalysis, logCodeAnalysisBranch } from "./ingest-pipeline.js";
 import { assertTenantUsable } from "./tenant-usability.js";
 
 export interface IndexDocumentDeps {
@@ -24,6 +25,22 @@ export interface IndexDocumentDeps {
   graphStore: GraphStore;
   /** docs/plans/plan-improve-code-indexing.md Phase 5 — resolved ONCE per `execute()` call, right after `mapInputToDocument`, and used to gate both Layer 2 and Layer 4. A resolver failure degrades to `defaultEnrichmentLayerConfig(document.source)` rather than propagating (see `execute`'s own try/catch). */
   enrichmentLayerConfigResolver: EnrichmentLayerConfigResolver;
+  /** docs/plans/plan-code-ast-analysis.md Phase 3 — OPTIONAL: no kill switch
+   * exists (this system has never been deployed), but the dep itself stays
+   * optional so every existing/test construction of `IndexDocumentDeps`
+   * that predates this phase keeps compiling. When present AND the document
+   * is `format === "code"` AND its metadata names a language `codeParser`
+   * `supports()`, `execute()` runs `codeParser.parseFile` ONCE, right after
+   * `mapInputToDocument`, and reuses the result for both AST chunking
+   * (`buildDocumentWrite`) and static entity/relationship extraction
+   * (`buildEntityExtractionWrite`) — "one parse, two consumers" (this
+   * plan's Assumptions). Runs synchronously, on the main thread, inline in
+   * `execute()` — a deliberate, bounded tradeoff for this single-file-per-
+   * call path (see this plan's Phase 3 "Ingest-time parse stays on the main
+   * thread"), unlike Phase 4's worker-thread-dispatched batch job. */
+  codeParser?: CodeParser;
+  /** docs/plans/plan-code-ast-analysis.md Phase 3 — required whenever `codeParser` is present; carries the ingest-time parse timeout budget (own config namespace, architecture rule 13). */
+  codeAnalysisConfig?: CodeAnalysisConfig;
   generateChunkId?: () => string;
 }
 
@@ -70,6 +87,20 @@ export class IndexDocument {
 
     const document = mapInputToDocument(input, assertedAt);
 
+    // docs/plans/plan-code-ast-analysis.md Phase 3 — "one parse, two
+    // consumers": a Tier-1/2-language `code` document gets ONE
+    // `codeParser.parseFile` call here, right after `mapInputToDocument`,
+    // reused by BOTH AST chunking (`buildDocumentWrite` below) and static
+    // entity/relationship extraction (`buildEntityExtractionWrite` below) —
+    // never two separate parses. Runs synchronously, inline, on the main
+    // thread — a deliberate, bounded tradeoff for this single-file-per-call
+    // path (see this plan's Phase 3 "Ingest-time parse stays on the main
+    // thread"), unlike Phase 4's worker-thread-dispatched batch job.
+    // Shared with ReindexDocument via `computeCodeAnalysis` (ingest-pipeline.ts)
+    // — both call sites take identical inputs, so this is ordinary DRY reuse.
+    const { codeMetadata, codeAnalysis } = computeCodeAnalysis(document, this.deps.codeParser, this.deps.codeAnalysisConfig);
+    logCodeAnalysisBranch(input.tenantId, document.sourceID, document.format, codeMetadata, this.deps.codeParser, codeAnalysis);
+
     // docs/plans/plan-improve-code-indexing.md Phase 5 — resolved exactly
     // once, right after mapInputToDocument (document.source is now known),
     // before buildDocumentWrite/buildEntityExtractionWrite. A resolver
@@ -77,10 +108,14 @@ export class IndexDocument {
     // failing the whole ingest (spec-indexing.md "Failure handling": "layers
     // are additive, never blocking" — a config-resolution hiccup shouldn't be
     // a harder failure than an enrichment-provider hiccup already degrades
-    // from today).
+    // from today). docs/plans/plan-code-ast-analysis.md Phase 3: both calls
+    // gain `document.metadata.language ?? null` as a real third argument —
+    // this is what lets `resolve`'s language-tiered default (`AST_COVERED_
+    // LANGUAGES`) actually take effect for a `code` document.
+    const language = codeMetadata.language ?? null;
     let layerConfig: EnrichmentLayerDefaults;
     try {
-      layerConfig = await this.deps.enrichmentLayerConfigResolver.resolve(input.tenantId, document.source);
+      layerConfig = await this.deps.enrichmentLayerConfigResolver.resolve(input.tenantId, document.source, language);
     } catch (error) {
       // eslint-disable-next-line no-console
       console.error("indexing: resolveEnrichmentLayerConfig failed, falling back to source-type default", {
@@ -89,7 +124,7 @@ export class IndexDocument {
         source: document.source,
         error: error instanceof Error ? { name: error.name, message: error.message } : { name: "UnknownError", message: String(error) },
       });
-      layerConfig = defaultEnrichmentLayerConfig(document.source);
+      layerConfig = defaultEnrichmentLayerConfig(document.source, language);
     }
     // Always logged, success or fallback — a skipped call writes zero
     // llm_usage_log rows either way, so this is the only signal
@@ -104,15 +139,18 @@ export class IndexDocument {
 
     // (b)-(e): chunk -> generate ids -> enrich/embed (degrade-safe) ->
     // fact-context -> assemble DocumentWrite, all outside any DB transaction.
-    const write = await buildDocumentWrite(document, input.contextDefaults, this.deps, layerConfig);
+    const write = await buildDocumentWrite(document, input.contextDefaults, this.deps, layerConfig, codeAnalysis);
 
     // Layer 4, additive: same compute-phase, cross-module-call-outside-any-
     // transaction rule as (b)-(e) above — `extractEntities` is an Enricher
     // (cross-module) call, so it completes here, before any DB write begins.
     // Skipped entirely (not called-then-discarded) when layer4 is disabled —
-    // same gating rule as Layer 2's buildPropositionWrites skip above.
+    // same gating rule as Layer 2's buildPropositionWrites skip above. When
+    // `codeAnalysis` is non-null, `buildEntityExtractionWrite` takes the
+    // static AST-derived path and never calls `this.deps.enricher` at all
+    // (docs/plans/plan-code-ast-analysis.md Phase 3, "zero LLM calls").
     const entityExtraction = layerConfig.layer4Enabled
-      ? await buildEntityExtractionWrite(write.chunks, document, this.deps)
+      ? await buildEntityExtractionWrite(write.chunks, document, this.deps, codeAnalysis)
       : { entities: [], relationships: [] };
 
     // (f) One DocumentStore.writeDocument call — the only place the actual

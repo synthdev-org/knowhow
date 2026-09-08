@@ -422,10 +422,6 @@ describe("M2 MVP retrieval — connector sync -> real /mcp transport, via a reso
         getRef: getRefUseCase,
         getRelated: getRelatedUseCase,
         identityResolver: apiKeyResolver,
-        // licensing/'s query-edge gate (plan-deliver-licensing.md Phase 1) —
-        // this E2E predates licensing/ and isn't testing it, so a fixed
-        // always-valid fake keeps the real read path unaffected.
-        licenseStatusProvider: { getStatus: async () => ({ state: "valid" as const }) },
         ...TEST_TOON_MCP_DEPS,
       },
       { readinessCheck: () => Promise.resolve(true) },
@@ -449,7 +445,7 @@ describe("M2 MVP retrieval — connector sync -> real /mcp transport, via a reso
     // suite in this repo relies on (see support/schema-reset.ts).
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");

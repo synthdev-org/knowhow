@@ -62,12 +62,17 @@ export class PgEnrichmentLayerConfigStore implements EnrichmentLayerConfigResolv
     private readonly tenantResolver: TenantResolver,
   ) {}
 
-  async resolve(tenantId: string, source: string): Promise<EnrichmentLayerDefaults> {
+  // `language` — added (docs/plans/plan-code-ast-analysis.md Phase 3): only
+  // the no-override-row branch reads it (threaded into
+  // defaultEnrichmentLayerConfig); an explicit override row still applies
+  // uniformly regardless of language (PRD Decision 8) — the row branch below
+  // is otherwise unchanged.
+  async resolve(tenantId: string, source: string, language?: string | null): Promise<EnrichmentLayerDefaults> {
     return withTenantScopedConnection(this.pools, this.tenantResolver, tenantId, async (client) => {
       const { rows } = await client.query<ConfigRow>(SELECT_CONFIG_SQL, [tenantId, source]);
       const row = rows[0];
       if (!row) {
-        return defaultEnrichmentLayerConfig(source);
+        return defaultEnrichmentLayerConfig(source, language);
       }
       return { layer2Enabled: row.layer2_enabled, layer4Enabled: row.layer4_enabled };
     });
