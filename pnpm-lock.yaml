@@ -8,6 +8,9 @@ importers:
 
   .:
     devDependencies:
+      '@knowhow/crypto':
+        specifier: workspace:*
+        version: link:packages/crypto
       '@knowhow/embedding':
         specifier: workspace:*
         version: link:packages/embedding
@@ -143,6 +146,9 @@ importers:
       '@knowhow/text-utils':
         specifier: workspace:*
         version: link:../../packages/text-utils
+      '@knowhow/tier1-ports':
+        specifier: workspace:*
+        version: link:../../packages/tier1-ports
       '@knowhow/wiki':
         specifier: workspace:*
         version: link:../../packages/wiki
@@ -159,6 +165,9 @@ importers:
         specifier: ^8.22.0
         version: 8.22.0
     devDependencies:
+      '@knowhow/license-test-fixtures':
+        specifier: workspace:*
+        version: link:../../packages/license-test-fixtures
       '@knowhow/oidc-test-fixtures':
         specifier: workspace:*
         version: link:../../packages/oidc-test-fixtures
@@ -180,9 +189,6 @@ importers:
       '@knowhow/connectors-webhook':
         specifier: workspace:*
         version: link:../connectors/webhook
-      '@knowhow/crypto':
-        specifier: workspace:*
-        version: link:../crypto
       '@knowhow/identity':
         specifier: workspace:*
         version: link:../identity
@@ -195,15 +201,18 @@ importers:
       '@knowhow/llm-usage':
         specifier: workspace:*
         version: link:../llm-usage
-      '@knowhow/net-guards':
-        specifier: workspace:*
-        version: link:../net-guards
       '@knowhow/tenancy':
         specifier: workspace:*
         version: link:../tenancy
       '@knowhow/text-utils':
         specifier: workspace:*
         version: link:../text-utils
+      '@knowhow/tier1-ports':
+        specifier: workspace:*
+        version: link:../tier1-ports
+      '@knowhow/timeouts':
+        specifier: workspace:*
+        version: link:../timeouts
       '@knowhow/wiki':
         specifier: workspace:*
         version: link:../wiki
@@ -213,16 +222,10 @@ importers:
       hash-wasm:
         specifier: ^4.12.0
         version: 4.12.0
-      jose:
-        specifier: ^6.2.4
-        version: 6.2.4
       zod:
         specifier: ^4.4.3
         version: 4.4.3
     devDependencies:
-      '@knowhow/oidc-test-fixtures':
-        specifier: workspace:*
-        version: link:../oidc-test-fixtures
       '@types/pg':
         specifier: ^8.20.0
         version: 8.20.0
@@ -290,6 +293,9 @@ importers:
       '@knowhow/lazy-load':
         specifier: workspace:*
         version: link:../lazy-load
+      '@tree-sitter-grammars/tree-sitter-kotlin':
+        specifier: ^1.1.0
+        version: 1.1.0
       jsonc-parser:
         specifier: ^3.3.1
         version: 3.3.1
@@ -323,6 +329,9 @@ importers:
       tree-sitter-typescript:
         specifier: ^0.23.2
         version: 0.23.2
+      tree-sitter-wasms:
+        specifier: ^0.1.13
+        version: 0.1.13
       tsconfig-paths:
         specifier: ^4.2.0
         version: 4.2.0
@@ -516,12 +525,24 @@ importers:
 
   packages/lazy-load: {}
 
+  packages/license-test-fixtures:
+    dependencies:
+      jose:
+        specifier: ^6.2.4
+        version: 6.2.4
+      vitest:
+        specifier: ^4.1.10
+        version: 4.1.10(@opentelemetry/api@1.9.1)(@types/node@26.1.1)(@vitest/browser-playwright@4.1.10)(@vitest/coverage-v8@4.1.10)(jsdom@30.0.1)(vite@8.1.5(@types/node@26.1.1)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.1)(yaml@2.9.0))
+
   packages/licensing:
     dependencies:
       jose:
         specifier: ^6.2.4
         version: 6.2.4
     devDependencies:
+      '@knowhow/license-test-fixtures':
+        specifier: workspace:*
+        version: link:../license-test-fixtures
       '@types/pg':
         specifier: ^8.20.0
         version: 8.20.0
@@ -694,6 +715,9 @@ importers:
       '@knowhow/reranking':
         specifier: workspace:*
         version: link:../reranking
+      '@knowhow/timeouts':
+        specifier: workspace:*
+        version: link:../timeouts
 
   packages/tenancy:
     devDependencies:
@@ -705,6 +729,10 @@ importers:
         version: 8.22.0
 
   packages/text-utils: {}
+
+  packages/tier1-ports: {}
+
+  packages/timeouts: {}
 
   packages/ui:
     dependencies:
@@ -2573,6 +2601,14 @@ packages:
   '@toon-format/toon@4.1.1':
     resolution: {integrity: sha512-SGCkS7IjVpwRmGPgnY8ENKpAf0EdAnZDOQkvFW0d2cgOpdn9FEFl7sTgryESyypXrWr0YajHGpwsAUX4zw9ZvA==}
 
+  '@tree-sitter-grammars/tree-sitter-kotlin@1.1.0':
+    resolution: {integrity: sha512-vlVXaxEE8t2kpJgfZpa8XVvxcnKw9AYtRTgy7KWjsDmAsadk06RxAT80IXOgGQnmM9i/orQn1nD84gPNUHu6DQ==}
+    peerDependencies:
+      tree-sitter: ^0.22.4
+    peerDependenciesMeta:
+      tree-sitter:
+        optional: true
+
   '@tybys/wasm-util@0.10.3':
     resolution: {integrity: sha512-F3fo1MYrRJYL3zER0OUOmkutjr1Vp23m7OsSgp7nq4SP6OqX6C/56XFIPAl5bt3zaBRjmW7SGz3u/6LwFpYcOg==}
 
@@ -4227,6 +4263,11 @@ packages:
     resolution: {integrity: sha512-wRNIrw4DmVLKQlbgOMdkMx27Wrpzes2hh5Jtbi2bjPd+4wJstWIqP5A+lscnqbm0xxmT5Bpg8Lec5ItEBwx6BQ==}
     engines: {node: '>=18'}
 
+  npm-check-updates@17.1.18:
+    resolution: {integrity: sha512-bkUy2g4v1i+3FeUf5fXMLbxmV95eG4/sS7lYE32GrUeVgQRfQEk39gpskksFunyaxQgTIdrvYbnuNbO/pSUSqw==}
+    engines: {node: ^18.18.0 || >=20.0.0, npm: '>=8.12.1'}
+    hasBin: true
+
   npm-run-path@6.0.0:
     resolution: {integrity: sha512-9qny7Z9DsQU8Ou39ERsPU4OZQlSTP47ShQzuKZ6PRXpYLtIFgl/DEBYEXKlvcEa+9tHVcK8CF81Y2V72qaZhWA==}
     engines: {node: '>=18'}
@@ -5024,6 +5065,9 @@ packages:
     peerDependenciesMeta:
       tree-sitter:
         optional: true
+
+  tree-sitter-wasms@0.1.13:
+    resolution: {integrity: sha512-wT+cR6DwaIz80/vho3AvSF0N4txuNx/5bcRKoXouOfClpxh/qqrF4URNLQXbbt8MaAxeksZcZd1j8gcGjc+QxQ==}
 
   ts-dedent@2.3.0:
     resolution: {integrity: sha512-JfJeIHke7y2egdGGgRAvpCwYFUsHlM2gPcrVOxFkznt/4uzQ7HFmvE63iFHVLBJNDuyDOQgijDK/tXH/f6Msjg==}
@@ -7068,6 +7112,12 @@ snapshots:
 
   '@toon-format/toon@4.1.1': {}
 
+  '@tree-sitter-grammars/tree-sitter-kotlin@1.1.0':
+    dependencies:
+      node-addon-api: 8.9.2
+      node-gyp-build: 4.8.4
+      npm-check-updates: 17.1.18
+
   '@tybys/wasm-util@0.10.3':
     dependencies:
       tslib: 2.8.1
@@ -8798,6 +8848,8 @@ snapshots:
 
   node-releases@2.0.51: {}
 
+  npm-check-updates@17.1.18: {}
+
   npm-run-path@6.0.0:
     dependencies:
       path-key: 4.0.0
@@ -9745,6 +9797,8 @@ snapshots:
       node-addon-api: 8.9.2
       node-gyp-build: 4.8.4
       tree-sitter-javascript: 0.23.1
+
+  tree-sitter-wasms@0.1.13: {}
 
   ts-dedent@2.3.0: {}
 

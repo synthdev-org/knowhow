@@ -59,6 +59,8 @@ import { RUST_CALLS_QUERY, RUST_DECLARATIONS_QUERY } from "./queries/rust.js";
 import { C_CALLS_QUERY, C_DECLARATIONS_QUERY } from "./queries/c.js";
 import { CPP_CALLS_QUERY, CPP_DECLARATIONS_QUERY } from "./queries/cpp.js";
 import { CSHARP_CALLS_QUERY, CSHARP_DECLARATIONS_QUERY } from "./queries/csharp.js";
+import { KOTLIN_CALLS_QUERY, KOTLIN_DECLARATIONS_QUERY } from "./queries/kotlin.js";
+import { SWIFT_CALLS_QUERY, SWIFT_DECLARATIONS_QUERY } from "./queries/swift.js";
 
 const require = createRequire(import.meta.url);
 
@@ -170,7 +172,7 @@ interface LanguageGrammarSet {
   extractImports?: (matches: QueryMatch[]) => RawImport[];
 }
 
-export type SupportedFamily = "typescript" | "php" | "go" | "python" | "ruby" | "java" | "rust" | "c" | "cpp" | "csharp";
+export type SupportedFamily = "typescript" | "php" | "go" | "python" | "ruby" | "java" | "rust" | "c" | "cpp" | "csharp" | "kotlin" | "swift";
 
 /** Every language family `preloadLanguage`/`supports` recognize — the single source of truth for
  *  "which languages exist," so a composition root preloading every supported language (e.g.
@@ -187,6 +189,8 @@ export const SUPPORTED_LANGUAGE_FAMILIES: readonly SupportedFamily[] = [
   "c",
   "cpp",
   "csharp",
+  "kotlin",
+  "swift",
 ];
 
 function normalizeLanguage(language: string): SupportedFamily | undefined {
@@ -222,6 +226,10 @@ function normalizeLanguage(language: string): SupportedFamily | undefined {
       return "cpp";
     case "csharp":
       return "csharp";
+    case "kotlin":
+      return "kotlin";
+    case "swift":
+      return "swift";
     default:
       return undefined;
   }
@@ -620,6 +628,38 @@ function extractCsharpDeclarations(matches: QueryMatch[]): RawDeclaration[] {
   return result;
 }
 
+// -- Kotlin (Tier 2) --------------------------------------------------------------------------
+
+const KOTLIN_DECLARATION_KINDS = ["function", "class", "method"] as const;
+
+function extractKotlinDeclarations(matches: QueryMatch[]): RawDeclaration[] {
+  const result: RawDeclaration[] = [];
+  for (const match of matches) {
+    const kindCapture = match.captures.find((c) => KOTLIN_DECLARATION_KINDS.some((k) => c.name === `declaration.${k}`));
+    if (!kindCapture) continue;
+    const nameCapture = match.captures.find((c) => c.name === `${kindCapture.name}.name`);
+    if (!nameCapture) continue;
+    result.push({ kind: kindCapture.name.replace("declaration.", "") as SymbolKind, name: nameCapture.node.text, node: kindCapture.node });
+  }
+  return result;
+}
+
+// -- Swift (Tier 2) ---------------------------------------------------------------------------
+
+const SWIFT_DECLARATION_KINDS = ["function", "class", "method", "interface"] as const;
+
+function extractSwiftDeclarations(matches: QueryMatch[]): RawDeclaration[] {
+  const result: RawDeclaration[] = [];
+  for (const match of matches) {
+    const kindCapture = match.captures.find((c) => SWIFT_DECLARATION_KINDS.some((k) => c.name === `declaration.${k}`));
+    if (!kindCapture) continue;
+    const nameCapture = match.captures.find((c) => c.name === `${kindCapture.name}.name`);
+    if (!nameCapture) continue;
+    result.push({ kind: kindCapture.name.replace("declaration.", "") as SymbolKind, name: nameCapture.node.text, node: kindCapture.node });
+  }
+  return result;
+}
+
 // -------------------------------------------------------------------------------------------
 // Generic assembly — shared across all languages once each has produced the uniform
 // RawDeclaration/RawCall/RawImport shapes above.
@@ -797,6 +837,8 @@ export class TreeSitterCodeParser implements CodeParser {
   private cGrammar: LanguageGrammarSet | undefined;
   private cppGrammar: LanguageGrammarSet | undefined;
   private csharpGrammar: LanguageGrammarSet | undefined;
+  private kotlinGrammar: LanguageGrammarSet | undefined;
+  private swiftGrammar: LanguageGrammarSet | undefined;
 
   constructor(options: TreeSitterCodeParserOptions = {}) {
     this.guards = { ...CODE_PARSER_GUARD_DEFAULTS, ...options.guards };
@@ -870,6 +912,21 @@ export class TreeSitterCodeParser implements CodeParser {
         // header comment), not a typo here.
         const language = await Language.load(require.resolve("tree-sitter-c-sharp/tree-sitter-c_sharp.wasm"));
         this.csharpGrammar = buildGrammarSet(language, CSHARP_DECLARATIONS_QUERY, CSHARP_CALLS_QUERY, undefined, extractCsharpDeclarations, extractGenericCalls, undefined);
+      }),
+      kotlin: lazyAsync(async () => {
+        await this.ensureRuntimeInitialized();
+        // `@tree-sitter-grammars/tree-sitter-kotlin`, NOT the plain `tree-sitter-kotlin` package
+        // — see kotlin.ts's own header comment for why (the plain package ships no `.wasm`).
+        const language = await Language.load(require.resolve("@tree-sitter-grammars/tree-sitter-kotlin/tree-sitter-kotlin.wasm"));
+        this.kotlinGrammar = buildGrammarSet(language, KOTLIN_DECLARATIONS_QUERY, KOTLIN_CALLS_QUERY, undefined, extractKotlinDeclarations, extractGenericCalls, undefined);
+      }),
+      swift: lazyAsync(async () => {
+        await this.ensureRuntimeInitialized();
+        // `tree-sitter-wasms`'s bundled Swift grammar, NOT a single-language `tree-sitter-swift`
+        // package — see swift.ts's own header comment for why (no legitimate single-language
+        // Swift-WASM package exists on npm at the time this was written).
+        const language = await Language.load(require.resolve("tree-sitter-wasms/out/tree-sitter-swift.wasm"));
+        this.swiftGrammar = buildGrammarSet(language, SWIFT_DECLARATIONS_QUERY, SWIFT_CALLS_QUERY, undefined, extractSwiftDeclarations, extractGenericCalls, undefined);
       }),
     };
   }
@@ -987,6 +1044,8 @@ export class TreeSitterCodeParser implements CodeParser {
     if (family === "c") return this.cGrammar;
     if (family === "cpp") return this.cppGrammar;
     if (family === "csharp") return this.csharpGrammar;
+    if (family === "kotlin") return this.kotlinGrammar;
+    if (family === "swift") return this.swiftGrammar;
     // Exhaustiveness check, not a runtime-reachable branch: if `SupportedFamily` ever gains a
     // member without a matching `if` above, this line fails to COMPILE (not silently falls
     // through to whichever grammar happened to be last) — the previous unconditional

@@ -37,6 +37,8 @@ export const AST_COVERED_LANGUAGES: ReadonlySet<string> = new Set([
   "c",
   "cpp",
   "csharp",
+  "kotlin",
+  "swift",
 ]);
 
 export interface EnrichmentLayerDefaults {

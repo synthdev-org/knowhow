@@ -76,10 +76,11 @@ describe("defaultEnrichmentLayerConfig", () => {
 
     // docs/plans/plan-code-ast-analysis.md Phase 6 — Tier 2 languages get the identical
     // layer4Enabled flip Tier 1 already gets; only AST_COVERED_LANGUAGES membership matters here,
-    // not tier. (Kotlin/Swift are the PRD's proposed remaining Tier 2 languages NOT shipped this
-    // phase — no prebuilt tree-sitter WASM grammar exists for either on the npm registry, so they
-    // stay Tier 3/unrecognized for now, same as any other unsupported language.)
-    it.each(["ruby", "java", "rust", "c", "cpp", "csharp"])("returns layer4Enabled=true for AST-covered Tier 2 language %s", (language) => {
+    // not tier. Kotlin/Swift ship without a prebuilt `.wasm` in their own canonical npm packages
+    // (see kotlin.ts's/swift.ts's own header comments for the substitute grammar sources used),
+    // but that's an adapter-wiring detail, not a language-support gap — all eight of the PRD's
+    // proposed Tier 2 languages are shipped.
+    it.each(["ruby", "java", "rust", "c", "cpp", "csharp", "kotlin", "swift"])("returns layer4Enabled=true for AST-covered Tier 2 language %s", (language) => {
       expect(defaultEnrichmentLayerConfig("code", language)).toEqual({
         layer2Enabled: false,
         layer4Enabled: true,

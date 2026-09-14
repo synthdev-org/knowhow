@@ -2,9 +2,9 @@
 // (AC #7): "for at least one shipped Tier 2 language: two functions in one file where one calls
 // the other produce both `entities` rows and a `calls` edge between them (intra-file extraction
 // works, same as Tier 1); the same file's cross-file import produces zero resolved edge after the
-// resolution job runs." Repeated here for EVERY Tier 2 language this phase actually shipped
-// (ruby, java, rust, c, cpp, csharp) — Phase 6's own "Tests" subsection: "Each subsequently-shipped
-// Tier 2 language repeats this same check before being considered done."
+// resolution job runs." Repeated here for EVERY shipped Tier 2 language
+// (ruby, java, rust, c, cpp, csharp, kotlin, swift) — Phase 6's own "Tests" subsection: "Each
+// subsequently-shipped Tier 2 language repeats this same check before being considered done."
 //
 // Mirrors code-analysis-pipeline.integration.test.ts's (Phase 3) and resolve-cross-file-edges.
 // integration.test.ts's (Phase 4) own real-adapter wiring (rule-testing.md rule 7 — real Postgres
@@ -274,6 +274,46 @@ const FIXTURES: Tier2Fixture[] = [
     ].join("\n"),
     callerSuffix: "Calculator.AddAndDouble",
     calleeSuffix: "Calculator.Add",
+  },
+  {
+    language: "kotlin",
+    path: "src/Calculator.kt",
+    content: [
+      "import com.example.util.Helper",
+      "",
+      "class Calculator {",
+      "    fun add(a: Int, b: Int): Int {",
+      "        return a + b",
+      "    }",
+      "",
+      "    fun addAndDouble(a: Int, b: Int): Int {",
+      "        return add(a, b) * 2",
+      "    }",
+      "}",
+      "",
+    ].join("\n"),
+    callerSuffix: "Calculator.addAndDouble",
+    calleeSuffix: "Calculator.add",
+  },
+  {
+    language: "swift",
+    path: "src/Calculator.swift",
+    content: [
+      "import Helper",
+      "",
+      "class Calculator {",
+      "    func add(a: Int, b: Int) -> Int {",
+      "        return a + b",
+      "    }",
+      "",
+      "    func addAndDouble(a: Int, b: Int) -> Int {",
+      "        return add(a: a, b: b) * 2",
+      "    }",
+      "}",
+      "",
+    ].join("\n"),
+    callerSuffix: "Calculator.addAndDouble",
+    calleeSuffix: "Calculator.add",
   },
 ];
 

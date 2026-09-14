@@ -56,6 +56,8 @@ describe("TreeSitterCodeParser", () => {
       parser.preloadLanguage("c"),
       parser.preloadLanguage("cpp"),
       parser.preloadLanguage("csharp"),
+      parser.preloadLanguage("kotlin"),
+      parser.preloadLanguage("swift"),
     ]);
   });
 
@@ -79,12 +81,12 @@ describe("TreeSitterCodeParser", () => {
       expect(parser.supports("c")).toBe(true);
       expect(parser.supports("cpp")).toBe(true);
       expect(parser.supports("csharp")).toBe(true);
+      expect(parser.supports("kotlin")).toBe(true);
+      expect(parser.supports("swift")).toBe(true);
     });
 
     it("returns false for a language with no Tier 1/2 parser yet", () => {
       expect(parser.supports("cobol")).toBe(false);
-      expect(parser.supports("kotlin")).toBe(false);
-      expect(parser.supports("swift")).toBe(false);
     });
   });
 
@@ -462,6 +464,51 @@ describe("TreeSitterCodeParser", () => {
         { kind: "method", name: "AddAndDouble", qualifiedName: qn("Calculator.AddAndDouble"), localCalls: ["Add"] },
         { kind: "interface", name: "IShape", qualifiedName: qn("IShape"), localCalls: [] },
         { kind: "method", name: "Area", qualifiedName: qn("IShape.Area"), localCalls: [] },
+      ]);
+      expect(result!.imports).toEqual([]);
+    });
+  });
+
+  describe("Kotlin (Tier 2) — Calculator.kt (top-level function, class+methods, interface+abstract method, object+method)", () => {
+    it("returns the exact expected symbols and localCalls, with imports always []", () => {
+      const content = loadFixture("kotlin", "Calculator.kt");
+      const result = parser.parseFile({ content, language: "kotlin", path: "Calculator.kt", repo: REPO, branch: BRANCH, timeoutMicros: GENEROUS_TIMEOUT_MICROS });
+
+      const qn = (suffix: string) => `${REPO}:${BRANCH}:Calculator.kt#${suffix}`;
+      const symbols = result!.units.map((u) => u.symbol).filter((s) => s !== undefined);
+
+      expect(symbols.map((s) => ({ kind: s!.kind, name: s!.name, qualifiedName: s!.qualifiedName, localCalls: s!.localCalls }))).toEqual([
+        { kind: "function", name: "helper", qualifiedName: qn("helper"), localCalls: [] },
+        { kind: "class", name: "Calculator", qualifiedName: qn("Calculator"), localCalls: [] },
+        { kind: "method", name: "add", qualifiedName: qn("Calculator.add"), localCalls: [] },
+        { kind: "method", name: "addAndDouble", qualifiedName: qn("Calculator.addAndDouble"), localCalls: ["add", "helper"] },
+        // interface Shape reports as kind 'class' (kotlin.ts's own documented limitation).
+        { kind: "class", name: "Shape", qualifiedName: qn("Shape"), localCalls: [] },
+        { kind: "method", name: "area", qualifiedName: qn("Shape.area"), localCalls: [] },
+        // object Utils reports as kind 'class' too (kotlin.ts's own documented limitation).
+        { kind: "class", name: "Utils", qualifiedName: qn("Utils"), localCalls: [] },
+        { kind: "method", name: "ping", qualifiedName: qn("Utils.ping"), localCalls: [] },
+      ]);
+      expect(result!.imports).toEqual([]);
+    });
+  });
+
+  describe("Swift (Tier 2) — Calculator.swift (top-level function, class+methods, struct, protocol)", () => {
+    it("returns the exact expected symbols and localCalls, with imports always []", () => {
+      const content = loadFixture("swift", "Calculator.swift");
+      const result = parser.parseFile({ content, language: "swift", path: "Calculator.swift", repo: REPO, branch: BRANCH, timeoutMicros: GENEROUS_TIMEOUT_MICROS });
+
+      const qn = (suffix: string) => `${REPO}:${BRANCH}:Calculator.swift#${suffix}`;
+      const symbols = result!.units.map((u) => u.symbol).filter((s) => s !== undefined);
+
+      expect(symbols.map((s) => ({ kind: s!.kind, name: s!.name, qualifiedName: s!.qualifiedName, localCalls: s!.localCalls }))).toEqual([
+        { kind: "function", name: "helper", qualifiedName: qn("helper"), localCalls: [] },
+        { kind: "class", name: "Calculator", qualifiedName: qn("Calculator"), localCalls: [] },
+        { kind: "method", name: "add", qualifiedName: qn("Calculator.add"), localCalls: [] },
+        { kind: "method", name: "addAndDouble", qualifiedName: qn("Calculator.addAndDouble"), localCalls: ["add", "helper"] },
+        // struct Point reports as kind 'class' (swift.ts's own documented limitation).
+        { kind: "class", name: "Point", qualifiedName: qn("Point"), localCalls: [] },
+        { kind: "interface", name: "Shape", qualifiedName: qn("Shape"), localCalls: [] },
       ]);
       expect(result!.imports).toEqual([]);
     });
