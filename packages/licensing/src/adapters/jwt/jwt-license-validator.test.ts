@@ -1,5 +1,6 @@
 import { generateKeyPairSync, type KeyObject } from "node:crypto";
 
+import { TEST_ONLY_LICENSE_SIGNING_KEY_ID, TEST_ONLY_LICENSE_SIGNING_KEY_PUBLIC_PEM, runLicenseValidatorContractTests } from "@knowhow/license-test-fixtures";
 import { SignJWT } from "jose";
 import { describe, expect, it } from "vitest";
 
@@ -312,4 +313,16 @@ describe("JwtLicenseValidator", () => {
 
     expect(result).toEqual({ ok: false, reason: "invalid_signature" });
   });
+
+  // Shared, published contract-test suite (plan-knowhow-phase-3.md, "Own
+  // internal license check (PL6, defense-in-depth)"): the same
+  // valid/expired/malformed/wrong-key fixtures this suite feeds into
+  // knowhow-enterprise's own independent copy must also produce the correct
+  // accept/reject decision here, guarding against the two implementations
+  // silently drifting apart. Additive to this file's own coverage above,
+  // never a replacement for it.
+  const contractTestKeys: JwtLicenseValidatorKeys = {
+    [TEST_ONLY_LICENSE_SIGNING_KEY_ID]: { publicKeyPem: TEST_ONLY_LICENSE_SIGNING_KEY_PUBLIC_PEM, revoked: false },
+  };
+  runLicenseValidatorContractTests((token, now) => new JwtLicenseValidator(contractTestKeys).verify(token, now));
 });

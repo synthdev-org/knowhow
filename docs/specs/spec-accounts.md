@@ -78,6 +78,20 @@ model beyond these two — `spec-sso.md` owns its own `oidc_config`/`oidc_identi
 `oidc_login_attempt` tables and use cases entirely within `accounts/`'s existing module boundary.
 See "Domain model" below and Decision log #3, superseded.
 
+**Amended by `spec-tier1-sso-extraction-port.md` (decided, extracted, implemented 2026-09-08):**
+the paragraph above is now historical, not current — `spec-sso.md`'s OIDC tables/use cases were
+extracted out of `accounts/`'s module boundary into the closed-source `knowhow-enterprise` repo's
+own `tier1_sso` schema (`platform/docs/plans/plan-knowhow-phase-3.md`), behind a new `SsoProvider`
+port (`packages/tier1-ports/`). `accounts/app`'s seven OIDC use cases (`ConfigureOidc`/
+`UpdateOidcConfig`/`GetOidcConfig`/`DisableOidc`/`ResolveLoginMethod`/`CompleteOidcLogin`/
+`Login`'s own `isSsoEnforced` check) now depend on that injected port instead of constructing
+`OidcConfigRepository`/`OidcClient` directly — `Login`'s public contract (`sso_required`) and
+`User.passwordHash`'s nullability are unchanged by this move. `accounts.oidc_config`/`oidc_identity`/
+`oidc_login_attempt` are legacy tables retained only for a bake period (`accounts/` is no longer
+their sole owner in any durable sense — `knowhow-enterprise`'s `tier1_sso` schema is authoritative
+post-cutover) and are dropped entirely once `plan-knowhow-phase-3.md`'s Phase 5 contract step's
+signal-gated conditions all hold. See `spec-tier1-sso-extraction-port.md` for the current design.
+
 **Amended by `docs/plans/plan-complete-wiki.md` (decided, applied 2026-08-12):** `accounts/` gains
 a seventh dependency, `wiki/` — management-plane CRUD over a tenant's Confluence export
 configuration (create/update/disable) via a new `ConfluenceExportConfigAdmin` port, plus three new

@@ -108,6 +108,26 @@ async function recordApplied(
   );
 }
 
+// A migration this dangerous to auto-apply (an irreversible DROP, the destination of a real
+// pre-flight gate a human must run and confirm first — e.g. tools/contract-step-gate.ts for
+// packages/accounts/src/adapters/postgres/migrations/0007_drop_accounts_oidc_tables.sql) can opt
+// out of this runner's normal "apply unconditionally, in filename order" behavior by starting with
+// this marker comment on its own line: `-- REQUIRES-CONFIRMATION-ENV: SOME_ENV_VAR_NAME`. Without
+// that env var set to exactly "true", the migration is SKIPPED (not applied, not recorded, not
+// thrown) — this runner still completes successfully and every other migration still applies
+// normally, since a boot-time `runMigrations` call must never fail just because one deliberately
+// gated migration isn't ready yet. Generic (matched by file content, not by module/filename), so
+// any future similarly irreversible migration can reuse this same primitive rather than this
+// runner growing a module-specific special case — this file stays the module-agnostic harness
+// architecture rule 11's "convention (locked)" comment (above) already commits it to being.
+const REQUIRES_CONFIRMATION_ENV_MARKER = /^--\s*REQUIRES-CONFIRMATION-ENV:\s*(\S+)\s*$/m;
+
+/** Returns the required env var name if `sql` opts into the confirmation-gate marker above, else
+ *  `null`. Exported for direct unit coverage of the parsing rule itself. */
+export function requiredConfirmationEnvVar(sql: string): string | null {
+  return sql.match(REQUIRES_CONFIRMATION_ENV_MARKER)?.[1] ?? null;
+}
+
 /**
  * Run the full Phase-0 migration bootstrap against a single pg client/pool:
  * platform-bootstrap extension DDL first (seam K), then every module's
@@ -144,6 +164,26 @@ export async function runMigrations(client: PgClient): Promise<void> {
       }
 
       const sql = readFileSync(migration.path, "utf-8");
+
+      const requiredEnvVar = requiredConfirmationEnvVar(sql);
+      if (requiredEnvVar && process.env[requiredEnvVar] !== "true") {
+        // Structured, operator-actionable — "structured log is the alerting hook", the same
+        // pattern this deployment's other safety-critical scripts already use. Deliberately does
+        // NOT throw: a boot-time runMigrations call must complete successfully and every other
+        // migration must still apply, even while this one deliberately isn't ready yet.
+        console.warn(
+          JSON.stringify({
+            ts: new Date().toISOString(),
+            level: "warn",
+            event: "migration_confirmation_gate_not_met",
+            module: migration.module,
+            filename: migration.filename,
+            requiredEnvVar,
+          }),
+        );
+        continue;
+      }
+
       await client.query("BEGIN");
       try {
         await client.query(sql);

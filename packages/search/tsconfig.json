@@ -10,6 +10,7 @@
     { "path": "../enrichment" },
     { "path": "../framing" },
     { "path": "../indexing" },
-    { "path": "../reranking" }
+    { "path": "../reranking" },
+    { "path": "../timeouts" }
   ]
 }

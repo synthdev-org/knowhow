@@ -57,6 +57,7 @@ import { loadAccountsConfig } from "./config/accounts.config.js";
 import { loadAdminConfig } from "./config/admin.config.js";
 import { loadLicensingConfig } from "./config/licensing.config.js";
 import { loadReconciliationConfig } from "./config/reconciliation.config.js";
+import { loadTier1PluginConfig } from "./config/tier1-plugin.config.js";
 
 // --- Phase 1 real imports — the six shared-leaf modules now export real
 // ports/adapters, so these are real (non-type-only) imports of exactly the
@@ -356,15 +357,15 @@ import {
   ChangeRole,
   ClearAccountConnectorQuarantine,
   // spec-sso.md R3-R6 (plan-sso-delivery.md Phase 2) — the four OIDC-config
-  // use cases plus their two new adapters (HttpOidcClient/
-  // OidcClientSecretCipher) and one new Postgres repository, wired ONLY
-  // inside main()'s own `if (accountsConfig.ssoEnabled)` sub-gate below —
-  // see that block's own comment for why.
+  // use cases, wired ONLY inside main()'s own
+  // `if (accountsConfig.ssoEnabled)` sub-gate below — see that block's own
+  // comment for why. Per plan-knowhow-phase-3.md Phase 4, these no longer
+  // depend on any direct in-repo OIDC adapter (HttpOidcClient/
+  // OidcClientSecretCipher/PgOidcConfigRepository — all deleted this phase);
+  // they depend on the `SsoProvider` port, resolved by Gate 1/Gate 2 below.
   ConfigureOidc,
   // spec-sso.md R7-R14 (plan-sso-delivery.md Phase 4) — the OIDC login flow
-  // itself: two new Postgres repositories, the OidcAuthenticationMethod seam
-  // implementation, the three login-flow use cases, and the purge scheduler
-  // for expired oidc_login_attempt rows. Same ssoEnabled sub-gate as Phase 2.
+  // itself. Same ssoEnabled sub-gate as Phase 2.
   CompleteOidcLogin,
   CreateAccountWebhookContainer,
   // docs/plans/plan-complete-wiki.md Phase 4 gap-fix — accounts/app's three
@@ -398,7 +399,6 @@ import {
   GetOidcConfig,
   GetWebhookHealth,
   HashWasmPasswordHasher,
-  HttpOidcClient,
   InviteMember,
   IssueAccountApiKey,
   IssueWebhookToken,
@@ -410,13 +410,15 @@ import {
   Login,
   LoggingEmailSender,
   Logout,
-  OidcAuthenticationMethod,
-  OidcClientSecretCipher,
-  OidcLoginAttemptPurgeScheduler,
+  // spec-tier1-sso-extraction-port.md's own "No-op default" (EP8) — the
+  // fail-closed `SsoProvider` implementation, activated by Gate 1/Gate 2
+  // below (ADR 0009) whenever `@knowhow/enterprise` is absent,
+  // `TIER1_PLUGIN_ENABLED=false`, or (self-hosted only) no valid Tier 1
+  // license is present. Replaces `InRepoSsoProvider` (deleted this phase —
+  // plan-knowhow-phase-3.md Phase 4, "Delete accounts/adapters/
+  // in-repo-sso-provider.ts").
+  NoOpSsoProvider,
   PgInvitationRepository,
-  PgOidcConfigRepository,
-  PgOidcIdentityRepository,
-  PgOidcLoginAttemptRepository,
   PgPasswordResetRepository,
   PgSessionStore,
   PgUserRepository,
@@ -438,16 +440,18 @@ import {
   RevokeAccountApiKey,
   RevokeInvitation,
   RevokeWebhookToken,
-  StartOidcLogin,
+  // StartOidcLogin's PKCE/state-attempt logic was composed internally by
+  // the pre-Phase-4 in-repo SsoProvider adapter's own resolveLoginMethod
+  // ("callers never need a separate startLogin call"); the use case itself
+  // was deleted in plan-knowhow-phase-3.md Phase 4 as dead code — nothing
+  // has constructed it since Phase 2 stopped calling it directly.
   SYSTEM_CLOCK as ACCOUNTS_SYSTEM_CLOCK,
   UpdateAccountWebhookContainer,
   UpdateEnrichmentLayerConfig,
   UpdateOidcConfig,
   UpdateWikiConfluenceExportConfig,
   createAccountsServer,
-  isAllowedIssuerHostInProduction,
   type AccountsServerDeps,
-  type OidcConfigRepository,
 } from "@knowhow/accounts";
 
 // --- packages/admin's static-file server (docs/adr/0005) — same
@@ -470,6 +474,7 @@ import { createAdminServer } from "./bootstrap/admin-server.js";
 // field — there deliberately is no such field (config/licensing.config.ts's
 // own header comment).
 import {
+  decideLicenseGateOutcome,
   HttpLicenseCheckClient,
   JwtLicenseValidator,
   LicenseStatusProviderImpl,
@@ -481,12 +486,19 @@ import {
   SelfHostedTokenSource,
   SYSTEM_CLOCK as LICENSING_SYSTEM_CLOCK,
   TenantEntitlementWriterImpl,
+  type LicenseGateOutcome,
   type LicenseSource,
   type LicenseStatusProvider,
   type TenantEntitlementWriter,
   type TenantLicenseStore,
   type TenantStateAuditor,
 } from "@knowhow/licensing";
+
+// --- @knowhow/tier1-ports (docs/specs/spec-tier1-sso-extraction-port.md) —
+// the extension port `SsoProvider` itself. NOT `@knowhow/enterprise` (never
+// a dependency of this repo, PL1/PL2) — only the bare-specifier dynamic
+// import() below ever references that package name, as a plain string.
+import type { SsoProvider } from "@knowhow/tier1-ports";
 
 // --- apps/server-owned composition-root-adjacent jobs (not part of any
 // packages/* module — see the job's own header comment for why). ---
@@ -635,6 +647,266 @@ export function selectRawChatModel(config: LlmProviderConfig, meter?: Meter): Ra
   }
 }
 
+// docs/adr/0009-tier1-plugin-loading-mechanism.md ("Gate 2") — a fixed,
+// documented sentinel, never a real tenant id. Safe ONLY because
+// `SelfHostedTokenSource.resolve(_tenantId)` structurally ignores its
+// argument (packages/licensing/src/app/self-hosted-token-source.ts — verified
+// directly against that file, not merely trusted from the ADR's prose: self-
+// hosted licensing is deployment-wide, not per-tenant, so ANY string here
+// resolves the exact same deployment-wide status). This constant exists only
+// so the one call site below is self-documenting about *why* an arbitrary
+// string is legal there, mirroring this repo's existing discipline of
+// commenting non-obvious-but-correct calls (licensing.config.ts's own header
+// comment on `LICENSING_MODE`'s absent field). Exported so a unit test can
+// assert its literal value can never collide with a real tenant id's shape
+// (PL4's own acceptance criterion).
+export const TIER1_BOOT_TENANT_ID = "tier1-plugin-boot-check";
+
+/**
+ * Provisional shape for `@knowhow/enterprise`'s default export
+ * (docs/adr/0009-tier1-plugin-loading-mechanism.md). This repo has no real
+ * published package to import a type from — `@knowhow/enterprise` is NEVER a
+ * workspace/package.json dependency of this repo (PL1/PL2) — so this is the
+ * minimal factory-function contract the composition root expects, documented
+ * as provisional until Phase 5/a real published `@knowhow/enterprise`
+ * package fixes the exact export name/shape. `deps` is deliberately `unknown`
+ * for the same reason: this repo does not (and structurally cannot) know the
+ * real factory's exact parameter shape ahead of that package existing.
+ */
+export interface EnterpriseModuleShape {
+  createTier1SsoProvider?: (deps: unknown) => SsoProvider;
+  // docs/plans/plan-knowhow-phase-3.md Phase 4's own follow-up — the
+  // tier1_sso.oidc_login_attempt purge scheduler (the SAME resource-
+  // exhaustion mitigation accounts.oidc_login_attempt's own
+  // OidcLoginAttemptPurgeScheduler provided before that table moved into
+  // @knowhow/enterprise). Same provisional/`unknown`-payload shape as
+  // createTier1SsoProvider above — see that field's own doc comment.
+  createTier1SsoLoginAttemptPurgeScheduler?: (deps: unknown) => { start(): void; stop(): void };
+}
+
+export type Tier1PluginLoadOutcome = "absent" | "loaded" | "load_failed";
+
+export interface ResolveTier1SsoProviderDeps {
+  /** TIER1_PLUGIN_ENABLED (tier1-plugin.config.ts) — checked BEFORE Gate 1's
+   *  import is even attempted (PL11). */
+  tier1PluginEnabled: boolean;
+  /** `process.env.LICENSING_MODE === "managed"` — the SAME deployment-mode
+   *  signal this file's own licensing/ composition block already branches
+   *  self-hosted-vs-managed on (see that block's own comment for why it must
+   *  be read directly rather than through a computed config field), reused
+   *  here rather than inventing a second one (ADR 0009 "Gate 2" explicitly
+   *  distinguishes self-hosted-vs-managed by "however this repo's existing
+   *  config already distinguishes deployment mode"). */
+  isManagedMode: boolean;
+  /** The SAME shared `licenseStatusProvider` instance every other Tier
+   *  1/Tier 2 gate in this file already consumes (Decision 4 — "same
+   *  instance for all, wired once, regardless of mode"). Only ever consulted
+   *  here for the self-hosted boot-time check (Gate 2); managed mode never
+   *  calls this at boot (per-tenant enforcement is the six use cases' own
+   *  job — see the `ssoEnabled` sub-gate below). */
+  licenseStatusProvider: Pick<LicenseStatusProvider, "getStatus">;
+  /** `tier1_plugin_load_total{outcome}` (ADR 0009 Observability) — created
+   *  the same way `licensingMeter`/`connectorsWebhookMeter` already are,
+   *  handed in as a plain callback rather than constructed here (this
+   *  function has no meter of its own to create one from). */
+  loadTotalCounter: Pick<Counter, "add">;
+  /** Injectable ONLY for direct unit testing (PL2/PL4/PL9/PL11's own
+   *  acceptance criteria — a boot-time test against a faked
+   *  `LicenseStatusProvider` and a faked module resolution, per that ADR's
+   *  Requirements section). Every real composition-root call site omits
+   *  this and gets the real, unfaked `import("@knowhow/enterprise")` (ADR
+   *  0009's own literal shape) via `importRealEnterpriseModule` below. */
+  importEnterpriseModule?: () => Promise<EnterpriseModuleShape>;
+  /** Constructor-injection payload for the real factory, when it resolves
+   *  AND Gate 2 decides it should activate — provisional shape (see
+   *  `EnterpriseModuleShape`'s own doc comment). Never logged (PL9: the
+   *  `load_failed` error log below carries only `{reason, imageVariant}`,
+   *  never this payload, which may carry `TIER1_PLUGIN_OIDC_ENCRYPTION_KEY`). */
+  enterpriseModuleDeps?: unknown;
+  /** Invoked with the successfully-resolved `@knowhow/enterprise` module
+   *  exactly once, only on the "loaded" outcome (Gate 1 AND Gate 2 both
+   *  passed) — lets the caller wire the SAME module's
+   *  `createTier1SsoLoginAttemptPurgeScheduler` (if present) without this
+   *  function's own return type widening beyond `SsoProvider` (every
+   *  existing call site/test asserts against that return type directly).
+   *  Never invoked on "absent"/"load_failed". */
+  onEnterpriseModuleLoaded?: (enterpriseModule: EnterpriseModuleShape) => void;
+}
+
+/**
+ * ADR 0009's exact bare-specifier dynamic `import()` shape — a STRING
+ * VARIABLE, not a string literal, is passed to `import()` here specifically
+ * so `tsc` does not attempt to resolve/type-check `@knowhow/enterprise` at
+ * compile time (it would fail with `TS2307`, since PL1/PL2 guarantee this
+ * package is never a dependency of this repo — verified empirically: a
+ * literal `import("@knowhow/enterprise")` fails typecheck in this repo,
+ * a variable-specifier one does not). This changes nothing about the
+ * runtime shape ADR 0009 specifies — Node's own module resolution still
+ * decides whether this resolves (the `-enterprise` image variant) or
+ * rejects with a plain module-not-found error (every other variant).
+ */
+async function importRealEnterpriseModule(): Promise<EnterpriseModuleShape> {
+  const enterpriseModuleSpecifier: string = "@knowhow/enterprise";
+  return (await import(enterpriseModuleSpecifier)) as EnterpriseModuleShape;
+}
+
+/**
+ * PL2's expected, non-error free-tier/self-hosted-free case — real Node ESM resolution
+ * failures carry `error.code === "ERR_MODULE_NOT_FOUND"`; this also matches the "Cannot find
+ * module/package" message shape a faked `importEnterpriseModule` rejection (this file's own
+ * PL2 unit test) or a CJS-style `MODULE_NOT_FOUND` resolution uses, so both a real and a
+ * test-faked module-absent rejection are treated identically. Any error that matches neither is
+ * NOT module-not-found — the package resolved but threw during its own initialization, which
+ * `resolveTier1SsoProvider`'s Gate 1 catch must not silently conflate with "absent".
+ */
+function isModuleNotFoundError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code === "ERR_MODULE_NOT_FOUND" || code === "MODULE_NOT_FOUND" || code === "ERR_PACKAGE_PATH_NOT_EXPORTED") return true;
+  return /cannot find (module|package)/i.test(error.message);
+}
+
+/**
+ * ADR 0009's composition-root Gate 1 (attempt the load only where the
+ * module can exist) + Gate 2 (the license gate). Exported and structured to
+ * take every collaborator as an injectable dependency (architecture rule 5;
+ * this file's own `selectRawChatModel`/`buildTenantPoolMap` precedent for
+ * direct unit testing of composition-root logic — rule-testing rule 4) so
+ * PL2/PL4/PL9/PL11's boot-time acceptance criteria can be asserted directly
+ * against a faked `LicenseStatusProvider` and a faked module resolution,
+ * without a real `@knowhow/enterprise` build (Phase 5's job).
+ */
+export async function resolveTier1SsoProvider(deps: ResolveTier1SsoProviderDeps): Promise<SsoProvider> {
+  // PL11 — the operator-facing incident-response lever, checked BEFORE
+  // Gate 1's import is even attempted, regardless of image variant or
+  // license state.
+  if (!deps.tier1PluginEnabled) {
+    deps.loadTotalCounter.add(1, { outcome: "absent" satisfies Tier1PluginLoadOutcome });
+    return new NoOpSsoProvider();
+  }
+
+  // Gate 1 — attempted unconditionally; a resolution failure (module absent)
+  // is the expected, non-error free-tier/self-hosted-free case (PL2) — never
+  // logged as an error. Any OTHER import() failure (the package IS present
+  // but threw during its own module initialization — a corrupted
+  // `-enterprise` build) is NOT the expected case and must not be silently
+  // indistinguishable from "absent" (code-review finding, fixed 2026-09-10).
+  let enterpriseModule: EnterpriseModuleShape | undefined;
+  try {
+    enterpriseModule = await (deps.importEnterpriseModule ?? importRealEnterpriseModule)();
+  } catch (error) {
+    if (!isModuleNotFoundError(error)) {
+      // eslint-disable-next-line no-console -- PL9: reason/imageVariant only, never
+      // enterpriseModuleDeps (may carry TIER1_PLUGIN_OIDC_ENCRYPTION_KEY).
+      console.error("tier1-plugin: @knowhow/enterprise import failed with an unexpected error", {
+        reason: error instanceof Error ? error.message : String(error),
+        imageVariant: deps.isManagedMode ? "managed" : "self-hosted",
+      });
+    }
+    enterpriseModule = undefined;
+  }
+
+  if (enterpriseModule === undefined) {
+    deps.loadTotalCounter.add(1, { outcome: "absent" satisfies Tier1PluginLoadOutcome });
+    return new NoOpSsoProvider();
+  }
+
+  // Gate 2 — self-hosted: one boot-time check via the SAME
+  // decideLicenseGateOutcome pattern accounts/adapters/http/
+  // llm-usage-handlers.ts already uses for the Tier 2 gate (ADR 0009's own
+  // explicit instruction to reuse this, not invent a new one). Managed:
+  // always attempt activation — there is no single "the deployment's"
+  // license to boot-gate on in managed mode (ADR 0009 "Gate 2"); per-tenant
+  // enforcement is pushed to the six use cases below instead.
+  if (!deps.isManagedMode) {
+    let outcome: LicenseGateOutcome;
+    try {
+      const status = await deps.licenseStatusProvider.getStatus(TIER1_BOOT_TENANT_ID);
+      outcome = decideLicenseGateOutcome({ ok: true, status });
+    } catch {
+      outcome = decideLicenseGateOutcome({ ok: false });
+    }
+    if (outcome.kind !== "valid" && outcome.kind !== "warning") {
+      deps.loadTotalCounter.add(1, { outcome: "absent" satisfies Tier1PluginLoadOutcome });
+      return new NoOpSsoProvider();
+    }
+  }
+
+  try {
+    if (typeof enterpriseModule.createTier1SsoProvider !== "function") {
+      throw new Error("@knowhow/enterprise module has no createTier1SsoProvider export");
+    }
+    const provider = enterpriseModule.createTier1SsoProvider(deps.enterpriseModuleDeps);
+    deps.loadTotalCounter.add(1, { outcome: "loaded" satisfies Tier1PluginLoadOutcome });
+    deps.onEnterpriseModuleLoaded?.(enterpriseModule);
+    return provider;
+  } catch (error) {
+    // PL9 — the log payload MUST NOT include the registry token (which,
+    // per tier1-plugin.config.ts's own header comment, this process never
+    // has anyway) or any license token material. `reason`/`imageVariant`
+    // only.
+    // eslint-disable-next-line no-console
+    console.error("tier1-plugin: failed to load @knowhow/enterprise", {
+      reason: error instanceof Error ? error.message : String(error),
+      imageVariant: deps.isManagedMode ? "managed" : "self-hosted",
+    });
+    deps.loadTotalCounter.add(1, { outcome: "load_failed" satisfies Tier1PluginLoadOutcome });
+    return new NoOpSsoProvider();
+  }
+}
+
+export interface StartTier1SsoLoginAttemptPurgeSchedulerDeps {
+  /** The module `resolveTier1SsoProvider`'s `onEnterpriseModuleLoaded`
+   *  callback captured — `undefined` on every outcome other than "loaded"
+   *  (absent/load_failed), which is exactly when there is nothing to
+   *  purge: a `NoOpSsoProvider` never writes a `tier1_sso.oidc_login_attempt`
+   *  row. */
+  enterpriseModule: EnterpriseModuleShape | undefined;
+  pool: unknown;
+  intervalMs: number;
+}
+
+/**
+ * Restores docs/plans/plan-sso-delivery.md Phase 4's resource-exhaustion
+ * mitigation for POST /sso/start, after Phase 3 moved the login-attempt
+ * table from accounts.oidc_login_attempt into @knowhow/enterprise's own
+ * tier1_sso schema. Extracted from the `ssoEnabled` sub-gate (same
+ * `resolveTier1SsoProvider`/`selectRawChatModel`/`buildTenantPoolMap`
+ * precedent — composition-root branches get their own exported, directly
+ * unit-testable function, rule-testing rule 4) so PL2/PL4's "only start
+ * when the real module loaded" behavior doesn't depend on a full `main()`
+ * boot with a real `@knowhow/enterprise` build, which this repo never has
+ * (PL1/PL2).
+ *
+ * Same fire-and-forget `.start()`-with-no-`.stop()` convention as every
+ * other IntervalScheduler/*Scheduler in this file (see e.g.
+ * reconciliationScheduler/raptorScheduler) — this process's schedulers all
+ * run for the process's lifetime.
+ */
+export function startTier1SsoLoginAttemptPurgeScheduler(deps: StartTier1SsoLoginAttemptPurgeSchedulerDeps): void {
+  if (!deps.enterpriseModule) {
+    // Expected, silent case (absent/load_failed) — a NoOpSsoProvider never writes a
+    // tier1_sso.oidc_login_attempt row, so there is nothing to purge.
+    return;
+  }
+  if (!deps.enterpriseModule.createTier1SsoLoginAttemptPurgeScheduler) {
+    // Gate 1 AND Gate 2 both passed (the real module loaded) but is missing this optional
+    // factory — UNLIKE the "enterpriseModule undefined" case above, oidc_login_attempt rows ARE
+    // being written, so POST /sso/start's resource-exhaustion mitigation silently never starts
+    // with zero operator-visible signal unless this is logged (code-review finding, fixed
+    // 2026-09-10).
+    console.warn(
+      "tier1-plugin: @knowhow/enterprise loaded but has no createTier1SsoLoginAttemptPurgeScheduler export; oidc_login_attempt purge scheduler not started",
+    );
+    return;
+  }
+  const scheduler = deps.enterpriseModule.createTier1SsoLoginAttemptPurgeScheduler({
+    pool: deps.pool,
+    intervalMs: deps.intervalMs,
+  });
+  scheduler.start();
+}
+
 interface AccountsHttpWiringDeps {
   accountsConfig: ReturnType<typeof loadAccountsConfig>;
   clearConnectorQuarantine: ClearConnectorQuarantine;
@@ -660,6 +932,7 @@ interface AccountsHttpWiringDeps {
   syncStateStore: SyncStateStore;
   tenantEntitlementWriter: TenantEntitlementWriter;
   tenantResolver: TenantResolver;
+  tier1PluginConfig: ReturnType<typeof loadTier1PluginConfig>;
   updateWikiConfluenceExportConfigForHttp: UpdateWikiConfluenceExportConfig | undefined;
   webhookContainerAdmin: WebhookContainerAdminService;
   webhookContainerStore: PgWebhookContainerStore;
@@ -930,12 +1203,23 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     let updateOidcConfig: UpdateOidcConfig | undefined;
     let disableOidc: DisableOidc | undefined;
     let getOidcConfig: GetOidcConfig | undefined;
-    // spec-sso.md R12 (plan-sso-delivery.md Phase 4) — `Login`'s own
-    // ssoEnforced check needs the SAME `oidcConfigRepository` instance
-    // Phase 2's four use cases share, so it's declared here (outside the
-    // sub-gate below) and `login` is constructed AFTER that block, not
-    // before it as in every earlier revision of this file.
-    let oidcConfigRepositoryForLogin: Pick<OidcConfigRepository, "findByTenantId"> | undefined;
+    // plan-knowhow-phase-3.md Phase 4 — `Login`'s own ssoEnforced check (R12)
+    // now delegates to `SsoProvider.isSsoEnforced` (see login.ts's own header
+    // comment) instead of reading `OidcConfigRepository` directly, so it
+    // needs the SAME resolved `ssoProvider` instance the six use cases below
+    // share — declared here (outside the sub-gate) so `login` can be
+    // constructed AFTER that block, not before it.
+    let ssoProviderForLogin: Pick<SsoProvider, "isSsoEnforced"> | undefined;
+    // ADR 0009 Gate 2 "managed" / PL5 — the SAME per-tenant license-gate deps
+    // object the six mutating/reading use cases below share (see that
+    // block's own `ssoLicenseGateDeps` comment), also threaded into `login`
+    // below (login.ts's own header comment: `isSsoEnforced` needs this gate
+    // too, not just the six admin-facing use cases). Empty object (both
+    // fields optional, `SsoLicenseGateDeps`'s own shape) is `isSsoLicenseGateOpen`'s
+    // always-open no-op default — correct both when SSO is disabled entirely
+    // and in self-hosted mode, where Gate 2 already gated activation once at
+    // boot.
+    let ssoLicenseGateDepsForLogin: { licenseStatusProvider?: Pick<LicenseStatusProvider, "getStatus">; licenseGateDeniedCounter?: Counter } = {};
     let ssoLoginFailuresCounter: Counter | undefined;
     // spec-sso.md R7-R14 (plan-sso-delivery.md Phase 5) — the three
     // login-flow HTTP handlers' own optional deps (auth-handlers.ts's
@@ -946,107 +1230,139 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     let completeOidcLoginForHttp: CompleteOidcLogin | undefined;
     let oidcRedirectUriForHttp: string | undefined;
     if (deps.accountsConfig.ssoEnabled) {
-      if (!deps.accountsConfig.oidcEncryptionKey) {
-        // loadAccountsConfig() already fails fast on this exact condition
-        // (missing key + ssoEnabled true) — reaching here would mean that
-        // guard was bypassed somehow; treat it as the same kind of
-        // startup-time defect, not a runtime path a real deployment can
-        // hit.
-        throw new Error("accounts: ACCOUNTS_SSO_ENABLED is on but no oidcEncryptionKey was loaded — this should have failed fast in loadAccountsConfig()");
-      }
       if (!deps.accountsConfig.oidcRedirectBaseUrl) {
-        // Same fail-fast discipline as the encryption-key check above —
-        // Phase 4's StartOidcLogin is this field's first real consumer
-        // (accounts.config.ts's own doc comment on oidcRedirectBaseUrl).
+        // Fail-fast discipline unchanged from before this phase — the
+        // resolved `ssoProvider` below (real or `NoOpSsoProvider`) is this
+        // field's consumer via `CompleteOidcLoginInput.redirectUri` and the
+        // HTTP handler's own matched-pair check (auth-handlers.ts).
         throw new Error("accounts: ACCOUNTS_SSO_ENABLED is on but ACCOUNTS_OIDC_REDIRECT_BASE_URL is not set");
       }
-      const oidcConfigRepository = new PgOidcConfigRepository(deps.pools.default, deps.pools.default);
-      const clientSecretCipher = new OidcClientSecretCipher({ key: deps.accountsConfig.oidcEncryptionKey });
-      // Phase 2's own discovery-failure counter (spec-sso.md
-      // Observability) — `knowhow.accounts.sso.oidc_discovery.failures
-      // {reason}`, the same `@knowhow/accounts` meter every other accounts/
-      // counter above uses.
-      const oidcDiscoveryFailures = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.oidc_discovery.failures");
-      const oidcClient = new HttpOidcClient({
-        isAllowedIssuerHost: isAllowedIssuerHostInProduction,
-        timeoutMs: 5_000, // spec-sso.md NFR "Reliability" — 5s bounded timeout on every IdP call
-        metrics: { discoveryFailures: oidcDiscoveryFailures },
-      });
-      configureOidc = new ConfigureOidc({ oidcConfigRepository, oidcClient, clientSecretCipher });
-      updateOidcConfig = new UpdateOidcConfig({ oidcConfigRepository, oidcClient, clientSecretCipher });
-      disableOidc = new DisableOidc({ oidcConfigRepository });
-      getOidcConfig = new GetOidcConfig({ oidcConfigRepository });
-      oidcConfigRepositoryForLogin = oidcConfigRepository;
 
-      // spec-sso.md R7-R11/R13/R14 (plan-sso-delivery.md Phase 4) — the
-      // login flow itself. `accounts.oidc_identity`/`accounts.oidc_login_attempt`
-      // repositories, both pinned to the SAME default pool every other
-      // accounts/ adapter in this block uses.
-      const oidcIdentityRepository = new PgOidcIdentityRepository(deps.pools.default, deps.pools.default);
-      const oidcLoginAttemptRepository = new PgOidcLoginAttemptRepository(deps.pools.default, deps.pools.default);
-
+      // `Login`'s own R12 inline enforcement check increments this counter
+      // with its own "sso_required" reason — see login.ts's own doc comment.
+      // Threaded straight into `CompleteOidcLogin`'s own `metrics` deps below
+      // too (the sibling `jitProvisioned` counter), restoring the pre-Phase-2
+      // observability shape unchanged.
       ssoLoginFailuresCounter = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.login.failures");
-      const ssoJitProvisioned = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.jit_provisioned");
+      const ssoJitProvisionedCounter = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.jit_provisioned");
 
-      const oidcAuthenticationMethod = new OidcAuthenticationMethod({
-        oidcConfigRepository,
-        clientSecretCipher,
-        oidcClient,
-        oidcIdentityRepository,
-        userRepository: accountsUserRepository,
-        metrics: { loginFailures: ssoLoginFailuresCounter, jitProvisioned: ssoJitProvisioned },
+      // docs/adr/0009-tier1-plugin-loading-mechanism.md Observability — the
+      // ONE meter this ADR's mechanism creates, the same way
+      // licensingMeter/connectorsWebhookMeter already are (main()'s own
+      // header comment on that convention).
+      const tier1PluginMeter = metrics.getMeter("@knowhow/tier1-plugin");
+      const tier1PluginLoadTotalCounter = tier1PluginMeter.createCounter("tier1_plugin_load_total", {
+        description: 'One measurement per boot attempt, outcome one of "absent"/"loaded"/"load_failed" (ADR 0009).',
+      });
+      // No `tenant_id` label — cardinality (ADR 0009 Observability). Not
+      // wired to a dedicated alert rule (a nonzero rate reflects normal
+      // license expiry, not an incident) — diagnostic only.
+      const tier1SsoLicenseGateDeniedCounter = tier1PluginMeter.createCounter("tier1_sso_license_gate_denied_total", {
+        description: "Managed-mode per-call SsoProvider license-gate denials (ADR 0009 PL5) — diagnostic, no dedicated alert.",
       });
 
-      const startOidcLogin = new StartOidcLogin({
-        oidcClient,
-        oidcLoginAttemptRepository,
-        secureTokenGenerator: accountsSecureTokenGenerator,
-        clock: ACCOUNTS_SYSTEM_CLOCK,
-        loginAttemptTtlMs: 10 * 60 * 1000, // 10 minutes — a real user completing an IdP redirect round trip comfortably fits; not exposed as its own env var (only the purge interval is, per spec-sso.md's own Composition root wiring section).
-        redirectUri: `${deps.accountsConfig.oidcRedirectBaseUrl}/api/accounts/sso/callback`,
+      // ADR 0009 "Gate 2" — self-hosted vs. managed is distinguished by the
+      // SAME `process.env.LICENSING_MODE === "managed"` signal the
+      // licensing/ composition block above already branches on (that
+      // block's own comment explains why it must be read directly, not via
+      // a computed `LicensingConfig` field) — reused here rather than a
+      // second, invented signal.
+      const isManagedMode = process.env.LICENSING_MODE === "managed";
+
+      // Gate 1/Gate 2 (ADR 0009) — resolves to the real, dynamically-
+      // imported `@knowhow/enterprise` provider only where it's both present
+      // (Gate 1) AND licensed to activate (Gate 2); `NoOpSsoProvider`
+      // otherwise. `enterpriseModuleDeps` is a provisional payload (see
+      // `EnterpriseModuleShape`'s own doc comment) — `TIER1_PLUGIN_OIDC_ENCRYPTION_KEY`
+      // is read directly here, never through a `*.config.ts` loader
+      // (tier1-plugin.config.ts's own header comment), and never logged.
+      // Captured only on the "loaded" outcome (onEnterpriseModuleLoaded's
+      // own doc comment) — used below to also start the
+      // tier1_sso.oidc_login_attempt purge scheduler, the SAME real module
+      // ssoProvider itself was just built from.
+      let loadedEnterpriseModule: EnterpriseModuleShape | undefined;
+      const ssoProvider = await resolveTier1SsoProvider({
+        tier1PluginEnabled: deps.tier1PluginConfig.enabled,
+        isManagedMode,
+        licenseStatusProvider: deps.licenseStatusProvider,
+        loadTotalCounter: tier1PluginLoadTotalCounter,
+        enterpriseModuleDeps: {
+          pool: deps.pools.default,
+          oidcEncryptionKey: process.env.TIER1_PLUGIN_OIDC_ENCRYPTION_KEY,
+        },
+        onEnterpriseModuleLoaded: (enterpriseModule) => {
+          loadedEnterpriseModule = enterpriseModule;
+        },
       });
+      ssoProviderForLogin = ssoProvider;
+
+      // docs/plans/plan-sso-delivery.md Phase 4's resource-exhaustion
+      // mitigation for POST /sso/start, restored here after Phase 3 moved
+      // the login-attempt table into @knowhow/enterprise's own tier1_sso
+      // schema — only started when the real module actually loaded (a
+      // NoOpSsoProvider never writes a row, so there is nothing to purge
+      // and no scheduler to start).
+      startTier1SsoLoginAttemptPurgeScheduler({
+        enterpriseModule: loadedEnterpriseModule,
+        pool: deps.pools.default,
+        intervalMs: deps.accountsConfig.oidcLoginAttemptPurgeIntervalMs,
+      });
+
+      // ADR 0009 Gate 2 "managed" / PL5 — per-tenant enforcement for the six
+      // mutating/reading use cases below, wired ONLY in managed mode (self-
+      // hosted mode already gated activation once at boot, above — see
+      // sso-provider-license-gate.ts's own doc comment for why double-gating
+      // self-hosted would be redundant, not wrong, and is avoided anyway).
+      const ssoLicenseGateDeps = isManagedMode
+        ? { licenseStatusProvider: deps.licenseStatusProvider, licenseGateDeniedCounter: tier1SsoLicenseGateDeniedCounter }
+        : {};
+      ssoLicenseGateDepsForLogin = ssoLicenseGateDeps;
+
+      configureOidc = new ConfigureOidc({ ssoProvider, ...ssoLicenseGateDeps });
+      updateOidcConfig = new UpdateOidcConfig({ ssoProvider, ...ssoLicenseGateDeps });
+      disableOidc = new DisableOidc({ ssoProvider, ...ssoLicenseGateDeps });
+      getOidcConfig = new GetOidcConfig({ ssoProvider, ...ssoLicenseGateDeps });
 
       // plan-sso-delivery.md Phase 5 — the /login-method, /sso/start,
       // /sso/callback HTTP routes ARE wired now (auth-handlers.ts's own
       // header comment), so these three are assigned onto
-      // accountsServerDeps below rather than left dangling as they were
-      // through Phase 4.
-      const resolveLoginMethod = new ResolveLoginMethod({ oidcConfigRepository, startOidcLogin });
+      // accountsServerDeps below rather than left dangling. Both delegate to
+      // the SAME resolved `ssoProvider` above (real or `NoOpSsoProvider`) —
+      // `ResolveLoginMethod` composes no separate `StartOidcLogin` call
+      // itself, since `ssoProvider.resolveLoginMethod` already performs that
+      // round trip internally (real adapter) or degrades to
+      // `{method:'password'}` unconditionally (`NoOpSsoProvider`, PL10).
+      // `resolveLoginMethod` now DOES get the managed-mode license gate too
+      // (plan-knowhow-phase-3.md Phase 4, ADR 0009 Gate 2 "managed" / PL5,
+      // fixed) — resolve-login-method.ts's own header comment for how it
+      // gates using the tenantId the port's `sso` branch now carries back
+      // (spec-tier1-sso-extraction-port.md, Amended 2026-09-09), which is
+      // why this call site needed the port-contract change rather than
+      // gating pre-delegation like the six admin-facing use cases above.
+      const resolveLoginMethod = new ResolveLoginMethod({ ssoProvider, ...ssoLicenseGateDeps });
       const completeOidcLogin = new CompleteOidcLogin({
-        oidcLoginAttemptRepository,
-        oidcAuthenticationMethod,
-        oidcConfigRepository,
+        ssoProvider,
+        userRepository: accountsUserRepository,
         sessionStore: accountsSessionStore,
         secureTokenGenerator: accountsSecureTokenGenerator,
         clock: ACCOUNTS_SYSTEM_CLOCK,
         sessionTtlMs: deps.accountsConfig.sessionTtlMs,
+        metrics: { loginFailures: ssoLoginFailuresCounter, jitProvisioned: ssoJitProvisionedCounter },
+        ...ssoLicenseGateDeps,
       });
       resolveLoginMethodForHttp = resolveLoginMethod;
       completeOidcLoginForHttp = completeOidcLogin;
-      // MUST equal exactly what StartOidcLogin (above) built into the
-      // authorize URL it sent the IdP — same composed string, read once
-      // here rather than re-derived at request time.
+      // MUST equal exactly what the real `ssoProvider` above (when
+      // activated) builds into the authorize URL it sends the IdP — same
+      // composed string, read once here rather than re-derived at request
+      // time.
       oidcRedirectUriForHttp = `${deps.accountsConfig.oidcRedirectBaseUrl}/api/accounts/sso/callback`;
-
-      // The purge sweep for expired oidc_login_attempt rows (Security
-      // review's own resource-exhaustion mitigation) — the one piece of
-      // this block that IS live regardless of HTTP-route wiring, since it
-      // guards a table already reachable the moment SSO is enabled.
-      const oidcLoginAttemptPurgeScheduler = new OidcLoginAttemptPurgeScheduler({
-        intervalMs: deps.accountsConfig.oidcLoginAttemptPurgeIntervalMs,
-        repository: oidcLoginAttemptRepository,
-        onTickError: (error) => {
-          // eslint-disable-next-line no-console
-          console.error("accounts: oidc_login_attempt purge tick failed", error);
-        },
-      });
-      oidcLoginAttemptPurgeScheduler.start();
     }
     // spec-sso.md R12 — constructed AFTER the sub-gate above so it can
-    // reference oidcConfigRepositoryForLogin/ssoLoginFailuresCounter when
-    // SSO is enabled; both stay `undefined` (Login's own optional fields)
-    // when it isn't, leaving password login's behavior byte-identical to
-    // every pre-Phase-4 revision of this file.
+    // reference ssoProviderForLogin/ssoLoginFailuresCounter when SSO is
+    // enabled; both stay `undefined` (Login's own optional fields) when it
+    // isn't, leaving password login's behavior byte-identical to every
+    // pre-Phase-4 revision of this file.
     const login = new Login({
       userRepository: accountsUserRepository,
       passwordHasher: accountsPasswordHasher,
@@ -1054,8 +1370,9 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       secureTokenGenerator: accountsSecureTokenGenerator,
       clock: ACCOUNTS_SYSTEM_CLOCK,
       sessionTtlMs: deps.accountsConfig.sessionTtlMs,
-      oidcConfigRepository: oidcConfigRepositoryForLogin,
+      ssoProvider: ssoProviderForLogin,
       metrics: { ssoLoginFailures: ssoLoginFailuresCounter },
+      ...ssoLicenseGateDepsForLogin,
     });
 
     const accountsServerDeps: AccountsServerDeps = {
@@ -1312,6 +1629,7 @@ async function main(): Promise<void> {
   const adminConfig = loadAdminConfig();
   const licensingConfig = loadLicensingConfig();
   const reconciliationConfig = loadReconciliationConfig();
+  const tier1PluginConfig = loadTier1PluginConfig();
   // _llmUsageConfig/_enrichmentConfig carry only Phase-0-era top-level toggles
   // (`enabled`) that no wiring step below consumes yet — enrichment has no
   // on/off switch (its ports are always wired), usage recording is
@@ -3014,6 +3332,7 @@ async function main(): Promise<void> {
     syncStateStore,
     tenantEntitlementWriter,
     tenantResolver,
+    tier1PluginConfig,
     updateWikiConfluenceExportConfigForHttp,
     webhookContainerAdmin,
     webhookContainerStore,

@@ -18,6 +18,7 @@ import {
   OidcDiscoveryError,
   SsoEnforcementNotAllowedError,
   ValidationError,
+  isOidcDiscoveryFailureReason,
 } from "./errors.js";
 
 describe("AlreadyRegisteredError", () => {
@@ -108,6 +109,23 @@ describe("OidcDiscoveryError", () => {
     expect(error.name).toBe("OidcDiscoveryError");
     expect(error.issuer).toBe("https://idp.example.com");
     expect(error.reason).toBe("unreachable");
+  });
+});
+
+describe("isOidcDiscoveryFailureReason", () => {
+  it.each(["disallowed_host", "unreachable", "invalid_response", "endpoint_mismatch"] as const)(
+    "accepts %s as a valid reason",
+    (reason) => {
+      expect(isOidcDiscoveryFailureReason(reason)).toBe(true);
+    },
+  );
+
+  it("rejects a string outside the union — a real SsoProvider setting detail to an unrecognized reason", () => {
+    expect(isOidcDiscoveryFailureReason("some_future_reason_this_type_hasnt_been_amended_for")).toBe(false);
+  });
+
+  it("rejects undefined", () => {
+    expect(isOidcDiscoveryFailureReason(undefined)).toBe(false);
   });
 });
 

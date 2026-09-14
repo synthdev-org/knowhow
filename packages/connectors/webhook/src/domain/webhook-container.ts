@@ -75,10 +75,13 @@ export interface WebhookContainer {
    *  them) — distinct from token revocation, which lives in `identity/`. */
   readonly status: WebhookContainerStatus;
   /** HMAC signature verification (plan-webhook-completion.md Phase 2) —
-   *  reversibly AES-256-GCM encrypted, never hashed (same shape as
-   *  `accounts.oidc_config.client_secret_ciphertext`). `null` means "no
-   *  signing secret configured": `ReceiveWebhook` skips verification
-   *  entirely for this container, unchanged pre-Phase-2 behavior. */
+   *  reversibly AES-256-GCM encrypted via `@knowhow/crypto`, never hashed
+   *  (same pattern `knowhow-enterprise`'s `tier1_sso.oidc_config.
+   *  client_secret_ciphertext` uses for its own OIDC client secret,
+   *  formerly `accounts.oidc_config` before its Phase 3–4 extraction).
+   *  `null` means "no signing secret configured": `ReceiveWebhook` skips
+   *  verification entirely for this container, unchanged pre-Phase-2
+   *  behavior. */
   readonly signingSecretCiphertext: Buffer | null;
   /** The request header carrying `t=<ts>,v1=<hex>` (e.g.
    *  "x-webhook-signature"). `null` alongside a `null` ciphertext for an

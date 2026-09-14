@@ -13,6 +13,7 @@
   },
   "devDependencies": {
     "pg": "^8.22.0",
-    "@types/pg": "^8.20.0"
+    "@types/pg": "^8.20.0",
+    "@knowhow/license-test-fixtures": "workspace:*"
   }
 }

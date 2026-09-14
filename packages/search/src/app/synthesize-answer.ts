@@ -13,14 +13,14 @@
 // faked-IndexQuery boundary this drives tests through instead.
 import type { AnswerSynthesizer, AnswerSynthesisSource } from "@knowhow/enrichment";
 import type { EpistemicStatus } from "@knowhow/indexing";
+import { withTimeout } from "@knowhow/timeouts";
 
 import type { QueryContext } from "../domain/query-context.js";
 import type { Ref, ScoredResult } from "../domain/ranking-policy.js";
 import type { AnswerCitation, AnswerOutcome, AnswerSynthesisOutcome, SearchOpts } from "./dtos.js";
 import type { Search } from "./search.js";
-import { withTimeout } from "./timeout.js";
 
-/** More generous than HyDE's 2000ms budget (timeout.ts's `HYDE_TIMEOUT_MS`)
+/** More generous than HyDE's 2000ms budget (hyde-timeout.ts's `HYDE_TIMEOUT_MS`)
  * since this call produces a full answer, not a hypothetical — but still
  * bounded so a reader-facing "Ask" request can never hang indefinitely on a
  * slow/down LLM provider. Overridable via `SynthesizeAnswerDeps.timeoutMs`,

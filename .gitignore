@@ -14,6 +14,12 @@ coverage/
 # records (see docs/plans/plan-msi.md).
 .stryker-tmp*/
 
+# Ad-hoc Stryker configs run from the repo root (e.g. `stryker run
+# stryker.sso-core.json`) — scratch only. The canonical, intentionally
+# committed copy of a per-run config lives under
+# reports/mutation/<run-name>/stryker.conf.json, never at the root.
+/stryker.*.json
+
 # Storybook static build (packages/ui and any future consumer)
 storybook-static/
 

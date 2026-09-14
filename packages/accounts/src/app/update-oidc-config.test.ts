@@ -1,19 +1,27 @@
-// Unit test for UpdateOidcConfig (rule-testing rule 4). Same shape as
-// configure-oidc.test.ts, covering R3's "UpdateOidcConfig succeeds any
-// number of times" acceptance criterion, R4's discovery-validation
-// rejection, R6's CASL split, and (Phase 4) R11's enforcement guard, both
-// branches (blocked before first success, allowed after).
+// Unit test for UpdateOidcConfig (rule-testing rule 4 — fakes/mocks only at
+// ports). Refactored per plan-knowhow-phase-3.md Phase 2: this use case now
+// depends on the `SsoProvider` port instead of
+// `OidcConfigRepository`/`OidcClient`/`ClientSecretCipher` directly, so the
+// fakes below fake that port's single method this use case calls
+// (`update`), not the old collaborators. Every BEHAVIORAL assertion these
+// tests encoded before the refactor is preserved: the same authorize-then-
+// delegate shape (CASL check first, unchanged), and the same external
+// return values/thrown-error types for the same scenarios — covering R3's
+// "UpdateOidcConfig succeeds any number of times" acceptance criterion, R4's
+// discovery-validation rejection, R6's CASL split, and R11's enforcement
+// guard (both branches). A new test (below) covers this refactor's own new
+// concern: a bounded-timeout / misbehaving `SsoProvider` call degrading to a
+// typed failure rather than hanging or propagating an unhandled rejection.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import type { ClientSecretCipher } from "../domain/client-secret-cipher.js";
 import { ForbiddenError, OidcConfigNotFoundError, OidcDiscoveryError, SsoEnforcementNotAllowedError } from "../domain/errors.js";
-import type { DiscoveryResult, OidcClient } from "../domain/oidc-client.js";
-import type { OidcConfig } from "../domain/oidc-config.js";
-import type { OidcConfigRepository, UpdateOidcConfigRecord } from "../domain/oidc-config-repository.js";
-import { UpdateOidcConfig } from "./update-oidc-config.js";
+import { DEFAULT_SSO_PROVIDER_TIMEOUT_MS, SsoProviderUnavailableError, UpdateOidcConfig } from "./update-oidc-config.js";
 
-const config: OidcConfig = {
+import type { LicenseStatus, LicenseStatusProvider } from "@knowhow/licensing";
+import type { SsoConfigResult, SsoOidcConfig, SsoProvider, UpdateSsoOidcInput } from "@knowhow/tier1-ports";
+
+const config: SsoOidcConfig = {
   id: "oidc-1",
   tenantId: "t-1",
   issuer: "https://idp.example.com",
@@ -26,43 +34,15 @@ const config: OidcConfig = {
   updatedAt: "2026-08-11T00:00:00.000Z",
 };
 
-const okDiscovery: DiscoveryResult = {
-  ok: true,
-  document: {
-    issuer: "https://idp.example.com",
-    authorizationEndpoint: "https://idp.example.com/authorize",
-    tokenEndpoint: "https://idp.example.com/token",
-    jwksUri: "https://idp.example.com/jwks",
-  },
-};
-
-function fakeClient(result: DiscoveryResult, calls: string[] = []): Pick<OidcClient, "discover"> {
+function fakeSsoProvider(
+  result: SsoConfigResult | ((input: UpdateSsoOidcInput) => SsoConfigResult),
+  calls: UpdateSsoOidcInput[] = [],
+): Pick<SsoProvider, "update"> {
   return {
-    discover: async (issuer: string) => {
-      calls.push(issuer);
-      return result;
-    },
-  };
-}
-
-function fakeCipher(ciphertext = Buffer.from("ct")): Pick<ClientSecretCipher, "encrypt"> {
-  return { encrypt: (_plaintext: string) => ciphertext };
-}
-
-function fakeRepository(
-  result: OidcConfig | ((input: UpdateOidcConfigRecord) => never),
-  calls: UpdateOidcConfigRecord[] = [],
-  findByTenantIdResult: OidcConfig | null = null,
-): Pick<OidcConfigRepository, "update" | "findByTenantId"> {
-  return {
-    update: async (input: UpdateOidcConfigRecord) => {
+    update: async (input: UpdateSsoOidcInput) => {
       calls.push(input);
-      if (typeof result === "function") {
-        return result(input);
-      }
-      return result;
+      return typeof result === "function" ? result(input) : result;
     },
-    findByTenantId: async () => findByTenantIdResult,
   };
 }
 
@@ -75,53 +55,38 @@ const baseInput = {
 };
 
 describe("UpdateOidcConfig.execute", () => {
-  it("rejects a member acting user before calling discover() or the repository", async () => {
-    const discoverCalls: string[] = [];
-    const updateCalls: UpdateOidcConfigRecord[] = [];
+  it("rejects a member acting user before calling ssoProvider.update()", async () => {
+    const updateCalls: UpdateSsoOidcInput[] = [];
     const useCase = new UpdateOidcConfig({
-      oidcConfigRepository: fakeRepository(config, updateCalls),
-      oidcClient: fakeClient(okDiscovery, discoverCalls),
-      clientSecretCipher: fakeCipher(),
+      ssoProvider: fakeSsoProvider({ ok: true, config }, updateCalls),
     });
 
     await expect(useCase.execute({ actingRole: "member", ...baseInput })).rejects.toBeInstanceOf(ForbiddenError);
-    expect(discoverCalls).toEqual([]);
     expect(updateCalls).toEqual([]);
   });
 
-  it("R4: rejects with a typed OidcDiscoveryError and writes nothing when discovery fails", async () => {
-    const updateCalls: UpdateOidcConfigRecord[] = [];
+  it("R4: rejects with a typed OidcDiscoveryError, carrying the port's detail as the reason, when ssoProvider.update() reports discovery_failed", async () => {
     const useCase = new UpdateOidcConfig({
-      oidcConfigRepository: fakeRepository(config, updateCalls),
-      oidcClient: fakeClient({ ok: false, reason: "endpoint_mismatch" }),
-      clientSecretCipher: fakeCipher(),
+      ssoProvider: fakeSsoProvider({ ok: false, reason: "discovery_failed", detail: "endpoint_mismatch" }),
     });
 
     const error = await useCase.execute({ actingRole: "admin", ...baseInput }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(OidcDiscoveryError);
     expect((error as OidcDiscoveryError).reason).toBe("endpoint_mismatch");
-    expect(updateCalls).toEqual([]);
   });
 
-  it("propagates OidcConfigNotFoundError from the repository (no config to update yet)", async () => {
+  it("propagates OidcConfigNotFoundError when ssoProvider.update() reports not_found (no config to update yet)", async () => {
     const useCase = new UpdateOidcConfig({
-      oidcConfigRepository: fakeRepository(() => {
-        throw new OidcConfigNotFoundError("t-1");
-      }),
-      oidcClient: fakeClient(okDiscovery),
-      clientSecretCipher: fakeCipher(),
+      ssoProvider: fakeSsoProvider({ ok: false, reason: "not_found" }),
     });
 
     await expect(useCase.execute({ actingRole: "admin", ...baseInput })).rejects.toBeInstanceOf(OidcConfigNotFoundError);
   });
 
-  it("succeeds any number of times for an admin, encrypting the secret before it reaches the repository each time", async () => {
-    const updateCalls: UpdateOidcConfigRecord[] = [];
-    const ciphertext = Buffer.from("new-ciphertext");
+  it("succeeds any number of times for an admin, delegating the plaintext secret straight through to ssoProvider.update() each time", async () => {
+    const updateCalls: UpdateSsoOidcInput[] = [];
     const useCase = new UpdateOidcConfig({
-      oidcConfigRepository: fakeRepository(config, updateCalls),
-      oidcClient: fakeClient(okDiscovery),
-      clientSecretCipher: fakeCipher(ciphertext),
+      ssoProvider: fakeSsoProvider({ ok: true, config }, updateCalls),
     });
 
     await expect(useCase.execute({ actingRole: "admin", ...baseInput })).resolves.toEqual(config);
@@ -132,41 +97,37 @@ describe("UpdateOidcConfig.execute", () => {
         tenantId: "t-1",
         issuer: "https://idp.example.com",
         clientId: "client-def",
-        clientSecretCiphertext: ciphertext,
+        clientSecret: "new-secret",
         allowedEmailDomain: "acme.com",
+        ssoEnforced: undefined,
       },
       {
         tenantId: "t-1",
         issuer: "https://idp.example.com",
         clientId: "client-def",
-        clientSecretCiphertext: ciphertext,
+        clientSecret: "new-secret",
         allowedEmailDomain: "acme.com",
+        ssoEnforced: undefined,
       },
     ]);
   });
 
   describe("R11: the enforcement guard", () => {
-    it("rejects ssoEnforced:true with a typed error, and calls neither discover() nor update(), when hasBeenUsedSuccessfully is false", async () => {
-      const discoverCalls: string[] = [];
-      const updateCalls: UpdateOidcConfigRecord[] = [];
+    it("rejects ssoEnforced:true with a typed error when ssoProvider.update() reports enforcement_not_allowed (hasBeenUsedSuccessfully false)", async () => {
+      const updateCalls: UpdateSsoOidcInput[] = [];
       const useCase = new UpdateOidcConfig({
-        oidcConfigRepository: fakeRepository(config, updateCalls, { ...config, hasBeenUsedSuccessfully: false }),
-        oidcClient: fakeClient(okDiscovery, discoverCalls),
-        clientSecretCipher: fakeCipher(),
+        ssoProvider: fakeSsoProvider({ ok: false, reason: "enforcement_not_allowed" }, updateCalls),
       });
 
       await expect(useCase.execute({ actingRole: "admin", ...baseInput, ssoEnforced: true })).rejects.toBeInstanceOf(
         SsoEnforcementNotAllowedError,
       );
-      expect(discoverCalls).toEqual([]);
-      expect(updateCalls).toEqual([]);
+      expect(updateCalls).toEqual([{ ...baseInput, ssoEnforced: true }]);
     });
 
     it("rejects ssoEnforced:true when the tenant has no OIDC config at all", async () => {
       const useCase = new UpdateOidcConfig({
-        oidcConfigRepository: fakeRepository(config, [], null),
-        oidcClient: fakeClient(okDiscovery),
-        clientSecretCipher: fakeCipher(),
+        ssoProvider: fakeSsoProvider({ ok: false, reason: "enforcement_not_allowed" }),
       });
 
       await expect(useCase.execute({ actingRole: "admin", ...baseInput, ssoEnforced: true })).rejects.toBeInstanceOf(
@@ -174,15 +135,10 @@ describe("UpdateOidcConfig.execute", () => {
       );
     });
 
-    it("allows ssoEnforced:true once hasBeenUsedSuccessfully is true, and passes it through to the repository", async () => {
-      const updateCalls: UpdateOidcConfigRecord[] = [];
+    it("allows ssoEnforced:true once hasBeenUsedSuccessfully is true, and passes it through to ssoProvider.update()", async () => {
+      const updateCalls: UpdateSsoOidcInput[] = [];
       const useCase = new UpdateOidcConfig({
-        oidcConfigRepository: fakeRepository({ ...config, ssoEnforced: true }, updateCalls, {
-          ...config,
-          hasBeenUsedSuccessfully: true,
-        }),
-        oidcClient: fakeClient(okDiscovery),
-        clientSecretCipher: fakeCipher(),
+        ssoProvider: fakeSsoProvider({ ok: true, config: { ...config, ssoEnforced: true } }, updateCalls),
       });
 
       await expect(useCase.execute({ actingRole: "admin", ...baseInput, ssoEnforced: true })).resolves.toMatchObject({
@@ -192,27 +148,97 @@ describe("UpdateOidcConfig.execute", () => {
     });
 
     it("allows ssoEnforced:false unconditionally (disabling enforcement is never guarded)", async () => {
-      const updateCalls: UpdateOidcConfigRecord[] = [];
+      const updateCalls: UpdateSsoOidcInput[] = [];
       const useCase = new UpdateOidcConfig({
-        oidcConfigRepository: fakeRepository(config, updateCalls, { ...config, hasBeenUsedSuccessfully: false }),
-        oidcClient: fakeClient(okDiscovery),
-        clientSecretCipher: fakeCipher(),
+        ssoProvider: fakeSsoProvider({ ok: true, config }, updateCalls),
       });
 
       await expect(useCase.execute({ actingRole: "admin", ...baseInput, ssoEnforced: false })).resolves.toEqual(config);
       expect(updateCalls[0]?.ssoEnforced).toBe(false);
     });
 
-    it("omitting ssoEnforced leaves it unset on the repository call (preserves the stored value)", async () => {
-      const updateCalls: UpdateOidcConfigRecord[] = [];
+    it("omitting ssoEnforced leaves it undefined on the ssoProvider.update() call (preserves the stored value)", async () => {
+      const updateCalls: UpdateSsoOidcInput[] = [];
       const useCase = new UpdateOidcConfig({
-        oidcConfigRepository: fakeRepository(config, updateCalls),
-        oidcClient: fakeClient(okDiscovery),
-        clientSecretCipher: fakeCipher(),
+        ssoProvider: fakeSsoProvider({ ok: true, config }, updateCalls),
       });
 
       await useCase.execute({ actingRole: "admin", ...baseInput });
       expect(updateCalls[0]?.ssoEnforced).toBeUndefined();
+    });
+  });
+
+  describe("bounded timeout / misbehaving ssoProvider (Design principle 6 — must degrade, never hang or throw an unhandled rejection)", () => {
+    it("degrades a hanging ssoProvider.update() call to a typed SsoProviderUnavailableError once the bounded timeout elapses", async () => {
+      vi.useFakeTimers();
+      try {
+        const hangingProvider: Pick<SsoProvider, "update"> = {
+          update: () => new Promise<SsoConfigResult>(() => {}), // never settles
+        };
+        const useCase = new UpdateOidcConfig({ ssoProvider: hangingProvider });
+
+        const pending = useCase.execute({ actingRole: "admin", ...baseInput });
+        // Attach the rejection assertion before advancing the fake timer so
+        // nothing observes an unhandled rejection in the gap between the
+        // timeout firing and this test asserting on it.
+        const assertion = expect(pending).rejects.toBeInstanceOf(SsoProviderUnavailableError);
+
+        await vi.advanceTimersByTimeAsync(DEFAULT_SSO_PROVIDER_TIMEOUT_MS);
+
+        await assertion;
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("degrades an ssoProvider.update() call that rejects outright to the same typed SsoProviderUnavailableError, never propagating the raw rejection", async () => {
+      const rejectingProvider: Pick<SsoProvider, "update"> = {
+        update: () => Promise.reject(new Error("plugin crashed")),
+      };
+      const useCase = new UpdateOidcConfig({ ssoProvider: rejectingProvider });
+
+      await expect(useCase.execute({ actingRole: "admin", ...baseInput })).rejects.toBeInstanceOf(SsoProviderUnavailableError);
+    });
+
+    it("degrades an ssoProvider.update() call that throws synchronously (never returns a promise at all) to the same typed SsoProviderUnavailableError", async () => {
+      const syncThrowingProvider: Pick<SsoProvider, "update"> = {
+        update: (): never => {
+          throw new Error("plugin exploded synchronously");
+        },
+      };
+      const useCase = new UpdateOidcConfig({ ssoProvider: syncThrowingProvider });
+
+      await expect(useCase.execute({ actingRole: "admin", ...baseInput })).rejects.toBeInstanceOf(SsoProviderUnavailableError);
+    });
+  });
+
+  // ADR 0009 Gate 2 "managed" / plan-knowhow-phase-3.md Phase 4 — see
+  // configure-oidc.test.ts's identical describe block for the full rationale.
+  describe("managed-mode per-tenant license gate (ADR 0009 PL5)", () => {
+    function fakeLicenseStatusProvider(status: LicenseStatus): Pick<LicenseStatusProvider, "getStatus"> {
+      return { getStatus: async () => status };
+    }
+
+    it("denies BEFORE calling ssoProvider.update() when the tenant's license is disabled", async () => {
+      const updateCalls: UpdateSsoOidcInput[] = [];
+      const useCase = new UpdateOidcConfig({
+        ssoProvider: fakeSsoProvider({ ok: true, config }, updateCalls),
+        licenseStatusProvider: fakeLicenseStatusProvider({ state: "disabled", reason: "subscription_lapsed", notValidSince: new Date() }),
+      });
+
+      await expect(useCase.execute({ actingRole: "admin", ...baseInput })).rejects.toBeInstanceOf(SsoProviderUnavailableError);
+      expect(updateCalls).toEqual([]);
+    });
+
+    it("delegates through to ssoProvider.update() as normal when the tenant's license is valid", async () => {
+      const updateCalls: UpdateSsoOidcInput[] = [];
+      const useCase = new UpdateOidcConfig({
+        ssoProvider: fakeSsoProvider({ ok: true, config }, updateCalls),
+        licenseStatusProvider: fakeLicenseStatusProvider({ state: "valid" }),
+      });
+
+      await expect(useCase.execute({ actingRole: "admin", ...baseInput })).resolves.toEqual(config);
+      expect(updateCalls).toHaveLength(1);
     });
   });
 });

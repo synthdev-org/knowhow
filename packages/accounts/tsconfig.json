@@ -5,5 +5,5 @@
     "rootDir": "src"
   },
   "include": ["src"],
-  "references": [{ "path": "../crypto" }, { "path": "../tenancy" }, { "path": "../identity" }, { "path": "../licensing" }, { "path": "../net-guards" }, { "path": "../text-utils" }, { "path": "../oidc-test-fixtures" }]
+  "references": [{ "path": "../tier1-ports" }, { "path": "../timeouts" }, { "path": "../tenancy" }, { "path": "../identity" }, { "path": "../licensing" }, { "path": "../text-utils" }]
 }

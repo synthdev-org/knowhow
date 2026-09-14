@@ -6,6 +6,7 @@ import type { Embedder } from "@knowhow/embedding";
 import type { InferredQueryContext, QueryRewriter } from "@knowhow/enrichment";
 import type { EmbeddableSourceType, IndexQuery, RelatedEntitiesForRequest } from "@knowhow/indexing";
 import { RerankerCapacityExceededError, type Reranker } from "@knowhow/reranking";
+import { withTimeout } from "@knowhow/timeouts";
 
 import {
   assertQueryConsistent,
@@ -24,9 +25,9 @@ import type { QueryPlan, QueryPlanner } from "../domain/query-planner.js";
 import { compareScoredResults, type RankingContext, type RankingPolicy, type Ref, type ScoredResult } from "../domain/ranking-policy.js";
 import { applyRerankScores } from "../domain/rerank-blend.js";
 import type { InferenceOutcome, RerankApplication, RerankOutcome, SearchOpts, SearchResult } from "./dtos.js";
+import { HYDE_TIMEOUT_MS, sleep } from "./hyde-timeout.js";
 import { computeOverfetchLimit, SEARCH_OVERFETCH_CAP, SEARCH_OVERFETCH_FACTOR, SEARCH_OVERFETCH_FLOOR } from "./overfetch.js";
 import { callWithOneRetry } from "./retry.js";
-import { HYDE_TIMEOUT_MS, sleep, withTimeout } from "./timeout.js";
 
 /** Draft v1 default (docs/plans/plan-cross-encoder-reranking.md Phase 3). Configurable via `SearchDeps.rerankTopN`. */
 export const DEFAULT_RERANK_TOP_N = 50;

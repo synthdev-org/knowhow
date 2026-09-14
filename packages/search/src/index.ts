@@ -53,7 +53,8 @@ export {
   SEARCH_OVERFETCH_FACTOR,
   SEARCH_OVERFETCH_FLOOR,
 } from "./app/overfetch.js";
-export { HYDE_TIMEOUT_MS, TimeoutError, withTimeout } from "./app/timeout.js";
+export { TimeoutError, withTimeout } from "@knowhow/timeouts";
+export { HYDE_TIMEOUT_MS } from "./app/hyde-timeout.js";
 export type {
   AnswerCitation,
   AnswerOutcome,

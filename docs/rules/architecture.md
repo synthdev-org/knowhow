@@ -180,6 +180,26 @@ actually split X out" doesn't have to be re-derived from `main.ts` each time:
 - One shared facade/interface accumulating methods for unrelated consumers
   instead of each consumer depending on its own narrow port.
 
+## Documented exceptions
+
+- **Rule 11, one-time data migration scripts.** `knowhow/tools/migrate-oidc-to-tier1-sso.ts`
+  (`platform/docs/plans/plan-knowhow-phase-3.md` Phase 3) reads `accounts`'s OIDC tables directly
+  and writes `knowhow-enterprise`'s `tier1_sso` schema directly, bypassing both modules' own
+  ports — a direct violation of rule 11 on its face. Accepted as a narrow, named exception because
+  it is a standalone, least-privilege, one-time operational script (two dedicated DB roles, neither
+  the table owner nor `BYPASSRLS`, never wired into any composition root or standing module
+  dependency), not a runtime cross-module coupling. This is the precedent to reuse — not
+  re-litigate — for a future migration/ETL script that needs the same shape: direct, narrowly
+  scoped cross-module reads/writes are acceptable for a one-time, least-privilege operational
+  script, never for code that runs as part of normal request handling.
+  Same carve-out, same shape, extended (2026-09-10 code-review fix) to three sibling
+  Phase-4/5 scripts that raw-read/write `accounts.oidc_*`/`tier1_sso.*` for the identical
+  reason: `knowhow/tools/cutover-tier1-sso.ts` (plan-knowhow-phase-3.md Phase 4 cutover state
+  machine), `knowhow/tools/rollback-orphan-tenant-check.ts` (that phase's rollback-safety
+  mitigation), and `knowhow/tools/contract-step-gate.ts` (Phase 5's pre-flight gate before the
+  irreversible `oidc_*` table drop) — all standalone, never wired into any composition root, and
+  documented in their own header comments as the same carve-out as `migrate-oidc-to-tier1-sso.ts`.
+
 ## When extending existing code
 
 - Check which module owns the concept before writing. If none does, propose

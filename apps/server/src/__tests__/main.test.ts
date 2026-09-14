@@ -20,7 +20,7 @@
 // `apps/server/src/__tests__/otel.test.ts` for module-scope side effects.
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { metrics, trace, type Meter } from "@opentelemetry/api";
+import { metrics, trace, type Counter, type Meter } from "@opentelemetry/api";
 // Real (unmocked) — the composition root's `RunDueSyncs`/`TriggerFullSync`
 // are spy-subclassed below via `@knowhow/connectors-runtime`'s own mock
 // (real behavior preserved, ctor args recorded), so this import resolves to
@@ -412,39 +412,22 @@ vi.mock("../config/admin.config.js", () => ({ loadAdminConfig: loadAdminConfigMo
 // of their constructors do I/O (mirrors the `@knowhow/wiki` partial-mock
 // convention above), so main()'s actual d.13 wiring composition (which
 // use-case gets which dependency) is exercised, not bypassed.
-// `OidcLoginAttemptPurgeScheduler` is the one exception (full fake, not left
-// real): it owns a real interval-loop side effect (`.start()` -> real
-// `setInterval`, since main() never injects a custom tick source) that must
-// never fire for real in a unit test (rule-testing rule 6) — the exact same
-// reasoning that already fakes `RaptorScheduler`/`CommunityDetectionScheduler`
-// (@knowhow/indexing, above) and `ReconciliationScheduler`
-// (@knowhow/reconciliation, above). main.ts's Phase 4 SSO wiring introduced
-// this fifth real-timer scheduler of the identical shape; it gets the
-// identical fake-class treatment.
+// `OidcLoginAttemptPurgeScheduler` (a real-timer fake-class exception, same
+// reasoning as `RaptorScheduler`/`CommunityDetectionScheduler`/
+// `ReconciliationScheduler` below) was deleted along with the rest of the
+// pre-Phase-4 in-repo OIDC adapters (plan-knowhow-phase-3.md Phase 4) —
+// nothing in main.ts constructs a real-timer scheduler for SSO anymore.
 const accountsListenMock = vi.fn();
 const accountsServerOnMock = vi.fn();
 const createAccountsServerMock = vi.fn().mockReturnValue({
   server: { listen: accountsListenMock, on: accountsServerOnMock },
   close: vi.fn().mockResolvedValue(undefined),
 });
-const { oidcLoginAttemptPurgeSchedulerCtorMock, oidcLoginAttemptPurgeSchedulerStartMock } = vi.hoisted(() => ({
-  oidcLoginAttemptPurgeSchedulerCtorMock: vi.fn(),
-  oidcLoginAttemptPurgeSchedulerStartMock: vi.fn(),
-}));
 vi.mock("@knowhow/accounts", async (importActual) => {
   const actual = await importActual<typeof import("@knowhow/accounts")>();
-  class FakeOidcLoginAttemptPurgeScheduler {
-    constructor(opts: unknown) {
-      oidcLoginAttemptPurgeSchedulerCtorMock(opts);
-    }
-    start() {
-      oidcLoginAttemptPurgeSchedulerStartMock();
-    }
-  }
   return {
     ...actual,
     createAccountsServer: createAccountsServerMock,
-    OidcLoginAttemptPurgeScheduler: FakeOidcLoginAttemptPurgeScheduler,
   };
 });
 
@@ -1104,6 +1087,325 @@ describe("selectRawChatModel", () => {
   });
 });
 
+// docs/adr/0009-tier1-plugin-loading-mechanism.md — Gate 1/Gate 2 unit
+// coverage (PL2/PL4/PL9/PL11's own boot-time acceptance criteria), exercised
+// directly against `resolveTier1SsoProvider` (main.ts's own exported
+// composition-root helper, same `selectRawChatModel`/`buildTenantPoolMap`
+// precedent above) rather than against a full `main()` boot — no real
+// `@knowhow/enterprise` build exists to import in this repo (PL1/PL2), so
+// `importEnterpriseModule` is faked here; Phase 5's E2E is the full-boot
+// proof once that package exists.
+describe("resolveTier1SsoProvider", () => {
+  function fakeCounter(): Pick<Counter, "add"> & { calls: Array<[number, Record<string, string> | undefined]> } {
+    const calls: Array<[number, Record<string, string> | undefined]> = [];
+    return {
+      calls,
+      add: (value: number, attributes?: Record<string, string>) => {
+        calls.push([value, attributes]);
+      },
+    };
+  }
+
+  function fakeLicenseStatusProvider(
+    status: Awaited<ReturnType<import("@knowhow/licensing").LicenseStatusProvider["getStatus"]>> | (() => never),
+  ): Pick<import("@knowhow/licensing").LicenseStatusProvider, "getStatus"> {
+    const getStatus: import("@knowhow/licensing").LicenseStatusProvider["getStatus"] = vi.fn(async () => {
+      if (typeof status === "function") {
+        return status();
+      }
+      return status;
+    });
+    return { getStatus };
+  }
+
+  it("PL11: TIER1_PLUGIN_ENABLED=false short-circuits to NoOpSsoProvider before Gate 1's import is even attempted, regardless of license state", async () => {
+    const loadTotalCounter = fakeCounter();
+    const importEnterpriseModule = vi.fn();
+
+    const provider = await mainModule.resolveTier1SsoProvider({
+      tier1PluginEnabled: false,
+      isManagedMode: false,
+      licenseStatusProvider: fakeLicenseStatusProvider({ state: "valid" }),
+      loadTotalCounter,
+      importEnterpriseModule,
+    });
+
+    expect(importEnterpriseModule).not.toHaveBeenCalled();
+    expect(loadTotalCounter.calls).toEqual([[1, { outcome: "absent" }]]);
+    // Behavioral proof, not just an instanceof check — this is the fail-
+    // closed contract PL10/PL11 actually care about.
+    await expect(provider.resolveLoginMethod({ email: "a@b.test" })).resolves.toEqual({ method: "password" });
+  });
+
+  it("PL2: a module-not-found import() resolves to NoOpSsoProvider, outcome absent, with no console.error", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const loadTotalCounter = fakeCounter();
+      const provider = await mainModule.resolveTier1SsoProvider({
+        tier1PluginEnabled: true,
+        isManagedMode: false,
+        licenseStatusProvider: fakeLicenseStatusProvider({ state: "valid" }),
+        loadTotalCounter,
+        importEnterpriseModule: () => Promise.reject(new Error("Cannot find module '@knowhow/enterprise'")),
+      });
+
+      expect(loadTotalCounter.calls).toEqual([[1, { outcome: "absent" }]]);
+      expect(errorSpy).not.toHaveBeenCalled();
+      await expect(provider.resolveLoginMethod({ email: "a@b.test" })).resolves.toEqual({ method: "password" });
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("Gate 1: an import() failure that is NOT module-not-found (a corrupted -enterprise build throwing during its own init) still resolves to NoOpSsoProvider/outcome absent, but IS logged via console.error — unlike the PL2 module-not-found case above (code-review finding, fixed 2026-09-10)", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const loadTotalCounter = fakeCounter();
+      const provider = await mainModule.resolveTier1SsoProvider({
+        tier1PluginEnabled: true,
+        isManagedMode: false,
+        licenseStatusProvider: fakeLicenseStatusProvider({ state: "valid" }),
+        loadTotalCounter,
+        importEnterpriseModule: () => Promise.reject(new Error("SyntaxError: unexpected token in corrupted bundle")),
+      });
+
+      expect(loadTotalCounter.calls).toEqual([[1, { outcome: "absent" }]]);
+      expect(errorSpy).toHaveBeenCalledWith(
+        "tier1-plugin: @knowhow/enterprise import failed with an unexpected error",
+        expect.objectContaining({ reason: "SyntaxError: unexpected token in corrupted bundle", imageVariant: "self-hosted" }),
+      );
+      await expect(provider.resolveLoginMethod({ email: "a@b.test" })).resolves.toEqual({ method: "password" });
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it.each([
+    ["valid", { state: "valid" }],
+    ["warning", { state: "warning", reason: "subscription_lapsed", notValidSince: new Date(), disablesAt: new Date() }],
+  ] as const)("PL4: self-hosted + %s license activates the real provider (outcome loaded)", async (_label, status) => {
+    const loadTotalCounter = fakeCounter();
+    const realProvider = { resolveLoginMethod: async () => ({ method: "sso", startUrl: "https://idp/authorize" }) };
+    const createTier1SsoProvider = vi.fn().mockReturnValue(realProvider);
+
+    const provider = await mainModule.resolveTier1SsoProvider({
+      tier1PluginEnabled: true,
+      isManagedMode: false,
+      licenseStatusProvider: fakeLicenseStatusProvider(status as never),
+      loadTotalCounter,
+      importEnterpriseModule: async () => ({ createTier1SsoProvider }),
+    });
+
+    expect(provider).toBe(realProvider);
+    expect(loadTotalCounter.calls).toEqual([[1, { outcome: "loaded" }]]);
+  });
+
+  it.each([
+    ["disabled", { state: "disabled", reason: "expired", notValidSince: new Date() }],
+    ["error (getStatus throws)", () => { throw new Error("boom"); }],
+  ] as const)("PL4: self-hosted + %s license keeps NoOpSsoProvider wired (outcome absent), never constructing the real provider", async (_label, status) => {
+    const loadTotalCounter = fakeCounter();
+    const createTier1SsoProvider = vi.fn();
+
+    const provider = await mainModule.resolveTier1SsoProvider({
+      tier1PluginEnabled: true,
+      isManagedMode: false,
+      licenseStatusProvider: fakeLicenseStatusProvider(status as never),
+      loadTotalCounter,
+      importEnterpriseModule: async () => ({ createTier1SsoProvider }),
+    });
+
+    expect(createTier1SsoProvider).not.toHaveBeenCalled();
+    expect(loadTotalCounter.calls).toEqual([[1, { outcome: "absent" }]]);
+    await expect(provider.resolveLoginMethod({ email: "a@b.test" })).resolves.toEqual({ method: "password" });
+  });
+
+  it("PL5: managed mode always attempts activation once the module resolves — never calls licenseStatusProvider.getStatus at boot", async () => {
+    const loadTotalCounter = fakeCounter();
+    const licenseStatusProvider = fakeLicenseStatusProvider({ state: "disabled", reason: "expired", notValidSince: new Date() });
+    const realProvider = { resolveLoginMethod: async () => ({ method: "password" }) };
+    const createTier1SsoProvider = vi.fn().mockReturnValue(realProvider);
+
+    const provider = await mainModule.resolveTier1SsoProvider({
+      tier1PluginEnabled: true,
+      isManagedMode: true,
+      licenseStatusProvider,
+      loadTotalCounter,
+      importEnterpriseModule: async () => ({ createTier1SsoProvider }),
+    });
+
+    expect(provider).toBe(realProvider);
+    expect(licenseStatusProvider.getStatus).not.toHaveBeenCalled();
+    expect(loadTotalCounter.calls).toEqual([[1, { outcome: "loaded" }]]);
+  });
+
+  it("load_failed: the module resolves and Gate 2 says it should activate, but construction throws — falls back to NoOpSsoProvider, logs a structured console.error with no registry/license material, and does not propagate", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const loadTotalCounter = fakeCounter();
+      const createTier1SsoProvider = vi.fn(() => {
+        throw new Error("plugin construction exploded");
+      });
+
+      const provider = await mainModule.resolveTier1SsoProvider({
+        tier1PluginEnabled: true,
+        isManagedMode: true,
+        licenseStatusProvider: fakeLicenseStatusProvider({ state: "valid" }),
+        loadTotalCounter,
+        importEnterpriseModule: async () => ({ createTier1SsoProvider }),
+      });
+
+      expect(loadTotalCounter.calls).toEqual([[1, { outcome: "load_failed" }]]);
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      const [message, payload] = errorSpy.mock.calls[0] as [string, Record<string, unknown>];
+      expect(message).toBe("tier1-plugin: failed to load @knowhow/enterprise");
+      expect(payload).toEqual({ reason: "plugin construction exploded", imageVariant: "managed" });
+      expect(JSON.stringify(payload)).not.toMatch(/token|secret|license/i);
+      await expect(provider.resolveLoginMethod({ email: "a@b.test" })).resolves.toEqual({ method: "password" });
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("load_failed: the module resolves but has no createTier1SsoProvider export — falls back to NoOpSsoProvider, outcome load_failed", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const loadTotalCounter = fakeCounter();
+
+      const provider = await mainModule.resolveTier1SsoProvider({
+        tier1PluginEnabled: true,
+        isManagedMode: true,
+        licenseStatusProvider: fakeLicenseStatusProvider({ state: "valid" }),
+        loadTotalCounter,
+        importEnterpriseModule: async () => ({}),
+      });
+
+      expect(loadTotalCounter.calls).toEqual([[1, { outcome: "load_failed" }]]);
+      await expect(provider.resolveLoginMethod({ email: "a@b.test" })).resolves.toEqual({ method: "password" });
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("onEnterpriseModuleLoaded fires exactly once with the resolved module, only on the loaded outcome", async () => {
+    const loadTotalCounter = fakeCounter();
+    const realProvider = { resolveLoginMethod: async () => ({ method: "password" }) };
+    const createTier1SsoProvider = vi.fn().mockReturnValue(realProvider);
+    const enterpriseModule = { createTier1SsoProvider };
+    const onEnterpriseModuleLoaded = vi.fn();
+
+    await mainModule.resolveTier1SsoProvider({
+      tier1PluginEnabled: true,
+      isManagedMode: true,
+      licenseStatusProvider: fakeLicenseStatusProvider({ state: "valid" }),
+      loadTotalCounter,
+      importEnterpriseModule: async () => enterpriseModule,
+      onEnterpriseModuleLoaded,
+    });
+
+    expect(onEnterpriseModuleLoaded).toHaveBeenCalledTimes(1);
+    expect(onEnterpriseModuleLoaded).toHaveBeenCalledWith(enterpriseModule);
+  });
+
+  it("onEnterpriseModuleLoaded is never called on the absent outcome (TIER1_PLUGIN_ENABLED=false)", async () => {
+    const loadTotalCounter = fakeCounter();
+    const onEnterpriseModuleLoaded = vi.fn();
+
+    await mainModule.resolveTier1SsoProvider({
+      tier1PluginEnabled: false,
+      isManagedMode: false,
+      licenseStatusProvider: fakeLicenseStatusProvider({ state: "valid" }),
+      loadTotalCounter,
+      importEnterpriseModule: vi.fn(),
+      onEnterpriseModuleLoaded,
+    });
+
+    expect(onEnterpriseModuleLoaded).not.toHaveBeenCalled();
+  });
+
+  it("onEnterpriseModuleLoaded is never called on the load_failed outcome (construction throws)", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const loadTotalCounter = fakeCounter();
+      const onEnterpriseModuleLoaded = vi.fn();
+      const createTier1SsoProvider = vi.fn(() => {
+        throw new Error("plugin construction exploded");
+      });
+
+      await mainModule.resolveTier1SsoProvider({
+        tier1PluginEnabled: true,
+        isManagedMode: true,
+        licenseStatusProvider: fakeLicenseStatusProvider({ state: "valid" }),
+        loadTotalCounter,
+        importEnterpriseModule: async () => ({ createTier1SsoProvider }),
+        onEnterpriseModuleLoaded,
+      });
+
+      expect(onEnterpriseModuleLoaded).not.toHaveBeenCalled();
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  it("TIER1_BOOT_TENANT_ID's literal value can never collide with a real tenant id's shape (UUID, per tenancy/'s own migration)", () => {
+    const REAL_TENANT_ID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    expect(mainModule.TIER1_BOOT_TENANT_ID).not.toMatch(REAL_TENANT_ID_SHAPE);
+  });
+});
+
+describe("startTier1SsoLoginAttemptPurgeScheduler", () => {
+  it("does nothing when enterpriseModule is undefined (absent/load_failed outcome)", () => {
+    expect(() =>
+      mainModule.startTier1SsoLoginAttemptPurgeScheduler({
+        enterpriseModule: undefined,
+        pool: {},
+        intervalMs: 300_000,
+      }),
+    ).not.toThrow();
+  });
+
+  it("does nothing but warns when the loaded module has no createTier1SsoLoginAttemptPurgeScheduler export (code-review finding, fixed 2026-09-10)", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(() =>
+        mainModule.startTier1SsoLoginAttemptPurgeScheduler({
+          enterpriseModule: { createTier1SsoProvider: vi.fn() },
+          pool: {},
+          intervalMs: 300_000,
+        }),
+      ).not.toThrow();
+      expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("createTier1SsoLoginAttemptPurgeScheduler"));
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("does NOT warn when enterpriseModule is undefined — the expected absent/load_failed case", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      mainModule.startTier1SsoLoginAttemptPurgeScheduler({ enterpriseModule: undefined, pool: {}, intervalMs: 300_000 });
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("constructs the scheduler with {pool, intervalMs} and calls start() exactly once when the export is present", () => {
+    const start = vi.fn();
+    const createTier1SsoLoginAttemptPurgeScheduler = vi.fn().mockReturnValue({ start, stop: vi.fn() });
+    const pool = {};
+
+    mainModule.startTier1SsoLoginAttemptPurgeScheduler({
+      enterpriseModule: { createTier1SsoLoginAttemptPurgeScheduler },
+      pool,
+      intervalMs: 300_000,
+    });
+
+    expect(createTier1SsoLoginAttemptPurgeScheduler).toHaveBeenCalledWith({ pool, intervalMs: 300_000 });
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("buildTenantPoolMap", () => {
   it("constructs a 'default' pool using tenancy config's connection string", () => {
     loadTenancyConfigMock.mockReturnValue({ defaultDbUrl: "postgres://user:pass@host/db" });
@@ -1596,7 +1898,6 @@ describe("main", () => {
       passwordResetTtlMs: 3_600_000,
       trustedProxyHops: 1,
       ssoEnabled: true,
-      oidcEncryptionKey: Buffer.alloc(32, 7),
       oidcRedirectBaseUrl: "https://accounts.example.com/api/accounts/sso/callback",
     });
 
@@ -1612,7 +1913,7 @@ describe("main", () => {
     expect(deps.getOidcConfig).toBeDefined();
   });
 
-  it("logs and skips (never throws) when ssoEnabled is true but oidcEncryptionKey somehow wasn't loaded — the same defensive invariant loadAccountsConfig() itself already fails fast on", async () => {
+  it("logs and skips (never throws) when ssoEnabled is true but oidcRedirectBaseUrl wasn't loaded — main()'s own fail-fast throw inside the ssoEnabled sub-gate, caught by the surrounding try/catch that disables the accounts transport rather than crashing the whole process", async () => {
     loadAccountsConfigMock.mockReturnValueOnce({
       port: undefined,
       transportEnabled: true,
@@ -1622,7 +1923,6 @@ describe("main", () => {
       passwordResetTtlMs: 3_600_000,
       trustedProxyHops: 1,
       ssoEnabled: true,
-      oidcEncryptionKey: undefined,
       oidcRedirectBaseUrl: undefined,
     });
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);

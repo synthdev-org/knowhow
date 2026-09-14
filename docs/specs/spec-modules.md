@@ -873,6 +873,28 @@ change to Data ownership — `code-analysis/` owns no tables. `spec-indexing.md`
 corresponding ports/chunking/Layer-4/scope amendments — see `spec-code-ast-analysis.md`'s own
 "Required amendments to other specs" checklist (marked APPLIED).
 
+## Amendments (2026-09-08/09, following `plan-knowhow-phase-3.md`)
+
+**`spec-tier1-sso-extraction-port.md` decided, extracted, implemented** — three new non-module
+leaves, same shape as `crypto/`/`net-guards/`/`lazy-load/`/`framing/`/`cursor-codec/` above (no
+`domain`/`app`/`adapters` split, no individual ADR of their own): `packages/tier1-ports/` (the
+`SsoProvider` port interface + DTOs — a contract with no plausible second backing technology,
+Phase 1 of `plan-knowhow-phase-3.md`), `packages/timeouts/` (the shared `withTimeout`/
+`TimeoutError` bounded-timeout primitive, promoted out of `search/`'s own HyDE timeout helper so
+`accounts/`'s `SsoProvider` call sites didn't reimplement it — the identical "second real
+consumer" extraction precedent `crypto`/`net-guards`/`lazy-load`/`framing`/`cursor-codec` already
+follow, Phase 2), and `packages/license-test-fixtures/` (TEST-ONLY, never wired at any
+composition root — shared license-token fixtures + a contract-test suite so `packages/
+licensing/`'s `JwtLicenseValidator` and `knowhow-enterprise`'s independent `Ed25519LicenseValidator`
+pass the same accept/reject contract without sharing implementation code, PL6 defense-in-depth,
+Phase 3). None of the three represent a first-class module-to-module port relationship, so — same
+convention as every other non-module leaf in this document — they earn no dependency-graph edge,
+only a Module list mention. `accounts/`'s dependency edge widens in prose to name `tier1-ports/`
+and `timeouts/` as consumed leaves (mirroring how `indexing/`'s entry already names `cursor-codec/`).
+No change to Data ownership — none of the three own any table. `docs/specs/
+spec-tier1-sso-extraction-port.md` is the normative spec for the port's own interface/DTOs; this
+amendment only records the module-boundary/leaf-package bookkeeping this spec owns.
+
 ## Non-goals
 
 - Re-deciding indexing's *remaining* internal module shape (its `domain`/`app`/`postgres`/`age`

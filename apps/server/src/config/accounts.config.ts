@@ -24,6 +24,19 @@
 // "Composition root wiring": "config values with sensible defaults, not
 // spec-fixed numbers") — this loader's job is only to surface an env-var
 // override path for them, never to re-decide the numbers.
+//
+// ACCOUNTS_OIDC_ENCRYPTION_KEY — RETIRED (plan-knowhow-phase-3.md Phase 5's
+// "Contract step" bullet: "Once the drop completes, retire
+// ACCOUNTS_OIDC_ENCRYPTION_KEY — its ciphertext is legacy-only from this
+// point"). This loader no longer reads or validates it. Phase 4 already
+// deleted its only consumer (OidcClientSecretCipher/PgOidcConfigRepository —
+// see main.ts's own comment: "these no longer depend on any direct in-repo
+// OIDC adapter... they depend on the SsoProvider port"); this loader's own
+// `oidcEncryptionKey` field/validation was the one remaining vestige,
+// confirmed unreferenced anywhere else in this repo before removal. SSO
+// encryption now runs entirely under TIER1_PLUGIN_OIDC_ENCRYPTION_KEY (read
+// directly in main.ts, not through a `*.config.ts` loader — see that file's
+// own header comment on `enterpriseModuleDeps`).
 
 import { enabledUnlessLiterallyFalse } from "./parse-boolean.js";
 import { parseOptionalPort } from "./parse-port.js";
@@ -36,12 +49,6 @@ const DEFAULT_TRUSTED_PROXY_HOPS = 1;
 // sweeps expired accounts.oidc_login_attempt rows (Security review's own
 // resource-exhaustion mitigation for a fully unauthenticated POST /sso/start).
 const DEFAULT_OIDC_LOGIN_ATTEMPT_PURGE_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
-
-// spec-sso.md "Composition root wiring" (plan-sso-delivery.md Phase 2) — the
-// AES-256-GCM key backing OidcClientSecretCipher must decode (standard, NOT
-// URL-safe, base64 — Node's `Buffer.from(key, "base64")` default) to exactly
-// this many bytes. Generate one with `openssl rand -base64 32`.
-const OIDC_ENCRYPTION_KEY_BYTES = 32;
 
 export interface AccountsConfig {
   /** accounts/adapters/http's own dedicated HTTP server port (mirrors WIKI_HTTP_PORT/MCP_SERVER_PORT). */
@@ -67,13 +74,6 @@ export interface AccountsConfig {
    * `transportEnabled`/`publicSignupEnabled` above — only the literal string
    * `"false"` disables. */
   ssoEnabled: boolean;
-  /** ACCOUNTS_OIDC_ENCRYPTION_KEY, decoded from standard base64 — the
-   * AES-256-GCM key backing `OidcClientSecretCipher`. `undefined` only when
-   * `ssoEnabled` is `false` (the env var is simply unneeded then); when
-   * `ssoEnabled` is `true`, `loadAccountsConfig()` fails fast at startup if
-   * this is missing or does not decode to exactly 32 bytes — see
-   * `loadOidcEncryptionKey` below. */
-  oidcEncryptionKey?: Buffer;
   /** ACCOUNTS_OIDC_REDIRECT_BASE_URL — fixes the exact callback URL
    * registered with every tenant's IdP (spec-sso.md NFR "Security" —
    * "never caller-supplied, closing the open-redirect/IdP-mixup class of
@@ -86,35 +86,6 @@ export interface AccountsConfig {
    *  Phase 4) — the `OidcLoginAttemptPurgeScheduler`'s own tick interval,
    *  started/stopped inside `main.ts`'s `ssoEnabled` sub-gate. */
   oidcLoginAttemptPurgeIntervalMs: number;
-}
-
-/** ssoEnabled is required because a missing/malformed key must be a
- * startup-time failure ONLY when the surface it backs is actually going to
- * be wired (mirrors this phase's own `if (accountsConfig.ssoEnabled)`
- * sub-gate in main.ts) — an operator who has explicitly opted out via
- * `ACCOUNTS_SSO_ENABLED=false` must not be forced to also provision an
- * encryption key for a feature they turned off. A malformed (present but
- * wrong-length) key still fails fast regardless of `ssoEnabled`, though —
- * that is always an authoring mistake worth surfacing immediately, not
- * something silently ignored just because the flag happens to be off today. */
-function loadOidcEncryptionKey(ssoEnabled: boolean): Buffer | undefined {
-  const raw = process.env.ACCOUNTS_OIDC_ENCRYPTION_KEY;
-  if (raw === undefined || raw.trim() === "") {
-    if (ssoEnabled) {
-      throw new Error(
-        'ACCOUNTS_OIDC_ENCRYPTION_KEY is required when ACCOUNTS_SSO_ENABLED is not "false" — generate one with `openssl rand -base64 32`',
-      );
-    }
-    return undefined;
-  }
-
-  const decoded = Buffer.from(raw, "base64");
-  if (decoded.length !== OIDC_ENCRYPTION_KEY_BYTES) {
-    throw new Error(
-      `ACCOUNTS_OIDC_ENCRYPTION_KEY must decode (standard base64) to exactly ${OIDC_ENCRYPTION_KEY_BYTES} bytes, got ${decoded.length} — generate one with \`openssl rand -base64 32\``,
-    );
-  }
-  return decoded;
 }
 
 function numberOrDefault(raw: string | undefined, fallback: number): number {
@@ -133,7 +104,6 @@ export function loadAccountsConfig(): AccountsConfig {
     passwordResetTtlMs: numberOrDefault(process.env.ACCOUNTS_PASSWORD_RESET_TTL, DEFAULT_PASSWORD_RESET_TTL_MS),
     trustedProxyHops: numberOrDefault(process.env.ACCOUNTS_TRUSTED_PROXY_HOPS, DEFAULT_TRUSTED_PROXY_HOPS),
     ssoEnabled,
-    oidcEncryptionKey: loadOidcEncryptionKey(ssoEnabled),
     oidcRedirectBaseUrl: process.env.ACCOUNTS_OIDC_REDIRECT_BASE_URL,
     oidcLoginAttemptPurgeIntervalMs: numberOrDefault(
       process.env.ACCOUNTS_OIDC_LOGIN_ATTEMPT_PURGE_INTERVAL_MS,

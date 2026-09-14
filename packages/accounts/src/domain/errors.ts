@@ -4,7 +4,48 @@
 // `instanceof` OR via `.name` (mirrors packages/indexing/src/domain/errors.ts
 // and packages/mcp-server/src/domain/errors.ts's pattern).
 
-import type { OidcDiscoveryFailureReason } from "./oidc-client.js";
+/**
+ * Moved here from the now-deleted `domain/oidc-client.js` (plan-knowhow-
+ * phase-3.md Phase 4 — `OidcClient`/`HttpOidcClient` and the discovery call
+ * they backed are gone; discovery is entirely the real `SsoProvider`'s own
+ * concern now). Still a genuinely domain-owned enum: it feeds
+ * `OidcDiscoveryError` below and is what `ConfigureOidc`/`UpdateOidcConfig`
+ * narrow `SsoConfigResult`'s own `detail` string against on a
+ * `"discovery_failed"` outcome (`@knowhow/tier1-ports`'s `SsoConfigFailureReason`).
+ */
+export type OidcDiscoveryFailureReason =
+  /** The issuer (or a URL derived from it) failed the SSRF host-allowance
+   *  check before any request was made — non-`https`, or resolves to an
+   *  RFC1918/loopback/link-local/multicast address in production. */
+  | "disallowed_host"
+  /** Network error, timeout, non-2xx status, or any 3xx redirect response. */
+  | "unreachable"
+  /** A 2xx response whose body isn't valid JSON, or is missing one of the
+   *  required discovery-document fields. */
+  | "invalid_response"
+  /** The discovery document's `token_endpoint`/`jwks_uri` are not
+   *  same-origin (scheme + host) with the already-validated `issuer`. */
+  | "endpoint_mismatch";
+
+const OIDC_DISCOVERY_FAILURE_REASONS: readonly OidcDiscoveryFailureReason[] = [
+  "disallowed_host",
+  "unreachable",
+  "invalid_response",
+  "endpoint_mismatch",
+];
+
+/**
+ * Validates `SsoConfigResult`'s untyped `detail: string` against this union rather than blindly
+ * `as`-casting it (code-review finding, fixed 2026-09-10) — `ConfigureOidc`/`UpdateOidcConfig`
+ * call this on a `"discovery_failed"` outcome instead of casting `result.detail` directly. A
+ * real `SsoProvider` implementation that sets `detail` to a string outside this union (a plugin
+ * bug, or a future reason this domain type hasn't been amended to include yet) falls through to
+ * the caller's own `"unreachable"` default instead of producing an `OidcDiscoveryError` whose
+ * `.reason` matches nothing callers switch on.
+ */
+export function isOidcDiscoveryFailureReason(value: string | undefined): value is OidcDiscoveryFailureReason {
+  return value !== undefined && (OIDC_DISCOVERY_FAILURE_REASONS as readonly string[]).includes(value);
+}
 
 /**
  * `RegisterAccount` when the company key already belongs to an established

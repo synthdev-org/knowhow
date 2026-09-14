@@ -216,9 +216,9 @@ knowhow/
         main.ts                composition root — wires port → adapter for this process
         config/                 per-module config loading (LLM_PROVIDER_*, TENANCY_*, ...)
   packages/                   ← every module from spec-modules.md's module list, one package
-                                each, plus nine non-module exceptions (marketing/, ui/, admin/,
+                                each, plus twelve non-module exceptions (marketing/, ui/, admin/,
                                 crypto/, net-guards/, lazy-load/, framing/, oidc-test-fixtures/,
-                                cursor-codec/)
+                                cursor-codec/, tier1-ports/, timeouts/, license-test-fixtures/)
     crypto/                    non-module exception (architecture.md's own "skip ceremony for a
                                 plain function with no plausible second backing technology" — no
                                 domain/app/adapters split): shared AES-256-GCM buffer cipher, the
@@ -254,6 +254,27 @@ knowhow/
                                 Postgres adapters independently implemented the identical
                                 base64-JSON overfetch-by-`limit+1` cursor and drifted
                                 (code-review finding)
+    tier1-ports/               non-module exception (architecture.md's own ceremony-skipping
+                                rule — no domain/app/adapters split, a contract with no plausible
+                                second backing technology): the `SsoProvider` port interface +
+                                DTOs (spec-tier1-sso-extraction-port.md), one of four packages in
+                                this repo published outside the monorepo's own workspace
+                                resolution (alongside crypto/, oidc-test-fixtures/, and
+                                license-test-fixtures/) so the private knowhow-enterprise repo can
+                                implement it without deep-importing accounts/'s internals (rule 14)
+    timeouts/                  non-module exception (same ceremony-skipping rule as crypto/ — no
+                                domain/app/adapters split): shared `withTimeout`/`TimeoutError`
+                                race-against-timeout primitive, promoted out of search/'s HyDE
+                                timeout helper (Phase 2) so accounts/'s bounded SsoProvider call
+                                sites didn't have to reimplement it
+    license-test-fixtures/     non-module exception (TEST-ONLY — same ceremony-skipping rule as
+                                crypto/ — no domain/app/adapters split, never wired at any
+                                composition root): shared license-token test fixtures +
+                                `runLicenseValidatorContractTests`, extracted (Phase 3) so
+                                licensing/'s `JwtLicenseValidator` and knowhow-enterprise's
+                                independent `Ed25519LicenseValidator` (PL6 defense-in-depth) pass
+                                the same accept/reject contract suite without sharing
+                                implementation code
     tenancy/                   leaf: TenantResolver port + Postgres/RLS adapter
     llm-usage/                 leaf: usage/cost ledger, depends on tenancy/ plus the shared
                                 cursor-codec/ non-module leaf (its Postgres adapter's cursor

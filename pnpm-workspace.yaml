@@ -4,6 +4,7 @@ packages:
   - 'packages/connectors/*'
 allowBuilds:
   '@google/genai': true
+  '@tree-sitter-grammars/tree-sitter-kotlin': false
   esbuild: true
   protobufjs: true
   sharp: true

@@ -130,7 +130,9 @@ Because knowhow only **verifies** tokens the machine client already obtained fro
 (client-credentials grant happens entirely between the machine client and its IdP, out of band),
 knowhow never needs a client secret — only public information: the issuer and the client's
 public identifier (`client_id`/`aud`). `identity.oauth_client` therefore stores no ciphertext
-column, unlike `accounts.oidc_config`. This removes an entire class of risk (a leaked
+column, unlike `knowhow-enterprise`'s `tier1_sso.oidc_config` (formerly `accounts.oidc_config`
+before its Phase 3–4 extraction), which does store an AES-256-GCM `client_secret_ciphertext`
+via `@knowhow/crypto`. This removes an entire class of risk (a leaked
 `client_secret_ciphertext` compromising every registered tenant) that doesn't apply to this
 design, and removes `@knowhow/crypto` from `identity/`'s dependency list entirely.
 

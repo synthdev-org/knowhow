@@ -1,6 +1,15 @@
 # Tier 1 SSO extraction port — `SsoProvider`
 
-Status: decided (2026-09-08) · Owner: Andy Beak · Last updated: 2026-09-08
+Status: decided, extracted, implemented (2026-09-08) · Owner: Andy Beak · Last updated: 2026-09-09
+
+**Amended (2026-09-09, plan-audit fix):** `ResolveSsoLoginMethodResult`'s `sso` branch gains
+`tenantId` (Domain model, below) — closes a real gap `plan-knowhow-phase-3.md` Phase 4 shipped
+with: `resolveLoginMethod`'s email-first input carries no tenant to run the managed-mode
+per-tenant license gate (ADR 0009 Gate 2 "managed" / PL5) against before answering `{method:
+'sso'}`, so a managed tenant with a lapsed license kept getting a dead-end SSO redirect instead of
+the required password fallback. `accounts/app`'s `ResolveLoginMethod` use case strips `tenantId`
+back out before this crosses out over HTTP — the public `{method:'password'}` / `{method:'sso',
+startUrl}` contract is unchanged.
 
 This spec is Phase 2 of `platform/docs/plans/plan-convert-knowhow-opencore-phase-2.md`. It
 decides the concrete `SsoProvider` extension-port interface that will let the private
@@ -68,8 +77,10 @@ over — it is a contract, not a capability.
 
 ```
 packages/
-  tier1-ports/                 NEW — the only package in this repo that is published outside the
-                                 monorepo's own workspace resolution (see Design principle 2)
+  tier1-ports/                 NEW — one of four packages in this repo published outside the
+                                 monorepo's own workspace resolution (alongside packages/crypto,
+                                 packages/oidc-test-fixtures, and packages/license-test-fixtures,
+                                 the last built in Phase 3) (see Design principle 2)
     src/
       index.ts                  barrel — the only door in (rule 14); re-exports sso-provider.ts
       sso-provider.ts            SsoProvider interface + every DTO it uses — plain data only
@@ -229,9 +240,12 @@ export interface ResolveSsoLoginMethodInput {
   email: string;
 }
 
-/** Mirrors ResolveLoginMethodResult exactly — the login page's own contract does not change
- *  shape at all when this port is introduced behind it. */
-export type ResolveSsoLoginMethodResult = { method: "password" } | { method: "sso"; startUrl: string };
+/** The `sso` branch carries `tenantId` back (mirroring `CompleteSsoLoginResult`'s own shape,
+ *  below) so the caller has a tenant to run the managed-mode per-tenant license gate against
+ *  before answering `{method:'sso'}` (**Amended 2026-09-09** — see this spec's header). The
+ *  caller strips `tenantId` back out before this crosses out over HTTP; the login page's own
+ *  public contract does not change shape. */
+export type ResolveSsoLoginMethodResult = { method: "password" } | { method: "sso"; startUrl: string; tenantId: string };
 
 export interface CompleteSsoLoginInput {
   state: string;
