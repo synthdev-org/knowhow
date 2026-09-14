@@ -48,3 +48,6 @@
     - name: Configure backups
       ansible.builtin.import_role:
         name: backup
+    - name: Configure managed-environment alerting
+      ansible.builtin.import_role:
+        name: alerting

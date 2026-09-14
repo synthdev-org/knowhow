@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Managed by Ansible (infra/ansible/roles/alerting) — do not edit by hand,
+# re-run the playbook instead.
+#
+# Cron wrapper around tools/managed-alert-check.ts (plan-knowhow-phase-3.md
+# Phase 4, "'Structured log is the alerting hook,' stated honestly") —
+# closes that script's own documented "Wiring into a real notification
+# channel — TODO for the operator" gap using the SAME dead-man's-switch
+# mechanism roles/backup already established for the nightly backup
+# (knowhow_backup_healthcheck_ping_url): ping a monitoring URL ONLY on a
+# clean exit (no paging events found, deployment reachable). A failed run,
+# a crashed cron, or a genuine finding all mean no ping — the monitoring
+# service's own grace-period alert is what actually notifies a human,
+# rather than this script silently writing to a log file nobody is
+# tailing.
+#
+# No secret values are templated into THIS file — only paths, all safe to
+# log. The ping URL lives in managed-alert-check.env (0600, templated by a
+# separate `no_log: true` task) and is sourced at runtime below.
+
+set -uo pipefail
+
+INSTALL_DIR="{{ knowhow_install_dir }}"
+ALERTING_DIR="{{ knowhow_alerting_dir }}"
+
+log() {
+  printf '[%s] %s\n' "$(date -u +%FT%TZ)" "$*"
+}
+
+# shellcheck disable=SC1091
+set -a
+source "${ALERTING_DIR}/managed-alert-check.env"
+set +a
+
+cd "${INSTALL_DIR}"
+
+if pnpm ops:managed-alert-check; then
+  log "managed-alert-check: OK"
+  if [ -n "${KNOWHOW_ALERTING_HEALTHCHECK_PING_URL:-}" ]; then
+    if curl -fsS -m 10 --retry 3 --retry-delay 5 -o /dev/null "${KNOWHOW_ALERTING_HEALTHCHECK_PING_URL}"; then
+      log "healthcheck ping sent"
+    else
+      log "healthcheck ping FAILED (curl exit $?) - dead-man's-switch will still fire since the ping did not land"
+    fi
+  else
+    log "no healthcheck ping URL configured (knowhow_alerting_healthcheck_ping_url) - dead-man's-switch monitoring is not wired up"
+  fi
+  exit 0
+else
+  status=$?
+  log "managed-alert-check reported notify-worthy findings (exit ${status}) - see output above; NOT pinging healthcheck so the dead-man's-switch fires"
+  exit "${status}"
+fi

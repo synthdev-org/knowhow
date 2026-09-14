@@ -1,0 +1,64 @@
+---
+# Managed-environment cron wiring for tools/managed-alert-check.ts
+# (plan-knowhow-phase-3.md Phase 4's own "confirmed actually configured and
+# firing" Acceptance criterion — see this role's README.md for the induced-
+# failure drill that proves it). Only `hosts: managed` runs this role
+# (infra/ansible/playbook.yml) — no internal `when`/hosts guard is added
+# here, same convention roles/backup/roles/hardening already established.
+#
+# `become` is scoped per-task, never per-play, matching every other role's
+# operating convention here — writing under knowhow_install_dir (owned by
+# knowhow_service_user, not the Ansible connection user) and managing
+# another user's crontab both need root; nothing else here does.
+
+# --- Layout ------------------------------------------------------------------
+- name: Ensure the alerting directory exists
+  become: true
+  ansible.builtin.file:
+    path: "{{ knowhow_alerting_dir }}"
+    state: directory
+    owner: "{{ knowhow_service_user }}"
+    group: "{{ knowhow_service_user }}"
+    mode: "0750"
+
+# --- Script (no secrets templated into this file — safe to log) -------------
+- name: Template the managed-alert-check wrapper script
+  become: true
+  ansible.builtin.template:
+    src: managed-alert-check.sh.j2
+    dest: "{{ knowhow_alerting_dir }}/managed-alert-check.sh"
+    owner: "{{ knowhow_service_user }}"
+    group: "{{ knowhow_service_user }}"
+    mode: "0750"
+
+# --- Secrets env file ---------------------------------------------------------
+#
+# Only the healthcheck ping URL — `no_log: true` per this repo's operating
+# conventions, so a -v/-vvv run never prints it. Mode 0600, owned by
+# knowhow_service_user only, same treatment roles/backup's own secrets file
+# gets.
+- name: Template the alerting secrets env file
+  become: true
+  no_log: true
+  ansible.builtin.template:
+    src: managed-alert-check.env.j2
+    dest: "{{ knowhow_alerting_dir }}/managed-alert-check.env"
+    owner: "{{ knowhow_service_user }}"
+    group: "{{ knowhow_service_user }}"
+    mode: "0600"
+
+# --- Schedule ------------------------------------------------------------------
+#
+# Runs as knowhow_service_user (already in the docker group via
+# roles/docker) so `docker compose logs`/`pnpm` inside the wrapper script
+# work without widening this cron job's own privileges any further. Output
+# is appended to a log file under the same directory rather than left to
+# cron's default mail delivery, which usually isn't configured on a fresh
+# VPS — mirrors roles/backup's own log-file convention exactly.
+- name: Install the managed-alert-check cron job
+  become: true
+  ansible.builtin.cron:
+    name: knowhow managed-alert-check
+    user: "{{ knowhow_service_user }}"
+    minute: "{{ knowhow_alerting_cron_minute }}"
+    job: "{{ knowhow_alerting_dir }}/managed-alert-check.sh >> {{ knowhow_alerting_dir }}/managed-alert-check.log 2>&1"

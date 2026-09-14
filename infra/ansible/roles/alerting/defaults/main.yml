@@ -1,0 +1,36 @@
+---
+# Role-local vars only. knowhow_service_user/knowhow_install_dir/
+# knowhow_compose_project already live in infra/ansible/group_vars/all.yml
+# (shared across every role) and are deliberately not repeated/re-defaulted
+# here — they also match tools/managed-alert-check.ts's own env-var
+# defaults (MANAGED_ALERT_INSTALL_DIR="/opt/knowhow",
+# MANAGED_ALERT_COMPOSE_PROJECT="knowhow"), so this role never needs to
+# override them.
+
+# Where this role's wrapper script + secrets env file + log live on the
+# target host. Deliberately a subdirectory of knowhow_install_dir, same
+# convention roles/backup already established for its own script/secrets.
+knowhow_alerting_dir: "{{ knowhow_install_dir }}/alerting"
+
+# --- Dead-man's-switch monitoring -------------------------------------------
+#
+# Same mechanism, same reasoning, as roles/backup's own
+# knowhow_backup_healthcheck_ping_url: e.g. a healthchecks.io check URL.
+# Empty by default — the wrapper script (templates/managed-alert-check.sh.j2)
+# pings it ONLY when tools/managed-alert-check.ts itself exits 0 (no paging
+# events found, deployment reachable); a failed check OR an unset URL both
+# mean no ping, so a missed run, a crashed cron, or a genuine finding all
+# surface as a monitoring alert within the grace period rather than only
+# being discovered when someone happens to read the log by hand. This is
+# plan-knowhow-phase-3.md Phase 4's own "confirmed actually configured and
+# firing on a deliberately-induced test event" Acceptance criterion made
+# real — see this role's README.md for how to run that drill.
+knowhow_alerting_healthcheck_ping_url: ""
+
+# --- Schedule (UTC cron fields, ansible.builtin.cron) -----------------------
+#
+# Every 5 minutes, matching tools/managed-alert-check.ts's own suggested
+# cadence in its header comment (its MANAGED_ALERT_LOG_WINDOW_MINUTES
+# default of 10 comfortably exceeds this interval, so no log window is
+# ever missed between runs).
+knowhow_alerting_cron_minute: "*/5"

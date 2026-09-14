@@ -1,19 +1,33 @@
 # Hosting & Deployment — Ops Decisions
 
-**Status: decided (2026-08-07).** This document fixes how *we* host knowhow — the dogfood
-instance and our own shared, multi-tenant managed SaaS. It is the operational sibling of
-`spec-self-hosted.md`, which deliberately scopes itself to what ships to a self-hosted
-*customer*; nothing here changes what customers receive or how they run it. Licensing
-enforcement is `spec-licensing.md`'s concern; this document only consumes its build variants
-(the managed-mode image for our SaaS, per `spec-self-hosted.md` Decision 1's 2026-08-04
-amendment).
+**Status: decided (2026-08-07); managed/SaaS track dropped (2026-09-10).** This document
+originally fixed how *we* host knowhow across two environments — a dogfood instance and our own
+shared, multi-tenant managed SaaS for customers. **The managed/SaaS track is dropped, per the
+product owner's 2026-09-10 business decision** (`platform/docs/adr/0003-open-core-licensing-and-
+distribution-model.md`'s 2026-09-10 revision, `platform/docs/plans/plan-knowhow-phase-4.md`):
+the target customer segment is larger companies expected to self-host for data-sovereignty
+reasons, so a vendor-hosted offering isn't judged to have real demand. **Every section below
+describing the "managed (SaaS)" environment is retained for reference (real design/infra work
+already exists) but is no longer an active plan** — annotated inline as dropped/paused rather
+than deleted, so the reasoning and any partially-built infrastructure remain visible if this is
+revisited later. The dogfood environment (the vendor's own internal instance — unrelated to
+selling hosting) is unaffected and remains the sole active target of this document.
+
+This document is the operational sibling of `spec-self-hosted.md`, which deliberately scopes
+itself to what ships to a self-hosted *customer*; nothing here ever changed what customers
+receive or how they run it — that framing is now even more clearly the only thing this document
+covers going forward. Licensing enforcement is `spec-licensing.md`'s concern; this document only
+consumed its build variants (the managed-mode image, per `spec-self-hosted.md` Decision 1's
+2026-08-04 amendment) for the now-dropped managed environment.
 
 ## Problem
 
 The system is fully implemented but runs nowhere except a developer's foreground
 `just dev` loop. We want to (a) start dogfooding it as a resident service on a developer
-machine, (b) stand up the shared multi-tenant managed instance at minimal cost, and
-(c) manage both with configuration management instead of hand-applied host state.
+machine, and (c) manage that with configuration management instead of hand-applied host state.
+**(b) — stand up the shared multi-tenant managed instance at minimal cost — is dropped (2026-09-10,
+see status note above); retained here struck through only for context, not as active scope:**
+~~stand up the shared multi-tenant managed instance at minimal cost~~.
 
 ## Constraints that decide the shape
 
@@ -35,22 +49,25 @@ Three facts about the system dictate hosting more than any preference:
 
 ### 1. Topology — DECIDED: one host per environment, running the same compose stack
 
+**The "managed (SaaS)" column below is dropped (2026-09-10, see status note at top) — retained
+for reference only.** Only the "dogfood" column is active scope.
+
 Every environment is a single host running the same `docker-compose.yml` services
 (`server` + custom `postgres` with pgvector/AGE), differing only in configuration:
 
-| | **dogfood** | **managed (SaaS)** |
+| | **dogfood (active)** | **managed (SaaS) — DROPPED 2026-09-10** |
 |---|---|---|
-| Host | developer machine | one VPS (Hetzner CPX31/CX42-class, 4 vCPU / 8–16 GB, ≈ €8–15/mo) |
-| Server image | built locally | pulled from GHCR, `-managed` variant tag only |
-| Doppler config | `dev` (service token) | `prd` (service token) |
-| LLM provider | LM Studio, local — zero enrichment cost | Bedrock, cheap model tier — pay-per-token |
-| Ingress | `tailscale serve` (tailnet-only, free TLS, zero open ports) | Caddy, automatic Let's Encrypt |
-| Backups | manual stopgap only — `just db-backup` (see "Local backup" below); real dogfood data is NOT expendable (2026-09-07 incident) and the automated `roles/backup` pg_dump pipeline doesn't run until this host is actually provisioned as resident dogfood (Rollout order below) | nightly `pg_dump` → B2/R2 object storage |
+| Host | developer machine | ~~one VPS (Hetzner CPX31/CX42-class, 4 vCPU / 8–16 GB, ≈ €8–15/mo)~~ |
+| Server image | built locally | ~~pulled from GHCR, `-managed` variant tag only~~ |
+| Doppler config | `dev` (service token) | ~~`prd` (service token)~~ |
+| LLM provider | LM Studio, local — zero enrichment cost | ~~Bedrock, cheap model tier — pay-per-token~~ |
+| Ingress | `tailscale serve` (tailnet-only, free TLS, zero open ports) | ~~Caddy, automatic Let's Encrypt~~ |
+| Backups | manual stopgap only — `just db-backup` (see "Local backup" below); real dogfood data is NOT expendable (2026-09-07 incident) and the automated `roles/backup` pg_dump pipeline doesn't run until this host is actually provisioned as resident dogfood (Rollout order below) | ~~nightly `pg_dump` → B2/R2 object storage~~ |
 
-Baseline managed cost: **≈ €10–15/mo + LLM tokens.** Enrichment tokens are the only
+~~Baseline managed cost: **≈ €10–15/mo + LLM tokens.** Enrichment tokens are the only
 usage-scaling cost, they are ingestion-driven (spiky, then quiet), and `llm-usage/`
 (`spec-llm-observability.md`) reports them per-tenant from day one — so real dogfood usage
-directly informs SaaS pricing.
+directly informs SaaS pricing.~~ **Moot — no managed environment to price (2026-09-10).**
 
 **Alternatives considered:**
 - *Kubernetes (any flavor).* Rejected — one process + one DB needs no orchestrator; every
@@ -74,11 +91,13 @@ isolation — on their bill, not the baseline.
 `spec-modules.md`'s "HTTP surface topology" gives every surface its own port inside the
 process; a fronting proxy maps public paths onto those ports. Two proxies:
 
-- **Dogfood:** `tailscale serve` — tailnet-only exposure, TLS included, no public attack
+- **Dogfood (active):** `tailscale serve` — tailnet-only exposure, TLS included, no public attack
   surface, no cost.
-- **Managed:** Caddy — automatic Let's Encrypt, one Caddyfile.
+- ~~**Managed:** Caddy — automatic Let's Encrypt, one Caddyfile.~~ **Dropped 2026-09-10** — no
+  managed environment to front.
 
-Both MUST keep `/admin` and `/api/accounts` on one public origin: `packages/admin`'s
+The same-origin requirement below still applies to dogfood. Both MUST keep `/admin` and
+`/api/accounts` on one public origin: `packages/admin`'s
 session cookie is `SameSite=Lax` and the same-origin premise is load-bearing
 (`docs/rules/architecture.md`, worked example on extracting `packages/admin`). A future
 cross-origin deployment must revisit that premise explicitly (bearer token, or
@@ -86,19 +105,27 @@ cross-origin deployment must revisit that premise explicitly (bearer token, or
 
 ### 3. Configuration management — DECIDED: Ansible, one inventory covering both hosts
 
-All host state lives in Ansible under `infra/ansible/` in this repo — the dev machine and
-the VPS are two hosts in one inventory running the same roles with different variables:
+**The `managed` inventory group and its two managed-only roles (`backup`, `hardening`) are
+dropped (2026-09-10, see status note at top).** `docker`/`knowhow`/`ingress` remain active for
+the `dogfood` group. The role directories below already exist on disk
+(`knowhow/infra/ansible/roles/`) — this plan drop does not delete that code; whether to also
+remove the now-unused `backup`/`hardening` role files, or leave them in place unused, is a
+separate decision for the product owner, not made by this document.
+
+All host state lives in Ansible under `infra/ansible/` in this repo — originally the dev machine
+and the VPS as two hosts in one inventory running the same roles with different variables; now
+just the dogfood host:
 
 ```
 infra/ansible/
-  inventory.yml          # groups: dogfood (localhost), managed (vps)
+  inventory.yml          # groups: dogfood (localhost) [managed (vps) — dropped 2026-09-10]
   playbook.yml
   roles/
     docker/              # engine install + /etc/docker/daemon.json
     knowhow/             # compose file, systemd unit, Doppler service token, image pull/build
-    ingress/             # tailscale serve (dogfood) vs caddy + TLS (managed)
-    backup/              # pg_dump cron + object-storage upload (managed only)
-    hardening/           # sshd key-only auth, ufw allowlist (managed only)
+    ingress/             # tailscale serve (dogfood) [caddy + TLS (managed) — dropped]
+    backup/              # pg_dump cron + object-storage upload — DROPPED (was managed only)
+    hardening/           # sshd key-only auth, ufw allowlist — DROPPED (was managed only)
 ```
 
 Everything previously tribal becomes declared and idempotent: restart policies, systemd
@@ -122,15 +149,92 @@ ADR recording the `infra/` exception MUST accompany the commit that creates the 
 - *Plain shell scripts / README steps.* Rejected — not idempotent, not reviewable as
   desired state, and exactly how the daemon.json fix got lost before.
 
-### 4. Release flow — DECIDED: GHCR pull for managed; local build for dogfood
+### 4. Release flow — DECIDED: local build for dogfood; ~~GHCR pull for managed~~ DROPPED
 
-The dev machine builds images locally (as `just dev` does today). The VPS never builds —
-it pulls the `-managed` variant from GHCR, published by `just docker-push` (whose
-`docker login`/`docker push` stub must be completed: GHCR owner/org + credentials — the
-one release-flow item still open). The mandatory `-managed`/`-self-hosted` tag component
-discipline from the `justfile` carries over unchanged: the VPS pull configuration
-references the `-managed` tag explicitly, never a bare/default tag. Deploying a new
-version = push new image, bump the pinned tag in Ansible vars, re-run the playbook.
+The dev machine builds images locally (as `just dev` does today) — this remains active.
+~~The VPS never builds — it pulls the `-managed` variant from GHCR, published by
+`just docker-push`... Deploying a new version = push new image, bump the pinned tag in Ansible
+vars, re-run the playbook.~~ **Dropped 2026-09-10** — no VPS, no managed environment, no need to
+un-stub `just docker-push`'s GHCR credentials for this purpose. The `-managed` image variant
+itself (`spec-self-hosted.md`) is a separate question for that spec to reconcile if it's no
+longer needed for anything; not addressed here.
+
+### 5. A third image variant — `-enterprise` — is scaffolded, not yet rolled out
+
+Beyond the `-managed`/`-self-hosted` variants above, a third variant,
+`-enterprise` (self-hosted plus the licensed Tier 1 plugin,
+`docs/adr/0009-tier1-plugin-loading-mechanism.md`), is being built as part of
+`plan-knowhow-phase-3.md`'s "expand step." Its build tooling — Dockerfile stage,
+pinned-version manifest/lockfile, and credential handling for
+`TIER1_PLUGIN_REGISTRY_TOKEN` — lives in the private `knowhow-enterprise` repo, at
+`knowhow-enterprise/build/` (never in this repo, per ADR 0009). Wiring this variant into
+this document's own Ansible rollout (Decision 3, `infra/ansible/`) — which host pulls it,
+which Doppler config feeds it — is an explicit fast-follow named by the plan, not blocked
+on by anything in this repo today.
+
+**Activating this variant's real cutover (`tools/cutover-tier1-sso.ts`) is a brief,
+full-service maintenance window, not just an SSO admin outage.** Because this document's own
+one-host-per-environment, single-`docker compose`-container topology (Decision 1) is what
+makes the final delta-sync atomic, the cutover script fully stops the `apps/server` container
+for its duration — every user of that deployment is briefly unable to log in or use the
+product at all, not only SSO admins. This is not new downtime this plan introduces (every
+deploy on this stack already restarts the one container the same way), but it is worth
+stating plainly here since this document is what an operator scans for availability-impacting
+changes before scheduling a deploy. See `tools/cutover-tier1-sso.ts`'s own `--help`/header
+comment for the single-instance-topology precondition this same script also requires before
+running.
+
+### 6. Managed-environment alerting — minimal, log-based, scoped to managed only, WIRED
+**DROPPED 2026-09-10 — no managed environment left to alert on.** `infra/ansible/roles/alerting/`
+joins `backup`/`hardening` (Decision 3) as managed-only infrastructure that already exists on
+disk but is no longer part of the active plan; whether to remove it is the same separate,
+not-made-here decision noted in Decision 3. Retained below for reference.
+
+This system has no alerting/paging infrastructure of its own today. `tools/managed-alert-check.ts`
+(`plan-knowhow-phase-3.md` Phase 4, "'Structured log is the alerting hook,' stated
+honestly") is a small, disclosed deliverable of that plan, not an assumed inheritance: a
+grep-and-notify check against `server`'s own `docker compose logs` (the actual centralized
+log destination on this stack — see Decision 1; there is no separate log aggregator) for
+Phase 4's four paging-worthy cutover events, plus a basic HTTP reachability check against
+this deployment's own `/health` route (what actually catches a dead cutover script per that
+phase's crash-recovery gap).
+
+**Cron wiring and a real notification channel are `infra/ansible/roles/alerting/`'s job**
+(2026-09-09 plan-audit fix — closing a gap where the script existed and was unit-tested but
+had never actually been scheduled or connected to anything). Every 5 minutes on the managed
+host, a wrapper script runs `pnpm ops:managed-alert-check` and pings a
+`knowhow_alerting_healthcheck_ping_url` (e.g. a healthchecks.io check) ONLY on a clean exit —
+the same dead-man's-switch mechanism `roles/backup` already uses for the nightly backup. A
+failed run, a crashed cron, or a genuine finding all mean no ping, so the monitoring
+service's own grace-period alert is what actually notifies a human. See
+`infra/ansible/roles/alerting/README.md` for the full design and, critically, the
+induced-failure drill that proves this chain actually fires end-to-end — the concrete
+answer to Phase 4's own "confirmed actually configured and firing on a deliberately-induced
+test event" Acceptance criterion, not left as an assumed-working cron entry.
+
+**Scope: the managed environment only.** For self-hosted-enterprise, alerting
+remains the customer's own operational responsibility, same as every other production alert
+in their deployment.
+
+### 7. Rollback after a Phase 4 cutover — the orphaned-tenant check
+
+A code rollback after `tools/cutover-tier1-sso.ts` has run restores Phase 2's
+`InRepoSsoProvider`, reading `accounts.oidc_config`/`oidc_identity`/`oidc_login_attempt` — the
+tables `tier1_sso`'s equivalents superseded at cutover. Any SSO config change or login made
+AFTER cutover and BEFORE the rollback decision wrote only to `tier1_sso`, never mirrored back.
+For a tenant that first configured SSO or first enabled `sso_enforced` **after** cutover,
+`accounts.oidc_config` has no row for them at all — a rollback then finds nothing, and
+`InRepoSsoProvider` silently defaults `ssoEnforced` to off, turning active SSO-only enforcement
+into open password login with **no operator signal**. This is a silent authentication-control
+regression, not a data-entry inconvenience.
+
+**Run `pnpm rollback:orphan-tenant-check --cutover-timestamp <ISO-8601> --tenants-file
+<path>` before executing any post-cutover rollback**, and treat every tenant it flags as
+requiring manual attention (re-enter their SSO config by hand, or at minimum notify them their
+SSO enforcement may have been silently disabled) before considering the rollback complete. See
+`tools/rollback-orphan-tenant-check.ts`'s own header comment for the exact check it runs and
+why (2026-09-09 plan-audit fix — this used to be a documented-only mitigation with no
+implementation).
 
 ## Prerequisites — compose hardening (LANDED)
 
@@ -228,32 +332,43 @@ step as the permanent answer.
    is exactly the gap the 2026-09-07 incident exposed. Running this playbook for real is
    the highest-leverage remaining step: it separates the persistent knowledge base from
    whatever's being actively edited in this checkout, and gets automated backups
-   (once `roles/backup` is extended to the `dogfood` group, currently `managed`-only).
+   (once `roles/backup` is extended to the `dogfood` group — with the managed track dropped
+   2026-09-10, dogfood would become this role's only remaining consumer, not one of two).
 3. **Not started.** Dogfood for a few weeks; let `llm-usage/` establish real per-source
    enrichment cost. Blocked on step 2 actually running.
-4. **Not started.** Decide GHCR owner; complete the `docker-push` stub.
-5. **Not started.** Provision the VPS, add to inventory as `managed`, go live.
+4. ~~Not started. Decide GHCR owner; complete the `docker-push` stub.~~ **DROPPED 2026-09-10** —
+   was only needed for the managed release flow (Decision 4).
+5. ~~Not started. Provision the VPS, add to inventory as `managed`, go live.~~ **DROPPED
+   2026-09-10** — no managed environment to provision (see status note at top).
 
 ## Decision log
+
+**Rows 2, 3 (partially), 5 (partially), 7, and 8 below describe the now-dropped managed
+environment; retained for reference, not active.**
 
 | # | Question | Decision |
 |---|---|---|
 | 1 | Orchestration platform? | None — one host per environment, docker compose, same stack everywhere (Decision 1) |
-| 2 | Where does the managed SaaS run? | Single Hetzner-class VPS, ≈ €8–15/mo, 8–16 GB RAM (Decision 1) |
-| 3 | Managed Postgres? | Impossible (Apache AGE) and unnecessary — self-run custom image, nightly `pg_dump` to object storage (Constraints, Decision 1) |
+| 2 | Where does the managed SaaS run? | ~~Single Hetzner-class VPS, ≈ €8–15/mo, 8–16 GB RAM~~ **DROPPED 2026-09-10 — no managed SaaS** (Decision 1) |
+| 3 | Managed Postgres? | Impossible (Apache AGE) regardless — self-run custom image; the "nightly `pg_dump` to object storage" half was managed-only and is **DROPPED 2026-09-10** (Constraints, Decision 1) |
 | 4 | Dogfood host? | Developer machine, resident via systemd + Doppler service token, tailnet-only ingress (Decisions 1–2) |
-| 5 | LLM provider per environment? | Dogfood: LM Studio (free, local). Managed: Bedrock cheap tier (pay-per-token, tracked by `llm-usage/`) (Decision 1) |
-| 6 | Configuration management tool? | Ansible — one inventory, two groups, roles for docker/knowhow/ingress/backup, in-repo under `infra/ansible/` with an ADR when created (Decision 3) |
-| 7 | How do images reach the VPS? | GHCR pull, `-managed` tag pinned in Ansible vars; VPS never builds (Decision 4) |
+| 5 | LLM provider per environment? | Dogfood: LM Studio (free, local). ~~Managed: Bedrock cheap tier (pay-per-token, tracked by `llm-usage/`)~~ **DROPPED 2026-09-10** (Decision 1) |
+| 6 | Configuration management tool? | Ansible — one inventory, now one active group (`dogfood`; `managed` dropped 2026-09-10), roles for docker/knowhow/ingress active, backup/hardening dropped, in-repo under `infra/ansible/` with an ADR when created (Decision 3) |
+| 7 | How do images reach the VPS? | ~~GHCR pull, `-managed` tag pinned in Ansible vars; VPS never builds~~ **DROPPED 2026-09-10 — no VPS** (Decision 4) |
+| 8 | Managed-environment alerting? | ~~Minimal log-based cron check (`tools/managed-alert-check.ts`), wired via `infra/ansible/roles/alerting/`~~ **DROPPED 2026-09-10 — no managed environment** — self-hosted-enterprise alerting remains the customer's own responsibility, unchanged (Decision 6) |
 
 ## Open questions
 
-- **GHCR owner/org and credentials** — blocks Decision 4's un-stubbing; also listed as
-  open by `spec-self-hosted.md` (registry distribution channel for the *customer* image is
-  a separate, still-deferred choice).
-- **Final VPS provider/size** — Hetzner-class is decided in kind; the exact provider,
-  region, and size are picked at rollout step 5, informed by dogfood resource usage.
-- **Backup target** — B2 vs R2 (both ≈ pennies/mo); picked when the `backup` role lands.
+- **GHCR owner/org and credentials** — ~~blocks Decision 4's un-stubbing~~ (that reason dropped
+  2026-09-10 with the managed release flow); still listed as open by `spec-self-hosted.md` for
+  the *customer* self-hosted image's registry distribution channel, which is unrelated to the
+  now-dropped managed environment and remains a live open question there.
+- ~~**Final VPS provider/size** — Hetzner-class is decided in kind; the exact provider, region,
+  and size are picked at rollout step 5, informed by dogfood resource usage.~~ **Moot 2026-09-10
+  — no VPS.**
+- ~~**Backup target** — B2 vs R2 (both ≈ pennies/mo); picked when the `backup` role lands.~~
+  **Moot 2026-09-10 — the `backup` role's only planned consumer (managed) is dropped**; would
+  only resurface if `backup` is later repurposed for dogfood (Rollout order step 2's note).
 
 ## Non-goals
 
