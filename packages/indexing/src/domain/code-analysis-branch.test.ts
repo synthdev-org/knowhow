@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { determineCodeAnalysisBranch } from "./code-analysis-branch.js";
+import { aggregateCodeAnalysisBranchCounts, determineCodeAnalysisBranch } from "./code-analysis-branch.js";
 import type { CodeParser } from "@knowhow/code-analysis";
 
 function fakeCodeParser(supports: boolean): CodeParser {
@@ -58,5 +58,53 @@ describe("determineCodeAnalysisBranch", () => {
         null,
       ),
     ).toBe("fallback-parse-failed");
+  });
+});
+
+describe("aggregateCodeAnalysisBranchCounts", () => {
+  function sorted(counts: ReturnType<typeof aggregateCodeAnalysisBranchCounts>) {
+    return [...counts].sort((a, b) => a.language.localeCompare(b.language) || a.branch.localeCompare(b.branch));
+  }
+
+  it("counts occurrences per {language, branch} pair across a mix of successful/failed branches", () => {
+    const result = aggregateCodeAnalysisBranchCounts([
+      { language: "typescript", branch: "ast" },
+      { language: "typescript", branch: "ast" },
+      { language: "typescript", branch: "fallback-parse-failed" },
+      { language: "python", branch: "fallback-unsupported-language" },
+    ]);
+
+    expect(sorted(result)).toEqual([
+      { language: "python", branch: "ast", count: 0 },
+      { language: "python", branch: "fallback-parse-failed", count: 0 },
+      { language: "python", branch: "fallback-unsupported-language", count: 1 },
+      { language: "typescript", branch: "ast", count: 2 },
+      { language: "typescript", branch: "fallback-parse-failed", count: 1 },
+      { language: "typescript", branch: "fallback-unsupported-language", count: 0 },
+    ]);
+  });
+
+  it("reports a real zero for a language that never reached a successful AST parse, rather than omitting it", () => {
+    const result = aggregateCodeAnalysisBranchCounts([
+      { language: "terraform", branch: "fallback-unsupported-language" },
+      { language: "terraform", branch: "fallback-unsupported-language" },
+    ]);
+
+    const astEntry = result.find((entry) => entry.language === "terraform" && entry.branch === "ast");
+    expect(astEntry).toEqual({ language: "terraform", branch: "ast", count: 0 });
+  });
+
+  it("groups a null language (metadata missing the key) under 'unknown'", () => {
+    const result = aggregateCodeAnalysisBranchCounts([{ language: null, branch: "ast" }]);
+
+    expect(sorted(result)).toEqual([
+      { language: "unknown", branch: "ast", count: 1 },
+      { language: "unknown", branch: "fallback-parse-failed", count: 0 },
+      { language: "unknown", branch: "fallback-unsupported-language", count: 0 },
+    ]);
+  });
+
+  it("returns an empty array for no events, rather than inventing a language", () => {
+    expect(aggregateCodeAnalysisBranchCounts([])).toEqual([]);
   });
 });

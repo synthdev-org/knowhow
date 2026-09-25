@@ -54,12 +54,15 @@ import { PYTHON_CALLS_QUERY, PYTHON_DECLARATIONS_QUERY, PYTHON_IMPORTS_QUERY } f
 // Tier 2 (Phase 6) — intra-file only, no imports query for any of these (see each file's own
 // header comment for why: Tier 2 never resolves imports, so there is nothing for one to feed).
 import { RUBY_CALLS_QUERY, RUBY_DECLARATIONS_QUERY } from "./queries/ruby.js";
-import { JAVA_CALLS_QUERY, JAVA_DECLARATIONS_QUERY } from "./queries/java.js";
+// Java/Kotlin (Tier 2 originally, promoted to real cross-file resolution by
+// docs/plans/plan-extend-graph.md Phase 9) now DO ship an imports query — see each file's own
+// header comment.
+import { JAVA_CALLS_QUERY, JAVA_DECLARATIONS_QUERY, JAVA_IMPORTS_QUERY } from "./queries/java.js";
 import { RUST_CALLS_QUERY, RUST_DECLARATIONS_QUERY } from "./queries/rust.js";
 import { C_CALLS_QUERY, C_DECLARATIONS_QUERY } from "./queries/c.js";
 import { CPP_CALLS_QUERY, CPP_DECLARATIONS_QUERY } from "./queries/cpp.js";
 import { CSHARP_CALLS_QUERY, CSHARP_DECLARATIONS_QUERY } from "./queries/csharp.js";
-import { KOTLIN_CALLS_QUERY, KOTLIN_DECLARATIONS_QUERY } from "./queries/kotlin.js";
+import { KOTLIN_CALLS_QUERY, KOTLIN_DECLARATIONS_QUERY, KOTLIN_IMPORTS_QUERY } from "./queries/kotlin.js";
 import { SWIFT_CALLS_QUERY, SWIFT_DECLARATIONS_QUERY } from "./queries/swift.js";
 
 const require = createRequire(import.meta.url);
@@ -528,6 +531,56 @@ function extractJavaDeclarations(matches: QueryMatch[]): RawDeclaration[] {
   return result;
 }
 
+/** docs/plans/plan-extend-graph.md Phase 9: java.ts's `JAVA_CALLS_QUERY` has THREE patterns that
+ *  can co-match the same `method_invocation` node (the broad one and the object-identifier-
+ *  qualified one) — merge by node range, same technique as Go's own `extractGoCalls`, so a
+ *  qualified call isn't double-counted/double-attributed. `object_creation_expression` never
+ *  shares a range with any `method_invocation`, so it never collides with the merge below; it
+ *  just flows through with no qualifier. */
+function extractJavaCalls(matches: QueryMatch[]): RawCall[] {
+  const byRange = new Map<string, RawCall>();
+  for (const match of matches) {
+    const callCapture = match.captures.find((c) => c.name === "call");
+    const calleeCapture = match.captures.find((c) => c.name === "call.callee");
+    if (!callCapture || !calleeCapture) continue;
+    const key = `${callCapture.node.startIndex}:${callCapture.node.endIndex}`;
+    const qualifierCapture = match.captures.find((c) => c.name === "call.qualifier");
+    const existing = byRange.get(key);
+    if (existing) {
+      if (qualifierCapture && !existing.qualifier) existing.qualifier = qualifierCapture.node.text;
+      continue;
+    }
+    byRange.set(key, { node: callCapture.node, callee: calleeCapture.node.text, qualifier: qualifierCapture?.node.text });
+  }
+  return [...byRange.values()];
+}
+
+/** docs/plans/plan-extend-graph.md Phase 9: `JAVA_IMPORTS_QUERY` captures every `import
+ *  ...;` statement's full dotted path, including a wildcard (`import com.acme.pricing.*;`) or a
+ *  `static` member import (`import static com.acme.Utils.helper;`) — neither names one specific,
+ *  confidently resolvable class, so both are dropped here rather than guessed at (this port's own
+ *  "dropped, never guessed" contract). A wildcard is detected by the enclosing `import_declaration`
+ *  node's own source text containing `.*` after the captured path (the query itself can't express
+ *  "and there is no trailing `.*`"). A static import isn't distinguished from an ordinary one this
+ *  way (its dotted path has no distinguishing syntax at this query's own capture granularity) —
+ *  its last segment is a member name, not a class name, so it simply fails to resolve to a real
+ *  file later in `JavaCrossFileResolver`/`KotlinCrossFileResolver` (dropped downstream, never a
+ *  wrong guess), a documented, accepted limitation rather than a silent miscategorization. */
+function extractJavaImports(matches: QueryMatch[]): RawImport[] {
+  const result: RawImport[] = [];
+  for (const match of matches) {
+    const pathCapture = match.captures.find((c) => c.name === "import.path");
+    if (!pathCapture) continue;
+    const specCapture = match.captures.find((c) => c.name === "import.spec");
+    if (specCapture && /\.\s*\*/.test(specCapture.node.text)) continue; // wildcard — dropped, not guessed
+    const fqn = pathCapture.node.text;
+    const lastDot = fqn.lastIndexOf(".");
+    const importedName = lastDot === -1 ? fqn : fqn.slice(lastDot + 1);
+    result.push({ importedName, fromModule: fqn });
+  }
+  return result;
+}
+
 // -- Rust (Tier 2) --------------------------------------------------------------------------
 
 function extractRustDeclarations(matches: QueryMatch[]): RawDeclaration[] {
@@ -640,6 +693,48 @@ function extractKotlinDeclarations(matches: QueryMatch[]): RawDeclaration[] {
     const nameCapture = match.captures.find((c) => c.name === `${kindCapture.name}.name`);
     if (!nameCapture) continue;
     result.push({ kind: kindCapture.name.replace("declaration.", "") as SymbolKind, name: nameCapture.node.text, node: kindCapture.node });
+  }
+  return result;
+}
+
+/** docs/plans/plan-extend-graph.md Phase 9: `KOTLIN_CALLS_QUERY`'s existing qualified pattern and
+ *  its new qualifier-capturing pattern can co-match the same `call_expression` node (both fire for
+ *  a plain-identifier receiver) — merge by node range, same technique as Go's/Java's own
+ *  extractors. */
+function extractKotlinCalls(matches: QueryMatch[]): RawCall[] {
+  const byRange = new Map<string, RawCall>();
+  for (const match of matches) {
+    const callCapture = match.captures.find((c) => c.name === "call");
+    const calleeCapture = match.captures.find((c) => c.name === "call.callee");
+    if (!callCapture || !calleeCapture) continue;
+    const key = `${callCapture.node.startIndex}:${callCapture.node.endIndex}`;
+    const qualifierCapture = match.captures.find((c) => c.name === "call.qualifier");
+    const existing = byRange.get(key);
+    if (existing) {
+      if (qualifierCapture && !existing.qualifier) existing.qualifier = qualifierCapture.node.text;
+      continue;
+    }
+    byRange.set(key, { node: callCapture.node, callee: calleeCapture.node.text, qualifier: qualifierCapture?.node.text });
+  }
+  return [...byRange.values()];
+}
+
+/** docs/plans/plan-extend-graph.md Phase 9: mirrors `extractJavaImports`'s own wildcard/alias
+ *  drop — a wildcard (`import com.acme.pricing.*`) or an `as`-aliased import
+ *  (`import com.acme.Helper as H`) doesn't name one confidently resolvable class the way this
+ *  port's contract requires, so both are dropped here rather than guessed at. */
+function extractKotlinImports(matches: QueryMatch[]): RawImport[] {
+  const result: RawImport[] = [];
+  for (const match of matches) {
+    const pathCapture = match.captures.find((c) => c.name === "import.path");
+    if (!pathCapture) continue;
+    const specCapture = match.captures.find((c) => c.name === "import.spec");
+    const specText = specCapture?.node.text ?? "";
+    if (/\.\s*\*/.test(specText) || /\bas\b/.test(specText)) continue; // wildcard/aliased — dropped, not guessed
+    const fqn = pathCapture.node.text;
+    const lastDot = fqn.lastIndexOf(".");
+    const importedName = lastDot === -1 ? fqn : fqn.slice(lastDot + 1);
+    result.push({ importedName, fromModule: fqn });
   }
   return result;
 }
@@ -888,7 +983,7 @@ export class TreeSitterCodeParser implements CodeParser {
       java: lazyAsync(async () => {
         await this.ensureRuntimeInitialized();
         const language = await Language.load(require.resolve("tree-sitter-java/tree-sitter-java.wasm"));
-        this.javaGrammar = buildGrammarSet(language, JAVA_DECLARATIONS_QUERY, JAVA_CALLS_QUERY, undefined, extractJavaDeclarations, extractGenericCalls, undefined);
+        this.javaGrammar = buildGrammarSet(language, JAVA_DECLARATIONS_QUERY, JAVA_CALLS_QUERY, JAVA_IMPORTS_QUERY, extractJavaDeclarations, extractJavaCalls, extractJavaImports);
       }),
       rust: lazyAsync(async () => {
         await this.ensureRuntimeInitialized();
@@ -918,7 +1013,7 @@ export class TreeSitterCodeParser implements CodeParser {
         // `@tree-sitter-grammars/tree-sitter-kotlin`, NOT the plain `tree-sitter-kotlin` package
         // — see kotlin.ts's own header comment for why (the plain package ships no `.wasm`).
         const language = await Language.load(require.resolve("@tree-sitter-grammars/tree-sitter-kotlin/tree-sitter-kotlin.wasm"));
-        this.kotlinGrammar = buildGrammarSet(language, KOTLIN_DECLARATIONS_QUERY, KOTLIN_CALLS_QUERY, undefined, extractKotlinDeclarations, extractGenericCalls, undefined);
+        this.kotlinGrammar = buildGrammarSet(language, KOTLIN_DECLARATIONS_QUERY, KOTLIN_CALLS_QUERY, KOTLIN_IMPORTS_QUERY, extractKotlinDeclarations, extractKotlinCalls, extractKotlinImports);
       }),
       swift: lazyAsync(async () => {
         await this.ensureRuntimeInitialized();

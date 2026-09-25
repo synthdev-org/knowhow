@@ -98,8 +98,8 @@ export class IndexDocument {
     // thread"), unlike Phase 4's worker-thread-dispatched batch job.
     // Shared with ReindexDocument via `computeCodeAnalysis` (ingest-pipeline.ts)
     // — both call sites take identical inputs, so this is ordinary DRY reuse.
-    const { codeMetadata, codeAnalysis } = computeCodeAnalysis(document, this.deps.codeParser, this.deps.codeAnalysisConfig);
-    logCodeAnalysisBranch(input.tenantId, document.sourceID, document.format, codeMetadata, this.deps.codeParser, codeAnalysis);
+    const { codeMetadata, codeAnalysis, durationMs } = computeCodeAnalysis(document, this.deps.codeParser, this.deps.codeAnalysisConfig);
+    logCodeAnalysisBranch(input.tenantId, document.sourceID, document.format, codeMetadata, this.deps.codeParser, codeAnalysis, durationMs);
 
     // docs/plans/plan-improve-code-indexing.md Phase 5 — resolved exactly
     // once, right after mapInputToDocument (document.source is now known),

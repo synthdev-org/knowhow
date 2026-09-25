@@ -524,9 +524,21 @@ existing tool's schema.
 
 - **No ingestion tool (`knowhow_add`).** `mcp-server/` has no dependency edge to `connectors/` or
   `indexing/app`'s write path — ingestion stays connector-triggered, never agent-triggered.
-- **No change-impact/blast-radius tool (`knowhow_detect_changes`).** Relies on caller/callee/
+- ~~**No change-impact/blast-radius tool (`knowhow_detect_changes`). Relies on caller/callee/
   dead-code concepts absent from knowhow's `entities`/`links` schema, and on an unspec'd
-  `connectors/code` source. Revisit once both exist.
+  `connectors/code` source. Revisit once both exist.**~~ **Schema-absence reasoning resolved by
+  `spec-indexing.md`'s Layer 4 amendment; the dedicated tool itself remains a tracked gap.**
+  `spec-indexing.md`'s Layer 4 amendment ("Every `DeclaredSymbol` becomes an `entities` row...
+  Every `localCalls` entry becomes a `links` row") means caller/callee concepts are no longer
+  absent from the schema — that premise no longer holds. `knowhow_related`/`GetRelated` already
+  answers "what calls this" one hop (or N hops at a time, via its existing `depth` parameter —
+  `spec-search.md`'s `GetRelated(entityRef, entityType, depth, relFilter, queryContext)`
+  signature), through the same tenant/sensitivity-scoped resolution every other query path uses.
+  What is still missing is a *dedicated*, fast, precomputed blast-radius/reach tool — not this
+  per-call graph traversal — tracked as Workstream F (Phase 20–23, `docs/plans/plan-extend-
+  graph.md`). `mcp-server/` does not offer precomputed multi-hop reach today and does not bypass
+  `GetRelated`'s existing scoped resolution; this bullet should not be read as closed until
+  Workstream F ships.
 - **No connector-sync-status resource.** Connector sync state isn't part of `indexing/`'s schema
   and belongs to `connectors/`, unreachable from `mcp-server`.
 - ~~**Caller authentication/identity system.**~~ **Resolved by `spec-identity.md`.** The

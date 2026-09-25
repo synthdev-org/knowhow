@@ -10,14 +10,24 @@
 // integration.test.ts's (Phase 4) own real-adapter wiring (rule-testing.md rule 7 — real Postgres
 // + Apache AGE, never a mock): PgDocumentStore/AgeGraphStore/PgEnrichmentLayerConfigStore/
 // PgCodeResolutionCursorStore + a real TreeSitterCodeParser + the real CodeAnalysisWorkerRunner.
-// `crossFileResolvers: []` below is deliberate, not an oversight — no CrossFileResolver is ever
-// registered for a Tier 2 language, structurally (no adapter file exists for any of them), so an
-// empty list here is the honest wiring a real composition root would also have for these
-// languages; the assertion that matters is that `ResolveCrossFileEdges.execute` still runs to
-// completion, resolves zero imports, and reports zero language failures (the language is simply
-// never attempted — resolve-cross-file-edges.ts's own dispatch loop finds no matching resolver
-// and `continue`s, per its own header comment, "no resolver wired for this language yet — zero
-// edges, not a failure").
+// `crossFileResolvers: []` below is deliberate, not an oversight. AMENDED (docs/plans/
+// plan-extend-graph.md Phase 9, 2026-09-25): Java and Kotlin now DO have real `CrossFileResolver`
+// adapters (`java-cross-file-resolver.ts`/`kotlin-cross-file-resolver.ts`) — the "no adapter file
+// exists for any of them" framing this comment originally made is no longer true for those two.
+// Their own fixtures below are kept in this suite regardless, and still pass unchanged with
+// `crossFileResolvers: []`: each fixture's cross-file-looking import (`com.example.util.Helper`)
+// has no matching file anywhere in the fixture's own small `repoFiles`, so even a REAL
+// `JavaCrossFileResolver`/`KotlinCrossFileResolver` would drop it (external/unresolvable, per that
+// resolver's own "dropped, never guessed" contract) — this suite's assertion never actually
+// depended on the resolver being ABSENT, only on the import being genuinely unresolvable, so it
+// stays a valid `ResolveCrossFileEdges.execute` boundary-behavior check for these two languages'
+// fixtures. `java-cross-file-resolver.test.ts`/`kotlin-cross-file-resolver.test.ts` are the real,
+// current, additive coverage for those two languages' actual cross-file resolution. The remaining
+// six languages here (ruby, rust, c, cpp, csharp, swift) are unaffected — their own `[]` still
+// means what this comment always said: no adapter file exists for any of them, so an empty list
+// here is the honest wiring a real composition root would also have. The assertion that matters
+// for all eight is that `ResolveCrossFileEdges.execute` still runs to completion, resolves zero
+// imports for this suite's own fixtures, and reports zero language failures.
 //
 // The "intra-file calls edge" half of AC #7 does NOT need ResolveCrossFileEdges at all — it is
 // produced entirely at ingest time by `buildStaticEntityExtractionWrite` (ingest-pipeline.ts),

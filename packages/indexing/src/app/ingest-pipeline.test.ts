@@ -4,14 +4,14 @@
 // reindex-document.test.ts, which both call through this same module — these
 // tests focus on the NEW proposition-building logic this stage adds.
 
-import type { CodeFileAnalysis, DeclaredSymbol } from "@knowhow/code-analysis";
+import type { CodeFileAnalysis, CodeParser, DeclaredSymbol } from "@knowhow/code-analysis";
 import type { ChunkEnrichment, EntityExtraction, Enricher, ExtractedProposition } from "@knowhow/enrichment";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Chunk, ChunkWrite, ContextDefaults, Document, FactContextWrite } from "../domain/dtos.js";
 import type { EnrichmentLayerDefaults } from "../domain/enrichment-layer-defaults.js";
 import type { Chunker } from "../domain/ports.js";
-import { buildDocumentWrite, buildEntityExtractionWrite, type IngestPipelineDeps } from "./ingest-pipeline.js";
+import { buildDocumentWrite, buildEntityExtractionWrite, computeCodeAnalysis, logCodeAnalysisBranch, type IngestPipelineDeps } from "./ingest-pipeline.js";
 
 // Today's always-on default — used by every pre-existing test in this file
 // (they exercise Layer 2's OWN behavior, not the gating this stage adds; the
@@ -765,5 +765,120 @@ describe("buildDocumentWrite — Layer 2 gating (layerConfig.layer2Enabled)", ()
 
     expect(enricher.extractPropositions).toHaveBeenCalled();
     expect(write.chunks[0]!.propositions).toHaveLength(1);
+  });
+});
+
+// docs/plans/plan-extend-graph.md Phase 3 — closes the cross-file-resolution
+// timing/observability gap's ingest-pipeline half: `computeCodeAnalysis`
+// measures `codeParser.parseFile` specifically with an injected clock
+// (rule-testing rule 6 — no real clock in a unit test), and
+// `logCodeAnalysisBranch` threads that value through to its log line.
+describe("computeCodeAnalysis — durationMs", () => {
+  const CODE_DOCUMENT: Document = {
+    ...DOCUMENT,
+    format: "code",
+    metadata: { language: "typescript", path: "src/a.ts", repo: "acme/repo", branch: "main" },
+  };
+
+  function fakeCodeParser(analysis: CodeFileAnalysis | null): CodeParser {
+    return {
+      supports: () => true,
+      parseFile: vi.fn(() => analysis),
+    };
+  }
+
+  /** Returns `startedAt` on its first call, `finishedAt` on every call after — mirrors
+   *  `resolve-cross-file-edges.test.ts`'s own fixed-clock convention but advances once, since
+   *  `computeCodeAnalysis` calls `now()` exactly twice (around `parseFile` only) when a parse is
+   *  actually attempted. */
+  function fakeAdvancingClock(startedAt: string, finishedAt: string): () => Date {
+    let calls = 0;
+    return () => {
+      calls += 1;
+      return new Date(calls === 1 ? startedAt : finishedAt);
+    };
+  }
+
+  it("computes durationMs from the injected clock around codeParser.parseFile specifically, given a successful parse", () => {
+    const codeParser = fakeCodeParser({ units: [], imports: [] });
+    const now = fakeAdvancingClock("2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.150Z");
+
+    const { codeAnalysis, durationMs } = computeCodeAnalysis(CODE_DOCUMENT, codeParser, undefined, now);
+
+    expect(codeAnalysis).not.toBeNull();
+    expect(durationMs).toBe(150);
+    expect(codeParser.parseFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("still computes durationMs when parseFile itself returns null (a real parse failure, not a skipped attempt)", () => {
+    const codeParser = fakeCodeParser(null);
+    const now = fakeAdvancingClock("2026-01-01T00:00:00.000Z", "2026-01-01T00:00:00.075Z");
+
+    const { codeAnalysis, durationMs } = computeCodeAnalysis(CODE_DOCUMENT, codeParser, undefined, now);
+
+    expect(codeAnalysis).toBeNull();
+    expect(durationMs).toBe(75);
+  });
+
+  it("returns durationMs: null and never calls the clock when parseFile is never attempted (non-code document)", () => {
+    const codeParser = fakeCodeParser({ units: [], imports: [] });
+    const now = vi.fn(() => new Date("2026-01-01T00:00:00.000Z"));
+
+    const { codeAnalysis, durationMs } = computeCodeAnalysis(DOCUMENT, codeParser, undefined, now);
+
+    expect(codeAnalysis).toBeNull();
+    expect(durationMs).toBeNull();
+    expect(codeParser.parseFile).not.toHaveBeenCalled();
+    expect(now).not.toHaveBeenCalled();
+  });
+
+  it("returns durationMs: null when the language is unsupported", () => {
+    const codeParser: CodeParser = { supports: () => false, parseFile: vi.fn() };
+    const now = vi.fn(() => new Date("2026-01-01T00:00:00.000Z"));
+
+    const { codeAnalysis, durationMs } = computeCodeAnalysis(CODE_DOCUMENT, codeParser, undefined, now);
+
+    expect(codeAnalysis).toBeNull();
+    expect(durationMs).toBeNull();
+    expect(codeParser.parseFile).not.toHaveBeenCalled();
+  });
+});
+
+describe("logCodeAnalysisBranch — durationMs field", () => {
+  let infoSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    infoSpy.mockRestore();
+  });
+
+  it("includes the caller-supplied durationMs in the logged event", () => {
+    logCodeAnalysisBranch(
+      "tenant-1",
+      "doc-1",
+      "code",
+      { language: "typescript", path: "src/a.ts", repo: "acme/repo", branch: "main" },
+      undefined,
+      { units: [], imports: [] },
+      123,
+    );
+
+    expect(infoSpy).toHaveBeenCalledWith("indexing: code-analysis branch", expect.objectContaining({ durationMs: 123 }));
+  });
+
+  it("defaults durationMs to null when the caller omits it (regression — existing callers unaffected)", () => {
+    logCodeAnalysisBranch(
+      "tenant-1",
+      "doc-1",
+      "code",
+      { language: "typescript", path: "src/a.ts", repo: "acme/repo", branch: "main" },
+      undefined,
+      null,
+    );
+
+    expect(infoSpy).toHaveBeenCalledWith("indexing: code-analysis branch", expect.objectContaining({ durationMs: null }));
   });
 });

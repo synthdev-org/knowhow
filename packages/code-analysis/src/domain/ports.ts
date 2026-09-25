@@ -69,8 +69,17 @@ export interface CrossFileResolver {
   // config file like tsconfig.json/composer.json/go.mod, which every Tier 1 resolver needs;
   // `resolve-cross-file-edges.ts` already reads every file's content for re-parsing, so
   // passing it through here is free, not new I/O).
+  //
+  // ASYNC (docs/plans/plan-extend-graph.md Phase 9, "Port-signature correction"): widened from a
+  // synchronous return to `Promise<ResolvedImportEdge[]>` — a DECIDED call, not re-litigated
+  // per-caller. Every other cross-module port in this repo (`Embedder.embed`, `Enricher`'s five
+  // methods, `ChatModel.generateJSON`) is already async; a synchronous `CrossFileResolver` was
+  // the one outlier. The four Tier 1 resolvers (typescript/php/go/python) gained `async` on this
+  // same change (a pure signature change — none of their bodies do any async work); Java/Kotlin
+  // (this phase) are async from the start. `resolve-cross-file-edges.ts`'s existing `async
+  // execute()` just gained one `await` at its call site.
   resolve(
     imports: UnresolvedImport[],
     repoFiles: { path: string; language: string; content: string }[],
-  ): ResolvedImportEdge[];
+  ): Promise<ResolvedImportEdge[]>;
 }

@@ -1,7 +1,13 @@
-// Tree-sitter query patterns for Kotlin (Tier 2 language, docs/plans/plan-code-ast-analysis.md
-// Phase 6 — intra-file extraction only, NO import-statement query: "Tier 2 never resolves
-// imports". `CrossFileResolver.supports("kotlin")` must always return `false` — enforced
-// structurally by there being no Kotlin adapter file anywhere, not by a runtime check.
+// Tree-sitter query patterns for Kotlin. Originally a Tier 2 language with intra-file extraction
+// only (docs/plans/plan-code-ast-analysis.md Phase 6); promoted to real cross-file resolution by
+// docs/plans/plan-extend-graph.md Phase 9 (Workstream C, JVM cluster) — this file now ALSO
+// exports `KOTLIN_IMPORTS_QUERY`, and `KOTLIN_CALLS_QUERY` gained qualifier capture so a call
+// through an imported name (`Helper.transform(x)`) attributes back to its import, mirroring
+// Go's/Java's own qualifier fix. `CrossFileResolver.supports("kotlin")` now returns `true` — see
+// `../kotlin-cross-file-resolver.ts`. Kotlin has no separate `new` keyword — a constructor call
+// (`Calculator()`) is already syntactically identical to an ordinary function call, so it's
+// already covered by the existing receiver-less `call_expression` pattern below with no dedicated
+// "instantiation" pattern needed (unlike Java's `object_creation_expression`).
 //
 // This file exports ONLY query strings — no parsing, no tree-walking, no DTO construction, same
 // convention as every other `adapters/queries/<language>.ts` file. `tree-sitter-code-parser.ts`
@@ -60,6 +66,22 @@
 //                    `navigation_expression`'s own `(object) (fieldName)` positional shape (this
 //                    grammar defines no named fields on `navigation_expression`, unlike C#'s
 //                    `member_access_expression`) for the qualified form
+//     @call.qualifier  present only when a qualified call's own receiver is a plain identifier
+//                    (`Helper` in `Helper.transform(x)`) — checked against the file's imports
+//                    BEFORE falling back to `@call.callee` alone, same dispatch order as Go/Java's
+//                    own `@call.qualifier`. This pattern co-matches the same `call_expression` node
+//                    the existing qualified pattern above already matches (both fire for a
+//                    plain-identifier receiver) — the dispatch class's extractor merges by node
+//                    range rather than double-counting the call.
+//
+//   importsQuery:
+//     @import.path   the imported symbol's full dotted name as written (e.g.
+//                     "com.acme.pricing.Calculator"). `@import.spec` is the whole `import` node,
+//                     used only by the extractor to detect (and drop) a wildcard
+//                     (`import com.acme.pricing.*`) or an `as`-aliased import by inspecting its
+//                     own source text — neither is resolved by this query itself (this port's own
+//                     contract: "dropped, never guessed" for anything it can't confidently
+//                     resolve to one specific class).
 
 export const KOTLIN_DECLARATIONS_QUERY = `
 (source_file
@@ -85,4 +107,14 @@ export const KOTLIN_CALLS_QUERY = `
   (navigation_expression
     (_)
     (identifier) @call.callee)) @call
+
+(call_expression
+  (navigation_expression
+    (identifier) @call.qualifier
+    (identifier) @call.callee)) @call
+`;
+
+export const KOTLIN_IMPORTS_QUERY = `
+(import
+  (qualified_identifier) @import.path) @import.spec
 `;

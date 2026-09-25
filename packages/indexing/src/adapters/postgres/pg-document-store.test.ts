@@ -587,3 +587,68 @@ describe("PgDocumentStore.listCodeContainerFiles", () => {
     expect(files).toEqual([]);
   });
 });
+
+describe("PgDocumentStore.getCodeLanguageDistribution", () => {
+  it("maps grouped language/document_count rows to CodeLanguageDistributionEntry[], converting the numeric-string count", async () => {
+    const client: PgPoolClient = {
+      query: async () => ({
+        rows: [
+          { language: "typescript", document_count: "12" },
+          { language: "python", document_count: "3" },
+        ] as never[],
+      }),
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    const distribution = await store.getCodeLanguageDistribution(TENANT_ID);
+
+    expect(distribution).toEqual([
+      { language: "typescript", documentCount: 12 },
+      { language: "python", documentCount: 3 },
+    ]);
+  });
+
+  it("reports a null language (metadata missing the key) as 'unknown' rather than dropping the row", async () => {
+    const client: PgPoolClient = {
+      query: async () => ({ rows: [{ language: null, document_count: "1" }] as never[] }),
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    const distribution = await store.getCodeLanguageDistribution(TENANT_ID);
+
+    expect(distribution).toEqual([{ language: "unknown", documentCount: 1 }]);
+  });
+
+  it("returns an empty array for a tenant with zero code documents, never an error", async () => {
+    const { pool } = fakePool();
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    const distribution = await store.getCodeLanguageDistribution(TENANT_ID);
+
+    expect(distribution).toEqual([]);
+  });
+
+  it("passes tenantID as the query param against a source='code' filter, grouped by language", async () => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const client: PgPoolClient = {
+      query: async (sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        return { rows: [] as never[] };
+      },
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.getCodeLanguageDistribution(TENANT_ID);
+
+    const selectCall = calls.find((call) => /FROM documents/.test(call.sql) && /GROUP BY/.test(call.sql));
+    expect(selectCall?.sql).toMatch(/source = 'code'/);
+    expect(selectCall?.sql).toMatch(/GROUP BY metadata->>'language'/);
+    expect(selectCall?.params).toEqual([TENANT_ID]);
+  });
+});

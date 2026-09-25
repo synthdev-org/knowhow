@@ -184,6 +184,98 @@ describe("ResolutionScheduler.tick", () => {
     expect(resolver.calls).toEqual([]);
   });
 
+  // docs/plans/plan-extend-graph.md Phase 3 — onContainerSuccess is a NEW
+  // hook; existing callers that never pass it must be unaffected beyond the
+  // new default console.info path firing (this suite's other tests above
+  // never pass onContainerSuccess either, so they already double as a
+  // regression check that adding this hook didn't change any existing
+  // assertion's outcome).
+  describe("onContainerSuccess", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("fires with the container's result on a successful run when a custom hook is provided", async () => {
+      const containerDiscovery = fakeContainerDiscovery({
+        "tenant-1": [{ repo: "acme/a", branch: "main" }],
+      });
+      const resolver = fakeResolver(async () => ({ durationMs: 42 }));
+      const successes: Array<{ tenantID: string; repo: string; branch: string; result: unknown }> = [];
+
+      const scheduler = new ResolutionScheduler({
+        intervalMs: 1000,
+        tenantIds: ["tenant-1"],
+        containerTimeoutMs: 60_000,
+        resolveCrossFileEdges: resolver,
+        containerDiscovery,
+        onContainerSuccess: (tenantID, repo, branch, result) => successes.push({ tenantID, repo, branch, result }),
+      });
+
+      await scheduler.tick();
+
+      expect(successes).toEqual([{ tenantID: "tenant-1", repo: "acme/a", branch: "main", result: { durationMs: 42 } }]);
+    });
+
+    it("defaults to a console.info logging the full result when no hook is provided (existing callers unaffected)", async () => {
+      const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+      const containerDiscovery = fakeContainerDiscovery({
+        "tenant-1": [{ repo: "acme/a", branch: "main" }],
+      });
+      const resolver = fakeResolver(async () => ({ durationMs: 42 }));
+
+      const scheduler = new ResolutionScheduler({
+        intervalMs: 1000,
+        tenantIds: ["tenant-1"],
+        containerTimeoutMs: 60_000,
+        resolveCrossFileEdges: resolver,
+        containerDiscovery,
+      });
+
+      await scheduler.tick();
+
+      expect(infoSpy).toHaveBeenCalledWith(
+        "indexing: resolution run completed for a container",
+        expect.objectContaining({ tenantId: "tenant-1", repo: "acme/a", branch: "main", result: { durationMs: 42 } }),
+      );
+    });
+
+    it("does not fire on a timeout or a container error", async () => {
+      vi.useFakeTimers();
+      try {
+        const containerDiscovery = fakeContainerDiscovery({
+          "tenant-1": [
+            { repo: "acme/slow", branch: "main" },
+            { repo: "acme/broken", branch: "main" },
+          ],
+        });
+        const resolver = fakeResolver(async (_tenantID, repo) => {
+          if (repo === "acme/slow") return new Promise(() => {});
+          throw new Error("boom");
+        });
+        const successes: string[] = [];
+
+        const scheduler = new ResolutionScheduler({
+          intervalMs: 1000,
+          tenantIds: ["tenant-1"],
+          containerTimeoutMs: 5000,
+          resolveCrossFileEdges: resolver,
+          containerDiscovery,
+          onContainerSuccess: (_tenantID, repo) => successes.push(repo),
+          onContainerTimeout: () => {},
+          onContainerError: () => {},
+        });
+
+        const tickPromise = scheduler.tick();
+        await vi.advanceTimersByTimeAsync(5000);
+        await tickPromise;
+
+        expect(successes).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   it("skips a tick already in flight rather than running concurrently", async () => {
     let resolveFirst: (() => void) | undefined;
     const containerDiscovery = fakeContainerDiscovery({

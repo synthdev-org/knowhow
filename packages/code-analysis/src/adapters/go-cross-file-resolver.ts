@@ -68,7 +68,7 @@ export class GoCrossFileResolver implements CrossFileResolver {
     await this.codeParser.preloadLanguage?.("go");
   }
 
-  resolve(imports: UnresolvedImport[], repoFiles: RepoFile[]): ResolvedImportEdge[] {
+  async resolve(imports: UnresolvedImport[], repoFiles: RepoFile[]): Promise<ResolvedImportEdge[]> {
     const goModule = findGoModule(repoFiles);
     const edges: ResolvedImportEdge[] = [];
     if (!goModule) return edges; // no go.mod — nothing resolvable, per this port's own contract.

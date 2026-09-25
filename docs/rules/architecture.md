@@ -200,6 +200,43 @@ actually split X out" doesn't have to be re-derived from `main.ts` each time:
   irreversible `oidc_*` table drop) — all standalone, never wired into any composition root, and
   documented in their own header comments as the same carve-out as `migrate-oidc-to-tier1-sso.ts`.
 
+- **Rule 11, standalone recurring read-only audit scripts (a second, narrower exception category —
+  not the one above stretched to cover a different shape).** The one-time-script exception above is
+  scoped explicitly to a *single invocation*: "acceptable for a one-time, least-privilege operational
+  script, never for code that runs as part of normal request handling." A permanent, nightly-recurring
+  script does not fit that framing on its own terms, even though it also isn't normal request
+  handling — it needs its own accepted category, not a silent stretch of the one-time one.
+  `knowhow/tools/detect-cross-tenant-links.ts` (`docs/plans/plan-extend-graph.md` Phase 15) is
+  planned to be the first instance, once that phase actually builds it — **not yet built as of this
+  writing; this entry pre-approves its shape, it is not documenting already-shipped code.** As
+  designed, it will read `entities`/`links`/`entity_reach` directly, bypassing `indexing/`'s own
+  `GraphStore`/`DocumentStore` ports, on a permanent nightly cadence. Accepted in advance because the
+  script's entire purpose is verifying that another module's own RLS/data-ownership guarantees are
+  actually holding — an audit built from the audited module's own port/use case would share whatever
+  code path (and whatever bug) it is trying to independently catch, defeating the point of the check.
+  This category is scoped tightly, narrower than the one-time exception in a different dimension
+  (duration) but no looser in every other dimension:
+  1. **Strictly read-only, never a write path.** A companion remediation script that deletes flagged
+     rows (e.g. `knowhow/tools/delete-cross-tenant-links.ts`) is explicitly invoked per use, not
+     scheduled recurring, and falls under the one-time-script exception above instead — this category
+     never covers a write.
+  2. **A dedicated, least-privilege, non-superuser, non-`BYPASSRLS` role**, scoped to `SELECT` only on
+     the specific tables being audited — same discipline as the one-time exception's roles.
+  3. **Every read stays tenant-scoped** via the same `SET LOCAL app.tenant_id`/RLS discipline every
+     other tenant-scoped read in this codebase already uses. Checking for cross-tenant leaks is never
+     itself a reason to grant a cross-tenant, `BYPASSRLS` shortcut — the audit loops per-tenant, one
+     RLS-scoped read at a time, exactly like every other tenant-scoped caller.
+  4. **Never wired into any composition root as application logic.** The recurring cadence comes from
+     an OS-level scheduler (a cron/systemd timer under `infra/ansible`, the same shape
+     `infra/ansible/roles/backup/`'s nightly `pg_dump` cron already uses for a different standalone,
+     recurring, operational script) invoking the standalone script as its own process — not a job
+     registered inside `apps/server`'s own in-process scheduler alongside `indexing/`'s real
+     composition-root-owned background jobs (RAPTOR, community detection, cross-file resolution).
+  This is the precedent to reuse for a future recurring, read-only, cross-module integrity check that
+  needs the same shape — it does not license stretching either exception to cover a write path run on
+  a schedule, or a non-audit recurring job that could instead be built as a real module-owned use
+  case.
+
 ## When extending existing code
 
 - Check which module owns the concept before writing. If none does, propose

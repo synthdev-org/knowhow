@@ -21,10 +21,14 @@
 // `layer4Enabled` flip, no other change, since the pipeline dispatches by
 // `AST_COVERED_LANGUAGES` membership alone, not by tier. Tier 2's own
 // intra-file-only boundary (no cross-file import resolution) is enforced
-// entirely by `CrossFileResolver.supports` staying `false` for every one of
-// these — see `packages/code-analysis/src/adapters/__tests__/
+// entirely by `CrossFileResolver.supports` staying `false` for that
+// language — see `packages/code-analysis/src/adapters/__tests__/
 // typescript-cross-file-resolver.test.ts`'s tier-boundary test — not by
-// anything in this table.
+// anything in this table. AMENDED (docs/plans/plan-extend-graph.md Phase 9,
+// 2026-09-25): "java"/"kotlin" no longer fit that boundary — both graduated
+// to real CrossFileResolver adapters (`java-cross-file-resolver.ts`/
+// `kotlin-cross-file-resolver.ts`, `supports` now returns `true`), the
+// first two Tier 2 languages to do so; the rest are unaffected.
 export const AST_COVERED_LANGUAGES: ReadonlySet<string> = new Set([
   "typescript",
   "javascript",

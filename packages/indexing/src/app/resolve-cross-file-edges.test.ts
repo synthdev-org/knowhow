@@ -68,7 +68,12 @@ function fakeWorkerRunner(resultsBySourceID: Map<string, CodeFileAnalysis | null
 function fakeResolver(language: string, resolve: (imports: UnresolvedImport[], repoFiles: unknown) => ResolvedImportEdge[]): CrossFileResolver {
   return {
     supports: (candidate: string) => candidate === language,
-    resolve,
+    // Wrapped in `async` (docs/plans/plan-extend-graph.md Phase 9's port-signature widening) —
+    // `resolve`'s own synchronous body (including a synchronous `throw`, per the
+    // "one language's resolve() throws" test below) is preserved unchanged; wrapping it in an
+    // async function turns a synchronous throw into a rejected promise automatically, which is
+    // exactly what the real async resolvers' own failure mode looks like now.
+    resolve: async (imports: UnresolvedImport[], repoFiles: unknown) => resolve(imports, repoFiles),
   };
 }
 
@@ -150,6 +155,44 @@ describe("ResolveCrossFileEdges — cursor filtering", () => {
 
     expect(workerRunner.calls).toHaveLength(2);
     expect(workerRunner.calls[1]).toEqual([]);
+  });
+});
+
+// docs/plans/plan-extend-graph.md Phase 3 — closes the cross-file-resolution
+// timing/observability gap: `durationMs` is computed around the whole
+// execute() body via the SAME injected `now()` the cursor watermark already
+// uses (rule-testing rule 6 — no second clock mechanism).
+describe("ResolveCrossFileEdges — durationMs", () => {
+  it("computes durationMs from the injected clock's elapsed time across the run", async () => {
+    const fileA = fixtureFile({ sourceID: `${REPO}:${BRANCH}:src/a.ts`, documentId: "doc-a", path: "src/a.ts" });
+    const documentStore = fakeDocumentStore([fileA]);
+    const cursorStore = fakeCursorStore(null);
+    const workerRunner = fakeWorkerRunner(new Map());
+
+    // Advances by 250ms on its second call (the run's own finish timestamp) —
+    // every other call in this run (there are exactly two: the cursor-watermark
+    // snapshot and the final duration snapshot) returns the start time.
+    let calls = 0;
+    const now = () => {
+      calls += 1;
+      return calls === 1 ? new Date("2026-06-01T00:00:00.000Z") : new Date("2026-06-01T00:00:00.250Z");
+    };
+
+    const useCase = new ResolveCrossFileEdges(baseDeps({ documentStore, cursorStore, workerRunner, now }));
+    const result = await useCase.execute(TENANT_ID, REPO, BRANCH);
+
+    expect(result.durationMs).toBe(250);
+  });
+
+  it("reports durationMs: 0 when the injected clock does not advance (regression — no NaN/undefined)", async () => {
+    const documentStore = fakeDocumentStore([]);
+    const cursorStore = fakeCursorStore(null);
+    const workerRunner = fakeWorkerRunner(new Map());
+
+    const useCase = new ResolveCrossFileEdges(baseDeps({ documentStore, cursorStore, workerRunner }));
+    const result = await useCase.execute(TENANT_ID, REPO, BRANCH);
+
+    expect(result.durationMs).toBe(0);
   });
 });
 

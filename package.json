@@ -25,7 +25,8 @@
     "cutover:tier1-sso": "tsx tools/cutover-tier1-sso.ts",
     "ops:managed-alert-check": "tsx tools/managed-alert-check.ts",
     "contract-step:gate": "tsx tools/contract-step-gate.ts",
-    "rollback:orphan-tenant-check": "tsx tools/rollback-orphan-tenant-check.ts"
+    "rollback:orphan-tenant-check": "tsx tools/rollback-orphan-tenant-check.ts",
+    "report:code-language-telemetry": "tsx tools/get-code-language-telemetry.ts"
   },
   "devDependencies": {
     "@opentelemetry/api": "^1.9.0",

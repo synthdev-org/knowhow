@@ -67,7 +67,7 @@ export class PythonCrossFileResolver implements CrossFileResolver {
     await this.codeParser.preloadLanguage?.("python");
   }
 
-  resolve(imports: UnresolvedImport[], repoFiles: RepoFile[]): ResolvedImportEdge[] {
+  async resolve(imports: UnresolvedImport[], repoFiles: RepoFile[]): Promise<ResolvedImportEdge[]> {
     const filesByPath = new Map(repoFiles.map((file) => [file.path, file] as const));
     const allDirs = allDirectories(repoFiles);
     const targetAnalysisCache = new Map<string, CodeFileAnalysis | null>();

@@ -319,6 +319,16 @@ interface DocumentStore {
   getStoredDocument(tenantID: string, source: string, sourceID: string): Promise<StoredDocument | null>
 }
 
+**Amended 2026-09-25** (`docs/plans/plan-extend-graph.md` Phase 6, "Build minimal queryable
+per-tenant, per-language code-corpus telemetry"): `DocumentStore` gains a new required method,
+`getCodeLanguageDistribution(tenantID: string): Promise<{ language: string; documentCount: number
+}[]>` — a `GROUP BY metadata->>'language'` aggregate over `source='code'` documents, tenant-scoped,
+following the exact narrow-read discipline of `listDocumentRefs`/`getSummariesByIds`/
+`listCodeContainerFiles` (added by earlier phases and not yet reflected in the sketch above). Backs
+`tools/get-code-language-telemetry.ts`'s per-tenant, per-language document-count report — the
+evidence Workstream B's language-admission bar and Workstream C's usage-ranking read both need. A
+tenant with no code documents returns `[]`, never an error.
+
 interface DocumentWrite {                // plain DTO; chunk ids are pre-generated app-side
   source: string
   sourceID: string

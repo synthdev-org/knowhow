@@ -219,6 +219,16 @@ export interface CodeContainerRef {
   branch: string;
 }
 
+// Backing `DocumentStore.getCodeLanguageDistribution` (docs/plans/plan-
+// extend-graph.md Phase 6, "Build minimal queryable per-tenant, per-language
+// code-corpus telemetry") — a `GROUP BY metadata->>'language'` aggregate over
+// `source='code'` documents, tenant-scoped, same narrow-read discipline as
+// `listDocumentRefs`/`getSummariesByIds`/`listCodeContainerFiles` above.
+export interface CodeLanguageDistributionEntry {
+  language: string;
+  documentCount: number;
+}
+
 // ---------------------------------------------------------------------------
 // RAPTOR (Layer 3) DTOs — indexing-internal (plan-phase-5.md "Layer 3 —
 // RAPTOR summaries"). BuildRaptorTree's own read/write shapes; no

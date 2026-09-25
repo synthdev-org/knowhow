@@ -1,83 +1,138 @@
 # Roadmap
 
-Tracks candidate features that are not yet specced/planned, so backlog knowledge doesn't only
-live in conversation history. This is **not** normative — nothing here is decided until it gets
-its own PRD (`docs/specs/spec-*.md`) and, once accepted, a delivery plan (`docs/plans/plan-*.md`)
-following this repo's usual spec → plan → implement workflow. Entries move out of this file (to
-"Shipped") once their spec is decided and the work lands, matching the convention `spec-*.md`
-files already use for tracking amendments.
+**Tracking, not normative.** Nothing here is decided until it gets its own PRD and, once
+accepted, a delivery plan — same spec → plan → implement workflow as everything else in this
+repo (`docs/documentation_index.md`'s own description of this file). Two kinds of content live
+here: (1) a dated backlog of concrete gaps, each scoped enough to turn into a PRD without
+re-deriving the "why," and (2) a running note of doc debt discovered along the way.
 
-## How to use this file
+## 2026-09-24 — Closing the code-indexing gap vs. gortex
 
-- Before starting new feature work, check here first for whether it's already tracked, and check
-  `docs/documentation_index.md`'s "System overview" for current implementation status — this file
-  records *intent*, that one records *fact*.
-- Adding an item: one row, with the spec/doc where it was originally deferred and why. Don't
-  invent detail beyond what that source already says — this is a tracking list, not a PRD.
-- Promoting an item: when the user decides to build something here, write its PRD with
-  `/prd-create`, review it, then plan it with `/plan-create`. Move the row to "Shipped" once the
-  plan's work lands and update this file's date.
-- No priority ranking is implied by row order within a section — nothing here has been
-  prioritized against anything else yet.
+**Context.** A comparison against `github.com/zzet/gortex` (a code-only indexing/retrieval tool
+for AI agents: tree-sitter parsing across 257 languages, a SQLite-backed call graph with
+precomputed blast-radius reach, BM25+GloVe-50d hybrid search) found knowhow's `code-analysis/` +
+`indexing/` stack ahead on retrieval *quality* (RRF-fused vector+lexical search, cross-encoder
+reranking, HyDE, prefix-fusion, fact-context governance — none of which gortex has, and none of
+which gortex needs, being a single-repo local tool) but behind on code-*graph* breadth, freshness,
+and demonstrated scale. This section tracks the seven gaps identified and sequences work to close
+them. Every workstream below still needs its own PRD before implementation starts — this is the
+backlog entry, not the spec.
 
-## Doc debt (resolved 2026-08-10)
+### Gap summary
 
-As of 2026-08-10, `docs/documentation_index.md` was stale relative to `main`: `spec-connector-
-health.md` was missing from both its tables, and `plan-deliver-connector-health.md`/
-`plan-context-intelligence.md` were still marked **Status: Proposed** and still present under
-`docs/plans/`, even though both were fully implemented (commits `5b7f7eba`, `e673d2a6`). Fixed
-same-day: `spec-connector-health.md`'s own status header updated to "Decided, implemented"; both
-tables and the "System overview" paragraph in `documentation_index.md` updated; `CLAUDE.md`
-gained the missing `spec-connector-health.md` bullet; both completed plan docs deleted, matching
-the pattern already set by `plan-management-plane.md`/`plan-deliver-licensing.md`/
-`plan-deliver-webhook-connector.md`.
+| # | Gap | Current state | Target state |
+|---|---|---|---|
+| 1 | Language breadth | 12 languages with real AST support (4 Tier 1 full, 8 Tier 2 intra-file-only); everything else falls back to a regex/paragraph chunker with no entity graph | Broad long-tail coverage via a repeatable "add a Tier 2 language" process, closing the gap toward gortex's 257 |
+| 2 | Cross-file resolution breadth | Only the 4 Tier 1 languages (TS/JS, PHP, Go, Python) get resolved `calls` edges across files | Promote the highest-value Tier 2 languages to real `CrossFileResolver` adapters |
+| 3 | Cross-repo graph | `CrossFileResolver.resolve` is explicitly scoped to one container (one repo+branch) — a call into a different indexed repo never resolves | Resolve imports across containers within the same tenant (e.g. a shared library repo), still never across tenants |
+| 4 | Graph freshness | Cross-file edges refresh via a nightly batch job; the incremental-invalidation rule ("which files need re-resolution after a change") is flagged in `spec-code-ast-analysis.md`'s Performance NFR as an open question, not designed | A real incremental-invalidation design, then (stretch) move off a fixed nightly cadence toward change-triggered resolution |
+| 5 | No precomputed blast-radius/reach structure | `GraphStore.traverse` is on-demand AGE cypher, per-hop sensitivity/temporal filtering in JS — correct, not precomputed | A materialized, tenant/sensitivity-safe reach index so "what would this change affect"-shaped queries are lookups, not live traversals |
+| 6 | Demonstrated scale | Sized against this deployment's own corpus (~8,737 code documents / 39,011 chunks) | A real benchmark against a large public repo, feeding measured numbers back into the NFR sections currently marked "assumption pending validation" |
+| 7 | Doc hygiene | `spec-code-ast-analysis.md` still reads "Status: Draft" despite two commits (`a8de954`, `a4ea7c5`) shipping most of it; `spec-mcp-server.md`'s "No change-impact/blast-radius tool" non-goal predates the code-analysis work and is now stale; this very file (`docs/roadmap.md`) was referenced by `docs/documentation_index.md` but didn't exist until this entry | Every doc's status line matches what's actually shipped |
 
-## Doc debt (resolved 2026-09-07)
+### Workstream A — Doc hygiene (do first, cheap, no design risk)
 
-As of 2026-09-07, `docs/documentation_index.md` was stale relative to `main` in several ways:
-four specs existed on disk with zero mention anywhere in that file (`spec-billing-paddle.md`,
-`spec-licensing-billing-integration.md`, `spec-llm-usage-dashboard.md`,
-`spec-manage-confluence-index.md`); `docs/adr/0008-indexing-scoped-llm-provider.md` had a
-"System overview" mention but no "Document index" table row; its "System overview" prose cited
-`docs/plans/plan-feihoa-indexing-provider.md`, a filename that was renamed to
-`plan-update-feihoa.md` on 2026-08-31 and never corrected; the most recent landing described
-there (2026-08-31 Feihoa) was two landings out of date (missing the 2026-09-01
-`INDEXING_LLM_PROVIDER=feihoa` revert and the 2026-09-05 code-indexing enrichment-gating landing);
-and its "Plan retention" paragraph named two plans as "currently still present" that had already
-been removed, while not mentioning the two plans (`plan-update-feihoa.md`,
-`plan-improve-code-indexing.md`) actually on disk. Separately, `spec-llm-usage-dashboard.md` and
-`spec-manage-confluence-index.md` are both fully implemented (verified via code and their e2e
-tests, `m12-llm-usage-dashboard.e2e.test.ts`/`m13-confluence-page-subtree-report.e2e.test.ts`)
-despite their own status headers still reading **Draft** — a spec-level staleness this fix
-surfaces but does not correct (out of scope for an index-file update). Fixed same-day:
-`documentation_index.md`'s "System overview" and "Plan retention" paragraphs rewritten, five new
-"Document index" rows added, and this file's billing backlog row and "Shipped" table corrected
-(see above).
+- Update `spec-code-ast-analysis.md`'s header from "Status: Draft" to reflect what's actually
+  landed (Units 1–3 and the language expansion in Unit 5 are shipped per `git log`; verify Unit 4
+  — the cross-file resolvers and `ResolveCrossFileEdges` — against its own acceptance criteria
+  before marking it done too).
+- Reconcile `spec-mcp-server.md`'s "No change-impact/blast-radius tool (`knowhow_detect_changes`)"
+  non-goal: it's stale on its stated reasoning ("relies on caller/callee/dead-code concepts absent
+  from knowhow's `entities`/`links` schema" — no longer true, `code-analysis/` populates exactly
+  that). Update the note to say `knowhow_related`/`GetRelated` already answers "what calls this"
+  one hop (or N hops) at a time, and that a *dedicated* fast blast-radius tool remains a real gap,
+  tracked as Workstream F below — not silently re-close the non-goal without saying why.
+- No other doc changes needed for this workstream — it's a correctness pass on existing specs,
+  not new design.
 
-## Deferred feature backlog
+### Workstream B — Language breadth
 
-Every row below was explicitly deferred (not merely unmentioned) by an existing spec's
-Non-goals/Open-questions section — none has a PRD yet.
+- Turn Tier 2 expansion from a one-off PRD decision into a repeatable process: a language enters
+  Tier 2 once (a) a maintained tree-sitter grammar exists and (b) real usage in an indexed corpus
+  justifies it (the existing per-language parse success/failure counters — `spec-code-ast-
+  analysis.md`'s Observability section — are the evidence source; no new telemetry needed).
+- For languages with no tree-sitter grammar at all, evaluate a regex-signature fallback (gortex's
+  second tier) to replace today's blank-line-paragraph split — this is the weakest link for the
+  genuine long tail and worth scoping even though it will never get a real entity graph.
+- Needs: a short PRD amendment to `spec-code-ast-analysis.md`'s "Language tiers" section defining
+  the acceptance bar above, plus a running candidate list sourced from real per-tenant `code`
+  connector language distributions (not guessed).
 
-| Feature | Deferred in | Note |
-|---|---|---|
-| Billing/control-plane integration for licensing | `spec-licensing.md` Non-goals | The internal-admin-CLI half has its own PRD, `spec-licensing-billing-integration.md` (**Draft**, no delivery plan filed, `licensing-admin-cli` not implemented) — a manual v1 caller for `setLapsed`/`clear`, no billing provider involved. Paddle is the decided provider for the automated half; `spec-modules.md`'s "Amendments (2026-08-18, reserving `billing/` ahead of its own PRD)" reserves that future module's boundary, and the Paddle integration itself now has a PRD too, `spec-billing-paddle.md` (**Draft**, 2026-08-20, no `packages/billing/` built yet). Neither spec is accepted, so neither has a delivery plan — this row previously cited a `plan-finalized-licensing.md` that never existed in this repo's history; corrected 2026-09-07. |
-| ColBERT v2 / PLAID late-interaction retrieval | `spec-indexing.md` Non-goals | Per-token multi-vector alternative to the current single-vector embedding approach; noted as a possible future direction, not evaluated for v1. Its stated prerequisite, cross-encoder reranking, shipped default-on 2026-08-13 (`plan-cross-encoder-reranking.md`) with a neutral precision@10/MRR result on the golden-set fixture used — not the "demonstrably underperforms" spec-indexing.md's gating language requires, so ColBERT/PLAID stays deferred pending that showing on a larger/real corpus. |
+### Workstream C — Cross-file resolution breadth
 
-## Shipped
+- Promote the highest-value Tier 2 languages to real `CrossFileResolver` adapters, following the
+  existing per-language pattern (`go-cross-file-resolver.ts`, `php-cross-file-resolver.ts`,
+  `python-cross-file-resolver.ts`, `typescript-cross-file-resolver.ts`) — each language's own
+  module-resolution semantics (Java classpath, Rust crate/module system, C#/`.csproj` references,
+  Kotlin/Swift package managers) is real, separate engineering, same as Tier 1's four resolvers
+  were.
+- Order by real usage, not by gortex's own list — check per-tenant corpus language distribution
+  before committing to which language ships first.
+- Needs: one PRD (or an amendment) per language cluster, sized the same way
+  `plan-code-ast-analysis.md`'s Phase 4 sized the original four.
 
-| Feature | Landed | Spec |
-|---|---|---|
-| OAuth/SSO for human login | 2026-08-11 | `docs/specs/spec-sso.md` |
-| Webhook batch payloads (array bodies) | 2026-08-12 | `spec-webhook-connector.md`; `docs/plans/plan-webhook-completion.md` Phase 1 |
-| Webhook HMAC signature verification | 2026-08-12 | `spec-webhook-connector.md`; `docs/plans/plan-webhook-completion.md` Phase 2 |
-| Webhook manifest reconciliation | 2026-08-12 | `spec-webhook-connector.md`; `docs/plans/plan-webhook-completion.md` Phases 3-4 |
-| Wiki page-synthesis / synthesized-answer experience | 2026-08-12 | `spec-wiki.md`; `spec-search.md`; `docs/plans/plan-complete-wiki.md` Phases 1-3 |
-| Wiki export adapters (Confluence) | 2026-08-12 | `spec-wiki.md`; `docs/plans/plan-complete-wiki.md` Phases 4-6 |
-| Cross-encoder re-ranking (search stage 4.5) | 2026-08-13 | `spec-indexing.md`; `spec-search.md`; `spec-modules.md`; `docs/plans/plan-cross-encoder-reranking.md` |
-| OAuth/OIDC adapter for machine credentials | 2026-08-14 | `docs/specs/spec-oidc-machine-credentials.md`; `docs/plans/plan-oidc-machine-credentials.md` |
-| Separate `knowhow-axi` CLI (literal AXI adoption) | 2026-08-18 | `docs/specs/spec-knowhow-axi.md`; `docs/plans/plan-deliver-axi-cli.md` |
-| LLM usage & cost dashboard (admin) | 2026-08-24 (spec date; not previously tracked here) | `docs/specs/spec-llm-usage-dashboard.md` |
-| Confluence index scoping & page-level reporting | 2026-08-26 (spec date; not previously tracked here) | `docs/specs/spec-manage-confluence-index.md` |
-| Indexing-scoped `INDEXING_LLM_PROVIDER` selector + Feihoa adapter (shipped, then its `feihoa` routing reverted 2026-09-01 pending a vendor data-retention confirmation) | 2026-08-31 | `docs/adr/0008-indexing-scoped-llm-provider.md`; `docs/plans/plan-update-feihoa.md` |
-| Gate expensive code-indexing enrichment (Layers 2/4) behind per-tenant admin config; code connector include/exclude path filters | 2026-09-05 | `docs/specs/spec-indexing.md`; `docs/specs/spec-connectors.md`; `docs/plans/plan-improve-code-indexing.md` |
+### Workstream D — Cross-repo graph
+
+- `spec-code-ast-analysis.md`'s Non-goals explicitly excludes this ("Resolution is scoped to one
+  container ... matching how every other tenant-scoped background job in this system is already
+  isolated"). Closing it means widening `CrossFileResolver.resolve`'s `repoFiles` input to span
+  every container within a tenant (never across tenants — architecture rule 9/11 still apply),
+  which changes the periodic resolution job's shape (it currently runs per-container).
+- Real open design question, not decided here: how to avoid an O(containers²) resolution cost as
+  a tenant's container count grows — needs its own PRD, not assumed away.
+
+### Workstream E — Graph freshness
+
+- Design the incremental-invalidation mechanism `spec-code-ast-analysis.md`'s Performance NFR
+  already flags as unsolved: a per-container "resolved as of" cursor (mirroring the code
+  connector's own `git diff cursor..HEAD` delta model) plus a rule for cascading invalidation when
+  a changed file was the *target* of another file's previously-unresolved import.
+- Stretch goal, only after the above is solid: move off the fixed nightly cadence toward
+  change-triggered resolution (e.g. queued off the code connector's own delta-ingest events)
+  to close the freshness gap against gortex's filesystem-watching model. This is a bigger swing —
+  needs its own scale/NFR validation before committing, not a default assumption that
+  "more frequent is strictly better."
+
+### Workstream F — Blast-radius / reach precomputation
+
+- New capability: a materialized reach index (e.g. an `entity_reach` table or AGE-side
+  precomputed closure, refreshed alongside the cross-file resolution job) so an N-hop
+  "what would this change affect" query is a lookup instead of live `GraphStore.traverse`
+  cypher — this is gortex's own headline optimization (depth-3 reach precompute).
+- Must preserve `traverse`'s existing tenant/sensitivity/temporal per-hop enforcement
+  (`spec-indexing.md`'s `accessLevel`/`asOf`/`includeExpired`/`recurringWindowsEnabled` params) —
+  a precomputed reach set that leaks past a sensitivity boundary because it was computed once and
+  cached is a real security regression, not an acceptable shortcut. Any design here needs an
+  explicit answer for "how does the precomputed index stay correct when a fact's sensitivity or
+  temporal window changes after the index was built," not just an assumption that it does.
+- Once this exists, revisit `spec-mcp-server.md`'s non-goal (Workstream A) and consider a real
+  `knowhow_detect_changes`-shaped tool over it.
+
+### Workstream G — Scale validation
+
+- Benchmark the full ingest pipeline (AST parsing + chunking + cross-file resolution) against a
+  large public repository, not just this deployment's own ~8,737-document corpus, to get numbers
+  comparable to gortex's published Linux-kernel benchmark (70,333 files, ~3 minutes).
+- Feed the measured numbers back into `spec-code-ast-analysis.md`'s Performance/Reliability/Scale
+  sections, replacing the "assumption pending validation" thresholds (200ms p95 per-file parse,
+  2-hour per-container resolution cap, 1MB/20k-line size guard) with numbers backed by a real run.
+
+### Sequencing
+
+Doc hygiene (A) first — it's zero-risk and some of it (the `spec-mcp-server.md` non-goal) is
+actively misleading a reader today. After that, breadth work (B, C) is independently valuable and
+lower-risk than the two structural workstreams (D, E) that change how/when the graph gets built.
+Precomputation (F) depends on the graph being trustworthy and reasonably fresh first (E), so it
+should follow, not lead. Scale validation (G) can run in parallel with any of the above once
+Workstream A is done — it produces evidence that should influence how workstreams B–F get
+prioritized against each other, not gate them.
+
+### Out of scope for this entry
+
+Pre-existing backlog items this file is also meant to track per `docs/documentation_index.md`'s
+description (an OAuth/OIDC adapter for machine credentials, wiki export adapters and page
+synthesis, licensing billing integration, ColBERT v2/PLAID retrieval) are not restated here —
+none were re-verified in the session that produced this entry, and this file didn't exist yet to
+carry them forward. Whoever picks this up next should confirm those items against their
+originating specs' Non-goals/Open-questions sections before adding them here, rather than trusting
+this note.

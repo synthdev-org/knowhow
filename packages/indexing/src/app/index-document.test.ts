@@ -96,6 +96,10 @@ function fakeDocumentStore(result: IndexDocumentResult = { documentId: "doc-1", 
     // legitimate per that phase's own brief.
     listCodeContainerFiles: vi.fn(async () => []),
     listCodeContainers: vi.fn(async () => []),
+    // Not exercised by this suite (docs/plans/plan-extend-graph.md Phase 6 —
+    // DocumentStore-widening prerequisite); a minimal stub is legitimate per
+    // that phase's own brief, same convention as the two stubs above.
+    getCodeLanguageDistribution: vi.fn(async () => []),
   } satisfies DocumentStore & { writes: Array<{ tenantID: string; doc: DocumentWrite }> };
 }
 

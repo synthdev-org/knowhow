@@ -147,6 +147,9 @@ import {
   PhpCrossFileResolver,
   GoCrossFileResolver,
   PythonCrossFileResolver,
+  // docs/plans/plan-extend-graph.md Phase 9 (Workstream C, JVM cluster) additions.
+  JavaCrossFileResolver,
+  KotlinCrossFileResolver,
   SUPPORTED_LANGUAGE_FAMILIES,
   type CodeParseFailureContext,
   type CodeParseFailureReason,
@@ -2741,20 +2744,59 @@ async function main(): Promise<void> {
   const phpCrossFileResolver = new PhpCrossFileResolver({ codeParser });
   const goCrossFileResolver = new GoCrossFileResolver({ codeParser });
   const pythonCrossFileResolver = new PythonCrossFileResolver({ codeParser });
+  // docs/plans/plan-extend-graph.md Phase 9 (Workstream C, JVM cluster) — same shared-`codeParser`
+  // wiring convention as the four Tier 1 resolvers above. `onManifestEvent` logs the two
+  // manifest-security events (`manifest-xxe-rejected` at `error` severity — a probable
+  // exploitation attempt; `manifest-size-exceeded` at `warn` — a guard doing its job) per that
+  // phase's own alerting-parity decision.
+  const javaCrossFileResolver = new JavaCrossFileResolver({
+    codeParser,
+    onManifestEvent: (event) => {
+      if (event.type === "xxe-rejected") {
+        // eslint-disable-next-line no-console
+        console.error("manifest-xxe-rejected", event);
+      } else {
+        // eslint-disable-next-line no-console
+        console.warn("manifest-size-exceeded", event);
+      }
+    },
+  });
+  const kotlinCrossFileResolver = new KotlinCrossFileResolver({
+    codeParser,
+    onManifestEvent: (event) => {
+      if (event.type === "xxe-rejected") {
+        // eslint-disable-next-line no-console
+        console.error("manifest-xxe-rejected", event);
+      } else {
+        // eslint-disable-next-line no-console
+        console.warn("manifest-size-exceeded", event);
+      }
+    },
+  });
   await Promise.all([
     typeScriptCrossFileResolver.preload(),
     phpCrossFileResolver.preload(),
     goCrossFileResolver.preload(),
     pythonCrossFileResolver.preload(),
+    javaCrossFileResolver.preload(),
+    kotlinCrossFileResolver.preload(),
   ]);
   const resolveCrossFileEdges = new ResolveCrossFileEdges({
     documentStore,
     cursorStore: codeResolutionCursorStore,
     // Phase 5 (docs/plans/plan-code-ast-analysis.md) adds PHP/Go/Python
-    // resolver instances to the SAME list Phase 4 introduced for TS/JS — no
+    // resolver instances to the SAME list Phase 4 introduced for TS/JS; Phase 9
+    // (docs/plans/plan-extend-graph.md) adds Java/Kotlin the same way — no
     // orchestration change here; `resolve-cross-file-edges.ts` dispatches by
     // each resolver's own `supports()`.
-    crossFileResolvers: [typeScriptCrossFileResolver, phpCrossFileResolver, goCrossFileResolver, pythonCrossFileResolver],
+    crossFileResolvers: [
+      typeScriptCrossFileResolver,
+      phpCrossFileResolver,
+      goCrossFileResolver,
+      pythonCrossFileResolver,
+      javaCrossFileResolver,
+      kotlinCrossFileResolver,
+    ],
     graphStore,
     workerRunner: new CodeAnalysisWorkerThreadRunner(),
     onLanguageResolveFailure: (context, error) => {

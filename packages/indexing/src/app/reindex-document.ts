@@ -93,8 +93,8 @@ export class ReindexDocument {
     // identical block (index-document.ts) for the full reasoning. Shared via
     // `computeCodeAnalysis`/`logCodeAnalysisBranch` (ingest-pipeline.ts) —
     // both call sites take identical inputs, so this is ordinary DRY reuse.
-    const { codeMetadata, codeAnalysis } = computeCodeAnalysis(document, this.deps.codeParser, this.deps.codeAnalysisConfig);
-    logCodeAnalysisBranch(tenantID, document.sourceID, document.format, codeMetadata, this.deps.codeParser, codeAnalysis);
+    const { codeMetadata, codeAnalysis, durationMs } = computeCodeAnalysis(document, this.deps.codeParser, this.deps.codeAnalysisConfig);
+    logCodeAnalysisBranch(tenantID, document.sourceID, document.format, codeMetadata, this.deps.codeParser, codeAnalysis, durationMs);
 
     // docs/plans/plan-improve-code-indexing.md Phase 5 — see IndexDocument's
     // own identical block (index-document.ts) for the full reasoning; this

@@ -13,6 +13,7 @@ export type {
   ChunkWrite,
   CodeContainerFile,
   CodeContainerRef,
+  CodeLanguageDistributionEntry,
   CommunityAssignment,
   ContextDefaults,
   Document,
@@ -124,8 +125,11 @@ export {
 
 export { parseAssertedAt } from "./domain/asserted-at.js";
 export {
+  aggregateCodeAnalysisBranchCounts,
   determineCodeAnalysisBranch,
   type CodeAnalysisBranch,
+  type CodeAnalysisBranchCount,
+  type CodeAnalysisBranchLogEvent,
   type CodeDocumentMetadata,
 } from "./domain/code-analysis-branch.js";
 export { assembleEmbeddingPrefix } from "./domain/prefix.js";

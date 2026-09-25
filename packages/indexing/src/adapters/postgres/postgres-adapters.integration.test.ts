@@ -1629,6 +1629,93 @@ describe("indexing/adapters/postgres — real Postgres", () => {
     });
   });
 
+  // docs/plans/plan-extend-graph.md Phase 6 — the real Postgres proof for
+  // `getCodeLanguageDistribution`'s `GROUP BY metadata->>'language'` aggregate.
+  // The fake-pool unit suite (pg-document-store.test.ts) already covers the
+  // row-mapping/SQL-composition contract; this block seeds real
+  // `source='code'` (and, for the exclusion case, non-code) documents and
+  // proves the actual query — including tenant isolation, the one thing a
+  // fake pool can never prove.
+  describe("PgDocumentStore.getCodeLanguageDistribution — real Postgres", () => {
+    const pool = new Pool(PG_CONNECTION);
+    const pools: TenantPoolMap = { default: pool as unknown as TenantPoolMap["default"] };
+    const tenantResolver = fakeTenantResolver({ ok: true, dbTarget: null });
+    const documentStore = new PgDocumentStore(pools, tenantResolver);
+
+    afterAll(async () => {
+      await pool.end();
+    });
+
+    // Deliberately simpler than the sibling `listCodeContainerFiles`/
+    // `listCodeContainers` blocks' own local `fixtureCodeDocument`s — this
+    // block only cares about `language`, not `repo`/`branch`/`path` fidelity.
+    function fixtureCodeDocumentWithLanguage(sourceID: string, language: string): DocumentWrite {
+      return {
+        source: "code",
+        sourceID,
+        sourceUrl: null,
+        title: null,
+        content: `// ${sourceID}`,
+        metadata: {
+          format: "code",
+          repo: "acme/repo",
+          branch: "main",
+          path: sourceID,
+          language,
+          [REINDEX_DEFAULTS_METADATA_KEY]: {
+            contextDefaults: { scopes: ["global"], trustTier: 2, sensitivity: "internal" } satisfies ContextDefaults,
+            assertedAt: "2026-01-01T00:00:00.000Z",
+          },
+        },
+        chunks: [fixtureChunk(randomUUID(), 0, 950)],
+      };
+    }
+
+    it("returns real per-language document counts for a seeded tenant", async () => {
+      const tenantID = randomUUID();
+      await documentStore.writeDocument(tenantID, fixtureCodeDocumentWithLanguage(`${tenantID}:a.ts`, "typescript"));
+      await documentStore.writeDocument(tenantID, fixtureCodeDocumentWithLanguage(`${tenantID}:b.ts`, "typescript"));
+      await documentStore.writeDocument(tenantID, fixtureCodeDocumentWithLanguage(`${tenantID}:c.py`, "python"));
+
+      const distribution = (await documentStore.getCodeLanguageDistribution(tenantID)).sort((a, b) =>
+        a.language.localeCompare(b.language),
+      );
+
+      expect(distribution).toEqual([
+        { language: "python", documentCount: 1 },
+        { language: "typescript", documentCount: 2 },
+      ]);
+    });
+
+    it("excludes non-code documents from a mixed-source-type tenant", async () => {
+      const tenantID = randomUUID();
+      await documentStore.writeDocument(tenantID, fixtureCodeDocumentWithLanguage(`${tenantID}:a.ts`, "typescript"));
+      await documentStore.writeDocument(tenantID, fixtureDocument(`${tenantID}:page-1`, [fixtureChunk(randomUUID(), 0, 960)]));
+
+      const distribution = await documentStore.getCodeLanguageDistribution(tenantID);
+
+      expect(distribution).toEqual([{ language: "typescript", documentCount: 1 }]);
+    });
+
+    it("returns an empty array for a tenant with no code documents", async () => {
+      const distribution = await documentStore.getCodeLanguageDistribution(randomUUID());
+      expect(distribution).toEqual([]);
+    });
+
+    it("MANDATORY tenant isolation — never counts another tenant's documents", async () => {
+      const tenantA = randomUUID();
+      const tenantB = randomUUID();
+      await documentStore.writeDocument(tenantA, fixtureCodeDocumentWithLanguage(`${tenantA}:a.ts`, "typescript"));
+      await documentStore.writeDocument(tenantB, fixtureCodeDocumentWithLanguage(`${tenantB}:b.py`, "python"));
+
+      const distributionA = await documentStore.getCodeLanguageDistribution(tenantA);
+      const distributionB = await documentStore.getCodeLanguageDistribution(tenantB);
+
+      expect(distributionA).toEqual([{ language: "typescript", documentCount: 1 }]);
+      expect(distributionB).toEqual([{ language: "python", documentCount: 1 }]);
+    });
+  });
+
   // docs/plans/plan-code-ast-analysis.md Phase 4 — the CodeResolutionCursorStore
   // port's real Postgres implementation. `code_resolution_cursor`'s own
   // migration-applies-cleanly/RLS-policy proof lives in the describe block

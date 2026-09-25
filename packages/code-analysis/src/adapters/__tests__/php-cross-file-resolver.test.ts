@@ -34,11 +34,11 @@ describe("PhpCrossFileResolver", () => {
   });
 
   describe("supports()", () => {
-    it("returns true for php", () => {
+    it("returns true for php", async () => {
       expect(resolver.supports("php")).toBe(true);
     });
 
-    it("returns false for a language this resolver doesn't handle", () => {
+    it("returns false for a language this resolver doesn't handle", async () => {
       expect(resolver.supports("go")).toBe(false);
       expect(resolver.supports("python")).toBe(false);
       expect(resolver.supports("typescript")).toBe(false);
@@ -46,7 +46,7 @@ describe("PhpCrossFileResolver", () => {
   });
 
   describe("PSR-4 resolution", () => {
-    it("resolves a use statement to the right repoFiles entry via the composer.json psr-4 map", () => {
+    it("resolves a use statement to the right repoFiles entry via the composer.json psr-4 map", async () => {
       const repoFiles = [
         { path: "composer.json", language: "json", content: COMPOSER_JSON },
         { path: "src/Billing/Invoice.php", language: "php", content: "<?php\n// caller\n" },
@@ -67,7 +67,7 @@ describe("PhpCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]).toEqual({
@@ -78,7 +78,7 @@ describe("PhpCrossFileResolver", () => {
       });
     });
 
-    it("prefers the longest matching PSR-4 prefix", () => {
+    it("prefers the longest matching PSR-4 prefix", async () => {
       const repoFiles = [
         { path: "composer.json", language: "json", content: COMPOSER_JSON },
         { path: "src/Caller.php", language: "php", content: "<?php\n// caller\n" },
@@ -98,13 +98,13 @@ describe("PhpCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toPath).toBe(sourceId("src/Pricing/Other.php"));
     });
 
-    it("resolves via the PSR-4 empty-string flat-namespace catch-all ({\"\": \"src/\"})", () => {
+    it("resolves via the PSR-4 empty-string flat-namespace catch-all ({\"\": \"src/\"})", async () => {
       const composerJson = JSON.stringify({ autoload: { "psr-4": { "": "src/" } } });
       const repoFiles = [
         { path: "composer.json", language: "json", content: composerJson },
@@ -122,13 +122,13 @@ describe("PhpCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toPath).toBe(sourceId("src/Calculator.php"));
     });
 
-    it("produces no edge for an import with no usedBy references (nothing to attribute)", () => {
+    it("produces no edge for an import with no usedBy references (nothing to attribute)", async () => {
       const repoFiles = [
         { path: "composer.json", language: "json", content: COMPOSER_JSON },
         { path: "src/Pricing/Calculator.php", language: "php", content: "<?php\nclass Calculator {}\n" },
@@ -144,12 +144,12 @@ describe("PhpCrossFileResolver", () => {
         },
       ];
 
-      expect(resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
     });
   });
 
   describe("unresolved imports — dropped, never guessed", () => {
-    it("drops every import when no composer.json is present", () => {
+    it("drops every import when no composer.json is present", async () => {
       const repoFiles = [{ path: "src/Pricing/Calculator.php", language: "php", content: "<?php\nclass Calculator {}\n" }];
       const imports: UnresolvedImport[] = [
         {
@@ -162,10 +162,10 @@ describe("PhpCrossFileResolver", () => {
         },
       ];
 
-      expect(resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
     });
 
-    it("drops a use statement whose namespace matches no configured PSR-4 prefix", () => {
+    it("drops a use statement whose namespace matches no configured PSR-4 prefix", async () => {
       const repoFiles = [
         { path: "composer.json", language: "json", content: COMPOSER_JSON },
         { path: "src/Billing/Invoice.php", language: "php", content: "<?php\n// caller\n" },
@@ -181,10 +181,10 @@ describe("PhpCrossFileResolver", () => {
         },
       ];
 
-      expect(resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
     });
 
-    it("drops a use statement whose resolved file doesn't actually exist in repoFiles", () => {
+    it("drops a use statement whose resolved file doesn't actually exist in repoFiles", async () => {
       const repoFiles = [{ path: "composer.json", language: "json", content: COMPOSER_JSON }];
       const imports: UnresolvedImport[] = [
         {
@@ -197,12 +197,12 @@ describe("PhpCrossFileResolver", () => {
         },
       ];
 
-      expect(resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
     });
   });
 
   describe("target resolution — matched vs. unmatched/ambiguous symbol", () => {
-    it("returns toQualifiedName: null with a real toPath when the imported name matches zero declared symbols", () => {
+    it("returns toQualifiedName: null with a real toPath when the imported name matches zero declared symbols", async () => {
       const repoFiles = [
         { path: "composer.json", language: "json", content: COMPOSER_JSON },
         { path: "src/Pricing/Calculator.php", language: "php", content: "<?php\nclass Calculator {}\n" },
@@ -219,14 +219,14 @@ describe("PhpCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toQualifiedName).toBeNull();
       expect(edges[0]!.toPath).toBe(sourceId("src/Pricing/Calculator.php"));
     });
 
-    it("returns toQualifiedName: null with a real toPath when the bare name is genuinely ambiguous", () => {
+    it("returns toQualifiedName: null with a real toPath when the bare name is genuinely ambiguous", async () => {
       const repoFiles = [
         { path: "composer.json", language: "json", content: COMPOSER_JSON },
         {
@@ -246,14 +246,14 @@ describe("PhpCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toQualifiedName).toBeNull();
       expect(edges[0]!.toPath).toBe(sourceId("src/Pricing/Shapes.php"));
     });
 
-    it("returns toQualifiedName when the imported name matches exactly one declared symbol", () => {
+    it("returns toQualifiedName when the imported name matches exactly one declared symbol", async () => {
       const repoFiles = [
         { path: "composer.json", language: "json", content: COMPOSER_JSON },
         { path: "src/Pricing/Calculator.php", language: "php", content: "<?php\nclass Calculator {}\n" },
@@ -269,7 +269,7 @@ describe("PhpCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges[0]!.toQualifiedName).toBe(qualifiedName("src/Pricing/Calculator.php", "Calculator"));
       expect(edges[0]!.toPath).toBe(sourceId("src/Pricing/Calculator.php"));

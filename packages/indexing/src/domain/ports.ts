@@ -13,6 +13,7 @@ import type {
   ChunkDetail,
   CodeContainerFile,
   CodeContainerRef,
+  CodeLanguageDistributionEntry,
   CommunityAssignment,
   CommunitySummary,
   ConflictDisposition,
@@ -153,6 +154,23 @@ export interface DocumentStore {
   // since neither of those tests exercises it — same convention already
   // established for `listCodeContainerFiles` above).
   listCodeContainers(tenantID: string): Promise<CodeContainerRef[]>;
+
+  // Backs `tools/get-code-language-telemetry.ts` (docs/plans/plan-extend-
+  // graph.md Phase 6, "Build minimal queryable per-tenant, per-language
+  // code-corpus telemetry" — Workstream B's language-admission evidence and
+  // Workstream C's usage-ranking read share this one capability). A
+  // `GROUP BY metadata->>'language'` aggregate over `source='code'`
+  // documents, tenant-scoped — same narrow-read discipline as
+  // `listDocumentRefs`/`getSummariesByIds`/`listCodeContainerFiles` above.
+  // Required, not optional, so every implementer of this interface gains it
+  // in the same change (this phase updates all three: the real
+  // `PgDocumentStore` below, and both `satisfies DocumentStore` test doubles
+  // in index-document.test.ts/reindex-document.test.ts, which may
+  // legitimately stub it to return `[]` since neither of those tests
+  // exercises it — same convention already established for
+  // `listCodeContainerFiles`/`listCodeContainers` above). A tenant with no
+  // code documents at all returns `[]`, never an error.
+  getCodeLanguageDistribution(tenantID: string): Promise<CodeLanguageDistributionEntry[]>;
 }
 
 // -----------------------------------------------------------------------

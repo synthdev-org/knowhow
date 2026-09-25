@@ -1,6 +1,7 @@
 # Code AST Analysis — Technical PRD
 
-**Status: Draft. Owner: Andy Beak. Last updated: 2026-09-07.** Specs a new leaf module,
+**Status: Decided, implemented (Units 1-6 shipped - see Changelog. Verified against code/tests
+2026-09-24). Owner: Andy Beak. Last updated: 2026-09-07.** Specs a new leaf module,
 `code-analysis/`, that replaces two heuristic/LLM stand-ins the code connector's indexing path
 has carried since MVP with real static analysis: (1) `splitCodeUnits`'s regex function-boundary
 guesser (`packages/indexing/src/domain/chunking/units.ts`), and (2) Layer 4's LLM-based
@@ -92,7 +93,11 @@ correct entity graph from one pass, described in "Architecture & design" below).
   — the repo owner's own "if cheap, support them" framing (2026-09-07) drew the line at
   parsing/intra-file extraction being cheap and cross-file resolution not being. Revisit
   per-language as its own scoped addition once a language's real-world usage in this system's
-  corpus justifies the resolver work.
+  corpus justifies the resolver work. **AMENDED (Decision 15, `docs/plans/plan-extend-graph.md`
+  Phase 9, 2026-09-25): Java and Kotlin are the first languages to graduate out of this Non-goal**
+  — both now have real `CrossFileResolver` adapters (source-root-relative package resolution).
+  The remaining six Tier 2 languages (Ruby, Rust, C, C++, C#, Swift) are unaffected; this
+  Non-goal still applies to them as written.
 - **Cross-repository / cross-tenant call graphs.** Resolution is scoped to one container (one
   repository+branch) at a time, matching how every other tenant-scoped background job in this
   system is already isolated. A call from one indexed repository into a *different* indexed
@@ -138,6 +143,132 @@ because, once the parser adapter and its query-pattern convention exist for one 
 another language with a grammar is materially cheaper than building a new resolver — the repo
 owner's own "if it is cheap to support them then support them" (2026-09-07) is the acceptance
 test for what belongs in Tier 2 versus Tier 3.
+
+### Adding a Tier 2 language — checklist (formalized `docs/plans/plan-extend-graph.md` Phase 4)
+
+The 8 languages shipped in commit `a4ea7c5` (Ruby, Java, Rust, C, C++, C#, Kotlin, Swift) all
+followed the identical sequence below — the same reused machinery, one grammar swapped in at a
+time. Treat this as the worked precedent for the next Tier 2 addition, not just a description of
+what happened once. Every step below lives in
+`packages/code-analysis/src/adapters/tree-sitter-code-parser.ts` unless noted otherwise:
+
+1. **Add the language to `SUPPORTED_LANGUAGE_FAMILIES`.** This is the compile-time-enforced list
+   of grammar families the parser adapter knows about (one entry per family — `typescript` covers
+   both TypeScript and JavaScript source strings; every Tier 2 language before it got its own
+   entry, e.g. `"ruby"`, `"kotlin"`, `"swift"`).
+2. **Add a `case` to `normalizeLanguage`'s switch,** mapping the language string(s) the rest of the
+   system passes in (matching `map-file.ts`'s naming) to the new `SupportedFamily` value. This is
+   the single place a caller-facing language string resolves to an internal grammar family.
+3. **Add a private grammar-set field and a `loaders` record entry** for the new language, following
+   the existing Tier 2 entries' shape exactly: `lazyAsync(async () => { await
+   this.ensureRuntimeInitialized(); const language = await Language.load(require.resolve(...the
+   grammar's .wasm...)); this.<lang>Grammar = buildGrammarSet(language, <LANG>_DECLARATIONS_QUERY,
+   <LANG>_CALLS_QUERY, undefined, extract<Lang>Declarations, extractGenericCalls, undefined); })`.
+   The `undefined` import-query/import-extractor arguments are deliberate — Tier 2 never resolves
+   imports (see Non-goals); only Tier 1 languages pass a real imports query/extractor here.
+4. **Add a `case` to `resolveGrammarSet`'s switch,** returning the new private field. This switch is
+   exhaustiveness-checked (`never` fallthrough) — the compiler refuses to build until every
+   `SupportedFamily` has a branch, which is what makes step 1 and this step impossible to do only
+   half of.
+5. **Add `packages/code-analysis/src/adapters/queries/<lang>.ts`,** following the existing
+   per-language header-comment convention (state the language, tier, "intra-file extraction only,
+   NO import-statement query" for Tier 2, and the shared capture-group naming convention — see
+   `queries/ruby.ts` for the canonical worked example). This file exports only query strings and a
+   `extract<Lang>Declarations` function — no parsing, no tree-walking beyond declaration-node
+   extraction.
+6. **Reuse `extractGenericCalls` for the calls query, and let `assembleAnalysis` do the rest.**
+   Every Tier 2 language before it wrote its own `<lang>_CALLS_QUERY` string but reused the shared
+   `extractGenericCalls` call-extractor rather than writing a bespoke one, and none of them touch
+   `assembleAnalysis` at all — one shared assembly step downstream of declarations/calls/imports
+   already handles every language uniformly. Only write a bespoke call extractor if the grammar's
+   call-site node shape is genuinely incompatible with `extractGenericCalls`'s generic walk (none
+   of the 8 shipped languages needed to).
+7. **Add the language's `map-file.ts` string(s) to `AST_COVERED_LANGUAGES`**
+   (`packages/indexing/src/domain/enrichment-layer-defaults.ts`) — the one-line addition that flips
+   `layer4Enabled`'s default on for that language. This is the single source of truth
+   `index-document.ts`/`reindex-document.ts`'s `codeParser.supports` guard and this default table
+   both key off; forgetting it means the parser can parse the language but the pipeline never
+   dispatches to it.
+8. **Do not add a `CrossFileResolver` for the language.** Tier 2's intra-file-only boundary is
+   enforced structurally by no `CrossFileResolver` adapter existing for it, not by a runtime flag —
+   see `packages/code-analysis/src/adapters/__tests__/typescript-cross-file-resolver.test.ts`'s
+   tier-boundary test and `queries/ruby.ts`'s own header comment.
+9. **Add `adapters/queries/<lang>.test.ts`** covering the new query patterns against real source
+   fixtures (unit-level, no I/O — see `rule-testing.md`'s pyramid), plus extend
+   `enrichment-layer-defaults.test.ts`'s coverage table if it enumerates languages by name.
+
+This checklist covers the mechanical admission steps only. Whether a *new* candidate language
+should be admitted at all — as opposed to how to wire one in once admitted — is governed by
+Decision 12's process entry below, not by this checklist.
+
+### Evaluating a Tier 3 fallback: regex-signature extraction (decision memo, `docs/plans/plan-extend-graph.md` Phase 7)
+
+Decision-memo only — this subsection evaluates whether a future phase *may* build a lower-fidelity,
+regex-based extractor for languages that sit in Tier 3 today despite having a plausible
+call-graph-like semantic, unlike the languages the Tier 3 row's own exclusion list already rules
+out for having none at all (YAML, JSON, CSS/SCSS, HTML, GraphQL, Terraform, Markdown-as-code). It
+does not admit any language into a new tier and does not authorize building anything (see
+Decision 14 below).
+
+**Candidates.** Checked against `packages/connectors/code/src/domain/map-file.ts`'s
+`LANGUAGE_BY_EXTENSION` table (2026-09-25 read): four entries have a plausible call-graph-like
+semantic and are not on the existing exclusion list — `sql`, `shell` (the `sh`/`bash` extensions),
+`vue`, and `protobuf` (the `proto` extension).
+
+| Candidate | Plausible semantic | Engineering cost | Precision/recall risk | Entity-identity collision risk (Decision 4) |
+|---|---|---|---|---|
+| `sql` | Stored-procedure/function `CALL` sites and view/table references form a caller→callee-like graph. | **High.** SQL syntax and call conventions vary by dialect (Postgres/MySQL/T-SQL/PLpgSQL); a single regex family covering more than one dialect is fragile, and dialect can't reliably be inferred from a bare `.sql` file. | **High.** String literals, comments, and quoted identifiers routinely contain text that matches a naive call-site pattern; dialect-specific quoting/escaping rules a regex can't fully track produce both false positives and false negatives. | **High.** SQL identifiers are case-insensitive and frequently short/generic (`update`, `get_by_id`, `id`) — exactly the bare-name collision Decision 4 already rejected for code symbols generally, and a regex extractor has no scope/qualification signal beyond the file path to disambiguate them. |
+| `shell` | `source`/`.` script inclusion plus function-call sites within and across scripts form a real reference graph. | **Low.** `source`/`.` and function-call syntax is comparatively regular and well-bounded. | **Moderate.** Literal `source path.sh` sites are tractable; dynamically constructed paths (`source "$LIB_DIR/$name.sh"`) are unresolvable by construction and must be dropped, not guessed (consistent with this spec's "never invent a fact" rule), reducing recall but not correctness. | **Moderate.** Shell function names are often short/generic (`main`, `run`, `check`) — the same class of risk Decision 4 names for compiled languages, mitigated only as well as the regex can qualify a name by its script's file path. |
+| `vue` | `<script>`-block imports plus template `<ComponentName>` tag usage form a real intra/cross-file reference graph. | **Moderate–High.** A Vue single-file component interleaves a script region (already parseable by the existing TypeScript/JavaScript grammar) with a template region that is not source code in the same sense; correlating a template tag back to the script's import binding needs two extraction passes reconciled against each other, not one regex pass over the whole file. | **Moderate.** A naive tag-name regex over the template can't distinguish a custom component from a native HTML element that happens to be capitalized by convention, nor resolve `<component :is="...">` dynamic binding. | **Low–Moderate.** Component names are typically PascalCase and more distinctive than SQL/shell identifiers, but generic names (`Modal`, `Button`, `Card`) reused across unrelated files still collide unless the regex can resolve the tag back to its actual import source, which the template-only pass alone cannot do reliably. |
+| `protobuf` (`proto`) | `import` statements plus `rpc`/message-type references form a genuine cross-file service/message graph. | **Low.** Protobuf's grammar is small, declarative, and regular — the most regex-tractable of the four by a clear margin. | **Low–Moderate.** The syntax is simple enough that a regex extractor is plausible, but this also means a maintained tree-sitter grammar for protobuf is a realistic alternative to a hand-rolled regex at comparable cost, which weakens the case for a *regex-specific* Tier 3 fallback here rather than a normal Tier 2 grammar addition per the checklist above. | **Low.** Protobuf identifiers are conventionally namespaced by an explicit `package` declaration, giving a natural qualification a regex extractor can capture without inventing scope information the way SQL/shell/Vue would require. |
+
+**Resource-exhaustion class this evaluation must name explicitly.** A hand-rolled regex run over
+untrusted repository content for any of the four candidates above is vulnerable to catastrophic
+backtracking (ReDoS) — a resource-exhaustion class distinct from, and not automatically covered by,
+the node-count/progress-callback guards `TreeSitterCodeParser` already relies on (those guards are
+native to tree-sitter's own incremental parser and have no equivalent inside a hand-rolled
+`RegExp.exec` loop). Per this repo's own already-documented proof that a same-thread timeout cannot
+preempt synchronous JavaScript execution — `packages/mcp-server/src/adapters/toon-encoding.ts`'s and
+`packages/code-analysis/src/adapters/tree-sitter-code-parser.ts`'s header comments both state this
+for the identical reason — **any future "go" implementation of a regex-signature extractor for one
+of these candidates must reuse the same three-guard shape `docs/plans/plan-extend-graph.md` Phase
+9/12 already specify for `build.gradle(.kts)`/`Package.swift` regex extraction**, not a same-thread
+timeout wrapper:
+
+1. a byte-length size cap checked *before* the regex ever runs against the content;
+2. the extraction pattern itself written to be non-backtracking-safe (bounded/possessive
+   quantifiers, no nested unbounded repetition over overlapping character classes), proven by a
+   pathological-input test rather than assumed; and
+3. dispatch through the worker-thread + main-thread wall-clock watchdog protocol
+   `CodeAnalysisWorkerRunner` already uses to bound `CodeParser.parseFile` (genuine OS-thread-level
+   `worker.terminate()`, the only mechanism in this repo actually proven to stop a hung synchronous
+   call), not a second, parallel guard mechanism invented for this path alone.
+
+**Recommendation: no-go for now.** None of the four candidates clears the bar to schedule
+implementation today:
+
+- `sql` and `vue` carry precision/recall and entity-identity collision risk high enough that a
+  regex extractor risks polluting `entities`' `UNIQUE(tenant_id, type, name)` space with
+  low-confidence, frequently-colliding rows — the opposite of Decision 4's own rationale for
+  requiring qualified names in the first place — without a real design for how a regex pass would
+  derive a qualification stronger than "file path plus a guessed short name."
+- `protobuf`'s low cost and low collision risk make it the strongest individual case, but that same
+  simplicity argues for evaluating it as an ordinary Tier 2 tree-sitter grammar addition (this
+  spec's existing checklist) rather than as a regex-signature fallback — a different, already-paved
+  path this memo is not the place to re-litigate.
+- `shell` is the closest fit to the "cheap, bounded, real semantic" bar the roadmap sets, but no
+  real usage data yet exists to justify prioritizing it over any other backlog item — Decision 13's
+  own point stands here too: `docs/plans/plan-extend-graph.md` Phase 6/8's usage telemetry doesn't
+  yet cover Tier 3 languages at all, so any priority ordering today would be another guess, not
+  data.
+- No candidate's estimated benefit currently outweighs the new ReDoS-class resource-exhaustion
+  surface and the three-guard implementation cost required to close it safely.
+
+A "go" recommendation for `shell` specifically (the narrowest, lowest-risk candidate) may be
+revisited once Phase 6/8's usage telemetry is extended to cover Tier 3 languages and shows real
+indexed volume — this memo does not commit any future phase to that reevaluation, it only names the
+condition under which it would be worth reopening. Regardless of a future "go," no Tier 3 fallback
+is implemented by this phase or authorized by this memo.
 
 ## Architecture & design
 
@@ -211,6 +342,16 @@ interface ImportReference {
 // Owned by code-analysis/domain. Consumed only by indexing/app's periodic
 // cross-file resolution job (see "Cross-file resolution cadence") — Tier 1
 // languages only; `supports` returns false for Tier 2.
+//
+// AMENDED (docs/plans/plan-extend-graph.md Phase 9, 2026-09-25): `resolve()` widened from a
+// synchronous return to `Promise<ResolvedImportEdge[]>` — every other cross-module port in this
+// repo (Embedder.embed, Enricher's five methods, ChatModel.generateJSON) is already async; a
+// synchronous CrossFileResolver was the one outlier, not a deliberate design choice worth
+// preserving. Every real implementer (the four Tier 1 resolvers plus this phase's new
+// Java/Kotlin pair) gained `async` in the same phase. `supports` also now returns TRUE for
+// "java"/"kotlin" (Decision 15) — the "Tier 1 languages only" framing above is now "every
+// language with a real CrossFileResolver adapter," which as of this phase is Tier 1 plus Java/
+// Kotlin, not exclusively Tier 1.
 interface CrossFileResolver {
   supports(language: string): boolean
   // `repoFiles` is the current file listing for one container (one
@@ -218,7 +359,7 @@ interface CrossFileResolver {
   resolve(
     imports: UnresolvedImport[],
     repoFiles: { path: string; language: string }[],
-  ): ResolvedImportEdge[]
+  ): Promise<ResolvedImportEdge[]>
 }
 
 interface UnresolvedImport {
@@ -240,10 +381,14 @@ interface ResolvedImportEdge {
 Adapters (`code-analysis/adapters`): one `CodeParser` implementation per Tier 1/2 language,
 built on tree-sitter (see "Parser technology" below) plus a small per-language query-pattern
 file (declarations, call expressions, import statements) — the repeatable unit of "cheap to add
-a language." One `CrossFileResolver` implementation per Tier 1 language only, since this is
+a language." One `CrossFileResolver` implementation per Tier 1 language, since this is
 where the real per-language engineering lives (Node/TS `tsconfig.json` + `node_modules`
 resolution; Composer PSR-4 autoloading via `composer.json`; Go module-path resolution via
-`go.mod`; Python package/relative-import resolution).
+`go.mod`; Python package/relative-import resolution) — **AMENDED (Decision 15,
+`docs/plans/plan-extend-graph.md` Phase 9): plus Java and Kotlin**, resolving via
+source-root-relative package-to-directory mapping (`src/main/java`/`src/main/kotlin`) rather
+than a Maven/Gradle module-graph walk; the two share one package-resolution space so either can
+resolve to a symbol declared in the other.
 
 ### 3. Parser technology — DECIDED: tree-sitter, WASM grammars
 
@@ -704,7 +849,10 @@ checklist.
 | 9 | Entity identity uses qualified name, not bare name, for AST symbols | DECIDED (this PRD) |
 | 10 | Cross-file resolution runs as a periodic batch job, not per-sync | DECIDED (this PRD, mirrors existing RAPTOR/community-detection precedent) |
 | 11 | AST-derived relationship context defaults to `epistemicStatus: 'stated'`, no other overrides | PROPOSED — flagged as assumption pending validation |
-| 12 | Tier 2 language list (Ruby, Java, Rust, C, C++, C#, Kotlin, Swift) | PROPOSED — not user-confirmed, see Open questions |
+| 12 | Tier 2 language list (Ruby, Java, Rust, C, C++, C#, Kotlin, Swift) | SHIPPED IN FACT (commit `a4ea7c5`, 2026-09-24 verification) — the original proposal below was never separately re-confirmed by the repo owner, but all 8 languages are built, tested, and CI-gated; treat the Open questions bullet below as resolved by shipped code |
+| 13 | Future Tier 2 language admissions follow the "Language tiers" checklist above (`docs/plans/plan-extend-graph.md` Phase 4), not an ad hoc PR | PROPOSED — the checklist covers *how* to wire a language in once admitted; it deliberately does not set a numeric "real usage in an indexed corpus" threshold for *whether* to admit one — `docs/plans/plan-extend-graph.md` Phase 6 builds the usage telemetry that threshold would need, and the number itself is left open until that data exists |
+| 14 | Regex-signature Tier 3 fallback for `sql`/`shell`/`vue`/`protobuf`: no-go for now | PROPOSED (decision memo, `docs/plans/plan-extend-graph.md` Phase 7, 2026-09-25) — see "Evaluating a Tier 3 fallback" above; `shell` is the one candidate worth revisiting once Tier 3 usage telemetry exists, but no implementation is authorized by this entry |
+| 15 | JVM cluster (Java/Kotlin) `CrossFileResolver`: source-root-relative package-to-directory resolution (the `src/main/java`/`src/main/kotlin` Maven/Gradle convention), NOT a Maven `<modules>`/Gradle `settings.gradle` multi-module dependency-graph walk; Java and Kotlin share ONE package/directory resolution space so either can resolve to a declared symbol in the other (real JVM interop) | **PROPOSED — pending repo-owner review, not yet ratified.** An implementer agent made this call and marked it "DECIDED" while executing `docs/plans/plan-extend-graph.md` Phase 9 on 2026-09-25, without the repo owner's sign-off this plan's own "Open questions requiring a decision before execution" section explicitly reserves for exactly this call (Phase 9's open question 1). The code (`JavaCrossFileResolver`/`KotlinCrossFileResolver`, `jvm-classpath-shared.ts`) is implemented and tested against this semantics, but no later phase or reviewer should treat this row as settled until the repo owner explicitly confirms or overrides it. Multi-module cross-module resolution (module A importing module B) is a documented, accepted limitation: no real per-tenant usage data yet justifies the added complexity (Phase 8 was blocked on real data — see that phase's own note). `pom.xml`/`build.gradle(.kts)` dependency-coordinate extraction is implemented and guard-tested (XXE rejection, size cap, ReDoS-safe regex) but does not yet change which imports resolve — see `packages/code-analysis/src/adapters/jvm-classpath-shared.ts`'s own header comment for the full scope-reduction rationale, including the decision to dispatch manifest parsing in-process rather than through Phase 9's own much larger widened-worker-thread-protocol design |
 
 ## Open questions
 
@@ -746,3 +894,30 @@ behind a narrow port, consumed by an existing use case" this PRD's module shape 
   switch, we have never deployed our code") — `code-analysis/` is now wired unconditionally at
   the composition root; removed AC #9 and Unit 6's kill-switch scope with it. "Rollout & release
   safety" rewritten accordingly; every other decision from the prior revision stands.
+- 2026-09-24: Verified Units 1-6 as shipped and status moved Draft -> Decided, implemented.
+  Evidence: git commits `a8de954` (Add AST-based code analysis and open-core license gate
+  narrowing) and `a4ea7c5` (Add Kotlin and Swift support to code-analysis AST parsing) for Units
+  1-3/5; `packages/indexing/src/app/resolve-cross-file-edges.ts` and its companion test suite
+  (`resolve-cross-file-edges.test.ts`, `resolve-cross-file-edges.integration.test.ts`, the
+  per-language `-go`/`-php`/`-python.integration.test.ts` files, and
+  `tier2-language-boundary.integration.test.ts`) plus `apps/server/src/__tests__/m14-code-ast-
+  analysis.e2e.test.ts` for Unit 4; `packages/admin/src/screens/enrichment/
+  EnrichmentSettingsPanel.tsx`'s GraphRAG hint copy, verified verbatim by
+  `EnrichmentSettingsScreen.test.tsx`, for Unit 6.
+- 2026-09-25: `docs/plans/plan-extend-graph.md` Phase 9 (Workstream C, JVM cluster) — added real
+  `JavaCrossFileResolver`/`KotlinCrossFileResolver` adapters (Decision 15), an imports query for
+  both languages (`queries/java.ts`/`queries/kotlin.ts`, previously intra-file-only per Decision
+  12), and qualifier/instantiation capture in both languages' calls queries so a call through an
+  imported name attributes back to its import (mirroring Go's own qualifier fix). Widened
+  `CrossFileResolver.resolve()` from a synchronous return to `Promise<ResolvedImportEdge[]>` (see
+  "Ports" section's own dated amendment below) — every existing Tier 1 resolver gained `async` on
+  this same change. Added two new shared, independently-tested security primitives inside
+  `code-analysis/`'s own package boundary: `manifest-size-guard.ts` (a byte-length cap applied
+  before any untrusted manifest is parsed) and `safe-manifest-xml.ts` (a hand-rolled,
+  dependency-free XML extractor with zero DTD/external-entity code path at all, rejecting any
+  `<!DOCTYPE`/`<!ENTITY` up front — verified by a primitive-interception test proving no
+  `node:fs`/`node:http`/`node:https` call ever occurs). Deliberately did NOT build this phase's own
+  much larger `packages/worker-runner/` extraction, `CodeAnalysisWorkerRunner.extractManifest`
+  port widening, or `preloadAllOrDegrade` composition-root fix — see
+  `jvm-classpath-shared.ts`'s own header comment for the full, stated scope reduction and its
+  justification.

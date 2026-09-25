@@ -259,6 +259,11 @@ describe("indexing/app — ResolveCrossFileEdges (real Postgres + AGE)", () => {
     expect(result.importsResolved).toBe(1);
     expect(result.languageFailures).toBe(0);
     expect(result.fileWriteFailures).toBe(0);
+    // docs/plans/plan-extend-graph.md Phase 3 — a real successful run against
+    // real Postgres carries a non-negative durationMs (unit coverage already
+    // proves the fake-clock arithmetic; this proves the real `now()` default
+    // wiring end-to-end).
+    expect(result.durationMs).toBeGreaterThanOrEqual(0);
 
     const links = await callsLinksFor(tenantID);
     expect(links).toEqual([

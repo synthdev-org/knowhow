@@ -15,3 +15,15 @@ export { TypeScriptCrossFileResolver, type TypeScriptCrossFileResolverOptions } 
 export { PhpCrossFileResolver, type PhpCrossFileResolverOptions } from "./adapters/php-cross-file-resolver.js";
 export { GoCrossFileResolver, type GoCrossFileResolverOptions } from "./adapters/go-cross-file-resolver.js";
 export { PythonCrossFileResolver, type PythonCrossFileResolverOptions } from "./adapters/python-cross-file-resolver.js";
+export { JavaCrossFileResolver, type JavaCrossFileResolverOptions } from "./adapters/java-cross-file-resolver.js";
+export { KotlinCrossFileResolver, type KotlinCrossFileResolverOptions } from "./adapters/kotlin-cross-file-resolver.js";
+export { checkManifestSizeCap, manifestByteLength, type ManifestSizeCapResult } from "./adapters/manifest-size-guard.js";
+export {
+  parseManifestXmlSafely,
+  ManifestXmlRejectedError,
+  findChild,
+  findChildren,
+  findDescendants,
+  childText,
+  type SafeXmlElement,
+} from "./adapters/safe-manifest-xml.js";

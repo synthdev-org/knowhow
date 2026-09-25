@@ -48,7 +48,7 @@ export class PhpCrossFileResolver implements CrossFileResolver {
     await this.codeParser.preloadLanguage?.("php");
   }
 
-  resolve(imports: UnresolvedImport[], repoFiles: RepoFile[]): ResolvedImportEdge[] {
+  async resolve(imports: UnresolvedImport[], repoFiles: RepoFile[]): Promise<ResolvedImportEdge[]> {
     const filesByPath = new Map(repoFiles.map((file) => [file.path, file] as const));
     const psr4Map = buildPsr4Map(repoFiles);
     const targetAnalysisCache = new Map<string, CodeFileAnalysis | null>();

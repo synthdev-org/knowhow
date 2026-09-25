@@ -30,18 +30,18 @@ describe("GoCrossFileResolver", () => {
   });
 
   describe("supports()", () => {
-    it("returns true for go", () => {
+    it("returns true for go", async () => {
       expect(resolver.supports("go")).toBe(true);
     });
 
-    it("returns false for a language this resolver doesn't handle", () => {
+    it("returns false for a language this resolver doesn't handle", async () => {
       expect(resolver.supports("php")).toBe(false);
       expect(resolver.supports("python")).toBe(false);
     });
   });
 
   describe("module-path resolution", () => {
-    it("resolves an internal import path to the right package directory's declared symbol", () => {
+    it("resolves an internal import path to the right package directory's declared symbol", async () => {
       const repoFiles = [
         { path: "go.mod", language: "text", content: GO_MOD },
         { path: "main.go", language: "go", content: "package main\n\nfunc run() {}\n" },
@@ -62,7 +62,7 @@ describe("GoCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       // `importedName` here is "pricing" — the package's own bound name (per Go semantics), which
@@ -77,7 +77,7 @@ describe("GoCrossFileResolver", () => {
       expect(edges[0]!.toModule).toBe("github.com/acme/repo/pkg/pricing");
     });
 
-    it("does NOT guess a symbol when the target package declares two DIFFERENT symbols via an ordinary package-qualified call (falls back to the directory-representative file, per this resolver's own 'uniquely determinable' contract)", () => {
+    it("does NOT guess a symbol when the target package declares two DIFFERENT symbols via an ordinary package-qualified call (falls back to the directory-representative file, per this resolver's own 'uniquely determinable' contract)", async () => {
       const repoFiles = [
         { path: "go.mod", language: "text", content: GO_MOD },
         { path: "main.go", language: "go", content: "package main\n\nfunc run() {}\n" },
@@ -95,7 +95,7 @@ describe("GoCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       // Two DIFFERENT declared symbols exist in the package ("Calculate" and "Validate") — which
@@ -106,7 +106,7 @@ describe("GoCrossFileResolver", () => {
       expect(edges[0]!.toPath).toBe(sourceId("pkg/pricing/calc.go")); // sorts first
     });
 
-    it("does NOT guess the lone successfully-parsed symbol when a SIBLING file in the same package fails to parse (a package that actually has 2+ symbols must not look like it has exactly one)", () => {
+    it("does NOT guess the lone successfully-parsed symbol when a SIBLING file in the same package fails to parse (a package that actually has 2+ symbols must not look like it has exactly one)", async () => {
       const malformedGoSource = "package pricing\n\nfunc Validate( {{{ this is not valid Go\n";
       const repoFiles = [
         { path: "go.mod", language: "text", content: GO_MOD },
@@ -125,7 +125,7 @@ describe("GoCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       // `validate.go` fails to parse (real syntax error, real grammar), so `allSymbols` only sees
@@ -137,7 +137,7 @@ describe("GoCrossFileResolver", () => {
       expect(edges[0]!.toPath).toBe(sourceId("pkg/pricing/calc.go")); // sorts first
     });
 
-    it("does NOT take the by-name coincidental-match shortcut when a SIBLING file in the same package fails to parse (the by-name fast path must be gated on everyFileParsed exactly like the count-based fallback)", () => {
+    it("does NOT take the by-name coincidental-match shortcut when a SIBLING file in the same package fails to parse (the by-name fast path must be gated on everyFileParsed exactly like the count-based fallback)", async () => {
       const malformedGoSource = "package pricing\n\nfunc Broken( {{{ this is not valid Go\n";
       const repoFiles = [
         { path: "go.mod", language: "text", content: GO_MOD },
@@ -158,7 +158,7 @@ describe("GoCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       // `broken.go` fails to parse, so `allSymbols` only reflects `thing.go`'s own "pricing" —
@@ -169,7 +169,7 @@ describe("GoCrossFileResolver", () => {
       expect(edges[0]!.toPath).toBe(sourceId("pkg/pricing/broken.go")); // sorts first
     });
 
-    it("resolves the module's own root package when the import path equals the module path exactly", () => {
+    it("resolves the module's own root package when the import path equals the module path exactly", async () => {
       const repoFiles = [
         { path: "go.mod", language: "text", content: GO_MOD },
         { path: "cmd/main.go", language: "go", content: "package main\n\nfunc run() {}\n" },
@@ -186,13 +186,13 @@ describe("GoCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toPath).toBe(sourceId("root.go"));
     });
 
-    it("produces no edge for an import with no usedBy references (nothing to attribute)", () => {
+    it("produces no edge for an import with no usedBy references (nothing to attribute)", async () => {
       const repoFiles = [
         { path: "go.mod", language: "text", content: GO_MOD },
         { path: "pkg/pricing/calc.go", language: "go", content: "package pricing\n\nfunc Calculate() int { return 42 }\n" },
@@ -208,12 +208,12 @@ describe("GoCrossFileResolver", () => {
         },
       ];
 
-      expect(resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
     });
   });
 
   describe("external imports — dropped, never guessed", () => {
-    it("drops every import when no go.mod is present", () => {
+    it("drops every import when no go.mod is present", async () => {
       const repoFiles = [{ path: "pkg/pricing/calc.go", language: "go", content: "package pricing\n\nfunc Calculate() int { return 42 }\n" }];
       const imports: UnresolvedImport[] = [
         {
@@ -226,10 +226,10 @@ describe("GoCrossFileResolver", () => {
         },
       ];
 
-      expect(resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
     });
 
-    it("drops a stdlib/third-party import path outside the module's own prefix", () => {
+    it("drops a stdlib/third-party import path outside the module's own prefix", async () => {
       const repoFiles = [{ path: "go.mod", language: "text", content: GO_MOD }, { path: "main.go", language: "go", content: "package main\n" }];
       const imports: UnresolvedImport[] = [
         {
@@ -250,10 +250,10 @@ describe("GoCrossFileResolver", () => {
         },
       ];
 
-      expect(resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
     });
 
-    it("drops an import whose resolved package directory has no files", () => {
+    it("drops an import whose resolved package directory has no files", async () => {
       const repoFiles = [{ path: "go.mod", language: "text", content: GO_MOD }, { path: "main.go", language: "go", content: "package main\n" }];
       const imports: UnresolvedImport[] = [
         {
@@ -266,12 +266,12 @@ describe("GoCrossFileResolver", () => {
         },
       ];
 
-      expect(resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
     });
   });
 
   describe("target resolution — matched vs. ambiguous symbol (package-level visibility)", () => {
-    it("returns toQualifiedName and the DECLARING file's toPath when exactly one file in the package declares the symbol", () => {
+    it("returns toQualifiedName and the DECLARING file's toPath when exactly one file in the package declares the symbol", async () => {
       const repoFiles = [
         { path: "go.mod", language: "text", content: GO_MOD },
         { path: "main.go", language: "go", content: "package main\n\nfunc run() {}\n" },
@@ -289,14 +289,14 @@ describe("GoCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toQualifiedName).toBe(qualifiedName("pkg/pricing/calc.go", "Calculate"));
       expect(edges[0]!.toPath).toBe(sourceId("pkg/pricing/calc.go"));
     });
 
-    it("returns toQualifiedName: null with the package's directory-representative file when the bare name is ambiguous across package files", () => {
+    it("returns toQualifiedName: null with the package's directory-representative file when the bare name is ambiguous across package files", async () => {
       const repoFiles = [
         { path: "go.mod", language: "text", content: GO_MOD },
         { path: "main.go", language: "go", content: "package main\n\nfunc run() {}\n" },
@@ -314,7 +314,7 @@ describe("GoCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toQualifiedName).toBeNull();

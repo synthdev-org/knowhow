@@ -37,18 +37,18 @@ describe("PythonCrossFileResolver", () => {
   });
 
   describe("supports()", () => {
-    it("returns true for python", () => {
+    it("returns true for python", async () => {
       expect(resolver.supports("python")).toBe(true);
     });
 
-    it("returns false for a language this resolver doesn't handle", () => {
+    it("returns false for a language this resolver doesn't handle", async () => {
       expect(resolver.supports("php")).toBe(false);
       expect(resolver.supports("go")).toBe(false);
     });
   });
 
   describe("absolute import resolution", () => {
-    it("resolves a dotted absolute import against the container's own __init__.py-rooted package tree", () => {
+    it("resolves a dotted absolute import against the container's own __init__.py-rooted package tree", async () => {
       const repoFiles = [
         { path: "acme/__init__.py", language: "python", content: "" },
         { path: "acme/pricing.py", language: "python", content: "def calculate():\n    return 42\n" },
@@ -65,7 +65,7 @@ describe("PythonCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]).toEqual({
@@ -76,7 +76,7 @@ describe("PythonCrossFileResolver", () => {
       });
     });
 
-    it("resolves the same import when the package tree is nested under a src/ layout", () => {
+    it("resolves the same import when the package tree is nested under a src/ layout", async () => {
       const repoFiles = [
         { path: "src/acme/__init__.py", language: "python", content: "" },
         { path: "src/acme/pricing.py", language: "python", content: "def calculate():\n    return 42\n" },
@@ -93,14 +93,14 @@ describe("PythonCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toPath).toBe(sourceId("src/acme/pricing.py"));
       expect(edges[0]!.toQualifiedName).toBe(qualifiedName("src/acme/pricing.py", "calculate"));
     });
 
-    it("prefers a shallower top-level package over a deeper one even when the deeper directory's own path is a SHORTER string (depth-based tie-break, not string-length)", () => {
+    it("prefers a shallower top-level package over a deeper one even when the deeper directory's own path is a SHORTER string (depth-based tie-break, not string-length)", async () => {
       const repoFiles = [
         // Shallow (depth 1) but long directory name — must still win over the deep-but-short one.
         { path: "toplevelpkgname/pricing/__init__.py", language: "python", content: "" },
@@ -121,13 +121,13 @@ describe("PythonCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toPath).toBe(sourceId("toplevelpkgname/pricing/calculator.py"));
     });
 
-    it("produces no edge for an import with no usedBy references (nothing to attribute)", () => {
+    it("produces no edge for an import with no usedBy references (nothing to attribute)", async () => {
       const repoFiles = [{ path: "acme/__init__.py", language: "python", content: "" }, { path: "acme/pricing.py", language: "python", content: "def calculate(): pass\n" }];
       const imports: UnresolvedImport[] = [
         {
@@ -140,12 +140,12 @@ describe("PythonCrossFileResolver", () => {
         },
       ];
 
-      expect(resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
     });
   });
 
   describe("relative import resolution", () => {
-    it("resolves a level-1 relative import ('from .pricing import Calculate') to the caller's own directory", () => {
+    it("resolves a level-1 relative import ('from .pricing import Calculate') to the caller's own directory", async () => {
       const repoFiles = [
         { path: "acme/__init__.py", language: "python", content: "" },
         { path: "acme/pricing.py", language: "python", content: "def calculate():\n    return 42\n" },
@@ -162,14 +162,14 @@ describe("PythonCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toPath).toBe(sourceId("acme/pricing.py"));
       expect(edges[0]!.toQualifiedName).toBe(qualifiedName("acme/pricing.py", "calculate"));
     });
 
-    it("resolves a bare-prefix relative import ('from . import calculator') to the named submodule itself", () => {
+    it("resolves a bare-prefix relative import ('from . import calculator') to the named submodule itself", async () => {
       const repoFiles = [
         { path: "acme/__init__.py", language: "python", content: "" },
         { path: "acme/calculator.py", language: "python", content: "def calculate():\n    return 42\n" },
@@ -186,7 +186,7 @@ describe("PythonCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toPath).toBe(sourceId("acme/calculator.py"));
@@ -195,7 +195,7 @@ describe("PythonCrossFileResolver", () => {
       expect(edges[0]!.toQualifiedName).toBeNull();
     });
 
-    it("resolves a level-2 relative import ('from ..shared import util') by walking up one more parent package", () => {
+    it("resolves a level-2 relative import ('from ..shared import util') by walking up one more parent package", async () => {
       const repoFiles = [
         { path: "acme/__init__.py", language: "python", content: "" },
         { path: "acme/shared.py", language: "python", content: "def util():\n    return 1\n" },
@@ -213,7 +213,7 @@ describe("PythonCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toPath).toBe(sourceId("acme/shared.py"));
@@ -222,7 +222,7 @@ describe("PythonCrossFileResolver", () => {
   });
 
   describe("dynamic/unmatchable imports — dropped, never guessed", () => {
-    it("drops an absolute import that matches no real directory structure (e.g. a sys.path-manipulated import)", () => {
+    it("drops an absolute import that matches no real directory structure (e.g. a sys.path-manipulated import)", async () => {
       const repoFiles = [{ path: "main.py", language: "python", content: "# caller\n" }];
       const imports: UnresolvedImport[] = [
         {
@@ -235,10 +235,10 @@ describe("PythonCrossFileResolver", () => {
         },
       ];
 
-      expect(resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
     });
 
-    it("drops a relative import whose resolved module doesn't actually exist in repoFiles", () => {
+    it("drops a relative import whose resolved module doesn't actually exist in repoFiles", async () => {
       const repoFiles = [{ path: "acme/__init__.py", language: "python", content: "" }, { path: "acme/main.py", language: "python", content: "# caller\n" }];
       const imports: UnresolvedImport[] = [
         {
@@ -251,12 +251,12 @@ describe("PythonCrossFileResolver", () => {
         },
       ];
 
-      expect(resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
     });
   });
 
   describe("target resolution — matched vs. unmatched/ambiguous symbol", () => {
-    it("returns toQualifiedName: null with a real toPath when the bare name is genuinely ambiguous", () => {
+    it("returns toQualifiedName: null with a real toPath when the bare name is genuinely ambiguous", async () => {
       const repoFiles = [
         { path: "acme/__init__.py", language: "python", content: "" },
         {
@@ -277,14 +277,14 @@ describe("PythonCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toQualifiedName).toBeNull();
       expect(edges[0]!.toPath).toBe(sourceId("acme/shapes.py"));
     });
 
-    it("returns toQualifiedName when the imported name matches exactly one declared symbol", () => {
+    it("returns toQualifiedName when the imported name matches exactly one declared symbol", async () => {
       const repoFiles = [
         { path: "acme/__init__.py", language: "python", content: "" },
         { path: "acme/pricing.py", language: "python", content: "def calculate():\n    return 42\n" },
@@ -301,7 +301,7 @@ describe("PythonCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges[0]!.toQualifiedName).toBe(qualifiedName("acme/pricing.py", "calculate"));
       expect(edges[0]!.toPath).toBe(sourceId("acme/pricing.py"));

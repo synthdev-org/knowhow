@@ -22,6 +22,7 @@ import type { TenantResolver } from "@knowhow/tenancy";
 import type {
   CodeContainerFile,
   CodeContainerRef,
+  CodeLanguageDistributionEntry,
   DocumentRef,
   DocumentSourceSummary,
   DocumentWrite,
@@ -174,6 +175,17 @@ const SELECT_CODE_CONTAINERS_SQL = `
   SELECT DISTINCT metadata->>'repo' AS repo, metadata->>'branch' AS branch
   FROM documents
   WHERE tenant_id = $1 AND source = 'code'
+`;
+
+// Backs `getCodeLanguageDistribution` (docs/plans/plan-extend-graph.md Phase
+// 6). `source = 'code'` is a literal, not a bind parameter — same convention
+// as `SELECT_CODE_CONTAINER_FILES_SQL`/`SELECT_CODE_CONTAINERS_SQL` above.
+// `GROUP BY` over `metadata->>'language'`, tenant-scoped.
+const SELECT_CODE_LANGUAGE_DISTRIBUTION_SQL = `
+  SELECT metadata->>'language' AS language, COUNT(*) AS document_count
+  FROM documents
+  WHERE tenant_id = $1 AND source = 'code'
+  GROUP BY metadata->>'language'
 `;
 
 interface StoredDocumentRow {
@@ -478,6 +490,25 @@ export class PgDocumentStore implements DocumentStore {
       return rows
         .filter((row): row is { repo: string; branch: string } => row.repo !== null && row.branch !== null)
         .map((row) => ({ repo: row.repo, branch: row.branch }));
+    });
+  }
+
+  async getCodeLanguageDistribution(tenantID: string): Promise<CodeLanguageDistributionEntry[]> {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, tenantID, async (client) => {
+      const { rows } = await client.query<{ language: string | null; document_count: string }>(
+        SELECT_CODE_LANGUAGE_DISTRIBUTION_SQL,
+        [tenantID],
+      );
+      // `language` is only ever `null` here if a `source='code'` document was
+      // somehow written without the metadata key — should not happen given
+      // every code write goes through IndexDocument's own `CodeDocumentMetadata`
+      // guard, but reported as `"unknown"` rather than dropped (unlike
+      // `listCodeContainers`' defensive filter above, a telemetry report must
+      // never silently under-count a tenant's real document total).
+      return rows.map((row) => ({
+        language: row.language ?? "unknown",
+        documentCount: Number(row.document_count),
+      }));
     });
   }
 }

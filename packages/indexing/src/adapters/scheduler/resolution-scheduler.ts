@@ -41,6 +41,17 @@ export interface CrossFileEdgeResolver {
   execute(tenantID: string, repo: string, branch: string): Promise<unknown>;
 }
 
+/** Default `onContainerSuccess` (docs/plans/plan-extend-graph.md Phase 3) —
+ * unlike `onTenantDiscoveryError`/`onContainerError`/`onContainerTimeout`
+ * below (which are pure `?.()` no-ops when omitted), this hook DOES have a
+ * real default so a successful run's `durationMs` (and every other
+ * `ResolveCrossFileEdgesResult` field) is always visible somewhere, even for
+ * every caller that predates this hook and never wires one in. */
+function defaultOnContainerSuccess(tenantID: string, repo: string, branch: string, result: unknown): void {
+  // eslint-disable-next-line no-console
+  console.info("indexing: resolution run completed for a container", { tenantId: tenantID, repo, branch, result });
+}
+
 export interface ContainerDiscovery {
   listCodeContainers(tenantID: string): Promise<Array<{ repo: string; branch: string }>>;
 }
@@ -80,6 +91,15 @@ export interface ResolutionSchedulerOptions {
    * "a distinct logged event (resolution-job-timeout) separate from a
    * normal low-import-count completion"). */
   readonly onContainerTimeout?: (tenantID: string, repo: string, branch: string) => void;
+  /** Fires once per container whose run completed successfully (never for a
+   * timeout — see `onContainerTimeout` above for that distinct case; never
+   * for a genuine failure — see `onContainerError` above). Carries the raw
+   * `resolveCrossFileEdges.execute()` result (whatever shape the caller's
+   * `CrossFileEdgeResolver` returns — this class has no opinion on it, per
+   * `CrossFileEdgeResolver.execute`'s own `Promise<unknown>` signature).
+   * Defaults to `defaultOnContainerSuccess` above (a `console.info` logging
+   * the full result, including its `durationMs` field). */
+  readonly onContainerSuccess?: (tenantID: string, repo: string, branch: string, result: unknown) => void;
 }
 
 /** Distinguishes "the timeout won the race" from "the real result won the
@@ -159,6 +179,7 @@ export class ResolutionScheduler {
   }
 
   private async runOneContainer(tenantID: string, repo: string, branch: string): Promise<void> {
+    const onContainerSuccess = this.options.onContainerSuccess ?? defaultOnContainerSuccess;
     const executePromise = this.options.resolveCrossFileEdges.execute(tenantID, repo, branch);
     // A container that later loses the race below may still reject on its
     // own time, well after this method has already returned — without this,
@@ -178,6 +199,8 @@ export class ResolutionScheduler {
       const result = await Promise.race([executePromise, timeoutPromise]);
       if (result === CONTAINER_TIMED_OUT) {
         this.options.onContainerTimeout?.(tenantID, repo, branch);
+      } else {
+        onContainerSuccess(tenantID, repo, branch, result);
       }
     } catch (error) {
       this.options.onContainerError?.(tenantID, repo, branch, error);

@@ -39,26 +39,43 @@ export function computeCodeAnalysis(
   document: Pick<Document, "format" | "metadata" | "content">,
   codeParser: CodeParser | undefined,
   codeAnalysisConfig: CodeAnalysisConfig | undefined,
-): { codeMetadata: Partial<CodeDocumentMetadata>; codeAnalysis: CodeFileAnalysis | null } {
+  /** Injected so tests never depend on the real clock (rule-testing rule 6)
+   * — same injectable-`now()` pattern `resolve-cross-file-edges.ts` already
+   * uses. Defaults to the real clock. */
+  now?: () => Date,
+): { codeMetadata: Partial<CodeDocumentMetadata>; codeAnalysis: CodeFileAnalysis | null; durationMs: number | null } {
+  const clock = now ?? (() => new Date());
   const codeMetadata = document.metadata as Partial<CodeDocumentMetadata>;
-  const codeAnalysis: CodeFileAnalysis | null =
-    codeParser &&
+  const { language, path, repo, branch } = codeMetadata;
+  const canParse =
+    codeParser !== undefined &&
     document.format === "code" &&
-    typeof codeMetadata.language === "string" &&
-    typeof codeMetadata.path === "string" &&
-    typeof codeMetadata.repo === "string" &&
-    typeof codeMetadata.branch === "string" &&
-    codeParser.supports(codeMetadata.language)
-      ? codeParser.parseFile({
-          content: document.content,
-          language: codeMetadata.language,
-          path: codeMetadata.path,
-          repo: codeMetadata.repo,
-          branch: codeMetadata.branch,
-          timeoutMicros: codeAnalysisConfig?.ingestTimeoutMicros ?? DEFAULT_INGEST_TIMEOUT_MICROS,
-        })
-      : null;
-  return { codeMetadata, codeAnalysis };
+    typeof language === "string" &&
+    typeof path === "string" &&
+    typeof repo === "string" &&
+    typeof branch === "string" &&
+    codeParser.supports(language);
+
+  if (!canParse) {
+    return { codeMetadata, codeAnalysis: null, durationMs: null };
+  }
+
+  // durationMs (docs/plans/plan-extend-graph.md Phase 3) measures
+  // `codeParser.parseFile` SPECIFICALLY — not the surrounding metadata
+  // checks above, which are pure/cheap and not the cost this field exists to
+  // surface.
+  const startedAt = clock();
+  const codeAnalysis = codeParser.parseFile({
+    content: document.content,
+    language,
+    path,
+    repo,
+    branch,
+    timeoutMicros: codeAnalysisConfig?.ingestTimeoutMicros ?? DEFAULT_INGEST_TIMEOUT_MICROS,
+  });
+  const durationMs = clock().getTime() - startedAt.getTime();
+
+  return { codeMetadata, codeAnalysis, durationMs };
 }
 
 /** Per-call branch-outcome log (plan-review observability finding — "invisible until someone
@@ -73,6 +90,12 @@ export function logCodeAnalysisBranch(
   codeMetadata: Partial<CodeDocumentMetadata>,
   codeParser: CodeParser | undefined,
   codeAnalysis: CodeFileAnalysis | null,
+  /** `computeCodeAnalysis`'s own `durationMs` for this same call —
+   * `null` whenever `codeParser.parseFile` was never actually invoked
+   * (non-code document, unsupported language, or no `codeParser`), never
+   * `0` used to mean "not applicable" (docs/plans/plan-extend-graph.md
+   * Phase 3). */
+  durationMs: number | null = null,
 ): void {
   const branch = determineCodeAnalysisBranch(format, codeMetadata, codeParser, codeAnalysis);
   if (branch === null) return;
@@ -82,6 +105,7 @@ export function logCodeAnalysisBranch(
     documentId,
     language: codeMetadata.language ?? null,
     branch,
+    durationMs,
   });
 }
 

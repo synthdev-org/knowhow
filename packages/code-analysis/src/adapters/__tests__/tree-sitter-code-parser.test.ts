@@ -374,8 +374,8 @@ describe("TreeSitterCodeParser", () => {
     });
   });
 
-  describe("Java (Tier 2) — Calculator.java (class+interface+methods, generic ancestor-containment qualifiedName)", () => {
-    it("returns the exact expected symbols and localCalls, with imports always []", () => {
+  describe("Java — Calculator.java (class+interface+methods, generic ancestor-containment qualifiedName, imports/qualified calls per Phase 9)", () => {
+    it("returns the exact expected symbols, localCalls, and imports", () => {
       const content = loadFixture("java", "Calculator.java");
       const result = parser.parseFile({ content, language: "java", path: "Calculator.java", repo: REPO, branch: BRANCH, timeoutMicros: GENEROUS_TIMEOUT_MICROS });
 
@@ -385,13 +385,19 @@ describe("TreeSitterCodeParser", () => {
       expect(symbols.map((s) => ({ kind: s!.kind, name: s!.name, qualifiedName: s!.qualifiedName, localCalls: s!.localCalls }))).toEqual([
         { kind: "class", name: "Calculator", qualifiedName: qn("Calculator"), localCalls: [] },
         { kind: "method", name: "add", qualifiedName: qn("Calculator.add"), localCalls: [] },
-        // Helper.doubleIt(sum)'s bare callee "doubleIt" matches no declared symbol (no imports
-        // query for Tier 2), so it's silently dropped — only "add" is a localCall.
+        // Helper.doubleIt(sum)'s qualifier "Helper" matches no import (only "List" is imported)
+        // and its bare callee "doubleIt" matches no declared symbol either, so it's silently
+        // dropped — only "add" is a localCall (docs/plans/plan-extend-graph.md Phase 9: adding an
+        // imports query doesn't change this file's own localCalls, since Helper is same-package,
+        // never imported).
         { kind: "method", name: "addAndDouble", qualifiedName: qn("Calculator.addAndDouble"), localCalls: ["add"] },
         { kind: "interface", name: "Shape", qualifiedName: qn("Shape"), localCalls: [] },
         { kind: "method", name: "area", qualifiedName: qn("Shape.area"), localCalls: [] },
       ]);
-      expect(result!.imports).toEqual([]);
+      // "List" (from `import java.util.List;`) is never referenced by bare name anywhere in this
+      // fixture, so its usedBy stays empty — present in `imports` regardless (every raw import is
+      // reported, per assembleAnalysis's own contract), not silently omitted.
+      expect(result!.imports).toEqual([{ importedName: "List", fromModule: "java.util.List", usedBy: [] }]);
     });
   });
 
@@ -469,8 +475,8 @@ describe("TreeSitterCodeParser", () => {
     });
   });
 
-  describe("Kotlin (Tier 2) — Calculator.kt (top-level function, class+methods, interface+abstract method, object+method)", () => {
-    it("returns the exact expected symbols and localCalls, with imports always []", () => {
+  describe("Kotlin — Calculator.kt (top-level function, class+methods, interface+abstract method, object+method, imports per Phase 9)", () => {
+    it("returns the exact expected symbols, localCalls, and imports", () => {
       const content = loadFixture("kotlin", "Calculator.kt");
       const result = parser.parseFile({ content, language: "kotlin", path: "Calculator.kt", repo: REPO, branch: BRANCH, timeoutMicros: GENEROUS_TIMEOUT_MICROS });
 
@@ -489,7 +495,10 @@ describe("TreeSitterCodeParser", () => {
         { kind: "class", name: "Utils", qualifiedName: qn("Utils"), localCalls: [] },
         { kind: "method", name: "ping", qualifiedName: qn("Utils.ping"), localCalls: [] },
       ]);
-      expect(result!.imports).toEqual([]);
+      // "Helper" (from `import com.example.util.Helper`) is never referenced by bare name
+      // anywhere in this fixture (the call is to the top-level `helper` function, a different,
+      // lowercase name), so its usedBy stays empty — present in `imports` regardless.
+      expect(result!.imports).toEqual([{ importedName: "Helper", fromModule: "com.example.util.Helper", usedBy: [] }]);
     });
   });
 

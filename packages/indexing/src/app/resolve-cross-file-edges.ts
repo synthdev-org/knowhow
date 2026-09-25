@@ -110,6 +110,15 @@ export interface ResolveCrossFileEdgesResult {
    * worker-crash paths propagates out of `execute()` instead of reaching
    * this return at all — see this file's own header). */
   cursorAdvanced: boolean;
+  /** Wall-clock time spent in this run's `execute()` body (steps 1-6
+   * inclusive), in milliseconds — measured with the same injectable `now()`
+   * dependency already used for the cursor watermark above (rule-testing
+   * rule 6: no second clock mechanism). Closes `spec-code-ast-analysis.md`'s
+   * Observability NFR ("Cross-file resolution run outcomes... logged per
+   * container per run") — until this field existed, no duration signal for
+   * this job existed anywhere in the system (docs/plans/plan-extend-graph.md
+   * Phase 3). */
+  durationMs: number;
 }
 
 function defaultOnLanguageResolveFailure(context: { language: string; repo: string; branch: string }, error: unknown): void {
@@ -236,7 +245,7 @@ export class ResolveCrossFileEdges {
       const resolver = this.deps.crossFileResolvers.find((candidate) => candidate.supports(language));
       if (!resolver) continue; // no resolver wired for this language yet — zero edges, not a failure.
       try {
-        resolvedEdges.push(...resolver.resolve(imports, repoFiles));
+        resolvedEdges.push(...(await resolver.resolve(imports, repoFiles)));
       } catch (error) {
         languageFailures++;
         onLanguageResolveFailure({ language, repo, branch }, error);
@@ -329,6 +338,10 @@ export class ResolveCrossFileEdges {
     this.carryOverByContainer.set(containerKey, nextCarryOver);
     await this.deps.cursorStore.upsertResolvedAsOf(tenantID, repo, branch, runStartedAt.toISOString());
 
+    // Measured around the whole six-step body above, using the same `now()`
+    // dependency `runStartedAt` already reuses — never a second clock.
+    const durationMs = now().getTime() - runStartedAt.getTime();
+
     return {
       filesConsidered: allFiles.length,
       filesParsed: filesToParse.length,
@@ -338,6 +351,7 @@ export class ResolveCrossFileEdges {
       fileWriteFailures,
       carriedOverFileCount: nextCarryOver.size,
       cursorAdvanced: true,
+      durationMs,
     };
   }
 }

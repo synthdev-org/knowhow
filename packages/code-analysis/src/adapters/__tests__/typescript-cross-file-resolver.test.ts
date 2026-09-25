@@ -32,12 +32,12 @@ describe("TypeScriptCrossFileResolver", () => {
   });
 
   describe("supports()", () => {
-    it("returns true for typescript and javascript", () => {
+    it("returns true for typescript and javascript", async () => {
       expect(resolver.supports("typescript")).toBe(true);
       expect(resolver.supports("javascript")).toBe(true);
     });
 
-    it("returns false for a language this resolver doesn't handle", () => {
+    it("returns false for a language this resolver doesn't handle", async () => {
       expect(resolver.supports("php")).toBe(false);
       expect(resolver.supports("go")).toBe(false);
     });
@@ -50,7 +50,7 @@ describe("TypeScriptCrossFileResolver", () => {
     // addition (e.g. someone adding `RubyCrossFileResolver`) doesn't silently pass this repo's
     // own tier-boundary check without this plan being revisited. Ruby stands in for "any shipped
     // Tier 2 language" — the same assertion would hold for java/rust/c/cpp/csharp.
-    it("returns false for every shipped Tier 2 language (Tier 2 never gets a CrossFileResolver)", () => {
+    it("returns false for every shipped Tier 2 language (Tier 2 never gets a CrossFileResolver)", async () => {
       expect(resolver.supports("ruby")).toBe(false);
       expect(resolver.supports("java")).toBe(false);
       expect(resolver.supports("rust")).toBe(false);
@@ -61,7 +61,7 @@ describe("TypeScriptCrossFileResolver", () => {
   });
 
   describe("relative import resolution", () => {
-    it("resolves a same-directory relative specifier to the right repoFiles entry", () => {
+    it("resolves a same-directory relative specifier to the right repoFiles entry", async () => {
       const repoFiles = [
         { path: "src/index.ts", language: "typescript", content: "// caller\n" },
         { path: "src/helper.ts", language: "typescript", content: "export function helper(): void {}\n" },
@@ -77,7 +77,7 @@ describe("TypeScriptCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]).toEqual({
@@ -88,7 +88,7 @@ describe("TypeScriptCrossFileResolver", () => {
       });
     });
 
-    it("resolves a parent-directory specifier through index.ts resolution", () => {
+    it("resolves a parent-directory specifier through index.ts resolution", async () => {
       const repoFiles = [
         { path: "src/features/widget.ts", language: "typescript", content: "// caller\n" },
         { path: "src/utils/index.ts", language: "typescript", content: "export function format(): void {}\n" },
@@ -104,14 +104,14 @@ describe("TypeScriptCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toPath).toBe(sourceId("src/utils/index.ts"));
       expect(edges[0]!.toQualifiedName).toBe(qualifiedName("src/utils/index.ts", "format"));
     });
 
-    it("produces no edge for an import with no usedBy references (nothing to attribute)", () => {
+    it("produces no edge for an import with no usedBy references (nothing to attribute)", async () => {
       const repoFiles = [{ path: "src/helper.ts", language: "typescript", content: "export function helper(): void {}\n" }];
       const imports: UnresolvedImport[] = [
         {
@@ -124,12 +124,12 @@ describe("TypeScriptCrossFileResolver", () => {
         },
       ];
 
-      expect(resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
     });
   });
 
   describe("bare/external specifiers", () => {
-    it("drops a bare package specifier rather than guessing, when no tsconfig is present", () => {
+    it("drops a bare package specifier rather than guessing, when no tsconfig is present", async () => {
       const repoFiles = [{ path: "src/index.ts", language: "typescript", content: "// caller\n" }];
       const imports: UnresolvedImport[] = [
         {
@@ -142,10 +142,10 @@ describe("TypeScriptCrossFileResolver", () => {
         },
       ];
 
-      expect(resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
     });
 
-    it("drops a scoped bare package specifier the same way", () => {
+    it("drops a scoped bare package specifier the same way", async () => {
       const repoFiles = [{ path: "src/index.ts", language: "typescript", content: "// caller\n" }];
       const imports: UnresolvedImport[] = [
         {
@@ -158,12 +158,12 @@ describe("TypeScriptCrossFileResolver", () => {
         },
       ];
 
-      expect(resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
     });
   });
 
   describe("tsconfig.json path-alias resolution", () => {
-    it("resolves a @/* alias when tsconfig.json declares one (comments/trailing commas tolerated)", () => {
+    it("resolves a @/* alias when tsconfig.json declares one (comments/trailing commas tolerated)", async () => {
       const tsconfigContent = `{
         // path aliases for this container
         "compilerOptions": {
@@ -189,14 +189,14 @@ describe("TypeScriptCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toPath).toBe(sourceId("src/helper.ts"));
       expect(edges[0]!.toQualifiedName).toBe(qualifiedName("src/helper.ts", "helper"));
     });
 
-    it("leaves alias resolution simply unavailable (not an error) when no tsconfig.json exists", () => {
+    it("leaves alias resolution simply unavailable (not an error) when no tsconfig.json exists", async () => {
       const repoFiles = [
         { path: "src/index.ts", language: "typescript", content: "// caller\n" },
         { path: "src/helper.ts", language: "typescript", content: "export function helper(): void {}\n" },
@@ -214,12 +214,12 @@ describe("TypeScriptCrossFileResolver", () => {
 
       // Same alias specifier as the previous test, but with no tsconfig.json in repoFiles at
       // all — must be dropped exactly like an ordinary bare specifier, not guessed at or thrown.
-      expect(resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
     });
   });
 
   describe("target resolution — matched vs. unmatched/ambiguous symbol", () => {
-    it("returns toQualifiedName when the imported name matches exactly one declared symbol", () => {
+    it("returns toQualifiedName when the imported name matches exactly one declared symbol", async () => {
       const repoFiles = [
         { path: "src/index.ts", language: "typescript", content: "// caller\n" },
         { path: "src/helper.ts", language: "typescript", content: "export function helper(): void {}\n" },
@@ -235,13 +235,13 @@ describe("TypeScriptCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges[0]!.toQualifiedName).toBe(qualifiedName("src/helper.ts", "helper"));
       expect(edges[0]!.toPath).toBe(sourceId("src/helper.ts"));
     });
 
-    it("returns toQualifiedName: null with a real toPath for a namespace import (wildcard target)", () => {
+    it("returns toQualifiedName: null with a real toPath for a namespace import (wildcard target)", async () => {
       const repoFiles = [
         { path: "src/index.ts", language: "typescript", content: "// caller\n" },
         { path: "src/helper.ts", language: "typescript", content: "export function helper(): void {}\n" },
@@ -259,14 +259,14 @@ describe("TypeScriptCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toQualifiedName).toBeNull();
       expect(edges[0]!.toPath).toBe(sourceId("src/helper.ts"));
     });
 
-    it("returns toQualifiedName: null with a real toPath when the bare name is genuinely ambiguous", () => {
+    it("returns toQualifiedName: null with a real toPath when the bare name is genuinely ambiguous", async () => {
       const repoFiles = [
         { path: "src/index.ts", language: "typescript", content: "// caller\n" },
         {
@@ -286,7 +286,7 @@ describe("TypeScriptCrossFileResolver", () => {
         },
       ];
 
-      const edges = resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toQualifiedName).toBeNull();
