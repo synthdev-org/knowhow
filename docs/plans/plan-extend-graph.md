@@ -628,6 +628,45 @@ the secondary `{language, branch}` confirming signal Phase 6 also built over
 `logCodeAnalysisBranch`) and replace this note with the real ranking before treating it as
 Workstream C's ordering input.
 
+**Second attempt (recorded 2026-09-25, later same day) — still blocked, but for a more specific
+reason than "no corpus exists":** this attempt went further than the first — it set up a real
+local dogfood stack (`just dev`) and pointed the `code` connector at genuinely real,
+already-mirrored repos (`~/knowhow-mirrors/go`, `~/knowhow-mirrors/justpark` — sparse mirrors of
+`parkhub/go`/`parkhub/justpark` prepared in an earlier session), registered a real tenant via the
+actual `/api/accounts/register` endpoint, and confirmed real ingestion activity (parsing,
+enrichment-layer resolution, per-file `indexing: code-analysis branch` log lines) against that
+tenant. **No ranking was produced even so, and none should be recorded from this run:**
+
+- After ~30 minutes, only ~16 `documents` rows existed, and every one was a dotfile/config file
+  (`.bazelversion`, `.ctags`, `.gitignore`, `.golangci.yml`, ...) — zero real `.go`/`.php` source
+  files were ever reached. `uniq -c` on the server's per-file log lines showed the exact same
+  handful of early-alphabetical files recurring roughly once per scheduler tick (60s cadence;
+  `.ctags`/`.bazelversion` each logged 20 times in a 20-minute window) — the per-container fetch
+  cursor was not advancing past its first page across ticks.
+- The likely (not fully root-caused) trigger: this dev environment's Doppler `dev` config already
+  had `CONNECTORS_CONFLUENCE_INSTANCES` enabled, pointing at tenant `a76552cc-...` — a tenant ID
+  that does not exist in this freshly-migrated database (pre-existing misconfiguration, not
+  something this attempt introduced). Every scheduler tick logs `connectors/runtime: scheduler
+  tick failed Error: cannot access connector sync state: tenant "a76552cc-..." is not_found` from
+  inside `runDuePerContainerFetches`'s `Promise.all`. `run-due-syncs.ts`'s own doc comments say
+  different containers/instances are deliberately run concurrently (`Promise.all`, not sequential)
+  specifically so one bad container can't block others — but the observed symptom (this dev
+  environment's real `code` containers never advancing past page 1, tick after tick, for as long
+  as the unrelated `confluence` instance keeps failing) doesn't match that intent. **This is worth
+  a repo-owner-triaged bug report independent of this plan** — if a single misconfigured connector
+  instance can silently stall every other instance's progress, that's a production-relevant defect
+  in `connectors/runtime`, not just a sandbox inconvenience.
+- Separately, even setting the above aside: per-document throughput looked CPU-bound and slow
+  (local embedding inference, no GPU) — on the order of a document a minute when it was making any
+  progress at all. Full ingestion of the two mirrors (1,326 + 10,128 `git ls-tree` entries, before
+  the connector's own lockfile/data-file filtering) would not complete in a single working session
+  at that rate even with the scheduler bug fixed.
+- Per this phase's own standing instruction not to fabricate a ranking from thin data: 16
+  dotfile-only documents is not a per-language usage signal and is not recorded as one. **The
+  placeholder cluster order (JVM → Rust → C# → Swift → stretch) still stands** — unchanged from
+  the first attempt's conclusion above. The dev stack raised for this attempt was torn down
+  (`just down`, which runs `just db-backup` first) rather than left running unattended.
+
 ## Phase 9 — JVM cluster: Java (+ Kotlin) `CrossFileResolver` [placeholder priority — see Phase 8]
 
 **Why next:** Named directly in the roadmap's Workstream C summary; sequenced first among the
