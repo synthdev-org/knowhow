@@ -1162,8 +1162,183 @@ describe("RunDueSyncs — failure logging (architecture.md rule 12: cross-module
     await expect(runDueSyncs.execute()).resolves.toBeUndefined();
 
     expect(consoleErrorSpy).toHaveBeenCalledWith(
-      "connectors/runtime: whole-source sweep failed",
+      "connectors/runtime: whole-source sweep pass failed",
       expect.objectContaining({ tenantId: TENANT_ID, source: SOURCE, error: sweepError }),
     );
+  });
+
+  it("increments consecutiveFailureStreak across repeated ticks for both the per-instance and whole-source-sweep catches, and resets each after a subsequent success — the signal that distinguishes a one-off blip from a persistently-broken instance (these failures never touch connector_sync_state, so this in-memory streak is the only trace)", async () => {
+    const connector = perContainerConnector({
+      ARCH: async () => ({ events: [], cursor: "c1", hasMore: false }),
+    });
+    const { store } = fakeSyncStateStore();
+    const originalListByInstance = store.listByInstance;
+    // Per tick, `listByInstance` is called exactly twice — once from the
+    // fetch pass (`runDuePerContainerFetches`), once from the sweep pass's
+    // `readStatesByRef` — always in that order, since `execute()` awaits the
+    // fetch pass fully before starting the sweep pass. Ticks 1-2 fail both
+    // calls, tick 3 succeeds both, tick 4 fails both again.
+    const outcomes: Array<"throw" | "ok"> = ["throw", "throw", "throw", "throw", "ok", "ok", "throw", "throw"];
+    let callIndex = 0;
+    store.listByInstance = vi.fn(async (tenantId: string, connectorInstance: string) => {
+      const outcome = outcomes[callIndex] ?? "ok";
+      callIndex += 1;
+      if (outcome === "throw") {
+        throw new Error(`cannot access connector sync state: tenant "${tenantId}" is not_found`);
+      }
+      return originalListByInstance(tenantId, connectorInstance);
+    });
+
+    const runDueSyncs = new RunDueSyncs({
+      connectorRegistry: new Map([[SOURCE, connector]]),
+      syncStateStore: store,
+      documentIngest: fakeDocumentIngest(),
+      tenantResolver: fakeTenantResolver(),
+      instances: instancesWith([
+        { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
+      ]),
+      clock: fixedClock("2026-07-24T00:00:00.000Z"),
+      randomSource: fixedRandomSource(),
+    });
+
+    await runDueSyncs.execute(); // tick 1: both passes fail (streak -> 1)
+    await runDueSyncs.execute(); // tick 2: both passes fail again (streak -> 2)
+    await runDueSyncs.execute(); // tick 3: both passes succeed (streak cleared)
+    await runDueSyncs.execute(); // tick 4: both passes fail again (streak -> 1, NOT 3)
+
+    const fieldsLoggedFor = (message: string): Record<string, unknown>[] =>
+      consoleErrorSpy.mock.calls
+        .filter(([loggedMessage]: unknown[]) => loggedMessage === message)
+        .map(([, fields]: unknown[]) => fields as Record<string, unknown>);
+
+    expect(fieldsLoggedFor("connectors/runtime: per-instance fetch failed").map((f) => f.consecutiveFailureStreak)).toEqual([1, 2, 1]);
+    expect(fieldsLoggedFor("connectors/runtime: whole-source sweep pass failed").map((f) => f.consecutiveFailureStreak)).toEqual([1, 2, 1]);
+  });
+});
+
+describe("RunDueSyncs — redundant per-container fetch launch guard", () => {
+  it("skips a second, overlapping launch for the same container and logs it, instead of running a duplicate SyncContainer.execute — defense against the dogfood incident (2026-09-25) recurring via a different path", async () => {
+    let fetchAllCallCount = 0;
+    let signalFetchAllStarted: (() => void) | undefined;
+    const fetchAllStarted = new Promise<void>((resolve) => {
+      signalFetchAllStarted = resolve;
+    });
+    let resolveFirstFetch: (() => void) | undefined;
+    const firstFetchBlocked = new Promise<void>((resolve) => {
+      resolveFirstFetch = resolve;
+    });
+    const connector = perContainerConnector({
+      ARCH: async () => {
+        fetchAllCallCount += 1;
+        signalFetchAllStarted?.();
+        await firstFetchBlocked;
+        return { events: [], cursor: "c1", hasMore: false };
+      },
+    });
+    // Recent lastSweepAt isolates this test to the FETCH cadence only —
+    // `runWholeSourceSweep` (the sweep cadence) constructs its OWN separate
+    // `SyncContainer` internally and is NOT covered by this guard (out of
+    // scope for this incident; see the class's per-`(tenant,source)` sweep
+    // isolation instead), so an independently-due sweep here would call the
+    // same connector's `fetchAll` through a different path and confound the
+    // call-count assertion below.
+    const initialState = makeSyncState({
+      tenantId: TENANT_ID,
+      connectorInstance: CONNECTOR_INSTANCE,
+      containerKey: "ARCH",
+      cursor: null,
+      lastIncrementalAt: null,
+      lastSweepAt: "2026-07-24T00:00:00.000Z",
+    });
+    const { store } = fakeSyncStateStore([initialState]);
+    const consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const runDueSyncs = new RunDueSyncs({
+      connectorRegistry: new Map([[SOURCE, connector]]),
+      syncStateStore: store,
+      documentIngest: fakeDocumentIngest(),
+      tenantResolver: fakeTenantResolver(),
+      instances: instancesWith([
+        { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
+      ]),
+      clock: fixedClock("2026-07-24T00:00:00.000Z"),
+      randomSource: fixedRandomSource(),
+    });
+
+    // Simulates two overlapping ticks dispatched for the same container — the
+    // exact shape of the incident this guard defends against if the
+    // scheduler's own `tickInFlight` guard is ever bypassed by a future
+    // regression. Don't await the first before starting the second.
+    const firstExecute = runDueSyncs.execute();
+    // Deterministically wait until the first tick has actually claimed the
+    // guard and reached the connector call (not just a fixed number of
+    // microtask flushes) before firing the second, overlapping tick.
+    await fetchAllStarted;
+    const secondExecute = runDueSyncs.execute();
+
+    resolveFirstFetch?.();
+    await Promise.all([firstExecute, secondExecute]);
+
+    // The connector's fetchAll was invoked exactly once — the second,
+    // overlapping tick's attempt was skipped by the guard, not launched as a
+    // duplicate execute() alongside the still-in-flight first one.
+    expect(fetchAllCallCount).toBe(1);
+    expect(consoleWarnSpy).toHaveBeenCalledWith(
+      "connectors/runtime: skipped a redundant per-container fetch launch — a previous execution for this container is still in flight",
+      expect.objectContaining({ tenantId: TENANT_ID, connectorInstance: CONNECTOR_INSTANCE, containerKey: "ARCH" }),
+    );
+
+    consoleWarnSpy.mockRestore();
+  });
+
+  it("does not skip a later, non-overlapping launch — the guard is released once the prior execution settles", async () => {
+    // A mutable clock (not `fixedClock`) so the SAME `RunDueSyncs` instance
+    // (and therefore the SAME `containerFetchGuard`) can be reused across two
+    // sequential, non-overlapping ticks — the guard's release behavior is
+    // exactly what this test is proving, so it must not be reset by
+    // constructing a fresh instance per tick.
+    let currentTime = new Date("2026-07-24T00:00:00.000Z");
+    const mutableClock = { now: () => currentTime };
+    const connector = perContainerConnector({
+      ARCH: async () => ({ events: [], cursor: "c1", hasMore: false }),
+    });
+    // Recent lastSweepAt isolates this test to the fetch cadence only — see
+    // the identical note in the previous test for why an independently-due
+    // sweep would confound the fetchAll call-count assertion below.
+    const initialState = makeSyncState({
+      tenantId: TENANT_ID,
+      connectorInstance: CONNECTOR_INSTANCE,
+      containerKey: "ARCH",
+      cursor: "existing-cursor",
+      lastIncrementalAt: "2026-01-01T00:00:00.000Z", // stale -> fetch due immediately
+      lastSweepAt: "2026-07-24T00:00:00.000Z",
+    });
+    const { store } = fakeSyncStateStore([initialState]);
+    const consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const runDueSyncs = new RunDueSyncs({
+      connectorRegistry: new Map([[SOURCE, connector]]),
+      syncStateStore: store,
+      documentIngest: fakeDocumentIngest(),
+      tenantResolver: fakeTenantResolver(),
+      instances: instancesWith([
+        { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
+      ]),
+      clock: mutableClock,
+      randomSource: fixedRandomSource(),
+    });
+
+    await runDueSyncs.execute();
+    // Second tick, well past the sync interval and fully after the first
+    // tick's `execute()` promise (and therefore its `finally`-released
+    // guard) resolved — a genuinely new, non-overlapping launch for the same
+    // container must proceed normally, not be mistaken for a duplicate.
+    currentTime = new Date("2026-07-24T00:20:00.000Z");
+    await runDueSyncs.execute();
+
+    expect(connector.calls.filter((key) => key === "ARCH")).toHaveLength(2);
+    expect(consoleWarnSpy).not.toHaveBeenCalled();
+
+    consoleWarnSpy.mockRestore();
   });
 });

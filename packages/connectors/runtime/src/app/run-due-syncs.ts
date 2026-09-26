@@ -5,6 +5,7 @@
 // a public entry point itself.
 
 import { isExcludedFromScheduling } from "../domain/retry-policy.js";
+import { SingleFlightGuard } from "../domain/single-flight-guard.js";
 import type { SyncState } from "../domain/sync-state.js";
 import {
   listSourceContainers,
@@ -17,6 +18,21 @@ import type { ConnectorInstanceConfig, ContainerScheduleConfig } from "./types.j
 import { runWholeSourceSweep, type WholeSourceSweepDeps } from "./whole-source-sweep.js";
 
 export type RunDueSyncsDeps = WholeSourceSweepDeps;
+
+/**
+ * How long a per-container fetch guard claim (see `containerFetchGuard`
+ * below) is honored before being treated as abandoned. Deliberately far
+ * longer than `SingleFlightGuard`'s own 10-minute default, which is tuned
+ * for admin-triggered single-container retries (RetryConnectorSync) that are
+ * expected to be fast — this class's own doc comment above notes a
+ * first-ever `fetchAll` over a huge repo can legitimately take HOURS. A
+ * short threshold here would silently let a duplicate launch back in for
+ * exactly the long-running syncs this guard exists to protect; 24h is
+ * comfortably past any realistic single sync while still eventually
+ * self-healing a claim whose `finally` release never ran at all (the same
+ * "hangs forever" case `SingleFlightGuard`'s own header comment describes).
+ */
+const CONTAINER_FETCH_GUARD_STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Evaluates TWO INDEPENDENT CADENCES on every call:
@@ -90,9 +106,46 @@ export type RunDueSyncsDeps = WholeSourceSweepDeps;
  */
 export class RunDueSyncs {
   private readonly syncContainer: SyncContainer;
+  /** Defense-in-depth + observability for the dogfood incident this class's
+   *  doc comment above describes: this class's own serialization contract
+   *  assumes the scheduler never invokes it again for the same container
+   *  while a prior tick's `SyncContainer.execute` is still in flight. If
+   *  that assumption is ever violated (e.g. a future change reintroduces
+   *  early `tickInFlight` release), this stops a second, fully-redundant
+   *  execute from actually launching — instead of silently duplicating work
+   *  with no trace — and the `console.warn` below gives a concrete signal to
+   *  confirm whether the fix above has actually stopped this class of
+   *  incident from recurring in production. */
+  private readonly containerFetchGuard = new SingleFlightGuard({ staleAfterMs: CONTAINER_FETCH_GUARD_STALE_AFTER_MS });
+  /** In-memory, per-process consecutive-failure counters (same accepted
+   *  "doesn't survive a process restart or scale past one instance"
+   *  limitation `SingleFlightGuard` already documents) for the three
+   *  isolation catches below. These failures are deliberately NOT persisted
+   *  to `connector_sync_state` — they are infrastructure-level (a batched
+   *  read throwing before any single container's own sync even starts), not
+   *  a `ConnectorError` from a specific container's own attempt, so writing
+   *  one to a container's row would misattribute the failure and could
+   *  spuriously advance its `consecutiveFailures`/quarantine accounting.
+   *  This counter exists purely so an operator reading the log line can tell
+   *  a first-time blip from a persistently-broken instance/source (e.g. the
+   *  stale-tenant-after-deletion case this class's doc comment names) —
+   *  keyed by a tagged, JSON-encoded tuple (same collision-safe convention
+   *  `RetryConnectorSync` already uses) so the three catch sites' keyspaces
+   *  can never collide with each other. */
+  private readonly failureStreaks = new Map<string, number>();
 
   constructor(private readonly deps: RunDueSyncsDeps) {
     this.syncContainer = new SyncContainer(deps);
+  }
+
+  private recordFailureStreak(key: string): number {
+    const streak = (this.failureStreaks.get(key) ?? 0) + 1;
+    this.failureStreaks.set(key, streak);
+    return streak;
+  }
+
+  private clearFailureStreak(key: string): void {
+    this.failureStreaks.delete(key);
   }
 
   async execute(): Promise<void> {
@@ -132,6 +185,7 @@ export class RunDueSyncs {
     // instance's first sync at its very first page for over 20 minutes).
     await Promise.all(
       this.deps.instances.map(async (instance) => {
+        const streakKey = JSON.stringify(["instance", instance.tenantId, instance.connectorInstance]);
         try {
           // ONE batched read per (tenant, instance) for this scan pass — the
           // exact use `listByInstance` exists for (its port doc: "to avoid N
@@ -149,16 +203,21 @@ export class RunDueSyncs {
               this.runContainerFetchIfDue(instance, container, stateByContainer.get(container.containerKey) ?? null, now),
             ),
           );
+          this.clearFailureStreak(streakKey);
         } catch (error) {
           // Isolation: one INSTANCE's failure (e.g. `listByInstance` erroring
           // for a tenant that no longer exists) must not abort other
           // instances' concurrent work this tick — but it must be
           // observable, or a persistently-broken instance just stops
-          // advancing with no visible trace (architecture.md rule 12).
+          // advancing with no visible trace (architecture.md rule 12). This
+          // never touches `connector_sync_state` (see `failureStreaks`'s doc
+          // comment) — `consecutiveFailureStreak` is the only signal that
+          // distinguishes a one-off blip from a persistently-broken instance.
           console.error("connectors/runtime: per-instance fetch failed", {
             tenantId: instance.tenantId,
             connectorInstance: instance.connectorInstance,
             error,
+            consecutiveFailureStreak: this.recordFailureStreak(streakKey),
           });
         }
       }),
@@ -184,6 +243,25 @@ export class RunDueSyncs {
     const isDueByInterval = isFirstSync || elapsedMs >= container.syncIntervalMs;
     if (!isDueByInterval) return;
 
+    // Single-flight guard (see `containerFetchGuard`'s doc comment above) —
+    // under normal operation this claim always succeeds, since this method
+    // is only ever invoked once per configured container per tick and the
+    // guard is released (below) before this same tick's `execute()` call
+    // ever returns. A rejected claim means this class's own serialization
+    // assumption (doc comment above: "assumes it is never invoked
+    // concurrently with itself for the same container") has been violated —
+    // stop here rather than actually launching a second, redundant execute.
+    const guardKey = JSON.stringify([instance.tenantId, instance.connectorInstance, container.containerKey]);
+    if (!this.containerFetchGuard.tryClaim(guardKey, now)) {
+      console.warn("connectors/runtime: skipped a redundant per-container fetch launch — a previous execution for this container is still in flight", {
+        tenantId: instance.tenantId,
+        connectorInstance: instance.connectorInstance,
+        containerKey: container.containerKey,
+      });
+      return;
+    }
+
+    const streakKey = JSON.stringify(["container", instance.tenantId, instance.connectorInstance, container.containerKey]);
     try {
       await this.syncContainer.execute(
         instance.tenantId,
@@ -192,16 +270,25 @@ export class RunDueSyncs {
         isFirstSync ? "full" : "incremental",
         { cadence: "fetch" },
       );
+      this.clearFailureStreak(streakKey);
     } catch (error) {
       // Isolation: one container's failure must not abort the tick — but it
       // must be observable, or a persistently-failing container just stops
-      // advancing with no visible trace (see class doc above).
+      // advancing with no visible trace (see class doc above). A
+      // `ConnectorError` is already captured in `connector_sync_state`
+      // (`SyncContainer`'s own `handleConnectorError`) — this catch only
+      // ever sees something else, which never touches that table (see
+      // `failureStreaks`'s doc comment), so `consecutiveFailureStreak` here
+      // is the only durable-ish signal for it.
       console.error("connectors/runtime: per-container fetch failed", {
         tenantId: instance.tenantId,
         connectorInstance: instance.connectorInstance,
         containerKey: container.containerKey,
         error,
+        consecutiveFailureStreak: this.recordFailureStreak(streakKey),
       });
+    } finally {
+      this.containerFetchGuard.release(guardKey);
     }
   }
 
@@ -219,6 +306,7 @@ export class RunDueSyncs {
         if (sweepIntervalMs === undefined) return; // no configured containers for this source
 
         const refs = listSourceContainers(this.deps.instances, tenantId, source);
+        const streakKey = JSON.stringify(["source", tenantId, source]);
 
         try {
           // ONE batched read per (tenant, instance) for this pass, taken
@@ -246,7 +334,10 @@ export class RunDueSyncs {
             if (!state?.lastSweepAt) return true; // never swept -> due
             return now.getTime() - new Date(state.lastSweepAt).getTime() >= sweepIntervalMs;
           });
-          if (!isDue) return;
+          if (!isDue) {
+            this.clearFailureStreak(streakKey);
+            return;
+          }
 
           // Pass this pass's own `stateByRef` straight through — it's the
           // identical (tenantId, refs) batch runWholeSourceSweep would
@@ -256,13 +347,24 @@ export class RunDueSyncs {
           // comment). Avoids a second, fully redundant round of
           // listByInstance calls to Postgres on every sweep that fires.
           await runWholeSourceSweep(tenantId, source, this.deps, stateByRef);
+          this.clearFailureStreak(streakKey);
         } catch (error) {
           // Same isolation guarantee as the per-container/per-instance loops
-          // above — and the same observability requirement.
-          console.error("connectors/runtime: whole-source sweep failed", {
+          // above — and the same observability requirement. Label covers
+          // BOTH failure sources inside this try: the batched
+          // `readStatesByRef` read above and `runWholeSourceSweep` itself —
+          // don't rename this back to something sweep-specific without also
+          // narrowing the try, or an on-call engineer chasing a state-read
+          // failure (e.g. "tenant ... is not_found") gets misdirected into
+          // debugging sweep-diff logic that was never reached. Never touches
+          // `connector_sync_state` (see `failureStreaks`'s doc comment) —
+          // `consecutiveFailureStreak` is the only signal that distinguishes
+          // a one-off blip from a persistently-broken source.
+          console.error("connectors/runtime: whole-source sweep pass failed", {
             tenantId,
             source,
             error,
+            consecutiveFailureStreak: this.recordFailureStreak(streakKey),
           });
         }
       }),

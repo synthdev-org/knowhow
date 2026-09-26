@@ -201,6 +201,87 @@ describe("IntervalScheduler.tick — serialization and error containment", () =>
   });
 });
 
+describe("IntervalScheduler.tick — long-tick observability", () => {
+  let consoleWarnSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    consoleWarnSpy.mockRestore();
+  });
+
+  it("warns when a tick runs longer than its own interval — the exact shape of the dogfood stall (RunDueSyncs's doc comment)", async () => {
+    const clock = fakeClock(new Date("2026-07-24T00:00:00.000Z"));
+    const scheduler = new IntervalScheduler({
+      intervalMs: 60_000,
+      clock,
+      runDueSyncs: async () => {
+        // Simulates a run that took 25 minutes — far past the 60s interval.
+        clock.advanceTo(new Date("2026-07-24T00:25:00.000Z"));
+      },
+    });
+
+    await scheduler.tick();
+
+    expect(consoleWarnSpy).toHaveBeenCalledWith(
+      "connectors/runtime: tick ran longer than its own interval — later ticks were skipped while this one was still in flight",
+      expect.objectContaining({ durationMs: 25 * 60 * 1000, intervalMs: 60_000 }),
+    );
+  });
+
+  it("does not warn for a tick that completes within its own interval", async () => {
+    const clock = fakeClock(new Date("2026-07-24T00:00:00.000Z"));
+    const scheduler = new IntervalScheduler({
+      intervalMs: 60_000,
+      clock,
+      runDueSyncs: async () => {
+        clock.advanceTo(new Date("2026-07-24T00:00:30.000Z")); // 30s — well under the 60s interval
+      },
+    });
+
+    await scheduler.tick();
+
+    expect(consoleWarnSpy).not.toHaveBeenCalled();
+  });
+
+  it("does not warn when a tick's duration exactly equals its interval — the threshold is strictly-greater-than, not greater-or-equal", async () => {
+    const clock = fakeClock(new Date("2026-07-24T00:00:00.000Z"));
+    const scheduler = new IntervalScheduler({
+      intervalMs: 60_000,
+      clock,
+      runDueSyncs: async () => {
+        clock.advanceTo(new Date("2026-07-24T00:01:00.000Z")); // exactly 60s == intervalMs
+      },
+    });
+
+    await scheduler.tick();
+
+    expect(consoleWarnSpy).not.toHaveBeenCalled();
+  });
+
+  it("still warns for a long tick that ultimately rejects — duration is observable regardless of outcome", async () => {
+    const clock = fakeClock(new Date("2026-07-24T00:00:00.000Z"));
+    const scheduler = new IntervalScheduler({
+      intervalMs: 60_000,
+      clock,
+      runDueSyncs: async () => {
+        clock.advanceTo(new Date("2026-07-24T00:10:00.000Z"));
+        throw new Error("boom");
+      },
+      onTickError: () => {},
+    });
+
+    await scheduler.tick();
+
+    expect(consoleWarnSpy).toHaveBeenCalledWith(
+      "connectors/runtime: tick ran longer than its own interval — later ticks were skipped while this one was still in flight",
+      expect.objectContaining({ durationMs: 10 * 60 * 1000, intervalMs: 60_000 }),
+    );
+  });
+});
+
 describe("IntervalScheduler composed with an injectable Clock — deterministic due/not-due gating", () => {
   // Approximates the shape RunDueSyncs (a later app-layer stage) will take:
   // given the current time and each configured container's next-due

@@ -27,6 +27,8 @@
 // sleeps anywhere in the test file, satisfying rule-testing rule 6 by
 // construction rather than by fake-timer convention.
 
+import { SYSTEM_CLOCK, type Clock } from "./clock.js";
+
 export interface ScheduledTick {
   cancel(): void;
 }
@@ -60,6 +62,10 @@ export interface IntervalSchedulerOptions {
    *  the scheduler's own call site didn't anticipate never crashes the
    *  process or silently vanishes. */
   readonly onTickError?: (error: unknown) => void;
+  /** Injected so the tick-duration observability check below (see `tick()`)
+   *  is deterministically testable (rule-testing rule 6) instead of racing
+   *  real wall-clock time; defaults to `SYSTEM_CLOCK` in production. */
+  readonly clock?: Clock;
 }
 
 /**
@@ -110,11 +116,28 @@ export class IntervalScheduler {
       return;
     }
     this.tickInFlight = true;
+    const clock = this.options.clock ?? SYSTEM_CLOCK;
+    const startedAt = clock.now();
     try {
       await this.options.runDueSyncs();
     } catch (error) {
       this.options.onTickError?.(error);
     } finally {
+      // A tick this long means `tickInFlight` held every OTHER scheduled
+      // tick off for at least one full interval — exactly the still-open
+      // risk `RunDueSyncs`'s own doc comment names ("a single still-running
+      // long sync still holds the scheduler's tickInFlight guard open for
+      // its entire duration"), and the same shape as the dogfood incident
+      // (a container stalled for 20+ minutes with no signal until someone
+      // went looking). Warn only past the threshold, not on every tick — a
+      // normal-duration tick logging every cycle would be pure noise.
+      const durationMs = clock.now().getTime() - startedAt.getTime();
+      if (durationMs > this.options.intervalMs) {
+        console.warn("connectors/runtime: tick ran longer than its own interval — later ticks were skipped while this one was still in flight", {
+          durationMs,
+          intervalMs: this.options.intervalMs,
+        });
+      }
       this.tickInFlight = false;
     }
   }
