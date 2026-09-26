@@ -194,6 +194,65 @@ describe("RunDueSyncs — per-container fetch cadence", () => {
     expect(connector.calls).toEqual(expect.arrayContaining(["ARCH", "PRICING"]));
   });
 
+  it("isolates one INSTANCE's listByInstance failure — a sibling instance's due container still syncs in the same tick", async () => {
+    // Regression test for a production incident (dogfood, 2026-09-25): a
+    // stale connector instance still configured against a tenant that no
+    // longer exists made `listByInstance` throw "cannot access connector
+    // sync state: tenant ... is not_found" (`tenant-scoped.ts`) EVERY tick,
+    // uncaught, on the outer `Promise.all(this.deps.instances.map(...))` —
+    // there was no per-instance try/catch, only the per-container one inside
+    // `runContainerFetchIfDue`. That rejection propagated out of
+    // `runDuePerContainerFetches`, which released the scheduler's
+    // `tickInFlight` guard (`interval-scheduler.ts`) as soon as it settled —
+    // long before the OTHER, healthy instance's still-in-flight first sync
+    // had a chance to persist a cursor — so the next tick (60s later)
+    // relaunched a fully redundant fetch for that same still-in-progress
+    // container, forever, as long as the broken instance kept failing.
+    const brokenInstance: ConnectorInstanceConfig = {
+      connectorInstance: "broken-instance",
+      tenantId: "99999999-9999-9999-9999-999999999999",
+      source: "broken-source",
+      defaultContextDefaults: { scopes: ["global"], trustTier: 2, sensitivity: "internal" },
+      containers: [
+        { containerKey: "IRRELEVANT", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
+      ],
+    };
+    const healthyInstance = instancesWith([
+      { containerKey: "PRICING", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
+    ])[0];
+
+    const connector = perContainerConnector({
+      PRICING: async () => ({ events: [], cursor: "c1", hasMore: false }),
+    });
+    const { store } = fakeSyncStateStore();
+    const originalListByInstance = store.listByInstance;
+    store.listByInstance = vi.fn(async (tenantId: string, connectorInstance: string) => {
+      if (connectorInstance === brokenInstance.connectorInstance) {
+        throw new Error(`cannot access connector sync state: tenant "${tenantId}" is not_found`);
+      }
+      return originalListByInstance(tenantId, connectorInstance);
+    });
+
+    const runDueSyncs = new RunDueSyncs({
+      connectorRegistry: new Map([[SOURCE, connector]]),
+      syncStateStore: store,
+      documentIngest: fakeDocumentIngest(),
+      tenantResolver: fakeTenantResolver(),
+      instances: [brokenInstance, healthyInstance],
+      clock: fixedClock("2026-07-24T00:00:00.000Z"),
+      randomSource: fixedRandomSource(),
+    });
+
+    // Must resolve, not reject — the broken instance's failure is isolated
+    // and logged, never left to reject the whole tick.
+    await expect(runDueSyncs.execute()).resolves.toBeUndefined();
+
+    // The healthy instance's due container still ran in the same tick (once
+    // from the fetch pass, and again from the sweep pass — PRICING has never
+    // synced or been swept, so both cadences fire).
+    expect(connector.calls).toContain("PRICING");
+  });
+
   it("treats a null cursor as due for a FULL fetch even when the sync interval hasn't elapsed since the last incremental attempt", async () => {
     const connector = methodAwareConnector({
       ARCH: async () => ({ events: [], cursor: "c1", hasMore: false }),
@@ -625,6 +684,67 @@ describe("RunDueSyncs — per-source sweep cadence", () => {
     // pass's isDue read — NOT 3, which is what a third, fully redundant
     // read inside runWholeSourceSweep itself would produce.
     expect(store.listByInstance).toHaveBeenCalledTimes(2);
+  });
+
+  it("isolates one (tenant, source)'s readStatesByRef failure — a sibling source's due sweep still runs in the same tick", async () => {
+    // Same production incident as the fetch-pass regression test above, but
+    // for the sweep pass: `readStatesByRef` (`sync-state-scan.ts`) calls the
+    // identical `listByInstance` port method, and was previously called
+    // OUTSIDE the per-`(tenant, source)` try/catch (which wrapped only
+    // `runWholeSourceSweep`) — so a broken source's `listByInstance` failure
+    // rejected the whole `Promise.all(uniqueSourceTenantPairs(...).map(...))`
+    // and would have starved every other source's sweep this tick.
+    const brokenInstance: ConnectorInstanceConfig = {
+      connectorInstance: "broken-instance",
+      tenantId: "99999999-9999-9999-9999-999999999999",
+      source: "broken-source",
+      defaultContextDefaults: { scopes: ["global"], trustTier: 2, sensitivity: "internal" },
+      containers: [
+        { containerKey: "IRRELEVANT", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
+      ],
+    };
+    const connector = perContainerConnector({
+      ARCH: async () => ({ events: [], cursor: "existing-cursor", hasMore: false }),
+    });
+    const neverSweptButRecentlyFetched = makeSyncState({
+      tenantId: TENANT_ID,
+      connectorInstance: CONNECTOR_INSTANCE,
+      containerKey: "ARCH",
+      cursor: "existing-cursor",
+      lastIncrementalAt: "2026-07-24T00:00:00.000Z", // not due for a fetch...
+      lastSweepAt: null, // ...but never swept -> sweep due
+    });
+    const { store } = fakeSyncStateStore([neverSweptButRecentlyFetched]);
+    const originalListByInstance = store.listByInstance;
+    store.listByInstance = vi.fn(async (tenantId: string, connectorInstance: string) => {
+      if (connectorInstance === brokenInstance.connectorInstance) {
+        throw new Error(`cannot access connector sync state: tenant "${tenantId}" is not_found`);
+      }
+      return originalListByInstance(tenantId, connectorInstance);
+    });
+    const documentIngest = fakeDocumentIngest({ listDocumentRefsResult: [] });
+
+    const runDueSyncs = new RunDueSyncs({
+      connectorRegistry: new Map([[SOURCE, connector]]),
+      syncStateStore: store,
+      documentIngest,
+      tenantResolver: fakeTenantResolver(),
+      instances: [
+        brokenInstance,
+        ...instancesWith([
+          { containerKey: "ARCH", syncIntervalMs: 999_999_999_999, sweepIntervalMs: 3_600_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
+        ]),
+      ],
+      clock: fixedClock("2026-07-24T00:00:00.000Z"),
+      randomSource: fixedRandomSource(),
+    });
+
+    // Must resolve, not reject — the broken source's sweep failure is
+    // isolated and logged, never left to reject the whole tick.
+    await expect(runDueSyncs.execute()).resolves.toBeUndefined();
+
+    // The healthy source's due sweep still ran in the same tick.
+    expect(documentIngest.listDocumentRefs).toHaveBeenCalledWith(TENANT_ID, SOURCE);
   });
 
   it("does not run the sweep when every contributing container was swept within the sweep interval", async () => {

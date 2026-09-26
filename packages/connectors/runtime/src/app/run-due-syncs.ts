@@ -71,15 +71,22 @@ export type RunDueSyncsDeps = WholeSourceSweepDeps;
  * (e.g. a per-tick deadline or fully decoupled fire-and-forget dispatch) left
  * for a future change.
  *
- * A single container/source failing (e.g. a `ConnectorError` propagating
- * out of `SyncContainer`, or a tenant that became unusable between the
- * config load and this tick) does not abort the rest of the tick — "a
- * failing container must never starve other containers or tenants"
+ * A single container/instance/source failing (e.g. a `ConnectorError`
+ * propagating out of `SyncContainer`, or a tenant that became unusable
+ * between the config load and this tick — including the batched
+ * `listByInstance`/`readStatesByRef` reads themselves, not just the fetch
+ * these results feed into) does not abort the rest of the tick — "a failing
+ * container must never starve other containers or tenants"
  * (spec-connectors.md kernel responsibility #5) — but is always logged
  * (`console.error`) before being swallowed: architecture.md rule 12 requires
  * cross-module port-call failures to be handled explicitly, and a silently
  * eaten exception here means `connector_sync_state` stops advancing with no
- * trace of why.
+ * trace of why. This isolation is per-container inside `runContainerFetchIfDue`,
+ * per-instance around each instance's batched read + container loop in
+ * `runDuePerContainerFetches`, and per-`(tenant, source)` around the sweep's
+ * own batched read + `runWholeSourceSweep` call in `runDuePerSourceSweeps` —
+ * three separate try/catch boundaries, because each level's own batched read
+ * can independently throw before ever reaching the next level's isolation.
  */
 export class RunDueSyncs {
   private readonly syncContainer: SyncContainer;
@@ -102,24 +109,58 @@ export class RunDueSyncs {
     // CONCURRENTLY") for why a sequential loop starves later containers
     // behind one slow/large earlier one. Each container's own
     // `runContainerFetchIfDue` call already isolates its own failures
-    // (try/catch inside it), so nothing here needs its own error handling.
+    // (try/catch inside it) — but the batched `listByInstance` read below is
+    // NOT inside that per-container try/catch, so it needs its own isolation
+    // here: an unusable tenant (`withTenantScopedConnection` throwing
+    // "cannot access connector sync state: tenant ... is not_found") on ONE
+    // instance must not reject the outer `Promise.all` and abort every OTHER
+    // instance's still-in-flight fetches for this tick — the same "a failing
+    // container must never starve other containers or tenants"
+    // (spec-connectors.md kernel responsibility #5) this class already
+    // upholds per-container, now upheld per-instance too. Without this, one
+    // permanently-broken instance (e.g. a stale tenant_id left in a
+    // connector's config after the tenant was deleted/recreated) throws on
+    // every tick, which propagates out of `runDuePerContainerFetches`,
+    // skips `runDuePerSourceSweeps` entirely for that tick (see `execute`),
+    // and — because the scheduler's `tickInFlight` guard
+    // (`adapters/scheduler/interval-scheduler.ts`) is released as soon as
+    // this rejects — lets the NEXT tick start before OTHER instances'
+    // still-running first syncs have had a chance to persist a cursor,
+    // re-launching a fresh, fully redundant `SyncContainer.execute` for
+    // those containers every tick indefinitely (observed in dogfood:
+    // 2026-09-25, a stale `confluence` instance stalled the `code`
+    // instance's first sync at its very first page for over 20 minutes).
     await Promise.all(
       this.deps.instances.map(async (instance) => {
-        // ONE batched read per (tenant, instance) for this scan pass — the
-        // exact use `listByInstance` exists for (its port doc: "to avoid N
-        // individual `get` calls per configured instance"). A container with
-        // no row yet simply isn't in the map (never synced -> first sync).
-        // The batch is per PASS, never shared with the sweep pass below:
-        // executing a fetch can change a container's state (nextAttemptAt,
-        // quarantined), and the sweep-due evaluation must see that.
-        const states = await this.deps.syncStateStore.listByInstance(instance.tenantId, instance.connectorInstance);
-        const stateByContainer = new Map(states.map((state) => [state.containerKey, state]));
+        try {
+          // ONE batched read per (tenant, instance) for this scan pass — the
+          // exact use `listByInstance` exists for (its port doc: "to avoid N
+          // individual `get` calls per configured instance"). A container
+          // with no row yet simply isn't in the map (never synced -> first
+          // sync). The batch is per PASS, never shared with the sweep pass
+          // below: executing a fetch can change a container's state
+          // (nextAttemptAt, quarantined), and the sweep-due evaluation must
+          // see that.
+          const states = await this.deps.syncStateStore.listByInstance(instance.tenantId, instance.connectorInstance);
+          const stateByContainer = new Map(states.map((state) => [state.containerKey, state]));
 
-        await Promise.all(
-          instance.containers.map((container) =>
-            this.runContainerFetchIfDue(instance, container, stateByContainer.get(container.containerKey) ?? null, now),
-          ),
-        );
+          await Promise.all(
+            instance.containers.map((container) =>
+              this.runContainerFetchIfDue(instance, container, stateByContainer.get(container.containerKey) ?? null, now),
+            ),
+          );
+        } catch (error) {
+          // Isolation: one INSTANCE's failure (e.g. `listByInstance` erroring
+          // for a tenant that no longer exists) must not abort other
+          // instances' concurrent work this tick — but it must be
+          // observable, or a persistently-broken instance just stops
+          // advancing with no visible trace (architecture.md rule 12).
+          console.error("connectors/runtime: per-instance fetch failed", {
+            tenantId: instance.tenantId,
+            connectorInstance: instance.connectorInstance,
+            error,
+          });
+        }
       }),
     );
   }
@@ -178,26 +219,35 @@ export class RunDueSyncs {
         if (sweepIntervalMs === undefined) return; // no configured containers for this source
 
         const refs = listSourceContainers(this.deps.instances, tenantId, source);
-        // ONE batched read per (tenant, instance) for this pass, taken AFTER
-        // the fetch pass completed — a fetch this same tick may have set
-        // nextAttemptAt/quarantined on a container, and the sweep-due decision
-        // must see that fresh state, never a pre-fetch snapshot.
-        const stateByRef = await readStatesByRef(this.deps.syncStateStore, tenantId, refs);
-
-        const isDue = refs.some((ref) => {
-          const state = stateByRef.get(refKey(ref.connectorInstance, ref.containerKey)) ?? null;
-          // A blocked container can't drive sweep due-ness: the sweep would
-          // only skip it (recording 'quarantined'/'deferred' — see
-          // runWholeSourceSweep), never advance its lastSweepAt, so its stale
-          // timestamp would otherwise re-trigger the sweep on every tick and
-          // hammer the source's healthy containers with full fetchAlls.
-          if (isExcludedFromScheduling(state, now)) return false;
-          if (!state?.lastSweepAt) return true; // never swept -> due
-          return now.getTime() - new Date(state.lastSweepAt).getTime() >= sweepIntervalMs;
-        });
-        if (!isDue) return;
 
         try {
+          // ONE batched read per (tenant, instance) for this pass, taken
+          // AFTER the fetch pass completed — a fetch this same tick may have
+          // set nextAttemptAt/quarantined on a container, and the sweep-due
+          // decision must see that fresh state, never a pre-fetch snapshot.
+          // Inside the same try as `runWholeSourceSweep` below (not just
+          // wrapping the sweep call) — `readStatesByRef` calls
+          // `listByInstance` per distinct instance among `refs` and can throw
+          // the identical "tenant ... is not_found" error `listByInstance`
+          // throws in the fetch pass above, for the identical reason
+          // (`runDuePerContainerFetches`'s doc comment above): left
+          // uncaught, it would reject this whole (tenant, source) pair's
+          // promise and starve every OTHER source's sweep this tick.
+          const stateByRef = await readStatesByRef(this.deps.syncStateStore, tenantId, refs);
+
+          const isDue = refs.some((ref) => {
+            const state = stateByRef.get(refKey(ref.connectorInstance, ref.containerKey)) ?? null;
+            // A blocked container can't drive sweep due-ness: the sweep would
+            // only skip it (recording 'quarantined'/'deferred' — see
+            // runWholeSourceSweep), never advance its lastSweepAt, so its stale
+            // timestamp would otherwise re-trigger the sweep on every tick and
+            // hammer the source's healthy containers with full fetchAlls.
+            if (isExcludedFromScheduling(state, now)) return false;
+            if (!state?.lastSweepAt) return true; // never swept -> due
+            return now.getTime() - new Date(state.lastSweepAt).getTime() >= sweepIntervalMs;
+          });
+          if (!isDue) return;
+
           // Pass this pass's own `stateByRef` straight through — it's the
           // identical (tenantId, refs) batch runWholeSourceSweep would
           // otherwise re-read itself, and nothing between the read above and
@@ -207,8 +257,8 @@ export class RunDueSyncs {
           // listByInstance calls to Postgres on every sweep that fires.
           await runWholeSourceSweep(tenantId, source, this.deps, stateByRef);
         } catch (error) {
-          // Same isolation guarantee as the per-container loop above — and
-          // the same observability requirement.
+          // Same isolation guarantee as the per-container/per-instance loops
+          // above — and the same observability requirement.
           console.error("connectors/runtime: whole-source sweep failed", {
             tenantId,
             source,
