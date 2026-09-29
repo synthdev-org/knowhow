@@ -37,6 +37,7 @@ describe("loadIndexingConfig", () => {
       resolution: {
         intervalMs: 24 * 60 * 60 * 1000,
         containerTimeoutMs: 2 * 60 * 60 * 1000,
+        tenantIndexBuildTimeoutMs: 10 * 60 * 1000,
       },
       recurringWindowsEnabled: true,
       llmProvider: undefined,
@@ -231,6 +232,18 @@ describe("loadIndexingConfig", () => {
 
       expect(loadIndexingConfig().resolution.intervalMs).toBe(24 * 60 * 60 * 1000);
     });
+
+    // Decision 16 (docs/plans/plan-workstream-d.md Phase 1/2) — the new tenant-wide
+    // candidate-index build step's own wall-clock cap.
+    it("defaults tenantIndexBuildTimeoutMs to 10 minutes when unset", () => {
+      expect(loadIndexingConfig().resolution.tenantIndexBuildTimeoutMs).toBe(10 * 60 * 1000);
+    });
+
+    it("parses INDEXING_RESOLUTION_TENANT_INDEX_BUILD_TIMEOUT_MS when set", () => {
+      vi.stubEnv("INDEXING_RESOLUTION_TENANT_INDEX_BUILD_TIMEOUT_MS", "9000");
+
+      expect(loadIndexingConfig().resolution.tenantIndexBuildTimeoutMs).toBe(9000);
+    });
   });
 
   // Decision D1 / Assumption A9 (docs/plans/plan-context-intelligence.md):
@@ -285,7 +298,7 @@ describe("buildChunkerOverrides", () => {
 
   const MINIMAL_RAPTOR_CONFIG = { enabled: false, intervalMs: 1, tenantIds: [] };
   const MINIMAL_COMMUNITY_DETECTION_CONFIG = { enabled: false, intervalMs: 1, tenantIds: [] };
-  const MINIMAL_RESOLUTION_CONFIG = { intervalMs: 1, containerTimeoutMs: 1 };
+  const MINIMAL_RESOLUTION_CONFIG = { intervalMs: 1, containerTimeoutMs: 1, tenantIndexBuildTimeoutMs: 1 };
 
   it("applies every set knob uniformly to every DocumentFormat", () => {
     const overrides = buildChunkerOverrides({

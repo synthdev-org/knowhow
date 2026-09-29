@@ -26,17 +26,53 @@
 // falling back to the bare trailing name — so `usedBy` is populated for ordinary `pkg.Func()`
 // calls through the real, shipped pipeline now, proven end-to-end by this file's own integration
 // test (which uses an ordinary package-qualified call, not a workaround fixture).
+//
+// AMENDED (Decision 16, docs/plans/plan-workstream-d.md Phase 3, 2026-09-26): an import path that
+// falls OUTSIDE this container's own module (`resolvePackageDir` returns `undefined` — third-party,
+// stdlib, or genuinely external) is no longer unconditionally dropped — it is first checked against
+// the tenant-wide `crossContainerCandidates` index's declared `go.mod` module paths before falling
+// back to "external, drop", mirroring `PhpCrossFileResolver`'s own cross-container wiring
+// (`resolveContainerNameCollision`, `cross-container-name-collision` logging) and its
+// `extractCandidateName?()` implementer role (`go.mod`'s own `module` directive, gated by
+// `checkManifestSizeCap` before extraction — reusing the SAME single fixed-anchor text match
+// `findGoModule` already uses locally, never a general backtracking-prone pattern).
 // ---------------------------------------------------------------------------------------------
 
 import { posix } from "node:path";
 
 import type { CodeFileAnalysis, DeclaredSymbol } from "../domain/dtos.js";
-import type { CodeParser, CrossFileResolver, ResolvedImportEdge, UnresolvedImport } from "../domain/ports.js";
+import type {
+  CodeParser,
+  CrossContainerCandidate,
+  CrossFileResolver,
+  ResolvedImportEdge,
+  UnresolvedImport,
+} from "../domain/ports.js";
 
-import { analyzeTargetFile, findContainerManifest, repoBranchOf } from "./cross-file-resolver-shared.js";
+import {
+  analyzeTargetFile,
+  type CrossContainerEvent,
+  findContainerManifest,
+  guardManifestSize,
+  matchesManifestBasename,
+  repoBranchOf,
+  resolveCrossContainerWinner,
+} from "./cross-file-resolver-shared.js";
+import { DEFAULT_MAX_MANIFEST_BYTES } from "./manifest-size-guard.js";
 import { DEFAULT_TIMEOUT_MICROS, TreeSitterCodeParser } from "./tree-sitter-code-parser.js";
 
 type RepoFile = { path: string; language: string; content: string };
+
+// CODE-REVIEW FIX (2026-09-28): `DEFAULT_MAX_MANIFEST_BYTES` is now imported from
+// manifest-size-guard.ts (was independently redefined here) — same 5MB cap, one shared value.
+
+/** Events this resolver can report through the optional `onCrossContainerEvent` constructor
+ *  callback (Decision 16, docs/plans/plan-workstream-d.md Phase 3). Neither variant ever carries
+ *  manifest content — only structural fields — mirroring `PhpCrossContainerEvent`'s own contract
+ *  exactly. */
+// CODE-REVIEW FIX (2026-09-28, second pass): hoisted to cross-file-resolver-shared.ts's
+// `CrossContainerEvent` — see TypeScriptCrossFileResolver's identical fix comment.
+export type GoCrossContainerEvent = CrossContainerEvent;
 
 export interface GoCrossFileResolverOptions {
   /** Defaults to a private `TreeSitterCodeParser` instance. Overridable for tests. */
@@ -44,19 +80,61 @@ export interface GoCrossFileResolverOptions {
   /** Timeout budget for this resolver's own re-parse-for-symbol-lookup calls into `codeParser`.
    *  Defaults to `DEFAULT_TIMEOUT_MICROS` (5s) — Phase 4/5's batch-job budget. */
   timeoutMicros?: number;
+  /** Size cap applied to a `go.mod` manifest before `extractCandidateName` extracts its `module`
+   *  directive. Defaults to `DEFAULT_MAX_MANIFEST_BYTES` (5MB). */
+  maxManifestBytes?: number;
+  /** Fired for `manifest-size-exceeded`/`cross-container-name-collision` events — see
+   *  `GoCrossContainerEvent`'s own doc comment for exactly when each fires. Defaults to a no-op,
+   *  same convention as `PhpCrossFileResolver`'s own `onCrossContainerEvent`; the composition
+   *  root wires real logging. */
+  onCrossContainerEvent?: (event: GoCrossContainerEvent) => void;
 }
 
 export class GoCrossFileResolver implements CrossFileResolver {
   private readonly codeParser: CodeParser;
   private readonly timeoutMicros: number;
+  private readonly maxManifestBytes: number;
+  private readonly onCrossContainerEvent: (event: GoCrossContainerEvent) => void;
 
   constructor(options: GoCrossFileResolverOptions = {}) {
     this.codeParser = options.codeParser ?? new TreeSitterCodeParser();
     this.timeoutMicros = options.timeoutMicros ?? DEFAULT_TIMEOUT_MICROS;
+    this.maxManifestBytes = options.maxManifestBytes ?? DEFAULT_MAX_MANIFEST_BYTES;
+    this.onCrossContainerEvent = options.onCrossContainerEvent ?? (() => {});
   }
 
   supports(language: string): boolean {
     return language === "go";
+  }
+
+  /** `CrossFileResolver.extractCandidateName?()` (Decision 16) — extracts `go.mod`'s own
+   *  `module` directive via the SAME single fixed-anchor text match `findGoModule` already uses
+   *  locally (`/^\s*module\s+(\S+)/m`), never a general backtracking-prone pattern. Gated by
+   *  `checkManifestSizeCap` BEFORE the regex ever sees the content (untrusted, indexed-repository
+   *  input — same pre-extraction-guard discipline `PhpCrossFileResolver.extractCandidateName`
+   *  already applies to `composer.json`). An oversized manifest returns `null` and fires
+   *  `onCrossContainerEvent({ type: "manifest-size-exceeded", ... })` — the log payload carries
+   *  only `byteLength`, never the manifest content itself. A present-but-directive-less `go.mod`
+   *  also returns `null` — never guessed.
+   *
+   *  ASYNC (docs/plans/plan-workstream-d.md Phase 3): widened to `Promise<string | null>` to
+   *  match the port's own widened signature — a pure signature change, this body does no async
+   *  work (`go.mod`'s `module` directive is a single, bounded text match with no execution
+   *  surface); the widening exists for signature uniformity across every implementer, forced by
+   *  Python's `setup.py` needing a genuinely async worker-thread protocol (see the port's own doc
+   *  comment). */
+  async extractCandidateName(manifestContent: string, manifestBasename?: string): Promise<string | null> {
+    // code-review fix, 2026-09-28 — see TypeScriptCrossFileResolver.extractCandidateName's
+    // matching comment: guards this resolver to only recognize `go.mod`, a no-op when the caller
+    // doesn't pass a basename.
+    if (!matchesManifestBasename(manifestBasename, ["go.mod"])) return null;
+
+    if (!guardManifestSize(manifestContent, this.maxManifestBytes, (byteLength) => this.onCrossContainerEvent({ type: "manifest-size-exceeded", byteLength }))) {
+      return null;
+    }
+
+    const match = /^\s*module\s+(\S+)/m.exec(manifestContent);
+    return match ? match[1]! : null;
   }
 
   /** Must be awaited once before the first `resolve()` call whenever this resolver owns its
@@ -68,10 +146,27 @@ export class GoCrossFileResolver implements CrossFileResolver {
     await this.codeParser.preloadLanguage?.("go");
   }
 
-  async resolve(imports: UnresolvedImport[], repoFiles: RepoFile[]): Promise<ResolvedImportEdge[]> {
+  // `crossContainerCandidates` (Decision 16, docs/plans/plan-workstream-d.md Phase 1) is now
+  // consumed below: an import path that resolves to NEITHER this container's own module nor a
+  // resolvable package directory within it is matched against the tenant-wide candidate index's
+  // declared `go.mod` module paths before falling back to "external, drop" — see
+  // `resolveCrossContainerMatch` below.
+  async resolve(
+    imports: UnresolvedImport[],
+    repoFiles: RepoFile[],
+    crossContainerCandidates: CrossContainerCandidate[],
+  ): Promise<ResolvedImportEdge[]> {
     const goModule = findGoModule(repoFiles);
-    const edges: ResolvedImportEdge[] = [];
-    if (!goModule) return edges; // no go.mod — nothing resolvable, per this port's own contract.
+    // CODE-REVIEW FIX (2026-09-28): precomputed ONCE, outside the imports loop below — this
+    // resolver previously re-filtered the FULL tenant-wide candidate list down to "go.mod"-only
+    // candidates inside `resolveCrossContainerMatch`, on every single call from the loop below
+    // (i.e. once per unresolved import), unlike TypeScript/PHP/Python's own cross-container
+    // matching, each of which precomputes a `packageName -> candidates` Map once before their own
+    // imports loop. Go's own matching still can't be a simple hash-map lookup (module-path
+    // matching is exact-OR-`/`-bounded-PREFIX, never a single exact key — see
+    // `resolveCrossContainerMatch`'s own doc comment), so the per-import O(candidates) prefix scan
+    // itself is unavoidable; only the redundant per-call basename-filtering pass is removed here.
+    const goModuleCandidates = crossContainerCandidates.filter((candidate) => candidate.manifestBasename === "go.mod");
 
     const filesByDir = new Map<string, RepoFile[]>();
     for (const file of repoFiles) {
@@ -82,25 +177,92 @@ export class GoCrossFileResolver implements CrossFileResolver {
       filesByDir.set(dir, list);
     }
     const targetAnalysisCache = new Map<string, CodeFileAnalysis | null>();
+    const edges: ResolvedImportEdge[] = [];
 
     for (const imp of imports) {
       if (!this.supports(imp.language)) continue;
       if (imp.usedBy.length === 0) continue; // nothing referenced it — no edge to attribute
 
-      const packageDir = resolvePackageDir(imp.fromModule, goModule);
-      if (packageDir === undefined) continue; // third-party/stdlib, outside this module — dropped
+      const packageDir = goModule ? resolvePackageDir(imp.fromModule, goModule) : undefined;
 
-      const packageFiles = (filesByDir.get(packageDir) ?? []).sort((a, b) => a.path.localeCompare(b.path));
-      if (packageFiles.length === 0) continue; // module path resolves, but no files live there
+      if (packageDir !== undefined) {
+        const packageFiles = (filesByDir.get(packageDir) ?? []).sort((a, b) => a.path.localeCompare(b.path));
+        if (packageFiles.length > 0) {
+          const { repo, branch } = repoBranchOf(imp);
+          const { toPath, toQualifiedName } = this.resolveTargetSymbol(imp.importedName, packageFiles, repo, branch, targetAnalysisCache);
 
-      const { repo, branch } = repoBranchOf(imp);
-      const { toPath, toQualifiedName } = this.resolveTargetSymbol(imp.importedName, packageFiles, repo, branch, targetAnalysisCache);
-
-      for (const fromQualifiedName of imp.usedBy) {
-        edges.push({ fromQualifiedName, toQualifiedName, toPath, toModule: imp.fromModule });
+          for (const fromQualifiedName of imp.usedBy) {
+            edges.push({ fromQualifiedName, toQualifiedName, toPath, toModule: imp.fromModule });
+          }
+          continue;
+        }
+        // module path resolves, but no files live there — falls through to cross-container
+        // matching below rather than dropping immediately, same as a genuinely external path.
       }
+
+      // Local module resolution failed (no go.mod, or an import path outside this module's own
+      // prefix, or one whose resolved directory has no files). Check the tenant-wide candidate
+      // index before dropping.
+      const crossContainerMatch = this.resolveCrossContainerMatch(imp.fromModule, goModuleCandidates);
+      if (crossContainerMatch) {
+        for (const fromQualifiedName of imp.usedBy) {
+          edges.push({
+            fromQualifiedName,
+            // Never guessed — this resolver knows only WHICH container's go.mod claims the
+            // matched module path, never which of that container's symbols the import path
+            // actually resolves to. `resolve-cross-file-edges.ts` already treats a `null`
+            // `toQualifiedName` as "point at the file entity instead" (its own comment).
+            toQualifiedName: null,
+            toPath: crossContainerMatch.toPath,
+            toModule: crossContainerMatch.toModule,
+          });
+        }
+      }
+      // else: no local match and no cross-container candidate — dropped, not guessed.
     }
     return edges;
+  }
+
+  /** Matches a locally-unresolved import path against the tenant-wide candidate index's own
+   *  declared `go.mod` module paths — mirroring this resolver's own LOCAL `resolvePackageDir`
+   *  exact-or-`/`-bounded-prefix semantics (a candidate's declared module path matches when the
+   *  import path equals it, or starts with it followed by `/`), never a single-segment or
+   *  registry-style name lookup like PHP/TypeScript's own cross-container matching — Go's package
+   *  identity IS its module path, not a separately-namespaced package name. More than one
+   *  candidate can match at DIFFERENT specificities (e.g. a nested-module edge case); only the
+   *  MOST SPECIFIC (longest declared module path) match(es) are real candidates — the same
+   *  longest-match preference `resolvePackageDir`'s own local module already gets for free by
+   *  having exactly one known module path to check against. Among the most-specific matches,
+   *  `resolveContainerNameCollision` picks the deterministic winner
+   *  (domain/resolve-container-name-collision.ts); MORE than one candidate additionally fires
+   *  `cross-container-name-collision` through `onCrossContainerEvent` — that pure function's own
+   *  doc comment requires its caller to do this logging, never the function itself. Returns a
+   *  synthetic `toPath` (`crossContainerToPath`'s own doc comment) rather than a real target file,
+   *  since this resolver was never handed the winning container's own `repoFiles` — only its
+   *  manifest-derived name-only candidate summary. */
+  private resolveCrossContainerMatch(
+    fromModule: string,
+    // FILTERED BY CALLER (code-review, 2026-09-28, second pass): `crossContainerCandidates` here
+    // is already `resolve()`'s own precomputed `goModuleCandidates` — every entry is already
+    // "go.mod"-derived (`CrossContainerCandidate.manifestBasename === "go.mod"`), so this method
+    // only does the prefix-match scan, never a redundant per-call basename filter.
+    crossContainerCandidates: readonly CrossContainerCandidate[],
+  ): { toPath: string; toModule: string } | undefined {
+    const matching = crossContainerCandidates.filter((candidate) => matchesModulePath(fromModule, candidate.packageName));
+    if (matching.length === 0) return undefined;
+
+    const longestLength = Math.max(...matching.map((candidate) => candidate.packageName.length));
+    const mostSpecific = matching.filter((candidate) => candidate.packageName.length === longestLength);
+
+    // `mostSpecific` is non-empty (derived from `matching`, which is non-empty per the guard
+    // above) — `resolveCrossContainerWinner` always returns a result here, never `undefined`.
+    // The event's own `packageName` field reports the GROUP's representative name
+    // (`mostSpecific[0]`) — `resolveCrossContainerWinner`'s own doc comment explains why this can
+    // legitimately differ from the WINNING candidate's own `packageName` (used for `toPath`) when
+    // `mostSpecific` contains same-length-but-different-string module paths.
+    return resolveCrossContainerWinner(mostSpecific, mostSpecific[0]!.packageName, fromModule, (event) =>
+      this.onCrossContainerEvent(event),
+    );
   }
 
   private resolveTargetSymbol(
@@ -201,9 +363,22 @@ function normalizeDir(dir: string): string {
  *  `undefined` for anything else — a third-party module or the standard library, which this
  *  resolver never attempts to resolve (PRD: "dropped", not guessed). */
 function resolvePackageDir(importPath: string, goModule: GoModule): string | undefined {
+  if (!matchesModulePath(importPath, goModule.path)) return undefined;
   if (importPath === goModule.path) return goModule.rootDir;
-  const prefix = `${goModule.path}/`;
-  if (!importPath.startsWith(prefix)) return undefined;
-  const relative = importPath.slice(prefix.length);
+  const relative = importPath.slice(`${goModule.path}/`.length);
   return normalizeDir(posix.normalize(posix.join(goModule.rootDir, relative)));
 }
+
+/** Same exact-or-`/`-bounded-prefix test `resolvePackageDir` above needs against this container's
+ *  own `goModule`, generalized to take any module path — also used against a CANDIDATE
+ *  container's own declared module path: an import path belongs to a module when it equals that
+ *  module path exactly, or is prefixed by it followed by `/` (a subpackage within that module).
+ *  CODE-REVIEW FIX (2026-09-28): `resolvePackageDir` used to hand-duplicate this exact same
+ *  exact-or-prefix check inline instead of delegating to this function — a divergence risk if the
+ *  prefix-boundary rule (trailing slash, case handling, ...) were ever patched in only one place. */
+function matchesModulePath(importPath: string, modulePath: string): boolean {
+  return importPath === modulePath || importPath.startsWith(`${modulePath}/`);
+}
+
+// CODE-REVIEW FIX (2026-09-28): `crossContainerToPath` is now imported from
+// cross-file-resolver-shared.ts (was independently redefined here).

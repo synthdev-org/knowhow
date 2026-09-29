@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Managed by Ansible (infra/ansible/roles/cross-tenant-audit) — do not edit by hand, re-run the
+# playbook instead.
+#
+# Cron wrapper around tools/detect-cross-tenant-links.ts (docs/plans/plan-workstream-d.md Phase
+# 2's "Cross-tenant-leakage audit toolchain") — sources this role's own credentials env file, then
+# runs the audit via `pnpm audit:cross-tenant-links`. Unlike roles/backup's/roles/alerting's own
+# wrapper scripts, the healthcheck ping is NOT re-implemented here: tools/detect-cross-tenant-
+# links.ts's own main() already pings CROSS_TENANT_AUDIT_HEALTHCHECK_PING_URL directly (only on its
+# own `0`/`1` outcomes, never `2` — see that script's own header comment, "Dead-man's-switch
+# liveness") once this wrapper has sourced it into the child process's environment below. This
+# script's only job is getting the right credentials/config into that process's environment
+# without the credential ever appearing in the crontab line or in `ps` output, and logging the
+# run's outcome for the on-disk log file.
+#
+# No secret values are templated into THIS file — only paths, all safe to log. Real credentials
+# live in cross-tenant-audit.env (0600, templated by a separate `no_log: true` task) and are
+# sourced at runtime below.
+
+set -uo pipefail
+
+INSTALL_DIR="{{ knowhow_install_dir }}"
+AUDIT_DIR="{{ knowhow_cross_tenant_audit_dir }}"
+
+log() {
+  printf '[%s] %s\n' "$(date -u +%FT%TZ)" "$*"
+}
+
+# shellcheck disable=SC1091
+set -a
+source "${AUDIT_DIR}/cross-tenant-audit.env"
+set +a
+
+cd "${INSTALL_DIR}"
+
+pnpm audit:cross-tenant-links
+status=$?
+
+# classifyAuditRunOutcome's own three-way contract (tools/detect-cross-tenant-links.ts): 0 clean,
+# 1 real leaks flagged but every tenant's own read succeeded, 2 one or more tenant reads failed
+# (untrustworthy run). The script itself already decided whether to ping the healthcheck URL for
+# outcomes 0/1 — this wrapper only logs, it never re-derives or overrides that decision.
+case "${status}" in
+  0) log "cross-tenant-audit: clean run (no leaks, no tenant-read failures)" ;;
+  1) log "cross-tenant-audit: leaks flagged this run (see cross_tenant_leak_findings_written in the output above) - every tenant's own read still succeeded" ;;
+  *) log "cross-tenant-audit: untrustworthy run (exit ${status}) - one or more tenant reads failed; see output above; healthcheck was NOT pinged" ;;
+esac
+
+exit "${status}"

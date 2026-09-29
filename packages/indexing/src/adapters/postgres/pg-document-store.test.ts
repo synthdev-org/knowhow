@@ -652,3 +652,181 @@ describe("PgDocumentStore.getCodeLanguageDistribution", () => {
     expect(selectCall?.params).toEqual([TENANT_ID]);
   });
 });
+
+describe("PgDocumentStore.listCodeContainerManifestFiles", () => {
+  const REINDEX_DEFAULTS_METADATA_KEY = "__knowhowIndexingReindexDefaults";
+
+  function manifestRowFor(overrides: Partial<Record<string, unknown>> = {}) {
+    return {
+      id: "doc-1",
+      source_id: "acme/repo:main:package.json",
+      content: '{"name": "@acme/widgets"}',
+      updated_at: "2026-01-01T00:00:00.000Z",
+      metadata: {
+        repo: "acme/repo",
+        branch: "main",
+        path: "package.json",
+        language: "json",
+        [REINDEX_DEFAULTS_METADATA_KEY]: {
+          contextDefaults: { scopes: ["global"], trustTier: 2, sensitivity: "internal" },
+          assertedAt: "2025-12-01T00:00:00.000Z",
+        },
+      },
+      ...overrides,
+    };
+  }
+
+  it("maps a matched manifest row to CodeContainerFile, same shape as listCodeContainerFiles", async () => {
+    const client: PgPoolClient = {
+      query: async () => ({ rows: [manifestRowFor()] as never[] }),
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    const files = await store.listCodeContainerManifestFiles(TENANT_ID, "acme/repo", "main", ["package.json"]);
+
+    expect(files).toEqual([
+      {
+        sourceID: "acme/repo:main:package.json",
+        documentId: "doc-1",
+        path: "package.json",
+        language: "json",
+        content: '{"name": "@acme/widgets"}',
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        contextDefaults: { scopes: ["global"], trustTier: 2, sensitivity: "internal" },
+        assertedAt: "2025-12-01T00:00:00.000Z",
+      },
+    ]);
+  });
+
+  it("throws MissingCodeContainerFileMetadataError when the reserved reindex-defaults key is absent, same guard as listCodeContainerFiles", async () => {
+    const client: PgPoolClient = {
+      query: async () => ({
+        rows: [
+          manifestRowFor({ metadata: { repo: "acme/repo", branch: "main", path: "package.json", language: "json" } }),
+        ] as never[],
+      }),
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await expect(
+      store.listCodeContainerManifestFiles(TENANT_ID, "acme/repo", "main", ["package.json"]),
+    ).rejects.toThrow(/missing required reindex fields/);
+  });
+
+  it("returns an empty array without issuing a query when basenames is empty", async () => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const client: PgPoolClient = {
+      query: async (sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        return { rows: [] as never[] };
+      },
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    const files = await store.listCodeContainerManifestFiles(TENANT_ID, "acme/repo", "main", []);
+
+    expect(files).toEqual([]);
+    expect(calls.filter((call) => /FROM documents/.test(call.sql))).toEqual([]);
+  });
+
+  it("returns an empty array when the container has no file matching any basename", async () => {
+    const { pool } = fakePool();
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    const files = await store.listCodeContainerManifestFiles(TENANT_ID, "acme/repo", "main", ["package.json"]);
+
+    expect(files).toEqual([]);
+  });
+
+  it("passes tenantID, repo, branch, and basenames as query params, filtered to source='code' and basename = ANY(...)", async () => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const client: PgPoolClient = {
+      query: async (sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        return { rows: [] as never[] };
+      },
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.listCodeContainerManifestFiles(TENANT_ID, "acme/repo", "main", ["package.json", "package-lock.json"]);
+
+    const selectCall = calls.find((call) => /FROM documents/.test(call.sql) && /metadata->>'repo'/.test(call.sql));
+    expect(selectCall?.sql).toMatch(/source = 'code'/);
+    expect(selectCall?.sql).toMatch(/split_part\(metadata->>'path', '\/', -1\) = ANY\(\$4::text\[\]\)/);
+    expect(selectCall?.params).toEqual([TENANT_ID, "acme/repo", "main", ["package.json", "package-lock.json"]]);
+  });
+
+  // CODE-REVIEW FIX (2026-09-28): the basename-only match has no path-depth constraint, so a
+  // nested dependency manifest (e.g. `node_modules/lodash/package.json`,
+  // `vendor/acme/composer.json`) would otherwise be indistinguishable from the container's own
+  // manifest, producing a bogus tenant-wide CrossContainerCandidate. Asserts the query excludes
+  // any path with a `node_modules/` or `vendor/` directory segment.
+  //
+  // CODE-REVIEW FIX (2026-09-28, second pass): widened to also assert the Python
+  // vendored-dependency directory segments (`.venv/`, `venv/`, `.tox/`, `site-packages/`)
+  // are excluded — MANIFEST_BASENAMES (tenant-candidate-index-builder.ts) includes
+  // `pyproject.toml`/`setup.py`, so a checked-in/synced Python virtualenv's own
+  // `site-packages/<pkg>/setup.py` was previously indistinguishable from this container's own
+  // manifest, the exact same bug this fix's first pass closed for Node/PHP but left open for
+  // Python.
+  //
+  // CODE-REVIEW FIX (2026-09-28, third pass): the second pass's exclusion list also included a
+  // bare `env` alternative, dropped here — `env` is a plausible real path segment (e.g. a
+  // container's own `packages/env/package.json`) with no special meaning, unlike `venv`/`.venv`
+  // (Python's own `venv` stdlib module's fixed default names), so it was excluding real,
+  // non-vendored manifests. See the paired regression test below.
+  it("excludes nested node_modules/, vendor/, and Python vendored-dependency-directory manifest files from the SQL filter", async () => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const client: PgPoolClient = {
+      query: async (sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        return { rows: [] as never[] };
+      },
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.listCodeContainerManifestFiles(TENANT_ID, "acme/repo", "main", ["package.json"]);
+
+    const selectCall = calls.find((call) => /FROM documents/.test(call.sql) && /metadata->>'repo'/.test(call.sql));
+    expect(selectCall?.sql).toMatch(/\(\^\|\/\)\(node_modules\|vendor\|\\\.venv\|venv\|\\\.tox\|site-packages\)\//);
+  });
+
+  // CODE-REVIEW FIX (2026-09-28, third pass) regression test: a genuine, non-vendored manifest
+  // under a directory literally named `env/` must NOT be excluded — only `venv`/`.venv` (Python's
+  // own actual virtualenv directory conventions) are vendored-directory signals; a bare `env`
+  // segment is not.
+  it("does NOT exclude a real manifest under a directory literally named env/ — only venv/.venv are vendored signals", async () => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const client: PgPoolClient = {
+      query: async (sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        return { rows: [] as never[] };
+      },
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.listCodeContainerManifestFiles(TENANT_ID, "acme/repo", "main", ["package.json"]);
+
+    const selectCall = calls.find((call) => /FROM documents/.test(call.sql) && /metadata->>'repo'/.test(call.sql));
+    const exclusionSource = selectCall!.sql.match(/!~ '([^']+)'/)![1]!.replace(/\\\\/g, "\\");
+    const exclusionPattern = new RegExp(exclusionSource);
+
+    expect(exclusionPattern.test("packages/env/package.json")).toBe(false);
+    expect(exclusionPattern.test("env/package.json")).toBe(false);
+    // Still excluded — the actual Python virtualenv conventions.
+    expect(exclusionPattern.test("venv/lib/site-packages/pkg/setup.py")).toBe(true);
+    expect(exclusionPattern.test(".venv/lib/pkg/pyproject.toml")).toBe(true);
+  });
+});

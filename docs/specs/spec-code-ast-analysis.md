@@ -98,11 +98,40 @@ correct entity graph from one pass, described in "Architecture & design" below).
   — both now have real `CrossFileResolver` adapters (source-root-relative package resolution).
   The remaining six Tier 2 languages (Ruby, Rust, C, C++, C#, Swift) are unaffected; this
   Non-goal still applies to them as written.
-- **Cross-repository / cross-tenant call graphs.** Resolution is scoped to one container (one
-  repository+branch) at a time, matching how every other tenant-scoped background job in this
-  system is already isolated. A call from one indexed repository into a *different* indexed
-  repository (e.g., a shared library repo) is not resolved — same limitation the LLM-based
-  version had, not a regression.
+- **Cross-tenant call graphs.** Permanently out of scope — architecture rules 9/11 make crossing
+  a tenant boundary a non-goal by construction, not a capability gap to revisit later. **AMENDED
+  (Decision 16, `docs/plans/plan-workstream-d.md`, 2026-09-26): narrowed from "Cross-repository /
+  cross-tenant call graphs," and split below into two distinct outcomes now that Phases 1-3 have
+  actually shipped, not merely designed:**
+  - **In-tenant cross-container resolution — CLOSED as a code-level non-goal, code-complete and
+    unit-tested; NOT YET production-enabled.** A call from one indexed repository into a
+    *different* indexed repository, both belonging to the same tenant (e.g. a shared library
+    repo), now resolves for all four Tier 1 languages (TypeScript/JavaScript, PHP, Go, Python) via a
+    tenant-wide manifest-name candidate index — Phase 1 decided the design; Phase 2 shipped it for
+    TypeScript/JavaScript plus the cross-tenant-leakage audit toolchain (`detect-cross-tenant-
+    links.ts`/`delete-cross-tenant-links.ts`) required as a precondition; Phase 3 extended the same
+    mechanism to PHP, Go, and Python. See "Performance"/"Scale" below and the
+    `CrossFileResolver`/`CrossFileEdgeResolver` port amendments in "Ports" for the shipped shape.
+    This is no longer a non-goal for those four languages — it remains one for every Tier 2
+    language, exactly as the Tier 2 cross-file-resolution non-goal above already states.
+    **Two things stated plainly rather than glossed over, per this row's own Decision 16 entry:**
+    (1) Decision 16 itself is still `PROPOSED — pending repo-owner review, not yet ratified` in the
+    Decision log below — this "CLOSED" marker describes the code's shape, not a ratified
+    architectural decision. (2) Per Phase 2/3's own Acceptance, cross-container resolution must not
+    be enabled in a production deployment until the dogfood Ansible rollout
+    (`infra/ansible/roles/cross-tenant-audit/`) has run, a healthcheck URL is configured, and an
+    induced-failure drill has been proven — none of which has happened as of this amendment. No
+    live-corpus resolution-rate number exists either (no real tenant with more than one code
+    container has been observed); the only stated, tested numbers are fixture-derived —
+    `crossContainerResolutionRate`'s own unit tests (e.g. 3 resolved / 1 dropped → 75%) and the
+    `m18`-`m21` e2e suite's 100% (1/1) per-language proof points — real and tested, but not a
+    production measurement.
+  - **Cross-*tenant* resolution — permanently out of scope, unaffected by the above.** Same
+    limitation the original LLM-based version had for cross-repository calls, narrowed rather than
+    removed by Decision 16: `CrossFileResolver.resolve()`'s own invariant is that it never reaches
+    across tenants, only across in-tenant containers, and the standalone
+    `detect-cross-tenant-links.ts`/`delete-cross-tenant-links.ts` toolchain exists specifically to
+    detect and remediate an accidental cross-tenant edge, never to permit one.
 - **Type-level analysis, data-flow analysis, or anything beyond declarations/calls/imports.**
   This is a structural graph (what's declared, what calls what, what imports what), not a type
   checker or a security/taint analyzer. No type inference, no call-graph precision beyond
@@ -352,14 +381,45 @@ interface ImportReference {
 // "java"/"kotlin" (Decision 15) — the "Tier 1 languages only" framing above is now "every
 // language with a real CrossFileResolver adapter," which as of this phase is Tier 1 plus Java/
 // Kotlin, not exclusively Tier 1.
+//
+// AMENDED (Decision 16, `docs/plans/plan-workstream-d.md` Phase 1, 2026-09-26): `resolve()`
+// gains a third parameter, `crossContainerCandidates`, so a bare/external specifier can match
+// another in-tenant container's declared package/module name before falling back to "external,
+// drop." This is a NEW parameter alongside `repoFiles`, not a widening of `repoFiles` itself and
+// not a new sibling port — `repoFiles` keeps its existing "one container's full file content"
+// shape unchanged (every current implementer's relative-import/local-structure logic is
+// untouched), while `crossContainerCandidates` carries ONLY manifest-derived package names for
+// OTHER in-tenant containers, never file content. Every real implementer (the four Tier 1
+// resolvers plus `JavaCrossFileResolver`/`KotlinCrossFileResolver`) gains this parameter in the
+// same phase that ships the signature change; a resolver with nothing cross-container to check
+// (e.g. Go, whose external-package check is module-path-relative, not name-registry-based) is
+// still required to accept the parameter for signature uniformity and may ignore it.
 interface CrossFileResolver {
   supports(language: string): boolean
-  // `repoFiles` is the current file listing for one container (one
-  // repository+branch) — this port never reaches across containers.
+  // `repoFiles` is the current file listing for ONE container (one repository+branch) — full
+  // per-file content, used for this container's own relative-import/local-structure resolution.
+  // This port never reaches across TENANTS (narrowed from the prior "never reaches across
+  // containers" invariant — see the AMENDED note above; in-tenant cross-container reads are now
+  // an explicit, narrower invariant, not the absence of one).
   resolve(
     imports: UnresolvedImport[],
-    repoFiles: { path: string; language: string }[],
+    repoFiles: { path: string; language: string; content: string }[],
+    crossContainerCandidates: CrossContainerCandidate[],
   ): Promise<ResolvedImportEdge[]>
+}
+
+// AMENDED (Decision 16, `docs/plans/plan-workstream-d.md` Phase 1, 2026-09-26): new type, the
+// tenant-wide candidate index's per-entry shape. NEVER carries file content — only what a
+// bare/external-specifier match needs: the declaring container's identity and its manifest's
+// declared package name. `containerId` is a stable, cheaply-derivable identifier
+// (`${repo}#${branch}`) used only for deterministic tie-breaking (see "Scale" below); it is not
+// a new stored/generated ID and requires no schema change.
+interface CrossContainerCandidate {
+  containerId: string    // `${repo}#${branch}` — stable, derived, not persisted
+  repo: string
+  branch: string
+  packageName: string    // extracted from the candidate container's own manifest during
+                          // tenant-wide index build — name only, never manifest content
 }
 
 interface UnresolvedImport {
@@ -565,6 +625,23 @@ relative to raw chunk availability, so this introduces no new class of staleness
   changed files. The nightly-cycle target is decided; the exact incremental-invalidation
   mechanism is flagged as an assumption pending validation (see "Open questions") — the target
   gives a planning agent something to build toward even before that mechanism is fully designed.
+- **AMENDED (Decision 16, `docs/plans/plan-workstream-d.md` Phase 1, 2026-09-26): concrete target
+  for the new tenant-wide candidate-index build step.** This step is bounded by a new
+  `tenantIndexBuildTimeoutMs`, same `Promise.race`-against-a-deadline mechanism
+  `resolution-scheduler.ts`'s existing `containerTimeoutMs` already uses, guarding the same
+  strictly-sequential per-tenant tick loop the way `containerTimeoutMs` already guards the
+  per-container loop within one tenant. **Default: 600,000ms (10 minutes).** Justification: the
+  step only reads and size-caps each in-tenant container's manifest file(s) (`checkManifestSizeCap`
+  already bounds any single manifest to a few MB at most, and real manifests — `package.json`/
+  `composer.json`/`go.mod`/`pyproject.toml` — are KB-sized in practice) — an order of magnitude
+  lighter per-container than a full parse-and-resolve run, so a much shorter ceiling than
+  `containerTimeoutMs`'s 2 hours is appropriate; 10 minutes is still a deliberately generous
+  ceiling (same "doesn't become the new bottleneck, not as fast as physically possible"
+  philosophy as the 200ms/2-hour figures above), sized to tolerate an unmeasured, possibly large
+  tenant container count (see "Scale" below) without indefinitely stalling every other tenant in
+  the same tick. A timeout here degrades that one tenant to intra-container-only resolution for
+  the tick (exactly how an `onContainerTimeout` today lets the loop continue to the next
+  container) — it never aborts the tick or blocks other tenants.
 
 ### Security
 
@@ -590,6 +667,11 @@ relative to raw chunk availability, so this introduces no new class of staleness
   degrades to "edges stay at their last-resolved state," never partial/corrupt writes (each
   container's resolution run is its own bounded unit of work, not a single transaction spanning
   the whole tenant).
+- **AMENDED (Decision 16, `docs/plans/plan-workstream-d.md` Phase 1, 2026-09-26):** the new
+  tenant-wide candidate-index build step is capped by `tenantIndexBuildTimeoutMs` (see
+  "Performance" above) — a build exceeding it is aborted and that tenant's containers resolve for
+  this tick with intra-container-only candidates (empty `crossContainerCandidates`), never a
+  partial/inconsistent index and never a stall of other tenants' resolution.
 
 ### Scale
 
@@ -602,6 +684,87 @@ relative to raw chunk availability, so this introduces no new class of staleness
   it (a container with tens of thousands of files, or many containers per tenant) is not sized
   here and should be re-evaluated against real measurement once this ships, not assumed to
   degrade linearly.
+- **AMENDED (Decision 16, `docs/plans/plan-workstream-d.md` Phase 1, 2026-09-26): in-tenant
+  cross-container resolution's algorithm and Big-O bound.** Let **C** = a tenant's container
+  (repository+branch) count and **F** = the sum, across that tenant's containers, of unresolved
+  bare/external import specifiers considered per resolution run (the same
+  `UnresolvedImport[]` already computed today, per-container, by `resolve-cross-file-edges.ts`
+  Step 4 — this amendment adds no new per-file work, only a new lookup against it).
+  - **Chosen: option (a), a shared per-tenant candidate index built from manifest-derived
+    package/module NAMES only, never full file content.** Rejected alternatives: (b) naive
+    pairwise container comparison — reintroduces an unbounded O(C²) full comparison, the exact
+    class of unbounded-loop design this codebase's own plan-review process has already caught and
+    corrected once for the per-container case, with no offsetting benefit over (a); (c) a hybrid
+    that only builds the shared index for bare/external specifiers — rejected as a distinction
+    without a difference, since bare/external specifiers are the *only* case cross-container
+    resolution is for in the first place (a relative import, by construction, never resolves
+    outside its own container) — (c) collapses to (a) once stated precisely, so this amendment
+    names (a) alone rather than carrying a redundant third label.
+  - **Big-O bound: O(C + F).** Index build reads and size-caps at most one manifest file per
+    container (`checkManifestSizeCap`-gated, matching every sibling manifest read in this spec) —
+    O(C) total I/O, each unit bounded by the existing size cap, never by container file count.
+    Each container's own resolution pass then does one O(1)-average hash-map lookup per
+    unresolved bare/external specifier against the built index — O(F) total across the tenant.
+    Combined: **O(C + F)**, linear in both terms and independent of any per-container-pair cross
+    product — never O(C²) (rejected option (b)) and never O(C·F_total) (a naive "compare every
+    specifier against every container's manifest" approach this design also avoids by building
+    the index once per tenant, not once per specifier).
+  - **Memory bound:** the index holds, at most, one `{containerId, repo, branch, packageName}`
+    entry (see `CrossContainerCandidate` in "Ports" above) per container per manifest — never a
+    file's full content, and never more than one container's full `repoFiles` content resident at
+    once (each container's own `repoFiles` is still read and discarded per-container exactly as
+    today; only the tenant-wide index, which is names-only, persists across the whole tenant-wide
+    step). This directly addresses the risk this codebase already tracks under "the main-thread
+    memory footprint of `repoFiles`" — the index is deliberately never `repoFiles`-shaped
+    (no `content` field) precisely so it can be tenant-wide without inheriting that risk.
+  - **Corpus sanity-check (stated plainly, not fabricated):** no real per-tenant container-count
+    sample exists in this deployment as of this amendment — fixtures top out at 1-2 containers
+    per tenant (correctness-only, not scale, data) and no live corpus was reachable to query one.
+    The only real, sourced datum available anywhere in this repo is per-container document/chunk
+    scale (~8,737 documents in ONE container, cited above) — there is no evidence any tenant here
+    has indexed more than one container yet. Reasoning qualitatively in the number's absence: the
+    chosen O(C + F) bound's linearity in C means the *shape* of the risk (an unbounded blowup as C
+    grows) is already ruled out regardless of C's real value — what remains genuinely unmeasured
+    is only the *constant-factor* cost (I/O round-trips proportional to C), which this amendment
+    explicitly flags, per "Scale"'s own existing convention above, as pending re-evaluation
+    against real measurement once multi-container tenants exist, not assumed away.
+  - **Tie-break rule (open question 3): lexicographically-smallest `containerId` wins**, when two
+    same-tenant containers' manifests claim an identical package name. `containerId` is
+    `${repo}#${branch}` (see `CrossContainerCandidate`, "Ports" above) — always available from the
+    index entry itself, requiring no extra read. The rejected alternative, "earliest-created
+    container wins," was ruled out on a concrete data-availability ground, not just a stylistic
+    preference: `CodeContainerRef` (`packages/indexing/src/domain/dtos.ts:217-220`) carries only
+    `{repo, branch}` — no creation timestamp — so honoring "earliest" would require a new read this
+    design otherwise has no need for. Lexicographic ordering is deterministic, requires no
+    additional query, and is stable across repeated runs; every collision (and its resolved
+    outcome) is still logged via the `cross-container-name-collision` event named in Phase 2, so
+    the tie-break's determinism is auditable, not silent.
+  - **Port-shape decision for the tenant-wide read (architecture rule 6 applied):** the discovery
+    half is unchanged — the tenant-wide index build composes the already-shipped
+    `listCodeContainers(tenantID)` for container enumeration, reusing it exactly as-is, per rule
+    6's "evaluate existing capability first." For the per-container manifest READ, reusing
+    `listCodeContainerFiles(tenantID, repo, branch)` as-is was evaluated and rejected: that method
+    returns every file's full content for a container (`CodeContainerFile[]`, `content` included),
+    and calling it once per container across a whole tenant would materialize every file's content
+    tenant-wide — precisely the `repoFiles`-shaped memory-footprint risk this amendment's own Big-O
+    bound depends on avoiding. A narrow new `DocumentStore` method is therefore justified, not
+    assumed: `listCodeContainerManifestFiles(tenantID: string, repo: string, branch: string,
+    basenames: string[]): Promise<CodeContainerFile[]>` — a sibling of `listCodeContainerFiles`,
+    filtered at the SQL layer (`WHERE` path-basename `IN (...)`) so only the (typically 0-1)
+    manifest file(s) per container ever leave Postgres, never every file. This is additive, not a
+    replacement — `listCodeContainerFiles` keeps its existing unfiltered contract for
+    `resolve-cross-file-edges.ts`'s own per-container `repoFiles` read, untouched by this
+    amendment. `CrossFileEdgeResolver.execute()`'s widening is a third, separate port-shape
+    decision: `resolution-scheduler.ts` gains a new injected dependency (mirroring how
+    `containerDiscovery` is already injected, never business logic embedded in the scheduler file
+    itself, which states it "Contains NO resolution business logic of its own") —
+    `tenantCandidateIndexBuilder: { build(tenantID: string): Promise<CrossContainerCandidate[]> }`
+    — called once per tenant per tick (before that tenant's per-container loop, guarded by
+    `tenantIndexBuildTimeoutMs`, see "Performance"/"Reliability" above), and
+    `CrossFileEdgeResolver.execute(tenantID, repo, branch)` widens to
+    `execute(tenantID, repo, branch, crossContainerCandidates: CrossContainerCandidate[])` so the
+    once-per-tenant result reaches every container's `resolve()` call without rebuilding it
+    per-container.
 
 ### Observability
 
@@ -853,6 +1016,7 @@ checklist.
 | 13 | Future Tier 2 language admissions follow the "Language tiers" checklist above (`docs/plans/plan-extend-graph.md` Phase 4), not an ad hoc PR | PROPOSED — the checklist covers *how* to wire a language in once admitted; it deliberately does not set a numeric "real usage in an indexed corpus" threshold for *whether* to admit one — `docs/plans/plan-extend-graph.md` Phase 6 builds the usage telemetry that threshold would need, and the number itself is left open until that data exists |
 | 14 | Regex-signature Tier 3 fallback for `sql`/`shell`/`vue`/`protobuf`: no-go for now | PROPOSED (decision memo, `docs/plans/plan-extend-graph.md` Phase 7, 2026-09-25) — see "Evaluating a Tier 3 fallback" above; `shell` is the one candidate worth revisiting once Tier 3 usage telemetry exists, but no implementation is authorized by this entry |
 | 15 | JVM cluster (Java/Kotlin) `CrossFileResolver`: source-root-relative package-to-directory resolution (the `src/main/java`/`src/main/kotlin` Maven/Gradle convention), NOT a Maven `<modules>`/Gradle `settings.gradle` multi-module dependency-graph walk; Java and Kotlin share ONE package/directory resolution space so either can resolve to a declared symbol in the other (real JVM interop) | **PROPOSED — pending repo-owner review, not yet ratified.** An implementer agent made this call and marked it "DECIDED" while executing `docs/plans/plan-extend-graph.md` Phase 9 on 2026-09-25, without the repo owner's sign-off this plan's own "Open questions requiring a decision before execution" section explicitly reserves for exactly this call (Phase 9's open question 1). The code (`JavaCrossFileResolver`/`KotlinCrossFileResolver`, `jvm-classpath-shared.ts`) is implemented and tested against this semantics, but no later phase or reviewer should treat this row as settled until the repo owner explicitly confirms or overrides it. Multi-module cross-module resolution (module A importing module B) is a documented, accepted limitation: no real per-tenant usage data yet justifies the added complexity (Phase 8 was blocked on real data — see that phase's own note). `pom.xml`/`build.gradle(.kts)` dependency-coordinate extraction is implemented and guard-tested (XXE rejection, size cap, ReDoS-safe regex) but does not yet change which imports resolve — see `packages/code-analysis/src/adapters/jvm-classpath-shared.ts`'s own header comment for the full scope-reduction rationale, including the decision to dispatch manifest parsing in-process rather than through Phase 9's own much larger widened-worker-thread-protocol design |
+| 16 | In-tenant cross-container resolution: shared per-tenant candidate index of manifest-derived package NAMES only (never file content), O(C + F) build+lookup bound; lexicographically-smallest `containerId` tie-break; `CrossFileResolver.resolve()` gains a `crossContainerCandidates` parameter (narrows the port's invariant to "never reaches across tenants"); new narrow `DocumentStore.listCodeContainerManifestFiles` method (existing `listCodeContainers`/`listCodeContainerFiles` reused, not replaced, per architecture rule 6); `CrossFileEdgeResolver.execute()` widens to accept the tenant-wide index via a new injected `tenantCandidateIndexBuilder` dependency; new `tenantIndexBuildTimeoutMs` (default 600,000ms) | **PROPOSED — pending repo-owner review, not yet ratified.** Design decision from `docs/plans/plan-workstream-d.md` Phase 1 (2026-09-26), made by an implementer agent per that plan's own "Open questions requiring a decision before execution" 1-3 and the two port-contract corrections it flags; no per-tenant multi-container corpus sample exists to validate the Big-O bound against real numbers (see "Scale" above) — treat the algorithm choice as sound by construction (linear, not quadratic) but the constant-factor cost as genuinely unmeasured until a real multi-container tenant exists. Phase 2/3 build against this row; no later phase should re-litigate the algorithm choice, only the constant-factor numbers once real data exists. |
 
 ## Open questions
 
@@ -921,3 +1085,22 @@ behind a narrow port, consumed by an existing use case" this PRD's module shape 
   port widening, or `preloadAllOrDegrade` composition-root fix — see
   `jvm-classpath-shared.ts`'s own header comment for the full, stated scope reduction and its
   justification.
+- 2026-09-26: `docs/plans/plan-workstream-d.md` Phase 1 (design decision + spec amendment,
+  in-tenant cross-container resolution) — narrowed the "Cross-repository / cross-tenant call
+  graphs" Non-goal to permanently exclude only cross-*tenant* graphs while bringing in-tenant
+  cross-container resolution into scope (Decision 16). Named the chosen algorithm (a shared
+  per-tenant, names-only candidate index; O(C + F) build+lookup bound) and rejected naive O(C²)
+  pairwise comparison; recorded the lexicographic-`containerId` tie-break rule for same-tenant
+  package-name collisions; decided `CrossFileResolver.resolve()` gains a new
+  `crossContainerCandidates` parameter (not a `repoFiles` widening, not a new sibling port) and
+  narrowed its documented invariant to "never reaches across tenants"; decided a new narrow
+  `DocumentStore.listCodeContainerManifestFiles` method (reusing, not replacing,
+  `listCodeContainers`/`listCodeContainerFiles`, per architecture rule 6); decided
+  `CrossFileEdgeResolver.execute()` widens via a new injected `tenantCandidateIndexBuilder`
+  dependency, never scheduler-embedded business logic; and named `tenantIndexBuildTimeoutMs`
+  (default 600,000ms/10 minutes) as the new step's timeout bound, mirroring
+  `containerTimeoutMs`'s existing shape. No code changed in this phase — see "Performance",
+  "Reliability", "Scale", and "Ports" above for the amended text, and Decision 16 for full
+  status/provenance. Stated plainly (not fabricated): no real per-tenant multi-container corpus
+  sample was available to validate the Big-O bound against; the bound is reasoned qualitatively
+  from its linear shape instead (see "Scale" above).

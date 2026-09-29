@@ -55,7 +55,7 @@ describe("KotlinCrossFileResolver", () => {
         },
       ];
 
-      const edges = await resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles, []);
 
       expect(edges).toEqual([
         {
@@ -83,7 +83,7 @@ describe("KotlinCrossFileResolver", () => {
         },
       ];
 
-      const edges = await resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles, []);
 
       expect(edges).toEqual([
         {
@@ -108,7 +108,7 @@ describe("KotlinCrossFileResolver", () => {
         },
       ];
 
-      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles, [])).toEqual([]);
     });
   });
 });

@@ -13,7 +13,13 @@
 // `queries/java.ts`'s own header comment covers the first two).
 
 import type { CodeFileAnalysis } from "../domain/dtos.js";
-import type { CodeParser, CrossFileResolver, ResolvedImportEdge, UnresolvedImport } from "../domain/ports.js";
+import type {
+  CodeParser,
+  CrossContainerCandidate,
+  CrossFileResolver,
+  ResolvedImportEdge,
+  UnresolvedImport,
+} from "../domain/ports.js";
 
 import { repoBranchOf } from "./cross-file-resolver-shared.js";
 import {
@@ -80,7 +86,16 @@ export class JavaCrossFileResolver implements CrossFileResolver {
     return extractJvmDeclaredDependencies(repoFiles, this.onManifestEvent, this.maxManifestBytes);
   }
 
-  async resolve(imports: UnresolvedImport[], repoFiles: RepoFile[]): Promise<ResolvedImportEdge[]> {
+  // `crossContainerCandidates` (Decision 16, docs/plans/plan-workstream-d.md Phase 1) is
+  // accepted for signature uniformity across every CrossFileResolver implementer and ignored
+  // here — Java/Kotlin cross-container matching is out of this plan's own language scope (see
+  // spec-code-ast-analysis.md's Non-goals; docs/plans/plan-workstream-d.md only touches the four
+  // Tier 1 resolvers).
+  async resolve(
+    imports: UnresolvedImport[],
+    repoFiles: RepoFile[],
+    _crossContainerCandidates: CrossContainerCandidate[],
+  ): Promise<ResolvedImportEdge[]> {
     // Exercises the manifest-parsing guards on every real resolve() call, per this phase's own
     // "every manifest extraction call... goes through all three guards" requirement — see this
     // method's own doc comment above for why the result isn't otherwise consumed yet.

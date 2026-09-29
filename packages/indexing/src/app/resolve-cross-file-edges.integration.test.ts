@@ -254,7 +254,7 @@ describe("indexing/app — ResolveCrossFileEdges (real Postgres + AGE)", () => {
     await indexFixtureRepo(tenantID, repo);
 
     const resolveCrossFileEdges = makeResolveCrossFileEdges();
-    const result = await resolveCrossFileEdges.execute(tenantID, repo, "main");
+    const result = await resolveCrossFileEdges.execute(tenantID, repo, "main", []);
 
     expect(result.importsResolved).toBe(1);
     expect(result.languageFailures).toBe(0);
@@ -282,10 +282,10 @@ describe("indexing/app — ResolveCrossFileEdges (real Postgres + AGE)", () => {
     await indexFixtureRepo(tenantID, repo);
 
     const resolveCrossFileEdges = makeResolveCrossFileEdges();
-    const firstRun = await resolveCrossFileEdges.execute(tenantID, repo, "main");
+    const firstRun = await resolveCrossFileEdges.execute(tenantID, repo, "main", []);
     expect(firstRun.filesParsed).toBe(2);
 
-    const secondRun = await resolveCrossFileEdges.execute(tenantID, repo, "main");
+    const secondRun = await resolveCrossFileEdges.execute(tenantID, repo, "main", []);
     expect(secondRun.filesParsed).toBe(0);
     expect(secondRun.filesSkippedByCursor).toBe(2);
 
@@ -301,9 +301,9 @@ describe("indexing/app — ResolveCrossFileEdges (real Postgres + AGE)", () => {
 
     // Two separate instances, each with no cursor row yet (never called
     // before) -> each does a full pass, independent of the other's cursor.
-    await makeResolveCrossFileEdges().execute(tenantID, repo, "main");
+    await makeResolveCrossFileEdges().execute(tenantID, repo, "main", []);
     await cursorStore.upsertResolvedAsOf(tenantID, repo, "main", "2020-01-01T00:00:00.000Z"); // force a second full pass
-    await makeResolveCrossFileEdges().execute(tenantID, repo, "main");
+    await makeResolveCrossFileEdges().execute(tenantID, repo, "main", []);
 
     const links = await callsLinksFor(tenantID);
     expect(links).toHaveLength(1);
@@ -317,7 +317,7 @@ describe("indexing/app — ResolveCrossFileEdges (real Postgres + AGE)", () => {
     await indexFixtureRepo(tenantA, sharedRepo);
     await indexFixtureRepo(tenantB, sharedRepo);
 
-    await makeResolveCrossFileEdges().execute(tenantA, sharedRepo, "main");
+    await makeResolveCrossFileEdges().execute(tenantA, sharedRepo, "main", []);
 
     const linksForA = await callsLinksFor(tenantA);
     const linksForB = await callsLinksFor(tenantB);

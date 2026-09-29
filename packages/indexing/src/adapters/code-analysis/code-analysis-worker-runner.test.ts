@@ -89,6 +89,43 @@ parentPort.on("message", () => {
 });
 `;
 
+// A trivial worker for `extractManifestName` (docs/plans/plan-workstream-d.md Phase 3): echoes
+// back a fixed package name for any `extract-manifest` message — enough to prove dispatch without
+// any real regex extraction (that's `setup-py-manifest-parser.test.ts`'s own job, in
+// `packages/code-analysis`).
+const ECHO_MANIFEST_WORKER_SOURCE = `
+import { parentPort } from "node:worker_threads";
+parentPort.on("message", (message) => {
+  parentPort.postMessage({ type: "manifest-result", packageName: "echoed-" + message.manifestKind });
+});
+`;
+
+// Mirrors ECHO_MANIFEST_WORKER_SOURCE's shape but replies with a "manifest-error" message — the
+// worker's OWN try/catch already contained an exception; the process itself stays healthy.
+const MANIFEST_ERROR_WORKER_SOURCE = `
+import { parentPort } from "node:worker_threads";
+parentPort.on("message", () => {
+  parentPort.postMessage({ type: "manifest-error", message: "simulated extraction error" });
+});
+`;
+
+// Crashes (throws uncaught) on receiving an extract-manifest message.
+const CRASH_ON_MANIFEST_MESSAGE_WORKER_SOURCE = `
+import { parentPort } from "node:worker_threads";
+parentPort.on("message", () => {
+  throw new Error("simulated worker crash during manifest extraction");
+});
+`;
+
+// Never responds to an extract-manifest message — proves extractManifestName's own watchdog
+// fires instead of hanging forever, mirroring NEVER_RESPONDS_WORKER_SOURCE above.
+const NEVER_RESPONDS_TO_MANIFEST_WORKER_SOURCE = `
+import { parentPort } from "node:worker_threads";
+parentPort.on("message", () => {
+  // Deliberately never posts a response.
+});
+`;
+
 describe("CodeAnalysisWorkerRunner", () => {
   it("aggregates a normal result for every dispatched file", async () => {
     const scriptPath = writeWorkerScript(ECHO_WORKER_SOURCE);
@@ -170,4 +207,114 @@ describe("CodeAnalysisWorkerRunner", () => {
     expect(results.has("stuck")).toBe(false);
     expect(crashes).toEqual([{ sourceID: "stuck", path: "src/stuck.ts" }]);
   }, 10_000);
+});
+
+// docs/plans/plan-workstream-d.md Phase 3 — the same watchdog/crash-handling mechanism as
+// `parseFiles` above, widened with a second operation. Mirrors that describe block's own test
+// shape (real worker_threads.Worker, trivial fixture scripts) rather than a real
+// `extractSetupPyPackageName` call, since the property under test here is the dispatch/watchdog/
+// crash-handling mechanics, not extraction correctness (that's `setup-py-manifest-parser.test.ts`'s
+// own job, in `packages/code-analysis`, which has zero worker-thread involvement at all).
+describe("CodeAnalysisWorkerRunner.extractManifestName", () => {
+  it("resolves the worker's own extracted package name on a normal manifest-result", async () => {
+    const scriptPath = writeWorkerScript(ECHO_MANIFEST_WORKER_SOURCE);
+    const runner = new CodeAnalysisWorkerRunner({ workerScriptPath: scriptPath });
+
+    const result = await runner.extractManifestName("setup.py", "irrelevant content", 5_000_000);
+
+    expect(result).toBe("echoed-setup.py");
+  });
+
+  it("resolves null (no callback fired) on a manifest-error message — the worker's own try/catch already contained it, not a crash", async () => {
+    const scriptPath = writeWorkerScript(MANIFEST_ERROR_WORKER_SOURCE);
+    const crashes: Array<{ manifestKind: string }> = [];
+    const watchdogTimeouts: Array<{ manifestKind: string }> = [];
+    const runner = new CodeAnalysisWorkerRunner({
+      workerScriptPath: scriptPath,
+      onManifestExtractionWorkerCrash: (context) => crashes.push(context),
+      onManifestExtractionWatchdogTimeout: (context) => watchdogTimeouts.push(context),
+    });
+
+    const result = await runner.extractManifestName("setup.py", "irrelevant content", 5_000_000);
+
+    expect(result).toBeNull();
+    expect(crashes).toEqual([]);
+    expect(watchdogTimeouts).toEqual([]);
+  });
+
+  it("throws a named, descriptive error when the worker script itself is missing", async () => {
+    const runner = new CodeAnalysisWorkerRunner({ workerScriptPath: "/nonexistent/worker-script.js" });
+    await expect(runner.extractManifestName("setup.py", "irrelevant content", 5_000_000)).rejects.toBeInstanceOf(
+      CodeAnalysisWorkerScriptNotFoundError,
+    );
+  });
+
+  it("catches a worker crash, fires onManifestExtractionWorkerCrash, and resolves null instead of throwing", async () => {
+    const scriptPath = writeWorkerScript(CRASH_ON_MANIFEST_MESSAGE_WORKER_SOURCE);
+    const crashes: Array<{ manifestKind: string }> = [];
+    const runner = new CodeAnalysisWorkerRunner({
+      workerScriptPath: scriptPath,
+      onManifestExtractionWorkerCrash: (context) => crashes.push(context),
+    });
+
+    const result = await runner.extractManifestName("setup.py", "irrelevant content", 5_000_000);
+
+    expect(result).toBeNull();
+    expect(crashes).toEqual([{ manifestKind: "setup.py" }]);
+  });
+
+  it("treats a worker that never responds as a crash via its own watchdog, firing onManifestExtractionWatchdogTimeout and resolving null instead of hanging forever", async () => {
+    const scriptPath = writeWorkerScript(NEVER_RESPONDS_TO_MANIFEST_WORKER_SOURCE);
+    const watchdogTimeouts: Array<{ manifestKind: string }> = [];
+    const crashes: Array<{ manifestKind: string }> = [];
+    const runner = new CodeAnalysisWorkerRunner({
+      workerScriptPath: scriptPath,
+      onManifestExtractionWatchdogTimeout: (context) => watchdogTimeouts.push(context),
+      onManifestExtractionWorkerCrash: (context) => crashes.push(context),
+    });
+
+    // A tiny `timeoutMicros` (1ms) keeps the watchdog's fixed grace buffer the dominant cost,
+    // same convention as the `parseFiles` watchdog test above.
+    const result = await runner.extractManifestName("setup.py", "irrelevant content", 1_000);
+
+    expect(result).toBeNull();
+    expect(watchdogTimeouts).toEqual([{ manifestKind: "setup.py" }]);
+    expect(crashes).toEqual([]);
+  }, 10_000);
+
+  it("field-exclusion: the manifest-extraction-watchdog-timeout callback payload never includes manifest content, even when the manifest itself carries an identifiable marker", async () => {
+    const scriptPath = writeWorkerScript(NEVER_RESPONDS_TO_MANIFEST_WORKER_SOURCE);
+    const watchdogTimeouts: Array<{ manifestKind: string }> = [];
+    const runner = new CodeAnalysisWorkerRunner({
+      workerScriptPath: scriptPath,
+      onManifestExtractionWatchdogTimeout: (context) => watchdogTimeouts.push(context),
+    });
+
+    // A distinctive, easy-to-grep marker standing in for real manifest content (e.g. a secret or
+    // proprietary package name) — this test proves it never reaches the logged payload, not merely
+    // that the payload's TYPE happens to lack a content field (docs/plans/plan-workstream-d.md
+    // Phase 3's own field-exclusion testing brief, mirrored here for
+    // `manifest-extraction-watchdog-timeout` the same way `python-cross-file-resolver.test.ts`
+    // already proves it for `manifest-size-exceeded`).
+    const sentinelManifestContent = "TOTALLY-CONFIDENTIAL-MANIFEST-CONTENT-MARKER-12345";
+
+    const result = await runner.extractManifestName("setup.py", sentinelManifestContent, 1_000);
+
+    expect(result).toBeNull();
+    expect(watchdogTimeouts).toEqual([{ manifestKind: "setup.py" }]);
+    // Structural field only (`manifestKind`) — the payload must never carry the manifest's own
+    // content, under any key.
+    expect(JSON.stringify(watchdogTimeouts)).not.toContain(sentinelManifestContent);
+  }, 10_000);
+
+  it("spawns and terminates its OWN fresh worker per call, never reusing one across calls", async () => {
+    const scriptPath = writeWorkerScript(ECHO_MANIFEST_WORKER_SOURCE);
+    const runner = new CodeAnalysisWorkerRunner({ workerScriptPath: scriptPath });
+
+    const first = await runner.extractManifestName("setup.py", "first", 5_000_000);
+    const second = await runner.extractManifestName("setup.py", "second", 5_000_000);
+
+    expect(first).toBe("echoed-setup.py");
+    expect(second).toBe("echoed-setup.py");
+  });
 });

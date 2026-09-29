@@ -61,7 +61,7 @@ describe("JavaCrossFileResolver", () => {
         },
       ];
 
-      const edges = await resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles, []);
 
       expect(edges).toEqual([
         {
@@ -93,7 +93,7 @@ describe("JavaCrossFileResolver", () => {
         },
       ];
 
-      const edges = await resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles, []);
 
       expect(edges).toEqual([
         {
@@ -118,7 +118,7 @@ describe("JavaCrossFileResolver", () => {
         },
       ];
 
-      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles, [])).toEqual([]);
     });
 
     it("drops an import with no package qualifier (default package)", async () => {
@@ -134,7 +134,7 @@ describe("JavaCrossFileResolver", () => {
         },
       ];
 
-      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles, [])).toEqual([]);
     });
 
     it("never invents an edge for an import nothing references (usedBy empty)", async () => {
@@ -153,7 +153,7 @@ describe("JavaCrossFileResolver", () => {
         },
       ];
 
-      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles, [])).toEqual([]);
     });
   });
 
@@ -195,7 +195,7 @@ describe("JavaCrossFileResolver", () => {
         },
       ];
 
-      const edges = await guardedResolver.resolve(imports, repoFiles);
+      const edges = await guardedResolver.resolve(imports, repoFiles, []);
 
       expect(events).toEqual([{ type: "xxe-rejected", manifestPath: "pom.xml", manifestKind: "pom.xml" }]);
       // The rejected manifest doesn't block ordinary source-root resolution, which never depended

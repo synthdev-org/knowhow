@@ -26,6 +26,9 @@
     - name: Configure ingress
       ansible.builtin.import_role:
         name: ingress
+    - name: Configure the nightly cross-tenant-link audit (docs/plans/plan-workstream-d.md Phase 2)
+      ansible.builtin.import_role:
+        name: cross-tenant-audit
 
 - name: Configure the managed SaaS host
   hosts: managed

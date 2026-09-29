@@ -227,7 +227,7 @@ describe("indexing/app — ResolveCrossFileEdges + GoCrossFileResolver (real Pos
       graphStore,
       workerRunner: new CodeAnalysisWorkerRunner(),
     });
-    const result = await resolveCrossFileEdges.execute(tenantID, repo, "main");
+    const result = await resolveCrossFileEdges.execute(tenantID, repo, "main", []);
 
     expect(result.importsResolved).toBe(1);
     expect(result.languageFailures).toBe(0);

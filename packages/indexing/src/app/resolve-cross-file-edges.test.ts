@@ -7,7 +7,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import type { CrossFileResolver, ResolvedImportEdge, UnresolvedImport } from "@knowhow/code-analysis";
+import type { CrossContainerCandidate, CrossFileResolver, ResolvedImportEdge, UnresolvedImport } from "@knowhow/code-analysis";
 import type { CodeFileAnalysis } from "@knowhow/code-analysis";
 
 import type { CodeContainerFile, ContextDefaults, EntityExtractionRelationshipWrite } from "../domain/dtos.js";
@@ -17,6 +17,11 @@ import { ResolveCrossFileEdges, type ResolveCrossFileEdgesDeps } from "./resolve
 const TENANT_ID = "tenant-1";
 const REPO = "acme/repo";
 const BRANCH = "main";
+
+// Every test below except "ResolveCrossFileEdges — crossContainerCandidates threading" is about
+// orchestration unrelated to Decision 16's tenant-wide candidate index — they all pass this
+// fixed empty list as `execute()`'s new fourth, required parameter.
+const NO_CANDIDATES: CrossContainerCandidate[] = [];
 
 const CONTEXT_DEFAULTS: ContextDefaults = { scopes: ["global"], trustTier: 2, sensitivity: "internal" };
 
@@ -62,18 +67,35 @@ function fakeWorkerRunner(resultsBySourceID: Map<string, CodeFileAnalysis | null
       }
       return result;
     }),
+    // docs/plans/plan-workstream-d.md Phase 3 widened `CodeAnalysisWorkerRunner` with this second
+    // operation — `resolve-cross-file-edges.ts` itself never calls it (only `PythonCrossFile
+    // Resolver.extractCandidateName`, via `TenantCandidateIndexBuilder`, does), so this fake never
+    // needs to do anything beyond satisfying the port's shape for these tests.
+    extractManifestName: vi.fn(async () => {
+      throw new Error("extractManifestName must not be called by resolve-cross-file-edges.ts's own tests");
+    }),
   };
 }
 
-function fakeResolver(language: string, resolve: (imports: UnresolvedImport[], repoFiles: unknown) => ResolvedImportEdge[]): CrossFileResolver {
+function fakeResolver(
+  language: string,
+  resolve: (imports: UnresolvedImport[], repoFiles: unknown) => ResolvedImportEdge[],
+): CrossFileResolver & { crossContainerCandidateCalls: CrossContainerCandidate[][] } {
+  const crossContainerCandidateCalls: CrossContainerCandidate[][] = [];
   return {
+    crossContainerCandidateCalls,
     supports: (candidate: string) => candidate === language,
     // Wrapped in `async` (docs/plans/plan-extend-graph.md Phase 9's port-signature widening) —
     // `resolve`'s own synchronous body (including a synchronous `throw`, per the
     // "one language's resolve() throws" test below) is preserved unchanged; wrapping it in an
     // async function turns a synchronous throw into a rejected promise automatically, which is
-    // exactly what the real async resolvers' own failure mode looks like now.
-    resolve: async (imports: UnresolvedImport[], repoFiles: unknown) => resolve(imports, repoFiles),
+    // exactly what the real async resolvers' own failure mode looks like now. Also records the
+    // third `crossContainerCandidates` argument (Decision 16) for the threading test below —
+    // every other test in this file simply never inspects `crossContainerCandidateCalls`.
+    resolve: async (imports: UnresolvedImport[], repoFiles: unknown, crossContainerCandidates: CrossContainerCandidate[]) => {
+      crossContainerCandidateCalls.push(crossContainerCandidates);
+      return resolve(imports, repoFiles);
+    },
   };
 }
 
@@ -121,7 +143,7 @@ describe("ResolveCrossFileEdges — cursor filtering", () => {
     const workerRunner = fakeWorkerRunner(new Map());
 
     const useCase = new ResolveCrossFileEdges(baseDeps({ documentStore, cursorStore, workerRunner }));
-    const result = await useCase.execute(TENANT_ID, REPO, BRANCH);
+    const result = await useCase.execute(TENANT_ID, REPO, BRANCH, NO_CANDIDATES);
 
     expect(workerRunner.calls).toHaveLength(1);
     expect(workerRunner.calls[0]!.map((f) => f.sourceID)).toEqual([freshFile.sourceID]);
@@ -138,7 +160,7 @@ describe("ResolveCrossFileEdges — cursor filtering", () => {
     const workerRunner = fakeWorkerRunner(new Map());
 
     const useCase = new ResolveCrossFileEdges(baseDeps({ documentStore, cursorStore, workerRunner }));
-    await useCase.execute(TENANT_ID, REPO, BRANCH);
+    await useCase.execute(TENANT_ID, REPO, BRANCH, NO_CANDIDATES);
 
     expect(workerRunner.calls[0]!.map((f) => f.sourceID).sort()).toEqual([fileA.sourceID, fileB.sourceID].sort());
   });
@@ -150,11 +172,97 @@ describe("ResolveCrossFileEdges — cursor filtering", () => {
     const workerRunner = fakeWorkerRunner(new Map());
 
     const useCase = new ResolveCrossFileEdges(baseDeps({ documentStore, cursorStore, workerRunner }));
-    await useCase.execute(TENANT_ID, REPO, BRANCH); // first run: full pass, advances cursor to "now" (2026-06-01).
-    await useCase.execute(TENANT_ID, REPO, BRANCH); // second run: fileA's updatedAt predates the new cursor.
+    await useCase.execute(TENANT_ID, REPO, BRANCH, NO_CANDIDATES); // first run: full pass, advances cursor to "now" (2026-06-01).
+    await useCase.execute(TENANT_ID, REPO, BRANCH, NO_CANDIDATES); // second run: fileA's updatedAt predates the new cursor.
 
     expect(workerRunner.calls).toHaveLength(2);
     expect(workerRunner.calls[1]).toEqual([]);
+  });
+});
+
+// Decision 16 (docs/plans/plan-workstream-d.md Phase 1/2) — `execute()`'s new fourth,
+// required `crossContainerCandidates` parameter is forwarded verbatim to every language
+// resolver's own `resolve()` call. Building the tenant-wide index itself is
+// `TenantCandidateIndexBuilder`'s job (adapters/scheduler/tenant-candidate-index-builder.ts,
+// its own unit suite) — this method only threads the value it's handed.
+describe("ResolveCrossFileEdges — crossContainerCandidates threading", () => {
+  it("forwards the exact crossContainerCandidates it was called with to resolver.resolve()", async () => {
+    const fileA = fixtureFile({ sourceID: `${REPO}:${BRANCH}:src/a.ts`, documentId: "doc-a", path: "src/a.ts", language: "typescript" });
+    const documentStore = fakeDocumentStore([fileA]);
+    const workerRunner = fakeWorkerRunner(
+      new Map([[fileA.sourceID, analysisWithImport({ importedName: "helper", fromModule: "lodash", usedBy: [`${REPO}:${BRANCH}:src/a.ts#main`] })]]),
+    );
+    const resolver = fakeResolver("typescript", () => []);
+    const candidates: CrossContainerCandidate[] = [
+      { containerId: "acme/other#main", repo: "acme/other", branch: "main", packageName: "lodash", manifestBasename: "package.json" },
+    ];
+
+    const useCase = new ResolveCrossFileEdges(baseDeps({ documentStore, workerRunner, crossFileResolvers: [resolver] }));
+    await useCase.execute(TENANT_ID, REPO, BRANCH, candidates);
+
+    expect(resolver.crossContainerCandidateCalls).toEqual([candidates]);
+  });
+
+  it("forwards an empty crossContainerCandidates list unchanged (a degraded/intra-container-only tick)", async () => {
+    const fileA = fixtureFile({ sourceID: `${REPO}:${BRANCH}:src/a.ts`, documentId: "doc-a", path: "src/a.ts", language: "typescript" });
+    const documentStore = fakeDocumentStore([fileA]);
+    const workerRunner = fakeWorkerRunner(
+      new Map([[fileA.sourceID, analysisWithImport({ importedName: "helper", fromModule: "./helper", usedBy: [`${REPO}:${BRANCH}:src/a.ts#main`] })]]),
+    );
+    const resolver = fakeResolver("typescript", () => []);
+
+    const useCase = new ResolveCrossFileEdges(baseDeps({ documentStore, workerRunner, crossFileResolvers: [resolver] }));
+    await useCase.execute(TENANT_ID, REPO, BRANCH, NO_CANDIDATES);
+
+    expect(resolver.crossContainerCandidateCalls).toEqual([[]]);
+  });
+});
+
+// docs/plans/plan-workstream-d.md Phase 2 — a tenant-wide index-build failure/timeout is
+// resolution-scheduler.ts's own concern to detect (its own test suite covers that half: invoking
+// onTenantIndexBuildError/onTenantIndexBuildTimeout and continuing the tick). What THIS file's
+// own orchestration must prove is the other half of that contract, documented in this file's own
+// header comment (Step 4's inline comment: "A tenant whose index build failed/timed out upstream
+// still reaches here with `crossContainerCandidates: []` ... which reproduces exactly today's
+// intra-container-only behavior for that tenant this tick — never an error at this layer."):
+// execute() never special-cases an empty crossContainerCandidates array as a failure condition —
+// a run given one still completes normally end-to-end, degrading to intra-container-only
+// resolution rather than aborting.
+describe("ResolveCrossFileEdges — tenant-wide index-build failure degrade", () => {
+  it("completes the run end-to-end via intra-container-only resolution, rather than aborting, when crossContainerCandidates is empty (the upstream index-build-failure/timeout degrade)", async () => {
+    const callerFile = fixtureFile({ sourceID: `${REPO}:${BRANCH}:src/caller.ts`, documentId: "doc-caller", path: "src/caller.ts" });
+    const targetFile = fixtureFile({ sourceID: `${REPO}:${BRANCH}:src/target.ts`, documentId: "doc-target", path: "src/target.ts" });
+    const documentStore = fakeDocumentStore([callerFile, targetFile]);
+    const workerRunner = fakeWorkerRunner(
+      new Map([[callerFile.sourceID, analysisWithImport({ importedName: "target", fromModule: "./target", usedBy: [`${REPO}:${BRANCH}:src/caller.ts#main`] })]]),
+    );
+
+    // Resolved purely from repoFiles' own local/relative-import structure — this edge does not
+    // depend on crossContainerCandidates at all, which is exactly what "intra-container-only
+    // resolution" means for a real resolver.
+    const edge: ResolvedImportEdge = {
+      fromQualifiedName: `${REPO}:${BRANCH}:src/caller.ts#main`,
+      toQualifiedName: `${REPO}:${BRANCH}:src/target.ts#target`,
+      toPath: `${REPO}:${BRANCH}:src/target.ts`,
+      toModule: "./target",
+    };
+    const resolver = fakeResolver("typescript", () => [edge]);
+    const graphStore = fakeGraphStore();
+
+    const useCase = new ResolveCrossFileEdges(baseDeps({ documentStore, workerRunner, crossFileResolvers: [resolver], graphStore }));
+    // NO_CANDIDATES stands in for the degraded, empty tenant-wide index a failed/timed-out build
+    // upstream would hand execute() this tick.
+    const result = await useCase.execute(TENANT_ID, REPO, BRANCH, NO_CANDIDATES);
+
+    expect(resolver.crossContainerCandidateCalls).toEqual([[]]);
+    // The run reached the end (cursor advanced) rather than throwing/aborting, and intra-container
+    // resolution still produced and wrote a real edge.
+    expect(result.cursorAdvanced).toBe(true);
+    expect(result.languageFailures).toBe(0);
+    expect(result.fileWriteFailures).toBe(0);
+    expect(result.importsResolved).toBe(1);
+    expect(graphStore.calls).toHaveLength(1);
+    expect(graphStore.calls[0]!.documentId).toBe(callerFile.documentId);
   });
 });
 
@@ -179,7 +287,7 @@ describe("ResolveCrossFileEdges — durationMs", () => {
     };
 
     const useCase = new ResolveCrossFileEdges(baseDeps({ documentStore, cursorStore, workerRunner, now }));
-    const result = await useCase.execute(TENANT_ID, REPO, BRANCH);
+    const result = await useCase.execute(TENANT_ID, REPO, BRANCH, NO_CANDIDATES);
 
     expect(result.durationMs).toBe(250);
   });
@@ -190,7 +298,7 @@ describe("ResolveCrossFileEdges — durationMs", () => {
     const workerRunner = fakeWorkerRunner(new Map());
 
     const useCase = new ResolveCrossFileEdges(baseDeps({ documentStore, cursorStore, workerRunner }));
-    const result = await useCase.execute(TENANT_ID, REPO, BRANCH);
+    const result = await useCase.execute(TENANT_ID, REPO, BRANCH, NO_CANDIDATES);
 
     expect(result.durationMs).toBe(0);
   });
@@ -243,7 +351,7 @@ describe("ResolveCrossFileEdges — per-language resolver isolation", () => {
       }),
     );
 
-    const result = await useCase.execute(TENANT_ID, REPO, BRANCH);
+    const result = await useCase.execute(TENANT_ID, REPO, BRANCH, NO_CANDIDATES);
 
     expect(languageFailures).toEqual([{ language: "typescript" }]);
     expect(result.languageFailures).toBe(1);
@@ -273,7 +381,7 @@ describe("ResolveCrossFileEdges — edge -> EntityExtractionRelationshipWrite ma
     const graphStore = fakeGraphStore();
 
     const useCase = new ResolveCrossFileEdges(baseDeps({ documentStore, workerRunner, crossFileResolvers: [resolver], graphStore }));
-    await useCase.execute(TENANT_ID, REPO, BRANCH);
+    await useCase.execute(TENANT_ID, REPO, BRANCH, NO_CANDIDATES);
 
     expect(graphStore.calls).toHaveLength(1);
     expect(graphStore.calls[0]!.documentId).toBe(callerFile.documentId);
@@ -304,7 +412,7 @@ describe("ResolveCrossFileEdges — edge -> EntityExtractionRelationshipWrite ma
     const graphStore = fakeGraphStore();
 
     const useCase = new ResolveCrossFileEdges(baseDeps({ documentStore, workerRunner, crossFileResolvers: [resolver], graphStore }));
-    await useCase.execute(TENANT_ID, REPO, BRANCH);
+    await useCase.execute(TENANT_ID, REPO, BRANCH, NO_CANDIDATES);
 
     expect(graphStore.calls[0]!.relationships[0]!.toEntity).toEqual({
       type: "file",
@@ -353,7 +461,7 @@ describe("ResolveCrossFileEdges — per-file write isolation", () => {
       }),
     );
 
-    const firstRun = await useCase.execute(TENANT_ID, REPO, BRANCH);
+    const firstRun = await useCase.execute(TENANT_ID, REPO, BRANCH, NO_CANDIDATES);
 
     // Both files were attempted; the OK file's write succeeded despite the
     // other file's failure in the same container/run.
@@ -365,8 +473,84 @@ describe("ResolveCrossFileEdges — per-file write isolation", () => {
     // Second run: both files are now OLDER than the (just-advanced) cursor,
     // so cursor filtering alone would skip both — but the failing file must
     // still be re-parsed because it was carried over.
-    const secondRun = await useCase.execute(TENANT_ID, REPO, BRANCH);
+    const secondRun = await useCase.execute(TENANT_ID, REPO, BRANCH, NO_CANDIDATES);
     expect(workerRunner.calls[1]!.map((f) => f.sourceID)).toEqual([failingCaller.sourceID]);
     void secondRun;
+  });
+});
+
+// docs/plans/plan-workstream-d.md Phase 4 — the two ADDITIVE result fields feeding
+// crossContainerResolutionRate (packages/indexing/src/domain/cross-container-resolution-rate.ts)
+// via resolution-scheduler.ts's own per-tenant trailing window.
+describe("ResolveCrossFileEdges — crossContainerEdgesResolved / crossContainerEdgesDropped", () => {
+  const OTHER_REPO = "acme/shared-lib";
+
+  it("counts a successfully-written edge whose toPath points at a DIFFERENT container as resolved, and an in-container edge as neither", async () => {
+    const callerFile = fixtureFile({ sourceID: `${REPO}:${BRANCH}:src/caller.ts`, documentId: "doc-caller", path: "src/caller.ts" });
+    const localFile = fixtureFile({ sourceID: `${REPO}:${BRANCH}:src/local.ts`, documentId: "doc-local", path: "src/local.ts" });
+    const documentStore = fakeDocumentStore([callerFile, localFile]);
+    const workerRunner = fakeWorkerRunner(
+      new Map([
+        [callerFile.sourceID, analysisWithImport({ importedName: "shared", fromModule: "@acme/shared", usedBy: [`${REPO}:${BRANCH}:src/caller.ts#main`] })],
+        [localFile.sourceID, analysisWithImport({ importedName: "local", fromModule: "./local", usedBy: [`${REPO}:${BRANCH}:src/local.ts#main`] })],
+      ]),
+    );
+
+    // A cross-container match (synthetic toPath pointing at OTHER_REPO — TypeScriptCrossFileResolver's
+    // own crossContainerToPath shape) alongside a plain in-container edge from a different file.
+    const crossContainerEdge: ResolvedImportEdge = {
+      fromQualifiedName: `${REPO}:${BRANCH}:src/caller.ts#main`,
+      toQualifiedName: null,
+      toPath: `${OTHER_REPO}:${BRANCH}:#external-package:@acme/shared`,
+      toModule: "@acme/shared",
+    };
+    const inContainerEdge: ResolvedImportEdge = {
+      fromQualifiedName: `${REPO}:${BRANCH}:src/local.ts#main`,
+      toQualifiedName: `${REPO}:${BRANCH}:src/other.ts#local`,
+      toPath: `${REPO}:${BRANCH}:src/other.ts`,
+      toModule: "./local",
+    };
+    const resolver = fakeResolver("typescript", () => [crossContainerEdge, inContainerEdge]);
+    const graphStore = fakeGraphStore();
+
+    const useCase = new ResolveCrossFileEdges(baseDeps({ documentStore, workerRunner, crossFileResolvers: [resolver], graphStore }));
+    const result = await useCase.execute(TENANT_ID, REPO, BRANCH, NO_CANDIDATES);
+
+    expect(result.importsResolved).toBe(2); // both edges wrote successfully.
+    expect(result.crossContainerEdgesResolved).toBe(1); // only the OTHER_REPO-pointing one counts.
+    expect(result.crossContainerEdgesDropped).toBe(0);
+  });
+
+  it("returns 0/0 when a run produces no edges at all", async () => {
+    const useCase = new ResolveCrossFileEdges(baseDeps({}));
+    const result = await useCase.execute(TENANT_ID, REPO, BRANCH, NO_CANDIDATES);
+
+    expect(result.crossContainerEdgesResolved).toBe(0);
+    expect(result.crossContainerEdgesDropped).toBe(0);
+  });
+
+  it("counts a cross-container edge whose owning file's write fails as dropped, not resolved", async () => {
+    const callerFile = fixtureFile({ sourceID: `${REPO}:${BRANCH}:src/caller.ts`, documentId: "doc-caller", path: "src/caller.ts" });
+    const documentStore = fakeDocumentStore([callerFile]);
+    const workerRunner = fakeWorkerRunner(
+      new Map([[callerFile.sourceID, analysisWithImport({ importedName: "shared", fromModule: "@acme/shared", usedBy: [`${REPO}:${BRANCH}:src/caller.ts#main`] })]]),
+    );
+
+    const crossContainerEdge: ResolvedImportEdge = {
+      fromQualifiedName: `${REPO}:${BRANCH}:src/caller.ts#main`,
+      toQualifiedName: null,
+      toPath: `${OTHER_REPO}:${BRANCH}:#external-package:@acme/shared`,
+      toModule: "@acme/shared",
+    };
+    const resolver = fakeResolver("typescript", () => [crossContainerEdge]);
+    // Throws for callerFile's own documentId, so this cross-container edge's write fails.
+    const graphStore = fakeGraphStore(callerFile.documentId);
+
+    const useCase = new ResolveCrossFileEdges(baseDeps({ documentStore, workerRunner, crossFileResolvers: [resolver], graphStore }));
+    const result = await useCase.execute(TENANT_ID, REPO, BRANCH, NO_CANDIDATES);
+
+    expect(result.fileWriteFailures).toBe(1);
+    expect(result.crossContainerEdgesResolved).toBe(0);
+    expect(result.crossContainerEdgesDropped).toBe(1);
   });
 });

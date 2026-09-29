@@ -229,7 +229,7 @@ describe("m14 — code AST analysis: index -> resolve cross-file edges -> knowho
       graphStore,
       workerRunner: new CodeAnalysisWorkerThreadRunner(),
     });
-    await resolveCrossFileEdges.execute(tenantId, repo, "main");
+    await resolveCrossFileEdges.execute(tenantId, repo, "main", []);
 
     // --- The real read path + real mcp-server transport. ---
     const indexQuery: IndexQuery = new PgIndexQuery({ default: pool }, tenantResolver, graphStore);
@@ -318,7 +318,7 @@ describe("m14 — code AST analysis: index -> resolve cross-file edges -> knowho
   });
 
   it("a second resolution run with no file changes re-uses the cursor and re-parses nothing, and does not duplicate the related edge", async () => {
-    const beforeResult = await resolveCrossFileEdges.execute(tenantId, repo, "main");
+    const beforeResult = await resolveCrossFileEdges.execute(tenantId, repo, "main", []);
     expect(beforeResult.filesParsed).toBe(0);
     expect(beforeResult.filesSkippedByCursor).toBe(2);
 

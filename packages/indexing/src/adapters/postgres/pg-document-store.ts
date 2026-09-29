@@ -188,6 +188,57 @@ const SELECT_CODE_LANGUAGE_DISTRIBUTION_SQL = `
   GROUP BY metadata->>'language'
 `;
 
+// Backs `listCodeContainerManifestFiles` (Decision 16,
+// docs/plans/plan-workstream-d.md Phase 1/2, spec-code-ast-analysis.md
+// "Scale" — "Port-shape decision for the tenant-wide read"). Same shape as
+// `SELECT_CODE_CONTAINER_FILES_SQL` above, PLUS a basename filter so only the
+// (typically 0-1) manifest file(s) per container ever leave Postgres, never
+// every file in the container — this is the entire reason this is a new,
+// separate query rather than a post-fetch filter over
+// `SELECT_CODE_CONTAINER_FILES_SQL`'s own unfiltered result. `split_part(...,
+// '/', -1)` (negative `n`, supported since Postgres 14 — this deployment runs
+// 16, see infra/ansible/roles/backup/README.md's `postgres:16` reference)
+// extracts the basename from `metadata->>'path'` without a second round trip
+// or an application-side filter that would still have fetched every file's
+// content over the wire first.
+// CODE-REVIEW FIX (2026-09-28): the basename-only match above has no path-depth constraint, so a
+// nested dependency manifest (e.g. `node_modules/lodash/package.json`, `vendor/acme/composer.json`)
+// indexed as an ordinary `source='code'` document (connectors/code's default path filter does not
+// exclude these directories — see path-filter.ts's own "never skip" default) would otherwise be
+// picked up as if it were the container's OWN manifest, producing a bogus tenant-wide
+// `CrossContainerCandidate` for a vendored/transitive package name that a genuinely external import
+// elsewhere could then spuriously cross-container-match. Excluding any path with a `node_modules/`
+// or `vendor/` directory segment keeps this query scoped to a container's own declared manifests.
+//
+// CODE-REVIEW FIX (2026-09-28, second pass): the exclusion above only named Node's/PHP's own
+// vendored-dependency directory conventions, but `MANIFEST_BASENAMES`
+// (tenant-candidate-index-builder.ts) also includes Python's `pyproject.toml`/`setup.py` — and a
+// checked-in or connector-synced Python virtualenv (`.venv/`, `venv/`) commonly contains a
+// `site-packages/<pkg>/setup.py` for every installed dependency, plus `.tox/`'s own per-environment
+// copies. Without excluding these too, the exact same "vendored manifest mistaken for the
+// container's own" bug this fix's first pass closed for Node/PHP remains wide open for Python —
+// arguably more sensitive here, since this is also the one manifest kind whose extraction dispatches
+// to `manifestExtractionRunner`'s worker-thread path (the "setup.py RCE surface" this whole
+// workstream exists to harden).
+//
+// CODE-REVIEW FIX (2026-09-28, third pass): the second pass's own exclusion list included a bare
+// `env` alternative alongside `venv`/`.venv`. Unlike `venv`/`.venv` (Python's own `venv` stdlib
+// module's fixed, unambiguous default directory names), `env` is also a plausible real path
+// segment with no special meaning — e.g. a genuine container-owned package at
+// `packages/env/package.json` (an "env" config/environment-handling package, not a rare name) would
+// be silently excluded from `listCodeContainerManifestFiles`, so `TenantCandidateIndexBuilder`
+// would never register a `CrossContainerCandidate` for it — recreating, for a non-vendored
+// manifest, the exact "genuinely resolvable cross-container import silently dropped as external
+// with no signal" failure mode this whole exclusion mechanism exists to prevent. Removed the bare
+// `env` alternative; `venv`/`.venv` alone already cover Python's own actual convention.
+const SELECT_CODE_CONTAINER_MANIFEST_FILES_SQL = `
+  SELECT id, source_id, content, updated_at, metadata
+  FROM documents
+  WHERE tenant_id = $1 AND source = 'code' AND metadata->>'repo' = $2 AND metadata->>'branch' = $3
+    AND split_part(metadata->>'path', '/', -1) = ANY($4::text[])
+    AND metadata->>'path' !~ '(^|/)(node_modules|vendor|\\.venv|venv|\\.tox|site-packages)/'
+`;
+
 interface StoredDocumentRow {
   content: string;
   title: string | null;
@@ -455,24 +506,31 @@ export class PgDocumentStore implements DocumentStore {
         branch,
       ]);
 
-      return rows.map((row) => {
-        const reindexDefaults = row.metadata[REINDEX_DEFAULTS_METADATA_KEY] as ReindexDefaults | undefined;
-        if (!reindexDefaults) {
-          throw new MissingCodeContainerFileMetadataError(tenantID, repo, branch, row.source_id);
-        }
-
-        return {
-          sourceID: row.source_id,
-          documentId: row.id,
-          path: typeof row.metadata.path === "string" ? row.metadata.path : "",
-          language: typeof row.metadata.language === "string" ? row.metadata.language : "",
-          content: row.content,
-          updatedAt: toIso(row.updated_at),
-          contextDefaults: reindexDefaults.contextDefaults,
-          assertedAt: reindexDefaults.assertedAt,
-        };
-      });
+      return rows.map((row) => this.toCodeContainerFile(tenantID, repo, branch, row));
     });
+  }
+
+  // CODE-REVIEW FIX (2026-09-28): `listCodeContainerFiles` and `listCodeContainerManifestFiles`
+  // independently duplicated the identical row-mapping closure (the `reindexDefaults` guard +
+  // `CodeContainerFile` DTO construction) verbatim. Hoisted into one shared private method so a
+  // future change to the mapping contract (a new metadata field, a changed missing-metadata error)
+  // only needs one edit instead of two kept in lockstep by hand.
+  private toCodeContainerFile(tenantID: string, repo: string, branch: string, row: CodeContainerFileRow): CodeContainerFile {
+    const reindexDefaults = row.metadata[REINDEX_DEFAULTS_METADATA_KEY] as ReindexDefaults | undefined;
+    if (!reindexDefaults) {
+      throw new MissingCodeContainerFileMetadataError(tenantID, repo, branch, row.source_id);
+    }
+
+    return {
+      sourceID: row.source_id,
+      documentId: row.id,
+      path: typeof row.metadata.path === "string" ? row.metadata.path : "",
+      language: typeof row.metadata.language === "string" ? row.metadata.language : "",
+      content: row.content,
+      updatedAt: toIso(row.updated_at),
+      contextDefaults: reindexDefaults.contextDefaults,
+      assertedAt: reindexDefaults.assertedAt,
+    };
   }
 
   async listCodeContainers(tenantID: string): Promise<CodeContainerRef[]> {
@@ -509,6 +567,34 @@ export class PgDocumentStore implements DocumentStore {
         language: row.language ?? "unknown",
         documentCount: Number(row.document_count),
       }));
+    });
+  }
+
+  async listCodeContainerManifestFiles(
+    tenantID: string,
+    repo: string,
+    branch: string,
+    basenames: string[],
+  ): Promise<CodeContainerFile[]> {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, tenantID, async (client) => {
+      // Zero basenames -> zero possible matches; skip the round trip rather than issuing a query
+      // whose `= ANY('{}')` would trivially return nothing anyway.
+      if (basenames.length === 0) {
+        return [];
+      }
+
+      const { rows } = await client.query<CodeContainerFileRow>(SELECT_CODE_CONTAINER_MANIFEST_FILES_SQL, [
+        tenantID,
+        repo,
+        branch,
+        basenames,
+      ]);
+
+      // Same row-mapping/`reindexDefaults` guard as `listCodeContainerFiles` above — a
+      // `source='code'` document's metadata predating the `REINDEX_DEFAULTS_METADATA_KEY`
+      // convention is exactly as much of a caller-facing invariant violation for a manifest read
+      // as it is for a full container read (both return the same `CodeContainerFile` DTO).
+      return rows.map((row) => this.toCodeContainerFile(tenantID, repo, branch, row));
     });
   }
 }

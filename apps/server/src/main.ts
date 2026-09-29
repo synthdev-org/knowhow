@@ -190,6 +190,11 @@ import {
   PgCodeResolutionCursorStore,
   ResolutionScheduler,
   ResolveCrossFileEdges,
+  // Decision 16 (docs/plans/plan-workstream-d.md Phase 1/2) — the tenant-wide
+  // cross-container candidate-index builder `ResolutionScheduler` now injects once per tenant
+  // per tick, ahead of that tenant's per-container loop (see resolution-scheduler.ts's own
+  // header comment).
+  TenantCandidateIndexBuilder,
 } from "@knowhow/indexing";
 
 // --- reconciliation/ real imports (spec-reconciliation.md, decided/
@@ -2736,6 +2741,25 @@ async function main(): Promise<void> {
   // `Promise.all` block) — required once before this resolver's first real
   // `resolve()` call (its own doc comment).
   const codeResolutionCursorStore = new PgCodeResolutionCursorStore(pools, tenantResolver);
+  // Constructed here (hoisted above the resolvers below), rather than inline at
+  // `resolveCrossFileEdges` further down, because `PythonCrossFileResolver` (docs/plans/plan-
+  // workstream-d.md Phase 3, "setup.py RCE surface") ALSO needs this SAME instance as its own
+  // `manifestExtractionRunner` — one `CodeAnalysisWorkerRunner`, wired to both its `parseFiles`
+  // consumer (`resolveCrossFileEdges` below) and its `extractManifestName` consumer
+  // (`pythonCrossFileResolver`), never two independently constructed instances. The two new
+  // logging callbacks mirror `onWorkerCrash`'s own severity/shape below (a crash during manifest
+  // extraction is exactly as real a signal as a crash during parsing; a watchdog timeout is this
+  // phase's own third required `setup.py` guard, "manifest-extraction-watchdog-timeout").
+  const codeAnalysisWorkerRunner = new CodeAnalysisWorkerThreadRunner({
+    onManifestExtractionWatchdogTimeout: (context) => {
+      // eslint-disable-next-line no-console
+      console.error("manifest-extraction-watchdog-timeout", context);
+    },
+    onManifestExtractionWorkerCrash: (context, error) => {
+      // eslint-disable-next-line no-console
+      console.error("code-analysis-worker-crashed", { manifestKind: context.manifestKind, error });
+    },
+  });
   // Share the already-preloaded ingest-time `codeParser` (d.7 above) instead of letting each
   // resolver default to its own private `TreeSitterCodeParser` — that would reload every Tier 1
   // grammar four more times at startup for zero behavioral benefit (each resolver's `codeParser`
@@ -2743,7 +2767,10 @@ async function main(): Promise<void> {
   const typeScriptCrossFileResolver = new TypeScriptCrossFileResolver({ codeParser });
   const phpCrossFileResolver = new PhpCrossFileResolver({ codeParser });
   const goCrossFileResolver = new GoCrossFileResolver({ codeParser });
-  const pythonCrossFileResolver = new PythonCrossFileResolver({ codeParser });
+  // `manifestExtractionRunner` (docs/plans/plan-workstream-d.md Phase 3): the SAME
+  // `codeAnalysisWorkerRunner` instance constructed just above — dispatches this resolver's own
+  // `setup.py` extraction off the main thread, behind that instance's watchdog.
+  const pythonCrossFileResolver = new PythonCrossFileResolver({ codeParser, manifestExtractionRunner: codeAnalysisWorkerRunner });
   // docs/plans/plan-extend-graph.md Phase 9 (Workstream C, JVM cluster) — same shared-`codeParser`
   // wiring convention as the four Tier 1 resolvers above. `onManifestEvent` logs the two
   // manifest-security events (`manifest-xxe-rejected` at `error` severity — a probable
@@ -2781,6 +2808,20 @@ async function main(): Promise<void> {
     javaCrossFileResolver.preload(),
     kotlinCrossFileResolver.preload(),
   ]);
+  // AMENDED (Decision 16, docs/plans/plan-workstream-d.md Phase 1/2, 2026-09-26): named once so
+  // BOTH `resolveCrossFileEdges` below AND the new `tenantCandidateIndexBuilder` further down get
+  // the identical resolver list — the tenant-wide index build dispatches to each resolver's own
+  // optional `extractCandidateName?()` the same way `resolve-cross-file-edges.ts` itself dispatches
+  // by `supports()`, and both need the SAME set of registered resolvers, never two independently
+  // maintained lists.
+  const crossFileResolvers = [
+    typeScriptCrossFileResolver,
+    phpCrossFileResolver,
+    goCrossFileResolver,
+    pythonCrossFileResolver,
+    javaCrossFileResolver,
+    kotlinCrossFileResolver,
+  ];
   const resolveCrossFileEdges = new ResolveCrossFileEdges({
     documentStore,
     cursorStore: codeResolutionCursorStore,
@@ -2789,16 +2830,11 @@ async function main(): Promise<void> {
     // (docs/plans/plan-extend-graph.md) adds Java/Kotlin the same way — no
     // orchestration change here; `resolve-cross-file-edges.ts` dispatches by
     // each resolver's own `supports()`.
-    crossFileResolvers: [
-      typeScriptCrossFileResolver,
-      phpCrossFileResolver,
-      goCrossFileResolver,
-      pythonCrossFileResolver,
-      javaCrossFileResolver,
-      kotlinCrossFileResolver,
-    ],
+    crossFileResolvers,
     graphStore,
-    workerRunner: new CodeAnalysisWorkerThreadRunner(),
+    // The SAME instance `pythonCrossFileResolver` above was wired with (as its own
+    // `manifestExtractionRunner`) — never a second `CodeAnalysisWorkerThreadRunner`.
+    workerRunner: codeAnalysisWorkerRunner,
     onLanguageResolveFailure: (context, error) => {
       // eslint-disable-next-line no-console
       console.warn("indexing: cross-file resolver failed for one language — will retry next run", { ...context, error });
@@ -2810,6 +2846,24 @@ async function main(): Promise<void> {
     onWorkerCrash: (context, error) => {
       // eslint-disable-next-line no-console
       console.error("code-analysis-worker-crashed", { file: context, error });
+    },
+  });
+
+  // AMENDED (Decision 16, docs/plans/plan-workstream-d.md Phase 1/2, 2026-09-26): the tenant-wide
+  // cross-container candidate-index builder — same `documentStore` instance (d.9 above, never a
+  // second `PgDocumentStore`), same `crossFileResolvers` list just constructed above. Injected
+  // into `ResolutionScheduler` below, never called directly by `resolveCrossFileEdges` (which only
+  // ever THREADS a candidate list through, per its own comment — building it is this class's job).
+  const tenantCandidateIndexBuilder = new TenantCandidateIndexBuilder({
+    documentStore,
+    crossFileResolvers,
+    onManifestSizeCapExceeded: (context) => {
+      // eslint-disable-next-line no-console
+      console.warn("manifest-size-exceeded", context);
+    },
+    onCrossContainerNameCollision: (event) => {
+      // eslint-disable-next-line no-console
+      console.warn("cross-container-name-collision", event);
     },
   });
 
@@ -2830,9 +2884,26 @@ async function main(): Promise<void> {
       // PgDocumentStore already satisfies ContainerDiscovery structurally
       // (its own `listCodeContainers` method) — no adapter wrapper needed.
       containerDiscovery: documentStore,
+      // AMENDED (Decision 16, docs/plans/plan-workstream-d.md Phase 1/2, 2026-09-26).
+      tenantCandidateIndexBuilder,
+      tenantIndexBuildTimeoutMs: indexingConfig.resolution.tenantIndexBuildTimeoutMs,
       onTenantDiscoveryError: (tenantID, error) => {
         // eslint-disable-next-line no-console
         console.error("indexing: resolution container discovery failed for tenant", { tenantId: tenantID, error });
+      },
+      onTenantIndexBuildError: (tenantID, error) => {
+        // eslint-disable-next-line no-console
+        console.error("indexing: tenant-wide candidate-index build failed for tenant — degraded to intra-container-only resolution this tick", {
+          tenantId: tenantID,
+          error,
+        });
+      },
+      onTenantIndexBuildTimeout: (tenantID) => {
+        // Distinct event name from onTenantIndexBuildError above, mirroring
+        // onContainerTimeout's own distinctness from onContainerError below
+        // (docs/plans/plan-workstream-d.md Phase 2).
+        // eslint-disable-next-line no-console
+        console.error("resolution-tenant-index-build-timeout", { tenantId: tenantID });
       },
       onContainerError: (tenantID, repo, branch, error) => {
         // eslint-disable-next-line no-console

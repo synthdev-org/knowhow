@@ -6,8 +6,8 @@
 
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { GoCrossFileResolver } from "../go-cross-file-resolver.js";
-import type { UnresolvedImport } from "../../domain/ports.js";
+import { GoCrossFileResolver, type GoCrossContainerEvent } from "../go-cross-file-resolver.js";
+import type { CrossContainerCandidate, UnresolvedImport } from "../../domain/ports.js";
 
 const REPO = "acme/repo";
 const BRANCH = "main";
@@ -62,7 +62,7 @@ describe("GoCrossFileResolver", () => {
         },
       ];
 
-      const edges = await resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles, []);
 
       expect(edges).toHaveLength(1);
       // `importedName` here is "pricing" — the package's own bound name (per Go semantics), which
@@ -95,7 +95,7 @@ describe("GoCrossFileResolver", () => {
         },
       ];
 
-      const edges = await resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles, []);
 
       expect(edges).toHaveLength(1);
       // Two DIFFERENT declared symbols exist in the package ("Calculate" and "Validate") — which
@@ -125,7 +125,7 @@ describe("GoCrossFileResolver", () => {
         },
       ];
 
-      const edges = await resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles, []);
 
       expect(edges).toHaveLength(1);
       // `validate.go` fails to parse (real syntax error, real grammar), so `allSymbols` only sees
@@ -158,7 +158,7 @@ describe("GoCrossFileResolver", () => {
         },
       ];
 
-      const edges = await resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles, []);
 
       expect(edges).toHaveLength(1);
       // `broken.go` fails to parse, so `allSymbols` only reflects `thing.go`'s own "pricing" —
@@ -186,7 +186,7 @@ describe("GoCrossFileResolver", () => {
         },
       ];
 
-      const edges = await resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles, []);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toPath).toBe(sourceId("root.go"));
@@ -208,7 +208,7 @@ describe("GoCrossFileResolver", () => {
         },
       ];
 
-      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles, [])).toEqual([]);
     });
   });
 
@@ -226,7 +226,7 @@ describe("GoCrossFileResolver", () => {
         },
       ];
 
-      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles, [])).toEqual([]);
     });
 
     it("drops a stdlib/third-party import path outside the module's own prefix", async () => {
@@ -250,7 +250,7 @@ describe("GoCrossFileResolver", () => {
         },
       ];
 
-      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles, [])).toEqual([]);
     });
 
     it("drops an import whose resolved package directory has no files", async () => {
@@ -266,7 +266,7 @@ describe("GoCrossFileResolver", () => {
         },
       ];
 
-      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles, [])).toEqual([]);
     });
   });
 
@@ -289,7 +289,7 @@ describe("GoCrossFileResolver", () => {
         },
       ];
 
-      const edges = await resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles, []);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toQualifiedName).toBe(qualifiedName("pkg/pricing/calc.go", "Calculate"));
@@ -314,13 +314,211 @@ describe("GoCrossFileResolver", () => {
         },
       ];
 
-      const edges = await resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles, []);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toQualifiedName).toBeNull();
       // "a.go" sorts first among the package's own files — the documented directory-
       // representative fallback (this resolver's own header comment).
       expect(edges[0]!.toPath).toBe(sourceId("pkg/pricing/a.go"));
+    });
+  });
+
+  describe("extractCandidateName()", () => {
+    // ASYNC (docs/plans/plan-workstream-d.md Phase 3): the port's `extractCandidateName?()`
+    // widened to `Promise<string | null>` — every call below is awaited to match.
+    it("extracts go.mod's own module directive", async () => {
+      const r = new GoCrossFileResolver();
+      expect(await r.extractCandidateName("module github.com/acme/pricing\n\ngo 1.21\n")).toBe("github.com/acme/pricing");
+    });
+
+    it("returns null when go.mod has no parseable module directive — never guessed", async () => {
+      const r = new GoCrossFileResolver();
+      expect(await r.extractCandidateName("go 1.21\n")).toBeNull();
+    });
+
+    it("rejects an oversized manifest BEFORE extraction, firing manifest-size-exceeded with no manifest content in the payload", async () => {
+      const events: GoCrossContainerEvent[] = [];
+      const r = new GoCrossFileResolver({ maxManifestBytes: 10, onCrossContainerEvent: (event) => events.push(event) });
+
+      const oversizedManifest = "module github.com/acme/this-module-path-is-long-enough-to-exceed-the-cap\n";
+      expect(await r.extractCandidateName(oversizedManifest)).toBeNull();
+
+      expect(events).toEqual([{ type: "manifest-size-exceeded", byteLength: Buffer.byteLength(oversizedManifest, "utf8") }]);
+      // Structural field only — the payload must never carry the manifest's own content.
+      expect(JSON.stringify(events)).not.toContain("this-module-path-is-long-enough-to-exceed-the-cap");
+    });
+  });
+
+  describe("cross-container candidate matching for a locally-unresolved import path", () => {
+    function candidate(containerId: string, packageName: string): CrossContainerCandidate {
+      const [repo, branch] = containerId.split("#") as [string, string];
+      return { containerId, repo, branch, packageName, manifestBasename: "go.mod" };
+    }
+
+    it("matches an external import path against a tenant-wide candidate's declared go.mod module path (exact match)", async () => {
+      const repoFiles = [{ path: "main.go", language: "go", content: "package main\n\nfunc run() {}\n" }];
+      const imports: UnresolvedImport[] = [
+        {
+          documentSourceID: sourceId("main.go"),
+          path: "main.go",
+          language: "go",
+          importedName: "logging",
+          fromModule: "github.com/acme/logging",
+          usedBy: [qualifiedName("main.go", "run")],
+        },
+      ];
+      const candidates = [candidate("acme/logging-repo#main", "github.com/acme/logging")];
+
+      const edges = await resolver.resolve(imports, repoFiles, candidates);
+
+      expect(edges).toHaveLength(1);
+      expect(edges[0]).toEqual({
+        fromQualifiedName: qualifiedName("main.go", "run"),
+        toQualifiedName: null,
+        toPath: "acme/logging-repo:main:#external-package:github.com/acme/logging",
+        toModule: "github.com/acme/logging",
+      });
+    });
+
+    it("matches an external import path against a candidate's module path as a /-bounded prefix (subpackage)", async () => {
+      const repoFiles = [{ path: "main.go", language: "go", content: "package main\n\nfunc run() {}\n" }];
+      const imports: UnresolvedImport[] = [
+        {
+          documentSourceID: sourceId("main.go"),
+          path: "main.go",
+          language: "go",
+          importedName: "logging",
+          fromModule: "github.com/acme/logging/pkg/logging",
+          usedBy: [qualifiedName("main.go", "run")],
+        },
+      ];
+      const candidates = [candidate("acme/logging-repo#main", "github.com/acme/logging")];
+
+      const edges = await resolver.resolve(imports, repoFiles, candidates);
+
+      expect(edges).toHaveLength(1);
+      expect(edges[0]!.toPath).toBe("acme/logging-repo:main:#external-package:github.com/acme/logging");
+    });
+
+    it("still drops an unresolved import with no matching candidate — dropped, not guessed", async () => {
+      const repoFiles = [{ path: "main.go", language: "go", content: "package main\n\nfunc run() {}\n" }];
+      const imports: UnresolvedImport[] = [
+        {
+          documentSourceID: sourceId("main.go"),
+          path: "main.go",
+          language: "go",
+          importedName: "fmt",
+          fromModule: "fmt",
+          usedBy: [qualifiedName("main.go", "run")],
+        },
+      ];
+      const candidates = [candidate("acme/logging-repo#main", "github.com/acme/logging")];
+
+      expect(await resolver.resolve(imports, repoFiles, candidates)).toEqual([]);
+    });
+
+    it("prefers a successful local module resolution over a same-path cross-container candidate", async () => {
+      const repoFiles = [
+        { path: "go.mod", language: "text", content: GO_MOD },
+        { path: "main.go", language: "go", content: "package main\n\nfunc run() {}\n" },
+        { path: "pkg/pricing/calc.go", language: "go", content: "package pricing\n\nfunc Calculate() int { return 42 }\n" },
+      ];
+      const imports: UnresolvedImport[] = [
+        {
+          documentSourceID: sourceId("main.go"),
+          path: "main.go",
+          language: "go",
+          importedName: "pricing",
+          fromModule: "github.com/acme/repo/pkg/pricing",
+          usedBy: [qualifiedName("main.go", "run")],
+        },
+      ];
+      // A candidate that would ALSO match, if cross-container matching were consulted — it must
+      // not be, since local module resolution already succeeded.
+      const candidates = [candidate("acme/other-repo#main", "github.com/acme/repo/pkg/pricing")];
+
+      const edges = await resolver.resolve(imports, repoFiles, candidates);
+
+      expect(edges).toHaveLength(1);
+      expect(edges[0]!.toPath).toBe(sourceId("pkg/pricing/calc.go"));
+    });
+
+    it("picks the lexicographically-smallest containerId and logs cross-container-name-collision when more than one candidate shares the same module path", async () => {
+      const events: GoCrossContainerEvent[] = [];
+      const r = new GoCrossFileResolver({ onCrossContainerEvent: (event) => events.push(event) });
+      await r.preload();
+
+      const repoFiles = [{ path: "main.go", language: "go", content: "package main\n\nfunc run() {}\n" }];
+      const imports: UnresolvedImport[] = [
+        {
+          documentSourceID: sourceId("main.go"),
+          path: "main.go",
+          language: "go",
+          importedName: "logging",
+          fromModule: "github.com/acme/logging",
+          usedBy: [qualifiedName("main.go", "run")],
+        },
+      ];
+      const candidates = [candidate("acme/zeta#main", "github.com/acme/logging"), candidate("acme/alpha#main", "github.com/acme/logging")];
+
+      const edges = await r.resolve(imports, repoFiles, candidates);
+
+      expect(edges).toHaveLength(1);
+      expect(edges[0]!.toPath).toBe("acme/alpha:main:#external-package:github.com/acme/logging");
+      expect(events).toEqual([
+        {
+          type: "cross-container-name-collision",
+          packageName: "github.com/acme/logging",
+          candidateContainerIds: ["acme/alpha#main", "acme/zeta#main"],
+          winningContainerId: "acme/alpha#main",
+        },
+      ]);
+    });
+
+    it("does not log a collision event when only one candidate matches", async () => {
+      const events: GoCrossContainerEvent[] = [];
+      const r = new GoCrossFileResolver({ onCrossContainerEvent: (event) => events.push(event) });
+      await r.preload();
+
+      const repoFiles = [{ path: "main.go", language: "go", content: "package main\n\nfunc run() {}\n" }];
+      const imports: UnresolvedImport[] = [
+        {
+          documentSourceID: sourceId("main.go"),
+          path: "main.go",
+          language: "go",
+          importedName: "logging",
+          fromModule: "github.com/acme/logging",
+          usedBy: [qualifiedName("main.go", "run")],
+        },
+      ];
+      const candidates = [candidate("acme/logging-repo#main", "github.com/acme/logging")];
+
+      await r.resolve(imports, repoFiles, candidates);
+
+      expect(events).toEqual([]);
+    });
+
+    it("prefers the most specific (longest) matching module path when candidates match at different specificities", async () => {
+      const repoFiles = [{ path: "main.go", language: "go", content: "package main\n\nfunc run() {}\n" }];
+      const imports: UnresolvedImport[] = [
+        {
+          documentSourceID: sourceId("main.go"),
+          path: "main.go",
+          language: "go",
+          importedName: "sub",
+          fromModule: "github.com/acme/logging/sub",
+          usedBy: [qualifiedName("main.go", "run")],
+        },
+      ];
+      const candidates = [candidate("acme/logging-repo#main", "github.com/acme/logging"), candidate("acme/sub-repo#main", "github.com/acme/logging/sub")];
+
+      const edges = await resolver.resolve(imports, repoFiles, candidates);
+
+      expect(edges).toHaveLength(1);
+      // The MORE SPECIFIC candidate (the exact-match module path) wins over the broader prefix
+      // match — no collision logged since they're not the same declared module path.
+      expect(edges[0]!.toPath).toBe("acme/sub-repo:main:#external-package:github.com/acme/logging/sub");
     });
   });
 });

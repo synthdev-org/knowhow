@@ -7,8 +7,8 @@
 
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { PhpCrossFileResolver } from "../php-cross-file-resolver.js";
-import type { UnresolvedImport } from "../../domain/ports.js";
+import { PhpCrossFileResolver, type PhpCrossContainerEvent } from "../php-cross-file-resolver.js";
+import type { CrossContainerCandidate, UnresolvedImport } from "../../domain/ports.js";
 
 const REPO = "acme/repo";
 const BRANCH = "main";
@@ -67,7 +67,7 @@ describe("PhpCrossFileResolver", () => {
         },
       ];
 
-      const edges = await resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles, []);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]).toEqual({
@@ -98,7 +98,7 @@ describe("PhpCrossFileResolver", () => {
         },
       ];
 
-      const edges = await resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles, []);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toPath).toBe(sourceId("src/Pricing/Other.php"));
@@ -122,7 +122,7 @@ describe("PhpCrossFileResolver", () => {
         },
       ];
 
-      const edges = await resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles, []);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toPath).toBe(sourceId("src/Calculator.php"));
@@ -144,7 +144,7 @@ describe("PhpCrossFileResolver", () => {
         },
       ];
 
-      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles, [])).toEqual([]);
     });
   });
 
@@ -162,7 +162,7 @@ describe("PhpCrossFileResolver", () => {
         },
       ];
 
-      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles, [])).toEqual([]);
     });
 
     it("drops a use statement whose namespace matches no configured PSR-4 prefix", async () => {
@@ -181,7 +181,7 @@ describe("PhpCrossFileResolver", () => {
         },
       ];
 
-      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles, [])).toEqual([]);
     });
 
     it("drops a use statement whose resolved file doesn't actually exist in repoFiles", async () => {
@@ -197,7 +197,7 @@ describe("PhpCrossFileResolver", () => {
         },
       ];
 
-      expect(await resolver.resolve(imports, repoFiles)).toEqual([]);
+      expect(await resolver.resolve(imports, repoFiles, [])).toEqual([]);
     });
   });
 
@@ -219,7 +219,7 @@ describe("PhpCrossFileResolver", () => {
         },
       ];
 
-      const edges = await resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles, []);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toQualifiedName).toBeNull();
@@ -246,7 +246,7 @@ describe("PhpCrossFileResolver", () => {
         },
       ];
 
-      const edges = await resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles, []);
 
       expect(edges).toHaveLength(1);
       expect(edges[0]!.toQualifiedName).toBeNull();
@@ -269,10 +269,182 @@ describe("PhpCrossFileResolver", () => {
         },
       ];
 
-      const edges = await resolver.resolve(imports, repoFiles);
+      const edges = await resolver.resolve(imports, repoFiles, []);
 
       expect(edges[0]!.toQualifiedName).toBe(qualifiedName("src/Pricing/Calculator.php", "Calculator"));
       expect(edges[0]!.toPath).toBe(sourceId("src/Pricing/Calculator.php"));
+    });
+  });
+
+  describe("extractCandidateName()", () => {
+    // ASYNC (docs/plans/plan-workstream-d.md Phase 3): the port's `extractCandidateName?()`
+    // widened to `Promise<string | null>` — every call below is awaited to match.
+    //
+    // CORRECTED (code-review, 2026-09-28): this now extracts the top-level (vendor) namespace
+    // segment of composer.json's own `autoload.psr-4` map, NOT the `"name"` field — the `"name"`
+    // field (e.g. "acme/pricing") has no required relationship to the actual PSR-4 namespace a
+    // package autoloads under (e.g. "Acme\Pricing\"), so comparing it against a locally-unresolved
+    // `use` statement's namespace segment almost never matched in real Composer packages.
+    it("extracts the top-level segment of composer.json's first autoload.psr-4 prefix", async () => {
+      const r = new PhpCrossFileResolver();
+      const manifest = JSON.stringify({ name: "acme/pricing", autoload: { "psr-4": { "Acme\\Pricing\\": "src/" } } });
+      expect(await r.extractCandidateName(manifest)).toBe("Acme");
+    });
+
+    it("returns null for malformed JSON — never guessed", async () => {
+      const r = new PhpCrossFileResolver();
+      expect(await r.extractCandidateName("{not valid json")).toBeNull();
+    });
+
+    it("returns null when autoload.psr-4 is missing, empty, or only has the flat/empty-string catch-all prefix — never falls back to the name field", async () => {
+      const r = new PhpCrossFileResolver();
+      expect(await r.extractCandidateName(JSON.stringify({ name: "acme/pricing" }))).toBeNull();
+      expect(await r.extractCandidateName(JSON.stringify({ name: "acme/pricing", autoload: {} }))).toBeNull();
+      expect(await r.extractCandidateName(JSON.stringify({ name: "acme/pricing", autoload: { "psr-4": {} } }))).toBeNull();
+      expect(await r.extractCandidateName(JSON.stringify({ name: "acme/pricing", autoload: { "psr-4": { "": "src/" } } }))).toBeNull();
+      expect(await r.extractCandidateName(JSON.stringify(["not", "an", "object"]))).toBeNull();
+    });
+
+    it("rejects an oversized manifest BEFORE parsing it, firing manifest-size-exceeded with no manifest content in the payload", async () => {
+      const events: PhpCrossContainerEvent[] = [];
+      const r = new PhpCrossFileResolver({ maxManifestBytes: 10, onCrossContainerEvent: (event) => events.push(event) });
+
+      const oversizedManifest = JSON.stringify({ autoload: { "psr-4": { "ThisNamespaceIsLongEnoughToExceedTheCap\\": "src/" } } });
+      expect(await r.extractCandidateName(oversizedManifest)).toBeNull();
+
+      expect(events).toEqual([{ type: "manifest-size-exceeded", byteLength: Buffer.byteLength(oversizedManifest, "utf8") }]);
+      // Structural field only — the payload must never carry the manifest's own content.
+      expect(JSON.stringify(events)).not.toContain("ThisNamespaceIsLongEnoughToExceedTheCap");
+    });
+  });
+
+  describe("cross-container candidate matching for a locally-unresolved use statement", () => {
+    function candidate(containerId: string, packageName: string): CrossContainerCandidate {
+      const [repo, branch] = containerId.split("#") as [string, string];
+      return { containerId, repo, branch, packageName, manifestBasename: "composer.json" };
+    }
+
+    it("matches an unresolved FQN's top-level namespace segment against a tenant-wide candidate's declared composer name", async () => {
+      const repoFiles = [{ path: "src/Billing/Invoice.php", language: "php", content: "<?php\n// caller\n" }];
+      const imports: UnresolvedImport[] = [
+        {
+          documentSourceID: sourceId("src/Billing/Invoice.php"),
+          path: "src/Billing/Invoice.php",
+          language: "php",
+          importedName: "Logger",
+          fromModule: "Acme\\Logging\\Logger",
+          usedBy: [qualifiedName("src/Billing/Invoice.php", "run")],
+        },
+      ];
+      const candidates = [candidate("acme/logging-repo#main", "Acme")];
+
+      const edges = await resolver.resolve(imports, repoFiles, candidates);
+
+      expect(edges).toHaveLength(1);
+      expect(edges[0]).toEqual({
+        fromQualifiedName: qualifiedName("src/Billing/Invoice.php", "run"),
+        toQualifiedName: null,
+        toPath: "acme/logging-repo:main:#external-package:Acme",
+        toModule: "Acme\\Logging\\Logger",
+      });
+    });
+
+    it("still drops an unresolved use statement with no matching candidate — dropped, not guessed", async () => {
+      const repoFiles = [{ path: "src/Billing/Invoice.php", language: "php", content: "<?php\n// caller\n" }];
+      const imports: UnresolvedImport[] = [
+        {
+          documentSourceID: sourceId("src/Billing/Invoice.php"),
+          path: "src/Billing/Invoice.php",
+          language: "php",
+          importedName: "Logger",
+          fromModule: "Vendor\\Logging\\Logger",
+          usedBy: [qualifiedName("src/Billing/Invoice.php", "run")],
+        },
+      ];
+      const candidates = [candidate("acme/logging-repo#main", "Acme")];
+
+      expect(await resolver.resolve(imports, repoFiles, candidates)).toEqual([]);
+    });
+
+    it("prefers a successful local PSR-4 resolution over a same-name cross-container candidate", async () => {
+      const repoFiles = [
+        { path: "composer.json", language: "json", content: COMPOSER_JSON },
+        { path: "src/Billing/Invoice.php", language: "php", content: "<?php\n// caller\n" },
+        { path: "src/Pricing/Calculator.php", language: "php", content: "<?php\nclass Calculator {}\n" },
+      ];
+      const imports: UnresolvedImport[] = [
+        {
+          documentSourceID: sourceId("src/Billing/Invoice.php"),
+          path: "src/Billing/Invoice.php",
+          language: "php",
+          importedName: "Calculator",
+          fromModule: "Acme\\Pricing\\Calculator",
+          usedBy: [qualifiedName("src/Billing/Invoice.php", "run")],
+        },
+      ];
+      // A candidate that would ALSO match on the "Acme" top-level segment, if cross-container
+      // matching were consulted — it must not be, since local PSR-4 resolution already succeeded.
+      const candidates = [candidate("acme/other-repo#main", "Acme")];
+
+      const edges = await resolver.resolve(imports, repoFiles, candidates);
+
+      expect(edges).toHaveLength(1);
+      expect(edges[0]!.toPath).toBe(sourceId("src/Pricing/Calculator.php"));
+    });
+
+    it("picks the lexicographically-smallest containerId and logs cross-container-name-collision when more than one candidate shares a package name", async () => {
+      const events: PhpCrossContainerEvent[] = [];
+      const r = new PhpCrossFileResolver({ onCrossContainerEvent: (event) => events.push(event) });
+      await r.preload();
+
+      const repoFiles = [{ path: "src/Billing/Invoice.php", language: "php", content: "<?php\n// caller\n" }];
+      const imports: UnresolvedImport[] = [
+        {
+          documentSourceID: sourceId("src/Billing/Invoice.php"),
+          path: "src/Billing/Invoice.php",
+          language: "php",
+          importedName: "Logger",
+          fromModule: "Acme\\Logging\\Logger",
+          usedBy: [qualifiedName("src/Billing/Invoice.php", "run")],
+        },
+      ];
+      const candidates = [candidate("acme/zeta#main", "Acme"), candidate("acme/alpha#main", "Acme")];
+
+      const edges = await r.resolve(imports, repoFiles, candidates);
+
+      expect(edges).toHaveLength(1);
+      expect(edges[0]!.toPath).toBe("acme/alpha:main:#external-package:Acme");
+      expect(events).toEqual([
+        {
+          type: "cross-container-name-collision",
+          packageName: "Acme",
+          candidateContainerIds: ["acme/alpha#main", "acme/zeta#main"],
+          winningContainerId: "acme/alpha#main",
+        },
+      ]);
+    });
+
+    it("does not log a collision event when only one candidate matches", async () => {
+      const events: PhpCrossContainerEvent[] = [];
+      const r = new PhpCrossFileResolver({ onCrossContainerEvent: (event) => events.push(event) });
+      await r.preload();
+
+      const repoFiles = [{ path: "src/Billing/Invoice.php", language: "php", content: "<?php\n// caller\n" }];
+      const imports: UnresolvedImport[] = [
+        {
+          documentSourceID: sourceId("src/Billing/Invoice.php"),
+          path: "src/Billing/Invoice.php",
+          language: "php",
+          importedName: "Logger",
+          fromModule: "Acme\\Logging\\Logger",
+          usedBy: [qualifiedName("src/Billing/Invoice.php", "run")],
+        },
+      ];
+      const candidates = [candidate("acme/logging-repo#main", "Acme")];
+
+      await r.resolve(imports, repoFiles, candidates);
+
+      expect(events).toEqual([]);
     });
   });
 });

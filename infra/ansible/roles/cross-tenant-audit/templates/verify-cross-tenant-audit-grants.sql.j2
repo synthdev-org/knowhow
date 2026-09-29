@@ -1,0 +1,33 @@
+-- Managed by Ansible (infra/ansible/roles/cross-tenant-audit) — do not edit by hand.
+--
+-- Post-deploy check for grant-cross-tenant-audit.sql.j2 (docs/plans/plan-workstream-d.md Phase 2's
+-- own Acceptance: "the two new DB roles are provisioned and deploy-time-verified via
+-- infra/ansible"). Prints exactly `t` (true) on success; the calling task asserts on that literal
+-- output — same shape as roles/knowhow's own verify-identity-resolution-grants.sql.j2.
+
+SELECT
+  -- cross_tenant_audit_reader: full-row SELECT on entities/links/tenancy.tenant, nothing else.
+  has_table_privilege('cross_tenant_audit_reader', 'entities', 'SELECT')
+  AND NOT has_table_privilege('cross_tenant_audit_reader', 'entities', 'INSERT')
+  AND NOT has_table_privilege('cross_tenant_audit_reader', 'entities', 'UPDATE')
+  AND NOT has_table_privilege('cross_tenant_audit_reader', 'entities', 'DELETE')
+  AND has_table_privilege('cross_tenant_audit_reader', 'links', 'SELECT')
+  AND NOT has_table_privilege('cross_tenant_audit_reader', 'links', 'INSERT')
+  AND NOT has_table_privilege('cross_tenant_audit_reader', 'links', 'UPDATE')
+  AND NOT has_table_privilege('cross_tenant_audit_reader', 'links', 'DELETE')
+  AND has_table_privilege('cross_tenant_audit_reader', 'tenancy.tenant', 'SELECT')
+  AND NOT has_table_privilege('cross_tenant_audit_reader', 'cross_tenant_link_backup', 'SELECT')
+  AND NOT has_table_privilege('cross_tenant_audit_reader', 'cross_tenant_link_backup', 'INSERT')
+
+  -- cross_tenant_delete_only: DELETE + column-level SELECT(id) on links, INSERT-only on
+  -- cross_tenant_link_backup, no full-row SELECT on links, no grant on tenancy.tenant/entities.
+  AND has_table_privilege('cross_tenant_delete_only', 'links', 'DELETE')
+  AND has_column_privilege('cross_tenant_delete_only', 'links', 'id', 'SELECT')
+  AND NOT has_table_privilege('cross_tenant_delete_only', 'links', 'SELECT')
+  AND NOT has_table_privilege('cross_tenant_delete_only', 'links', 'INSERT')
+  AND NOT has_table_privilege('cross_tenant_delete_only', 'links', 'UPDATE')
+  AND has_table_privilege('cross_tenant_delete_only', 'cross_tenant_link_backup', 'INSERT')
+  AND NOT has_table_privilege('cross_tenant_delete_only', 'cross_tenant_link_backup', 'SELECT')
+  AND NOT has_table_privilege('cross_tenant_delete_only', 'entities', 'SELECT')
+  AND NOT has_table_privilege('cross_tenant_delete_only', 'tenancy.tenant', 'SELECT')
+AS grants_ok;

@@ -440,7 +440,7 @@ describe("indexing/app — Tier 2 language boundary (real Postgres + AGE): AC #7
       // (2) Cross-file resolution: the SAME file's cross-file-looking import/include/use
       // statement is never even attempted (no CrossFileResolver registered for this language) —
       // zero imports resolved, zero language failures (not attempted-and-failed).
-      const resolveResult = await makeResolveCrossFileEdges().execute(tenantID, repo, branch);
+      const resolveResult = await makeResolveCrossFileEdges().execute(tenantID, repo, branch, []);
       expect(resolveResult.importsResolved).toBe(0);
       expect(resolveResult.languageFailures).toBe(0);
       expect(resolveResult.fileWriteFailures).toBe(0);

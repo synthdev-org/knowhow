@@ -150,7 +150,15 @@ export interface PgConnectionConfig {
   password?: string;
 }
 
-function requireEnv(name: string): string {
+// Code-review fix (2026-09-28): both `requireEnv` and the prefix-parameterized
+// `loadConnectionConfigFromEnv` are exported (previously module-private) so sibling standalone
+// scripts with their own env-var namespace (architecture rule 13 — never commingled) can reuse
+// this exact "read env, build a PgConnectionConfig" shape with their own prefix instead of
+// hand-rolling an identical copy of both. `tools/detect-cross-tenant-links.ts` and
+// `tools/delete-cross-tenant-links.ts` (docs/plans/plan-workstream-d.md Phase 2) are the first
+// reuses, mirroring how `loadSourceConnectionConfigFromEnv`/`loadDestConnectionConfigFromEnv`
+// below already reuse it within this file.
+export function requireEnv(name: string): string {
   const value = process.env[name];
   if (value === undefined || value.trim() === "") {
     throw new Error(`${name} is required`);
@@ -158,7 +166,7 @@ function requireEnv(name: string): string {
   return value;
 }
 
-function loadConnectionConfigFromEnv(prefix: string): PgConnectionConfig {
+export function loadConnectionConfigFromEnv(prefix: string): PgConnectionConfig {
   return {
     host: process.env[`${prefix}_HOST`] ?? "localhost",
     port: Number(process.env[`${prefix}_PORT`] ?? "5432"),

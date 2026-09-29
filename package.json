@@ -26,7 +26,9 @@
     "ops:managed-alert-check": "tsx tools/managed-alert-check.ts",
     "contract-step:gate": "tsx tools/contract-step-gate.ts",
     "rollback:orphan-tenant-check": "tsx tools/rollback-orphan-tenant-check.ts",
-    "report:code-language-telemetry": "tsx tools/get-code-language-telemetry.ts"
+    "report:code-language-telemetry": "tsx tools/get-code-language-telemetry.ts",
+    "audit:cross-tenant-links": "tsx tools/detect-cross-tenant-links.ts",
+    "delete:cross-tenant-links": "tsx tools/delete-cross-tenant-links.ts"
   },
   "devDependencies": {
     "@opentelemetry/api": "^1.9.0",

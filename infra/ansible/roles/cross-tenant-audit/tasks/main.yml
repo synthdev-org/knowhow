@@ -1,0 +1,155 @@
+---
+# Nightly cross-tenant-leakage audit (docs/plans/plan-workstream-d.md Phase 2's own
+# "Cross-tenant-leakage audit toolchain") — provisions the two dedicated, least-privilege Postgres
+# roles tools/detect-cross-tenant-links.ts / tools/delete-cross-tenant-links.ts need, then wires
+# tools/detect-cross-tenant-links.ts into a nightly cron job via a thin wrapper script. Mirrors
+# roles/backup's own shape (credential templating, wrapper script, healthcheck ping) for the
+# nightly-job half, and roles/knowhow's own identity_resolution shape (grant template + post-deploy
+# ansible.builtin.assert) for the role-provisioning half. Wired to `hosts: dogfood` in
+# infra/ansible/playbook.yml, NOT `hosts: managed` like roles/backup — see this role's own
+# README.md for why.
+#
+# The companion deletion script, tools/delete-cross-tenant-links.ts, is deliberately NOT scheduled
+# by this role — docs/rules/architecture.md's "Rule 11, one-time data migration/remediation
+# scripts" exception it falls under is explicitly for an explicitly-invoked script, never a
+# recurring one. An operator runs it by hand, sourcing this role's own cross-tenant-audit.env
+# (which carries both roles' connection details for exactly this reason).
+#
+# `become` is scoped per-task, never per-play, matching every other role's operating convention
+# here — writing under knowhow_install_dir (owned by knowhow_service_user, not the Ansible
+# connection user) and managing another user's crontab both need root; nothing else here does.
+
+# --- Layout ------------------------------------------------------------------
+- name: Ensure the cross-tenant-audit directory exists
+  become: true
+  ansible.builtin.file:
+    path: "{{ knowhow_cross_tenant_audit_dir }}"
+    state: directory
+    owner: "{{ knowhow_service_user }}"
+    group: "{{ knowhow_service_user }}"
+    mode: "0750"
+
+- name: Ensure the cross-tenant-audit findings directory exists
+  become: true
+  ansible.builtin.file:
+    path: "{{ knowhow_cross_tenant_audit_findings_dir }}"
+    state: directory
+    owner: "{{ knowhow_service_user }}"
+    group: "{{ knowhow_service_user }}"
+    mode: "0700"
+
+# --- Script (no secrets templated into this file — safe to log) -------------
+- name: Template the cross-tenant-audit wrapper script
+  become: true
+  ansible.builtin.template:
+    src: cross-tenant-audit.sh.j2
+    dest: "{{ knowhow_cross_tenant_audit_dir }}/cross-tenant-audit.sh"
+    owner: "{{ knowhow_service_user }}"
+    group: "{{ knowhow_service_user }}"
+    mode: "0750"
+
+# --- Secrets env file ---------------------------------------------------------
+#
+# Both roles' connection details render into this one file — `no_log: true` per the plan's
+# operating conventions, so a -v/-vvv run never prints them. Mode 0600, owned by
+# knowhow_service_user only (not group-readable, unlike the script above) — the credential is
+# never passed on the crontab line or visible in `ps` output.
+- name: Template the cross-tenant-audit secrets env file
+  become: true
+  no_log: true
+  ansible.builtin.template:
+    src: cross-tenant-audit.env.j2
+    dest: "{{ knowhow_cross_tenant_audit_dir }}/cross-tenant-audit.env"
+    owner: "{{ knowhow_service_user }}"
+    group: "{{ knowhow_service_user }}"
+    mode: "0600"
+
+# --- Schedule ------------------------------------------------------------------
+#
+# Runs as knowhow_service_user. Output is appended to a log file under the same directory rather
+# than left to cron's default mail delivery, same convention roles/backup/roles/alerting already
+# established.
+- name: Install the nightly cross-tenant-audit cron job
+  become: true
+  ansible.builtin.cron:
+    name: knowhow nightly cross-tenant-link audit
+    user: "{{ knowhow_service_user }}"
+    minute: "{{ knowhow_cross_tenant_audit_cron_minute }}"
+    hour: "{{ knowhow_cross_tenant_audit_cron_hour }}"
+    job: "{{ knowhow_cross_tenant_audit_dir }}/cross-tenant-audit.sh >> {{ knowhow_cross_tenant_audit_dir }}/cross-tenant-audit.log 2>&1"
+
+# --- Least-privilege role provisioning (mirrors roles/knowhow's own identity_resolution shape) ---
+#
+# Must run AFTER the knowhow role's own compose stack is up (this role is wired after `knowhow` in
+# the dogfood play) so the postgres container exists to `docker compose exec` into. Runs INSIDE the
+# postgres container so $POSTGRES_USER/$POSTGRES_DB expand against the container's own
+# compose-injected environment — same "no Doppler credentials needed here" shape
+# roles/backup/templates/backup.sh.j2 and roles/knowhow's own identity_resolution grant task
+# already established.
+- name: Template the cross-tenant-audit grants SQL (no secrets — safe to log)
+  become: true
+  ansible.builtin.template:
+    src: grant-cross-tenant-audit.sql.j2
+    dest: "{{ knowhow_cross_tenant_audit_dir }}/grant-cross-tenant-audit.sql"
+    owner: "{{ knowhow_service_user }}"
+    group: "{{ knowhow_service_user }}"
+    mode: "0644"
+
+- name: Apply cross-tenant-audit's least-privilege grants (cross_tenant_audit_reader / cross_tenant_delete_only)
+  become: true
+  become_user: "{{ knowhow_service_user }}"
+  ansible.builtin.shell:
+    cmd: >
+      docker compose --project-name "{{ knowhow_compose_project }}" -f "{{ knowhow_install_dir }}/docker-compose.yml"
+      exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -'
+      < "{{ knowhow_cross_tenant_audit_dir }}/grant-cross-tenant-audit.sql"
+    executable: /bin/bash
+  register: cross_tenant_audit_grant_apply
+  # cross_tenant_link_backup (indexing migration 0018) may not exist yet on a fresh install, for
+  # the same reason grant-identity-resolution.sql.j2's own apply task retries: `docker compose ...
+  # up -d` (the knowhow role's own service-start task) backgrounds and returns before apps/server's
+  # own runMigrations() has necessarily reached this table. Every statement in the SQL is
+  # idempotent, so a retry once the table exists is safe and requires no new coordination
+  # mechanism.
+  until: cross_tenant_audit_grant_apply.rc == 0
+  retries: 20
+  delay: 3
+  # Every statement in the SQL is idempotent (repeat GRANT/REVOKE are no-ops; each CREATE ROLE is
+  # guarded) — this task's own effect on the target is unconditionally re-applied every run, same
+  # "the verification task below is the actual correctness gate" posture roles/knowhow's own
+  # identity_resolution apply task already documents.
+  changed_when: true
+
+- name: Template the cross-tenant-audit grants verification query (no secrets — safe to log)
+  become: true
+  ansible.builtin.template:
+    src: verify-cross-tenant-audit-grants.sql.j2
+    dest: "{{ knowhow_cross_tenant_audit_dir }}/verify-cross-tenant-audit-grants.sql"
+    owner: "{{ knowhow_service_user }}"
+    group: "{{ knowhow_service_user }}"
+    mode: "0644"
+
+- name: Check cross-tenant-audit's grants (post-deploy verification, plan Acceptance)
+  become: true
+  become_user: "{{ knowhow_service_user }}"
+  ansible.builtin.shell:
+    cmd: >
+      docker compose --project-name "{{ knowhow_compose_project }}" -f "{{ knowhow_install_dir }}/docker-compose.yml"
+      exec -T postgres sh -c 'psql -tA -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f -'
+      < "{{ knowhow_cross_tenant_audit_dir }}/verify-cross-tenant-audit-grants.sql"
+    executable: /bin/bash
+  register: cross_tenant_audit_grant_check
+  changed_when: false
+
+- name: Assert cross_tenant_audit_reader / cross_tenant_delete_only grants match the least-privilege contract
+  ansible.builtin.assert:
+    that:
+      - cross_tenant_audit_grant_check.stdout | trim == 't'
+    fail_msg: >-
+      cross_tenant_audit_reader is missing SELECT on one of entities/links/tenancy.tenant (or has a
+      write grant it should never have), or cross_tenant_delete_only is missing DELETE/SELECT(id) on
+      links or INSERT on cross_tenant_link_backup (or has a broader grant it should never have) — see
+      templates/{grant,verify}-cross-tenant-audit-grants.sql.j2.
+    success_msg: >-
+      cross_tenant_audit_reader and cross_tenant_delete_only's grants both match the least-privilege
+      contract documented in tools/detect-cross-tenant-links.ts and tools/delete-cross-tenant-links.ts.

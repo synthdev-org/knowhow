@@ -9,6 +9,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { CrossContainerCandidate } from "@knowhow/code-analysis";
+
 import {
   nodeResolutionIntervalTick,
   ResolutionScheduler,
@@ -16,7 +18,26 @@ import {
   type CrossFileEdgeResolver,
   type ScheduledResolutionTick,
   type ScheduleResolutionTick,
+  type TenantCandidateIndexBuilderPort,
 } from "./resolution-scheduler.js";
+
+/** Trivial default — an empty tenant-wide index every time, so every existing test (none of
+ * which is about Decision 16's cross-container candidate step) is unaffected. Tests that DO
+ * exercise the new step build their own via `fakeTenantCandidateIndexBuilder` with real behavior. */
+const DEFAULT_TENANT_INDEX_BUILD_TIMEOUT_MS = 60_000;
+
+function fakeTenantCandidateIndexBuilder(
+  behavior: (tenantID: string) => Promise<CrossContainerCandidate[]> = async () => [],
+): TenantCandidateIndexBuilderPort & { calls: string[] } {
+  const calls: string[] = [];
+  return {
+    calls,
+    build: vi.fn(async (tenantID: string) => {
+      calls.push(tenantID);
+      return behavior(tenantID);
+    }),
+  };
+}
 
 function fakeContainerDiscovery(byTenant: Record<string, Array<{ repo: string; branch: string }>>): ContainerDiscovery & {
   calls: string[];
@@ -63,6 +84,8 @@ describe("ResolutionScheduler.tick", () => {
       tenantIds: ["tenant-1", "tenant-2"],
       containerTimeoutMs: 60_000,
       resolveCrossFileEdges: resolver,
+      tenantCandidateIndexBuilder: fakeTenantCandidateIndexBuilder(),
+      tenantIndexBuildTimeoutMs: DEFAULT_TENANT_INDEX_BUILD_TIMEOUT_MS,
       containerDiscovery,
     });
 
@@ -88,6 +111,8 @@ describe("ResolutionScheduler.tick", () => {
       tenantIds: ["tenant-1", "tenant-2"],
       containerTimeoutMs: 60_000,
       resolveCrossFileEdges: resolver,
+      tenantCandidateIndexBuilder: fakeTenantCandidateIndexBuilder(),
+      tenantIndexBuildTimeoutMs: DEFAULT_TENANT_INDEX_BUILD_TIMEOUT_MS,
       containerDiscovery,
       onTenantDiscoveryError: (tenantID) => discoveryErrors.push(tenantID),
     });
@@ -118,6 +143,8 @@ describe("ResolutionScheduler.tick", () => {
       tenantIds: ["tenant-1"],
       containerTimeoutMs: 60_000,
       resolveCrossFileEdges: resolver,
+      tenantCandidateIndexBuilder: fakeTenantCandidateIndexBuilder(),
+      tenantIndexBuildTimeoutMs: DEFAULT_TENANT_INDEX_BUILD_TIMEOUT_MS,
       containerDiscovery,
       onContainerError: (_tenantID, repo) => containerErrors.push({ repo }),
     });
@@ -151,6 +178,8 @@ describe("ResolutionScheduler.tick", () => {
         tenantIds: ["tenant-1"],
         containerTimeoutMs: 5000,
         resolveCrossFileEdges: resolver,
+        tenantCandidateIndexBuilder: fakeTenantCandidateIndexBuilder(),
+        tenantIndexBuildTimeoutMs: DEFAULT_TENANT_INDEX_BUILD_TIMEOUT_MS,
         containerDiscovery,
         onContainerTimeout: (_tenantID, repo) => timeouts.push({ repo }),
         onContainerError: (_tenantID, repo) => containerErrors.push({ repo }),
@@ -177,6 +206,8 @@ describe("ResolutionScheduler.tick", () => {
       tenantIds: [],
       containerTimeoutMs: 60_000,
       resolveCrossFileEdges: resolver,
+      tenantCandidateIndexBuilder: fakeTenantCandidateIndexBuilder(),
+      tenantIndexBuildTimeoutMs: DEFAULT_TENANT_INDEX_BUILD_TIMEOUT_MS,
       containerDiscovery,
     });
 
@@ -207,6 +238,8 @@ describe("ResolutionScheduler.tick", () => {
         tenantIds: ["tenant-1"],
         containerTimeoutMs: 60_000,
         resolveCrossFileEdges: resolver,
+        tenantCandidateIndexBuilder: fakeTenantCandidateIndexBuilder(),
+        tenantIndexBuildTimeoutMs: DEFAULT_TENANT_INDEX_BUILD_TIMEOUT_MS,
         containerDiscovery,
         onContainerSuccess: (tenantID, repo, branch, result) => successes.push({ tenantID, repo, branch, result }),
       });
@@ -228,6 +261,8 @@ describe("ResolutionScheduler.tick", () => {
         tenantIds: ["tenant-1"],
         containerTimeoutMs: 60_000,
         resolveCrossFileEdges: resolver,
+        tenantCandidateIndexBuilder: fakeTenantCandidateIndexBuilder(),
+        tenantIndexBuildTimeoutMs: DEFAULT_TENANT_INDEX_BUILD_TIMEOUT_MS,
         containerDiscovery,
       });
 
@@ -237,6 +272,41 @@ describe("ResolutionScheduler.tick", () => {
         "indexing: resolution run completed for a container",
         expect.objectContaining({ tenantId: "tenant-1", repo: "acme/a", branch: "main", result: { durationMs: 42 } }),
       );
+    });
+
+    // CODE-REVIEW FIX (2026-09-28): pins the exact regression the removed `CONTAINER_TIMED_OUT`
+    // `Symbol` sentinel existed to prevent — `execute()`'s port type is `Promise<unknown>`, so a
+    // conforming resolver is free to legitimately resolve `undefined`. That must still count as a
+    // successful run (onContainerSuccess fires, no onContainerTimeout/onContainerError), not be
+    // silently conflated with "timed out or errored" the way a naive `result === undefined` check
+    // on the raced value would.
+    it("fires on a successful run that legitimately resolves undefined, not just on a timeout/error", async () => {
+      const containerDiscovery = fakeContainerDiscovery({
+        "tenant-1": [{ repo: "acme/a", branch: "main" }],
+      });
+      const resolver = fakeResolver(async () => undefined);
+      const successes: Array<{ tenantID: string; repo: string; branch: string; result: unknown }> = [];
+      const timeouts: string[] = [];
+      const errors: string[] = [];
+
+      const scheduler = new ResolutionScheduler({
+        intervalMs: 1000,
+        tenantIds: ["tenant-1"],
+        containerTimeoutMs: 60_000,
+        resolveCrossFileEdges: resolver,
+        tenantCandidateIndexBuilder: fakeTenantCandidateIndexBuilder(),
+        tenantIndexBuildTimeoutMs: DEFAULT_TENANT_INDEX_BUILD_TIMEOUT_MS,
+        containerDiscovery,
+        onContainerSuccess: (tenantID, repo, branch, result) => successes.push({ tenantID, repo, branch, result }),
+        onContainerTimeout: (_tenantID, repo) => timeouts.push(repo),
+        onContainerError: (_tenantID, repo) => errors.push(repo),
+      });
+
+      await scheduler.tick();
+
+      expect(successes).toEqual([{ tenantID: "tenant-1", repo: "acme/a", branch: "main", result: undefined }]);
+      expect(timeouts).toEqual([]);
+      expect(errors).toEqual([]);
     });
 
     it("does not fire on a timeout or a container error", async () => {
@@ -259,6 +329,8 @@ describe("ResolutionScheduler.tick", () => {
           tenantIds: ["tenant-1"],
           containerTimeoutMs: 5000,
           resolveCrossFileEdges: resolver,
+          tenantCandidateIndexBuilder: fakeTenantCandidateIndexBuilder(),
+          tenantIndexBuildTimeoutMs: DEFAULT_TENANT_INDEX_BUILD_TIMEOUT_MS,
           containerDiscovery,
           onContainerSuccess: (_tenantID, repo) => successes.push(repo),
           onContainerTimeout: () => {},
@@ -293,6 +365,8 @@ describe("ResolutionScheduler.tick", () => {
       tenantIds: ["tenant-1"],
       containerTimeoutMs: 60_000,
       resolveCrossFileEdges: resolver,
+      tenantCandidateIndexBuilder: fakeTenantCandidateIndexBuilder(),
+      tenantIndexBuildTimeoutMs: DEFAULT_TENANT_INDEX_BUILD_TIMEOUT_MS,
       containerDiscovery,
     });
 
@@ -311,6 +385,280 @@ describe("ResolutionScheduler.tick", () => {
     await Promise.all([firstTick, secondTick]);
 
     expect(resolver.calls).toHaveLength(1);
+  });
+});
+
+// Decision 16 (docs/plans/plan-workstream-d.md Phase 1/2) — the new per-tenant tenant-wide
+// candidate-index build step, run once per tenant per tick before that tenant's per-container
+// loop, and threaded into every container's `execute()` call for that tenant this tick.
+describe("ResolutionScheduler.tick — tenant-wide candidate-index build (Decision 16)", () => {
+  it("builds the index once per tenant per tick and threads the same result into every container's execute() call", async () => {
+    const containerDiscovery = fakeContainerDiscovery({
+      "tenant-1": [
+        { repo: "acme/a", branch: "main" },
+        { repo: "acme/b", branch: "main" },
+      ],
+    });
+    const candidate = { containerId: "acme/c#main", repo: "acme/c", branch: "main", packageName: "shared", manifestBasename: "package.json" };
+    const tenantCandidateIndexBuilder = fakeTenantCandidateIndexBuilder(async () => [candidate]);
+    const executeCalls: Array<{ repo: string; crossContainerCandidates: CrossContainerCandidate[] }> = [];
+    const resolver: CrossFileEdgeResolver = {
+      execute: vi.fn(async (_tenantID: string, repo: string, _branch: string, crossContainerCandidates: CrossContainerCandidate[]) => {
+        executeCalls.push({ repo, crossContainerCandidates });
+        return undefined;
+      }),
+    };
+
+    const scheduler = new ResolutionScheduler({
+      intervalMs: 1000,
+      tenantIds: ["tenant-1"],
+      containerTimeoutMs: 60_000,
+      resolveCrossFileEdges: resolver,
+      tenantCandidateIndexBuilder,
+      tenantIndexBuildTimeoutMs: DEFAULT_TENANT_INDEX_BUILD_TIMEOUT_MS,
+      containerDiscovery,
+    });
+
+    await scheduler.tick();
+
+    expect(tenantCandidateIndexBuilder.calls).toEqual(["tenant-1"]); // once per tenant, not once per container.
+    expect(executeCalls).toEqual([
+      { repo: "acme/a", crossContainerCandidates: [candidate] },
+      { repo: "acme/b", crossContainerCandidates: [candidate] },
+    ]);
+  });
+
+  it("a tenant whose index build throws is reported via onTenantIndexBuildError, degrades that tenant to an empty candidate list, and the tick still runs its containers", async () => {
+    const containerDiscovery = fakeContainerDiscovery({
+      "tenant-1": [{ repo: "acme/a", branch: "main" }],
+    });
+    const tenantCandidateIndexBuilder = fakeTenantCandidateIndexBuilder(async () => {
+      throw new Error("index build boom");
+    });
+    const resolver = fakeResolver(async () => undefined);
+    const buildErrors: string[] = [];
+
+    const scheduler = new ResolutionScheduler({
+      intervalMs: 1000,
+      tenantIds: ["tenant-1"],
+      containerTimeoutMs: 60_000,
+      resolveCrossFileEdges: resolver,
+      tenantCandidateIndexBuilder,
+      tenantIndexBuildTimeoutMs: DEFAULT_TENANT_INDEX_BUILD_TIMEOUT_MS,
+      containerDiscovery,
+      onTenantIndexBuildError: (tenantID) => buildErrors.push(tenantID),
+    });
+
+    await scheduler.tick();
+
+    expect(buildErrors).toEqual(["tenant-1"]);
+    expect(resolver.calls).toEqual([{ tenantID: "tenant-1", repo: "acme/a", branch: "main" }]);
+  });
+
+  it("a tenant whose index build exceeds tenantIndexBuildTimeoutMs is aborted with a DISTINCT onTenantIndexBuildTimeout event (not onTenantIndexBuildError), degrades to an empty candidate list, and the tick proceeds to that tenant's containers", async () => {
+    vi.useFakeTimers();
+    try {
+      const containerDiscovery = fakeContainerDiscovery({
+        "tenant-1": [{ repo: "acme/a", branch: "main" }],
+      });
+      const tenantCandidateIndexBuilder = fakeTenantCandidateIndexBuilder(() => new Promise(() => {})); // never resolves
+      const resolver = fakeResolver(async () => undefined);
+      const buildTimeouts: string[] = [];
+      const buildErrors: string[] = [];
+
+      const scheduler = new ResolutionScheduler({
+        intervalMs: 1000,
+        tenantIds: ["tenant-1"],
+        containerTimeoutMs: 60_000,
+        resolveCrossFileEdges: resolver,
+        tenantCandidateIndexBuilder,
+        tenantIndexBuildTimeoutMs: 5000,
+        containerDiscovery,
+        onTenantIndexBuildTimeout: (tenantID) => buildTimeouts.push(tenantID),
+        onTenantIndexBuildError: (tenantID) => buildErrors.push(tenantID),
+      });
+
+      const tickPromise = scheduler.tick();
+      await vi.advanceTimersByTimeAsync(5000);
+      await tickPromise;
+
+      expect(buildTimeouts).toEqual(["tenant-1"]);
+      expect(buildErrors).toEqual([]); // a timeout is NOT also reported as a build error.
+      expect(resolver.calls).toEqual([{ tenantID: "tenant-1", repo: "acme/a", branch: "main" }]); // the tick moved on.
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("builds an independent index per tenant", async () => {
+    const containerDiscovery = fakeContainerDiscovery({
+      "tenant-1": [{ repo: "acme/a", branch: "main" }],
+      "tenant-2": [{ repo: "acme/b", branch: "main" }],
+    });
+    const tenantCandidateIndexBuilder = fakeTenantCandidateIndexBuilder(async (tenantID) => [
+      { containerId: `${tenantID}#c`, repo: tenantID, branch: "main", packageName: tenantID, manifestBasename: "package.json" },
+    ]);
+    const executeCalls: Array<{ tenantID: string; crossContainerCandidates: CrossContainerCandidate[] }> = [];
+    const resolver: CrossFileEdgeResolver = {
+      execute: vi.fn(async (tenantID: string, _repo: string, _branch: string, crossContainerCandidates: CrossContainerCandidate[]) => {
+        executeCalls.push({ tenantID, crossContainerCandidates });
+        return undefined;
+      }),
+    };
+
+    const scheduler = new ResolutionScheduler({
+      intervalMs: 1000,
+      tenantIds: ["tenant-1", "tenant-2"],
+      containerTimeoutMs: 60_000,
+      resolveCrossFileEdges: resolver,
+      tenantCandidateIndexBuilder,
+      tenantIndexBuildTimeoutMs: DEFAULT_TENANT_INDEX_BUILD_TIMEOUT_MS,
+      containerDiscovery,
+    });
+
+    await scheduler.tick();
+
+    expect(tenantCandidateIndexBuilder.calls).toEqual(["tenant-1", "tenant-2"]);
+    expect(executeCalls).toEqual([
+      {
+        tenantID: "tenant-1",
+        crossContainerCandidates: [
+          { containerId: "tenant-1#c", repo: "tenant-1", branch: "main", packageName: "tenant-1", manifestBasename: "package.json" },
+        ],
+      },
+      {
+        tenantID: "tenant-2",
+        crossContainerCandidates: [
+          { containerId: "tenant-2#c", repo: "tenant-2", branch: "main", packageName: "tenant-2", manifestBasename: "package.json" },
+        ],
+      },
+    ]);
+  });
+});
+
+// docs/plans/plan-workstream-d.md Phase 4 — the per-tenant cross-container resolution-rate
+// event, aggregated across every container a tenant has this tick and logged exactly once per
+// tenant per tick (not once per container).
+describe("ResolutionScheduler.tick — cross-container resolution rate (Phase 4)", () => {
+  it("aggregates crossContainerEdgesResolved/Dropped across every container a tenant has this tick, and fires onCrossContainerResolutionRate exactly once for that tenant", async () => {
+    const containerDiscovery = fakeContainerDiscovery({
+      "tenant-1": [
+        { repo: "acme/a", branch: "main" },
+        { repo: "acme/b", branch: "main" },
+      ],
+    });
+    const resolver = fakeResolver(async (_tenantID, repo) =>
+      repo === "acme/a"
+        ? { crossContainerEdgesResolved: 3, crossContainerEdgesDropped: 1 }
+        : { crossContainerEdgesResolved: 2, crossContainerEdgesDropped: 0 },
+    );
+    const rateEvents: Array<{ tenantID: string; rate: number; windowSize: number }> = [];
+
+    const scheduler = new ResolutionScheduler({
+      intervalMs: 1000,
+      tenantIds: ["tenant-1"],
+      containerTimeoutMs: 60_000,
+      resolveCrossFileEdges: resolver,
+      tenantCandidateIndexBuilder: fakeTenantCandidateIndexBuilder(),
+      tenantIndexBuildTimeoutMs: DEFAULT_TENANT_INDEX_BUILD_TIMEOUT_MS,
+      containerDiscovery,
+      onCrossContainerResolutionRate: (tenantID, rate, windowSize) => rateEvents.push({ tenantID, rate, windowSize }),
+    });
+
+    await scheduler.tick();
+
+    // Summed across both containers: resolved = 3 + 2 = 5, dropped = 1 + 0 = 1, rate = 5/6.
+    expect(rateEvents).toEqual([{ tenantID: "tenant-1", rate: 5 / 6, windowSize: 24 }]);
+  });
+
+  it("a container that errors or times out contributes zero to the tenant's aggregated counts, rather than throwing", async () => {
+    vi.useFakeTimers();
+    try {
+      const containerDiscovery = fakeContainerDiscovery({
+        "tenant-1": [
+          { repo: "acme/slow", branch: "main" },
+          { repo: "acme/broken", branch: "main" },
+          { repo: "acme/fine", branch: "main" },
+        ],
+      });
+      const resolver = fakeResolver(async (_tenantID, repo) => {
+        if (repo === "acme/slow") return new Promise(() => {});
+        if (repo === "acme/broken") throw new Error("boom");
+        return { crossContainerEdgesResolved: 1, crossContainerEdgesDropped: 0 };
+      });
+      const rateEvents: Array<{ tenantID: string; rate: number; windowSize: number }> = [];
+
+      const scheduler = new ResolutionScheduler({
+        intervalMs: 1000,
+        tenantIds: ["tenant-1"],
+        containerTimeoutMs: 5000,
+        resolveCrossFileEdges: resolver,
+        tenantCandidateIndexBuilder: fakeTenantCandidateIndexBuilder(),
+        tenantIndexBuildTimeoutMs: DEFAULT_TENANT_INDEX_BUILD_TIMEOUT_MS,
+        containerDiscovery,
+        onContainerError: () => {},
+        onContainerTimeout: () => {},
+        onCrossContainerResolutionRate: (tenantID, rate, windowSize) => rateEvents.push({ tenantID, rate, windowSize }),
+      });
+
+      const tickPromise = scheduler.tick();
+      await vi.advanceTimersByTimeAsync(5000);
+      await tickPromise;
+
+      // Only "acme/fine" contributed: resolved=1, dropped=0 -> rate 1.
+      expect(rateEvents).toEqual([{ tenantID: "tenant-1", rate: 1, windowSize: 24 }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a result missing the cross-container count fields (e.g. undefined, or a pre-Phase-4 shape) is treated as {0, 0}, not NaN", async () => {
+    const containerDiscovery = fakeContainerDiscovery({
+      "tenant-1": [{ repo: "acme/a", branch: "main" }],
+    });
+    const resolver = fakeResolver(async () => undefined);
+    const rateEvents: Array<{ tenantID: string; rate: number; windowSize: number }> = [];
+
+    const scheduler = new ResolutionScheduler({
+      intervalMs: 1000,
+      tenantIds: ["tenant-1"],
+      containerTimeoutMs: 60_000,
+      resolveCrossFileEdges: resolver,
+      tenantCandidateIndexBuilder: fakeTenantCandidateIndexBuilder(),
+      tenantIndexBuildTimeoutMs: DEFAULT_TENANT_INDEX_BUILD_TIMEOUT_MS,
+      containerDiscovery,
+      onCrossContainerResolutionRate: (tenantID, rate, windowSize) => rateEvents.push({ tenantID, rate, windowSize }),
+    });
+
+    await scheduler.tick();
+
+    expect(rateEvents).toEqual([{ tenantID: "tenant-1", rate: 0, windowSize: 24 }]);
+  });
+
+  it("defaults to a console.info logging the event when no onCrossContainerResolutionRate hook is provided", async () => {
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      const containerDiscovery = fakeContainerDiscovery({
+        "tenant-1": [{ repo: "acme/a", branch: "main" }],
+      });
+      const resolver = fakeResolver(async () => ({ crossContainerEdgesResolved: 1, crossContainerEdgesDropped: 0 }));
+
+      const scheduler = new ResolutionScheduler({
+        intervalMs: 1000,
+        tenantIds: ["tenant-1"],
+        containerTimeoutMs: 60_000,
+        resolveCrossFileEdges: resolver,
+        tenantCandidateIndexBuilder: fakeTenantCandidateIndexBuilder(),
+        tenantIndexBuildTimeoutMs: DEFAULT_TENANT_INDEX_BUILD_TIMEOUT_MS,
+        containerDiscovery,
+      });
+
+      await scheduler.tick();
+
+      expect(infoSpy).toHaveBeenCalledWith("cross-container-resolution-rate", { tenantId: "tenant-1", rate: 1, windowSize: 24 });
+    } finally {
+      infoSpy.mockRestore();
+    }
   });
 });
 
