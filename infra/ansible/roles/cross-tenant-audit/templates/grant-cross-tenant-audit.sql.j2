@@ -1,0 +1,87 @@
+-- Managed by Ansible (infra/ansible/roles/cross-tenant-audit) — do not edit by hand, re-run the
+-- playbook instead.
+--
+-- Provisions the two least-privilege Postgres roles docs/plans/plan-workstream-d.md Phase 2's
+-- cross-tenant-leakage audit toolchain needs — tools/detect-cross-tenant-links.ts's
+-- CROSS_TENANT_AUDIT_READER_ROLE ("cross_tenant_audit_reader") and
+-- tools/delete-cross-tenant-links.ts's CROSS_TENANT_DELETE_ROLE ("cross_tenant_delete_only").
+-- Same grant-template + post-deploy-assert shape as roles/knowhow's own
+-- grant-identity-resolution.sql.j2 for identity_resolution. Both scripts' own header comments
+-- ("Access pattern / credentials" in detect-cross-tenant-links.ts, "New dedicated Postgres roles"
+-- in delete-cross-tenant-links.ts) are this file's single source of truth for the exact grants
+-- each role needs — this file does not re-derive them independently.
+--
+-- Every statement here is idempotent (a repeat GRANT/REVOKE is a no-op; each CREATE ROLE is
+-- guarded) — safe to re-run on every deploy, same convention grant-identity-resolution.sql.j2
+-- already established. No secrets in this file — safe to log/inspect.
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'cross_tenant_audit_reader') THEN
+    CREATE ROLE cross_tenant_audit_reader NOLOGIN;
+  END IF;
+END
+$$;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'cross_tenant_delete_only') THEN
+    CREATE ROLE cross_tenant_delete_only NOLOGIN;
+  END IF;
+END
+$$;
+
+-- Membership grants (same reasoning as grant-identity-resolution.sql.j2's own "Membership grant"
+-- comment): each NOLOGIN role above is only ever reachable via `SET ROLE`/`SET LOCAL ROLE` from a
+-- role that is already a member of it. CURRENT_USER here is whatever role this psql invocation
+-- connects as (this role's own tasks/main.yml, same "$POSTGRES_USER inside the postgres container"
+-- shape roles/knowhow already uses for identity_resolution) — the same credential
+-- tools/detect-cross-tenant-links.ts's CROSS_TENANT_AUDIT_PG_USER / tools/delete-cross-tenant-
+-- links.ts's CROSS_TENANT_DELETE_PG_USER are configured to connect as by default (the "broader ops
+-- credential that is merely a MEMBER of the dedicated role" shape tools/get-code-language-
+-- telemetry.ts's own header comment already documents as an equally valid provisioning choice), so
+-- both scripts can `SET LOCAL ROLE` down to their own narrow role for the duration of one
+-- transaction (withRoleScopedTenantTransaction, imported unmodified from
+-- tools/migrate-oidc-to-tier1-sso.ts).
+GRANT cross_tenant_audit_reader TO CURRENT_USER;
+GRANT cross_tenant_delete_only TO CURRENT_USER;
+
+-- --- cross_tenant_audit_reader — SELECT on entities/links/tenancy.tenant, nothing else ----------
+--
+-- tenancy.tenant: needed because PgTenantLister (packages/tenancy/src/adapters/postgres/
+-- pg-tenant-lister.ts) does no role-switching of its own — its query runs with whatever role the
+-- connecting session already is (post-SET-LOCAL-ROLE, i.e. this role), so this grant is a real
+-- prerequisite even though the query is issued through tenancy/'s own TenantLister port rather
+-- than raw SQL — the same real requirement tools/get-code-language-telemetry.ts's own dedicated
+-- role already carries for the identical reason ("a role with SELECT on documents alone would fail
+-- on the very first step of every run").
+GRANT USAGE ON SCHEMA tenancy TO cross_tenant_audit_reader;
+GRANT SELECT ON entities TO cross_tenant_audit_reader;
+GRANT SELECT ON links TO cross_tenant_audit_reader;
+GRANT SELECT ON tenancy.tenant TO cross_tenant_audit_reader;
+
+-- Defensive REVOKE (belt-and-suspenders, same posture as grant-identity-resolution.sql.j2's own
+-- "REVOKE SELECT ... FROM identity_resolution" after its GRANT EXECUTE): this role must never be
+-- able to mutate the tables it audits, or the "strictly read-only" condition of
+-- docs/rules/architecture.md's "Rule 11, standalone recurring read-only audit scripts" exception
+-- category — which this script relies on — stops being true.
+REVOKE INSERT, UPDATE, DELETE ON entities FROM cross_tenant_audit_reader;
+REVOKE INSERT, UPDATE, DELETE ON links FROM cross_tenant_audit_reader;
+REVOKE ALL ON cross_tenant_link_backup FROM cross_tenant_audit_reader;
+
+-- --- cross_tenant_delete_only — DELETE + column-level SELECT(id) on links, INSERT-only on
+-- cross_tenant_link_backup, nothing else (deliberately NO grant on tenancy.tenant at all — this
+-- role never enumerates tenants; its tenant set comes entirely from the --input findings file's
+-- own tenantId fields). ---------------------------------------------------------------------------
+GRANT DELETE ON links TO cross_tenant_delete_only;
+GRANT SELECT (id) ON links TO cross_tenant_delete_only;
+GRANT INSERT ON cross_tenant_link_backup TO cross_tenant_delete_only;
+
+-- Defensive REVOKE: no full-row/other-column SELECT on links (the GRANT above is column-scoped to
+-- `id` only — a table-level SELECT was never granted, so this is belt-and-suspenders, not a
+-- correction), no SELECT/UPDATE/DELETE on the backup table it only ever writes to, and no access
+-- to entities at all.
+REVOKE SELECT ON links FROM cross_tenant_delete_only;
+REVOKE UPDATE, INSERT ON links FROM cross_tenant_delete_only;
+REVOKE SELECT, UPDATE, DELETE ON cross_tenant_link_backup FROM cross_tenant_delete_only;
+REVOKE ALL ON entities FROM cross_tenant_delete_only;

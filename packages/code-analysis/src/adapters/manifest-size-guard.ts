@@ -9,6 +9,12 @@
 // Pure and synchronous: no I/O, no logging (the caller knows which
 // tenant/container/file/manifestKind the check was for; this function doesn't).
 
+// CODE-REVIEW FIX (2026-09-28): was independently redefined as an unexported local constant in
+// each of go-/php-/python-/typescript-cross-file-resolver.ts (java-/kotlin- already imported the
+// equivalent constant from jvm-classpath-shared.ts). One shared, exported value so a future change
+// to the cap doesn't require updating four files in lockstep.
+export const DEFAULT_MAX_MANIFEST_BYTES = 5_000_000;
+
 /** UTF-8 byte length, not `content.length` (which undercounts any multi-byte character — an
  *  attacker-controlled manifest is exactly the case where that gap matters). */
 export function manifestByteLength(content: string): number {

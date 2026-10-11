@@ -121,6 +121,14 @@ export interface ResolutionConfig {
    * this bounds the SCHEDULER's own wait, not a forceful kill of in-flight
    * work. */
   containerTimeoutMs: number;
+  /** AMENDED (Decision 16, docs/plans/plan-workstream-d.md Phase 1/2, 2026-09-26): per-tenant
+   * wall-clock cap, in milliseconds, on the new tenant-wide candidate-index build step (once per
+   * tenant per tick, before that tenant's per-container loop). Default 10min
+   * (spec-code-ast-analysis.md "Performance"/"Reliability" — an order of magnitude lighter than
+   * `containerTimeoutMs`'s 2h, since the step only reads and size-caps each container's manifest
+   * file(s), never a full parse-and-resolve run). See `ResolutionScheduler`'s own doc comment for
+   * how this bounds the SCHEDULER's own wait, not a forceful kill of in-flight work. */
+  tenantIndexBuildTimeoutMs: number;
 }
 
 export interface IndexingConfig {
@@ -171,6 +179,9 @@ const DEFAULT_RAPTOR_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours
 const DEFAULT_COMMUNITY_DETECTION_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours
 const DEFAULT_RESOLUTION_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours (nightly)
 const DEFAULT_RESOLUTION_CONTAINER_TIMEOUT_MS = 2 * 60 * 60 * 1000; // 2 hours
+// Decision 16 (docs/plans/plan-workstream-d.md Phase 1/2) — spec-code-ast-analysis.md
+// "Performance": 10 minutes, an order of magnitude lighter than the 2h container cap above.
+const DEFAULT_RESOLUTION_TENANT_INDEX_BUILD_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
 
 function parseTenantIds(raw: string | undefined): string[] {
   if (raw === undefined || raw.trim() === "") {
@@ -242,6 +253,11 @@ export function loadIndexingConfig(): IndexingConfig {
           "INDEXING_RESOLUTION_CONTAINER_TIMEOUT_MS",
           process.env.INDEXING_RESOLUTION_CONTAINER_TIMEOUT_MS,
         ) ?? DEFAULT_RESOLUTION_CONTAINER_TIMEOUT_MS,
+      tenantIndexBuildTimeoutMs:
+        parseOptionalNumber(
+          "INDEXING_RESOLUTION_TENANT_INDEX_BUILD_TIMEOUT_MS",
+          process.env.INDEXING_RESOLUTION_TENANT_INDEX_BUILD_TIMEOUT_MS,
+        ) ?? DEFAULT_RESOLUTION_TENANT_INDEX_BUILD_TIMEOUT_MS,
     },
     recurringWindowsEnabled: enabledUnlessLiterallyFalse(process.env.INDEXING_RECURRING_WINDOWS),
     llmProvider: process.env.INDEXING_LLM_PROVIDER as LlmProviderSelector | undefined,

@@ -306,7 +306,17 @@ export {
   type ResolutionSchedulerOptions,
   type ScheduledResolutionTick,
   type ScheduleResolutionTick,
+  type TenantCandidateIndexBuilderPort,
 } from "./adapters/scheduler/resolution-scheduler.js";
+
+// TenantCandidateIndexBuilder (additive, Decision 16, docs/plans/plan-workstream-d.md Phase 1/2)
+// — the concrete adapter implementing `TenantCandidateIndexBuilderPort` above; builds the
+// per-tenant, tenant-wide `CrossContainerCandidate[]` index `resolution-scheduler.ts` injects
+// into its own tick loop. See that file's own header comment for the full algorithm/design.
+export {
+  TenantCandidateIndexBuilder,
+  type TenantCandidateIndexBuilderOptions,
+} from "./adapters/scheduler/tenant-candidate-index-builder.js";
 
 // AgeGraphStore (additive, Layer 4) — the GraphStore port's concrete Apache
 // AGE implementation (plan-phase-5.md "The AGE GraphStore adapter"), wired

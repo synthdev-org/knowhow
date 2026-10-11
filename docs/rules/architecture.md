@@ -199,6 +199,15 @@ actually split X out" doesn't have to be re-derived from `main.ts` each time:
   mitigation), and `knowhow/tools/contract-step-gate.ts` (Phase 5's pre-flight gate before the
   irreversible `oidc_*` table drop) — all standalone, never wired into any composition root, and
   documented in their own header comments as the same carve-out as `migrate-oidc-to-tier1-sso.ts`.
+  Extended again (2026-09-26, `docs/plans/plan-workstream-d.md` Phase 2) to
+  `knowhow/tools/delete-cross-tenant-links.ts` — the explicitly-invoked, `--confirm`-gated
+  remediation companion to `detect-cross-tenant-links.ts`'s own recurring-audit exception below. It
+  `DELETE`s flagged `links` rows and `INSERT`s their full content into `cross_tenant_link_backup`
+  before doing so, bypassing `indexing/`'s own `GraphStore`/`DocumentStore` ports, via a dedicated,
+  least-privilege, non-superuser, non-`BYPASSRLS` role, never wired into any composition root or
+  standing module dependency, and never run on a recurring cadence — the same shape as
+  `migrate-oidc-to-tier1-sso.ts` and its three siblings above, not the read-only recurring category
+  below (which explicitly excludes any write path).
 
 - **Rule 11, standalone recurring read-only audit scripts (a second, narrower exception category —
   not the one above stretched to cover a different shape).** The one-time-script exception above is
@@ -206,14 +215,15 @@ actually split X out" doesn't have to be re-derived from `main.ts` each time:
   script, never for code that runs as part of normal request handling." A permanent, nightly-recurring
   script does not fit that framing on its own terms, even though it also isn't normal request
   handling — it needs its own accepted category, not a silent stretch of the one-time one.
-  `knowhow/tools/detect-cross-tenant-links.ts` (`docs/plans/plan-extend-graph.md` Phase 15) is
-  planned to be the first instance, once that phase actually builds it — **not yet built as of this
-  writing; this entry pre-approves its shape, it is not documenting already-shipped code.** As
-  designed, it will read `entities`/`links`/`entity_reach` directly, bypassing `indexing/`'s own
-  `GraphStore`/`DocumentStore` ports, on a permanent nightly cadence. Accepted in advance because the
-  script's entire purpose is verifying that another module's own RLS/data-ownership guarantees are
-  actually holding — an audit built from the audited module's own port/use case would share whatever
-  code path (and whatever bug) it is trying to independently catch, defeating the point of the check.
+  `knowhow/tools/detect-cross-tenant-links.ts` (`docs/plans/plan-workstream-d.md` Phase 2) is the
+  first real instance of this category, built as of this writing. It reads `entities`/`links`
+  directly, bypassing `indexing/`'s own `GraphStore`/`DocumentStore` ports, on a permanent nightly
+  cadence (tenant enumeration goes through `tenancy/`'s own `TenantLister` port instead — not a
+  bypass of that module's own boundary, since `tenancy/`'s enumeration logic isn't itself what's
+  being audited). Accepted because the script's entire purpose is verifying that another module's
+  own RLS/data-ownership guarantees are actually holding — an audit built from the audited module's
+  own port/use case would share whatever code path (and whatever bug) it is trying to independently
+  catch, defeating the point of the check.
   This category is scoped tightly, narrower than the one-time exception in a different dimension
   (duration) but no looser in every other dimension:
   1. **Strictly read-only, never a write path.** A companion remediation script that deletes flagged

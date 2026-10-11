@@ -100,6 +100,10 @@ function fakeDocumentStore(result: IndexDocumentResult = { documentId: "doc-1", 
     // DocumentStore-widening prerequisite); a minimal stub is legitimate per
     // that phase's own brief, same convention as the two stubs above.
     getCodeLanguageDistribution: vi.fn(async () => []),
+    // Not exercised by this suite (docs/plans/plan-workstream-d.md Phase 1/2 —
+    // DocumentStore-widening prerequisite, Decision 16); a minimal stub is
+    // legitimate per that phase's own brief, same convention as the stubs above.
+    listCodeContainerManifestFiles: vi.fn(async () => []),
   } satisfies DocumentStore & { writes: Array<{ tenantID: string; doc: DocumentWrite }> };
 }
 

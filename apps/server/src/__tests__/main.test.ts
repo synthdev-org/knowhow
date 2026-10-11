@@ -210,7 +210,7 @@ const loadIndexingConfigMock = vi.fn().mockReturnValue({
   // `if (indexingConfig.communityDetection.enabled)` branch never starts a
   // real scheduler/timer here either.
   communityDetection: { enabled: false, intervalMs: 1000, tenantIds: [] },
-  resolution: { intervalMs: 1000, containerTimeoutMs: 1000 },
+  resolution: { intervalMs: 1000, containerTimeoutMs: 1000, tenantIndexBuildTimeoutMs: 1000 },
 });
 vi.mock("../config/indexing.config.js", async (importActual) => {
   const actual = await importActual<typeof import("../config/indexing.config.js")>();
@@ -2194,7 +2194,7 @@ describe("main", () => {
       tokenizerModel: "custom-tokenizer-model",
       raptor: { enabled: false, intervalMs: 1000, tenantIds: [] },
       communityDetection: { enabled: false, intervalMs: 1000, tenantIds: [] },
-      resolution: { intervalMs: 1000, containerTimeoutMs: 1000 },
+      resolution: { intervalMs: 1000, containerTimeoutMs: 1000, tenantIndexBuildTimeoutMs: 1000 },
     });
     loadEmbeddingConfigMock.mockReturnValueOnce({ model: "custom-embedding-model" });
 
@@ -2210,7 +2210,7 @@ describe("main", () => {
       tokenizerModel: undefined,
       raptor: { enabled: false, intervalMs: 1000, tenantIds: [] },
       communityDetection: { enabled: false, intervalMs: 1000, tenantIds: [] },
-      resolution: { intervalMs: 1000, containerTimeoutMs: 1000 },
+      resolution: { intervalMs: 1000, containerTimeoutMs: 1000, tenantIndexBuildTimeoutMs: 1000 },
     });
     loadEmbeddingConfigMock.mockReturnValueOnce({ model: "custom-embedding-model" });
 
@@ -2231,7 +2231,7 @@ describe("main", () => {
       tokenizerModel: undefined,
       raptor: { enabled: false, intervalMs: 1000, tenantIds: [], membershipThreshold: 0.42, globalNNeighbors: 11, localNNeighbors: 3 },
       communityDetection: { enabled: false, intervalMs: 1000, tenantIds: [] },
-      resolution: { intervalMs: 1000, containerTimeoutMs: 1000 },
+      resolution: { intervalMs: 1000, containerTimeoutMs: 1000, tenantIndexBuildTimeoutMs: 1000 },
     });
 
     await mainModule.main();
@@ -2280,7 +2280,7 @@ describe("main", () => {
       tokenizerModel: undefined,
       raptor: { enabled: true, intervalMs: 5000, tenantIds: ["tenant-a"] },
       communityDetection: { enabled: false, intervalMs: 1000, tenantIds: [] },
-      resolution: { intervalMs: 1000, containerTimeoutMs: 1000 },
+      resolution: { intervalMs: 1000, containerTimeoutMs: 1000, tenantIndexBuildTimeoutMs: 1000 },
     });
 
     await mainModule.main();
@@ -2306,14 +2306,14 @@ describe("main", () => {
     expect(resolutionSchedulerStartMock).not.toHaveBeenCalled();
   });
 
-  it("starts the resolution scheduler with resolution's own interval/containerTimeoutMs and RAPTOR's tenantIds when indexingConfig.raptor.enabled is true", async () => {
+  it("starts the resolution scheduler with resolution's own interval/containerTimeoutMs/tenantIndexBuildTimeoutMs and RAPTOR's tenantIds when indexingConfig.raptor.enabled is true", async () => {
     loadIndexingConfigMock.mockReturnValueOnce({
       chunkSizeTokens: undefined,
       chunker: { targetTokens: undefined, prefixReserveTokens: undefined, overlapTokens: undefined },
       tokenizerModel: undefined,
       raptor: { enabled: true, intervalMs: 5000, tenantIds: ["tenant-a"] },
       communityDetection: { enabled: false, intervalMs: 1000, tenantIds: [] },
-      resolution: { intervalMs: 9000, containerTimeoutMs: 4000 },
+      resolution: { intervalMs: 9000, containerTimeoutMs: 4000, tenantIndexBuildTimeoutMs: 8000 },
     });
 
     await mainModule.main();
@@ -2321,14 +2321,25 @@ describe("main", () => {
     expect(resolveCrossFileEdgesCtorMock).toHaveBeenCalledTimes(1);
     expect(resolutionSchedulerCtorMock).toHaveBeenCalledTimes(1);
     const [opts] = resolutionSchedulerCtorMock.mock.calls[0] as [
-      { intervalMs: unknown; tenantIds: unknown; containerTimeoutMs: unknown; resolveCrossFileEdges: unknown; containerDiscovery: unknown },
+      {
+        intervalMs: unknown;
+        tenantIds: unknown;
+        containerTimeoutMs: unknown;
+        tenantIndexBuildTimeoutMs: unknown;
+        resolveCrossFileEdges: unknown;
+        containerDiscovery: unknown;
+        // AMENDED (Decision 16, docs/plans/plan-workstream-d.md Phase 1/2, 2026-09-26).
+        tenantCandidateIndexBuilder: unknown;
+      },
     ];
     expect(opts.intervalMs).toBe(9000);
     expect(opts.containerTimeoutMs).toBe(4000);
+    expect(opts.tenantIndexBuildTimeoutMs).toBe(8000);
     // REUSES raptor's own tenantIds — never a separate config list.
     expect(opts.tenantIds).toEqual(["tenant-a"]);
     expect(opts.resolveCrossFileEdges).toBeDefined();
     expect(opts.containerDiscovery).toBeDefined();
+    expect(opts.tenantCandidateIndexBuilder).toBeDefined();
     expect(resolutionSchedulerStartMock).toHaveBeenCalledTimes(1);
   });
 
@@ -2359,7 +2370,7 @@ describe("main", () => {
       tokenizerModel: undefined,
       raptor: { enabled: false, intervalMs: 1000, tenantIds: [] },
       communityDetection: { enabled: true, intervalMs: 7000, tenantIds: ["tenant-b"] },
-      resolution: { intervalMs: 1000, containerTimeoutMs: 1000 },
+      resolution: { intervalMs: 1000, containerTimeoutMs: 1000, tenantIndexBuildTimeoutMs: 1000 },
     });
 
     await mainModule.main();
@@ -3320,7 +3331,7 @@ describe("main", () => {
       tokenizerModel: undefined,
       raptor: { enabled: false, intervalMs: 1000, tenantIds: [] },
       communityDetection: { enabled: false, intervalMs: 1000, tenantIds: [] },
-      resolution: { intervalMs: 1000, containerTimeoutMs: 1000 },
+      resolution: { intervalMs: 1000, containerTimeoutMs: 1000, tenantIndexBuildTimeoutMs: 1000 },
       llmProvider: "feihoa",
     });
 

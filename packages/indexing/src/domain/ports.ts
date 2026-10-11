@@ -171,6 +171,34 @@ export interface DocumentStore {
   // `listCodeContainerFiles`/`listCodeContainers` above). A tenant with no
   // code documents at all returns `[]`, never an error.
   getCodeLanguageDistribution(tenantID: string): Promise<CodeLanguageDistributionEntry[]>;
+
+  // AMENDED (Decision 16, docs/plans/plan-workstream-d.md Phase 1/2, 2026-09-26). Backs the
+  // tenant-wide cross-container candidate-index build step (spec-code-ast-analysis.md "Scale" —
+  // "Port-shape decision for the tenant-wide read"). A sibling of `listCodeContainerFiles` above,
+  // NOT a replacement: `listCodeContainerFiles` keeps its existing unfiltered contract for
+  // `resolve-cross-file-edges.ts`'s own per-container `repoFiles` read. This method exists
+  // because reusing `listCodeContainerFiles` once per container across a whole tenant was
+  // evaluated and rejected — it returns every file's FULL content
+  // (`CodeContainerFile[]`/`content` included), and calling it tenant-wide would materialize
+  // every file's content across every container in memory at once, exactly the
+  // `repoFiles`-shaped memory-footprint risk the tenant-wide candidate index (`
+  // CrossContainerCandidate`, @knowhow/code-analysis) is designed to avoid (it is deliberately
+  // never `repoFiles`-shaped — no `content` field survives past this read).
+  //
+  // `basenames` filters at the SQL layer (`WHERE` path-basename IN (...)) so only the
+  // (typically 0-1) manifest file(s) per container — `package.json`/`composer.json`/`go.mod`/
+  // `pyproject.toml`/`setup.py` — ever leave Postgres, never every file in the container. One
+  // container in ONE tenant per call (repo, branch, tenantID), tenant-scoped exactly like
+  // `listCodeContainerFiles` (never reaches across containers or tenants on its own — the
+  // tenant-wide index builder is the caller that loops this once per container returned by
+  // `listCodeContainers(tenantID)`). Returns `[]`, never an error, when the container has no file
+  // whose basename matches any entry in `basenames` (e.g. a container with no manifest at all).
+  listCodeContainerManifestFiles(
+    tenantID: string,
+    repo: string,
+    branch: string,
+    basenames: string[],
+  ): Promise<CodeContainerFile[]>;
 }
 
 // -----------------------------------------------------------------------
@@ -248,6 +276,41 @@ export interface CodeAnalysisWorkerRunner {
     timeoutMicros: number,
     onWorkerCrash: (context: { sourceID: string; path: string }, error: unknown) => void,
   ): Promise<Map<string, CodeFileAnalysis | null>>;
+
+  /**
+   * AMENDED (docs/plans/plan-workstream-d.md Phase 3, "setup.py RCE surface"): a SECOND
+   * operation on this same port — extracting a manifest-declared package name off the main
+   * thread, guarded by the SAME main-thread wall-clock watchdog mechanism `parseOneFile`'s own
+   * private implementation already uses to bound `CodeParser.parseFile` (mirrored, not
+   * reinvented, by the concrete adapter — see its own doc comment). Structurally implements
+   * `@knowhow/code-analysis`'s own `ManifestExtractionRunner` port (code-analysis/domain/
+   * ports.ts) — that package owns the PORT (its adapter, `PythonCrossFileResolver`, is the
+   * consumer, per architecture rule 3), this package owns the one real, worker-thread-backed
+   * IMPLEMENTATION, wired together only at `apps/server`'s composition root (rule 5/13), exactly
+   * like `PgDocumentStore` satisfying indexing/domain's own `DocumentStore` port.
+   *
+   * `manifestKind` is a literal union (currently just `"setup.py"` — Python's only manifest
+   * format with a genuine code-execution surface; every other Tier-1 manifest format is
+   * declarative and parsed in-process, no worker dispatch needed) so a FUTURE manifest format
+   * needing this identical defense-in-depth (size cap + non-backtracking-safe bounded extraction
+   * + worker-thread watchdog) widens this union and reuses this one mechanism, rather than a
+   * second, format-specific protocol.
+   *
+   * NEVER THROWS for a manifest-content-driven outcome — a worker crash (`error` event, or a
+   * non-zero `exit`) OR this operation's own watchdog firing both resolve to `null` (after
+   * invoking this adapter's own constructor-supplied logging callback,
+   * `onManifestExtractionWorkerCrash`/`onManifestExtractionWatchdogTimeout` respectively), mirroring
+   * `extractCandidateName?()`'s own "never throws" port contract. DOES still throw
+   * `CodeAnalysisWorkerScriptNotFoundError`/`CodeAnalysisWorkerTsxUnavailableError` up front — a
+   * deployment misconfiguration, not a manifest-content risk, the same split `parseFiles` already
+   * draws for those two error classes.
+   *
+   * Unlike `parseFiles` (one worker reused across an entire batch), this spawns and terminates
+   * its OWN worker for this one call — there is no batch to amortize a long-lived worker across
+   * here, and a fresh worker per call keeps one hung/crashed extraction from ever affecting a
+   * later, unrelated one.
+   */
+  extractManifestName(manifestKind: "setup.py", content: string, timeoutMicros: number): Promise<string | null>;
 }
 
 // -----------------------------------------------------------------------

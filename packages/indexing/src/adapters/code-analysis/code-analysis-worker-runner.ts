@@ -101,6 +101,15 @@ export interface CodeAnalysisWorkerRunnerOptions {
    * see this file's own header comment for the bundled-vs-source resolution
    * this default performs. */
   workerScriptPath?: string;
+  /** Fired when `extractManifestName`'s own main-thread wall-clock watchdog fires (docs/plans/
+   *  plan-workstream-d.md Phase 3) — never manifest content, only `manifestKind`. Defaults to a
+   *  no-op; the composition root wires real logging (`manifest-extraction-watchdog-timeout`). */
+  onManifestExtractionWatchdogTimeout?: (context: { manifestKind: string }) => void;
+  /** Fired when the worker crashes (an `error` event, or a non-zero `exit`) while servicing an
+   *  `extractManifestName` call — the SAME failure shape `onWorkerCrash` reports for `parseFiles`,
+   *  distinguished from a watchdog timeout so each gets its own log event name. Defaults to a
+   *  no-op; the composition root wires real logging. */
+  onManifestExtractionWorkerCrash?: (context: { manifestKind: string }, error: unknown) => void;
 }
 
 interface WorkerResultMessage {
@@ -117,6 +126,18 @@ interface WorkerErrorMessage {
 
 type WorkerResponseMessage = WorkerResultMessage | WorkerErrorMessage;
 
+interface WorkerManifestResultMessage {
+  type: "manifest-result";
+  packageName: string | null;
+}
+
+interface WorkerManifestErrorMessage {
+  type: "manifest-error";
+  message: string;
+}
+
+type WorkerManifestResponseMessage = WorkerManifestResultMessage | WorkerManifestErrorMessage;
+
 /**
  * Runs `CodeParser.parseFile` off the main thread via a single, long-lived
  * `worker_threads` worker, reused across every file in one `parseFiles`
@@ -128,9 +149,13 @@ type WorkerResponseMessage = WorkerResultMessage | WorkerErrorMessage;
  */
 export class CodeAnalysisWorkerRunner implements CodeAnalysisWorkerRunnerPort {
   private readonly workerScriptPath: string;
+  private readonly onManifestExtractionWatchdogTimeout: NonNullable<CodeAnalysisWorkerRunnerOptions["onManifestExtractionWatchdogTimeout"]>;
+  private readonly onManifestExtractionWorkerCrash: NonNullable<CodeAnalysisWorkerRunnerOptions["onManifestExtractionWorkerCrash"]>;
 
   constructor(options: CodeAnalysisWorkerRunnerOptions = {}) {
     this.workerScriptPath = options.workerScriptPath ?? DEFAULT_WORKER_SCRIPT_PATH;
+    this.onManifestExtractionWatchdogTimeout = options.onManifestExtractionWatchdogTimeout ?? (() => {});
+    this.onManifestExtractionWorkerCrash = options.onManifestExtractionWorkerCrash ?? (() => {});
   }
 
   async parseFiles(
@@ -143,12 +168,7 @@ export class CodeAnalysisWorkerRunner implements CodeAnalysisWorkerRunnerPort {
       return results; // no worker spawned at all when there is nothing to parse this run.
     }
 
-    if (!existsSync(this.workerScriptPath)) {
-      throw new CodeAnalysisWorkerScriptNotFoundError(this.workerScriptPath);
-    }
-    if (this.workerScriptPath.endsWith(".ts") && !this.isTsxResolvable()) {
-      throw new CodeAnalysisWorkerTsxUnavailableError(this.workerScriptPath);
-    }
+    this.ensureWorkerScriptAvailable();
 
     let worker = this.spawnWorker();
     try {
@@ -172,6 +192,39 @@ export class CodeAnalysisWorkerRunner implements CodeAnalysisWorkerRunnerPort {
     }
 
     return results;
+  }
+
+  /**
+   * `CodeAnalysisWorkerRunner.extractManifestName` (docs/plans/plan-workstream-d.md Phase 3) —
+   * see this method's own port doc comment (domain/ports.ts) for the full contract. Mirrors
+   * `parseFiles`'s own up-front deployment-misconfiguration checks (thrown, not swallowed) but
+   * spawns and terminates a FRESH, single-use worker for this one call rather than reusing one
+   * across a batch — there is no batch here, and isolating each call to its own worker keeps one
+   * hung/crashed extraction from ever affecting a later, unrelated one.
+   */
+  async extractManifestName(manifestKind: "setup.py", content: string, timeoutMicros: number): Promise<string | null> {
+    this.ensureWorkerScriptAvailable();
+
+    const worker = this.spawnWorker();
+    try {
+      return await this.extractManifestOnWorker(worker, manifestKind, content, timeoutMicros);
+    } finally {
+      await this.terminateQuietly(worker);
+    }
+  }
+
+  /**
+   * Shared up-front deployment-misconfiguration checks (thrown, not swallowed) for both
+   * `parseFiles` and `extractManifestName` — previously hand-duplicated verbatim in both methods
+   * (code-review finding, fixed 2026-09-28).
+   */
+  private ensureWorkerScriptAvailable(): void {
+    if (!existsSync(this.workerScriptPath)) {
+      throw new CodeAnalysisWorkerScriptNotFoundError(this.workerScriptPath);
+    }
+    if (this.workerScriptPath.endsWith(".ts") && !this.isTsxResolvable()) {
+      throw new CodeAnalysisWorkerTsxUnavailableError(this.workerScriptPath);
+    }
   }
 
   private isTsxResolvable(): boolean {
@@ -226,44 +279,22 @@ export class CodeAnalysisWorkerRunner implements CodeAnalysisWorkerRunnerPort {
    */
   private parseOneFile(worker: Worker, file: CodeAnalysisWorkerParseInput, timeoutMicros: number): Promise<CodeFileAnalysis | null> {
     return new Promise<CodeFileAnalysis | null>((resolve, reject) => {
-      const onMessage = (message: WorkerResponseMessage): void => {
-        if (message.sourceID !== file.sourceID) return;
-        cleanup();
-        resolve(message.type === "result" ? message.analysis : null);
-      };
-      const onError = (error: unknown): void => {
-        cleanup();
-        reject(error);
-      };
-      const onExit = (code: number): void => {
-        cleanup();
-        reject(new Error(`code-analysis worker exited (code ${code}) while parsing "${file.path}"`));
-      };
-      const onWatchdogTimeout = (): void => {
-        cleanup();
-        reject(
-          new Error(
-            `code-analysis worker exceeded its wall-clock budget (${timeoutMicros}µs + grace) parsing "${file.path}" — ` +
-              `likely stuck past its parse-time guard in query matching or symbol assembly`,
+      this.attachWorkerWatchdog<WorkerResponseMessage>(worker, timeoutMicros, {
+        onMessage: (message) => {
+          if (message.sourceID !== file.sourceID) return false;
+          resolve(message.type === "result" ? message.analysis : null);
+          return true;
+        },
+        onError: (error) => reject(error),
+        onExit: (code) => reject(new Error(`code-analysis worker exited (code ${code}) while parsing "${file.path}"`)),
+        onWatchdogTimeout: () =>
+          reject(
+            new Error(
+              `code-analysis worker exceeded its wall-clock budget (${timeoutMicros}µs + grace) parsing "${file.path}" — ` +
+                `likely stuck past its parse-time guard in query matching or symbol assembly`,
+            ),
           ),
-        );
-      };
-      const cleanup = (): void => {
-        worker.off("message", onMessage);
-        worker.off("error", onError);
-        worker.off("exit", onExit);
-        clearTimeout(watchdog);
-      };
-
-      // Grace buffer above the parser's own `timeoutMicros` budget, to absorb
-      // structured-clone/message-passing overhead without false-positiving on
-      // a file that finished right at the parser's own deadline.
-      const watchdogMs = timeoutMicros / 1000 + 2000;
-      const watchdog = setTimeout(onWatchdogTimeout, watchdogMs);
-
-      worker.on("message", onMessage);
-      worker.on("error", onError);
-      worker.on("exit", onExit);
+      });
 
       worker.postMessage({
         type: "parse",
@@ -275,6 +306,117 @@ export class CodeAnalysisWorkerRunner implements CodeAnalysisWorkerRunnerPort {
         branch: file.branch,
         timeoutMicros,
       });
+    });
+  }
+
+  /**
+   * CODE-REVIEW FIX (2026-09-28): shared main-thread wall-clock watchdog + one-shot
+   * message/error/exit listener lifecycle for a single in-flight worker call, extracted after
+   * `parseOneFile` and `extractManifestOnWorker` hand-duplicated this exact mechanism verbatim —
+   * `extractManifestOnWorker`'s own doc comment claimed it was "reusing this exact mechanism
+   * rather than inventing a second one," but no code was actually shared until now.
+   *
+   * `handlers.onMessage` returns `true` once it has consumed a message and the wrapper should
+   * clean up (resolve this call), or `false` to keep listening (e.g. `parseOneFile` ignoring a
+   * stale message for a different `sourceID`). `onError`/`onExit`/`onWatchdogTimeout` always
+   * terminate the call — the wrapper cleans up before invoking any of them, so none of the four
+   * handlers needs to call cleanup itself.
+   */
+  private attachWorkerWatchdog<TMessage>(
+    worker: Worker,
+    timeoutMicros: number,
+    handlers: {
+      onMessage: (message: TMessage) => boolean;
+      onError: (error: unknown) => void;
+      onExit: (code: number) => void;
+      onWatchdogTimeout: () => void;
+    },
+  ): void {
+    const onMessage = (message: TMessage): void => {
+      if (!handlers.onMessage(message)) return;
+      cleanup();
+    };
+    const onError = (error: unknown): void => {
+      cleanup();
+      handlers.onError(error);
+    };
+    const onExit = (code: number): void => {
+      cleanup();
+      handlers.onExit(code);
+    };
+    const onWatchdogTimeout = (): void => {
+      cleanup();
+      handlers.onWatchdogTimeout();
+    };
+    const cleanup = (): void => {
+      worker.off("message", onMessage);
+      worker.off("error", onError);
+      worker.off("exit", onExit);
+      clearTimeout(watchdog);
+    };
+
+    // Grace buffer above the caller's own `timeoutMicros` budget, to absorb
+    // structured-clone/message-passing overhead without false-positiving on
+    // work that finished right at the caller's own deadline.
+    const watchdogMs = timeoutMicros / 1000 + 2000;
+    const watchdog = setTimeout(onWatchdogTimeout, watchdogMs);
+
+    worker.on("message", onMessage);
+    worker.on("error", onError);
+    worker.on("exit", onExit);
+  }
+
+  /**
+   * Sends one `extract-manifest` message and resolves on the FIRST `manifest-result`/
+   * `manifest-error` message this fresh, single-use worker sends back (never rejects — mirrors
+   * `extractManifestName`'s own "never throws for a content-driven outcome" contract, unlike
+   * `parseOneFile`, which DOES reject on a crash/watchdog for `parseFiles`'s own per-file
+   * try/catch to handle). A `manifest-error` message (an exception the worker's OWN try/catch
+   * already contained — the worker process itself is still healthy) resolves `null` with NO
+   * callback fired, mirroring `parseOneFile`'s identical "error message is not a crash" split. A
+   * genuine OS-level worker failure (`error` event, or any `exit`) fires
+   * `onManifestExtractionWorkerCrash` and resolves `null`. The SAME main-thread wall-clock
+   * watchdog mechanism as `parseOneFile` (`timeoutMicros` plus the identical fixed grace buffer)
+   * fires `onManifestExtractionWatchdogTimeout` and resolves `null` instead of hanging forever —
+   * this is guard (3) of docs/plans/plan-workstream-d.md Phase 3's three required `setup.py`
+   * guards, reusing this exact mechanism rather than inventing a second one.
+   */
+  private extractManifestOnWorker(
+    worker: Worker,
+    manifestKind: "setup.py",
+    content: string,
+    timeoutMicros: number,
+  ): Promise<string | null> {
+    return new Promise<string | null>((resolve) => {
+      this.attachWorkerWatchdog<WorkerManifestResponseMessage>(worker, timeoutMicros, {
+        onMessage: (message) => {
+          resolve(message.type === "manifest-result" ? message.packageName : null);
+          return true;
+        },
+        onError: (error) => {
+          this.onManifestExtractionWorkerCrash({ manifestKind }, error);
+          resolve(null);
+        },
+        onExit: (code) => {
+          this.onManifestExtractionWorkerCrash(
+            { manifestKind },
+            new Error(`code-analysis worker exited (code ${code}) while extracting a "${manifestKind}" manifest name`),
+          );
+          resolve(null);
+        },
+        // Also guards against a pathological manifest defeating `extractSetupPyPackageName`'s own
+        // provable boundedness through some unanticipated engine-level anomaly — belt-and-
+        // suspenders on top of (not instead of) that function's own non-backtracking-safe
+        // construction (see its own header comment); this watchdog is what turns "provably
+        // bounded in theory" into "cannot hang this process in practice, even if that proof were
+        // somehow wrong".
+        onWatchdogTimeout: () => {
+          this.onManifestExtractionWatchdogTimeout({ manifestKind });
+          resolve(null);
+        },
+      });
+
+      worker.postMessage({ type: "extract-manifest", manifestKind, content, timeoutMicros });
     });
   }
 }

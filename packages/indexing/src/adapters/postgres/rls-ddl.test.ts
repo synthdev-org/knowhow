@@ -41,6 +41,10 @@ const TABLES_AND_MIGRATIONS: Array<{ table: string; migration: string }> = [
   // Phase 4's DocumentStore-widening prerequisite) — added this stage, same
   // template.
   { table: "code_resolution_cursor", migration: "migrations/0017_create_code_resolution_cursor.sql" },
+  // cross_tenant_link_backup (0018, docs/plans/plan-workstream-d.md Phase 2's
+  // cross-tenant-leakage audit/remediation toolchain) — added this stage,
+  // same template.
+  { table: "cross_tenant_link_backup", migration: "migrations/0018_create_cross_tenant_link_backup.sql" },
 ];
 
 describe("indexing/'s tables' RLS DDL", () => {

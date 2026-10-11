@@ -12,6 +12,20 @@
 //   worker -> main: { type: "result", sourceID, analysis: CodeFileAnalysis | null }
 //                 | { type: "error", sourceID, message: string }
 //
+// AMENDED (docs/plans/plan-workstream-d.md Phase 3, "setup.py RCE surface"): a SECOND, unrelated
+// operation now shares this same worker script/message channel — extracting a manifest-declared
+// package name (currently only `setup.py`) via bounded text/regex matching, never by importing/
+// exec'ing/eval'ing the manifest's own content as code (see `ExtractManifestMessage`'s own doc
+// comment below, and `@knowhow/code-analysis`'s `extractSetupPyPackageName` for the actual
+// extraction logic and its own non-backtracking-safety proof):
+//   main -> worker: { type: "extract-manifest", manifestKind: "setup.py", content, timeoutMicros }
+//   worker -> main: { type: "manifest-result", packageName: string | null }
+//                 | { type: "manifest-error", message: string }
+// Unlike the `parse` operation (dispatched many-at-a-time to ONE long-lived worker reused across a
+// whole batch), `extract-manifest` is always a one-shot call against a FRESH worker spawned and
+// terminated just for that call (`code-analysis-worker-runner.ts`'s `extractManifestName`) — there
+// is no batch to amortize a long-lived worker across for this operation.
+//
 // A `parseFile` call that returns `null` (a genuine "parse failure, not a
 // crash" per `CodeParser`'s own contract — malformed syntax, a size/node
 // guard, an internal timeout) is forwarded verbatim as a `result` message
@@ -50,6 +64,10 @@ import { parentPort } from "node:worker_threads";
 
 import { TreeSitterCodeParser } from "@knowhow/code-analysis";
 
+import { buildManifestExtractionResponse, type ExtractManifestMessage } from "./manifest-extraction-response.js";
+
+export type { ExtractManifestMessage } from "./manifest-extraction-response.js";
+
 interface ParseMessage {
   type: "parse";
   sourceID: string;
@@ -60,6 +78,14 @@ interface ParseMessage {
   branch: string;
   timeoutMicros: number;
 }
+
+// AMENDED (docs/plans/plan-workstream-d.md Phase 3, "setup.py RCE surface"): a SECOND message
+// shape this same worker handles — extracting a manifest-declared package name. The actual
+// dispatch/extraction/error-wrapping logic lives in `./manifest-extraction-response.js`
+// (`buildManifestExtractionResponse`) — split out (code-review fix, 2026-09-28) so it's directly
+// unit-testable without importing this file, which throws at MODULE IMPORT TIME outside a real
+// worker (`if (!parentPort) throw`, right below). `ExtractManifestMessage`'s own shape is defined
+// there too; re-exported here for this file's own message-union type below.
 
 if (!parentPort) {
   throw new Error("code-analysis-worker-thread.ts must be run inside a worker_threads Worker (parentPort is null)");
@@ -79,8 +105,12 @@ const port = parentPort;
 // composition-root observability hook, not part of this port).
 const codeParser = new TreeSitterCodeParser();
 
-port.on("message", (message: ParseMessage) => {
-  void handleParseMessage(message);
+port.on("message", (message: ParseMessage | ExtractManifestMessage) => {
+  if (message.type === "parse") {
+    void handleParseMessage(message);
+  } else {
+    handleExtractManifestMessage(message);
+  }
 });
 
 async function handleParseMessage(message: ParseMessage): Promise<void> {
@@ -100,4 +130,19 @@ async function handleParseMessage(message: ParseMessage): Promise<void> {
       message: error instanceof Error ? error.message : String(error),
     });
   }
+}
+
+export type { ManifestExtractionResponse } from "./manifest-extraction-response.js";
+
+// CODE-REVIEW FIX (2026-09-28): this used to inline the dispatch-branch-plus-error-wrapping logic
+// directly, with zero unit coverage (rule-testing.md rule 1 — "new logic requires a unit test in
+// the same change") since this whole MODULE throws at import time outside a real
+// `worker_threads` Worker (the `if (!parentPort) throw` guard above), so a normal Vitest test
+// could never import it directly. That logic now lives in `./manifest-extraction-response.js`'s
+// `buildManifestExtractionResponse` — a pure function with no `parentPort` dependency, directly
+// unit-tested there. This is now a thin `port.postMessage` wrapper around it — the exact same
+// split `code-analysis-worker-runner.test.ts`'s own fixture-worker-script strategy already
+// accepts for this file's outer message-wiring glue.
+function handleExtractManifestMessage(message: ExtractManifestMessage): void {
+  port.postMessage(buildManifestExtractionResponse(message));
 }

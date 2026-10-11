@@ -235,7 +235,7 @@ describe("indexing/app — ResolveCrossFileEdges + PythonCrossFileResolver (real
       graphStore,
       workerRunner: new CodeAnalysisWorkerRunner(),
     });
-    const result = await resolveCrossFileEdges.execute(tenantID, repo, "main");
+    const result = await resolveCrossFileEdges.execute(tenantID, repo, "main", []);
 
     expect(result.importsResolved).toBe(1);
     expect(result.languageFailures).toBe(0);
@@ -264,7 +264,7 @@ describe("indexing/app — ResolveCrossFileEdges + PythonCrossFileResolver (real
       graphStore,
       workerRunner: new CodeAnalysisWorkerRunner(),
     });
-    const result = await resolveCrossFileEdges.execute(tenantID, repo, "main");
+    const result = await resolveCrossFileEdges.execute(tenantID, repo, "main", []);
 
     expect(result.importsResolved).toBe(1);
     expect(result.languageFailures).toBe(0);

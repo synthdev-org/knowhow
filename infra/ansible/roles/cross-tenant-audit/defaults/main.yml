@@ -1,0 +1,68 @@
+---
+# Role-local vars only. knowhow_service_user/knowhow_install_dir/knowhow_compose_project already
+# live in infra/ansible/group_vars/all.yml (shared across every role) and are deliberately not
+# repeated/re-defaulted here.
+#
+# Nothing in this file is a real secret value — every credential-shaped var below is deliberately
+# left empty so it has no safe generic default (same rule roles/backup's own defaults/main.yml
+# already documents). Supply real values per run via --extra-vars or Ansible Vault. Every task in
+# tasks/main.yml that templates one of these into a file is `no_log: true`.
+
+# Where this role's wrapper script + secrets env file + findings + log live on the target host.
+# Deliberately a subdirectory of knowhow_install_dir, same convention roles/backup/roles/alerting
+# already established for their own script/secrets.
+knowhow_cross_tenant_audit_dir: "{{ knowhow_install_dir }}/cross-tenant-audit"
+
+# tools/detect-cross-tenant-links.ts's own CROSS_TENANT_FINDINGS_DIR — where a findings file (plus
+# its .sha256 sidecar) lands whenever a real leak is flagged. A subdirectory of the role's own dir,
+# 0700 (tasks/main.yml), distinct from the 0750 role directory itself since findings content is
+# considerably more sensitive than the wrapper script/log.
+knowhow_cross_tenant_audit_findings_dir: "{{ knowhow_cross_tenant_audit_dir }}/findings"
+
+# --- Postgres connection (cross_tenant_audit_reader, via tools/detect-cross-tenant-links.ts) ------
+#
+# Left empty — Ansible has no visibility into this deployment's own Doppler-injected POSTGRES_*
+# values (same posture group_vars/all.yml's own knowhow_http_surfaces header comment documents for
+# a different var). Simplest provisioning shape (see templates/grant-cross-tenant-audit.sql.j2's
+# own header comment, and tools/get-code-language-telemetry.ts's identically documented choice):
+# point these at the SAME credential the main app itself connects with — the grant SQL makes that
+# credential a member of cross_tenant_audit_reader, so the script can `SET LOCAL ROLE` down to it
+# for each tenant-scoped transaction. A dedicated, narrower LOGIN credential works too. Postgres's
+# own port mapping is loopback-only (docker-compose.yml's "127.0.0.1:${POSTGRES_PORT}:5432"), so
+# knowhow_cross_tenant_audit_pg_host defaults to that loopback address.
+knowhow_cross_tenant_audit_pg_host: "127.0.0.1"
+knowhow_cross_tenant_audit_pg_port: ""
+knowhow_cross_tenant_audit_pg_database: ""
+knowhow_cross_tenant_audit_pg_user: ""
+knowhow_cross_tenant_audit_pg_password: ""
+
+# --- Postgres connection (cross_tenant_delete_only, via tools/delete-cross-tenant-links.ts) -------
+#
+# Never read by the nightly cron job — cross-tenant-audit.sh.j2 only ever invokes the audit script
+# (see this role's own README.md: the deletion script is explicitly-invoked, never scheduled).
+# Kept here so an operator has one place (this role's own templated env file) to source
+# credentials from before running the deletion script by hand.
+knowhow_cross_tenant_delete_pg_host: "127.0.0.1"
+knowhow_cross_tenant_delete_pg_port: ""
+knowhow_cross_tenant_delete_pg_database: ""
+knowhow_cross_tenant_delete_pg_user: ""
+knowhow_cross_tenant_delete_pg_password: ""
+
+# --- Dead-man's-switch monitoring -------------------------------------------
+#
+# Same mechanism/reasoning as knowhow_backup_healthcheck_ping_url /
+# knowhow_alerting_healthcheck_ping_url: e.g. a healthchecks.io check URL. Empty by default —
+# tools/detect-cross-tenant-links.ts's own main() pings it ONLY on its own `0`/`1` outcomes (never
+# `2`, an untrustworthy run), so a crashed cron, a down host, or an unreachable database all
+# surface as a monitoring alert instead of only being discovered at the next manual look. An
+# induced-failure drill proving the missed-check-in alert actually fires is a named precondition
+# for a production rollout (docs/plans/plan-workstream-d.md Phase 2's own Acceptance) — see this
+# role's own README.md.
+knowhow_cross_tenant_audit_healthcheck_ping_url: ""
+
+# --- Schedule (UTC cron fields, ansible.builtin.cron) -----------------------
+#
+# A different hour than roles/backup's own 03:30 nightly pg_dump (knowhow_backup_cron_hour/
+# _minute), so the two nightly jobs don't contend for the same Postgres connection pool at once.
+knowhow_cross_tenant_audit_cron_hour: "2"
+knowhow_cross_tenant_audit_cron_minute: "15"

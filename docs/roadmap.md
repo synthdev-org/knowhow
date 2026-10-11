@@ -148,6 +148,15 @@ re-embedding backfill, not two).
   `spec-code-ast-analysis.md`'s Draft status header were flagged stale by the removed entry
   and were **not** re-verified by this one — whoever picks up code-graph work should confirm
   them against the shipped code before acting on either.
+- **Recorded 2026-10-11 (merge with `main`):** the removed entry's Workstream D
+  (in-tenant cross-container resolution) landed on `main` 2026-09-29 via
+  `docs/plans/plan-workstream-d.md` Phases 1-4 — code-complete and unit-tested for all four
+  Tier 1 languages plus a cross-tenant-leakage audit/remediation toolchain, but **not yet
+  production-enabled**: the dogfood Ansible rollout, a configured healthcheck ping URL, and
+  the induced-failure drill are still outstanding, and the underlying design decision
+  (Decision 16 in `spec-code-ast-analysis.md`) is `PROPOSED` pending repo-owner
+  ratification. That workstream's live status is tracked in the plan file and the spec, not
+  restated here.
 
 ### Out of scope for this entry
 

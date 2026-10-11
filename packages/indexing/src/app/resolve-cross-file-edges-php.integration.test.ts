@@ -225,7 +225,7 @@ describe("indexing/app — ResolveCrossFileEdges + PhpCrossFileResolver (real Po
       graphStore,
       workerRunner: new CodeAnalysisWorkerRunner(),
     });
-    const result = await resolveCrossFileEdges.execute(tenantID, repo, "main");
+    const result = await resolveCrossFileEdges.execute(tenantID, repo, "main", []);
 
     expect(result.importsResolved).toBe(1);
     expect(result.languageFailures).toBe(0);

@@ -44,7 +44,7 @@
 //      or the cursor read/write itself) propagates out of `execute()`
 //      uncaught — the cursor is simply never reached, so it stays untouched.
 
-import type { CrossFileResolver, ResolvedImportEdge, UnresolvedImport } from "@knowhow/code-analysis";
+import type { CrossContainerCandidate, CrossFileResolver, ResolvedImportEdge, UnresolvedImport } from "@knowhow/code-analysis";
 import { DEFAULT_TIMEOUT_MICROS } from "@knowhow/code-analysis";
 
 import { deriveFactContext } from "../domain/fact-context.js";
@@ -119,6 +119,42 @@ export interface ResolveCrossFileEdgesResult {
    * this job existed anywhere in the system (docs/plans/plan-extend-graph.md
    * Phase 3). */
   durationMs: number;
+  /** ADDED (docs/plans/plan-workstream-d.md Phase 4, "cross-container resolution rate"):
+   * cross-container edges (an `edge.toPath` pointing at a DIFFERENT container than this run's own
+   * `(repo, branch)` — see `isCrossContainerEdge` below) successfully written to the graph this
+   * run. Only incremented inside Step 5's write success branch, mirroring `importsResolved`'s own
+   * "only counts once it's actually in the graph" convention — never incremented for an edge whose
+   * owning file's write failed (see `crossContainerEdgesDropped` below for that case). Feeds
+   * `crossContainerResolutionRate` (packages/indexing/src/domain/cross-container-resolution-rate.ts)
+   * via `resolution-scheduler.ts`'s own per-tenant trailing window; this field is purely additive
+   * — every existing caller of `execute()` that ignores it is unaffected. */
+  crossContainerEdgesResolved: number;
+  /** ADDED (docs/plans/plan-workstream-d.md Phase 4): cross-container edges this run's resolver
+   * computed but that never made it into the graph because their OWNING FILE's write failed (the
+   * same per-file write-failure isolation `fileWriteFailures`/`onFileWriteFailure` already track —
+   * this field just narrows that count to the cross-container subset). Carried over to the next
+   * run via the existing carry-over mechanism like every other failed write, but counted here as
+   * "dropped this tick" for the resolution-rate metric.
+   *
+   * Deliberately does NOT count an import that a resolver's own bare/external-specifier matching
+   * never found a cross-container candidate for in the first place (that "external, drop" degrade
+   * happens entirely inside each language's `CrossFileResolver.resolve()` — see that port's own
+   * doc comment — and is invisible at this layer, since `resolve()` returns only the edges it DID
+   * produce, nothing about the ones it didn't). Widening `CrossFileResolver` to also report
+   * near-miss candidates would require touching all six resolver adapters, which is out of this
+   * phase's scope (a purely additive, orchestration-level metric) — see this plan's own Phase 4
+   * "out-of-scope observations" for why the metric's name is narrower than it might first suggest. */
+  crossContainerEdgesDropped: number;
+}
+
+/** An edge is "cross-container" when its `toPath` points at a DIFFERENT `(repo, branch)` than the
+ *  container currently being resolved — every `ResolvedImportEdge.toPath` is already
+ *  `${repo}:${branch}:${path}` (see this file's own header/`fileEntityName`), whether it came from
+ *  this container's own local resolution or a `TypeScriptCrossFileResolver`-style cross-container
+ *  candidate match (`crossContainerToPath`'s synthetic `#external-package:<name>` path segment),
+ *  so this check needs no resolver-specific knowledge of *how* the match was made. */
+function isCrossContainerEdge(edge: ResolvedImportEdge, repo: string, branch: string): boolean {
+  return !edge.toPath.startsWith(`${repo}:${branch}:`);
 }
 
 function defaultOnLanguageResolveFailure(context: { language: string; repo: string; branch: string }, error: unknown): void {
@@ -173,7 +209,17 @@ export class ResolveCrossFileEdges {
 
   constructor(private readonly deps: ResolveCrossFileEdgesDeps) {}
 
-  async execute(tenantID: string, repo: string, branch: string): Promise<ResolveCrossFileEdgesResult> {
+  // AMENDED (Decision 16, docs/plans/plan-workstream-d.md Phase 1/2, 2026-09-26): gains a fourth,
+  // required parameter — `resolution-scheduler.ts`'s own `CrossFileEdgeResolver.execute()` port
+  // widened to match (see that file's own header comment). Built ONCE per tenant per tick by
+  // `TenantCandidateIndexBuilder` and threaded into every container's call for that tenant this
+  // tick — this method itself does no building, only forwarding, at Step 4 below.
+  async execute(
+    tenantID: string,
+    repo: string,
+    branch: string,
+    crossContainerCandidates: CrossContainerCandidate[],
+  ): Promise<ResolveCrossFileEdgesResult> {
     const onLanguageResolveFailure = this.deps.onLanguageResolveFailure ?? defaultOnLanguageResolveFailure;
     const onFileWriteFailure = this.deps.onFileWriteFailure ?? defaultOnFileWriteFailure;
     const onWorkerCrash = this.deps.onWorkerCrash ?? defaultOnWorkerCrash;
@@ -239,13 +285,33 @@ export class ResolveCrossFileEdges {
 
     const repoFiles = allFiles.map((file) => ({ path: file.path, language: file.language, content: file.content }));
 
+    // Exclude THIS container's own entry from the tenant-wide candidate index before it ever
+    // reaches a resolver (code-review finding): `crossContainerCandidates` is built tenant-wide by
+    // `TenantCandidateIndexBuilder` and includes every in-tenant container, including this one. A
+    // locally-unresolved import that happens to share this container's own manifest-declared
+    // package name would otherwise cross-container-match itself, producing a synthetic
+    // self-referential edge instead of correctly falling through to "external, drop" — no resolver
+    // does its own self-filtering, so it belongs here, once, for every language.
+    const externalCandidates = crossContainerCandidates.filter(
+      (candidate) => !(candidate.repo === repo && candidate.branch === branch),
+    );
+
     let languageFailures = 0;
     const resolvedEdges: ResolvedImportEdge[] = [];
     for (const [language, imports] of importsByLanguage) {
       const resolver = this.deps.crossFileResolvers.find((candidate) => candidate.supports(language));
       if (!resolver) continue; // no resolver wired for this language yet — zero edges, not a failure.
       try {
-        resolvedEdges.push(...(await resolver.resolve(imports, repoFiles)));
+        // Third parameter: the tenant-wide cross-container candidate index (Decision 16,
+        // docs/plans/plan-workstream-d.md Phase 1/2, spec-code-ast-analysis.md "Ports"/"Scale") —
+        // now the REAL value this method's own caller (`resolution-scheduler.ts`) built once for
+        // this tenant this tick and passed into `execute()`, not a placeholder. A tenant whose
+        // index build failed/timed out upstream still reaches here with `crossContainerCandidates:
+        // []` (that degrade decision is `resolution-scheduler.ts`'s own, not re-decided here),
+        // which reproduces exactly today's intra-container-only behavior for that tenant this
+        // tick — never an error at this layer. Filtered to `externalCandidates` (this container's
+        // own entry excluded, above) so a self-referential manifest-name match can never occur.
+        resolvedEdges.push(...(await resolver.resolve(imports, repoFiles, externalCandidates)));
       } catch (error) {
         languageFailures++;
         onLanguageResolveFailure({ language, repo, branch }, error);
@@ -297,6 +363,8 @@ export class ResolveCrossFileEdges {
     // touch hundreds of files at once).
     let fileWriteFailures = 0;
     let importsResolved = 0;
+    let crossContainerEdgesResolved = 0;
+    let crossContainerEdgesDropped = 0;
     const fileWrites = Array.from(edgesByFile.entries());
     for (let i = 0; i < fileWrites.length; i += WRITE_CONCURRENCY_LIMIT) {
       await Promise.all(
@@ -319,11 +387,15 @@ export class ResolveCrossFileEdges {
             };
           });
 
+          const crossContainerCount = edges.filter((edge) => isCrossContainerEdge(edge, repo, branch)).length;
+
           try {
             await this.deps.graphStore.upsertEntities({ entities: [], relationships }, callingFile.documentId);
             importsResolved += relationships.length;
+            crossContainerEdgesResolved += crossContainerCount;
           } catch (error) {
             fileWriteFailures++;
+            crossContainerEdgesDropped += crossContainerCount;
             nextCarryOver.add(callingFile.sourceID);
             onFileWriteFailure({ sourceID: callingFile.sourceID, path: callingFile.path }, error);
           }
@@ -352,6 +424,8 @@ export class ResolveCrossFileEdges {
       carriedOverFileCount: nextCarryOver.size,
       cursorAdvanced: true,
       durationMs,
+      crossContainerEdgesResolved,
+      crossContainerEdgesDropped,
     };
   }
 }
