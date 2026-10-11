@@ -983,6 +983,20 @@ heuristic runs exactly as it does today — this is not new code, it is today's 
 The `Chunker` port's own signature (`chunk(doc): Chunk[]`) stays frozen; the change is entirely
 inside the one adapter that implements it.
 
+**Amended 2026-10-11** (embedder-window truncation made explicit — roadmap.md 2026-10-11 gap 1):
+the runtime window is now named. For the pinned model (`Xenova/all-MiniLM-L6-v2`) it is
+**512 tokens** — the HF-verified `model_max_length` (two independent fetches 2026-10-11) —
+resolved at runtime from the loaded tokenizer via `embedding/domain/embedding-input-window.ts`
+(fallback 512 when a tokenizer does not report one), so it self-maintains across a future model
+swap with no config knob. Window enforcement is explicit in the embedder: over-window inputs
+are head-truncated by the tokenizer (the SDK pipeline hardcodes `truncation: true`) and
+announced via a content-free structured warning (`XenovaEmbedderOptions.onEmbeddingInputTruncated`)
+— never silently. The defaults above are exactly window-aligned with zero margin: 416 budget +
+96 reserve = 512 = the window, so a Layer-1 prefix longer than its 96-token reserve surfaces as
+embedder truncation warnings rather than silent loss. (The 256-token sentence-transformers
+training `max_seq_length` is a quality/OOD boundary, unenforced at runtime; it belongs to the
+embedder-swap PRD, not this spec's runtime constraint.)
+
 ## Embedding model
 
 Local, not an external API call — no network dependency, no per-document cost, private by
