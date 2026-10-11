@@ -6,7 +6,7 @@
 // the sandbox running this has no network egress to the model host, this
 // suite cannot pass here; see this module's build report.
 
-import { beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_EMBEDDING_MODEL, XenovaEmbedder } from "./xenova-embedder.js";
 
@@ -69,4 +69,68 @@ describe("XenovaEmbedder (real ONNX model)", () => {
     },
     MODEL_WARMUP_TIMEOUT_MS,
   );
+
+  // Explicit-truncation proofs (roadmap.md 2026-10-11 gap 1) — real
+  // tokenizer, real ONNX: the two behaviors below are the end-to-end guard
+  // for the window policy inside embed(), including against an SDK upgrade
+  // changing the vendor truncation internals (the plan's risk note: the
+  // delegation relies on @xenova/transformers 2.17.2's hardcoded
+  // `truncation: true` + model_max_length clamp).
+  describe("embedding-input window policy (real tokenizer)", () => {
+    let warnSpy: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      // The shared `embedder` above is constructed with no options, so
+      // over-window inputs reach the default listener — console.warn.
+      warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      warnSpy.mockRestore();
+    });
+
+    it(
+      "announces a structured truncation event for an over-window input and still returns a 384-dim vector",
+      async () => {
+        // 1200 single-word tokens — well past the pinned model's 512-token
+        // model_max_length — so the SDK's head-keep truncation definitely
+        // fires.
+        const vector = await embedder.embed("word ".repeat(1200));
+
+        expect(warnSpy).toHaveBeenCalledTimes(1);
+        const [message, event] = warnSpy.mock.calls[0];
+        expect(typeof message).toBe("string");
+        expect(event).toMatchObject({
+          model: DEFAULT_EMBEDDING_MODEL,
+          windowTokens: 512,
+        });
+        const truncationEvent = event as { windowTokens: number; inputTokenCount: number; overflowTokens: number };
+        expect(truncationEvent.inputTokenCount).toBeGreaterThan(512);
+        expect(truncationEvent.overflowTokens).toBeGreaterThan(0);
+        // The event is content-free: 1200 copies of "word" must not leak
+        // into it.
+        expect(JSON.stringify(event)).not.toContain("word ".repeat(2));
+
+        // The truncated input still embeds to a valid 384-dim vector of
+        // finite floats (the SDK's head-keep cut is the truncation mechanism;
+        // the announcement does not alter the path).
+        expect(vector).toHaveLength(384);
+        for (const value of vector) {
+          expect(Number.isFinite(value)).toBe(true);
+        }
+      },
+      MODEL_WARMUP_TIMEOUT_MS,
+    );
+
+    it(
+      "produces no truncation warning for an in-window input",
+      async () => {
+        const vector = await embedder.embed("knowhow indexes documents from multiple sources.");
+
+        expect(warnSpy).not.toHaveBeenCalled();
+        expect(vector).toHaveLength(384);
+      },
+      MODEL_WARMUP_TIMEOUT_MS,
+    );
+  });
 });

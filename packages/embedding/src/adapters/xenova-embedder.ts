@@ -9,6 +9,8 @@ import {
 import { lazyAsync } from "@knowhow/lazy-load";
 
 import type { Embedder } from "../domain/embedder.js";
+import type { EmbeddingInputTruncationEvent } from "../domain/embedding-input-window.js";
+import { evaluateEmbeddingInputFit, resolveEmbeddingWindowTokens } from "../domain/embedding-input-window.js";
 import { assertValidEmbeddingVector } from "../domain/embedding-vector.js";
 import { normalizeEmbeddingInput } from "../domain/normalize-text.js";
 
@@ -24,6 +26,30 @@ import { normalizeEmbeddingInput } from "../domain/normalize-text.js";
 export const DEFAULT_EMBEDDING_MODEL = "Xenova/all-MiniLM-L6-v2";
 
 const EMBEDDING_DIMENSIONS = 384;
+
+/** Construction options for `XenovaEmbedder` — additive to the frozen
+ * `Embedder` port (`embed`/`dimensions`/`model` are untouched; this only
+ * widens the adapter's own constructor, the same additive-sibling pattern as
+ * `XenovaTokenCounter` below). */
+export interface XenovaEmbedderOptions {
+  /** Fired once per `embed()` call whose input exceeds the loaded tokenizer's
+   * model window — the exact condition under which the SDK pipeline's
+   * hardcoded `truncation: true` silently head-keeps the input (the
+   * roadmap.md 2026-10-11 gap-1 defect this hook makes observable). The event
+   * is content-free by construction (`EmbeddingInputTruncationEvent`); it
+   * must never grow a field carrying the input text. */
+  onEmbeddingInputTruncated?: (event: EmbeddingInputTruncationEvent) => void;
+}
+
+/** Default listener — a structured, content-free `console.warn`, the repo's
+ * established degrade-path convention (`ingest-pipeline.ts`'s
+ * `logEnrichmentFailure`). Deliberately NOT rate-limited: every over-window
+ * embed announces itself (observability over silence); aggregation is a
+ * follow-up if the volume warrants it. */
+function defaultOnEmbeddingInputTruncated(event: EmbeddingInputTruncationEvent): void {
+  // eslint-disable-next-line no-console
+  console.warn("embedding: embedding input exceeded the model window; its tail was truncated", event);
+}
 
 /**
  * Local embedding adapter over `@xenova/transformers` (transformers.js, ONNX
@@ -49,6 +75,8 @@ export class XenovaEmbedder implements Embedder {
   readonly dimensions = EMBEDDING_DIMENSIONS;
   readonly model: string;
 
+  private readonly onEmbeddingInputTruncated: (event: EmbeddingInputTruncationEvent) => void;
+
   // `lazyAsync` (`@knowhow/lazy-load`) owns the "cache the load, but never
   // cache a rejection" fix and its rationale — see that package's own
   // docstring (code-review finding, fixed 2026-08-13: this adapter and
@@ -57,14 +85,47 @@ export class XenovaEmbedder implements Embedder {
   // converging).
   private readonly loadPipeline: () => Promise<FeatureExtractionPipeline>;
 
-  constructor(model: string = DEFAULT_EMBEDDING_MODEL) {
+  constructor(model: string = DEFAULT_EMBEDDING_MODEL, options: XenovaEmbedderOptions = {}) {
     this.model = model;
+    this.onEmbeddingInputTruncated = options.onEmbeddingInputTruncated ?? defaultOnEmbeddingInputTruncated;
     this.loadPipeline = lazyAsync(() => pipeline("feature-extraction", this.model));
   }
 
   async embed(text: string): Promise<number[]> {
     const normalized = normalizeEmbeddingInput(text);
     const extractor = await this.loadPipeline();
+    // Window observability (roadmap.md 2026-10-11 gap 1): the extractor call
+    // below passes only pooling/normalize, but the SDK pipeline hardcodes
+    // `{ padding: true, truncation: true }` in its own tokenize step
+    // (@xenova/transformers 2.17.2, src/pipelines.js `_call`) and the
+    // tokenizer clamps the sequence to its `model_max_length` with a
+    // head-keep truncation (src/tokenizers.js) — an over-window input is cut
+    // before the model ever sees it, silently. Count the input with the
+    // pipeline's OWN tokenizer first: `encode` with its default
+    // `add_special_tokens: true` (the tokenizer `_call` default too) is
+    // exactly the pipeline's internal tokenize path, so the count is the
+    // exact pre-truncation sequence length the SDK clamps against. Reading
+    // (not exposing) this internal collaborator does not contradict the
+    // `XenovaTokenCounter` design note below — that note rejected EXPOSING
+    // the SDK-typed object across this file's boundary; nothing about it
+    // crosses the boundary here, and counting rides the pipeline load the
+    // embed already required. When the count overflows, announce it through
+    // the injectable listener and then delegate untouched — the SDK's own
+    // head-keep cut remains the truncation mechanism; this only announces it
+    // before it happens.
+    if (extractor.tokenizer != null && typeof extractor.tokenizer.encode === "function") {
+      const windowTokens = resolveEmbeddingWindowTokens(extractor.tokenizer.model_max_length);
+      const inputTokenCount = extractor.tokenizer.encode(normalized).length;
+      const fit = evaluateEmbeddingInputFit(inputTokenCount, windowTokens);
+      if (!fit.fits) {
+        this.onEmbeddingInputTruncated({
+          model: this.model,
+          windowTokens,
+          inputTokenCount,
+          overflowTokens: fit.overflowTokens,
+        });
+      }
+    }
     // Mean-pool + L2-normalize the token-level hidden states into one
     // sentence-level vector — the standard sentence-transformers recipe for
     // an all-MiniLM-L6-v2-class checkpoint (spec-indexing.md "Embedding

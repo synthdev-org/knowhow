@@ -29,9 +29,15 @@ export interface ChunkerFormatConfig {
    * 512) as the number *before* the reserve is subtracted, i.e. the actual
    * per-chunk budget enforced is `targetTokens - prefixReserveTokens`
    * (default 512 - 96 = 416) - so a 512-token target chunk plus a ~96-token
-   * prefix still comes in under the real embedding model's window, which is
-   * what the composition root's real model-window config (a later stage)
-   * ultimately has to satisfy. */
+   * prefix still comes in under the real embedding model's window. That
+   * "later stage" now exists: embedding/'s `XenovaEmbedder` enforces the
+   * window explicitly (the `embedding/domain/embedding-input-window.ts`
+   * policy — over-window inputs are head-truncated by the tokenizer and
+   * announced via a content-free structured warning). The defaults are
+   * exactly window-aligned with zero margin: 416 budget + 96 reserve = 512 =
+   * the pinned model's HF-verified `model_max_length`, so any Layer-1 prefix
+   * longer than its 96-token reserve now surfaces as an embedder truncation
+   * warning instead of silent loss. */
   prefixReserveTokens: number;
   /** Approximate token overlap carried from the tail of one chunk into the
    * start of the next, for continuity across a chunk boundary. */
