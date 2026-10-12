@@ -24,7 +24,7 @@ not the spec.
 | # | Gap | Current state (verified) | Target state |
 |---|---|---|---|
 | 1 | Embedder-window truncation **defect** | Embedder is `Xenova/all-MiniLM-L6-v2`; its runtime-enforced truncation boundary is `model_max_length` = **512** (HF tokenizer_config.json + config.json `max_position_embeddings`, two independent fetches 2026-10-11 — the Xenova repo ships no sentence_bert_config.json; an earlier **256** figure recorded here was the sentence-transformers training `max_seq_length`, a quality/OOD boundary that is *not* enforced at runtime), while the chunker packs to a 416-token effective budget (512 − 96 prefix reserve, `packages/indexing/src/domain/chunking/default-chunker.ts:41-45`) and the embedder had no truncation handling (`xenova-embedder.ts:72-76` passes only pooling/normalize) — content past 512 tokens of a (prefixed) embedding input was silently absent from its own embedding, including original chunk text pushed out of the window by the Layer-1 prefix; 256–512-token inputs embedded degraded-quality without truncation, also silently | Explicit truncation policy (landed 2026-10-11 — see the Workstream 1 update below) + window-aligned chunk budget; evaluate a modern embedder (≥512-token window, Matryoshka-capable, similar CPU cost) against the golden set before and after |
-| 2 | No retrieval-quality measurement spine | Golden set is 10 queries / 18 docs, precision@10 + MRR only (no recall@k or NDCG anywhere in the repo), manual and explicitly non-gating (`tools/golden-set-search-eval.ts:4-7,288-297`), retrieval-only baseline by default; no zero-result/low-score live-query logging (spec-search.md calls for it; no code exists); no retrieval OTel metrics (only LLM-call telemetry); no admin search-quality inspection | 100+ labeled queries over real ingested content (incl. symbol-like and temporal queries), recall@k + NDCG, wired into CI (non-gating first, gating once weights stabilize), zero-result/low-score logging, retrieval metrics alongside the existing LLM ones |
+| 2 | No retrieval-quality measurement spine | **Landed 2026-10-11 — see the Workstream 2 update below.** The shipped spine: 121 labeled queries over 79 real-content docs (the repo's own docs/ and packages/ source, really ingested — `tools/fixtures/golden-set-queries.json` + `tools/fixtures/golden-set-corpus.json`, incl. symbol-like and temporal strata), scored on precision@10 + MRR + recall@10 + NDCG@10 (`packages/search/src/domain/retrieval-metrics.ts`, exported from `@knowhow/search`); retrieval-only baseline by default (live-LLM runs remain manual, opt-in); CI's non-gating `retrieval-eval` report job (JSON report uploaded as an artifact, no `continue-on-error` anywhere); the zero-result/low-score coverage-signal log via `SearchDeps.onQueryOutcome` (low-score behind `SEARCH_LOW_SCORE_FLOOR`, default off); query-level instruments `search_query_duration_ms` + `search_query_outcome_total` — this cell's original "no retrieval OTel metrics" claim was imprecise (`search_rerank_total{outcome}`, `search_answer_synthesis_total{outcome}`, `mcp_full_context_requests_total` already existed; the *query-level* instruments were what was missing). Still open: the gating flip (`--gate` + checked-in baseline) per spec-search.md's graduation criterion, and the admin search-quality inspection UI | 100+ labeled queries over real ingested content (incl. symbol-like and temporal queries), recall@k + NDCG, wired into CI (non-gating first, gating once weights stabilize), zero-result/low-score logging, retrieval metrics alongside the existing LLM ones |
 | 3 | No hybrid lexical + vector retrieval | All three arms of `SEARCH_CANDIDATES_SQL` score vector-only (`1 - (embedding <=> $1)`, `packages/indexing/src/adapters/postgres/pg-index-query.ts:333,364,395`); `queryText` is an accepted-but-unused no-op (`pg-index-query.ts:21-34`); `documents.fts` exists (migration 0001) but is never queried — and `chunks`/`propositions` have **no** tsvector column at all | An FTS/tsvector lexical arm fused with the dense arm via RRF (RRF lives in `search/`'s ranking, the lexical arm behind `IndexQuery` — the adapter comment notes widening to hybrid is purely internal, no port change); chunk/proposition tsvector columns need a new migration |
 | 4 | RAPTOR + GraphRAG outputs built but unreachable by default search | Default pipeline retrieves only `chunk` + `proposition` (`DEFAULT_SEARCH_SOURCE_TYPES`, `packages/search/src/app/search.ts:66,187`); the summary arm in the SQL is dead code for the default path; there is no community arm, no community map-reduce answering, and no server-side graph traversal affordance beyond `knowhow_related` | Either wire them in (summaries as corpus-level candidates; communities via map-reduce over `ListCommunities` or a graph-shaped tool) or gate the batch jobs off — stop paying ingest LLM cost for output nothing queries |
 | 5 | Unconfigured vector index, uncompressed embeddings | HNSW built with pgvector defaults (`m=16, ef_construction=64`, migration 0003); `ef_search` never set anywhere; embeddings stored full float32 — no int8/binary quantization, no Matryoshka truncation | Deliberate `ef_search` (measured, per the eval spine); quantization/Matryoshka behind the existing `Embedder`/Postgres-adapter seam |
@@ -82,6 +82,36 @@ rates, zero-result rate) next to the existing LLM-call telemetry. **No further g
 should land without this spine** — every change in 3–7 needs a trustworthy before/after
 signal, and the 2026-08-13 reranking plan already proved the pattern (golden-set validation
 before default-on).
+
+**Update 2026-10-11 — landed (`docs/plans/plan-workstream-2.md` Phases 1–6).** The spine now
+exists: `tools/fixtures/golden-set-queries.json` holds 121 labeled queries over the 79
+real-content documents of `tools/fixtures/golden-set-corpus.json` (the repo's own docs/ and
+packages/ source files, really ingested; strata: symbol-like 30, question 30, narrow 20,
+broad 15, components 14, temporal 12; the count is 79, not the 87 the fixture first shipped
+with, because this entry's own Phase 6 edit and the Phase 1 spec-search rewrite grew the
+roadmap doc enough to push the large-spec tier — incl. all of
+`spec-licensing-billing-integration.md` — out of the corpus generator's 350k-char budget;
+the fixture was regenerated and its queries re-adjudicated the same day), scored on
+precision@10/MRR/recall@10/NDCG@10 with one
+shared definition of each metric in `packages/search/src/domain/retrieval-metrics.ts`
+(exported from `@knowhow/search`). CI runs the set as the non-gating `retrieval-eval` report
+job (`.github/workflows/ci.yml` — its own workflow job, never a gate in the frozen chain —
+uploading the run's JSON report as an artifact; non-zero exit only on genuine execution
+failure, never on metric values). Live queries now carry the demand-driven coverage signal
+spec-search.md's amended Success metrics section ships: `SearchDeps.onQueryOutcome` emits the
+structured coverage log (zero-result lines always on; low-score only when
+`SEARCH_LOW_SCORE_FLOOR` is set — default off, a score floor is a per-deployment judgment)
+alongside the two query-level OTel instruments `search_query_duration_ms` and
+`search_query_outcome_total` next to the existing LLM-call telemetry. One correction to this
+entry, recorded so the gap table stays trustworthy: Gap 2's original "no retrieval OTel
+metrics" was imprecise — `search_rerank_total{outcome}`, `search_answer_synthesis_total{outcome}`
+and `mcp_full_context_requests_total` already shipped; what was missing was the *query-level*
+instruments (latency, first-page outcome), which are exactly what landed. Deliberately not
+part of this landing: the gating flip (`--gate` + a checked-in baseline) — a future decision
+per spec-search.md's graduation criterion (after Workstream 3 lands and the default ranking
+weights pass through two consecutive ranking-affecting changes without retuning); the admin
+search-quality inspection UI also remains unstarted, as it was never in Workstream 2's
+mandate.
 
 ### Workstream 3 — Hybrid lexical + vector retrieval (the biggest standard-pattern gap)
 

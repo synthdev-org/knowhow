@@ -71,6 +71,19 @@ export interface SearchConfig {
   rerankEnabled: boolean;
   rerankTopN?: number;
   rerankTimeoutMs?: number;
+  // docs/plans/plan-workstream-2.md Phase 5 — SEARCH_LOW_SCORE_FLOOR, the
+  // coverage-signal classification knob (Open question 3's recorded posture):
+  // unset/blank = disabled (default — a score floor is a per-deployment
+  // judgment because embedding score scales shift with the model, so no
+  // default is shipped), a finite number = the threshold below which a
+  // first-page search's top score is classified "low_score"
+  // (search_query_outcome_total) and logged (the coverage-signal log in
+  // main.ts's onQueryOutcome callback). Parsed via parseOptionalNumber's
+  // existing fail-fast validator — absent/blank → undefined (disabled), a
+  // non-numeric value throws at load time naming the variable. Consumed ONLY
+  // in main.ts's callback: `search/` stays policy-free about what a "low"
+  // score is (the plan's own composition-root-boundary note).
+  lowScoreFloor?: number;
 }
 
 function halfLifeTripleOrUndefined(raw: string | undefined): [number, number, number] | undefined {
@@ -113,6 +126,12 @@ export function loadSearchConfig(): SearchConfig {
     // back to unmodified ranking despite `SEARCH_RERANK_ENABLED=true` looking
     // correctly configured.
     rerankTimeoutMs: parseOptionalPositiveInteger("SEARCH_RERANK_TIMEOUT_MS", process.env.SEARCH_RERANK_TIMEOUT_MS),
+    // docs/plans/plan-workstream-2.md Phase 5 — the coverage-signal floor,
+    // parsed with the same fail-fast validator as every numeric knob above
+    // (unset/blank → undefined = disabled; non-numeric → load-time error
+    // naming the variable). See the SearchConfig field's doc comment for why
+    // there is no default value.
+    lowScoreFloor: parseOptionalNumber("SEARCH_LOW_SCORE_FLOOR", process.env.SEARCH_LOW_SCORE_FLOOR),
     ranking: {
       scope: {
         exactProject: parseOptionalNumber(

@@ -3019,6 +3019,26 @@ async function main(): Promise<void> {
       "Search stage 4.5 (Rerank) outcomes, labeled by outcome (applied|fallback|disabled|skipped) — fallback covers a timeout, thrown error, rawScores length mismatch, or the RERANKING_MAX_CONCURRENT cap; disabled means SEARCH_RERANK_ENABLED is off and no port call was made; skipped means a cursor-continuation page deliberately declined the port call to preserve its cursor's mint-time score scale (not a degradation)",
   });
 
+  // docs/plans/plan-workstream-2.md Phase 5 — the query-level retrieval
+  // instruments the plan names (spec-search.md "Success metrics"'s
+  // coverage-signal + latency prose), built on the SAME `searchMeter` and the
+  // SAME optional-callback convention as `search_rerank_total` just above,
+  // wired via `SearchDeps.onQueryOutcome` into the `Search` construction
+  // below. Query text NEVER enters either instrument's attributes — OTel
+  // attributes are operator-visible and not tenant-isolated
+  // (spec-llm-observability.md); query text surfaces only in the
+  // coverage-signal structured log inside the callback below, which the spec
+  // explicitly sanctions.
+  const searchQueryDurationHistogram = searchMeter.createHistogram("search_query_duration_ms", {
+    unit: "ms",
+    description:
+      "Search.execute whole-call wall time in ms, labeled by HyDE path (raw = query embedded directly, or via the mandatory raw-embed fallback; hyde_fallback = HyDE was attempted and failed/timed out/returned empty) and tenant — recorded for every execute, cursor continuations included",
+  });
+  const searchQueryOutcomeCounter = searchMeter.createCounter("search_query_outcome_total", {
+    description:
+      "First-page search outcomes, labeled by outcome (ok|zero_results|low_score): zero_results counts a first page returning nothing (a cursor continuation returning nothing is pagination ending, not a coverage gap, and is never counted here); low_score counts a non-empty first page whose top final score is below SEARCH_LOW_SCORE_FLOOR, only when that floor is configured; everything else is ok — docs/plans/plan-workstream-2.md Phase 5",
+  });
+
   const searchUseCase = new Search({
     embedder,
     queryRewriter: enricher,
@@ -3044,6 +3064,47 @@ async function main(): Promise<void> {
     rerankTopN: searchConfig.rerankTopN,
     rerankTimeoutMs: searchConfig.rerankTimeoutMs,
     onRerankOutcome: (outcome) => searchRerankTotalCounter.add(1, { outcome }),
+    // docs/plans/plan-workstream-2.md Phase 5 — the query-level instruments +
+    // coverage-signal log, classified HERE at the composition root: `search/`
+    // carries the raw facts only and stays policy-free about what a "low"
+    // score is (the floor is `searchConfig.lowScoreFloor`, a per-deployment
+    // knob defaulting to disabled). The outcome counter counts FIRST-PAGE
+    // queries only — zero-result rates must count queries, not exhausted
+    // pagination pages (`isFirstPage` is false for cursor continuations).
+    // Zero-result logging is always on; low-score logging activates only
+    // when the floor is configured (Open question 3's recorded posture);
+    // ok outcomes are never logged. Query text goes to the structured log
+    // only, never to metric attributes.
+    onQueryOutcome: (outcome) => {
+      searchQueryDurationHistogram.record(outcome.durationMs, {
+        hyde: outcome.hydeFallback ? "hyde_fallback" : "raw",
+        "knowhow.tenant_id": outcome.tenantId,
+      });
+      if (!outcome.isFirstPage) {
+        return;
+      }
+      const zeroResult = outcome.resultCount === 0;
+      const lowScore =
+        searchConfig.lowScoreFloor !== undefined &&
+        outcome.topScore !== null &&
+        outcome.topScore < searchConfig.lowScoreFloor &&
+        outcome.resultCount > 0;
+      searchQueryOutcomeCounter.add(1, {
+        outcome: zeroResult ? "zero_results" : lowScore ? "low_score" : "ok",
+        "knowhow.tenant_id": outcome.tenantId,
+      });
+      if (zeroResult || lowScore) {
+        // eslint-disable-next-line no-console
+        console.info("server: search coverage signal", {
+          tenantId: outcome.tenantId,
+          query: outcome.query,
+          resultCount: outcome.resultCount,
+          topScore: outcome.topScore,
+          zeroResult,
+          lowScore,
+        });
+      }
+    },
   });
   const getRefUseCase = new GetRef({ indexQuery });
   // GetRelated's signature is frozen (#4) but Layer 4 doesn't exist until

@@ -71,6 +71,59 @@ export type InferenceOutcome = "inferred" | "nothing" | "fallback";
 export type RerankOutcome = "applied" | "fallback" | "disabled" | "skipped";
 
 /**
+ * docs/plans/plan-workstream-2.md Phase 5 — `SearchDeps.onQueryOutcome`'s
+ * per-execute callback argument, the same optional-callback observability
+ * channel `RerankOutcome`/`onRerankOutcome` established for stage 4.5 (this
+ * one covers the WHOLE `Search.execute` call, all stages). Fires exactly once
+ * per `execute`, at return time (a thrown `SearchUnavailable` etc. never
+ * reaches it — there is no outcome to report for a search that failed), so
+ * `search_query_duration_ms`/`search_query_outcome_total` (composition-root
+ * instruments, apps/server/src/main.ts) count searches, not pipeline stages.
+ *
+ * Plain data only (architecture rule 10 — this crosses back out of `search/`
+ * as an explicit callback argument, and `search/` stays policy-free about
+ * what any of it *means*: classification into ok/zero_results/low_score and
+ * the score floor are composition-root concerns, never this module's).
+ */
+export interface SearchQueryOutcome {
+  /** The query text exactly as `execute` received it. Never belongs in a
+   * metric attribute (spec-llm-observability.md: OTel attributes are
+   * operator-visible and not tenant-isolated) — consumers put it in structured
+   * logs only. */
+  query: string;
+  /** The caller's own tenantId (`queryContext.tenantId` verbatim — RLS has
+   * already bounded retrieval to this tenant by the time this fires). */
+  tenantId: string;
+  /** False iff the request carried a cursor — a continuation page is
+   * pagination ending, not a coverage gap, so zero-result/low-score coverage
+   * signals must count queries (first pages), not exhausted pages. */
+  isFirstPage: boolean;
+  /** The returned page's result count (0 on a zero-result page). */
+  resultCount: number;
+  /** The top final score of the returned page (`ScoredResult.score`), or
+   * `null` when the page is empty. */
+  topScore: number | null;
+  /** Whole-`execute` wall time in ms, measured inside `execute` — the single
+   * choke point every search path (mcp-server tool, wiki delegation,
+   * SynthesizeAnswer) funnels through, so no path needs its own wrapper. */
+  durationMs: number;
+  /** `SearchResult.plan.hydeFallback` verbatim (this request's own HyDE
+   * outcome; always `false` on a cursor-continuation page, which reuses the
+   * cursor-carried vector without re-embedding). */
+  hydeFallback: boolean;
+  /** `SearchResult.plan.inference.outcome` verbatim (Decision D3's
+   * query-context inference channel, same effective-value semantics as the
+   * plan field). */
+  inferenceOutcome: InferenceOutcome;
+  /** Stage 4.5's raw `RerankOutcome` — the finer four-value split
+   * ("disabled"/"skipped" are distinct from a real "fallback"), NOT the
+   * two-boolean `RerankApplication` wire projection, which can't distinguish
+   * them. `search_rerank_total{outcome}` already counts per-stage; this field
+   * lets the query-level instruments join on it without a second counter. */
+  rerankOutcome: RerankOutcome;
+}
+
+/**
  * `RerankOutcome`'s wire/plan-metadata projection. `{ applied: true;
  * fallback: false }` iff the reranker's scores were actually blended in;
  * `{ applied: false; fallback: true }` iff reranking was attempted (the flag

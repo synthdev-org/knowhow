@@ -27,8 +27,12 @@ export interface ContainerNameCollisionCandidate {
 
 /** Zero candidates -> `null` (nothing to resolve). One or more candidates -> the one whose
  *  `containerId` sorts lexicographically smallest, deterministically, regardless of input order —
- *  same result for `[a, b]` and `[b, a]`. Never mutates `candidates`. */
-export function resolveContainerNameCollision(candidates: ContainerNameCollisionCandidate[]): { containerId: string } | null {
+ *  same result for `[a, b]` and `[b, a]`. Never mutates `candidates` — so the parameter is
+ *  `readonly`, letting callers hand it a `readonly` slice of the tenant-wide index directly (e.g.
+ *  `resolveCrossContainerWinner` in adapters/cross-file-resolver-shared.ts receives
+ *  `readonly CrossContainerCandidate[]` from the per-packageName `Map` lookup) without a
+ *  defensive copy the no-mutation contract already makes unnecessary. */
+export function resolveContainerNameCollision(candidates: readonly ContainerNameCollisionCandidate[]): { containerId: string } | null {
   if (candidates.length === 0) return null;
   const winner = candidates.reduce((smallest, candidate) => (candidate.containerId < smallest.containerId ? candidate : smallest));
   return { containerId: winner.containerId };

@@ -38,6 +38,14 @@ export {
 export type { AmbiguousReference, NotFound } from "./domain/degradation.js";
 export { ambiguousReference, IndexQueryUnavailable, NOT_FOUND, SearchUnavailable } from "./domain/degradation.js";
 
+// Retrieval evaluation metrics (docs/plans/plan-workstream-2.md Phase 2) —
+// the repo's single shared definition of precision@k / recall@k / MRR /
+// NDCG@k: pure domain logic over (ranked labels, relevance judgments).
+// tools/golden-set-search-eval.ts deleted its local metric copies in favor
+// of these imports (numerically identical verbatim moves), and workstreams
+// 3–7 import the same definitions for their own before/after comparisons.
+export { ndcgAtK, precisionAtK, recallAtK, reciprocalRank } from "./domain/retrieval-metrics.js";
+
 // app/ — the Search/GetRef/GetRelated use cases (this slice,
 // docs/plans/plan-phase-4.md's search/app slice), additive to the
 // domain-only exports above. Together these implement the `Query` port

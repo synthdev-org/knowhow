@@ -1,0 +1,1223 @@
+{
+  "queries": [
+    {
+      "id": "sym-01",
+      "query": "Embedder",
+      "relevant": [
+        "embedding-domain-embedder"
+      ],
+      "category": "symbol",
+      "note": "The embedding port interface is declared here (only \\bEmbedder\\b occurrence in this file is the export); roadmap/adapter/index-document mentions are passing references, not the declaration."
+    },
+    {
+      "id": "sym-02",
+      "query": "XenovaEmbedder",
+      "relevant": [
+        "embedding-adapters-xenova-embedder"
+      ],
+      "category": "symbol",
+      "note": "Class declared and documented at length in the adapter file; the window-policy and chunker docs mention it once each only as rationale."
+    },
+    {
+      "id": "sym-03",
+      "query": "XenovaTokenCounter",
+      "relevant": [
+        "embedding-adapters-xenova-embedder"
+      ],
+      "category": "symbol",
+      "note": "Class declared in the adapter file (deliberately co-located per its own doc comment); specs-spec-axi-goals only cites it as a benchmark measuring tool."
+    },
+    {
+      "id": "sym-04",
+      "query": "DEFAULT_EMBEDDING_MODEL",
+      "relevant": [
+        "embedding-adapters-xenova-embedder"
+      ],
+      "category": "symbol",
+      "note": "Exported constant declared in the adapter file; sole corpus occurrence."
+    },
+    {
+      "id": "sym-05",
+      "query": "FALLBACK_EMBEDDING_WINDOW_TOKENS",
+      "relevant": [
+        "embedding-domain-embedding-input-window"
+      ],
+      "category": "symbol",
+      "note": "Exported const (=512) declared and justified in the window-policy file."
+    },
+    {
+      "id": "sym-06",
+      "query": "resolveEmbeddingWindowTokens",
+      "relevant": [
+        "embedding-domain-embedding-input-window"
+      ],
+      "category": "symbol",
+      "note": "Declared in the window-policy file; the adapter doc imports/calls it (2 mentions vs 1 at declaration) but the declaration doc answers the query."
+    },
+    {
+      "id": "sym-07",
+      "query": "evaluateEmbeddingInputFit",
+      "relevant": [
+        "embedding-domain-embedding-input-window"
+      ],
+      "category": "symbol",
+      "note": "Declared in the window-policy file; adapter doc calls it, declaration doc defines it."
+    },
+    {
+      "id": "sym-08",
+      "query": "EmbeddingInputTruncationEvent",
+      "relevant": [
+        "embedding-domain-embedding-input-window"
+      ],
+      "category": "symbol",
+      "note": "Content-free event type declared in the window-policy file; 5 mentions in the adapter doc are references to this type, not its definition."
+    },
+    {
+      "id": "sym-09",
+      "query": "RankingPolicy",
+      "relevant": [
+        "search-domain-ranking-policy"
+      ],
+      "category": "symbol",
+      "note": "Class declared in ranking-policy.ts and is that doc's primary subject (10 occurrences, all in this one doc)."
+    },
+    {
+      "id": "sym-10",
+      "query": "RankingWeights",
+      "relevant": [
+        "search-domain-ranking-policy"
+      ],
+      "category": "symbol",
+      "note": "Weights interface declared and fully documented in ranking-policy.ts."
+    },
+    {
+      "id": "sym-11",
+      "query": "DEFAULT_RANKING_WEIGHTS",
+      "relevant": [
+        "search-domain-ranking-policy"
+      ],
+      "category": "symbol",
+      "note": "Exported v1-default weights constant declared in ranking-policy.ts."
+    },
+    {
+      "id": "sym-12",
+      "query": "compareScoredResults",
+      "relevant": [
+        "search-domain-ranking-policy"
+      ],
+      "category": "symbol",
+      "note": "Exported total-order comparator declared in ranking-policy.ts."
+    },
+    {
+      "id": "sym-13",
+      "query": "ScoredResult",
+      "relevant": [
+        "search-domain-ranking-policy"
+      ],
+      "category": "symbol",
+      "note": "Output value object declared in ranking-policy.ts; two mcp-server spec docs reference it in port signatures only."
+    },
+    {
+      "id": "sym-14",
+      "query": "precisionAtK",
+      "relevant": [
+        "search-domain-retrieval-metrics"
+      ],
+      "category": "symbol",
+      "note": "Metric function declared in retrieval-metrics.ts; the golden-set harness doc is not in the corpus."
+    },
+    {
+      "id": "sym-15",
+      "query": "recallAtK",
+      "relevant": [
+        "search-domain-retrieval-metrics"
+      ],
+      "category": "symbol",
+      "note": "Metric function declared in retrieval-metrics.ts."
+    },
+    {
+      "id": "sym-16",
+      "query": "reciprocalRank",
+      "relevant": [
+        "search-domain-retrieval-metrics"
+      ],
+      "category": "symbol",
+      "note": "MRR term function declared in retrieval-metrics.ts."
+    },
+    {
+      "id": "sym-17",
+      "query": "ndcgAtK",
+      "relevant": [
+        "search-domain-retrieval-metrics"
+      ],
+      "category": "symbol",
+      "note": "Graded NDCG function declared in retrieval-metrics.ts."
+    },
+    {
+      "id": "sym-18",
+      "query": "QueryContext",
+      "relevant": [
+        "search-domain-query-context"
+      ],
+      "category": "symbol",
+      "note": "Type declared in query-context.ts; specs-spec-mcp-server-shared-shapes documents the wire schema but QueryContext is one shape among several there, not that doc's primary subject."
+    },
+    {
+      "id": "sym-19",
+      "query": "HardFilterContext",
+      "relevant": [
+        "search-domain-query-context"
+      ],
+      "category": "symbol",
+      "note": "Narrow hard-filter subset type declared in query-context.ts; sole corpus occurrence."
+    },
+    {
+      "id": "sym-20",
+      "query": "toHardFilterContext",
+      "relevant": [
+        "search-domain-query-context"
+      ],
+      "category": "symbol",
+      "note": "Resolver function declared in query-context.ts."
+    },
+    {
+      "id": "sym-21",
+      "query": "parseAssertedAt",
+      "relevant": [
+        "indexing-domain-asserted-at"
+      ],
+      "category": "symbol",
+      "note": "Declared in asserted-at.ts; index-document.ts calls it twice and fact-context.ts mentions it as the caller's job — declaration doc answers."
+    },
+    {
+      "id": "sym-22",
+      "query": "deriveFactContext",
+      "relevant": [
+        "indexing-domain-fact-context"
+      ],
+      "category": "symbol",
+      "note": "Exported function is the fact-context doc's sole declaration and primary subject."
+    },
+    {
+      "id": "sym-23",
+      "query": "DefaultChunker",
+      "relevant": [
+        "indexing-domain-chunking-default-chunker"
+      ],
+      "category": "symbol",
+      "note": "Real Chunker implementation class declared in default-chunker.ts."
+    },
+    {
+      "id": "sym-24",
+      "query": "ChunkerFormatConfig",
+      "relevant": [
+        "indexing-domain-chunking-default-chunker"
+      ],
+      "category": "symbol",
+      "note": "Per-format config interface declared and field-documented in default-chunker.ts."
+    },
+    {
+      "id": "sym-25",
+      "query": "DEFAULT_CHUNKER_FORMAT_CONFIG",
+      "relevant": [
+        "indexing-domain-chunking-default-chunker"
+      ],
+      "category": "symbol",
+      "note": "Exported 512/96/64 defaults constant declared in default-chunker.ts."
+    },
+    {
+      "id": "sym-26",
+      "query": "splitIntoUnits",
+      "relevant": [
+        "indexing-domain-chunking-units"
+      ],
+      "category": "symbol",
+      "note": "Per-format dispatcher declared in units.ts; default-chunker.ts references it 4x but the declaration doc defines the strategy dispatch."
+    },
+    {
+      "id": "sym-27",
+      "query": "splitCodeUnits",
+      "relevant": [
+        "indexing-domain-chunking-units"
+      ],
+      "category": "symbol",
+      "note": "Code boundary-splitting strategy declared in units.ts."
+    },
+    {
+      "id": "sym-28",
+      "query": "splitMarkdownUnits",
+      "relevant": [
+        "indexing-domain-chunking-units"
+      ],
+      "category": "symbol",
+      "note": "Markdown heading/paragraph splitting strategy declared in units.ts."
+    },
+    {
+      "id": "sym-29",
+      "query": "IndexDocument",
+      "relevant": [
+        "indexing-app-index-document"
+      ],
+      "category": "symbol",
+      "note": "Ingest use-case class declared in app/index-document.ts; asserted-at/fact-context/chunker docs and the tenancy spec name it only as the downstream caller."
+    },
+    {
+      "id": "sym-30",
+      "query": "IndexDocumentDeps",
+      "relevant": [
+        "indexing-app-index-document"
+      ],
+      "category": "symbol",
+      "note": "Dependencies interface declared in app/index-document.ts; sole corpus occurrence."
+    },
+    {
+      "id": "tmp-01",
+      "query": "what queue-wait ceiling should we plan for when routing indexing's enrichment calls to Feihoa",
+      "relevant": [
+        "adr-0008-indexing-scoped-llm-provider-consequences"
+      ],
+      "category": "temporal",
+      "asOf": "2026-08-15T12:00:00.000Z",
+      "note": "As of 2026-08-15 the standing answer was the consequences doc's 'deliberately short default (on the order of minutes)' reasoning; the 2026-08-31 amendment correcting it to ~30 minutes had not been recorded yet, so it is not correct at this asOf."
+    },
+    {
+      "id": "tmp-02",
+      "query": "what queue-wait ceiling should we plan for when routing indexing's enrichment calls to Feihoa",
+      "relevant": [
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-08-31"
+      ],
+      "category": "temporal",
+      "asOf": "2026-09-15T12:00:00.000Z",
+      "note": "Same question as tmp-01 after the 2026-08-31 amendment: Feihoa's docs say to plan for up to 30 minutes as the normal case, and that amendment explicitly corrects the consequences doc's minutes-scale reasoning, which therefore no longer answers correctly."
+    },
+    {
+      "id": "tmp-03",
+      "query": "why did the dev environment stop routing indexing's enrichment calls through Feihoa",
+      "relevant": [
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-09-01-indexing-llm-provider-f"
+      ],
+      "category": "temporal",
+      "asOf": "2026-09-15T12:00:00.000Z",
+      "note": "The revert (INDEXING_LLM_PROVIDER unset in the dev Doppler config) is dated 2026-09-01 in the amendment itself — a precautionary data-handling reversal — so the answer only exists at an asOf after that date."
+    },
+    {
+      "id": "tmp-04",
+      "query": "as of mid-September 2026, what concurrency gates do the feihoa and lm-studio chat model adapters enforce",
+      "relevant": [
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-09-01-client-side-concurrency",
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-09-01-lm-studio-concurrency-g"
+      ],
+      "category": "temporal",
+      "asOf": "2026-09-15T12:00:00.000Z",
+      "note": "Both size-1 mutexTail concurrency gates are dated 2026-09-01 in their own amendment texts; at an earlier asOf neither existed and no corpus doc records the gate-free state."
+    },
+    {
+      "id": "tmp-05",
+      "query": "what error does an MCP tool call return when a managed tenant's license is disabled",
+      "relevant": [
+        "specs-spec-mcp-server-decision-log"
+      ],
+      "category": "temporal",
+      "asOf": "2026-08-15T12:00:00.000Z",
+      "note": "Before the 2026-09-08 amendment the contract was decision-log item 6's LICENSE_INVALID error with no query executed; the corpus's preamble and error-semantics docs record only the post-09-08 removal, so the decision log is the only doc stating the then-current contract."
+    },
+    {
+      "id": "tmp-06",
+      "query": "are knowhow's MCP tools gated on license validity",
+      "relevant": [
+        "specs-spec-mcp-server-preamble",
+        "specs-spec-mcp-server-error-semantics",
+        "specs-spec-mcp-server-decision-log"
+      ],
+      "category": "temporal",
+      "asOf": "2026-10-01T12:00:00.000Z",
+      "note": "Post-2026-09-08 state: preamble and error-semantics record the amendment ('never license-gated') and decision-log item 6 carries the Superseded (2026-09-08) marker — all three genuinely support the current answer, unlike tmp-05's pre-amendment epoch."
+    },
+    {
+      "id": "tmp-07",
+      "query": "how are embedding inputs longer than the model's token window handled",
+      "relevant": [
+        "embedding-domain-embedding-input-window",
+        "embedding-adapters-xenova-embedder",
+        "roadmap"
+      ],
+      "category": "temporal",
+      "asOf": "2026-10-15T12:00:00.000Z",
+      "note": "Post-2026-10-11 landing (roadmap Workstream 1 update): the input-window policy resolves the window and XenovaEmbedder announces a content-free truncation event before the SDK's head-keep truncation; before that date truncation was silent, so the asOf pins the post-fix answer."
+    },
+    {
+      "id": "tmp-08",
+      "query": "what did we originally conclude about how long a single Feihoa generation can take",
+      "relevant": [
+        "adr-0008-indexing-scoped-llm-provider-consequences",
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-08-31"
+      ],
+      "category": "temporal",
+      "asOf": "2026-10-01T12:00:00.000Z",
+      "includeExpired": true,
+      "note": "Explicit history question: the original minutes-scale belief lives in the consequences doc and the 2026-08-31 amendment records its correction to 30 minutes — includeExpired:true marks explicit caller-historical intent (no corpus row carries an effective window, so like legacy q8/q10 this is retrieval-only signal)."
+    },
+    {
+      "id": "tmp-09",
+      "query": "how many build variants does the server bundling pipeline produce and when did that change",
+      "relevant": [
+        "specs-spec-self-hosted"
+      ],
+      "category": "temporal",
+      "asOf": "2026-10-01T12:00:00.000Z",
+      "note": "Re-adjudicated replacement (corpus regeneration dropped the spec-licensing-billing-integration sections this query was labeled against): Decision 1's 2026-08-04 amendment split the single bundle build into two variants (managed-mode + self-hosted, the latter hardcoding LICENSING_MODE='self_hosted'); correct only at an asOf after that amendment — before it, one build."
+    },
+    {
+      "id": "tmp-10",
+      "query": "is knowhow's candidate retrieval dense-only or fused with a lexical arm",
+      "relevant": [
+        "roadmap"
+      ],
+      "category": "temporal",
+      "asOf": "2026-10-15T12:00:00.000Z",
+      "note": "Post-2026-10-11 roadmap correction: all three SEARCH_CANDIDATES_SQL arms score vector-only (gap 3; hybrid is Workstream 3) and the earlier roadmap entry claiming RRF-fused hybrid was removed that day; research-research-rag-2026 is excluded because it contains both 'hybrid retrieval ... implemented' and 'dense-only' statements and does not cleanly answer."
+    },
+    {
+      "id": "tmp-11",
+      "query": "what remains before in-tenant cross-container resolution is enabled in production",
+      "relevant": [
+        "roadmap"
+      ],
+      "category": "temporal",
+      "asOf": "2026-10-11T12:00:00.000Z",
+      "note": "Time-anchored status per the roadmap's doc-debt note recorded 2026-10-11: landed on main 2026-09-29 but not production-enabled — dogfood Ansible rollout, healthcheck ping URL, and induced-failure drill outstanding, Decision 16 PROPOSED."
+    },
+    {
+      "id": "tmp-12",
+      "query": "as of September 2026, does knowhow_search accept an alternate TOON response encoding",
+      "relevant": [
+        "specs-spec-mcp-server-tools",
+        "specs-spec-mcp-server-shared-shapes",
+        "specs-spec-axi-requirements"
+      ],
+      "category": "temporal",
+      "asOf": "2026-09-01T12:00:00.000Z",
+      "note": "response_format json|toon was added 2026-08-17 (all three docs date it: the tools schema, the Shared shapes section, and AXI requirement R1.1); the asOf pins the post-amendment epoch — no corpus doc records the pre-08-17 'no' state."
+    },
+    {
+      "id": "cmp-01",
+      "query": "how does the ranking policy turn base relevance and context signals into a final score",
+      "relevant": [
+        "search-domain-ranking-policy"
+      ],
+      "category": "components",
+      "components": [
+        "search"
+      ],
+      "note": "RankingPolicy's multiplicative final_score formula and every ranking signal (scope, trust, epistemic, staleness, env/region, components) live in search/domain/ranking-policy.ts."
+    },
+    {
+      "id": "cmp-02",
+      "query": "which retrieval quality metrics does this repo implement for before and after comparisons",
+      "relevant": [
+        "search-domain-retrieval-metrics"
+      ],
+      "category": "components",
+      "components": [
+        "search"
+      ],
+      "note": "The shared precision@k / recall@k / MRR / NDCG@k definitions live in search/domain/retrieval-metrics.ts, consumed by the golden-set harness."
+    },
+    {
+      "id": "cmp-03",
+      "query": "what happens when a document's assertedAt fails validation during ingest",
+      "relevant": [
+        "indexing-domain-asserted-at",
+        "indexing-app-index-document"
+      ],
+      "category": "components",
+      "components": [
+        "indexing"
+      ],
+      "note": "parseAssertedAt throws InvalidAssertedAtError on non-ISO/calendar-invalid values (asserted-at.ts) and IndexDocument validates assertedAt first, throwing before any write (index-document.ts)."
+    },
+    {
+      "id": "cmp-04",
+      "query": "how does the default chunker budget tokens against the embedding model's context window",
+      "relevant": [
+        "indexing-domain-chunking-default-chunker"
+      ],
+      "category": "components",
+      "components": [
+        "indexing"
+      ],
+      "note": "DefaultChunker subtracts the 96-token Layer-1 prefix reserve from the 512-token target (416 effective budget), window-aligned with the pinned embedder's model_max_length."
+    },
+    {
+      "id": "cmp-05",
+      "query": "what happens when an embedding input is longer than the model window",
+      "relevant": [
+        "embedding-domain-embedding-input-window",
+        "embedding-adapters-xenova-embedder"
+      ],
+      "category": "components",
+      "components": [
+        "embedding"
+      ],
+      "note": "The window decision policy (fit verdict, content-free overflow event) lives in embedding-input-window.ts and XenovaEmbedder evaluates fit and announces truncation before delegating to the SDK's head-keep cut."
+    },
+    {
+      "id": "cmp-06",
+      "query": "how is a tenant moved onto a dedicated postgres instance",
+      "relevant": [
+        "specs-spec-tenancy-decisions",
+        "specs-spec-tenancy-composition-root-wiring",
+        "specs-spec-tenancy-open-questions"
+      ],
+      "category": "components",
+      "components": [
+        "tenancy"
+      ],
+      "note": "Decision 2's db_target mechanism, the composition root's pool-map wiring, and the resolved five-step provisioning/cutover checklist together answer the move-a-tenant question."
+    },
+    {
+      "id": "cmp-07",
+      "query": "why must the tenant session variable be set with SET LOCAL instead of SET",
+      "relevant": [
+        "specs-spec-tenancy-decisions"
+      ],
+      "category": "components",
+      "components": [
+        "tenancy"
+      ],
+      "note": "Decision 1's normative mechanics: SET LOCAL is transaction-scoped so a pooled connection cannot leak one tenant's app.tenant_id into the next transaction, which bare SET can under a transaction-mode pooler."
+    },
+    {
+      "id": "cmp-08",
+      "query": "what does the self-hosted build exclude from the bundle that managed mode keeps",
+      "relevant": [
+        "specs-spec-self-hosted"
+      ],
+      "category": "components",
+      "components": [
+        "licensing"
+      ],
+      "note": "Re-adjudicated replacement (corpus regeneration dropped the spec-licensing-billing-integration sections this query was labeled against): Decision 1's amendment — the self-hosted variant hardcodes LICENSING_MODE='self_hosted' and excludes ManagedTenantSource/PostgresTenantLicenseStore/the licensing.tenant_state schema entirely, not merely unreachable by configuration."
+    },
+    {
+      "id": "cmp-09",
+      "query": "which structured error codes can the knowhow tools return",
+      "relevant": [
+        "specs-spec-mcp-server-error-semantics"
+      ],
+      "category": "components",
+      "components": [
+        "mcp-server"
+      ],
+      "note": "The NOT_FOUND/AMBIGUOUS_REFERENCE/INVALID_ARGUMENT table and the deliberate no-ACCESS_DENIED existence-hiding rule live in the spec's Error semantics section."
+    },
+    {
+      "id": "cmp-10",
+      "query": "which authorization library was chosen for the admin versus member role checks",
+      "relevant": [
+        "adr-0004-rbac-library-casl"
+      ],
+      "category": "components",
+      "components": [
+        "accounts"
+      ],
+      "note": "ADR 0004 adopts CASL for accounts/'s management-plane role checks over Casbin, Cerbos, accesscontrol, and Oso."
+    },
+    {
+      "id": "cmp-11",
+      "query": "how does the request edge tell an api key apart from an oauth bearer token",
+      "relevant": [
+        "specs-spec-mcp-server-access-control-request-context"
+      ],
+      "category": "components",
+      "components": [
+        "identity"
+      ],
+      "note": "The 2026-08-14 amendment's three-dot-segment JWT routing heuristic dispatches to identity/'s OAuthResolver vs ApiKeyResolver behind one DispatchingIdentityResolver."
+    },
+    {
+      "id": "cmp-12",
+      "query": "what must a webhook container already have before full-sync mode can be enabled",
+      "relevant": [
+        "tenant-guides-webhook-connector"
+      ],
+      "category": "components",
+      "components": [
+        "webhook"
+      ],
+      "note": "Re-adjudicated replacement (corpus regeneration dropped the spec-licensing-billing-integration sections this query was labeled against): manifest reconciliation's full-sync mode requires an already-configured signing secret — a manifest can delete a lot of content in one go, so a signed request is the bar, not merely possessing the URL."
+    },
+    {
+      "id": "cmp-13",
+      "query": "why does the wiki display app not use the shared react component library",
+      "relevant": [
+        "adr-0003-ui-component-library-package"
+      ],
+      "category": "components",
+      "components": [
+        "wiki"
+      ],
+      "note": "ADR 0003's post-implementation correction: display.ts is a deliberately hand-rolled Markdown-to-HTML renderer, so packages/ui has no consumer inside the wiki."
+    },
+    {
+      "id": "cmp-14",
+      "query": "how does the webhook push drain handle a transient index failure",
+      "relevant": [
+        "adr-0008-indexing-scoped-llm-provider-preamble"
+      ],
+      "category": "components",
+      "components": [
+        "connectors"
+      ],
+      "note": "ADR 0008's context names the webhook push-drain path's transient-failure quarantine (deliver-push-events.ts parks and retries a failed indexDocument call) as its mechanism 2, distinct from per-layer enrichment degradation."
+    },
+    {
+      "id": "gen-01",
+      "query": "noDecayApplies()",
+      "relevant": [
+        "search-domain-ranking-policy"
+      ],
+      "category": "narrow",
+      "note": "q5 symbol idiom; defined in ranking-policy.ts (windowed facts never decay) — usage sites excluded."
+    },
+    {
+      "id": "gen-02",
+      "query": "deriveFactContext()",
+      "relevant": [
+        "indexing-domain-fact-context"
+      ],
+      "category": "narrow",
+      "note": "Defined in fact-context.ts; pure container-default fact-context derivation."
+    },
+    {
+      "id": "gen-03",
+      "query": "resolveEmbeddingWindowTokens()",
+      "relevant": [
+        "embedding-domain-embedding-input-window"
+      ],
+      "category": "narrow",
+      "note": "Defined in embedding-input-window.ts (tokenizer model_max_length with 512 fallback)."
+    },
+    {
+      "id": "gen-04",
+      "query": "parseAssertedAt()",
+      "relevant": [
+        "indexing-domain-asserted-at"
+      ],
+      "category": "narrow",
+      "note": "Defined in asserted-at.ts; index-document.ts only calls it, which does not answer 'what is this'."
+    },
+    {
+      "id": "gen-05",
+      "query": "ndcgAtK()",
+      "relevant": [
+        "search-domain-retrieval-metrics"
+      ],
+      "category": "narrow",
+      "note": "Defined in retrieval-metrics.ts; roadmap mentions NDCG the concept, not the function."
+    },
+    {
+      "id": "gen-06",
+      "query": "splitIntoUnits()",
+      "relevant": [
+        "indexing-domain-chunking-units"
+      ],
+      "category": "narrow",
+      "note": "Definition site units.ts; default-chunker.ts's import is a usage site, excluded."
+    },
+    {
+      "id": "gen-07",
+      "query": "toHardFilterContext()",
+      "relevant": [
+        "search-domain-query-context"
+      ],
+      "category": "narrow",
+      "note": "Defined in query-context.ts (the six hard-filter fields)."
+    },
+    {
+      "id": "gen-08",
+      "query": "TenantLister",
+      "relevant": [
+        "specs-spec-tenancy-non-goals",
+        "specs-spec-tenancy-decision-log"
+      ],
+      "category": "narrow",
+      "note": "Interface + rationale defined in tenancy non-goals amendment; decision-log row #8 documents motivation; the testing-implications bullet was judged marginal and excluded."
+    },
+    {
+      "id": "gen-09",
+      "query": "EMBEDDING_DIMENSIONS vector(384)",
+      "relevant": [
+        "embedding-domain-embedder",
+        "embedding-adapters-xenova-embedder",
+        "roadmap"
+      ],
+      "category": "narrow",
+      "note": "384 schema-fixed dimensionality documented in both embedding files; roadmap independently records it with the migration reference."
+    },
+    {
+      "id": "gen-10",
+      "query": "MARKETING_HTTP_PORT",
+      "relevant": [
+        "adr-0002-marketing-site-separate-from-wiki"
+      ],
+      "category": "narrow",
+      "note": "Post-implementation correction: dedicated node:http listener, default 3620."
+    },
+    {
+      "id": "gen-11",
+      "query": "ADMIN_HTTP_PORT",
+      "relevant": [
+        "adr-0005-admin-webapp-package"
+      ],
+      "category": "narrow",
+      "note": "Post-implementation correction: dedicated listener, default 3640."
+    },
+    {
+      "id": "gen-12",
+      "query": "CASL authorization library accounts",
+      "relevant": [
+        "adr-0004-rbac-library-casl"
+      ],
+      "category": "narrow",
+      "note": "Only corpus doc discussing CASL or the rejected RBAC alternatives."
+    },
+    {
+      "id": "gen-13",
+      "query": "TOON_MAX_INPUT_CHARS",
+      "relevant": [
+        "specs-spec-mcp-server-shared-shapes"
+      ],
+      "category": "narrow",
+      "note": "200,000-char pre-encode cap defined only in mcp-server shared shapes."
+    },
+    {
+      "id": "gen-14",
+      "query": "DEFAULT_CONTENT_PREVIEW_CHARS",
+      "relevant": [
+        "specs-spec-mcp-server-shared-shapes"
+      ],
+      "category": "narrow",
+      "note": "500-code-point preview constant defined only in shared shapes; AXI R3.2 proposes the same limit without the constant name."
+    },
+    {
+      "id": "gen-15",
+      "query": "what is the current INDEXING_LLM_PROVIDER setting in dev",
+      "relevant": [
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-09-01-indexing-llm-provider-f",
+        "adr-0008-indexing-scoped-llm-provider-decision"
+      ],
+      "category": "narrow",
+      "note": "Current-state query: the revert amendment decides unset-in-dev; the decision doc supplies the unset-mirrors-LLM_PROVIDER semantics."
+    },
+    {
+      "id": "gen-16",
+      "query": "TIER1_PLUGIN_ENABLED",
+      "relevant": [
+        "adr-0009-tier1-plugin-loading-mechanism-decision",
+        "adr-0009-tier1-plugin-loading-mechanism-requirements"
+      ],
+      "category": "narrow",
+      "note": "Kill switch defined (default true) in the decision; PL11 is its binding requirement."
+    },
+    {
+      "id": "gen-17",
+      "query": "halfLifeDaysByTier",
+      "relevant": [
+        "search-domain-ranking-policy"
+      ],
+      "category": "narrow",
+      "note": "[720,360,180] per-tier decay half-lives defined in ranking-policy.ts defaults."
+    },
+    {
+      "id": "gen-18",
+      "query": "knowhow_related depth maximum 5",
+      "relevant": [
+        "specs-spec-mcp-server-tools"
+      ],
+      "category": "narrow",
+      "note": "Tools schema: depth default 1, minimum 1, maximum 5."
+    },
+    {
+      "id": "gen-19",
+      "query": "account_concurrency_limit",
+      "relevant": [
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-08-31",
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-09-01-client-side-concurrency"
+      ],
+      "category": "narrow",
+      "note": "Feihoa's documented one-request-per-account behavior (2026-08-31 findings) and its retry-storm consequence (client-side gate amendment)."
+    },
+    {
+      "id": "gen-20",
+      "query": "XenovaTokenCounter",
+      "relevant": [
+        "embedding-adapters-xenova-embedder"
+      ],
+      "category": "narrow",
+      "note": "Class defined in xenova-embedder.ts; no other corpus doc names it."
+    },
+    {
+      "id": "gen-21",
+      "query": "modular monolith designing for extraction service boundaries",
+      "relevant": [
+        "rules-architecture-preamble",
+        "rules-architecture-core-rules",
+        "rules-architecture-designing-for-extraction-microservice-readiness",
+        "rules-architecture-red-flags-stop-and-reconsider"
+      ],
+      "category": "broad",
+      "note": "Survey of the boundary discipline: the bet, the 14 core rules, extraction readiness with worked examples, and the red-flag list all genuinely answer it."
+    },
+    {
+      "id": "gen-22",
+      "query": "rule 11 one data owner exceptions migration scripts",
+      "relevant": [
+        "rules-architecture-core-rules",
+        "rules-architecture-documented-exceptions"
+      ],
+      "category": "broad",
+      "note": "Rule 11 text plus its two accepted exception categories (one-time scripts, recurring read-only audits)."
+    },
+    {
+      "id": "gen-23",
+      "query": "embedding input window truncation defect observability",
+      "relevant": [
+        "roadmap",
+        "embedding-domain-embedding-input-window",
+        "embedding-adapters-xenova-embedder"
+      ],
+      "category": "broad",
+      "note": "Roadmap gap 1/workstream 1 is the defect record; the window policy and XenovaEmbedder hook are the fix."
+    },
+    {
+      "id": "gen-24",
+      "query": "hybrid retrieval BM25 RRF fusion",
+      "relevant": [
+        "roadmap",
+        "research-research-rag-2026"
+      ],
+      "category": "broad",
+      "note": "Roadmap gap 3 (dense-only today, FTS+RRF target) and the 2026 survey's dominant-pipeline pattern."
+    },
+    {
+      "id": "gen-25",
+      "query": "RAPTOR summaries GraphRAG communities query reachability",
+      "relevant": [
+        "roadmap",
+        "research-research-rag-2026",
+        "specs-spec-mcp-server-identifier-scheme"
+      ],
+      "category": "broad",
+      "note": "Roadmap gap 4 (built but unreachable), survey's GraphRAG/RAPTOR tier, identifier scheme's summary:/community: v1 exclusion."
+    },
+    {
+      "id": "gen-26",
+      "query": "token-efficient MCP responses agent ergonomics",
+      "relevant": [
+        "specs-spec-axi-preamble",
+        "specs-spec-axi-problem",
+        "specs-spec-axi-goals",
+        "specs-spec-mcp-server-shared-shapes"
+      ],
+      "category": "broad",
+      "note": "AXI PRD's problem/goals plus shared shapes where response_format/full_context/has_more/truncation fields are documented."
+    },
+    {
+      "id": "gen-27",
+      "query": "row level security tenant isolation",
+      "relevant": [
+        "specs-spec-tenancy-decisions",
+        "specs-spec-tenancy-required-amendments-to-other-specs-applied",
+        "specs-spec-tenancy-testing-implications-per-docs-rules-rule-testing-md"
+      ],
+      "category": "broad",
+      "note": "Decision 1 mechanics, the applied amendment listing every table gaining RLS, and the isolation proof-test requirements."
+    },
+    {
+      "id": "gen-28",
+      "query": "db_target dedicated Postgres instance per tenant",
+      "relevant": [
+        "specs-spec-tenancy-decisions",
+        "specs-spec-tenancy-composition-root-wiring",
+        "specs-spec-tenancy-open-questions"
+      ],
+      "category": "broad",
+      "note": "Decision 2 (db_target), pool-map wiring, and the resolved provisioning/export checklist."
+    },
+    {
+      "id": "gen-29",
+      "query": "non-module package carve-outs module graph",
+      "relevant": [
+        "adr-0002-marketing-site-separate-from-wiki",
+        "adr-0003-ui-component-library-package",
+        "adr-0005-admin-webapp-package",
+        "adr-0007-knowhow-axi-non-module-package"
+      ],
+      "category": "broad",
+      "note": "The four packages/* non-module carve-outs; adr-0006 deliberately excluded — it itself distinguishes infra/ from that category."
+    },
+    {
+      "id": "gen-30",
+      "query": "LLM provider concurrency gate single request in flight",
+      "relevant": [
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-08-31",
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-09-01-client-side-concurrency",
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-09-01-lm-studio-concurrency-g"
+      ],
+      "category": "broad",
+      "note": "Feihoa's documented concurrency limit plus both mutexTail gates (feihoa.ts, lm-studio.ts) and the cross-instance gap."
+    },
+    {
+      "id": "gen-31",
+      "query": "retrieval evaluation metrics golden set",
+      "relevant": [
+        "search-domain-retrieval-metrics",
+        "roadmap",
+        "research-research-rag-2026"
+      ],
+      "category": "broad",
+      "note": "Shared metric definitions, the eval-spine workstream, and the survey's standard-eval-harnesses bullet."
+    },
+    {
+      "id": "gen-32",
+      "query": "routing indexing enrichment to a queued slow LLM provider",
+      "relevant": [
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "adr-0008-indexing-scoped-llm-provider-decision",
+        "adr-0008-indexing-scoped-llm-provider-consequences"
+      ],
+      "category": "broad",
+      "note": "ADR 0008's core story: degrade mechanisms, the INDEXING_LLM_PROVIDER split, and its consequences."
+    },
+    {
+      "id": "gen-33",
+      "query": "Tier 1 enterprise plugin loading mechanism",
+      "relevant": [
+        "adr-0009-tier1-plugin-loading-mechanism-preamble",
+        "adr-0009-tier1-plugin-loading-mechanism-decision",
+        "adr-0009-tier1-plugin-loading-mechanism-requirements",
+        "adr-0009-tier1-plugin-loading-mechanism-alternatives-considered"
+      ],
+      "category": "broad",
+      "note": "All four ADR 0009 sections genuinely answer a survey of the mechanism."
+    },
+    {
+      "id": "gen-34",
+      "query": "packages/ui component library consumers",
+      "relevant": [
+        "adr-0002-marketing-site-separate-from-wiki",
+        "adr-0003-ui-component-library-package",
+        "adr-0005-admin-webapp-package"
+      ],
+      "category": "broad",
+      "note": "Marketing (first prospective consumer), the ADR 0003 correction (wiki declines), admin (real interactive consumer)."
+    },
+    {
+      "id": "gen-35",
+      "query": "components fact-context ranking axis",
+      "relevant": [
+        "search-domain-ranking-policy",
+        "search-domain-query-context",
+        "specs-spec-mcp-server-shared-shapes"
+      ],
+      "category": "broad",
+      "note": "componentsWeight, the internal ranking-only QueryContext field, and the wire shape + validation rules."
+    },
+    {
+      "id": "gen-36",
+      "query": "What is the default isolation mechanism for tenant data?",
+      "relevant": [
+        "specs-spec-tenancy-decisions"
+      ],
+      "category": "question",
+      "note": "Decision 1: shared schema + tenant_id + Postgres RLS for every tenant."
+    },
+    {
+      "id": "gen-37",
+      "query": "What are the steps to move an existing tenant onto a dedicated database instance?",
+      "relevant": [
+        "specs-spec-tenancy-decisions",
+        "specs-spec-tenancy-composition-root-wiring",
+        "specs-spec-tenancy-open-questions"
+      ],
+      "category": "question",
+      "note": "q3 steps idiom: decision 2's mechanism, pool-map wiring, and the resolved five-step checklist in open questions."
+    },
+    {
+      "id": "gen-38",
+      "query": "Why must tenant tables use FORCE ROW LEVEL SECURITY?",
+      "relevant": [
+        "specs-spec-tenancy-decisions"
+      ],
+      "category": "question",
+      "note": "Postgres exempts the table owner; an unforced policy is a silent no-op."
+    },
+    {
+      "id": "gen-39",
+      "query": "Why does app.tenant_id have to be set with SET LOCAL instead of SET?",
+      "relevant": [
+        "specs-spec-tenancy-decisions"
+      ],
+      "category": "question",
+      "note": "Bare SET is connection-scoped and leaks across pooled transactions; SET LOCAL is transaction-scoped."
+    },
+    {
+      "id": "gen-40",
+      "query": "What happens when an enrichment LLM call fails during ingestion?",
+      "relevant": [
+        "indexing-app-index-document",
+        "adr-0008-indexing-scoped-llm-provider-preamble"
+      ],
+      "category": "question",
+      "note": "Per-chunk degrade-and-still-index in IndexDocument; ADR 0008 names the same mechanism 1 (additive layers, never blocking)."
+    },
+    {
+      "id": "gen-41",
+      "query": "What happens if a document's assertedAt is not a valid ISO 8601 timestamp?",
+      "relevant": [
+        "indexing-domain-asserted-at",
+        "indexing-app-index-document"
+      ],
+      "category": "question",
+      "note": "InvalidAssertedAtError thrown by the validator; IndexDocument validates FIRST, before any write."
+    },
+    {
+      "id": "gen-42",
+      "query": "How does the chunker decide where to split a markdown document?",
+      "relevant": [
+        "indexing-domain-chunking-units",
+        "indexing-domain-chunking-default-chunker"
+      ],
+      "category": "question",
+      "note": "Heading+blank-line unit splitting in units.ts; DefaultChunker's per-format dispatch."
+    },
+    {
+      "id": "gen-43",
+      "query": "Why is the effective chunk budget 416 tokens instead of 512?",
+      "relevant": [
+        "indexing-domain-chunking-default-chunker",
+        "roadmap"
+      ],
+      "category": "question",
+      "note": "512 target minus 96-token Layer-1 prefix reserve, window-aligned to the model's 512 max_length; both docs verify it."
+    },
+    {
+      "id": "gen-44",
+      "query": "What happens when an embedding input exceeds the model's token window?",
+      "relevant": [
+        "embedding-domain-embedding-input-window",
+        "embedding-adapters-xenova-embedder",
+        "roadmap"
+      ],
+      "category": "question",
+      "note": "Fit evaluation + content-free truncation event announced before the SDK's silent head-keep; roadmap gap 1 is the defect history."
+    },
+    {
+      "id": "gen-45",
+      "query": "Which embedding model does the default embedder use and how many dimensions?",
+      "relevant": [
+        "embedding-domain-embedder",
+        "embedding-adapters-xenova-embedder",
+        "roadmap"
+      ],
+      "category": "question",
+      "note": "Xenova/all-MiniLM-L6-v2 at 384 dims; the port doc, adapter, and roadmap all state it."
+    },
+    {
+      "id": "gen-46",
+      "query": "What does the question rule do to a candidate's ranking score?",
+      "relevant": [
+        "search-domain-ranking-policy"
+      ],
+      "category": "question",
+      "note": "Epistemic 'question' scores 0 unless the query is question-seeking, then 0.8 — the single permitted zero multiplier."
+    },
+    {
+      "id": "gen-47",
+      "query": "When does staleness decay not apply to a fact?",
+      "relevant": [
+        "search-domain-ranking-policy"
+      ],
+      "category": "question",
+      "note": "noDecayApplies: any explicit effectiveFrom/effectiveUntil bound (including half-open) disables age decay."
+    },
+    {
+      "id": "gen-48",
+      "query": "How is precision@10 computed when the ranked list is shorter than ten?",
+      "relevant": [
+        "search-domain-retrieval-metrics"
+      ],
+      "category": "question",
+      "note": "Divides by the fixed k, never ranked.length — a short page reads as low precision."
+    },
+    {
+      "id": "gen-49",
+      "query": "Why is NDCG's ideal DCG computed over the full judged set instead of the retrieved prefix?",
+      "relevant": [
+        "search-domain-retrieval-metrics"
+      ],
+      "category": "question",
+      "note": "Otherwise a ranker surfacing only some relevant docs would read a perfect 1.0."
+    },
+    {
+      "id": "gen-50",
+      "query": "Which values can epistemic_status take?",
+      "relevant": [
+        "specs-spec-mcp-server-shared-shapes",
+        "search-domain-ranking-policy"
+      ],
+      "category": "question",
+      "note": "stated|decided|proposed|opinion|question: the wire FactContext enum and the closed 5-value switch in the ranking weights."
+    },
+    {
+      "id": "gen-51",
+      "query": "How does pagination work for knowhow_search?",
+      "relevant": [
+        "specs-spec-mcp-server-tools",
+        "specs-spec-mcp-server-shared-shapes",
+        "specs-spec-mcp-server-remaining-open-decisions"
+      ],
+      "category": "question",
+      "note": "Cursor/limit contract, has_more + next_cursor-sole-mechanism, and the resolved opaque cursor encoding."
+    },
+    {
+      "id": "gen-52",
+      "query": "What error does a caller get when requesting a document its access level can't see?",
+      "relevant": [
+        "specs-spec-mcp-server-tools",
+        "specs-spec-mcp-server-error-semantics"
+      ],
+      "category": "question",
+      "note": "NOT_FOUND, deliberately indistinguishable from a nonexistent ref (existence hiding)."
+    },
+    {
+      "id": "gen-53",
+      "query": "Why is there no ACCESS_DENIED error code on the MCP surface?",
+      "relevant": [
+        "specs-spec-mcp-server-error-semantics"
+      ],
+      "category": "question",
+      "note": "Collapsed into NOT_FOUND deliberately — the same existence-hiding rule applied consistently."
+    },
+    {
+      "id": "gen-54",
+      "query": "What happens if an entity:<uuid> ref is passed to knowhow_fetch?",
+      "relevant": [
+        "specs-spec-mcp-server-identifier-scheme"
+      ],
+      "category": "question",
+      "note": "INVALID_ARGUMENT — entities resolve only through knowhow_related; GetRef has no EntityDetail case."
+    },
+    {
+      "id": "gen-55",
+      "query": "Where do tenant_id and access_level in query_context come from?",
+      "relevant": [
+        "specs-spec-mcp-server-design-principles",
+        "specs-spec-mcp-server-access-control-request-context",
+        "specs-spec-tenancy-decisions"
+      ],
+      "category": "question",
+      "note": "Design principle 4 (server-injected), the access-control section (identity/ resolvers at the request edge), tenancy decision 4 extending the rule to tenant_id."
+    },
+    {
+      "id": "gen-56",
+      "query": "Why does include_expired distinguish omitted from explicitly false?",
+      "relevant": [
+        "specs-spec-mcp-server-shared-shapes",
+        "search-domain-query-context",
+        "specs-spec-mcp-server-preamble"
+      ],
+      "category": "question",
+      "note": "Decision D3/A8.2: an inferred historical marker may widen only when the caller expressed no preference; the tri-state threads through."
+    },
+    {
+      "id": "gen-57",
+      "query": "How much token reduction did the TOON encoding actually achieve?",
+      "relevant": [
+        "specs-spec-axi-goals"
+      ],
+      "category": "question",
+      "note": "Goal G1 validated: ~49.8% aggregate (3,672 → 1,844 tokens) on the golden-set benchmark."
+    },
+    {
+      "id": "gen-58",
+      "query": "Why doesn't knowhow_search return an exact total match count?",
+      "relevant": [
+        "specs-spec-axi-non-goals",
+        "specs-spec-axi-decision-log",
+        "specs-spec-mcp-server-shared-shapes"
+      ],
+      "category": "question",
+      "note": "No cheap COUNT(*) over the vector-similarity candidate set; AXI principle 4's own cheap-only rationale; R4.3 substitutes has_more."
+    },
+    {
+      "id": "gen-59",
+      "query": "How do I get the full content of a truncated search result?",
+      "relevant": [
+        "specs-spec-mcp-server-shared-shapes",
+        "specs-spec-axi-requirements"
+      ],
+      "category": "question",
+      "note": "q2 how-do-I idiom: the result's ref plus knowhow_fetch is the documented full-content path; no new tool."
+    },
+    {
+      "id": "gen-60",
+      "query": "What happens to the rest of a webhook batch when one item fails to map?",
+      "relevant": [
+        "tenant-guides-webhook-connector"
+      ],
+      "category": "question",
+      "note": "Re-adjudicated replacement (corpus regeneration dropped the spec-licensing-billing-integration sections this query was labeled against): q7 process idiom — an unmappable item rejects the WHOLE request, nothing from it is added; fix the bad item and resend the entire batch."
+    },
+    {
+      "id": "gen-61",
+      "query": "What does the shipped self-hosted image contain besides the minified application bundle?",
+      "relevant": [
+        "specs-spec-self-hosted"
+      ],
+      "category": "question",
+      "note": "Re-adjudicated replacement (corpus regeneration dropped the spec-licensing-billing-integration sections this query was labeled against): only the pruned production node_modules for genuine third-party dependencies the bundle leaves external (e.g. pg, @xenova/transformers — native/WASM binaries); no raw source, per-package dist trees, tests, markdown docs, or sourcemaps."
+    },
+    {
+      "id": "gen-62",
+      "query": "Can a webhook container's signing secret be retrieved after it has been configured?",
+      "relevant": [
+        "tenant-guides-webhook-connector"
+      ],
+      "category": "question",
+      "note": "Re-adjudicated replacement (corpus regeneration dropped the spec-licensing-billing-integration sections this query was labeled against): never shown again after being set — the container's settings only ever confirm 'a signing secret is configured', never the value."
+    },
+    {
+      "id": "gen-63",
+      "query": "What does sending a second webhook manifest do while the first is still pending?",
+      "relevant": [
+        "tenant-guides-webhook-connector"
+      ],
+      "category": "question",
+      "note": "Re-adjudicated replacement (corpus regeneration dropped the spec-licensing-billing-integration sections this query was labeled against): a new manifest REPLACES any not-yet-processed one for the same container rather than adding to it — only the newest is used."
+    },
+    {
+      "id": "gen-64",
+      "query": "Why was TypeScript chosen over Go?",
+      "relevant": [
+        "adr-0001-implementation-language-typescript-over-go"
+      ],
+      "category": "question",
+      "note": "ADR 0001: local embeddings via @xenova/transformers, I/O-bound workload shape, MCP TS SDK maturity."
+    },
+    {
+      "id": "gen-65",
+      "query": "Why does the marketing site ship inside the single apps/server deployable?",
+      "relevant": [
+        "adr-0002-marketing-site-separate-from-wiki"
+      ],
+      "category": "question",
+      "note": "ADR 0002's revision note: the original separate-deployable decision was reversed against the modular-monolith bet."
+    }
+  ],
+  "adjudication": {
+    "queriesInspected": 121,
+    "labelsChanged": 19
+  }
+}
