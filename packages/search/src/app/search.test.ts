@@ -1762,6 +1762,186 @@ describe("Search — Rerank (stage 4.5)", () => {
   });
 });
 
+// docs/plans/plan-workstream-2.md Phase 5 — SearchDeps.onQueryOutcome, the
+// whole-execute outcome callback (the same optional-callback convention
+// onRerankOutcome established for stage 4.5 above). Fires exactly once per
+// execute, at return time, carrying the raw facts a composition root needs
+// for search_query_duration_ms / search_query_outcome_total and the
+// coverage-signal log — search/ itself stays policy-free about classification
+// (ok/zero_results/low_score is main.ts's job, never this module's).
+describe("Search — onQueryOutcome (query-outcome callback)", () => {
+  const rankingContext: RankingContext = {
+    asOf: FULL_QUERY_CONTEXT.asOf,
+    callerScopes: FULL_QUERY_CONTEXT.scopes,
+    callerEnvironment: FULL_QUERY_CONTEXT.environment,
+    callerRegion: FULL_QUERY_CONTEXT.region,
+    isQuestionSeekingQuery: false,
+  };
+
+  it("fires exactly once per execute, at return time, with every field faithful to this request", async () => {
+    const onQueryOutcome = vi.fn();
+    const hits = [
+      candidateHit({ ref: { type: "chunk", id: "c0" }, baseScore: 0.9 }),
+      candidateHit({ ref: { type: "chunk", id: "c1" }, baseScore: 0.8 }),
+    ];
+    const { search } = makeSearch({
+      onQueryOutcome,
+      queryRewriter: fakeQueryRewriter("hypothetical text", { historical: true }),
+      inferQueryContext: true,
+      indexQuery: fakeIndexQuery({ searchCandidates: vi.fn(async () => hits) }),
+    });
+
+    const result = await search.execute("what were the christmas rules", FULL_QUERY_CONTEXT);
+
+    expect(onQueryOutcome).toHaveBeenCalledTimes(1);
+    // The full shape is asserted whole (not field-by-field on separate
+    // expect()s) so an accidentally added/renamed field fails loudly here —
+    // main.ts's classification and the coverage log consume this exact shape.
+    expect(onQueryOutcome).toHaveBeenCalledWith({
+      query: "what were the christmas rules",
+      tenantId: FULL_QUERY_CONTEXT.tenantId,
+      isFirstPage: true,
+      resultCount: 2,
+      // The real RankingPolicy final score of the page's top hit (same
+      // derivation the cursor tests use), not the raw baseScore.
+      topScore: new RankingPolicy().score(hits[0]!, rankingContext),
+      durationMs: expect.any(Number),
+      hydeFallback: false,
+      inferenceOutcome: "inferred",
+      rerankOutcome: "disabled", // rerankEnabled unset — no port call
+    });
+    expect(result.results).toHaveLength(2); // emission happened AFTER assembly, not instead of it
+  });
+
+  it("isFirstPage is false for a cursor-continuation page (pagination ending, not a coverage gap), and topScore is that page's own top score", async () => {
+    const onQueryOutcome = vi.fn();
+    const hits = [
+      candidateHit({ ref: { type: "chunk", id: "c0" }, baseScore: 0.9 }),
+      candidateHit({ ref: { type: "chunk", id: "c1" }, baseScore: 0.8 }),
+      candidateHit({ ref: { type: "chunk", id: "c2" }, baseScore: 0.7 }),
+    ];
+    const { search } = makeSearch({
+      onQueryOutcome,
+      indexQuery: fakeIndexQuery({ searchCandidates: vi.fn(async () => hits) }),
+    });
+
+    const page1 = await search.execute("query", FULL_QUERY_CONTEXT, { limit: 1 });
+    const page2 = await search.execute("query", FULL_QUERY_CONTEXT, { cursor: page1.nextCursor, limit: 1 });
+
+    expect(onQueryOutcome).toHaveBeenCalledTimes(2); // once per execute, never more
+    const first = onQueryOutcome.mock.calls[0]?.[0];
+    const second = onQueryOutcome.mock.calls[1]?.[0];
+    expect(first?.isFirstPage).toBe(true);
+    expect(second?.isFirstPage).toBe(false);
+    // Page 2's topScore is the top of the RETURNED page (c1, the next item
+    // after page 1's marker), not the candidate pool's top (c0) — a pool-top
+    // reading would misclassify a healthy continuation page as low-score.
+    expect(second?.resultCount).toBe(1);
+    expect(second?.topScore).toBe(new RankingPolicy().score(hits[1]!, rankingContext));
+    // Page 2's raw RerankOutcome is "disabled", not "skipped": with
+    // rerankEnabled unset, `rerank`'s disabled short-circuit fires before its
+    // forceSkip branch ever runs (the flag-off posture means no port call was
+    // even contemplated, so there is nothing to have skipped). "skipped"
+    // requires the flag ON with a cursor minted un-blended — the raw
+    // four-value split threading, not the two-boolean wire projection that
+    // can't distinguish either case from the other.
+    expect(second?.rerankOutcome).toBe("disabled");
+  });
+
+  it("resultCount/topScore are faithful for a limit-truncated page (the returned page, not the candidate pool)", async () => {
+    const onQueryOutcome = vi.fn();
+    const hits = [
+      candidateHit({ ref: { type: "chunk", id: "c0" }, baseScore: 0.9 }),
+      candidateHit({ ref: { type: "chunk", id: "c1" }, baseScore: 0.8 }),
+      candidateHit({ ref: { type: "chunk", id: "c2" }, baseScore: 0.7 }),
+    ];
+    const { search } = makeSearch({
+      onQueryOutcome,
+      indexQuery: fakeIndexQuery({ searchCandidates: vi.fn(async () => hits) }),
+    });
+
+    await search.execute("query", FULL_QUERY_CONTEXT, { limit: 2 });
+
+    expect(onQueryOutcome).toHaveBeenCalledTimes(1);
+    const outcome = onQueryOutcome.mock.calls[0]?.[0];
+    expect(outcome?.resultCount).toBe(2); // 3 candidates overfetched, 2 returned
+    expect(outcome?.topScore).toBe(new RankingPolicy().score(hits[0]!, rankingContext));
+  });
+
+  it("a zero-result page carries resultCount 0 and topScore null (the coverage gap case)", async () => {
+    const onQueryOutcome = vi.fn();
+    const { search } = makeSearch({
+      onQueryOutcome,
+      indexQuery: fakeIndexQuery({ searchCandidates: vi.fn(async () => []) }),
+    });
+
+    await search.execute("query", FULL_QUERY_CONTEXT);
+
+    expect(onQueryOutcome).toHaveBeenCalledTimes(1);
+    const outcome = onQueryOutcome.mock.calls[0]?.[0];
+    expect(outcome?.resultCount).toBe(0);
+    expect(outcome?.topScore).toBeNull();
+    expect(outcome?.isFirstPage).toBe(true); // a first page with no results IS a coverage signal
+  });
+
+  it("carries this request's own HyDE fallback and inference outcome verbatim from the plan metadata", async () => {
+    const onQueryOutcome = vi.fn();
+    const queryRewriter: QueryRewriter = {
+      hypotheticalAnswer: vi.fn(async () => {
+        throw new Error("llm unavailable");
+      }),
+    };
+    const { search } = makeSearch({ onQueryOutcome, queryRewriter });
+
+    await search.execute("what is the roadmap?", FULL_QUERY_CONTEXT);
+
+    expect(onQueryOutcome).toHaveBeenCalledTimes(1);
+    const outcome = onQueryOutcome.mock.calls[0]?.[0];
+    expect(outcome?.hydeFallback).toBe(true); // the mandatory raw-embed fallback was taken
+    expect(outcome?.inferenceOutcome).toBe("nothing"); // flag off — no inference was attempted
+  });
+
+  it("carries stage 4.5's raw 'applied' RerankOutcome when reranking ran", async () => {
+    const onQueryOutcome = vi.fn();
+    const reranker = fakeReranker({ scorePairs: vi.fn(async () => [5, 5]) });
+    const hits = [
+      candidateHit({ ref: { type: "chunk", id: "c0" }, baseScore: 0.9 }),
+      candidateHit({ ref: { type: "chunk", id: "c1" }, baseScore: 0.8 }),
+    ];
+    const { search } = makeSearch({
+      onQueryOutcome,
+      rerankEnabled: true,
+      reranker,
+      indexQuery: fakeIndexQuery({ searchCandidates: vi.fn(async () => hits) }),
+      queryPlanner: new QueryPlanner(fixedClassifier({ isSymbolLike: true })),
+    });
+
+    await search.execute("query", FULL_QUERY_CONTEXT);
+
+    expect(onQueryOutcome).toHaveBeenCalledTimes(1);
+    expect(onQueryOutcome.mock.calls[0]?.[0]?.rerankOutcome).toBe("applied");
+  });
+
+  it("a throwing onQueryOutcome never fails the search — the observation is dropped, results still returned", async () => {
+    const onQueryOutcome = vi.fn(() => {
+      throw new Error("telemetry backend is down");
+    });
+    const hits = [candidateHit({ ref: { type: "chunk", id: "c0" }, baseScore: 0.9 })];
+    const { search } = makeSearch({
+      onQueryOutcome,
+      indexQuery: fakeIndexQuery({ searchCandidates: vi.fn(async () => hits) }),
+    });
+
+    // Must resolve, not reject: the InstrumentedChatModel.safeEmit posture —
+    // broken telemetry degrades to a dropped observation, never a failed search.
+    const result = await search.execute("query", FULL_QUERY_CONTEXT);
+
+    expect(onQueryOutcome).toHaveBeenCalledTimes(1); // attempted exactly once, not retried
+    expect(result.results.map((r) => r.ref.id)).toEqual(["c0"]);
+    expect(result.nextCursor).toBeUndefined();
+  });
+});
+
 // Sanity check that the fixture vectors really are 384-dimensional (the
 // cursor codec's own invariant) so the cursor-continuation tests above are
 // exercising the real packing/unpacking path, not silently short-circuiting.

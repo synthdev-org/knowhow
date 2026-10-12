@@ -170,3 +170,101 @@ jobs:
       - name: Stop Postgres (docker compose)
         if: always()
         run: docker compose down
+
+  # Non-gating retrieval-quality eval (docs/plans/plan-workstream-2.md Phase 4;
+  # docs/specs/spec-search.md "Success metrics", amended 2026-10-11). Its own
+  # job, NOT a gate inside `ci`: the D9 gate order above is frozen and the
+  # gates deliberately share one job and one running compose Postgres — a
+  # multi-minute eval inserted into that chain would tax every PR on the
+  # frozen path (same reasoning infra-ansible-check's comment gives).
+  #
+  # Non-gating comes from the harness's own exit semantics — the
+  # error-continuation step key that can mask a failing step as green is
+  # deliberately absent from this entire file, and this comment cannot even
+  # name it verbatim: the structure check greps the raw file text for that
+  # exact token, comments included. tools/golden-set-search-eval.ts
+  # exits non-zero only on a genuine execution failure (DB unreachable,
+  # migration failed, crash — exactly what should redden this job) and never
+  # on the precision@10/MRR/recall@10/NDCG@10 values themselves
+  # (golden-set-search-eval.ts:185-191), so bad-but-reported metric numbers
+  # stay green until the deliberate graduation below.
+  #
+  # Graduation path (zero structural change): once the criterion recorded in
+  # spec-search.md's Success metrics section is met — after Workstream 3
+  # (hybrid lexical fusion) lands and the default ranking weights pass
+  # through two consecutive ranking-affecting changes without retuning — add
+  # `--gate` plus the checked-in baseline (tools/fixtures/golden-set-baseline.json)
+  # to the eval step below and this job becomes gating.
+  retrieval-eval:
+    name: Retrieval eval (non-gating report)
+    runs-on: ubuntu-latest
+    # Generous: the full-corpus run embeds the whole checked-in corpus through
+    # CPU ONNX (plan-workstream-2.md Phase 4's measured budget), plus a cold
+    # cache pays two model downloads.
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          # Same pin as the `ci` job — matches package.json's "packageManager"
+          # field so CI never silently drifts to a newer pnpm.
+          version: 11.16.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20.18.1"
+          cache: "pnpm"
+
+      - name: Install dependencies (frozen lockfile)
+        run: pnpm install --frozen-lockfile
+
+      # The ONNX models download at runtime into transformers.js's .cache
+      # INSIDE the pnpm virtual store — `setup-node`'s cache: pnpm does NOT
+      # cover that directory (it caches the pnpm store, which pnpm install
+      # recreates without the runtime-downloaded .cache contents), and no
+      # cache-dir override exists in the embedder
+      # (packages/embedding/src/adapters/xenova-embedder.ts:88-91 calls
+      # pipeline() with the default cache home), so the cache must target the
+      # wildcarded virtual-store path. Keyed on the lockfile hash plus both
+      # model ids; deliberately NO restore-keys fallback — a broad restore
+      # prefix would let a changed model id silently reuse a different
+      # model's cached files.
+      - name: Cache transformers.js ONNX models
+        uses: actions/cache@v4
+        with:
+          path: node_modules/.pnpm/@xenova+transformers@*/node_modules/@xenova/transformers/.cache
+          key: transformers-onnx-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-Xenova/all-MiniLM-L6-v2-Xenova/ms-marco-MiniLM-L-6-v2
+
+      # Same compose Postgres bring-up as Gate 3 and migration application as
+      # Gate 5 — the eval needs the real migrated schema (tenancy, indexing
+      # tables) to provision its fresh per-run tenant into. Credentials come
+      # from the workflow-level POSTGRES_* env block above, which is why this
+      # job needs no Doppler and no secrets.
+      - name: Start Postgres (docker compose)
+        run: docker compose up -d --wait postgres
+
+      - name: Apply migrations
+        run: pnpm run migrate:apply
+
+      - name: Run golden-set retrieval eval (full corpus, report-only)
+        run: pnpm run eval:golden-set --corpus tools/fixtures/golden-set-corpus.json --queries tools/fixtures/golden-set-queries.json --json reports/eval-golden-set-corpus-full.json
+
+      # The --json report is the job's observable (plan-workstream-2.md Phase
+      # 4 Observability & rollout): downloaded per run for before/after
+      # comparisons. Written only on a completed run, so upload here implies
+      # a green eval; if-no-files-found: error makes a green-but-empty report
+      # impossible to ship as an artifact.
+      - name: Upload eval report
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-golden-set-corpus-full
+          path: reports/eval-golden-set-corpus-full.json
+          if-no-files-found: error
+
+      - name: Stop Postgres (docker compose)
+        if: always()
+        run: docker compose down

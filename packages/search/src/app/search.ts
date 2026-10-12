@@ -24,7 +24,14 @@ import { mergeInferredQueryContext } from "../domain/query-context-inference.js"
 import type { QueryPlan, QueryPlanner } from "../domain/query-planner.js";
 import { compareScoredResults, type RankingContext, type RankingPolicy, type Ref, type ScoredResult } from "../domain/ranking-policy.js";
 import { applyRerankScores } from "../domain/rerank-blend.js";
-import type { InferenceOutcome, RerankApplication, RerankOutcome, SearchOpts, SearchResult } from "./dtos.js";
+import type {
+  InferenceOutcome,
+  RerankApplication,
+  RerankOutcome,
+  SearchOpts,
+  SearchResult,
+  SearchQueryOutcome,
+} from "./dtos.js";
 import { HYDE_TIMEOUT_MS, sleep } from "./hyde-timeout.js";
 import { computeOverfetchLimit, SEARCH_OVERFETCH_CAP, SEARCH_OVERFETCH_FACTOR, SEARCH_OVERFETCH_FLOOR } from "./overfetch.js";
 import { callWithOneRetry } from "./retry.js";
@@ -105,6 +112,19 @@ export interface SearchDeps {
   rerankTimeoutMs?: number;
   /** Optional-callback convention `SynthesizeAnswer.onOutcome` already established for this module. */
   onRerankOutcome?: (outcome: RerankOutcome) => void;
+  // docs/plans/plan-workstream-2.md Phase 5 — the whole-`execute` outcome
+  // callback (latency + result count + top score + per-stage outcomes), the
+  // same optional-callback convention `onRerankOutcome` just above
+  // established. Fires exactly once per `execute`, at return time; emission
+  // is try/catch-wrapped (`emitQueryOutcome` below) so a broken callback
+  // degrades to a dropped observation, never a failed search — the same
+  // posture `InstrumentedChatModel.safeEmit` established for OTel emission
+  // (packages/llm-provider/src/chat-model/instrumented.ts). Emission is
+  // INVERTED here relative to `onRerankOutcome` (which each `rerank` branch
+  // fires mid-pipeline): classification (ok/zero_results/low_score), any
+  // score floor, and the metric/log policy are composition-root concerns —
+  // `search/` carries the raw facts only.
+  onQueryOutcome?: (outcome: SearchQueryOutcome) => void;
 }
 
 /**
@@ -134,6 +154,14 @@ export class Search {
   constructor(private readonly deps: SearchDeps) {}
 
   async execute(query: string, queryContext: QueryContext, opts: SearchOpts = {}): Promise<SearchResult> {
+    // `onQueryOutcome`'s durationMs clock — started before any stage runs so
+    // the callback's `durationMs` covers the whole `execute` wall time
+    // (planning, HyDE/embed, retrieve, rank, rerank, relate, assemble),
+    // matching the plan's "measured with Date.now() inside execute". Kept
+    // unconditional (not gated on the callback being present) so wiring the
+    // callback can never change timing behavior — the callback only reads
+    // what execute already computed.
+    const startedAtMs = Date.now();
     const limit = opts.limit ?? this.deps.defaultLimit ?? DEFAULT_SEARCH_LIMIT;
     // Resolves includeExpired's tri-state to a definite boolean ( `?? false`
     // — inference never touches this field, only includePastExpired below,
@@ -296,7 +324,7 @@ export class Search {
       queryHash: computeQueryHash(query),
     });
 
-    return {
+    const result: SearchResult = {
       results: resultsWithRelated,
       nextCursor,
       plan: {
@@ -310,6 +338,48 @@ export class Search {
         },
       },
     };
+
+    // `onQueryOutcome` — once per execute, at return time (plan-workstream-2.md
+    // Phase 5). `isFirstPage` is cursor-absence: a continuation page returning
+    // nothing is pagination ending, not a coverage gap, and must never be
+    // counted as one. `topScore` is the page's top final score —
+    // `resultsWithRelated` preserves `reranked`'s deterministic
+    // final_score-desc total order (stage 4's `rank` / `applyRerankScores`'s
+    // full re-sort), so the first element IS the top score; `null` only when
+    // the page is empty. Emission is best-effort (`emitQueryOutcome`): a
+    // throwing callback must never fail the search.
+    this.emitQueryOutcome({
+      query,
+      tenantId: queryContext.tenantId,
+      isFirstPage: opts.cursor === undefined,
+      resultCount: result.results.length,
+      topScore: result.results[0]?.score ?? null,
+      durationMs: Date.now() - startedAtMs,
+      hydeFallback,
+      inferenceOutcome,
+      rerankOutcome: rerankResult.outcome,
+    });
+
+    return result;
+  }
+
+  /**
+   * `onQueryOutcome`'s single emission point. Try/catch-wrapped, mirroring
+   * `InstrumentedChatModel.safeEmit`'s posture
+   * (packages/llm-provider/src/chat-model/instrumented.ts): telemetry is
+   * best-effort — a broken callback degrades to one dropped observation plus
+   * an error log, never a failed search. Unset callback is a plain no-op.
+   */
+  private emitQueryOutcome(outcome: SearchQueryOutcome): void {
+    if (this.deps.onQueryOutcome === undefined) {
+      return;
+    }
+    try {
+      this.deps.onQueryOutcome(outcome);
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error("search: onQueryOutcome callback failed (observation dropped)", error);
+    }
   }
 
   /**
@@ -504,7 +574,7 @@ export class Search {
     ranked: ScoredResult[],
     forceSkip: boolean,
     mustAttemptDespiteDisabled: boolean,
-  ): Promise<{ results: ScoredResult[]; rerank: RerankApplication; windowSize?: number }> {
+  ): Promise<{ results: ScoredResult[]; rerank: RerankApplication; outcome: RerankOutcome; windowSize?: number }> {
     if (this.deps.rerankEnabled !== true && !mustAttemptDespiteDisabled) {
       return this.rerankOutcomeResult("disabled", ranked);
     }
@@ -566,8 +636,10 @@ export class Search {
     }
   }
 
-  /** Derives both `onRerankOutcome`'s callback argument and the returned
-   * `RerankApplication` from one `RerankOutcome` value, so every branch
+  /** Derives `onRerankOutcome`'s callback argument, the returned
+   * `RerankApplication`, AND (plan-workstream-2.md Phase 5) the raw
+   * `RerankOutcome` carried back up to `execute` for `onQueryOutcome`'s
+   * `rerankOutcome` field, from one `RerankOutcome` value, so every branch
    * above writes the outcome exactly once instead of a callback literal and
    * an object literal that could silently drift apart (see `RerankOutcome`'s
    * own doc comment in dtos.ts). */
@@ -575,9 +647,9 @@ export class Search {
     outcome: RerankOutcome,
     results: ScoredResult[],
     windowSize?: number,
-  ): { results: ScoredResult[]; rerank: RerankApplication; windowSize?: number } {
+  ): { results: ScoredResult[]; rerank: RerankApplication; outcome: RerankOutcome; windowSize?: number } {
     this.deps.onRerankOutcome?.(outcome);
-    return { results, rerank: rerankApplicationFor(outcome), windowSize };
+    return { results, rerank: rerankApplicationFor(outcome), outcome, windowSize };
   }
 
   /** One `scorePairs` + blend attempt, isolated so `rerank`'s
@@ -587,7 +659,7 @@ export class Search {
     query: string,
     texts: string[],
     ranked: ScoredResult[],
-  ): Promise<{ results: ScoredResult[]; rerank: RerankApplication; windowSize?: number }> {
+  ): Promise<{ results: ScoredResult[]; rerank: RerankApplication; outcome: RerankOutcome; windowSize?: number }> {
     // Cooperative cancellation (code-review finding, fixed 2026-08-13): a JS
     // promise keeps running once started regardless of whether anything
     // still awaits it (`BoundedConcurrencyReranker`'s own docstring), so

@@ -662,17 +662,47 @@ nothing blocks on later layers:
   connector → retrieve via an MCP tool call) exercises this module's full pipeline through
   public entry points. No additional E2E.
 
-## Success metrics (draft targets — numbers subject to revision, mechanism is not)
+## Success metrics (mechanism normative — threshold values subject to revision)
 
-These are measurement *targets*, not open design questions — every ranking/pagination decision
-above already has a shipped v1 default; nothing here blocks implementation. What's draft is the
-threshold values, not whether the process exists:
+These are measurement *mechanisms*, not open design questions — every ranking/pagination decision
+above already has a shipped v1 default; nothing here blocks implementation. **Amended 2026-10-11**
+(`docs/plans/plan-workstream-2.md` Phase 1): the golden set's scale and metric set, the CI
+evaluation posture, and the demand-driven coverage signal below were previously draft-framed or
+forward guidance; they are now normative mechanism, with implementation sequenced by that plan.
+What remains revisable is only the threshold values, not whether the process exists:
 
-- **Retrieval quality:** a small golden query set (mixed narrow/broad/symbol/question queries
-  with known-relevant refs) scored on precision@10 / MRR. This is the single committed tuning
-  process for every numeric default this spec ships with config-tunable knobs — ranking
-  weights, staleness half-lives, and the overfetch factor (Ranking model, Open decisions) — run
-  against it before and after any change to those defaults.
+- **Retrieval quality — the golden set, at scale:** a labeled golden query set of **at least 100
+  labeled queries over a real-content corpus of at least 60 documents** — the repo's own docs and
+  source files, really ingested through the real pipeline, not hand-seeded stubs — with category
+  strata covering the narrow/broad/question-shaped/components classes plus **symbol-like and
+  temporal** queries, the two strata this pipeline's own machinery most needs to be judged on
+  (symbol-like exercises the raw-embed-vs-HyDE selection rule and exact-identifier retrieval;
+  temporal exercises the staleness/temporal-window signals). Scored on **precision@10, MRR,
+  recall@10, and NDCG@10** (graded relevance labels are optional; NDCG degrades to binary gains
+  without them). **k is pinned to 10 for v1** — matching `Search`'s wire-default limit
+  (`DEFAULT_SEARCH_LIMIT`, `search/app/search.ts`) — tightening or widening the window later is a
+  constant, not a redesign. The metrics are pure functions over (ranked result labels, relevance
+  judgments) living in `search/domain` (`retrieval-metrics.ts`) and exported from
+  `@knowhow/search`, so the harness, CI, and every later retrieval change's before/after evidence
+  compute one shared definition instead of a local copy — two copies of "what recall@10 means" is
+  how a before/after signal silently rots. This remains the single committed tuning process for
+  every numeric default this spec ships with config-tunable knobs — ranking weights, staleness
+  half-lives, and the overfetch factor (Ranking model, Open decisions) — run against it before
+  and after any change to those defaults.
+- **Evaluation posture — the manual artifact is widened, not abolished:** PRs touching ranking
+  defaults still run the golden-set harness (`tools/golden-set-search-eval.ts`) manually and
+  paste its output into the PR, exactly as today. CI additionally runs a **non-gating report
+  job** — its own workflow job, never a gate inserted into the existing gate chain — that runs
+  the same harness against the same golden set on real Postgres and uploads the machine-readable
+  report as an artifact: a continuous floor under the same numbers, not a second standard. The
+  report job graduates to gating (the harness's `--gate` mode against a checked-in baseline with
+  per-metric tolerances) once ranking weights stabilize. **Graduation criterion, written down so
+  the flip is a decision against a recorded bar rather than a judgment call: after Workstream 3 —
+  hybrid lexical fusion (`docs/roadmap.md`'s 2026-10-11 entry) — lands and the default ranking
+  weights pass through two consecutive ranking-affecting changes without retuning.** Until then,
+  non-gating comes from the harness's own exit semantics (non-zero only on genuine execution
+  failure, never on metric values), so CI adopts the run as-is with no `continue-on-error`
+  masking real breakage.
 - **Query-classification quality:** precision of the shipped `RuleBasedClassifier` (symbol-like
   and question-shaped calls) against the same golden set, split out from ranking quality — the
   threshold a future learned classifier (Open decisions) would need to beat to justify its added
@@ -688,19 +718,42 @@ threshold values, not whether the process exists:
   often an inferred `historical` marker actually resolves `includePastExpired` to `true`). WP6's
   flip-back condition is stated against these two signals plus a golden-set regression check —
   see `docs/plans/plan-context-intelligence.md` WP6.
-- **Latency:** the NFR percentiles above, per use case, split by HyDE/raw path.
-- **Demand-driven coverage signal (forward guidance for `reconciliation/`):** log queries whose
-  top result scores below a configurable floor, or that return zero candidates — distinct from
-  the golden query set's offline tuning role above, since this is live production traffic, not a
-  fixed benchmark. These are a *demand* signal for what content is missing or poorly indexed, not
-  a ranking-quality signal, and they surface gaps a static golden set can't: real questions
-  nobody anticipated when the set was written. Expose them (query text, score, timestamp — no
-  new PII surface, this is the same query text already flowing through `Search`) as a feed a
-  future `spec-reconciliation.md` candidate-selection step can consume, the query-side mirror of
-  `spec-fact-context.md` axis 5's fan-in/staleness prioritization heuristic. Not a v1
-  requirement — no consumer exists yet (`reconciliation/` is unspec'd) — but the log is cheap to
-  start capturing now (a struct written at the end of stage 4) and expensive to reconstruct
-  retroactively once a consumer wants historical data.
+- **Latency:** the NFR percentiles above, per use case, split by HyDE/raw path — carried on the
+  `search_query_duration_ms` histogram (attributes in the coverage-signal bullet below).
+- **Demand-driven coverage signal (shipped — amended 2026-10-11,
+  `docs/plans/plan-workstream-2.md` Phase 1, converting this bullet's previous forward-guidance
+  framing):** live-query logging of queries whose top result scores below a configurable floor,
+  or that return zero results — distinct from the golden query set's offline tuning role above,
+  since this is live production traffic, not a fixed benchmark. These are a *demand* signal for
+  what content is missing or poorly indexed, not a ranking-quality signal, and they surface gaps
+  a static golden set can't: real questions nobody anticipated when the set was written.
+  **Emission** is an optional `SearchDeps.onQueryOutcome` outcome callback — the exact
+  optional-callback convention `onRerankOutcome` already established on the same interface
+  (`search/app/search.ts`) — fired once per `Search.execute` at return time, so every consumer
+  path (mcp-server's tools, wiki's search box) is covered by the one emission point; a throwing
+  callback never fails the search. **The log** is one structured server-log line per first-page
+  query carrying the query text, result count, top score, the zero-result/low-score
+  classification, timestamp, and tenant (no new PII surface — this is the same query text
+  already flowing through `Search`). **The floor knob** is `SEARCH_LOW_SCORE_FLOOR`, `search/`'s
+  own config namespace, **default off** (unset): low-score logging is active only when a floor
+  is set — a score floor is a per-deployment judgment (embedding score scales shift with the
+  model, so an embedder swap would silently invalidate any shipped default) — while zero-result
+  logging is always on, needing no threshold. **The instruments** are two retrieval OTel
+  instruments built at the composition root on the existing `@knowhow/search` meter (the
+  `search_rerank_total` convention, `apps/server/src/main.ts`): `search_query_duration_ms`
+  (histogram; attributes `{ hyde: "raw" | "hyde_fallback", knowhow.tenant_id }`) and
+  `search_query_outcome_total` (counter; attributes
+  `{ outcome: "ok" | "zero_results" | "low_score", knowhow.tenant_id }`, counted on first-page
+  queries only — a continuation page returning nothing is pagination ending, not a coverage
+  gap); attribute cardinality is bounded by the tenant count (same as `knowhow.tenant_id` on the
+  `gen_ai.*` metrics) plus fixed small enums. **Query text never enters metric attributes** —
+  OTel span/metric attributes are operator-visible and not tenant-isolated
+  (`spec-llm-observability.md`: "span/metric attributes are visible to whoever can query the
+  backend — do not treat the OTel path as tenant-isolated"), so query text stays in the server
+  log only. They remain a feed a future `spec-reconciliation.md` candidate-selection step can
+  consume, the query-side mirror of `spec-fact-context.md` axis 5's fan-in/staleness
+  prioritization heuristic — but the log starts capturing now, because it is expensive to
+  reconstruct retroactively once a consumer wants historical data.
 
 ## Required amendments to other specs — APPLIED
 
