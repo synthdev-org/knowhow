@@ -118,7 +118,7 @@ function fakeEmbedder() {
 }
 
 async function dropAllTables(client: Client): Promise<void> {
-  await client.query("DROP TABLE IF EXISTS code_resolution_cursor CASCADE;");
+  await client.query("DROP TABLE IF EXISTS code_resolution_cursor, cross_tenant_link_backup CASCADE;");
   await client.query("DROP TABLE IF EXISTS fact_conflicts CASCADE;"); // FK-references fact_context; must drop first
   await client.query("DROP TABLE IF EXISTS enrichment_layer_config CASCADE;");
   await client.query("DROP TABLE IF EXISTS communities CASCADE;");

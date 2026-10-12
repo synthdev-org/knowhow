@@ -312,7 +312,8 @@ describe("GET /api/accounts/llm-usage/entries/export.csv — transport integrati
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("text/csv");
-    expect(response.headers.get("content-disposition")).toBe('attachment; filename="llm-usage-2026-08-01-2026-08-08.csv"');
+    // `to` is the EXCLUSIVE upper bound (2026-08-08T00:00Z), so the last included day -- and the filename end date -- is 08-07.
+    expect(response.headers.get("content-disposition")).toBe('attachment; filename="llm-usage-2026-08-01-2026-08-07.csv"');
     expect(body).toBe("timestamp,provider\n2026-08-01T00:00:00.000Z,e1\n2026-08-01T00:00:00.000Z,e2\n2026-08-01T00:00:00.000Z,e3\n# export complete,rows=3\n");
   });
 

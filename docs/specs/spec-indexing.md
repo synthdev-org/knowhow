@@ -32,6 +32,13 @@ provider-contract fixtures join the Layer 2 suite, and a new `INDEXING_RECURRING
 switch is documented — see "Fact context"'s "Annual recurring windows and `components`"
 subsection below for the full amendment.
 
+**Amended 2026-10-12** (`docs/plans/plan-workstream-3.md` Phase 1, hybrid lexical + vector
+retrieval): "Data model" gains chunk- and proposition-level `fts` tsvector columns (expression
+decided by that plan's Phase 2 and landed in migration 0019, Phase 3), and "Alternatives
+considered"'s "Contextual BM25" entry is corrected: lexical fusion is adapter-internal to
+`indexing/`'s read port (behind `INDEXING_HYBRID_RETRIEVAL`), not a `search/` ranking-policy
+decision, matching `spec-search.md` decision 15.
+
 ## Problem statement
 
 Naive RAG embeds raw chunk text and raw query text, then does cosine similarity. This fails
@@ -580,6 +587,22 @@ CREATE TABLE chunks (
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Chunk-level lexical column for the hybrid-retrieval lexical arm (amended 2026-10-12,
+-- docs/plans/plan-workstream-3.md; migration 0019). Config and text source were decided by that
+-- plan's Phase 2 measurement: `english` config (stemming/stopwords keep question-shaped queries
+-- intact; `simple` regressed aggregate MRR/NDCG), text = content + Layer 1 `summary` +
+-- `questions` (`intent` measured, adds nothing). Empty metadata (degraded Layer 1) falls back to
+-- content only via coalesce.
+ALTER TABLE chunks ADD COLUMN fts tsvector GENERATED ALWAYS AS (
+  to_tsvector('english'::regconfig,
+    content || ' ' || coalesce(metadata->>'summary', '') || ' ' || coalesce(metadata->>'questions', ''))
+) STORED;
+CREATE INDEX idx_chunks_fts ON chunks USING GIN (fts);
+-- Generated, so no write-path change and no backfill; unlike `documents.fts` (document-granular,
+-- never queried) this one is chunk-granular so it can feed candidate-level fusion. Query side:
+-- `fts @@ websearch_to_tsquery('english'::regconfig, $queryText)`, ordered by `ts_rank_cd(fts, q)`
+-- (adapter-internal to `PgIndexQuery`; Phase 5).
+
 CREATE INDEX idx_chunks_document ON chunks (document_id);
 CREATE INDEX idx_chunks_tenant   ON chunks (tenant_id);
 
@@ -608,6 +631,13 @@ CREATE TABLE propositions (
   content     TEXT NOT NULL,             -- atomic, coreference-resolved factual statement
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Lexical column (migration 0019, docs/plans/plan-workstream-3.md). No Layer 1 metadata on this
+-- table, so content only; same `english` config as `chunks.fts`. The propositions arm was not
+-- measured in Phase 2 (no propositions existed in the spike corpus) — chosen by analogy.
+ALTER TABLE propositions
+  ADD COLUMN fts tsvector GENERATED ALWAYS AS (to_tsvector('english'::regconfig, content)) STORED;
+CREATE INDEX idx_propositions_fts ON propositions USING GIN (fts);
 
 CREATE TABLE summaries (
   id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1396,11 +1426,17 @@ per item actually materializes.
   before embedding. Anthropic's variant additionally feeds that same generated context into a
   sparse/BM25 index and fuses dense+sparse candidates before an optional rerank, reporting a 49%
   reduction in top-20 retrieval-failure rate over dense-only (67% with reranking added).
-  **Not adopted as a new indexing layer for MVP:** fusing dense+sparse candidates is a
-  ranking-policy decision owned by `spec-search.md` (per "Retrieval interplay" below — indexing
-  returns scored candidates, search fuses/ranks them), not a schema change here. If a chunk-level
-  sparse index is added later, it's a second `source_type`-shaped artifact alongside `embeddings`,
-  not a rewrite of this spec.
+  **Not adopted as a new indexing layer for MVP:** fusing dense+sparse candidates is not a new
+  layer and not a `search/` ranking-policy decision — it is internal to `indexing/`'s read port,
+  which returns *one* scored candidate list (per "Retrieval interplay" below; `spec-search.md`
+  decision 15 mandates only a monotone `baseScore`). If a chunk-level sparse index is added, it
+  is a derived lexical column beside the chunk text, not a second `source_type`-shaped artifact
+  and not a rewrite of this spec.
+  **Amended 2026-10-12** (`docs/plans/plan-workstream-3.md`): the earlier wording here said
+  search fuses; that contradicted `spec-search.md` decision 15 and the `IndexQuery` port shape and
+  is corrected above. Chunk/proposition `fts` columns and an adapter-internal lexical arm
+  (reciprocal-rank fusion, behind `INDEXING_HYBRID_RETRIEVAL`, default off) are now planned —
+  see "Data model".
 - **ColBERT v2 / PLAID late-interaction retrieval.** A per-token multi-vector alternative to
   cross-encoder reranking, now latency-viable at scale (PLAID's centroid-based pruning cuts
   search latency ~7x on GPU, reaching tens of milliseconds at >100M passages, per the

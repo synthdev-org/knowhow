@@ -100,7 +100,7 @@
 
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import * as https from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -347,7 +347,32 @@ function unexercisedUseCase(label: string): { execute: () => Promise<never> } {
   };
 }
 
-describe("M17 tier1 SSO — the licensed path, against the REAL knowhow-enterprise SsoProvider (ADR 0009 PL10, plan-knowhow-phase-3.md Phase 5)", () => {
+// Declared PREREQUISITE check (NOT rule-testing rule 5's forbidden "silent
+// skip of a flaky test"): this suite needs the private sibling checkout
+// `knowhow-enterprise`, which a plain local clone legitimately lacks. Detected
+// at module load, BEFORE any DB setup, so a missing repo can neither fail
+// mid-beforeAll nor leave tables behind on the shared test DB. Locally: skip,
+// loudly named. Under `CI`: the prerequisite must exist, so FAIL (never skip).
+// (.github/workflows/ci.yml does not check this repo out today, so a CI run of
+// the integration gate fails here until it does — that is the intent.)
+const ENTERPRISE_MIGRATIONS_CLI = path.join(ENTERPRISE_REPO_ROOT, "tools/run-migrations-cli.ts");
+const enterpriseRepoMissing = !existsSync(ENTERPRISE_MIGRATIONS_CLI);
+const enterpriseMissingMessage =
+  `M17 prerequisite missing: private sibling repo "knowhow-enterprise" not found at ${ENTERPRISE_REPO_ROOT} ` +
+  `(expected ${ENTERPRISE_MIGRATIONS_CLI}). Check it out next to this repo to run this suite.`;
+if (enterpriseRepoMissing) {
+  if (process.env.CI) {
+    describe("M17 tier1 SSO — prerequisite", () => {
+      it("knowhow-enterprise sibling repo is checked out (required when CI is set)", () => {
+        throw new Error(enterpriseMissingMessage);
+      });
+    });
+  } else {
+    console.warn(`[m17] SKIPPING whole suite: ${enterpriseMissingMessage}`);
+  }
+}
+
+describe.skipIf(enterpriseRepoMissing)("M17 tier1 SSO — the licensed path, against the REAL knowhow-enterprise SsoProvider (ADR 0009 PL10, plan-knowhow-phase-3.md Phase 5)", () => {
   const pool = new Pool(PG_CONNECTION);
   const setupClient = new PgClient(PG_CONNECTION);
   let tlsCert: { cert: string; key: string; cleanup: () => void };
@@ -376,7 +401,7 @@ describe("M17 tier1 SSO — the licensed path, against the REAL knowhow-enterpri
     await setupClient.query("DROP SCHEMA IF EXISTS tier1_sso CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS public.tier1_sso_schema_migrations;");
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");
@@ -648,21 +673,39 @@ describe("M17 tier1 SSO — the licensed path, against the REAL knowhow-enterpri
     } else {
       process.env.NODE_TLS_REJECT_UNAUTHORIZED = originalNodeTlsRejectUnauthorized;
     }
-    await setupClient.query("DROP SCHEMA IF EXISTS tier1_sso CASCADE;");
-    await setupClient.query("DROP TABLE IF EXISTS public.tier1_sso_schema_migrations;");
-    await dropModuleSchemas(setupClient);
-    await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor CASCADE;",
+    // Each drop is its own teardownStep so one failure never strands the rest
+    // (or the lock release/client.end below) — safe if beforeAll never ran far.
+    await teardownStep("drop tier1_sso", async () => {
+      await setupClient.query("DROP SCHEMA IF EXISTS tier1_sso CASCADE;");
+      await setupClient.query("DROP TABLE IF EXISTS public.tier1_sso_schema_migrations;");
+    });
+    await teardownStep("dropModuleSchemas", () => dropModuleSchemas(setupClient));
+    await teardownStep("drop tables", () =>
+      setupClient.query(
+        "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
+      ),
     );
-    await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
-    await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");
-    await setupClient.query("DROP TABLE IF EXISTS connector_push_inbox CASCADE;");
-    await setupClient.query("DROP TABLE IF EXISTS connector_manifest_reconciliation CASCADE;");
-    await setupClient.query("DROP TABLE IF EXISTS connector_document_status CASCADE;");
-    await setupClient.query("DROP TABLE IF EXISTS webhook_container CASCADE;");
+    await teardownStep("drop tables", () =>
+      setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;"),
+    );
+    await teardownStep("drop tables", () =>
+      setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;"),
+    );
+    await teardownStep("drop tables", () =>
+      setupClient.query("DROP TABLE IF EXISTS connector_push_inbox CASCADE;"),
+    );
+    await teardownStep("drop tables", () =>
+      setupClient.query("DROP TABLE IF EXISTS connector_manifest_reconciliation CASCADE;"),
+    );
+    await teardownStep("drop tables", () =>
+      setupClient.query("DROP TABLE IF EXISTS connector_document_status CASCADE;"),
+    );
+    await teardownStep("drop tables", () =>
+      setupClient.query("DROP TABLE IF EXISTS webhook_container CASCADE;"),
+    );
     await teardownStep("release schema-reset lock", () => releaseSchemaResetLock(setupClient));
-    await setupClient.end();
-    await pool.end();
+    await teardownStep("setupClient.end", () => setupClient.end());
+    await teardownStep("pool.end", () => pool.end());
   });
 
   it("register -> configure OIDC -> SSO login -> enforce -> password blocked, all over real HTTP against the real, licensed SsoProvider", async () => {

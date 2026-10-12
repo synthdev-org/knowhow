@@ -7,10 +7,10 @@
 // sibling repo, so there is no `describe.skipIf(!ENTERPRISE_PREREQS_AVAILABLE)`-style gate here —
 // this suite always runs given a real Postgres connection.
 //
-// NOT RUN IN THIS SESSION — no Doppler-authenticated Postgres available here. Written completely
-// and correctly per this file's own stated design; requires the `postgres` compose service up
-// (POSTGRES_* env vars, same convention every other *.integration.test.ts file in this repo
-// already uses) to execute.
+// Requires the `postgres` compose service up (POSTGRES_* env vars, same convention every other
+// *.integration.test.ts file in this repo already uses). First executed against real Postgres
+// 2026-10-12, which surfaced a GRANT-then-REVOKE ordering bug in
+// grant-cross-tenant-audit.sql.j2 (fixed there) — see that template's own comment.
 //
 // Requires: packages/tenancy's 0001_create_tenant.sql, packages/indexing's
 // 0008_create_entities.sql / 0009_create_links.sql / 0018_create_cross_tenant_link_backup.sql
@@ -26,7 +26,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Client, Pool } from "pg";
+import { Client, Pool, type PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -84,6 +84,15 @@ const PG_CONNECTION = {
  *  least-privilege posture (grant-cross-tenant-audit.sql.j2's own comments). Proving RLS itself
  *  (not either role's own narrower grant) needs a role that CAN read the table at all. */
 const RLS_TEST_READER_ROLE = "cross_tenant_backup_rls_test_reader";
+
+/** Asserts `sql` is rejected with a Postgres permission error, then rolls back to a savepoint so
+ *  the surrounding transaction stays usable (a failed statement otherwise aborts it — SQLSTATE
+ *  25P02 — and every later assertion in the same transaction would fail as cascade noise). */
+async function expectPermissionDenied(client: PoolClient, sql: string, params: unknown[] = []): Promise<void> {
+  await client.query("SAVEPOINT expect_denied");
+  await expect(client.query(sql, params)).rejects.toThrow(/permission denied/);
+  await client.query("ROLLBACK TO SAVEPOINT expect_denied");
+}
 
 function flaggedLinkFromRow(row: {
   id: string;
@@ -333,7 +342,7 @@ describe("tools/delete-cross-tenant-links — real Postgres", () => {
       ]);
 
       await withRoleScopedTenantTransaction(deletePool, CROSS_TENANT_DELETE_ROLE, tenantId, async (client) => {
-        await expect(client.query("SELECT * FROM links LIMIT 1")).rejects.toThrow(/permission denied/);
+        await expectPermissionDenied(client, "SELECT * FROM links LIMIT 1");
         // Column-level SELECT(id) — the one grant this role DOES have (the minimum Postgres
         // requires to target rows in `DELETE ... WHERE id = ANY($1)`) — still succeeds.
         await expect(client.query("SELECT id FROM links LIMIT 1")).resolves.toBeDefined();
@@ -348,7 +357,7 @@ describe("tools/delete-cross-tenant-links — real Postgres", () => {
       ]);
 
       await withRoleScopedTenantTransaction(auditPool, CROSS_TENANT_AUDIT_READER_ROLE, tenantId, async (client) => {
-        await expect(client.query("DELETE FROM links WHERE id = $1", [randomUUID()])).rejects.toThrow(/permission denied/);
+        await expectPermissionDenied(client, "DELETE FROM links WHERE id = $1", [randomUUID()]);
         // Full-row SELECT — the one grant this role DOES have — still succeeds.
         await expect(client.query("SELECT * FROM links LIMIT 1")).resolves.toBeDefined();
       });
@@ -362,12 +371,12 @@ describe("tools/delete-cross-tenant-links — real Postgres", () => {
       ]);
 
       await withRoleScopedTenantTransaction(auditPool, CROSS_TENANT_AUDIT_READER_ROLE, tenantId, async (client) => {
-        await expect(client.query("SELECT * FROM cross_tenant_link_backup LIMIT 1")).rejects.toThrow(/permission denied/);
-        await expect(
-          client.query("INSERT INTO cross_tenant_link_backup (tenant_id, source_table, row_data) VALUES ($1, 'links', '{}'::jsonb)", [
-            tenantId,
-          ]),
-        ).rejects.toThrow(/permission denied/);
+        await expectPermissionDenied(client, "SELECT * FROM cross_tenant_link_backup LIMIT 1");
+        await expectPermissionDenied(
+          client,
+          "INSERT INTO cross_tenant_link_backup (tenant_id, source_table, row_data) VALUES ($1, 'links', '{}'::jsonb)",
+          [tenantId],
+        );
       });
     });
 
@@ -379,7 +388,7 @@ describe("tools/delete-cross-tenant-links — real Postgres", () => {
       ]);
 
       await withRoleScopedTenantTransaction(deletePool, CROSS_TENANT_DELETE_ROLE, tenantId, async (client) => {
-        await expect(client.query("SELECT * FROM cross_tenant_link_backup LIMIT 1")).rejects.toThrow(/permission denied/);
+        await expectPermissionDenied(client, "SELECT * FROM cross_tenant_link_backup LIMIT 1");
         await expect(
           client.query("INSERT INTO cross_tenant_link_backup (tenant_id, source_table, row_data) VALUES ($1, 'links', '{}'::jsonb)", [
             tenantId,

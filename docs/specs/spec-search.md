@@ -36,6 +36,15 @@ shape, sourced from the overfetch-margin comparison `Search.execute` already com
 `nextCursor` — no new query, no new `indexing/` capability. See "Use-case contracts" below;
 `spec-mcp-server.md` carries the corresponding wire-level `has_more` amendment.
 
+**Amended 2026-10-12** (`docs/plans/plan-workstream-3.md` Phase 1, hybrid lexical + vector
+retrieval): hybrid fusion is now specified as a *shipped*, adapter-internal behavior of
+`indexing/`'s `IndexQuery` implementation, behind `INDEXING_HYBRID_RETRIEVAL` (default off) — the
+port contract (monotone `baseScore`) is unchanged and `search/` gains no fusion logic. Under
+fusion `baseScore` is an opaque normalized rank-fusion value, not a cosine similarity;
+`SEARCH_LOW_SCORE_FLOOR` must be recalibrated when hybrid is enabled ("Success metrics"); and
+"Degradation" gains a lexical-arm row. Decision 15 and "Lexical fusion availability" carry
+matching dated notes.
+
 ## Problem
 
 The system has a fixed consumer contract (three MCP-facing use cases, plus a draft wiki
@@ -554,6 +563,17 @@ continuation could otherwise still silently misalign pagination even though both
 when `rerankApplied` is `true`) and checked the same way `rerankApplied` itself is: a mismatch
 is rejected (`INVALID_ARGUMENT`) rather than silently comparing two differently-windowed blends.
 
+**Known gap — `INDEXING_HYBRID_RETRIEVAL` is not carried on the cursor (recorded 2026-10-12,
+`docs/plans/plan-workstream-3.md` code-review finding).** Unlike the two rerank markers above, the
+cursor has no retrieval-mode field, so a flag flip between a cursor's mint and its continuation
+compares keyset positions across two `baseScore` scales (cosine vs. normalized rank-fusion): the
+continuation page can skip, repeat, or end the list early. It never errors and never crosses
+tenant/sensitivity filters. Deliberately **not** fixed by widening the cursor: the retrieval mode
+is `indexing/`'s internal, opaque decision (decision 15 — `search/` mandates and observes
+nothing about fusion), so surfacing it to `search/` would be a port change for an
+operator-triggered, transient event. Mitigation is operational — flip the flag in a quiet
+window; the flag's own doc comment says so.
+
 ## Degradation and failure handling
 
 Per architecture rule 12, every port call is handled as a remote call. All reads here are
@@ -564,6 +584,7 @@ idempotent — retry is always safe; none of `search/`'s use cases mutate anythi
 | `QueryRewriter.hypotheticalAnswer` fails, times out (draft budget: 2 s), or returns empty | Fall back to raw-query embedding, same request; record the fallback on the plan. Search **never** fails because HyDE did — `spec-indexing.md` Layer 5's known limitation, made a hard rule. |
 | `Reranker.scorePairs` fails, times out (default budget: `SEARCH_RERANK_TIMEOUT_MS`, 500 ms), returns a mismatched-length result, or the `RERANKING_MAX_CONCURRENT` in-process cap is exceeded | Fall back to the unreranked (stage 4) order, same request; record the fallback on `plan.rerank` and the `search_rerank_total{outcome="fallback"}` counter. Search **never** fails because reranking did — same posture as the HyDE row above (`docs/plans/plan-cross-encoder-reranking.md`). |
 | `Embedder.embed` fails | `Search` fails with a typed `SearchUnavailable` error — there is no vector to search with. No silent keyword-only fallback in v1 (a lexical-only degraded mode is a deliberate non-goal until the golden set can measure whether it helps or misleads). |
+| The lexical arm inside `IndexQuery.searchCandidates` (hybrid retrieval, `INDEXING_HYBRID_RETRIEVAL`) fails, times out, or yields an empty/stopword-only tsquery | Degrade to the dense-only candidate list inside `indexing/`'s adapter — never fails the query and is invisible to `search/`. Distinct from the `Embedder.embed` row above: a missing *vector* is still `SearchUnavailable`; only the lexical arm degrades silently. (Amended 2026-10-12, `docs/plans/plan-workstream-3.md`.) |
 | `IndexQuery.*` fails/times out | Typed `SearchUnavailable` (for `Search`) / propagated typed error (others). Never retried in a loop inside the use case beyond one immediate retry — reads are idempotent, but hammering a struggling data owner is a caller decision, not ours. |
 | `relatedEntitiesFor` fails with results already in hand | Degrade: return results with `relatedEntities` omitted rather than failing the whole `Search`. Related-expansion is enrichment of an answer, not the answer. |
 | A layer's artifacts don't exist yet (no propositions, no entities) | Not an error by construction — empty candidate sets and `NotFound`s, per `spec-indexing.md`'s "a layer with no data yet degrades to not contributing results, never to an error." |
@@ -699,7 +720,13 @@ What remains revisable is only the threshold values, not whether the process exi
   per-metric tolerances) once ranking weights stabilize. **Graduation criterion, written down so
   the flip is a decision against a recorded bar rather than a judgment call: after Workstream 3 —
   hybrid lexical fusion (`docs/roadmap.md`'s 2026-10-11 entry) — lands and the default ranking
-  weights pass through two consecutive ranking-affecting changes without retuning.** Until then,
+  weights pass through two consecutive ranking-affecting changes without retuning.** *Status
+  note (2026-10-12): Workstream 3 has landed — `docs/plans/plan-workstream-3.md` Phases 1-6, hybrid
+  fusion shipped behind `INDEXING_HYBRID_RETRIEVAL` — so the graduation clock is running. It
+  shipped default-off after a NO-GO against the plan's bar (`docs/roadmap.md`'s Workstream 3
+  update records the numbers), so the default ranking path is unchanged by it; the flip awaits
+  owner approval, and a later default-on would itself be one ranking-affecting change counted
+  toward the two.* Until then,
   non-gating comes from the harness's own exit semantics (non-zero only on genuine execution
   failure, never on metric values), so CI adopts the run as-is with no `continue-on-error`
   masking real breakage.
@@ -738,7 +765,13 @@ What remains revisable is only the threshold values, not whether the process exi
   own config namespace, **default off** (unset): low-score logging is active only when a floor
   is set — a score floor is a per-deployment judgment (embedding score scales shift with the
   model, so an embedder swap would silently invalidate any shipped default) — while zero-result
-  logging is always on, needing no threshold. **The instruments** are two retrieval OTel
+  logging is always on, needing no threshold. **Amended 2026-10-12**
+(`docs/plans/plan-workstream-3.md` Phase 1): the floor compares the *final* score, so it is
+scale-sensitive; when `INDEXING_HYBRID_RETRIEVAL` is enabled, `baseScore` is a normalized
+rank-fusion value (not cosine) and any shipped or previously calibrated `SEARCH_LOW_SCORE_FLOOR`
+must be recalibrated against the hybrid score distribution — the same "an embedder swap would
+silently invalidate it" caveat, now also triggered by the hybrid flag. It remains default off.
+**The instruments** are two retrieval OTel
   instruments built at the composition root on the existing `@knowhow/search` meter (the
   `search_rerank_total` convention, `apps/server/src/main.ts`): `search_query_duration_ms`
   (histogram; attributes `{ hyde: "raw" | "hyde_fallback", knowhow.tenant_id }`) and
@@ -800,7 +833,7 @@ recorded here.
 | 12 | Ranking weight defaults / staleness half-lives — ship or leave open? | Ship the drafted numbers as v1 config defaults now; orderings normative, numbers tunable via `SEARCH_*` config, golden query set is the committed tuning process |
 | 13 | Overfetch factor — ship or leave open? | Ship draft 5× / floor 50 / cap 500 as v1 config default (`SEARCH_OVERFETCH_*`); revisit against golden-set + real corpus data |
 | 14 | Cursor size — accept ~2 KB or redesign now? | Accept ~2 KB vector-carrying cursor for v1; server-side vector cache behind the same opaque string is the named escape hatch if a consumer suffers |
-| 15 | Does `search/` mandate lexical fusion inside `IndexQuery`? | No — the port contract requires only a monotone `base_score`; fusing FTS (or not, or how) is indexing's internal call, decoupled from this spec |
+| 15 | Does `search/` mandate lexical fusion inside `IndexQuery`? | No — the port contract requires only a monotone `base_score`; fusing FTS (or not, or how) is indexing's internal call, decoupled from this spec. **Amended 2026-10-12** (`docs/plans/plan-workstream-3.md`): indexing now ships this fusion (reciprocal-rank, adapter-internal, behind `INDEXING_HYBRID_RETRIEVAL`); the decision stands unchanged — `search/` still receives one scored list and mandates nothing — and under fusion `baseScore` is an opaque normalized rank-fusion value, **not** a cosine similarity (only monotonicity is contractual) |
 | 16 | Expose match evidence on results? | Yes — `CandidateHit`/`ScoredResult` carry `summary` (Layer 1's existing chunk summary, passed through free) and `matchedExcerpt` (best-effort, nullable). Both computed indexing-side; `search/` passes them through verbatim, no new logic in `RankingPolicy` |
 | 17 | Inventory / `IndexQuery` inventory-arm paging shape | Paging/window (`limit`/`cursor`/`updatedSince`) crosses in a dedicated `listOpts` arg mirroring `Query`'s `opts`, mapped onto the inventory-arm `ListReq` and returning `Page<T>`; `QueryContext` is **not** widened. `asOf`/`updatedSince` are fact-context temporal filters on current state, not rerun-N selectors — the `Inventory` port returns one current enumeration; cross-rerun history is the consumer's to accumulate (`wiki/`'s `ObserveStructure`) |
 
@@ -843,6 +876,17 @@ recorded here.
   only document-level `fts`, per `spec-indexing.md` — a granularity mismatch against
   chunk/proposition-level candidates that is exactly why fusion strategy stays indexing's call,
   not something this spec should reach across the port to resolve.)
+  **Amended 2026-10-12** (`docs/plans/plan-workstream-3.md`): fusion is now a *shipped*
+  adapter-internal behavior — chunk/proposition-level `fts` columns plus a lexical arm fused by
+  reciprocal-rank fusion inside `PgIndexQuery.searchCandidates`, behind
+  `INDEXING_HYBRID_RETRIEVAL` (default off until validated on the golden set). The resolution
+  above stands: the contract is still only a monotone `base_score`, `search/` fuses nothing and
+  `RankingPolicy` multiplies `baseScore` as before. Consequence for consumers: under fusion
+  `baseScore` is an opaque normalized rank-fusion value, not a cosine similarity, so absolute
+  score thresholds (notably `SEARCH_LOW_SCORE_FLOOR`) need recalibrating when the flag is on.
+  The "document-level `fts` only" parenthetical above describes the pre-amendment schema. The
+  graduation criterion in "Success metrics" is unchanged: landing hybrid starts its clock, it
+  does not by itself satisfy it.
 
 ## Non-goals
 

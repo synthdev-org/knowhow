@@ -206,3 +206,109 @@ describe("PgIndexQuery.searchCandidates — source_type selection short-circuit"
 // instead of here, for the same reason — this file only proves the pure
 // logic and the structural (never-touches-a-connection /
 // never-touches-GraphStore) guarantees that don't need real Postgres.
+
+// docs/plans/plan-workstream-3.md Phase 5 — hybrid-retrieval short-circuits.
+// Same poisoned-fake style as above, applied to the ONE statement that must
+// not run: a pool whose connection answers every query with zero rows but
+// THROWS if the lexical statement (the only one that mentions
+// `websearch_to_tsquery`) is ever issued. Flag-off and guard-rejected calls
+// must resolve; the flag-on positive control proves the poison is reachable.
+// The lexical-error-degrades-to-dense behavior is covered one layer down by
+// reciprocal-rank-fusion.test.ts's `gatherHybridCandidates` cases.
+describe("PgIndexQuery.searchCandidates — lexical arm short-circuits (never issue the lexical statement)", () => {
+  function lexicalPoisonedPools(issued: string[]): TenantPoolMap {
+    return {
+      default: {
+        connect: async () => ({
+          query: async (sql: string) => {
+            if (sql.includes("websearch_to_tsquery")) {
+              issued.push("lexical");
+              throw new Error("lexical statement issued");
+            }
+            return { rows: [] };
+          },
+          release: () => {},
+        }),
+      },
+    } as unknown as TenantPoolMap;
+  }
+
+  const okTenantResolver: TenantResolver = { resolve: async () => ({ ok: true, dbTarget: null }) };
+
+  function request(queryText: string, sourceTypes: Array<"chunk" | "proposition" | "summary" | "community"> = ["chunk", "proposition"]) {
+    return {
+      tenantId: TENANT_ID,
+      vector: [0, 0, 0],
+      queryText,
+      sourceTypes,
+      accessLevel: "public" as const,
+      asOf: "2026-01-01T00:00:00Z",
+      includeSuperseded: false,
+      includeExpired: false,
+      limit: 10,
+    };
+  }
+
+  it("flag off: never issues the lexical statement", async () => {
+    const issued: string[] = [];
+    const outcomes: string[] = [];
+    const indexQuery = new PgIndexQuery(lexicalPoisonedPools(issued), okTenantResolver, poisonedGraphStore(), true, {
+      onLexicalArmOutcome: (o) => outcomes.push(o),
+    });
+
+    await expect(indexQuery.searchCandidates(request("deploy"))).resolves.toEqual([]);
+    expect(issued).toEqual([]);
+    expect(outcomes).toEqual([]);
+  });
+
+  it.each([
+    ["empty text", ""],
+    ["whitespace-only text", "   \n\t "],
+    ["over-length text", "a".repeat(1001)],
+  ])("flag on, guard rejects %s: never issues the lexical statement or reports an outcome", async (_label, text) => {
+    const issued: string[] = [];
+    const outcomes: string[] = [];
+    const indexQuery = new PgIndexQuery(lexicalPoisonedPools(issued), okTenantResolver, poisonedGraphStore(), true, {
+      hybridRetrieval: true,
+      onLexicalArmOutcome: (o) => outcomes.push(o),
+    });
+
+    await expect(indexQuery.searchCandidates(request(text))).resolves.toEqual([]);
+    expect(issued).toEqual([]);
+    expect(outcomes).toEqual([]);
+  });
+
+  it("flag on, only summary/community requested: never issues the lexical statement", async () => {
+    const issued: string[] = [];
+    const indexQuery = new PgIndexQuery(lexicalPoisonedPools(issued), okTenantResolver, poisonedGraphStore(), true, {
+      hybridRetrieval: true,
+    });
+
+    await expect(indexQuery.searchCandidates(request("deploy", ["summary", "community"]))).resolves.toEqual([]);
+    expect(issued).toEqual([]);
+  });
+
+  it("flag on + guard passes: DOES issue the lexical statement, and its failure degrades to the dense result", async () => {
+    const issued: string[] = [];
+    const outcomes: string[] = [];
+    const indexQuery = new PgIndexQuery(lexicalPoisonedPools(issued), okTenantResolver, poisonedGraphStore(), true, {
+      hybridRetrieval: true,
+      onLexicalArmOutcome: (o) => outcomes.push(o),
+    });
+
+    await expect(indexQuery.searchCandidates(request("deploy"))).resolves.toEqual([]);
+    expect(issued).toEqual(["lexical"]);
+    expect(outcomes).toEqual(["error"]);
+  });
+
+  it("a throwing outcome callback never fails the query", async () => {
+    const indexQuery = new PgIndexQuery(lexicalPoisonedPools([]), okTenantResolver, poisonedGraphStore(), true, {
+      hybridRetrieval: true,
+      onLexicalArmOutcome: () => {
+        throw new Error("metrics backend down");
+      },
+    });
+
+    await expect(indexQuery.searchCandidates(request("deploy"))).resolves.toEqual([]);
+  });
+});

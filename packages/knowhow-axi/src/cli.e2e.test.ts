@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import { createMcpServer, toonEncoder, type McpServerDeps } from "@knowhow/mcp-server";
 import type { IdentityResolver } from "@knowhow/identity";
 import { decode } from "@toon-format/toon";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BINARY_PATH = path.join(__dirname, "..", "dist", "bin", "knowhow-axi");
@@ -119,18 +119,29 @@ function runBinary(args: string[], env: Record<string, string | undefined>): Pro
   });
 }
 
-describe("knowhow-axi bundled binary — E2E, no Node.js runtime on PATH (G3)", () => {
-  beforeAll(() => {
-    if (!existsSync(BINARY_PATH)) {
-      throw new Error(
-        `${BINARY_PATH} does not exist — run "pnpm --filter knowhow-axi run build && ` +
-          `pnpm --filter knowhow-axi run build:binary" first (requires an official nodejs.org ` +
-          `build with single-executable-application support compiled in; see ` +
-          `packages/knowhow-axi/scripts/build-binary.ts's own header comment).`,
-      );
-    }
-  });
+// Declared PREREQUISITE check (NOT rule-testing rule 5's forbidden "silent
+// skip of a flaky test"): the SEA binary needs an official nodejs.org build and
+// a separate build step a plain local checkout hasn't run. Locally: skip,
+// loudly named. Under `CI`: the binary must have been built, so FAIL.
+const binaryMissing = !existsSync(BINARY_PATH);
+const binaryMissingMessage =
+  `${BINARY_PATH} does not exist — run "pnpm --filter knowhow-axi run build && ` +
+  `pnpm --filter knowhow-axi run build:binary" first (requires an official nodejs.org ` +
+  `build with single-executable-application support compiled in; see ` +
+  `packages/knowhow-axi/scripts/build-binary.ts's own header comment).`;
+if (binaryMissing) {
+  if (process.env.CI) {
+    describe("knowhow-axi bundled binary — prerequisite", () => {
+      it("dist/bin/knowhow-axi is built (required when CI is set)", () => {
+        throw new Error(binaryMissingMessage);
+      });
+    });
+  } else {
+    console.warn(`[knowhow-axi e2e] SKIPPING whole suite: ${binaryMissingMessage}`);
+  }
+}
 
+describe.skipIf(binaryMissing)("knowhow-axi bundled binary — E2E, no Node.js runtime on PATH (G3)", () => {
   let close: () => Promise<void>;
   let baseUrl: string;
 

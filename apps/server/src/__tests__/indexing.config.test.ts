@@ -40,6 +40,7 @@ describe("loadIndexingConfig", () => {
         tenantIndexBuildTimeoutMs: 10 * 60 * 1000,
       },
       recurringWindowsEnabled: true,
+      hybridRetrievalEnabled: false,
       llmProvider: undefined,
     });
   });
@@ -274,6 +275,25 @@ describe("loadIndexingConfig", () => {
     });
   });
 
+  // docs/plans/plan-workstream-3.md A4/Phase 5 — default OFF, `=== "true"`.
+  describe("hybridRetrievalEnabled (INDEXING_HYBRID_RETRIEVAL)", () => {
+    it("defaults to false when unset", () => {
+      expect(loadIndexingConfig().hybridRetrievalEnabled).toBe(false);
+    });
+
+    it("enables only on the literal string \"true\"", () => {
+      vi.stubEnv("INDEXING_HYBRID_RETRIEVAL", "true");
+
+      expect(loadIndexingConfig().hybridRetrievalEnabled).toBe(true);
+    });
+
+    it.each(["TRUE", "1", "yes", "ture", "", " true"])("stays off for %j", (raw) => {
+      vi.stubEnv("INDEXING_HYBRID_RETRIEVAL", raw);
+
+      expect(loadIndexingConfig().hybridRetrievalEnabled).toBe(false);
+    });
+  });
+
   // docs/plans/plan-feihoa-indexing-provider.md Phase 4; ADR 0008 — indexing's
   // own, independent LLM_PROVIDER-shaped selector.
   describe("llmProvider (INDEXING_LLM_PROVIDER)", () => {
@@ -307,6 +327,7 @@ describe("buildChunkerOverrides", () => {
       communityDetection: MINIMAL_COMMUNITY_DETECTION_CONFIG,
       resolution: MINIMAL_RESOLUTION_CONFIG,
       recurringWindowsEnabled: true,
+      hybridRetrievalEnabled: false,
     });
 
     expect(overrides).toEqual({
@@ -325,6 +346,7 @@ describe("buildChunkerOverrides", () => {
       communityDetection: MINIMAL_COMMUNITY_DETECTION_CONFIG,
       resolution: MINIMAL_RESOLUTION_CONFIG,
       recurringWindowsEnabled: true,
+      hybridRetrievalEnabled: false,
     });
 
     expect(overrides.markdown).toEqual({ prefixReserveTokens: 80 });

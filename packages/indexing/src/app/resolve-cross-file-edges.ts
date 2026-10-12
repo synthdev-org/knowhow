@@ -389,8 +389,19 @@ export class ResolveCrossFileEdges {
 
           const crossContainerCount = edges.filter((edge) => isCrossContainerEdge(edge, repo, branch)).length;
 
+          // A cross-container match targets a synthetic `#external-package:<name>` file entity no
+          // ingest ever wrote (crossContainerToPath), so it must be created in this same call or the
+          // graph store rejects the relationship as an unresolvable reference. Upsert is idempotent;
+          // in-container targets already exist and are left untouched.
+          const syntheticTargets = new Map<string, EntityExtractionEntityWrite>();
+          for (const edge of edges) {
+            if (edge.toQualifiedName === null && isCrossContainerEdge(edge, repo, branch)) {
+              syntheticTargets.set(edge.toPath, { type: "file", name: edge.toPath });
+            }
+          }
+
           try {
-            await this.deps.graphStore.upsertEntities({ entities: [], relationships }, callingFile.documentId);
+            await this.deps.graphStore.upsertEntities({ entities: [...syntheticTargets.values()], relationships }, callingFile.documentId);
             importsResolved += relationships.length;
             crossContainerEdgesResolved += crossContainerCount;
           } catch (error) {

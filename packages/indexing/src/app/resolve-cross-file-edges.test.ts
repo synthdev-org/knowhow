@@ -101,9 +101,12 @@ function fakeResolver(
 
 function fakeGraphStore(throwForDocumentId?: string) {
   const calls: Array<{ relationships: EntityExtractionRelationshipWrite[]; documentId: string }> = [];
+  const entityBundles: unknown[][] = [];
   return {
     calls,
+    entityBundles,
     upsertEntities: vi.fn(async (bundle: { entities: unknown[]; relationships: unknown[] }, documentId: string) => {
+      entityBundles.push(bundle.entities);
       calls.push({ relationships: bundle.relationships as EntityExtractionRelationshipWrite[], documentId });
       if (documentId === throwForDocumentId) {
         const error = new Error("relationship references entity that is neither in this call's own entities nor already stored");
@@ -518,6 +521,9 @@ describe("ResolveCrossFileEdges — crossContainerEdgesResolved / crossContainer
 
     expect(result.importsResolved).toBe(2); // both edges wrote successfully.
     expect(result.crossContainerEdgesResolved).toBe(1); // only the OTHER_REPO-pointing one counts.
+    // The synthetic cross-container target is materialized in the same write; the in-container one is not.
+    const allEntities = graphStore.entityBundles.flat();
+    expect(allEntities).toEqual([{ type: "file", name: `${OTHER_REPO}:${BRANCH}:#external-package:@acme/shared` }]);
     expect(result.crossContainerEdgesDropped).toBe(0);
   });
 

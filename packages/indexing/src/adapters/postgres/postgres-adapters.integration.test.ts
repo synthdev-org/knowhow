@@ -228,7 +228,7 @@ describe("indexing/adapters/postgres — real Postgres", () => {
     // fact_conflicts (0012) FKs into fact_context (ON DELETE CASCADE) — drop
     // it before fact_context, same dependents-first ordering discipline as
     // fact_supersessions/propositions below.
-    await setupClient.query("DROP TABLE IF EXISTS code_resolution_cursor CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS code_resolution_cursor, cross_tenant_link_backup CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS fact_conflicts CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS communities CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS links CASCADE;");
@@ -257,7 +257,7 @@ describe("indexing/adapters/postgres — real Postgres", () => {
   });
 
   afterAll(async () => {
-    await setupClient.query("DROP TABLE IF EXISTS code_resolution_cursor CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS code_resolution_cursor, cross_tenant_link_backup CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS fact_conflicts CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS communities CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS links CASCADE;");

@@ -5,7 +5,7 @@
 // asserting on its returned shape (rule 2: behavior/observable state, not
 // implementation).
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadLlmProviderConfig } from "../config/llm-provider.config.js";
 
@@ -104,6 +104,15 @@ describe("loadLlmProviderConfig", () => {
 // Regression coverage for the feihoa sub-block (docs/plans/plan-feihoa-
 // indexing-provider.md Phase 4; ADR 0008).
 describe("feihoa sub-block", () => {
+  // Hermetic against the developer's ambient environment: these tests assert
+  // what an UNSET variable resolves to, so a FEIHOA_API_KEY exported in the
+  // shell running the suite must not leak in.
+  beforeEach(() => {
+    for (const key of ALL_LLM_PROVIDER_ENV_VARS) {
+      vi.stubEnv(key, undefined);
+    }
+  });
+
   afterEach(() => {
     vi.unstubAllEnvs();
   });

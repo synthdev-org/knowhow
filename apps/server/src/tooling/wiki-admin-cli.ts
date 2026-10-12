@@ -395,7 +395,12 @@ async function buildDeps(command: string | undefined): Promise<{ deps: WikiAdmin
   // semantics from this CLI's export-confluence path as it does from the
   // request-serving Search path, not a silently-diverged default.
   const indexingConfig = loadIndexingConfig();
-  const indexQuery: IndexQuery = new PgIndexQuery(pools, tenantResolver, graphStore, indexingConfig.recurringWindowsEnabled);
+  // plan-workstream-3.md Phase 5: INDEXING_HYBRID_RETRIEVAL likewise, so this
+  // CLI's search-backed paths see the same retrieval configuration as the
+  // server. No outcome callback — a one-shot CLI has no meter to report to.
+  const indexQuery: IndexQuery = new PgIndexQuery(pools, tenantResolver, graphStore, indexingConfig.recurringWindowsEnabled, {
+    hybridRetrieval: indexingConfig.hybridRetrievalEnabled,
+  });
 
   const listEntities = new ListEntities({ indexQuery });
   const listCommunities = new ListCommunities({ indexQuery });
