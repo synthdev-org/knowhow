@@ -94,7 +94,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20.18.1"
+          node-version: "22"
           cache: "pnpm"
 
       - name: Install dependencies (frozen lockfile)
@@ -135,6 +135,12 @@ jobs:
         run: pnpm run test:unit --passWithNoTests
 
       # --- Gate 3: Integration tests ---------------------------------------
+      # knowhow-axi's bundled-binary e2e suite (cli.e2e.test.ts) needs the SEA
+      # binary built first; actions/setup-node's official nodejs.org build has
+      # the single-executable-application support build-binary.ts requires.
+      - name: Build knowhow-axi SEA binary (Gate 3 prerequisite)
+        run: pnpm --filter knowhow-axi run build && pnpm --filter knowhow-axi run build:binary
+
       - name: Start Postgres (docker compose)
         run: docker compose up -d --wait postgres
 
@@ -216,7 +222,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20.18.1"
+          node-version: "22"
           cache: "pnpm"
 
       - name: Install dependencies (frozen lockfile)

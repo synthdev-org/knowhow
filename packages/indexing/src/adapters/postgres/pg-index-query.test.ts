@@ -301,6 +301,46 @@ describe("PgIndexQuery.searchCandidates — lexical arm short-circuits (never is
     expect(outcomes).toEqual(["error"]);
   });
 
+  it("flag on + lexical failure: rolls back to a savepoint so the transaction is not left aborted", async () => {
+    // Models Postgres: after a failed statement, every query except
+    // ROLLBACK TO SAVEPOINT is rejected until the savepoint is rolled back.
+    let aborted = false;
+    const statements: string[] = [];
+    const pools = {
+      default: {
+        connect: async () => ({
+          query: async (sql: string) => {
+            statements.push(sql.trim().split(/\s+/).slice(0, 3).join(" "));
+            if (sql.startsWith("ROLLBACK TO SAVEPOINT")) {
+              aborted = false;
+              return { rows: [] };
+            }
+            if (aborted) {
+              throw new Error("current transaction is aborted");
+            }
+            if (sql.includes("websearch_to_tsquery")) {
+              aborted = true;
+              throw new Error("lexical statement failed");
+            }
+            return { rows: [] };
+          },
+          release: () => {},
+        }),
+      },
+    } as unknown as TenantPoolMap;
+    const outcomes: string[] = [];
+    const indexQuery = new PgIndexQuery(pools, okTenantResolver, poisonedGraphStore(), true, {
+      hybridRetrieval: true,
+      onLexicalArmOutcome: (o) => outcomes.push(o),
+    });
+
+    await expect(indexQuery.searchCandidates(request("deploy"))).resolves.toEqual([]);
+    expect(outcomes).toEqual(["error"]);
+    expect(aborted).toBe(false);
+    // The helper's COMMIT (not a ROLLBACK) must have been the closing statement.
+    expect(statements.at(-1)).toBe("COMMIT");
+  });
+
   it("a throwing outcome callback never fails the query", async () => {
     const indexQuery = new PgIndexQuery(lexicalPoisonedPools([]), okTenantResolver, poisonedGraphStore(), true, {
       hybridRetrieval: true,

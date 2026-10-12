@@ -944,20 +944,58 @@ async function resolveDocLabel(
   labelCache: Map<string, string | undefined>,
 ): Promise<string | undefined> {
   const inline = hit.content.match(MARKER_PATTERN)?.[1];
-  const prefix = hit.ref.type === "chunk" ? "chunk" : hit.ref.type === "proposition" ? "prop" : undefined;
+  const documentId = await resolveDocumentId(hit.ref, getRef, labelContext);
+  if (documentId === undefined) {
+    return inline;
+  }
+  return (await cachedDocLabel(documentId, getRef, labelContext, labelCache)) ?? inline;
+}
+
+/** The id of the document a chunk/proposition ref belongs to; `undefined` for
+ * any other ref type or when the detail carries no documentRef. */
+async function resolveDocumentId(
+  ref: { type: string; id: string },
+  getRef: GetRef,
+  labelContext: QueryContext,
+): Promise<string | undefined> {
+  const prefix = ref.type === "chunk" ? "chunk" : ref.type === "proposition" ? "prop" : undefined;
   if (prefix === undefined) {
-    return inline;
+    return undefined;
   }
-  const detail = await getRef.execute(`${prefix}:${hit.ref.id}`, labelContext);
-  if (!("documentRef" in detail)) {
-    return inline;
-  }
-  const documentId = detail.documentRef.id;
+  const detail = await getRef.execute(`${prefix}:${ref.id}`, labelContext);
+  return "documentRef" in detail ? detail.documentRef.id : undefined;
+}
+
+/** A document's `[[DOC:<sourceID>]]` marker, fetched once per document id. */
+async function cachedDocLabel(
+  documentId: string,
+  getRef: GetRef,
+  labelContext: QueryContext,
+  labelCache: Map<string, string | undefined>,
+): Promise<string | undefined> {
   if (!labelCache.has(documentId)) {
     const doc = await getRef.execute(`doc:${documentId}`, labelContext);
     labelCache.set(documentId, "content" in doc ? doc.content.match(MARKER_PATTERN)?.[1] : undefined);
   }
-  return labelCache.get(documentId) ?? inline;
+  return labelCache.get(documentId);
+}
+
+/** Document labels of ranked hits, in rank order, each document once (its
+ * best-ranked hit). */
+async function rankedDocLabels(
+  results: ReadonlyArray<{ ref: { type: string; id: string }; content: string }>,
+  getRef: GetRef,
+  labelContext: QueryContext,
+  labelCache: Map<string, string | undefined>,
+): Promise<string[]> {
+  const labels: string[] = [];
+  for (const r of results) {
+    const label = await resolveDocLabel(r, getRef, labelContext, labelCache);
+    if (label !== undefined && !labels.includes(label)) {
+      labels.push(label);
+    }
+  }
+  return labels;
 }
 
 /** Step 6 of main()'s own numbered comment — runs every fixture query
@@ -995,13 +1033,7 @@ async function runQueries(
     const startedAt = Date.now();
     const result = await searchUseCase.execute(q.query, queryContext, { limit: SEARCH_LIMIT });
     const latencyMs = Date.now() - startedAt;
-    const rankedLabels: string[] = [];
-    for (const r of result.results) {
-      const label = await resolveDocLabel(r, getRef, labelContext, labelCache);
-      if (label !== undefined && !rankedLabels.includes(label)) {
-        rankedLabels.push(label);
-      }
-    }
+    const rankedLabels = await rankedDocLabels(result.results, getRef, labelContext, labelCache);
     const relevant = new Set(q.relevant);
     outcomes.push({
       id: q.id,

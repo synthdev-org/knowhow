@@ -1093,12 +1093,18 @@ export class PgIndexQuery implements IndexQuery {
         if (!lexicalApplicable) {
           return [];
         }
-        // A SQL error here aborts the surrounding transaction; that is fine —
-        // `gatherHybridCandidates` swallows it, the dense rows are already in
-        // memory, nothing else runs on this connection, and the helper's
-        // COMMIT of an aborted transaction is a plain ROLLBACK (no throw).
-        const { rows } = await client.query<CandidateRow>(LEXICAL_CANDIDATES_SQL, [lexicalText, ...params.slice(1)]);
-        return rows.map(mapCandidateRow);
+        // A SQL error aborts the surrounding transaction until rolled back, so
+        // the lexical statement runs in a savepoint: on failure we roll back
+        // to it (leaving the tenant-scoped transaction healthy for the
+        // helper's COMMIT) and rethrow for `gatherHybridCandidates` to swallow.
+        await client.query("SAVEPOINT lexical_arm");
+        try {
+          const { rows } = await client.query<CandidateRow>(LEXICAL_CANDIDATES_SQL, [lexicalText, ...params.slice(1)]);
+          return rows.map(mapCandidateRow);
+        } catch (error) {
+          await client.query("ROLLBACK TO SAVEPOINT lexical_arm");
+          throw error;
+        }
       };
 
       const { fused, lexicalOutcome } = await gatherHybridCandidates({ dense, lexical, limit: req.limit });

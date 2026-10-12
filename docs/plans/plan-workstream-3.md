@@ -563,8 +563,8 @@ own "if Phase 6 does not meet the bar" branch.
 
 ### Setup
 
-- Working tree: branch `roadmap-workstream-3` at `87d05e7` plus the uncommitted Phase 1-5 changes (fusion
-  + lexical arm + flag). Nothing in `tools/fixtures/` or any label was altered; the committed harness
+- Working tree: branch `roadmap-workstream-3` at `87d05e7` plus the uncommitted Phase 1-5 changes (fusion,
+  lexical arm, flag). Nothing in `tools/fixtures/` or any label was altered; the committed harness
   `tools/golden-set-search-eval.ts` was not edited (see "Harness caveat").
 - Scratch Postgres container (`knowhow-postgres` image, own container, db `knowhow_p6`; never the
   dogfood DB, `assert-safe-test-postgres.ts` rule honored: db name is not `knowhow`), all migrations
@@ -658,8 +658,9 @@ observable here):
 At 364 chunks the second round trip is below the noise of the cross-encoder rerank that dominates
 (~0.6 s); no p95 regression. This says nothing about scale, see the scale check.
 
-### Lexical-arm contribution (`indexing_hybrid_lexical_arm_total` equivalent, counted via the
-`onLexicalArmOutcome` callback; identical in both hybrid runs)
+### Lexical-arm contribution
+
+Counted via the `onLexicalArmOutcome` callback (`indexing_hybrid_lexical_arm_total` equivalent); identical in both hybrid runs.
 
 | outcome | queries | share |
 |---|---|---|
