@@ -569,7 +569,7 @@ describe("M3 wiki live view — connector ingest -> real /wiki HTTP transport, a
     // suite in this repo relies on (see support/schema-reset.ts).
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor CASCADE;",
+      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");

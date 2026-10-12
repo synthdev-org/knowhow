@@ -113,7 +113,13 @@ const MAIN_SOURCE =
 // `extractPackageNameFromNamespace` — the FQN's top-level namespace segment, compared verbatim, no
 // vendor/package-name normalization (that resolver's own doc comment) — and is the exact value its
 // own unit test (`php-cross-file-resolver.test.ts`, "cross-container candidate matching") uses.
-const COMPOSER_MANIFEST_SOURCE = JSON.stringify({ name: "Acme", version: "1.0.0" });
+// CORRECTED (code-review 2026-09-28 to the resolver): the candidate name is the top-level segment of
+// `autoload.psr-4`'s own namespace prefix, NOT the `"name"` field — a `name`-only manifest matches nothing.
+const COMPOSER_MANIFEST_SOURCE = JSON.stringify({
+  name: "acme/logging",
+  version: "1.0.0",
+  autoload: { "psr-4": { "Acme\\Logging\\": "src/" } },
+});
 
 /** Deterministic, zero-I/O — this suite's property under test is the cross-container
  * candidate-index/resolution pipeline, not embedding-model quality/relevance. Mirrors m18's
@@ -180,6 +186,7 @@ describe("m19 — cross-container resolution (PHP): index two containers -> reso
     await setupClient.query(
       "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
     );
+    await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await runMigrations(setupClient);
 
     const tenantResolver: TenantResolver = new PgTenantResolver(pool);
@@ -313,6 +320,7 @@ describe("m19 — cross-container resolution (PHP): index two containers -> reso
     await setupClient.query(
       "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
     );
+    await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_push_inbox CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_manifest_reconciliation CASCADE;");

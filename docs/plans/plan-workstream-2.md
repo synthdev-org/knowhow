@@ -521,7 +521,8 @@ port; `corpusPath`/`queriesPath` present even on no-flag runs, defaulting to
 `packages/code-analysis` is disclosed (see Scope). A full harness run on the regenerated
 corpus completed and its JSON artifact records the adjudication (aggregates moved
 p@10 0.0512→0.0554, MRR 0.3967→0.4415, recall@10 0.3636→0.4105, NDCG@10 0.3380→0.3842 versus
-`reports/eval-golden-set-corpus-full.json` — the pre-regeneration run, kept as history).
+`reports/eval-golden-set-corpus-full.json` — the pre-regeneration run, a local-only artifact since
+deleted).
 
 The gating flip (`--gate` + the checked-in baseline) remains a deliberate future decision per
 spec-search.md's Success metrics graduation criterion — the mechanism ships, the flip has not

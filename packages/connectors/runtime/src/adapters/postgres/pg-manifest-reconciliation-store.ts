@@ -99,13 +99,17 @@ const CLAIM_DUE_MANIFEST_RECONCILIATION_SQL = `
   SELECT ${MANIFEST_RECONCILIATION_COLUMNS} FROM claimed ORDER BY received_at ASC
 `;
 
+// NOTE: received_at is microsecond-precision in Postgres but round-trips to the
+// caller as a millisecond ISO string (JS Date), so every received_at guard below
+// compares against date_trunc('milliseconds', received_at); a bare `=` never
+// matches a row whose now() stamp had sub-millisecond digits.
 // GUARDED by received_at (manifest-reconciliation-store.ts's `reschedule`
 // doc comment) — a no-op, not an error, if a concurrent `enqueue` has since
 // superseded this row (its received_at will no longer match $7).
 const RESCHEDULE_MANIFEST_RECONCILIATION_SQL = `
   UPDATE connector_manifest_reconciliation
   SET attempts = $3, next_attempt_at = $4, last_error = $5, deleted_count = $6
-  WHERE tenant_id = $1 AND id = $2 AND received_at = $7
+  WHERE tenant_id = $1 AND id = $2 AND date_trunc('milliseconds', received_at) = $7::timestamptz
 `;
 
 // GUARDED by received_at (manifest-reconciliation-store.ts's `delete` doc
@@ -113,7 +117,7 @@ const RESCHEDULE_MANIFEST_RECONCILIATION_SQL = `
 // stale drain's terminal delete must never remove a row that a concurrent
 // `enqueue` has since superseded (received_at changed under it).
 const DELETE_MANIFEST_RECONCILIATION_SQL = `
-  DELETE FROM connector_manifest_reconciliation WHERE tenant_id = $1 AND id = $2 AND received_at = $3
+  DELETE FROM connector_manifest_reconciliation WHERE tenant_id = $1 AND id = $2 AND date_trunc('milliseconds', received_at) = $3::timestamptz
 `;
 
 // Same DELETE as DELETE_MANIFEST_RECONCILIATION_SQL (including the
@@ -122,7 +126,7 @@ const DELETE_MANIFEST_RECONCILIATION_SQL = `
 // greppable/log-able, per manifest-reconciliation-store.ts's own doc comment
 // on why they're separate methods despite the identical DB effect.
 const DISCARD_MANIFEST_RECONCILIATION_SQL = `
-  DELETE FROM connector_manifest_reconciliation WHERE tenant_id = $1 AND id = $2 AND received_at = $3
+  DELETE FROM connector_manifest_reconciliation WHERE tenant_id = $1 AND id = $2 AND date_trunc('milliseconds', received_at) = $3::timestamptz
 `;
 
 // GUARDED by received_at (manifest-reconciliation-store.ts's `quarantine`
@@ -131,7 +135,7 @@ const DISCARD_MANIFEST_RECONCILIATION_SQL = `
 const QUARANTINE_MANIFEST_RECONCILIATION_SQL = `
   UPDATE connector_manifest_reconciliation
   SET quarantined = true, next_attempt_at = $3, last_error = $4
-  WHERE tenant_id = $1 AND id = $2 AND received_at = $5
+  WHERE tenant_id = $1 AND id = $2 AND date_trunc('milliseconds', received_at) = $5::timestamptz
 `;
 
 const COUNT_QUARANTINED_SQL = `

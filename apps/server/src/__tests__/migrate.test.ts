@@ -275,6 +275,11 @@ describe("discoverModuleMigrations", () => {
         filename: "0018_create_cross_tenant_link_backup.sql",
         path: path.join(INDEXING_MIGRATIONS_DIR, "0018_create_cross_tenant_link_backup.sql"),
       },
+      {
+        module: "indexing",
+        filename: "0019_add_chunk_proposition_fts.sql",
+        path: path.join(INDEXING_MIGRATIONS_DIR, "0019_add_chunk_proposition_fts.sql"),
+      },
     ]);
   });
 
@@ -559,7 +564,7 @@ describe("runMigrations", () => {
     expect(createTableIndex).toBe(2);
   });
 
-  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 4 files, indexing: 18 files, connectors-runtime: 8 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 6 files, licensing: 2 files)", async () => {
+  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 4 files, indexing: 19 files, connectors-runtime: 8 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 6 files, licensing: 2 files)", async () => {
     const client = createFakeClient();
 
     await expect(runMigrations(client)).resolves.toBeUndefined();
@@ -669,8 +674,11 @@ describe("runMigrations", () => {
     // docs/plans/plan-workstream-d.md Phase 2's cross-tenant-leakage audit
     // toolchain's backup table — one more than the 17-file/175-statement
     // count this test pinned once 0017_create_code_resolution_cursor.sql
-    // (docs/plans/plan-code-ast-analysis.md Phase 4) landed.)
-    expect(client.executedSql).toHaveLength(289);
+    // (docs/plans/plan-code-ast-analysis.md Phase 4) landed; indexing: 19
+    // files now — 0019_add_chunk_proposition_fts.sql, docs/plans/plan-
+    // workstream-3.md Phase 3's chunk/proposition tsvector columns, +5
+    // statements: 289 + 5 = 294.)
+    expect(client.executedSql).toHaveLength(294);
   });
 
   it("is safe to run twice in a row (idempotent) against the current real migration set", async () => {

@@ -18,20 +18,28 @@
 // comment above `LIST_DOCUMENTS_SQL` for their own filter rationale. Nothing
 // in this file's scope remains typed-empty/deferred-error.
 //
-// JUDGMENT CALL — no FTS/RRF lexical fusion this phase: spec-search.md's
-// `IndexQuery` contract accepts `queryText` "for the lexical arm, IF
-// indexing fuses one" (deliberately optional — the contract requires only
-// that `baseScore` be monotone). Phase 2's schema gives `documents` a
-// generated `fts` column but NOT `chunks`/`propositions`
-// (spec-indexing.md "Data model") — fusing FTS at that granularity would
-// need a new migration adding one. Given that cost/complexity for a
-// capability the contract explicitly makes optional, this phase computes
-// `baseScore` from vector similarity alone (`1 - cosine_distance` via
-// pgvector's `<=>` operator) — monotone, and the simplest opaque mechanism
-// that satisfies the contract. `queryText` is still accepted on
-// `SearchCandidatesRequest` (the interface is frozen whole) but is unused
-// this phase; a documented no-op, not a bug. Widening to hybrid fusion later
-// is purely internal to this adapter — no port change.
+// Lexical fusion (docs/plans/plan-workstream-3.md; was "JUDGMENT CALL — no
+// FTS/RRF this phase", superseded): spec-search.md's `IndexQuery` contract
+// accepts `queryText` "for the lexical arm, IF indexing fuses one" and
+// requires only that `baseScore` be monotone. Migration 0019 gave
+// `chunks`/`propositions` a generated, GIN-indexed `fts` column (english
+// config; chunk text = content + Layer-1 summary/questions), and this
+// adapter now has a SECOND, flag-gated arm: with `options.hybridRetrieval`
+// (INDEXING_HYBRID_RETRIEVAL, default OFF) `searchCandidates` runs the dense
+// query unchanged, then `LEXICAL_CANDIDATES_SQL` (`websearch_to_tsquery`,
+// `ts_rank_cd`) sequentially on the same tenant-scoped connection, and fuses
+// the two ranked lists with reciprocal-rank fusion (domain/
+// reciprocal-rank-fusion.ts). Both arms compose the SAME sensitivity /
+// supersession / temporal-window / conflict-join SQL fragments, so the
+// lexical arm cannot surface a row the dense arm hides. A lexical-arm error
+// degrades to the dense list (architecture rule 12) and is reported via
+// `options.onLexicalArmOutcome`; a dense error propagates as before. Under
+// fusion `baseScore` is an opaque normalized rank-fusion value in (0, 1],
+// NOT a cosine similarity (still monotone — the contract). Flag off ⇒ the
+// dense-only path, `baseScore = 1 - cosine_distance` via pgvector's `<=>`,
+// exactly as before; `queryText` is then unused (documented no-op). The
+// `summary`/`community` arms have no lexical column and stay dense-only
+// (they keep working inside the fused list, with no lexical rank).
 //
 // `conflictFlag` — REAL `fact_conflicts` join (spec-reconciliation.md
 // decision 6; spec-search.md's `IndexQuery` contract comment: "conflictFlag —
@@ -156,6 +164,8 @@ import {
   sensitivityRank,
 } from "../../domain/index-query-filters.js";
 import type { GraphStore, IndexQuery } from "../../domain/ports.js";
+import { gatherHybridCandidates, guardLexicalQueryText } from "../../domain/reciprocal-rank-fusion.js";
+import type { LexicalOutcome } from "../../domain/reciprocal-rank-fusion.js";
 import { groupRelatedEntitiesForResult, mapGraphNodeToRelatedEdge } from "../../domain/related-mapping.js";
 import { pgVectorLiteral } from "./embedding-row.js";
 import type { TenantPoolMap } from "./pg-pool.js";
@@ -319,6 +329,30 @@ function temporalWindowPredicateSql(
 // params every other query/predicate in this file already relies on).
 const SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL = temporalWindowPredicateSql("$3", "$4", "$11", "$9", "$10");
 
+// Hard-filter + projection fragments SHARED by the dense (SEARCH_CANDIDATES_SQL)
+// and lexical (LEXICAL_CANDIDATES_SQL) chunk/proposition arms
+// (docs/plans/plan-workstream-3.md Phase 5: "a copy is how a lexical arm
+// silently leaks a row the dense arm hides"). Each is written against the
+// arm's own `fc` alias and the SAME bound-param numbering both queries use
+// ($2 = accessLevel rank, $8 = includeSuperseded; the temporal window and
+// conflict join are the constants above). Editing one edits both arms.
+const SENSITIVITY_FILTER_SQL = `(
+        CASE fc.sensitivity
+          WHEN 'public' THEN 0 WHEN 'internal' THEN 1
+          WHEN 'restricted' THEN 2 WHEN 'confidential' THEN 3
+        END
+      ) <= $2`;
+
+const SUPERSESSION_FILTER_SQL = `($8 OR NOT EXISTS (
+        SELECT 1 FROM fact_supersessions fs WHERE fs.tenant_id = fc.tenant_id AND fs.superseded_id = fc.id
+      ))`;
+
+const FACT_CONTEXT_AND_CONFLICT_COLUMNS_SQL = `fc.scopes, fc.asserted_at, fc.effective_from, fc.effective_until, fc.recurrence,
+      fc.epistemic_status, fc.trust_tier, fc.sensitivity, fc.environment, fc.region, fc.components,
+      conflict_fc.subject_type AS conflict_subject_type,
+      conflict_fc.subject_id AS conflict_subject_id,
+      conflict.detected_at AS conflict_detected_at`;
+
 const SEARCH_CANDIDATES_SQL = `
   SELECT ref_type, ref_id, content, metadata, base_score,
          scopes, asserted_at, effective_from, effective_until, recurrence,
@@ -331,11 +365,7 @@ const SEARCH_CANDIDATES_SQL = `
       c.content,
       c.metadata,
       (1 - (e.embedding <=> $1::vector)) AS base_score,
-      fc.scopes, fc.asserted_at, fc.effective_from, fc.effective_until, fc.recurrence,
-      fc.epistemic_status, fc.trust_tier, fc.sensitivity, fc.environment, fc.region, fc.components,
-      conflict_fc.subject_type AS conflict_subject_type,
-      conflict_fc.subject_id AS conflict_subject_id,
-      conflict.detected_at AS conflict_detected_at
+      ${FACT_CONTEXT_AND_CONFLICT_COLUMNS_SQL}
     FROM embeddings e
     JOIN chunks c ON c.id = e.source_id AND c.tenant_id = e.tenant_id
     JOIN fact_context fc ON fc.subject_type = 'chunk' AND fc.subject_id = c.id AND fc.tenant_id = e.tenant_id
@@ -343,16 +373,9 @@ const SEARCH_CANDIDATES_SQL = `
     WHERE e.tenant_id = $6
       AND e.source_type = 'chunk'
       AND 'chunk' = ANY($7::text[])
-      AND (
-        CASE fc.sensitivity
-          WHEN 'public' THEN 0 WHEN 'internal' THEN 1
-          WHEN 'restricted' THEN 2 WHEN 'confidential' THEN 3
-        END
-      ) <= $2
+      AND ${SENSITIVITY_FILTER_SQL}
       AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
-      AND ($8 OR NOT EXISTS (
-        SELECT 1 FROM fact_supersessions fs WHERE fs.tenant_id = fc.tenant_id AND fs.superseded_id = fc.id
-      ))
+      AND ${SUPERSESSION_FILTER_SQL}
 
     UNION ALL
 
@@ -362,11 +385,7 @@ const SEARCH_CANDIDATES_SQL = `
       p.content,
       NULL::jsonb AS metadata,
       (1 - (e.embedding <=> $1::vector)) AS base_score,
-      fc.scopes, fc.asserted_at, fc.effective_from, fc.effective_until, fc.recurrence,
-      fc.epistemic_status, fc.trust_tier, fc.sensitivity, fc.environment, fc.region, fc.components,
-      conflict_fc.subject_type AS conflict_subject_type,
-      conflict_fc.subject_id AS conflict_subject_id,
-      conflict.detected_at AS conflict_detected_at
+      ${FACT_CONTEXT_AND_CONFLICT_COLUMNS_SQL}
     FROM embeddings e
     JOIN propositions p ON p.id = e.source_id AND p.tenant_id = e.tenant_id
     JOIN fact_context fc ON fc.subject_type = 'proposition' AND fc.subject_id = p.id AND fc.tenant_id = e.tenant_id
@@ -374,16 +393,9 @@ const SEARCH_CANDIDATES_SQL = `
     WHERE e.tenant_id = $6
       AND e.source_type = 'proposition'
       AND 'proposition' = ANY($7::text[])
-      AND (
-        CASE fc.sensitivity
-          WHEN 'public' THEN 0 WHEN 'internal' THEN 1
-          WHEN 'restricted' THEN 2 WHEN 'confidential' THEN 3
-        END
-      ) <= $2
+      AND ${SENSITIVITY_FILTER_SQL}
       AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
-      AND ($8 OR NOT EXISTS (
-        SELECT 1 FROM fact_supersessions fs WHERE fs.tenant_id = fc.tenant_id AND fs.superseded_id = fc.id
-      ))
+      AND ${SUPERSESSION_FILTER_SQL}
 
     UNION ALL
 
@@ -422,6 +434,66 @@ const SEARCH_CANDIDATES_SQL = `
       ) <= $2
   ) candidates
   ORDER BY base_score DESC
+  LIMIT $5
+`;
+
+// Lexical arm (docs/plans/plan-workstream-3.md Phase 5; A1/A5/A6): chunk +
+// proposition only (summary/community have no `fts` column — out of scope).
+// Reuses the dense query's EXACT param numbering so every shared fragment
+// above binds unchanged: $1 is the raw query TEXT here (a bound parameter to
+// `websearch_to_tsquery` — never concatenated; the parser accepts arbitrary
+// text without raising) instead of the dense arm's vector literal. `english`
+// is the Phase 2-decided config and must match migration 0019's generated
+// column expression. A stopword-only/empty tsquery matches nothing, so the
+// arm simply returns zero rows. Ordered by `ts_rank_cd` desc with a
+// `(ref_type, ref_id)` tiebreak so the ranked list handed to fusion is
+// deterministic; the sensitivity/supersession/temporal filters apply
+// pre-LIMIT, same as the dense arms.
+const LEXICAL_CANDIDATES_SQL = `
+  SELECT ref_type, ref_id, content, metadata, base_score,
+         scopes, asserted_at, effective_from, effective_until, recurrence,
+         epistemic_status, trust_tier, sensitivity, environment, region, components,
+         conflict_subject_type, conflict_subject_id, conflict_detected_at
+  FROM (
+    SELECT
+      'chunk'::text AS ref_type,
+      c.id AS ref_id,
+      c.content,
+      c.metadata,
+      ts_rank_cd(c.fts, q.tsq) AS base_score,
+      ${FACT_CONTEXT_AND_CONFLICT_COLUMNS_SQL}
+    FROM chunks c
+    CROSS JOIN (SELECT websearch_to_tsquery('english'::regconfig, $1) AS tsq) q
+    JOIN fact_context fc ON fc.subject_type = 'chunk' AND fc.subject_id = c.id AND fc.tenant_id = c.tenant_id
+    ${CONFLICT_LATERAL_JOIN}
+    WHERE c.tenant_id = $6
+      AND 'chunk' = ANY($7::text[])
+      AND c.fts @@ q.tsq
+      AND ${SENSITIVITY_FILTER_SQL}
+      AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
+      AND ${SUPERSESSION_FILTER_SQL}
+
+    UNION ALL
+
+    SELECT
+      'proposition'::text AS ref_type,
+      p.id AS ref_id,
+      p.content,
+      NULL::jsonb AS metadata,
+      ts_rank_cd(p.fts, q.tsq) AS base_score,
+      ${FACT_CONTEXT_AND_CONFLICT_COLUMNS_SQL}
+    FROM propositions p
+    CROSS JOIN (SELECT websearch_to_tsquery('english'::regconfig, $1) AS tsq) q
+    JOIN fact_context fc ON fc.subject_type = 'proposition' AND fc.subject_id = p.id AND fc.tenant_id = p.tenant_id
+    ${CONFLICT_LATERAL_JOIN}
+    WHERE p.tenant_id = $6
+      AND 'proposition' = ANY($7::text[])
+      AND p.fts @@ q.tsq
+      AND ${SENSITIVITY_FILTER_SQL}
+      AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
+      AND ${SUPERSESSION_FILTER_SQL}
+  ) lexical_candidates
+  ORDER BY base_score DESC, ref_type ASC, ref_id ASC
   LIMIT $5
 `;
 
@@ -881,6 +953,60 @@ function mapConflictFlagRow(row: ConflictFlagRow): ConflictFlag | null {
   };
 }
 
+/** Maps one `SEARCH_CANDIDATES_SQL`/`LEXICAL_CANDIDATES_SQL` row (identical
+ * column shape by construction) to a `CandidateHit`. */
+function mapCandidateRow(row: CandidateRow): CandidateHit {
+  return {
+    ref: { type: row.ref_type, id: row.ref_id },
+    content: row.content,
+    baseScore: Number(row.base_score),
+    // A `summary` candidate (Layer 3) has NO fact_context row of its own —
+    // its sensitivity was still the SQL's hard filter (see
+    // SEARCH_CANDIDATES_SQL's `summary` arm), but there is no per-fact
+    // context to return (spec-indexing.md "Retrieval interplay":
+    // scope/temporal/epistemic are meaningless over a mixed cluster and are
+    // deliberately not aggregated).
+    factContext:
+      row.ref_type === "summary"
+        ? null
+        : mapFactContextRow({
+            scopes: row.scopes!,
+            asserted_at: row.asserted_at!,
+            effective_from: row.effective_from,
+            effective_until: row.effective_until,
+            recurrence: row.recurrence,
+            epistemic_status: row.epistemic_status!,
+            trust_tier: row.trust_tier!,
+            sensitivity: row.sensitivity,
+            environment: row.environment,
+            region: row.region,
+            components: row.components!,
+          }),
+    // Layer 1's summary only exists for chunks — propositions/summaries have
+    // no prefix of their own (spec-search.md's PropositionDetail note;
+    // summaries are LLM-generated content in full, not a prefix).
+    summary: row.ref_type === "chunk" ? readSummary(row.metadata) : null,
+    matchedExcerpt: null, // best-effort excerpt computation is not done this phase
+    // A `summary` candidate has no fact_context row of its own, so it is
+    // never a member of a `fact_conflicts` pair either — same reasoning as
+    // the `factContext: null` branch just above.
+    conflictFlag: row.ref_type === "summary" ? null : mapConflictFlagRow(row),
+  };
+}
+
+/** Trailing constructor options (plan-workstream-3.md Phase 5). */
+export interface PgIndexQueryOptions {
+  /** INDEXING_HYBRID_RETRIEVAL — fuse a Postgres-FTS lexical arm with the
+   * dense arm for chunk/proposition candidates. Default `false`: the dense
+   * path below runs exactly as before. */
+  hybridRetrieval?: boolean;
+  /** Called once per hybrid query whose lexical arm actually ran (not when
+   * the flag is off, the query text is guard-rejected, or no
+   * chunk/proposition type was requested). A plain callback so `indexing/`
+   * imports no OTel (W2's convention); a throwing callback is swallowed. */
+  onLexicalArmOutcome?: (outcome: LexicalOutcome) => void;
+}
+
 export class PgIndexQuery implements IndexQuery {
   constructor(
     private readonly pools: TenantPoolMap,
@@ -901,6 +1027,12 @@ export class PgIndexQuery implements IndexQuery {
     // `isWithinTemporalWindow` "caller decides whether to pass recurrence or
     // null" contract), restoring pre-D1 fixed-window semantics exactly.
     private readonly recurringWindowsEnabled: boolean = true,
+    // docs/plans/plan-workstream-3.md Phase 5 — ONE trailing options object
+    // rather than further positional booleans (two adjacent booleans next to
+    // `recurringWindowsEnabled` is a swap waiting to happen; the trailing
+    // position keeps every existing caller compiling). Resolved once at the
+    // composition root (rule 13) — never read from env here.
+    private readonly options: PgIndexQueryOptions = {},
   ) {}
 
   async searchCandidates(req: SearchCandidatesRequest): Promise<CandidateHit[]> {
@@ -913,7 +1045,9 @@ export class PgIndexQuery implements IndexQuery {
     }
 
     return withTenantScopedConnection(this.pools, this.tenantResolver, req.tenantId, async (client) => {
-      const { rows } = await client.query<CandidateRow>(SEARCH_CANDIDATES_SQL, [
+      const params = [
+        // $1 — the dense arm's vector literal (the lexical arm binds the
+        // query TEXT here instead; every other position is shared).
         pgVectorLiteral(req.vector),
         sensitivityRank(req.accessLevel),
         req.includeExpired,
@@ -932,46 +1066,56 @@ export class PgIndexQuery implements IndexQuery {
         // re-derived via SQL EXTRACT on every scanned row (this file's
         // `temporalWindowPredicateSql` doc comment).
         monthDayOrdinal(req.asOf),
-      ]);
+      ];
 
-      return rows.map(
-        (row): CandidateHit => ({
-          ref: { type: row.ref_type, id: row.ref_id },
-          content: row.content,
-          baseScore: Number(row.base_score),
-          // A `summary` candidate (Layer 3) has NO fact_context row of its
-          // own — its sensitivity was still the SQL's hard filter (see
-          // SEARCH_CANDIDATES_SQL's `summary` arm), but there is no
-          // per-fact context to return (spec-indexing.md "Retrieval
-          // interplay": scope/temporal/epistemic are meaningless over a
-          // mixed cluster and are deliberately not aggregated).
-          factContext:
-            row.ref_type === "summary"
-              ? null
-              : mapFactContextRow({
-                  scopes: row.scopes!,
-                  asserted_at: row.asserted_at!,
-                  effective_from: row.effective_from,
-                  effective_until: row.effective_until,
-                  recurrence: row.recurrence,
-                  epistemic_status: row.epistemic_status!,
-                  trust_tier: row.trust_tier!,
-                  sensitivity: row.sensitivity,
-                  environment: row.environment,
-                  region: row.region,
-                  components: row.components!,
-                }),
-          // Layer 1's summary only exists for chunks — propositions/summaries
-          // have no prefix of their own (spec-search.md's PropositionDetail
-          // note; summaries are LLM-generated content in full, not a prefix).
-          summary: row.ref_type === "chunk" ? readSummary(row.metadata) : null,
-          matchedExcerpt: null, // best-effort excerpt computation is not done this phase
-          // A `summary` candidate has no fact_context row of its own, so it
-          // is never a member of a `fact_conflicts` pair either — same
-          // reasoning as the `factContext: null` branch just above.
-          conflictFlag: row.ref_type === "summary" ? null : mapConflictFlagRow(row),
-        }),
-      );
+      const dense = async (): Promise<CandidateHit[]> => {
+        const { rows } = await client.query<CandidateRow>(SEARCH_CANDIDATES_SQL, params);
+        return rows.map(mapCandidateRow);
+      };
+
+      if (!this.options.hybridRetrieval) {
+        return dense();
+      }
+
+      // Hybrid (plan-workstream-3.md Phase 5): dense then lexical,
+      // SEQUENTIALLY on this one tenant-scoped connection (A1), fused by RRF
+      // in `gatherHybridCandidates`. Every hybrid-mode result carries the
+      // fused (rank-based) `baseScore` scale — including when the lexical arm
+      // is skipped/empty/failed — so a deployment never mixes cosine and
+      // fused scales query-to-query. Skipped = guard-rejected text, or no
+      // chunk/proposition type requested; the thunk then returns [] without
+      // issuing SQL.
+      const lexicalText = guardLexicalQueryText(req.queryText);
+      const lexicalApplicable =
+        lexicalText !== null && effectiveSourceTypes.some((type) => type === "chunk" || type === "proposition");
+
+      const lexical = async (): Promise<CandidateHit[]> => {
+        if (!lexicalApplicable) {
+          return [];
+        }
+        // A SQL error aborts the surrounding transaction until rolled back, so
+        // the lexical statement runs in a savepoint: on failure we roll back
+        // to it (leaving the tenant-scoped transaction healthy for the
+        // helper's COMMIT) and rethrow for `gatherHybridCandidates` to swallow.
+        await client.query("SAVEPOINT lexical_arm");
+        try {
+          const { rows } = await client.query<CandidateRow>(LEXICAL_CANDIDATES_SQL, [lexicalText, ...params.slice(1)]);
+          return rows.map(mapCandidateRow);
+        } catch (error) {
+          await client.query("ROLLBACK TO SAVEPOINT lexical_arm");
+          throw error;
+        }
+      };
+
+      const { fused, lexicalOutcome } = await gatherHybridCandidates({ dense, lexical, limit: req.limit });
+      if (lexicalApplicable) {
+        try {
+          this.options.onLexicalArmOutcome?.(lexicalOutcome);
+        } catch {
+          // Observability must never fail a working query.
+        }
+      }
+      return fused.map(({ item, score }): CandidateHit => ({ ...item, baseScore: score }));
     });
   }
 

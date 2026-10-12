@@ -244,6 +244,7 @@ import {
 import {
   ndcgAtK,
   precisionAtK,
+  GetRef,
   QueryPlanner,
   RankingPolicy,
   recallAtK,
@@ -924,15 +925,101 @@ async function seedCorpus(
   return { chunksIndexed, docsIndexed, skippedDocs };
 }
 
+/** Resolves a hit's DOCUMENT label: the `[[DOC:<sourceID>]]` marker of the
+ * document the hit came from, wherever in that document the hit's own chunk
+ * sits. The marker is appended once, at the END of each seeded document, so
+ * it lands in the document's last chunk only (chunker windows split the
+ * rest) — judging a hit by its own content's marker therefore scored a
+ * correct hit on any earlier chunk as irrelevant (Workstream 3 Phase 2
+ * finding; it understated recall for every multi-chunk document). Resolved
+ * through the same public GetRef use case a real caller has — chunk or
+ * proposition ref → its documentRef → the document's content — so the seeded
+ * content (and therefore every embedding) is untouched. `labelCache` memoizes
+ * per document id. A hit that cannot be resolved falls back to its own
+ * inline marker, which is the pre-fix behaviour for that hit, never a guess. */
+async function resolveDocLabel(
+  hit: { ref: { type: string; id: string }; content: string },
+  getRef: GetRef,
+  labelContext: QueryContext,
+  labelCache: Map<string, string | undefined>,
+): Promise<string | undefined> {
+  const inline = hit.content.match(MARKER_PATTERN)?.[1];
+  const documentId = await resolveDocumentId(hit.ref, getRef, labelContext);
+  if (documentId === undefined) {
+    return inline;
+  }
+  return (await cachedDocLabel(documentId, getRef, labelContext, labelCache)) ?? inline;
+}
+
+/** The id of the document a chunk/proposition ref belongs to; `undefined` for
+ * any other ref type or when the detail carries no documentRef. */
+async function resolveDocumentId(
+  ref: { type: string; id: string },
+  getRef: GetRef,
+  labelContext: QueryContext,
+): Promise<string | undefined> {
+  const prefix = ref.type === "chunk" ? "chunk" : ref.type === "proposition" ? "prop" : undefined;
+  if (prefix === undefined) {
+    return undefined;
+  }
+  const detail = await getRef.execute(`${prefix}:${ref.id}`, labelContext);
+  return "documentRef" in detail ? detail.documentRef.id : undefined;
+}
+
+/** A document's `[[DOC:<sourceID>]]` marker, fetched once per document id. */
+async function cachedDocLabel(
+  documentId: string,
+  getRef: GetRef,
+  labelContext: QueryContext,
+  labelCache: Map<string, string | undefined>,
+): Promise<string | undefined> {
+  if (!labelCache.has(documentId)) {
+    const doc = await getRef.execute(`doc:${documentId}`, labelContext);
+    labelCache.set(documentId, "content" in doc ? doc.content.match(MARKER_PATTERN)?.[1] : undefined);
+  }
+  return labelCache.get(documentId);
+}
+
+/** Document labels of ranked hits, in rank order, each document once (its
+ * best-ranked hit). */
+async function rankedDocLabels(
+  results: ReadonlyArray<{ ref: { type: string; id: string }; content: string }>,
+  getRef: GetRef,
+  labelContext: QueryContext,
+  labelCache: Map<string, string | undefined>,
+): Promise<string[]> {
+  const labels: string[] = [];
+  for (const r of results) {
+    const label = await resolveDocLabel(r, getRef, labelContext, labelCache);
+    if (label !== undefined && !labels.includes(label)) {
+      labels.push(label);
+    }
+  }
+  return labels;
+}
+
 /** Step 6 of main()'s own numbered comment — runs every fixture query
  * through the real Search pipeline, judging relevance by the corpus's own
- * [[DOC:<sourceID>]] marker (see this file's original call-site comment). */
+ * [[DOC:<sourceID>]] marker, resolved at DOCUMENT granularity (see
+ * resolveDocLabel) and de-duplicated to a document's best-ranked hit — so
+ * precision@10 counts distinct relevant documents, not repeated chunks. */
 async function runQueries(
   fixture: Fixture,
   searchUseCase: Search,
   baseQueryContext: QueryContext,
+  getRef: GetRef,
 ): Promise<QueryOutcome[]> {
   const outcomes: QueryOutcome[] = [];
+  // Label resolution is bookkeeping, not retrieval: it must see every row the
+  // search could have returned, whatever temporal/supersession widening the
+  // query itself inferred (GetRef never infers), at the widest access level.
+  const labelContext: QueryContext = {
+    ...baseQueryContext,
+    accessLevel: "confidential",
+    includeSuperseded: true,
+    includeExpired: true,
+  };
+  const labelCache = new Map<string, string | undefined>();
   for (const q of fixture.queries) {
     const queryContext: QueryContext = {
       ...baseQueryContext,
@@ -946,9 +1033,7 @@ async function runQueries(
     const startedAt = Date.now();
     const result = await searchUseCase.execute(q.query, queryContext, { limit: SEARCH_LIMIT });
     const latencyMs = Date.now() - startedAt;
-    const rankedLabels = result.results
-      .map((r) => r.content.match(MARKER_PATTERN)?.[1])
-      .filter((label): label is string => label !== undefined);
+    const rankedLabels = await rankedDocLabels(result.results, getRef, labelContext, labelCache);
     const relevant = new Set(q.relevant);
     outcomes.push({
       id: q.id,
@@ -1190,7 +1275,15 @@ async function main(): Promise<number> {
     // for). This is search/-side consumption only (architecture rule 13);
     // no enrichment/-side change.
     const inferQueryContext = process.env.SEARCH_INFER_CONTEXT === "true";
-    const indexQuery: IndexQuery = new PgIndexQuery(pools, tenantResolver, graphStore);
+    // docs/plans/plan-workstream-3.md Phase 5: reads the SAME env var the
+    // server's indexing.config.ts does (literal "true" only — default OFF),
+    // mirrored here rather than imported (apps/server isn't an importable
+    // package; same convention as `enabledUnlessLiterallyFalse` above), so
+    // this harness measures the configuration the operator actually runs.
+    // `recurringWindowsEnabled` stays at the constructor default, exactly as
+    // before this change.
+    const hybridRetrieval = process.env.INDEXING_HYBRID_RETRIEVAL === "true";
+    const indexQuery: IndexQuery = new PgIndexQuery(pools, tenantResolver, graphStore, undefined, { hybridRetrieval });
     const queryPlanner = new QueryPlanner(new RuleBasedClassifier());
     const rankingWeights = buildRankingWeightsFromEnv();
     const rankingPolicy = new RankingPolicy(rankingWeights);
@@ -1313,7 +1406,7 @@ async function main(): Promise<number> {
     // the shared base context — the seasonal/component/history queries
     // (q8-q10) use these; every pre-existing query is unaffected (no
     // overrides set, byte-identical to WP2's own behavior).
-    const outcomes = await runQueries(fixture, searchUseCase, baseQueryContext);
+    const outcomes = await runQueries(fixture, searchUseCase, baseQueryContext, new GetRef({ indexQuery }));
 
     // 7. Report.
     printReport(outcomes);

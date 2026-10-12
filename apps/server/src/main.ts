@@ -2691,7 +2691,22 @@ async function main(): Promise<void> {
   // `indexingConfig.recurringWindowsEnabled` is INDEXING_RECURRING_WINDOWS's
   // resolved value, threaded here at the composition root (architecture
   // rule 13) — `PgIndexQuery` itself never reads `process.env`.
-  const indexQuery: IndexQuery = new PgIndexQuery(pools, tenantResolver, graphStore, indexingConfig.recurringWindowsEnabled);
+  //
+  // docs/plans/plan-workstream-3.md Phase 5: `hybridRetrieval` is
+  // INDEXING_HYBRID_RETRIEVAL's resolved value (default OFF), and
+  // `onLexicalArmOutcome` is the optional-callback convention W2 established
+  // (`indexing/` imports no OTel; the counter is built here, at the
+  // composition root, on indexing's OWN meter — rule 13). Outcome label only:
+  // no query text, no tenant id (cardinality + PII).
+  const indexingMeter = metrics.getMeter("@knowhow/indexing");
+  const hybridLexicalArmCounter = indexingMeter.createCounter("indexing_hybrid_lexical_arm_total", {
+    description:
+      "Hybrid-retrieval lexical arm outcomes, labeled by outcome (contributed|empty|error): contributed = the FTS arm returned >= 1 row, empty = it ran and matched nothing (stopword-only query included), error = it threw and search degraded to the dense list. Not recorded when INDEXING_HYBRID_RETRIEVAL is off or the query text was skipped by the lexical guard — docs/plans/plan-workstream-3.md Phase 5",
+  });
+  const indexQuery: IndexQuery = new PgIndexQuery(pools, tenantResolver, graphStore, indexingConfig.recurringWindowsEnabled, {
+    hybridRetrieval: indexingConfig.hybridRetrievalEnabled,
+    onLexicalArmOutcome: (outcome) => hybridLexicalArmCounter.add(1, { outcome }),
+  });
 
   // d.9b — Layer 4's community-detection batch job (docs/plans/plan-phase-5.md
   // "The community-detection batch job (indexing-owned)"; spec-modules.md

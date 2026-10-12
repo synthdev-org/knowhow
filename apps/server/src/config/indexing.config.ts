@@ -161,6 +161,25 @@ export interface IndexingConfig {
    * hides in-season facts is mitigable in config, not only by
    * revert-and-redeploy. */
   readonly recurringWindowsEnabled: boolean;
+  /** INDEXING_HYBRID_RETRIEVAL — docs/plans/plan-workstream-3.md A4/Phase 5:
+   * enables `PgIndexQuery`'s lexical (Postgres FTS) arm, fused with the dense
+   * arm by reciprocal-rank fusion. Default OFF, only the literal string
+   * `"true"` enables (typo-safe: a typo'd value stays on the dense-only path
+   * every deployment runs today). Threaded to `PgIndexQuery`'s trailing
+   * options object at every construction site (architecture rule 13 — never
+   * read from env inside the adapter). Phase 7 flips the default only against
+   * Phase 6's recorded golden-set evidence — which came back no-go on the
+   * repo's own golden set (docs/roadmap.md "Workstream 3"), so this stays an
+   * opt-in capability.
+   *
+   * OPERATIONAL NOTE — toggling this changes `baseScore`'s scale (cosine vs.
+   * normalized rank-fusion). Pagination cursors carry no retrieval-mode
+   * marker, so a flip while a client is mid-pagination can skip, repeat, or
+   * end that client's result list early on the next page; it never errors and
+   * never crosses tenant or sensitivity filters. Flip during a quiet window,
+   * and recalibrate SEARCH_LOW_SCORE_FLOOR if it is set (spec-search.md
+   * Success metrics). */
+  readonly hybridRetrievalEnabled: boolean;
   /** INDEXING_LLM_PROVIDER (docs/plans/plan-feihoa-indexing-provider.md
    * Phase 4; ADR 0008) — indexing's OWN, independent `LLM_PROVIDER`-shaped
    * selector for its three `enrichment/` consumers (ingest, RAPTOR,
@@ -260,6 +279,7 @@ export function loadIndexingConfig(): IndexingConfig {
         ) ?? DEFAULT_RESOLUTION_TENANT_INDEX_BUILD_TIMEOUT_MS,
     },
     recurringWindowsEnabled: enabledUnlessLiterallyFalse(process.env.INDEXING_RECURRING_WINDOWS),
+    hybridRetrievalEnabled: process.env.INDEXING_HYBRID_RETRIEVAL === "true",
     llmProvider: process.env.INDEXING_LLM_PROVIDER as LlmProviderSelector | undefined,
   };
 }

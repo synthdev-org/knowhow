@@ -86,6 +86,10 @@ const MIGRATIONS = [
   // fact_context.components — this suite's own "components survives the
   // candidate read path" case exercises it.
   "migrations/0015_add_fact_context_components.sql",
+  // docs/plans/plan-workstream-3.md Phase 3/5: chunks.fts / propositions.fts
+  // generated columns — the hybrid lexical arm's "hybrid retrieval" section
+  // below reads them.
+  "migrations/0019_add_chunk_proposition_fts.sql",
 ].map((p) => path.join(CURRENT_DIR, p));
 
 // Depth > 1 delegates to GraphStore — never exercised by this suite (the AGE
@@ -2585,6 +2589,209 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
         includeExpired: false,
       });
       expect(edgesForTenantB).toEqual([]);
+    });
+  });
+  // docs/plans/plan-workstream-3.md Phase 5 — hybrid retrieval (lexical arm +
+  // RRF fusion) against real Postgres. Fusion math, the guard and the
+  // lexical-error fallback are unit-tested (reciprocal-rank-fusion.test.ts,
+  // pg-index-query.test.ts); this block proves only what needs a database:
+  // the lexical SQL's hard filters, tenant isolation, the flag-off path, and
+  // the empty-tsquery case.
+  describe("hybrid retrieval — lexical arm (INDEXING_HYBRID_RETRIEVAL)", () => {
+    const tenantA = randomUUID();
+    const tenantB = randomUUID();
+    const hybrid = new PgIndexQuery(pools, tenantResolver, poisonedGraphStore(), true, { hybridRetrieval: true });
+    // Flag-off twin: identical construction minus the option.
+    const dense = new PgIndexQuery(pools, tenantResolver, poisonedGraphStore(), true);
+    const TOKEN = "zxqvortexid42";
+    let docA: string;
+    let docB: string;
+
+    function req(overrides: Partial<Parameters<PgIndexQuery["searchCandidates"]>[0]> = {}) {
+      return {
+        tenantId: tenantA,
+        // Far from every fixture vector: the dense arm can't be what finds the
+        // lexical-only row at a small limit.
+        vector: fixtureEmbedding(9000),
+        queryText: TOKEN,
+        sourceTypes: ["chunk", "proposition"] as Array<"chunk" | "proposition">,
+        accessLevel: "public" as const,
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+        ...overrides,
+      };
+    }
+
+    beforeAll(async () => {
+      docA = await insertDocument(tenantA, `doc-hybrid-a-${randomUUID()}`);
+      docB = await insertDocument(tenantB, `doc-hybrid-b-${randomUUID()}`);
+    });
+
+    async function ids(q: PgIndexQuery, r: ReturnType<typeof req>): Promise<string[]> {
+      return (await q.searchCandidates(r)).map((h) => h.ref.id);
+    }
+
+    it("returns a row whose identifier matches only lexically with hybrid on, and omits it with hybrid off", async () => {
+      // Dense limit 1: the nearer decoy fills it, so the lexical-only row
+      // cannot come from the dense arm.
+      await insertChunk({
+        tenantId: tenantA, documentId: docA, content: "unrelated decoy prose", embeddingSeed: 9000, sensitivity: "public",
+      });
+      const target = await insertChunk({
+        tenantId: tenantA, documentId: docA, content: `config key ${TOKEN} controls retries`, embeddingSeed: 100, sensitivity: "public",
+      });
+
+      expect(await ids(dense, req({ limit: 1 }))).not.toContain(target);
+      const hits = await hybrid.searchCandidates(req({ limit: 5 }));
+      expect(hits.map((h) => h.ref.id)).toContain(target);
+      const hit = hits.find((h) => h.ref.id === target)!;
+      expect(hit.baseScore).toBeGreaterThan(0);
+      expect(hit.baseScore).toBeLessThanOrEqual(1);
+      expect(hit.factContext).not.toBeNull();
+    });
+
+    it("lexical arm: a restricted chunk is invisible to a public caller and visible to a confidential one", async () => {
+      const token = `restrictedtok${randomUUID().replace(/-/g, "").slice(0, 8)}`;
+      const chunk = await insertChunk({
+        tenantId: tenantA, documentId: docA, content: `secret ${token}`, embeddingSeed: 101, sensitivity: "restricted",
+      });
+
+      expect(await ids(hybrid, req({ queryText: token, limit: 1, vector: fixtureEmbedding(9000) }))).not.toContain(chunk);
+      expect(await ids(hybrid, req({ queryText: token, accessLevel: "confidential" }))).toContain(chunk);
+    });
+
+    it("lexical arm: a superseded fact is excluded unless includeSuperseded", async () => {
+      const token = `supersededtok${randomUUID().replace(/-/g, "").slice(0, 8)}`;
+      const oldChunk = await insertChunk({
+        tenantId: tenantA, documentId: docA, content: `old ${token}`, embeddingSeed: 102, sensitivity: "public",
+      });
+      const newChunk = await insertChunk({
+        tenantId: tenantA, documentId: docA, content: `new ${token}`, embeddingSeed: 103, sensitivity: "public",
+      });
+      await setupClient.query(
+        `INSERT INTO fact_supersessions (tenant_id, superseded_id, superseding_id, detected_by)
+         SELECT $1, o.id, n.id, 'in_text'
+         FROM fact_context o, fact_context n
+         WHERE o.subject_id = $2 AND n.subject_id = $3 AND o.tenant_id = $1 AND n.tenant_id = $1;`,
+        [tenantA, oldChunk, newChunk],
+      );
+
+      const noSuperseded = await ids(hybrid, req({ queryText: token }));
+      expect(noSuperseded).toContain(newChunk);
+      expect(noSuperseded).not.toContain(oldChunk);
+      expect(await ids(hybrid, req({ queryText: token, includeSuperseded: true }))).toContain(oldChunk);
+    });
+
+    it("lexical arm: an expired fact is excluded unless includeExpired", async () => {
+      const token = `expiredtok${randomUUID().replace(/-/g, "").slice(0, 8)}`;
+      const chunk = await insertChunk({
+        tenantId: tenantA, documentId: docA, content: `lapsed ${token}`, embeddingSeed: 104, sensitivity: "public",
+        effectiveFrom: "2020-01-01T00:00:00Z", effectiveUntil: "2021-01-01T00:00:00Z",
+      });
+
+      expect(await ids(hybrid, req({ queryText: token }))).not.toContain(chunk);
+      expect(await ids(hybrid, req({ queryText: token, includeExpired: true }))).toContain(chunk);
+    });
+
+    it("lexical arm: includePastExpired admits a past-expired chunk but never a not-yet-effective one", async () => {
+      // Pins the shared-temporal-predicate invariant: the lexical SQL must
+      // carry the same $10/$11 widening semantics as the dense SQL, so a
+      // future edit giving it its own temporal fragment fails here.
+      const token = `pastexpiredtok${randomUUID().replace(/-/g, "").slice(0, 8)}`;
+      const past = await insertChunk({
+        tenantId: tenantA, documentId: docA, content: `lapsed ${token}`, embeddingSeed: 110, sensitivity: "public",
+        effectiveFrom: "2020-01-01T00:00:00Z", effectiveUntil: "2021-01-01T00:00:00Z",
+      });
+      const future = await insertChunk({
+        tenantId: tenantA, documentId: docA, content: `upcoming ${token}`, embeddingSeed: 111, sensitivity: "public",
+        effectiveFrom: "2030-01-01T00:00:00Z", effectiveUntil: "2031-01-01T00:00:00Z",
+      });
+
+      const withoutWidening = await ids(hybrid, req({ queryText: token }));
+      expect(withoutWidening).not.toContain(past);
+      expect(withoutWidening).not.toContain(future);
+
+      const widened = await ids(hybrid, req({ queryText: token, includePastExpired: true }));
+      expect(widened).toContain(past);
+      expect(widened).not.toContain(future);
+    });
+
+    it("lexical arm: an annual recurring window admits an in-season chunk and hides an out-of-season one", async () => {
+      // ASOF is 2026-06-01: a Jan-Dec window of any year contains it, a
+      // Nov-Dec window does not.
+      const token = `recurringtok${randomUUID().replace(/-/g, "").slice(0, 8)}`;
+      const inSeason = await insertChunk({
+        tenantId: tenantA, documentId: docA, content: `summer ${token}`, embeddingSeed: 112, sensitivity: "public",
+        effectiveFrom: "2020-05-01T00:00:00Z", effectiveUntil: "2020-07-31T00:00:00Z", recurrence: "annual",
+      });
+      const outOfSeason = await insertChunk({
+        tenantId: tenantA, documentId: docA, content: `winter ${token}`, embeddingSeed: 113, sensitivity: "public",
+        effectiveFrom: "2020-11-01T00:00:00Z", effectiveUntil: "2020-12-31T00:00:00Z", recurrence: "annual",
+      });
+
+      const got = await ids(hybrid, req({ queryText: token }));
+      expect(got).toContain(inSeason);
+      expect(got).not.toContain(outOfSeason);
+    });
+
+    it("lexical arm: another tenant's chunk matching the same term is never returned", async () => {
+      const token = `crosstenanttok${randomUUID().replace(/-/g, "").slice(0, 8)}`;
+      const own = await insertChunk({
+        tenantId: tenantA, documentId: docA, content: `mine ${token}`, embeddingSeed: 105, sensitivity: "public",
+      });
+      const foreign = await insertChunk({
+        tenantId: tenantB, documentId: docB, content: `theirs ${token}`, embeddingSeed: 106, sensitivity: "public",
+      });
+
+      const got = await ids(hybrid, req({ queryText: token }));
+      expect(got).toContain(own);
+      expect(got).not.toContain(foreign);
+    });
+
+    it("lexical arm also reaches propositions", async () => {
+      const token = `proptok${randomUUID().replace(/-/g, "").slice(0, 8)}`;
+      const parent = await insertChunk({
+        tenantId: tenantA, documentId: docA, content: "parent chunk text", embeddingSeed: 107, sensitivity: "public",
+      });
+      const prop = await insertProposition({
+        tenantId: tenantA, chunkId: parent, documentId: docA, content: `atomic fact ${token}`, embeddingSeed: 108, sensitivity: "public",
+      });
+
+      const hits = await hybrid.searchCandidates(req({ queryText: token }));
+      expect(hits.find((h) => h.ref.id === prop)?.ref.type).toBe("proposition");
+    });
+
+    it("an explicit hybridRetrieval:false option takes the same dense path as no options object at all", async () => {
+      // NOT a pre-change equivalence proof — both sides run the current dense
+      // path. The refactor's equivalence (shared SQL fragments interpolated
+      // into SEARCH_CANDIDATES_SQL) is covered by the dense hard-filter cases
+      // elsewhere in this file, which all exercise that same constant.
+      const baseline = await dense.searchCandidates(req({ queryText: "unrelated decoy prose", vector: fixtureEmbedding(9000), limit: 10 }));
+      const explicitOff = await new PgIndexQuery(pools, tenantResolver, poisonedGraphStore(), true, {
+        hybridRetrieval: false,
+      }).searchCandidates(req({ queryText: "unrelated decoy prose", vector: fixtureEmbedding(9000), limit: 10 }));
+
+      expect(explicitOff).toEqual(baseline);
+      // Dense baseScore is cosine similarity: strictly descending, as before.
+      const scores = baseline.map((h) => h.baseScore);
+      expect([...scores].sort((a, b) => b - a)).toEqual(scores);
+    });
+
+    it("a stopword-only query yields the dense order without error and reports outcome empty", async () => {
+      const outcomes: string[] = [];
+      const withCallback = new PgIndexQuery(pools, tenantResolver, poisonedGraphStore(), true, {
+        hybridRetrieval: true,
+        onLexicalArmOutcome: (o) => outcomes.push(o),
+      });
+      const request = req({ queryText: "the and of", vector: fixtureEmbedding(9000), limit: 10 });
+
+      const denseIds = (await dense.searchCandidates(request)).map((h) => h.ref.id);
+      const hybridIds = (await withCallback.searchCandidates(request)).map((h) => h.ref.id);
+
+      expect(hybridIds).toEqual(denseIds);
+      expect(outcomes).toEqual(["empty"]);
     });
   });
 });

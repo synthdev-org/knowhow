@@ -169,6 +169,7 @@ describe("m18 — cross-container resolution: index two containers -> resolve ->
     await setupClient.query(
       "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
     );
+    await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await runMigrations(setupClient);
 
     const tenantResolver: TenantResolver = new PgTenantResolver(pool);
@@ -303,6 +304,7 @@ describe("m18 — cross-container resolution: index two containers -> resolve ->
     await setupClient.query(
       "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
     );
+    await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_push_inbox CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_manifest_reconciliation CASCADE;");

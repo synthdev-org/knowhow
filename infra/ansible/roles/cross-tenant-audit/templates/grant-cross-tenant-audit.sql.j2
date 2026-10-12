@@ -73,15 +73,17 @@ REVOKE ALL ON cross_tenant_link_backup FROM cross_tenant_audit_reader;
 -- cross_tenant_link_backup, nothing else (deliberately NO grant on tenancy.tenant at all — this
 -- role never enumerates tenants; its tenant set comes entirely from the --input findings file's
 -- own tenantId fields). ---------------------------------------------------------------------------
-GRANT DELETE ON links TO cross_tenant_delete_only;
-GRANT SELECT (id) ON links TO cross_tenant_delete_only;
-GRANT INSERT ON cross_tenant_link_backup TO cross_tenant_delete_only;
-
--- Defensive REVOKE: no full-row/other-column SELECT on links (the GRANT above is column-scoped to
--- `id` only — a table-level SELECT was never granted, so this is belt-and-suspenders, not a
--- correction), no SELECT/UPDATE/DELETE on the backup table it only ever writes to, and no access
+-- Defensive REVOKE (runs BEFORE the GRANTs below, deliberately): a table-level `REVOKE SELECT ON
+-- links` also strips every column-level SELECT grant, so issued AFTER `GRANT SELECT (id)` it
+-- silently removed the one grant this role needs for `DELETE ... WHERE id = ANY(...)`. Order
+-- matters: revoke first, then re-grant the narrow column privilege. Covers: no full-row/other-column
+-- SELECT on links (the column grant below is `id` only), no SELECT/UPDATE/DELETE on the backup table it only ever writes to, and no access
 -- to entities at all.
 REVOKE SELECT ON links FROM cross_tenant_delete_only;
 REVOKE UPDATE, INSERT ON links FROM cross_tenant_delete_only;
 REVOKE SELECT, UPDATE, DELETE ON cross_tenant_link_backup FROM cross_tenant_delete_only;
 REVOKE ALL ON entities FROM cross_tenant_delete_only;
+
+GRANT DELETE ON links TO cross_tenant_delete_only;
+GRANT SELECT (id) ON links TO cross_tenant_delete_only;
+GRANT INSERT ON cross_tenant_link_backup TO cross_tenant_delete_only;
