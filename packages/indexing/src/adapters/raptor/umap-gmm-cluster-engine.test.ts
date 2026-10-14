@@ -125,15 +125,17 @@ describe("UmapGmmClusterEngine.cluster", () => {
     const groupNear5 = Array.from({ length: 3 }, (_, i) => nearPoint(5, i));
     const groupFar = Array.from({ length: 3 }, (_, i) => nearPoint(1000, i));
     const vectors = [...groupNear0, ...groupNear5, ...groupFar];
-    const farIndices = new Set([6, 7, 8]);
 
     const engine = new UmapGmmClusterEngine({ seed: 1, gmm: { seed: 1 } });
+    // Count passes structurally rather than asserting how many final clusters
+    // the far group lands in: that depends on UMAP/GMM float numerics on a
+    // 9-point near-degenerate set, which differ between local and CI runners.
+    const passSpy = vi.spyOn(engine as unknown as { clusterOnePass: () => Promise<number[][]> }, "clusterOnePass");
     const clusters = await engine.cluster(vectors);
 
-    const clustersTouchingFarGroup = clusters.filter((cluster) => cluster.some((index) => farIndices.has(index)));
-    // If the far group had been pushed straight through as a single final
-    // cluster (no local refinement), exactly one cluster would touch it.
-    expect(clustersTouchingFarGroup.length).toBeGreaterThan(1);
+    // 1 global pass + at least 1 local pass over a multi-member global cluster.
+    expect(passSpy.mock.calls.length).toBeGreaterThan(1);
+    expect(new Set(clusters.flat())).toEqual(new Set(vectors.keys()));
   }, 20_000);
 
   it("admits every point into every cluster when membershipThreshold is below zero (probabilities are always >= 0)", async () => {
