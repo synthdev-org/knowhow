@@ -173,18 +173,21 @@ describe("accounts/adapters/http — OAuth-client routes, real HTTP + real Postg
     // Guarded, non-destructive: this file does not own identity.oauth_client
     // or tenancy.tenant (architecture rule 11), so it never drops either
     // schema — only applies the migration if the table isn't already present
+    // Tenancy goes first: identity's migrations FK into tenancy.tenant, so a
+    // fresh DB (CI) fails with 'schema "tenancy" does not exist' otherwise.
     // (mirrors packages/identity/src/adapters/postgres/pg-oauth-client.
     // integration.test.ts's own guarded tenancy check, applied here to
     // identity.oauth_client too).
+    const { rows: tenantTableRows } = await client.query<{ exists: boolean }>("SELECT to_regclass('tenancy.tenant') IS NOT NULL AS exists");
+    if (!tenantTableRows[0]?.exists) {
+      await client.query(readFileSync(TENANCY_MIGRATION_PATH, "utf-8"));
+    }
+
     const { rows: oauthClientRows } = await client.query<{ exists: boolean }>("SELECT to_regclass('identity.oauth_client') IS NOT NULL AS exists");
     if (!oauthClientRows[0]?.exists) {
       for (const file of IDENTITY_MIGRATION_FILES) {
         await client.query(readFileSync(path.join(IDENTITY_MIGRATIONS_DIR, file), "utf-8"));
       }
-    }
-    const { rows: tenantTableRows } = await client.query<{ exists: boolean }>("SELECT to_regclass('tenancy.tenant') IS NOT NULL AS exists");
-    if (!tenantTableRows[0]?.exists) {
-      await client.query(readFileSync(TENANCY_MIGRATION_PATH, "utf-8"));
     }
 
     await client.query("INSERT INTO tenancy.tenant (id, key, name) VALUES ($1, $2, 'OAuth HTTP Integration Tenant');", [tenantId, `oauth-http-integration-${tenantId}`]);
