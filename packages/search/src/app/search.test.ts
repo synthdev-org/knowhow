@@ -16,7 +16,14 @@ import { toHardFilterContext, type QueryContext } from "../domain/query-context.
 import { type QueryClassification, type QueryClassifier, QueryPlanner } from "../domain/query-planner.js";
 import { RankingPolicy, type RankingContext } from "../domain/ranking-policy.js";
 import { SEARCH_OVERFETCH_CAP, SEARCH_OVERFETCH_FACTOR, SEARCH_OVERFETCH_FLOOR } from "./overfetch.js";
-import { RERANK_CAPACITY_RETRY_DELAY_MS, Search, type SearchDeps } from "./search.js";
+import {
+  buildSearchSourceTypes,
+  DEFAULT_SEARCH_SOURCE_TYPES,
+  readSearchSourceTypesFromEnv,
+  RERANK_CAPACITY_RETRY_DELAY_MS,
+  Search,
+  type SearchDeps,
+} from "./search.js";
 
 const VECTOR_384 = new Array(384).fill(0).map((_, i) => (i % 7) / 10);
 const HYDE_VECTOR_384 = new Array(384).fill(0).map((_, i) => (i % 5) / 10);
@@ -1809,6 +1816,7 @@ describe("Search — onQueryOutcome (query-outcome callback)", () => {
       hydeFallback: false,
       inferenceOutcome: "inferred",
       rerankOutcome: "disabled", // rerankEnabled unset — no port call
+      resultCountBySourceType: { chunk: 2 },
     });
     expect(result.results).toHaveLength(2); // emission happened AFTER assembly, not instead of it
   });
@@ -1949,5 +1957,163 @@ describe("fixtures", () => {
   it("VECTOR_384 round-trips through the cursor codec", () => {
     const encoded = encodeCursor(VECTOR_384, "hash", { score: 1, ref: { type: "chunk", id: "x" } });
     expectVectorCloseTo(decodeCursor(encoded).vector, VECTOR_384);
+  });
+});
+
+// docs/plans/plan-workstream-4.md Phase 3a.
+describe("buildSearchSourceTypes / readSearchSourceTypesFromEnv (A3)", () => {
+  it("off deep-equals the default set, order included", () => {
+    expect(buildSearchSourceTypes({ includeSummaries: false })).toEqual(DEFAULT_SEARCH_SOURCE_TYPES);
+  });
+
+  it("on appends summary and never mutates the shared default", () => {
+    expect(buildSearchSourceTypes({ includeSummaries: true })).toEqual(["chunk", "proposition", "summary"]);
+    expect(DEFAULT_SEARCH_SOURCE_TYPES).toEqual(["chunk", "proposition"]);
+  });
+
+  it.each([[undefined], [""], ["TRUE"], ["1"], ["yes"], ["false"], [" true"]])(
+    "env value %j leaves the default set",
+    (value) => {
+      expect(readSearchSourceTypesFromEnv({ SEARCH_INCLUDE_SUMMARIES: value })).toEqual(DEFAULT_SEARCH_SOURCE_TYPES);
+    },
+  );
+
+  it("only the literal 'true' enables summaries", () => {
+    expect(readSearchSourceTypesFromEnv({ SEARCH_INCLUDE_SUMMARIES: "true" })).toContain("summary");
+  });
+});
+
+describe("Search — sourceTypes cursor guard (A12)", () => {
+  const manyHits = Array.from({ length: 4 }, (_, i) =>
+    candidateHit({ ref: { type: i % 2 === 0 ? "chunk" : "summary", id: `r${i}` }, baseScore: 0.9 - i * 0.1 }),
+  );
+  const iq = () => fakeIndexQuery({ searchCandidates: vi.fn(async () => manyHits) });
+
+  it("page 1 -> page 2 succeeds under the same non-default set", async () => {
+    const sourceTypes = ["chunk", "proposition", "summary"] as const;
+    const first = await makeSearch({ sourceTypes: [...sourceTypes], indexQuery: iq() }).search.execute(
+      "q",
+      NO_CALLER_CONTEXT,
+      { limit: 2 },
+    );
+    expect(first.nextCursor).toBeDefined();
+
+    const second = await makeSearch({ sourceTypes: [...sourceTypes], indexQuery: iq() }).search.execute(
+      "q",
+      NO_CALLER_CONTEXT,
+      { limit: 2, cursor: first.nextCursor },
+    );
+    expect(second.results.length).toBeGreaterThan(0);
+  });
+
+  it("rejects a cursor minted under a different set with InvalidCursorError", async () => {
+    const first = await makeSearch({ sourceTypes: ["chunk", "proposition", "summary"], indexQuery: iq() }).search.execute(
+      "q",
+      NO_CALLER_CONTEXT,
+      { limit: 2 },
+    );
+    await expect(
+      makeSearch({ indexQuery: iq() }).search.execute("q", NO_CALLER_CONTEXT, { limit: 2, cursor: first.nextCursor }),
+    ).rejects.toThrow(InvalidCursorError);
+  });
+
+  it("reports a source-set cursor rejection to onCursorRejected as filter_hash", async () => {
+    const first = await makeSearch({ sourceTypes: ["chunk", "proposition", "summary"], indexQuery: iq() }).search.execute(
+      "q",
+      NO_CALLER_CONTEXT,
+      { limit: 2 },
+    );
+    const onCursorRejected = vi.fn();
+    await expect(
+      makeSearch({ indexQuery: iq(), onCursorRejected }).search.execute("q", NO_CALLER_CONTEXT, {
+        limit: 2,
+        cursor: first.nextCursor,
+      }),
+    ).rejects.toThrow(InvalidCursorError);
+    expect(onCursorRejected).toHaveBeenCalledExactlyOnceWith("filter_hash");
+  });
+
+  it("reports a garbage cursor as malformed and still throws when the callback throws", async () => {
+    const onCursorRejected = vi.fn(() => {
+      throw new Error("exporter down");
+    });
+    const { search } = makeSearch({ onCursorRejected });
+    await expect(search.execute("q", NO_CALLER_CONTEXT, { cursor: "not-a-real-cursor" })).rejects.toThrow(InvalidCursorError);
+    expect(onCursorRejected).toHaveBeenCalledExactlyOnceWith("malformed");
+  });
+
+  it("keeps default-set cursors byte-compatible with the pre-A12 hash", async () => {
+    const first = await makeSearch({ indexQuery: iq() }).search.execute("q", NO_CALLER_CONTEXT, { limit: 2 });
+    const decoded = decodeCursor(first.nextCursor!);
+    expect(decoded.filterHash).toBe(computeFilterHash(toHardFilterContext(NO_CALLER_CONTEXT)));
+  });
+
+  it("treats an explicit set equal to the default (as a set) as the default", async () => {
+    const first = await makeSearch({ sourceTypes: ["proposition", "chunk"], indexQuery: iq() }).search.execute(
+      "q",
+      NO_CALLER_CONTEXT,
+      { limit: 2 },
+    );
+    expect(decodeCursor(first.nextCursor!).filterHash).toBe(computeFilterHash(toHardFilterContext(NO_CALLER_CONTEXT)));
+  });
+});
+
+describe("Search — resultCountBySourceType (R-12)", () => {
+  it("reports returned-page counts per source type", async () => {
+    const onQueryOutcome = vi.fn();
+    const hits = [
+      candidateHit({ ref: { type: "chunk", id: "a" }, baseScore: 0.9 }),
+      candidateHit({ ref: { type: "summary", id: "b" }, baseScore: 0.8, factContext: null }),
+      candidateHit({ ref: { type: "summary", id: "c" }, baseScore: 0.7, factContext: null }),
+    ];
+    const { search } = makeSearch({
+      sourceTypes: ["chunk", "proposition", "summary"],
+      onQueryOutcome,
+      indexQuery: fakeIndexQuery({ searchCandidates: vi.fn(async () => hits) }),
+    });
+
+    await search.execute("q", NO_CALLER_CONTEXT, { limit: 10 });
+
+    expect(onQueryOutcome.mock.calls[0]![0].resultCountBySourceType).toEqual({ chunk: 1, summary: 2 });
+  });
+});
+
+describe("Search — null-fact_context aggregates (R-6, T8, R1)", () => {
+  it("scores a null-factContext summary finitely at neutral multipliers, and an aggregate outranks a demoted lower-trust fact at equal base score", async () => {
+    const demoted = candidateHit({
+      ref: { type: "chunk", id: "old" },
+      baseScore: 0.8,
+      factContext: { ...BASE_FACT_CONTEXT, epistemicStatus: "opinion", trustTier: 3 },
+    });
+    const aggregate = candidateHit({ ref: { type: "summary", id: "agg" }, baseScore: 0.8, factContext: null });
+    const { search } = makeSearch({
+      sourceTypes: ["chunk", "proposition", "summary"],
+      indexQuery: fakeIndexQuery({ searchCandidates: vi.fn(async () => [demoted, aggregate]) }),
+    });
+
+    const result = await search.execute("q", NO_CALLER_CONTEXT, { limit: 10 });
+
+    const agg = result.results.find((r) => r.ref.id === "agg")!;
+    expect(Number.isFinite(agg.score)).toBe(true);
+    expect(agg.score).toBeCloseTo(0.8, 5);
+    // R1 detector: records that a null-context aggregate (neutral 1.0) is NOT
+    // demoted below a retracted fact — the exposure the eval gate polices.
+    expect(result.results[0]!.ref.id).toBe("agg");
+  });
+
+  it("passes null-factContext aggregates through rerank without throwing", async () => {
+    const reranker = fakeReranker({ scorePairs: vi.fn(async (_q: string, docs: string[]) => docs.map(() => 0.5)) as never });
+    const aggregate = candidateHit({ ref: { type: "summary", id: "agg" }, baseScore: 0.8, factContext: null });
+    const { search } = makeSearch({
+      sourceTypes: ["chunk", "proposition", "summary"],
+      reranker,
+      rerankEnabled: true,
+      indexQuery: fakeIndexQuery({ searchCandidates: vi.fn(async () => [aggregate]) }),
+    });
+
+    const result = await search.execute("q", NO_CALLER_CONTEXT, { limit: 10 });
+
+    expect(result.results).toHaveLength(1);
+    expect(Number.isFinite(result.results[0]!.score)).toBe(true);
   });
 });

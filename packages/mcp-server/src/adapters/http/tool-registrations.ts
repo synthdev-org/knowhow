@@ -367,8 +367,10 @@ function resolveResponseFormat(
 const SEARCH_TOOL_DESCRIPTION =
   "Retrieve-then-rerank search over the indexed knowledge base, with fact-context on every result. " +
   "Ref prefixes disambiguate result and hint types: doc:<uuid> (a whole document), chunk:<uuid> (one " +
-  "chunk of a document), prop:<uuid> (one extracted proposition), entity:<uuid> (a graph entity — pass " +
-  "to knowhow_related, never knowhow_fetch). Response fields: has_more (boolean — more results exist " +
+  "chunk of a document), prop:<uuid> (one extracted proposition), summary:<uuid> (an LLM-generated " +
+  "aggregate over many chunks — pass to knowhow_fetch for its content and member chunk refs), entity:<uuid> " +
+  "(a graph entity — pass to knowhow_related, never knowhow_fetch). Aggregate results carry no trust-tier " +
+  "or fact_context signal and may fold in text from lower-trust sources. Response fields: has_more (boolean — more results exist " +
   "beyond this page; pass next_cursor back as cursor to fetch it). Each result also carries " +
   "content_truncated/content_full_length (whether/how long the untruncated content is — when true, call " +
   "knowhow_fetch with that result's ref for the full text) and suggested_next (an array of action/ref/" +
@@ -411,12 +413,16 @@ const SEARCH_TOOL_INPUT_SCHEMA = {
 // "in-line, no separate help call" rationale as `SEARCH_TOOL_DESCRIPTION`
 // above; hoisted to module scope for the same reason.
 const FETCH_TOOL_DESCRIPTION =
-  "Fetches full detail for a doc:/chunk:/prop: ref (entity: refs are invalid here — use knowhow_related). " +
+  "Fetches full detail for a doc:/chunk:/prop:/summary: ref (entity: refs are invalid here — use knowhow_related). " +
   "Ref prefixes: doc:<uuid> for a whole document, chunk:<uuid> for one chunk of a document, prop:<uuid> " +
-  "for one extracted proposition — pass whichever prefixed ref a prior knowhow_search/knowhow_related " +
-  'result gave you. Pass response_format: "toon" to receive the response TOON-encoded instead of JSON; ' +
+  "for one extracted proposition, summary:<uuid> for an aggregate summary (returns content, level and " +
+  "member_refs: the chunk refs you may read, at most 200, in no particular relevance order; scope/" +
+  "environment/region narrowing is relevance, not a boundary, for aggregates; aggregates carry no " +
+  "trust-tier or fact_context signal and may fold in text from lower-trust sources) — pass whichever " +
+  'prefixed ref a prior knowhow_search/knowhow_related result gave you. Pass response_format: "toon" to receive the response TOON-encoded instead of JSON; ' +
   'omit it, or pass "json", for the default. Examples: ' +
-  '{"ref": "doc:3fa85f64-5717-4562-b3fc-2c963f66afa6"} and ' +
+  '{"ref": "doc:3fa85f64-5717-4562-b3fc-2c963f66afa6"}, ' +
+  '{"ref": "summary:7d1c3a52-0b6e-4a8f-9d52-3c4a1f0e8b21"} and ' +
   '{"ref": "chunk:9c858901-8a57-4791-81fe-4c455b099bc9", "response_format": "toon"}.';
 
 const FETCH_TOOL_INPUT_SCHEMA = {
@@ -432,7 +438,7 @@ const FETCH_TOOL_INPUT_SCHEMA = {
 // above; hoisted to module scope for the same reason.
 const RELATED_TOOL_DESCRIPTION =
   "Graph traversal from an entity_ref (entity:<uuid> or a bare name). Ref prefixes: entity:<uuid> " +
-  "identifies a graph entity directly; doc:/chunk:/prop: refs are invalid here — use knowhow_fetch for " +
+  "identifies a graph entity directly; doc:/chunk:/prop:/summary: refs are invalid here — use knowhow_fetch for " +
   "those instead. A bare (unprefixed) name is resolved by lookup and may return AMBIGUOUS_REFERENCE if " +
   "it matches entities of more than one type — pass entity_type to disambiguate. Pass full_context: " +
   "true to always receive the complete fact_context object on every related edge instead of the " +
@@ -494,7 +500,11 @@ export function registerTools(server: McpServer, deps: McpServerDeps, identity: 
     },
     async (args) =>
       toToolResult(
-        () => handleFetchTool({ ref: args.ref, query_context: args.query_context }, identity, { getRef: deps.getRef }),
+        () =>
+          handleFetchTool({ ref: args.ref, query_context: args.query_context }, identity, {
+            getRef: deps.getRef,
+            onFetchOutcome: deps.onFetchOutcome,
+          }),
         resolveResponseFormat(args.response_format, deps, identity, args.ref),
       ),
   );

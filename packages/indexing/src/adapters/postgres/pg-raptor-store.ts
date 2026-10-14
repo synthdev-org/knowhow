@@ -11,6 +11,7 @@ import type { TenantResolver } from "@knowhow/tenancy";
 
 import type { RaptorMember, Sensitivity, SummaryWrite } from "../../domain/dtos.js";
 import type { RaptorStore } from "../../domain/ports.js";
+import { FALLBACK_SENSITIVITY } from "../../domain/raptor-sensitivity.js";
 import { insertEmbeddingRow, parseVectorLiteral } from "./embedding-row.js";
 import type { TenantPoolMap } from "./pg-pool.js";
 import { withTenantScopedConnection } from "./tenant-scoped.js";
@@ -62,16 +63,6 @@ interface SummaryVectorRow {
   metadata: { sensitivity?: Sensitivity } | null;
   chunk_ids: string[];
 }
-
-/** `summaries.metadata.sensitivity` is where BuildRaptorTree's own
- * max-member-sensitivity computation (domain/raptor-sensitivity.ts) is
- * recorded (spec-indexing.md "Retrieval interplay"). A summary row with no
- * recorded sensitivity should never occur in practice (every write goes
- * through `saveSummary` below, which always sets it) — this fallback exists
- * defensively, and deliberately falls back to the MOST restrictive value
- * rather than the least, so a missing signal can never become a sensitivity
- * bypass. */
-const FALLBACK_SENSITIVITY: Sensitivity = "confidential";
 
 export class PgRaptorStore implements RaptorStore {
   constructor(

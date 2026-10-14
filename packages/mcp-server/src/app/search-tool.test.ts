@@ -379,6 +379,31 @@ describe("handleSearchTool", () => {
       expect(item.content).not.toBe(longContent);
     });
 
+    // plan-workstream-4.md A7: aggregate (summary) results go through the same preview.
+    it("truncates a summary result's content exactly like a chunk's (aggregate A7)", async () => {
+      const fake = fakeSearch(async () => ({
+        results: [
+          {
+            ref: { type: "summary", id: "00000000-0000-4000-8000-000000000001" },
+            content: "y".repeat(5000),
+            score: 0.9,
+            factContext: null,
+            summary: null,
+            matchedExcerpt: null,
+            conflictFlag: null,
+          },
+        ],
+        plan: { strategy: "raw", hydeFallback: false, rerank: { applied: false, fallback: false }, inference: { outcome: "nothing", widened: false, componentsApplied: false } },
+      }));
+
+      const result = await handleSearchTool({ query: "hi" }, identity, { search: fake, compactFactContextEnabled: false });
+      const item = result.results[0]!;
+      expect(item.ref).toBe("summary:00000000-0000-4000-8000-000000000001");
+      expect(item.content_truncated).toBe(true);
+      expect(item.content_full_length).toBe(5000);
+      expect(item.content).toHaveLength(500);
+    });
+
     it("leaves content under the preview threshold unmodified and reports content_truncated: false, content_full_length always present", async () => {
       const fake = fakeSearch(async () => ({
         results: [

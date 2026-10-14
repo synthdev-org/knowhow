@@ -20,13 +20,22 @@
 // behavior — per-layer counts, verbatim pass-through for every unmatched
 // console.error, finally-block restoration even on a throwing wrapped call,
 // and the disabled (live-LLM) mode intercepting nothing.
-import { describe, expect, it } from "vitest";
+import { NOT_FOUND } from "@knowhow/search";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   aggregateByCategory,
   aggregateMetrics,
   buildJsonReport,
+  buildEvalSearch,
+  comparePaired,
   composeFixture,
+  judgeAggregateLabel,
+  judgeHits,
+  labelsFromHits,
+  seedGuarded,
+  sourceTypeReport,
+  temporalTop1Flips,
   enrichmentDegradeLayer,
   ENRICHMENT_LAYERS,
   evaluateGate,
@@ -391,6 +400,13 @@ describe("buildJsonReport", () => {
     durationMs: 4321,
   };
 
+  it("appends layersSeeded (per-layer counts) only when supplied", () => {
+    const layersSeeded = { documents: 2, chunks: 5, propositions: 7, entities: 3, communities: 1, summaries: 4 };
+    const report = buildJsonReport(outcomes, fullEnvironment, { layersSeeded }) as unknown as { layersSeeded: unknown };
+    expect(report.layersSeeded).toEqual(layersSeeded);
+    expect(Object.keys(buildJsonReport(outcomes, fullEnvironment))).not.toContain("layersSeeded");
+  });
+
   it("carries EXACTLY the contract's key sets at all three levels (the workflow consumes this shape)", () => {
     const report = buildJsonReport(outcomes, fullEnvironment);
     expect(Object.keys(report)).toEqual(["aggregates", "queries", "environment"]);
@@ -523,5 +539,155 @@ describe("evaluateGate", () => {
       ndcgAt10: { value: 0.9, tolerance: 0.1 },
     });
     expect(breaches.map((b) => b.metric)).toEqual(["precisionAt10", "ndcgAt10"]);
+  });
+});
+
+
+// --- Workstream 4 Phase 4 ----------------------------------------------------
+
+const CTX = { tenantId: "t", asOf: "2026-01-01T00:00:00Z", accessLevel: "confidential", includeSuperseded: true, includeExpired: true } as never;
+
+/** Fake GetRef: summary:<id> -> members, chunk:<id> -> doc, doc:<id> -> marker content. */
+function fakeGetRef(opts: { summaries: Record<string, string[]>; chunkDoc: Record<string, string>; docLabel: Record<string, string> }) {
+  const notFound = NOT_FOUND; // the real GetRef sentinel, not a lookalike
+  return {
+    execute: vi.fn(async (ref: string) => {
+      const [kind, id] = ref.split(":") as [string, string];
+      if (kind === "summary") {
+        const m = opts.summaries[id];
+        return m === undefined ? notFound : { memberRefs: m.map((c) => ({ type: "chunk", id: c })) };
+      }
+      if (kind === "chunk") {
+        const d = opts.chunkDoc[id];
+        return d === undefined ? notFound : { documentRef: { id: d } };
+      }
+      const l = opts.docLabel[id];
+      return l === undefined ? notFound : { content: `body [[DOC:${l}]]` };
+    }),
+  } as never;
+}
+
+describe("aggregate-hit judgment (A5)", () => {
+  const getRef = fakeGetRef({
+    summaries: { s1: ["c1", "c2"], s2: ["c3"], s3: [], s4: ["cX", "c3"] },
+    chunkDoc: { c1: "d1", c2: "d2", c3: "d3" },
+    docLabel: { d1: "doc-a", d2: "doc-b", d3: "doc-c" },
+  });
+
+  it("credits the first relevant member's document", async () => {
+    expect(await judgeAggregateLabel("s1", getRef, CTX, new Map(), new Set(["doc-b"]))).toBe("doc-b");
+  });
+  it("falls back to the first labeled member when none is relevant", async () => {
+    expect(await judgeAggregateLabel("s1", getRef, CTX, new Map(), new Set(["zzz"]))).toBe("doc-a");
+  });
+  it("is undefined with zero resolvable members, a NOT_FOUND summary, or unlabeled documents", async () => {
+    expect(await judgeAggregateLabel("s3", getRef, CTX, new Map(), new Set(["doc-a"]))).toBeUndefined();
+    expect(await judgeAggregateLabel("nope", getRef, CTX, new Map(), new Set(["doc-a"]))).toBeUndefined();
+    const unlabeled = fakeGetRef({ summaries: { s: ["c"] }, chunkDoc: { c: "d" }, docLabel: {} });
+    expect(await judgeAggregateLabel("s", unlabeled, CTX, new Map(), new Set(["doc-a"]))).toBeUndefined();
+  });
+  it("skips a member whose chunk is NOT_FOUND mid-judgment", async () => {
+    expect(await judgeAggregateLabel("s4", getRef, CTX, new Map(), new Set(["doc-c"]))).toBe("doc-c");
+  });
+  it("is undefined when every member chunk is filtered or absent (all NOT_FOUND)", async () => {
+    const allGone = fakeGetRef({ summaries: { s: ["x", "y"] }, chunkDoc: {}, docLabel: {} });
+    expect(await judgeAggregateLabel("s", allGone, CTX, new Map(), new Set(["doc-a"]))).toBeUndefined();
+  });
+  it("judgeHits never reads a summary's own text marker", async () => {
+    const hits = await judgeHits(
+      [{ ref: { type: "summary", id: "s3" }, content: "[[DOC:doc-a]]" }],
+      getRef,
+      CTX,
+      new Map(),
+      new Set(["doc-a"]),
+    );
+    expect(hits).toEqual([{ sourceType: "summary" }]);
+  });
+});
+
+describe("source-type report (T9, T16)", () => {
+  const hits = [
+    { sourceType: "summary", label: "doc-a" },
+    { sourceType: "chunk", label: "doc-a" },
+    { sourceType: "chunk", label: "doc-b" },
+    { sourceType: "summary", label: "doc-z" },
+  ];
+
+  it("counts a document once and reports overlap and share", () => {
+    expect(labelsFromHits(hits)).toEqual(["doc-a", "doc-b", "doc-z"]);
+    const r = sourceTypeReport([{ hits, relevant: ["doc-a", "doc-b"] }]);
+    const summary = r.perSourceType.find((m) => m.sourceType === "summary")!;
+    const chunk = r.perSourceType.find((m) => m.sourceType === "chunk")!;
+    expect(summary).toMatchObject({ hits: 2, relevantHits: 1, precision: 0.5 });
+    expect(chunk).toMatchObject({ hits: 2, relevantHits: 1 }); // doc-a already credited to the summary
+    expect(r.aggregateShare).toBe(0.5);
+    expect(r.overlapRate).toBe(0.5);
+  });
+  it("is all zero without hits", () => {
+    expect(sourceTypeReport([{ relevant: [] }])).toEqual({ perSourceType: [], aggregateHits: 0, aggregateShare: 0, overlapRate: 0 });
+  });
+});
+
+describe("paired comparison and temporal flips (T14)", () => {
+  const off = [
+    outcome({ id: "t1", category: "temporal", rankedLabels: ["cur"], relevant: ["cur"], ndcgAt10: 1, latencyMs: 10 }),
+    outcome({ id: "t2", category: "temporal", rankedLabels: ["cur2"], relevant: ["cur2"], ndcgAt10: 1, latencyMs: 20 }),
+    outcome({ id: "b1", category: "broad", rankedLabels: [], relevant: ["x"], ndcgAt10: 0, latencyMs: 30 }),
+  ];
+  const on = [
+    outcome({ id: "t1", category: "temporal", rankedLabels: ["old"], relevant: ["cur"], ndcgAt10: 0, latencyMs: 12 }),
+    outcome({ id: "t2", category: "temporal", rankedLabels: ["cur2"], relevant: ["cur2"], ndcgAt10: 1, latencyMs: 22 }),
+    outcome({ id: "b1", category: "broad", rankedLabels: ["x"], relevant: ["x"], ndcgAt10: 1, latencyMs: 40 }),
+  ];
+
+  it("flags only current -> non-current top-1 changes in the temporal stratum", () => {
+    expect(temporalTop1Flips(off, on)).toEqual([{ id: "t1", from: "cur", to: "old" }]);
+  });
+  it("reports deltas per category and p95", () => {
+    const c = comparePaired(off, on);
+    expect(c.delta.ndcgAt10).toBeCloseTo(0);
+    expect(c.categories.find((x) => x.category === "broad")!.deltaNdcgAt10).toBe(1);
+    expect(c.p95LatencyMs).toEqual({ off: 30, on: 40 });
+    expect(c.temporalTop1Flips).toHaveLength(1);
+  });
+});
+
+describe("rule-10 guard ordering and Search plumbing", () => {
+  it("runs the guard before seeding or Layer 3", async () => {
+    const order: string[] = [];
+    await seedGuarded({
+      guard: () => order.push("guard"),
+      seedCorpus: async () => order.push("seed"),
+      buildLayer3: async () => order.push("raptor"),
+    });
+    expect(order).toEqual(["guard", "seed", "raptor"]);
+  });
+  it("seeds nothing when the guard throws", async () => {
+    const seedCorpus = vi.fn();
+    const buildLayer3 = vi.fn();
+    await expect(
+      seedGuarded({
+        guard: () => {
+          throw new Error("REFUSING");
+        },
+        seedCorpus,
+        buildLayer3,
+      }),
+    ).rejects.toThrow("REFUSING");
+    expect(seedCorpus).not.toHaveBeenCalled();
+    expect(buildLayer3).not.toHaveBeenCalled();
+  });
+  it("buildEvalSearch plumbs the source-type set to searchCandidates", async () => {
+    const searchCandidates = vi.fn(async () => []);
+    const deps = {
+      embedder: { embed: async () => [[0.1]], embedQuery: async () => [0.1], model: "m", dimensions: 1 },
+      queryRewriter: { hypotheticalAnswer: async () => ({ text: "" }) },
+      indexQuery: { searchCandidates, relatedEntitiesFor: async () => ({}) },
+      queryPlanner: { plan: () => ({ strategy: "raw", isSymbolLike: true, isQuestionShapedSeekingQuestions: false }) },
+      rankingPolicy: { rank: () => [] },
+    } as never;
+    await buildEvalSearch(deps, true).execute("q", CTX, { limit: 5 }).catch(() => undefined);
+    const call = (searchCandidates.mock.calls[0] as unknown as [{ sourceTypes: string[] }] | undefined)?.[0];
+    expect(call?.sourceTypes).toEqual(["chunk", "proposition", "summary"]);
   });
 });

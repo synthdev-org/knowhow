@@ -16,6 +16,13 @@
 import type { Sensitivity } from "./dtos.js";
 import { sensitivityRank } from "./index-query-filters.js";
 
+/** The value a MISSING signal resolves to — deliberately the most restrictive
+ * tier, so an absent sensitivity can never become a bypass. Single source for
+ * pg-raptor-store.ts, community-sensitivity.ts and pg-index-query.ts's
+ * aggregate fetch (plan-workstream-4.md A4). Interpolated into SQL, so it
+ * must stay a string-literal `as const` (unit-asserted to be a real tier). */
+export const FALLBACK_SENSITIVITY = "confidential" as const satisfies Sensitivity;
+
 /** Thrown when asked for the max sensitivity of an empty member set — a
  * cluster with zero members should never reach this function (BuildRaptorTree
  * only calls it once a cluster has at least one member); a silent fallback

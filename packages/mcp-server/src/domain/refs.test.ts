@@ -7,12 +7,13 @@ describe("renderRef", () => {
     ["document", "doc"],
     ["chunk", "chunk"],
     ["proposition", "prop"],
+    ["summary", "summary"],
   ] as const)("renders a %s ref with the %s: prefix", (type, prefix) => {
     expect(renderRef({ type, id: "abc-123" })).toBe(`${prefix}:abc-123`);
   });
 
   it("throws on an unrecognized ref type", () => {
-    expect(() => renderRef({ type: "summary", id: "x" })).toThrow(/unrecognized ref type/);
+    expect(() => renderRef({ type: "community", id: "x" })).toThrow(/unrecognized ref type/);
   });
 });
 

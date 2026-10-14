@@ -1,4 +1,4 @@
-// `GetRef`'s success shapes (`DocumentDetail | ChunkDetail | PropositionDetail`)
+// `GetRef`'s success shapes (`DocumentDetail | ChunkDetail | PropositionDetail | SummaryDetail`)
 // are owned by `indexing/domain` and are NOT individually re-exported by
 // name from search/'s barrel — only `GetRef`'s `execute` method's full
 // return type carries them, and `NotFound` is exported separately. Since
@@ -18,6 +18,8 @@ export type DocumentDetail = Extract<DetailResult, { ref: { type: "document" } }
 export type ChunkDetail = Extract<DetailResult, { ref: { type: "chunk" } }>;
 export type PropositionDetail = Extract<DetailResult, { ref: { type: "proposition" } }>;
 
+export type SummaryDetail = Extract<DetailResult, { ref: { type: "summary" } }>;
+
 export function isNotFound(result: DetailResult): result is NotFound {
   return "kind" in result && result.kind === "NotFound";
 }
@@ -32,4 +34,8 @@ export function isChunkDetail(result: DetailResult): result is ChunkDetail {
 
 export function isPropositionDetail(result: DetailResult): result is PropositionDetail {
   return !isNotFound(result) && result.ref.type === "proposition";
+}
+
+export function isSummaryDetail(result: DetailResult): result is SummaryDetail {
+  return !isNotFound(result) && result.ref.type === "summary";
 }

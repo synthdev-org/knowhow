@@ -23,6 +23,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
+import { GetRelated } from "@knowhow/search";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { context as otelContext, ROOT_CONTEXT, SpanStatusCode, trace as otelTrace } from "@opentelemetry/api";
@@ -120,6 +121,13 @@ describe("toToolResult", () => {
       // (Phase 3 Step 4 — "never TOON-shaped") — verified here, not just
       // asserted in a comment.
       expect(result.structuredContent).toEqual(output);
+    });
+
+    it("round-trips a summary fetch result (member_refs, no truncation flag) through TOON (T2)", async () => {
+      const output = { ref: "summary:s1", level: 2, content: "aggregate", member_refs: ["chunk:c1", "chunk:c2"] };
+      const result = await toToolResult(async () => output, { responseFormat: "toon", toonEncodingEnabled: true });
+      expect(decode(result.content[0].text)).toEqual(output);
+      expect(result.content[0].text).not.toMatch(/truncat/i);
     });
 
     it("response_format omitted is byte-identical to pre-Phase-3 JSON output (regression)", async () => {
@@ -575,7 +583,7 @@ describe("registerTools", () => {
       // docs/plans/plan-axi-mcp-adaptation.md Phase 4 — see knowhow_search's
       // identical substring-vs-full-equality rationale above.
       expect(tool?.description).toContain(
-        "Fetches full detail for a doc:/chunk:/prop: ref (entity: refs are invalid here — use knowhow_related).",
+        "Fetches full detail for a doc:/chunk:/prop:/summary: ref (entity: refs are invalid here — use knowhow_related).",
       );
       expect(Object.keys(tool?.inputSchema.properties ?? {}).sort()).toEqual(
         // docs/plans/plan-axi-mcp-adaptation.md Phase 3 (spec-axi.md R1.1)
@@ -687,6 +695,43 @@ describe("registerTools", () => {
     } finally {
       await close();
     }
+  });
+
+  // R-10 through the real transport, with the REAL GetRelated over a spy index
+  // so removing the guard fails the test. `summary:<uuid>` must be rejected
+  // before the index is touched; the `%3A` form is rejected the same way if the
+  // SDK decodes it, else falls to a bare-name miss (resolveEntity called,
+  // NOT_FOUND) — either way a structured McpError, never internal.
+  const R10_UUID = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
+  async function readGraphWithSpy(ref: string) {
+    const resolveEntity = vi.fn(async () => []);
+    const indexQuery = { resolveEntity } as unknown as ConstructorParameters<typeof GetRelated>[0]["indexQuery"];
+    const { client, close } = await connectedClient(baseDeps({ getRelated: new GetRelated({ indexQuery }) }));
+    try {
+      let caught: unknown;
+      try {
+        await client.readResource({ uri: `knowhow://graph/${ref}` });
+      } catch (error) {
+        caught = error;
+      }
+      return { caught, resolveEntity };
+    } finally {
+      await close();
+    }
+  }
+
+  it("reading knowhow://graph/summary:<uuid> is INVALID_ARGUMENT and never reaches the index", async () => {
+    const { caught, resolveEntity } = await readGraphWithSpy(`summary:${R10_UUID}`);
+    expect(caught).toBeInstanceOf(McpError);
+    expect((caught as McpError).data).toMatchObject({ error_code: "INVALID_ARGUMENT" });
+    expect(resolveEntity).not.toHaveBeenCalled();
+  });
+
+  it("reading knowhow://graph/summary%3A<uuid> is a structured error consistent with whether the SDK decoded it", async () => {
+    const { caught, resolveEntity } = await readGraphWithSpy(`summary%3A${R10_UUID}`);
+    expect(caught).toBeInstanceOf(McpError);
+    const code = (caught as McpError).data as { error_code: string };
+    expect(code.error_code).toBe(resolveEntity.mock.calls.length === 0 ? "INVALID_ARGUMENT" : "NOT_FOUND");
   });
 
   // Code-review finding: `handleGraphResource` throwing a bare `McpToolError`
@@ -957,6 +1002,24 @@ describe("registerTools", () => {
   // string-content assertions only; no tool behavior/runtime logic changed
   // this phase (plan's own "Tests" note), so no integration test is added
   // here.
+  describe("aggregate ref documentation (plan-workstream-4.md Phase 2, T12)", () => {
+    it("knowhow_search and knowhow_fetch document summary: with an example, the 200 member cap, and the no-trust-signal caveat", async () => {
+      const { client, close } = await connectedClient(baseDeps());
+      try {
+        const { tools } = await client.listTools();
+        const search = tools.find((t) => t.name === "knowhow_search")?.description ?? "";
+        const fetch = tools.find((t) => t.name === "knowhow_fetch")?.description ?? "";
+        expect(search).toContain("summary:<uuid>");
+        expect(search).toContain("no trust-tier");
+        expect(fetch).toContain('{"ref": "summary:');
+        expect(fetch).toContain("at most 200");
+        expect(fetch).toContain("relevance, not a boundary");
+      } finally {
+        await close();
+      }
+    });
+  });
+
   describe("tool description content (Phase 4, spec-axi.md R6.1-R6.2)", () => {
     /**
      * Extracts top-level `{...}` JSON-object-literal substrings from a

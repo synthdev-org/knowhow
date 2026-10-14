@@ -48,6 +48,7 @@ export type {
   EntitySummary,
   EpistemicStatus,
   FactContext,
+  GetAggregateDetailRequest,
   GetDetailRequest,
   LinkSummary,
   ListReq,
@@ -62,6 +63,7 @@ export type {
   SearchCandidatesRequest,
   Sensitivity,
   SummaryArtifactSummary,
+  SummaryDetail,
 } from "./domain/dtos.js";
 
 // ReconciliationSource / ConflictAdmin DTOs (spec-reconciliation.md, decided/

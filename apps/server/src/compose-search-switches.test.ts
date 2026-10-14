@@ -1,0 +1,16 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+// docker-compose.yml passes env through an explicit allowlist: an unlisted
+// variable is silently ignored regardless of Doppler (plan-workstream-4.md 3a).
+describe("docker-compose.yml env allowlist", () => {
+  const compose = readFileSync(resolve(__dirname, "../../../docker-compose.yml"), "utf8");
+  it.each(["SEARCH_INCLUDE_SUMMARIES", "SEARCH_RERANK_ENABLED", "INDEXING_HYBRID_RETRIEVAL", "INDEXING_RECURRING_WINDOWS"])(
+    "lists %s",
+    (name) => {
+      expect(compose).toMatch(new RegExp(`^\\s*-\\s*${name}\\s*$`, "m"));
+    },
+  );
+});

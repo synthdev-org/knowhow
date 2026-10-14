@@ -25,16 +25,7 @@
 // restrictive" by construction).
 
 import type { Sensitivity } from "./dtos.js";
-import { maxSensitivity } from "./raptor-sensitivity.js";
-
-/** A community whose constituent entities touch NO `links` row at all (e.g.
- * a singleton community with no recorded relationship) has no sensitivity
- * signal to derive from. Falls back to the MOST restrictive value —
- * mirrors `pg-raptor-store.ts`'s own `FALLBACK_SENSITIVITY` convention for
- * the identical "missing signal must never become a bypass" reasoning —
- * rather than defaulting to 'public', which would risk under-restricting a
- * community whose real membership sensitivity is simply unrecorded. */
-const FALLBACK_SENSITIVITY: Sensitivity = "confidential";
+import { FALLBACK_SENSITIVITY, maxSensitivity } from "./raptor-sensitivity.js";
 
 /**
  * The most restrictive sensitivity among `linkSensitivities` — the

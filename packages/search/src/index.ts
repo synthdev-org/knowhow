@@ -25,7 +25,7 @@ export { DEFAULT_RANKING_WEIGHTS, RankingPolicy } from "./domain/ranking-policy.
 // module whose public surface is larger than its actual number of real
 // consumers' needs").
 
-export type { CursorAfter, DecodedCursor, EncodeCursorOptions } from "./domain/cursor.js";
+export type { CursorAfter, CursorRejectionReason, DecodedCursor, EncodeCursorOptions } from "./domain/cursor.js";
 export {
   computeFilterHash,
   CURSOR_VECTOR_DIMENSIONS,
@@ -79,7 +79,9 @@ export {
   DEFAULT_RERANK_TIMEOUT_MS,
   DEFAULT_RERANK_TOP_N,
   DEFAULT_SEARCH_LIMIT,
+  buildSearchSourceTypes,
   DEFAULT_SEARCH_SOURCE_TYPES,
+  readSearchSourceTypesFromEnv,
   Search,
   type SearchDeps,
 } from "./app/search.js";

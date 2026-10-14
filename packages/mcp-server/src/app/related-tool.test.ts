@@ -1,4 +1,4 @@
-import { InvalidRefError, NOT_FOUND, ambiguousReference } from "@knowhow/search";
+import { GetRelated, InvalidRefError, NOT_FOUND, ambiguousReference } from "@knowhow/search";
 import { describe, expect, it, vi } from "vitest";
 
 import { handleRelatedTool } from "./related-tool.js";
@@ -298,4 +298,16 @@ describe("handleRelatedTool", () => {
       });
     });
   });
+
+  it.each(["summary:3fa85f64-5717-4562-b3fc-2c963f66afa6", "community:3fa85f64-5717-4562-b3fc-2c963f66afa6"])(
+    "rejects aggregate ref %s as INVALID_ARGUMENT without touching the index (R-10)",
+    async (entity_ref) => {
+      const resolveEntity = vi.fn(async () => []);
+      const indexQuery = { resolveEntity } as unknown as ConstructorParameters<typeof GetRelated>[0]["indexQuery"];
+      await expect(
+        handleRelatedTool({ entity_ref }, identity, { getRelated: new GetRelated({ indexQuery }), compactFactContextEnabled: false }),
+      ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+      expect(resolveEntity).not.toHaveBeenCalled();
+    },
+  );
 });

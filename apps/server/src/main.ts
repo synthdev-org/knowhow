@@ -29,6 +29,7 @@ import { metrics, trace, type Counter, type Meter } from "@opentelemetry/api";
 // real spans exist (D8). Must run before any other module is imported for
 // side effects.
 import { initOtel } from "./bootstrap/otel.js";
+import { describeSearchSourceTypes, recordResultSourceTypes } from "./search-source-type-observability.js";
 
 // --- c. Migration runner (D5) — real code, produced by the Runner & CI
 // stage. Not reimplemented here, only invoked. (It applies the
@@ -301,7 +302,18 @@ import {
 // This stage wires indexing/'s IndexQuery Postgres adapter into search/'s
 // Search/GetRef/GetRelated use cases, then injects those into mcp-server/'s
 // HTTP transport alongside the ApiKeyResolver constructed at d.2 above.
-import { GetRef, GetRelated, QueryPlanner, RankingPolicy, RuleBasedClassifier, Search, SynthesizeAnswer } from "@knowhow/search";
+import {
+  GetRef,
+  GetRelated,
+  QueryPlanner,
+  RankingPolicy,
+  readSearchSourceTypesFromEnv,
+  RuleBasedClassifier,
+  Search,
+  SynthesizeAnswer,
+} from "@knowhow/search";
+
+import { createRaptorJobVisibility } from "./jobs/raptor-job-visibility.js";
 import { createMcpServer, toonEncoder, type ResponseFormat, type ResponseFormatOutcome } from "@knowhow/mcp-server";
 
 // --- Phase 6 real imports — wiki/ now exports real domain/app/adapters
@@ -2164,11 +2176,52 @@ async function main(): Promise<void> {
     globalNNeighbors: indexingConfig.raptor.globalNNeighbors,
     localNNeighbors: indexingConfig.raptor.localNNeighbors,
   });
+  // docs/plans/plan-workstream-4.md 3a (O2) — run/failure visibility for the
+  // batch job. Declared before `new BuildRaptorTree` because
+  // `onClusterFailure` is a constructor dep; no scheduler change.
+  const raptorJobVisibility = createRaptorJobVisibility({
+    // eslint-disable-next-line no-console
+    info: (message) => console.info(message),
+    // eslint-disable-next-line no-console
+    warn: (message) => console.warn(message),
+    // eslint-disable-next-line no-console
+    error: (message) => console.error(message),
+  },
+  undefined,
+  (() => {
+    // Same meter name as `indexingMeter` below (declared later in main()).
+    const raptorMeter = metrics.getMeter("@knowhow/indexing");
+    const runCounter = raptorMeter.createCounter("indexing_raptor_run_total", {
+      description:
+        "RAPTOR tenant runs by outcome (ok|partial|emptied|malformed|rejected). emptied = every cluster failed after the tenant's summaries were cleared; rejected = execute threw",
+    });
+    const durationHistogram = raptorMeter.createHistogram("indexing_raptor_run_duration_ms", {
+      unit: "ms",
+      description:
+        "Wall time of a completed RAPTOR tenant run — the window during which search sees a partial or empty summary set",
+    });
+    const lastSuccessGauge = raptorMeter.createGauge("indexing_raptor_last_success_timestamp_seconds", {
+      unit: "s",
+      description:
+        "Epoch seconds when a tenant's RAPTOR run last finished without emptying the set. Alert on now() - value > 2 × INDEXING_RAPTOR_INTERVAL_MS: absence of log lines cannot alert on a job that never ran",
+    });
+    return {
+      recordRun: (tenantID: string, outcome: string, durationMs: number | undefined) => {
+        runCounter.add(1, { outcome, "knowhow.tenant_id": tenantID });
+        if (durationMs !== undefined) {
+          durationHistogram.record(durationMs, { "knowhow.tenant_id": tenantID });
+        }
+      },
+      recordSuccess: (tenantID: string, epochSeconds: number) =>
+        lastSuccessGauge.record(epochSeconds, { "knowhow.tenant_id": tenantID }),
+    };
+  })());
   const buildRaptorTree = new BuildRaptorTree({
     raptorStore,
     clusterEngine,
     enricher: indexingEnricher,
     embedder,
+    onClusterFailure: raptorJobVisibility.onClusterFailure,
   });
 
   // Only started when at least one tenant is configured for RAPTOR
@@ -2180,7 +2233,8 @@ async function main(): Promise<void> {
     const raptorScheduler = new RaptorScheduler({
       intervalMs: indexingConfig.raptor.intervalMs,
       tenantIds: indexingConfig.raptor.tenantIds,
-      buildRaptorTree,
+      buildRaptorTree: raptorJobVisibility.wrap(buildRaptorTree),
+      onTenantError: raptorJobVisibility.onTenantError,
     });
     raptorScheduler.start();
   }
@@ -3054,12 +3108,42 @@ async function main(): Promise<void> {
       "First-page search outcomes, labeled by outcome (ok|zero_results|low_score): zero_results counts a first page returning nothing (a cursor continuation returning nothing is pagination ending, not a coverage gap, and is never counted here); low_score counts a non-empty first page whose top final score is below SEARCH_LOW_SCORE_FLOOR, only when that floor is configured; everything else is ok — docs/plans/plan-workstream-2.md Phase 5",
   });
 
+  // docs/plans/plan-workstream-4.md A3 — SEARCH_INCLUDE_SUMMARIES
+  // (=== "true", restart to apply, default off).
+  const searchSourceTypes = readSearchSourceTypesFromEnv(process.env);
+  const sourceTypeStartup = describeSearchSourceTypes(searchSourceTypes, indexingConfig.raptor.enabled);
+  // eslint-disable-next-line no-console
+  console.info(sourceTypeStartup.info);
+  if (sourceTypeStartup.warn !== undefined) {
+    // eslint-disable-next-line no-console
+    console.warn(sourceTypeStartup.warn);
+  }
+
+  const searchResultSourceTypeCounter = searchMeter.createCounter("search_result_source_type_total", {
+    description:
+      "Results returned on first pages, by candidate source type (chunk|proposition|summary|community), incremented by count — docs/plans/plan-workstream-4.md 3a. Zero is ambiguous (switch off vs emptied summary set): read with the startup and raptor-job log lines",
+  });
+
+  // Seed each series at 0 so "enabled but returning nothing" is a flat line,
+  // not an absent series (and rate()/increase() see the first real increment).
+  // Tenant-less on purpose: per-tenant series appear on first real result.
+  for (const sourceType of searchSourceTypes) {
+    searchResultSourceTypeCounter.add(0, { source_type: sourceType });
+  }
+
+  const searchCursorRejectedCounter = searchMeter.createCounter("search_cursor_rejected_total", {
+    description:
+      "Continuation pages rejected as an invalid cursor, by reason (filter_hash|rerank_scale|rerank_window|query|malformed). A spike right after a deploy or switch flip (e.g. SEARCH_INCLUDE_SUMMARIES, rerank config) is in-flight cursors being invalidated, not a bug; malformed is client error/tampering",
+  });
+
   const searchUseCase = new Search({
     embedder,
+    onCursorRejected: (reason) => searchCursorRejectedCounter.add(1, { reason }),
     queryRewriter: enricher,
     indexQuery,
     queryPlanner,
     rankingPolicy,
+    sourceTypes: searchSourceTypes,
     hydeTimeoutMs: searchConfig.hydeTimeoutMs,
     overfetchFactor: searchConfig.overfetch.factor,
     overfetchFloor: searchConfig.overfetch.floor,
@@ -3104,6 +3188,7 @@ async function main(): Promise<void> {
         outcome.topScore !== null &&
         outcome.topScore < searchConfig.lowScoreFloor &&
         outcome.resultCount > 0;
+      recordResultSourceTypes(searchResultSourceTypeCounter, outcome);
       searchQueryOutcomeCounter.add(1, {
         outcome: zeroResult ? "zero_results" : lowScore ? "low_score" : "ok",
         "knowhow.tenant_id": outcome.tenantId,
@@ -3185,7 +3270,13 @@ async function main(): Promise<void> {
       "response_format: \"toon\" requests to knowhow_search/knowhow_fetch/knowhow_related, labeled by outcome (success|encode_failed|disabled|input_too_large) — how often/why TOON encoding fails, not just how often it's requested",
   });
 
-  // d.10 — mcp-server/'s dependency on search/app's three Query use cases
+  const mcpFetchDurationHistogram = mcpServerMeter.createHistogram("mcp_fetch_duration_ms", {
+    unit: "ms",
+    description:
+      "knowhow_fetch wall time by ref_type (doc|chunk|prop|summary|unknown) and outcome (found|not_found|invalid_ref|error). Watch summary latency (aggregate member lookup is unbounded in chunk_ids) and summary/not_found (aggregate refs dangling after a RAPTOR rebuild)",
+  });
+
+    // d.10 — mcp-server/'s dependency on search/app's three Query use cases
   // (above) plus, at its request edge, identity/'s `ApiKeyResolver`
   // (constructed at d.2) — never accepted from tool arguments
   // (spec-mcp-server.md principle 4). `/ready` gates on Postgres
@@ -3215,6 +3306,8 @@ async function main(): Promise<void> {
     toonEncoder,
     onResponseFormatOutcome: (format: ResponseFormat, outcome: ResponseFormatOutcome) =>
       mcpResponseFormatRequestsCounter.add(1, { format, outcome }),
+    onFetchOutcome: (refType: string, outcome: string, durationMs: number) =>
+      mcpFetchDurationHistogram.record(durationMs, { ref_type: refType, outcome }),
   };
 
   const { server: mcpHttpServer } = createMcpServer(mcpServerDeps, {

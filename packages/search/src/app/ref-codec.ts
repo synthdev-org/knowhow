@@ -22,6 +22,35 @@ const DETAIL_REF_PREFIXES: Record<string, DetailRefType> = {
   prop: "proposition",
 };
 
+// Aggregate refs (docs/plans/plan-workstream-4.md A10): a separate parse path
+// so `parseDetailRef` keeps returning `DetailRefType`. `isUuid` is private,
+// anchored and case-normalized, for the NEW prefixes only (a third copy of the
+// pattern at pg-conflict-admin.ts / pg-usage-query.ts: search/app cannot import
+// adapters; a shared leaf is recorded debt).
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function isUuid(value: string): boolean {
+  return UUID_PATTERN.test(value);
+}
+
+/**
+ * Parses a `summary:<uuid>` ref into the normalized (lower-case) id
+ * `IndexQuery.getAggregateDetail` binds; `undefined` when `ref` is not a
+ * `summary:` ref at all. A `summary:` prefix with a non-UUID id throws
+ * `InvalidRefError`, so a malformed id never reaches the adapter's
+ * `$1::uuid` cast.
+ */
+export function parseAggregateRef(ref: string): { type: "summary"; id: string } | undefined {
+  if (!ref.startsWith("summary:")) {
+    return undefined;
+  }
+  const id = ref.slice("summary:".length);
+  if (!isUuid(id)) {
+    throw new InvalidRefError(ref, "summary: ref must carry a UUID");
+  }
+  return { type: "summary", id: id.toLowerCase() };
+}
+
 /**
  * Parses a `GetRef`/`knowhow_fetch` ref (`doc:<uuid>` | `chunk:<uuid>` |
  * `prop:<uuid>`) into the `{type, id}` pair `IndexQuery.getDetail` expects.
@@ -39,13 +68,14 @@ export function parseDetailRef(ref: string): { type: DetailRefType; id: string }
   if (type === undefined) {
     throw new InvalidRefError(
       ref,
-      `unrecognized ref prefix "${prefix}" (expected "doc", "chunk", or "prop"; "entity" refs are not fetchable via GetRef)`,
+      `unrecognized ref prefix "${prefix}" (expected "doc", "chunk", "prop", or "summary"; "entity" refs are not fetchable via GetRef)`,
     );
   }
   return { type, id };
 }
 
 const ENTITY_REF_PREFIX = "entity:";
+const AGGREGATE_REF_PREFIXES = ["summary:", "community:"];
 
 /**
  * Parses a `GetRelated`/`knowhow_related` `entityRef` (`entity:<uuid>` or a
@@ -61,6 +91,13 @@ export function parseEntitySelector(
   entityRef: string,
   entityType: string | undefined,
 ): ResolveEntityRequest["selector"] {
+  // R-10: a uuid-shaped aggregate ref is never an entity name. Exact,
+  // case-sensitive prefix; anything else (`summary report`, `summary:x`,
+  // `Summary:<uuid>`) stays a bare-name lookup.
+  const aggregatePrefix = AGGREGATE_REF_PREFIXES.find((prefix) => entityRef.startsWith(prefix));
+  if (aggregatePrefix !== undefined && isUuid(entityRef.slice(aggregatePrefix.length))) {
+    throw new InvalidRefError(entityRef, `${aggregatePrefix} refs are not entities; use knowhow_fetch`);
+  }
   if (entityRef.startsWith(ENTITY_REF_PREFIX)) {
     const id = entityRef.slice(ENTITY_REF_PREFIX.length);
     if (id.length === 0) {

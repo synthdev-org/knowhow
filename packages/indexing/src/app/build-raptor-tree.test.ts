@@ -82,6 +82,30 @@ describe("BuildRaptorTree.execute — empty corpus", () => {
   });
 });
 
+describe("BuildRaptorTree.execute — sensitivity derivation (plan-workstream-4 Security review)", () => {
+  it("derives a level-2 summary's sensitivity as the max over its member summaries, so one confidential member hides the parent", async () => {
+    const level0 = Array.from({ length: 12 }, (_, i) => member(`c${i}`, "public"));
+    const level0Clusters = Array.from({ length: 10 }, (_, i) => [i]); // 10 clusters -> recurse
+    const level1 = [member("s1", "public", ["c0"]), member("s2", "public", ["c1"]), member("s3", "confidential", ["c2"])];
+    const saved: Array<{ level: number; sensitivity: string }> = [];
+    const raptorStore = fakeRaptorStore({
+      loadChunkVectors: vi.fn(async () => level0),
+      loadSummaryVectors: vi.fn(async (_t: string, prior: number) => (prior === 0 ? level1 : [])),
+      saveSummary: vi.fn(async (_t: string, w: { level: number; sensitivity: string }) => {
+        saved.push({ level: w.level, sensitivity: w.sensitivity });
+        return "id";
+      }),
+    });
+    let call = 0;
+    const clusterEngine = makeClusterEngine(async () => (call++ === 0 ? level0Clusters : [[0, 1, 2]]));
+
+    await new BuildRaptorTree(makeDeps({ raptorStore, clusterEngine })).execute(TENANT_ID);
+
+    expect(saved.filter((w) => w.level === 0).every((w) => w.sensitivity === "public")).toBe(true);
+    expect(saved.find((w) => w.level === 1)?.sensitivity).toBe("confidential");
+  });
+});
+
 describe("BuildRaptorTree.execute — re-run safety (plan-compliance fix)", () => {
   it("clears the tenant's prior-run summaries BEFORE rebuilding, so a repeated run converges instead of accumulating", async () => {
     const members = [member("c1"), member("c2")];

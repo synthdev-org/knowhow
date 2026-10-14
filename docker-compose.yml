@@ -133,6 +133,12 @@ services:
       - INDEXING_RAPTOR_LOCAL_N_NEIGHBORS
       - INDEXING_COMMUNITY_DETECTION_TENANT_IDS
       - INDEXING_COMMUNITY_DETECTION_INTERVAL_MS
+      # Retrieval switches that were read by apps/server's config loaders but
+      # never listed here, so compose silently dropped them regardless of
+      # what Doppler held (found 2026-10-14, docs/plans/plan-workstream-4.md).
+      # Unset on the host => unset in the container => the code's own default.
+      - INDEXING_HYBRID_RETRIEVAL
+      - INDEXING_RECURRING_WINDOWS
       # reconciliation/'s own namespace (spec-reconciliation.md "Composition
       # root wiring", docs/rules/architecture.md rule 13) — same
       # config-driven tenant enumeration as INDEXING_RAPTOR_TENANT_IDS/
@@ -178,6 +184,9 @@ services:
       - WIKI_RATE_LIMIT_REFILL_PER_SEC
       - WIKI_RENDER_P95_TARGET_MS
       - WIKI_DEFAULT_ACCESS_LEVEL
+      - SEARCH_RERANK_ENABLED
+      # docs/plans/plan-workstream-4.md 3a: opt-in summary candidates (=== "true").
+      - SEARCH_INCLUDE_SUMMARIES
       - SEARCH_OVERFETCH_FACTOR
       - SEARCH_OVERFETCH_FLOOR
       - SEARCH_OVERFETCH_CAP

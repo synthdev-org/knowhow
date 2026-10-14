@@ -49,6 +49,41 @@ describe("handleFetchTool", () => {
     });
   });
 
+  it("maps a SummaryDetail to its wire shape with member_refs rendered as chunk: refs", async () => {
+    const fake = fakeGetRef(async () => ({
+      ref: { type: "summary", id: "s1" },
+      level: 2,
+      content: "aggregate",
+      memberRefs: [
+        { type: "chunk", id: "c1" },
+        { type: "chunk", id: "c2" },
+      ],
+    }));
+
+    const result = await handleFetchTool({ ref: "summary:s1" }, identity, { getRef: fake });
+
+    expect(result).toEqual({ ref: "summary:s1", level: 2, content: "aggregate", member_refs: ["chunk:c1", "chunk:c2"] });
+  });
+
+  it("caps member_refs at 200 on the wire, silently", async () => {
+    const memberRefs = Array.from({ length: 250 }, (_, i) => ({ type: "chunk" as const, id: `c${i}` }));
+    const fake = fakeGetRef(async () => ({ ref: { type: "summary", id: "s1" }, level: 1, content: "x", memberRefs }));
+
+    const result = (await handleFetchTool({ ref: "summary:s1" }, identity, { getRef: fake })) as { member_refs: string[] };
+
+    expect(result.member_refs).toHaveLength(200);
+    expect(Object.keys(result)).toEqual(["ref", "level", "content", "member_refs"]);
+  });
+
+  it("maps a malformed summary: ref's InvalidRefError to INVALID_ARGUMENT", async () => {
+    const fake = fakeGetRef(async () => {
+      throw new InvalidRefError("summary:x", "summary: ref must carry a UUID");
+    });
+    await expect(handleFetchTool({ ref: "summary:x" }, identity, { getRef: fake })).rejects.toMatchObject({
+      code: "INVALID_ARGUMENT",
+    });
+  });
+
   it("maps a ChunkDetail to its wire shape, including fact_context", async () => {
     const fake = fakeGetRef(async () => ({
       ref: { type: "chunk", id: "c1" },
@@ -210,6 +245,68 @@ describe("handleFetchTool", () => {
         region: null,
         components: [],
       },
+    });
+  });
+});
+
+describe("handleFetchTool onFetchOutcome", () => {
+  it("reports ref type, found outcome and a non-negative duration", async () => {
+    const onFetchOutcome = vi.fn();
+    const getRef = fakeGetRef(async () => ({
+      ref: { type: "summary", id: "s1" },
+      level: 1,
+      content: "aggregate",
+      memberRefs: [],
+    }));
+
+    await handleFetchTool({ ref: "summary:s1" }, identity, { getRef, onFetchOutcome });
+
+    expect(onFetchOutcome).toHaveBeenCalledTimes(1);
+    const [refType, outcome, durationMs] = onFetchOutcome.mock.calls[0]!;
+    expect([refType, outcome]).toEqual(["summary", "found"]);
+    expect(durationMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it("reports not_found for an absent ref", async () => {
+    const onFetchOutcome = vi.fn();
+    const getRef = fakeGetRef(async () => NOT_FOUND);
+
+    await expect(handleFetchTool({ ref: "summary:gone" }, identity, { getRef, onFetchOutcome })).rejects.toThrow();
+
+    expect(onFetchOutcome.mock.calls[0]!.slice(0, 2)).toEqual(["summary", "not_found"]);
+  });
+
+  it("reports invalid_ref with an unknown ref type, never the raw ref", async () => {
+    const onFetchOutcome = vi.fn();
+    const getRef = fakeGetRef(async () => {
+      throw new InvalidRefError("weird:1", "bad prefix");
+    });
+
+    await expect(handleFetchTool({ ref: "weird:1" }, identity, { getRef, onFetchOutcome })).rejects.toThrow();
+
+    expect(onFetchOutcome.mock.calls[0]!.slice(0, 2)).toEqual(["unknown", "invalid_ref"]);
+  });
+
+  it("reports error for a backend failure and rethrows it unchanged", async () => {
+    const onFetchOutcome = vi.fn();
+    const boom = new Error("db down");
+    const getRef = fakeGetRef(async () => {
+      throw boom;
+    });
+
+    await expect(handleFetchTool({ ref: "chunk:c1" }, identity, { getRef, onFetchOutcome })).rejects.toBe(boom);
+
+    expect(onFetchOutcome.mock.calls[0]!.slice(0, 2)).toEqual(["chunk", "error"]);
+  });
+
+  it("does not fail the fetch when the callback throws", async () => {
+    const getRef = fakeGetRef(async () => NOT_FOUND);
+    const onFetchOutcome = () => {
+      throw new Error("exporter down");
+    };
+
+    await expect(handleFetchTool({ ref: "doc:d1" }, identity, { getRef, onFetchOutcome })).rejects.toMatchObject({
+      code: "NOT_FOUND",
     });
   });
 });

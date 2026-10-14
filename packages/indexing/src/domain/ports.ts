@@ -27,6 +27,7 @@ import type {
   DocumentWrite,
   EntitySummary,
   FactWithContent,
+  GetAggregateDetailRequest,
   GetDetailRequest,
   GraphNode,
   IndexDocumentInput,
@@ -46,6 +47,7 @@ import type {
   Sensitivity,
   StoredDocument,
   SummaryArtifactSummary,
+  SummaryDetail,
   SummaryWrite,
 } from "./dtos.js";
 import type { EnrichmentLayerDefaults } from "./enrichment-layer-defaults.js";
@@ -587,6 +589,10 @@ export interface IndexQuery {
   // indistinguishable from absent — the NOT_FOUND conflation is thereby
   // enforced at the data owner, so search/ cannot leak existence even by bug.
   getDetail(req: GetDetailRequest): Promise<DocumentDetail | ChunkDetail | PropositionDetail | null>;
+
+  // Backs GetRef for `summary:` refs (plan-workstream-4.md A1). Sensitivity
+  // hard filter applied inside; absent and filtered both return `null`.
+  getAggregateDetail(req: GetAggregateDetailRequest): Promise<SummaryDetail | null>;
 
   // GetRelated step 1 — resolution. Wired to typed-empty this phase (no
   // `entities` table yet); never throws.

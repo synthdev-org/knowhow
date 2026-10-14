@@ -5,11 +5,11 @@
 // single retry on failure is safe; a `null` result maps to the typed
 // `NotFound` value, never a thrown error, per rule-testing's "reads are
 // idempotent, absence isn't exceptional" framing.
-import type { ChunkDetail, DocumentDetail, IndexQuery, PropositionDetail } from "@knowhow/indexing";
+import type { ChunkDetail, DocumentDetail, IndexQuery, PropositionDetail, SummaryDetail } from "@knowhow/indexing";
 
 import { IndexQueryUnavailable, NOT_FOUND, type NotFound } from "../domain/degradation.js";
 import type { QueryContext } from "../domain/query-context.js";
-import { parseDetailRef } from "./ref-codec.js";
+import { parseAggregateRef, parseDetailRef } from "./ref-codec.js";
 import { callWithOneRetry } from "./retry.js";
 
 export interface GetRefDeps {
@@ -30,7 +30,22 @@ export class GetRef {
   async execute(
     ref: string,
     queryContext: QueryContext,
-  ): Promise<DocumentDetail | ChunkDetail | PropositionDetail | NotFound> {
+  ): Promise<DocumentDetail | ChunkDetail | PropositionDetail | SummaryDetail | NotFound> {
+    const aggregateRef = parseAggregateRef(ref);
+    if (aggregateRef !== undefined) {
+      try {
+        const aggregate = await callWithOneRetry(() =>
+          this.deps.indexQuery.getAggregateDetail({
+            tenantId: queryContext.tenantId,
+            ref: aggregateRef,
+            accessLevel: queryContext.accessLevel,
+          }),
+        );
+        return aggregate === null ? NOT_FOUND : aggregate;
+      } catch (cause) {
+        throw new IndexQueryUnavailable("indexQuery.getAggregateDetail failed", cause);
+      }
+    }
     const parsedRef = parseDetailRef(ref);
 
     let detail: DocumentDetail | ChunkDetail | PropositionDetail | null;

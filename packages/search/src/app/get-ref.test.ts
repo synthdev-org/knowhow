@@ -25,6 +25,7 @@ function fakeIndexQuery(overrides: Partial<IndexQuery> = {}): IndexQuery {
   return {
     searchCandidates: vi.fn(),
     getDetail: vi.fn(async () => null),
+    getAggregateDetail: vi.fn(async () => null),
     resolveEntity: vi.fn(async () => []),
     neighbors: vi.fn(async () => []),
     relatedEntitiesFor: vi.fn(async () => ({})),
@@ -130,5 +131,59 @@ describe("GetRef", () => {
 
     expect(result).toBe(detail);
     expect(getDetail).toHaveBeenCalledTimes(2);
+  });
+
+  describe("aggregate (summary:) refs", () => {
+    const UUID = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
+
+    it("routes summary:<uuid> to getAggregateDetail with the caller's access level, never to getDetail", async () => {
+      const detail = {
+        ref: { type: "summary" as const, id: UUID },
+        level: 1,
+        content: "agg",
+        memberRefs: [],
+      };
+      const indexQuery = fakeIndexQuery({ getAggregateDetail: vi.fn(async () => detail) });
+
+      const result = await new GetRef({ indexQuery }).execute(`summary:${UUID}`, QUERY_CONTEXT);
+
+      expect(result).toBe(detail);
+      expect(indexQuery.getAggregateDetail).toHaveBeenCalledWith({
+        tenantId: QUERY_CONTEXT.tenantId,
+        ref: { type: "summary", id: UUID },
+        accessLevel: QUERY_CONTEXT.accessLevel,
+      });
+      expect(indexQuery.getDetail).not.toHaveBeenCalled();
+    });
+
+    it("maps null (absent or filtered, indistinguishable) to the same NOT_FOUND value a chunk miss yields", async () => {
+      const indexQuery = fakeIndexQuery();
+      const useCase = new GetRef({ indexQuery });
+
+      const aggregateMiss = await useCase.execute(`summary:${UUID}`, QUERY_CONTEXT);
+      const chunkMiss = await useCase.execute(`chunk:${UUID}`, QUERY_CONTEXT);
+
+      expect(aggregateMiss).toBe(NOT_FOUND);
+      expect(aggregateMiss).toEqual(chunkMiss);
+    });
+
+    it("throws InvalidRefError for a non-UUID id before the adapter is reached", async () => {
+      const indexQuery = fakeIndexQuery();
+      await expect(new GetRef({ indexQuery }).execute("summary:nope", QUERY_CONTEXT)).rejects.toBeInstanceOf(
+        InvalidRefError,
+      );
+      expect(indexQuery.getAggregateDetail).not.toHaveBeenCalled();
+    });
+
+    it("throws IndexQueryUnavailable after one retry when getAggregateDetail keeps failing", async () => {
+      const getAggregateDetail = vi.fn(async () => {
+        throw new Error("db down");
+      });
+      const indexQuery = fakeIndexQuery({ getAggregateDetail });
+      await expect(new GetRef({ indexQuery }).execute(`summary:${UUID}`, QUERY_CONTEXT)).rejects.toBeInstanceOf(
+        IndexQueryUnavailable,
+      );
+      expect(getAggregateDetail).toHaveBeenCalledTimes(2);
+    });
   });
 });

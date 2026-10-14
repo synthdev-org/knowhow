@@ -1,5 +1,5 @@
-import { NOT_FOUND } from "@knowhow/search";
-import { describe, expect, it } from "vitest";
+import { GetRelated, NOT_FOUND } from "@knowhow/search";
+import { describe, expect, it, vi } from "vitest";
 
 import { handleDocumentsResource, handleGraphResource, handleStatsResource } from "./resources.js";
 import type { GetRelatedQueryPort } from "./ports.js";
@@ -37,6 +37,38 @@ describe("handleGraphResource", () => {
     const result = await handleGraphResource("entity:e1", identity, { getRelated: fake, compactFactContextEnabled: false });
     expect(result).toEqual({ entity: { ref: "entity:e1", name: "Widget", type: "product" }, related: [] });
   });
+});
+
+// R-10 on the graph resource (and, since it forwards into handleRelatedTool,
+// knowhow_related): the guard lives in search/'s shared parseEntitySelector,
+// so a REAL GetRelated over a faked IndexQuery proves the surface end to end.
+describe("handleGraphResource aggregate-ref guard (R-10)", () => {
+  const UUID = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
+  function realGetRelated() {
+    const resolveEntity = vi.fn(async () => []);
+    const indexQuery = { resolveEntity } as unknown as ConstructorParameters<typeof GetRelated>[0]["indexQuery"];
+    return { resolveEntity, getRelated: new GetRelated({ indexQuery }) };
+  }
+  const queryIdentity = identity;
+
+  it.each([`summary:${UUID}`, `community:${UUID}`])("rejects %s as INVALID_ARGUMENT without touching the index", async (ref) => {
+    const { resolveEntity, getRelated } = realGetRelated();
+    await expect(
+      handleGraphResource(ref, queryIdentity, { getRelated, compactFactContextEnabled: false }),
+    ).rejects.toMatchObject({ code: "INVALID_ARGUMENT" });
+    expect(resolveEntity).not.toHaveBeenCalled();
+  });
+
+  it.each(["summary report", "summary:x", `Summary:${UUID}`, ` summary:${UUID}`, `summary%3A${UUID}`])(
+    "resolves %j as a bare name (NOT_FOUND, never a 500)",
+    async (ref) => {
+      const { resolveEntity, getRelated } = realGetRelated();
+      await expect(
+        handleGraphResource(ref, queryIdentity, { getRelated, compactFactContextEnabled: false }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+      expect(resolveEntity).toHaveBeenCalledOnce();
+    },
+  );
 });
 
 describe("handleDocumentsResource / handleStatsResource", () => {

@@ -18,6 +18,7 @@ import type { IdentityResolver } from "@knowhow/identity";
 
 import type { DetailResult } from "../domain/detail-types.js";
 import type { ToonEncoderPort } from "../domain/toon-encoder.js";
+import type { FetchToolDeps } from "./fetch-tool.js";
 
 export type { QueryContext, SearchOpts, SearchResult };
 
@@ -130,4 +131,12 @@ export interface McpServerDeps {
    * care about this signal can omit it.
    */
   onResponseFormatOutcome?: (format: ResponseFormat, outcome: ResponseFormatOutcome) => void;
+  /**
+   * Feeds `mcp_fetch_duration_ms{ref_type, outcome}` — one call per
+   * knowhow_fetch. Same optional-callback shape as the hooks above. Exists
+   * because aggregate (`summary:`) fetches are a new unbounded-input query and
+   * their `not_found` rate is the only signal for refs dangling after a RAPTOR
+   * rebuild (summary ids change every run).
+   */
+  onFetchOutcome?: FetchToolDeps["onFetchOutcome"];
 }

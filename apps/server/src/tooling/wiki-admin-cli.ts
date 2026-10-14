@@ -60,6 +60,7 @@ import {
   ListSummaries,
   QueryPlanner,
   RankingPolicy,
+  readSearchSourceTypesFromEnv,
   RuleBasedClassifier,
   Search,
 } from "@knowhow/search";
@@ -608,6 +609,7 @@ async function buildRunConfluenceExport(
     indexQuery,
     queryPlanner,
     rankingPolicy,
+    sourceTypes: readSearchSourceTypesFromEnv(process.env),
     hydeTimeoutMs: searchConfig.hydeTimeoutMs,
     overfetchFactor: searchConfig.overfetch.factor,
     overfetchFloor: searchConfig.overfetch.floor,

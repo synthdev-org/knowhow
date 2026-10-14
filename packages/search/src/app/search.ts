@@ -15,8 +15,10 @@ import {
   computeFilterHash,
   computeQueryHash,
   type CursorAfter,
+  type CursorRejectionReason,
   decodeCursorForContext,
   encodeCursor,
+  InvalidCursorError,
 } from "../domain/cursor.js";
 import { SearchUnavailable } from "../domain/degradation.js";
 import { type HardFilterContext, toHardFilterContext, type QueryContext } from "../domain/query-context.js";
@@ -72,6 +74,39 @@ export const DEFAULT_SEARCH_LIMIT = 10;
  */
 export const DEFAULT_SEARCH_SOURCE_TYPES: EmbeddableSourceType[] = ["chunk", "proposition"];
 
+function countBySourceType(
+  results: readonly { ref: { type: string } }[],
+): NonNullable<SearchQueryOutcome["resultCountBySourceType"]> {
+  const counts: NonNullable<SearchQueryOutcome["resultCountBySourceType"]> = {};
+  for (const r of results) {
+    const t = r.ref.type;
+    if (t === "chunk" || t === "proposition" || t === "summary" || t === "community") {
+      counts[t] = (counts[t] ?? 0) + 1;
+    }
+  }
+  return counts;
+}
+
+function sameSet(a: readonly string[], b: readonly string[]): boolean {
+  const sa = new Set(a);
+  const sb = new Set(b);
+  return sa.size === sb.size && [...sa].every((x) => sb.has(x));
+}
+
+/**
+ * plan-workstream-4.md A3. Pure function of an env record (no `process.env`
+ * access here): composition roots and the eval harness share this one
+ * parse. `SEARCH_INCLUDE_SUMMARIES === "true"` appends `summary`; any other
+ * value leaves the default set.
+ */
+export function buildSearchSourceTypes(opts: { includeSummaries: boolean }): EmbeddableSourceType[] {
+  return opts.includeSummaries ? [...DEFAULT_SEARCH_SOURCE_TYPES, "summary"] : [...DEFAULT_SEARCH_SOURCE_TYPES];
+}
+
+export function readSearchSourceTypesFromEnv(env: Record<string, string | undefined>): EmbeddableSourceType[] {
+  return buildSearchSourceTypes({ includeSummaries: env.SEARCH_INCLUDE_SUMMARIES === "true" });
+}
+
 export interface SearchDeps {
   embedder: Embedder;
   queryRewriter: QueryRewriter;
@@ -125,6 +160,14 @@ export interface SearchDeps {
   // score floor, and the metric/log policy are composition-root concerns —
   // `search/` carries the raw facts only.
   onQueryOutcome?: (outcome: SearchQueryOutcome) => void;
+  /**
+   * Fires once per continuation page rejected with `InvalidCursorError`, with
+   * its closed-enum reason, before the error propagates. Feeds
+   * `search_cursor_rejected_total{reason}` so a post-deploy spike (e.g. after
+   * flipping SEARCH_INCLUDE_SUMMARIES, which changes the filter hash) is
+   * attributable. Best-effort: a throwing callback is swallowed.
+   */
+  onCursorRejected?: (reason: CursorRejectionReason) => void;
 }
 
 /**
@@ -154,6 +197,21 @@ export class Search {
   constructor(private readonly deps: SearchDeps) {}
 
   async execute(query: string, queryContext: QueryContext, opts: SearchOpts = {}): Promise<SearchResult> {
+    try {
+      return await this.executeUnobserved(query, queryContext, opts);
+    } catch (error) {
+      if (error instanceof InvalidCursorError) {
+        try {
+          this.deps.onCursorRejected?.(error.rejection);
+        } catch {
+          // telemetry is best-effort — never mask the real rejection
+        }
+      }
+      throw error;
+    }
+  }
+
+  private async executeUnobserved(query: string, queryContext: QueryContext, opts: SearchOpts): Promise<SearchResult> {
     // `onQueryOutcome`'s durationMs clock — started before any stage runs so
     // the callback's `durationMs` covers the whole `execute` wall time
     // (planning, HyDE/embed, retrieve, rank, rerank, relate, assemble),
@@ -166,11 +224,19 @@ export class Search {
     // Resolves includeExpired's tri-state to a definite boolean ( `?? false`
     // — inference never touches this field, only includePastExpired below,
     // so this is safe to compute up front regardless of cursor/page-1 path.
+    // (`sourceTypes` is deployment config, never overridden below — see A12.)
     // `includePastExpired` starts false here and is overridden once its own
     // value is known (from the cursor payload, or from this request's own
     // merge) below — see query-context.ts's `toHardFilterContext` doc
     // comment for why the two fields resolve on different schedules.
-    const baseHardFilterContext = toHardFilterContext(queryContext);
+    const effectiveSourceTypes = this.deps.sourceTypes ?? DEFAULT_SEARCH_SOURCE_TYPES;
+    // A12: set on the BASE context (decode runs before the includePastExpired
+    // override, mint after it) and left undefined for the default set so
+    // default-set cursors hash byte-identically.
+    const baseHardFilterContext: HardFilterContext = {
+      ...toHardFilterContext(queryContext),
+      ...(sameSet(effectiveSourceTypes, DEFAULT_SEARCH_SOURCE_TYPES) ? {} : { sourceTypes: effectiveSourceTypes }),
+    };
 
     // Stage 1 (Plan) — pure, no I/O. Always run, even on a cursor-continued
     // page: it's a cheap, deterministic regex classification (never the
@@ -212,7 +278,7 @@ export class Search {
           tenantId: queryContext.tenantId,
           vector,
           queryText: query,
-          sourceTypes: this.deps.sourceTypes ?? DEFAULT_SEARCH_SOURCE_TYPES,
+          sourceTypes: effectiveSourceTypes,
           accessLevel: queryContext.accessLevel,
           asOf: queryContext.asOf,
           includeSuperseded: queryContext.includeSuperseded,
@@ -358,6 +424,7 @@ export class Search {
       hydeFallback,
       inferenceOutcome,
       rerankOutcome: rerankResult.outcome,
+      resultCountBySourceType: countBySourceType(result.results),
     });
 
     return result;
