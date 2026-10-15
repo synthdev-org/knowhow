@@ -36,6 +36,7 @@ import { describeSearchSourceTypes, recordResultSourceTypes } from "./search-sou
 // platform-bootstrap extension DDL itself, ahead of every module's own
 // migrations — seam K — so this file does not call that separately.)
 import { runMigrations } from "./bootstrap/migrate.js";
+import { makeDenseArmRecorder, probeEfSearch, probeIterativeScan } from "./bootstrap/hnsw-ef-search-probe.js";
 
 // --- per-module config loaders (D3, rule 13). Each reads only its own
 // module's env-var namespace.
@@ -2757,9 +2758,40 @@ async function main(): Promise<void> {
     description:
       "Hybrid-retrieval lexical arm outcomes, labeled by outcome (contributed|empty|error): contributed = the FTS arm returned >= 1 row, empty = it ran and matched nothing (stopword-only query included), error = it threw and search degraded to the dense list. Not recorded when INDEXING_HYBRID_RETRIEVAL is off or the query text was skipped by the lexical guard — docs/plans/plan-workstream-3.md Phase 5",
   });
+  // docs/plans/plan-workstream-5.md Phase 3: `efSearch` is INDEXING_HNSW_EF_SEARCH
+  // after a once-at-boot `SHOW hnsw.ef_search` probe (unset on probe failure).
+  // `onDenseArmOutcome` feeds two instruments labeled only by `shape` (no tenant id,
+  // no query text — cardinality + PII): statement duration + short-return count.
+  // `shape` (ann|default, bounded) separates the ANN-ordered statement from
+  // today's so their latency/short-fill can be compared.
+  const denseDurationHistogram = indexingMeter.createHistogram("indexing_dense_arm_duration_ms", {
+    description:
+      "Wall-clock of the dense candidate statement per query, ms, labeled by shape (ann|default) — docs/plans/plan-workstream-5.md Phase 3",
+    unit: "ms",
+  });
+  const denseShortFillCounter = indexingMeter.createCounter("indexing_dense_arm_short_total", {
+    description:
+      "Dense candidate queries that returned fewer rows than the requested limit, labeled by shape (ann|default) (ANN short-fill proxy; also fires for a tenant genuinely holding fewer eligible rows) — docs/plans/plan-workstream-5.md Phase 3",
+  });
+  const denseGucFallbackCounter = indexingMeter.createCounter("indexing_dense_arm_guc_fallback_total", {
+    description:
+      "Per-query HNSW set_config rejected and the dense query degraded, labeled by guc (ef_search|iterative_scan); non-zero means a db_target pool lacks the pgvector GUC the boot probe saw on the default pool — docs/plans/plan-workstream-5.md Phase 3",
+  });
+  const efSearch = await probeEfSearch(pools.default, indexingConfig.hnswEfSearch);
+  const iterativeScan = await probeIterativeScan(pools.default, indexingConfig.hnswIterativeScan);
+  // Effective values after probing: a knob dropped by a (possibly transient)
+  // probe failure is otherwise only visible as one earlier error line.
+  console.info("indexing: hnsw dense-arm settings", {
+    efSearch: efSearch ?? "unset",
+    iterativeScan: iterativeScan ?? "unset",
+  });
   const indexQuery: IndexQuery = new PgIndexQuery(pools, tenantResolver, graphStore, indexingConfig.recurringWindowsEnabled, {
     hybridRetrieval: indexingConfig.hybridRetrievalEnabled,
     onLexicalArmOutcome: (outcome) => hybridLexicalArmCounter.add(1, { outcome }),
+    efSearch,
+    iterativeScan,
+    onGucFallback: (guc) => denseGucFallbackCounter.add(1, { guc }),
+    onDenseArmOutcome: makeDenseArmRecorder(denseDurationHistogram, denseShortFillCounter),
   });
 
   // d.9b — Layer 4's community-detection batch job (docs/plans/plan-phase-5.md

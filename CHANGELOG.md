@@ -5,6 +5,17 @@ Customer-facing changes to self-hosted and managed `knowhow` releases. Format lo
 
 ## Unreleased
 
+### Search: optional HNSW tuning for the dense retrieval arm (off by default)
+
+- **What changed:** two new opt-in settings, `INDEXING_HNSW_EF_SEARCH` and
+  `INDEXING_HNSW_ITERATIVE_SCAN`, let operators route the dense vector lookup through the HNSW
+  index (measured ~2 s down to tens of ms at 500,000 chunks). Two new metrics,
+  `indexing_dense_arm_duration_ms` and `indexing_dense_arm_short_total`, report that arm.
+- **Impact if you do nothing:** none. Both settings are unset by default and search behaves as
+  before. Approximate retrieval can lower recall, so we do not recommend enabling it until recall
+  on your own data has been checked.
+- **Rollback:** unset the settings and restart. See `docs/ops/hosting.md`, section 9.
+
 ### Self-hosted: license enforcement is now active
 
 **This is the first self-hosted image build that requires a license token.** If you're upgrading

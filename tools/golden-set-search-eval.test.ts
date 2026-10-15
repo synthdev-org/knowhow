@@ -27,6 +27,8 @@ import {
   aggregateByCategory,
   aggregateMetrics,
   buildJsonReport,
+  parseEfArms,
+  parseHnswEnv,
   buildEvalSearch,
   comparePaired,
   composeFixture,
@@ -407,6 +409,13 @@ describe("buildJsonReport", () => {
     expect(Object.keys(buildJsonReport(outcomes, fullEnvironment))).not.toContain("layersSeeded");
   });
 
+  it("appends efArms only when supplied", () => {
+    const cmp = comparePaired(outcomes, outcomes);
+    const report = buildJsonReport(outcomes, fullEnvironment, { efArms: [{ efSearch: 100, ...cmp }] });
+    expect(report.efArms?.[0]?.efSearch).toBe(100);
+    expect(Object.keys(buildJsonReport(outcomes, fullEnvironment))).not.toContain("efArms");
+  });
+
   it("carries EXACTLY the contract's key sets at all three levels (the workflow consumes this shape)", () => {
     const report = buildJsonReport(outcomes, fullEnvironment);
     expect(Object.keys(report)).toEqual(["aggregates", "queries", "environment"]);
@@ -689,5 +698,32 @@ describe("rule-10 guard ordering and Search plumbing", () => {
     await buildEvalSearch(deps, true).execute("q", CTX, { limit: 5 }).catch(() => undefined);
     const call = (searchCandidates.mock.calls[0] as unknown as [{ sourceTypes: string[] }] | undefined)?.[0];
     expect(call?.sourceTypes).toEqual(["chunk", "proposition", "summary"]);
+  });
+});
+
+describe("parseHnswEnv / parseEfArms", () => {
+  it("is inert when unset or off", () => {
+    expect(parseHnswEnv({})).toEqual({ efSearch: undefined, iterativeScan: undefined });
+    expect(parseHnswEnv({ INDEXING_HNSW_ITERATIVE_SCAN: "off" }).iterativeScan).toBeUndefined();
+  });
+
+  it("parses valid values", () => {
+    expect(parseHnswEnv({ INDEXING_HNSW_EF_SEARCH: "100", INDEXING_HNSW_ITERATIVE_SCAN: "strict_order" })).toEqual({
+      efSearch: 100,
+      iterativeScan: "strict_order",
+    });
+    expect(parseEfArms("40,100")).toEqual([40, 100]);
+    expect(parseEfArms(undefined)).toEqual([]);
+  });
+
+  it.each([{ INDEXING_HNSW_EF_SEARCH: "0" }, { INDEXING_HNSW_EF_SEARCH: "1.5" }, { INDEXING_HNSW_ITERATIVE_SCAN: "on" }])(
+    "rejects %j",
+    (env) => {
+      expect(() => parseHnswEnv(env)).toThrow();
+    },
+  );
+
+  it.each(["abc", "40,0", "1001"])("parseEfArms rejects %j", (raw) => {
+    expect(() => parseEfArms(raw)).toThrow();
   });
 });

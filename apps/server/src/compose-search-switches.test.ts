@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 // variable is silently ignored regardless of Doppler (plan-workstream-4.md 3a).
 describe("docker-compose.yml env allowlist", () => {
   const compose = readFileSync(resolve(__dirname, "../../../docker-compose.yml"), "utf8");
-  it.each(["SEARCH_INCLUDE_SUMMARIES", "SEARCH_RERANK_ENABLED", "INDEXING_HYBRID_RETRIEVAL", "INDEXING_RECURRING_WINDOWS"])(
+  it.each(["SEARCH_INCLUDE_SUMMARIES", "SEARCH_RERANK_ENABLED", "INDEXING_HYBRID_RETRIEVAL", "INDEXING_RECURRING_WINDOWS", "INDEXING_HNSW_EF_SEARCH", "INDEXING_HNSW_ITERATIVE_SCAN"])(
     "lists %s",
     (name) => {
       expect(compose).toMatch(new RegExp(`^\\s*-\\s*${name}\\s*$`, "m"));

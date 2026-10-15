@@ -289,6 +289,35 @@ silently ignored regardless of Doppler. Check with `docker compose config` and t
   flipping `SEARCH_INCLUDE_SUMMARIES` (restart changes the filter hash); sustained `malformed` is
   client error.
 
+### 9. Dense retrieval settings — `INDEXING_HNSW_EF_SEARCH`, `INDEXING_HNSW_ITERATIVE_SCAN` (opt-in, default unset)
+
+Added by `docs/plans/plan-workstream-5.md` Phase 3; both are listed in `docker-compose.yml`'s env
+allowlist (it is; an unlisted variable is silently ignored). Unset = today's behavior, byte for byte.
+Neither is recommended on yet: the Phase 4 sweep (`docs/roadmap.md`) found recall below the 0.95
+floor on random vectors and could not certify a large tenant, so treat these as experiments.
+
+- **What they do.** `INDEXING_HNSW_EF_SEARCH` (integer 1-1000) sets pgvector `hnsw.ef_search`
+  per dense query, transaction-local and clamped up to the request limit.
+  `INDEXING_HNSW_ITERATIVE_SCAN` (`off|relaxed_order|strict_order`, pgvector >= 0.8) sets
+  `hnsw.iterative_scan`. An invalid value fails startup. Setting `INDEXING_HNSW_ITERATIVE_SCAN` (not `INDEXING_HNSW_EF_SEARCH` alone, which only tunes the
+  GUC on today's statement because ef-only ANN starves small tenants) switches the dense
+  arm to the ANN-ordered statement, which can return approximate (lower-recall) top-k and was
+  measured at <= 36 ms p95 versus ~2.0 s for the shipped statement at 500k chunks. Hard filters
+  (tenant, sensitivity, temporal window, supersession) still apply to every returned row.
+- **Probe.** At boot the server probes `hnsw.ef_search` / `hnsw.iterative_scan`; if pgvector lacks
+  the setting the knob is dropped, `indexing: <VAR> ignored — pgvector <guc> probe failed` is logged
+  once at error level, and search runs the shipped statement. A bad setting never takes search down.
+- **Reading the metrics (no labels).** `indexing_dense_arm_duration_ms` is the dense statement's
+  wall-clock per query. `indexing_dense_arm_short_total` counts queries that returned fewer rows
+  than the requested limit: with ANN on, a rise relative to query volume that outpaces corpus
+  growth means filters are starving the index scan (raise `ef_search` or use
+  `relaxed_order`); on a small corpus or small tenant it is also normal, since a tenant with fewer
+  eligible rows than the limit counts too. Compare against a baseline taken with the knobs unset.
+- **Restart to apply; flip all replicas together.** Read once at process start. The statement
+  change is not folded into the cursor `filterHash`; a mixed fleet only gives replicas different
+  recall and latency, so converge them in one rollout.
+- **Rollback:** unset both variables and restart. No schema or data change is involved.
+
 ## Prerequisites — compose hardening (LANDED)
 
 The three gaps `docker-compose.yml` originally had, all now fixed:
@@ -410,6 +439,7 @@ environment; retained for reference, not active.**
 | 7 | How do images reach the VPS? | ~~GHCR pull, `-managed` tag pinned in Ansible vars; VPS never builds~~ **DROPPED 2026-09-10 — no VPS** (Decision 4) |
 | 8 | Managed-environment alerting? | ~~Minimal log-based cron check (`tools/managed-alert-check.ts`), wired via `infra/ansible/roles/alerting/`~~ **DROPPED 2026-09-10 — no managed environment** — self-hosted-enterprise alerting remains the customer's own responsibility, unchanged (Decision 6) |
 | 9 | Search retrieval switches? | `SEARCH_INCLUDE_SUMMARIES`, opt-in, restart to apply, listed in the compose allowlist; (1) restart to apply and flip all replicas together (page-2 cursors invalidate once); (2) grep `raptor-job:` lines, error level = emptied set, remedy = lower `INDEXING_RAPTOR_INTERVAL_MS` + restart; (3) wiki and Ask share the switch; (4) rollback = unset + restart, `INDEXING_RAPTOR_TENANT_IDS` also gates `ResolutionScheduler`. Detail: Decision 8, `plan-workstream-4.md` 3a |
+| 10 | Dense retrieval settings? | `INDEXING_HNSW_EF_SEARCH` / `INDEXING_HNSW_ITERATIVE_SCAN`, opt-in and unset by default, restart to apply, listed in the compose allowlist; metrics `indexing_dense_arm_duration_ms` / `indexing_dense_arm_short_total`; rollback = unset + restart. Detail: Decision 9, `plan-workstream-5.md` |
 
 ## Open questions
 

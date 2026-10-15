@@ -45,6 +45,12 @@ fusion `baseScore` is an opaque normalized rank-fusion value, not a cosine simil
 "Degradation" gains a lexical-arm row. Decision 15 and "Lexical fusion availability" carry
 matching dated notes.
 
+**Amended 2026-10-15** (`docs/plans/plan-workstream-5.md` Phase 2, O2 decided per the plan's
+recommendation): pipeline stage 3 is *approximate* when `indexing/` serves the dense arm from the
+HNSW index (opt-in, `INDEXING_HNSW_EF_SEARCH` / iterative scan), with a recall floor, and may
+return fewer than the requested overfetch. The `IndexQuery` port contract is unchanged; `search/`
+gains no logic. See "The `Search` pipeline", stage 3.
+
 ## Problem
 
 The system has a fixed consumer contract (three MCP-facing use cases, plus a draft wiki
@@ -143,6 +149,16 @@ query text + QueryContext + opts
   │                 fused with lexical FTS via RRF — indexing's internals, opaque to us).
   │                 Overfetch: ask for limit × overfetch_factor candidates (draft default
   │                 factor 5, floor 50, cap 500) so re-ranking has room to reorder.
+  │                 **Approximate under an index plan (amended 2026-10-15):** today the dense
+  │                 arm is a seq-scan plan and effectively exact. When indexing/ serves it
+  │                 from HNSW (opt-in), the candidate set is approximate. Acceptance floor,
+  │                 measured by Phase 4 of plan-workstream-5.md before any default flips:
+  │                 ANN recall@overfetch >= 0.95 vs exact, and golden-set NDCG@10 / MRR
+  │                 regression < .01. Short return: indexing/ may return fewer than the
+  │                 overfetch (filters apply after ANN); this is not an error. search/
+  │                 ranks what it gets and never retries or widens; `has_more` and
+  │                 pagination derive from the rows actually returned. Starvation is
+  │                 surfaced by indexing's `indexing_dense_arm_short_total`, not by search.
   ├─ 4. Rank        RankingPolicy scores every candidate: final_score = base_score ×
   │                 context multipliers (below). Pure domain logic, no I/O. Total order:
   │                 final_score desc, ref asc as tiebreak — deterministic given a vector.

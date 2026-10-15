@@ -165,6 +165,7 @@ import {
   selectSupportedSourceTypes,
   sensitivityRank,
 } from "../../domain/index-query-filters.js";
+import { parseIterativeScan, resolveEfSearch, type IterativeScanMode } from "../../domain/ann-settings.js";
 import type { GraphStore, IndexQuery } from "../../domain/ports.js";
 import { FALLBACK_SENSITIVITY } from "../../domain/raptor-sensitivity.js";
 import { gatherHybridCandidates, guardLexicalQueryText } from "../../domain/reciprocal-rank-fusion.js";
@@ -365,13 +366,8 @@ const FACT_CONTEXT_AND_CONFLICT_COLUMNS_SQL = `fc.scopes, fc.asserted_at, fc.eff
 // roadmap doc-debt line.)
 const SUMMARY_SENSITIVITY_EXPR_SQL = `COALESCE(s.metadata->>'sensitivity', '${FALLBACK_SENSITIVITY}')`;
 
-const SEARCH_CANDIDATES_SQL = `
-  SELECT ref_type, ref_id, content, metadata, base_score,
-         scopes, asserted_at, effective_from, effective_until, recurrence,
-         epistemic_status, trust_tier, sensitivity, environment, region, components,
-         conflict_subject_type, conflict_subject_id, conflict_detected_at
-  FROM (
-    SELECT
+// The three dense arms, shared verbatim by both statement shapes below.
+const DENSE_CHUNK_ARM_SQL = `    SELECT
       'chunk'::text AS ref_type,
       c.id AS ref_id,
       c.content,
@@ -387,11 +383,9 @@ const SEARCH_CANDIDATES_SQL = `
       AND 'chunk' = ANY($7::text[])
       AND ${SENSITIVITY_FILTER_SQL}
       AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
-      AND ${SUPERSESSION_FILTER_SQL}
+      AND ${SUPERSESSION_FILTER_SQL}`;
 
-    UNION ALL
-
-    SELECT
+const DENSE_PROPOSITION_ARM_SQL = `    SELECT
       'proposition'::text AS ref_type,
       p.id AS ref_id,
       p.content,
@@ -407,11 +401,9 @@ const SEARCH_CANDIDATES_SQL = `
       AND 'proposition' = ANY($7::text[])
       AND ${SENSITIVITY_FILTER_SQL}
       AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
-      AND ${SUPERSESSION_FILTER_SQL}
+      AND ${SUPERSESSION_FILTER_SQL}`;
 
-    UNION ALL
-
-    SELECT
+const DENSE_SUMMARY_ARM_SQL = `    SELECT
       'summary'::text AS ref_type,
       s.id AS ref_id,
       s.content,
@@ -443,11 +435,56 @@ const SEARCH_CANDIDATES_SQL = `
           WHEN 'public' THEN 0 WHEN 'internal' THEN 1
           WHEN 'restricted' THEN 2 WHEN 'confidential' THEN 3
         END
-      ) <= $2
+      ) <= $2`;
+
+function denseCandidatesSql(wrapArm: (armSql: string) => string): string {
+  const arms = [DENSE_CHUNK_ARM_SQL, DENSE_PROPOSITION_ARM_SQL, DENSE_SUMMARY_ARM_SQL]
+    .map(wrapArm)
+    .join("\n\n    UNION ALL\n\n");
+  return `
+  SELECT ref_type, ref_id, content, metadata, base_score,
+         scopes, asserted_at, effective_from, effective_until, recurrence,
+         epistemic_status, trust_tier, sensitivity, environment, region, components,
+         conflict_subject_type, conflict_subject_id, conflict_detected_at
+  FROM (
+${arms}
   ) candidates
   ORDER BY base_score DESC, ref_type ASC, ref_id ASC
   LIMIT $5
 `;
+}
+
+// Exported (file only, not the package barrel — plan-workstream-5.md A4) for
+// the plan-shape regression test. Today's statement, byte-for-byte: with the
+// HNSW knobs unset this is what runs.
+export const SEARCH_CANDIDATES_SQL = denseCandidatesSql((arm) => arm);
+
+// ANN-ordered shape (plan-workstream-5.md Phase 3), used only when
+// INDEXING_HNSW_EF_SEARCH / INDEXING_HNSW_ITERATIVE_SCAN is set. Each arm is
+// the SAME join + filter text as above, additionally ordered by the bare
+// distance operator on `e.embedding` and capped at `LIMIT $5` INSIDE the arm,
+// so the planner can drive each arm from `idx_embeddings_hnsw` (a nested loop
+// off the ordered index scan) instead of sorting the whole tenant. Every
+// hard filter still sits in the arm's WHERE/JOINs: a row failing one is
+// never returned, it only makes the scan fetch more (iterative scan) or the
+// arm come back short (ef_search only). Top-$5 of each arm's distance order
+// contains the global top-$5 by `base_score`, so the unchanged outer
+// ORDER BY/LIMIT is exact over the candidates the index surfaces. The arm
+// ORDER BY deliberately has NO secondary key: `ref_id` lives on a joined
+// table, and any non-`e` sort key makes the planner sort the whole tenant
+// instead of walking the index (measured, 63k rows: seq scan + sort 38 ms vs
+// index scan 6 ms). Under `hnsw.iterative_scan = relaxed_order` pgvector may
+// emit rows slightly out of distance order, so the in-arm LIMIT can drop a
+// marginally closer late row; inherent to relaxed_order (use strict_order for
+// exactness) and the outer sort restores final order. Cost: rows at exactly equal distance straddling the
+// per-arm cut may differ run to run; the final order stays deterministic.
+export const SEARCH_CANDIDATES_ANN_SQL = denseCandidatesSql(
+  (arm) => `    (
+${arm}
+      ORDER BY e.embedding <=> $1::vector ASC
+      LIMIT $5
+    )`,
+);
 
 // Lexical arm (docs/plans/plan-workstream-3.md Phase 5; A1/A5/A6): chunk +
 // proposition only (summary/community have no `fts` column — out of scope).
@@ -1059,6 +1096,33 @@ export interface PgIndexQueryOptions {
    * chunk/proposition type was requested). A plain callback so `indexing/`
    * imports no OTel (W2's convention); a throwing callback is swallowed. */
   onLexicalArmOutcome?: (outcome: LexicalOutcome) => void;
+  /** INDEXING_HNSW_EF_SEARCH — plan-workstream-5.md Phase 3. Applied
+   * transaction-locally (`set_config(..., true)`) before the dense statement,
+   * clamped to the request's `limit`. Unset ⇒ no extra statement, pgvector's
+   * default (40) applies, SQL byte-identical to before. */
+  efSearch?: number;
+  /** INDEXING_HNSW_ITERATIVE_SCAN — plan-workstream-5.md Phase 3 (pgvector
+   * >= 0.8): `relaxed_order|strict_order` applied like `efSearch`. `off` /
+   * unset is inert. Setting this OR `efSearch` switches the dense arm to
+   * `SEARCH_CANDIDATES_ANN_SQL`; with both unset the statement is today's. */
+  iterativeScan?: IterativeScanMode;
+  /** Called once per dense statement with rows returned vs the requested
+   * limit (a cheap short-fill proxy; no extra query). Same plain-callback
+   * convention as `onLexicalArmOutcome`; a throwing callback is swallowed. */
+  onDenseArmOutcome?: (outcome: DenseArmOutcome) => void;
+  /** Called when a per-query `set_config` for an HNSW GUC is rejected and the
+   * query degrades (e.g. a `db_target` pool on pgvector < 0.8, which the boot
+   * probe of the default pool cannot see). Plain callback, throw-swallowed. */
+  onGucFallback?: (guc: "ef_search" | "iterative_scan") => void;
+}
+
+export interface DenseArmOutcome {
+  rows: number;
+  limit: number;
+  /** Which statement ran: `ann` = SEARCH_CANDIDATES_ANN_SQL, `default` = today's. */
+  shape: "ann" | "default";
+  /** Wall-clock of the dense statement alone (set_config excluded). */
+  durationMs: number;
 }
 
 export class PgIndexQuery implements IndexQuery {
@@ -1088,6 +1152,14 @@ export class PgIndexQuery implements IndexQuery {
     // composition root (rule 13) — never read from env here.
     private readonly options: PgIndexQueryOptions = {},
   ) {}
+
+  private notifyGucFallback(guc: "ef_search" | "iterative_scan"): void {
+    try {
+      this.options.onGucFallback?.(guc);
+    } catch {
+      // Observability must never fail a working query.
+    }
+  }
 
   async searchCandidates(req: SearchCandidatesRequest): Promise<CandidateHit[]> {
     const effectiveSourceTypes = selectSupportedSourceTypes(req.sourceTypes, SUPPORTED_SOURCE_TYPES);
@@ -1123,7 +1195,56 @@ export class PgIndexQuery implements IndexQuery {
       ];
 
       const dense = async (): Promise<CandidateHit[]> => {
-        const { rows } = await client.query<CandidateRow>(SEARCH_CANDIDATES_SQL, params);
+        if (this.options.efSearch !== undefined) {
+          // Parameterized, validated integer (A2) — never concatenated. Savepointed
+          // like iterative_scan below: a db_target pool without pgvector rejects
+          // the GUC and the failure would abort the whole transaction.
+          await client.query("SAVEPOINT ef_search_guc");
+          try {
+            await client.query("SELECT set_config('hnsw.ef_search', $1, true)", [
+              String(resolveEfSearch(this.options.efSearch, req.limit)),
+            ]);
+          } catch {
+            await client.query("ROLLBACK TO SAVEPOINT ef_search_guc");
+            this.notifyGucFallback("ef_search");
+          }
+        }
+        let iterativeScan = this.options.iterativeScan;
+        if (iterativeScan !== undefined && iterativeScan !== "off") {
+          // The boot probe only covers the default pool; a db_target pool on
+          // pgvector < 0.8 rejects this GUC and the failed statement would
+          // abort the transaction. Savepoint, then degrade to the unset shape.
+          const mode = parseIterativeScan(iterativeScan); // invalid config still throws
+          await client.query("SAVEPOINT iterative_scan_guc");
+          try {
+            await client.query("SELECT set_config('hnsw.iterative_scan', $1, true)", [mode]);
+          } catch {
+            await client.query("ROLLBACK TO SAVEPOINT iterative_scan_guc");
+            iterativeScan = undefined;
+            this.notifyGucFallback("iterative_scan");
+          }
+        }
+        // ANN-first only with iterative scan: ef_search alone filters after a
+        // fixed-size ANN pass, which starves a small tenant behind a denser
+        // one (proven in the WS5 audit: 0 rows). efSearch alone only tunes
+        // the GUC on today's statement.
+        const annFirst = iterativeScan !== undefined && iterativeScan !== "off";
+        const startedAt = performance.now();
+        const { rows } = await client.query<CandidateRow>(
+          annFirst ? SEARCH_CANDIDATES_ANN_SQL : SEARCH_CANDIDATES_SQL,
+          params,
+        );
+        const durationMs = performance.now() - startedAt;
+        try {
+          this.options.onDenseArmOutcome?.({
+            rows: rows.length,
+            limit: req.limit,
+            shape: annFirst ? "ann" : "default",
+            durationMs,
+          });
+        } catch {
+          // Observability must never fail a working query.
+        }
         return rows.map(mapCandidateRow);
       };
 

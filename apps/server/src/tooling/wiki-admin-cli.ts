@@ -112,6 +112,7 @@ import { buildRankingWeights, loadSearchConfig } from "../config/search.config.j
 // 2026-08-13) — see the helper's own docstring; keeps this CLI's Reranker
 // construction identical to main.ts's server process without duplicating it.
 import { buildReranker, warmupReranker } from "../bootstrap/reranker.js";
+import { probeEfSearch, probeIterativeScan } from "../bootstrap/hnsw-ef-search-probe.js";
 
 export interface WikiAdminCliDeps {
   structureStore: Pick<StructureStore, "listPendingProposals" | "getProposal">;
@@ -401,6 +402,8 @@ async function buildDeps(command: string | undefined): Promise<{ deps: WikiAdmin
   // server. No outcome callback — a one-shot CLI has no meter to report to.
   const indexQuery: IndexQuery = new PgIndexQuery(pools, tenantResolver, graphStore, indexingConfig.recurringWindowsEnabled, {
     hybridRetrieval: indexingConfig.hybridRetrievalEnabled,
+    efSearch: await probeEfSearch(pool, indexingConfig.hnswEfSearch),
+    iterativeScan: await probeIterativeScan(pool, indexingConfig.hnswIterativeScan),
   });
 
   const listEntities = new ListEntities({ indexQuery });

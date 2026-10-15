@@ -10,7 +10,12 @@
 # prebuilt for PG16 via the upstream PGDG package).
 #
 # Version pins (deliberately exact, not floating tags):
-#   - Base:   pgvector/pgvector:pg16 -> Postgres 16.14 (Debian bookworm/PGDG)
+#   - Base:   pgvector/pgvector:0.8.6-pg16 (Debian bookworm/PGDG, Postgres 16.x).
+#             pgvector is pinned to the 0.8.6 line that plan-workstream-5.md's
+#             Phase 1 measured (tag verified to exist on Docker Hub, 2026-10-15;
+#             the floating pg16 tag had already moved to 0.8.7). Iterative index
+#             scans (hnsw.iterative_scan) need pgvector >= 0.8; INDEXING_HNSW_EF_SEARCH
+#             needs only >= 0.5. Bump deliberately, re-running scale:dense-arm.
 #   - AGE:    apache/age tag PG16/v1.6.0-rc0 — the latest release AGE has cut
 #             specifically for the PG16 branch (confirmed via AGE's GitHub
 #             releases; AGE tags each release per-Postgres-major, e.g.
@@ -28,7 +33,7 @@
 # postgres` here would skip that root-only chown/initdb step and break
 # container startup against a fresh named volume (e.g. docker-compose.yml's
 # `pgdata` volume on first boot).
-FROM pgvector/pgvector:pg16
+FROM pgvector/pgvector:0.8.6-pg16
 
 ARG AGE_TAG=PG16/v1.6.0-rc0
 
