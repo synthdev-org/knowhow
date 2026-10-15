@@ -282,6 +282,7 @@ not ANN. Open: O1/O2 owner decision (Phase 2) gates the restructure; shipped ine
 
 **Update 2026-10-15 — Phase 2 decisions (`docs/plans/plan-workstream-5.md`; decided per the plan's
 recommendations at the owner's instruction to proceed; no default flip approved).**
+
 - **O1 = (a) iterative index scan** (`hnsw.iterative_scan`, pgvector 0.8.6 measured, so available);
   fall back to **(b) ANN-first restructure** if (a) fails the O2 bar in Phase 3/4 measurement.
   (c) per-tenant/partitioned index not selected (would need its own plan and a `spec-tenancy.md`
@@ -297,6 +298,7 @@ recommendations at the owner's instruction to proceed; no default flip approved)
   floating `pg16` tag had moved to 0.8.7). Specs amended: `spec-indexing.md`, `spec-search.md`.
 
 **Update 2026-10-15 — Phase 3 complete (`docs/plans/plan-workstream-5.md`; opt-in, no default flipped).**
+
 - **Option used: (b), not (a).** On a 200k-chunk scratch DB (pgvector 0.8.6, default planner
   settings) the shipped statement stays `Seq Scan on embeddings` (~1.08 s) with
   `hnsw.iterative_scan` = relaxed_order or strict_order and `ef_search` set, and also with

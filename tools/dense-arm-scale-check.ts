@@ -77,6 +77,27 @@ function positiveInt(flag: string, raw: string | undefined): number {
   return n;
 }
 
+function positiveIntList(flag: string, value: string | undefined): number[] {
+  return (value ?? "").split(",").map((s) => positiveInt(flag, s));
+}
+
+function iterativeScanList(value: string | undefined): IterativeScanMode[] {
+  return (value ?? "").split(",").map((s) => {
+    if (!(ITERATIVE_SCAN_MODES as readonly string[]).includes(s) || s === "off") {
+      throw new Error(`--iterative-scan entries must be relaxed_order|strict_order, got ${JSON.stringify(s)}`);
+    }
+    return s as IterativeScanMode;
+  });
+}
+
+function ascendingSizes(value: string | undefined): number[] {
+  const sizes = positiveIntList("--sizes", value);
+  if (sizes.some((s, j) => j > 0 && s <= sizes[j - 1]!)) {
+    throw new Error("--sizes must be strictly ascending (seeding is cumulative)");
+  }
+  return sizes;
+}
+
 export function parseScaleArgs(argv: readonly string[]): ScaleArgs {
   const args: ScaleArgs = { sizes: DEFAULT_SIZES, reps: 20, queries: 20, efSearch: [], iterativeScan: [] };
   for (let i = 0; i < argv.length; i += 1) {
@@ -86,24 +107,15 @@ export function parseScaleArgs(argv: readonly string[]): ScaleArgs {
       continue;
     }
     if (flag === "--sizes") {
-      const sizes = (value ?? "").split(",").map((s) => positiveInt("--sizes", s));
-      if (sizes.some((s, j) => j > 0 && s <= sizes[j - 1]!)) {
-        throw new Error("--sizes must be strictly ascending (seeding is cumulative)");
-      }
-      args.sizes = sizes;
+      args.sizes = ascendingSizes(value);
     } else if (flag === "--reps") {
       args.reps = positiveInt(flag, value);
     } else if (flag === "--queries") {
       args.queries = positiveInt(flag, value);
     } else if (flag === "--ef-search") {
-      args.efSearch = (value ?? "").split(",").map((s) => positiveInt(flag, s));
+      args.efSearch = positiveIntList(flag, value);
     } else if (flag === "--iterative-scan") {
-      args.iterativeScan = (value ?? "").split(",").map((s) => {
-        if (!(ITERATIVE_SCAN_MODES as readonly string[]).includes(s) || s === "off") {
-          throw new Error(`--iterative-scan entries must be relaxed_order|strict_order, got ${JSON.stringify(s)}`);
-        }
-        return s as IterativeScanMode;
-      });
+      args.iterativeScan = iterativeScanList(value);
     } else if (flag === "--json") {
       if (value === undefined) {
         throw new Error("--json requires a path");

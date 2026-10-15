@@ -9,7 +9,9 @@ Customer-facing changes to self-hosted and managed `knowhow` releases. Format lo
 
 - **What changed:** two new opt-in settings, `INDEXING_HNSW_EF_SEARCH` and
   `INDEXING_HNSW_ITERATIVE_SCAN`, let operators route the dense vector lookup through the HNSW
-  index (measured ~2 s down to tens of ms at 500,000 chunks). Two new metrics,
+  index (measured ~2 s down to tens of ms at 500,000 chunks). `INDEXING_HNSW_ITERATIVE_SCAN` is
+  what selects the index-ordered statement; `INDEXING_HNSW_EF_SEARCH` alone only tunes
+  `hnsw.ef_search` on the existing statement. Two new metrics,
   `indexing_dense_arm_duration_ms` and `indexing_dense_arm_short_total`, report that arm.
 - **Impact if you do nothing:** none. Both settings are unset by default and search behaves as
   before. Approximate retrieval can lower recall, so we do not recommend enabling it until recall

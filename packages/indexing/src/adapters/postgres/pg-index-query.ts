@@ -1103,8 +1103,9 @@ export interface PgIndexQueryOptions {
   efSearch?: number;
   /** INDEXING_HNSW_ITERATIVE_SCAN — plan-workstream-5.md Phase 3 (pgvector
    * >= 0.8): `relaxed_order|strict_order` applied like `efSearch`. `off` /
-   * unset is inert. Setting this OR `efSearch` switches the dense arm to
-   * `SEARCH_CANDIDATES_ANN_SQL`; with both unset the statement is today's. */
+   * unset is inert. Only a non-`off` value switches the dense arm to
+   * `SEARCH_CANDIDATES_ANN_SQL`; `efSearch` alone just tunes the GUC on
+   * today's statement (ef-only ANN starves small tenants). */
   iterativeScan?: IterativeScanMode;
   /** Called once per dense statement with rows returned vs the requested
    * limit (a cheap short-fill proxy; no extra query). Same plain-callback

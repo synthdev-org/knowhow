@@ -354,6 +354,30 @@ describe("PgIndexQuery.searchCandidates — lexical arm short-circuits (never is
 });
 
 // docs/plans/plan-workstream-5.md Phase 3 — ef_search plumbing.
+/** Pools whose `set_config` for `guc` throws (aborting the txn until the savepoint rollback). */
+function gucRejectingPools(guc: string, sqls: string[] = []): TenantPoolMap {
+  let failing = false;
+  return {
+    default: {
+      connect: async () => ({
+        query: async (sql: string) => {
+          sqls.push(sql);
+          if (sql.startsWith("ROLLBACK TO SAVEPOINT")) {
+            failing = false;
+          } else if (failing) {
+            throw new Error("aborted");
+          } else if (sql.includes(`set_config('hnsw.${guc}'`)) {
+            failing = true;
+            throw new Error("unrecognized configuration parameter");
+          }
+          return { rows: [] };
+        },
+        release: () => {},
+      }),
+    },
+  } as unknown as TenantPoolMap;
+}
+
 describe("PgIndexQuery.searchCandidates — hnsw.ef_search (plan-workstream-5.md A2)", () => {
   const okTenantResolver: TenantResolver = { resolve: async () => ({ ok: true, dbTarget: null }) };
   const req = {
@@ -419,25 +443,7 @@ describe("PgIndexQuery.searchCandidates — hnsw.ef_search (plan-workstream-5.md
   });
 
   it("iterative_scan rejected: fires onGucFallback and degrades to the default statement; accepted: runs the ann shape", async () => {
-    let failing = false;
-    const pools = {
-      default: {
-        connect: async () => ({
-          query: async (sql: string) => {
-            if (sql.startsWith("ROLLBACK TO SAVEPOINT")) {
-              failing = false;
-            } else if (failing) {
-              throw new Error("aborted");
-            } else if (sql.includes("set_config('hnsw.iterative_scan'")) {
-              failing = true;
-              throw new Error("unrecognized configuration parameter");
-            }
-            return { rows: [] };
-          },
-          release: () => {},
-        }),
-      },
-    } as unknown as TenantPoolMap;
+    const pools = gucRejectingPools("iterative_scan");
     const fallbacks: string[] = [];
     const shapes: string[] = [];
     const q = new PgIndexQuery(pools, okTenantResolver, poisonedGraphStore(), true, {
@@ -458,27 +464,8 @@ describe("PgIndexQuery.searchCandidates — hnsw.ef_search (plan-workstream-5.md
   });
 
   it("ef_search rejected: savepoint rolled back, onGucFallback fires, query still runs; a throwing callback is swallowed", async () => {
-    let failing = false;
     const sqls: string[] = [];
-    const pools = {
-      default: {
-        connect: async () => ({
-          query: async (sql: string) => {
-            sqls.push(sql);
-            if (sql.startsWith("ROLLBACK TO SAVEPOINT")) {
-              failing = false;
-            } else if (failing) {
-              throw new Error("aborted");
-            } else if (sql.includes("set_config('hnsw.ef_search'")) {
-              failing = true;
-              throw new Error("unrecognized configuration parameter");
-            }
-            return { rows: [] };
-          },
-          release: () => {},
-        }),
-      },
-    } as unknown as TenantPoolMap;
+    const pools = gucRejectingPools("ef_search", sqls);
     const fallbacks: string[] = [];
     const q = new PgIndexQuery(pools, okTenantResolver, poisonedGraphStore(), true, {
       efSearch: 100,
@@ -489,7 +476,6 @@ describe("PgIndexQuery.searchCandidates — hnsw.ef_search (plan-workstream-5.md
     expect(sqls).toContain("ROLLBACK TO SAVEPOINT ef_search_guc");
     expect(sqls.some((s) => s.includes("UNION ALL"))).toBe(true);
 
-    failing = false;
     const throwing = new PgIndexQuery(pools, okTenantResolver, poisonedGraphStore(), true, {
       efSearch: 100,
       onGucFallback: () => {
