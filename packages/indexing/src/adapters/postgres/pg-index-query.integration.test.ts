@@ -285,15 +285,18 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     embeddingSeed: number;
     sensitivity?: string;
     level?: number;
+    // plan-workstream-4.md Phase 2 — member chunk ids (defaults to none).
+    chunkIds?: string[];
   }): Promise<string> {
     const { rows } = await setupClient.query<{ id: string }>(
       `INSERT INTO summaries (tenant_id, level, content, chunk_ids, metadata)
-       VALUES ($1, $2, $3, '{}', $4::jsonb) RETURNING id;`,
+       VALUES ($1, $2, $3, $5::uuid[], $4::jsonb) RETURNING id;`,
       [
         opts.tenantId,
         opts.level ?? 0,
         opts.content,
         JSON.stringify(opts.sensitivity === undefined ? {} : { sensitivity: opts.sensitivity }),
+        opts.chunkIds ?? [],
       ],
     );
     const summaryId = rows[0]!.id;
@@ -1674,10 +1677,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
         sensitivity: "confidential",
       });
       // No metadata.sensitivity set at all — proves the SQL's own
-      // COALESCE(..., 'internal') fallback, distinct from
-      // PgRaptorStore.loadSummaryVectors' JS-side 'confidential' fallback
-      // (this adapter's own defensive default, applied only if a row
-      // somehow reached the DB with no sensitivity recorded at all).
+      // COALESCE(..., 'confidential') fallback (A4; FALLBACK_SENSITIVITY).
       unsetSensitivitySummaryId = await insertSummary({
         tenantId,
         content: "a summary with no recorded sensitivity",
@@ -1725,32 +1725,58 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       expect(ids).not.toContain(confidentialSummaryId);
     });
 
-    it("falls back to 'internal' sensitivity in SQL when metadata carries no sensitivity at all", async () => {
-      const atInternal = await indexQuery.searchCandidates({
-        tenantId,
-        vector: fixtureEmbedding(602),
-        queryText: "",
-        sourceTypes: ["summary"],
-        accessLevel: "internal",
-        asOf: ASOF,
-        includeSuperseded: false,
-        includeExpired: false,
-        limit: 50,
-      });
-      expect(atInternal.map((h) => h.ref.id)).toContain(unsetSensitivitySummaryId);
+    const searchSummaries = (seed: number, accessLevel: "public" | "internal" | "restricted" | "confidential") =>
+      indexQuery
+        .searchCandidates({
+          tenantId,
+          vector: fixtureEmbedding(seed),
+          queryText: "",
+          sourceTypes: ["summary"],
+          accessLevel,
+          asOf: ASOF,
+          includeSuperseded: false,
+          includeExpired: false,
+          limit: 50,
+        })
+        .then((hits) => hits.map((h) => h.ref.id));
 
-      const atPublic = await indexQuery.searchCandidates({
+    // plan-workstream-4.md A4: a MISSING key now fails closed to
+    // 'confidential' (was 'internal'), matching what the RAPTOR store writes.
+    it("hides a summary with no recorded sensitivity from an 'internal' caller and shows it to 'confidential'", async () => {
+      expect(await searchSummaries(602, "internal")).not.toContain(unsetSensitivitySummaryId);
+      expect(await searchSummaries(602, "public")).not.toContain(unsetSensitivitySummaryId);
+      expect(await searchSummaries(602, "confidential")).toContain(unsetSensitivitySummaryId);
+    });
+
+    it("hides a summary whose sensitivity is an unknown tier or an empty string from every non-error level", async () => {
+      const unknownId = await insertSummary({
         tenantId,
-        vector: fixtureEmbedding(602),
-        queryText: "",
-        sourceTypes: ["summary"],
-        accessLevel: "public",
-        asOf: ASOF,
-        includeSuperseded: false,
-        includeExpired: false,
-        limit: 50,
+        content: "a summary with an unknown tier",
+        embeddingSeed: 603,
+        sensitivity: "top-secret",
       });
-      expect(atPublic.map((h) => h.ref.id)).not.toContain(unsetSensitivitySummaryId);
+      const emptyId = await insertSummary({
+        tenantId,
+        content: "a summary with an empty tier",
+        embeddingSeed: 604,
+        sensitivity: "",
+      });
+      for (const level of ["public", "internal", "restricted", "confidential"] as const) {
+        const ids = await searchSummaries(603, level);
+        expect(ids).not.toContain(unknownId);
+        expect(ids).not.toContain(emptyId);
+      }
+    });
+
+    it("applies the public/internal boundary to explicitly tiered summaries", async () => {
+      const internalId = await insertSummary({
+        tenantId,
+        content: "an internal summary",
+        embeddingSeed: 605,
+        sensitivity: "internal",
+      });
+      expect(await searchSummaries(605, "public")).not.toContain(internalId);
+      expect(await searchSummaries(605, "internal")).toContain(internalId);
     });
 
     it("requesting chunk/proposition/summary together returns candidates of all three ref types", async () => {
@@ -1787,6 +1813,196 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       expect(refTypes.has("chunk")).toBe(true);
       expect(refTypes.has("proposition")).toBe(true);
       expect(refTypes.has("summary")).toBe(true);
+    });
+  });
+
+  describe("getAggregateDetail (plan-workstream-4.md Phase 2, A1/A4/A7/A8)", () => {
+    const tenantId = randomUUID();
+    const otherTenantId = randomUUID();
+    let documentId: string;
+    let otherDocumentId: string;
+
+    const request = (id: string, accessLevel: "public" | "internal" | "restricted" | "confidential" = "internal", tenant = tenantId) => ({
+      tenantId: tenant,
+      ref: { type: "summary" as const, id },
+      accessLevel,
+    });
+
+    beforeAll(async () => {
+      documentId = await insertDocument(tenantId, `agg-doc-${randomUUID()}`);
+      otherDocumentId = await insertDocument(otherTenantId, `agg-doc-${randomUUID()}`);
+    });
+
+    async function chunk(sensitivity = "internal", extra: { effectiveUntil?: string; effectiveFrom?: string } = {}) {
+      return insertChunk({ tenantId, documentId, content: "member", embeddingSeed: 700, sensitivity, ...extra });
+    }
+
+    it("returns content, level and visible member refs for an allowed summary", async () => {
+      const c1 = await chunk();
+      const id = await insertSummary({ tenantId, content: "agg", embeddingSeed: 700, sensitivity: "internal", level: 1, chunkIds: [c1] });
+      expect(await indexQuery.getAggregateDetail(request(id))).toEqual({
+        ref: { type: "summary", id },
+        level: 1,
+        content: "agg",
+        memberRefs: [{ type: "chunk", id: c1 }],
+      });
+    });
+
+    it("returns null identically for an absent id, a sensitivity-filtered summary and a cross-tenant id", async () => {
+      const hidden = await insertSummary({ tenantId, content: "secret", embeddingSeed: 701, sensitivity: "confidential" });
+      const own = await insertSummary({ tenantId, content: "mine", embeddingSeed: 702, sensitivity: "public" });
+      const absent = await indexQuery.getAggregateDetail(request(randomUUID()));
+      expect(absent).toBeNull();
+      expect(await indexQuery.getAggregateDetail(request(hidden, "internal"))).toEqual(absent);
+      expect(await indexQuery.getAggregateDetail(request(own, "public", otherTenantId))).toEqual(absent);
+      expect(await indexQuery.getAggregateDetail(request(hidden, "confidential"))).not.toBeNull();
+    });
+
+    it("fails closed on a keyless, unknown-tier and empty-tier sensitivity", async () => {
+      const keyless = await insertSummary({ tenantId, content: "k", embeddingSeed: 703 });
+      const unknown = await insertSummary({ tenantId, content: "u", embeddingSeed: 704, sensitivity: "top-secret" });
+      const empty = await insertSummary({ tenantId, content: "e", embeddingSeed: 705, sensitivity: "" });
+      expect(await indexQuery.getAggregateDetail(request(keyless, "restricted"))).toBeNull();
+      expect(await indexQuery.getAggregateDetail(request(keyless, "confidential"))).not.toBeNull();
+      expect(await indexQuery.getAggregateDetail(request(unknown, "confidential"))).toBeNull();
+      expect(await indexQuery.getAggregateDetail(request(empty, "confidential"))).toBeNull();
+    });
+
+    it("hides a level-2 summary whose derived (max) sensitivity exceeds the caller's level", async () => {
+      const id = await insertSummary({ tenantId, content: "l2", embeddingSeed: 706, sensitivity: "restricted", level: 2 });
+      expect(await indexQuery.getAggregateDetail(request(id, "internal"))).toBeNull();
+      expect(await indexQuery.getAggregateDetail(request(id, "restricted"))).not.toBeNull();
+    });
+
+    it("emits an empty memberRefs for an empty chunk_ids", async () => {
+      const id = await insertSummary({ tenantId, content: "empty", embeddingSeed: 707, sensitivity: "public" });
+      expect((await indexQuery.getAggregateDetail(request(id)))?.memberRefs).toEqual([]);
+    });
+
+    it("excludes superseded, expired, not-yet-effective, over-sensitive, no-fact_context, deleted and cross-tenant members", async () => {
+      const visible = await chunk();
+      const expired = await chunk("internal", { effectiveUntil: "2000-01-01T00:00:00Z" });
+      const future = await chunk("internal", { effectiveFrom: "2999-01-01T00:00:00Z" });
+      const confidential = await chunk("confidential");
+      const superseded = await chunk();
+      const superseding = await chunk();
+      const { rows } = await setupClient.query<{ subject_id: string; id: string }>(
+        "SELECT subject_id, id FROM fact_context WHERE subject_id = ANY($1::uuid[]);",
+        [[superseded, superseding]],
+      );
+      await setupClient.query(
+        `INSERT INTO fact_supersessions (tenant_id, superseding_id, superseded_id, detected_by) VALUES ($1, $2, $3, 'in_text');`,
+        [tenantId, rows.find((r) => r.subject_id === superseding)!.id, rows.find((r) => r.subject_id === superseded)!.id],
+      );
+      const noContext = randomUUID();
+      await setupClient.query(
+        `INSERT INTO chunks (id, tenant_id, document_id, content, chunk_index, metadata) VALUES ($1, $2, $3, 'x', 9, '{}'::jsonb);`,
+        [noContext, tenantId, documentId],
+      );
+      const crossTenant = await insertChunk({
+        tenantId: otherTenantId,
+        documentId: otherDocumentId,
+        content: "x",
+        embeddingSeed: 708,
+        sensitivity: "public",
+      });
+      const id = await insertSummary({
+        tenantId,
+        content: "mixed",
+        embeddingSeed: 709,
+        sensitivity: "public",
+        chunkIds: [visible, expired, future, confidential, superseded, superseding, noContext, crossTenant, randomUUID()],
+      });
+
+      const detail = await indexQuery.getAggregateDetail(request(id, "internal"));
+
+      expect(detail?.memberRefs.map((r) => r.id).sort()).toEqual([visible, superseding].sort());
+    });
+
+    it("caps member refs at 200 (exactly 200 visible -> 200; 201 visible -> 200)", async () => {
+      const ids: string[] = [];
+      for (const count of [200, 201]) {
+        const { rows } = await setupClient.query<{ id: string }>(
+          `INSERT INTO chunks (id, tenant_id, document_id, content, chunk_index, metadata)
+           SELECT gen_random_uuid(), $1, $2, 'bulk', 1000 + g, '{}'::jsonb FROM generate_series(1, $3::int) g RETURNING id;`,
+          [tenantId, documentId, count],
+        );
+        await setupClient.query(
+          `INSERT INTO fact_context (tenant_id, subject_type, subject_id, sensitivity, asserted_at)
+           SELECT $1, 'chunk', u, 'internal', '2026-01-01T00:00:00Z' FROM unnest($2::uuid[]) u;`,
+          [tenantId, rows.map((r) => r.id)],
+        );
+        ids.push(
+          await insertSummary({
+            tenantId,
+            content: `bulk-${count}`,
+            embeddingSeed: 710,
+            sensitivity: "public",
+            chunkIds: rows.map((r) => r.id),
+          }),
+        );
+      }
+      expect((await indexQuery.getAggregateDetail(request(ids[0]!)))?.memberRefs).toHaveLength(200);
+      expect((await indexQuery.getAggregateDetail(request(ids[1]!)))?.memberRefs).toHaveLength(200);
+    });
+
+    // T15 / R2: records the stale-sensitivity window (O2, accepted). A member
+    // reclassified after the build leaves the summary's own sensitivity
+    // unchanged until the next batch run, but the member REF is filtered.
+    it("keeps a summary visible after a member is reclassified, while hiding that member ref", async () => {
+      const member = await chunk("public");
+      const id = await insertSummary({ tenantId, content: "stale", embeddingSeed: 711, sensitivity: "public", chunkIds: [member] });
+      await setupClient.query(
+        `UPDATE fact_context SET sensitivity = 'confidential' WHERE tenant_id = $1 AND subject_type = 'chunk' AND subject_id = $2;`,
+        [tenantId, member],
+      );
+
+      const detail = await indexQuery.getAggregateDetail(request(id, "public"));
+
+      expect(detail?.content).toBe("stale");
+      expect(detail?.memberRefs).toEqual([]);
+    });
+
+    // R-4: with the summary source type not requested, summaries never appear
+    // regardless of what the tenant holds.
+    it("returns no summary candidates when 'summary' is not requested", async () => {
+      await insertSummary({ tenantId, content: "present", embeddingSeed: 712, sensitivity: "public" });
+      const hits = await indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(712),
+        queryText: "",
+        sourceTypes: ["chunk", "proposition"],
+        accessLevel: "confidential",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+      expect(hits.filter((h) => h.ref.type === "summary")).toEqual([]);
+    });
+
+    // R-4 (real statement): the default set ranks exactly as the same query
+    // with summaries also requested, minus the summary rows; an empty tenant
+    // yields nothing under either.
+    it("ranks the default set identically to the summary-enabled set minus summaries", async () => {
+      await insertSummary({ tenantId, content: "present-r4", embeddingSeed: 713, sensitivity: "public" });
+      const run = (tid: string, sourceTypes: ("chunk" | "proposition" | "summary")[]) =>
+        indexQuery.searchCandidates({
+          tenantId: tid,
+          vector: fixtureEmbedding(713),
+          queryText: "",
+          sourceTypes,
+          accessLevel: "confidential",
+          asOf: ASOF,
+          includeSuperseded: false,
+          includeExpired: false,
+          limit: 50,
+        });
+      const off = await run(tenantId, ["chunk", "proposition"]);
+      const on = await run(tenantId, ["chunk", "proposition", "summary"]);
+      expect(on.some((h) => h.ref.type === "summary")).toBe(true);
+      expect(off.map((h) => h.ref)).toEqual(on.filter((h) => h.ref.type !== "summary").map((h) => h.ref));
+      expect(await run(randomUUID(), ["chunk", "proposition"])).toEqual([]);
     });
   });
 
@@ -2793,5 +3009,17 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       expect(hybridIds).toEqual(denseIds);
       expect(outcomes).toEqual(["empty"]);
     });
+    // R-7: a summary has no `fts` column, so it can never have a lexical rank;
+    // with hybrid on it must still arrive via the dense arm with a finite score.
+    it("keeps a summary candidate (no lexical rank) with a finite score when hybrid is on", async () => {
+      const summaryId = await insertSummary({
+        tenantId: tenantA, content: "hybrid summary", embeddingSeed: 9000, sensitivity: "public",
+      });
+      const hits = await hybrid.searchCandidates(req({ sourceTypes: ["chunk", "proposition", "summary"], limit: 50 }));
+      const hit = hits.find((h) => h.ref.id === summaryId);
+      expect(hit).toBeDefined();
+      expect(Number.isFinite(hit!.baseScore)).toBe(true);
+    });
+
   });
 });

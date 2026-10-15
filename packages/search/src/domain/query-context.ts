@@ -18,7 +18,7 @@
 // Reuses indexing/'s `Sensitivity` union for `accessLevel` rather than
 // redeclaring the same four-value enum a second time (single source of
 // truth for the enum values crossing the search/indexing boundary).
-import type { Sensitivity } from "@knowhow/indexing";
+import type { EmbeddableSourceType, Sensitivity } from "@knowhow/indexing";
 
 export type AccessLevel = Sensitivity;
 
@@ -61,8 +61,11 @@ export interface QueryContext {
 // excluded — they are ranking signals, not hard filters (the scoring-split
 // boundary), so they must never invalidate a cursor. Keeping this as its own
 // narrow type (rather than hashing `QueryContext` directly) makes "only
-// these six fields feed the hash" a structural property of the code, not a
+// these fields feed the hash" a structural property of the code, not a
 // convention someone could silently break by widening QueryContext later.
+// `sourceTypes` (plan-workstream-4 A12) is the one non-request-derived
+// member: the deployment's effective candidate-type set, present only when it
+// differs from the default set, so default-set cursors hash byte-identically.
 export interface HardFilterContext {
   tenantId: string;
   accessLevel: AccessLevel;
@@ -79,6 +82,12 @@ export interface HardFilterContext {
   // `HardFilterContext` exists, every tri-state has already been resolved
   // (A8.2's postcondition).
   includePastExpired: boolean;
+  // docs/plans/plan-workstream-4.md A12 — the effective candidate source-type
+  // set, set by `Search` ONLY when it differs from the default set (as a
+  // set). Absent means "the default set", so default cursors hash
+  // byte-identically to before this field existed. Server-recomputed, never
+  // carried in the cursor payload.
+  sourceTypes?: EmbeddableSourceType[];
 }
 
 export function toHardFilterContext(context: QueryContext): HardFilterContext {

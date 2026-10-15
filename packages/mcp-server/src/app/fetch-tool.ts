@@ -8,6 +8,7 @@
 //   - `prop:` ref, not found   -> `NotFound` returned      -> NOT_FOUND
 //     (propositions aren't populated until Phase 5 — degrade-to-empty, NOT
 //     INVALID_ARGUMENT, because the prefix itself is valid)
+//   - `summary:<uuid>`, absent or hard-filtered -> `NotFound` -> NOT_FOUND
 //   - `doc:`/`chunk:`, absent OR hard-filtered -> `NotFound` -> NOT_FOUND
 //     (deliberately conflated — spec-mcp-server.md "knowhow_fetch")
 import { InvalidRefError } from "@knowhow/search";
@@ -17,8 +18,9 @@ import {
   isDocumentDetail,
   isNotFound,
   isPropositionDetail,
+  isSummaryDetail,
 } from "../domain/detail-types.js";
-import { invalidArgument, notFound } from "../domain/errors.js";
+import { invalidArgument, McpToolError, notFound } from "../domain/errors.js";
 import { renderConflictFlag, renderFactContext } from "../domain/fact-context.js";
 import { buildQueryContext, type ResolvedIdentityForQuery, type WireQueryContext } from "../domain/query-context.js";
 import { renderRef } from "../domain/refs.js";
@@ -60,9 +62,67 @@ export interface WirePropositionDetail {
   conflict_flag: ReturnType<typeof renderConflictFlag>;
 }
 
-export type WireFetchOutput = WireDocumentDetail | WireChunkDetail | WirePropositionDetail;
+// Aggregate (RAPTOR summary) detail — plan-workstream-4.md A7: member_refs
+// are the caller-visible member chunks, silently capped at 200 by the data
+// owner; no truncation flag (it would be an oracle for hidden members).
+/** Wire-level backstop for the adapter's own cap (plan A7); silent, no flag. */
+const AGGREGATE_MEMBER_REF_CAP = 200;
+
+export interface WireSummaryDetail {
+  ref: string;
+  level: number;
+  content: string;
+  member_refs: string[];
+}
+
+export type WireFetchOutput = WireDocumentDetail | WireChunkDetail | WirePropositionDetail | WireSummaryDetail;
+
+export type FetchRefType = "doc" | "chunk" | "prop" | "summary" | "unknown";
+export type FetchOutcome = "found" | "not_found" | "invalid_ref" | "error";
+
+/** Closed-enum label for the metric: never the raw ref (unbounded cardinality). */
+function fetchRefType(ref: string): FetchRefType {
+  const prefix = ref.split(":", 1)[0];
+  return prefix === "doc" || prefix === "chunk" || prefix === "prop" || prefix === "summary" ? prefix : "unknown";
+}
+
+export interface FetchToolDeps {
+  getRef: GetRefQueryPort;
+  /**
+   * Observability: one call per fetch with its ref type, outcome and wall
+   * time (plan-workstream-4.md follow-up). Feeds `mcp_fetch_duration_ms`; the
+   * `summary` / `not_found` series is the only signal for aggregate refs
+   * dangling after a RAPTOR rebuild. Must not throw — failures are swallowed.
+   */
+  onFetchOutcome?: (refType: FetchRefType, outcome: FetchOutcome, durationMs: number) => void;
+}
 
 export async function handleFetchTool(
+  input: WireFetchInput,
+  identity: ResolvedIdentityForQuery,
+  deps: FetchToolDeps,
+): Promise<WireFetchOutput> {
+  const startedAt = Date.now();
+  let outcome: FetchOutcome = "error";
+  try {
+    const result = await fetchDetail(input, identity, deps);
+    outcome = "found";
+    return result;
+  } catch (error) {
+    if (error instanceof McpToolError) {
+      outcome = error.code === "NOT_FOUND" ? "not_found" : "invalid_ref";
+    }
+    throw error;
+  } finally {
+    try {
+      deps.onFetchOutcome?.(fetchRefType(input.ref), outcome, Date.now() - startedAt);
+    } catch {
+      // a metrics callback must never fail a fetch
+    }
+  }
+}
+
+async function fetchDetail(
   input: WireFetchInput,
   identity: ResolvedIdentityForQuery,
   deps: { getRef: GetRefQueryPort },
@@ -113,8 +173,16 @@ export async function handleFetchTool(
       conflict_flag: renderConflictFlag(detail.conflictFlag),
     };
   }
+  if (isSummaryDetail(detail)) {
+    return {
+      ref: renderRef(detail.ref),
+      level: detail.level,
+      content: detail.content,
+      member_refs: detail.memberRefs.slice(0, AGGREGATE_MEMBER_REF_CAP).map(renderRef),
+    };
+  }
   // Defensive: `DetailResult`'s union is closed (NotFound | Document | Chunk |
-  // Proposition) — unreachable given the three type-guards above already
+  // Proposition | Summary) — unreachable given the type-guards above already
   // covered every non-NotFound branch.
   throw new Error("mcp-server: GetRef returned an unrecognized detail shape");
 }

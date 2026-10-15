@@ -157,7 +157,7 @@ describe("cursor codec", () => {
         decodeCursorForContext(cursor, { ...BASE_CONTEXT, tenantId: "someone-elses-tenant" }),
       );
       expect(error.message).toBe(
-        "invalid or tampered cursor: filterHash mismatch: cursor was minted under a different tenant/access_level/as_of/include_* context",
+        "invalid or tampered cursor: filterHash mismatch: cursor was minted under a different tenant/access_level/as_of/include_*/source types context",
       );
     });
   });
@@ -611,5 +611,59 @@ describe("cursor codec", () => {
         expect(error.message).toBe("invalid or tampered cursor: after.ref missing or malformed");
       });
     });
+  });
+});
+
+// docs/plans/plan-workstream-4.md A12 — the effective candidate source-type
+// set folds into filterHash only when it differs from the default.
+describe("filterHash — sourceTypes (plan-workstream-4.md A12)", () => {
+  const sha = (value: unknown) => createHash("sha256").update(JSON.stringify(value), "utf8").digest("hex");
+
+  it("hashes a context without sourceTypes byte-identically to the pre-A12 golden serialization", () => {
+    expect(computeFilterHash(BASE_CONTEXT)).toBe(
+      sha({
+        accessLevel: "internal",
+        asOf: "2026-07-24T00:00:00Z",
+        includeExpired: false,
+        includeSuperseded: false,
+        tenantId: "tenant-1",
+      }),
+    );
+  });
+
+  it("appends sourceTypes after includePastExpired, sorted", () => {
+    expect(computeFilterHash({ ...BASE_CONTEXT, includePastExpired: true, sourceTypes: ["summary", "chunk"] })).toBe(
+      sha({
+        accessLevel: "internal",
+        asOf: "2026-07-24T00:00:00Z",
+        includeExpired: false,
+        includeSuperseded: false,
+        tenantId: "tenant-1",
+        includePastExpired: true,
+        sourceTypes: ["chunk", "summary"],
+      }),
+    );
+  });
+
+  it("is order- and duplicate-insensitive", () => {
+    const a = computeFilterHash({ ...BASE_CONTEXT, sourceTypes: ["chunk", "summary"] });
+    const b = computeFilterHash({ ...BASE_CONTEXT, sourceTypes: ["summary", "chunk", "summary"] });
+    expect(a).toBe(b);
+  });
+
+  it("differs from the absent (default) form, including for an empty array", () => {
+    const base = computeFilterHash(BASE_CONTEXT);
+    expect(computeFilterHash({ ...BASE_CONTEXT, sourceTypes: [] })).not.toBe(base);
+    expect(computeFilterHash({ ...BASE_CONTEXT, sourceTypes: ["chunk", "proposition", "summary"] })).not.toBe(base);
+  });
+
+  it("rejects a cursor minted under a different source-type set, and accepts a legacy cursor under the default", () => {
+    const legacy = encodeCursor(fakeVector(5), computeFilterHash(BASE_CONTEXT), AFTER);
+    expect(() => decodeCursorForContext(legacy, BASE_CONTEXT)).not.toThrow();
+    expect(() => decodeCursorForContext(legacy, { ...BASE_CONTEXT, sourceTypes: ["summary"] })).toThrow(InvalidCursorError);
+
+    const minted = encodeCursor(fakeVector(5), computeFilterHash({ ...BASE_CONTEXT, sourceTypes: ["chunk", "summary"] }), AFTER);
+    expect(() => decodeCursorForContext(minted, { ...BASE_CONTEXT, sourceTypes: ["summary", "chunk"] })).not.toThrow();
+    expect(() => decodeCursorForContext(minted, BASE_CONTEXT)).toThrow(InvalidCursorError);
   });
 });

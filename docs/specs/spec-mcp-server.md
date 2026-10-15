@@ -88,21 +88,27 @@ Every reference crossing the MCP boundary is a prefixed opaque string, not a bar
 - `prop:<uuid>` — a row in `propositions`
 - `entity:<uuid>` — a row in `entities`
 
-`summary:<uuid>`/`community:<uuid>` (the other two `embeddings.source_type` values) are
-deliberately **not** part of this scheme in v1: they may appear inside citation/related context
-but are never returned as a top-level `knowhow_search` result `ref`, and there is no `GetRef`
-support for fetching one directly — a RAPTOR/community summary is an aggregate over many facts,
-not a single citable source, and `spec-indexing.md`'s Layers 3/4 haven't shipped yet. Revisit
-once those layers exist and a concrete need to fetch one directly shows up.
+**Amended 2026-10-14 (`spec-multi-altitude-retrieval.md`):** `summary:<uuid>` — a row in
+`summaries` (RAPTOR) — is now part of the scheme. It can be returned as a `knowhow_search` result
+`ref` (only when `SEARCH_INCLUDE_SUMMARIES` is on, default off) and is fetchable through
+`knowhow_fetch` (content, level, member `chunk:` refs capped at 200 with no truncation flag).
+`community:<uuid>` stays **outside** the scheme until the community arm exists (blocked on a
+follow-up spec fixing community sensitivity derivation); a `community:<uuid>` ref is rejected as
+`INVALID_ARGUMENT`. A uuid-shaped `summary:`/`community:` ref passed to `knowhow_related`'s
+`entity_ref` (or the `knowhow://graph/{ref}` resource) is `INVALID_ARGUMENT`, never a bare-name
+lookup; non-uuid strings and variants still resolve as bare entity names. The original rationale
+(an aggregate is not a single citable source) is retained as a caution: aggregates carry no
+trust-tier or `fact_context` signal and may fold text from lower-trust sources, which the tool
+descriptions state.
 
 **`entity:<uuid>` is resolved only through `knowhow_related`/`GetRelated`, never through
 `knowhow_fetch`/`GetRef`.** `GetRef`'s return type (`DocumentDetail | ChunkDetail |
-PropositionDetail | NotFound`) has no `EntityDetail` case, and `knowhow_fetch`'s `ref` input is
-documented as `doc:`/`chunk:`/`prop:` only — an entity has no standalone "detail" view in v1
+PropositionDetail | SummaryDetail | NotFound`) has no `EntityDetail` case, and `knowhow_fetch`'s `ref` input is
+documented as `doc:`/`chunk:`/`prop:` (plus `summary:`, 2026-10-14) only — an entity has no standalone "detail" view in v1
 beyond the `{ref, name, type}` shape `GetRelated` already returns for it. Passing an `entity:<uuid>`
 to `knowhow_fetch` is an `INVALID_ARGUMENT`, not a silent no-op.
 
-`knowhow_fetch` infers which of `doc:`/`chunk:`/`prop:` a ref is from its prefix, and
+`knowhow_fetch` infers which of `doc:`/`chunk:`/`prop:`/`summary:` a ref is from its prefix, and
 `knowhow_related` similarly infers an `entity:` ref, removing the need for a separate
 `id_type`/`entity_type` parameter in the common case for either tool.
 `knowhow_related` additionally accepts a bare name (no prefix) for `entity_ref`, resolved via the
@@ -122,7 +128,7 @@ Search(query: string, queryContext: QueryContext, opts: {includeRelated?, limit?
   -> { results: ScoredResult[], nextCursor?: string }
 
 GetRef(ref: string, queryContext: QueryContext)
-  -> DocumentDetail | ChunkDetail | PropositionDetail | NotFound
+  -> DocumentDetail | ChunkDetail | PropositionDetail | SummaryDetail | NotFound
 
 GetRelated(entityRef: string, entityType: string | undefined, depth: number,
            relFilter: string[] | undefined, queryContext: QueryContext)
@@ -146,7 +152,8 @@ return the same shape, so the caller-visible tool never differs by depth.
 **Description-text requirement (added 2026-08-17, Requirement 6, `spec-axi.md` R6.1–R6.2).** Each
 tool's JSON-schema `description` field — the text an MCP client surfaces verbatim to the calling
 agent, with no separate help call — carries at least 2 concrete example invocations and the
-ref-prefix disambiguation rule (`doc:`/`chunk:`/`prop:`/`entity:`) inline; `knowhow_search`'s
+ref-prefix disambiguation rule (`doc:`/`chunk:`/`prop:`/`summary:`/`entity:`) inline, plus (2026-10-14)
+that aggregates may carry no trust-tier signal and member refs are capped at 200; `knowhow_search`'s
 description additionally documents `response_format`, `full_context`, `has_more`,
 `content_truncated`/`content_full_length`, and `suggested_next` (R6.2), so an agent encountering
 these amendment-added fields for the first time doesn't need a failed call to learn their meaning.
@@ -361,7 +368,7 @@ and `knowhow_related` only, default `false`.** Governs which `FactContext` shape
   subset an agent needs to decide whether to trust/use a result inline," R2.1) *unless* the caller
   passes `full_context: true` on that request, which always restores the full shape — an explicit
   per-request escape hatch that wins regardless of the deployment-wide flag.
-- `knowhow_fetch`'s `DocumentDetail`/`ChunkDetail`/`PropositionDetail` views are never affected by
+- `knowhow_fetch`'s `DocumentDetail`/`ChunkDetail`/`PropositionDetail`/`SummaryDetail` views are never affected by
   either the flag or `full_context` — they have no `full_context` input at all and always return
   the full `FactContext` (R2.2), the documented full-context retrieval path this amendment's
   compaction points back to (see `spec-fact-context.md`'s matching "Retrieval requirements"

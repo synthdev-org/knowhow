@@ -236,6 +236,59 @@ SSO enforcement may have been silently disabled) before considering the rollback
 why (2026-09-09 plan-audit fix — this used to be a documented-only mitigation with no
 implementation).
 
+### 8. Retrieval switches — `SEARCH_INCLUDE_SUMMARIES` (opt-in, default off)
+
+Added by `docs/plans/plan-workstream-4.md` Phase 3a. `SEARCH_INCLUDE_SUMMARIES=true` makes RAPTOR
+summaries search candidates (and `summary:<uuid>` fetchable). It is read once at process start
+and must be listed in `docker-compose.yml`'s env allowlist (it is); an unlisted variable is
+silently ignored regardless of Doppler. Check with `docker compose config` and the startup line
+`server: search sourceTypes=chunk,proposition,summary`.
+
+- **Restart to apply; flip all replicas together.** The effective source-type set is folded into
+  the pagination cursor's `filterHash`, so flipping the switch (including as a rollback)
+  invalidates in-flight page-2 cursors once with `INVALID_ARGUMENT`; clients retry from page 1.
+  A mixed-version fleet alternates that error until every replica converges.
+- **Job-log strings to grep** (the RAPTOR job, one line per tenant run, ISO timestamp is the run's
+  end time): `raptor-job: run tenant=<id> levelsBuilt=<n> summariesCreated=<n> failures=<n>` at
+  info (no failures; an empty corpus is also info), warn (failures and some summaries) or
+  **error (failures and zero summaries: the emptied-set case)**; `raptor-job: cluster failure`
+  per failed cluster (warn); `raptor-job: tenant run rejected` at error when a whole tenant run
+  throws. If summaries are enabled but the job is not
+  (`INDEXING_RAPTOR_TENANT_IDS` unset) the startup line carries a "summaries enabled but RAPTOR job
+  not enabled" warning. **Emptied-set window:** a run clears the tenant's summaries first, so a
+  failed run leaves none until the next successful one, and `RaptorScheduler.start()` does not tick
+  immediately (a restart does not rebuild; it restarts the full wait, default 6 h). Remedy: lower
+  `INDEXING_RAPTOR_INTERVAL_MS`, restart (the rebuild runs at restart plus the new interval), and
+  restore it afterwards (every tick clears and re-summarizes with LLM spend). Search falls back to
+  chunks and propositions meanwhile, and sees a partial or empty set while a run is in progress. An
+  immediate first tick is a scheduler change, recorded as a follow-up.
+- **Wiki and Ask share the switch** (one `Search` instance), so wiki search results and
+  `SynthesizeAnswer` context change with it.
+- **Rollback:** unset the variable and restart (not instantaneous). Existing summaries stay in the
+  database harmlessly. To stop the clearing job also unset `INDEXING_RAPTOR_TENANT_IDS`, but note
+  `raptor.enabled` derives from that list alone and `ResolutionScheduler` (cross-file
+  import/call edge resolution, `main.ts` d.9) reuses the same list, so unsetting it stops that
+  job too. Zero created with zero failures is either an empty corpus or zero clusters (check the
+  chunk count). Per-tenant staleness is visible only through the job line. A missing summary
+  `sensitivity` key is now treated as `confidential` by search and fetch (was `internal`), so
+  legacy keyless summaries disappear for `internal` callers; reverting that after deploy
+  re-exposes them. Any future managed enablement must add the error-level job line to that
+  environment's alert set (section 6) and record an invalidation decision for deleted or
+  reclassified members first (plan O2).
+- **Telemetry:** `search_result_source_type_total{source_type}` counts first-page results by
+  type. Zero is ambiguous (switch off versus an emptied set): read it with the startup and job lines.
+  Series are seeded at 0 per enabled type at startup, so "enabled but empty" is a flat line.
+- **RAPTOR job:** `indexing_raptor_run_total{outcome=ok|partial|emptied|malformed|rejected}`,
+  `indexing_raptor_run_duration_ms` (the window search sees a partial set) and
+  `indexing_raptor_last_success_timestamp_seconds{knowhow.tenant_id}`. Alert on `emptied` and on
+  `now() - last_success > 2 × INDEXING_RAPTOR_INTERVAL_MS` — a job that never ticks logs nothing.
+- **Fetch:** `mcp_fetch_duration_ms{ref_type, outcome}`. `summary`/`not_found` is aggregate refs
+  dangling after a rebuild (summary ids change every run); `summary` latency is the aggregate
+  member lookup, which is unbounded in `chunk_ids`.
+- **Cursors:** `search_cursor_rejected_total{reason}`. Expect a one-off `filter_hash` spike after
+  flipping `SEARCH_INCLUDE_SUMMARIES` (restart changes the filter hash); sustained `malformed` is
+  client error.
+
 ## Prerequisites — compose hardening (LANDED)
 
 The three gaps `docker-compose.yml` originally had, all now fixed:
@@ -356,6 +409,7 @@ environment; retained for reference, not active.**
 | 6 | Configuration management tool? | Ansible — one inventory, now one active group (`dogfood`; `managed` dropped 2026-09-10), roles for docker/knowhow/ingress active, backup/hardening dropped, in-repo under `infra/ansible/` with an ADR when created (Decision 3) |
 | 7 | How do images reach the VPS? | ~~GHCR pull, `-managed` tag pinned in Ansible vars; VPS never builds~~ **DROPPED 2026-09-10 — no VPS** (Decision 4) |
 | 8 | Managed-environment alerting? | ~~Minimal log-based cron check (`tools/managed-alert-check.ts`), wired via `infra/ansible/roles/alerting/`~~ **DROPPED 2026-09-10 — no managed environment** — self-hosted-enterprise alerting remains the customer's own responsibility, unchanged (Decision 6) |
+| 9 | Search retrieval switches? | `SEARCH_INCLUDE_SUMMARIES`, opt-in, restart to apply, listed in the compose allowlist; (1) restart to apply and flip all replicas together (page-2 cursors invalidate once); (2) grep `raptor-job:` lines, error level = emptied set, remedy = lower `INDEXING_RAPTOR_INTERVAL_MS` + restart; (3) wiki and Ask share the switch; (4) rollback = unset + restart, `INDEXING_RAPTOR_TENANT_IDS` also gates `ResolutionScheduler`. Detail: Decision 8, `plan-workstream-4.md` 3a |
 
 ## Open questions
 

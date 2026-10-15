@@ -114,8 +114,18 @@ export interface DecodedCursor {
   queryHash: string | undefined;
 }
 
+/**
+ * Closed enum for `search_cursor_rejected_total{reason}`: separates "a deploy
+ * or config flip invalidated in-flight cursors" (filter_hash / rerank_*) from
+ * "client sent garbage" (malformed) — the message text can't be a label.
+ */
+export type CursorRejectionReason = "filter_hash" | "rerank_scale" | "rerank_window" | "query" | "malformed";
+
 export class InvalidCursorError extends Error {
-  constructor(reason: string) {
+  constructor(
+    reason: string,
+    readonly rejection: CursorRejectionReason = "malformed",
+  ) {
     super(`invalid or tampered cursor: ${reason}`);
     this.name = "InvalidCursorError";
   }
@@ -142,6 +152,7 @@ export function assertRerankScaleConsistent(
   if (cursorRerankApplied !== undefined && cursorRerankApplied !== actualRerankApplied) {
     throw new InvalidCursorError(
       `rerank outcome mismatch: cursor was minted while reranking was ${cursorRerankApplied ? "applied" : "not applied"}, but this page's reranking ${actualRerankApplied ? "applied" : "did not apply"} — continuing would compare scores from two different scales`,
+      "rerank_scale",
     );
   }
 }
@@ -161,6 +172,7 @@ export function assertRerankWindowConsistent(
   if (cursorRerankTopN !== undefined && cursorRerankTopN !== actualRerankTopN) {
     throw new InvalidCursorError(
       `rerank window mismatch: cursor was minted with a rerankTopN of ${cursorRerankTopN}, but this page's rerankTopN is ${actualRerankTopN} — continuing would compare scores from two different blended scales`,
+      "rerank_window",
     );
   }
 }
@@ -176,6 +188,7 @@ export function assertQueryConsistent(cursorQueryHash: string | undefined, actua
   if (cursorQueryHash !== undefined && cursorQueryHash !== actualQueryHash) {
     throw new InvalidCursorError(
       "query mismatch: cursor was minted for a different query text — continuing would silently re-score candidates against a different query, duplicating or skipping results",
+      "query",
     );
   }
 }
@@ -196,7 +209,9 @@ export function computeQueryHash(query: string): string {
 // SERIALIZED-ONLY-WHEN-TRUE (omit-when-false) — every existing request and
 // every pre-2026-08-09 cursor (which never sets it) hashes byte-identically
 // to before this field existed; only a request that actually resolves the
-// widening to `true` produces a different hash input.
+// widening to `true` produces a different hash input. `sourceTypes`
+// (plan-workstream-4.md A12) follows the same omit-when-default rule: present
+// only when the effective set differs from the default.
 export function computeFilterHash(context: HardFilterContext): string {
   const canonical: Record<string, unknown> = {
     accessLevel: context.accessLevel,
@@ -207,6 +222,12 @@ export function computeFilterHash(context: HardFilterContext): string {
   };
   if (context.includePastExpired) {
     canonical.includePastExpired = true;
+  }
+  // plan-workstream-4.md A12 — appended AFTER includePastExpired (JSON.stringify
+  // is key-order dependent); serialized whenever present, sorted and
+  // de-duplicated. Callers leave it undefined for the default set.
+  if (context.sourceTypes !== undefined) {
+    canonical.sourceTypes = [...new Set(context.sourceTypes)].sort();
   }
   return createHash("sha256").update(JSON.stringify(canonical), "utf8").digest("hex");
 }
@@ -428,7 +449,8 @@ export function decodeCursorForContext(
   const fullContext: HardFilterContext = { ...context, includePastExpired: decoded.includePastExpired };
   if (decoded.filterHash !== computeFilterHash(fullContext)) {
     throw new InvalidCursorError(
-      "filterHash mismatch: cursor was minted under a different tenant/access_level/as_of/include_* context",
+      "filterHash mismatch: cursor was minted under a different tenant/access_level/as_of/include_*/source types context",
+      "filter_hash",
     );
   }
   return decoded;

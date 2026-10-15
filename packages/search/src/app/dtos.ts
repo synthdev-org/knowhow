@@ -121,6 +121,10 @@ export interface SearchQueryOutcome {
    * them. `search_rerank_total{outcome}` already counts per-stage; this field
    * lets the query-level instruments join on it without a second counter. */
   rerankOutcome: RerankOutcome;
+  /** plan-workstream-4.md 3a: returned-page result counts per candidate
+   * source type (closed four-value set). Optional: fakes and the eval
+   * harness build outcomes literally. */
+  resultCountBySourceType?: Partial<Record<"chunk" | "proposition" | "summary" | "community", number>>;
 }
 
 /**

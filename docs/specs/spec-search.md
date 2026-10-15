@@ -290,10 +290,14 @@ classified the query itself as question-shaped-seeking-questions (an agent askin
 open questions exist about X"), in which case it ranks at 0.8. This is the single permitted
 zero multiplier; every other signal demotes only.
 
-**Candidates without fact-context rows** (summaries/communities, once Layers 3/4 exist and
-the ref scheme admits them — see Phasing): all multipliers neutral (1.0). Their sensitivity
-is already hard-filtered inside `indexing/` via the max-member-sensitivity rule
-(`spec-indexing.md`, "Retrieval interplay") — nothing for the ranking layer to add.
+**Candidates without fact-context rows** (summaries now, behind `SEARCH_INCLUDE_SUMMARIES`;
+communities once their arm exists, blocked on O1 — `spec-multi-altitude-retrieval.md`): all
+multipliers neutral (1.0). Their sensitivity is already hard-filtered inside `indexing/` via the
+max-member-sensitivity rule (`spec-indexing.md`, "Retrieval interplay") — nothing for the ranking
+layer to add. **Amended 2026-10-14:** a summary with a missing `sensitivity` metadata key is
+`confidential` (fail closed; formerly `internal`). Aggregates carry no temporal/supersession data, so
+one built from since-superseded facts can outrank the current fact (risk R1 of that spec; detector
+is the eval's temporal stratum).
 
 **Overfetch caveat, accepted:** re-ranking can only promote within the candidate window
 (limit × factor). A heavily demoted-but-relevant hit beyond the window is lost — the
@@ -421,7 +425,7 @@ Signatures verbatim from `spec-mcp-server.md` — reproduced, not re-decided:
 Search(query: string, queryContext: QueryContext, opts: {includeRelated?, limit?, cursor?})
   -> { results: ScoredResult[], nextCursor?: string, hasMore?: boolean }
 GetRef(ref: string, queryContext: QueryContext)
-  -> DocumentDetail | ChunkDetail | PropositionDetail | NotFound
+  -> DocumentDetail | ChunkDetail | PropositionDetail | SummaryDetail | NotFound
 GetRelated(entityRef: string, entityType: string | undefined, depth: number,
            relFilter: string[] | undefined, queryContext: QueryContext)
   -> RelatedResult | AmbiguousReference | NotFound
@@ -447,10 +451,19 @@ literal isn't forced to set it; the field is never actually omitted by productio
   `CandidateHit` (see `IndexQuery` above) — `search/domain` does not compute any of the three;
   all are indexing-proximate concerns. `RankingPolicy.rank` builds `ScoredResult` field-by-field
   (never spreads the candidate), so `conflictFlag` is threaded explicitly, not implicitly.
-- **v1 `sourceTypes` for `Search` is `['chunk', 'proposition']`** — derived from
-  `spec-mcp-server.md`'s identifier scheme (summaries/communities are never top-level
-  result refs in v1). The pipeline itself is source-type-agnostic; widening later is a
-  config change plus the mcp-server ref-scheme revisit, not a redesign.
+- **v1 `sourceTypes` for `Search` is `['chunk', 'proposition']`** — the default
+  (`DEFAULT_SEARCH_SOURCE_TYPES`). **Amended 2026-10-14
+  (`spec-multi-altitude-retrieval.md`):** `SearchDeps.sourceTypes` is set by the composition roots
+  from `SEARCH_INCLUDE_SUMMARIES` (default off, read at process start, `=== "true"`) through
+  `buildSearchSourceTypes`, which lives beside the default in `search/app`; adding `'summary'` is the
+  only change. `'community'` waits on O1. The pipeline itself is source-type-agnostic.
+- **`GetRef` aggregate support (amended 2026-10-14):** `summary:<uuid>` is routed to a new narrow
+  `IndexQuery.getAggregateDetail` (`SummaryDetail | null`; `CommunityDetail` with the community arm,
+  blocked on O1) rather than widening `getDetail`'s union. `SummaryDetail` carries content, level and
+  member `chunk:` refs, filtered in one tenant-scoped batch query through the caller's hard filters
+  and capped silently at 200 (no truncation flag). The new-prefix id is UUID-validated in the codec
+  (`InvalidRefError` → `INVALID_ARGUMENT`); absent and filtered are both `null` → `NotFound`.
+  `getDetail`/`DetailRefType` stay closed over `doc:`/`chunk:`/`prop:`; aggregates route through the separate `getAggregateDetail` port method.
 - `GetRef` maps the port's `null` to `NotFound`. It never distinguishes
   absent-vs-filtered — that property is enforced below the port (see `getDetail`), so
   `search/` *cannot* leak existence even by bug.
@@ -506,7 +519,12 @@ encoding of `{ v: 1, vector: <f32[384] packed>, filterHash, after: { score, ref 
 - **`after`** — keyset continuation on the deterministic order, not an offset.
 - **`filterHash`** — hash of the hard-filter-relevant `QueryContext` fields; a cursor
   replayed with a different context (different `access_level`, `as_of`, flags) is rejected
-  as `INVALID_ARGUMENT` rather than silently mixing filter regimes.
+  as `INVALID_ARGUMENT` rather than silently mixing filter regimes. **Amended 2026-10-14:** the
+  hash also covers the effective `sourceTypes` set (sorted, de-duplicated), appended after
+  `includePastExpired` and **omitted when the set equals the default** (default-set cursors hash
+  byte-identically). It is set on the pre-decode base context, so mint and decode agree. Nothing
+  about `sourceTypes` is carried in the cursor payload. Consequence: flipping the switch
+  invalidates in-flight page-2 cursors once (`INVALID_ARGUMENT`; retry from page 1).
 
 A malformed or tampered cursor is `INVALID_ARGUMENT`, never a crash and never a fallback to
 page 1 (silent restarts corrupt agent loops that iterate cursors).
@@ -652,7 +670,7 @@ nothing blocks on later layers:
 | **P2** | propositions join the candidate set; `GetRef` for `prop:` | indexing Layer 2 |
 | **P3** | `GetRelated` + `include_related` expansion | indexing Layer 4 (entities/links/AGE) |
 | **P4** | `Inventory` port (`List*`) | `wiki/`'s own implementation phase (`plan-high-level.md` Phase 6) — design already accepted, `spec-wiki.md` |
-| **Post-v1** | summaries/communities as candidates (needs the mcp-server ref-scheme revisit); ~~cross-encoder re-rank stage~~ **shipped** — stage 4.5 (Rerank), `packages/reranking/`'s `XenovaReranker`, default-on via `SEARCH_RERANK_ENABLED` (2026-08-13, `docs/plans/plan-cross-encoder-reranking.md`); ~~synthesized-answer use case (wiki OQ 8)~~ **built** — `SynthesizeAnswer` (`search/app/synthesize-answer.ts`), backed by `enrichment/`'s `AnswerSynthesizer` arm, behind `WIKI_ANSWER_SYNTHESIS_ENABLED` (2026-08-12, `docs/plans/plan-complete-wiki.md` Phase 2) | Layers 3/4 + consumer demand |
+| **Post-v1** | summaries as candidates (**in progress 2026-10-14**, `spec-multi-altitude-retrieval.md` / `docs/plans/plan-workstream-4.md`: ref scheme + `GetRef` + `SEARCH_INCLUDE_SUMMARIES`, default off pending the eval verdict); communities as candidates (**blocked on O1**, a follow-up spec fixing community sensitivity derivation); ~~cross-encoder re-rank stage~~ **shipped** — stage 4.5 (Rerank), `packages/reranking/`'s `XenovaReranker`, default-on via `SEARCH_RERANK_ENABLED` (2026-08-13, `docs/plans/plan-cross-encoder-reranking.md`); ~~synthesized-answer use case (wiki OQ 8)~~ **built** — `SynthesizeAnswer` (`search/app/synthesize-answer.ts`), backed by `enrichment/`'s `AnswerSynthesizer` arm, behind `WIKI_ANSWER_SYNTHESIS_ENABLED` (2026-08-12, `docs/plans/plan-complete-wiki.md` Phase 2) | Layers 3/4 + consumer demand |
 
 ## Testing implications (per `docs/rules/rule-testing.md`)
 

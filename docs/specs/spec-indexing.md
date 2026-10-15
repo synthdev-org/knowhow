@@ -1501,7 +1501,20 @@ Summaries and communities have no per-fact context rows (they aggregate many fac
 must not become a sensitivity bypass: the RAPTOR and community-summary build steps record the
 **most restrictive sensitivity among their member chunks** (in `summaries`/`communities`
 `metadata` for now — promote to a real column if it proves hot), and indexing's read port
-applies the same hard sensitivity filter to them. Other context axes (scope, temporal,
+applies the same hard sensitivity filter to them. **Corrected 2026-10-14
+(`spec-multi-altitude-retrieval.md` risk R4): this holds for summaries only.** A community's recorded
+sensitivity is the max over its member entities' *link* `fact_context`, which does not cover the
+entity names/child text its summary is built from, so a community can be `public` while containing
+confidential content; the community arm is therefore **planned, blocked on O1** (a follow-up spec),
+not live. Also amended: a summary with no `sensitivity` metadata key is `confidential` for search and
+fetch (formerly `internal` in the search arm), and the summary arm is reachable from `knowhow_search`
+only behind `SEARCH_INCLUDE_SUMMARIES` (default off). Aggregates may outlive deleted or reclassified
+members until the next batch run (O2, accepted on dogfood). `getAggregateDetail` (summaries) returns
+the row plus member chunk refs, filtered in one tenant-scoped batch query through the same
+sensitivity/supersession/temporal predicates as the chunk arm (`asOf` now, expired and superseded
+excluded; a chunk with no `fact_context` row is excluded, fail closed) and silently capped at 200
+with no truncation flag; absent and filtered are both `null`. The member filter narrows refs only,
+it is not a content boundary: summary text still embeds hidden or deleted members until the next run. Other context axes (scope, temporal,
 epistemic) are deliberately not aggregated onto summaries — they're meaningless over a mixed
 cluster.
 

@@ -2663,6 +2663,7 @@ describe("main", () => {
         return { add };
       }),
       createHistogram: vi.fn(() => ({ record: vi.fn() })),
+      createGauge: vi.fn(() => ({ record: vi.fn() })),
     } as unknown as Meter;
     const getMeterSpy = vi.spyOn(metrics, "getMeter").mockReturnValue(fakeMeter);
     try {

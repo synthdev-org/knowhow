@@ -214,7 +214,7 @@ import { fileURLToPath } from "node:url";
 import { metrics, trace } from "@opentelemetry/api";
 import { Pool } from "pg";
 
-import { PgTenantProvisioner, PgTenantResolver, ProvisionTenant, type TenantResolver } from "@knowhow/tenancy";
+import { PgTenantProvisioner, PgTenantResolver, ProvisionTenant, SET_LOCAL_TENANT_ID_SQL, type TenantResolver } from "@knowhow/tenancy";
 import { XenovaEmbedder, XenovaTokenCounter, type Embedder } from "@knowhow/embedding";
 import type {
   ChunkEnrichment,
@@ -229,12 +229,15 @@ import { InstrumentedChatModel } from "@knowhow/llm-provider";
 import { RecordUsage } from "@knowhow/llm-usage";
 import {
   AgeGraphStore,
+  BuildRaptorTree,
   DefaultChunker,
   DocumentIngestService,
   EmbeddingTokenizer,
   PgDocumentStore,
   PgEnrichmentLayerConfigStore,
   PgIndexQuery,
+  PgRaptorStore,
+  UmapGmmClusterEngine,
   type ContextDefaults,
   type DocumentFormat,
   type DocumentIngest,
@@ -244,6 +247,7 @@ import {
 import {
   ndcgAtK,
   precisionAtK,
+  buildSearchSourceTypes,
   GetRef,
   QueryPlanner,
   RankingPolicy,
@@ -252,9 +256,11 @@ import {
   RuleBasedClassifier,
   Search,
   type QueryContext,
+  type SearchDeps,
 } from "@knowhow/search";
 import { BoundedConcurrencyReranker, MemoizingReranker, XenovaReranker, type Reranker } from "@knowhow/reranking";
 
+import assertSafeTestPostgres from "./assert-safe-test-postgres.js";
 import { buildRawChatModel, CapturingUsageRecorder, enabledUnlessLiterallyFalse, NOOP_TENANT_RESOLVER } from "./eval-support.js";
 import { buildRankingWeightsFromEnv, positiveIntegerOrUndefined } from "./ranking-weights-from-env.js";
 
@@ -367,6 +373,9 @@ export interface HarnessArgs {
   queriesPath?: string;
   jsonPath?: string;
   gate: boolean;
+  /** Workstream 4 Phase 4 (spec A4): seed Layer 3, then run the queries twice
+   * over the same seeded tenant, aggregates off then on. */
+  paired?: true;
 }
 
 /** Parses the harness's CLI arguments (process.argv.slice(2)). Values are
@@ -398,8 +407,12 @@ export function parseHarnessArgs(args: readonly string[]): HarnessArgs {
       parsed.gate = true;
       continue;
     }
+    if (arg === "--paired") {
+      parsed.paired = true;
+      continue;
+    }
     throw new Error(
-      `unrecognized argument "${arg}" (supported: --corpus <path>, --queries <path>, --json <path>, --gate)`,
+      `unrecognized argument "${arg}" (supported: --corpus <path>, --queries <path>, --json <path>, --gate, --paired)`,
     );
   }
   return parsed;
@@ -625,6 +638,20 @@ export interface QueryOutcome {
   // this was only ever logged via temporary, uncommitted instrumentation).
   rerankApplied: boolean;
   rerankFallback: boolean;
+  // Workstream 4 Phase 4: the top-10 hits' source type and judged document
+  // label, in rank order (print/extras only; not part of the per-query JSON
+  // contract). Optional so pre-W4 outcome literals stay valid.
+  hits?: JudgedHit[];
+}
+
+/** One ranked result after judgment: its source type and the DOCUMENT label
+ * it is credited to (an aggregate hit's label comes from its members, A5).
+ * `label` is undefined when the hit could not be resolved to any labeled
+ * document (such a hit never counts as relevant and never enters
+ * rankedLabels). */
+export interface JudgedHit {
+  sourceType: string;
+  label?: string;
 }
 
 export interface AggregateMetrics {
@@ -756,7 +783,42 @@ export interface JsonReport {
  * shared aggregateMetrics, per-query records pruned to exactly the contract
  * fields (inference/rerank diagnostics deliberately NOT carried into the
  * artifact). */
-export function buildJsonReport(outcomes: readonly QueryOutcome[], environment: JsonReportEnvironment): JsonReport {
+/** Per-layer row counts for the report's `layersSeeded` (R-13), read under the
+ * tenant's RLS scope. Tables are a closed literal list, never interpolated input. */
+async function countSeededRows(
+  pool: Pool,
+  tenantId: string,
+): Promise<{ propositions: number; entities: number; communities: number }> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(SET_LOCAL_TENANT_ID_SQL, [tenantId]);
+    const count = async (table: "propositions" | "entities" | "communities"): Promise<number> =>
+      Number((await client.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0]?.n ?? 0);
+    const counts = { propositions: await count("propositions"), entities: await count("entities"), communities: await count("communities") };
+    await client.query("COMMIT");
+    return counts;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+/** Workstream 4 Phase 4 additions: appended as extra top-level keys ONLY when
+ * supplied, so a run without them emits exactly the Workstream 2 contract. */
+export interface JsonReportExtras {
+  layersSeeded?: Record<string, unknown>;
+  sourceTypes?: SourceTypeReport;
+  paired?: PairedComparison & { onSourceTypes: SourceTypeReport };
+}
+
+export function buildJsonReport(
+  outcomes: readonly QueryOutcome[],
+  environment: JsonReportEnvironment,
+  extras: JsonReportExtras = {},
+): JsonReport & JsonReportExtras {
   return {
     aggregates: aggregateMetrics(outcomes),
     queries: outcomes.map((o) => ({
@@ -770,6 +832,7 @@ export function buildJsonReport(outcomes: readonly QueryOutcome[], environment: 
       relevant: o.relevant,
     })),
     environment,
+    ...extras,
   };
 }
 
@@ -939,7 +1002,7 @@ async function seedCorpus(
  * inline marker, which is the pre-fix behaviour for that hit, never a guess. */
 async function resolveDocLabel(
   hit: { ref: { type: string; id: string }; content: string },
-  getRef: GetRef,
+  getRef: RefReader,
   labelContext: QueryContext,
   labelCache: Map<string, string | undefined>,
 ): Promise<string | undefined> {
@@ -955,7 +1018,7 @@ async function resolveDocLabel(
  * any other ref type or when the detail carries no documentRef. */
 async function resolveDocumentId(
   ref: { type: string; id: string },
-  getRef: GetRef,
+  getRef: RefReader,
   labelContext: QueryContext,
 ): Promise<string | undefined> {
   const prefix = ref.type === "chunk" ? "chunk" : ref.type === "proposition" ? "prop" : undefined;
@@ -969,7 +1032,7 @@ async function resolveDocumentId(
 /** A document's `[[DOC:<sourceID>]]` marker, fetched once per document id. */
 async function cachedDocLabel(
   documentId: string,
-  getRef: GetRef,
+  getRef: RefReader,
   labelContext: QueryContext,
   labelCache: Map<string, string | undefined>,
 ): Promise<string | undefined> {
@@ -980,22 +1043,233 @@ async function cachedDocLabel(
   return labelCache.get(documentId);
 }
 
-/** Document labels of ranked hits, in rank order, each document once (its
- * best-ranked hit). */
-async function rankedDocLabels(
-  results: ReadonlyArray<{ ref: { type: string; id: string }; content: string }>,
-  getRef: GetRef,
+type RefReader = Pick<GetRef, "execute">;
+
+const AGGREGATE_SOURCE_TYPES: ReadonlySet<string> = new Set(["summary", "community"]);
+
+/** Aggregate-hit judgment (plan-workstream-4.md A5): a summary is credited to
+ * the document of its best member: the first member whose document is
+ * labeled relevant, else the first member that resolves to any labeled
+ * document, else `undefined` (zero resolvable members, or a `NOT_FOUND`
+ * summary/member mid-judgment, which just skips that member). Never uses the
+ * summary text's own `[[DOC:]]` marker. */
+export async function judgeAggregateLabel(
+  summaryId: string,
+  getRef: RefReader,
   labelContext: QueryContext,
   labelCache: Map<string, string | undefined>,
-): Promise<string[]> {
-  const labels: string[] = [];
+  relevant: ReadonlySet<string>,
+): Promise<string | undefined> {
+  const detail = await getRef.execute(`summary:${summaryId}`, labelContext);
+  if (!("memberRefs" in detail)) {
+    return undefined;
+  }
+  let firstLabel: string | undefined;
+  for (const member of detail.memberRefs) {
+    const documentId = await resolveDocumentId({ type: "chunk", id: member.id }, getRef, labelContext);
+    if (documentId === undefined) {
+      continue;
+    }
+    const label = await cachedDocLabel(documentId, getRef, labelContext, labelCache);
+    if (label === undefined) {
+      continue;
+    }
+    if (relevant.has(label)) {
+      return label;
+    }
+    firstLabel ??= label;
+  }
+  return firstLabel;
+}
+
+/** Judges ranked results in rank order: chunk/proposition hits by their
+ * document marker (resolveDocLabel), summary hits via judgeAggregateLabel. */
+export async function judgeHits(
+  results: ReadonlyArray<{ ref: { type: string; id: string }; content: string }>,
+  getRef: RefReader,
+  labelContext: QueryContext,
+  labelCache: Map<string, string | undefined>,
+  relevant: ReadonlySet<string>,
+): Promise<JudgedHit[]> {
+  const hits: JudgedHit[] = [];
   for (const r of results) {
-    const label = await resolveDocLabel(r, getRef, labelContext, labelCache);
-    if (label !== undefined && !labels.includes(label)) {
-      labels.push(label);
+    const label =
+      r.ref.type === "summary"
+        ? await judgeAggregateLabel(r.ref.id, getRef, labelContext, labelCache, relevant)
+        : await resolveDocLabel(r, getRef, labelContext, labelCache);
+    hits.push({ sourceType: r.ref.type, ...(label !== undefined ? { label } : {}) });
+  }
+  return hits;
+}
+
+/** Document labels in rank order, each document once (its best-ranked hit),
+ * so an aggregate and its own member chunk count the document once. */
+export function labelsFromHits(hits: readonly JudgedHit[]): string[] {
+  const labels: string[] = [];
+  for (const h of hits) {
+    if (h.label !== undefined && !labels.includes(h.label)) {
+      labels.push(h.label);
     }
   }
   return labels;
+}
+
+export interface SourceTypeMetric {
+  sourceType: string;
+  hits: number;
+  /** Hits whose label is relevant AND is that document's best-ranked hit in
+   * its query (a document is credited once). */
+  relevantHits: number;
+  precision: number;
+}
+
+export interface SourceTypeReport {
+  perSourceType: SourceTypeMetric[];
+  aggregateHits: number;
+  /** aggregate hits / all hits across the outcomes (R3 "share of top-10"). */
+  aggregateShare: number;
+  /** Fraction of labeled aggregate hits whose document also has a direct
+   * chunk/proposition hit in the same result list (T16/R3). */
+  overlapRate: number;
+}
+
+export function sourceTypeReport(outcomes: ReadonlyArray<Pick<QueryOutcome, "hits" | "relevant">>): SourceTypeReport {
+  const byType = new Map<string, { hits: number; relevantHits: number }>();
+  let totalHits = 0;
+  let aggregateHits = 0;
+  let labeledAggregates = 0;
+  let overlapping = 0;
+  for (const o of outcomes) {
+    const hits = o.hits ?? [];
+    const relevant = new Set(o.relevant);
+    const direct = new Set(hits.filter((h) => !AGGREGATE_SOURCE_TYPES.has(h.sourceType)).map((h) => h.label));
+    const credited = new Set<string>();
+    for (const h of hits) {
+      totalHits++;
+      const bucket = byType.get(h.sourceType) ?? { hits: 0, relevantHits: 0 };
+      bucket.hits++;
+      byType.set(h.sourceType, bucket);
+      const firstForDoc = h.label !== undefined && !credited.has(h.label);
+      if (h.label !== undefined) {
+        credited.add(h.label);
+      }
+      if (firstForDoc && relevant.has(h.label!)) {
+        bucket.relevantHits++;
+      }
+      if (AGGREGATE_SOURCE_TYPES.has(h.sourceType)) {
+        aggregateHits++;
+        if (h.label !== undefined) {
+          labeledAggregates++;
+          if (direct.has(h.label)) {
+            overlapping++;
+          }
+        }
+      }
+    }
+  }
+  return {
+    perSourceType: [...byType.entries()].map(([sourceType, b]) => ({
+      sourceType,
+      hits: b.hits,
+      relevantHits: b.relevantHits,
+      precision: b.hits === 0 ? 0 : b.relevantHits / b.hits,
+    })),
+    aggregateHits,
+    aggregateShare: totalHits === 0 ? 0 : aggregateHits / totalHits,
+    overlapRate: labeledAggregates === 0 ? 0 : overlapping / labeledAggregates,
+  };
+}
+
+export interface TemporalTop1Flip {
+  id: string;
+  from: string;
+  to: string | undefined;
+}
+
+/** R1/T14: temporal-stratum queries whose top-1 was a relevant (current)
+ * document with aggregates off and is not with them on. Queries are paired
+ * by id; a query missing from either arm is ignored. */
+export function temporalTop1Flips(
+  off: readonly QueryOutcome[],
+  on: readonly QueryOutcome[],
+  category = "temporal",
+): TemporalTop1Flip[] {
+  const onById = new Map(on.map((o) => [o.id, o]));
+  const flips: TemporalTop1Flip[] = [];
+  for (const before of off) {
+    const after = onById.get(before.id);
+    const from = before.rankedLabels[0];
+    if (after === undefined || before.category !== category || from === undefined) {
+      continue;
+    }
+    if (!before.relevant.includes(from)) {
+      continue;
+    }
+    const to = after.rankedLabels[0];
+    if (to === undefined || !after.relevant.includes(to)) {
+      flips.push({ id: before.id, from, to });
+    }
+  }
+  return flips;
+}
+
+export interface PairedComparison {
+  off: AggregateMetrics;
+  on: AggregateMetrics;
+  delta: AggregateMetrics;
+  categories: Array<{ category: string; offNdcgAt10: number; onNdcgAt10: number; deltaNdcgAt10: number }>;
+  p95LatencyMs: { off: number; on: number };
+  temporalTop1Flips: TemporalTop1Flip[];
+}
+
+export function comparePaired(off: readonly QueryOutcome[], on: readonly QueryOutcome[]): PairedComparison {
+  const a = aggregateMetrics(off);
+  const b = aggregateMetrics(on);
+  const onCategories = new Map(aggregateByCategory(on).map((c) => [c.category, c]));
+  return {
+    off: a,
+    on: b,
+    delta: {
+      precisionAt10: b.precisionAt10 - a.precisionAt10,
+      mrr: b.mrr - a.mrr,
+      recallAt10: b.recallAt10 - a.recallAt10,
+      ndcgAt10: b.ndcgAt10 - a.ndcgAt10,
+    },
+    categories: aggregateByCategory(off).flatMap((c) => {
+      const other = onCategories.get(c.category);
+      return other === undefined
+        ? []
+        : [{ category: c.category, offNdcgAt10: c.ndcgAt10, onNdcgAt10: other.ndcgAt10, deltaNdcgAt10: other.ndcgAt10 - c.ndcgAt10 }];
+    }),
+    p95LatencyMs: {
+      off: percentile(off.map((o) => o.latencyMs), 95),
+      on: percentile(on.map((o) => o.latencyMs), 95),
+    },
+    temporalTop1Flips: temporalTop1Flips(off, on),
+  };
+}
+
+/** Rule 10 guard + seeding in one callable: `guard` runs synchronously
+ * BEFORE anything else (BuildRaptorTree.execute begins with a destructive
+ * clearSummaries), then the corpus is seeded, then Layer 3 if requested.
+ * Weak guard by design: it only refuses the real dogfood DB name. */
+export async function seedGuarded<S, R>(steps: {
+  guard: () => void;
+  seedCorpus: () => Promise<S>;
+  buildLayer3?: () => Promise<R>;
+}): Promise<{ seeded: S; layer3?: R }> {
+  steps.guard();
+  const seeded = await steps.seedCorpus();
+  if (steps.buildLayer3 === undefined) {
+    return { seeded };
+  }
+  return { seeded, layer3: await steps.buildLayer3() };
+}
+
+/** Constructs the eval's Search with the source-type set the arm asks for
+ * (buildSearchSourceTypes, the one definition the composition roots share). */
+export function buildEvalSearch(deps: Omit<SearchDeps, "sourceTypes">, includeSummaries: boolean): Search {
+  return new Search({ ...deps, sourceTypes: buildSearchSourceTypes({ includeSummaries }) });
 }
 
 /** Step 6 of main()'s own numbered comment — runs every fixture query
@@ -1033,8 +1307,9 @@ async function runQueries(
     const startedAt = Date.now();
     const result = await searchUseCase.execute(q.query, queryContext, { limit: SEARCH_LIMIT });
     const latencyMs = Date.now() - startedAt;
-    const rankedLabels = await rankedDocLabels(result.results, getRef, labelContext, labelCache);
     const relevant = new Set(q.relevant);
+    const hits = await judgeHits(result.results, getRef, labelContext, labelCache, relevant);
+    const rankedLabels = labelsFromHits(hits);
     outcomes.push({
       id: q.id,
       query: q.query,
@@ -1050,6 +1325,7 @@ async function runQueries(
       inferenceWidened: result.plan.inference.widened,
       rerankApplied: result.plan.rerank.applied,
       rerankFallback: result.plan.rerank.fallback,
+      hits,
     });
   }
   return outcomes;
@@ -1109,6 +1385,17 @@ function printReport(outcomes: QueryOutcome[]): void {
       outcomes.length - rerankApplied - rerankFallback
     }`,
   );
+  if (outcomes.some((o) => o.hits !== undefined)) {
+    const report = sourceTypeReport(outcomes);
+    for (const m of report.perSourceType) {
+      console.info(
+        `source ${m.sourceType.padEnd(11)} hits=${m.hits} relevant=${m.relevantHits} precision=${m.precision.toFixed(4)}`,
+      );
+    }
+    console.info(
+      `aggregates   share of top-10=${report.aggregateShare.toFixed(4)} overlap-with-direct-hits=${report.overlapRate.toFixed(4)}`,
+    );
+  }
   for (const row of aggregateByCategory(outcomes)) {
     console.info(
       `category ${row.category} (over ${row.queries} queries): precision@10=${row.precisionAt10.toFixed(4)} MRR=${row.mrr.toFixed(4)} recall@10=${row.recallAt10.toFixed(4)} NDCG@10=${row.ndcgAt10.toFixed(4)}`,
@@ -1129,7 +1416,7 @@ async function main(): Promise<number> {
   } catch (error) {
     console.error(
       `golden-set-search-eval: ${error instanceof Error ? error.message : String(error)}\n` +
-        "usage: pnpm run eval:golden-set [--corpus <path>] [--queries <path>] [--json <path>] [--gate]",
+        "usage: pnpm run eval:golden-set [--corpus <path>] [--queries <path>] [--json <path>] [--gate] [--paired]",
     );
     return 1;
   }
@@ -1143,6 +1430,10 @@ async function main(): Promise<number> {
     );
     return 1;
   }
+
+  // Rule 10: refuse the production DB before ANY write (tenant provisioning
+  // included), not only before Layer 3's destructive clearSummaries.
+  assertSafeTestPostgres();
 
   // Workstream 2 Phase 2: the legacy single-file fixture is always the base;
   // --corpus/--queries each replace their own half (see composeFixture). A
@@ -1248,9 +1539,31 @@ async function main(): Promise<number> {
     // full-corpus run) overflowed the eval runner's stderr capture cap after
     // the run had already completed. A live-LLM run passes enabled=false —
     // its enrichment failures are real signals and stay per-event.
-    const { result: seeded, degrades } = await summarizeEnrichmentDegrades(!liveLlm, () =>
-      seedCorpus(fixture, documentIngest, tenantId, now),
+    // Workstream 4 Phase 4: Layer 3 is seeded when the run needs aggregates
+    // (--paired, or SEARCH_INCLUDE_SUMMARIES=true). Rule 10 guard first.
+    const includeSummariesEnv = process.env.SEARCH_INCLUDE_SUMMARIES === "true";
+    const seedLayer3 = args.paired === true || includeSummariesEnv;
+    const buildRaptorTree = new BuildRaptorTree({
+      raptorStore: new PgRaptorStore(pools, tenantResolver),
+      clusterEngine: new UmapGmmClusterEngine(),
+      enricher,
+      embedder,
+    });
+    const { result: guardedSeed, degrades } = await summarizeEnrichmentDegrades(!liveLlm, () =>
+      seedGuarded({
+        guard: assertSafeTestPostgres,
+        seedCorpus: () => seedCorpus(fixture, documentIngest, tenantId, now),
+        ...(seedLayer3 ? { buildLayer3: () => buildRaptorTree.execute(tenantId) } : {}),
+      }),
     );
+    const seeded = guardedSeed.seeded;
+    const layer3 = guardedSeed.layer3;
+    if (seedLayer3) {
+      console.info(
+        `golden-set-search-eval: Layer 3 seeded — summaries=${layer3?.summariesCreated ?? 0} levels=[${(layer3?.levelsBuilt ?? []).join(",")}]` +
+          (liveLlm ? "" : " (no live LLM: summarizeCluster fails by design, expect zero summaries; this run cannot judge aggregates)"),
+      );
+    }
     const { chunksIndexed, docsIndexed, skippedDocs } = seeded;
     console.info(
       `golden-set-search-eval: seeded ${docsIndexed}/${fixture.corpus.length} documents (${chunksIndexed} chunks) through DocumentIngest` +
@@ -1357,7 +1670,7 @@ async function main(): Promise<number> {
     const reranker: Reranker = new MemoizingReranker(
       new BoundedConcurrencyReranker(new XenovaReranker(rerankModel), rerankMaxConcurrent),
     );
-    const searchUseCase = new Search({
+    const searchDeps: Omit<SearchDeps, "sourceTypes"> = {
       embedder,
       queryRewriter: enricher,
       indexQuery,
@@ -1369,7 +1682,7 @@ async function main(): Promise<number> {
       ...(rerankTopN !== undefined ? { rerankTopN } : {}),
       ...(rerankTimeoutMs !== undefined ? { rerankTimeoutMs } : {}),
       ...(hydeTimeoutMs !== undefined ? { hydeTimeoutMs } : {}),
-    });
+    };
     console.info(
       `golden-set-search-eval: SEARCH_INFER_CONTEXT=${inferQueryContext}` +
         (hydeTimeoutMs !== undefined ? ` hydeTimeoutMs=${hydeTimeoutMs}` : ""),
@@ -1406,10 +1719,32 @@ async function main(): Promise<number> {
     // the shared base context — the seasonal/component/history queries
     // (q8-q10) use these; every pre-existing query is unaffected (no
     // overrides set, byte-identical to WP2's own behavior).
-    const outcomes = await runQueries(fixture, searchUseCase, baseQueryContext, new GetRef({ indexQuery }));
-
-    // 7. Report.
-    printReport(outcomes);
+    // Workstream 4 Phase 4 (spec A4): --paired runs the SAME seeded tenant
+    // twice, aggregates off then on; otherwise one arm, env-driven. The
+    // first arm is the primary report (the baseline-comparable one for
+    // --gate).
+    const getRef = new GetRef({ indexQuery });
+    const arms: boolean[] = args.paired === true ? [false, true] : [includeSummariesEnv];
+    const armOutcomes: QueryOutcome[][] = [];
+    for (const includeSummaries of arms) {
+      console.info(`golden-set-search-eval: arm includeSummaries=${includeSummaries}`);
+      const arm = await runQueries(fixture, buildEvalSearch(searchDeps, includeSummaries), baseQueryContext, getRef);
+      printReport(arm);
+      armOutcomes.push(arm);
+    }
+    const outcomes = armOutcomes[0]!;
+    const pairedOutcomes = armOutcomes[1];
+    const paired =
+      pairedOutcomes === undefined
+        ? undefined
+        : { ...comparePaired(outcomes, pairedOutcomes), onSourceTypes: sourceTypeReport(pairedOutcomes) };
+    if (paired !== undefined) {
+      console.info(
+        `paired       delta NDCG@10=${paired.delta.ndcgAt10.toFixed(4)} MRR=${paired.delta.mrr.toFixed(4)} ` +
+          `p95 latency off=${paired.p95LatencyMs.off}ms on=${paired.p95LatencyMs.on}ms ` +
+          `temporal top-1 flips=${paired.temporalTop1Flips.length}`,
+      );
+    }
 
     // 8. Workstream 2 Phase 2: the --json artifact and the optional --gate.
     // Both consume the ONE shared aggregateMetrics, so the printed numbers,
@@ -1438,7 +1773,18 @@ async function main(): Promise<number> {
       tenantId,
       durationMs: Date.now() - runStartedAt,
     };
-    const report = buildJsonReport(outcomes, environment);
+    const report = buildJsonReport(outcomes, environment, {
+      layersSeeded: {
+        documents: docsIndexed,
+        chunks: chunksIndexed,
+        summaries: layer3?.summariesCreated ?? 0,
+        summaryLevels: layer3?.levelsBuilt ?? [],
+        ...(await countSeededRows(pool, tenantId)),
+        enrichmentDegrades: Object.fromEntries(degrades),
+      },
+      sourceTypes: sourceTypeReport(outcomes),
+      ...(paired !== undefined ? { paired } : {}),
+    });
     if (args.jsonPath !== undefined) {
       mkdirSync(path.dirname(args.jsonPath), { recursive: true });
       writeFileSync(args.jsonPath, `${JSON.stringify(report, null, 2)}\n`);

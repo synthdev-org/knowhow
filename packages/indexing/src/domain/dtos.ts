@@ -494,6 +494,23 @@ export interface PropositionDetail {
   conflictFlag: ConflictFlag | null;
 }
 
+// Aggregate fetch (docs/plans/plan-workstream-4.md A1) — a new narrow
+// request/DTO pair beside `getDetail`'s, NOT a widening of its union.
+export interface GetAggregateDetailRequest {
+  tenantId: string;
+  ref: { type: "summary"; id: string };
+  accessLevel: Sensitivity;
+}
+
+export interface SummaryDetail {
+  ref: { type: "summary"; id: string };
+  level: number;
+  content: string;
+  // Visible member chunks only (A8): hard-filtered against the caller's
+  // access level and capped; never a count of what was hidden.
+  memberRefs: Array<{ type: "chunk"; id: string }>;
+}
+
 export interface ResolveEntityRequest {
   tenantId: string;
   selector: { id: string } | { name: string; type?: string };

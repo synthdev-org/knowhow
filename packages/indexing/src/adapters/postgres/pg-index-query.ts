@@ -136,6 +136,7 @@ import type {
   EmbeddableSourceType,
   EntitySummary,
   FactContext,
+  GetAggregateDetailRequest,
   GetDetailRequest,
   LinkSummary,
   ListReq,
@@ -151,6 +152,7 @@ import type {
   SearchCandidatesRequest,
   Sensitivity,
   SummaryArtifactSummary,
+  SummaryDetail,
 } from "../../domain/dtos.js";
 import {
   decodeListCursor,
@@ -164,6 +166,7 @@ import {
   sensitivityRank,
 } from "../../domain/index-query-filters.js";
 import type { GraphStore, IndexQuery } from "../../domain/ports.js";
+import { FALLBACK_SENSITIVITY } from "../../domain/raptor-sensitivity.js";
 import { gatherHybridCandidates, guardLexicalQueryText } from "../../domain/reciprocal-rank-fusion.js";
 import type { LexicalOutcome } from "../../domain/reciprocal-rank-fusion.js";
 import { groupRelatedEntitiesForResult, mapGraphNodeToRelatedEdge } from "../../domain/related-mapping.js";
@@ -353,6 +356,15 @@ const FACT_CONTEXT_AND_CONFLICT_COLUMNS_SQL = `fc.scopes, fc.asserted_at, fc.eff
       conflict_fc.subject_id AS conflict_subject_id,
       conflict.detected_at AS conflict_detected_at`;
 
+// A summary's sensitivity (docs/plans/plan-workstream-4.md A4): a MISSING
+// `metadata.sensitivity` key resolves to FALLBACK_SENSITIVITY (most
+// restrictive, what the RAPTOR store would have written); an unknown or
+// empty-string value reaches the rank CASE, yields NULL and is hidden. Shared
+// by the search arm and `getAggregateDetail`. (`LIST_SUMMARIES_SQL`/
+// `LIST_COMMUNITIES_SQL` stay on `internal`: wiki-only readers, a tracked
+// roadmap doc-debt line.)
+const SUMMARY_SENSITIVITY_EXPR_SQL = `COALESCE(s.metadata->>'sensitivity', '${FALLBACK_SENSITIVITY}')`;
+
 const SEARCH_CANDIDATES_SQL = `
   SELECT ref_type, ref_id, content, metadata, base_score,
          scopes, asserted_at, effective_from, effective_until, recurrence,
@@ -412,7 +424,7 @@ const SEARCH_CANDIDATES_SQL = `
       NULL::text AS recurrence,
       NULL::text AS epistemic_status,
       NULL::smallint AS trust_tier,
-      COALESCE(s.metadata->>'sensitivity', 'internal') AS sensitivity,
+      ${SUMMARY_SENSITIVITY_EXPR_SQL} AS sensitivity,
       NULL::text AS environment,
       NULL::text AS region,
       NULL::text[] AS components,
@@ -427,13 +439,13 @@ const SEARCH_CANDIDATES_SQL = `
       AND e.source_type = 'summary'
       AND 'summary' = ANY($7::text[])
       AND (
-        CASE COALESCE(s.metadata->>'sensitivity', 'internal')
+        CASE ${SUMMARY_SENSITIVITY_EXPR_SQL}
           WHEN 'public' THEN 0 WHEN 'internal' THEN 1
           WHEN 'restricted' THEN 2 WHEN 'confidential' THEN 3
         END
       ) <= $2
   ) candidates
-  ORDER BY base_score DESC
+  ORDER BY base_score DESC, ref_type ASC, ref_id ASC
   LIMIT $5
 `;
 
@@ -496,6 +508,46 @@ const LEXICAL_CANDIDATES_SQL = `
   ORDER BY base_score DESC, ref_type ASC, ref_id ASC
   LIMIT $5
 `;
+
+// Aggregate fetch (docs/plans/plan-workstream-4.md A1/A7/A8); uses the
+// SUMMARY_SENSITIVITY_EXPR_SQL fragment hoisted above SEARCH_CANDIDATES_SQL.
+const SELECT_SUMMARY_DETAIL_SQL = `
+  SELECT s.id, s.level, s.content, s.chunk_ids
+  FROM summaries s
+  WHERE s.id = $1 AND s.tenant_id = $2
+    AND (
+      CASE ${SUMMARY_SENSITIVITY_EXPR_SQL}
+        WHEN 'public' THEN 0 WHEN 'internal' THEN 1
+        WHEN 'restricted' THEN 2 WHEN 'confidential' THEN 3
+      END
+    ) <= $3
+`;
+
+// Visible member chunks of one summary, in ONE batch query (never per-id).
+// Composes the SAME hard-filter fragments the search chunk arm uses
+// (SENSITIVITY/SUPERSESSION/temporal) with their own slot numbers — this
+// query binds exactly $1..$11 with every slot referenced ($7 is the
+// fact_context subject_type, so no untyped unreferenced parameter exists).
+// Inner joins: a deleted/cross-tenant id emits nothing; a chunk with no
+// fact_context row is excluded (fail closed). JS twin for single refs:
+// PgIndexQuery.passesHardFilters — SQL here only because LIMIT must push
+// down over tens of thousands of ids.
+const SELECT_SUMMARY_MEMBER_CHUNKS_SQL = `
+  SELECT DISTINCT c.id
+  FROM chunks c
+  JOIN fact_context fc ON fc.subject_type = $7::text AND fc.subject_id = c.id AND fc.tenant_id = c.tenant_id
+  WHERE c.tenant_id = $6
+    AND c.id = ANY($1::uuid[])
+    AND ${SENSITIVITY_FILTER_SQL}
+    AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
+    AND ${SUPERSESSION_FILTER_SQL}
+  ORDER BY c.id ASC
+  LIMIT $5
+`;
+
+// A7: silent cap, no truncation flag (a flag is an oracle for hidden
+// members). The number is stated in knowhow_fetch's tool description.
+const AGGREGATE_MEMBER_REF_CAP = 200;
 
 const SELECT_DOCUMENT_DETAIL_SQL = `
   SELECT id, source, source_url, title, content, updated_at
@@ -660,8 +712,10 @@ const RELATED_ENTITIES_FOR_SQL = `
 //     aggregate many facts — spec-indexing.md "Retrieval interplay"), but DO
 //     carry a `metadata.sensitivity` hard-filter signal (the max-member
 //     sensitivity `BuildRaptorTree`/`DetectCommunities` computed) — filtered
-//     the SAME way `SEARCH_CANDIDATES_SQL`'s `summary` arm already does
-//     (`COALESCE(metadata->>'sensitivity', 'internal')`), reused verbatim for
+//     with `COALESCE(metadata->>'sensitivity', 'internal')` here (wiki-only
+//     readers; `SEARCH_CANDIDATES_SQL`'s `summary` arm and aggregate fetch
+//     now default a missing key to `confidential` instead — A4, a tracked
+//     doc-debt inconsistency), reused verbatim for
 //     `communities` since 0010's own header comment states the identical
 //     convention ("metadata MUST still record the max member sensitivity").
 //     No temporal window (no effective_from/until to filter on).
@@ -1195,6 +1249,43 @@ export class PgIndexQuery implements IndexQuery {
         factContext,
         conflictFlag: mapConflictFlagRow(row),
       };
+    });
+  }
+
+  async getAggregateDetail(req: GetAggregateDetailRequest): Promise<SummaryDetail | null> {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, req.tenantId, async (client) => {
+      const { rows } = await client.query<SummaryListRow>(SELECT_SUMMARY_DETAIL_SQL, [
+        req.ref.id,
+        req.tenantId,
+        sensitivityRank(req.accessLevel),
+      ]);
+      if (rows.length === 0) {
+        return null;
+      }
+      const row = rows[0]!;
+
+      let memberRefs: SummaryDetail["memberRefs"] = [];
+      if (row.chunk_ids.length > 0) {
+        // Filter context pinned to what knowhow_fetch uses for a chunk:
+        // asOf = now, includeExpired = false, includeSuperseded = false.
+        const asOf = new Date().toISOString();
+        const members = await client.query<{ id: string }>(SELECT_SUMMARY_MEMBER_CHUNKS_SQL, [
+          row.chunk_ids,
+          sensitivityRank(req.accessLevel),
+          false,
+          asOf,
+          AGGREGATE_MEMBER_REF_CAP,
+          req.tenantId,
+          "chunk",
+          false,
+          this.recurringWindowsEnabled,
+          false,
+          monthDayOrdinal(asOf),
+        ]);
+        memberRefs = members.rows.map((member) => ({ type: "chunk", id: member.id }));
+      }
+
+      return { ref: { type: "summary", id: row.id }, level: row.level, content: row.content, memberRefs };
     });
   }
 

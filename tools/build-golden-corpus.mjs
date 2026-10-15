@@ -116,7 +116,10 @@ const OUTPUT_PATH = path.join(CURRENT_DIR, "fixtures", "golden-set-corpus.json")
  * the priority walk would exceed it, the offending file is skipped (and
  * recorded as dropped) and the walk continues. "~350,000 characters of
  * content in total" per this ask; also the plan's Phase 4 CI-budget guard. */
-export const HARD_TOTAL_CONTENT_BUDGET_CHARS = 350_000;
+// Raised 350_000 -> 352_000 (2026-10-14, plan-workstream-4): doc growth left
+// 5,771 chars of tail room, squeezing out the 7,444-char webhook tenant guide
+// that the eval queries label (cmp-12, gen-60, ...). Still "~350K".
+export const HARD_TOTAL_CONTENT_BUDGET_CHARS = 352_000;
 
 /** Prose files at or under this many chars become a single whole-file
  * document; larger ones are split at `## ` headings. The moderate-length bias

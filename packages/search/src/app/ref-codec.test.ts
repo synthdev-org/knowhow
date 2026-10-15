@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { InvalidRefError } from "./errors.js";
-import { parseDetailRef, parseEntitySelector } from "./ref-codec.js";
+import { parseAggregateRef, parseDetailRef, parseEntitySelector } from "./ref-codec.js";
 
 describe("parseDetailRef", () => {
   it.each([
@@ -49,5 +49,48 @@ describe("parseEntitySelector", () => {
 
   it("threads entityType through as the disambiguating type", () => {
     expect(parseEntitySelector("Acme Corp", "organization")).toEqual({ name: "Acme Corp", type: "organization" });
+  });
+});
+
+const UUID = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
+
+describe("parseAggregateRef", () => {
+  it("returns undefined for a non-summary ref so the caller falls through to parseDetailRef", () => {
+    expect(parseAggregateRef(`chunk:${UUID}`)).toBeUndefined();
+  });
+
+  it("parses summary:<uuid> and lower-cases the id it will bind", () => {
+    expect(parseAggregateRef(`summary:${UUID.toUpperCase()}`)).toEqual({ type: "summary", id: UUID });
+  });
+
+  it.each([
+    ["empty id", "summary:"],
+    ["path-ish", "summary:../x"],
+    ["non-uuid", "summary:not-a-uuid"],
+    ["trailing newline", `summary:${UUID}\n`],
+    ["leading space", `summary: ${UUID}`],
+    ["10 KB string", `summary:${"a".repeat(10_240)}`],
+  ])("throws InvalidRefError for %s", (_label, ref) => {
+    expect(() => parseAggregateRef(ref)).toThrow(InvalidRefError);
+  });
+});
+
+describe("parseEntitySelector aggregate guard (R-10)", () => {
+  it.each([`summary:${UUID}`, `community:${UUID}`, `summary:${UUID.toUpperCase()}`])(
+    "rejects uuid-shaped %s as InvalidRefError",
+    (ref) => {
+      expect(() => parseEntitySelector(ref, undefined)).toThrow(InvalidRefError);
+    },
+  );
+
+  it.each([
+    "summary report",
+    "summary:x",
+    `Summary:${UUID}`,
+    ` summary:${UUID}`,
+    `summary%3A${UUID}`,
+    `summary:${UUID}\n`,
+  ])("still resolves %j as a bare name", (ref) => {
+    expect(parseEntitySelector(ref, undefined)).toEqual({ name: ref });
   });
 });

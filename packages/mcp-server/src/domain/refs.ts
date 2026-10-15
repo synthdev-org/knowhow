@@ -1,6 +1,6 @@
 // Identifier scheme (spec-mcp-server.md "Identifier scheme"): every
 // cross-boundary ref is a prefixed opaque string — `doc:`/`chunk:`/`prop:`/
-// `entity:`. `search/app`'s ports already accept/parse these prefixed
+// `summary:`/`entity:`. `search/app`'s ports already accept/parse these prefixed
 // strings directly (`GetRef`/`GetRelated` both take the raw string and
 // throw `InvalidRefError` for a bad prefix or an `entity:` ref passed to
 // `GetRef` — see @knowhow/search's `parseDetailRef`/`parseEntitySelector`),
@@ -14,6 +14,7 @@ const REF_PREFIX_BY_TYPE: Record<string, string> = {
   document: "doc",
   chunk: "chunk",
   proposition: "prop",
+  summary: "summary",
 };
 
 /**

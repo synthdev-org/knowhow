@@ -227,6 +227,12 @@ job off (`INDEXING_RAPTOR_TENANT_IDS` / `INDEXING_COMMUNITY_DETECTION_TENANT_IDS
 config-only) so ingest stops spending LLM tokens on output nothing retrieves. This decision
 is exactly the kind `spec-search.md`/`spec-indexing.md` amendments exist for.
 
+**Update 2026-10-14.** Decided and specified in `docs/specs/spec-multi-altitude-retrieval.md`
+(Accepted), sequenced by `docs/plans/plan-workstream-4.md`: summaries become opt-in search
+candidates (`SEARCH_INCLUDE_SUMMARIES`, default off) judged by a paired eval before any default
+flip; the community arm is blocked on a follow-up spec fixing community sensitivity derivation (O1);
+the batch jobs stay on for dogfood. Verdict will be recorded here before any default changes.
+
 ### Workstream 5 — Vector index + embedding efficiency
 
 Set `ef_search` deliberately (measure recall/latency against the eval spine rather than
@@ -291,6 +297,18 @@ from embeddings, so migration `0019` needs no backfill and a future embedder/dim
   (Decision 16 in `spec-code-ast-analysis.md`) is `PROPOSED` pending repo-owner
   ratification. That workstream's live status is tracked in the plan file and the spec, not
   restated here.
+
+- **Recorded 2026-10-14 (Workstream 4, `docs/plans/plan-workstream-4.md` Phase 1):**
+  - **High, pre-existing, independent of Workstream 4, needs an owner and a ticket:** `doc:<uuid>`
+    fetch applies no sensitivity filter (`SELECT_DOCUMENT_DETAIL_SQL`,
+    `pg-index-query.ts:~500-504`), so a chunk's `documentRef` leads to full document content at any
+    caller level.
+  - Two sensitivity defaults for one column in one file, deliberately (A4): the summary search arm and
+    `getAggregateDetail` default a keyless summary to `confidential`, while `LIST_SUMMARIES_SQL`,
+    `LIST_COMMUNITIES_SQL` and the community CASE at `pg-index-query.ts:~766` (wiki-only readers) stay
+    on `internal`. Reconcile when the community-sensitivity follow-up spec (O1) lands.
+  - Workstream 4 narrowing: summaries first; community arm blocked on O1; aggregate staleness (O2)
+    accepted on dogfood, with an invalidation decision required before any managed enablement.
 
 ### Out of scope for this entry
 
