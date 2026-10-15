@@ -81,7 +81,8 @@ scan: if real, it dominates `ef_search` tuning, which is why this plan **measure
 
 ## Scope
 
-**In scope**
+In scope:
+
 - Reproducible dense-arm measurement at realistic scale: plan shape, latency, ANN-vs-exact recall,
   small-tenant-in-large-index case (Phase 1).
 - A recorded decision on how the dense arm reaches the HNSW index, with the spec amendments it needs
@@ -97,6 +98,7 @@ scan: if real, it dominates `ef_search` tuning, which is why this plan **measure
   `documentation_index.md` (Phase 6).
 
 **Out of scope** (with where each is tracked)
+
 - **Matryoshka truncation / any embedding-dimension change**: blocked on Workstream 1 part (b)
   (embedder comparison + swap PRD); a dimension change is a migration + backfill that PRD owns
   (roadmap WS1). Re-evaluate in that PRD, using this plan's harness.
@@ -270,6 +272,7 @@ and behavior match today's.
   `onLexicalArmOutcome` (`main.ts:~2750`), low-cardinality labels only (`outcome`).
 
 **Tests (pyramid):**
+
 - *Unit (many):* `resolveEfSearch` clamping and `>= limit` rule; config parsing (unset, valid,
   non-integer, out of range -> startup error, per the config convention); `PgIndexQuery` with a
   faked pool asserts the `set_config` call is made only when configured and never concatenated;

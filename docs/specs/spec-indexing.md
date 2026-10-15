@@ -1597,6 +1597,7 @@ pgvector 0.8.6, random unit vectors, 50 chunks/doc) measured the *shipped* dense
 because the plan is exact. Nothing above 500k chunks has been measured.
 
 **HNSW query-time parameters and retrieval interplay (decided 2026-10-15).**
+
 - The index is only reachable if the dense arm orders by the bare distance operator against
   `embeddings`. Option chosen (O1): (a) iterative index scan, `hnsw.iterative_scan =
   relaxed_order|strict_order` (pgvector >= 0.8), keeping filter-after-ANN semantics but scanning on
