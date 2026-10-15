@@ -236,6 +236,8 @@ import {
   PgDocumentStore,
   PgEnrichmentLayerConfigStore,
   PgIndexQuery,
+  parseIterativeScan,
+  resolveEfSearch,
   PgRaptorStore,
   UmapGmmClusterEngine,
   type ContextDefaults,
@@ -243,6 +245,7 @@ import {
   type DocumentIngest,
   type GraphStore,
   type IndexQuery,
+  type IterativeScanMode,
 } from "@knowhow/indexing";
 import {
   ndcgAtK,
@@ -812,6 +815,32 @@ export interface JsonReportExtras {
   layersSeeded?: Record<string, unknown>;
   sourceTypes?: SourceTypeReport;
   paired?: PairedComparison & { onSourceTypes: SourceTypeReport };
+  efArms?: Array<{ efSearch: number } & PairedComparison>;
+}
+
+/** Validates the HNSW env mirrored from the server (plan-workstream-5.md A1);
+ * throws on a non-integer / out-of-range ef_search or unknown scan mode. */
+export function parseHnswEnv(env: Record<string, string | undefined>): {
+  efSearch?: number;
+  iterativeScan?: IterativeScanMode;
+} {
+  const raw = env.INDEXING_HNSW_EF_SEARCH;
+  const efSearch = raw ? Number(raw) : undefined;
+  if (efSearch !== undefined) resolveEfSearch(efSearch, 1);
+  const mode = parseIterativeScan(env.INDEXING_HNSW_ITERATIVE_SCAN || "off");
+  return { efSearch, iterativeScan: mode === "off" ? undefined : mode };
+}
+
+/** GOLDEN_SET_EF_ARMS="40,100" -> [40, 100]; throws on an invalid entry. */
+export function parseEfArms(raw: string | undefined): number[] {
+  return (raw ?? "")
+    .split(",")
+    .filter((x) => x !== "")
+    .map((x) => {
+      const ef = Number(x);
+      resolveEfSearch(ef, 1);
+      return ef;
+    });
 }
 
 export function buildJsonReport(
@@ -1596,7 +1625,22 @@ async function main(): Promise<number> {
     // `recurringWindowsEnabled` stays at the constructor default, exactly as
     // before this change.
     const hybridRetrieval = process.env.INDEXING_HYBRID_RETRIEVAL === "true";
-    const indexQuery: IndexQuery = new PgIndexQuery(pools, tenantResolver, graphStore, undefined, { hybridRetrieval });
+    // plan-workstream-5.md A1: same mirrored-env convention for the HNSW
+    // knobs, validated up front (an invalid value is a usage error, not a
+    // mid-run query failure). No capability probe: the eval DB is the target.
+    let efSearch: number | undefined;
+    let iterativeScan: IterativeScanMode | undefined;
+    try {
+      ({ efSearch, iterativeScan } = parseHnswEnv(process.env));
+    } catch (error) {
+      console.error(`golden-set-search-eval: invalid HNSW env — ${(error as Error).message}`);
+      return 1;
+    }
+    const indexQuery: IndexQuery = new PgIndexQuery(pools, tenantResolver, graphStore, undefined, {
+      hybridRetrieval,
+      efSearch,
+      iterativeScan,
+    });
     const queryPlanner = new QueryPlanner(new RuleBasedClassifier());
     const rankingWeights = buildRankingWeightsFromEnv();
     const rankingPolicy = new RankingPolicy(rankingWeights);
@@ -1732,6 +1776,32 @@ async function main(): Promise<number> {
       printReport(arm);
       armOutcomes.push(arm);
     }
+    // plan-workstream-5.md Phase 4: GOLDEN_SET_EF_ARMS=40,100,... re-runs the
+    // SAME seeded tenant with each hnsw.ef_search (knobs-on statement) and
+    // pairs it against the primary arm — no reseeding between arms.
+    const efArms: Array<{ efSearch: number } & PairedComparison> = [];
+    for (const ef of parseEfArms(process.env.GOLDEN_SET_EF_ARMS)) {
+      console.info(`golden-set-search-eval: arm efSearch=${ef}`);
+      const efQuery = new PgIndexQuery(pools, tenantResolver, graphStore, undefined, {
+        hybridRetrieval,
+        efSearch: ef,
+        // Same iterative-scan env as the primary arm so only ef differs.
+        iterativeScan,
+      });
+      const efOutcomes = await runQueries(
+        fixture,
+        buildEvalSearch({ ...searchDeps, indexQuery: efQuery }, arms[0]!),
+        baseQueryContext,
+        getRef,
+      );
+      const cmp = comparePaired(armOutcomes[0]!, efOutcomes);
+      efArms.push({ efSearch: ef, ...cmp });
+      console.info(
+        `ef-arm       ef=${ef} NDCG@10=${cmp.on.ndcgAt10.toFixed(4)} (d ${cmp.delta.ndcgAt10.toFixed(4)}) ` +
+          `MRR=${cmp.on.mrr.toFixed(4)} (d ${cmp.delta.mrr.toFixed(4)}) R@10=${cmp.on.recallAt10.toFixed(4)} ` +
+          `(d ${cmp.delta.recallAt10.toFixed(4)}) p95 off=${cmp.p95LatencyMs.off}ms on=${cmp.p95LatencyMs.on}ms`,
+      );
+    }
     const outcomes = armOutcomes[0]!;
     const pairedOutcomes = armOutcomes[1];
     const paired =
@@ -1784,6 +1854,7 @@ async function main(): Promise<number> {
       },
       sourceTypes: sourceTypeReport(outcomes),
       ...(paired !== undefined ? { paired } : {}),
+      ...(efArms.length > 0 ? { efArms } : {}),
     });
     if (args.jsonPath !== undefined) {
       mkdirSync(path.dirname(args.jsonPath), { recursive: true });

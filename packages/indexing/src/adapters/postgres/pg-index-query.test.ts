@@ -20,7 +20,7 @@ import type { TenantResolver } from "@knowhow/tenancy";
 import type { GraphNode } from "../../domain/dtos.js";
 import type { GraphStore } from "../../domain/ports.js";
 import type { TenantPoolMap } from "./pg-pool.js";
-import { PgIndexQuery } from "./pg-index-query.js";
+import { PgIndexQuery, SEARCH_CANDIDATES_ANN_SQL, SEARCH_CANDIDATES_SQL } from "./pg-index-query.js";
 
 function poisonedPools(): TenantPoolMap {
   return {
@@ -350,5 +350,186 @@ describe("PgIndexQuery.searchCandidates — lexical arm short-circuits (never is
     });
 
     await expect(indexQuery.searchCandidates(request("deploy"))).resolves.toEqual([]);
+  });
+});
+
+// docs/plans/plan-workstream-5.md Phase 3 — ef_search plumbing.
+/** Pools whose `set_config` for `guc` throws (aborting the txn until the savepoint rollback). */
+function gucRejectingPools(guc: string, sqls: string[] = []): TenantPoolMap {
+  let failing = false;
+  return {
+    default: {
+      connect: async () => ({
+        query: async (sql: string) => {
+          sqls.push(sql);
+          if (sql.startsWith("ROLLBACK TO SAVEPOINT")) {
+            failing = false;
+          } else if (failing) {
+            throw new Error("aborted");
+          } else if (sql.includes(`set_config('hnsw.${guc}'`)) {
+            failing = true;
+            throw new Error("unrecognized configuration parameter");
+          }
+          return { rows: [] };
+        },
+        release: () => {},
+      }),
+    },
+  } as unknown as TenantPoolMap;
+}
+
+describe("PgIndexQuery.searchCandidates — hnsw.ef_search (plan-workstream-5.md A2)", () => {
+  const okTenantResolver: TenantResolver = { resolve: async () => ({ ok: true, dbTarget: null }) };
+  const req = {
+    tenantId: TENANT_ID,
+    vector: [0, 0, 0],
+    queryText: "",
+    sourceTypes: ["chunk" as const],
+    accessLevel: "public" as const,
+    asOf: "2026-01-01T00:00:00Z",
+    includeSuperseded: false,
+    includeExpired: false,
+    limit: 50,
+  };
+
+  function recordingPools(calls: Array<{ sql: string; params?: unknown[] }>, rows: unknown[] = []): TenantPoolMap {
+    return {
+      default: {
+        connect: async () => ({
+          query: async (sql: string, params?: unknown[]) => {
+            calls.push({ sql, params });
+            return { rows: sql.includes("UNION ALL") ? rows : [] };
+          },
+          release: () => {},
+        }),
+      },
+    } as unknown as TenantPoolMap;
+  }
+
+  it("unset: never issues set_config", async () => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const q = new PgIndexQuery(recordingPools(calls), okTenantResolver, poisonedGraphStore());
+    await q.searchCandidates(req);
+    expect(calls.some((c) => c.sql.includes("set_config('hnsw"))).toBe(false);
+  });
+
+  it("set: issues a parameterized transaction-local set_config clamped to >= limit, before the dense statement", async () => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const q = new PgIndexQuery(recordingPools(calls), okTenantResolver, poisonedGraphStore(), true, { efSearch: 20 });
+    await q.searchCandidates(req);
+    const idx = calls.findIndex((c) => c.sql.includes("set_config('hnsw.ef_search', $1, true)"));
+    expect(idx).toBeGreaterThan(-1);
+    expect(calls[idx]!.params).toEqual(["50"]);
+    expect(calls.findIndex((c) => c.sql.includes("UNION ALL"))).toBeGreaterThan(idx);
+  });
+
+  it("reports rows vs limit to onDenseArmOutcome, and a throwing callback never fails the query", async () => {
+    const seen: Array<{ rows: number; limit: number; shape: string; durationMs: number }> = [];
+    const q = new PgIndexQuery(recordingPools([]), okTenantResolver, poisonedGraphStore(), true, {
+      onDenseArmOutcome: (o) => seen.push(o),
+    });
+    await q.searchCandidates(req);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.limit).toBe(50);
+    expect(seen[0]!.shape).toBe("default");
+    expect(typeof seen[0]!.durationMs).toBe("number");
+
+    const throwing = new PgIndexQuery(recordingPools([]), okTenantResolver, poisonedGraphStore(), true, {
+      onDenseArmOutcome: () => {
+        throw new Error("metrics backend down");
+      },
+    });
+    await expect(throwing.searchCandidates(req)).resolves.toEqual([]);
+  });
+
+  it("iterative_scan rejected: fires onGucFallback and degrades to the default statement; accepted: runs the ann shape", async () => {
+    const pools = gucRejectingPools("iterative_scan");
+    const fallbacks: string[] = [];
+    const shapes: string[] = [];
+    const q = new PgIndexQuery(pools, okTenantResolver, poisonedGraphStore(), true, {
+      iterativeScan: "relaxed_order",
+      onGucFallback: (g) => fallbacks.push(g),
+      onDenseArmOutcome: (o) => shapes.push(o.shape),
+    });
+    await q.searchCandidates(req);
+    expect(fallbacks).toEqual(["iterative_scan"]);
+    expect(shapes).toEqual(["default"]);
+
+    const ok = new PgIndexQuery(recordingPools([]), okTenantResolver, poisonedGraphStore(), true, {
+      iterativeScan: "relaxed_order",
+      onDenseArmOutcome: (o) => shapes.push(o.shape),
+    });
+    await ok.searchCandidates(req);
+    expect(shapes.at(-1)).toBe("ann");
+  });
+
+  it("ef_search rejected: savepoint rolled back, onGucFallback fires, query still runs; a throwing callback is swallowed", async () => {
+    const sqls: string[] = [];
+    const pools = gucRejectingPools("ef_search", sqls);
+    const fallbacks: string[] = [];
+    const q = new PgIndexQuery(pools, okTenantResolver, poisonedGraphStore(), true, {
+      efSearch: 100,
+      onGucFallback: (g) => fallbacks.push(g),
+    });
+    await expect(q.searchCandidates(req)).resolves.toEqual([]);
+    expect(fallbacks).toEqual(["ef_search"]);
+    expect(sqls).toContain("ROLLBACK TO SAVEPOINT ef_search_guc");
+    expect(sqls.some((s) => s.includes("UNION ALL"))).toBe(true);
+
+    const throwing = new PgIndexQuery(pools, okTenantResolver, poisonedGraphStore(), true, {
+      efSearch: 100,
+      onGucFallback: () => {
+        throw new Error("metrics down");
+      },
+    });
+    await expect(throwing.searchCandidates(req)).resolves.toEqual([]);
+  });
+
+  it("unset: runs today's statement; only iterativeScan switches to the ANN-ordered statement", async () => {
+    const dense = (opts: object) => {
+      const calls: Array<{ sql: string; params?: unknown[] }> = [];
+      return { calls, run: () => new PgIndexQuery(recordingPools(calls), okTenantResolver, poisonedGraphStore(), true, opts).searchCandidates(req) };
+    };
+    const denseSql = (calls: Array<{ sql: string }>) => calls.find((c) => c.sql.includes("UNION ALL"))!.sql;
+    const none = dense({});
+    await none.run();
+    expect(denseSql(none.calls)).toBe(SEARCH_CANDIDATES_SQL);
+    // ef_search alone keeps today's statement (it would starve small tenants).
+    const efOnly = dense({ efSearch: 100 });
+    await efOnly.run();
+    expect(denseSql(efOnly.calls)).toBe(SEARCH_CANDIDATES_SQL);
+    for (const opts of [{ iterativeScan: "relaxed_order" as const }, { efSearch: 100, iterativeScan: "strict_order" as const }]) {
+      const d = dense(opts);
+      await d.run();
+      expect(denseSql(d.calls)).toBe(SEARCH_CANDIDATES_ANN_SQL);
+    }
+    const off = dense({ iterativeScan: "off" as const });
+    await off.run();
+    expect(denseSql(off.calls)).toBe(SEARCH_CANDIDATES_SQL);
+    expect(off.calls.some((c) => c.sql.includes("set_config('hnsw"))).toBe(false);
+  });
+
+  it("iterativeScan: parameterized transaction-local set_config before the dense statement; an invalid mode throws", async () => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const q = new PgIndexQuery(recordingPools(calls), okTenantResolver, poisonedGraphStore(), true, {
+      iterativeScan: "strict_order",
+    });
+    await q.searchCandidates(req);
+    const idx = calls.findIndex((c) => c.sql.includes("set_config('hnsw.iterative_scan', $1, true)"));
+    expect(idx).toBeGreaterThan(-1);
+    expect(calls[idx]!.params).toEqual(["strict_order"]);
+    expect(calls.findIndex((c) => c.sql.includes("UNION ALL"))).toBeGreaterThan(idx);
+
+    const bad = new PgIndexQuery(recordingPools([]), okTenantResolver, poisonedGraphStore(), true, {
+      iterativeScan: "x'; DROP TABLE embeddings; --" as never,
+    });
+    await expect(bad.searchCandidates(req)).rejects.toThrow(/hnsw\.iterative_scan/);
+  });
+
+  it("the ANN statement keeps every shared hard-filter fragment in each arm and bounds each arm by $5", () => {
+    for (const fragment of ["<= $2", "fact_supersessions", "$8 OR NOT EXISTS", "'chunk' = ANY($7::text[])", "'proposition' = ANY($7::text[])", "'summary' = ANY($7::text[])"]) {
+      expect(SEARCH_CANDIDATES_ANN_SQL).toContain(fragment);
+    }
+    expect(SEARCH_CANDIDATES_ANN_SQL.match(/ORDER BY e\.embedding <=> \$1::vector ASC\n      LIMIT \$5/g)).toHaveLength(3);
   });
 });

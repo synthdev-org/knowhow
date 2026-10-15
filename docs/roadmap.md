@@ -26,8 +26,8 @@ not the spec.
 | 1 | Embedder-window truncation **defect** | Embedder is `Xenova/all-MiniLM-L6-v2`; its runtime-enforced truncation boundary is `model_max_length` = **512** (HF tokenizer_config.json + config.json `max_position_embeddings`, two independent fetches 2026-10-11 — the Xenova repo ships no sentence_bert_config.json; an earlier **256** figure recorded here was the sentence-transformers training `max_seq_length`, a quality/OOD boundary that is *not* enforced at runtime), while the chunker packs to a 416-token effective budget (512 − 96 prefix reserve, `packages/indexing/src/domain/chunking/default-chunker.ts:41-45`) and the embedder had no truncation handling (`xenova-embedder.ts:72-76` passes only pooling/normalize) — content past 512 tokens of a (prefixed) embedding input was silently absent from its own embedding, including original chunk text pushed out of the window by the Layer-1 prefix; 256–512-token inputs embedded degraded-quality without truncation, also silently | Explicit truncation policy (landed 2026-10-11 — see the Workstream 1 update below) + window-aligned chunk budget; evaluate a modern embedder (≥512-token window, Matryoshka-capable, similar CPU cost) against the golden set before and after |
 | 2 | No retrieval-quality measurement spine | **Landed 2026-10-11 — see the Workstream 2 update below.** The shipped spine: 121 labeled queries over 79 real-content docs (the repo's own docs/ and packages/ source, really ingested — `tools/fixtures/golden-set-queries.json` + `tools/fixtures/golden-set-corpus.json`, incl. symbol-like and temporal strata), scored on precision@10 + MRR + recall@10 + NDCG@10 (`packages/search/src/domain/retrieval-metrics.ts`, exported from `@knowhow/search`); retrieval-only baseline by default (live-LLM runs remain manual, opt-in); CI's non-gating `retrieval-eval` report job (JSON report uploaded as an artifact, no `continue-on-error` anywhere); the zero-result/low-score coverage-signal log via `SearchDeps.onQueryOutcome` (low-score behind `SEARCH_LOW_SCORE_FLOOR`, default off); query-level instruments `search_query_duration_ms` + `search_query_outcome_total` — this cell's original "no retrieval OTel metrics" claim was imprecise (`search_rerank_total{outcome}`, `search_answer_synthesis_total{outcome}`, `mcp_full_context_requests_total` already existed; the *query-level* instruments were what was missing). Still open: the gating flip (`--gate` + checked-in baseline) per spec-search.md's graduation criterion, and the admin search-quality inspection UI | 100+ labeled queries over real ingested content (incl. symbol-like and temporal queries), recall@k + NDCG, wired into CI (non-gating first, gating once weights stabilize), zero-result/low-score logging, retrieval metrics alongside the existing LLM ones |
 | 3 | No hybrid lexical + vector retrieval | **Landed 2026-10-12 as an opt-in capability, default off — see the Workstream 3 update below.** Original finding (pre-landing): all three arms of `SEARCH_CANDIDATES_SQL` score vector-only (`1 - (embedding <=> $1)`, `packages/indexing/src/adapters/postgres/pg-index-query.ts:333,364,395`); `queryText` is an accepted-but-unused no-op (`pg-index-query.ts:21-34`); `documents.fts` exists (migration 0001) but is never queried — and `chunks`/`propositions` have **no** tsvector column at all | An FTS/tsvector lexical arm fused with the dense arm via RRF (corrected 2026-10-12: RRF lives **inside `indexing/`'s `PgIndexQuery` adapter**, not in `search/`'s ranking — `search/` receives one scored list and the port is unchanged, per `spec-search.md` decision 15); chunk/proposition tsvector columns need a new migration. **Shipped:** migration `0019`, adapter-internal RRF behind `INDEXING_HYBRID_RETRIEVAL`, kept opt-in and default-off by owner decision 2026-10-12 (the evaluation was no-go on the repo's own golden set — see the update below) |
-| 4 | RAPTOR + GraphRAG outputs built but unreachable by default search | Default pipeline retrieves only `chunk` + `proposition` (`DEFAULT_SEARCH_SOURCE_TYPES`, `packages/search/src/app/search.ts:66,187`); the summary arm in the SQL is dead code for the default path; there is no community arm, no community map-reduce answering, and no server-side graph traversal affordance beyond `knowhow_related` | Either wire them in (summaries as corpus-level candidates; communities via map-reduce over `ListCommunities` or a graph-shaped tool) or gate the batch jobs off — stop paying ingest LLM cost for output nothing queries |
-| 5 | Unconfigured vector index, uncompressed embeddings | HNSW built with pgvector defaults (`m=16, ef_construction=64`, migration 0003); `ef_search` never set anywhere; embeddings stored full float32 — no int8/binary quantization, no Matryoshka truncation | Deliberate `ef_search` (measured, per the eval spine); quantization/Matryoshka behind the existing `Embedder`/Postgres-adapter seam |
+| 4 | RAPTOR + GraphRAG outputs built but unreachable by default search | **Summaries landed 2026-10-14 as an opt-in search candidate, default off — see the Workstream 4 update below; communities remain blocked on O1.** Original finding (pre-landing): default pipeline retrieves only `chunk` + `proposition` (`DEFAULT_SEARCH_SOURCE_TYPES`, `packages/search/src/app/search.ts:66,187`); the summary arm in the SQL is dead code for the default path; there is no community arm, no community map-reduce answering, and no server-side graph traversal affordance beyond `knowhow_related` | Either wire them in (summaries as corpus-level candidates; communities via map-reduce over `ListCommunities` or a graph-shaped tool) or gate the batch jobs off — stop paying ingest LLM cost for output nothing queries |
+| 5 | Unconfigured vector index, uncompressed embeddings | **Measured and landed opt-in 2026-10-15, defaults unchanged; quantization NO-GO — see the Workstream 5 updates below.** Original finding: HNSW built with pgvector defaults (`m=16, ef_construction=64`, migration 0003); `ef_search` never set anywhere; embeddings stored full float32 — no int8/binary quantization, no Matryoshka truncation | Deliberate `ef_search` (measured, per the eval spine); quantization/Matryoshka behind the existing `Embedder`/Postgres-adapter seam |
 | 6 | No adaptive query routing, no multi-query expansion | Only a regex classifier choosing raw-vs-HyDE *embedding strategy* (`packages/search/src/domain/query-planner.ts:148-168`) — retrieve/rank/rerank is identical for every query; no complexity-based routing, no multi-query generation/fusion | Complexity-classified routing (cheap single-shot path for simple lookups, full pipeline for hard queries) and optional multi-query expansion fused at the ranking stage |
 | 7 | No ingest dedup / near-duplicate handling | No content hash, checksum, or similarity-based dedup on documents, chunks, or propositions (grep-verified); only entity-level `(type,name)` dedup exists — the same content arriving via two connectors produces competing duplicates in one result list | Exact content-hash dedup plus an embedding-similarity near-duplicate policy at ingest, scoped per tenant |
 
@@ -233,6 +233,19 @@ candidates (`SEARCH_INCLUDE_SUMMARIES`, default off) judged by a paired eval bef
 flip; the community arm is blocked on a follow-up spec fixing community sensitivity derivation (O1);
 the batch jobs stay on for dogfood. Verdict will be recorded here before any default changes.
 
+**Update 2026-10-15 — landed (`docs/plans/plan-workstream-4.md` Phases 1-4, PR #4; default flip not taken).**
+What shipped: `SEARCH_INCLUDE_SUMMARIES` (default off, read at process start, restart to apply,
+in the compose allowlist) adds RAPTOR summaries to `DEFAULT_SEARCH_SOURCE_TYPES` at query time;
+a summary ref scheme with `GetRef`/`knowhow_fetch` support (max-member sensitivity enforced,
+recorded at build time); page-2 cursors carry the resolved source types; RAPTOR job visibility
+(`raptor-job:` log lines, error level on an emptied set) and
+`search_result_source_type_total{source_type}`; the golden-set harness extension (Layers 1-3
+seeding, aggregate-hit judgment, paired off/on run); `docs/ops/hosting.md` §8 operator note. The
+community arm and its switch were **not** built — blocked on O1 (community sensitivity
+derivation), unchanged. Open: **the Phase 5 paired-eval verdict against the spec's go bar is
+not yet recorded here** — until it is (R-15), summaries stay opt-in and no default may change;
+O2 (aggregate staleness) still needs an invalidation decision before any managed enablement.
+
 ### Workstream 5 — Vector index + embedding efficiency
 
 Set `ef_search` deliberately (measure recall/latency against the eval spine rather than
@@ -240,7 +253,7 @@ trusting pgvector's default 40), then evaluate int8/binary quantization and/or M
 truncation behind the existing adapter seam. Sequenced after 1 (the embedder decision changes
 what there is to compress) and 2 (the measurement has to exist first).
 
-**Lead recorded 2026-10-12 (Workstream 3 follow-up measurement, not yet verified).** At 500,000
+**Lead recorded 2026-10-12 (Workstream 3 follow-up measurement; CONFIRMED 2026-10-15 by the Phase 1 update below).** At 500,000
 synthetic chunks the production dense candidate query took 2.2–2.5 s regardless of the query,
 and an EXPLAIN of the chunk arm showed a parallel hash-join scan rather than an HNSW index scan
 — the arm applies tenant/sensitivity/temporal/supersession joins and filters before
@@ -248,6 +261,157 @@ and an EXPLAIN of the chunk arm showed a parallel hash-join scan rather than an 
 SQL on realistic data, it matters more than `ef_search` tuning: the index may not be the thing
 setting latency at scale. Verify first (EXPLAIN ANALYZE of `SEARCH_CANDIDATES_SQL` itself, a
 tenant-partitioned or iterative-scan pgvector plan), then size the work.
+
+**Update 2026-10-15 — Phase 1 measurement (`docs/plans/plan-workstream-5.md`; lead CONFIRMED).**
+Harness: `tools/dense-arm-scale-check.ts` (`pnpm run scale:dense-arm`), scratch DB, seeded through
+`PgDocumentStore`, random unit vectors, 50 chunks/doc, pgvector **0.8.6** (iterative scan available,
+so O1(a) is viable). Plan captured with `auto_explain` on the shipped statement: **`Seq Scan on
+embeddings`** (no `idx_embeddings_hnsw`) feeding the hash joins. `searchCandidates` p50/p95 (warm,
+limit 50 / 150 / 500, flat across limits):
+
+| chunks | shipped p50 / p95 | brute-force exact p50 | recall vs exact | HNSW index size |
+|---|---|---|---|---|
+| 50,000 | 328 / 357 ms | 20 ms | 1.00 (it *is* exact) | 102 MB |
+| 200,000 | 922 / 1066 ms | 46 ms | 1.00 | 410 MB |
+| 500,000 | 2057 / 2079 ms | 86 ms | 1.00 | 1.02 GB |
+
+Latency is linear in corpus size (the W3 2.2-2.5 s figure reproduces). The two-tenant shape (small
+tenant in the 500k index) returns its full 50 rows at every limit, because today's plan is exact,
+not ANN. Open: O1/O2 owner decision (Phase 2) gates the restructure; shipped inert so far is only
+`INDEXING_HNSW_EF_SEARCH` plumbing, which has no effect while the plan is a seq scan.
+
+**Update 2026-10-15 — Phase 2 decisions (`docs/plans/plan-workstream-5.md`; decided per the plan's
+recommendations at the owner's instruction to proceed; no default flip approved).**
+
+- **O1 = (a) iterative index scan** (`hnsw.iterative_scan`, pgvector 0.8.6 measured, so available);
+  fall back to **(b) ANN-first restructure** if (a) fails the O2 bar in Phase 3/4 measurement.
+  (c) per-tenant/partitioned index not selected (would need its own plan and a `spec-tenancy.md`
+  amendment). Evidence: shipped statement is a seq scan (328 ms / 922 ms / 2057 ms p50 at 50k /
+  200k / 500k chunks) vs 20 / 46 / 86 ms exact brute force, so the index is the lever.
+- **O2 = accept approximate dense retrieval** with floor ANN recall@overfetch >= 0.95 vs exact and
+  golden-set NDCG@10 / MRR regression < .01, enforced at Phase 4.
+- **O3 = default no-go** on quantization: Phase 1 index sizes (102 MB / 410 MB / 1.02 GB at 50k /
+  200k / 500k) show no size problem at measured scale; revisit only on an index-vs-RAM problem on
+  the managed instance or an owner-stated latency target.
+- Everything stays opt-in: no env default changes until Phase 4's go **and** explicit owner approval.
+- `docker/postgres.Dockerfile` now pins `pgvector/pgvector:0.8.6-pg16` (the measured line; the
+  floating `pg16` tag had moved to 0.8.7). Specs amended: `spec-indexing.md`, `spec-search.md`.
+
+**Update 2026-10-15 — Phase 3 complete (`docs/plans/plan-workstream-5.md`; opt-in, no default flipped).**
+
+- **Option used: (b), not (a).** On a 200k-chunk scratch DB (pgvector 0.8.6, default planner
+  settings) the shipped statement stays `Seq Scan on embeddings` (~1.08 s) with
+  `hnsw.iterative_scan` = relaxed_order or strict_order and `ef_search` set, and also with
+  `enable_seqscan = off` (no `idx_embeddings_hnsw` in the plan): the `ORDER BY` is over the
+  `UNION ALL` of joins on a computed `base_score`. Iterative scan only helps once the ordering is
+  index-reachable.
+- **Shape (b'):** `SEARCH_CANDIDATES_ANN_SQL` = the same three arms, same join + filter fragments
+  (shared constants, shipped statement byte-identical, asserted), each arm additionally
+  `ORDER BY e.embedding <=> $1::vector LIMIT $5` inside the arm; outer ORDER BY/LIMIT unchanged.
+  Filters stay in each arm's WHERE/JOINs, so no returned row skips a hard filter; iterative scan
+  keeps pulling until `LIMIT` rows survive. Selected only when
+  `INDEXING_HNSW_ITERATIVE_SCAN` (since the final audit 2026-10-15 `INDEXING_HNSW_EF_SEARCH` alone no
+  longer selects it: proven to return 0 rows for a small tenant behind a denser one) (`off|relaxed_order|strict_order`, default off, invalid fails
+  startup) is set; startup probe drops an unsupported knob. A secondary `ref_id` sort key in the arm
+  defeats the index (planner sorts the tenant), so ties at exactly equal distance straddling the
+  per-arm cut are arbitrary.
+- **EXPLAIN / latency, 200k chunks, default planner:** shipped 1082 / 1094 / 1100 ms at limit
+  50 / 150 / 500 (Seq Scan, 200000 rows); ANN statement `Index Scan using idx_embeddings_hnsw`,
+  8 / 8 / 37 ms (relaxed_order), 35 / 37 / 50 ms (strict_order), 10 / 18 / 44 ms (ef_search = limit).
+- **O2 recall is NOT met on this synthetic data and is not claimed.** Random unit vectors (384-d,
+  near-equidistant: HNSW worst case): recall@50 vs exact = 0.04 (ef 50), 0.06 relaxed_order,
+  0.12 / 0.20 / 0.42 at ef 200 / 400 / 1000; recall@500 ~0.21. Returned row counts were full
+  (50 / 500). Small tenant (50 rows) in the 200k index: 50 / 50 rows back and recall 1.0 under every
+  setting (planner picks the tenant btree). Real-embedding recall and golden-set NDCG/MRR are
+  Phase 4's job; the knobs stay opt-in and the go/no-go for any default is **no-go until Phase 4**.
+- Tests: plan-shape (the previously skipped test, now real: ANN statement plans
+  `idx_embeddings_hnsw`; the shipped statement fails the same assertion under the same planner
+  switches, verified once), tenant-isolation / sensitivity / temporal / supersession regression
+  under efSearch, relaxed_order and strict_order equal to the unset baseline, settings do not leak.
+
+**Update 2026-10-15 — Phase 4 sweep, verdict and O3 inputs (`docs/plans/plan-workstream-5.md`;
+no default flipped; flipping one needs explicit owner approval, which has NOT been given).**
+Harness: `tools/dense-arm-scale-check.ts` gained `--ef-search a,b,...` / `--iterative-scan
+relaxed_order,strict_order` (each value an extra arm through `PgIndexQuery`'s knobs-on statement;
+per-arm p50/p95, recall vs exact, short-return rate, small-tenant rows). Scratch DB, pgvector 0.8.6,
+random unit vectors (HNSW worst case), 10 queries x 10 reps, warm. p50 / p95 ms and mean
+recall@limit vs exact (short-return rate was 0 in every cell):
+
+| arm | 200k @50 | 200k @150 | 200k @500 | 500k @50 | 500k @150 | 500k @500 |
+|---|---|---|---|---|---|---|
+| shipped (seq scan) | 810/823, 1.00 | 814/822, 1.00 | 810/824, 1.00 | 1963/1993, 1.00 | 1953/2034, 1.00 | 1966/1973, 1.00 |
+| ef 40 | 5/5, .056 | 9/17, .083 | 24/25, .209 | 5/5, .016 | 11/22, .042 | 27/28, .094 |
+| ef 64 | 4/5, .062 | 9/9, .083 | 24/26, .209 | 5/6, .016 | 10/12, .042 | 27/29, .094 |
+| ef 100 | 6/10, .082 | 9/9, .083 | 24/25, .209 | 7/8, .022 | 10/11, .042 | 27/30, .094 |
+| ef 200 | 9/18, .124 | 11/12, .109 | 24/25, .209 | 12/16, .050 | 12/22, .048 | 27/30, .094 |
+| ef 400 | 16/20, .196 | 17/18, .178 | 24/31, .209 | 19/20, .092 | 21/22, .089 | 28/30, .094 |
+| relaxed_order | 6/10, .068 | 9/10, .085 | 25/26, .213 | 6/7, .016 | 10/12, .041 | 29/30, .096 |
+| strict_order | 5/13, .042 | 26/27, .034 | 31/33, .027 | 9/26, .006 | 29/31, .011 | 35/36, .010 |
+
+(ef is clamped up to the request limit, so every ef <= limit is identical at limit 150 / 500.)
+Exact brute force p50: 31-38 ms at 200k, 86 ms at 500k. Two-tenant shape (50-row tenant inside the
+500k index): all 50 rows returned at every limit under every arm (planner uses the tenant btree).
+
+Golden-set eval, paired on ONE seeded tenant (`GOLDEN_SET_EF_ARMS`, new in the eval harness; the
+tenant seeded into the same 500k-chunk scratch DB, 121 queries, no live LLM, retrieval-only; primary
+arm = shipped statement, each ef arm re-runs the same tenant): baseline NDCG@10 0.6308, MRR 0.6430,
+R@10 0.7686. Deltas vs baseline (NDCG@10 / MRR / R@10): ef 40 +.0046 / +.0096 / -.0041; ef 64 +.0036 /
++.0083 / -.0041; ef 100 +.0005 / +.0041 / -.0041; ef 200 -.0114 / -.0117 / -.0041; ef 400 -.0006 /
++.0028 / -.0041. Non-monotonic in ef and sub-.012, i.e. noise from the per-arm `LIMIT` and arbitrary
+equal-distance ordering, not a recall trend. Caveat: this tenant (364 chunks) is tiny against the
+index, so the planner drives it from the tenant btree, not HNSW; the eval therefore does NOT
+exercise ANN approximation at all and cannot certify O2.
+
+**Verdict vs O2: NO-GO, default stays opt-in.** (1) ANN recall@overfetch >= 0.95 is NOT met by any
+`ef_search <= 400` or either iterative mode on this data (best 0.20 at 200k, 0.09 at 500k, limit 50);
+the figure is for random vectors, which are near-equidistant and the worst case for HNSW, so it is a
+pessimistic bound, not a prediction for real embeddings, but no real-embedding large-tenant recall
+has been measured. (2) The golden-set gate is UNMEASURED for the case that matters (a large tenant);
+the small-tenant pairing shows ef 200 breaching the .01 bar by noise (-.0114 NDCG, -.0117 MRR) and
+the rest inside it. No smallest-passing `ef_search` can be named. Latency is not the constraint:
+every knobs-on arm is <= 36 ms p95 at 500k versus ~2.0 s shipped. Revisit: needs a large tenant of
+real embeddings (e.g. the dogfood corpus) to measure recall vs exact; only then a default, and only
+with owner approval.
+
+**O3 inputs and verdict: NO-GO; Phase 5 SKIPPED, schema untouched.** HNSW index 410 MB at 200k and
+1.02 GB at 500k chunks (table 410 MB / 1.02 GB, total relation 831 MB / 2.07 GB) against 94 GB host
+RAM (65 GB available), so the index fits memory with large headroom; p95 at the largest tenant is
+~2.0 s shipped and <= 36 ms with the knobs. The problem measured is plan shape and recall, not index
+size or latency of the ANN path, so quantization addresses nothing observed. Scratch DB
+`knowhow_p6_scale` dropped.
+
+**Update 2026-10-15 — Workstream 5 closed (`docs/plans/plan-workstream-5.md` Phases 1-4 and 6;
+Phase 5 skipped).** Shipped, all opt-in and inert unless set: `INDEXING_HNSW_EF_SEARCH` (integer
+1-1000, clamped up to the request limit) and `INDEXING_HNSW_ITERATIVE_SCAN`
+(`off|relaxed_order|strict_order`, pgvector >= 0.8), a boot-time probe that drops an unsupported
+knob and logs once, and `indexing_dense_arm_duration_ms` / `indexing_dense_arm_short_total`.
+Setting either knob also selects a per-arm ANN-ordered dense statement
+(`SEARCH_CANDIDATES_ANN_SQL`), because iterative scan alone did not get the shipped statement
+onto `idx_embeddings_hnsw`; with both unset the shipped statement is byte-identical. Verdicts:
+lead CONFIRMED (shipped SQL seq-scans `embeddings`, ~2.0 s at 500k); O1 = per-arm ANN-first
+restructure; O2 NO-GO (recall floor 0.95 not met on random vectors, golden-set gate unmeasured for
+a large tenant), so **no default flipped and none may be without explicit owner approval**;
+O3 NO-GO (quantization / Matryoshka not pursued, schema untouched, `docker/postgres.Dockerfile`
+pins pgvector 0.8.6 but the image has not been rebuilt). Open: recall vs exact on a large tenant of
+real embeddings (e.g. the dogfood corpus) is the single measurement that could justify a default.
+Operator note: `docs/ops/hosting.md` Decision 9.
+
+Known limits of the opt-in knobs (audit 2026-10-15; why they stay opt-in): (1) the ANN statement
+applies tenant/sensitivity/window/supersession as post-filters on the HNSW scan, so with only
+`INDEXING_HNSW_EF_SEARCH` set a small tenant inside a large shared table is short-filled (scratch
+DB, 7% tenant, limit 10: ef 40 -> 15 of 200 rows, ef 200 -> 101, relaxed_order 160, strict_order
+160; none reached the 0.95 floor on random vectors); `indexing_dense_arm_short_total` is the only
+signal and also fires for genuinely small tenants. The Phase 4 eval gate must therefore be
+multi-tenant before any default flips (the golden corpus is single-tenant). (2) Under
+`relaxed_order` the per-arm `LIMIT` cuts an only approximately ordered stream and pgvector's
+re-sort wrapper is not used; equal-distance ties at the cut are arbitrary (final order stays
+deterministic). The O2 recall floor covers this but no code enforces it. (3) `ef_search` is capped
+at 1000, so a request limit above 1000 under-fills in ef-only mode. (4) A db_target pool on
+pgvector < 0.8 is not covered by the boot probe (default pool only); the adapter wraps the
+`hnsw.iterative_scan` `set_config` in a savepoint and degrades to the ef-only/shipped statement.
+(5) `docker/postgres.Dockerfile` pins 0.8.6 but a host on the floating tag (0.8.7) is covered only
+by the boot probe. (6) A transient DB error at boot disables a knob for the process lifetime
+(logged once; restart re-probes).
 
 ### Workstream 6 — Adaptive query routing & multi-query expansion
 

@@ -53,7 +53,7 @@ import type { TenantResolution, TenantResolver } from "@knowhow/tenancy";
 import type { GraphStore } from "../../domain/ports.js";
 import { RECURRING_WINDOW_FIXTURES } from "../../domain/recurring-window-fixtures.js";
 import { pgVectorLiteral } from "./embedding-row.js";
-import { PgIndexQuery } from "./pg-index-query.js";
+import { PgIndexQuery, SEARCH_CANDIDATES_ANN_SQL } from "./pg-index-query.js";
 import type { TenantPoolMap } from "./pg-pool.js";
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -1261,6 +1261,131 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
   // suite uses (index-query-filters.test.ts) — Assumption A7's "generated
   // from the pure function's own fixture table... an edit to either side
   // fails CI together" requirement.
+  describe("dense arm plan + HNSW settings (plan-workstream-5.md Phase 3)", () => {
+    const knobSets = [
+      { name: "efSearch + relaxed_order", options: { efSearch: 200, iterativeScan: "relaxed_order" as const } },
+      { name: "iterativeScan relaxed_order", options: { iterativeScan: "relaxed_order" as const } },
+      { name: "iterativeScan strict_order", options: { iterativeScan: "strict_order" as const } },
+    ];
+
+    // Plans `sql` against a transaction-local, ROLLED-BACK embeddings
+    // population (never committed). The planner switches answer "CAN this
+    // statement be driven from idx_embeddings_hnsw": the test DB's other
+    // tables are empty, so left to cost the planner drives from fact_context
+    // and never reaches the HNSW index under ANY statement shape. The
+    // natural cost-based choice was measured on a 200k-chunk scratch DB
+    // (roadmap 2026-10-15, Phase 3). The pre-change statement does NOT plan
+    // the index under the same switches (recorded in the plan's Phase 3 note).
+    async function explain(sql: string, bigTable = true, forceIndex = true): Promise<string> {
+      const tenant = randomUUID();
+      await setupClient.query("BEGIN");
+      try {
+        await setupClient.query("SELECT set_config('app.tenant_id', $1, true)", [tenant]);
+        if (bigTable) {
+          await setupClient.query(
+            `INSERT INTO embeddings (tenant_id, source_type, source_id, embedding, model)
+             SELECT $1, 'chunk', gen_random_uuid(),
+                    -- g * 0 correlates the subquery so random() is drawn per row
+                    ARRAY(SELECT (random() + g * 0)::real FROM generate_series(1, 384))::vector(384),
+                    'plan-shape'
+               FROM generate_series(1, 5000) g`,
+            [tenant],
+          );
+          await setupClient.query("ANALYZE embeddings");
+        }
+        if (forceIndex) {
+          await setupClient.query("SET LOCAL enable_seqscan = off");
+          await setupClient.query("SET LOCAL enable_bitmapscan = off");
+          await setupClient.query("SET LOCAL enable_sort = off");
+        }
+        const params = [pgVectorLiteral(fixtureEmbedding(1)), 3, false, ASOF, 10, tenant, ["chunk", "proposition"], false, true, false, 101];
+        const { rows } = await setupClient.query<Record<string, string>>(`EXPLAIN ${sql}`, params);
+        return rows.map((r) => r["QUERY PLAN"]).join("\n");
+      } finally {
+        await setupClient.query("ROLLBACK");
+      }
+    }
+
+    it("the ANN-ordered statement plans idx_embeddings_hnsw (ORDER BY reachable from the index)", async () => {
+      expect(await explain(SEARCH_CANDIDATES_ANN_SQL)).toContain("idx_embeddings_hnsw");
+    });
+
+    describe.each(knobSets)("with $name", ({ options }) => {
+      it("never returns a more-sensitive, expired, not-yet-effective, superseded or other-tenant row, and matches the unset result", async () => {
+        const tenantA = randomUUID();
+        const tenantB = randomUUID();
+        const docA = await insertDocument(tenantA, `doc-${randomUUID()}`);
+        const docB = await insertDocument(tenantB, `doc-${randomUUID()}`);
+        // Every "bad" row sits at distance 0 from the query (seed 7), nearer
+        // than the legitimate rows (seeds 8, 9).
+        const bad = {
+          confidential: await insertChunk({ tenantId: tenantA, documentId: docA, content: "c", embeddingSeed: 7, sensitivity: "confidential" }),
+          expired: await insertChunk({ tenantId: tenantA, documentId: docA, content: "e", embeddingSeed: 7, sensitivity: "public", effectiveUntil: "2020-01-01T00:00:00Z" }),
+          future: await insertChunk({ tenantId: tenantA, documentId: docA, content: "f", embeddingSeed: 7, sensitivity: "public", effectiveFrom: "2999-01-01T00:00:00Z" }),
+          superseded: await insertChunk({ tenantId: tenantA, documentId: docA, content: "s", embeddingSeed: 7, sensitivity: "public" }),
+          otherTenant: await insertChunk({ tenantId: tenantB, documentId: docB, content: "b", embeddingSeed: 7, sensitivity: "public" }),
+        };
+        const pub = await insertChunk({ tenantId: tenantA, documentId: docA, content: "p", embeddingSeed: 8, sensitivity: "public" });
+        const superseding = await insertChunk({ tenantId: tenantA, documentId: docA, content: "n", embeddingSeed: 9, sensitivity: "public" });
+        const { rows: facts } = await setupClient.query<{ subject_id: string; id: string }>(
+          "SELECT subject_id, id FROM fact_context WHERE subject_id = ANY($1::uuid[]);",
+          [[bad.superseded, superseding]],
+        );
+        await setupClient.query(
+          `INSERT INTO fact_supersessions (tenant_id, superseding_id, superseded_id, detected_by) VALUES ($1, $2, $3, 'in_text');`,
+          [tenantA, facts.find((r) => r.subject_id === superseding)!.id, facts.find((r) => r.subject_id === bad.superseded)!.id],
+        );
+        const request = {
+          tenantId: tenantA,
+          vector: fixtureEmbedding(7),
+          queryText: "",
+          accessLevel: "public" as const,
+          includeExpired: false,
+          asOf: ASOF,
+          limit: 10,
+          sourceTypes: ["chunk" as const],
+          includeSuperseded: false,
+        };
+        const q = new PgIndexQuery({ default: pool as unknown as TenantPoolMap["default"] }, tenantResolver, poisonedGraphStore(), true, options);
+        const ids = (await q.searchCandidates(request)).map((h) => h.ref.id);
+        for (const id of Object.values(bad)) {
+          expect(ids).not.toContain(id);
+        }
+        expect(ids).toEqual([pub, superseding]);
+        expect(ids).toEqual((await indexQuery.searchCandidates(request)).map((h) => h.ref.id));
+      });
+    });
+
+    it("hnsw settings are transaction-local: a later query on a pooled connection sees the defaults", async () => {
+      const single = new Pool({ ...PG_CONNECTION, max: 1 });
+      try {
+        const q = new PgIndexQuery(
+          { default: single as unknown as TenantPoolMap["default"] },
+          tenantResolver,
+          poisonedGraphStore(),
+          true,
+          { efSearch: 123, iterativeScan: "relaxed_order" },
+        );
+        await q.searchCandidates({
+          tenantId: randomUUID(),
+          vector: fixtureEmbedding(1),
+          queryText: "",
+          accessLevel: "internal",
+          includeExpired: false,
+          asOf: ASOF,
+          limit: 10,
+          sourceTypes: ["chunk"],
+          includeSuperseded: false,
+        });
+        // max: 1 guarantees the same physical connection is reused.
+        expect((await single.query("SHOW hnsw.ef_search")).rows[0]["hnsw.ef_search"]).toBe("40");
+        expect((await single.query("SHOW hnsw.iterative_scan")).rows[0]["hnsw.iterative_scan"]).toBe("off");
+      } finally {
+        await single.end();
+      }
+    });
+  });
+
   describe("recurring windows — Decision D1 (JS/SQL parity, shared fixture table)", () => {
     const tenantId = randomUUID();
     let documentId: string;

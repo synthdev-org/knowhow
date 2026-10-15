@@ -125,6 +125,13 @@ export {
   sensitivityRank,
 } from "./domain/index-query-filters.js";
 
+export {
+  ITERATIVE_SCAN_MODES,
+  parseIterativeScan,
+  resolveEfSearch,
+  type IterativeScanMode,
+} from "./domain/ann-settings.js";
+
 export { parseAssertedAt } from "./domain/asserted-at.js";
 export {
   aggregateCodeAnalysisBranchCounts,

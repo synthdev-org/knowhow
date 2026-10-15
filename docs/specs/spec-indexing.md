@@ -39,6 +39,13 @@ considered"'s "Contextual BM25" entry is corrected: lexical fusion is adapter-in
 `indexing/`'s read port (behind `INDEXING_HYBRID_RETRIEVAL`), not a `search/` ranking-policy
 decision, matching `spec-search.md` decision 15.
 
+**Amended 2026-10-15** (`docs/plans/plan-workstream-5.md` Phase 2, vector index + dense-arm
+efficiency; O1/O2 decided per the plan's recommendations at the owner's instruction to proceed):
+"Scale expectations" replaces the "sub-100ms at 50M" headroom claim with measured figures, and
+adds the HNSW query-time parameters (`hnsw.ef_search`, `hnsw.iterative_scan`) and how they
+interplay with the dense arm's filters. Code lands in that plan's Phase 3, opt-in; no default
+changes and no schema change.
+
 ## Problem statement
 
 Naive RAG embeds raw chunk text and raw query text, then does cosine similarity. This fails
@@ -1573,11 +1580,44 @@ real corpus size is known for this project:
 |---|---|
 | Documents | 10M+ rows, Postgres handles comfortably |
 | Chunks | 50M+ rows with GIN + HNSW indexes |
-| Vectors | 50M+ with HNSW (sub-100ms search at that scale) |
+| Vectors | 50M+ rows storable with HNSW; **dense-arm latency is not sub-100 ms** — see "Measured dense-arm latency" below |
 | Concurrent writers | Postgres MVCC; serialize writes per source document to avoid races on the same `document_id` |
 
 HNSW parameters (`m=16, ef_construction=64`) are conservative defaults — tune upward for
 recall at the cost of build time/memory once real query patterns are known.
+
+**Measured dense-arm latency (amended 2026-10-15).** The earlier "sub-100ms at 50M" claim was never
+measured and is withdrawn. Phase 1 of `plan-workstream-5.md` (`tools/dense-arm-scale-check.ts`,
+pgvector 0.8.6, random unit vectors, 50 chunks/doc) measured the *shipped* dense statement
+(`SEARCH_CANDIDATES_SQL`): its plan is a `Seq Scan on embeddings` feeding hash joins, never
+`idx_embeddings_hnsw`, because tenant/sensitivity/temporal/supersession joins and filters precede
+`ORDER BY base_score DESC LIMIT`. p50 is 328 ms at 50k chunks, 922 ms at 200k and 2057 ms at 500k
+(linear in corpus size, flat across `limit` 50/150/500); an exact brute-force `ORDER BY embedding
+<=> $1` is 20 / 46 / 86 ms; the HNSW index is 102 MB / 410 MB / 1.02 GB. Recall is 1.00 today
+because the plan is exact. Nothing above 500k chunks has been measured.
+
+**HNSW query-time parameters and retrieval interplay (decided 2026-10-15).**
+
+- The index is only reachable if the dense arm orders by the bare distance operator against
+  `embeddings`. Option chosen (O1): (a) iterative index scan, `hnsw.iterative_scan =
+  relaxed_order|strict_order` (pgvector >= 0.8), keeping filter-after-ANN semantics but scanning on
+  until `LIMIT` rows survive the filters or `hnsw.max_scan_tuples` is hit; if the measured
+  recall/latency of (a) fails the bar, fall back to (b) an ANN-first restructure (per-arm
+  `ORDER BY embedding <=> $1 LIMIT n*k` CTE, then joins and every hard filter on those rows).
+  (c) per-tenant/partitioned indexes is not selected; it needs its own plan and a `spec-tenancy.md`
+  amendment.
+- `hnsw.ef_search` is set transaction-locally (`set_config(..., true)`, parameterized, integer in
+  [1, 1000]) inside the tenant-scoped transaction, via `INDEXING_HNSW_EF_SEARCH`; unset = pgvector's
+  default 40 = today's behavior. Without iterative scan an HNSW scan returns at most `ef_search`
+  rows, so it must be >= the requested `limit` (overfetch floor is 50).
+- Every hard filter (tenant, sensitivity, temporal window, supersession) still applies to every
+  returned row; the only change is that the candidate *set* becomes approximate and may be short.
+  A short return degrades quality for that tenant, never confidentiality. It is observable via
+  `indexing_dense_arm_short_total`.
+- Quantization (halfvec/binary index expression, O3) is **default no-go**: revisit only if the
+  index no longer fits in RAM headroom on the managed instance or a stated latency target is missed.
+- Defaults stay inert: enabling any of the above needs the plan's Phase 4 verdict and explicit owner
+  approval.
 
 ## Open decisions
 

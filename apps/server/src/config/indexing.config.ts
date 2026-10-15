@@ -22,7 +22,8 @@
 // nothing for a config loader to plumb through until a later stage makes the
 // migration itself template-driven, which is out of this stage's scope.
 
-import type { ChunkerConfigOverrides, ChunkerFormatConfig, DocumentFormat } from "@knowhow/indexing";
+import type { ChunkerConfigOverrides, ChunkerFormatConfig, DocumentFormat, IterativeScanMode } from "@knowhow/indexing";
+import { ITERATIVE_SCAN_MODES, parseIterativeScan } from "@knowhow/indexing";
 
 import { enabledUnlessLiterallyFalse } from "./parse-boolean.js";
 // Type-only import of another composition-root config file's exported type
@@ -36,7 +37,7 @@ import { enabledUnlessLiterallyFalse } from "./parse-boolean.js";
 // doesn't govern this either, since neither file is a packages/* module.
 // Only the TYPE crosses; no value/credential/adapter import.
 import type { LlmProviderSelector } from "./llm-provider.config.js";
-import { parseOptionalNumber } from "./parse-number.js";
+import { parseOptionalNumber, parseOptionalPositiveInteger } from "./parse-number.js";
 
 const ALL_DOCUMENT_FORMATS: DocumentFormat[] = ["markdown", "plaintext", "html", "code", "thread"];
 
@@ -180,6 +181,15 @@ export interface IndexingConfig {
    * and recalibrate SEARCH_LOW_SCORE_FLOOR if it is set (spec-search.md
    * Success metrics). */
   readonly hybridRetrievalEnabled: boolean;
+  /** INDEXING_HNSW_EF_SEARCH — docs/plans/plan-workstream-5.md A1: pgvector
+   * `hnsw.ef_search` applied per dense query (clamped to the request limit).
+   * Integer in [1, 1000]; unset = pgvector default = no behavior change. */
+  readonly hnswEfSearch?: number;
+  /** INDEXING_HNSW_ITERATIVE_SCAN — plan-workstream-5.md A1/Phase 3: pgvector
+   * >= 0.8 `hnsw.iterative_scan`, `off|relaxed_order|strict_order`.
+   * Unset/`off` = undefined = inert. A non-off value (or efSearch) also
+   * selects the ANN-ordered dense statement. Invalid value fails startup. */
+  readonly hnswIterativeScan?: IterativeScanMode;
   /** INDEXING_LLM_PROVIDER (docs/plans/plan-feihoa-indexing-provider.md
    * Phase 4; ADR 0008) — indexing's OWN, independent `LLM_PROVIDER`-shaped
    * selector for its three `enrichment/` consumers (ingest, RAPTOR,
@@ -280,8 +290,31 @@ export function loadIndexingConfig(): IndexingConfig {
     },
     recurringWindowsEnabled: enabledUnlessLiterallyFalse(process.env.INDEXING_RECURRING_WINDOWS),
     hybridRetrievalEnabled: process.env.INDEXING_HYBRID_RETRIEVAL === "true",
+    hnswEfSearch: parseHnswEfSearch(process.env.INDEXING_HNSW_EF_SEARCH),
+    hnswIterativeScan: parseHnswIterativeScan(process.env.INDEXING_HNSW_ITERATIVE_SCAN),
     llmProvider: process.env.INDEXING_LLM_PROVIDER as LlmProviderSelector | undefined,
   };
+}
+
+/** `off` and unset both resolve to undefined (inert, like `hnswEfSearch`). */
+function parseHnswIterativeScan(raw: string | undefined): IterativeScanMode | undefined {
+  if (raw === undefined || raw === "") {
+    return undefined;
+  }
+  try {
+    const mode = parseIterativeScan(raw);
+    return mode === "off" ? undefined : mode;
+  } catch {
+    throw new Error(`INDEXING_HNSW_ITERATIVE_SCAN must be one of ${ITERATIVE_SCAN_MODES.join("|")}, got "${raw}"`);
+  }
+}
+
+function parseHnswEfSearch(raw: string | undefined): number | undefined {
+  const value = parseOptionalPositiveInteger("INDEXING_HNSW_EF_SEARCH", raw);
+  if (value !== undefined && value > 1000) {
+    throw new Error(`INDEXING_HNSW_EF_SEARCH must be <= 1000, got "${raw}"`);
+  }
+  return value;
 }
 
 /**

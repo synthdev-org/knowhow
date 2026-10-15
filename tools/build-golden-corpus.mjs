@@ -118,8 +118,11 @@ const OUTPUT_PATH = path.join(CURRENT_DIR, "fixtures", "golden-set-corpus.json")
  * content in total" per this ask; also the plan's Phase 4 CI-budget guard. */
 // Raised 350_000 -> 352_000 (2026-10-14, plan-workstream-4): doc growth left
 // 5,771 chars of tail room, squeezing out the 7,444-char webhook tenant guide
-// that the eval queries label (cmp-12, gen-60, ...). Still "~350K".
-export const HARD_TOTAL_CONTENT_BUDGET_CHARS = 352_000;
+// that the eval queries label (cmp-12, gen-60, ...). Raised again to 354_000
+// (2026-10-15, plan-workstream-5): roadmap.md growth re-squeezed it out;
+// 366_000 after the roadmap entry grew ~11K (webhook guide + spec-self-hosted).
+// Still "~350K".
+export const HARD_TOTAL_CONTENT_BUDGET_CHARS = 366_000;
 
 /** Prose files at or under this many chars become a single whole-file
  * document; larger ones are split at `## ` headings. The moderate-length bias
