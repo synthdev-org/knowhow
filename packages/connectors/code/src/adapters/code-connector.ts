@@ -207,10 +207,22 @@ export class CodeConnector implements Connector {
         }
         continue;
       }
-      const [content, assertedAt] = await Promise.all([
-        this.git.readFile(repoPath, targetSha, item.path),
-        this.git.lastAuthorDate(repoPath, targetSha, item.path),
-      ]);
+      let content = "";
+      let assertedAt = "";
+      let oversize = false;
+      try {
+        [content, assertedAt] = await Promise.all([
+          this.git.readFile(repoPath, targetSha, item.path),
+          this.git.lastAuthorDate(repoPath, targetSha, item.path),
+        ]);
+      } catch (error) {
+        // A blob past GitCli's maxBuffer is a property of that one file, not a
+        // transient failure: rethrowing would fail and retry the whole page
+        // forever. Skip it like any other unindexable file.
+        const cause = error instanceof ConnectorError ? (error.cause as { code?: string } | undefined) : undefined;
+        if (cause?.code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw error;
+        oversize = true;
+      }
       // Low-value structured-data files (README.md "Known gap") — a size
       // cap on a curated set of "data" extensions, plus an always-excluded
       // lockfile list (data-file-filter.ts). Consumes this plan slot (the
@@ -220,7 +232,7 @@ export class CodeConnector implements Connector {
       // the extension-based excludes. `git show` output is decoded as UTF-8
       // and Postgres text columns reject U+0000, so indexing it would only
       // fail the insert ("invalid byte sequence for encoding UTF8: 0x00").
-      const skipReason = content.includes("\0") ? "binary" : dataFileSkipReason(item.path, contentByteLength);
+      const skipReason = oversize ? "too_large" : content.includes("\0") ? "binary" : dataFileSkipReason(item.path, contentByteLength);
       if (skipReason !== null) {
         // This is a brand-new heuristic (data-file-filter.ts) with a
         // documented judgment-call size cap — the aggregate counter lets an

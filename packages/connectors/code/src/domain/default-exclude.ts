@@ -13,6 +13,9 @@ const DIRS = [
   "__snapshots__",
   // editor + VCS
   ".git", ".idea", ".vscode",
+  // tool caches and scratch
+  ".cache", ".turbo", ".parcel-cache", ".svelte-kit", ".angular", ".docusaurus", ".expo", ".gradle", ".terraform",
+  ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox", ".nyc_output", "storybook-static",
 ];
 
 const FILES = [
@@ -29,7 +32,16 @@ const FILES = [
   "*.mp4", "*.mp3", "*.zip", "*.tar", "*.tgz", "*.gz", "*.pdf", "*.sqlite", "*.db",
   // generated code
   "*.pb.go", "*_pb2.py", "*.generated.*", "*.snap",
-  ".DS_Store",
+  ".DS_Store", "Thumbs.db", ".gitkeep", ".keep", "*.orig", "*.rej", "*.swo", "*~",
+  // secrets and credentials: never index (the example/template env files are kept)
+  ".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore", "id_rsa*", "id_ed25519*", "id_ecdsa*",
+  ".npmrc", ".pypirc", ".netrc", "*.crt", "*.cer",
+  // more binary assets: images, media, archives, office docs, native libs, packages
+  "*.bmp", "*.tif", "*.tiff", "*.avif", "*.heic", "*.psd", "*.ai", "*.sketch", "*.fig",
+  "*.mov", "*.avi", "*.webm", "*.wav", "*.ogg", "*.flac", "*.m4a",
+  "*.7z", "*.rar", "*.bz2", "*.xz", "*.zst", "*.iso", "*.dmg",
+  "*.doc", "*.docx", "*.xls", "*.xlsx", "*.ppt", "*.pptx",
+  "*.dylib", "*.node", "*.pyd", "*.whl", "*.egg", "*.gem", "*.deb", "*.rpm", "*.sqlite3",
 ];
 
 export const DEFAULT_EXCLUDE_PATTERNS: readonly string[] = [
@@ -39,8 +51,10 @@ export const DEFAULT_EXCLUDE_PATTERNS: readonly string[] = [
 
 // nocase so `.LOG`/`.PNG` match too; dot:true so `.git/**`, `.idea/**` etc. match; the default skips dotfiles.
 const isDefaultExcluded = picomatch([...DEFAULT_EXCLUDE_PATTERNS], { dot: true, nocase: true });
+// `.env.example` / `.env.sample` / `.env.template` document the config shape and hold no secrets.
+const isEnvTemplate = picomatch("**/.env.{example,sample,template,dist}", { dot: true, nocase: true });
 
 /** `true` when `path` matches a built-in never-index pattern. */
 export function matchesDefaultExclude(path: string): boolean {
-  return isDefaultExcluded(path);
+  return isDefaultExcluded(path) && !isEnvTemplate(path);
 }

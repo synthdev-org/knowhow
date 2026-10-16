@@ -134,6 +134,43 @@ describe("CodeConnector", () => {
     expect(adds).toEqual([[1, { reason: "lockfile" }]]);
   });
 
+  it("skips a blob that overflows git's maxBuffer (reason 'too_large') instead of failing the whole page", async () => {
+    const { meter, adds } = fakeMeter();
+    const connector = new CodeConnector(
+      [INSTANCE],
+      scriptedGitExec({
+        "rev-parse --verify main": "shaHEAD\n",
+        "ls-tree -r shaHEAD": "100644 blob aaa\tbig.dat\n100644 blob bbb\tsrc/ok.ts\n",
+        "show shaHEAD:big.dat": { throws: { code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" } },
+        "log -1 --format=%aI shaHEAD -- big.dat": "2026-06-01T10:00:00.000Z\n",
+        "show shaHEAD:src/ok.ts": "export const ok = 1;\n",
+        "log -1 --format=%aI shaHEAD -- src/ok.ts": "2026-06-01T10:00:00.000Z\n",
+      }),
+      meter,
+    );
+
+    const response = await connector.fetchAll(request());
+
+    expect(response.events).toEqual([
+      { type: "upsert", document: expect.objectContaining({ sourceId: "backend:main:src/ok.ts" }) },
+    ]);
+    expect(adds).toEqual([[1, { reason: "too_large" }]]);
+  });
+
+  it("still fails the page on an unrelated git read error", async () => {
+    const connector = new CodeConnector(
+      [INSTANCE],
+      scriptedGitExec({
+        "rev-parse --verify main": "shaHEAD\n",
+        "ls-tree -r shaHEAD": "100644 blob aaa\tsrc/a.ts\n",
+        "show shaHEAD:src/a.ts": { throws: { code: "EIO", stderr: "disk error" } },
+        "log -1 --format=%aI shaHEAD -- src/a.ts": "2026-06-01T10:00:00.000Z\n",
+      }),
+    );
+
+    await expect(connector.fetchAll(request())).rejects.toMatchObject({ kind: "transient" });
+  });
+
   describe("binary content (NUL byte)", () => {
     it("skips an extension-less/unlisted binary blob, counts it as 'binary', and emits nothing for an 'A' file", async () => {
       const { meter, adds } = fakeMeter();
