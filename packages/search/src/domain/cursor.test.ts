@@ -616,6 +616,25 @@ describe("cursor codec", () => {
 
 // docs/plans/plan-workstream-4.md A12 — the effective candidate source-type
 // set folds into filterHash only when it differs from the default.
+describe("forged non-finite vector components", () => {
+  function forgeVector(value: number): string {
+    const meta = Buffer.from(JSON.stringify({ v: 1, filterHash: "hash", after: AFTER }), "utf8");
+    const vec = Buffer.alloc(CURSOR_VECTOR_DIMENSIONS * 4);
+    vec.writeFloatLE(value, 7 * 4);
+    return buildRawCursor(meta, vec);
+  }
+
+  it.each([[NaN], [Infinity], [-Infinity]])("rejects %s with a valid checksum as malformed", (value) => {
+    const error = captureError(() => decodeCursor(forgeVector(value)));
+    expect(error).toBeInstanceOf(InvalidCursorError);
+    expect((error as InvalidCursorError).rejection).toBe("malformed");
+  });
+
+  it("accepts the same forged shape with a finite component", () => {
+    expect(decodeCursor(forgeVector(0.5)).vector[7]).toBe(0.5);
+  });
+});
+
 describe("filterHash — sourceTypes (plan-workstream-4.md A12)", () => {
   const sha = (value: unknown) => createHash("sha256").update(JSON.stringify(value), "utf8").digest("hex");
 
@@ -665,5 +684,156 @@ describe("filterHash — sourceTypes (plan-workstream-4.md A12)", () => {
     const minted = encodeCursor(fakeVector(5), computeFilterHash({ ...BASE_CONTEXT, sourceTypes: ["chunk", "summary"] }), AFTER);
     expect(() => decodeCursorForContext(minted, { ...BASE_CONTEXT, sourceTypes: ["summary", "chunk"] })).not.toThrow();
     expect(() => decodeCursorForContext(minted, BASE_CONTEXT)).toThrow(InvalidCursorError);
+  });
+});
+
+describe("cursor extension section (plan-workstream-6.md D3/D6)", () => {
+  const meta = (extra: Record<string, unknown>) =>
+    Buffer.from(JSON.stringify({ v: 1, filterHash: "h", after: AFTER, ...extra }), "utf8");
+  const vec = () => Buffer.alloc(CURSOR_VECTOR_DIMENSIONS * 4);
+  const ext = (obj: unknown) => Buffer.from(JSON.stringify(obj), "utf8");
+  const raw = (extra: Record<string, unknown>, tail: Buffer) =>
+    buildRawCursor(meta(extra), Buffer.concat([vec(), tail]));
+
+  it("round-trips route: lookup", () => {
+    const decoded = decodeCursor(encodeCursor(fakeVector(1), "h", AFTER, { route: "lookup" }));
+    expect(decoded.route).toBe("lookup");
+  });
+
+  it("mints a byte-identical cursor when no route is set, and decodes route undefined", () => {
+    const withoutOption = encodeCursor(fakeVector(1), "h", AFTER);
+    expect(encodeCursor(fakeVector(1), "h", AFTER, { route: undefined })).toBe(withoutOption);
+    expect(decodeCursor(withoutOption).route).toBeUndefined();
+  });
+
+  it("rejects an ext length that disagrees with the trailing bytes", () => {
+    const body = ext({ route: "lookup" });
+    expect(() => decodeCursor(raw({ ext: body.length + 1 }, body))).toThrow(InvalidCursorError);
+  });
+
+  it("rejects an ext key with zero trailing bytes, and trailing bytes with no ext key", () => {
+    expect(() => decodeCursor(raw({ ext: 5 }, Buffer.alloc(0)))).toThrow(InvalidCursorError);
+    expect(() => decodeCursor(raw({}, ext({ route: "lookup" })))).toThrow(InvalidCursorError);
+  });
+
+  it("rejects an unknown extension key and a bad route value", () => {
+    const unknown = ext({ route: "lookup", extra: 1 });
+    expect(() => decodeCursor(raw({ ext: unknown.length }, unknown))).toThrow(InvalidCursorError);
+    const bad = ext({ route: "complex" });
+    expect(() => decodeCursor(raw({ ext: bad.length }, bad))).toThrow(InvalidCursorError);
+  });
+
+  it("rejects an extension longer than 6144 bytes", () => {
+    const big = Buffer.alloc(6145, 0x20);
+    expect(() => decodeCursor(raw({ ext: big.length }, big))).toThrow(InvalidCursorError);
+  });
+});
+
+describe("cursor ext.rewrites (plan-workstream-6.md D6)", () => {
+  const vector = new Array(384).fill(0.25);
+  const after = { score: 0.5, ref: { type: "chunk", id: "c1" } } as CursorAfter;
+  const mint = (rewrites?: string[], route?: "lookup") =>
+    encodeCursor(vector, "hash", after, { ...(rewrites ? { rewrites } : {}), ...(route ? { route } : {}) });
+
+  it("round-trips worst-case escape-heavy rewrites without exceeding the extension cap", () => {
+    const rewrites = Array.from({ length: 3 }, () => "\u0001".repeat(300));
+    expect(decodeCursor(mint(rewrites)).rewrites).toEqual(rewrites);
+  });
+
+  it.each([0, 1, 2, 3])("round-trips %i rewrites", (n) => {
+    const rewrites = Array.from({ length: n }, (_, i) => `rewrite ${i}`);
+    expect(decodeCursor(mint(rewrites)).rewrites).toEqual(rewrites);
+  });
+
+  it("a cursor without the field decodes to no rewrites and keeps its pre-change bytes", () => {
+    expect(decodeCursor(mint()).rewrites).toEqual([]);
+    expect(mint()).toBe(encodeCursor(vector, "hash", after));
+  });
+
+  it("carries route and rewrites together", () => {
+    const d = decodeCursor(mint(["a b"], "lookup"));
+    expect([d.route, d.rewrites]).toEqual(["lookup", ["a b"]]);
+  });
+
+  it("rejects 4 rewrites, a 301-char rewrite, an empty string and an untrimmed string", () => {
+    for (const bad of [["a", "b", "c", "d"], ["x".repeat(301)], [""], [" pad "]]) {
+      expect(() => decodeCursor(mint(bad))).toThrow(InvalidCursorError);
+    }
+  });
+
+  it("accepts a 300-char rewrite", () => {
+    expect(decodeCursor(mint(["x".repeat(300)])).rewrites).toEqual(["x".repeat(300)]);
+  });
+
+  // Forge a checksum-valid cursor with arbitrary ext bytes.
+  function forge(ext: string, declared = Buffer.byteLength(ext)): string {
+    const meta = Buffer.from(JSON.stringify({ v: 1, filterHash: "hash", after, ext: declared }), "utf8");
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(meta.length);
+    const vec = Buffer.alloc(384 * 4);
+    const payload = Buffer.concat([len, meta, vec, Buffer.from(ext, "utf8")]);
+    const sum = createHash("sha256").update(payload).digest().subarray(0, 8);
+    return Buffer.concat([sum, payload]).toString("base64");
+  }
+
+  it.each([
+    ['{"rewrites":[1]}'],
+    ['{"rewrites":["a"],"rewrites":["a"]}'],
+    ['{"rewrites":["a"],"other":1}'],
+    ['{"rewrites":["a"'],
+  ])("rejects forged ext %s", (ext) => {
+    expect(() => decodeCursor(forge(ext))).toThrow(InvalidCursorError);
+  });
+
+  it("rejects a declared length that disagrees with the trailing bytes", () => {
+    expect(() => decodeCursor(forge('{"rewrites":["a"]}', 5))).toThrow(InvalidCursorError);
+  });
+
+  it("the checksum still covers the extension bytes", () => {
+    const raw = Buffer.from(mint(["abc def"]), "base64");
+    raw[raw.length - 3] ^= 0xff;
+    expect(() => decodeCursor(raw.toString("base64"))).toThrow(InvalidCursorError);
+  });
+
+  it("worst-case cursor (3 x 300 chars + route) stays under the documented ~4 KB bound", () => {
+    const c = mint(["x".repeat(300), "y".repeat(300), "z".repeat(300)], "lookup");
+    expect(c.length).toBeLessThan(4096);
+    expect(mint(["short rewrite one"]).length).toBeLessThan(2900);
+  });
+});
+
+// Measured next_cursor sizes (spec-search.md "Cursor extension section"): real
+// cursors via encodeCursor, string length = bytes sent to the calling agent.
+describe("cursor size by rewrite count (measured, spec-search.md D6)", () => {
+  const typical = (i: number) => `rewrite ${i}: ${"how do customers reset their account password "}`.slice(0, 90).padEnd(90, "x");
+  const worst = (i: number) => `${i}`.repeat(300);
+  const mint = (texts: string[], route?: "lookup"): number =>
+    encodeCursor(fakeVector(1), computeFilterHash(BASE_CONTEXT), AFTER, {
+      queryHash: computeQueryHash("what is the pricing model"),
+      rerankApplied: true,
+      rerankTopN: 30,
+      ...(route ? { route } : {}),
+      ...(texts.length > 0 ? { rewrites: texts } : {}),
+    }).length;
+
+  // [N, max typical length, max worst-case length]. Measured 2432/2588/2712/2836 typical and
+  // 2432/2868/3272/3676 worst-case at N=0..3; lookup-only 2468, lookup+3 typical 2860.
+  it.each([
+    [0, 2500, 2500],
+    [1, 2650, 2950],
+    [2, 2800, 3350],
+    [3, 2900, 3750],
+  ])("N=%i rewrites stay within %i chars (typical) / %i chars (300-char texts)", (n, maxTypical, maxWorst) => {
+    const t = mint(Array.from({ length: n }, (_, i) => typical(i)));
+    const w = mint(Array.from({ length: n }, (_, i) => worst(i)));
+    expect(t).toBeLessThanOrEqual(maxTypical);
+    expect(w).toBeLessThanOrEqual(maxWorst);
+  });
+
+  it("lookup-only and lookup+3-rewrites cursors stay small", () => {
+    const lookupOnly = mint([], "lookup");
+    const lookup3 = mint([0, 1, 2].map(typical), "lookup");
+    expect(lookupOnly).toBeLessThanOrEqual(2550);
+    expect(lookup3).toBeLessThanOrEqual(2920);
   });
 });

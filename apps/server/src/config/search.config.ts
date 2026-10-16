@@ -18,6 +18,8 @@
 // timeout) — there is no second per-stage timeout knob to surface until
 // search/ adds one.
 
+import type { SearchDeps } from "@knowhow/search";
+import { MAX_QUERY_REWRITES } from "@knowhow/enrichment";
 import {
   DEFAULT_RANKING_WEIGHTS,
   DEFAULT_SEARCH_LIMIT,
@@ -29,7 +31,7 @@ import {
 } from "@knowhow/search";
 
 import { enabledUnlessLiterallyFalse } from "./parse-boolean.js";
-import { parseOptionalNumber, parseOptionalPositiveInteger } from "./parse-number.js";
+import { parseOptionalNonNegativeInteger, parseOptionalNumber, parseOptionalPositiveInteger } from "./parse-number.js";
 
 export interface SearchRankingOverrides {
   scope?: Partial<RankingWeights["scope"]>;
@@ -59,6 +61,15 @@ export interface SearchConfig {
   // both-provider check passes. Both existing conventions, no third one
   // invented (A6).
   inferQueryContext: boolean;
+  // plan-workstream-6.md D1 — SEARCH_ADAPTIVE_ROUTING, opt-in (`=== "true"`),
+  // default off: a lookup-route query skips HyDE and uses a reduced overfetch pool.
+  adaptiveRouting: boolean;
+  // plan-workstream-6.md D1/D4 — SEARCH_MULTI_QUERY: extra paraphrase arms,
+  // integer 0..MAX_QUERY_REWRITES (0/unset = off).
+  multiQueryRewrites: number;
+  // D6 — SEARCH_MULTI_QUERY_CONTINUATION_MAX: rollback-drain aid; unset =
+  // multiQueryRewrites. Same 0..MAX_QUERY_REWRITES validation.
+  multiQueryContinuationMax?: number;
   // docs/plans/plan-cross-encoder-reranking.md Phase 3/4 — stage 4.5's
   // consumption gate. Shipped Phase 3 on the `=== "true"` default-off
   // convention (`ENRICHMENT_ENABLED`'s pattern); flipped in Phase 4
@@ -99,6 +110,39 @@ function halfLifeTripleOrUndefined(raw: string | undefined): [number, number, nu
   return [parts[0]!, parts[1]!, parts[2]!];
 }
 
+function parseRewriteCount(name: string, raw: string | undefined): number | undefined {
+  const value = parseOptionalNonNegativeInteger(name, raw);
+  if (value !== undefined && value > MAX_QUERY_REWRITES) {
+    throw new Error(`${name} must be an integer 0-${MAX_QUERY_REWRITES}, got "${raw}"`);
+  }
+  return value;
+}
+
+/**
+ * plan-workstream-6.md D4/D10 — the hybrid x multi-query cross-config check,
+ * shared by every `Search` construction site (main.ts, wiki-admin-cli) so none
+ * can build the unsupported combination. Throws on hybrid retrieval with
+ * multi-query on; returns a startup warning (not an error) when multi-query
+ * is on with neither HNSW knob set, else `undefined`.
+ */
+export function checkMultiQueryCompatibility(
+  config: Pick<SearchConfig, "multiQueryRewrites">,
+  indexing: { hybridRetrievalEnabled: boolean; hnswEfSearch?: number; hnswIterativeScan?: unknown },
+): string | undefined {
+  if (config.multiQueryRewrites <= 0) {
+    return undefined;
+  }
+  if (indexing.hybridRetrievalEnabled) {
+    throw new Error(
+      "SEARCH_MULTI_QUERY > 0 is unsupported with INDEXING_HYBRID_RETRIEVAL=true: hybrid baseScore is an opaque rank-fusion value that is not comparable across arms",
+    );
+  }
+  if (indexing.hnswEfSearch === undefined && indexing.hnswIterativeScan === undefined) {
+    return `SEARCH_MULTI_QUERY=${config.multiQueryRewrites} multiplies the dense arm ${config.multiQueryRewrites + 1}x and neither INDEXING_HNSW_EF_SEARCH nor INDEXING_HNSW_ITERATIVE_SCAN is set; the shipped exact statement seq-scans per arm (docs/ops/hosting.md)`;
+  }
+  return undefined;
+}
+
 export function loadSearchConfig(): SearchConfig {
   return {
     overfetch: {
@@ -109,6 +153,12 @@ export function loadSearchConfig(): SearchConfig {
     hydeTimeoutMs: parseOptionalNumber("SEARCH_HYDE_TIMEOUT_MS", process.env.SEARCH_HYDE_TIMEOUT_MS),
     defaultLimit: parseOptionalNumber("SEARCH_DEFAULT_LIMIT", process.env.SEARCH_DEFAULT_LIMIT),
     inferQueryContext: process.env.SEARCH_INFER_CONTEXT === "true",
+    adaptiveRouting: process.env.SEARCH_ADAPTIVE_ROUTING === "true",
+    multiQueryRewrites: parseRewriteCount("SEARCH_MULTI_QUERY", process.env.SEARCH_MULTI_QUERY) ?? 0,
+    multiQueryContinuationMax: parseRewriteCount(
+      "SEARCH_MULTI_QUERY_CONTINUATION_MAX",
+      process.env.SEARCH_MULTI_QUERY_CONTINUATION_MAX,
+    ),
     rerankEnabled: enabledUnlessLiterallyFalse(process.env.SEARCH_RERANK_ENABLED),
     // Positive-integer only (plan-audit finding, fixed 2026-08-13): a
     // negative value previously parsed without error, and search/app's
@@ -225,6 +275,28 @@ export function buildRankingWeights(config: SearchConfig): RankingWeights {
     envRegion: { ...DEFAULT_RANKING_WEIGHTS.envRegion, ...stripUndefined(config.ranking.envRegion) },
     components: { ...DEFAULT_RANKING_WEIGHTS.components, ...stripUndefined(config.ranking.components) },
   };
+}
+
+/**
+ * The config-derived subset of `SearchDeps`, shared by main.ts and
+ * wiki-admin-cli.ts so both composition roots pass adaptiveRouting /
+ * multiQueryRewrites (plan-workstream-6.md D1/D4/D6) identically.
+ */
+export function buildSearchTuning(config: SearchConfig) {
+  return {
+    hydeTimeoutMs: config.hydeTimeoutMs,
+    overfetchFactor: config.overfetch.factor,
+    overfetchFloor: config.overfetch.floor,
+    overfetchCap: config.overfetch.cap,
+    defaultLimit: config.defaultLimit,
+    inferQueryContext: config.inferQueryContext,
+    adaptiveRouting: config.adaptiveRouting,
+    multiQueryRewrites: config.multiQueryRewrites,
+    multiQueryContinuationMax: config.multiQueryContinuationMax,
+    rerankEnabled: config.rerankEnabled,
+    rerankTopN: config.rerankTopN,
+    rerankTimeoutMs: config.rerankTimeoutMs,
+  } satisfies Partial<SearchDeps>;
 }
 
 function stripUndefined<T extends object>(obj: T | undefined): Partial<T> {

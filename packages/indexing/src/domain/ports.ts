@@ -19,6 +19,8 @@ import type {
   ConflictDisposition,
   ConflictStatus,
   ConflictSummary,
+  DedupIncoming,
+  DedupState,
   Document,
   DocumentDetail,
   DocumentRef,
@@ -407,6 +409,21 @@ export interface GraphStore {
 // `DefaultChunker.chunk` uses these AST-derived units directly instead of
 // running `splitIntoUnits`'s regex heuristic - see default-chunker.ts.
 // -----------------------------------------------------------------------
+/**
+ * Ingest-dedup lookup (docs/plans/plan-workstream-7.md A4, D11, D14). One narrow port, plain DTOs
+ * (rules 10, 14). `PgDocumentStore` implements it in addition to `DocumentStore`. Returns `null`
+ * when no row exists for the key. Throws on timeout/infrastructure failure: callers fail open (D3).
+ */
+export interface IngestDedupStore {
+  getDedupState(
+    tenantID: string,
+    source: string,
+    sourceID: string,
+    incoming: DedupIncoming,
+    timeoutMs: number,
+  ): Promise<DedupState | null>;
+}
+
 export interface Chunker {
   chunk(doc: Document, precomputed?: { codeUnits?: CodeUnit[] }): Chunk[];
 }

@@ -280,6 +280,11 @@ describe("discoverModuleMigrations", () => {
         filename: "0019_add_chunk_proposition_fts.sql",
         path: path.join(INDEXING_MIGRATIONS_DIR, "0019_add_chunk_proposition_fts.sql"),
       },
+      {
+        module: "indexing",
+        filename: "0020_add_document_ingest_fingerprint.sql",
+        path: path.join(INDEXING_MIGRATIONS_DIR, "0020_add_document_ingest_fingerprint.sql"),
+      },
     ]);
   });
 
@@ -564,7 +569,7 @@ describe("runMigrations", () => {
     expect(createTableIndex).toBe(2);
   });
 
-  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 4 files, indexing: 19 files, connectors-runtime: 8 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 6 files, licensing: 2 files)", async () => {
+  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 4 files, indexing: 20 files, connectors-runtime: 8 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 6 files, licensing: 2 files)", async () => {
     const client = createFakeClient();
 
     await expect(runMigrations(client)).resolves.toBeUndefined();
@@ -677,8 +682,23 @@ describe("runMigrations", () => {
     // (docs/plans/plan-code-ast-analysis.md Phase 4) landed; indexing: 19
     // files now — 0019_add_chunk_proposition_fts.sql, docs/plans/plan-
     // workstream-3.md Phase 3's chunk/proposition tsvector columns, +5
-    // statements: 289 + 5 = 294.)
-    expect(client.executedSql).toHaveLength(294);
+    // statements: 289 + 5 = 294; indexing: 20 files now —
+    // 0020_add_document_ingest_fingerprint.sql, docs/plans/plan-workstream-7.md
+    // Phase 3's nullable documents.ingest_fingerprint, +5 statements: 294 + 5 = 299.)
+    expect(client.executedSql).toHaveLength(299);
+  });
+
+  it("0020 sets a lock_timeout (SET LOCAL) as its first non-comment statement", () => {
+    const sql = actualFs.readFileSync(
+      path.join(INDEXING_MIGRATIONS_DIR, "0020_add_document_ingest_fingerprint.sql"),
+      "utf8",
+    );
+    const firstStatement = sql
+      .split("\n")
+      .filter((l) => !l.trim().startsWith("--") && l.trim() !== "")
+      .join("\n")
+      .trim();
+    expect(firstStatement).toMatch(/^SET LOCAL lock_timeout\b/i);
   });
 
   it("is safe to run twice in a row (idempotent) against the current real migration set", async () => {

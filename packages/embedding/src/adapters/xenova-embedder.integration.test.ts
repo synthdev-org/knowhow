@@ -24,6 +24,17 @@ describe("XenovaEmbedder (real ONNX model)", () => {
     await embedder.embed("warm up the pipeline");
   }, MODEL_WARMUP_TIMEOUT_MS);
 
+  // plan-workstream-6.md D6: multi-query continuations re-embed carried rewrite
+  // texts, which only reproduces page 1's pool if one text embeds identically twice.
+  it(
+    "embeds the same text twice in-process to an identical vector",
+    async () => {
+      const text = "how does the rollout of the new billing service work";
+      expect(await embedder.embed(text)).toEqual(await embedder.embed(text));
+    },
+    MODEL_WARMUP_TIMEOUT_MS,
+  );
+
   it(
     "reports the pinned model id",
     () => {

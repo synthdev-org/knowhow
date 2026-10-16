@@ -106,6 +106,7 @@ export type {
   EnrichmentLayerConfigView,
   GraphStore,
   IndexQuery,
+  IngestDedupStore,
   ReconciliationSource,
   RaptorStore,
   Tokenizer,
@@ -133,6 +134,26 @@ export {
 } from "./domain/ann-settings.js";
 
 export { parseAssertedAt } from "./domain/asserted-at.js";
+
+// Ingest dedup (docs/plans/plan-workstream-7.md Phase 3): pure fingerprint/decision functions and
+// their DTOs, for the composition root's wiring and `onDedupOutcome` instrument.
+export {
+  bucketDedupSource,
+  clampDedupTimeoutMs,
+  computeIngestFingerprint,
+  contentSha256,
+  decideDedup,
+} from "./domain/dedup.js";
+export type {
+  DedupDecision,
+  DedupIncoming,
+  DedupOutcome,
+  DedupOutcomeDecision,
+  DedupSourceLabel,
+  DedupState,
+  DedupStampOutcome,
+  FingerprintInputs,
+} from "./domain/dtos.js";
 export {
   aggregateCodeAnalysisBranchCounts,
   determineCodeAnalysisBranch,

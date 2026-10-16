@@ -60,6 +60,15 @@ describe("loadSearchConfig", () => {
   // default-off convention (ENRICHMENT_ENABLED's pattern) — both branches of
   // the equality check exercised, same convention enrichment.config.test.ts
   // already follows for its own `=== "true"` flag.
+  it("enables adaptive routing only when SEARCH_ADAPTIVE_ROUTING is exactly 'true'", () => {
+    vi.stubEnv("SEARCH_ADAPTIVE_ROUTING", undefined);
+    expect(loadSearchConfig().adaptiveRouting).toBe(false);
+    vi.stubEnv("SEARCH_ADAPTIVE_ROUTING", "1");
+    expect(loadSearchConfig().adaptiveRouting).toBe(false);
+    vi.stubEnv("SEARCH_ADAPTIVE_ROUTING", "true");
+    expect(loadSearchConfig().adaptiveRouting).toBe(true);
+  });
+
   it("enables query-context inference when SEARCH_INFER_CONTEXT is exactly 'true'", () => {
     vi.stubEnv("SEARCH_INFER_CONTEXT", "true");
     expect(loadSearchConfig().inferQueryContext).toBe(true);
@@ -259,6 +268,8 @@ describe("buildRankingWeights", () => {
       overfetch: {},
       ranking: {},
       inferQueryContext: false,
+      multiQueryRewrites: 0,
+      adaptiveRouting: false,
       rerankEnabled: false,
     };
 

@@ -47,7 +47,7 @@ import {
   type DocumentWrite,
   type IterativeScanMode,
 } from "@knowhow/indexing";
-import { recallAtK } from "@knowhow/search";
+import { ARM_CONCURRENCY, recallAtK } from "@knowhow/search";
 import { PgTenantProvisioner, PgTenantResolver, ProvisionTenant, SET_LOCAL_TENANT_ID_SQL } from "@knowhow/tenancy";
 
 import assertSafeTestPostgres from "./assert-safe-test-postgres.js";
@@ -66,6 +66,8 @@ export interface ScaleArgs {
   /** Phase 4 sweep: each entry is one knobs-on arm (empty ⇒ shipped statement only). */
   efSearch: number[];
   iterativeScan: IterativeScanMode[];
+  /** Parsed only (plan-workstream-6 1b scheduler is D9-gated); default is production's ARM_CONCURRENCY. */
+  armConcurrency: number;
   jsonPath?: string;
 }
 
@@ -99,7 +101,7 @@ function ascendingSizes(value: string | undefined): number[] {
 }
 
 export function parseScaleArgs(argv: readonly string[]): ScaleArgs {
-  const args: ScaleArgs = { sizes: DEFAULT_SIZES, reps: 20, queries: 20, efSearch: [], iterativeScan: [] };
+  const args: ScaleArgs = { sizes: DEFAULT_SIZES, reps: 20, queries: 20, efSearch: [], iterativeScan: [], armConcurrency: ARM_CONCURRENCY };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
     const value = argv[i + 1];
@@ -116,6 +118,8 @@ export function parseScaleArgs(argv: readonly string[]): ScaleArgs {
       args.efSearch = positiveIntList(flag, value);
     } else if (flag === "--iterative-scan") {
       args.iterativeScan = iterativeScanList(value);
+    } else if (flag === "--arm-concurrency") {
+      args.armConcurrency = positiveInt(flag, value);
     } else if (flag === "--json") {
       if (value === undefined) {
         throw new Error("--json requires a path");

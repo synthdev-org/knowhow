@@ -190,6 +190,13 @@ export interface IndexingConfig {
    * Unset/`off` = undefined = inert. A non-off value (or efSearch) also
    * selects the ANN-ordered dense statement. Invalid value fails startup. */
   readonly hnswIterativeScan?: IterativeScanMode;
+  /** INDEXING_SKIP_UNCHANGED — docs/plans/plan-workstream-7.md D2/D12. Only the literal `"shadow"`
+   * enables (decision + counters, always writes); anything else is off. The enforce literal
+   * `"true"` arrives with Phase 4b and is deliberately not accepted yet. */
+  readonly skipUnchangedShadow?: boolean;
+  /** INDEXING_DEDUP_SALT — D6. Operator-set string folded into the ingest fingerprint; trimmed,
+   * max 128 chars (startup error otherwise), default empty. Not a secret. */
+  readonly dedupSalt?: string;
   /** INDEXING_LLM_PROVIDER (docs/plans/plan-feihoa-indexing-provider.md
    * Phase 4; ADR 0008) — indexing's OWN, independent `LLM_PROVIDER`-shaped
    * selector for its three `enrichment/` consumers (ingest, RAPTOR,
@@ -292,8 +299,20 @@ export function loadIndexingConfig(): IndexingConfig {
     hybridRetrievalEnabled: process.env.INDEXING_HYBRID_RETRIEVAL === "true",
     hnswEfSearch: parseHnswEfSearch(process.env.INDEXING_HNSW_EF_SEARCH),
     hnswIterativeScan: parseHnswIterativeScan(process.env.INDEXING_HNSW_ITERATIVE_SCAN),
+    skipUnchangedShadow: process.env.INDEXING_SKIP_UNCHANGED === "shadow",
+    dedupSalt: parseDedupSalt(process.env.INDEXING_DEDUP_SALT),
     llmProvider: process.env.INDEXING_LLM_PROVIDER as LlmProviderSelector | undefined,
   };
+}
+
+const MAX_DEDUP_SALT_LENGTH = 128;
+
+function parseDedupSalt(raw: string | undefined): string {
+  const salt = (raw ?? "").trim();
+  if (salt.length > MAX_DEDUP_SALT_LENGTH) {
+    throw new Error(`INDEXING_DEDUP_SALT must be at most ${MAX_DEDUP_SALT_LENGTH} characters, got ${salt.length}`);
+  }
+  return salt;
 }
 
 /** `off` and unset both resolve to undefined (inert, like `hnswEfSearch`). */

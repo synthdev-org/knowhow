@@ -3,8 +3,8 @@
 // (symbol-like ⇒ raw) is normative; these tests pin the shipped v1
 // RuleBasedClassifier's mechanism, which is swappable behind QueryClassifier.
 
-import { describe, expect, it } from "vitest";
-import { QueryPlanner, RuleBasedClassifier } from "./query-planner.js";
+import { describe, expect, it, vi } from "vitest";
+import { MULTI_HOP_MARKERS, QueryPlanner, RuleBasedClassifier } from "./query-planner.js";
 
 describe("QueryPlanner + RuleBasedClassifier", () => {
   const planner = new QueryPlanner(new RuleBasedClassifier());
@@ -151,5 +151,119 @@ describe("QueryPlanner + RuleBasedClassifier", () => {
     expect(empty.strategy).toBe("hyde");
     expect(empty.isSymbolLike).toBe(false);
     expect(empty.isQuestionShapedSeekingQuestions).toBe(false);
+  });
+
+  // Pre-route behavior pin: values captured by running HEAD's (pre-workstream-6)
+  // planner on each input; the route work must not change these three fields.
+  describe("regression: strategy/isSymbolLike/isQuestionShapedSeekingQuestions unchanged from pre-route planner", () => {
+    it.each([
+    ["IndexQuery.searchCandidates()", "raw", true, false],
+    ["namespace::Resolver", "raw", true, false],
+    ["src/domain/ranking-policy.ts", "raw", true, false],
+    ["getUserById", "raw", true, false],
+    ["fetch_all_documents", "raw", true, false],
+    ["_private_field", "raw", true, false],
+    ["__init__", "raw", true, false],
+    ["search(query)", "raw", true, false],
+    ["config.yaml", "raw", true, false],
+    ["/a/b", "raw", true, false],
+    ["/abc/d", "raw", true, false],
+    ["/a/", "raw", true, false],
+    ["How do I reset my password?", "hyde", false, true],
+    ["What is the current pricing model for parking reservations", "hyde", false, true],
+    ["Summarize the Q3 roadmap decisions", "hyde", false, false],
+    ["What is the timeout for the pricing engine", "hyde", false, true],
+    ["pricing engine timeout value?", "hyde", false, true],
+    ["The pricing engine timeout is 30 seconds", "hyde", false, false],
+    ["What does IndexQuery.searchCandidates() return?", "raw", true, true],
+    ["What, exactly is happening here", "hyde", false, true],
+    ["... what happened", "hyde", false, false],
+    ["pricing engine timeout value?   ", "hyde", false, true],
+    ["   what is happening", "hyde", false, true],
+    ["", "hyde", false, false],
+    ["   ", "hyde", false, false],
+    ["pricing engine timeout", "hyde", false, false],
+    ["what is pricing", "hyde", false, true],
+    ["billing versus invoicing", "hyde", false, false],
+    ["why? how?", "hyde", false, true],
+    ] as const)("%j ⇒ %s, symbol=%s, question=%s", (query, strategy, isSymbolLike, isQuestion) => {
+      const plan = planner.plan(query);
+      expect([plan.strategy, plan.isSymbolLike, plan.isQuestionShapedSeekingQuestions]).toEqual([
+        strategy,
+        isSymbolLike,
+        isQuestion,
+      ]);
+    });
+  });
+
+  describe("route classification (inert; plan-workstream-6 D2)", () => {
+    const route = (q: string) => planner.plan(q).route;
+    const words = (n: number) => Array.from({ length: n }, () => "word").join(" ");
+
+    it("routes 1-4 plain tokens to lookup and 5 to standard", () => {
+      expect(route("pricing engine timeout")).toBe("lookup");
+      expect(route("pricing engine timeout value")).toBe("lookup");
+      expect(route("pricing engine timeout value limits")).toBe("standard");
+    });
+
+    it("routes 11 tokens to standard and 12 to complex", () => {
+      expect(route(words(11))).toBe("standard");
+      expect(route(words(12))).toBe("complex");
+    });
+
+    it("never routes a question-shaped query to lookup", () => {
+      expect(route("what is pricing")).toBe("standard");
+      expect(route("pricing timeout?")).toBe("standard");
+    });
+
+    it("never routes a symbol-like query to lookup or complex", () => {
+      expect(route("getUserById")).toBe("standard");
+      expect(route(`getUserById and ${words(14)}`)).toBe("standard");
+    });
+
+    it.each([
+      ["billing versus invoicing"],
+      ["Billing VS invoicing"],
+      ["difference between plans"],
+      ["the Impact of, caching"],
+      ["auth, and sessions"],
+    ])("treats a multi-hop marker as complex: %s", (q) => {
+      expect(route(q)).toBe("complex");
+    });
+
+    it("routes more than one '?' to complex", () => {
+      expect(route("why? how?")).toBe("complex");
+    });
+
+    it("routes empty and whitespace-only input to standard", () => {
+      expect(route("")).toBe("standard");
+      expect(route("   \t ")).toBe("standard");
+    });
+
+    it("marker scan cost is bounded by the fixed marker list, independent of input size", () => {
+      // Structural, not timing: count String.prototype.includes calls during routing.
+      // A quadratic/per-token-rescan implementation would scale this with input size.
+      const count = (n: number) => {
+        const input = "a ".repeat(n);
+        const spy = vi.spyOn(String.prototype, "includes");
+        let routed: string;
+        try {
+          routed = route(input);
+        } finally {
+          spy.mockRestore();
+        }
+        expect(routed).toBe("complex");
+        return spy.mock.calls.length;
+      };
+      const small = count(1_000);
+      const large = count(200_000);
+      expect(large).toBe(small);
+      expect(large).toBeLessThanOrEqual(MULTI_HOP_MARKERS.length + 5);
+    });
+
+    it("defaults an absent classifier route to standard and leaves other fields alone", () => {
+      const p = new QueryPlanner({ classify: () => ({ isSymbolLike: false, isQuestionShaped: false }) }).plan("x");
+      expect(p).toEqual({ strategy: "hyde", isSymbolLike: false, isQuestionShapedSeekingQuestions: false, route: "standard" });
+    });
   });
 });

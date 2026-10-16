@@ -224,7 +224,7 @@ import type {
   HypotheticalAnswerResult,
   QueryRewriter,
 } from "@knowhow/enrichment";
-import { LlmEnricher } from "@knowhow/enrichment";
+import { LlmEnricher, MAX_QUERY_REWRITES } from "@knowhow/enrichment";
 import { InstrumentedChatModel } from "@knowhow/llm-provider";
 import { RecordUsage } from "@knowhow/llm-usage";
 import {
@@ -624,6 +624,11 @@ export interface QueryOutcome {
   latencyMs: number;
   rankedLabels: string[];
   relevant: string[];
+  // plan-workstream-6.md Phase 1a: `result.plan.route` once Phase 2 lands;
+  // undefined before that.
+  route?: string;
+  /** plan-workstream-6.md D4: per-row winning arm (multi-arm runs only). */
+  rowArms?: number[];
   // WP6: printed per-query so a reader of the recorded artifact can see
   // directly whether SEARCH_INFER_CONTEXT actually inferred anything for a
   // given query, rather than inferring it themselves from the P@10/MRR
@@ -746,6 +751,11 @@ export interface JsonQueryRecord {
   latencyMs: number;
   rankedLabels: string[];
   relevant: string[];
+  /** plan-workstream-6.md Phase 1a: the query's computed route, present only
+   * when the run's `result.plan` carries one (Phase 2 onward). Absent keeps
+   * a routing-unaware artifact byte-identical. */
+  route?: string;
+  rowArms?: number[];
 }
 
 export interface JsonReportEnvironment {
@@ -766,6 +776,11 @@ export interface JsonReportEnvironment {
   // print-only.
   rerankerModel: string;
   inferQueryContext: boolean;
+  /** plan-workstream-6.md Phase 1a: recorded only when non-default so a run
+   * with both knobs unset emits the artifact it always did. */
+  adaptiveRouting?: boolean;
+  multiQuery?: number;
+  multiQueryContinuationMax?: number;
   // The run fixture's recorded labeling-adjudication pass (plan Phase 3:
   // "its JSON artifact records the labeling adjudication"). Present only when
   // the fixture carries one (JSON.stringify drops undefined, and the object
@@ -831,6 +846,55 @@ export function parseHnswEnv(env: Record<string, string | undefined>): {
   return { efSearch, iterativeScan: mode === "off" ? undefined : mode };
 }
 
+/** `result.plan.route` (plan-workstream-6.md Phase 2) read structurally so the
+ * harness compiles before and after that field exists; nothing is emitted
+ * while the plan has no route. */
+function routeOf(plan: object): { route?: string } {
+  const route = (plan as { route?: unknown }).route;
+  return typeof route === "string" ? { route } : {};
+}
+
+/** Mirrors search.config.ts's rules for the two Workstream 6 switches
+ * (plan-workstream-6.md D1): `SEARCH_ADAPTIVE_ROUTING` is on only for the
+ * literal `"true"`; `SEARCH_MULTI_QUERY` is an integer 0-3 (unset/blank = 0).
+ * Throws on anything else, so a typo'd value is a usage error, not a silently
+ * mis-measured run. */
+export function parseRoutingEnv(env: Record<string, string | undefined>): {
+  adaptiveRouting: boolean;
+  multiQuery: number;
+  multiQueryContinuationMax?: number;
+} {
+  const adaptiveRouting = env.SEARCH_ADAPTIVE_ROUTING === "true";
+  const parseCount = (name: string): number | undefined => {
+    const raw = env[name]?.trim();
+    if (raw === undefined || raw === "") return undefined;
+    const value = Number(raw);
+    if (!Number.isInteger(value) || value < 0 || value > MAX_QUERY_REWRITES) {
+      throw new Error(`${name} must be an integer 0-${MAX_QUERY_REWRITES}, got "${raw}"`);
+    }
+    return value;
+  };
+  const multiQuery = parseCount("SEARCH_MULTI_QUERY") ?? 0;
+  const multiQueryContinuationMax = parseCount("SEARCH_MULTI_QUERY_CONTINUATION_MAX");
+  // Same cross-config rule as search.config.ts's checkMultiQueryCompatibility (D4).
+  if (multiQuery > 0 && env.INDEXING_HYBRID_RETRIEVAL === "true") {
+    throw new Error("SEARCH_MULTI_QUERY > 0 is unsupported with INDEXING_HYBRID_RETRIEVAL=true");
+  }
+  return { adaptiveRouting, multiQuery, ...(multiQueryContinuationMax !== undefined ? { multiQueryContinuationMax } : {}) };
+}
+
+/** The --json `environment` keys for the routing knobs: nothing at all when both
+ * are unset, so a pre-Workstream-6 run's artifact is byte-identical. */
+export function routingEnvironmentFields(routingEnv: ReturnType<typeof parseRoutingEnv>): Partial<JsonReportEnvironment> {
+  return {
+    ...(routingEnv.adaptiveRouting ? { adaptiveRouting: true } : {}),
+    ...(routingEnv.multiQuery > 0 ? { multiQuery: routingEnv.multiQuery } : {}),
+    ...(routingEnv.multiQueryContinuationMax !== undefined
+      ? { multiQueryContinuationMax: routingEnv.multiQueryContinuationMax }
+      : {}),
+  };
+}
+
 /** GOLDEN_SET_EF_ARMS="40,100" -> [40, 100]; throws on an invalid entry. */
 export function parseEfArms(raw: string | undefined): number[] {
   return (raw ?? "")
@@ -859,6 +923,8 @@ export function buildJsonReport(
       latencyMs: o.latencyMs,
       rankedLabels: o.rankedLabels,
       relevant: o.relevant,
+      ...(o.route !== undefined ? { route: o.route } : {}),
+      ...(o.rowArms !== undefined ? { rowArms: o.rowArms } : {}),
     })),
     environment,
     ...extras,
@@ -1350,6 +1416,8 @@ async function runQueries(
       latencyMs,
       rankedLabels,
       relevant: q.relevant,
+      ...routeOf(result.plan),
+      ...(result.plan.rowArms !== undefined ? { rowArms: result.plan.rowArms } : {}),
       inferenceOutcome: result.plan.inference.outcome,
       inferenceWidened: result.plan.inference.widened,
       rerankApplied: result.plan.rerank.applied,
@@ -1636,6 +1704,16 @@ async function main(): Promise<number> {
       console.error(`golden-set-search-eval: invalid HNSW env — ${(error as Error).message}`);
       return 1;
     }
+    // plan-workstream-6.md Phase 1a: same mirrored-env, fail-up-front
+    // convention. Parsed and recorded only; `Search` consumes them from
+    // Phase 3/6 onward.
+    let routingEnv: ReturnType<typeof parseRoutingEnv>;
+    try {
+      routingEnv = parseRoutingEnv(process.env);
+    } catch (error) {
+      console.error(`golden-set-search-eval: invalid routing env — ${(error as Error).message}`);
+      return 1;
+    }
     const indexQuery: IndexQuery = new PgIndexQuery(pools, tenantResolver, graphStore, undefined, {
       hybridRetrieval,
       efSearch,
@@ -1835,6 +1913,7 @@ async function main(): Promise<number> {
       // print-only).
       rerankerModel: reranker.model,
       inferQueryContext,
+      ...routingEnvironmentFields(routingEnv),
       // Plan Phase 3: "its JSON artifact records the labeling adjudication" —
       // carried from the run fixture's own recorded pass (query count
       // inspected, labels changed); absent for fixtures predating the

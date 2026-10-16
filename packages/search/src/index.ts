@@ -12,7 +12,7 @@
 export type { AccessLevel, HardFilterContext, QueryContext } from "./domain/query-context.js";
 export { toHardFilterContext } from "./domain/query-context.js";
 
-export type { EmbedStrategy, QueryClassification, QueryClassifier, QueryPlan } from "./domain/query-planner.js";
+export type { EmbedStrategy, QueryClassification, QueryClassifier, QueryPlan, QueryRoute } from "./domain/query-planner.js";
 export { QueryPlanner, RuleBasedClassifier } from "./domain/query-planner.js";
 
 export type { RankingContext, RankingWeights, Ref, ScoredResult } from "./domain/ranking-policy.js";
@@ -25,6 +25,9 @@ export { DEFAULT_RANKING_WEIGHTS, RankingPolicy } from "./domain/ranking-policy.
 // module whose public surface is larger than its actual number of real
 // consumers' needs").
 
+export { ARM_CONCURRENCY } from "./app/arms.js";
+export { fuseCandidateArms } from "./domain/candidate-fusion.js";
+export type { FusionResult } from "./domain/candidate-fusion.js";
 export type { CursorAfter, CursorRejectionReason, DecodedCursor, EncodeCursorOptions } from "./domain/cursor.js";
 export {
   computeFilterHash,

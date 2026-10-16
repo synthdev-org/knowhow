@@ -5,6 +5,52 @@ Customer-facing changes to self-hosted and managed `knowhow` releases. Format lo
 
 ## Unreleased
 
+### Indexing: shadow-mode ingest dedup measurement (off by default)
+
+- **What changed:** new opt-in setting `INDEXING_SKIP_UNCHANGED=shadow` records, per delivery, whether
+  an unchanged re-delivery of a non-`code` document could have skipped enrichment and embedding. It
+  never skips: every document is written exactly as before. A new nullable column
+  `documents.ingest_fingerprint` (migration 0020) holds the stamp, and `INDEXING_DEDUP_SALT` folds an
+  operator string into it. New metrics: `indexing_dedup_total`, `indexing_dedup_content_bytes_total`,
+  `indexing_dedup_lookup_seconds`.
+- **Impact if you do nothing:** none visible. The setting is unset by default; the migration adds one
+  nullable column (brief lock, 5s timeout).
+- **Trade-offs when enabled:** one extra primary-key read per delivery.
+- **Rollback:** unset the setting and restart.
+
+### Search: pagination cursors with non-finite vectors are rejected
+
+- **What changed:** a pagination cursor whose embedded vector contains NaN or Infinity is now
+  rejected as an invalid cursor instead of being passed to the database.
+- **Impact if you do nothing:** none for cursors the server issued.
+
+### Search: optional multi-query expansion (off by default)
+
+- **What changed:** new opt-in setting `SEARCH_MULTI_QUERY=<1-3>` retrieves with up to that many
+  extra paraphrases of the query (generated in the same LLM call as the existing rewrite) and merges
+  the results before ranking. `SEARCH_MULTI_QUERY_CONTINUATION_MAX` caps the arms on later pages
+  while rolling the setting back (set `SEARCH_MULTI_QUERY=0` plus `..._CONTINUATION_MAX=<previous N>`
+  for one cursor lifetime, then unset it; lowering the cap rejects in-flight cursors). The
+  `SEARCH_INFER_CONTEXT` compose-allowlist line is pending owner decision D11. New metrics: `search_query_arms`, `search_query_arms_dropped_total{reason=embed|retrieval}`, `search_rewrite_yield_total{result}`, `search_route_classified_total{route}`; `search_query_outcome_total` gains a `route` label.
+- **Impact if you do nothing:** none. The setting is unset by default. No default changed, and the Phase 4/7 verdict measurements were not run (awaiting the owner's D9 decision).
+- **Trade-offs when enabled:** each extra arm is another dense retrieval, so it multiplies that
+  cost; it is rejected at startup together with `INDEXING_HYBRID_RETRIEVAL=true`, and logs a warning
+  without `INDEXING_HNSW_*` set. Page-2 cursors grow with the rewrite texts.
+- **Rollback:** unset the setting and restart; flip all replicas together (an older replica rejects
+  the longer cursor as malformed).
+
+### Search: optional adaptive query routing (off by default)
+
+- **What changed:** new opt-in setting `SEARCH_ADAPTIVE_ROUTING=true`. Short keyword-style lookup
+  queries skip the LLM rewrite step and retrieve from a smaller candidate pool, which cuts their
+  latency and LLM cost. Other queries behave exactly as before. A new metric,
+  `search_route_query_duration_ms{route}`, reports latency by route.
+- **Impact if you do nothing:** none. The setting is unset by default. No default changed, and the Phase 4/7 verdict measurements were not run (awaiting the owner's D9 decision).
+- **Trade-offs when enabled:** lookup queries reach fewer result pages (about 20 candidates for
+  `limit` 10), and query-context inference (`SEARCH_INFER_CONTEXT`) is not applied to them.
+- **Rollback:** unset the setting and restart. In-flight paginated sessions keep their original
+  pool because the route is carried on the cursor.
+
 ### Search: optional HNSW tuning for the dense retrieval arm (off by default)
 
 - **What changed:** two new opt-in settings, `INDEXING_HNSW_EF_SEARCH` and

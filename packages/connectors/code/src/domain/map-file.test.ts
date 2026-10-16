@@ -106,3 +106,17 @@ describe("mapCodeFileToSourceDocument", () => {
     expect(doc.metadata).toMatchObject({ language: null });
   });
 });
+
+describe("mapCodeFileToSourceDocument determinism (WS7 skip-unchanged)", () => {
+  it("maps the same file twice to deep-equal title/sourceUrl/metadata", () => {
+    const input = { repo: "acme/w", branch: "main", path: "src/a.ts", content: "x", assertedAt: "2026-06-01T00:00:00.000Z" };
+    const a = mapCodeFileToSourceDocument(input);
+    const b = mapCodeFileToSourceDocument({ ...input });
+
+    expect({ title: a.title, sourceUrl: a.sourceUrl, metadata: a.metadata }).toEqual({
+      title: b.title,
+      sourceUrl: b.sourceUrl,
+      metadata: b.metadata,
+    });
+  });
+});

@@ -28,6 +28,46 @@
 
 import { COMPONENT_ALLOWLIST_RE, MAX_COMPONENT_LENGTH, MAX_COMPONENTS } from "../../domain/component-normalization.js";
 import type { HypotheticalAnswerResult, InferredQueryContext } from "../../domain/dtos.js";
+import { MAX_QUERY_REWRITES } from "../../domain/ports.js";
+
+const MAX_REWRITE_LENGTH = 300;
+
+/** Clamps a caller-requested rewrite count to 0..MAX_QUERY_REWRITES (non-finite/negative => 0). */
+function clampExpand(expand: number | undefined): number {
+  if (expand === undefined || !Number.isFinite(expand) || expand < 1) {
+    return 0;
+  }
+  return Math.min(Math.floor(expand), MAX_QUERY_REWRITES);
+}
+
+// plan-workstream-6.md A4 — untrusted model output: strings only, trimmed,
+// 1-300 chars, case-insensitive dedupe, equal-to-question dropped, capped at
+// `limit`. Malformed => undefined, never throws.
+function normalizeRewrites(raw: unknown, question: string | undefined, limit: number): string[] | undefined {
+  if (limit < 1 || !Array.isArray(raw)) {
+    return undefined;
+  }
+  const squash = (t: string): string => t.trim().replace(/\s+/g, " ").toLowerCase();
+  const asked = question === undefined ? undefined : squash(question);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of raw) {
+    if (out.length >= limit) {
+      break;
+    }
+    if (typeof entry !== "string") {
+      continue;
+    }
+    const candidate = entry.trim();
+    const key = squash(candidate);
+    if (candidate === "" || candidate.length > MAX_REWRITE_LENGTH || key === asked || seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    out.push(candidate);
+  }
+  return out.length > 0 ? out : undefined;
+}
 
 /** Thrown when the model's (already-parsed-as-JSON) response doesn't carry a
  * usable "answer" field — a distinct failure mode from "not JSON at all"
@@ -110,7 +150,32 @@ function parseInferredContext(raw: unknown): InferredQueryContext | undefined {
   return Object.keys(inferred).length > 0 ? inferred : undefined;
 }
 
-export function buildLayer5Prompt(question: string, opts?: { infer?: boolean }): string {
+// A reworded base prompt must fail loudly, not silently drop the rewrites ask.
+function replaceOrThrow(text: string, anchor: string, replacement: string): string {
+  if (!text.includes(anchor)) {
+    throw new Error(`layer5-hyde: prompt anchor not found: ${anchor}`);
+  }
+  return text.replace(anchor, () => replacement);
+}
+
+export function buildLayer5Prompt(question: string, opts?: { infer?: boolean; expand?: number }): string {
+  const expand = clampExpand(opts?.expand);
+  if (expand > 0) {
+    const base = buildLayer5Prompt(question, { infer: opts?.infer });
+    const rewritesBlock = `Also provide "rewrites": an array of up to ${expand} alternative phrasings of the QUESTION ITSELF (not of your hypothetical answer) that keep its meaning but use different wording or vocabulary, each under ${MAX_REWRITE_LENGTH} characters. Omit "rewrites" entirely if you cannot produce a genuinely different phrasing.
+
+`;
+    const withShape = replaceOrThrow(
+      base,
+      opts?.infer
+        ? '{"answer": "...", "inferredContext": {"components": ["..."], "historical": true}}'
+        : '{"answer": "..."}',
+      opts?.infer
+        ? '{"answer": "...", "inferredContext": {"components": ["..."], "historical": true}, "rewrites": ["..."]}'
+        : '{"answer": "...", "rewrites": ["..."]}',
+    );
+    return replaceOrThrow(withShape, "Respond with JSON only", `${rewritesBlock}Respond with JSON only`);
+  }
   if (!opts?.infer) {
     return `Generate a short hypothetical passage that looks like it could be a correct answer to the question below. It does not need to be factually correct — it only needs to be shaped like a real answer passage (matching the vocabulary and level of detail a real answer would use), so it can be compared to real passages by meaning.
 
@@ -146,11 +211,14 @@ the question gives no signal for them — never guess.
 Question: ${question}`;
 }
 
-export function parseLayer5Response(raw: unknown, opts?: { infer?: boolean }): HypotheticalAnswerResult {
+export function parseLayer5Response(
+  raw: unknown,
+  opts?: { infer?: boolean; expand?: number; question?: string },
+): HypotheticalAnswerResult {
   if (typeof raw !== "object" || raw === null) {
     throw new Layer5ResponseShapeError("expected a JSON object");
   }
-  const { answer, inferredContext } = raw as Record<string, unknown>;
+  const { answer, inferredContext, rewrites } = raw as Record<string, unknown>;
 
   if (typeof answer !== "string" || answer.trim() === "") {
     throw new Layer5ResponseShapeError('"answer" must be a non-empty string');
@@ -168,6 +236,11 @@ export function parseLayer5Response(raw: unknown, opts?: { infer?: boolean }): H
     if (parsedInference !== undefined) {
       result.inferredContext = parsedInference;
     }
+  }
+  // Same gate as `infer`: a model may emit `rewrites` unrequested; never surface it.
+  const parsedRewrites = normalizeRewrites(rewrites, opts?.question, clampExpand(opts?.expand));
+  if (parsedRewrites !== undefined) {
+    result.rewrites = parsedRewrites;
   }
   return result;
 }

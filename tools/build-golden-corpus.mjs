@@ -121,8 +121,10 @@ const OUTPUT_PATH = path.join(CURRENT_DIR, "fixtures", "golden-set-corpus.json")
 // that the eval queries label (cmp-12, gen-60, ...). Raised again to 354_000
 // (2026-10-15, plan-workstream-5): roadmap.md growth re-squeezed it out;
 // 366_000 after the roadmap entry grew ~11K (webhook guide + spec-self-hosted).
-// Still "~350K".
-export const HARD_TOTAL_CONTENT_BUDGET_CHARS = 366_000;
+// 378_000 (2026-10-16, plan-workstream-6): roadmap/indexing doc growth
+// again squeezed the webhook guide out; 390_000 after plan-workstream-7's
+// spec amendments grew the corpus docs. Still "~350K".
+export const HARD_TOTAL_CONTENT_BUDGET_CHARS = 390_000;
 
 /** Prose files at or under this many chars become a single whole-file
  * document; larger ones are split at `## ` headings. The moderate-length bias
@@ -263,10 +265,6 @@ export const PRIORITY = [
   "docs/specs/spec-code-ast-analysis.md",
   "docs/specs/spec-licensing.md",
   "docs/specs/spec-indexing.md",
-
-  // Plans — historical/working documents, lowest value per char.
-  "docs/plans/plan-workstream-d.md",
-  "docs/plans/plan-workstream-2.md",
 ];
 
 // --- Pure helpers (exported for tools/build-golden-corpus.test.mjs) ---------

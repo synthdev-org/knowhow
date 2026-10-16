@@ -53,3 +53,17 @@ describe("mapThreadToSourceDocument", () => {
     expect(() => mapThreadToSourceDocument("C1", [], new Map())).toThrow(/at least one message/);
   });
 });
+
+describe("mapThreadToSourceDocument determinism (WS7 skip-unchanged)", () => {
+  it("maps the same thread twice (any message order) to deep-equal title/sourceUrl/metadata", () => {
+    const names = new Map([["U1", "Ada"], ["U2", "Grace"]]);
+    const a = mapThreadToSourceDocument("C1", [ROOT, REPLY], names);
+    const b = mapThreadToSourceDocument("C1", [REPLY, ROOT], names);
+
+    expect({ title: a.title, sourceUrl: a.sourceUrl, metadata: a.metadata }).toEqual({
+      title: b.title,
+      sourceUrl: b.sourceUrl,
+      metadata: b.metadata,
+    });
+  });
+});

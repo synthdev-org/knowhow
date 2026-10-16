@@ -40,6 +40,10 @@ export interface Enricher {
 // interface, not folded into Enricher, so each consumer depends on exactly
 // the narrow port it needs (architecture rule 14; red flag: "one shared
 // facade/interface accumulating methods for unrelated consumers").
+/** Hard cap on paraphrase rewrites one HyDE call may return (plan-workstream-6.md D1/D4).
+ * Single source for the adapter clamp and search/'s config validation. */
+export const MAX_QUERY_REWRITES = 3;
+
 export interface QueryRewriter {
   // Decision D3 (2026-08-09, docs/plans/plan-context-intelligence.md;
   // Assumption A4) — `opts.infer` gates whether the SAME prompt/call also
@@ -50,7 +54,15 @@ export interface QueryRewriter {
   // consumption decision, not an enrichment/-side one). Omitted/false ⇒
   // today's plain HyDE-only prompt and result, byte-for-byte unchanged
   // behavior for every caller that doesn't opt in.
-  hypotheticalAnswer(question: string, tenantID: string, opts?: { infer?: boolean }): Promise<HypotheticalAnswerResult>; // Layer 5 (query-time)
+  //
+  // plan-workstream-6.md Phase 5 — `opts.expand` (1..MAX_QUERY_REWRITES, clamped
+  // by the adapter) widens the SAME call to also return up to N paraphrase
+  // `rewrites`. Omitted/0 ⇒ today's prompt and result, byte-for-byte.
+  hypotheticalAnswer(
+    question: string,
+    tenantID: string,
+    opts?: { infer?: boolean; expand?: number },
+  ): Promise<HypotheticalAnswerResult>; // Layer 5 (query-time)
 }
 
 // Synthesis arm — consumed by wiki/ only, freeze #6 (spec-wiki.md "Page

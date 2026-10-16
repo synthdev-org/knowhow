@@ -29,7 +29,7 @@ import { metrics, trace, type Counter, type Meter } from "@opentelemetry/api";
 // real spans exist (D8). Must run before any other module is imported for
 // side effects.
 import { initOtel } from "./bootstrap/otel.js";
-import { describeSearchSourceTypes, recordResultSourceTypes } from "./search-source-type-observability.js";
+import { describeSearchSourceTypes, recordQueryOutcomeCount, recordResultSourceTypes } from "./search-source-type-observability.js";
 
 // --- c. Migration runner (D5) — real code, produced by the Runner & CI
 // stage. Not reimplemented here, only invoked. (It applies the
@@ -47,12 +47,15 @@ import { loadEmbeddingConfig } from "./config/embedding.config.js";
 import { loadRerankingConfig } from "./config/reranking.config.js";
 import { loadEnrichmentConfig } from "./config/enrichment.config.js";
 import { loadIdentityConfig } from "./config/identity.config.js";
+import { buildIdPath, dedupSaltId, readBuildId } from "./config/build-id.js";
+import { buildDedupDeps } from "./dedup-observability.js";
 import { buildChunkerOverrides, loadIndexingConfig } from "./config/indexing.config.js";
 import { loadCodeAnalysisConfig } from "./config/code-analysis.config.js";
 import { loadConnectorsConfig } from "./config/connectors.config.js";
 import { loadConnectorsWebhookConfig } from "./config/connectors-webhook.config.js";
 import { loadMcpServerConfig } from "./config/mcp-server.config.js";
-import { buildRankingWeights, loadSearchConfig } from "./config/search.config.js";
+import { buildRankingWeights, buildSearchTuning, checkMultiQueryCompatibility, loadSearchConfig } from "./config/search.config.js";
+import { createQueryOutcomeRecorder } from "./search-query-duration-observability.js";
 import { loadWikiConfig } from "./config/wiki.config.js";
 import { loadMarketingConfig } from "./config/marketing.config.js";
 import { loadAccountsConfig } from "./config/accounts.config.js";
@@ -1639,6 +1642,22 @@ async function main(): Promise<void> {
   const _enrichmentConfig = loadEnrichmentConfig();
   const identityConfig = loadIdentityConfig();
   const indexingConfig = loadIndexingConfig();
+  // plan-workstream-7.md D6/D16 (Phase 3, inert): log the observable dedup identity once. The
+  // salt string and fingerprint are never logged, only the first 8 hex of sha256(salt).
+  const dedupBuildId = indexingConfig.skipUnchangedShadow
+    ? readBuildId(buildIdPath(import.meta.url))
+    : "";
+  if (indexingConfig.skipUnchangedShadow) {
+    // eslint-disable-next-line no-console
+    console.log("indexing: ingest dedup shadow mode configured", {
+      saltId: dedupSaltId(indexingConfig.dedupSalt ?? ""),
+      buildIdSet: dedupBuildId !== "",
+    });
+    if (dedupBuildId === "") {
+      // eslint-disable-next-line no-console
+      console.warn("indexing: build id unset: skip rate overstated");
+    }
+  }
   const codeAnalysisConfig = loadCodeAnalysisConfig();
   const connectorsConfig = loadConnectorsConfig();
   const connectorsWebhookConfig = loadConnectorsWebhookConfig();
@@ -2053,7 +2072,8 @@ async function main(): Promise<void> {
   // pg-document-store.ts's doc comment) — `vectorStore` is constructed now
   // because it is this phase's other owned adapter (plan-phase-2.md
   // deliverable 6) but has no in-process caller until the Phase-4 read path.
-  const documentStore: DocumentStore = new PgDocumentStore(pools, tenantResolver);
+  const pgDocumentStore = new PgDocumentStore(pools, tenantResolver);
+  const documentStore: DocumentStore = pgDocumentStore;
   const _vectorStore: VectorStore = new PgVectorStore(pools, tenantResolver);
 
   // Layer 4's `GraphStore` adapter (docs/plans/plan-phase-5.md "The AGE
@@ -2157,6 +2177,14 @@ async function main(): Promise<void> {
     enrichmentLayerConfigResolver: enrichmentLayerConfigAdmin,
     codeParser,
     codeAnalysisConfig: { ingestTimeoutMicros: codeAnalysisConfig.ingestTimeoutMicros },
+    // plan-workstream-7.md Phase 4 — shadow-mode dedup: decision + stamp + counters, never an early
+    // return. Absent unless INDEXING_SKIP_UNCHANGED=shadow (no lookup, no fingerprint, NULL stamp).
+    ...buildDedupDeps(indexingConfig, {
+      store: pgDocumentStore,
+      chunkerId: `default:${JSON.stringify(buildChunkerOverrides(indexingConfig))}`,
+      buildId: dedupBuildId,
+      meter: metrics.getMeter("@knowhow/indexing"),
+    }),
   });
 
   // d.7b — Layer 3's RAPTOR batch job (docs/plans/plan-phase-5.md "Layer 3 —
@@ -3130,14 +3158,10 @@ async function main(): Promise<void> {
   // (spec-llm-observability.md); query text surfaces only in the
   // coverage-signal structured log inside the callback below, which the spec
   // explicitly sanctions.
-  const searchQueryDurationHistogram = searchMeter.createHistogram("search_query_duration_ms", {
-    unit: "ms",
-    description:
-      "Search.execute whole-call wall time in ms, labeled by HyDE path (raw = query embedded directly, or via the mandatory raw-embed fallback; hyde_fallback = HyDE was attempted and failed/timed out/returned empty) and tenant — recorded for every execute, cursor continuations included",
-  });
+  const recordQueryOutcomeMetrics = createQueryOutcomeRecorder(searchMeter);
   const searchQueryOutcomeCounter = searchMeter.createCounter("search_query_outcome_total", {
     description:
-      "First-page search outcomes, labeled by outcome (ok|zero_results|low_score): zero_results counts a first page returning nothing (a cursor continuation returning nothing is pagination ending, not a coverage gap, and is never counted here); low_score counts a non-empty first page whose top final score is below SEARCH_LOW_SCORE_FLOOR, only when that floor is configured; everything else is ok — docs/plans/plan-workstream-2.md Phase 5",
+      "First-page search outcomes, labeled by outcome (ok|zero_results|low_score) and effective route (lookup|standard|complex|off; compare zero_results/low_score per route to catch routing hurting recall): zero_results counts a first page returning nothing (a cursor continuation returning nothing is pagination ending, not a coverage gap, and is never counted here); low_score counts a non-empty first page whose top final score is below SEARCH_LOW_SCORE_FLOOR, only when that floor is configured; everything else is ok — docs/plans/plan-workstream-2.md Phase 5",
   });
 
   // docs/plans/plan-workstream-4.md A3 — SEARCH_INCLUDE_SUMMARIES
@@ -3168,6 +3192,13 @@ async function main(): Promise<void> {
       "Continuation pages rejected as an invalid cursor, by reason (filter_hash|rerank_scale|rerank_window|query|malformed). A spike right after a deploy or switch flip (e.g. SEARCH_INCLUDE_SUMMARIES, rerank config) is in-flight cursors being invalidated, not a bug; malformed is client error/tampering",
   });
 
+  // plan-workstream-6.md D4/D10: fail startup on hybrid x multi-query; warn
+  // when multi-query runs on the exact dense statement.
+  const multiQueryWarning = checkMultiQueryCompatibility(searchConfig, indexingConfig);
+  if (multiQueryWarning !== undefined) {
+    // eslint-disable-next-line no-console
+    console.warn(`server: ${multiQueryWarning}`);
+  }
   const searchUseCase = new Search({
     embedder,
     onCursorRejected: (reason) => searchCursorRejectedCounter.add(1, { reason }),
@@ -3176,24 +3207,14 @@ async function main(): Promise<void> {
     queryPlanner,
     rankingPolicy,
     sourceTypes: searchSourceTypes,
-    hydeTimeoutMs: searchConfig.hydeTimeoutMs,
-    overfetchFactor: searchConfig.overfetch.factor,
-    overfetchFloor: searchConfig.overfetch.floor,
-    overfetchCap: searchConfig.overfetch.cap,
-    defaultLimit: searchConfig.defaultLimit,
-    // Decision D3 (2026-08-09, docs/plans/plan-context-intelligence.md;
-    // Assumption A6) — SEARCH_INFER_CONTEXT, default-off until WP6's
-    // golden-set/E2E/both-provider check passes and flips it.
-    inferQueryContext: searchConfig.inferQueryContext,
+    // hyde/overfetch/limit/D3 inferQueryContext/D1 adaptiveRouting/D1-D4-D6 multi-query/rerank knobs.
+    ...buildSearchTuning(searchConfig),
     // Stage 4.5 (Rerank) — default-on since Phase 4's golden-set validation
     // pass (2026-08-13): real Postgres, real ONNX cross-encoder, applied
     // cleanly on every query with zero fallbacks, no precision@10/MRR
     // regression against the Phase 1 baseline. SEARCH_RERANK_ENABLED=false
     // opts back out.
     reranker,
-    rerankEnabled: searchConfig.rerankEnabled,
-    rerankTopN: searchConfig.rerankTopN,
-    rerankTimeoutMs: searchConfig.rerankTimeoutMs,
     onRerankOutcome: (outcome) => searchRerankTotalCounter.add(1, { outcome }),
     // docs/plans/plan-workstream-2.md Phase 5 — the query-level instruments +
     // coverage-signal log, classified HERE at the composition root: `search/`
@@ -3207,10 +3228,7 @@ async function main(): Promise<void> {
     // ok outcomes are never logged. Query text goes to the structured log
     // only, never to metric attributes.
     onQueryOutcome: (outcome) => {
-      searchQueryDurationHistogram.record(outcome.durationMs, {
-        hyde: outcome.hydeFallback ? "hyde_fallback" : "raw",
-        "knowhow.tenant_id": outcome.tenantId,
-      });
+      recordQueryOutcomeMetrics(outcome);
       if (!outcome.isFirstPage) {
         return;
       }
@@ -3221,10 +3239,7 @@ async function main(): Promise<void> {
         outcome.topScore < searchConfig.lowScoreFloor &&
         outcome.resultCount > 0;
       recordResultSourceTypes(searchResultSourceTypeCounter, outcome);
-      searchQueryOutcomeCounter.add(1, {
-        outcome: zeroResult ? "zero_results" : lowScore ? "low_score" : "ok",
-        "knowhow.tenant_id": outcome.tenantId,
-      });
+      recordQueryOutcomeCount(searchQueryOutcomeCounter, outcome, zeroResult ? "zero_results" : lowScore ? "low_score" : "ok");
       if (zeroResult || lowScore) {
         // eslint-disable-next-line no-console
         console.info("server: search coverage signal", {

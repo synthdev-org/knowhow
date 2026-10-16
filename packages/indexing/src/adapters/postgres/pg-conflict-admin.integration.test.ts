@@ -71,6 +71,7 @@ const MIGRATIONS = [
   "migrations/0013_add_fact_conflicts_narrowed_fact_id.sql",
   "migrations/0014_add_fact_context_recurrence.sql",
   "migrations/0015_add_fact_context_components.sql",
+  "migrations/0020_add_document_ingest_fingerprint.sql",
 ].map((p) => path.join(CURRENT_DIR, p));
 
 const PG_CONNECTION = {

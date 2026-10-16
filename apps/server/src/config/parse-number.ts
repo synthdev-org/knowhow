@@ -27,6 +27,20 @@ export function parseOptionalNumber(name: string, raw: string | undefined): numb
   return value;
 }
 
+/** Parses an optional non-negative-integer env var where `0` is a real value
+ * (`SEARCH_MULTI_QUERY`: 0 = off). Unset or blank returns `undefined`; a
+ * present value must be an integer >= 0 or this throws naming the variable. */
+export function parseOptionalNonNegativeInteger(name: string, raw: string | undefined): number | undefined {
+  const value = parseOptionalNumber(name, raw);
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(`${name} must be a non-negative integer, got "${raw}"`);
+  }
+  return value;
+}
+
 /** Parses an optional positive-integer env var (a count/cap/window-size —
  * `RERANKING_MAX_CONCURRENT`, `SEARCH_RERANK_TOP_N`, and similar). Unset or
  * blank returns `undefined` (so the caller's `?? DEFAULT` fallback applies);

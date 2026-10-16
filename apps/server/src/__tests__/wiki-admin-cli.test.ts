@@ -7,7 +7,10 @@
 // same status as run-migrations-cli.ts/lint-schema-rls.ts's own thin,
 // not-independently-unit-tested `pg` wiring.
 
-import { describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ProposalNotFoundError,
@@ -17,7 +20,7 @@ import {
   type StructureObservationRecord,
 } from "@knowhow/wiki";
 
-import { runWikiAdminCli, selectRawChatModelForCli, type WikiAdminCliDeps } from "../tooling/wiki-admin-cli.js";
+import { buildRunConfluenceExport, runWikiAdminCli, selectRawChatModelForCli, type WikiAdminCliDeps } from "../tooling/wiki-admin-cli.js";
 import type { LlmProviderConfig } from "../config/llm-provider.config.js";
 
 function proposal(overrides: Partial<StructureChangeProposalRecord> = {}): StructureChangeProposalRecord {
@@ -440,5 +443,36 @@ describe("selectRawChatModelForCli", () => {
     expect(result.provider).toBe("feihoa");
     expect(result.host).toBe("https://custom.feihoa.example/v1");
     expect(result.model).toBe("custom-feihoa-model");
+  });
+});
+
+describe("buildRunConfluenceExport — hybrid x multi-query (plan-workstream-6.md D4/D10)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("rejects INDEXING_HYBRID_RETRIEVAL=true with SEARCH_MULTI_QUERY>0 before building any model", async () => {
+    vi.stubEnv("SEARCH_MULTI_QUERY", "2");
+    vi.stubEnv("INDEXING_HYBRID_RETRIEVAL", "true");
+    await expect(
+      buildRunConfluenceExport(
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        { enabled: true, encryptionKey: Buffer.alloc(32, 1) } as never,
+      ),
+    ).rejects.toThrow(/SEARCH_MULTI_QUERY > 0 is unsupported with INDEXING_HYBRID_RETRIEVAL=true/);
+  });
+});
+
+// Source-level pin: buildRunConfluenceExport constructs Search from the shared
+// buildSearchTuning(config) (unit-tested in search.config.test.ts), so
+// adaptiveRouting/multiQueryRewrites cannot be dropped without a diff here.
+// Same for main.ts. (A behavioural test would need the real ONNX embedder.)
+describe("Search construction passes the config tuning (plan-workstream-6.md D1/D4)", () => {
+  it.each(["../tooling/wiki-admin-cli.ts", "../main.ts"])("%s spreads buildSearchTuning(searchConfig) into Search", (file) => {
+    const src = readFileSync(resolve(__dirname, file), "utf8");
+    expect(src).toMatch(/new Search\(\{[\s\S]*?\.\.\.buildSearchTuning\(searchConfig\)[\s\S]*?\}\);/);
   });
 });

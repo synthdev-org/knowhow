@@ -38,3 +38,16 @@ describe("mapDigestToSourceDocument", () => {
     expect(() => mapDigestToSourceDocument("C1", "day", "2026-07-24", [], new Map())).toThrow(/at least one message/);
   });
 });
+
+describe("mapDigestToSourceDocument determinism (WS7 skip-unchanged)", () => {
+  it("maps the same bucket twice (any message order) to deep-equal title/sourceUrl/metadata", () => {
+    const a = mapDigestToSourceDocument("C1", "day", "2026-07-24", [EARLIER, LATER], new Map());
+    const b = mapDigestToSourceDocument("C1", "day", "2026-07-24", [LATER, EARLIER], new Map());
+
+    expect({ title: a.title, sourceUrl: a.sourceUrl, metadata: a.metadata }).toEqual({
+      title: b.title,
+      sourceUrl: b.sourceUrl,
+      metadata: b.metadata,
+    });
+  });
+});

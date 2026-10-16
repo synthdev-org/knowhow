@@ -9,6 +9,19 @@ import type { ChunkEnrichment, EntityExtraction, Enricher } from "@knowhow/enric
 import type { TenantResolution, TenantResolver } from "@knowhow/tenancy";
 import { describe, expect, it, vi } from "vitest";
 
+// Lets one test make the stamp classifier throw; defaults to the real function.
+const stampMock = vi.hoisted(() => ({ fail: false }));
+vi.mock("./ingest-pipeline.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./ingest-pipeline.js")>();
+  return {
+    ...actual,
+    stampBlockReason: (...args: Parameters<typeof actual.stampBlockReason>) => {
+      if (stampMock.fail) throw new Error("classifier bug");
+      return actual.stampBlockReason(...args);
+    },
+  };
+});
+
 import { DefaultChunker } from "../domain/chunking/default-chunker.js";
 import type {
   ContextDefaults,
@@ -18,7 +31,10 @@ import type {
   IndexDocumentResult,
 } from "../domain/dtos.js";
 import type { DocumentStore, EnrichmentLayerConfigResolver, GraphStore, Tokenizer } from "../domain/ports.js";
-import { IndexDocument } from "./index-document.js";
+import { IndexDocument, type IndexDocumentDeps } from "./index-document.js";
+import type { DedupIncoming, DedupOutcome, DedupState } from "../domain/dtos.js";
+import { computeIngestFingerprint, contentSha256 } from "../domain/dedup.js";
+import { TenantUnusableError } from "./tenant-usability.js";
 
 const wordCountTokenizer: Tokenizer = {
   countTokens: (text: string) => text.split(/\s+/).filter((w) => w !== "").length,
@@ -137,6 +153,8 @@ function makeUseCase(opts: {
   graphStore?: ReturnType<typeof fakeGraphStore>;
   enrichmentLayerConfigResolver?: EnrichmentLayerConfigResolver;
   ids?: string[];
+  dedup?: IndexDocumentDeps["dedup"];
+  onDedupOutcome?: IndexDocumentDeps["onDedupOutcome"];
 }) {
   const tenantResolver = opts.tenantResolver ?? fakeTenantResolver();
   const documentStore = opts.documentStore ?? fakeDocumentStore();
@@ -161,6 +179,8 @@ function makeUseCase(opts: {
     graphStore,
     enrichmentLayerConfigResolver,
     generateChunkId,
+    ...(opts.dedup ? { dedup: opts.dedup } : {}),
+    ...(opts.onDedupOutcome ? { onDedupOutcome: opts.onDedupOutcome } : {}),
   });
 
   return { useCase, tenantResolver, documentStore, enricher, embedder, graphStore, enrichmentLayerConfigResolver };
@@ -763,5 +783,344 @@ describe("IndexDocument — code-analysis (docs/plans/plan-code-ast-analysis.md 
 
     expect(codeParser.supports).not.toHaveBeenCalled();
     expect(codeParser.parseFile).not.toHaveBeenCalled();
+  });
+});
+
+describe("IndexDocument ingest-dedup inertness (plan-workstream-7.md Phase 3)", () => {
+  it("always writes a code document and attaches no ingest fingerprint (its updated_at keeps advancing, D18)", async () => {
+    const { useCase, documentStore } = makeUseCase({});
+
+    await useCase.execute(
+      makeInput({
+        source: "code",
+        format: "code",
+        content: "function foo() {}",
+        metadata: { language: "typescript", path: "src/a.ts", repo: "acme/repo", branch: "main" },
+      }),
+    );
+
+    expect(documentStore.writeDocument).toHaveBeenCalledTimes(1);
+    expect(documentStore.writes[0]!.doc.ingestFingerprint).toBeUndefined();
+  });
+
+  it("writes a non-code document with no fingerprint while nothing computes one (NULL stamp, full path)", async () => {
+    const { useCase, documentStore } = makeUseCase({});
+
+    await useCase.execute(makeInput());
+
+    expect(documentStore.writes[0]!.doc.ingestFingerprint).toBeUndefined();
+  });
+});
+
+describe("IndexDocument shadow-mode ingest dedup (plan-workstream-7.md Phase 4)", () => {
+  const OFF_LAYERS = { layer2Enabled: false, layer4Enabled: false };
+  const L2_ONLY = { layer2Enabled: true, layer4Enabled: false };
+  const DEDUP_CFG = { chunkerId: "chunker-1", buildId: "build-1", salt: "salt-1" };
+
+  function setup(opts: {
+    state?: DedupState | null | Error;
+    layers?: { layer2Enabled: boolean; layer4Enabled: boolean };
+    enricher?: Enricher;
+    onOutcome?: (o: DedupOutcome) => void;
+    documentStore?: ReturnType<typeof fakeDocumentStore>;
+  }) {
+    const calls: Array<{ incoming: DedupIncoming; timeoutMs: number }> = [];
+    const store = {
+      getDedupState: vi.fn(async (_t: string, _s: string, _id: string, incoming: DedupIncoming, timeoutMs: number) => {
+        calls.push({ incoming, timeoutMs });
+        if (opts.state instanceof Error) throw opts.state;
+        return opts.state ?? null;
+      }),
+    };
+    const outcomes: DedupOutcome[] = [];
+    const h = makeUseCase({
+      dedup: { store, ...DEDUP_CFG },
+      onDedupOutcome: opts.onOutcome ?? ((o) => outcomes.push(o)),
+      enrichmentLayerConfigResolver: fakeEnrichmentLayerConfigResolver(opts.layers ?? OFF_LAYERS),
+      ...(opts.enricher ? { enricher: opts.enricher } : {}),
+      ...(opts.documentStore ? { documentStore: opts.documentStore } : {}),
+    });
+    return { ...h, store, calls, outcomes };
+  }
+
+  function fingerprintFor(input: IndexDocumentInput, layers = OFF_LAYERS): string {
+    return computeIngestFingerprint({
+      contentSha256: contentSha256(input.content),
+      format: input.format,
+      contextDefaults: input.contextDefaults,
+      assertedAt: input.assertedAt,
+      embedderModel: "fake-embedder-v1",
+      layerConfig: layers,
+      ...DEDUP_CFG,
+    });
+  }
+
+  it("counts shadow_would_skip but still writes and stamps when stamp, row and chunks all match", async () => {
+    const input = makeInput();
+    const { useCase, documentStore, outcomes } = setup({
+      state: { documentId: "d", ingestFingerprint: fingerprintFor(input), rowMatches: true, chunkCount: 2 },
+    });
+
+    await useCase.execute(input);
+
+    expect(documentStore.writes).toHaveLength(1);
+    expect(documentStore.writes[0]!.doc.ingestFingerprint).toBe(fingerprintFor(input));
+    expect(outcomes).toEqual([
+      expect.objectContaining({ decision: "shadow_would_skip", stamp: "stamped", source: "confluence" }),
+    ]);
+    expect(outcomes[0]!.contentBytes).toBe(Buffer.byteLength(input.content, "utf8"));
+  });
+
+  it("passes getDedupState the same title/url/metadata that writeDocument persists", async () => {
+    const { useCase, documentStore, calls } = setup({ state: null });
+
+    await useCase.execute(makeInput());
+
+    const doc = documentStore.writes[0]!.doc;
+    expect(calls[0]!.incoming).toEqual({
+      contentSha256: contentSha256(doc.content),
+      title: doc.title,
+      sourceUrl: doc.sourceUrl,
+      metadata: doc.metadata,
+    });
+    expect(JSON.stringify(doc.metadata)).toContain("__knowhowIndexingReindexDefaults");
+  });
+
+  it.each([
+    ["no stored row", null, "write_no_state"],
+    ["NULL stamp", { documentId: "d", ingestFingerprint: null, rowMatches: true, chunkCount: 1 }, "write_fingerprint_null"],
+    ["different stamp", { documentId: "d", ingestFingerprint: "x", rowMatches: true, chunkCount: 1 }, "write_fingerprint_changed"],
+    ["row mismatch", "MATCH", "write_stored_row_mismatch"],
+    ["zero chunks", "MATCH0", "write_no_chunks"],
+  ] as const)("writes and counts %s as %s", async (_label, st, expected) => {
+    const input = makeInput();
+    const fp = fingerprintFor(input);
+    const state =
+      st === "MATCH"
+        ? { documentId: "d", ingestFingerprint: fp, rowMatches: false, chunkCount: 1 }
+        : st === "MATCH0"
+          ? { documentId: "d", ingestFingerprint: fp, rowMatches: true, chunkCount: 0 }
+          : st;
+    const { useCase, documentStore, outcomes } = setup({ state });
+
+    await useCase.execute(input);
+
+    expect(documentStore.writes).toHaveLength(1);
+    expect(outcomes.map((o) => o.decision)).toEqual([expected]);
+  });
+
+  it("never looks up a code document, always writes it unstamped and counts ineligible_code", async () => {
+    const { useCase, documentStore, store, outcomes } = setup({ state: null });
+
+    await useCase.execute(makeInput({ source: "code", format: "code", content: "function a() {}", metadata: { language: "typescript", path: "a.ts", repo: "r", branch: "main" } }));
+
+    expect(store.getDedupState).not.toHaveBeenCalled();
+    expect(documentStore.writes[0]!.doc.ingestFingerprint).toBeUndefined();
+    expect(outcomes.map((o) => [o.decision, o.stamp])).toEqual([["ineligible_code", "none"]]);
+  });
+
+  it("fails open on a lookup error: writes unstamped, counts error_open, throws nothing", async () => {
+    const err = Object.assign(new Error("canceling statement"), { code: "57014" });
+    const { useCase, documentStore, outcomes } = setup({ state: err });
+
+    await expect(useCase.execute(makeInput())).resolves.toBeDefined();
+
+    expect(documentStore.writes[0]!.doc.ingestFingerprint).toBeUndefined();
+    expect(outcomes[0]).toMatchObject({ decision: "error_open", stamp: "none", errorClass: "timeout" });
+  });
+
+  it("does not stamp a degraded ingest (Layer 2 extraction failed) and stamps the clean redelivery", async () => {
+    const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: [] });
+    (enricher.extractPropositions as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error("llm down")).mockResolvedValue([]);
+    const { useCase, documentStore, outcomes } = setup({ state: null, layers: L2_ONLY, enricher });
+
+    await useCase.execute(makeInput());
+    await useCase.execute(makeInput());
+
+    expect(documentStore.writes[0]!.doc.ingestFingerprint).toBeUndefined();
+    expect(documentStore.writes[1]!.doc.ingestFingerprint).toBe(fingerprintFor(makeInput(), L2_ONLY));
+    expect(outcomes.map((o) => o.stamp)).toEqual(["degraded", "stamped"]);
+  });
+
+  it("classifies a pg pool-acquire timeout (no SQLSTATE) and a TimeoutError as timeout", async () => {
+    for (const err of [new Error("timeout exceeded when trying to connect"), Object.assign(new Error("x"), { name: "TimeoutError" })]) {
+      const { useCase, outcomes } = setup({ state: err });
+      await useCase.execute(makeInput());
+      expect(outcomes[0]).toMatchObject({ decision: "error_open", errorClass: "timeout" });
+    }
+  });
+
+  it("fails open as error_open/other on an unusable-tenant error from the store and still writes", async () => {
+    const { useCase, documentStore, outcomes } = setup({ state: new TenantUnusableError("t", "suspended", "get dedup state") });
+
+    await useCase.execute(makeInput());
+
+    expect(documentStore.writes).toHaveLength(1);
+    expect(documentStore.writes[0]!.doc.ingestFingerprint).toBeUndefined();
+    expect(outcomes[0]).toMatchObject({ decision: "error_open", errorClass: "other" });
+  });
+
+  it("never calls getDedupState when assertTenantUsable throws", async () => {
+    const store = { getDedupState: vi.fn(async () => null) };
+    const { useCase } = makeUseCase({
+      tenantResolver: fakeTenantResolver({ ok: false, reason: "suspended" }),
+      dedup: { store, ...DEDUP_CFG },
+    });
+
+    await expect(useCase.execute(makeInput())).rejects.toBeInstanceOf(TenantUnusableError);
+
+    expect(store.getDedupState).not.toHaveBeenCalled();
+  });
+
+  it("a throwing stamp classifier leaves the write unstamped, counts stamp=error, keeps the decision, emits one outcome", async () => {
+    stampMock.fail = true;
+    try {
+      const { useCase, documentStore, outcomes } = setup({ state: null });
+      await useCase.execute(makeInput());
+
+      expect(documentStore.writes[0]!.doc.ingestFingerprint).toBeUndefined();
+      expect(outcomes).toHaveLength(1);
+      expect(outcomes[0]).toMatchObject({ decision: "write_no_state", stamp: "error" });
+    } finally {
+      stampMock.fail = false;
+    }
+  });
+
+  describe("stamp classification at the use-case level", () => {
+    const withProp = (supersedesRef?: string): Enricher => {
+      const e = succeedingEnricher({ summary: "s", intent: "i", questions: [] });
+      (e.extractPropositions as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { content: "a fact", context: { epistemicStatus: "stated", ...(supersedesRef ? { supersedesRef } : {}) } },
+      ]);
+      return e;
+    };
+
+    it("a proposition with supersedesRef is supersession_pending (unstamped); the same ref-less doc is stamped", async () => {
+      const ref = setup({ state: null, layers: L2_ONLY, enricher: withProp("old fact") });
+      const plain = setup({ state: null, layers: L2_ONLY, enricher: withProp() });
+
+      await ref.useCase.execute(makeInput());
+      await plain.useCase.execute(makeInput());
+
+      expect(ref.documentStore.writes[0]!.doc.ingestFingerprint).toBeUndefined();
+      expect(ref.outcomes[0]!.stamp).toBe("supersession_pending");
+      expect(plain.documentStore.writes[0]!.doc.ingestFingerprint).toBeDefined();
+      expect(plain.outcomes[0]!.stamp).toBe("stamped");
+    });
+
+    it("a relationship with supersedesRef is supersession_pending", async () => {
+      const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: [] });
+      (enricher.extractEntities as ReturnType<typeof vi.fn>).mockResolvedValue({
+        entities: [],
+        relationships: [
+          {
+            fromEntity: { type: "person", name: "Ada" },
+            toEntity: { type: "service", name: "Svc" },
+            rel: "owns",
+            context: { epistemicStatus: "stated", supersedesRef: "old" },
+          },
+        ],
+      });
+      const { useCase, outcomes } = setup({ state: null, layers: { layer2Enabled: false, layer4Enabled: true }, enricher });
+
+      await useCase.execute(makeInput());
+
+      expect(outcomes[0]!.stamp).toBe("supersession_pending");
+    });
+
+    it("Layer 4 off + Layer 2 on + no refs is stamped", async () => {
+      const { useCase, outcomes } = setup({ state: null, layers: L2_ONLY, enricher: withProp() });
+      await useCase.execute(makeInput());
+      expect(outcomes[0]!.stamp).toBe("stamped");
+    });
+
+    it("a Layer 1 (enrichChunk) degrade is degraded", async () => {
+      const { useCase, documentStore, outcomes } = setup({ state: null, enricher: failingEnricher() });
+      await useCase.execute(makeInput());
+      expect(documentStore.writes[0]!.doc.ingestFingerprint).toBeUndefined();
+      expect(outcomes[0]!.stamp).toBe("degraded");
+    });
+
+    it("a Layer 4 per-chunk (extractEntities) degrade is degraded", async () => {
+      const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: [] });
+      (enricher.extractEntities as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("llm down"));
+      const { useCase, outcomes } = setup({ state: null, layers: { layer2Enabled: false, layer4Enabled: true }, enricher });
+      await useCase.execute(makeInput());
+      expect(outcomes[0]!.stamp).toBe("degraded");
+    });
+  });
+
+  it("does not stamp when extracted entities need a post-commit graph write", async () => {
+    const enricher = {
+      ...succeedingEnricher({ summary: "s", intent: "i", questions: [] }),
+      extractEntities: vi.fn(async () => ({
+        entities: [{ type: "person", name: "Ada" }],
+        relationships: [],
+      })),
+    } as unknown as Enricher;
+    const { useCase, documentStore, outcomes } = setup({ state: null, layers: { layer2Enabled: false, layer4Enabled: true }, enricher });
+
+    await useCase.execute(makeInput());
+
+    expect(documentStore.writes[0]!.doc.ingestFingerprint).toBeUndefined();
+    expect(outcomes[0]!.stamp).toBe("graph_pending");
+  });
+
+  it("emits exactly one outcome even when writeDocument throws, and the error still propagates", async () => {
+    const documentStore = fakeDocumentStore();
+    documentStore.writeDocument.mockRejectedValueOnce(new Error("db down"));
+    const { useCase, outcomes } = setup({ state: null, documentStore });
+
+    await expect(useCase.execute(makeInput())).rejects.toThrow("db down");
+
+    expect(outcomes).toHaveLength(1);
+    expect(outcomes[0]!.stamp).toBe("stamped");
+  });
+
+  it("swallows a throwing onDedupOutcome callback", async () => {
+    const { useCase } = setup({
+      state: null,
+      onOutcome: () => {
+        throw new Error("telemetry down");
+      },
+    });
+
+    await expect(useCase.execute(makeInput())).resolves.toBeDefined();
+  });
+
+  it("changes the stamped fingerprint when embedder model, layer config, chunker, build id or salt changes", async () => {
+    const stampOf = async (o: { embedder?: ReturnType<typeof fakeEmbedder>; layers?: typeof OFF_LAYERS; cfg?: Partial<typeof DEDUP_CFG> }) => {
+      const store = { getDedupState: vi.fn(async () => null) };
+      const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: [] });
+      (enricher.extractPropositions as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+      const h = makeUseCase({
+        enricher,
+        dedup: { store, ...DEDUP_CFG, ...o.cfg },
+        enrichmentLayerConfigResolver: fakeEnrichmentLayerConfigResolver(o.layers ?? OFF_LAYERS),
+        ...(o.embedder ? { embedder: o.embedder } : {}),
+      });
+      await h.useCase.execute(makeInput());
+      return h.documentStore.writes[0]!.doc.ingestFingerprint;
+    };
+    const variants = [
+      await stampOf({}),
+      await stampOf({ embedder: { ...fakeEmbedder(), model: "other-model" } }),
+      await stampOf({ layers: { layer2Enabled: true, layer4Enabled: false } }),
+      await stampOf({ cfg: { chunkerId: "chunker-2" } }),
+      await stampOf({ cfg: { buildId: "build-2" } }),
+      await stampOf({ cfg: { salt: "salt-2" } }),
+    ];
+    expect(variants.every((v) => v !== undefined)).toBe(true);
+    expect(new Set(variants).size).toBe(variants.length);
+  });
+
+  it("does nothing (no lookup, no fingerprint, no outcome) when dedup is not wired", async () => {
+    const onDedupOutcome = vi.fn();
+    const { useCase, documentStore } = makeUseCase({ onDedupOutcome });
+
+    await useCase.execute(makeInput());
+
+    expect(documentStore.writes[0]!.doc.ingestFingerprint).toBeUndefined();
+    expect(onDedupOutcome).not.toHaveBeenCalled();
   });
 });

@@ -107,7 +107,7 @@ import { loadIndexingConfig } from "../config/indexing.config.js";
 import { loadLlmProviderConfig, type LlmProviderConfig } from "../config/llm-provider.config.js";
 import { loadEmbeddingConfig } from "../config/embedding.config.js";
 import { loadRerankingConfig } from "../config/reranking.config.js";
-import { buildRankingWeights, loadSearchConfig } from "../config/search.config.js";
+import { buildRankingWeights, buildSearchTuning, checkMultiQueryCompatibility, loadSearchConfig } from "../config/search.config.js";
 // Shared reranker decorator-stack wiring (code-review finding, fixed
 // 2026-08-13) — see the helper's own docstring; keeps this CLI's Reranker
 // construction identical to main.ts's server process without duplicating it.
@@ -539,7 +539,7 @@ const REQUIRED_EMBEDDING_DIMENSIONS_FOR_CLI = 384;
  * still boots without needing `LLM_PROVIDER_*`/`EMBEDDING_*`/`SEARCH_*`
  * configured, exactly like before this change.
  */
-async function buildRunConfluenceExport(
+export async function buildRunConfluenceExport(
   pools: TenantPoolMap,
   tenantResolver: TenantResolver,
   structureStore: StructureStore,
@@ -560,10 +560,18 @@ async function buildRunConfluenceExport(
   // structural guarantee spec-llm-observability.md requires), reusing the
   // SAME `pools`/`tenantResolver`/`indexQuery` this file's `buildDeps`
   // already constructed rather than a second copy.
+  const searchConfig = loadSearchConfig();
+  // plan-workstream-6.md D4/D10: same hybrid x multi-query check as main.ts, so
+  // this construction path (checked before any provider/model is built) cannot build the unsupported combination.
+  const multiQueryWarning = checkMultiQueryCompatibility(searchConfig, loadIndexingConfig());
+  if (multiQueryWarning !== undefined) {
+    // eslint-disable-next-line no-console
+    console.warn(`wiki-admin-cli: ${multiQueryWarning}`);
+  }
+
   const llmProviderConfig = loadLlmProviderConfig();
   const embeddingConfig = loadEmbeddingConfig();
   const rerankingConfig = loadRerankingConfig();
-  const searchConfig = loadSearchConfig();
 
   const usageRecorder = new PgUsageRecorder(pools, tenantResolver);
   const recordUsage = new RecordUsage(tenantResolver, usageRecorder);
@@ -613,16 +621,8 @@ async function buildRunConfluenceExport(
     queryPlanner,
     rankingPolicy,
     sourceTypes: readSearchSourceTypesFromEnv(process.env),
-    hydeTimeoutMs: searchConfig.hydeTimeoutMs,
-    overfetchFactor: searchConfig.overfetch.factor,
-    overfetchFloor: searchConfig.overfetch.floor,
-    overfetchCap: searchConfig.overfetch.cap,
-    defaultLimit: searchConfig.defaultLimit,
-    inferQueryContext: searchConfig.inferQueryContext,
+    ...buildSearchTuning(searchConfig),
     reranker,
-    rerankEnabled: searchConfig.rerankEnabled,
-    rerankTopN: searchConfig.rerankTopN,
-    rerankTimeoutMs: searchConfig.rerankTimeoutMs,
   });
   const getRelatedUseCase = new GetRelated({ indexQuery });
 

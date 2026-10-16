@@ -191,6 +191,31 @@ describe("ReindexDocument", () => {
     expect(result.chunksIndexed).toBe(doc.chunks.length);
   });
 
+  it("never stamps an ingest fingerprint on a reindex write (plan-workstream-7 D7: writes NULL, clearing any stamp)", async () => {
+    const originalInput = baseInput();
+    const document = mapInputToDocument(originalInput, originalInput.assertedAt);
+    const documentStore = fakeDocumentStore({
+      content: document.content,
+      title: document.title,
+      sourceUrl: document.sourceUrl,
+      metadata: document.metadata,
+    });
+    const useCase = new ReindexDocument({
+      chunker: makeChunker(),
+      enricher: fakeEnricher({ summary: "s", intent: "i", questions: ["q?"] }),
+      embedder: fakeEmbedder(),
+      tenantResolver: fakeTenantResolver(),
+      documentStore,
+      graphStore: fakeGraphStore(),
+      enrichmentLayerConfigResolver: fakeEnrichmentLayerConfigResolver(),
+    });
+
+    await useCase.execute("tenant-1", "confluence", "page-1");
+
+    // Absent field == NULL column write (a fingerprinted writer sets it; a missing one clears it).
+    expect(documentStore.writes[0]!.doc.ingestFingerprint).toBeUndefined();
+  });
+
   it("degrades gracefully (raw content, empty prefix metadata) when enrichChunk fails during reindex too", async () => {
     const originalInput = baseInput();
     const document = mapInputToDocument(originalInput, originalInput.assertedAt);

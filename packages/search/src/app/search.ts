@@ -12,6 +12,7 @@ import {
   assertQueryConsistent,
   assertRerankScaleConsistent,
   assertRerankWindowConsistent,
+  CURSOR_MAX_REWRITE_CHARS,
   computeFilterHash,
   computeQueryHash,
   type CursorAfter,
@@ -20,6 +21,7 @@ import {
   encodeCursor,
   InvalidCursorError,
 } from "../domain/cursor.js";
+import { fuseCandidateArms } from "../domain/candidate-fusion.js";
 import { SearchUnavailable } from "../domain/degradation.js";
 import { type HardFilterContext, toHardFilterContext, type QueryContext } from "../domain/query-context.js";
 import { mergeInferredQueryContext } from "../domain/query-context-inference.js";
@@ -30,12 +32,21 @@ import type {
   InferenceOutcome,
   RerankApplication,
   RerankOutcome,
+  RewriteYield,
   SearchOpts,
   SearchResult,
   SearchQueryOutcome,
 } from "./dtos.js";
+import { runArms } from "./arms.js";
 import { HYDE_TIMEOUT_MS, sleep } from "./hyde-timeout.js";
-import { computeOverfetchLimit, SEARCH_OVERFETCH_CAP, SEARCH_OVERFETCH_FACTOR, SEARCH_OVERFETCH_FLOOR } from "./overfetch.js";
+import {
+  computeOverfetchLimit,
+  LOOKUP_OVERFETCH_FACTOR,
+  LOOKUP_OVERFETCH_FLOOR,
+  SEARCH_OVERFETCH_CAP,
+  SEARCH_OVERFETCH_FACTOR,
+  SEARCH_OVERFETCH_FLOOR,
+} from "./overfetch.js";
 import { callWithOneRetry } from "./retry.js";
 
 /** Draft v1 default (docs/plans/plan-cross-encoder-reranking.md Phase 3). Configurable via `SearchDeps.rerankTopN`. */
@@ -120,6 +131,24 @@ export interface SearchDeps {
   overfetchFactor?: number;
   overfetchFloor?: number;
   overfetchCap?: number;
+  /**
+   * plan-workstream-6.md D1/D3 — SEARCH_ADAPTIVE_ROUTING's consumption gate.
+   * Default-off/undefined: `plan.route` is never consulted for behavior.
+   * On: a `lookup`-route query skips HyDE (raw embed) and uses a reduced
+   * overfetch pool, carried on the cursor so continuations never re-derive it.
+   */
+  adaptiveRouting?: boolean;
+  /**
+   * plan-workstream-6.md D1/D4 — SEARCH_MULTI_QUERY: number (0-3) of extra
+   * paraphrase arms. Default-off/undefined/0: one retrieval, no `expand`.
+   */
+  multiQueryRewrites?: number;
+  /**
+   * plan-workstream-6.md D6 — SEARCH_MULTI_QUERY_CONTINUATION_MAX: the most
+   * cursor-carried rewrites a continuation honors (default: multiQueryRewrites),
+   * else the cursor is rejected `malformed` before any embed or retrieval.
+   */
+  multiQueryContinuationMax?: number;
   defaultLimit?: number;
   // Decision D3 (2026-08-09, docs/plans/plan-context-intelligence.md;
   // Assumption A6) — SEARCH_INFER_CONTEXT's consumption gate, threaded
@@ -260,23 +289,35 @@ export class Search {
       inferenceOutcome,
       cursorRerankApplied,
       cursorRerankTopN,
+      lookupRoute,
+      extraVectors,
+      rewrites,
+      requestedExtra,
+      rewriteYield,
     } = await this.resolvePageState(query, queryContext, opts, baseHardFilterContext, plan);
 
     const hardFilterContext: HardFilterContext = { ...baseHardFilterContext, includePastExpired };
 
     // Stage 3 (Retrieve) — overfetch so ranking has room to reorder.
+    // D3: per-field min(configured, lookup constant), so an operator-lowered
+    // factor/floor never yields a larger lookup pool than standard.
+    const configuredFactor = this.deps.overfetchFactor ?? SEARCH_OVERFETCH_FACTOR;
+    const configuredFloor = this.deps.overfetchFloor ?? SEARCH_OVERFETCH_FLOOR;
     const overfetchLimit = computeOverfetchLimit(
       limit,
-      this.deps.overfetchFactor ?? SEARCH_OVERFETCH_FACTOR,
-      this.deps.overfetchFloor ?? SEARCH_OVERFETCH_FLOOR,
+      lookupRoute ? Math.min(configuredFactor, LOOKUP_OVERFETCH_FACTOR) : configuredFactor,
+      lookupRoute ? Math.min(configuredFloor, LOOKUP_OVERFETCH_FLOOR) : configuredFloor,
       this.deps.overfetchCap ?? SEARCH_OVERFETCH_CAP,
     );
-    let candidates;
-    try {
-      candidates = await callWithOneRetry(() =>
+    // N+1 arms (A2), each the ORIGINAL queryText with its own vector. Page 1
+    // drops a failed extra arm (A3); a continuation page never does (D6).
+    const isContinuation = opts.cursor !== undefined;
+    const armVectors = [vector, ...extraVectors];
+    const settled = await runArms(armVectors.length, (i) =>
+      callWithOneRetry(() =>
         this.deps.indexQuery.searchCandidates({
           tenantId: queryContext.tenantId,
-          vector,
+          vector: armVectors[i]!,
           queryText: query,
           sourceTypes: effectiveSourceTypes,
           accessLevel: queryContext.accessLevel,
@@ -286,9 +327,35 @@ export class Search {
           includePastExpired: hardFilterContext.includePastExpired,
           limit: overfetchLimit,
         }),
-      );
-    } catch (cause) {
-      throw new SearchUnavailable("indexQuery.searchCandidates failed", cause);
+      ),
+    );
+    const primary = settled[0]!;
+    if (primary.status === "rejected") {
+      throw new SearchUnavailable("indexQuery.searchCandidates failed", primary.reason);
+    }
+    const armCandidates = [primary.value];
+    const usedRewrites: string[] = [];
+    for (let i = 1; i < settled.length; i++) {
+      const arm = settled[i]!;
+      if (arm.status === "rejected") {
+        if (isContinuation) {
+          throw new SearchUnavailable("indexQuery.searchCandidates failed", arm.reason);
+        }
+        continue;
+      }
+      armCandidates.push(arm.value);
+      usedRewrites.push(rewrites[i - 1]!);
+    }
+    const fused = armCandidates.length > 1 ? fuseCandidateArms(armCandidates, overfetchLimit) : undefined;
+    const candidates = fused !== undefined ? fused.candidates : armCandidates[0]!;
+    const queryArms = armCandidates.length;
+    const requestedArms = 1 + requestedExtra;
+    // Embed drops happened in resolveVector; retrieval drops in the loop above.
+    const droppedEmbedArms = requestedExtra - extraVectors.length;
+    const droppedRetrievalArms = extraVectors.length - (queryArms - 1);
+    if (droppedEmbedArms + droppedRetrievalArms > 0) {
+      // eslint-disable-next-line no-console
+      console.warn("search: multi-query arms dropped", { tenantId: queryContext.tenantId, droppedEmbedArms, droppedRetrievalArms });
     }
 
     // Stage 4 (Rank) — pure, no I/O. Deterministic total order.
@@ -388,14 +455,19 @@ export class Search {
       rerankApplied: rerankResult.rerank.applied,
       rerankTopN: actualRerankTopN,
       queryHash: computeQueryHash(query),
+      lookupRoute,
+      rewrites: usedRewrites,
     });
 
     const result: SearchResult = {
       results: resultsWithRelated,
       nextCursor,
       plan: {
-        strategy: plan.strategy,
+        strategy: lookupRoute ? "raw" : plan.strategy,
+        // Present only with routing on, so the flag-off plan is byte-identical.
+        ...(this.deps.adaptiveRouting === true ? { route: plan.route } : {}),
         hydeFallback,
+        ...(fused !== undefined ? { armWins: fused.armWins, rowArms: rowArmsFor(fused, resultsWithRelated) } : {}),
         rerank: rerankResult.rerank,
         inference: {
           outcome: inferenceOutcome,
@@ -425,6 +497,14 @@ export class Search {
       inferenceOutcome,
       rerankOutcome: rerankResult.outcome,
       resultCountBySourceType: countBySourceType(result.results),
+      // "off" whenever routing is off, whatever the classifier computed (D8).
+      route: this.deps.adaptiveRouting === true ? plan.route : "off",
+      classifiedRoute: plan.route,
+      queryArms,
+      requestedArms,
+      droppedEmbedArms,
+      droppedRetrievalArms,
+      ...(rewriteYield !== undefined ? { rewriteYield } : {}),
     });
 
     return result;
@@ -473,6 +553,16 @@ export class Search {
     inferenceOutcome: InferenceOutcome;
     cursorRerankApplied: boolean | undefined;
     cursorRerankTopN: number | undefined;
+    /** True iff this page's pool uses the lookup overfetch tuple (D3). */
+    lookupRoute: boolean;
+    /** Extra-arm vectors (parallel to `rewrites`); empty = single-arm search. */
+    extraVectors: number[][];
+    /** Rewrite texts behind `extraVectors` (page 1: the arms that embedded). */
+    rewrites: string[];
+    /** Extra arms asked for (page 1: valid rewrites received, before embed drops). */
+    requestedExtra: number;
+    /** Page 1 with multi-query on and a successful rewriter call only; see `RewriteYield`. */
+    rewriteYield: RewriteYield | undefined;
   }> {
     if (opts.cursor !== undefined) {
       const decoded = decodeCursorForContext(opts.cursor, baseHardFilterContext);
@@ -482,6 +572,14 @@ export class Search {
       // be rejected here — before `isAfterMarker` walks a candidate order
       // computed against a query the cursor was never minted for.
       assertQueryConsistent(decoded.queryHash, computeQueryHash(query));
+      // D6: honor carried rewrites only up to the server-side cap, rejected
+      // before any embed or retrieval call (no amplification from forged cursors).
+      const cap = this.deps.multiQueryContinuationMax ?? this.deps.multiQueryRewrites ?? 0;
+      if (decoded.rewrites.length > cap) {
+        throw new InvalidCursorError(`cursor carries ${decoded.rewrites.length} rewrites, above the cap of ${cap}`);
+      }
+      // A failed re-embed is SearchUnavailable, never a silent drop (D6).
+      const extraVectors = await Promise.all(decoded.rewrites.map((text) => this.embedOrThrow(text)));
       return {
         vector: decoded.vector,
         hydeFallback: false,
@@ -498,10 +596,19 @@ export class Search {
         inferenceOutcome: "nothing",
         cursorRerankApplied: decoded.rerankApplied,
         cursorRerankTopN: decoded.rerankTopN,
+        // From the cursor only, never from the current switch or the
+        // recomputed route (D3): a restart flipping the flag between pages
+        // must not change the pool.
+        lookupRoute: decoded.route === "lookup",
+        extraVectors,
+        rewrites: decoded.rewrites,
+        requestedExtra: decoded.rewrites.length,
+        rewriteYield: undefined,
       };
     }
 
-    const embedded = await this.resolveVector(query, queryContext, plan);
+    const lookupRoute = this.deps.adaptiveRouting === true && plan.route === "lookup";
+    const embedded = await this.resolveVector(query, queryContext, plan, lookupRoute);
     const merged = mergeInferredQueryContext({
       includeExpired: queryContext.includeExpired,
       components: queryContext.components,
@@ -517,6 +624,11 @@ export class Search {
       inferenceOutcome: embedded.inferenceOutcome,
       cursorRerankApplied: undefined,
       cursorRerankTopN: undefined,
+      lookupRoute,
+      extraVectors: embedded.extraVectors,
+      rewrites: embedded.rewrites,
+      requestedExtra: embedded.requestedExtra,
+      rewriteYield: embedded.rewriteYield,
     };
   }
 
@@ -566,6 +678,8 @@ export class Search {
     rerankApplied: boolean;
     rerankTopN: number | undefined;
     queryHash: string;
+    lookupRoute: boolean;
+    rewrites: string[];
   }): string | undefined {
     const {
       hasMore,
@@ -577,6 +691,8 @@ export class Search {
       rerankApplied,
       rerankTopN,
       queryHash,
+      lookupRoute,
+      rewrites,
     } = params;
     if (!hasMore) {
       return undefined;
@@ -592,6 +708,8 @@ export class Search {
       rerankApplied,
       rerankTopN: rerankApplied ? rerankTopN : undefined,
       queryHash,
+      ...(lookupRoute ? { route: "lookup" as const } : {}),
+      ...(rewrites.length > 0 ? { rewrites } : {}),
     });
   }
 
@@ -758,20 +876,34 @@ export class Search {
     query: string,
     queryContext: QueryContext,
     plan: QueryPlan,
+    lookupRoute: boolean,
   ): Promise<{
     vector: number[];
     hydeFallback: boolean;
     inferredContext?: InferredQueryContext;
     inferenceOutcome: InferenceOutcome;
+    extraVectors: number[][];
+    rewrites: string[];
+    requestedExtra: number;
+    rewriteYield: RewriteYield | undefined;
   }> {
-    if (plan.strategy === "raw") {
+    const none = { extraVectors: [] as number[][], rewrites: [] as string[], requestedExtra: 0, rewriteYield: undefined };
+    if (plan.strategy === "raw" || lookupRoute) {
+      // D3: a routed lookup skips the planned-path LLM call, which is also
+      // what carries query-context inference — knowingly forgone here.
       // Assumption A4 — raw-path (symbol-like) queries get no inference in
       // v1; they never call QueryRewriter at all, so there is nothing to
       // infer from.
-      return { vector: await this.embedOrThrow(query), hydeFallback: false, inferenceOutcome: "nothing" };
+      return { vector: await this.embedOrThrow(query), hydeFallback: false, inferenceOutcome: "nothing", ...none };
     }
 
     const infer = this.deps.inferQueryContext === true;
+    // D5: only where a rewriter runs; with routing on, complex queries only.
+    const expand =
+      (this.deps.multiQueryRewrites ?? 0) > 0 && (this.deps.adaptiveRouting !== true || plan.route === "complex")
+        ? this.deps.multiQueryRewrites!
+        : 0;
+    const rewriterOpts = { ...(infer ? { infer: true } : {}), ...(expand > 0 ? { expand } : {}) };
 
     // Mandatory raw-embed fallback (normative): on HyDE failure, timeout
     // (draft budget 2s), or an empty hypothetical, fall back to embedding
@@ -784,8 +916,8 @@ export class Search {
       // pre-D3 call shape byte-for-byte for every consumer that hasn't
       // opted into SEARCH_INFER_CONTEXT.
       const rewritten = await withTimeout(
-        infer
-          ? this.deps.queryRewriter.hypotheticalAnswer(query, queryContext.tenantId, { infer: true })
+        Object.keys(rewriterOpts).length > 0
+          ? this.deps.queryRewriter.hypotheticalAnswer(query, queryContext.tenantId, rewriterOpts)
           : this.deps.queryRewriter.hypotheticalAnswer(query, queryContext.tenantId),
         this.deps.hydeTimeoutMs ?? HYDE_TIMEOUT_MS,
         "QueryRewriter.hypotheticalAnswer",
@@ -793,8 +925,47 @@ export class Search {
       if (rewritten.answer.trim().length === 0) {
         throw new Error("QueryRewriter.hypotheticalAnswer returned an empty string");
       }
+      // Dropped when the flag is off even if the model emitted it (untrusted
+      // output); texts are re-validated and capped at the requested N.
+      // Same bounds the cursor decoder enforces (non-string, empty, >300
+      // chars), so a minted cursor can never be rejected as malformed on
+      // page 2; dedupe is case-insensitive (A4) and also drops the query.
+      // Same squash as the enrichment adapter's normalizeRewrites.
+      const squash = (t: string): string => t.trim().replace(/\s+/g, " ").toLowerCase();
+      const seen = new Set([squash(query)]);
+      const texts: string[] = [];
+      if (expand > 0) {
+        for (const raw of rewritten.rewrites ?? []) {
+          if (typeof raw !== "string") continue;
+          const text = raw.trim();
+          const key = squash(text);
+          if (text.length === 0 || text.length > CURSOR_MAX_REWRITE_CHARS || seen.has(key)) continue;
+          seen.add(key);
+          texts.push(text);
+          if (texts.length >= expand) break;
+        }
+      }
+      // An extra arm whose embed fails is dropped on page 1 (A3). Embedded
+      // concurrently with the answer so rewrites add no serial latency.
+      const [vector, embeds] = await Promise.all([
+        this.embedOrThrow(rewritten.answer),
+        Promise.allSettled(texts.map(async (t) => this.deps.embedder.embed(t))),
+      ]);
+      const extraVectors: number[][] = [];
+      const rewrites: string[] = [];
+      embeds.forEach((e, i) => {
+        if (e.status === "fulfilled") {
+          extraVectors.push(e.value);
+          rewrites.push(texts[i]!);
+        }
+      });
       return {
-        vector: await this.embedOrThrow(rewritten.answer),
+        vector,
+        extraVectors,
+        rewrites,
+        requestedExtra: texts.length,
+        rewriteYield:
+          expand > 0 ? (texts.length >= expand ? ("full" as const) : texts.length > 0 ? ("partial" as const) : ("none" as const)) : undefined,
         hydeFallback: false,
         // SEARCH_INFER_CONTEXT's consumption gate (Decision D3, Assumption
         // A6): dropped here, not just left unrequested in the prompt — a
@@ -813,6 +984,7 @@ export class Search {
         vector: await this.embedOrThrow(query),
         hydeFallback: true,
         inferenceOutcome: infer ? "fallback" : "nothing",
+        ...none,
       };
     }
   }
@@ -824,4 +996,14 @@ export class Search {
       throw new SearchUnavailable("embedder.embed failed", cause);
     }
   }
+}
+
+/** Arm index that won each returned row (parallel to `results`), by ref. */
+function rowArmsFor(
+  fused: { candidates: Array<{ ref: Ref }>; winningArms: number[] },
+  results: Array<{ ref: Ref }>,
+): number[] {
+  const key = (ref: Ref): string => `${ref.type}:${ref.id}`;
+  const armByRef = new Map(fused.candidates.map((c, i) => [key(c.ref), fused.winningArms[i]!]));
+  return results.map((r) => armByRef.get(key(r.ref)) ?? -1);
 }

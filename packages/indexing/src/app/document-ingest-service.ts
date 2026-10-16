@@ -20,7 +20,7 @@ import type { TenantResolver } from "@knowhow/tenancy";
 import type { DocumentRef, IndexDocumentInput, IndexDocumentResult } from "../domain/dtos.js";
 import type { CodeAnalysisConfig, Chunker, DocumentIngest, DocumentStore, EnrichmentLayerConfigResolver, GraphStore } from "../domain/ports.js";
 import { DeleteDocument } from "./delete-document.js";
-import { IndexDocument } from "./index-document.js";
+import { IndexDocument, type IndexDocumentDeps } from "./index-document.js";
 import { ListDocumentRefs } from "./list-document-refs.js";
 import { ReindexDocument } from "./reindex-document.js";
 
@@ -41,6 +41,9 @@ export interface DocumentIngestServiceDeps {
   codeAnalysisConfig?: CodeAnalysisConfig;
   /** Overridable for deterministic tests; defaults to `crypto.randomUUID`. */
   generateChunkId?: () => string;
+  /** plan-workstream-7.md Phase 4 — threaded to IndexDocument only; see IndexDocumentDeps. */
+  onDedupOutcome?: IndexDocumentDeps["onDedupOutcome"];
+  dedup?: IndexDocumentDeps["dedup"];
 }
 
 export class DocumentIngestService implements DocumentIngest {

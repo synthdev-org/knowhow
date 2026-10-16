@@ -21,3 +21,7 @@ export function computeOverfetchLimit(
 ): number {
   return Math.min(cap, Math.max(floor, limit * factor));
 }
+
+/** plan-workstream-6.md A1/D3: the lookup route's reduced pool, per-field `min` against the configured value. */
+export const LOOKUP_OVERFETCH_FACTOR = 2;
+export const LOOKUP_OVERFETCH_FLOOR = 20;

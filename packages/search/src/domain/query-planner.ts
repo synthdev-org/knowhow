@@ -27,6 +27,9 @@ export interface QueryClassification {
   // "the query plan classified the query itself as
   // question-shaped-seeking-questions").
   isQuestionShaped: boolean;
+  // Retrieval-cost route (workstream 6, D2). Optional: an alternate
+  // classifier or test fake that omits it is read as "standard".
+  route?: QueryRoute;
 }
 
 export interface QueryClassifier {
@@ -34,6 +37,8 @@ export interface QueryClassifier {
 }
 
 export type EmbedStrategy = "raw" | "hyde";
+
+export type QueryRoute = "lookup" | "standard" | "complex";
 
 export interface QueryPlan {
   strategy: EmbedStrategy;
@@ -48,6 +53,9 @@ export interface QueryPlan {
   // this field is already named for the ranking rule it feeds, not for the
   // detection mechanism.
   isQuestionShapedSeekingQuestions: boolean;
+  // Computed alongside `strategy` but not consumed by any caller yet
+  // (plan-workstream-6.md Phase 2, inert). Symbol-like is always "standard".
+  route: QueryRoute;
 }
 
 // JUDGMENT CALL (mechanism, not rule — see file header): a small,
@@ -141,15 +149,59 @@ function isQuestionShapedQuery(text: string): boolean {
   return firstWord !== undefined && firstWord.length > 0 && INTERROGATIVE_LEAD_WORDS.has(firstWord);
 }
 
+// Route thresholds and markers are judgment (plan-workstream-6.md D2), not
+// normative; only "routing never chooses HyDE for a symbol-like query" is.
+export const LOOKUP_MAX_TOKENS = 4;
+export const COMPLEX_MIN_TOKENS = 12;
+export const MULTI_HOP_MARKERS: readonly string[] = [
+  "and",
+  "versus",
+  "vs",
+  "compared",
+  "between",
+  "relationship",
+  "impact of",
+];
+
+function routeQuery(text: string, isSymbolLike: boolean, isQuestionShaped: boolean): QueryRoute {
+  if (isSymbolLike) {
+    return "standard";
+  }
+  const tokens = text.split(/\s+/).filter((t) => t.length > 0);
+  if (tokens.length === 0) {
+    return "standard";
+  }
+  // Linear scan: normalize each token, then substring-match a fixed marker
+  // list against the space-joined result (no regex over caller text).
+  const normalized = ` ${tokens.map((t) => t.toLowerCase().replace(/[^a-z']/g, "")).join(" ")} `;
+  const hasMarker = MULTI_HOP_MARKERS.some((m) => normalized.includes(` ${m} `));
+  let questionMarks = 0;
+  for (const ch of text) {
+    if (ch === "?") {
+      questionMarks++;
+    }
+  }
+  if (tokens.length >= COMPLEX_MIN_TOKENS || hasMarker || questionMarks > 1) {
+    return "complex";
+  }
+  if (!isQuestionShaped && tokens.length <= LOOKUP_MAX_TOKENS) {
+    return "lookup";
+  }
+  return "standard";
+}
+
 // Shipped v1 default (spec-search.md decision log #11) — deterministic,
 // costs no LLM call. Wired at the composition root (a later stage); unit
 // tests here exercise it directly, per rule-testing rule 4 (a type this
 // module owns outright is exercised directly, not faked).
 export class RuleBasedClassifier implements QueryClassifier {
   classify(queryText: string): QueryClassification {
+    const isSymbolLike = isSymbolLikeQuery(queryText);
+    const isQuestionShaped = isQuestionShapedQuery(queryText);
     return {
-      isSymbolLike: isSymbolLikeQuery(queryText),
-      isQuestionShaped: isQuestionShapedQuery(queryText),
+      isSymbolLike,
+      isQuestionShaped,
+      route: routeQuery(queryText, isSymbolLike, isQuestionShaped),
     };
   }
 }
@@ -163,6 +215,7 @@ export class QueryPlanner {
       strategy: classification.isSymbolLike ? "raw" : "hyde",
       isSymbolLike: classification.isSymbolLike,
       isQuestionShapedSeekingQuestions: classification.isQuestionShaped,
+      route: classification.route ?? "standard",
     };
   }
 }

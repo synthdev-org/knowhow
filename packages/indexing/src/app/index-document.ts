@@ -7,11 +7,12 @@ import type { Enricher } from "@knowhow/enrichment";
 import type { TenantResolver } from "@knowhow/tenancy";
 
 import { parseAssertedAt } from "../domain/asserted-at.js";
-import type { IndexDocumentInput, IndexDocumentResult } from "../domain/dtos.js";
+import { bucketDedupSource, computeIngestFingerprint, contentSha256, decideDedup } from "../domain/dedup.js";
+import type { DedupOutcome, DedupOutcomeDecision, DedupStampOutcome, IndexDocumentInput, IndexDocumentResult } from "../domain/dtos.js";
 import { defaultEnrichmentLayerConfig, type EnrichmentLayerDefaults } from "../domain/enrichment-layer-defaults.js";
-import type { CodeAnalysisConfig, Chunker, DocumentStore, EnrichmentLayerConfigResolver, GraphStore } from "../domain/ports.js";
+import type { CodeAnalysisConfig, Chunker, DocumentStore, EnrichmentLayerConfigResolver, GraphStore, IngestDedupStore } from "../domain/ports.js";
 import { mapInputToDocument } from "./document-mapper.js";
-import { buildDocumentWrite, buildEntityExtractionWrite, computeCodeAnalysis, logCodeAnalysisBranch } from "./ingest-pipeline.js";
+import { buildDocumentWrite, buildEntityExtractionWrite, computeCodeAnalysis, logCodeAnalysisBranch, stampBlockReason, type DegradeSignal } from "./ingest-pipeline.js";
 import { assertTenantUsable } from "./tenant-usability.js";
 
 export interface IndexDocumentDeps {
@@ -42,7 +43,20 @@ export interface IndexDocumentDeps {
   /** docs/plans/plan-code-ast-analysis.md Phase 3 — required whenever `codeParser` is present; carries the ingest-time parse timeout budget (own config namespace, architecture rule 13). */
   codeAnalysisConfig?: CodeAnalysisConfig;
   generateChunkId?: () => string;
+  /** plan-workstream-7.md A3: composition-root telemetry callback; a throw is swallowed. */
+  onDedupOutcome?: (o: DedupOutcome) => void;
+  /** plan-workstream-7.md Phase 4: present iff `INDEXING_SKIP_UNCHANGED=shadow` (decision + stamp, never an early return). Absent = off. */
+  dedup?: { store: IngestDedupStore; chunkerId: string; buildId: string; salt: string };
 }
+
+/** D14: statement_timeout (SQLSTATE 57014) or pg's pool-acquire timeout (no SQLSTATE, message only). */
+function isTimeoutError(error: unknown): boolean {
+  const e = error as { code?: unknown; name?: unknown; message?: unknown } | null;
+  return e?.code === "57014" || e?.name === "TimeoutError" || (typeof e?.message === "string" && e.message.includes("timeout exceeded when trying to connect"));
+}
+
+/** plan-workstream-7.md D15: fail-open safety bound for the dedup lookup, not an operator tunable. */
+export const DEDUP_STATE_TIMEOUT_MS = 2000;
 
 /**
  * Upserts a document: maps the input, chunks it, enriches + embeds each
@@ -139,7 +153,88 @@ export class IndexDocument {
 
     // (b)-(e): chunk -> generate ids -> enrich/embed (degrade-safe) ->
     // fact-context -> assemble DocumentWrite, all outside any DB transaction.
-    const write = await buildDocumentWrite(document, input.contextDefaults, this.deps, layerConfig, codeAnalysis);
+    // plan-workstream-7.md Phase 4 (shadow only): fail-open decision, never an early return (D12).
+    const dedup = this.deps.dedup;
+    let decision: DedupOutcomeDecision | undefined;
+    let errorClass: "timeout" | "other" | undefined;
+    let stamp: DedupStampOutcome = "none";
+    let fingerprint: string | undefined;
+    let lookupSeconds: number | undefined;
+    if (dedup !== undefined) {
+      if (document.format === "code") {
+        decision = "ineligible_code";
+      } else {
+        const lookupStart = performance.now();
+        try {
+          const contentHash = contentSha256(document.content);
+          const computed = computeIngestFingerprint({
+            contentSha256: contentHash,
+            format: document.format,
+            contextDefaults: input.contextDefaults,
+            assertedAt: document.assertedAt,
+            embedderModel: this.deps.embedder.model,
+            layerConfig,
+            chunkerId: dedup.chunkerId,
+            buildId: dedup.buildId,
+            salt: dedup.salt,
+          });
+          const state = await dedup.store.getDedupState(
+            input.tenantId,
+            document.source,
+            document.sourceID,
+            { contentSha256: contentHash, title: document.title, sourceUrl: document.sourceUrl, metadata: document.metadata },
+            DEDUP_STATE_TIMEOUT_MS,
+          );
+          lookupSeconds = (performance.now() - lookupStart) / 1000;
+          const verdict = decideDedup(computed, state);
+          decision = verdict.kind === "unchanged" ? "shadow_would_skip" : `write_${verdict.reason}`;
+          fingerprint = computed;
+        } catch (error) {
+          lookupSeconds = (performance.now() - lookupStart) / 1000;
+          decision = "error_open";
+          errorClass = isTimeoutError(error) ? "timeout" : "other";
+          // eslint-disable-next-line no-console
+          console.error("indexing: ingest dedup lookup failed, indexing normally", {
+            tenantId: input.tenantId,
+            documentId: document.sourceID,
+            error: error instanceof Error ? error.name : "UnknownError",
+          });
+        }
+      }
+    }
+
+    try {
+      return await this.buildAndWrite(input, document, layerConfig, codeAnalysis, fingerprint, (s) => {
+        stamp = s;
+      });
+    } finally {
+      if (dedup !== undefined && decision !== undefined && this.deps.onDedupOutcome !== undefined) {
+        try {
+          this.deps.onDedupOutcome({
+            decision,
+            stamp,
+            source: bucketDedupSource(document.source),
+            ...(errorClass !== undefined ? { errorClass } : {}),
+            contentBytes: Buffer.byteLength(document.content, "utf8"),
+            ...(lookupSeconds !== undefined ? { lookupSeconds } : {}),
+          });
+        } catch {
+          // telemetry must never fail ingest
+        }
+      }
+    }
+  }
+
+  private async buildAndWrite(
+    input: IndexDocumentInput,
+    document: ReturnType<typeof mapInputToDocument>,
+    layerConfig: EnrichmentLayerDefaults,
+    codeAnalysis: ReturnType<typeof computeCodeAnalysis>["codeAnalysis"],
+    fingerprint: string | undefined,
+    setStamp: (s: DedupStampOutcome) => void,
+  ): Promise<IndexDocumentResult> {
+    const degradeSignal: DegradeSignal = { degraded: false };
+    let write = await buildDocumentWrite(document, input.contextDefaults, this.deps, layerConfig, codeAnalysis, degradeSignal);
 
     // Layer 4, additive: same compute-phase, cross-module-call-outside-any-
     // transaction rule as (b)-(e) above — `extractEntities` is an Enricher
@@ -150,8 +245,29 @@ export class IndexDocument {
     // static AST-derived path and never calls `this.deps.enricher` at all
     // (docs/plans/plan-code-ast-analysis.md Phase 3, "zero LLM calls").
     const entityExtraction = layerConfig.layer4Enabled
-      ? await buildEntityExtractionWrite(write.chunks, document, this.deps, codeAnalysis)
+      ? await buildEntityExtractionWrite(write.chunks, document, this.deps, codeAnalysis, degradeSignal)
       : { entities: [], relationships: [] };
+
+    // Second, separate try/catch (D3): a classifier bug leaves the stamp NULL and is counted `error`.
+    if (fingerprint !== undefined) {
+      try {
+        const reason = stampBlockReason(write, entityExtraction, degradeSignal.degraded);
+        if (reason === null) {
+          write = { ...write, ingestFingerprint: fingerprint };
+          setStamp("stamped");
+        } else {
+          setStamp(reason);
+        }
+      } catch (error) {
+        setStamp("error");
+        // eslint-disable-next-line no-console
+        console.error("indexing: ingest dedup stamp step failed, writing without a stamp", {
+          tenantId: input.tenantId,
+          documentId: document.sourceID,
+          error: error instanceof Error ? error.name : "UnknownError",
+        });
+      }
+    }
 
     // (f) One DocumentStore.writeDocument call — the only place the actual
     // persistence transaction happens.

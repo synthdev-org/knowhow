@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { describeSearchSourceTypes, recordResultSourceTypes } from "./search-source-type-observability.js";
+import { describeSearchSourceTypes, recordQueryOutcomeCount, recordResultSourceTypes } from "./search-source-type-observability.js";
 
 describe("describeSearchSourceTypes", () => {
   it("warns only when summaries are enabled and the RAPTOR job is not", () => {
@@ -26,5 +26,18 @@ describe("recordResultSourceTypes", () => {
     const add = vi.fn();
     recordResultSourceTypes({ add }, { tenantId: "t1" });
     expect(add).not.toHaveBeenCalled();
+  });
+});
+
+describe("recordQueryOutcomeCount", () => {
+  it("labels outcome, tenant and the effective route", () => {
+    const add = vi.fn();
+    recordQueryOutcomeCount({ add }, { tenantId: "t1", route: "lookup" }, "zero_results");
+    expect(add).toHaveBeenCalledWith(1, { outcome: "zero_results", "knowhow.tenant_id": "t1", route: "lookup" });
+  });
+  it("defaults the route to off when the outcome carries none", () => {
+    const add = vi.fn();
+    recordQueryOutcomeCount({ add }, { tenantId: "t1" }, "ok");
+    expect(add).toHaveBeenCalledWith(1, { outcome: "ok", "knowhow.tenant_id": "t1", route: "off" });
   });
 });

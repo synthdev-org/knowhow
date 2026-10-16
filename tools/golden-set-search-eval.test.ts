@@ -21,6 +21,7 @@
 // console.error, finally-block restoration even on a throwing wrapped call,
 // and the disabled (live-LLM) mode intercepting nothing.
 import { NOT_FOUND } from "@knowhow/search";
+import { checkMultiQueryCompatibility, loadSearchConfig } from "../apps/server/src/config/search.config.js";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -29,6 +30,8 @@ import {
   buildJsonReport,
   parseEfArms,
   parseHnswEnv,
+  parseRoutingEnv,
+  routingEnvironmentFields,
   buildEvalSearch,
   comparePaired,
   composeFixture,
@@ -725,5 +728,125 @@ describe("parseHnswEnv / parseEfArms", () => {
 
   it.each(["abc", "40,0", "1001"])("parseEfArms rejects %j", (raw) => {
     expect(() => parseEfArms(raw)).toThrow();
+  });
+});
+
+describe("parseRoutingEnv", () => {
+  it("defaults both switches off when unset or blank", () => {
+    expect(parseRoutingEnv({})).toEqual({ adaptiveRouting: false, multiQuery: 0 });
+    expect(parseRoutingEnv({ SEARCH_MULTI_QUERY: " " })).toEqual({ adaptiveRouting: false, multiQuery: 0 });
+  });
+  it("enables routing only on the literal string true", () => {
+    expect(parseRoutingEnv({ SEARCH_ADAPTIVE_ROUTING: "true" }).adaptiveRouting).toBe(true);
+    expect(parseRoutingEnv({ SEARCH_ADAPTIVE_ROUTING: "TRUE" }).adaptiveRouting).toBe(false);
+  });
+  it("accepts 0 through 3 extra rewrites", () => {
+    expect(parseRoutingEnv({ SEARCH_MULTI_QUERY: "0" }).multiQuery).toBe(0);
+    expect(parseRoutingEnv({ SEARCH_MULTI_QUERY: "3" }).multiQuery).toBe(3);
+  });
+  it.each(["4", "-1", "1.5", "x"])("rejects SEARCH_MULTI_QUERY=%s", (value) => {
+    expect(() => parseRoutingEnv({ SEARCH_MULTI_QUERY: value })).toThrow(/SEARCH_MULTI_QUERY/);
+  });
+});
+
+describe("buildJsonReport route field", () => {
+  it("omits route when the outcome has none and carries it when present", () => {
+    const base = { id: "a", query: "q", precisionAt10: 0, reciprocalRank: 0, recallAt10: 0, ndcgAt10: 0, latencyMs: 1, rankedLabels: [], relevant: [], inferenceOutcome: "nothing", inferenceWidened: false, rerankApplied: false, rerankFallback: false } as never;
+    const env = {} as never;
+    expect(buildJsonReport([base], env).queries[0]).not.toHaveProperty("route");
+    expect(buildJsonReport([{ ...(base as object), route: "lookup" } as never], env).queries[0]).toHaveProperty("route", "lookup");
+  });
+});
+
+describe("parseRoutingEnv hybrid x multi-query (plan-workstream-6.md D4)", () => {
+  it("rejects multi-query with hybrid retrieval on, accepts it with hybrid off or multi-query 0", () => {
+    expect(() => parseRoutingEnv({ SEARCH_MULTI_QUERY: "1", INDEXING_HYBRID_RETRIEVAL: "true" })).toThrow(/HYBRID/);
+    expect(parseRoutingEnv({ SEARCH_MULTI_QUERY: "1" }).multiQuery).toBe(1);
+    expect(parseRoutingEnv({ SEARCH_MULTI_QUERY: "0", INDEXING_HYBRID_RETRIEVAL: "true" }).multiQuery).toBe(0);
+  });
+});
+
+describe("parseRoutingEnv SEARCH_MULTI_QUERY_CONTINUATION_MAX (plan-workstream-6.md D6)", () => {
+  it("is absent when unset and parsed when set", () => {
+    expect(parseRoutingEnv({}).multiQueryContinuationMax).toBeUndefined();
+    expect(parseRoutingEnv({ SEARCH_MULTI_QUERY_CONTINUATION_MAX: "2" }).multiQueryContinuationMax).toBe(2);
+  });
+  it("rejects a value outside 0-3", () => {
+    expect(() => parseRoutingEnv({ SEARCH_MULTI_QUERY_CONTINUATION_MAX: "4" })).toThrow(/CONTINUATION_MAX/);
+  });
+});
+
+describe("routingEnvironmentFields", () => {
+  it("adds nothing to the --json environment block when both knobs are unset", () => {
+    const base: JsonReportEnvironment = {
+      corpusPath: "c.json",
+      queriesPath: "q.json",
+      rankingOverrides: [],
+      rerankEnabled: true,
+      rerankerModel: "m",
+      inferQueryContext: false,
+      tenantId: "t",
+      durationMs: 1,
+    };
+    expect({ ...base, ...routingEnvironmentFields(parseRoutingEnv({})) }).toEqual(base);
+    expect(routingEnvironmentFields(parseRoutingEnv({ SEARCH_ADAPTIVE_ROUTING: "true", SEARCH_MULTI_QUERY: "2" }))).toEqual({
+      adaptiveRouting: true,
+      multiQuery: 2,
+    });
+  });
+});
+
+// Parity with the server's parsing (apps/server is a composition root, not a
+// module: a test-only import of its config loader is the only way to keep the
+// hand-copied mirror honest).
+describe("parseRoutingEnv parity with apps/server search.config", () => {
+  const cases: Array<Record<string, string>> = [
+    {},
+    { SEARCH_MULTI_QUERY: " " },
+    { SEARCH_ADAPTIVE_ROUTING: "true" },
+    { SEARCH_ADAPTIVE_ROUTING: "TRUE" },
+    { SEARCH_ADAPTIVE_ROUTING: "1" },
+    { SEARCH_MULTI_QUERY: "0" },
+    { SEARCH_MULTI_QUERY: "3" },
+    { SEARCH_MULTI_QUERY: "4" },
+    { SEARCH_MULTI_QUERY: "-1" },
+    { SEARCH_MULTI_QUERY: "1.5" },
+    { SEARCH_MULTI_QUERY: "x" },
+    { SEARCH_MULTI_QUERY: "2", SEARCH_MULTI_QUERY_CONTINUATION_MAX: "3" },
+    { SEARCH_MULTI_QUERY_CONTINUATION_MAX: "0" },
+    { SEARCH_MULTI_QUERY_CONTINUATION_MAX: "4" },
+    { SEARCH_MULTI_QUERY_CONTINUATION_MAX: "x" },
+    { SEARCH_MULTI_QUERY: "2", INDEXING_HYBRID_RETRIEVAL: "true" },
+    { SEARCH_MULTI_QUERY: "0", INDEXING_HYBRID_RETRIEVAL: "true" },
+    { SEARCH_MULTI_QUERY: "2", INDEXING_HYBRID_RETRIEVAL: "false" },
+  ];
+
+  function server(env: Record<string, string>) {
+    const saved = { ...process.env };
+    for (const k of ["SEARCH_ADAPTIVE_ROUTING", "SEARCH_MULTI_QUERY", "SEARCH_MULTI_QUERY_CONTINUATION_MAX"]) delete process.env[k];
+    Object.assign(process.env, env);
+    try {
+      const c = loadSearchConfig();
+      checkMultiQueryCompatibility(c, { hybridRetrievalEnabled: env.INDEXING_HYBRID_RETRIEVAL === "true" });
+      return {
+        adaptiveRouting: c.adaptiveRouting,
+        multiQuery: c.multiQueryRewrites,
+        ...(c.multiQueryContinuationMax !== undefined ? { multiQueryContinuationMax: c.multiQueryContinuationMax } : {}),
+      };
+    } catch {
+      return "reject" as const;
+    } finally {
+      process.env = saved;
+    }
+  }
+
+  it.each(cases)("agrees on %j", (env) => {
+    let tool: unknown;
+    try {
+      tool = parseRoutingEnv(env);
+    } catch {
+      tool = "reject";
+    }
+    expect(tool).toEqual(server(env));
   });
 });

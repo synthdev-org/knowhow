@@ -6,7 +6,7 @@
 // — none of those are redeclared here.
 import type { EpistemicStatus, RelatedEdge, ResolvedEntity } from "@knowhow/indexing";
 
-import type { EmbedStrategy } from "../domain/query-planner.js";
+import type { EmbedStrategy, QueryRoute } from "../domain/query-planner.js";
 import type { Ref, ScoredResult } from "../domain/ranking-policy.js";
 
 /**
@@ -125,7 +125,26 @@ export interface SearchQueryOutcome {
    * source type (closed four-value set). Optional: fakes and the eval
    * harness build outcomes literally. */
   resultCountBySourceType?: Partial<Record<"chunk" | "proposition" | "summary" | "community", number>>;
+  /** plan-workstream-6.md D8: the effective route, `"off"` whenever
+   * SEARCH_ADAPTIVE_ROUTING is off. Optional: fakes build outcomes literally. */
+  route?: QueryRoute | "off";
+  /** The classifier's route regardless of the routing switch, so the would-be
+   * route mix is observable before SEARCH_ADAPTIVE_ROUTING is flipped on. */
+  classifiedRoute?: QueryRoute;
+  /** plan-workstream-6.md D8: arms retrieved (1 + extras used) and requested
+   * (1 + valid rewrites); the difference is the dropped-arm count. */
+  queryArms?: number;
+  requestedArms?: number;
+  /** Extra arms lost to an embed failure vs. a retrieval failure on page 1
+   * (requested - used = the sum); distinct causes point at different systems. */
+  droppedEmbedArms?: number;
+  droppedRetrievalArms?: number;
+  /** Page 1, multi-query on, rewriter call succeeded: whether the model
+   * delivered all, some or none of the valid rewrites asked for. */
+  rewriteYield?: RewriteYield;
 }
+
+export type RewriteYield = "full" | "partial" | "none";
 
 /**
  * `RerankOutcome`'s wire/plan-metadata projection. `{ applied: true;
@@ -154,6 +173,12 @@ export interface SearchResult {
   nextCursor?: string;
   plan: {
     strategy: EmbedStrategy;
+    /** plan-workstream-6.md — the classifier's route (internal-only; not on the wire). */
+    route?: QueryRoute;
+    /** plan-workstream-6.md D4: rows each arm won in the fused pool (internal-only; multi-arm only). */
+    armWins?: number[];
+    /** plan-workstream-6.md D4: per returned row (parallel to `results`), the arm index that won it in the fused pool (multi-arm only). */
+    rowArms?: number[];
     /** True iff HyDE was attempted and failed/timed out/returned empty this request. */
     hydeFallback: boolean;
     rerank: RerankApplication;

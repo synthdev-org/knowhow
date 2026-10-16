@@ -23,7 +23,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { McpError } from "@modelcontextprotocol/sdk/types.js";
-import { GetRelated } from "@knowhow/search";
+import { CURSOR_VECTOR_DIMENSIONS, encodeCursor, GetRelated } from "@knowhow/search";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { context as otelContext, ROOT_CONTEXT, SpanStatusCode, trace as otelTrace } from "@opentelemetry/api";
@@ -478,6 +478,32 @@ describe("registerTools", () => {
         // added full_context; Phase 3 (spec-axi.md R1.1) added response_format.
         ["cursor", "full_context", "include_related", "limit", "query", "query_context", "response_format"].sort(),
       );
+    } finally {
+      await close();
+    }
+  });
+
+  it("passes a real worst-case multi-query cursor (3 x 300-char rewrites + route) through the tool schema unchanged", async () => {
+    const cursor = encodeCursor(
+      Array.from({ length: CURSOR_VECTOR_DIMENSIONS }, (_, i) => Math.sin(i) * 0.5),
+      "hash",
+      { score: 0.5, ref: { type: "chunk", id: "c1" } },
+      { route: "lookup", rewrites: ["x".repeat(300), "y".repeat(300), "z".repeat(300)] },
+    );
+    const seen: unknown[] = [];
+    const deps = baseDeps({
+      search: {
+        execute: async (_query, _queryContext, opts) => {
+          seen.push(opts);
+          return { results: [], plan: { strategy: "raw", hydeFallback: false, rerank: { applied: false, fallback: false }, inference: { outcome: "nothing", widened: false, componentsApplied: false } } };
+        },
+      },
+    });
+    const { client, close } = await connectedClient(deps);
+    try {
+      const result = await client.callTool({ name: "knowhow_search", arguments: { query: "find me", cursor } });
+      expect(result.isError).not.toBe(true);
+      expect((seen[0] as { cursor?: string }).cursor).toBe(cursor);
     } finally {
       await close();
     }

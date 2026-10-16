@@ -55,6 +55,7 @@ const MIGRATIONS = [
   "../../../indexing/src/adapters/postgres/migrations/0013_add_fact_conflicts_narrowed_fact_id.sql",
   "../../../indexing/src/adapters/postgres/migrations/0014_add_fact_context_recurrence.sql",
   "../../../indexing/src/adapters/postgres/migrations/0015_add_fact_context_components.sql",
+  "../../../indexing/src/adapters/postgres/migrations/0020_add_document_ingest_fingerprint.sql",
 ].map((p) => path.join(CURRENT_DIR, p));
 
 const PG_CONNECTION = {

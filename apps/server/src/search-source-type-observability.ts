@@ -26,3 +26,12 @@ export function recordResultSourceTypes(
     if (count > 0) counter.add(count, { source_type: sourceType, "knowhow.tenant_id": outcome.tenantId });
   }
 }
+
+/** First-page outcome counter; `route` is `"off"` when the outcome predates/omits routing. */
+export function recordQueryOutcomeCount(
+  counter: { add(value: number, attributes: Record<string, string>): void },
+  outcome: { tenantId: string; route?: string },
+  label: "ok" | "zero_results" | "low_score",
+): void {
+  counter.add(1, { outcome: label, "knowhow.tenant_id": outcome.tenantId, route: outcome.route ?? "off" });
+}

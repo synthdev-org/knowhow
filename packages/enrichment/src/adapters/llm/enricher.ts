@@ -110,7 +110,11 @@ export class LlmEnricher implements Enricher, QueryRewriter, PageSynthesizer, Co
     return parseLayer4CommunitySummaryResponse(raw);
   }
 
-  async hypotheticalAnswer(question: string, tenantID: string, opts?: { infer?: boolean }): Promise<HypotheticalAnswerResult> {
+  async hypotheticalAnswer(
+    question: string,
+    tenantID: string,
+    opts?: { infer?: boolean; expand?: number },
+  ): Promise<HypotheticalAnswerResult> {
     const prompt = buildLayer5Prompt(question, opts);
     const raw = await this.chatModel.generateJSON<unknown>(prompt, this.callContext("layer5_hyde", tenantID));
     // parseLayer5Response throws (never returns a sentinel/empty string) on
@@ -118,7 +122,7 @@ export class LlmEnricher implements Enricher, QueryRewriter, PageSynthesizer, Co
     // fallback has an unambiguous signal to act on. `inferredContext`
     // parsing (Decision D3) never throws on its own — a malformed inference
     // signal is silently dropped, the answer itself still resolves.
-    return parseLayer5Response(raw, opts);
+    return parseLayer5Response(raw, { ...opts, question });
   }
 
   async synthesizePage(input: PageSynthesisInput, tenantID: string): Promise<string> {

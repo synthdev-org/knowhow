@@ -175,7 +175,23 @@ describe("PgDocumentStore.writeDocument", () => {
       "Renamed Title",
       "content",
       JSON.stringify({ format: "markdown", renamed: true }),
+      null,
     ]);
+  });
+
+  it("binds the ingest fingerprint as the 8th upsert parameter, and NULL when the write carries none", async () => {
+    const { pool, calls } = fakePool();
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.writeDocument(TENANT_ID, { ...BASE_DOC, ingestFingerprint: "fp-1" });
+    await store.writeDocument(TENANT_ID, BASE_DOC);
+
+    const upserts = calls.filter((c) => /INSERT INTO documents/i.test(c.sql));
+    expect(upserts[0]?.params).toHaveLength(8);
+    expect(upserts[0]?.params?.[7]).toBe("fp-1");
+    expect(upserts[1]?.params?.[7]).toBeNull();
+    // Cleared on EVERY write, so a fingerprint-less rewrite never leaves a stale stamp.
+    expect(upserts[0]?.sql).toMatch(/ingest_fingerprint = EXCLUDED\.ingest_fingerprint/i);
   });
 
   it("propagates a tenant-resolution failure instead of writing anything", async () => {
@@ -828,5 +844,90 @@ describe("PgDocumentStore.listCodeContainerManifestFiles", () => {
     // Still excluded — the actual Python virtualenv conventions.
     expect(exclusionPattern.test("venv/lib/site-packages/pkg/setup.py")).toBe(true);
     expect(exclusionPattern.test(".venv/lib/pkg/pyproject.toml")).toBe(true);
+  });
+});
+
+describe("PgDocumentStore.getDedupState", () => {
+  const INCOMING = {
+    contentSha256: "ab".repeat(32),
+    title: "Title",
+    sourceUrl: null,
+    metadata: { format: "markdown", n: 1 },
+  };
+
+  function dedupPool(row: Record<string, unknown> | null) {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const client: PgPoolClient = {
+      query: async (sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        if (/FROM documents d/i.test(sql)) {
+          return { rows: (row === null ? [] : [row]) as never[] };
+        }
+        return { rows: [] as never[] };
+      },
+      release: () => {},
+    };
+    return { pool: { connect: async () => client } as PgPool, calls };
+  }
+
+  it("sets statement_timeout as a bound set_config parameter before the lookup, inside the tenant transaction", async () => {
+    const { pool, calls } = dedupPool(null);
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.getDedupState(TENANT_ID, "confluence", "page-1", INCOMING, 1500);
+
+    const timeoutIdx = calls.findIndex((c) => /set_config\('statement_timeout'/i.test(c.sql));
+    const selectIdx = calls.findIndex((c) => /FROM documents d/i.test(c.sql));
+    expect(calls[timeoutIdx]?.sql).toContain("$1");
+    expect(calls[timeoutIdx]?.params).toEqual(["1500"]);
+    expect(timeoutIdx).toBeGreaterThan(calls.findIndex((c) => /app\.tenant_id/i.test(c.sql)));
+    expect(selectIdx).toBeGreaterThan(timeoutIdx);
+  });
+
+  it.each([0, -5, 1.5, 10_001, Number.NaN])("falls back to the 2000ms default for timeoutMs=%s", async (bad) => {
+    const { pool, calls } = dedupPool(null);
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.getDedupState(TENANT_ID, "confluence", "page-1", INCOMING, bad);
+
+    expect(calls.find((c) => /set_config\('statement_timeout'/i.test(c.sql))?.params).toEqual(["2000"]);
+  });
+
+  it("binds the incoming row fields, with metadata JSON-stringified exactly as writeDocument does", async () => {
+    const { pool, calls } = dedupPool(null);
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.getDedupState(TENANT_ID, "confluence", "page-1", INCOMING, 2000);
+
+    expect(calls.find((c) => /FROM documents d/i.test(c.sql))?.params).toEqual([
+      TENANT_ID,
+      "confluence",
+      "page-1",
+      INCOMING.contentSha256,
+      "Title",
+      null,
+      JSON.stringify(INCOMING.metadata),
+    ]);
+  });
+
+  it("returns null when no row exists and maps a row to plain DTO fields otherwise", async () => {
+    const none = new PgDocumentStore({ default: dedupPool(null).pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+    expect(await none.getDedupState(TENANT_ID, "confluence", "p", INCOMING, 2000)).toBeNull();
+
+    const some = new PgDocumentStore(
+      { default: dedupPool({ document_id: "doc-9", ingest_fingerprint: "fp", row_matches: true, chunk_count: "3" }).pool },
+      fakeTenantResolver({ ok: true, dbTarget: null }),
+    );
+    expect(await some.getDedupState(TENANT_ID, "confluence", "p", INCOMING, 2000)).toEqual({
+      documentId: "doc-9",
+      ingestFingerprint: "fp",
+      rowMatches: true,
+      chunkCount: 3,
+    });
+  });
+
+  it("propagates an unusable-tenant throw (callers fail open, D3)", async () => {
+    const store = new PgDocumentStore({ default: dedupPool(null).pool }, fakeTenantResolver({ ok: false, reason: "suspended" }));
+    await expect(store.getDedupState(TENANT_ID, "confluence", "p", INCOMING, 2000)).rejects.toThrow(/suspended/);
   });
 });

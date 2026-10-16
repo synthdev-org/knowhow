@@ -30,6 +30,7 @@
 // error, never lets a raw parse exception escape.
 import { createHash } from "node:crypto";
 
+import { MAX_QUERY_REWRITES } from "@knowhow/enrichment";
 import { lengthPrefixed } from "@knowhow/framing";
 
 import type { HardFilterContext } from "./query-context.js";
@@ -112,7 +113,26 @@ export interface DecodedCursor {
   // convention as `components`/`rerankTopN` above, so an in-flight
   // pagination session across the deploy that adds this field isn't broken.
   queryHash: string | undefined;
+  // plan-workstream-6.md D3/D6 — the retrieval route page 1 actually used,
+  // carried in the trailing extension section so a continuation derives its
+  // overfetch tuple from the cursor, never from the (possibly since-flipped)
+  // SEARCH_ADAPTIVE_ROUTING switch. `undefined` = standard (also every
+  // pre-extension cursor).
+  route: CursorRoute | undefined;
+  // plan-workstream-6.md D6 — the multi-query rewrite TEXTS page 1 actually
+  // used (re-embedded on continuation, never vectors). `[]` = none/absent.
+  rewrites: string[];
 }
+
+/** Per-rewrite length bound (A4/D6), in JS string characters. */
+export const CURSOR_MAX_REWRITE_CHARS = 300;
+
+/** The only route worth carrying: "standard"/"complex" use today's pool. */
+export type CursorRoute = "lookup";
+
+/** Upper bound on the trailing extension section's byte length (D6). */
+// Worst case: MAX_QUERY_REWRITES x 300 chars x 6 bytes (JSON \u00XX escape) + keys.
+const CURSOR_EXT_MAX_BYTES = 6144;
 
 /**
  * Closed enum for `search_cursor_rejected_total{reason}`: separates "a deploy
@@ -253,7 +273,12 @@ function unpackVector(buffer: Buffer): number[] {
   }
   const vector: number[] = new Array(CURSOR_VECTOR_DIMENSIONS);
   for (let i = 0; i < CURSOR_VECTOR_DIMENSIONS; i++) {
-    vector[i] = buffer.readFloatLE(i * 4);
+    const value = buffer.readFloatLE(i * 4);
+    // A forged-but-checksum-valid NaN/Infinity would reach pgvector as a query vector.
+    if (!Number.isFinite(value)) {
+      throw new InvalidCursorError(`packed vector has a non-finite component at index ${i}`);
+    }
+    vector[i] = value;
   }
   return vector;
 }
@@ -289,6 +314,10 @@ export interface EncodeCursorOptions {
   rerankTopN?: number;
   /** `DecodedCursor.queryHash`'s own doc comment — the mint-time query's `computeQueryHash` digest. */
   queryHash?: string;
+  /** plan-workstream-6.md D3/D6 — written to the trailing `ext` section, omitted when absent. */
+  route?: CursorRoute;
+  /** plan-workstream-6.md D6 — trailing `ext` section; omitted when empty. */
+  rewrites?: string[];
 }
 
 // A 4th positional param here previously grew to 7, ending in three adjacent
@@ -305,7 +334,7 @@ export function encodeCursor(
   after: CursorAfter,
   options: EncodeCursorOptions = {},
 ): string {
-  const { includePastExpired, components, componentsInferred, rerankApplied, rerankTopN, queryHash } = options;
+  const { includePastExpired, components, componentsInferred, rerankApplied, rerankTopN, queryHash, route, rewrites } = options;
   const vectorBuffer = packVector(vector);
   const meta: Record<string, unknown> = { v: 1, filterHash, after };
   if (queryHash !== undefined) {
@@ -326,8 +355,20 @@ export function encodeCursor(
       meta.rerankTopN = rerankTopN;
     }
   }
+  // Extension bytes trail the vector (D6): an older replica's exact
+  // vector-length check then rejects the cursor loudly instead of silently
+  // ignoring an unknown meta key and serving a shifted page.
+  let extBuffer = Buffer.alloc(0);
+  const hasRewrites = rewrites !== undefined && rewrites.length > 0;
+  if (route !== undefined || hasRewrites) {
+    extBuffer = Buffer.from(
+      JSON.stringify({ ...(route !== undefined ? { route } : {}), ...(hasRewrites ? { rewrites } : {}) }),
+      "utf8",
+    );
+    meta.ext = extBuffer.length;
+  }
   const metaBuffer = Buffer.from(JSON.stringify(meta), "utf8");
-  const payload = Buffer.concat([lengthPrefixed(metaBuffer), vectorBuffer]);
+  const payload = Buffer.concat([lengthPrefixed(metaBuffer), vectorBuffer, extBuffer]);
   const combined = Buffer.concat([checksumOf(payload), payload]);
   return combined.toString("base64");
 }
@@ -369,6 +410,61 @@ function readCursorRerankTopN(meta: Record<string, unknown>): number | undefined
   return raw;
 }
 
+// D6: the trailing section must be exactly `ext` bytes (absent = 0), at most
+// CURSOR_EXT_MAX_BYTES, a canonical JSON object with only `route: "lookup"`
+// and/or `rewrites` (1..MAX_QUERY_REWRITES trimmed strings of 1..300 chars).
+// Canonical = equal to JSON.stringify(parsed), which also rejects duplicate keys.
+function readCursorExtension(
+  meta: Record<string, unknown>,
+  extBuffer: Buffer,
+): { route: CursorRoute | undefined; rewrites: string[] } {
+  const declared = meta.ext === undefined ? 0 : meta.ext;
+  if (typeof declared !== "number" || !Number.isInteger(declared) || declared < 0 || declared > CURSOR_EXT_MAX_BYTES) {
+    throw new InvalidCursorError("extension length invalid");
+  }
+  if (meta.ext !== undefined && declared === 0) {
+    throw new InvalidCursorError("extension length invalid");
+  }
+  if (extBuffer.length !== declared) {
+    throw new InvalidCursorError("extension length does not match trailing bytes");
+  }
+  if (declared === 0) {
+    return { route: undefined, rewrites: [] };
+  }
+  const raw = extBuffer.toString("utf8");
+  let ext: unknown;
+  try {
+    ext = JSON.parse(raw);
+  } catch {
+    throw new InvalidCursorError("extension is not valid JSON");
+  }
+  if (!isPlainObject(ext) || Object.keys(ext).some((key) => key !== "route" && key !== "rewrites")) {
+    throw new InvalidCursorError("extension has unknown keys");
+  }
+  if (JSON.stringify(ext) !== raw) {
+    throw new InvalidCursorError("extension is not canonical");
+  }
+  if (ext.route !== undefined && ext.route !== "lookup") {
+    throw new InvalidCursorError("extension route invalid");
+  }
+  let rewrites: string[] = [];
+  if (ext.rewrites !== undefined) {
+    const list = ext.rewrites;
+    if (
+      !Array.isArray(list) ||
+      list.length < 1 ||
+      list.length > MAX_QUERY_REWRITES ||
+      !list.every(
+        (r) => typeof r === "string" && r.length >= 1 && r.length <= CURSOR_MAX_REWRITE_CHARS && r === r.trim(),
+      )
+    ) {
+      throw new InvalidCursorError("extension rewrites invalid");
+    }
+    rewrites = list as string[];
+  }
+  return { route: ext.route === "lookup" ? "lookup" : undefined, rewrites };
+}
+
 export function decodeCursor(cursor: string): DecodedCursor {
   try {
     const combined = Buffer.from(cursor, "base64");
@@ -392,13 +488,16 @@ export function decodeCursor(cursor: string): DecodedCursor {
     }
 
     const metaBuffer = payload.subarray(metaStart, metaEnd);
-    const vectorBuffer = payload.subarray(metaEnd);
+    const vectorEnd = metaEnd + CURSOR_VECTOR_DIMENSIONS * 4;
+    const vectorBuffer = payload.subarray(metaEnd, vectorEnd);
+    const extBuffer = payload.subarray(vectorEnd);
 
     const meta: unknown = JSON.parse(metaBuffer.toString("utf8"));
     if (!isPlainObject(meta) || meta.v !== 1 || typeof meta.filterHash !== "string") {
       throw new InvalidCursorError("metadata missing required fields");
     }
     assertValidAfter(meta.after);
+    const { route, rewrites } = readCursorExtension(meta, extBuffer);
 
     return {
       vector: unpackVector(vectorBuffer),
@@ -418,6 +517,8 @@ export function decodeCursor(cursor: string): DecodedCursor {
       rerankApplied: meta.rerankApplied === true,
       rerankTopN: readCursorRerankTopN(meta),
       queryHash: typeof meta.queryHash === "string" ? meta.queryHash : undefined,
+      route,
+      rewrites,
     };
   } catch (error) {
     if (error instanceof InvalidCursorError) {

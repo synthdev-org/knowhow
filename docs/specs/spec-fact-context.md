@@ -136,6 +136,13 @@ A fact's scope is a **multi-valued set** of tags, not a single hierarchy positio
   spec). The table exists from day one so both writers share one shape.
 - **Epistemic promotion reuses this edge** (see axis 3): a proposal that later gets decided is
   superseded by the decided fact — no separate "status changed" update path.
+- **Ingest dedup is not supersession (amended 2026-10-16, `plan-workstream-7.md` D1/D4(b);
+  `spec-indexing.md` "Ingest dedup").** The unchanged-delivery skip applies to *equivalent* content
+  only (same content and same derived-row inputs) and never writes or reads `fact_supersessions` or
+  `fact_conflicts`. A document whose write carries any in-text `supersedesRef` (a proposition or a
+  relationship) is **never skipped and never stamped**: in-text supersession resolves at write time
+  against rows that exist then, so a late target is only linked by a later re-delivery, which a skip
+  would suppress. A same-key re-ingest with changed content is replace-on-reindex, never a skip.
 
 ### 3. Epistemic status — DECIDED: fixed five-value enum, assigned in the extraction call
 
