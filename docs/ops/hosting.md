@@ -1,5 +1,7 @@
 # Hosting & Deployment — Ops Decisions
 
+Note: citations of `plan-workstream-*` below name delivery plans that were removed from `docs/plans/` (commit 82fb286); their content is mirrored in this document and in `docs/roadmap.md`.
+
 **Status: decided (2026-08-07); managed/SaaS track dropped (2026-09-10).** This document
 originally fixed how *we* host knowhow across two environments — a dogfood instance and our own
 shared, multi-tenant managed SaaS for customers. **The managed/SaaS track is dropped, per the
@@ -238,7 +240,7 @@ implementation).
 
 ### 8. Retrieval switches — `SEARCH_INCLUDE_SUMMARIES` (opt-in, default off)
 
-Added by `docs/plans/plan-workstream-4.md` Phase 3a. `SEARCH_INCLUDE_SUMMARIES=true` makes RAPTOR
+Added by `plan-workstream-4` Phase 3a. `SEARCH_INCLUDE_SUMMARIES=true` makes RAPTOR
 summaries search candidates (and `summary:<uuid>` fetchable). It is read once at process start
 and must be listed in `docker-compose.yml`'s env allowlist (it is); an unlisted variable is
 silently ignored regardless of Doppler. Check with `docker compose config` and the startup line
@@ -291,7 +293,7 @@ silently ignored regardless of Doppler. Check with `docker compose config` and t
 
 ### 9. Dense retrieval settings — `INDEXING_HNSW_EF_SEARCH`, `INDEXING_HNSW_ITERATIVE_SCAN` (opt-in, default unset)
 
-Added by `docs/plans/plan-workstream-5.md` Phase 3; both are listed in `docker-compose.yml`'s env
+Added by `plan-workstream-5` Phase 3; both are listed in `docker-compose.yml`'s env
 allowlist (it is; an unlisted variable is silently ignored). Unset = today's behavior, byte for byte.
 Neither is recommended on yet: the Phase 4 sweep (`docs/roadmap.md`) found recall below the 0.95
 floor on random vectors and could not certify a large tenant, so treat these as experiments.
@@ -307,12 +309,15 @@ floor on random vectors and could not certify a large tenant, so treat these as 
 - **Probe.** At boot the server probes `hnsw.ef_search` / `hnsw.iterative_scan`; if pgvector lacks
   the setting the knob is dropped, `indexing: <VAR> ignored — pgvector <guc> probe failed` is logged
   once at error level, and search runs the shipped statement. A bad setting never takes search down.
-- **Reading the metrics (no labels).** `indexing_dense_arm_duration_ms` is the dense statement's
-  wall-clock per query. `indexing_dense_arm_short_total` counts queries that returned fewer rows
+- **Reading the metrics (labeled by `shape` = `ann|default` only; no tenant or query text).**
+  `indexing_dense_arm_duration_ms` is the dense statement's wall-clock per query. `indexing_dense_arm_short_total` counts queries that returned fewer rows
   than the requested limit: with ANN on, a rise relative to query volume that outpaces corpus
   growth means filters are starving the index scan (raise `ef_search` or use
   `relaxed_order`); on a small corpus or small tenant it is also normal, since a tenant with fewer
   eligible rows than the limit counts too. Compare against a baseline taken with the knobs unset.
+  `indexing_dense_arm_guc_fallback_total{guc=ef_search|iterative_scan}` counts queries where the
+  per-query `set_config` was rejected and the dense query degraded; non-zero means a `db_target`
+  pool lacks the pgvector GUC that the boot probe saw on the default pool.
 - **Restart to apply; flip all replicas together.** Read once at process start. The statement
   change is not folded into the cursor `filterHash`; a mixed fleet only gives replicas different
   recall and latency, so converge them in one rollout.
@@ -320,7 +325,7 @@ floor on random vectors and could not certify a large tenant, so treat these as 
 
 ### 10. Query routing and multi-query — `SEARCH_ADAPTIVE_ROUTING`, `SEARCH_MULTI_QUERY` (opt-in, default off)
 
-Added by `docs/plans/plan-workstream-6.md`; all three variables are in `docker-compose.yml`'s env
+Added by `plan-workstream-6`; all three variables are in `docker-compose.yml`'s env
 allowlist. Unset = today's behavior. Neither is recommended on yet, so treat both as experiments.
 Verdict status: Phase 4 (routing) NOT RUN, UNRESOLVED, awaiting D9; Phase 7a (multi-query quality and
 cost) NOT RUN, awaiting D9 / Phase 4; Phase 7b (scale cost) NOT RUN, no scratch DB (1b scale tooling
@@ -355,7 +360,7 @@ unbuilt). The golden-set route mix is lookup 18, standard 76, complex 27 (121 qu
 
 ### 11. Ingest dedup — `INDEXING_SKIP_UNCHANGED=shadow`, `INDEXING_DEDUP_SALT` (shadow only, default off)
 
-Added by `docs/plans/plan-workstream-7.md` (Phases 3-4). Both variables are in `docker-compose.yml`'s
+Added by `plan-workstream-7` (Phases 3-4). Both variables are in `docker-compose.yml`'s
 env allowlist. Unset = today's behavior. **Not enabled; no readout recorded:** only `shadow` is built. The
 enforce literal (`true`, Phase 4b) is not built and is not accepted by config; no shadow readout has
 been recorded, so there is no go verdict and no skip-rate numbers to quote. Nothing in the pipeline
@@ -539,10 +544,10 @@ environment; retained for reference, not active.**
 | 6 | Configuration management tool? | Ansible — one inventory, now one active group (`dogfood`; `managed` dropped 2026-09-10), roles for docker/knowhow/ingress active, backup/hardening dropped, in-repo under `infra/ansible/` with an ADR when created (Decision 3) |
 | 7 | How do images reach the VPS? | ~~GHCR pull, `-managed` tag pinned in Ansible vars; VPS never builds~~ **DROPPED 2026-09-10 — no VPS** (Decision 4) |
 | 8 | Managed-environment alerting? | ~~Minimal log-based cron check (`tools/managed-alert-check.ts`), wired via `infra/ansible/roles/alerting/`~~ **DROPPED 2026-09-10 — no managed environment** — self-hosted-enterprise alerting remains the customer's own responsibility, unchanged (Decision 6) |
-| 9 | Search retrieval switches? | `SEARCH_INCLUDE_SUMMARIES`, opt-in, restart to apply, listed in the compose allowlist; (1) restart to apply and flip all replicas together (page-2 cursors invalidate once); (2) grep `raptor-job:` lines, error level = emptied set, remedy = lower `INDEXING_RAPTOR_INTERVAL_MS` + restart; (3) wiki and Ask share the switch; (4) rollback = unset + restart, `INDEXING_RAPTOR_TENANT_IDS` also gates `ResolutionScheduler`. Detail: Decision 8, `plan-workstream-4.md` 3a |
-| 10 | Dense retrieval settings? | `INDEXING_HNSW_EF_SEARCH` / `INDEXING_HNSW_ITERATIVE_SCAN`, opt-in and unset by default, restart to apply, listed in the compose allowlist; metrics `indexing_dense_arm_duration_ms` / `indexing_dense_arm_short_total`; rollback = unset + restart. Detail: Decision 9, `plan-workstream-5.md` |
-| 11 | Query routing and multi-query? | `SEARCH_ADAPTIVE_ROUTING` / `SEARCH_MULTI_QUERY` (+ `SEARCH_MULTI_QUERY_CONTINUATION_MAX`), opt-in and unset by default, restart to apply, flip all replicas together, listed in the compose allowlist; hybrid x multi-query forbidden; metrics `search_route_query_duration_ms{route}` (overlaps `search_query_duration_ms`, never sum), `search_query_arms`, `search_query_arms_dropped_total`; rollback = unset + restart. Detail: Decision 10, `plan-workstream-6.md` |
-| 12 | Ingest dedup? | `INDEXING_SKIP_UNCHANGED=shadow` / `INDEXING_DEDUP_SALT`, opt-in and unset by default, shadow only (enforce `true` unbuilt, pending a recorded go verdict; no readout recorded); kill step = unset + restart; salt bump after any out-of-bundle change or old-binary revert; metrics `indexing_dedup_total`, `indexing_dedup_content_bytes_total`, `indexing_dedup_lookup_seconds`. Detail: Decision 11, `plan-workstream-7.md` |
+| 9 | Search retrieval switches? | `SEARCH_INCLUDE_SUMMARIES`, opt-in, restart to apply, listed in the compose allowlist; (1) restart to apply and flip all replicas together (page-2 cursors invalidate once); (2) grep `raptor-job:` lines, error level = emptied set, remedy = lower `INDEXING_RAPTOR_INTERVAL_MS` + restart; (3) wiki and Ask share the switch; (4) rollback = unset + restart, `INDEXING_RAPTOR_TENANT_IDS` also gates `ResolutionScheduler`. Detail: Decision 8, `plan-workstream-4` 3a |
+| 10 | Dense retrieval settings? | `INDEXING_HNSW_EF_SEARCH` / `INDEXING_HNSW_ITERATIVE_SCAN`, opt-in and unset by default, restart to apply, listed in the compose allowlist; metrics `indexing_dense_arm_duration_ms` / `indexing_dense_arm_short_total`; rollback = unset + restart. Detail: Decision 9, `plan-workstream-5` |
+| 11 | Query routing and multi-query? | `SEARCH_ADAPTIVE_ROUTING` / `SEARCH_MULTI_QUERY` (+ `SEARCH_MULTI_QUERY_CONTINUATION_MAX`), opt-in and unset by default, restart to apply, flip all replicas together, listed in the compose allowlist; hybrid x multi-query forbidden; metrics `search_route_query_duration_ms{route}` (overlaps `search_query_duration_ms`, never sum), `search_query_arms`, `search_query_arms_dropped_total`; rollback = unset + restart. Detail: Decision 10, `plan-workstream-6` |
+| 12 | Ingest dedup? | `INDEXING_SKIP_UNCHANGED=shadow` / `INDEXING_DEDUP_SALT`, opt-in and unset by default, shadow only (enforce `true` unbuilt, pending a recorded go verdict; no readout recorded); kill step = unset + restart; salt bump after any out-of-bundle change or old-binary revert; metrics `indexing_dedup_total`, `indexing_dedup_content_bytes_total`, `indexing_dedup_lookup_seconds`. Detail: Decision 11, `plan-workstream-7` |
 
 ## Open questions
 

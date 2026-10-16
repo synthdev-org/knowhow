@@ -1,5 +1,7 @@
 # Search — Technical PRD
 
+Note: citations of `plan-workstream-*` below name delivery plans that were removed from `docs/plans/` (commit 82fb286); their content is mirrored in this document and in `docs/roadmap.md`.
+
 **Status: decided.** This spec defines `search/`, the query subsystem of knowhow: the module
 that turns an agent's or human's query into scored, context-annotated, paginated results drawn
 from the artifacts `indexing/` builds. It implements *within* boundaries other specs have
@@ -36,7 +38,7 @@ shape, sourced from the overfetch-margin comparison `Search.execute` already com
 `nextCursor` — no new query, no new `indexing/` capability. See "Use-case contracts" below;
 `spec-mcp-server.md` carries the corresponding wire-level `has_more` amendment.
 
-**Amended 2026-10-12** (`docs/plans/plan-workstream-3.md` Phase 1, hybrid lexical + vector
+**Amended 2026-10-12** (`plan-workstream-3` Phase 1, hybrid lexical + vector
 retrieval): hybrid fusion is now specified as a *shipped*, adapter-internal behavior of
 `indexing/`'s `IndexQuery` implementation, behind `INDEXING_HYBRID_RETRIEVAL` (default off) — the
 port contract (monotone `baseScore`) is unchanged and `search/` gains no fusion logic. Under
@@ -45,13 +47,13 @@ fusion `baseScore` is an opaque normalized rank-fusion value, not a cosine simil
 "Degradation" gains a lexical-arm row. Decision 15 and "Lexical fusion availability" carry
 matching dated notes.
 
-**Amended 2026-10-15** (`docs/plans/plan-workstream-5.md` Phase 2, O2 decided per the plan's
+**Amended 2026-10-15** (`plan-workstream-5` Phase 2, O2 decided per the plan's
 recommendation): pipeline stage 3 is *approximate* when `indexing/` serves the dense arm from the
 HNSW index (opt-in, `INDEXING_HNSW_EF_SEARCH` / iterative scan), with a recall floor, and may
 return fewer than the requested overfetch. The `IndexQuery` port contract is unchanged; `search/`
 gains no logic. See "The `Search` pipeline", stage 3.
 
-**Amended 2026-10-15** (`docs/plans/plan-workstream-6.md` Phase 1, adaptive query routing and
+**Amended 2026-10-15** (`plan-workstream-6` Phase 1, adaptive query routing and
 multi-query expansion, **built and opt-in; both switches default off; the live Phase 4/7 measurement runs are not run, awaiting D9**): "Query planning"
 gains a deterministic route classification (`lookup`/`standard`/`complex`) behind
 `SEARCH_ADAPTIVE_ROUTING`; stage 3 gains a reduced-overfetch lookup route and N-arm retrieval with
@@ -161,7 +163,7 @@ query text + QueryContext + opts
   │                 **Approximate under an index plan (amended 2026-10-15):** today the dense
   │                 arm is a seq-scan plan and effectively exact. When indexing/ serves it
   │                 from HNSW (opt-in), the candidate set is approximate. Acceptance floor,
-  │                 measured by Phase 4 of plan-workstream-5.md before any default flips:
+  │                 measured by Phase 4 of plan-workstream-5 before any default flips:
   │                 ANN recall@overfetch >= 0.95 vs exact, and golden-set NDCG@10 / MRR
   │                 regression < .01. Short return: indexing/ may return fewer than the
   │                 overfetch (filters apply after ANN); this is not an error. search/
@@ -222,7 +224,7 @@ is a pure function, `rerank-blend.ts`, applied to the `scorePairs` port call's r
   shipped v1 implementation, `RuleBasedClassifier`, is the deterministic rules above, wired at
   the composition root. See Open decisions for what would justify a second implementation.
 
-**Route classification — added 2026-10-15 (`docs/plans/plan-workstream-6.md` D2/D3, built, default off).**
+**Route classification — added 2026-10-15 (`plan-workstream-6` D2/D3, built, default off).**
 `QueryClassification` gains an optional `route: "lookup" | "standard" | "complex"` (absent reads as
 `standard`, so existing classifiers and test fakes are unchanged). Deterministic, no LLM call:
 **lookup** = not symbol-like, not question-shaped, at most 4 whitespace tokens, no multi-hop marker;
@@ -649,7 +651,7 @@ continuation could otherwise still silently misalign pagination even though both
 when `rerankApplied` is `true`) and checked the same way `rerankApplied` itself is: a mismatch
 is rejected (`INVALID_ARGUMENT`) rather than silently comparing two differently-windowed blends.
 
-**Cursor extension section — added 2026-10-15 (`docs/plans/plan-workstream-6.md` D6, built, default off).**
+**Cursor extension section — added 2026-10-15 (`plan-workstream-6` D6, built, default off).**
 Multi-query needs every arm's input on page 2+, and an LLM rewrite is non-deterministic. Three
 designs, weighed against the calling agent's token budget (`next_cursor` is returned to an LLM
 verbatim), not only transport limits:
@@ -678,7 +680,7 @@ value of `SEARCH_MULTI_QUERY`) is rejected before any embed or retrieval call. *
 "zero embedder calls on page 2" property, replaced by at most N local, deterministic embeds.
 
 **Known gap — `INDEXING_HYBRID_RETRIEVAL` is not carried on the cursor (recorded 2026-10-12,
-`docs/plans/plan-workstream-3.md` code-review finding).** Unlike the two rerank markers above, the
+`plan-workstream-3` code-review finding).** Unlike the two rerank markers above, the
 cursor has no retrieval-mode field, so a flag flip between a cursor's mint and its continuation
 compares keyset positions across two `baseScore` scales (cosine vs. normalized rank-fusion): the
 continuation page can skip, repeat, or end the list early. It never errors and never crosses
@@ -699,7 +701,7 @@ idempotent — retry is always safe; none of `search/`'s use cases mutate anythi
 | `QueryRewriter.hypotheticalAnswer` fails, times out (draft budget: 2 s), or returns empty | Fall back to raw-query embedding, same request; record the fallback on the plan. Search **never** fails because HyDE did — `spec-indexing.md` Layer 5's known limitation, made a hard rule. |
 | `Reranker.scorePairs` fails, times out (default budget: `SEARCH_RERANK_TIMEOUT_MS`, 500 ms), returns a mismatched-length result, or the `RERANKING_MAX_CONCURRENT` in-process cap is exceeded | Fall back to the unreranked (stage 4) order, same request; record the fallback on `plan.rerank` and the `search_rerank_total{outcome="fallback"}` counter. Search **never** fails because reranking did — same posture as the HyDE row above (`docs/plans/plan-cross-encoder-reranking.md`). |
 | `Embedder.embed` fails | `Search` fails with a typed `SearchUnavailable` error — there is no vector to search with. No silent keyword-only fallback in v1 (a lexical-only degraded mode is a deliberate non-goal until the golden set can measure whether it helps or misleads). |
-| The lexical arm inside `IndexQuery.searchCandidates` (hybrid retrieval, `INDEXING_HYBRID_RETRIEVAL`) fails, times out, or yields an empty/stopword-only tsquery | Degrade to the dense-only candidate list inside `indexing/`'s adapter — never fails the query and is invisible to `search/`. Distinct from the `Embedder.embed` row above: a missing *vector* is still `SearchUnavailable`; only the lexical arm degrades silently. (Amended 2026-10-12, `docs/plans/plan-workstream-3.md`.) |
+| The lexical arm inside `IndexQuery.searchCandidates` (hybrid retrieval, `INDEXING_HYBRID_RETRIEVAL`) fails, times out, or yields an empty/stopword-only tsquery | Degrade to the dense-only candidate list inside `indexing/`'s adapter — never fails the query and is invisible to `search/`. Distinct from the `Embedder.embed` row above: a missing *vector* is still `SearchUnavailable`; only the lexical arm degrades silently. (Amended 2026-10-12, `plan-workstream-3`.) |
 | `IndexQuery.*` fails/times out | Typed `SearchUnavailable` (for `Search`) / propagated typed error (others). Never retried in a loop inside the use case beyond one immediate retry — reads are idempotent, but hammering a struggling data owner is a caller decision, not ours. |
 | `relatedEntitiesFor` fails with results already in hand | Degrade: return results with `relatedEntities` omitted rather than failing the whole `Search`. Related-expansion is enrichment of an answer, not the answer. |
 | A layer's artifacts don't exist yet (no propositions, no entities) | Not an error by construction — empty candidate sets and `NotFound`s, per `spec-indexing.md`'s "a layer with no data yet degrades to not contributing results, never to an error." |
@@ -777,7 +779,7 @@ nothing blocks on later layers:
 | **P2** | propositions join the candidate set; `GetRef` for `prop:` | indexing Layer 2 |
 | **P3** | `GetRelated` + `include_related` expansion | indexing Layer 4 (entities/links/AGE) |
 | **P4** | `Inventory` port (`List*`) | `wiki/`'s own implementation phase (`plan-high-level.md` Phase 6) — design already accepted, `spec-wiki.md` |
-| **Post-v1** | summaries as candidates (**in progress 2026-10-14**, `spec-multi-altitude-retrieval.md` / `docs/plans/plan-workstream-4.md`: ref scheme + `GetRef` + `SEARCH_INCLUDE_SUMMARIES`, default off pending the eval verdict); communities as candidates (**blocked on O1**, a follow-up spec fixing community sensitivity derivation); ~~cross-encoder re-rank stage~~ **shipped** — stage 4.5 (Rerank), `packages/reranking/`'s `XenovaReranker`, default-on via `SEARCH_RERANK_ENABLED` (2026-08-13, `docs/plans/plan-cross-encoder-reranking.md`); ~~synthesized-answer use case (wiki OQ 8)~~ **built** — `SynthesizeAnswer` (`search/app/synthesize-answer.ts`), backed by `enrichment/`'s `AnswerSynthesizer` arm, behind `WIKI_ANSWER_SYNTHESIS_ENABLED` (2026-08-12, `docs/plans/plan-complete-wiki.md` Phase 2) | Layers 3/4 + consumer demand |
+| **Post-v1** | summaries as candidates (**in progress 2026-10-14**, `spec-multi-altitude-retrieval.md` / `plan-workstream-4`: ref scheme + `GetRef` + `SEARCH_INCLUDE_SUMMARIES`, default off pending the eval verdict); communities as candidates (**blocked on O1**, a follow-up spec fixing community sensitivity derivation); ~~cross-encoder re-rank stage~~ **shipped** — stage 4.5 (Rerank), `packages/reranking/`'s `XenovaReranker`, default-on via `SEARCH_RERANK_ENABLED` (2026-08-13, `docs/plans/plan-cross-encoder-reranking.md`); ~~synthesized-answer use case (wiki OQ 8)~~ **built** — `SynthesizeAnswer` (`search/app/synthesize-answer.ts`), backed by `enrichment/`'s `AnswerSynthesizer` arm, behind `WIKI_ANSWER_SYNTHESIS_ENABLED` (2026-08-12, `docs/plans/plan-complete-wiki.md` Phase 2) | Layers 3/4 + consumer demand |
 
 ## Testing implications (per `docs/rules/rule-testing.md`)
 
@@ -812,7 +814,7 @@ nothing blocks on later layers:
 
 These are measurement *mechanisms*, not open design questions — every ranking/pagination decision
 above already has a shipped v1 default; nothing here blocks implementation. **Amended 2026-10-11**
-(`docs/plans/plan-workstream-2.md` Phase 1): the golden set's scale and metric set, the CI
+(`plan-workstream-2` Phase 1): the golden set's scale and metric set, the CI
 evaluation posture, and the demand-driven coverage signal below were previously draft-framed or
 forward guidance; they are now normative mechanism, with implementation sequenced by that plan.
 What remains revisable is only the threshold values, not whether the process exists:
@@ -846,7 +848,7 @@ What remains revisable is only the threshold values, not whether the process exi
   the flip is a decision against a recorded bar rather than a judgment call: after Workstream 3 —
   hybrid lexical fusion (`docs/roadmap.md`'s 2026-10-11 entry) — lands and the default ranking
   weights pass through two consecutive ranking-affecting changes without retuning.** *Status
-  note (2026-10-12): Workstream 3 has landed — `docs/plans/plan-workstream-3.md` Phases 1-6, hybrid
+  note (2026-10-12): Workstream 3 has landed — `plan-workstream-3` Phases 1-6, hybrid
   fusion shipped behind `INDEXING_HYBRID_RETRIEVAL` — so the graduation clock is running. It
   shipped default-off after a NO-GO against the plan's bar (`docs/roadmap.md`'s Workstream 3
   update records the numbers), so the default ranking path is unchanged by it; the flip awaits
@@ -873,7 +875,7 @@ What remains revisable is only the threshold values, not whether the process exi
 - **Latency:** the NFR percentiles above, per use case, split by HyDE/raw path — carried on the
   `search_query_duration_ms` histogram (attributes in the coverage-signal bullet below).
 - **Demand-driven coverage signal (shipped — amended 2026-10-11,
-  `docs/plans/plan-workstream-2.md` Phase 1, converting this bullet's previous forward-guidance
+  `plan-workstream-2` Phase 1, converting this bullet's previous forward-guidance
   framing):** live-query logging of queries whose top result scores below a configurable floor,
   or that return zero results — distinct from the golden query set's offline tuning role above,
   since this is live production traffic, not a fixed benchmark. These are a *demand* signal for
@@ -891,7 +893,7 @@ What remains revisable is only the threshold values, not whether the process exi
   is set — a score floor is a per-deployment judgment (embedding score scales shift with the
   model, so an embedder swap would silently invalidate any shipped default) — while zero-result
   logging is always on, needing no threshold. **Amended 2026-10-12**
-(`docs/plans/plan-workstream-3.md` Phase 1): the floor compares the *final* score, so it is
+(`plan-workstream-3` Phase 1): the floor compares the *final* score, so it is
 scale-sensitive; when `INDEXING_HYBRID_RETRIEVAL` is enabled, `baseScore` is a normalized
 rank-fusion value (not cosine) and any shipped or previously calibrated `SEARCH_LOW_SCORE_FLOOR`
 must be recalibrated against the hybrid score distribution — the same "an embedder swap would
@@ -958,12 +960,12 @@ recorded here.
 | 12 | Ranking weight defaults / staleness half-lives — ship or leave open? | Ship the drafted numbers as v1 config defaults now; orderings normative, numbers tunable via `SEARCH_*` config, golden query set is the committed tuning process |
 | 13 | Overfetch factor — ship or leave open? | Ship draft 5× / floor 50 / cap 500 as v1 config default (`SEARCH_OVERFETCH_*`); revisit against golden-set + real corpus data |
 | 14 | Cursor size — accept ~2 KB or redesign now? | **Superseded for multi-query / the lookup route by row 18 (2026-10-15, proposed); unchanged while both switches are off.** Accept ~2 KB vector-carrying cursor for v1; server-side vector cache behind the same opaque string is the named escape hatch if a consumer suffers |
-| 15 | Does `search/` mandate lexical fusion inside `IndexQuery`? | No — the port contract requires only a monotone `base_score`; fusing FTS (or not, or how) is indexing's internal call, decoupled from this spec. **Amended 2026-10-12** (`docs/plans/plan-workstream-3.md`): indexing now ships this fusion (reciprocal-rank, adapter-internal, behind `INDEXING_HYBRID_RETRIEVAL`); the decision stands unchanged — `search/` still receives one scored list and mandates nothing — and under fusion `baseScore` is an opaque normalized rank-fusion value, **not** a cosine similarity (only monotonicity is contractual) |
+| 15 | Does `search/` mandate lexical fusion inside `IndexQuery`? | No — the port contract requires only a monotone `base_score`; fusing FTS (or not, or how) is indexing's internal call, decoupled from this spec. **Amended 2026-10-12** (`plan-workstream-3`): indexing now ships this fusion (reciprocal-rank, adapter-internal, behind `INDEXING_HYBRID_RETRIEVAL`); the decision stands unchanged — `search/` still receives one scored list and mandates nothing — and under fusion `baseScore` is an opaque normalized rank-fusion value, **not** a cosine similarity (only monotonicity is contractual) |
 | 16 | Expose match evidence on results? | Yes — `CandidateHit`/`ScoredResult` carry `summary` (Layer 1's existing chunk summary, passed through free) and `matchedExcerpt` (best-effort, nullable). Both computed indexing-side; `search/` passes them through verbatim, no new logic in `RankingPolicy` |
 | 17 | Inventory / `IndexQuery` inventory-arm paging shape | Paging/window (`limit`/`cursor`/`updatedSince`) crosses in a dedicated `listOpts` arg mirroring `Query`'s `opts`, mapped onto the inventory-arm `ListReq` and returning `Page<T>`; `QueryContext` is **not** widened. `asOf`/`updatedSince` are fact-context temporal filters on current state, not rerun-N selectors — the `Inventory` port returns one current enumeration; cross-rerun history is the consumer's to accumulate (`wiki/`'s `ObserveStructure`) |
-| 18 | Adaptive routing and multi-query expansion (`plan-workstream-6.md`, built 2026-10-15) | Both off by default and independently measured. Routing: deterministic `route` on the classifier, lookup = raw embed + reduced overfetch, inference forgone on lookup. Multi-query: rewrites from the same planned-path call (a separate concurrent rewrite call is the documented, unbuilt fallback if the widened call pushes HyDE past `HYDE_TIMEOUT_MS`; rewrites then fail independently of the HyDE answer), max-score fusion before ranking, hybrid x multi-query forbidden, `SEARCH_MULTI_QUERY_CONTINUATION_MAX` (default = `SEARCH_MULTI_QUERY`) caps rewrites accepted on a decoded cursor so a rollback can drain in-flight sessions, cursor carries rewrite TEXTS in a trailing extension section and re-embeds (row 14's vector-only cursor superseded here). Any default flip needs a recorded eval GO and explicit owner approval. |
+| 18 | Adaptive routing and multi-query expansion (`plan-workstream-6`, built 2026-10-15) | Both off by default and independently measured. Routing: deterministic `route` on the classifier, lookup = raw embed + reduced overfetch, inference forgone on lookup. Multi-query: rewrites from the same planned-path call (a separate concurrent rewrite call is the documented, unbuilt fallback if the widened call pushes HyDE past `HYDE_TIMEOUT_MS`; rewrites then fail independently of the HyDE answer), max-score fusion before ranking, hybrid x multi-query forbidden, `SEARCH_MULTI_QUERY_CONTINUATION_MAX` (default = `SEARCH_MULTI_QUERY`) caps rewrites accepted on a decoded cursor so a rollback can drain in-flight sessions, cursor carries rewrite TEXTS in a trailing extension section and re-embeds (row 14's vector-only cursor superseded here). Any default flip needs a recorded eval GO and explicit owner approval. |
 
-## Workstream 6 evaluation protocol (decided 2026-10-15, `docs/plans/plan-workstream-6.md` D9/A6/A7)
+## Workstream 6 evaluation protocol (decided 2026-10-15, `plan-workstream-6` D9/A6/A7)
 
 Fixed before any measurement; the bars below are verbatim from the plan and the owner may tighten,
 not loosen, them.
@@ -1063,7 +1065,7 @@ not loosen, them.
   only document-level `fts`, per `spec-indexing.md` — a granularity mismatch against
   chunk/proposition-level candidates that is exactly why fusion strategy stays indexing's call,
   not something this spec should reach across the port to resolve.)
-  **Amended 2026-10-12** (`docs/plans/plan-workstream-3.md`): fusion is now a *shipped*
+  **Amended 2026-10-12** (`plan-workstream-3`): fusion is now a *shipped*
   adapter-internal behavior — chunk/proposition-level `fts` columns plus a lexical arm fused by
   reciprocal-rank fusion inside `PgIndexQuery.searchCandidates`, behind
   `INDEXING_HYBRID_RETRIEVAL` (default off until validated on the golden set). The resolution

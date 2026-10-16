@@ -102,9 +102,8 @@
 // `fact_context.subject_type` is `'proposition' | 'link' | 'chunk'` only
 // (spec-indexing.md's schema) and `DocumentDetail` has no `factContext`
 // field (spec-search.md's DTO). So the only hard filter meaningful at the
-// `document` ref type in v1 is tenant isolation (RLS + the explicit
-// `tenant_id` predicate below) — there is no sensitivity/temporal check to
-// apply at that granularity.
+// `document` ref type is tenant isolation plus the max-chunk sensitivity gate
+// (`documentSensitivityGateSql`, added 2026-10-16) — no temporal check.
 //
 // Hard filters + base relevance are computed HERE, inside indexing, and
 // NOWHERE in search/ (the scoring-split boundary). `searchCandidates`
@@ -586,10 +585,29 @@ const SELECT_SUMMARY_MEMBER_CHUNKS_SQL = `
 // members). The number is stated in knowhow_fetch's tool description.
 const AGGREGATE_MEMBER_REF_CAP = 200;
 
+// A document carries no fact_context row of its own, so its effective
+// sensitivity is the MAX over its chunks' fact_context (same max-member
+// convention as summaries). Fail closed: a chunk with no fact_context row or
+// an unknown value counts as confidential (rank 3), and a document with no
+// chunks at all defaults to confidential. A denied row is simply not returned
+// (same null as an absent id: no existence oracle). $3 = accessLevel rank.
+const documentSensitivityGateSql = (rankParam: string): string => `
+    AND COALESCE((
+      SELECT MAX(CASE fc.sensitivity
+        WHEN 'public' THEN 0 WHEN 'internal' THEN 1
+        WHEN 'restricted' THEN 2 ELSE 3
+      END)
+      FROM chunks c
+      LEFT JOIN fact_context fc ON fc.subject_type = 'chunk' AND fc.subject_id = c.id AND fc.tenant_id = c.tenant_id
+      WHERE c.document_id = d.id AND c.tenant_id = d.tenant_id
+    ), 3) <= ${rankParam}`;
+
+// The MAX deliberately ignores temporal/supersession state (fail closed: a
+// superseded confidential chunk keeps its document confidential-only).
 const SELECT_DOCUMENT_DETAIL_SQL = `
-  SELECT id, source, source_url, title, content, updated_at
-  FROM documents
-  WHERE id = $1 AND tenant_id = $2
+  SELECT d.id, d.source, d.source_url, d.title, d.content, d.updated_at
+  FROM documents d
+  WHERE d.id = $1 AND d.tenant_id = $2${documentSensitivityGateSql("$3")}
 `;
 
 const SELECT_CHUNK_DETAIL_SQL = `
@@ -735,12 +753,10 @@ const RELATED_ENTITIES_FOR_SQL = `
 //
 // JUDGMENT CALL — which hard filters apply to which table, and why (mirrors
 // this file's own established precedent, not a new policy):
-//   - `documents`: NO fact_context row of its own (same reasoning as
-//     getDetail's `document` arm above — "the only hard filter meaningful at
-//     the `document` ref type in v1 is tenant isolation"). `accessLevel`/
-//     `asOf` are accepted on `ListReq` (the whole interface froze together)
-//     but are documented no-ops here, same convention as `searchCandidates`'
-//     unused `queryText`/`includeSuperseded` parameters.
+//   - `documents`: NO fact_context row of its own; gated by the same
+//     max-chunk-sensitivity predicate as getDetail's `document` arm
+//     (`documentSensitivityGateSql`), so titles of documents `doc:` fetch
+//     denies are not enumerable. `asOf` is an accepted no-op here.
 //   - `entities`: also carry NO fact_context row of their own
 //     (0008_create_entities.sql: "An entity is a REFERENT, not a claim... it
 //     gets NO fact_context row" — the mirror image of `links`). Same
@@ -782,12 +798,12 @@ const RELATED_ENTITIES_FOR_SQL = `
 // -----------------------------------------------------------------------
 
 const LIST_DOCUMENTS_SQL = `
-  SELECT id, title, source, updated_at
-  FROM documents
-  WHERE tenant_id = $1
-    AND ($2::timestamptz IS NULL OR updated_at >= $2)
-    AND ($3::uuid IS NULL OR id > $3)
-  ORDER BY id ASC
+  SELECT d.id, d.title, d.source, d.updated_at
+  FROM documents d
+  WHERE d.tenant_id = $1
+    AND ($2::timestamptz IS NULL OR d.updated_at >= $2)
+    AND ($3::uuid IS NULL OR d.id > $3)${documentSensitivityGateSql("$5")}
+  ORDER BY d.id ASC
   LIMIT $4
 `;
 
@@ -1301,6 +1317,7 @@ export class PgIndexQuery implements IndexQuery {
         const { rows } = await client.query<DocumentDetailRow>(SELECT_DOCUMENT_DETAIL_SQL, [
           req.ref.id,
           req.tenantId,
+          sensitivityRank(req.accessLevel),
         ]);
         if (rows.length === 0) {
           return null;
@@ -1565,6 +1582,7 @@ export class PgIndexQuery implements IndexQuery {
         req.updatedSince ?? null,
         afterID,
         req.limit + 1,
+        sensitivityRank(req.accessLevel),
       ]);
 
       return paginateRows(rows, req.limit, (row) => ({

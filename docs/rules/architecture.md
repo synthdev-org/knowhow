@@ -1,5 +1,7 @@
 # Architecture Rules
 
+Note: citations of `plan-workstream-*` below name delivery plans that were removed from `docs/plans/` (commit 82fb286); their content is mirrored in this document and in `docs/roadmap.md`.
+
 Normative. Follow unless a rule conflicts with an explicit user instruction — then ask.
 
 ## Bet
@@ -199,7 +201,7 @@ actually split X out" doesn't have to be re-derived from `main.ts` each time:
   mitigation), and `knowhow/tools/contract-step-gate.ts` (Phase 5's pre-flight gate before the
   irreversible `oidc_*` table drop) — all standalone, never wired into any composition root, and
   documented in their own header comments as the same carve-out as `migrate-oidc-to-tier1-sso.ts`.
-  Extended again (2026-09-26, `docs/plans/plan-workstream-d.md` Phase 2) to
+  Extended again (2026-09-26, `plan-workstream-d` Phase 2) to
   `knowhow/tools/delete-cross-tenant-links.ts` — the explicitly-invoked, `--confirm`-gated
   remediation companion to `detect-cross-tenant-links.ts`'s own recurring-audit exception below. It
   `DELETE`s flagged `links` rows and `INSERT`s their full content into `cross_tenant_link_backup`
@@ -215,7 +217,7 @@ actually split X out" doesn't have to be re-derived from `main.ts` each time:
   script, never for code that runs as part of normal request handling." A permanent, nightly-recurring
   script does not fit that framing on its own terms, even though it also isn't normal request
   handling — it needs its own accepted category, not a silent stretch of the one-time one.
-  `knowhow/tools/detect-cross-tenant-links.ts` (`docs/plans/plan-workstream-d.md` Phase 2) is the
+  `knowhow/tools/detect-cross-tenant-links.ts` (`plan-workstream-d` Phase 2) is the
   first real instance of this category, built as of this writing. It reads `entities`/`links`
   directly, bypassing `indexing/`'s own `GraphStore`/`DocumentStore` ports, on a permanent nightly
   cadence (tenant enumeration goes through `tenancy/`'s own `TenantLister` port instead — not a

@@ -1,5 +1,7 @@
 # MCP Server Surface — Spec
 
+Note: citations of `plan-workstream-*` below name delivery plans that were removed from `docs/plans/` (commit 82fb286); their content is mirrored in this document and in `docs/roadmap.md`.
+
 **Status: decided.** The MCP-facing tool/resource contract below is fixed, and every open
 decision it once carried is now resolved: `search/app`'s three use-case signatures and internal
 shape are fixed by `spec-search.md` (a two-stage retrieve-then-re-rank pipeline over a narrow
@@ -88,7 +90,7 @@ Every reference crossing the MCP boundary is a prefixed opaque string, not a bar
 - `prop:<uuid>` — a row in `propositions`
 - `entity:<uuid>` — a row in `entities`
 
-**Amended 2026-10-15 (`plan-workstream-6.md` Phase 1, built, both switches default off): no wire change.** Routing and
+**Amended 2026-10-15 (`plan-workstream-6` Phase 1, built, both switches default off): no wire change.** Routing and
 multi-query leave `knowhow_search`'s schemas unchanged (`result.plan` stays internal). The opaque
 `next_cursor` grows only while the lookup route or multi-query is active (`spec-search.md`
 "Pagination"); both default off.
@@ -473,7 +475,7 @@ error code and `license_warning` response field this section previously specifie
 - `knowhow://stats` — document/chunk/entity/community counts.
 - `knowhow://graph/{entity_ref}` — same shape as `knowhow_related`'s output at `depth: 1`, browsable.
 
-**`documents.updated_at` consumer audit (ingest dedup, `plan-workstream-7.md` D19; re-run 2026-10-16
+**`documents.updated_at` consumer audit (ingest dedup, `plan-workstream-7` D19; re-run 2026-10-16
 with `rg "updated_at|updatedAt"` over `packages`, `apps`, `tools`).** Recorded before the amendment
 below because the amendment changes what the column means. Readers of `documents.updated_at`, with
 the direction of effect once `INDEXING_SKIP_UNCHANGED=true` skips an unchanged non-`code` delivery
@@ -495,7 +497,7 @@ tables), the reconciliation sweep (`pg-reconciliation-source.ts` reads `fact_*`/
 connector sync state, webhook containers, code-resolution cursor, enrichment-layer config). Any
 further `documents.updated_at` reader found later blocks the enforce phase until added here.
 
-**Amended 2026-10-16 (`plan-workstream-7.md` D19; takes effect with Phase 4b, i.e. only when enforce
+**Amended 2026-10-16 (`plan-workstream-7` D19; takes effect with Phase 4b, i.e. only when enforce
 mode exists and `INDEXING_SKIP_UNCHANGED=true`; nothing changes while it is off or `shadow`).**
 `updated_at` on `knowhow_fetch` and on `knowhow://documents` means **"last content change"** for
 non-`code` documents, where today it means "last delivered" (every re-delivery bumps it). A

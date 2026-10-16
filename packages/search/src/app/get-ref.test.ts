@@ -2,7 +2,7 @@
 // "GetRef's null->NotFound"; every IndexQuery.* degradation row that applies
 // to GetRef). IndexQuery is faked at the port boundary (rule-testing rule 4).
 
-import type { ChunkDetail, GetDetailRequest, IndexQuery } from "@knowhow/indexing";
+import type { ChunkDetail, DocumentDetail, GetDetailRequest, IndexQuery } from "@knowhow/indexing";
 import { describe, expect, it, vi } from "vitest";
 
 import { IndexQueryUnavailable, NOT_FOUND } from "../domain/degradation.js";
@@ -72,6 +72,28 @@ describe("GetRef", () => {
     const result = await useCase.execute("doc:d1", QUERY_CONTEXT);
 
     expect(result).toBe(NOT_FOUND);
+  });
+
+  // doc: refs are sensitivity-gated in the adapter; denied must be
+  // indistinguishable from nonexistent, and the caller's level must be forwarded.
+  it("forwards accessLevel on a doc: ref and returns the identical NotFound for denied and nonexistent", async () => {
+    const getDetail = vi.fn(async () => null);
+    const useCase = new GetRef({ indexQuery: fakeIndexQuery({ getDetail }) });
+
+    const denied = await useCase.execute("doc:d-secret", { ...QUERY_CONTEXT, accessLevel: "public" });
+    const missing = await useCase.execute("doc:d-missing", { ...QUERY_CONTEXT, accessLevel: "public" });
+
+    expect(denied).toStrictEqual(missing);
+    expect(denied).toBe(NOT_FOUND);
+    expect(getDetail).toHaveBeenCalledWith(
+      expect.objectContaining({ ref: { type: "document", id: "d-secret" }, accessLevel: "public" }),
+    );
+  });
+
+  it("returns the document detail when the port allows it", async () => {
+    const detail = { ref: { type: "document", id: "d1" } } as unknown as DocumentDetail;
+    const useCase = new GetRef({ indexQuery: fakeIndexQuery({ getDetail: vi.fn(async () => detail) }) });
+    expect(await useCase.execute("doc:d1", QUERY_CONTEXT)).toBe(detail);
   });
 
   // Decision D3 (2026-08-09, docs/plans/plan-context-intelligence.md;

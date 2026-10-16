@@ -1,5 +1,7 @@
 # Fact Context — Decisions Spec
 
+Note: citations of `plan-workstream-*` below name delivery plans that were removed from `docs/plans/` (commit 82fb286); their content is mirrored in this document and in `docs/roadmap.md`.
+
 **Status: resolved and folded in.** The open questions from the exploration draft are decided
 below, and the schema/extraction amendments have been applied to `spec-indexing.md` (the
 "Required amendments" section at the end is retained as the checklist of what changed). This
@@ -136,7 +138,7 @@ A fact's scope is a **multi-valued set** of tags, not a single hierarchy positio
   spec). The table exists from day one so both writers share one shape.
 - **Epistemic promotion reuses this edge** (see axis 3): a proposal that later gets decided is
   superseded by the decided fact — no separate "status changed" update path.
-- **Ingest dedup is not supersession (amended 2026-10-16, `plan-workstream-7.md` D1/D4(b);
+- **Ingest dedup is not supersession (amended 2026-10-16, `plan-workstream-7` D1/D4(b);
   `spec-indexing.md` "Ingest dedup").** The unchanged-delivery skip applies to *equivalent* content
   only (same content and same derived-row inputs) and never writes or reads `fact_supersessions` or
   `fact_conflicts`. A document whose write carries any in-text `supersedesRef` (a proposition or a

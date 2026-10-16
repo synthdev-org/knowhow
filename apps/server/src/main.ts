@@ -195,7 +195,7 @@ import {
   PgCodeResolutionCursorStore,
   ResolutionScheduler,
   ResolveCrossFileEdges,
-  // Decision 16 (docs/plans/plan-workstream-d.md Phase 1/2) — the tenant-wide
+  // Decision 16 (plan-workstream-d Phase 1/2) — the tenant-wide
   // cross-container candidate-index builder `ResolutionScheduler` now injects once per tenant
   // per tick, ahead of that tenant's per-container loop (see resolution-scheduler.ts's own
   // header comment).
@@ -1642,7 +1642,7 @@ async function main(): Promise<void> {
   const _enrichmentConfig = loadEnrichmentConfig();
   const identityConfig = loadIdentityConfig();
   const indexingConfig = loadIndexingConfig();
-  // plan-workstream-7.md D6/D16 (Phase 3, inert): log the observable dedup identity once. The
+  // plan-workstream-7 D6/D16 (Phase 3, inert): log the observable dedup identity once. The
   // salt string and fingerprint are never logged, only the first 8 hex of sha256(salt).
   const dedupBuildId = indexingConfig.skipUnchangedShadow
     ? readBuildId(buildIdPath(import.meta.url))
@@ -2177,7 +2177,7 @@ async function main(): Promise<void> {
     enrichmentLayerConfigResolver: enrichmentLayerConfigAdmin,
     codeParser,
     codeAnalysisConfig: { ingestTimeoutMicros: codeAnalysisConfig.ingestTimeoutMicros },
-    // plan-workstream-7.md Phase 4 — shadow-mode dedup: decision + stamp + counters, never an early
+    // plan-workstream-7 Phase 4 — shadow-mode dedup: decision + stamp + counters, never an early
     // return. Absent unless INDEXING_SKIP_UNCHANGED=shadow (no lookup, no fingerprint, NULL stamp).
     ...buildDedupDeps(indexingConfig, {
       store: pgDocumentStore,
@@ -2205,7 +2205,7 @@ async function main(): Promise<void> {
     globalNNeighbors: indexingConfig.raptor.globalNNeighbors,
     localNNeighbors: indexingConfig.raptor.localNNeighbors,
   });
-  // docs/plans/plan-workstream-4.md 3a (O2) — run/failure visibility for the
+  // plan-workstream-4 3a (O2) — run/failure visibility for the
   // batch job. Declared before `new BuildRaptorTree` because
   // `onClusterFailure` is a constructor dep; no scheduler change.
   const raptorJobVisibility = createRaptorJobVisibility({
@@ -2775,7 +2775,7 @@ async function main(): Promise<void> {
   // resolved value, threaded here at the composition root (architecture
   // rule 13) — `PgIndexQuery` itself never reads `process.env`.
   //
-  // docs/plans/plan-workstream-3.md Phase 5: `hybridRetrieval` is
+  // plan-workstream-3 Phase 5: `hybridRetrieval` is
   // INDEXING_HYBRID_RETRIEVAL's resolved value (default OFF), and
   // `onLexicalArmOutcome` is the optional-callback convention W2 established
   // (`indexing/` imports no OTel; the counter is built here, at the
@@ -2786,8 +2786,8 @@ async function main(): Promise<void> {
     description:
       "Hybrid-retrieval lexical arm outcomes, labeled by outcome (contributed|empty|error): contributed = the FTS arm returned >= 1 row, empty = it ran and matched nothing (stopword-only query included), error = it threw and search degraded to the dense list. Not recorded when INDEXING_HYBRID_RETRIEVAL is off or the query text was skipped by the lexical guard — docs/plans/plan-workstream-3.md Phase 5",
   });
-  // docs/plans/plan-workstream-5.md Phase 3: `efSearch` is INDEXING_HNSW_EF_SEARCH
-  // after a once-at-boot `SHOW hnsw.ef_search` probe (unset on probe failure).
+  // plan-workstream-5 Phase 3: `efSearch` is INDEXING_HNSW_EF_SEARCH
+  // after a once-at-boot probe (`SELECT '[1]'::vector, current_setting('hnsw.ef_search')`, which also loads pgvector; unset on probe failure).
   // `onDenseArmOutcome` feeds two instruments labeled only by `shape` (no tenant id,
   // no query text — cardinality + PII): statement duration + short-return count.
   // `shape` (ann|default, bounded) separates the ANN-ordered statement from
@@ -2896,7 +2896,7 @@ async function main(): Promise<void> {
   const typeScriptCrossFileResolver = new TypeScriptCrossFileResolver({ codeParser });
   const phpCrossFileResolver = new PhpCrossFileResolver({ codeParser });
   const goCrossFileResolver = new GoCrossFileResolver({ codeParser });
-  // `manifestExtractionRunner` (docs/plans/plan-workstream-d.md Phase 3): the SAME
+  // `manifestExtractionRunner` (plan-workstream-d Phase 3): the SAME
   // `codeAnalysisWorkerRunner` instance constructed just above — dispatches this resolver's own
   // `setup.py` extraction off the main thread, behind that instance's watchdog.
   const pythonCrossFileResolver = new PythonCrossFileResolver({ codeParser, manifestExtractionRunner: codeAnalysisWorkerRunner });
@@ -2937,7 +2937,7 @@ async function main(): Promise<void> {
     javaCrossFileResolver.preload(),
     kotlinCrossFileResolver.preload(),
   ]);
-  // AMENDED (Decision 16, docs/plans/plan-workstream-d.md Phase 1/2, 2026-09-26): named once so
+  // AMENDED (Decision 16, plan-workstream-d Phase 1/2, 2026-09-26): named once so
   // BOTH `resolveCrossFileEdges` below AND the new `tenantCandidateIndexBuilder` further down get
   // the identical resolver list — the tenant-wide index build dispatches to each resolver's own
   // optional `extractCandidateName?()` the same way `resolve-cross-file-edges.ts` itself dispatches
@@ -2978,7 +2978,7 @@ async function main(): Promise<void> {
     },
   });
 
-  // AMENDED (Decision 16, docs/plans/plan-workstream-d.md Phase 1/2, 2026-09-26): the tenant-wide
+  // AMENDED (Decision 16, plan-workstream-d Phase 1/2, 2026-09-26): the tenant-wide
   // cross-container candidate-index builder — same `documentStore` instance (d.9 above, never a
   // second `PgDocumentStore`), same `crossFileResolvers` list just constructed above. Injected
   // into `ResolutionScheduler` below, never called directly by `resolveCrossFileEdges` (which only
@@ -3013,7 +3013,7 @@ async function main(): Promise<void> {
       // PgDocumentStore already satisfies ContainerDiscovery structurally
       // (its own `listCodeContainers` method) — no adapter wrapper needed.
       containerDiscovery: documentStore,
-      // AMENDED (Decision 16, docs/plans/plan-workstream-d.md Phase 1/2, 2026-09-26).
+      // AMENDED (Decision 16, plan-workstream-d Phase 1/2, 2026-09-26).
       tenantCandidateIndexBuilder,
       tenantIndexBuildTimeoutMs: indexingConfig.resolution.tenantIndexBuildTimeoutMs,
       onTenantDiscoveryError: (tenantID, error) => {
@@ -3030,7 +3030,7 @@ async function main(): Promise<void> {
       onTenantIndexBuildTimeout: (tenantID) => {
         // Distinct event name from onTenantIndexBuildError above, mirroring
         // onContainerTimeout's own distinctness from onContainerError below
-        // (docs/plans/plan-workstream-d.md Phase 2).
+        // (plan-workstream-d Phase 2).
         // eslint-disable-next-line no-console
         console.error("resolution-tenant-index-build-timeout", { tenantId: tenantID });
       },
@@ -3148,7 +3148,7 @@ async function main(): Promise<void> {
       "Search stage 4.5 (Rerank) outcomes, labeled by outcome (applied|fallback|disabled|skipped) — fallback covers a timeout, thrown error, rawScores length mismatch, or the RERANKING_MAX_CONCURRENT cap; disabled means SEARCH_RERANK_ENABLED is off and no port call was made; skipped means a cursor-continuation page deliberately declined the port call to preserve its cursor's mint-time score scale (not a degradation)",
   });
 
-  // docs/plans/plan-workstream-2.md Phase 5 — the query-level retrieval
+  // plan-workstream-2 Phase 5 — the query-level retrieval
   // instruments the plan names (spec-search.md "Success metrics"'s
   // coverage-signal + latency prose), built on the SAME `searchMeter` and the
   // SAME optional-callback convention as `search_rerank_total` just above,
@@ -3164,7 +3164,7 @@ async function main(): Promise<void> {
       "First-page search outcomes, labeled by outcome (ok|zero_results|low_score) and effective route (lookup|standard|complex|off; compare zero_results/low_score per route to catch routing hurting recall): zero_results counts a first page returning nothing (a cursor continuation returning nothing is pagination ending, not a coverage gap, and is never counted here); low_score counts a non-empty first page whose top final score is below SEARCH_LOW_SCORE_FLOOR, only when that floor is configured; everything else is ok — docs/plans/plan-workstream-2.md Phase 5",
   });
 
-  // docs/plans/plan-workstream-4.md A3 — SEARCH_INCLUDE_SUMMARIES
+  // plan-workstream-4 A3 — SEARCH_INCLUDE_SUMMARIES
   // (=== "true", restart to apply, default off).
   const searchSourceTypes = readSearchSourceTypesFromEnv(process.env);
   const sourceTypeStartup = describeSearchSourceTypes(searchSourceTypes, indexingConfig.raptor.enabled);
@@ -3192,7 +3192,7 @@ async function main(): Promise<void> {
       "Continuation pages rejected as an invalid cursor, by reason (filter_hash|rerank_scale|rerank_window|query|malformed). A spike right after a deploy or switch flip (e.g. SEARCH_INCLUDE_SUMMARIES, rerank config) is in-flight cursors being invalidated, not a bug; malformed is client error/tampering",
   });
 
-  // plan-workstream-6.md D4/D10: fail startup on hybrid x multi-query; warn
+  // plan-workstream-6 D4/D10: fail startup on hybrid x multi-query; warn
   // when multi-query runs on the exact dense statement.
   const multiQueryWarning = checkMultiQueryCompatibility(searchConfig, indexingConfig);
   if (multiQueryWarning !== undefined) {
@@ -3216,7 +3216,7 @@ async function main(): Promise<void> {
     // opts back out.
     reranker,
     onRerankOutcome: (outcome) => searchRerankTotalCounter.add(1, { outcome }),
-    // docs/plans/plan-workstream-2.md Phase 5 — the query-level instruments +
+    // plan-workstream-2 Phase 5 — the query-level instruments +
     // coverage-signal log, classified HERE at the composition root: `search/`
     // carries the raw facts only and stays policy-free about what a "low"
     // score is (the floor is `searchConfig.lowScoreFloor`, a per-deployment
