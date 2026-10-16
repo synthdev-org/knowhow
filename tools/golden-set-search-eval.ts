@@ -1799,6 +1799,120 @@ async function main(): Promise<number> {
       queryPlanner,
       rankingPolicy,
       inferQueryContext,
+      reranker,
+      rerankEnabled,
+      ...(rerankTopN !== undefined ? { rerankTopN } : {}),
+      ...(rerankTimeoutMs !== undefined ? { rerankTimeoutMs } : {}),
+      ...(hydeTimeoutMs !== undefined ? { hydeTimeoutMs } : {}),
+    };
+    console.info(
+      `golden-set-search-eval: SEARCH_INFER_CONTEXT=${inferQueryContext}` +
+        (hydeTimeoutMs !== undefined ? ` hydeTimeoutMs=${hydeTimeoutMs}` : ""),
+    );
+    console.info(
+      `golden-set-search-eval: SEARCH_RERANK_ENABLED=${rerankEnabled} model=${reranker.model}` +
+        (rerankTopN !== undefined ? ` rerankTopN=${rerankTopN}` : "") +
+        (rerankTimeoutMs !== undefined ? ` rerankTimeoutMs=${rerankTimeoutMs}` : "") +
+        (rerankMaxConcurrent !== undefined ? ` rerankMaxConcurrent=${rerankMaxConcurrent}` : ""),
+    );
+    const rankingOverridesApplied = Object.keys(process.env).filter((key) => key.startsWith("SEARCH_RANKING_"));
+    console.info(
+      rankingOverridesApplied.length > 0
+        ? `golden-set-search-eval: ranking weights — overrides applied via ${rankingOverridesApplied.join(", ")}`
+        : "golden-set-search-eval: ranking weights — DEFAULT_RANKING_WEIGHTS (no SEARCH_RANKING_* overrides set)",
+    );
+
+    const baseQueryContext: QueryContext = {
+      tenantId,
+      asOf: new Date(now).toISOString(),
+      accessLevel: "internal",
+      includeSuperseded: false,
+      includeExpired: false,
+    };
+
+    // 6. Run every golden query, judging relevance by the corpus's own
+    // [[DOC:<sourceID>]] marker embedded verbatim in each seeded document's
+    // content — ScoredResult.content carries the chunk's real content
+    // straight through the pipeline (spec-search.md decision 16), so this
+    // needs no extra port round-trip to resolve "which known document did
+    // this hit come from".
+    //
+    // WP6: per-query overrides (asOf/includeExpired/components) apply onto
+    // the shared base context — the seasonal/component/history queries
+    // (q8-q10) use these; every pre-existing query is unaffected (no
+    // overrides set, byte-identical to WP2's own behavior).
+    // Workstream 4 Phase 4 (spec A4): --paired runs the SAME seeded tenant
+    // twice, aggregates off then on; otherwise one arm, env-driven. The
+    // first arm is the primary report (the baseline-comparable one for
+    // --gate).
+    const getRef = new GetRef({ indexQuery });
+    const arms: boolean[] = args.paired === true ? [false, true] : [includeSummariesEnv];
+    const armOutcomes: QueryOutcome[][] = [];
+    for (const includeSummaries of arms) {
+      console.info(`golden-set-search-eval: arm includeSummaries=${includeSummaries}`);
+      const arm = await runQueries(fixture, buildEvalSearch(searchDeps, includeSummaries), baseQueryContext, getRef);
+      printReport(arm);
+      armOutcomes.push(arm);
+    }
+    // plan-workstream-5.md Phase 4: GOLDEN_SET_EF_ARMS=40,100,... re-runs the
+    // SAME seeded tenant with each hnsw.ef_search (knobs-on statement) and
+    // pairs it against the primary arm — no reseeding between arms.
+    const efArms: Array<{ efSearch: number } & PairedComparison> = [];
+    for (const ef of parseEfArms(process.env.GOLDEN_SET_EF_ARMS)) {
+      console.info(`golden-set-search-eval: arm efSearch=${ef}`);
+      const efQuery = new PgIndexQuery(pools, tenantResolver, graphStore, undefined, {
+        hybridRetrieval,
+        efSearch: ef,
+        // Same iterative-scan env as the primary arm so only ef differs.
+        iterativeScan,
+      });
+      const efOutcomes = await runQueries(
+        fixture,
+        buildEvalSearch({ ...searchDeps, indexQuery: efQuery }, arms[0]!),
+        baseQueryContext,
+        getRef,
+      );
+      const cmp = comparePaired(armOutcomes[0]!, efOutcomes);
+      efArms.push({ efSearch: ef, ...cmp });
+      console.info(
+        `ef-arm       ef=${ef} NDCG@10=${cmp.on.ndcgAt10.toFixed(4)} (d ${cmp.delta.ndcgAt10.toFixed(4)}) ` +
+          `MRR=${cmp.on.mrr.toFixed(4)} (d ${cmp.delta.mrr.toFixed(4)}) R@10=${cmp.on.recallAt10.toFixed(4)} ` +
+          `(d ${cmp.delta.recallAt10.toFixed(4)}) p95 off=${cmp.p95LatencyMs.off}ms on=${cmp.p95LatencyMs.on}ms`,
+      );
+    }
+    const outcomes = armOutcomes[0]!;
+    const pairedOutcomes = armOutcomes[1];
+    const paired =
+      pairedOutcomes === undefined
+        ? undefined
+        : { ...comparePaired(outcomes, pairedOutcomes), onSourceTypes: sourceTypeReport(pairedOutcomes) };
+    if (paired !== undefined) {
+      console.info(
+        `paired       delta NDCG@10=${paired.delta.ndcgAt10.toFixed(4)} MRR=${paired.delta.mrr.toFixed(4)} ` +
+          `p95 latency off=${paired.p95LatencyMs.off}ms on=${paired.p95LatencyMs.on}ms ` +
+          `temporal top-1 flips=${paired.temporalTop1Flips.length}`,
+      );
+    }
+
+    // 8. Workstream 2 Phase 2: the --json artifact and the optional --gate.
+    // Both consume the ONE shared aggregateMetrics, so the printed numbers,
+    // the artifact, and the gate comparison can never disagree. The JSON is
+    // written before the gate evaluates so a breach run still leaves its
+    // evidence behind; a crashed run writes nothing (see header).
+    const environment: JsonReportEnvironment = {
+      // Fixture identity is ALWAYS recorded: the flag value when passed, the
+      // legacy fixture's display path otherwise (the legacy fixture supplies
+      // whichever half a flag did not — see composeFixture). The contract's
+      // "fixture name" field; a no-flag run's artifact previously had none.
+      corpusPath: args.corpusPath ?? LEGACY_FIXTURE_DISPLAY_PATH,
+      queriesPath: args.queriesPath ?? LEGACY_FIXTURE_DISPLAY_PATH,
+      rankingOverrides: rankingOverridesApplied,
+      rerankEnabled,
+      // Same value the run's own log line prints — the pinned model id off
+      // the wired Reranker port (the contract's "reranker model"; previously
+      // print-only).
+      rerankerModel: reranker.model,
+      inferQueryContext,
       ...routingEnvironmentFields(routingEnv),
       // Plan Phase 3: "its JSON artifact records the labeling adjudication" —
       // carried from the run fixture's own recorded pass (query count
