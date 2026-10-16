@@ -29,7 +29,7 @@ import { metrics, trace, type Counter, type Meter } from "@opentelemetry/api";
 // real spans exist (D8). Must run before any other module is imported for
 // side effects.
 import { initOtel } from "./bootstrap/otel.js";
-import { describeSearchSourceTypes, recordResultSourceTypes } from "./search-source-type-observability.js";
+import { describeSearchSourceTypes, recordQueryOutcomeCount, recordResultSourceTypes } from "./search-source-type-observability.js";
 
 // --- c. Migration runner (D5) — real code, produced by the Runner & CI
 // stage. Not reimplemented here, only invoked. (It applies the
@@ -3161,7 +3161,7 @@ async function main(): Promise<void> {
   const recordQueryOutcomeMetrics = createQueryOutcomeRecorder(searchMeter);
   const searchQueryOutcomeCounter = searchMeter.createCounter("search_query_outcome_total", {
     description:
-      "First-page search outcomes, labeled by outcome (ok|zero_results|low_score): zero_results counts a first page returning nothing (a cursor continuation returning nothing is pagination ending, not a coverage gap, and is never counted here); low_score counts a non-empty first page whose top final score is below SEARCH_LOW_SCORE_FLOOR, only when that floor is configured; everything else is ok — docs/plans/plan-workstream-2.md Phase 5",
+      "First-page search outcomes, labeled by outcome (ok|zero_results|low_score) and effective route (lookup|standard|complex|off; compare zero_results/low_score per route to catch routing hurting recall): zero_results counts a first page returning nothing (a cursor continuation returning nothing is pagination ending, not a coverage gap, and is never counted here); low_score counts a non-empty first page whose top final score is below SEARCH_LOW_SCORE_FLOOR, only when that floor is configured; everything else is ok — docs/plans/plan-workstream-2.md Phase 5",
   });
 
   // docs/plans/plan-workstream-4.md A3 — SEARCH_INCLUDE_SUMMARIES
@@ -3239,10 +3239,7 @@ async function main(): Promise<void> {
         outcome.topScore < searchConfig.lowScoreFloor &&
         outcome.resultCount > 0;
       recordResultSourceTypes(searchResultSourceTypeCounter, outcome);
-      searchQueryOutcomeCounter.add(1, {
-        outcome: zeroResult ? "zero_results" : lowScore ? "low_score" : "ok",
-        "knowhow.tenant_id": outcome.tenantId,
-      });
+      recordQueryOutcomeCount(searchQueryOutcomeCounter, outcome, zeroResult ? "zero_results" : lowScore ? "low_score" : "ok");
       if (zeroResult || lowScore) {
         // eslint-disable-next-line no-console
         console.info("server: search coverage signal", {

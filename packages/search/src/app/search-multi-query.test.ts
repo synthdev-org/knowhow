@@ -167,6 +167,50 @@ describe("Search multi-query (Phase 6)", () => {
     expect(decodeCursor(result.nextCursor!).rewrites).toEqual(["r1"]);
     const outcome = onQueryOutcome.mock.calls[0]![0];
     expect([outcome.queryArms, outcome.requestedArms]).toEqual([2, 3]);
+    expect([outcome.droppedEmbedArms, outcome.droppedRetrievalArms]).toEqual([1, 0]);
+    expect(outcome.rewriteYield).toBe("full");
+  });
+
+  it("page 1: a failed extra retrieval is reported as a retrieval drop, not an embed drop", async () => {
+    const iq = indexQuery(async (req) => {
+      if (req.vector[0] === 2) throw new Error("db");
+      return [hit("a", 0.9)];
+    });
+    const onQueryOutcome = vi.fn();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    await make({ indexQuery: iq, queryRewriter: rewriter("hypothetical", ["r1"]), multiQueryRewrites: 1, onQueryOutcome }).execute("q", CTX);
+    const outcome = onQueryOutcome.mock.calls[0]![0];
+    expect([outcome.droppedEmbedArms, outcome.droppedRetrievalArms]).toEqual([0, 1]);
+    expect(warn).toHaveBeenCalledWith("search: multi-query arms dropped", expect.objectContaining({ droppedRetrievalArms: 1 }));
+    warn.mockRestore();
+  });
+
+  it.each([
+    [["r1", "r2"], "full"],
+    [["r1"], "partial"],
+    [undefined, "none"],
+  ] as const)("page 1: rewriteYield for rewrites %j is %s when 2 were asked", async (rewrites, expected) => {
+    const onQueryOutcome = vi.fn();
+    await make({
+      indexQuery: indexQuery(byVector),
+      queryRewriter: rewriter("hypothetical", rewrites ? [...rewrites] : undefined),
+      multiQueryRewrites: 2,
+      onQueryOutcome,
+    }).execute("q", CTX);
+    expect(onQueryOutcome.mock.calls[0]![0].rewriteYield).toBe(expected);
+  });
+
+  it("rewriteYield is absent with multi-query off", async () => {
+    const onQueryOutcome = vi.fn();
+    await make({ indexQuery: indexQuery(byVector), queryRewriter: rewriter("hypothetical"), onQueryOutcome }).execute("q", CTX);
+    expect(onQueryOutcome.mock.calls[0]![0].rewriteYield).toBeUndefined();
+  });
+
+  it("classifiedRoute carries the classifier's route even with routing off", async () => {
+    const onQueryOutcome = vi.fn();
+    await make({ indexQuery: indexQuery(byVector), queryPlanner: classifier({ route: "complex" }), onQueryOutcome }).execute("q", CTX);
+    const outcome = onQueryOutcome.mock.calls[0]![0];
+    expect([outcome.route, outcome.classifiedRoute]).toEqual(["off", "complex"]);
   });
 
   it("page 1: rewrites are deduped with whitespace collapsed, against each other and the query", async () => {
@@ -206,6 +250,20 @@ describe("Search multi-query (Phase 6)", () => {
     });
     const result = await make({ indexQuery: iq, queryRewriter: rewriter("hypothetical", ["r1"]), multiQueryRewrites: 1 }).execute("q", CTX);
     expect(result.results.map((r) => r.ref.id)).toEqual(["a"]);
+  });
+
+  it("page 1: a failing HyDE-answer embed falls back to the raw query with no extra arms, and the search still succeeds", async () => {
+    const onQueryOutcome = vi.fn();
+    const result = await make({
+      embedder: embedder((t) => t === "hypothetical"),
+      indexQuery: indexQuery(async () => [hit("a", 0.9)]),
+      queryRewriter: rewriter("hypothetical", ["r1"]),
+      multiQueryRewrites: 1,
+      onQueryOutcome,
+    }).execute("q", CTX);
+    expect(result.results.map((r) => r.ref.id)).toEqual(["a"]);
+    const outcome = onQueryOutcome.mock.calls[0]![0];
+    expect([outcome.queryArms, outcome.requestedArms, outcome.rewriteYield]).toEqual([1, 1, undefined]);
   });
 
   it("page 1: a failing primary retrieval is SearchUnavailable", async () => {

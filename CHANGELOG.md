@@ -31,7 +31,7 @@ Customer-facing changes to self-hosted and managed `knowhow` releases. Format lo
   the results before ranking. `SEARCH_MULTI_QUERY_CONTINUATION_MAX` caps the arms on later pages
   while rolling the setting back (set `SEARCH_MULTI_QUERY=0` plus `..._CONTINUATION_MAX=<previous N>`
   for one cursor lifetime, then unset it; lowering the cap rejects in-flight cursors). The
-  `SEARCH_INFER_CONTEXT` compose-allowlist line is pending owner decision D11. New metrics: `search_query_arms`, `search_query_arms_dropped_total`.
+  `SEARCH_INFER_CONTEXT` compose-allowlist line is pending owner decision D11. New metrics: `search_query_arms`, `search_query_arms_dropped_total{reason=embed|retrieval}`, `search_rewrite_yield_total{result}`, `search_route_classified_total{route}`; `search_query_outcome_total` gains a `route` label.
 - **Impact if you do nothing:** none. The setting is unset by default. No default changed, and the Phase 4/7 verdict measurements were not run (awaiting the owner's D9 decision).
 - **Trade-offs when enabled:** each extra arm is another dense retrieval, so it multiplies that
   cost; it is rejected at startup together with `INDEXING_HYBRID_RETRIEVAL=true`, and logs a warning

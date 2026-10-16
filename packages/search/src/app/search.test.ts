@@ -1974,6 +1974,9 @@ describe("Search — onQueryOutcome (query-outcome callback)", () => {
       route: "off", // adaptiveRouting unset
       queryArms: 1, // multi-query unset: the primary arm only
       requestedArms: 1,
+      classifiedRoute: expect.stringMatching(/^(lookup|standard|complex)$/),
+      droppedEmbedArms: 0,
+      droppedRetrievalArms: 0,
     });
     expect(result.results).toHaveLength(2); // emission happened AFTER assembly, not instead of it
   });

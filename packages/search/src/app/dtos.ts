@@ -128,11 +128,23 @@ export interface SearchQueryOutcome {
   /** plan-workstream-6.md D8: the effective route, `"off"` whenever
    * SEARCH_ADAPTIVE_ROUTING is off. Optional: fakes build outcomes literally. */
   route?: QueryRoute | "off";
+  /** The classifier's route regardless of the routing switch, so the would-be
+   * route mix is observable before SEARCH_ADAPTIVE_ROUTING is flipped on. */
+  classifiedRoute?: QueryRoute;
   /** plan-workstream-6.md D8: arms retrieved (1 + extras used) and requested
    * (1 + valid rewrites); the difference is the dropped-arm count. */
   queryArms?: number;
   requestedArms?: number;
+  /** Extra arms lost to an embed failure vs. a retrieval failure on page 1
+   * (requested - used = the sum); distinct causes point at different systems. */
+  droppedEmbedArms?: number;
+  droppedRetrievalArms?: number;
+  /** Page 1, multi-query on, rewriter call succeeded: whether the model
+   * delivered all, some or none of the valid rewrites asked for. */
+  rewriteYield?: RewriteYield;
 }
+
+export type RewriteYield = "full" | "partial" | "none";
 
 /**
  * `RerankOutcome`'s wire/plan-metadata projection. `{ applied: true;

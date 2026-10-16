@@ -32,6 +32,7 @@ import type {
   InferenceOutcome,
   RerankApplication,
   RerankOutcome,
+  RewriteYield,
   SearchOpts,
   SearchResult,
   SearchQueryOutcome,
@@ -292,6 +293,7 @@ export class Search {
       extraVectors,
       rewrites,
       requestedExtra,
+      rewriteYield,
     } = await this.resolvePageState(query, queryContext, opts, baseHardFilterContext, plan);
 
     const hardFilterContext: HardFilterContext = { ...baseHardFilterContext, includePastExpired };
@@ -348,6 +350,13 @@ export class Search {
     const candidates = fused !== undefined ? fused.candidates : armCandidates[0]!;
     const queryArms = armCandidates.length;
     const requestedArms = 1 + requestedExtra;
+    // Embed drops happened in resolveVector; retrieval drops in the loop above.
+    const droppedEmbedArms = requestedExtra - extraVectors.length;
+    const droppedRetrievalArms = extraVectors.length - (queryArms - 1);
+    if (droppedEmbedArms + droppedRetrievalArms > 0) {
+      // eslint-disable-next-line no-console
+      console.warn("search: multi-query arms dropped", { tenantId: queryContext.tenantId, droppedEmbedArms, droppedRetrievalArms });
+    }
 
     // Stage 4 (Rank) — pure, no I/O. Deterministic total order.
     const rankingContext: RankingContext = {
@@ -490,8 +499,12 @@ export class Search {
       resultCountBySourceType: countBySourceType(result.results),
       // "off" whenever routing is off, whatever the classifier computed (D8).
       route: this.deps.adaptiveRouting === true ? plan.route : "off",
+      classifiedRoute: plan.route,
       queryArms,
       requestedArms,
+      droppedEmbedArms,
+      droppedRetrievalArms,
+      ...(rewriteYield !== undefined ? { rewriteYield } : {}),
     });
 
     return result;
@@ -548,6 +561,8 @@ export class Search {
     rewrites: string[];
     /** Extra arms asked for (page 1: valid rewrites received, before embed drops). */
     requestedExtra: number;
+    /** Page 1 with multi-query on and a successful rewriter call only; see `RewriteYield`. */
+    rewriteYield: RewriteYield | undefined;
   }> {
     if (opts.cursor !== undefined) {
       const decoded = decodeCursorForContext(opts.cursor, baseHardFilterContext);
@@ -588,6 +603,7 @@ export class Search {
         extraVectors,
         rewrites: decoded.rewrites,
         requestedExtra: decoded.rewrites.length,
+        rewriteYield: undefined,
       };
     }
 
@@ -612,6 +628,7 @@ export class Search {
       extraVectors: embedded.extraVectors,
       rewrites: embedded.rewrites,
       requestedExtra: embedded.requestedExtra,
+      rewriteYield: embedded.rewriteYield,
     };
   }
 
@@ -868,8 +885,9 @@ export class Search {
     extraVectors: number[][];
     rewrites: string[];
     requestedExtra: number;
+    rewriteYield: RewriteYield | undefined;
   }> {
-    const none = { extraVectors: [] as number[][], rewrites: [] as string[], requestedExtra: 0 };
+    const none = { extraVectors: [] as number[][], rewrites: [] as string[], requestedExtra: 0, rewriteYield: undefined };
     if (plan.strategy === "raw" || lookupRoute) {
       // D3: a routed lookup skips the planned-path LLM call, which is also
       // what carries query-context inference — knowingly forgone here.
@@ -907,7 +925,6 @@ export class Search {
       if (rewritten.answer.trim().length === 0) {
         throw new Error("QueryRewriter.hypotheticalAnswer returned an empty string");
       }
-      const vector = await this.embedOrThrow(rewritten.answer);
       // Dropped when the flag is off even if the model emitted it (untrusted
       // output); texts are re-validated and capped at the requested N.
       // Same bounds the cursor decoder enforces (non-string, empty, >300
@@ -928,8 +945,12 @@ export class Search {
           if (texts.length >= expand) break;
         }
       }
-      // An extra arm whose embed fails is dropped on page 1 (A3).
-      const embeds = await Promise.allSettled(texts.map(async (t) => this.deps.embedder.embed(t)));
+      // An extra arm whose embed fails is dropped on page 1 (A3). Embedded
+      // concurrently with the answer so rewrites add no serial latency.
+      const [vector, embeds] = await Promise.all([
+        this.embedOrThrow(rewritten.answer),
+        Promise.allSettled(texts.map(async (t) => this.deps.embedder.embed(t))),
+      ]);
       const extraVectors: number[][] = [];
       const rewrites: string[] = [];
       embeds.forEach((e, i) => {
@@ -943,6 +964,8 @@ export class Search {
         extraVectors,
         rewrites,
         requestedExtra: texts.length,
+        rewriteYield:
+          expand > 0 ? (texts.length >= expand ? ("full" as const) : texts.length > 0 ? ("partial" as const) : ("none" as const)) : undefined,
         hydeFallback: false,
         // SEARCH_INFER_CONTEXT's consumption gate (Decision D3, Assumption
         // A6): dropped here, not just left unrequested in the prompt — a
