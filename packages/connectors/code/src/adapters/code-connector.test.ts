@@ -135,6 +135,7 @@ describe("CodeConnector", () => {
   });
 
   it("skips a blob that overflows git's maxBuffer (reason 'too_large') instead of failing the whole page", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const { meter, adds } = fakeMeter();
     const connector = new CodeConnector(
       [INSTANCE],
@@ -155,6 +156,11 @@ describe("CodeConnector", () => {
       { type: "upsert", document: expect.objectContaining({ sourceId: "backend:main:src/ok.ts" }) },
     ]);
     expect(adds).toEqual([[1, { reason: "too_large" }]]);
+    // content is unread, so the log must not claim a 0-byte file
+    expect(log).toHaveBeenCalledWith(
+      "connectors/code: skipping data file",
+      expect.objectContaining({ path: "big.dat", reason: "too_large", bytes: undefined }),
+    );
   });
 
   it("still fails the page on an unrelated git read error", async () => {
@@ -636,13 +642,13 @@ describe("CodeConnector", () => {
       ]);
     });
 
-    it("skips a built-in default-excluded path (vendor/) with no configured exclude, never reading its content", async () => {
+    it("skips a built-in default-excluded path (node_modules/) with no configured exclude, never reading its content", async () => {
       const { meter, adds } = fakeMeter();
       const connector = new CodeConnector(
         [INSTANCE],
         scriptedGitExec({
           "rev-parse --verify main": "shaHEAD\n",
-          "ls-tree -r shaHEAD": "100644 blob aaa\tvendor/lib.js\n100644 blob bbb\tbuild.out\n",
+          "ls-tree -r shaHEAD": "100644 blob aaa\tnode_modules/lib.js\n100644 blob bbb\tbuild.log\n",
         }),
         meter,
       );
@@ -651,9 +657,25 @@ describe("CodeConnector", () => {
 
       expect(response.events).toEqual([]);
       expect(adds).toEqual([
-        [1, { reason: "path_filtered" }],
-        [1, { reason: "path_filtered" }],
+        [1, { reason: "default_excluded" }],
+        [1, { reason: "default_excluded" }],
       ]);
+    });
+
+    it("counts a credentials file under its own 'secret_excluded' reason", async () => {
+      const { meter, adds } = fakeMeter();
+      const connector = new CodeConnector(
+        [INSTANCE],
+        scriptedGitExec({
+          "rev-parse --verify main": "shaHEAD\n",
+          "ls-tree -r shaHEAD": "100644 blob aaa\tconfig/.env\n",
+        }),
+        meter,
+      );
+
+      await connector.fetchAll(request());
+
+      expect(adds).toEqual([[1, { reason: "secret_excluded" }]]);
     });
 
     it("emits a delete for a modified file that newly matches a default exclude", async () => {
@@ -670,6 +692,22 @@ describe("CodeConnector", () => {
       );
 
       expect(response.events).toEqual([{ type: "delete", sourceId: "backend:main:dist/app.js" }]);
+    });
+
+    it("emits a delete for a modified credentials file so a previously indexed .env is purged", async () => {
+      const connector = new CodeConnector(
+        [INSTANCE],
+        scriptedGitExec({
+          "rev-parse --verify main": "shaNew\n",
+          "diff --no-renames --name-status shaOld shaNew": "M\tconfig/.env\n",
+        }),
+      );
+
+      const response = await connector.fetchChanges(
+        request({ cursor: encodeCursor({ sinceSha: "shaOld", targetSha: null, offset: 0 }) }),
+      );
+
+      expect(response.events).toEqual([{ type: "delete", sourceId: "backend:main:config/.env" }]);
     });
 
     it("indexes a default-excluded path when the container sets defaultExcludes: false", async () => {
@@ -692,6 +730,27 @@ describe("CodeConnector", () => {
       expect(response.events).toEqual([
         { type: "upsert", document: expect.objectContaining({ sourceId: "backend:main:vendor/lib.js" }) },
       ]);
+    });
+
+    it("still skips a credentials file when the container sets defaultExcludes: false, never reading it", async () => {
+      const optedOut: CodeInstanceConfig = {
+        ...INSTANCE,
+        containers: [{ ...INSTANCE.containers[0]!, defaultExcludes: false }],
+      };
+      const { meter, adds } = fakeMeter();
+      const connector = new CodeConnector(
+        [optedOut],
+        scriptedGitExec({
+          "rev-parse --verify main": "shaHEAD\n",
+          "ls-tree -r shaHEAD": "100644 blob aaa\t.env\n",
+        }),
+        meter,
+      );
+
+      const response = await connector.fetchAll(request());
+
+      expect(response.events).toEqual([]);
+      expect(adds).toEqual([[1, { reason: "secret_excluded" }]]);
     });
   });
 });

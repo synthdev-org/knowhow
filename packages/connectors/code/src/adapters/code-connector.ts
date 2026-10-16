@@ -15,9 +15,10 @@ import {
   type SyncEvent,
 } from "@knowhow/connectors-runtime";
 
+import { isOversizeBlobError } from "../domain/classify-error.js";
 import { decodeCursor, encodeCursor, type CodeCursor } from "../domain/cursor.js";
 import { dataFileSkipReason } from "../domain/data-file-filter.js";
-import { matchesDefaultExclude } from "../domain/default-exclude.js";
+import { matchesDefaultExclude, matchesSecretExclude } from "../domain/default-exclude.js";
 import { mapCodeFileToSourceDocument } from "../domain/map-file.js";
 import { shouldSkipPath } from "../domain/path-filter.js";
 import { isRegularFileMode, type DiffEntry } from "../domain/parse-git-output.js";
@@ -186,13 +187,22 @@ export class CodeConnector implements Connector {
       // Checked before the data-file check below (and before ever reading
       // file content) so a path-filtered file never even reaches the
       // byte-length/data-extension check, or costs a git read at all.
-      if ((defaultExcludes !== false && matchesDefaultExclude(item.path)) || shouldSkipPath(item.path, include, exclude)) {
-        this.skippedDataFiles?.add(1, { reason: "path_filtered" });
-        console.log("connectors/code: skipping path-filtered file", {
+      // Own reason for secrets: unlike default_excluded it applies even with
+      // `defaultExcludes: false`, and a spike means credentials are being committed.
+      const excludeReason = matchesSecretExclude(item.path)
+        ? "secret_excluded"
+        : defaultExcludes !== false && matchesDefaultExclude(item.path)
+          ? "default_excluded"
+          : shouldSkipPath(item.path, include, exclude)
+            ? "path_filtered"
+            : null;
+      if (excludeReason !== null) {
+        this.skippedDataFiles?.add(1, { reason: excludeReason });
+        console.log("connectors/code: skipping excluded file", {
           repo,
           branch,
           path: item.path,
-          reason: "path_filtered",
+          reason: excludeReason,
         });
         // Same "status M -> emit delete" rule as the data-file check below:
         // a brand-new file (status "A") was never indexed, so skipping it
@@ -219,8 +229,7 @@ export class CodeConnector implements Connector {
         // A blob past GitCli's maxBuffer is a property of that one file, not a
         // transient failure: rethrowing would fail and retry the whole page
         // forever. Skip it like any other unindexable file.
-        const cause = error instanceof ConnectorError ? (error.cause as { code?: string } | undefined) : undefined;
-        if (cause?.code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw error;
+        if (!isOversizeBlobError(error)) throw error;
         oversize = true;
       }
       // Low-value structured-data files (README.md "Known gap") — a size
@@ -244,7 +253,8 @@ export class CodeConnector implements Connector {
           repo,
           branch,
           path: item.path,
-          bytes: contentByteLength,
+          // content is "" for an oversize blob, so its real size is unknown.
+          bytes: oversize ? undefined : contentByteLength,
           reason: skipReason,
         });
         // A brand-new file (status "A", including every entry from a full

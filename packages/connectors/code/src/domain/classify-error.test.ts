@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { classifyGitError } from "./classify-error.js";
+import { classifyGitError, isOversizeBlobError } from "./classify-error.js";
 
 function gitFailure(overrides: { code?: string; stderr?: string }): unknown {
   const error = new Error("git failed") as Error & { code?: string; stderr?: string };
@@ -108,5 +108,13 @@ describe("classifyGitError", () => {
   it("carries the original error as cause", () => {
     const original = gitFailure({ code: "ENOENT" });
     expect(classifyGitError(original).cause).toBe(original);
+  });
+});
+
+describe("isOversizeBlobError", () => {
+  it("is true only for a classified maxBuffer overflow", () => {
+    expect(isOversizeBlobError(classifyGitError(gitFailure({ code: "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" })))).toBe(true);
+    expect(isOversizeBlobError(classifyGitError(gitFailure({ code: "EACCES" })))).toBe(false);
+    expect(isOversizeBlobError(new Error("x"))).toBe(false);
   });
 });
