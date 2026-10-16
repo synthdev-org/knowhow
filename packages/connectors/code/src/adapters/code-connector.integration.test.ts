@@ -113,6 +113,34 @@ describe("CodeConnector — real local git repository contract test", () => {
     expect(changes.events).toHaveLength(2);
   });
 
+  it("never emits credentials, default-excluded or binary files from a real repo, even with defaultExcludes: false for the non-secret ones", async () => {
+    writeFileSync(join(repoDir, ".env"), "TOKEN=abc\n");
+    writeFileSync(join(repoDir, ".env.example"), "TOKEN=\n");
+    mkdirSync(join(repoDir, "node_modules"));
+    writeFileSync(join(repoDir, "node_modules", "dep.js"), "x\n");
+    writeFileSync(join(repoDir, "blob.bin"), Buffer.from([0x61, 0x00, 0x62]));
+    git(repoDir, "add", "-f", ".");
+    git(repoDir, "commit", "-m", "add excluded files");
+
+    const sourceIds = async (containerOverrides: Partial<CodeContainerConfig>): Promise<string[]> => {
+      const response = await new CodeConnector([instanceConfig(containerOverrides)]).fetchAll({
+        tenantId: "acme",
+        containerKey: "backend",
+        cursor: null,
+        limit: 25,
+      });
+      return response.events.flatMap((e) => (e.type === "upsert" ? [e.document.sourceId] : [])).sort();
+    };
+
+    expect(await sourceIds({})).toEqual(["backend:main:.env.example", "backend:main:README.md", "backend:main:src/index.ts"]);
+    expect(await sourceIds({ defaultExcludes: false })).toEqual([
+      "backend:main:.env.example",
+      "backend:main:README.md",
+      "backend:main:node_modules/dep.js",
+      "backend:main:src/index.ts",
+    ]);
+  });
+
   it("surfaces an unknown branch as a ConnectorError of kind 'permanent'", async () => {
     const connector = new CodeConnector([instanceConfig({ branch: "does-not-exist" })]);
 

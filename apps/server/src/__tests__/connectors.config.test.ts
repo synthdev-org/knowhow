@@ -987,6 +987,28 @@ describe("loadConnectorsConfig", () => {
       expect(instance.containers[0]!.exclude).toBeUndefined();
     });
 
+    it("parses default_excludes onto the container as defaultExcludes, undefined when omitted", () => {
+      const base = { key: "w", repo: "acme/widgets", repo_path: "/repos/widgets", branch: "main", scopes: ["global"] };
+      vi.stubEnv(
+        "CONNECTORS_CODE_INSTANCES",
+        JSON.stringify([validCodeInstance({ containers: [{ ...base, default_excludes: false }, { ...base, key: "x" }] })]),
+      );
+
+      const [instance] = loadConnectorsConfig().code.instances;
+
+      expect(instance.containers[0]!.defaultExcludes).toBe(false);
+      expect(instance.containers[1]!.defaultExcludes).toBeUndefined();
+    });
+
+    it("fails fast with the exact path when default_excludes is not a boolean", () => {
+      const container = { key: "w", repo: "acme/widgets", repo_path: "/repos/widgets", branch: "main", scopes: ["global"], default_excludes: "no" };
+      vi.stubEnv("CONNECTORS_CODE_INSTANCES", JSON.stringify([validCodeInstance({ containers: [container] })]));
+
+      expect(() => loadConnectorsConfig()).toThrow(
+        'CONNECTORS_CODE_INSTANCES[0].containers[0].default_excludes: must be a boolean, got "no"',
+      );
+    });
+
     it("fails fast at load time with the exact path when a container's exclude pattern is an invalid glob", () => {
       const container = {
         key: "widgets-main",

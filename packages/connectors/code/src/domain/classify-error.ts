@@ -60,3 +60,8 @@ export function classifyGitError(error: unknown): ConnectorError {
   // interrupted process) is treated as retryable.
   return new ConnectorError("transient", `code connector: git command failed (${stderr.trim() || String(error)})`, { cause: error });
 }
+
+/** `true` when `error` is git output that overflowed GitCli's maxBuffer (a per-file property, not transient). */
+export function isOversizeBlobError(error: unknown): boolean {
+  return error instanceof ConnectorError && isGitExecFailure(error.cause) && error.cause.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
+}

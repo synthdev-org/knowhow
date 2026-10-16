@@ -462,6 +462,17 @@ containers:
       - ".git/**"
 ```
 
+**Amended (2026-10-16):** the "no hardcoded default exclude list" statement above is superseded.
+`code/` containers now apply a built-in never-index list (`domain/default-exclude.ts`: build
+output (`dist`, `target`, `.next`, ...), package-manager dirs (`node_modules`, `.venv`, `Pods`), binaries, lockfiles, generated code; generic dirs such as `build`, `out`, `bin`, `vendor` are deliberately not excluded) before `include`/`exclude`; set `default_excludes: false` per container to opt out.
+Credential files (`.env`, `*.pem`, `id_rsa*`, `*.tfstate`, ...) are excluded unconditionally, even with
+`default_excludes: false`.
+Blobs containing a NUL byte are skipped as `binary`, and blobs exceeding git's read buffer
+as `too_large`, rather than failing the page.
+Incremental syncs only visit changed paths, so documents indexed before an exclude applied (e.g. a
+previously indexed `.env`) are removed by the next periodic sweep or a manual full re-sync, not
+immediately.
+
 Fields are meaningless for non-`code` sources and are omitted from other connectors' config
 surface, same convention as `slack/`'s `digest_granularity` above. Patterns are validated at
 composition-root startup (an invalid glob is a config error → fail fast at boot, same

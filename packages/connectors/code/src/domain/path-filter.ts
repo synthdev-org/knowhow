@@ -15,7 +15,7 @@ import picomatch from "picomatch";
  *   skipped — `exclude` always wins, even over a path that also matches an
  *   `include` pattern (spec-connectors.md: "`exclude` wins over `include`
  *   for a path matching both").
- * - Both omitted/empty means never skip — byte-for-byte today's behavior.
+ * - Both omitted/empty means this filter never skips (the built-in default-exclude.ts list is applied separately by the caller).
  *
  * Patterns given here are assumed already validated (see
  * {@link isValidGlobPattern}, run once at composition-root startup by

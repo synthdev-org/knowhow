@@ -15,8 +15,10 @@ import {
   type SyncEvent,
 } from "@knowhow/connectors-runtime";
 
+import { isOversizeBlobError } from "../domain/classify-error.js";
 import { decodeCursor, encodeCursor, type CodeCursor } from "../domain/cursor.js";
 import { dataFileSkipReason } from "../domain/data-file-filter.js";
+import { matchesDefaultExclude, matchesSecretExclude } from "../domain/default-exclude.js";
 import { mapCodeFileToSourceDocument } from "../domain/map-file.js";
 import { shouldSkipPath } from "../domain/path-filter.js";
 import { isRegularFileMode, type DiffEntry } from "../domain/parse-git-output.js";
@@ -50,6 +52,8 @@ export interface CodeContainerConfig {
    */
   readonly include?: readonly string[];
   readonly exclude?: readonly string[];
+  /** Set `false` to turn off the built-in never-index patterns (default-exclude.ts). */
+  readonly defaultExcludes?: boolean;
 }
 
 /**
@@ -146,7 +150,7 @@ export class CodeConnector implements Connector {
         `CodeConnector: no configured container for tenant "${req.tenantId}" key "${req.containerKey}"`,
       );
     }
-    const { repo, repoPath, branch, include, exclude } = resolved.config;
+    const { repo, repoPath, branch, include, exclude, defaultExcludes } = resolved.config;
 
     const cursor = decodeCursor(req.cursor);
     // Resolved ONCE per run — see cursor.ts's module doc for why this must
@@ -183,13 +187,22 @@ export class CodeConnector implements Connector {
       // Checked before the data-file check below (and before ever reading
       // file content) so a path-filtered file never even reaches the
       // byte-length/data-extension check, or costs a git read at all.
-      if (shouldSkipPath(item.path, include, exclude)) {
-        this.skippedDataFiles?.add(1, { reason: "path_filtered" });
-        console.log("connectors/code: skipping path-filtered file", {
+      // Own reason for secrets: unlike default_excluded it applies even with
+      // `defaultExcludes: false`, and a spike means credentials are being committed.
+      const excludeReason = matchesSecretExclude(item.path)
+        ? "secret_excluded"
+        : defaultExcludes !== false && matchesDefaultExclude(item.path)
+          ? "default_excluded"
+          : shouldSkipPath(item.path, include, exclude)
+            ? "path_filtered"
+            : null;
+      if (excludeReason !== null) {
+        this.skippedDataFiles?.add(1, { reason: excludeReason });
+        console.log("connectors/code: skipping excluded file", {
           repo,
           branch,
           path: item.path,
-          reason: "path_filtered",
+          reason: excludeReason,
         });
         // Same "status M -> emit delete" rule as the data-file check below:
         // a brand-new file (status "A") was never indexed, so skipping it
@@ -204,16 +217,31 @@ export class CodeConnector implements Connector {
         }
         continue;
       }
-      const [content, assertedAt] = await Promise.all([
-        this.git.readFile(repoPath, targetSha, item.path),
-        this.git.lastAuthorDate(repoPath, targetSha, item.path),
-      ]);
+      let content = "";
+      let assertedAt = "";
+      let oversize = false;
+      try {
+        [content, assertedAt] = await Promise.all([
+          this.git.readFile(repoPath, targetSha, item.path),
+          this.git.lastAuthorDate(repoPath, targetSha, item.path),
+        ]);
+      } catch (error) {
+        // A blob past GitCli's maxBuffer is a property of that one file, not a
+        // transient failure: rethrowing would fail and retry the whole page
+        // forever. Skip it like any other unindexable file.
+        if (!isOversizeBlobError(error)) throw error;
+        oversize = true;
+      }
       // Low-value structured-data files (README.md "Known gap") — a size
       // cap on a curated set of "data" extensions, plus an always-excluded
       // lockfile list (data-file-filter.ts). Consumes this plan slot (the
       // page/cursor math is unaffected) but emits no upsert.
       const contentByteLength = Buffer.byteLength(content, "utf8");
-      const skipReason = dataFileSkipReason(item.path, contentByteLength);
+      // A NUL byte means a binary blob (image, wasm, zip...) that slipped past
+      // the extension-based excludes. `git show` output is decoded as UTF-8
+      // and Postgres text columns reject U+0000, so indexing it would only
+      // fail the insert ("invalid byte sequence for encoding UTF8: 0x00").
+      const skipReason = oversize ? "too_large" : content.includes("\0") ? "binary" : dataFileSkipReason(item.path, contentByteLength);
       if (skipReason !== null) {
         // This is a brand-new heuristic (data-file-filter.ts) with a
         // documented judgment-call size cap — the aggregate counter lets an
@@ -225,7 +253,8 @@ export class CodeConnector implements Connector {
           repo,
           branch,
           path: item.path,
-          bytes: contentByteLength,
+          // content is "" for an oversize blob, so its real size is unknown.
+          bytes: oversize ? undefined : contentByteLength,
           reason: skipReason,
         });
         // A brand-new file (status "A", including every entry from a full
