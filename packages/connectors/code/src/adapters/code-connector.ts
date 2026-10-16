@@ -17,6 +17,7 @@ import {
 
 import { decodeCursor, encodeCursor, type CodeCursor } from "../domain/cursor.js";
 import { dataFileSkipReason } from "../domain/data-file-filter.js";
+import { matchesDefaultExclude } from "../domain/default-exclude.js";
 import { mapCodeFileToSourceDocument } from "../domain/map-file.js";
 import { shouldSkipPath } from "../domain/path-filter.js";
 import { isRegularFileMode, type DiffEntry } from "../domain/parse-git-output.js";
@@ -50,6 +51,8 @@ export interface CodeContainerConfig {
    */
   readonly include?: readonly string[];
   readonly exclude?: readonly string[];
+  /** Set `false` to turn off the built-in never-index patterns (default-exclude.ts). */
+  readonly defaultExcludes?: boolean;
 }
 
 /**
@@ -146,7 +149,7 @@ export class CodeConnector implements Connector {
         `CodeConnector: no configured container for tenant "${req.tenantId}" key "${req.containerKey}"`,
       );
     }
-    const { repo, repoPath, branch, include, exclude } = resolved.config;
+    const { repo, repoPath, branch, include, exclude, defaultExcludes } = resolved.config;
 
     const cursor = decodeCursor(req.cursor);
     // Resolved ONCE per run — see cursor.ts's module doc for why this must
@@ -183,7 +186,7 @@ export class CodeConnector implements Connector {
       // Checked before the data-file check below (and before ever reading
       // file content) so a path-filtered file never even reaches the
       // byte-length/data-extension check, or costs a git read at all.
-      if (shouldSkipPath(item.path, include, exclude)) {
+      if ((defaultExcludes !== false && matchesDefaultExclude(item.path)) || shouldSkipPath(item.path, include, exclude)) {
         this.skippedDataFiles?.add(1, { reason: "path_filtered" });
         console.log("connectors/code: skipping path-filtered file", {
           repo,

@@ -522,9 +522,67 @@ describe("CodeConnector", () => {
       expect(adds).toEqual([[1, { reason: "path_filtered" }]]);
     });
 
-    it("indexes exactly as before this field existed when a container declares neither include nor exclude", async () => {
+    it("indexes a normal source file when a container declares neither include nor exclude", async () => {
       const connector = new CodeConnector(
         [INSTANCE],
+        scriptedGitExec({
+          "rev-parse --verify main": "shaHEAD\n",
+          "ls-tree -r shaHEAD": "100644 blob aaa\tsrc/lib.js\n",
+          "show shaHEAD:src/lib.js": "module.exports = {};\n",
+          "log -1 --format=%aI shaHEAD -- src/lib.js": "2026-06-01T10:00:00.000Z\n",
+        }),
+      );
+
+      const response = await connector.fetchAll(request());
+
+      expect(response.events).toEqual([
+        { type: "upsert", document: expect.objectContaining({ sourceId: "backend:main:src/lib.js" }) },
+      ]);
+    });
+
+    it("skips a built-in default-excluded path (vendor/) with no configured exclude, never reading its content", async () => {
+      const { meter, adds } = fakeMeter();
+      const connector = new CodeConnector(
+        [INSTANCE],
+        scriptedGitExec({
+          "rev-parse --verify main": "shaHEAD\n",
+          "ls-tree -r shaHEAD": "100644 blob aaa\tvendor/lib.js\n100644 blob bbb\tbuild.out\n",
+        }),
+        meter,
+      );
+
+      const response = await connector.fetchAll(request());
+
+      expect(response.events).toEqual([]);
+      expect(adds).toEqual([
+        [1, { reason: "path_filtered" }],
+        [1, { reason: "path_filtered" }],
+      ]);
+    });
+
+    it("emits a delete for a modified file that newly matches a default exclude", async () => {
+      const connector = new CodeConnector(
+        [INSTANCE],
+        scriptedGitExec({
+          "rev-parse --verify main": "shaNew\n",
+          "diff --no-renames --name-status shaOld shaNew": "M\tdist/app.js\n",
+        }),
+      );
+
+      const response = await connector.fetchChanges(
+        request({ cursor: encodeCursor({ sinceSha: "shaOld", targetSha: null, offset: 0 }) }),
+      );
+
+      expect(response.events).toEqual([{ type: "delete", sourceId: "backend:main:dist/app.js" }]);
+    });
+
+    it("indexes a default-excluded path when the container sets defaultExcludes: false", async () => {
+      const optedOut: CodeInstanceConfig = {
+        ...INSTANCE,
+        containers: [{ ...INSTANCE.containers[0]!, defaultExcludes: false }],
+      };
+      const connector = new CodeConnector(
+        [optedOut],
         scriptedGitExec({
           "rev-parse --verify main": "shaHEAD\n",
           "ls-tree -r shaHEAD": "100644 blob aaa\tvendor/lib.js\n",

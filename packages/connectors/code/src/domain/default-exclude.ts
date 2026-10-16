@@ -1,0 +1,46 @@
+// Built-in "never useful to index" path patterns (build output, deps,
+// binaries, generated code, logs, junk). Applied to every code container
+// unless it sets `defaultExcludes: false`; layered under the operator's own
+// `include`/`exclude` (path-filter.ts), which stays unchanged.
+import picomatch from "picomatch";
+
+const DIRS = [
+  // build output
+  "dist", "build", "out", "target", "bin", "obj", ".next", ".nuxt", ".output", "coverage", "__pycache__",
+  // dependencies / vendored
+  "node_modules", "vendor", ".venv", "venv", "Pods", "third_party",
+  // generated / snapshots
+  "__snapshots__",
+  // editor + VCS
+  ".git", ".idea", ".vscode",
+];
+
+const FILES = [
+  // compiled / build artifacts
+  "*.d.ts", "*.js.map", "*.tsbuildinfo", "*.pyc", "*.class", "*.o", "*.a", "*.so", "*.dll", "*.exe",
+  // minified / bundled
+  "*.min.js", "*.min.css", "*.bundle.js", "*.chunk.js",
+  // logs and program output
+  "*.out", "*.log", "*.tmp", "*.bak", "*.swp", "*.pid",
+  // lockfiles (data-file-filter.ts covers a few by exact name; this is the catch-all)
+  "*.lock", "bun.lockb", "packages.lock.json",
+  // binary assets
+  "*.png", "*.jpg", "*.jpeg", "*.gif", "*.ico", "*.webp", "*.woff", "*.woff2", "*.ttf",
+  "*.mp4", "*.mp3", "*.zip", "*.tar", "*.tgz", "*.gz", "*.pdf", "*.sqlite", "*.db",
+  // generated code
+  "*.pb.go", "*_pb2.py", "*.generated.*", "*.snap",
+  ".DS_Store",
+];
+
+export const DEFAULT_EXCLUDE_PATTERNS: readonly string[] = [
+  ...DIRS.map((d) => `**/${d}/**`),
+  ...FILES.map((f) => `**/${f}`),
+];
+
+// nocase so `.LOG`/`.PNG` match too; dot:true so `.git/**`, `.idea/**` etc. match; the default skips dotfiles.
+const isDefaultExcluded = picomatch([...DEFAULT_EXCLUDE_PATTERNS], { dot: true, nocase: true });
+
+/** `true` when `path` matches a built-in never-index pattern. */
+export function matchesDefaultExclude(path: string): boolean {
+  return isDefaultExcluded(path);
+}

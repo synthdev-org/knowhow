@@ -156,6 +156,12 @@ function optionalGlobPatterns(value: unknown, path: string): string[] | undefine
   return value as string[];
 }
 
+function optionalBoolean(value: unknown, path: string): boolean | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "boolean") throw new Error(`${path}: must be a boolean, got ${JSON.stringify(value)}`);
+  return value;
+}
+
 function requireScopes(value: unknown, path: string): string[] {
   if (!Array.isArray(value) || value.length === 0 || !value.every((s) => typeof s === "string" && s.length > 0)) {
     throw new Error(`${path}: scopes must be a non-empty array of strings (a container without scopes is a config error)`);
@@ -304,6 +310,7 @@ export interface ValidatedCodeContainer extends ValidatedContainerBase {
   readonly branch: string;
   readonly include?: readonly string[];
   readonly exclude?: readonly string[];
+  readonly defaultExcludes?: boolean;
 }
 
 export interface ValidatedCodeInstance extends ValidatedInstanceDefaults {
@@ -508,6 +515,7 @@ function parseCodeInstances(): ValidatedCodeInstance[] {
           branch: requireString(cr.branch, `${containerPath}.branch`),
           include: optionalGlobPatterns(cr.include, `${containerPath}.include`),
           exclude: optionalGlobPatterns(cr.exclude, `${containerPath}.exclude`),
+          defaultExcludes: optionalBoolean(cr.default_excludes, `${containerPath}.default_excludes`),
         };
       }),
     };
@@ -582,6 +590,7 @@ export function toCodeInstanceConfigs(instances: readonly ValidatedCodeInstance[
         branch: c.branch,
         include: c.include,
         exclude: c.exclude,
+        defaultExcludes: c.defaultExcludes,
       }),
     ),
   }));
