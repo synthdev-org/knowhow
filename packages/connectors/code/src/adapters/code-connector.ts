@@ -216,7 +216,11 @@ export class CodeConnector implements Connector {
       // lockfile list (data-file-filter.ts). Consumes this plan slot (the
       // page/cursor math is unaffected) but emits no upsert.
       const contentByteLength = Buffer.byteLength(content, "utf8");
-      const skipReason = dataFileSkipReason(item.path, contentByteLength);
+      // A NUL byte means a binary blob (image, wasm, zip...) that slipped past
+      // the extension-based excludes. `git show` output is decoded as UTF-8
+      // and Postgres text columns reject U+0000, so indexing it would only
+      // fail the insert ("invalid byte sequence for encoding UTF8: 0x00").
+      const skipReason = content.includes("\0") ? "binary" : dataFileSkipReason(item.path, contentByteLength);
       if (skipReason !== null) {
         // This is a brand-new heuristic (data-file-filter.ts) with a
         // documented judgment-call size cap — the aggregate counter lets an

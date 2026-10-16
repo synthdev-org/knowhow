@@ -17,7 +17,7 @@ const DIRS = [
 
 const FILES = [
   // compiled / build artifacts
-  "*.d.ts", "*.js.map", "*.tsbuildinfo", "*.pyc", "*.class", "*.o", "*.a", "*.so", "*.dll", "*.exe",
+  "*.d.ts", "*.js.map", "*.tsbuildinfo", "*.pyc", "*.class", "*.o", "*.a", "*.so", "*.dll", "*.exe", "*.wasm", "*.jar",
   // minified / bundled
   "*.min.js", "*.min.css", "*.bundle.js", "*.chunk.js",
   // logs and program output
@@ -25,7 +25,7 @@ const FILES = [
   // lockfiles (data-file-filter.ts covers a few by exact name; this is the catch-all)
   "*.lock", "bun.lockb", "packages.lock.json",
   // binary assets
-  "*.png", "*.jpg", "*.jpeg", "*.gif", "*.ico", "*.webp", "*.woff", "*.woff2", "*.ttf",
+  "*.png", "*.jpg", "*.jpeg", "*.gif", "*.ico", "*.webp", "*.woff", "*.woff2", "*.ttf", "*.otf", "*.eot",
   "*.mp4", "*.mp3", "*.zip", "*.tar", "*.tgz", "*.gz", "*.pdf", "*.sqlite", "*.db",
   // generated code
   "*.pb.go", "*_pb2.py", "*.generated.*", "*.snap",

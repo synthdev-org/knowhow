@@ -134,6 +134,65 @@ describe("CodeConnector", () => {
     expect(adds).toEqual([[1, { reason: "lockfile" }]]);
   });
 
+  describe("binary content (NUL byte)", () => {
+    it("skips an extension-less/unlisted binary blob, counts it as 'binary', and emits nothing for an 'A' file", async () => {
+      const { meter, adds } = fakeMeter();
+      const connector = new CodeConnector(
+        [INSTANCE],
+        scriptedGitExec({
+          "rev-parse --verify main": "shaHEAD\n",
+          "ls-tree -r shaHEAD": "100644 blob aaa\tassets/blob.dat\n",
+          "show shaHEAD:assets/blob.dat": "\u0000\u0001PK\u0003\u0004",
+          "log -1 --format=%aI shaHEAD -- assets/blob.dat": "2026-06-01T10:00:00.000Z\n",
+        }),
+        meter,
+      );
+
+      const response = await connector.fetchAll(request());
+
+      expect(response.events).toEqual([]);
+      expect(adds).toEqual([[1, { reason: "binary" }]]);
+    });
+
+    it("emits a delete when a previously-indexed text file ('M') becomes binary", async () => {
+      const connector = new CodeConnector(
+        [INSTANCE],
+        scriptedGitExec({
+          "rev-parse --verify main": "shaNew\n",
+          "diff --no-renames --name-status shaOld shaNew": "M\tassets/blob.dat\n",
+          "show shaNew:assets/blob.dat": "a\u0000b",
+          "log -1 --format=%aI shaNew -- assets/blob.dat": "2026-06-01T10:00:00.000Z\n",
+        }),
+      );
+
+      const response = await connector.fetchChanges(
+        request({ cursor: encodeCursor({ sinceSha: "shaOld", targetSha: null, offset: 0 }) }),
+      );
+
+      expect(response.events).toEqual([{ type: "delete", sourceId: "backend:main:assets/blob.dat" }]);
+    });
+
+    it("still indexes a text file in the same page as a binary one", async () => {
+      const connector = new CodeConnector(
+        [INSTANCE],
+        scriptedGitExec({
+          "rev-parse --verify main": "shaHEAD\n",
+          "ls-tree -r shaHEAD": "100644 blob aaa\tassets/blob.dat\n100644 blob bbb\tsrc/ok.ts\n",
+          "show shaHEAD:assets/blob.dat": "\u0000",
+          "log -1 --format=%aI shaHEAD -- assets/blob.dat": "2026-06-01T10:00:00.000Z\n",
+          "show shaHEAD:src/ok.ts": "export const ok = 1;\n",
+          "log -1 --format=%aI shaHEAD -- src/ok.ts": "2026-06-01T10:00:00.000Z\n",
+        }),
+      );
+
+      const response = await connector.fetchAll(request());
+
+      expect(response.events).toEqual([
+        { type: "upsert", document: expect.objectContaining({ sourceId: "backend:main:src/ok.ts" }) },
+      ]);
+    });
+  });
+
   it("never increments the data-file-skipped counter for a file that is indexed", async () => {
     const { meter, adds } = fakeMeter();
     const connector = new CodeConnector(
