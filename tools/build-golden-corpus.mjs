@@ -265,10 +265,6 @@ export const PRIORITY = [
   "docs/specs/spec-code-ast-analysis.md",
   "docs/specs/spec-licensing.md",
   "docs/specs/spec-indexing.md",
-
-  // Plans — historical/working documents, lowest value per char.
-  "docs/plans/plan-workstream-d.md",
-  "docs/plans/plan-workstream-2.md",
 ];
 
 // --- Pure helpers (exported for tools/build-golden-corpus.test.mjs) ---------
