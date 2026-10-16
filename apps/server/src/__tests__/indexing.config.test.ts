@@ -41,6 +41,8 @@ describe("loadIndexingConfig", () => {
       },
       recurringWindowsEnabled: true,
       hybridRetrievalEnabled: false,
+      skipUnchangedShadow: false,
+      dedupSalt: "",
       llmProvider: undefined,
     });
   });

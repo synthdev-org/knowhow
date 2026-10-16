@@ -106,6 +106,8 @@ export interface DocumentWrite {
   content: string;
   metadata: Record<string, unknown>; // carries `format` so ReindexDocument can reselect the Chunker strategy
   chunks: ChunkWrite[];
+  /** Ingest-dedup stamp (plan-workstream-7.md D4/D17). Persisted in the same upsert; absent writes NULL, which also clears a stale stamp. */
+  ingestFingerprint?: string;
 }
 
 export interface ChunkWrite {
@@ -659,4 +661,70 @@ export interface ConflictSummary {
   detectedAt: string;
   status: ConflictStatus;
   resolvedAt: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Ingest dedup (docs/plans/plan-workstream-7.md Phase 3). Indexing-internal.
+// ---------------------------------------------------------------------------
+
+/** What the delivery looks like, built from the post-`mapInputToDocument` document (A4). */
+export interface DedupIncoming {
+  contentSha256: string;
+  title: string | null;
+  sourceUrl: string | null;
+  metadata: Record<string, unknown>;
+}
+
+/** Plain-data lookup result (rule 10); `rowMatches` is computed inside Postgres (D11). */
+export interface DedupState {
+  documentId: string;
+  ingestFingerprint: string | null;
+  rowMatches: boolean;
+  chunkCount: number;
+}
+
+export interface FingerprintInputs {
+  contentSha256: string;
+  format: string;
+  contextDefaults: ContextDefaults;
+  assertedAt: string;
+  embedderModel: string;
+  /** Whole resolved `EnrichmentLayerDefaults` (flat object of primitives); hashed entirely so a later field flows in. */
+  layerConfig: object;
+  chunkerId: string;
+  buildId: string;
+  salt: string;
+}
+
+export type DedupWriteReason = "no_state" | "fingerprint_null" | "fingerprint_changed" | "stored_row_mismatch" | "no_chunks";
+
+export type DedupDecision =
+  | { kind: "unchanged"; documentId: string; chunkCount: number }
+  | { kind: "write"; reason: DedupWriteReason };
+
+export type DedupSourceLabel = "confluence" | "github" | "slack" | "code" | "webhook" | "other";
+
+/** `indexing_dedup_total` decision label (`unchanged_skip` joins in Phase 4b). */
+export type DedupOutcomeDecision =
+  | "write_no_state"
+  | "write_fingerprint_null"
+  | "write_fingerprint_changed"
+  | "write_stored_row_mismatch"
+  | "write_no_chunks"
+  | "shadow_would_skip"
+  | "ineligible_code"
+  | "error_open";
+
+export type DedupStampOutcome = "stamped" | "degraded" | "supersession_pending" | "graph_pending" | "error" | "none";
+
+/** One per delivery, emitted by the composition-root callback (A3). Phase 3 defines the type only. */
+export interface DedupOutcome {
+  decision: DedupOutcomeDecision;
+  stamp: DedupStampOutcome;
+  source: DedupSourceLabel;
+  errorClass?: "timeout" | "other";
+  /** UTF-8 byte length of `document.content` (D12 avoided-work proxy). */
+  contentBytes: number;
+  /** Wall seconds of `getDedupState` including pool wait (D14); absent when no lookup ran. */
+  lookupSeconds?: number;
 }

@@ -29,7 +29,7 @@ not the spec.
 | 4 | RAPTOR + GraphRAG outputs built but unreachable by default search | **Summaries landed 2026-10-14 as an opt-in search candidate, default off — see the Workstream 4 update below; communities remain blocked on O1.** Original finding (pre-landing): default pipeline retrieves only `chunk` + `proposition` (`DEFAULT_SEARCH_SOURCE_TYPES`, `packages/search/src/app/search.ts:66,187`); the summary arm in the SQL is dead code for the default path; there is no community arm, no community map-reduce answering, and no server-side graph traversal affordance beyond `knowhow_related` | Either wire them in (summaries as corpus-level candidates; communities via map-reduce over `ListCommunities` or a graph-shaped tool) or gate the batch jobs off — stop paying ingest LLM cost for output nothing queries |
 | 5 | Unconfigured vector index, uncompressed embeddings | **Measured and landed opt-in 2026-10-15, defaults unchanged; quantization NO-GO — see the Workstream 5 updates below.** Original finding: HNSW built with pgvector defaults (`m=16, ef_construction=64`, migration 0003); `ef_search` never set anywhere; embeddings stored full float32 — no int8/binary quantization, no Matryoshka truncation | Deliberate `ef_search` (measured, per the eval spine); quantization/Matryoshka behind the existing `Embedder`/Postgres-adapter seam |
 | 6 | No adaptive query routing, no multi-query expansion | **Built opt-in 2026-10-15, both switches default off (`SEARCH_ADAPTIVE_ROUTING`, `SEARCH_MULTI_QUERY`); verdict measurements NOT RUN, awaiting D9 — see the Workstream 6 update below.** Original finding: Only a regex classifier choosing raw-vs-HyDE *embedding strategy* (`packages/search/src/domain/query-planner.ts:148-168`) — retrieve/rank/rerank is identical for every query; no complexity-based routing, no multi-query generation/fusion | Complexity-classified routing (cheap single-shot path for simple lookups, full pipeline for hard queries) and optional multi-query expansion fused at the ranking stage |
-| 7 | No ingest dedup / near-duplicate handling | No content hash, checksum, or similarity-based dedup on documents, chunks, or propositions (grep-verified); only entity-level `(type,name)` dedup exists — the same content arriving via two connectors produces competing duplicates in one result list | Exact content-hash dedup plus an embedding-similarity near-duplicate policy at ingest, scoped per tenant |
+| 7 | No ingest dedup / near-duplicate handling | **Shadow mode built 2026-10-16 behind `INDEXING_SKIP_UNCHANGED=shadow` (default off, nothing enabled); enforce (Phase 4b) unbuilt pending a recorded go verdict, none yet; scope re-cut to same-key exact-hash skip — see the Workstream 7 update below.** Original finding: No content hash, checksum, or similarity-based dedup on documents, chunks, or propositions (grep-verified); only entity-level `(type,name)` dedup exists — the same content arriving via two connectors produces competing duplicates in one result list | Exact content-hash dedup plus an embedding-similarity near-duplicate policy at ingest, scoped per tenant |
 
 **Farther out (deficiencies acknowledged, deliberately not sequenced):** Louvain → true Leiden
 refinement in community detection (`packages/indexing/src/domain/clustering/louvain-community-
@@ -452,6 +452,24 @@ tenant and connector-aware enough to not break the replace-on-reindex semantics
 (`pg-document-store.ts`'s stale-row deletion). Must interact correctly with
 `fact_supersessions`/reconciliation — the PRD's real job is defining dedup vs. supersession
 rather than double-mechanisms for the same phenomenon.
+
+**Update 2026-10-16 (plan: `docs/plans/plan-workstream-7.md`; a status record only, no scope or
+decision is changed by this edit; the plan's owner-gated wording stands).** Re-scoped to same-key,
+exact content-hash skip (non-`code` documents) with the row-equality check done inside Postgres; the
+cross-source alias rows and embedding-similarity near-duplicate collapse described above are
+deferred and archived (`plan-workstream-7b-alias-dedup-draft.md`, not executable).
+
+- **Built (Phases 2-4):** spec amendments (`spec-indexing.md` "Ingest dedup", `spec-mcp-server.md`
+  `updated_at` audit, `spec-fact-context.md`, `spec-reconciliation.md`, `spec-self-hosted.md`);
+  migration `0020` (`documents.ingest_fingerprint`); `INDEXING_SKIP_UNCHANGED=shadow` and
+  `INDEXING_DEDUP_SALT`; image-derived build id; counters `indexing_dedup_total`,
+  `indexing_dedup_content_bytes_total{decision,source}`, `indexing_dedup_lookup_seconds`. Shadow
+  always writes, so behavior and `updated_at` are unchanged.
+- **Not built:** enforce (`true`, Phase 4b: the early return and the `updated_at` "last content
+  change" meaning change), pending a recorded go verdict from shadow counters on dogfood.
+- **State:** nothing enabled; no shadow readout and no go/no-go verdict recorded. Operator procedure:
+  `docs/ops/hosting.md` Decision 11. Deferred: `code` documents (D18), post-commit stamp (C9),
+  circuit breaker (C11), metadata-only fast path, cross-source and near-duplicate dedup.
 
 ### Sequencing
 

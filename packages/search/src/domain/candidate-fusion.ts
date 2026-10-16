@@ -28,7 +28,7 @@ export function fuseCandidateArms(arms: readonly (readonly CandidateHit[])[], ov
     }
   });
   const sorted = [...best.entries()]
-    .sort(([ka, a], [kb, b]) => (b.hit.baseScore !== a.hit.baseScore ? b.hit.baseScore - a.hit.baseScore : ka.localeCompare(kb)))
+    .sort(([ka, a], [kb, b]) => (b.hit.baseScore !== a.hit.baseScore ? b.hit.baseScore - a.hit.baseScore : ka < kb ? -1 : ka > kb ? 1 : 0))
     .slice(0, overfetchLimit)
     .map(([, entry]) => entry);
   const armWins = new Array<number>(arms.length).fill(0);

@@ -5,6 +5,19 @@ Customer-facing changes to self-hosted and managed `knowhow` releases. Format lo
 
 ## Unreleased
 
+### Indexing: shadow-mode ingest dedup measurement (off by default)
+
+- **What changed:** new opt-in setting `INDEXING_SKIP_UNCHANGED=shadow` records, per delivery, whether
+  an unchanged re-delivery of a non-`code` document could have skipped enrichment and embedding. It
+  never skips: every document is written exactly as before. A new nullable column
+  `documents.ingest_fingerprint` (migration 0020) holds the stamp, and `INDEXING_DEDUP_SALT` folds an
+  operator string into it. New metrics: `indexing_dedup_total`, `indexing_dedup_content_bytes_total`,
+  `indexing_dedup_lookup_seconds`.
+- **Impact if you do nothing:** none visible. The setting is unset by default; the migration adds one
+  nullable column (brief lock, 5s timeout).
+- **Trade-offs when enabled:** one extra primary-key read per delivery.
+- **Rollback:** unset the setting and restart.
+
 ### Search: pagination cursors with non-finite vectors are rejected
 
 - **What changed:** a pagination cursor whose embedded vector contains NaN or Infinity is now

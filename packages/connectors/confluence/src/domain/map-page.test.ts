@@ -98,3 +98,17 @@ describe("mapConfluencePageToSourceDocument", () => {
     expect(result.metadata).toEqual({ spaceKey: null, versionNumber: 3 });
   });
 });
+
+describe("mapConfluencePageToSourceDocument determinism (WS7 skip-unchanged)", () => {
+  it("maps the same page twice to deep-equal title/sourceUrl/metadata", () => {
+    const p = page();
+    const a = mapConfluencePageToSourceDocument(p, "https://acme.atlassian.net/wiki");
+    const b = mapConfluencePageToSourceDocument(structuredClone(p), "https://acme.atlassian.net/wiki");
+
+    expect({ title: a.title, sourceUrl: a.sourceUrl, metadata: a.metadata }).toEqual({
+      title: b.title,
+      sourceUrl: b.sourceUrl,
+      metadata: b.metadata,
+    });
+  });
+});

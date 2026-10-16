@@ -40,6 +40,13 @@ fragile). No raw `.ts` source, no per-package `dist/` trees, no tests, no markdo
 sourcemaps are present in the shipped image. This has been implemented directly against
 `Dockerfile` (and the bundling step it requires).
 
+**2026-10-16 amendment (ingest dedup, `plan-workstream-7.md` D16):** after bundling and variant
+selection the Dockerfile build stage runs `tools/write-build-id.mjs`, which writes
+`dist/bundle/build-id` (sha256 over the sorted path+sha256 list of every other bundle file); the
+runtime reads it once at startup as the image-derived build identity folded into the ingest-dedup
+fingerprint (`spec-indexing.md` "Ingest dedup"). Nothing is set by a human; the file is one small
+hash, not source.
+
 **2026-08-04 amendment — two build variants, not one.** `apps/server`'s bundle is now produced in
 two flavors from the same bundling step: a **managed-mode build**, used only for the team's own
 SaaS deployment and never distributed to a customer, which is the single-image build described

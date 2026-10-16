@@ -47,6 +47,8 @@ import { loadEmbeddingConfig } from "./config/embedding.config.js";
 import { loadRerankingConfig } from "./config/reranking.config.js";
 import { loadEnrichmentConfig } from "./config/enrichment.config.js";
 import { loadIdentityConfig } from "./config/identity.config.js";
+import { buildIdPath, dedupSaltId, readBuildId } from "./config/build-id.js";
+import { buildDedupDeps } from "./dedup-observability.js";
 import { buildChunkerOverrides, loadIndexingConfig } from "./config/indexing.config.js";
 import { loadCodeAnalysisConfig } from "./config/code-analysis.config.js";
 import { loadConnectorsConfig } from "./config/connectors.config.js";
@@ -1640,6 +1642,22 @@ async function main(): Promise<void> {
   const _enrichmentConfig = loadEnrichmentConfig();
   const identityConfig = loadIdentityConfig();
   const indexingConfig = loadIndexingConfig();
+  // plan-workstream-7.md D6/D16 (Phase 3, inert): log the observable dedup identity once. The
+  // salt string and fingerprint are never logged, only the first 8 hex of sha256(salt).
+  const dedupBuildId = indexingConfig.skipUnchangedShadow
+    ? readBuildId(buildIdPath(import.meta.url))
+    : "";
+  if (indexingConfig.skipUnchangedShadow) {
+    // eslint-disable-next-line no-console
+    console.log("indexing: ingest dedup shadow mode configured", {
+      saltId: dedupSaltId(indexingConfig.dedupSalt ?? ""),
+      buildIdSet: dedupBuildId !== "",
+    });
+    if (dedupBuildId === "") {
+      // eslint-disable-next-line no-console
+      console.warn("indexing: build id unset: skip rate overstated");
+    }
+  }
   const codeAnalysisConfig = loadCodeAnalysisConfig();
   const connectorsConfig = loadConnectorsConfig();
   const connectorsWebhookConfig = loadConnectorsWebhookConfig();
@@ -2054,7 +2072,8 @@ async function main(): Promise<void> {
   // pg-document-store.ts's doc comment) — `vectorStore` is constructed now
   // because it is this phase's other owned adapter (plan-phase-2.md
   // deliverable 6) but has no in-process caller until the Phase-4 read path.
-  const documentStore: DocumentStore = new PgDocumentStore(pools, tenantResolver);
+  const pgDocumentStore = new PgDocumentStore(pools, tenantResolver);
+  const documentStore: DocumentStore = pgDocumentStore;
   const _vectorStore: VectorStore = new PgVectorStore(pools, tenantResolver);
 
   // Layer 4's `GraphStore` adapter (docs/plans/plan-phase-5.md "The AGE
@@ -2158,6 +2177,14 @@ async function main(): Promise<void> {
     enrichmentLayerConfigResolver: enrichmentLayerConfigAdmin,
     codeParser,
     codeAnalysisConfig: { ingestTimeoutMicros: codeAnalysisConfig.ingestTimeoutMicros },
+    // plan-workstream-7.md Phase 4 — shadow-mode dedup: decision + stamp + counters, never an early
+    // return. Absent unless INDEXING_SKIP_UNCHANGED=shadow (no lookup, no fingerprint, NULL stamp).
+    ...buildDedupDeps(indexingConfig, {
+      store: pgDocumentStore,
+      chunkerId: `default:${JSON.stringify(buildChunkerOverrides(indexingConfig))}`,
+      buildId: dedupBuildId,
+      meter: metrics.getMeter("@knowhow/indexing"),
+    }),
   });
 
   // d.7b — Layer 3's RAPTOR batch job (docs/plans/plan-phase-5.md "Layer 3 —

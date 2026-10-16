@@ -136,6 +136,11 @@ function sanitizeErrorForLog(error: unknown): { name: string; message: string } 
   return { name: "UnknownError", message: String(error) };
 }
 
+/** Out-param set to `degraded = true` when an enabled layer's degrade path ran (plan-workstream-7.md A5). */
+export interface DegradeSignal {
+  degraded: boolean;
+}
+
 /** Shared shape for the three enrichment-layer degrade-path logs below
  * (enrichChunk/extractPropositions/extractEntities) — structured fields
  * only, never request/response body content, which could leak tenant
@@ -187,6 +192,7 @@ export async function buildDocumentWrite(
   deps: IngestPipelineDeps,
   layerConfig: EnrichmentLayerDefaults,
   codeAnalysis: CodeFileAnalysis | null = null,
+  degradeSignal?: DegradeSignal,
 ): Promise<DocumentWrite> {
   const generateChunkId = deps.generateChunkId ?? defaultGenerateChunkId;
 
@@ -196,7 +202,7 @@ export async function buildDocumentWrite(
 
   const chunks: ChunkWrite[] = [];
   for (const chunk of chunksWithIds) {
-    chunks.push(await buildChunkWrite(chunk, document, contextDefaults, deps, layerConfig));
+    chunks.push(await buildChunkWrite(chunk, document, contextDefaults, deps, layerConfig, degradeSignal));
   }
 
   return {
@@ -216,6 +222,7 @@ async function buildChunkWrite(
   contextDefaults: ContextDefaults,
   deps: IngestPipelineDeps,
   layerConfig: EnrichmentLayerDefaults,
+  degradeSignal?: DegradeSignal,
 ): Promise<ChunkWrite> {
   let embeddingInput = chunk.content;
   let prefixMetadata: Record<string, unknown> = {};
@@ -232,6 +239,7 @@ async function buildChunkWrite(
     // document silently (same class of fix as connectors/runtime's
     // RunDueSyncs, commit cf514b4).
     logEnrichmentFailure("enrichChunk", document, chunk.id, error);
+    if (degradeSignal) degradeSignal.degraded = true;
   }
 
   const embedding = await deps.embedder.embed(embeddingInput);
@@ -241,7 +249,7 @@ async function buildChunkWrite(
   // `Enricher.extractPropositions` — is NEVER CALLED, not called-then-
   // discarded. The whole point of the gate is to avoid the LLM call itself.
   const propositions = layerConfig.layer2Enabled
-    ? await buildPropositionWrites(chunk, document, factContext, deps)
+    ? await buildPropositionWrites(chunk, document, factContext, deps, degradeSignal)
     : [];
 
   return {
@@ -276,6 +284,7 @@ async function buildPropositionWrites(
   document: Document,
   chunkFactContext: FactContextWrite,
   deps: IngestPipelineDeps,
+  degradeSignal?: DegradeSignal,
 ): Promise<PropositionWrite[]> {
   const generateId = deps.generateChunkId ?? defaultGenerateChunkId;
 
@@ -302,6 +311,7 @@ async function buildPropositionWrites(
     // but must be observable (see buildChunkWrite's identical rationale
     // above).
     logEnrichmentFailure("extractPropositions", document, chunk.id, error);
+    if (degradeSignal) degradeSignal.degraded = true;
     return [];
   }
 }
@@ -383,6 +393,7 @@ export async function buildEntityExtractionWrite(
   document: Document,
   deps: IngestPipelineDeps,
   codeAnalysis: CodeFileAnalysis | null = null,
+  degradeSignal?: DegradeSignal,
 ): Promise<EntityExtractionWrite> {
   if (codeAnalysis) {
     return buildStaticEntityExtractionWrite(chunks, codeAnalysis);
@@ -431,6 +442,7 @@ export async function buildEntityExtractionWrite(
       // Never fails the whole IndexDocument/ReindexDocument call — but must
       // be observable (see buildChunkWrite's identical rationale above).
       logEnrichmentFailure("extractEntities", document, chunk.id, error);
+      if (degradeSignal) degradeSignal.degraded = true;
     }
   }
 
@@ -549,4 +561,33 @@ function buildStaticEntityExtractionWrite(chunks: ChunkWrite[], codeAnalysis: Co
   }
 
   return { entities, relationships };
+}
+
+export type StampBlockReason = "degraded" | "supersession_pending" | "graph_pending";
+
+/**
+ * Ingest-dedup stamp classification (docs/plans/plan-workstream-7.md A5, D4). The ONLY classifier:
+ * returns `null` iff the ingest is provably complete so its fingerprint may be persisted; else the
+ * first applicable reason in fixed precedence `degraded` > `supersession_pending` > `graph_pending`.
+ * Decided before the write: `degraded` is supplied by the caller (an enabled layer's degrade path
+ * ran), a `supersedesRef` anywhere (proposition or relationship) means a late target could still
+ * link, and any extracted entity/relationship needs the post-commit graph write that can fail.
+ */
+export function stampBlockReason(
+  write: Pick<DocumentWrite, "chunks">,
+  entityExtraction: EntityExtractionWrite,
+  degraded: boolean,
+): StampBlockReason | null {
+  if (degraded) {
+    return "degraded";
+  }
+  const hasPropositionRef = write.chunks.some((chunk) => chunk.propositions.some((p) => p.supersedesRef !== undefined));
+  const hasRelationshipRef = entityExtraction.relationships.some((r) => r.supersedesRef !== undefined);
+  if (hasPropositionRef || hasRelationshipRef) {
+    return "supersession_pending";
+  }
+  if (entityExtraction.entities.length > 0 || entityExtraction.relationships.length > 0) {
+    return "graph_pending";
+  }
+  return null;
 }

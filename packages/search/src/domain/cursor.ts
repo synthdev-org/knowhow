@@ -131,7 +131,8 @@ export const CURSOR_MAX_REWRITE_CHARS = 300;
 export type CursorRoute = "lookup";
 
 /** Upper bound on the trailing extension section's byte length (D6). */
-const CURSOR_EXT_MAX_BYTES = 4096;
+// Worst case: MAX_QUERY_REWRITES x 300 chars x 6 bytes (JSON \u00XX escape) + keys.
+const CURSOR_EXT_MAX_BYTES = 6144;
 
 /**
  * Closed enum for `search_cursor_rejected_total{reason}`: separates "a deploy

@@ -723,8 +723,8 @@ describe("cursor extension section (plan-workstream-6.md D3/D6)", () => {
     expect(() => decodeCursor(raw({ ext: bad.length }, bad))).toThrow(InvalidCursorError);
   });
 
-  it("rejects an extension longer than 4096 bytes", () => {
-    const big = Buffer.alloc(4097, 0x20);
+  it("rejects an extension longer than 6144 bytes", () => {
+    const big = Buffer.alloc(6145, 0x20);
     expect(() => decodeCursor(raw({ ext: big.length }, big))).toThrow(InvalidCursorError);
   });
 });
@@ -734,6 +734,11 @@ describe("cursor ext.rewrites (plan-workstream-6.md D6)", () => {
   const after = { score: 0.5, ref: { type: "chunk", id: "c1" } } as CursorAfter;
   const mint = (rewrites?: string[], route?: "lookup") =>
     encodeCursor(vector, "hash", after, { ...(rewrites ? { rewrites } : {}), ...(route ? { route } : {}) });
+
+  it("round-trips worst-case escape-heavy rewrites without exceeding the extension cap", () => {
+    const rewrites = Array.from({ length: 3 }, () => "\u0001".repeat(300));
+    expect(decodeCursor(mint(rewrites)).rewrites).toEqual(rewrites);
+  });
 
   it.each([0, 1, 2, 3])("round-trips %i rewrites", (n) => {
     const rewrites = Array.from({ length: n }, (_, i) => `rewrite ${i}`);

@@ -353,6 +353,72 @@ unbuilt). The golden-set route mix is lookup 18, standard 76, complex 27 (121 qu
 - **`SEARCH_INFER_CONTEXT`:** its compose-allowlist line is pending D11; until then compose
   deployments ignore the variable.
 
+### 11. Ingest dedup — `INDEXING_SKIP_UNCHANGED=shadow`, `INDEXING_DEDUP_SALT` (shadow only, default off)
+
+Added by `docs/plans/plan-workstream-7.md` (Phases 3-4). Both variables are in `docker-compose.yml`'s
+env allowlist. Unset = today's behavior. **Not enabled; no readout recorded:** only `shadow` is built. The
+enforce literal (`true`, Phase 4b) is not built and is not accepted by config; no shadow readout has
+been recorded, so there is no go verdict and no skip-rate numbers to quote. Nothing in the pipeline
+skips work today.
+
+- **`INDEXING_SKIP_UNCHANGED=shadow`:** each non-`code` delivery looks up the stored row's stamp,
+  decides whether it would have been skipped, counts it, and then writes exactly as today. Rows are
+  identical apart from `ingest_fingerprint` and `updated_at` advancing as before. Any other value is off.
+  Enable only after every replica runs the migration-0020 build (an older replica leaves a NULL or
+  stale stamp; the row check re-verifies, but the reading is noisier).
+- **`INDEXING_DEDUP_SALT`:** operator string (max 128 chars, not a secret) folded into the fingerprint.
+  Bumping it makes every stored stamp mismatch, so the next sweep is one full write per document.
+- **Build id:** baked into the image by the Dockerfile (`dist/bundle/build-id`); nothing to set.
+  Release checklist line: an env-only or out-of-bundle change (chat model, a grammar/dependency
+  bump) requires an `INDEXING_DEDUP_SALT` bump. The build id carries a cost: one full enrich/embed
+  sweep per deploy whose bundle changed (shadow measures this because the id is in the fingerprint).
+  (Chunk-size env overrides are part of the chunker id
+  the composition root folds into the fingerprint, so they re-fingerprint on their own.)
+- **Kill step:** unset `INDEXING_SKIP_UNCHANGED` and restart. Nothing then reads the stamp. The lookup
+  is bounded by a 2000 ms `statement_timeout`, fails open (the write proceeds, `error_open` counted).
+  Honest worst case per delivery is about 7 s (pool acquisition 5 s + tenant resolve + 2 s `statement_timeout`),
+  not 2 s. Apply the kill step if `indexing_dedup_lookup_seconds` p95 exceeds 1 s.
+- **Rollback after reverting to a pre-migration-0020 binary:** set a new `INDEXING_DEDUP_SALT` before
+  re-enabling (an old binary can rewrite rows without touching the stamp). Re-running migration 0020
+  is idempotent (`IF NOT EXISTS`, `lock_timeout` 5s; if it times out, re-run off-peak).
+- **Expected first-sweep cost:** after enabling, and after any salt bump, a whole sweep reads
+  `write_no_state`/`write_fingerprint_null`/`write_fingerprint_changed`; that is not a regression.
+  A bulk reindex (`ReindexDocument`) is not deduplicated and never stamps (double work by design,
+  plan D7: for `N` documents reindexed with the switch on, the next sweep does `N` extra
+  enrich+embed passes, then they skip). **WS1 / embedder-migration procedure (D7):** leave the switch
+  off through an embedder migration (reindex of the whole corpus) and enable `shadow` first after it;
+  otherwise the migration pays one extra full-corpus enrich+embed.
+- **Never skips:** `code` documents (`ineligible_code`) and, in practice, webhook documents.
+- **Metrics:** `indexing_dedup_total{decision,stamp,source}` (exactly one per delivery),
+  `indexing_dedup_content_bytes_total{decision,source}`, `indexing_dedup_lookup_seconds`.
+- **Dashboard panels (build in your Grafana; none are provisioned as code):**
+  1. skip share per source: `sum by (source)(rate(indexing_dedup_total{decision="unchanged_skip"}[1h])) / sum by (source)(rate(indexing_dedup_total[1h]))` (stays empty until enforce is built)
+  2. shadow share: same with `decision="shadow_would_skip"`
+  3. non-skip reasons: `sum by (source, decision)(rate(indexing_dedup_total[1h]))`
+     (`write_stored_row_mismatch` is the defect signal; above 5% fix it before reading a verdict)
+  4. `error_open` share of deliveries (alert input)
+  5. `stamp="degraded"` share of writes (alert input)
+  6. `graph_pending` share (evidence for a later post-commit-stamp plan)
+  7. avoided-work share: `sum by (source)(rate(indexing_dedup_content_bytes_total{decision="shadow_would_skip"}[1h])) / sum by (source)(rate(indexing_dedup_content_bytes_total[1h]))`
+  8. `histogram_quantile(0.95, sum by (le)(rate(indexing_dedup_lookup_seconds_bucket[5m])))`
+- **Alerts (initial values, no empirical basis; dashboard warnings only until tuned):** `error_open`
+  above 5% of deliveries over 15 minutes; `stamp="degraded"` above 50% of writes for 1 hour. The
+  pre-enable requirement is that panels 4 and 5 exist and read sane in shadow. Owner: the
+  dogfood operator; tune at the first readout (14 days of counters or 10k eligible deliveries,
+  whichever is later) and record the values here.
+- **Enable procedure (shadow then enforce):** set `shadow` on dogfood, read at least two sweeps
+  per source (count, content-byte share, `graph_pending`/`degraded` shares, and every non-skip share),
+  record the verdict below. Go builds Phase 4b (which also changes `updated_at` to mean "last content
+  change" for non-`code` documents, a wire-visible change); no-go leaves shadow inert.
+- **Quoting the skip rate:** quote it net of one per-deploy sweep at the owner's deploy cadence (each
+  bundle-changing deploy forces one full sweep, which is not a steady-state miss), read after at least two sweeps.
+- **Recorded verdict:** none yet. Not enabled; no shadow numbers recorded. Replace this line with the
+  per-source shares and the owner's go/no-go when the dogfood readout exists.
+- **Measured cost (2026-10-16, scratch Postgres, `tools/dedup-perf-check.ts 500`, pool max 10):** `writeDocument` insert p50 1.29 ms / p95 2.12 ms and stamped update p50 1.30 / p95 2.03 ms (n=500); `getDedupState` sequential p50 0.27 / p95 0.38 ms (n=500); 40 lookups in flight against pool max 10 p50 11.10 / p95 13.31 ms (n=40). Synthetic single-tenant data, not a dogfood readout.
+- **Concurrency figure (D14, derived from code, not measured at scale):** lookups in flight = concurrently syncing containers x delivery parallelism per container. Fan-out is unbounded: `RunDueSyncs` runs every instance and container of a tick under `Promise.all` (`packages/connectors/runtime/src/app/run-due-syncs.ts`, ~l.186-201), so concurrency equals the number of due containers (no cap constant). Per container, `SyncContainer` awaits `indexDocument` one document at a time (`sync-container.ts` l.233), and push delivery is sequential per (tenant, container) (`deliver-push-events.ts`), so parallelism per container is 1. Peak lookups in flight = number of due containers. The pool is `new Pool` in `apps/server/src/main.ts` (~l.553) with no `max`, so node-postgres' default of 10 applies, and `connectionTimeoutMillis: 5_000`. With more than 10 due containers, lookups (and writes) queue for a connection; a wait past 5 s makes the lookup `error_open` (fail open). The 40-in-flight measurement above (p95 13.31 ms) shows queueing cost is small unless writes hold connections long.
+- **Metric names:** verified against the installed `@opentelemetry/exporter-prometheus` 0.221.0 in a unit test (not a live server scrape): `indexing_dedup_total`, `indexing_dedup_content_bytes_total` (unit `By`) and `indexing_dedup_lookup_seconds` (`_bucket`/`_sum`/`_count`, unit `s`) export unchanged, with an added `otel_scope_name` label. Confirm once against the running server's scrape at the first dogfood readout.
+- **Rollback:** unset + restart. No data change beyond the nullable `ingest_fingerprint` column.
+
 ## Prerequisites — compose hardening (LANDED)
 
 The three gaps `docker-compose.yml` originally had, all now fixed:
@@ -476,6 +542,7 @@ environment; retained for reference, not active.**
 | 9 | Search retrieval switches? | `SEARCH_INCLUDE_SUMMARIES`, opt-in, restart to apply, listed in the compose allowlist; (1) restart to apply and flip all replicas together (page-2 cursors invalidate once); (2) grep `raptor-job:` lines, error level = emptied set, remedy = lower `INDEXING_RAPTOR_INTERVAL_MS` + restart; (3) wiki and Ask share the switch; (4) rollback = unset + restart, `INDEXING_RAPTOR_TENANT_IDS` also gates `ResolutionScheduler`. Detail: Decision 8, `plan-workstream-4.md` 3a |
 | 10 | Dense retrieval settings? | `INDEXING_HNSW_EF_SEARCH` / `INDEXING_HNSW_ITERATIVE_SCAN`, opt-in and unset by default, restart to apply, listed in the compose allowlist; metrics `indexing_dense_arm_duration_ms` / `indexing_dense_arm_short_total`; rollback = unset + restart. Detail: Decision 9, `plan-workstream-5.md` |
 | 11 | Query routing and multi-query? | `SEARCH_ADAPTIVE_ROUTING` / `SEARCH_MULTI_QUERY` (+ `SEARCH_MULTI_QUERY_CONTINUATION_MAX`), opt-in and unset by default, restart to apply, flip all replicas together, listed in the compose allowlist; hybrid x multi-query forbidden; metrics `search_route_query_duration_ms{route}` (overlaps `search_query_duration_ms`, never sum), `search_query_arms`, `search_query_arms_dropped_total`; rollback = unset + restart. Detail: Decision 10, `plan-workstream-6.md` |
+| 12 | Ingest dedup? | `INDEXING_SKIP_UNCHANGED=shadow` / `INDEXING_DEDUP_SALT`, opt-in and unset by default, shadow only (enforce `true` unbuilt, pending a recorded go verdict; no readout recorded); kill step = unset + restart; salt bump after any out-of-bundle change or old-binary revert; metrics `indexing_dedup_total`, `indexing_dedup_content_bytes_total`, `indexing_dedup_lookup_seconds`. Detail: Decision 11, `plan-workstream-7.md` |
 
 ## Open questions
 

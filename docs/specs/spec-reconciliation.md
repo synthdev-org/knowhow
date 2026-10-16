@@ -77,6 +77,10 @@ than one silently picked and stated as fact. Both outcomes are strictly better t
   art" for why the operational *shape* is still borrowed from it.
 - **Cross-tenant conflict detection.** Every comparison is scoped to one tenant's fact store,
   same isolation boundary as every other tenant-scoped background job.
+- **Ingest dedup (amended 2026-10-16, `plan-workstream-7.md` D1).** The unchanged-re-delivery skip
+  (`spec-indexing.md` "Ingest dedup") handles *equivalent* content only; this module never reads or
+  writes its stamp, and it does not treat a skipped delivery as a conflict, a supersession or a
+  no-op to detect. Disagreement between facts stays this module's job; equivalence is not.
 
 ## Design
 

@@ -71,6 +71,7 @@ const MIGRATIONS = [
   "0015_add_fact_context_components.sql",
   "0016_create_enrichment_layer_config.sql",
   "0017_create_code_resolution_cursor.sql",
+  "0020_add_document_ingest_fingerprint.sql",
 ].map((f) => path.join(CURRENT_DIR, "../adapters/postgres/migrations", f));
 
 const PG_CONNECTION = {

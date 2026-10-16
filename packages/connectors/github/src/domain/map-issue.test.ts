@@ -202,3 +202,18 @@ describe("mapGitHubIssueToSourceDocument", () => {
     expect(result.content).not.toContain("review:");
   });
 });
+
+describe("mapGitHubIssueToSourceDocument determinism (WS7 skip-unchanged)", () => {
+  it("maps the same issue twice to deep-equal title/sourceUrl/metadata", () => {
+    const i = issue();
+    const c = [comment()];
+    const a = mapGitHubIssueToSourceDocument(i, c, "acme/widgets");
+    const b = mapGitHubIssueToSourceDocument(structuredClone(i), structuredClone(c), "acme/widgets");
+
+    expect({ title: a.title, sourceUrl: a.sourceUrl, metadata: a.metadata }).toEqual({
+      title: b.title,
+      sourceUrl: b.sourceUrl,
+      metadata: b.metadata,
+    });
+  });
+});

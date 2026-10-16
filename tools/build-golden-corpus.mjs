@@ -122,8 +122,9 @@ const OUTPUT_PATH = path.join(CURRENT_DIR, "fixtures", "golden-set-corpus.json")
 // (2026-10-15, plan-workstream-5): roadmap.md growth re-squeezed it out;
 // 366_000 after the roadmap entry grew ~11K (webhook guide + spec-self-hosted).
 // 378_000 (2026-10-16, plan-workstream-6): roadmap/indexing doc growth
-// again squeezed the webhook guide out. Still "~350K".
-export const HARD_TOTAL_CONTENT_BUDGET_CHARS = 378_000;
+// again squeezed the webhook guide out; 390_000 after plan-workstream-7's
+// spec amendments grew the corpus docs. Still "~350K".
+export const HARD_TOTAL_CONTENT_BUDGET_CHARS = 390_000;
 
 /** Prose files at or under this many chars become a single whole-file
  * document; larger ones are split at `## ` headings. The moderate-length bias

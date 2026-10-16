@@ -477,3 +477,17 @@ describe("mapPayload — format passthrough", () => {
     }
   });
 });
+
+describe("mapPayload determinism (WS7 skip-unchanged)", () => {
+  it("maps the same body twice to deep-equal title/sourceUrl/metadata", () => {
+    const body = { event: "created", data: { id: "1", subject: "S", body: "hi", permalink: "https://x", updated_at: RECEIVED_AT } };
+    const a = mapPayload(FULL_MAPPING, "markdown", body, RECEIVED_AT);
+    const b = mapPayload(FULL_MAPPING, "markdown", structuredClone(body), RECEIVED_AT);
+
+    expect(a.ok && b.ok && a.event.type === "upsert" && b.event.type === "upsert").toBe(true);
+    if (a.ok && b.ok && a.event.type === "upsert" && b.event.type === "upsert") {
+      const pick = (d: typeof a.event.document) => ({ title: d.title, sourceUrl: d.sourceUrl, metadata: d.metadata });
+      expect(pick(a.event.document)).toEqual(pick(b.event.document));
+    }
+  });
+});

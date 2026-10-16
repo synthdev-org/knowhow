@@ -29,8 +29,11 @@ import type {
   FactContextWrite,
   IndexDocumentResult,
   StoredDocument,
+  DedupIncoming,
+  DedupState,
 } from "../../domain/dtos.js";
-import type { DocumentStore } from "../../domain/ports.js";
+import { clampDedupTimeoutMs } from "../../domain/dedup.js";
+import type { DocumentStore, IngestDedupStore } from "../../domain/ports.js";
 import { REINDEX_DEFAULTS_METADATA_KEY, type ReindexDefaults } from "../../domain/reindex-defaults.js";
 import { insertEmbeddingRow } from "./embedding-row.js";
 import type { PgConnection, TenantPoolMap } from "./pg-pool.js";
@@ -38,14 +41,15 @@ import { resolveAndInsertSupersession } from "./supersession-write.js";
 import { withTenantScopedConnection } from "./tenant-scoped.js";
 
 const UPSERT_DOCUMENT_SQL = `
-  INSERT INTO documents (tenant_id, source, source_id, source_url, title, content, metadata)
-  VALUES ($1, $2, $3, $4, $5, $6, $7)
+  INSERT INTO documents (tenant_id, source, source_id, source_url, title, content, metadata, ingest_fingerprint)
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
   ON CONFLICT (tenant_id, source, source_id)
   DO UPDATE SET
     source_url = EXCLUDED.source_url,
     title = EXCLUDED.title,
     content = EXCLUDED.content,
     metadata = EXCLUDED.metadata,
+    ingest_fingerprint = EXCLUDED.ingest_fingerprint,
     updated_at = now()
   RETURNING id
 `;
@@ -239,6 +243,36 @@ const SELECT_CODE_CONTAINER_MANIFEST_FILES_SQL = `
     AND metadata->>'path' !~ '(^|/)(node_modules|vendor|\\.venv|venv|\\.tox|site-packages)/'
 `;
 
+// Ingest-dedup lookup (plan-workstream-7.md D11): the stored-row equality is computed by
+// Postgres itself, so nothing large crosses the wire and no JS canonical-JSON exists. jsonb
+// equality is key-order-insensitive; `$5` is bound as the same JSON text `writeDocument` binds.
+// `sha256(convert_to(content,'UTF8'))` matches Node's sha256 over the UTF-8 string.
+const SELECT_DEDUP_STATE_SQL = `
+  SELECT d.id AS document_id,
+         d.ingest_fingerprint,
+         (sha256(convert_to(d.content, 'UTF8')) = decode($4, 'hex')
+           AND d.title IS NOT DISTINCT FROM $5
+           AND d.source_url IS NOT DISTINCT FROM $6
+           AND d.metadata = $7::jsonb) AS row_matches,
+         (SELECT count(*) FROM chunks c WHERE c.document_id = d.id)::int AS chunk_count
+  FROM documents d
+  WHERE d.tenant_id = $1 AND d.source = $2 AND d.source_id = $3
+`;
+
+/** Default and fallback bound for the lookup's server-side `statement_timeout` (D14/D15). */
+export const DEFAULT_DEDUP_STATEMENT_TIMEOUT_MS = 2000;
+
+/**
+ * Sets a transaction-local `statement_timeout` via `set_config` (a bound parameter: `SET` cannot
+ * take bind params, so no SQL text is interpolated). A non-integer or out-of-range value falls
+ * back to the default. Exported so the real-DB timeout case can exercise the exact helper (D14).
+ */
+export async function applyStatementTimeout(client: PgConnection, timeoutMs: number): Promise<void> {
+  await client.query("SELECT set_config('statement_timeout', $1, true)", [
+    String(clampDedupTimeoutMs(timeoutMs, DEFAULT_DEDUP_STATEMENT_TIMEOUT_MS)),
+  ]);
+}
+
 interface StoredDocumentRow {
   content: string;
   title: string | null;
@@ -318,11 +352,48 @@ async function insertFactContextRow(
   return rows[0]!.id;
 }
 
-export class PgDocumentStore implements DocumentStore {
+export class PgDocumentStore implements DocumentStore, IngestDedupStore {
   constructor(
     private readonly pools: TenantPoolMap,
     private readonly tenantResolver: TenantResolver,
   ) {}
+
+  /** Snapshot read; can only be stale in the safe direction (D17). Never writes. */
+  async getDedupState(
+    tenantID: string,
+    source: string,
+    sourceID: string,
+    incoming: DedupIncoming,
+    timeoutMs: number,
+  ): Promise<DedupState | null> {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, tenantID, async (client) => {
+      await applyStatementTimeout(client, timeoutMs);
+      const { rows } = await client.query<{
+        document_id: string;
+        ingest_fingerprint: string | null;
+        row_matches: boolean;
+        chunk_count: number;
+      }>(SELECT_DEDUP_STATE_SQL, [
+        tenantID,
+        source,
+        sourceID,
+        incoming.contentSha256,
+        incoming.title,
+        incoming.sourceUrl,
+        JSON.stringify(incoming.metadata),
+      ]);
+      const row = rows[0];
+      if (row === undefined) {
+        return null;
+      }
+      return {
+        documentId: row.document_id,
+        ingestFingerprint: row.ingest_fingerprint,
+        rowMatches: row.row_matches,
+        chunkCount: Number(row.chunk_count),
+      };
+    });
+  }
 
   async writeDocument(tenantID: string, doc: DocumentWrite): Promise<IndexDocumentResult> {
     return withTenantScopedConnection(this.pools, this.tenantResolver, tenantID, async (client) => {
@@ -336,6 +407,7 @@ export class PgDocumentStore implements DocumentStore {
         doc.title,
         doc.content,
         JSON.stringify(doc.metadata),
+        doc.ingestFingerprint ?? null,
       ]);
       const documentId = upserted[0]!.id;
 

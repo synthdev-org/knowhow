@@ -138,6 +138,9 @@ services:
       # what Doppler held (found 2026-10-14, docs/plans/plan-workstream-4.md).
       # Unset on the host => unset in the container => the code's own default.
       - INDEXING_HYBRID_RETRIEVAL
+      # plan-workstream-7.md D2/D6: ingest unchanged-skip (shadow only until Phase 4b) + operator salt.
+      - INDEXING_SKIP_UNCHANGED
+      - INDEXING_DEDUP_SALT
       - INDEXING_HNSW_EF_SEARCH
       - INDEXING_HNSW_ITERATIVE_SCAN
       - INDEXING_RECURRING_WINDOWS

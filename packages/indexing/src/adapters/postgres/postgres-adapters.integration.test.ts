@@ -96,6 +96,7 @@ const MIGRATIONS = [
   // `documentStore`, needs no new migration of its own — it only reads the
   // existing `documents` table).
   "migrations/0017_create_code_resolution_cursor.sql",
+  "migrations/0020_add_document_ingest_fingerprint.sql",
 ].map((p) => path.join(CURRENT_DIR, p));
 
 const ROLE = "indexing_rls_test_role";
