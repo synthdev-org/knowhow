@@ -1288,7 +1288,10 @@ async function hydeEmbed(question: string, tenantID: string): Promise<number[]> 
 literal symbol name like `PricingEngine.Calculate` should embed as-is). **Known limitation:**
 degrades with a weak local LLM or a highly niche domain question the model can't write a
 plausible-looking answer for — the search layer should be able to fall back to raw-query
-embedding when the hypothetical generation fails or is empty.
+embedding when the hypothetical generation fails or is empty. **Route rule (built, opt-in, 2026-10-15,
+`plan-workstream-6.md`):** `spec-search.md` "Query planning" defines the `lookup`/`standard`/
+`complex` route that decides which non-symbol queries skip HyDE or get expansion; that section
+owns the rule, so this one cannot drift from it.
 
 ### Layer 2 — Proposition extraction
 

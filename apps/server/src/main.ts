@@ -52,7 +52,8 @@ import { loadCodeAnalysisConfig } from "./config/code-analysis.config.js";
 import { loadConnectorsConfig } from "./config/connectors.config.js";
 import { loadConnectorsWebhookConfig } from "./config/connectors-webhook.config.js";
 import { loadMcpServerConfig } from "./config/mcp-server.config.js";
-import { buildRankingWeights, loadSearchConfig } from "./config/search.config.js";
+import { buildRankingWeights, buildSearchTuning, checkMultiQueryCompatibility, loadSearchConfig } from "./config/search.config.js";
+import { createQueryOutcomeRecorder } from "./search-query-duration-observability.js";
 import { loadWikiConfig } from "./config/wiki.config.js";
 import { loadMarketingConfig } from "./config/marketing.config.js";
 import { loadAccountsConfig } from "./config/accounts.config.js";
@@ -3130,11 +3131,7 @@ async function main(): Promise<void> {
   // (spec-llm-observability.md); query text surfaces only in the
   // coverage-signal structured log inside the callback below, which the spec
   // explicitly sanctions.
-  const searchQueryDurationHistogram = searchMeter.createHistogram("search_query_duration_ms", {
-    unit: "ms",
-    description:
-      "Search.execute whole-call wall time in ms, labeled by HyDE path (raw = query embedded directly, or via the mandatory raw-embed fallback; hyde_fallback = HyDE was attempted and failed/timed out/returned empty) and tenant — recorded for every execute, cursor continuations included",
-  });
+  const recordQueryOutcomeMetrics = createQueryOutcomeRecorder(searchMeter);
   const searchQueryOutcomeCounter = searchMeter.createCounter("search_query_outcome_total", {
     description:
       "First-page search outcomes, labeled by outcome (ok|zero_results|low_score): zero_results counts a first page returning nothing (a cursor continuation returning nothing is pagination ending, not a coverage gap, and is never counted here); low_score counts a non-empty first page whose top final score is below SEARCH_LOW_SCORE_FLOOR, only when that floor is configured; everything else is ok — docs/plans/plan-workstream-2.md Phase 5",
@@ -3168,6 +3165,13 @@ async function main(): Promise<void> {
       "Continuation pages rejected as an invalid cursor, by reason (filter_hash|rerank_scale|rerank_window|query|malformed). A spike right after a deploy or switch flip (e.g. SEARCH_INCLUDE_SUMMARIES, rerank config) is in-flight cursors being invalidated, not a bug; malformed is client error/tampering",
   });
 
+  // plan-workstream-6.md D4/D10: fail startup on hybrid x multi-query; warn
+  // when multi-query runs on the exact dense statement.
+  const multiQueryWarning = checkMultiQueryCompatibility(searchConfig, indexingConfig);
+  if (multiQueryWarning !== undefined) {
+    // eslint-disable-next-line no-console
+    console.warn(`server: ${multiQueryWarning}`);
+  }
   const searchUseCase = new Search({
     embedder,
     onCursorRejected: (reason) => searchCursorRejectedCounter.add(1, { reason }),
@@ -3176,24 +3180,14 @@ async function main(): Promise<void> {
     queryPlanner,
     rankingPolicy,
     sourceTypes: searchSourceTypes,
-    hydeTimeoutMs: searchConfig.hydeTimeoutMs,
-    overfetchFactor: searchConfig.overfetch.factor,
-    overfetchFloor: searchConfig.overfetch.floor,
-    overfetchCap: searchConfig.overfetch.cap,
-    defaultLimit: searchConfig.defaultLimit,
-    // Decision D3 (2026-08-09, docs/plans/plan-context-intelligence.md;
-    // Assumption A6) — SEARCH_INFER_CONTEXT, default-off until WP6's
-    // golden-set/E2E/both-provider check passes and flips it.
-    inferQueryContext: searchConfig.inferQueryContext,
+    // hyde/overfetch/limit/D3 inferQueryContext/D1 adaptiveRouting/D1-D4-D6 multi-query/rerank knobs.
+    ...buildSearchTuning(searchConfig),
     // Stage 4.5 (Rerank) — default-on since Phase 4's golden-set validation
     // pass (2026-08-13): real Postgres, real ONNX cross-encoder, applied
     // cleanly on every query with zero fallbacks, no precision@10/MRR
     // regression against the Phase 1 baseline. SEARCH_RERANK_ENABLED=false
     // opts back out.
     reranker,
-    rerankEnabled: searchConfig.rerankEnabled,
-    rerankTopN: searchConfig.rerankTopN,
-    rerankTimeoutMs: searchConfig.rerankTimeoutMs,
     onRerankOutcome: (outcome) => searchRerankTotalCounter.add(1, { outcome }),
     // docs/plans/plan-workstream-2.md Phase 5 — the query-level instruments +
     // coverage-signal log, classified HERE at the composition root: `search/`
@@ -3207,10 +3201,7 @@ async function main(): Promise<void> {
     // ok outcomes are never logged. Query text goes to the structured log
     // only, never to metric attributes.
     onQueryOutcome: (outcome) => {
-      searchQueryDurationHistogram.record(outcome.durationMs, {
-        hyde: outcome.hydeFallback ? "hyde_fallback" : "raw",
-        "knowhow.tenant_id": outcome.tenantId,
-      });
+      recordQueryOutcomeMetrics(outcome);
       if (!outcome.isFirstPage) {
         return;
       }

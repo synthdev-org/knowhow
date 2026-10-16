@@ -1776,6 +1776,160 @@ describe("Search — Rerank (stage 4.5)", () => {
 // for search_query_duration_ms / search_query_outcome_total and the
 // coverage-signal log — search/ itself stays policy-free about classification
 // (ok/zero_results/low_score is main.ts's job, never this module's).
+describe("Search — adaptive routing (plan-workstream-6.md Phase 3)", () => {
+  const lookup = () => new QueryPlanner(fixedClassifier({ route: "lookup" }));
+  const hits = (n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      candidateHit({ ref: { type: "chunk", id: `c${String(i).padStart(3, "0")}` }, baseScore: 0.9 - i * 0.001 }),
+    );
+  const withHits = (n: number) => fakeIndexQuery({ searchCandidates: vi.fn(async () => hits(n)) });
+  const limitOf = (iq: IndexQuery, call = 0) => vi.mocked(iq.searchCandidates).mock.calls[call]?.[0]?.limit;
+
+  it("flag off: a lookup-route query still calls the rewriter and uses the standard pool", async () => {
+    const { search, queryRewriter, indexQuery } = makeSearch({ queryPlanner: lookup() });
+    await search.execute("q", FULL_QUERY_CONTEXT, { limit: 10 });
+    expect(queryRewriter.hypotheticalAnswer).toHaveBeenCalledTimes(1);
+    expect(limitOf(indexQuery)).toBe(50);
+  });
+
+  it("flag on + lookup: no rewriter call, raw strategy, no fallback, reduced pool, forgone inference", async () => {
+    const { search, queryRewriter, embedder, indexQuery } = makeSearch({
+      queryPlanner: lookup(),
+      adaptiveRouting: true,
+      inferQueryContext: true,
+    });
+    const result = await search.execute("q", FULL_QUERY_CONTEXT, { limit: 10 });
+    expect(queryRewriter.hypotheticalAnswer).not.toHaveBeenCalled();
+    expect(embedder.embed).toHaveBeenCalledWith("q");
+    expect(result.plan.strategy).toBe("raw");
+    expect(result.plan.hydeFallback).toBe(false);
+    expect(result.plan.inference.outcome).toBe("nothing");
+    expect(limitOf(indexQuery)).toBe(20);
+  });
+
+  it("flag on + standard/complex: identical rewriter and searchCandidates arguments to flag off", async () => {
+    for (const route of ["standard", "complex"] as const) {
+      const off = makeSearch({ queryPlanner: new QueryPlanner(fixedClassifier({ route })) });
+      const on = makeSearch({ queryPlanner: new QueryPlanner(fixedClassifier({ route })), adaptiveRouting: true });
+      await off.search.execute("q", FULL_QUERY_CONTEXT, { limit: 10 });
+      await on.search.execute("q", FULL_QUERY_CONTEXT, { limit: 10 });
+      expect(vi.mocked(on.indexQuery.searchCandidates).mock.calls[0]).toEqual(
+        vi.mocked(off.indexQuery.searchCandidates).mock.calls[0],
+      );
+      expect(on.queryRewriter.hypotheticalAnswer).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("symbol-like queries are unchanged (never lookup)", async () => {
+    const { search, indexQuery } = makeSearch({
+      queryPlanner: new QueryPlanner(fixedClassifier({ isSymbolLike: true, route: "standard" })),
+      adaptiveRouting: true,
+    });
+    await search.execute("foo_bar", FULL_QUERY_CONTEXT, { limit: 10 });
+    expect(limitOf(indexQuery)).toBe(50);
+  });
+
+  it("lookup pool is never larger than the standard pool for any configured tuple", async () => {
+    const tuples = [
+      { overfetchFactor: 1, overfetchFloor: 10, overfetchCap: 30 },
+      { overfetchFactor: 8, overfetchFloor: 100 },
+      {},
+    ];
+    for (const limit of [1, 5, 10, 15, 25, 100]) {
+      for (const tuple of tuples) {
+        const a = makeSearch({ queryPlanner: lookup(), adaptiveRouting: true, ...tuple });
+        const b = makeSearch({ queryPlanner: lookup(), ...tuple });
+        await a.search.execute("q", FULL_QUERY_CONTEXT, { limit });
+        await b.search.execute("q", FULL_QUERY_CONTEXT, { limit });
+        expect(limitOf(a.indexQuery)).toBeLessThanOrEqual(limitOf(b.indexQuery)!);
+      }
+    }
+  });
+
+  it("limit 25 (above the floor) gets 2 x limit", async () => {
+    const { search, indexQuery } = makeSearch({ queryPlanner: lookup(), adaptiveRouting: true });
+    await search.execute("q", FULL_QUERY_CONTEXT, { limit: 25 });
+    expect(limitOf(indexQuery)).toBe(50);
+  });
+
+  it("paginates the 20-candidate pool: page 2 returns the rest, page 3 would be empty", async () => {
+    const { search } = makeSearch({
+      queryPlanner: lookup(),
+      adaptiveRouting: true,
+      indexQuery: withHits(20),
+    });
+    const p1 = await search.execute("q", FULL_QUERY_CONTEXT, { limit: 10 });
+    expect(p1.results).toHaveLength(10);
+    expect(p1.nextCursor).toBeDefined();
+    const p2 = await search.execute("q", FULL_QUERY_CONTEXT, { limit: 10, cursor: p1.nextCursor });
+    expect(p2.results).toHaveLength(10);
+    expect(p2.nextCursor).toBeUndefined();
+  });
+
+  it("mints rerankTopN equal to the lookup pool actually windowed (20, not 30/50) and page 2 matches", async () => {
+    const reranker = fakeReranker({ scorePairs: vi.fn(async (_q: string, texts: string[]) => texts.map(() => 0.5)) });
+    const deps = { queryPlanner: lookup(), adaptiveRouting: true, rerankEnabled: true, reranker, rerankTopN: 30 };
+    const { search } = makeSearch({ ...deps, indexQuery: withHits(20) });
+    const p1 = await search.execute("q", FULL_QUERY_CONTEXT, { limit: 10 });
+    expect(decodeCursor(p1.nextCursor!).rerankTopN).toBe(20);
+    const p2 = await search.execute("q", FULL_QUERY_CONTEXT, { limit: 10, cursor: p1.nextCursor });
+    expect(p2.results).toHaveLength(10);
+  });
+
+  it("route is cursor-carried: minted routing on, served by a fresh Search with routing off, keeps the 20-pool", async () => {
+    const on = makeSearch({ queryPlanner: lookup(), adaptiveRouting: true, indexQuery: withHits(20) });
+    const p1 = await on.search.execute("q", FULL_QUERY_CONTEXT, { limit: 10 });
+    expect(decodeCursor(p1.nextCursor!).route).toBe("lookup");
+
+    const off = makeSearch({ queryPlanner: lookup(), indexQuery: withHits(20) });
+    const p2 = await off.search.execute("q", FULL_QUERY_CONTEXT, { limit: 10, cursor: p1.nextCursor });
+    expect(limitOf(off.indexQuery)).toBe(20);
+    expect(p2.results).toHaveLength(10);
+    expect(off.queryRewriter.hypotheticalAnswer).not.toHaveBeenCalled();
+  });
+
+  // Bounded-damage claim: the rerank window rides in the cursor too, so even if
+  // the route were NOT carried, the drifted pool (50 vs 20) would change the
+  // window (min(30, 50) vs 20) and be rejected instead of silently re-scoring.
+  it("rerank_window guard: a 20-window cursor served without the lookup route (window 30) is rejected", async () => {
+    const reranker = fakeReranker({ scorePairs: vi.fn(async (_q: string, texts: string[]) => texts.map(() => 0.5)) });
+    const base = { queryPlanner: lookup(), rerankEnabled: true, reranker, indexQuery: withHits(50) };
+    // Routing off + rerankTopN 20: same cursor shape as a lookup cursor whose route was lost.
+    const minted = await makeSearch({ ...base, rerankTopN: 20 }).search.execute("q", FULL_QUERY_CONTEXT, { limit: 10 });
+    const decoded = decodeCursor(minted.nextCursor!);
+    expect(decoded.route).toBeUndefined();
+    expect(decoded.rerankTopN).toBe(20);
+
+    const served = makeSearch({ ...base, rerankTopN: 30 }).search;
+    const error = await served
+      .execute("q", FULL_QUERY_CONTEXT, { limit: 10, cursor: minted.nextCursor })
+      .then(() => undefined, (e: unknown) => e);
+    expect(error).toBeInstanceOf(InvalidCursorError);
+    expect((error as InvalidCursorError).message).toContain("rerank window mismatch");
+  });
+
+  it("minted routing off, served routing on: keeps the standard 50-pool", async () => {
+    const off = makeSearch({ queryPlanner: lookup(), indexQuery: withHits(30) });
+    const p1 = await off.search.execute("q", FULL_QUERY_CONTEXT, { limit: 10 });
+    expect(decodeCursor(p1.nextCursor!).route).toBeUndefined();
+    const on = makeSearch({ queryPlanner: lookup(), adaptiveRouting: true, indexQuery: withHits(30) });
+    await on.search.execute("q", FULL_QUERY_CONTEXT, { limit: 10, cursor: p1.nextCursor });
+    expect(limitOf(on.indexQuery)).toBe(50);
+  });
+
+  it("onQueryOutcome.route is 'off' with routing off and the real route when on", async () => {
+    const offCb = vi.fn();
+    const onCb = vi.fn();
+    await makeSearch({ queryPlanner: lookup(), onQueryOutcome: offCb }).search.execute("q", FULL_QUERY_CONTEXT);
+    await makeSearch({ queryPlanner: lookup(), adaptiveRouting: true, onQueryOutcome: onCb }).search.execute(
+      "q",
+      FULL_QUERY_CONTEXT,
+    );
+    expect(offCb.mock.calls[0]?.[0].route).toBe("off");
+    expect(onCb.mock.calls[0]?.[0].route).toBe("lookup");
+  });
+});
+
 describe("Search — onQueryOutcome (query-outcome callback)", () => {
   const rankingContext: RankingContext = {
     asOf: FULL_QUERY_CONTEXT.asOf,
@@ -1817,6 +1971,9 @@ describe("Search — onQueryOutcome (query-outcome callback)", () => {
       inferenceOutcome: "inferred",
       rerankOutcome: "disabled", // rerankEnabled unset — no port call
       resultCountBySourceType: { chunk: 2 },
+      route: "off", // adaptiveRouting unset
+      queryArms: 1, // multi-query unset: the primary arm only
+      requestedArms: 1,
     });
     expect(result.results).toHaveLength(2); // emission happened AFTER assembly, not instead of it
   });

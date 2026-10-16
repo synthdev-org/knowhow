@@ -88,6 +88,11 @@ Every reference crossing the MCP boundary is a prefixed opaque string, not a bar
 - `prop:<uuid>` — a row in `propositions`
 - `entity:<uuid>` — a row in `entities`
 
+**Amended 2026-10-15 (`plan-workstream-6.md` Phase 1, built, both switches default off): no wire change.** Routing and
+multi-query leave `knowhow_search`'s schemas unchanged (`result.plan` stays internal). The opaque
+`next_cursor` grows only while the lookup route or multi-query is active (`spec-search.md`
+"Pagination"); both default off.
+
 **Amended 2026-10-14 (`spec-multi-altitude-retrieval.md`):** `summary:<uuid>` — a row in
 `summaries` (RAPTOR) — is now part of the scheme. It can be returned as a `knowhow_search` result
 `ref` (only when `SEARCH_INCLUDE_SUMMARIES` is on, default off) and is fetchable through

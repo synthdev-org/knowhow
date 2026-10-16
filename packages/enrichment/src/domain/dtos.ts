@@ -132,6 +132,9 @@ export interface InferredQueryContext {
 export interface HypotheticalAnswerResult {
   answer: string;
   inferredContext?: InferredQueryContext;
+  /** Paraphrase rewrites (plan-workstream-6.md Phase 5); present only when
+   * `expand > 0` was requested AND at least one validated rewrite survived. */
+  rewrites?: string[];
 }
 
 // --- PageSynthesizer arm (freeze #6; spec-wiki.md "Page synthesis"; canonical

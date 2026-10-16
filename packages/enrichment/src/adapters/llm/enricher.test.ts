@@ -107,6 +107,17 @@ describe("LlmEnricher.hypotheticalAnswer (Layer 5)", () => {
     enricher = new LlmEnricher(chatModel);
   });
 
+  it("keeps the layer5_hyde call site and drops query-equal rewrites when expand is passed", async () => {
+    chatModel.generateJSON.mockResolvedValue({ answer: "a", rewrites: ["QUESTION", "other phrasing"] });
+
+    const result = await enricher.hypotheticalAnswer("question", "tenant-1", { expand: 2 });
+
+    const [prompt, context] = chatModel.generateJSON.mock.calls[0]!;
+    expect(context).toEqual({ tenantId: "tenant-1", callSite: "layer5_hyde" });
+    expect(prompt).toContain('"rewrites"');
+    expect(result.rewrites).toEqual(["other phrasing"]);
+  });
+
   it("calls ChatModel.generateJSON with a prompt containing the question", async () => {
     chatModel.generateJSON.mockResolvedValue({ answer: "a plausible-looking answer" });
 

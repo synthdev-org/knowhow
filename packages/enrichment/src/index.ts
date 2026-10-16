@@ -3,6 +3,7 @@
 // these names, never by deep-importing a file under domain/ or adapters/.
 
 export { COMPONENT_ALLOWLIST_RE, MAX_COMPONENT_LENGTH, MAX_COMPONENTS } from "./domain/component-normalization.js";
+export { MAX_QUERY_REWRITES } from "./domain/ports.js";
 export type {
   AnswerSynthesizer,
   ConflictJudge,

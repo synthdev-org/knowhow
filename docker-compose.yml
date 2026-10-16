@@ -189,6 +189,12 @@ services:
       - SEARCH_RERANK_ENABLED
       # docs/plans/plan-workstream-4.md 3a: opt-in summary candidates (=== "true").
       - SEARCH_INCLUDE_SUMMARIES
+      # docs/plans/plan-workstream-6.md D1: opt-in adaptive query routing (=== "true").
+      - SEARCH_ADAPTIVE_ROUTING
+      # docs/plans/plan-workstream-6.md D1/D6: opt-in multi-query (integer 0-3) and its
+      # rollback-drain continuation cap.
+      - SEARCH_MULTI_QUERY
+      - SEARCH_MULTI_QUERY_CONTINUATION_MAX
       - SEARCH_OVERFETCH_FACTOR
       - SEARCH_OVERFETCH_FLOOR
       - SEARCH_OVERFETCH_CAP

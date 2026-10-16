@@ -297,3 +297,96 @@ describe("parseLayer5Response — SEARCH_INFER_CONTEXT gate (Decision D3, Assump
     expect(result).toEqual({ answer: "The billing subsystem calculates invoices monthly." });
   });
 });
+
+describe("Layer 5 — rewrite expansion (plan-workstream-6.md Phase 5)", () => {
+  const plain = buildLayer5Prompt("q?");
+
+  it("prompt is byte-identical to today's when expand is omitted, 0, or invalid", () => {
+    expect(buildLayer5Prompt("q?", { expand: 0 })).toBe(plain);
+    expect(buildLayer5Prompt("q?", { expand: Number.NaN })).toBe(plain);
+    expect(buildLayer5Prompt("q?", { expand: -2 })).toBe(plain);
+    expect(plain).not.toContain("rewrites");
+  });
+
+  it("plain prompt equals a literal copy of the pre-Phase-5 prompt (git HEAD)", () => {
+    const literal = `Generate a short hypothetical passage that looks like it could be a correct answer to the question below. It does not need to be factually correct — it only needs to be shaped like a real answer passage (matching the vocabulary and level of detail a real answer would use), so it can be compared to real passages by meaning.
+
+Respond with JSON only, no prose before or after, in exactly this shape:
+{"answer": "..."}
+
+Question: q?`;
+    expect(buildLayer5Prompt("q?", { expand: 0 })).toBe(literal);
+    expect(buildLayer5Prompt("q?")).toBe(literal);
+  });
+
+  it("expanded prompts carry the literal JSON shape", () => {
+    expect(buildLayer5Prompt("q?", { expand: 2 })).toContain('{"answer": "...", "rewrites": ["..."]}');
+    expect(buildLayer5Prompt("q?", { infer: true, expand: 2 })).toContain(
+      '{"answer": "...", "inferredContext": {"components": ["..."], "historical": true}, "rewrites": ["..."]}',
+    );
+  });
+
+  it("asks for rewrites when expand > 0, with and without infer", () => {
+    expect(buildLayer5Prompt("q?", { expand: 2 })).toContain('"rewrites"');
+    const both = buildLayer5Prompt("q?", { infer: true, expand: 2 });
+    expect(both).toContain('"rewrites"');
+    expect(both).toContain("inferredContext");
+  });
+
+  it("clamps the requested count to MAX_QUERY_REWRITES in the prompt", () => {
+    expect(buildLayer5Prompt("q?", { expand: 99 })).toContain("up to 3 alternative");
+  });
+
+  it("parses well-formed rewrites", () => {
+    const r = parseLayer5Response({ answer: "a", rewrites: ["one", "two"] }, { expand: 3, question: "q" });
+    expect(r.rewrites).toEqual(["one", "two"]);
+  });
+
+  it("drops malformed entries, duplicates, query-equal, over-length and anything beyond N", () => {
+    const r = parseLayer5Response(
+      { answer: "a", rewrites: [1, null, "", "  ", "Q", "dup", "DUP", "x".repeat(301), "keep", "extra"] },
+      { expand: 2, question: "q" },
+    );
+    expect(r.rewrites).toEqual(["dup", "keep"]);
+  });
+
+  it("non-array rewrites degrade to none while the answer survives", () => {
+    const r = parseLayer5Response({ answer: "a", rewrites: "nope" }, { expand: 3, question: "q" });
+    expect(r).toEqual({ answer: "a" });
+  });
+
+  it("never surfaces rewrites the caller did not request", () => {
+    expect(parseLayer5Response({ answer: "a", rewrites: ["x"] }, { question: "q" }).rewrites).toBeUndefined();
+  });
+
+  it("combines with infer", () => {
+    const r = parseLayer5Response(
+      { answer: "a", rewrites: ["x"], inferredContext: { historical: true } },
+      { infer: true, expand: 1, question: "q" },
+    );
+    expect(r.rewrites).toEqual(["x"]);
+    expect(r.inferredContext).toEqual({ historical: true });
+  });
+
+  it("caps parsed rewrites at MAX_QUERY_REWRITES for expand 99", () => {
+    const r = parseLayer5Response({ answer: "a", rewrites: ["1", "2", "3", "4", "5"] }, { expand: 99, question: "q" });
+    expect(r.rewrites).toEqual(["1", "2", "3"]);
+  });
+
+  it("floors fractional expand", () => {
+    const r = parseLayer5Response({ answer: "a", rewrites: ["1", "2", "3"] }, { expand: 2.7, question: "q" });
+    expect(r.rewrites).toEqual(["1", "2"]);
+  });
+
+  it.each([-1, Number.NaN, 0.5])("expand %s yields no rewrites", (expand) => {
+    expect(parseLayer5Response({ answer: "a", rewrites: ["1"] }, { expand, question: "q" }).rewrites).toBeUndefined();
+  });
+
+  it("drops rewrites equal to the question modulo case and whitespace", () => {
+    const r = parseLayer5Response(
+      { answer: "a", rewrites: ["  How   DOES\tauth work? ", "other"] },
+      { expand: 3, question: "how does auth  work?" },
+    );
+    expect(r.rewrites).toEqual(["other"]);
+  });
+});

@@ -318,6 +318,41 @@ floor on random vectors and could not certify a large tenant, so treat these as 
   recall and latency, so converge them in one rollout.
 - **Rollback:** unset both variables and restart. No schema or data change is involved.
 
+### 10. Query routing and multi-query — `SEARCH_ADAPTIVE_ROUTING`, `SEARCH_MULTI_QUERY` (opt-in, default off)
+
+Added by `docs/plans/plan-workstream-6.md`; all three variables are in `docker-compose.yml`'s env
+allowlist. Unset = today's behavior. Neither is recommended on yet, so treat both as experiments.
+Verdict status: Phase 4 (routing) NOT RUN, UNRESOLVED, awaiting D9; Phase 7a (multi-query quality and
+cost) NOT RUN, awaiting D9 / Phase 4; Phase 7b (scale cost) NOT RUN, no scratch DB (1b scale tooling
+unbuilt). The golden-set route mix is lookup 18, standard 76, complex 27 (121 queries), so the
+`lookup` and `complex` bars are capped UNRESOLVED (under the 30-query floor). No default was flipped.
+
+- **`SEARCH_ADAPTIVE_ROUTING=true`:** short keyword-style lookup queries skip the HyDE rewrite and
+  use a smaller candidate pool. Wiki pagination over lookup-shaped queries gets shallower (about 20
+  candidates instead of about 50), and `SEARCH_INFER_CONTEXT` is not applied to them.
+- **`SEARCH_MULTI_QUERY=0-3`:** that many extra paraphrase arms, fused by max score before ranking.
+  `SEARCH_MULTI_QUERY_CONTINUATION_MAX` (same range, default = `SEARCH_MULTI_QUERY`) caps the
+  rewrites a continuation cursor may carry; a cursor with more is rejected, so never lower it
+  below the previous `SEARCH_MULTI_QUERY` while cursors are in flight (see Rollback).
+- **Prohibition:** `SEARCH_MULTI_QUERY > 0` with `INDEXING_HYBRID_RETRIEVAL=true` fails startup
+  (hybrid `baseScore` is not comparable across arms).
+- **Dense-statement interaction (D10):** each arm runs the dense statement, which seq-scans
+  `embeddings` unless an `INDEXING_HNSW_*` knob is set (Decision 9). Without one, startup logs
+  `server: SEARCH_MULTI_QUERY=N multiplies the dense arm ...`. `T_max`, the largest tenant chunk count
+  at which the shipped statement stays acceptable, is not yet measured.
+- **Restart to apply; flip all replicas together.** The cursor gains a trailing extension section; an
+  older replica rejects such a cursor loudly (`search_cursor_rejected_total{reason="malformed"}`).
+- **Reading the metrics:** `search_route_query_duration_ms{route=lookup|standard|complex|off}` is
+  whole-call latency by route. `search_query_duration_ms` is unchanged and the two cover the same
+  wall time, so alert on the route series and never sum them. `search_query_arms` is arms used per
+  search; a sustained non-zero `search_query_arms_dropped_total` means reduced recall.
+- **Rollback:** unset the variables and restart. To keep in-flight cursors paginating, first set
+  `SEARCH_MULTI_QUERY=0` and `SEARCH_MULTI_QUERY_CONTINUATION_MAX=<previous N>` for one cursor
+  lifetime, then unset the latter. Skipping the drain costs a one-time `malformed` blip in
+  `search_cursor_rejected_total`. No schema or data change.
+- **`SEARCH_INFER_CONTEXT`:** its compose-allowlist line is pending D11; until then compose
+  deployments ignore the variable.
+
 ## Prerequisites — compose hardening (LANDED)
 
 The three gaps `docker-compose.yml` originally had, all now fixed:
@@ -440,6 +475,7 @@ environment; retained for reference, not active.**
 | 8 | Managed-environment alerting? | ~~Minimal log-based cron check (`tools/managed-alert-check.ts`), wired via `infra/ansible/roles/alerting/`~~ **DROPPED 2026-09-10 — no managed environment** — self-hosted-enterprise alerting remains the customer's own responsibility, unchanged (Decision 6) |
 | 9 | Search retrieval switches? | `SEARCH_INCLUDE_SUMMARIES`, opt-in, restart to apply, listed in the compose allowlist; (1) restart to apply and flip all replicas together (page-2 cursors invalidate once); (2) grep `raptor-job:` lines, error level = emptied set, remedy = lower `INDEXING_RAPTOR_INTERVAL_MS` + restart; (3) wiki and Ask share the switch; (4) rollback = unset + restart, `INDEXING_RAPTOR_TENANT_IDS` also gates `ResolutionScheduler`. Detail: Decision 8, `plan-workstream-4.md` 3a |
 | 10 | Dense retrieval settings? | `INDEXING_HNSW_EF_SEARCH` / `INDEXING_HNSW_ITERATIVE_SCAN`, opt-in and unset by default, restart to apply, listed in the compose allowlist; metrics `indexing_dense_arm_duration_ms` / `indexing_dense_arm_short_total`; rollback = unset + restart. Detail: Decision 9, `plan-workstream-5.md` |
+| 11 | Query routing and multi-query? | `SEARCH_ADAPTIVE_ROUTING` / `SEARCH_MULTI_QUERY` (+ `SEARCH_MULTI_QUERY_CONTINUATION_MAX`), opt-in and unset by default, restart to apply, flip all replicas together, listed in the compose allowlist; hybrid x multi-query forbidden; metrics `search_route_query_duration_ms{route}` (overlaps `search_query_duration_ms`, never sum), `search_query_arms`, `search_query_arms_dropped_total`; rollback = unset + restart. Detail: Decision 10, `plan-workstream-6.md` |
 
 ## Open questions
 

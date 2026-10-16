@@ -51,6 +51,15 @@ HNSW index (opt-in, `INDEXING_HNSW_EF_SEARCH` / iterative scan), with a recall f
 return fewer than the requested overfetch. The `IndexQuery` port contract is unchanged; `search/`
 gains no logic. See "The `Search` pipeline", stage 3.
 
+**Amended 2026-10-15** (`docs/plans/plan-workstream-6.md` Phase 1, adaptive query routing and
+multi-query expansion, **built and opt-in; both switches default off; the live Phase 4/7 measurement runs are not run, awaiting D9**): "Query planning"
+gains a deterministic route classification (`lookup`/`standard`/`complex`) behind
+`SEARCH_ADAPTIVE_ROUTING`; stage 3 gains a reduced-overfetch lookup route and N-arm retrieval with
+max-score fusion behind `SEARCH_MULTI_QUERY`; "Pagination" gains an optional trailing cursor
+extension section; "Degradation", "Non-functional requirements" and the decision log carry matching
+notes. The statistical protocol and power table that fix the go bars are in "Success metrics"
+(see "Workstream 6 evaluation protocol" below the decision log).
+
 ## Problem
 
 The system has a fixed consumer contract (three MCP-facing use cases, plus a draft wiki
@@ -159,6 +168,20 @@ query text + QueryContext + opts
   │                 ranks what it gets and never retries or widens; `has_more` and
   │                 pagination derive from the rows actually returned. Starvation is
   │                 surfaced by indexing's `indexing_dense_arm_short_total`, not by search.
+  │                 **N-arm retrieval (built 2026-10-15, `SEARCH_MULTI_QUERY` > 0, page 1
+  │                 only plans it):** one `searchCandidates` call per arm (original-or-HyDE vector
+  │                 plus each rewrite's vector), every arm passing the ORIGINAL query text as
+  │                 `queryText`, in waves of `ARM_CONCURRENCY` (2), each arm its own tenant-scoped
+  │                 transaction (rule 9). `fuseCandidateArms` unions by `ref` keeping the highest
+  │                 `baseScore`, sorts by `baseScore` desc with `ref` asc as tie-break and keeps
+  │                 the top `overfetchLimit`, so the pool never exceeds the single-arm bound.
+  │                 Max-score, not RRF: `baseScore` stays a cosine on the scale `RankingPolicy`,
+  │                 the cursor's `after.score` and the rerank blend assume. Per-arm win counts
+  │                 are carried as internal-only `plan.armWins` (ties on a ref's score go to the lower arm index; ties across refs fall to `ref asc` above) (a diagnostic: the primary HyDE
+  │                 answer-vector and paraphrased questions are not identically distributed).
+  │                 Determinism holds for the exact statement only; under the opt-in ANN
+  │                 statement with `hnsw.iterative_scan = relaxed_order` ties are not stable
+  │                 across executions, so page-2 pool equality is not assumed there.
   ├─ 4. Rank        RankingPolicy scores every candidate: final_score = base_score ×
   │                 context multipliers (below). Pure domain logic, no I/O. Total order:
   │                 final_score desc, ref asc as tiebreak — deterministic given a vector.
@@ -198,6 +221,35 @@ is a pure function, `rerank-blend.ts`, applied to the `scorePairs` port call's r
   rewrite?" — says yes, so the seam is drawn now rather than left as a hardcoded `if`). The
   shipped v1 implementation, `RuleBasedClassifier`, is the deterministic rules above, wired at
   the composition root. See Open decisions for what would justify a second implementation.
+
+**Route classification — added 2026-10-15 (`docs/plans/plan-workstream-6.md` D2/D3, built, default off).**
+`QueryClassification` gains an optional `route: "lookup" | "standard" | "complex"` (absent reads as
+`standard`, so existing classifiers and test fakes are unchanged). Deterministic, no LLM call:
+**lookup** = not symbol-like, not question-shaped, at most 4 whitespace tokens, no multi-hop marker;
+**complex** = at least 12 tokens, or a multi-hop marker (`and`/`versus`/`vs`/`compared`/`between`/
+`relationship`/`impact of`), or more than one `?`; everything else **standard**. Thresholds and the
+marker list are exported named constants and are judgment, not normative. The normative rule is
+unchanged and restated: **routing never chooses HyDE for a symbol-like query**, and a learned
+classifier remains the documented future implementation of the same seam. `route` is consulted only
+when `SEARCH_ADAPTIVE_ROUTING` is on (default off); `standard` and `complex` then take today's
+pipeline unchanged.
+
+- **Lookup route:** raw embed (no `hypotheticalAnswer` call; `hydeFallback` stays `false`), reduced
+  overfetch per field `min(configured, constant)` (factor 2, floor 20, cap unchanged), reranking
+  unchanged. **Limitation, accepted pending measurement:** reachable pagination depth shrinks to
+  `max(20, 2 x limit)` candidates (about 2 pages at `limit` 10 instead of about 5).
+- **Query-context inference is knowingly forgone on the lookup route.** The skipped planned-path
+  call is the one that carries `inferredContext`, so with routing on a lookup query is forced
+  `inferenceOutcome: "nothing"` whatever `SEARCH_INFER_CONTEXT` says (lookup queries are the least
+  likely to carry components or temporal intent). The measurement phase tests this rather than
+  assuming it.
+- **Multi-query (`SEARCH_MULTI_QUERY`, integer 0-3 extra rewrites, default 0 = off):** the same
+  planned-path call additionally returns up to N paraphrase rewrites (`opts.expand: N`, the
+  `infer` precedent; no new port method; rewrites validated and silently dropped when malformed).
+  The rewrite-expansion call rides the existing HyDE call; if that pushes HyDE past `HYDE_TIMEOUT_MS`, the documented fallback (not built) is a separate concurrent rewrite call issued only when N > 0. Applies only where a rewriter ran: never to symbol-like/raw queries; with routing off to every
+  `hyde`-strategy query, with routing on to `route === "complex"` only. **Hybrid x multi-query is
+  unsupported and fails startup** (`INDEXING_HYBRID_RETRIEVAL=true` with `SEARCH_MULTI_QUERY > 0`):
+  hybrid `baseScore` is an opaque rank-fusion value that is not comparable across arms.
 
 **Query-context inference — Decision D3, Assumption A6/A8 (added 2026-08-09,
 `docs/plans/plan-context-intelligence.md`):** the existing planned-path LLM call (stage 2's HyDE
@@ -597,6 +649,34 @@ continuation could otherwise still silently misalign pagination even though both
 when `rerankApplied` is `true`) and checked the same way `rerankApplied` itself is: a mismatch
 is rejected (`INVALID_ARGUMENT`) rather than silently comparing two differently-windowed blends.
 
+**Cursor extension section — added 2026-10-15 (`docs/plans/plan-workstream-6.md` D6, built, default off).**
+Multi-query needs every arm's input on page 2+, and an LLM rewrite is non-deterministic. Three
+designs, weighed against the calling agent's token budget (`next_cursor` is returned to an LLM
+verbatim), not only transport limits:
+
+| Design | `next_cursor` size, base64 chars (measured base 2432) | Page 2+ cost | Verdict |
+|---|---|---|---|
+| Carry extra vectors | +2.05 KB per extra: N=1 about 4.5 KB, N=2 about 6.5 KB, N=3 about 8.6 KB | zero embedder calls | rejected (high-entropy base64 tokens, every page) |
+| Carry rewrite texts, re-embed | measured via `encodeCursor` (`cursor.test.ts`): typical 90-char rewrites 2588 / 2712 / 2836 chars at N=1/2/3 (+156 / +280 / +404); worst case (300-char rewrites) 2868 / 3272 / 3676 (+436 / +840 / +1244); lookup-only 2468, lookup + 3 typical rewrites 2860 | at most N local embeds | **chosen** |
+| Centroid of arm vectors | +0 | none | documented fallback (blurs distinct intents) |
+
+**The rewrite-text row is measured** (string length of real `encodeCursor` output; `cursor.test.ts`
+asserts a bound per N just above each value). The extra-vectors row is exact arithmetic (384 float32 =
+1536 bytes = 2048 base64 chars per vector), not a measurement. Token counts per N are **pending
+`XenovaTokenCounter` run** (a BERT-wordpiece proxy tokenizer, not the calling agent's); bytes above are
+the binding bound meanwhile.
+The meta gains an optional `ext: <byte length>` (omitted when 0); the `ext` bytes follow the
+primary packed vector and are UTF-8 JSON `{ "route"?: "lookup", "rewrites"?: string[] }`. The
+decoder requires the remainder to equal `ext` exactly, `ext <= 4096`, only those two keys, `route`
+literally `"lookup"`, `rewrites` 1-3 strings of 1-300 chars; anything else is `INVALID_ARGUMENT`.
+A trailing section (not two new meta keys) is deliberate: an older replica silently ignores unknown
+meta keys but fails an exact vector-length check loudly, so a rolling deploy costs one rejected
+cursor, never a silently wrong page. The lookup `route` is carried so a continuation derives its
+overfetch tuple from the cursor, never from the switch (a flip between pages cannot grow the pool).
+A decoded cursor with more `rewrites` than `SEARCH_MULTI_QUERY_CONTINUATION_MAX` (default: the
+value of `SEARCH_MULTI_QUERY`) is rejected before any embed or retrieval call. **Given up:** the
+"zero embedder calls on page 2" property, replaced by at most N local, deterministic embeds.
+
 **Known gap — `INDEXING_HYBRID_RETRIEVAL` is not carried on the cursor (recorded 2026-10-12,
 `docs/plans/plan-workstream-3.md` code-review finding).** Unlike the two rerank markers above, the
 cursor has no retrieval-mode field, so a flag flip between a cursor's mint and its continuation
@@ -615,6 +695,7 @@ idempotent — retry is always safe; none of `search/`'s use cases mutate anythi
 
 | Dependency failure | Behavior (normative) |
 |---|---|
+| Multi-query (`SEARCH_MULTI_QUERY` > 0): a rewrite is malformed, or an extra arm's embed/`searchCandidates` fails after the one retry | **Page 1 only:** drop that arm and record it (`search_query_arms_dropped_total`); the primary arm's failure is `SearchUnavailable`. **On a continuation page, a failed re-embed or a failed retrieval of ANY arm (extra or primary) is `SearchUnavailable`, never a drop**: a pool rebuilt without that arm shifts the cursor's `after` marker. |
 | `QueryRewriter.hypotheticalAnswer` fails, times out (draft budget: 2 s), or returns empty | Fall back to raw-query embedding, same request; record the fallback on the plan. Search **never** fails because HyDE did — `spec-indexing.md` Layer 5's known limitation, made a hard rule. |
 | `Reranker.scorePairs` fails, times out (default budget: `SEARCH_RERANK_TIMEOUT_MS`, 500 ms), returns a mismatched-length result, or the `RERANKING_MAX_CONCURRENT` in-process cap is exceeded | Fall back to the unreranked (stage 4) order, same request; record the fallback on `plan.rerank` and the `search_rerank_total{outcome="fallback"}` counter. Search **never** fails because reranking did — same posture as the HyDE row above (`docs/plans/plan-cross-encoder-reranking.md`). |
 | `Embedder.embed` fails | `Search` fails with a typed `SearchUnavailable` error — there is no vector to search with. No silent keyword-only fallback in v1 (a lexical-only degraded mode is a deliberate non-goal until the golden set can measure whether it helps or misleads). |
@@ -663,6 +744,16 @@ Draft targets — set to have something to measure against, revisit with real da
   reranks to spuriously time out) before falling back to unreranked — local ONNX inference,
   not a network round-trip, so still budgeted far tighter than HyDE's 2 s
   (`docs/plans/plan-cross-encoder-reranking.md`).
+- **Workstream 6 deltas (built, opt-in, 2026-10-15; targets to be measured, not promised):** the lookup
+  route removes one `ChatModel` round trip (up to 2 s) and its embed per lookup query. Multi-query
+  adds, per search, up to N extra rewrite tokens inside the same HyDE call (sharing its 2 s budget),
+  N local embeds and N extra `searchCandidates` calls. **Multi-query is not independent of the dense
+  statement:** the shipped statement seq-scans `embeddings` (p50 328 / 922 / 2057 ms at 50k / 200k /
+  500k chunks), so N arms multiply that cost; enabling multi-query is recommended only with the ANN
+  statement (`INDEXING_HNSW_*`) or on deployments whose largest tenant is below `T_max`, a chunk
+  count **not yet measured** (placeholder; the multi-query verdict phase records it per
+  configuration). A startup warning, not an error, fires when `SEARCH_MULTI_QUERY > 0` with neither
+  HNSW knob set.
 - `GetRef` / `GetRelated(depth 1)` p95 ≤ 100 ms; paginated continuation (cursor) p95
   ≤ 200 ms (no plan/embed stages).
 - Deterministic ordering is a correctness property, not a performance one: same vector,
@@ -866,10 +957,72 @@ recorded here.
 | 11 | Query-classification mechanism | Deterministic `RuleBasedClassifier` ships as v1 default behind a swappable `QueryClassifier` interface; a learned classifier is a future second implementation, gated on golden-set evidence |
 | 12 | Ranking weight defaults / staleness half-lives — ship or leave open? | Ship the drafted numbers as v1 config defaults now; orderings normative, numbers tunable via `SEARCH_*` config, golden query set is the committed tuning process |
 | 13 | Overfetch factor — ship or leave open? | Ship draft 5× / floor 50 / cap 500 as v1 config default (`SEARCH_OVERFETCH_*`); revisit against golden-set + real corpus data |
-| 14 | Cursor size — accept ~2 KB or redesign now? | Accept ~2 KB vector-carrying cursor for v1; server-side vector cache behind the same opaque string is the named escape hatch if a consumer suffers |
+| 14 | Cursor size — accept ~2 KB or redesign now? | **Superseded for multi-query / the lookup route by row 18 (2026-10-15, proposed); unchanged while both switches are off.** Accept ~2 KB vector-carrying cursor for v1; server-side vector cache behind the same opaque string is the named escape hatch if a consumer suffers |
 | 15 | Does `search/` mandate lexical fusion inside `IndexQuery`? | No — the port contract requires only a monotone `base_score`; fusing FTS (or not, or how) is indexing's internal call, decoupled from this spec. **Amended 2026-10-12** (`docs/plans/plan-workstream-3.md`): indexing now ships this fusion (reciprocal-rank, adapter-internal, behind `INDEXING_HYBRID_RETRIEVAL`); the decision stands unchanged — `search/` still receives one scored list and mandates nothing — and under fusion `baseScore` is an opaque normalized rank-fusion value, **not** a cosine similarity (only monotonicity is contractual) |
 | 16 | Expose match evidence on results? | Yes — `CandidateHit`/`ScoredResult` carry `summary` (Layer 1's existing chunk summary, passed through free) and `matchedExcerpt` (best-effort, nullable). Both computed indexing-side; `search/` passes them through verbatim, no new logic in `RankingPolicy` |
 | 17 | Inventory / `IndexQuery` inventory-arm paging shape | Paging/window (`limit`/`cursor`/`updatedSince`) crosses in a dedicated `listOpts` arg mirroring `Query`'s `opts`, mapped onto the inventory-arm `ListReq` and returning `Page<T>`; `QueryContext` is **not** widened. `asOf`/`updatedSince` are fact-context temporal filters on current state, not rerun-N selectors — the `Inventory` port returns one current enumeration; cross-rerun history is the consumer's to accumulate (`wiki/`'s `ObserveStructure`) |
+| 18 | Adaptive routing and multi-query expansion (`plan-workstream-6.md`, built 2026-10-15) | Both off by default and independently measured. Routing: deterministic `route` on the classifier, lookup = raw embed + reduced overfetch, inference forgone on lookup. Multi-query: rewrites from the same planned-path call (a separate concurrent rewrite call is the documented, unbuilt fallback if the widened call pushes HyDE past `HYDE_TIMEOUT_MS`; rewrites then fail independently of the HyDE answer), max-score fusion before ranking, hybrid x multi-query forbidden, `SEARCH_MULTI_QUERY_CONTINUATION_MAX` (default = `SEARCH_MULTI_QUERY`) caps rewrites accepted on a decoded cursor so a rollback can drain in-flight sessions, cursor carries rewrite TEXTS in a trailing extension section and re-embeds (row 14's vector-only cursor superseded here). Any default flip needs a recorded eval GO and explicit owner approval. |
+
+## Workstream 6 evaluation protocol (decided 2026-10-15, `docs/plans/plan-workstream-6.md` D9/A6/A7)
+
+Fixed before any measurement; the bars below are verbatim from the plan and the owner may tighten,
+not loosen, them.
+
+- **Why a power table first.** The paired per-query NDCG@10 delta between two retrieval arms has SD
+  of roughly .1-.3, so the 95% CI half-width is `1.96 x SD / sqrt(n)` (about .018 at SD .1 and 121
+  queries). Repeats with fresh seeds average away seeding noise only, not query-sampling variance.
+  `MDE = 2.8 x SD / sqrt(n)` (80% power, 95% two-sided); `n_required = (2.8 x SD / bar)^2`: about 784
+  queries at SD .1 and bar .01, about 3,136 at SD .2 (the plan's `(1.96 x SD / .01)^2` figure, 384 /
+  1,540, is the 50%-power count; the 80%-power figure is the binding one here).
+- **Verdicts (D9):** GO (non-inferiority: lower CI bound of the delta `>= -bar`; gain: lower bound
+  `> 0` and point estimate `>= bar`), NO-GO (a demonstrated regression: upper CI bound `< -bar`, or
+  for a gain bar upper bound `< bar`), UNRESOLVED (CI straddles; stays opt-in). A route with fewer
+  than `max(30, n_required)` queries is UNRESOLVED regardless (A6).
+- **Protocol (A7):** k >= 5 paired repeats, fresh seed per repeat, arms paired on the same seed;
+  paired bootstrap 95% CI, 10,000 resamples, resampling unit = query id applied to every repeat.
+- **Measured route mix (2026-10-15, `tools/route-power.ts` `estimateRoute` over
+  `tools/fixtures/golden-set-queries.json`, 121 queries):** lookup 18, standard 76, complex 27
+  (re-run and corrected 2026-10-16; an earlier draft recorded 18/72/31, which does not reproduce).
+  Both `lookup` (18 < 30) and `complex` (27 < 30) are under A6's 30-query floor, so the `lookup`
+  regression bar and the `complex` gain bar are each capped UNRESOLVED on this fixture; only
+  `standard` (76) clears the floor, and it is still far under `n_required`. The symbol-stratum
+  interaction also matters: **13 of the 30 `symbol`-category queries route `lookup`** because the
+  shipped classifier does not flag a bare identifier such as `Embedder` as symbol-like (they embed
+  via HyDE today), and routing will change those 13 queries' path.
+- **Per-route SD, MDE, `n_required`: NOT YET MEASURED.** They need two paired no-LLM `--json`
+  artifacts (hybrid off/on, and a seed-only pair) from a seeded scratch database; run
+  `tsx tools/route-power.ts --pair <off>,<on> --pair <off2>,<on2>` and paste its output here and
+  in `docs/roadmap.md` before the owner's D9 decision (add labelled queries / accept UNRESOLVED /
+  signed relaxed bar). Until then no live-LLM measurement run is approved.
+- **Routing go bar (Phase 4):** overall and `lookup`-route NDCG@10 and MRR non-inferior at `.01`
+  (lower CI bound `>= -.01`); overall p95 latency not worse than the off arm; `lookup`-route
+  recall@10 non-inferior at `.02`; page-2 reachability for lookup queries recorded; rewriter calls
+  reduced by the measured lookup share. Run with `SEARCH_INFER_CONTEXT` both off and on; a
+  regression confined to the inference-on arm is a NO-GO for that configuration.
+- **Multi-query go bar (Phase 7), all of:** (1) gain of at least `+.01` NDCG@10 or MRR on `complex`
+  queries (or overall), lower CI bound `> 0`, and no category regressing by `.01` or more; (2)
+  golden-scale p95 not worse than the same-routing `N = 0` arm by more than 400 ms or 50%,
+  whichever is smaller; (3) at 500k chunks, N-extra-arm retrieval-stage p95 not worse than `N = 0`
+  by more than 400 ms on the ANN statement, and on the shipped statement the same at the largest
+  `T_max` for which it holds, with zero pool-timeouts or dropped arms at 5 concurrent searches; (4)
+  `hydeFallback` share not higher than `N = 0` by more than 2 percentage points; (5) `next_cursor`
+  token count at the chosen N not more than 1.25x today's single-vector cursor, and the restated
+  `golden-set-mcp-payload-eval` token reduction still >= its 30% target. Verdicts are recorded per
+  configuration, never blanket.
+
+### Workstream 6 verdicts (recorded at Phase 8 closure, 2026-10-16)
+
+- **Phase 4 (routing go bar): NOT RUN, awaiting D9.** No live-LLM measurement was started; the per-route
+  SD/MDE/`n_required` figures above are still unmeasured. `SEARCH_ADAPTIVE_ROUTING` stays opt-in.
+- **Phase 7a (multi-query quality and cost on the golden tenant): NOT RUN, awaiting D9 / Phase 4.**
+  It reuses Phase 4's retained seeded tenants and the D9 decision; neither exists.
+- **Phase 7b (scale cost, D10): NOT RUN, no scratch DB (1b scale tooling unbuilt).** `T_max` stays
+  unmeasured; `SEARCH_MULTI_QUERY` stays opt-in and is recommended only with the ANN statement.
+- **`SEARCH_INFER_CONTEXT` compose allowlist (D11): pending D11.** The line is not in
+  `docker-compose.yml`; the variable is still ignored by compose deployments.
+- **D8 (route-labelled latency series): two-series default.** `search_route_query_duration_ms` is new;
+  `search_query_duration_ms` is unchanged and the two overlap.
+- No default is flipped; a flip needs a recorded GO plus explicit owner approval.
 
 ## Open decisions
 

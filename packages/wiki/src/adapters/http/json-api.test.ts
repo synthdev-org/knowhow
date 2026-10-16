@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CURSOR_VECTOR_DIMENSIONS, encodeCursor } from "@knowhow/search";
 
 import type { AnswerResult, PageContent, QueryContext, RedirectRecord, StructureTree } from "../../domain/dtos.js";
 import type { StructureStore } from "../../domain/ports.js";
@@ -247,5 +248,22 @@ describe("parseAnswerRequestBody", () => {
 
   it("ignores a non-numeric limit field rather than rejecting the whole request", () => {
     expect(parseAnswerRequestBody({ query: "widgets", limit: "five" })).toEqual({ query: "widgets", limit: undefined });
+  });
+});
+
+describe("parseSearchRequestBody worst-case multi-query cursor (plan-workstream-6.md D6)", () => {
+  // wiki-http-server.ts's readJsonBody imposes no body-size cap of its own (it
+  // buffers the stream), so the bound asserted here is the 8 KiB default
+  // header limit the plan names for any surface that would carry it in a header.
+  it("round-trips a real minted worst-case cursor through the JSON body, well under 8 KiB", () => {
+    const cursor = encodeCursor(
+      Array.from({ length: CURSOR_VECTOR_DIMENSIONS }, (_, i) => Math.sin(i) * 0.5),
+      "hash",
+      { score: 0.5, ref: { type: "chunk", id: "c1" } },
+      { route: "lookup", rewrites: ["x".repeat(300), "y".repeat(300), "z".repeat(300)] },
+    );
+    const bodyText = JSON.stringify({ query: "q", cursor });
+    expect(Buffer.byteLength(bodyText)).toBeLessThan(8 * 1024);
+    expect(parseSearchRequestBody(JSON.parse(bodyText)).cursor).toBe(cursor);
   });
 });

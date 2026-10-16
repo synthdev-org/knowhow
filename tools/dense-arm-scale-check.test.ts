@@ -2,11 +2,19 @@
 // measurement run itself is a manual artifact (plan-workstream-5.md Phase 1).
 import { describe, expect, it } from "vitest";
 
+import { ARM_CONCURRENCY } from "@knowhow/search";
+
 import { parseScaleArgs, percentile, randomUnitVector, recallAtExactSize } from "./dense-arm-scale-check.js";
 
 describe("parseScaleArgs", () => {
   it("defaults to 50k/200k/500k", () => {
     expect(parseScaleArgs([]).sizes).toEqual([50_000, 200_000, 500_000]);
+  });
+
+  it("defaults --arm-concurrency to production's ARM_CONCURRENCY and parses an override", () => {
+    expect(parseScaleArgs([]).armConcurrency).toBe(ARM_CONCURRENCY);
+    expect(parseScaleArgs(["--arm-concurrency", "4"]).armConcurrency).toBe(4);
+    expect(() => parseScaleArgs(["--arm-concurrency", "0"])).toThrow(/positive integer/);
   });
 
   it("parses flags and skips a leading --", () => {
@@ -16,6 +24,7 @@ describe("parseScaleArgs", () => {
       queries: 2,
       efSearch: [],
       iterativeScan: [],
+      armConcurrency: ARM_CONCURRENCY,
       jsonPath: "o.json",
     });
   });

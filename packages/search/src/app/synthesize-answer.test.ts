@@ -363,3 +363,34 @@ describe("SynthesizeAnswer — hard failure propagation", () => {
     expect(answerSynthesizer.synthesizeAnswer).not.toHaveBeenCalled();
   });
 });
+
+describe("SynthesizeAnswer — adaptive routing lookup pool (plan-workstream-6.md D3)", () => {
+  it("still hands the synthesizer `limit` sources when routing classifies the query as lookup", async () => {
+    const hits = Array.from({ length: 100 }, (_, i) =>
+      candidateHit({ ref: { type: "chunk", id: `c${i}` }, baseScore: 1 - i / 1000 }),
+    );
+    // Honours the requested pool size like the real index, so a broken lookup path is visible.
+    const searchCandidates = vi.fn(async (req: { limit: number }) => hits.slice(0, req.limit));
+    const indexQuery = fakeIndexQuery({ searchCandidates });
+    const search = new Search({
+      embedder: { embed: vi.fn(async () => new Array<number>(384).fill(0.1)), dimensions: 384, model: "fake-embedder-v1" },
+      queryRewriter: { hypotheticalAnswer: vi.fn(() => { throw new Error("lookup must not rewrite"); }) },
+      indexQuery,
+      queryPlanner: new QueryPlanner({
+        classify: () => ({ isSymbolLike: false, isQuestionShaped: false, route: "lookup" }),
+      }),
+      rankingPolicy: new RankingPolicy(),
+      adaptiveRouting: true,
+      reranker: { scorePairs: vi.fn(() => { throw new Error("no rerank"); }), model: "fake-reranker-v1" },
+    });
+    const answerSynthesizer = fakeAnswerSynthesizer(async () => ({ status: "abstained", reason: "unused" }));
+    const useCase = new SynthesizeAnswer({ search, answerSynthesizer, minScore: 0 });
+
+    await useCase.execute("widget id", QUERY_CONTEXT, { limit: 7 });
+
+    const call = answerSynthesizer.synthesizeAnswer.mock.calls[0]![0] as { sources: unknown[] };
+    expect(call.sources).toHaveLength(7);
+    // The reduced lookup pool (20), not the standard 50, was requested.
+    expect(searchCandidates.mock.calls[0]![0].limit).toBe(20);
+  });
+});
