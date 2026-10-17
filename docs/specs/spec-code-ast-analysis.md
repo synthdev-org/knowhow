@@ -1,6 +1,6 @@
 # Code AST Analysis — Technical PRD
 
-Note: citations of `plan-workstream-*` below name delivery plans that were removed from `docs/plans/` (commit 82fb286); their content is mirrored in this document and in `docs/roadmap.md`.
+Note: citations of `plan-workstream-*` below name delivery plans that were removed from `docs/plans/` (commit 82fb286); their content is mirrored in this document and in the specs (the former `docs/roadmap.md` was removed 2026-10-17; its last text is `git show 63216c2:knowhow/docs/roadmap.md`).
 
 **Status: Decided, implemented (Units 1-6 shipped - see Changelog. Verified against code/tests
 2026-09-24). Owner: Andy Beak. Last updated: 2026-09-07.** Specs a new leaf module,

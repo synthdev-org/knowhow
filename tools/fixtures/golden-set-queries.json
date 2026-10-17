@@ -338,8 +338,7 @@
       "query": "how are embedding inputs longer than the model's token window handled",
       "relevant": [
         "embedding-domain-embedding-input-window",
-        "embedding-adapters-xenova-embedder",
-        "roadmap"
+        "embedding-adapters-xenova-embedder"
       ],
       "category": "temporal",
       "asOf": "2026-10-15T12:00:00.000Z",
@@ -366,26 +365,6 @@
       "category": "temporal",
       "asOf": "2026-10-01T12:00:00.000Z",
       "note": "Re-adjudicated replacement (corpus regeneration dropped the spec-licensing-billing-integration sections this query was labeled against): Decision 1's 2026-08-04 amendment split the single bundle build into two variants (managed-mode + self-hosted, the latter hardcoding LICENSING_MODE='self_hosted'); correct only at an asOf after that amendment — before it, one build."
-    },
-    {
-      "id": "tmp-10",
-      "query": "is knowhow's candidate retrieval dense-only or fused with a lexical arm",
-      "relevant": [
-        "roadmap"
-      ],
-      "category": "temporal",
-      "asOf": "2026-10-15T12:00:00.000Z",
-      "note": "Post-2026-10-11 roadmap correction: all three SEARCH_CANDIDATES_SQL arms score vector-only (gap 3; hybrid is Workstream 3) and the earlier roadmap entry claiming RRF-fused hybrid was removed that day; research-research-rag-2026 is excluded because it contains both 'hybrid retrieval ... implemented' and 'dense-only' statements and does not cleanly answer."
-    },
-    {
-      "id": "tmp-11",
-      "query": "what remains before in-tenant cross-container resolution is enabled in production",
-      "relevant": [
-        "roadmap"
-      ],
-      "category": "temporal",
-      "asOf": "2026-10-11T12:00:00.000Z",
-      "note": "Time-anchored status per the roadmap's doc-debt note recorded 2026-10-11: landed on main 2026-09-29 but not production-enabled — dogfood Ansible rollout, healthcheck ping URL, and induced-failure drill outstanding, Decision 16 PROPOSED."
     },
     {
       "id": "tmp-12",
@@ -649,8 +628,7 @@
       "query": "EMBEDDING_DIMENSIONS vector(384)",
       "relevant": [
         "embedding-domain-embedder",
-        "embedding-adapters-xenova-embedder",
-        "roadmap"
+        "embedding-adapters-xenova-embedder"
       ],
       "category": "narrow",
       "note": "384 schema-fixed dimensionality documented in both embedding files; roadmap independently records it with the migration reference."
@@ -783,7 +761,6 @@
       "id": "gen-23",
       "query": "embedding input window truncation defect observability",
       "relevant": [
-        "roadmap",
         "embedding-domain-embedding-input-window",
         "embedding-adapters-xenova-embedder"
       ],
@@ -794,7 +771,6 @@
       "id": "gen-24",
       "query": "hybrid retrieval BM25 RRF fusion",
       "relevant": [
-        "roadmap",
         "research-research-rag-2026"
       ],
       "category": "broad",
@@ -804,7 +780,6 @@
       "id": "gen-25",
       "query": "RAPTOR summaries GraphRAG communities query reachability",
       "relevant": [
-        "roadmap",
         "research-research-rag-2026",
         "specs-spec-mcp-server-identifier-scheme"
       ],
@@ -873,7 +848,6 @@
       "query": "retrieval evaluation metrics golden set",
       "relevant": [
         "search-domain-retrieval-metrics",
-        "roadmap",
         "research-research-rag-2026"
       ],
       "category": "broad",
@@ -996,8 +970,7 @@
       "id": "gen-43",
       "query": "Why is the effective chunk budget 416 tokens instead of 512?",
       "relevant": [
-        "indexing-domain-chunking-default-chunker",
-        "roadmap"
+        "indexing-domain-chunking-default-chunker"
       ],
       "category": "question",
       "note": "512 target minus 96-token Layer-1 prefix reserve, window-aligned to the model's 512 max_length; both docs verify it."
@@ -1007,8 +980,7 @@
       "query": "What happens when an embedding input exceeds the model's token window?",
       "relevant": [
         "embedding-domain-embedding-input-window",
-        "embedding-adapters-xenova-embedder",
-        "roadmap"
+        "embedding-adapters-xenova-embedder"
       ],
       "category": "question",
       "note": "Fit evaluation + content-free truncation event announced before the SDK's silent head-keep; roadmap gap 1 is the defect history."
@@ -1018,8 +990,7 @@
       "query": "Which embedding model does the default embedder use and how many dimensions?",
       "relevant": [
         "embedding-domain-embedder",
-        "embedding-adapters-xenova-embedder",
-        "roadmap"
+        "embedding-adapters-xenova-embedder"
       ],
       "category": "question",
       "note": "Xenova/all-MiniLM-L6-v2 at 384 dims; the port doc, adapter, and roadmap all state it."
@@ -1217,7 +1188,7 @@
     }
   ],
   "adjudication": {
-    "queriesInspected": 121,
-    "labelsChanged": 19
+    "queriesInspected": 119,
+    "labelsChanged": 28
   }
 }

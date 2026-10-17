@@ -4,7 +4,7 @@
  * no I/O — so the policy is unit-tested hermetically while the adapter that
  * reads the real tokenizer stays in `adapters/` (rule 14).
  *
- * WHY THIS EXISTS (roadmap.md 2026-10-11 gap 1): the feature-extraction
+ * WHY THIS EXISTS (spec-indexing.md 2026-10-11 amendment (embedder window)): the feature-extraction
  * pipeline hardcodes `truncation: true`, so the vendor tokenizer silently
  * head-keeps every input down to the tokenizer's `model_max_length` — content
  * past that boundary vanishes from the embedding with no signal at all. This

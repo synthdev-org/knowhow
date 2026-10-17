@@ -14,7 +14,7 @@ vendor-customer-id ↔ `tenant_id` mapping), with exactly one dependency edge in
 already-built `TenantEntitlementWriter` port — but explicitly deferred every implementation-level
 decision (event mapping, checkout-time linkage, retry/replay handling, config namespace, HTTP
 port) to "that future `spec-billing-paddle.md`." This is that document. The vendor itself (Paddle)
-was decided by the user before this PRD was written; see `docs/roadmap.md`.
+was decided by the user before this PRD was written; see the former roadmap (removed 2026-10-17).
 
 It implements *within* boundaries already fixed elsewhere and does not re-decide them:
 - **`spec-modules.md`**'s 2026-08-18 amendment fixes the module boundary (`billing/`, one table,

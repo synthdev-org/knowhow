@@ -1286,7 +1286,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     // tables are empty, so left to cost the planner drives from fact_context
     // and never reaches the HNSW index under ANY statement shape. The
     // natural cost-based choice was measured on a 200k-chunk scratch DB
-    // (roadmap 2026-10-15, Phase 3). The pre-change statement does NOT plan
+    // (Workstream 5 Phase 3, 2026-10-15). The pre-change statement does NOT plan
     // the index under the same switches (recorded in the plan's Phase 3 note).
     async function explain(sql: string, bigTable = true, forceIndex = true): Promise<string> {
       const tenant = randomUUID();

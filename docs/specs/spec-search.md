@@ -1,6 +1,6 @@
 # Search — Technical PRD
 
-Note: citations of `plan-workstream-*` below name delivery plans that were removed from `docs/plans/` (commit 82fb286); their content is mirrored in this document and in `docs/roadmap.md`.
+Note: citations of `plan-workstream-*` below name delivery plans that were removed from `docs/plans/` (commit 82fb286); their content is mirrored in this document and in the specs (the former `the former roadmap` was removed 2026-10-17; its last text is `git show 63216c2:knowhow/docs/roadmap.md`).
 
 **Status: decided.** This spec defines `search/`, the query subsystem of knowhow: the module
 that turns an agent's or human's query into scored, context-annotated, paginated results drawn
@@ -54,7 +54,7 @@ return fewer than the requested overfetch. The `IndexQuery` port contract is unc
 gains no logic. See "The `Search` pipeline", stage 3.
 
 **Amended 2026-10-15** (`plan-workstream-6` Phase 1, adaptive query routing and
-multi-query expansion, **built and opt-in; both switches default off; the live Phase 4/7 measurement runs are not run, awaiting D9**): "Query planning"
+multi-query expansion, **built and opt-in; both switches default off; the live Phase 4/7 measurement runs are not run, D9 decided 2026-10-17, runs pending**): "Query planning"
 gains a deterministic route classification (`lookup`/`standard`/`complex`) behind
 `SEARCH_ADAPTIVE_ROUTING`; stage 3 gains a reduced-overfetch lookup route and N-arm retrieval with
 max-score fusion behind `SEARCH_MULTI_QUERY`; "Pagination" gains an optional trailing cursor
@@ -846,12 +846,12 @@ What remains revisable is only the threshold values, not whether the process exi
   report job graduates to gating (the harness's `--gate` mode against a checked-in baseline with
   per-metric tolerances) once ranking weights stabilize. **Graduation criterion, written down so
   the flip is a decision against a recorded bar rather than a judgment call: after Workstream 3 —
-  hybrid lexical fusion (`docs/roadmap.md`'s 2026-10-11 entry) — lands and the default ranking
+  hybrid lexical fusion (the former roadmap's 2026-10-11 entry) — lands and the default ranking
   weights pass through two consecutive ranking-affecting changes without retuning.** *Status
   note (2026-10-12): Workstream 3 has landed — `plan-workstream-3` Phases 1-6, hybrid
   fusion shipped behind `INDEXING_HYBRID_RETRIEVAL` — so the graduation clock is running. It
-  shipped default-off after a NO-GO against the plan's bar (`docs/roadmap.md`'s Workstream 3
-  update records the numbers), so the default ranking path is unchanged by it; the flip awaits
+  shipped default-off after a NO-GO against the plan's bar (the numbers are in the former roadmap's Workstream 3
+  update, `git show 63216c2:knowhow/docs/roadmap.md`), so the default ranking path is unchanged by it; the flip awaits
   owner approval, and a later default-on would itself be one ranking-affecting change counted
   toward the two.* Until then,
   non-gating comes from the harness's own exit semantics (non-zero only on genuine execution
@@ -994,8 +994,8 @@ not loosen, them.
 - **Per-route SD, MDE, `n_required`: NOT YET MEASURED.** They need two paired no-LLM `--json`
   artifacts (hybrid off/on, and a seed-only pair) from a seeded scratch database; run
   `tsx tools/route-power.ts --pair <off>,<on> --pair <off2>,<on2>` and paste its output here and
-  in `docs/roadmap.md` before the owner's D9 decision (add labelled queries / accept UNRESOLVED /
-  signed relaxed bar). Until then no live-LLM measurement run is approved.
+  in the "Owner decisions (2026-10-17)" section below before the live run (D9 is decided there: accept
+  UNRESOLVED). Until then no live-LLM measurement run is approved.
 - **Routing go bar (Phase 4):** overall and `lookup`-route NDCG@10 and MRR non-inferior at `.01`
   (lower CI bound `>= -.01`); overall p95 latency not worse than the off arm; `lookup`-route
   recall@10 non-inferior at `.02`; page-2 reachability for lookup queries recorded; rewriter calls
@@ -1014,17 +1014,45 @@ not loosen, them.
 
 ### Workstream 6 verdicts (recorded at Phase 8 closure, 2026-10-16)
 
-- **Phase 4 (routing go bar): NOT RUN, awaiting D9.** No live-LLM measurement was started; the per-route
+- **Phase 4 (routing go bar): NOT RUN; D9 decided 2026-10-17 (see below).** No live-LLM measurement was started; the per-route
   SD/MDE/`n_required` figures above are still unmeasured. `SEARCH_ADAPTIVE_ROUTING` stays opt-in.
-- **Phase 7a (multi-query quality and cost on the golden tenant): NOT RUN, awaiting D9 / Phase 4.**
+- **Phase 7a (multi-query quality and cost on the golden tenant): CANCELLED 2026-10-17 (see below).**
   It reuses Phase 4's retained seeded tenants and the D9 decision; neither exists.
-- **Phase 7b (scale cost, D10): NOT RUN, no scratch DB (1b scale tooling unbuilt).** `T_max` stays
+- **Phase 7b (scale cost, D10): CANCELLED 2026-10-17 (see below).** `T_max` stays
   unmeasured; `SEARCH_MULTI_QUERY` stays opt-in and is recommended only with the ANN statement.
-- **`SEARCH_INFER_CONTEXT` compose allowlist (D11): pending D11.** The line is not in
-  `docker-compose.yml`; the variable is still ignored by compose deployments.
+- **`SEARCH_INFER_CONTEXT` compose allowlist (D11): DONE 2026-10-17.** The variable is now in
+  `docker-compose.yml`'s env allowlist; default stays off (`=== "true"`).
 - **D8 (route-labelled latency series): two-series default.** `search_route_query_duration_ms` is new;
   `search_query_duration_ms` is unchanged and the two overlap.
 - No default is flipped; a flip needs a recorded GO plus explicit owner approval.
+
+### Owner decisions (2026-10-17, delegated by the owner)
+
+Industry inputs (2026 baseline): hybrid BM25+dense with RRF is the near-universal default; adaptive
+routing is sold as a cost lever; published evaluations find multi-query/RAG-Fusion gains largely
+neutralised once a cross-encoder reranker and context budget are applied. Our own golden-set evidence
+overrides norms where they disagree. **No default is flipped by this section.**
+
+- **D9 (underpowered routing bars):** accept UNRESOLVED for the `lookup` and `complex` bars; do not grow the
+  fixture to ~784 queries. Run `tools/route-power.ts` first (no LLM), then one live Phase 4 run judged on
+  `standard` + overall non-inferiority, p95 latency and rewriter-call reduction. Routing stays opt-in; a
+  dogfood default-on flip is pre-approved iff overall NDCG@10/MRR are non-inferior at .01 and rewriter calls
+  fall by the measured lookup share.
+- **Multi-query (Phases 7a/7b): cancelled.** Reranking is default-on here, the regime where fusion gains
+  vanish, and each arm costs a dense statement. `SEARCH_MULTI_QUERY` stays as an experimental switch;
+  revisit only if `SEARCH_RERANK_ENABLED` ever defaults off.
+- **D10:** `T_max` will not be measured. `SEARCH_MULTI_QUERY > 0` is supported only with an
+  `INDEXING_HNSW_*` knob set; the existing startup warning becomes a refusal in the next config touch.
+- **D11:** done (allowlist line added).
+- **Hybrid (decision 15 / Workstream 3):** stays opt-in, default off despite industry defaults (no-go on our
+  golden set: dense + rerank already hits the symbol ceiling). Reopen on a second independently seeded
+  Layers-1+2 corpus or an identifier-heavy large tenant.
+- **Eval gating flip:** record `tools/fixtures/golden-set-baseline.json` from a retrieval-only run and pass
+  `--gate` in the `retrieval-eval` job, tolerance .02 absolute on aggregate NDCG@10 and MRR (about 2x the
+  measured seeding SD of .009); the symbol stratum is reported, not gated (seeding SD ~.03). Note the fixture
+  corpus still contains the former roadmap (snapshot in `golden-set-corpus.json`, 11 queries label it
+  relevant); regenerate and re-adjudicate before recording the baseline.
+- Code items this creates, each its own change: the D10 refusal, the gate baseline.
 
 ## Open decisions
 

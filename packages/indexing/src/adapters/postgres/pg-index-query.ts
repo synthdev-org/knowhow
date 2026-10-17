@@ -362,7 +362,7 @@ const FACT_CONTEXT_AND_CONFLICT_COLUMNS_SQL = `fc.scopes, fc.asserted_at, fc.eff
 // empty-string value reaches the rank CASE, yields NULL and is hidden. Shared
 // by the search arm and `getAggregateDetail`. (`LIST_SUMMARIES_SQL`/
 // `LIST_COMMUNITIES_SQL` stay on `internal`: wiki-only readers, a tracked
-// roadmap doc-debt line.)
+// doc debt, spec-multi-altitude-retrieval.md.)
 const SUMMARY_SENSITIVITY_EXPR_SQL = `COALESCE(s.metadata->>'sensitivity', '${FALLBACK_SENSITIVITY}')`;
 
 // The three dense arms, shared verbatim by both statement shapes below.

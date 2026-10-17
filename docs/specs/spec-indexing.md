@@ -1,6 +1,6 @@
 # Indexing — Technical PRD
 
-Note: citations of `plan-workstream-*` below name delivery plans that were removed from `docs/plans/` (commit 82fb286); their content is mirrored in this document and in `docs/roadmap.md`.
+Note: citations of `plan-workstream-*` below name delivery plans that were removed from `docs/plans/` (commit 82fb286); their content is mirrored in this document and in the specs (the former `docs/roadmap.md` was removed 2026-10-17; its last text is `git show 63216c2:knowhow/docs/roadmap.md`).
 
 ## Overview
 
@@ -1196,7 +1196,7 @@ heuristic runs exactly as it does today — this is not new code, it is today's 
 The `Chunker` port's own signature (`chunk(doc): Chunk[]`) stays frozen; the change is entirely
 inside the one adapter that implements it.
 
-**Amended 2026-10-11** (embedder-window truncation made explicit — roadmap.md 2026-10-11 gap 1):
+**Amended 2026-10-11** (embedder-window truncation made explicit — former roadmap, 2026-10-11 gap 1):
 the runtime window is now named. For the pinned model (`Xenova/all-MiniLM-L6-v2`) it is
 **512 tokens** — the HF-verified `model_max_length` (two independent fetches 2026-10-11) —
 resolved at runtime from the loaded tokenizer via `embedding/domain/embedding-input-window.ts`
@@ -1868,3 +1868,21 @@ to their own tunable defaults (recalibrate against evidence, don't guess ahead o
 | Incremental RAPTOR/community updates | Avoid full recompute on every batch run as corpus grows | A full RAPTOR/community batch run no longer completes within its scheduled window (nightly/triggered cadence) as corpus size grows |
 | Fine-grained access control | Row-level security in Postgres for per-team/per-source visibility rules beyond tenant isolation — tenant-level RLS itself is now MVP, per `spec-tenancy.md` | A concrete, blocking requirement from a real tenant for visibility narrower than sensitivity tiers + tenant RLS already provide — not an anticipatory ask |
 | Auto-embed via triggers | `pgai`/`pg_vectorize`-style Postgres triggers, removing the embedder from the app layer — explicitly rejected for MVP re-embed (see "Open decisions" → "Re-embed strategy on model change"): re-embedding is expensive and operator-visible enough to stay an explicit application-layer action, not DB-trigger-implicit | The passive model-mismatch scan (above) shows re-embeds are being missed or delayed often enough in practice to justify removing the manual trigger step |
+
+## Owner decisions (2026-10-17, delegated by the owner)
+
+- **Layer-1 prefix cap:** the prefix is capped at its 96-token reserve (deterministic truncation, logged),
+  replacing the earlier "decide once warnings quantify overflow". Own change under the architecture and
+  testing rules.
+- **Embedder (Workstream 1):** an embedder bake-off PRD is authorised (>= 512-token window,
+  Matryoshka-capable, CPU-viable, evaluated on the golden set). Dimensions stay **per-adapter-pinned, not
+  config-driven** (recommendation accepted): dimensionality changes atomically with the model swap and its
+  migration.
+- **RAPTOR scheduler:** `start()` runs an immediate first tick on boot only for tenants whose summary set is
+  empty; otherwise it waits for the interval (avoids re-running LLM summarization on every restart).
+- **Ingest dedup (Workstream 7):** enable `INDEXING_SKIP_UNCHANGED=shadow` on dogfood now. Building enforce
+  (Phase 4b) and flipping it for non-`code` documents are pre-approved iff the 14-day / 10k-delivery readout
+  shows zero hash-match/row-mismatch disagreements. `code` documents (D18), cross-source and near-duplicate
+  dedup stay deferred. Operator procedure: `docs/ops/hosting.md` Decision 11.
+- **Quantization / Matryoshka storage:** NO-GO stands. **Farther out** (Leiden, late chunking, ColPali):
+  unsequenced.

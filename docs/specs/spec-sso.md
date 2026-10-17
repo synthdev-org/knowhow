@@ -20,7 +20,7 @@ implements *within* boundaries other specs have already fixed — it does not re
 - `docs/adr/0004-rbac-library-casl.md` fixes CASL as the authorization library backing
   `accounts/`'s role checks; this spec adds one new CASL subject (`OidcConfig`) following the
   same pattern as every prior amendment (`ApiKey`, `WebhookContainer`, `ConnectorHealth`, ...).
-- `docs/roadmap.md`'s "OAuth/SSO for human login" row (deferred in `spec-accounts.md` Non-goals,
+- the former roadmap (removed 2026-10-17)'s "OAuth/SSO for human login" row (deferred in `spec-accounts.md` Non-goals,
   "mirrors `spec-identity.md`'s own OAuth deferral") is the item this spec promotes out of the
   backlog and into a concrete design.
 
@@ -816,7 +816,7 @@ documents, recorded here as the record of what changed.
    deferred webhook non-goal into a concrete spec.
 2. **`docs/documentation_index.md`** — added a `spec-sso.md` row to the Document index table and
    the System overview paragraph.
-3. **`docs/roadmap.md`** — moved the "OAuth/SSO for human login" row from "Deferred feature
+3. **the former roadmap (removed 2026-10-17)** — moved the "OAuth/SSO for human login" row from "Deferred feature
    backlog" to "Shipped" per the file's own promotion convention, linking to this spec.
 
 ## Decision log

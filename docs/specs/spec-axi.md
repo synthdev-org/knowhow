@@ -124,7 +124,7 @@ with less risk of a wasted call — not to internal convenience for knowhow's ow
   PRD only adapts AXI's transport-agnostic output-ergonomics principles onto the existing MCP
   contract; it does not propose a second, parallel agent-facing surface (a new module, its own
   HTTP port, a distributable client binary) alongside `mcp-server/`. That would be a materially
-  larger, separate decision — tracked in `docs/roadmap.md`, not scoped here.
+  larger, separate decision — tracked in the former roadmap (removed 2026-10-17), not scoped here.
 
 ## Scope, in priority order
 

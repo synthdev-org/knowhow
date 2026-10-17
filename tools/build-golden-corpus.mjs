@@ -188,10 +188,9 @@ export const CORPUS_SOURCE = "golden-harness-corpus";
 //   - docs/plans/plan-extend-graph.md (307K — 88% of the entire content
 //     budget in one file).
 export const PRIORITY = [
-  // Spine: rules, roadmap, research — small, decision-dense prose.
+  // Spine: rules, research — small, decision-dense prose.
   "docs/rules/architecture.md",
   "docs/rules/rule-testing.md",
-  "docs/roadmap.md",
   "docs/research/research-rag-2026.md",
 
   // ADRs — short, dated decision records (good temporal/narrow query targets).

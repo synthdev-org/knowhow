@@ -81,7 +81,7 @@ describe("XenovaEmbedder (real ONNX model)", () => {
     MODEL_WARMUP_TIMEOUT_MS,
   );
 
-  // Explicit-truncation proofs (roadmap.md 2026-10-11 gap 1) — real
+  // Explicit-truncation proofs (spec-indexing.md 2026-10-11 amendment (embedder window)) — real
   // tokenizer, real ONNX: the two behaviors below are the end-to-end guard
   // for the window policy inside embed(), including against an SDK upgrade
   // changing the vendor truncation internals (the plan's risk note: the

@@ -198,6 +198,8 @@ services:
       # rollback-drain continuation cap.
       - SEARCH_MULTI_QUERY
       - SEARCH_MULTI_QUERY_CONTINUATION_MAX
+      # roadmap D11 (2026-10-17): query-context inference passthrough (=== "true"; unset = off).
+      - SEARCH_INFER_CONTEXT
       - SEARCH_OVERFETCH_FACTOR
       - SEARCH_OVERFETCH_FLOOR
       - SEARCH_OVERFETCH_CAP

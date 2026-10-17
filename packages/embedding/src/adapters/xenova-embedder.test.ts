@@ -103,7 +103,7 @@ describe("XenovaEmbedder embedding-input window policy", () => {
     pipelineMock.mockReset();
   });
 
-  // roadmap.md 2026-10-11 gap 1: the SDK pipeline hardcodes
+  // spec-indexing.md 2026-10-11 amendment (embedder window): the SDK pipeline hardcodes
   // `truncation: true`, so an over-window input is silently head-kept by the
   // tokenizer. The embedder must ANNOUNCE that truncation — content-free —
   // before delegating to it.

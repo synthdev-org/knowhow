@@ -20,7 +20,7 @@ pieces of it this PRD depends on versus reimplements independently.
 
 ## Problem
 
-`docs/roadmap.md` already names this gap, sourced from `spec-axi.md`'s own Non-goals: a second,
+the former roadmap (removed 2026-10-17) already names this gap, sourced from `spec-axi.md`'s own Non-goals: a second,
 parallel agent-facing surface — a distributable client binary an agent invokes via shell —
 alongside `mcp-server/`, not an amendment to it. Concretely, two things are true even once
 `plan-axi-mcp-adaptation.md`'s four phases land:
@@ -473,9 +473,9 @@ proof of G3).
   wiring to the now-existing `Inventory` port before AXI principle 8 (content-first) could ever be
   built on top of them — flagged as a prerequisite for a *future* PRD amendment, explicitly not
   this PRD's own scope (see Non-goals).
-- **`docs/roadmap.md`:** once this PRD is accepted, its "Separate `knowhow-axi` CLI" row should
+- **the former roadmap (removed 2026-10-17):** once this PRD is accepted, its "Separate `knowhow-axi` CLI" row should
   update from a Non-goal-sourced backlog entry to a link to this spec, matching how every other
-  roadmap.md row graduates once specced.
+  roadmap row graduates once specced.
 
 ## Open items for validation
 

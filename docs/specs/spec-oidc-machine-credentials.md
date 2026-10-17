@@ -2,7 +2,7 @@
 
 **Status:** Decided, implemented (2026-08-14) · **Owner:** Andy Beak · **Last updated:** 2026-08-14
 
-Promotes the `docs/roadmap.md` deferred item "OAuth/OIDC adapter for machine credentials" into a
+Promotes the the former roadmap (removed 2026-10-17) deferred item "OAuth/OIDC adapter for machine credentials" into a
 concrete design, resolving `spec-identity.md`'s "(c) OAuth/OIDC adapter — designed-for, **not
 built in v1**" Non-goal and its "Concrete external IdP/SSO integration" Open Question. Not to be
 confused with `spec-sso.md`'s already-built per-tenant OIDC **human login** — that gives

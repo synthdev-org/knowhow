@@ -35,7 +35,7 @@ export interface XenovaEmbedderOptions {
   /** Fired once per `embed()` call whose input exceeds the loaded tokenizer's
    * model window — the exact condition under which the SDK pipeline's
    * hardcoded `truncation: true` silently head-keeps the input (the
-   * roadmap.md 2026-10-11 gap-1 defect this hook makes observable). The event
+   * spec-indexing.md 2026-10-11 amendment (embedder window) defect this hook makes observable). The event
    * is content-free by construction (`EmbeddingInputTruncationEvent`); it
    * must never grow a field carrying the input text. */
   onEmbeddingInputTruncated?: (event: EmbeddingInputTruncationEvent) => void;
@@ -94,7 +94,7 @@ export class XenovaEmbedder implements Embedder {
   async embed(text: string): Promise<number[]> {
     const normalized = normalizeEmbeddingInput(text);
     const extractor = await this.loadPipeline();
-    // Window observability (roadmap.md 2026-10-11 gap 1): the extractor call
+    // Window observability (spec-indexing.md 2026-10-11 amendment (embedder window)): the extractor call
     // below passes only pooling/normalize, but the SDK pipeline hardcodes
     // `{ padding: true, truncation: true }` in its own tokenize step
     // (@xenova/transformers 2.17.2, src/pipelines.js `_call`) and the

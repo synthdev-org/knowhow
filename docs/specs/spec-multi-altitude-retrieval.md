@@ -1,8 +1,8 @@
 # Multi-altitude retrieval: RAPTOR summaries and GraphRAG communities as search candidates
 
-Note: citations of `plan-workstream-*` below name delivery plans that were removed from `docs/plans/` (commit 82fb286); their content is mirrored in this document and in `docs/roadmap.md`.
+Note: citations of `plan-workstream-*` below name delivery plans that were removed from `docs/plans/` (commit 82fb286); their content is mirrored in this document and in the specs (the former `the former roadmap` was removed 2026-10-17; its last text is `git show 63216c2:knowhow/docs/roadmap.md`).
 
-Status: **Accepted 2026-10-14** (owner delegated "settle everything"; O1, O2, A6 recorded below) · Owner: Andy · Last updated: 2026-10-14 · Sequences: `docs/roadmap.md` 2026-10-11 entry, Workstream 4
+Status: **Accepted 2026-10-14** (owner delegated "settle everything"; O1, O2, A6 recorded below) · Owner: Andy · Last updated: 2026-10-17 · Sequences: the former roadmap's 2026-10-11 entry, Workstream 4
 
 **Narrowing (2026-10-14, `plan-workstream-4`):** summaries ship first; every community
 requirement below is **blocked on R4/O1** (a follow-up spec fixing community sensitivity derivation) and
@@ -52,7 +52,7 @@ a recorded no-go leaves the capability shipped, opt-in, default off (the Workstr
 - **Map-reduce / global answering over `ListCommunities`** or a graph-shaped MCP tool. Trigger:
   broad-stratum evaluation shows ranked community candidates insufficient for corpus-wide questions.
 - **Incremental RAPTOR/community recompute** (`spec-indexing.md` Post-MVP; its own trigger applies).
-- **Louvain to Leiden** refinement (roadmap "farther out").
+- **Louvain to Leiden** refinement (former roadmap, "farther out").
 - **Summary/community fact-context aggregation.** Decided against in `spec-indexing.md`
   ("deliberately not aggregated"); this spec does not reopen it (see risk R1).
 - **A lexical (`fts`) column for summaries/communities.** They stay dense-only (Workstream 3 scope).
@@ -130,14 +130,14 @@ Each is one behavior, individually testable. "Aggregate" = a `summary` or `commu
   its report.
 - **R-14** An aggregate hit is judged relevant by a defined rule over its member documents (see
   Assumption A3), and per-source-type precision is reported alongside the existing metrics.
-- **R-15** The recorded verdict (Phases below) is written to `docs/roadmap.md` before any default flip.
+- **R-15** The recorded verdict (Phases below) is written to this spec's "Recorded verdict" section (end of file) before any default flip.
 
 **Sensitivity default (added 2026-10-14, plan A4)**
 - **R-16** A summary whose `metadata` lacks a `sensitivity` key is treated as `confidential` by the
   search arm and by fetch (fail closed, matching the write path's `FALLBACK_SENSITIVITY`); only a
   *missing key* defaults, an unknown or empty-string value is hidden. This changes the shipped arm's
   prior `internal` default; the wiki-only `LIST_*` readers keep `internal` (tracked doc debt,
-  `docs/roadmap.md`).
+  reconciled when the O1 follow-up spec lands).
 
 ## Non-Functional Requirements
 
@@ -146,7 +146,7 @@ Each is one behavior, individually testable. "Aggregate" = a `summary` or `commu
   header). The summary arm already exists in the dense statement; the future community arm adds one tenant+`source_type`-indexed scan *[blocked on O1]*. **Budget:** with the summaries switch on (both switches once the community arm exists), p95
   `knowhow_search` latency at golden scale must not exceed the switches-off p95 by more than 10%
   (Workstream 3 baseline: p95 ~680 ms, run-to-run spread under 100 ms). Rerank (~0.6 s) dominates.
-- Known lead (roadmap Workstream 5): at 500k chunks the dense arm is ~2.2-2.5 s via hash join.
+- Known lead (former roadmap, Workstream 5): at 500k chunks the dense arm is ~2.2-2.5 s via hash join.
   This spec does not fix it and must not worsen it; the community arm joins on `communities` only.
 
 ### Security
@@ -231,7 +231,7 @@ encoding must round-trip the new ref types. Compact-by-default `fact_context` is
 - Owner: Andy. Sign-off: repo owner for the default flip (as Workstream 3: "flip awaits owner
   approval"). No external legal/design sign-off; no new data category.
 - Acceptance is per phase below (the spec itself was accepted 2026-10-14). Delivery is complete for
-  summaries when plan Phases 2-5 are verified and the roadmap carries the recorded verdict;
+  summaries when plan Phases 2-5 are verified and this spec's "Recorded verdict" section carries the verdict;
   communities complete only after the O1 follow-up spec.
 
 ## Phases / Units
@@ -255,7 +255,7 @@ changes from a current to a superseded/expired fact; p95 within the 10% budget. 
 and the arms stay opt-in.
 
 **Phase 4 (conditional): Default flip.** Depends on: a recorded go and owner approval. *Acceptance:*
-defaults changed in config; roadmap and amended specs updated; CHANGELOG entry.
+defaults changed in config; recorded verdict and amended specs updated; CHANGELOG entry.
 
 ## Testing / Key Scenarios
 
@@ -279,8 +279,25 @@ Pyramid per `docs/rules/rule-testing.md`: unit-heavy, one integration test per a
 | T14 | Given a temporal-stratum query whose current fact has a superseded older summary, when aggregates are on, then top-1 is not the superseded content | Eval stratum | P3 |
 | T15 | Given a member chunk reclassified to a higher sensitivity after the build, when searching below that level before the next batch, then behavior is the documented R2 window (test records, does not hide, the stale interval) | Integration (real PG) | P2 |
 | T16 | Given a summary and its own member chunk both match, then the report counts the document once and flags the overlap rate | Unit (harness) | P3 |
-| T17 | Given the verdict is recorded, then `docs/roadmap.md` contains it before any default changes | Doc check in review | P3/P4 |
+| T17 | Given the verdict is recorded, then this spec's "Recorded verdict" section contains it before any default changes | Doc check in review | P3/P4 |
 
 **Traceability (requirement → scenario):** R-1 T10 · R-2 T5 · R-3 T6 · R-4 T4 · R-5 T4 ·
 R-6 T8 · R-7 T8 · R-8 T1, T2 · R-9 T3 · R-10 T11 · R-11 T12 · R-12 T13 · R-13 T9 ·
 R-14 T9, T16 · R-15 T17 · R-16 T5 (summary cases). Risks: R1 T14 · R2 T15 · R3 T16.
+
+## Owner decisions (2026-10-17, delegated by the owner)
+
+- **O1 direction:** a community's sensitivity is the MAX member-chunk sensitivity recorded at build time,
+  failing closed to `confidential` (the summaries' rule, R-16); this also reconciles the summary-vs-community
+  default inconsistency. The community query arm is **not built now**: GraphRAG-style global search is
+  expensive and no query need is evidenced; the follow-up spec is written when a use case exists.
+  Community detection stays on for dogfood only.
+- **O2:** before any managed enablement, a reindex or delete of a member document marks its aggregates stale
+  and excludes them from search (fail closed) until rebuilt. Dogfood keeps accepting staleness.
+- **R-15 flip:** a pre-approved default-on flip of `SEARCH_INCLUDE_SUMMARIES` for dogfood on a GO against
+  this spec's bar; managed additionally requires O2.
+
+## Recorded verdict
+
+None yet. The Phase 5 paired-eval verdict (R-15) is the next measurement; record per-source-type shares and
+the owner's go/no-go here.

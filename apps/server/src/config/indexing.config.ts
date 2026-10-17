@@ -170,7 +170,7 @@ export interface IndexingConfig {
    * options object at every construction site (architecture rule 13 — never
    * read from env inside the adapter). Phase 7 flips the default only against
    * Phase 6's recorded golden-set evidence — which came back no-go on the
-   * repo's own golden set (docs/roadmap.md "Workstream 3"), so this stays an
+   * repo's own golden set (spec-search.md "Owner decisions", Workstream 3), so this stays an
    * opt-in capability.
    *
    * OPERATIONAL NOTE — toggling this changes `baseScore`'s scale (cosine vs.

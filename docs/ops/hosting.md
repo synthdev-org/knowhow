@@ -1,6 +1,6 @@
 # Hosting & Deployment — Ops Decisions
 
-Note: citations of `plan-workstream-*` below name delivery plans that were removed from `docs/plans/` (commit 82fb286); their content is mirrored in this document and in `docs/roadmap.md`.
+Note: citations of `plan-workstream-*` below name delivery plans that were removed from `docs/plans/` (commit 82fb286); their content is mirrored in this document and in the specs (the former `the former roadmap` was removed 2026-10-17; its last text is `git show 63216c2:knowhow/docs/roadmap.md`).
 
 **Status: decided (2026-08-07); managed/SaaS track dropped (2026-09-10).** This document
 originally fixed how *we* host knowhow across two environments — a dogfood instance and our own
@@ -295,7 +295,8 @@ silently ignored regardless of Doppler. Check with `docker compose config` and t
 
 Added by `plan-workstream-5` Phase 3; both are listed in `docker-compose.yml`'s env
 allowlist (it is; an unlisted variable is silently ignored). Unset = today's behavior, byte for byte.
-Neither is recommended on yet: the Phase 4 sweep (`docs/roadmap.md`) found recall below the 0.95
+Neither is recommended on yet (owner decision 2026-10-17: iterative scan `relaxed_order` is the target
+default, with a dogfood-only flip pre-approved iff a multi-tenant run on the real dogfood corpus shows recall@overfetch >= 0.95 vs exact and golden NDCG@10/MRR regression < .01; the Postgres image is to be rebuilt on the pinned pgvector 0.8.6 at the next dogfood deploy): the Phase 4 sweep (record: `git show 63216c2:knowhow/docs/roadmap.md`) found recall below the 0.95
 floor on random vectors and could not certify a large tenant, so treat these as experiments.
 
 - **What they do.** `INDEXING_HNSW_EF_SEARCH` (integer 1-1000) sets pgvector `hnsw.ef_search`
@@ -327,9 +328,9 @@ floor on random vectors and could not certify a large tenant, so treat these as 
 
 Added by `plan-workstream-6`; all three variables are in `docker-compose.yml`'s env
 allowlist. Unset = today's behavior. Neither is recommended on yet, so treat both as experiments.
-Verdict status: Phase 4 (routing) NOT RUN, UNRESOLVED, awaiting D9; Phase 7a (multi-query quality and
-cost) NOT RUN, awaiting D9 / Phase 4; Phase 7b (scale cost) NOT RUN, no scratch DB (1b scale tooling
-unbuilt). The golden-set route mix is lookup 18, standard 76, complex 27 (121 queries), so the
+Verdict status: Phase 4 (routing) NOT RUN, UNRESOLVED, D9 decided 2026-10-17, run pending; Phase 7a/7b
+(multi-query quality, cost and scale) cancelled 2026-10-17 (reranking is default-on; see `spec-search.md`
+"Owner decisions"). The golden-set route mix is lookup 18, standard 76, complex 27 (121 queries), so the
 `lookup` and `complex` bars are capped UNRESOLVED (under the 30-query floor). No default was flipped.
 
 - **`SEARCH_ADAPTIVE_ROUTING=true`:** short keyword-style lookup queries skip the HyDE rewrite and
@@ -343,8 +344,9 @@ unbuilt). The golden-set route mix is lookup 18, standard 76, complex 27 (121 qu
   (hybrid `baseScore` is not comparable across arms).
 - **Dense-statement interaction (D10):** each arm runs the dense statement, which seq-scans
   `embeddings` unless an `INDEXING_HNSW_*` knob is set (Decision 9). Without one, startup logs
-  `server: SEARCH_MULTI_QUERY=N multiplies the dense arm ...`. `T_max`, the largest tenant chunk count
-  at which the shipped statement stays acceptable, is not yet measured.
+  `server: SEARCH_MULTI_QUERY=N multiplies the dense arm ...`. `T_max` will not be measured (decided
+  2026-10-17): multi-query is supported only with an `INDEXING_HNSW_*` knob set, and startup will refuse
+  otherwise once that change lands.
 - **Restart to apply; flip all replicas together.** The cursor gains a trailing extension section; an
   older replica rejects such a cursor loudly (`search_cursor_rejected_total{reason="malformed"}`).
 - **Reading the metrics:** `search_route_query_duration_ms{route=lookup|standard|complex|off}` is
@@ -355,13 +357,12 @@ unbuilt). The golden-set route mix is lookup 18, standard 76, complex 27 (121 qu
   `SEARCH_MULTI_QUERY=0` and `SEARCH_MULTI_QUERY_CONTINUATION_MAX=<previous N>` for one cursor
   lifetime, then unset the latter. Skipping the drain costs a one-time `malformed` blip in
   `search_cursor_rejected_total`. No schema or data change.
-- **`SEARCH_INFER_CONTEXT`:** its compose-allowlist line is pending D11; until then compose
-  deployments ignore the variable.
+- **`SEARCH_INFER_CONTEXT`:** in the compose allowlist since 2026-10-17 (D11); default off.
 
 ### 11. Ingest dedup — `INDEXING_SKIP_UNCHANGED=shadow`, `INDEXING_DEDUP_SALT` (shadow only, default off)
 
 Added by `plan-workstream-7` (Phases 3-4). Both variables are in `docker-compose.yml`'s
-env allowlist. Unset = today's behavior. **Not enabled; no readout recorded:** only `shadow` is built. The
+env allowlist. Unset = today's behavior. **Decided 2026-10-17: enable `shadow` on dogfood now; the enforce build and its flip for non-`code` documents are pre-approved iff the readout (14 days or 10k eligible deliveries) shows zero hash-match/row-mismatch disagreements. Not yet enabled; no readout recorded:** only `shadow` is built. The
 enforce literal (`true`, Phase 4b) is not built and is not accepted by config; no shadow readout has
 been recorded, so there is no go verdict and no skip-rate numbers to quote. Nothing in the pipeline
 skips work today.
