@@ -445,7 +445,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     });
 
     it("returns DocumentSummary shapes for the tenant's documents", async () => {
-      const page = await indexQuery.listDocuments({ tenantId, accessLevel: "public", asOf: ASOF, limit: 50 });
+      const page = await indexQuery.listDocuments({ tenantId, accessLevel: "confidential", asOf: ASOF, limit: 50 });
       const found = page.items.find((d) => d.id === newDocumentId);
       expect(found).toMatchObject({ id: newDocumentId, source: "fixture" });
       // toIso must convert node-pg's real `Date` object (this file's own
@@ -458,7 +458,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     it("updatedSince filters out a document updated before the given timestamp", async () => {
       const page = await indexQuery.listDocuments({
         tenantId,
-        accessLevel: "public",
+        accessLevel: "confidential",
         asOf: ASOF,
         updatedSince: "2025-01-01T00:00:00Z",
         limit: 50,
@@ -469,13 +469,13 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     });
 
     it("pages via nextCursor — a limit of 1 returns exactly one item plus a cursor that yields the rest", async () => {
-      const firstPage = await indexQuery.listDocuments({ tenantId, accessLevel: "public", asOf: ASOF, limit: 1 });
+      const firstPage = await indexQuery.listDocuments({ tenantId, accessLevel: "confidential", asOf: ASOF, limit: 1 });
       expect(firstPage.items).toHaveLength(1);
       expect(firstPage.nextCursor).toBeDefined();
 
       const secondPage = await indexQuery.listDocuments({
         tenantId,
-        accessLevel: "public",
+        accessLevel: "confidential",
         asOf: ASOF,
         limit: 50,
         cursor: firstPage.nextCursor,
@@ -488,7 +488,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
     });
 
     it("a full-limit page (no more rows) carries no nextCursor", async () => {
-      const page = await indexQuery.listDocuments({ tenantId, accessLevel: "public", asOf: ASOF, limit: 1000 });
+      const page = await indexQuery.listDocuments({ tenantId, accessLevel: "confidential", asOf: ASOF, limit: 1000 });
       expect(page.nextCursor).toBeUndefined();
     });
   });
@@ -1170,16 +1170,28 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       });
     });
 
-    it("getDetail returns the document detail for a document ref — tenant isolation is the only hard filter at this granularity", async () => {
-      const detail = await indexQuery.getDetail({
-        tenantId,
-        ref: { type: "document", id: documentId },
-        accessLevel: "public",
-        asOf: ASOF,
-        includeSuperseded: false,
-        includeExpired: false,
-      });
-      expect(detail).toMatchObject({ ref: { type: "document", id: documentId } });
+    it("getDetail gates a document ref on the MAX sensitivity of its chunks (fail closed), with a denial identical to an absent ref", async () => {
+      const docId = await insertDocument(tenantId, `doc-${randomUUID()}`);
+      await insertChunk({ tenantId, documentId: docId, content: "pub", embeddingSeed: 1, sensitivity: "public" });
+      await insertChunk({ tenantId, documentId: docId, content: "conf", embeddingSeed: 2, sensitivity: "confidential" });
+      const emptyDocId = await insertDocument(tenantId, `doc-${randomUUID()}`);
+      const get = (id: string, accessLevel: "public" | "internal" | "restricted" | "confidential") =>
+        indexQuery.getDetail({
+          tenantId,
+          ref: { type: "document", id },
+          accessLevel,
+          asOf: ASOF,
+          includeSuperseded: false,
+          includeExpired: false,
+        });
+      const absent = await get(randomUUID(), "public");
+
+      expect(await get(docId, "restricted")).toStrictEqual(absent);
+      expect(absent).toBeNull();
+      expect(await get(docId, "confidential")).toMatchObject({ ref: { type: "document", id: docId } });
+      // No chunks => no evidence of sensitivity => most restrictive.
+      expect(await get(emptyDocId, "restricted")).toBeNull();
+      expect(await get(emptyDocId, "confidential")).toMatchObject({ ref: { type: "document", id: emptyDocId } });
     });
 
     it("getDetail returns null for an absent document id, indistinguishable from an absent chunk ref", async () => {
@@ -2552,7 +2564,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       const detail = await indexQuery.getDetail({
         tenantId,
         ref: { type: "document", id: documentId },
-        accessLevel: "public",
+        accessLevel: "confidential",
         asOf: ASOF,
         includeSuperseded: false,
         includeExpired: false,

@@ -533,3 +533,54 @@ describe("PgIndexQuery.searchCandidates — hnsw.ef_search (plan-workstream-5.md
     expect(SEARCH_CANDIDATES_ANN_SQL.match(/ORDER BY e\.embedding <=> \$1::vector ASC\n      LIMIT \$5/g)).toHaveLength(3);
   });
 });
+
+describe("PgIndexQuery document sensitivity gate (doc: fetch and listDocuments)", () => {
+  const okTenantResolver: TenantResolver = { resolve: async () => ({ ok: true, dbTarget: null }) };
+  const DOC_ID = "22222222-2222-2222-2222-222222222222";
+
+  function recording(calls: Array<{ sql: string; params?: unknown[] }>): PgIndexQuery {
+    const pools = {
+      default: {
+        connect: async () => ({
+          query: async (sql: string, params?: unknown[]) => {
+            calls.push({ sql, params });
+            return { rows: [] };
+          },
+          release: () => {},
+        }),
+      },
+    } as unknown as TenantPoolMap;
+    return new PgIndexQuery(pools, okTenantResolver, poisonedGraphStore(), true);
+  }
+
+  const gated = (calls: Array<{ sql: string; params?: unknown[] }>) => calls.find((c) => c.sql.includes("FROM documents d"))!;
+
+  it("getDetail(document) binds the caller's sensitivity rank and fails closed on unknown values", async () => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const detail = await recording(calls).getDetail({
+      tenantId: TENANT_ID,
+      ref: { type: "document", id: DOC_ID },
+      accessLevel: "internal",
+      asOf: "2026-01-01T00:00:00Z",
+    } as never);
+    expect(detail).toBeNull();
+    const call = gated(calls);
+    expect(call.sql).toContain("ELSE 3");
+    expect(call.sql).toContain("<= $3");
+    expect(call.params).toEqual([DOC_ID, TENANT_ID, 1]);
+  });
+
+  it("listDocuments applies the same gate with the rank as $5", async () => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    await recording(calls).listDocuments({
+      tenantId: TENANT_ID,
+      accessLevel: "public",
+      asOf: "2026-01-01T00:00:00Z",
+      limit: 10,
+    });
+    const call = gated(calls);
+    expect(call.sql).toContain("ELSE 3");
+    expect(call.sql).toContain("<= $5");
+    expect(call.params?.[4]).toBe(0);
+  });
+});

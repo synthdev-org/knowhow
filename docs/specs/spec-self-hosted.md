@@ -1,5 +1,7 @@
 # Self-Hosted Distribution & Packaging — Technical PRD
 
+Note: citations of `plan-workstream-*` below name delivery plans that were removed from `docs/plans/` (commit 82fb286); their content is mirrored in this document and in `docs/roadmap.md`.
+
 **Status: decided.** This spec fixes how knowhow is packaged and distributed as self-hosted,
 commercially licensed software: what actually ships in the image, and why. It does **not**
 define license verification or enforcement — that is `spec-licensing.md`'s `licensing/` module,
@@ -40,7 +42,7 @@ fragile). No raw `.ts` source, no per-package `dist/` trees, no tests, no markdo
 sourcemaps are present in the shipped image. This has been implemented directly against
 `Dockerfile` (and the bundling step it requires).
 
-**2026-10-16 amendment (ingest dedup, `plan-workstream-7.md` D16):** after bundling and variant
+**2026-10-16 amendment (ingest dedup, `plan-workstream-7` D16):** after bundling and variant
 selection the Dockerfile build stage runs `tools/write-build-id.mjs`, which writes
 `dist/bundle/build-id` (sha256 over the sorted path+sha256 list of every other bundle file); the
 runtime reads it once at startup as the image-derived build identity folded into the ingest-dedup

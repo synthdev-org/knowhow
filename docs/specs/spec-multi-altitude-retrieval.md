@@ -1,8 +1,10 @@
 # Multi-altitude retrieval: RAPTOR summaries and GraphRAG communities as search candidates
 
+Note: citations of `plan-workstream-*` below name delivery plans that were removed from `docs/plans/` (commit 82fb286); their content is mirrored in this document and in `docs/roadmap.md`.
+
 Status: **Accepted 2026-10-14** (owner delegated "settle everything"; O1, O2, A6 recorded below) · Owner: Andy · Last updated: 2026-10-14 · Sequences: `docs/roadmap.md` 2026-10-11 entry, Workstream 4
 
-**Narrowing (2026-10-14, `docs/plans/plan-workstream-4.md`):** summaries ship first; every community
+**Narrowing (2026-10-14, `plan-workstream-4`):** summaries ship first; every community
 requirement below is **blocked on R4/O1** (a follow-up spec fixing community sensitivity derivation) and
 is marked *[community: blocked on O1]*. Only `SEARCH_INCLUDE_SUMMARIES` exists in the first delivery.
 Where a requirement says "both switches" or "Layers 3 and 4" it describes the end state once O1 clears.

@@ -1,5 +1,7 @@
 # Code AST Analysis — Technical PRD
 
+Note: citations of `plan-workstream-*` below name delivery plans that were removed from `docs/plans/` (commit 82fb286); their content is mirrored in this document and in `docs/roadmap.md`.
+
 **Status: Decided, implemented (Units 1-6 shipped - see Changelog. Verified against code/tests
 2026-09-24). Owner: Andy Beak. Last updated: 2026-09-07.** Specs a new leaf module,
 `code-analysis/`, that replaces two heuristic/LLM stand-ins the code connector's indexing path
@@ -100,7 +102,7 @@ correct entity graph from one pass, described in "Architecture & design" below).
   Non-goal still applies to them as written.
 - **Cross-tenant call graphs.** Permanently out of scope — architecture rules 9/11 make crossing
   a tenant boundary a non-goal by construction, not a capability gap to revisit later. **AMENDED
-  (Decision 16, `docs/plans/plan-workstream-d.md`, 2026-09-26): narrowed from "Cross-repository /
+  (Decision 16, `plan-workstream-d`, 2026-09-26): narrowed from "Cross-repository /
   cross-tenant call graphs," and split below into two distinct outcomes now that Phases 1-3 have
   actually shipped, not merely designed:**
   - **In-tenant cross-container resolution — CLOSED as a code-level non-goal, code-complete and
@@ -381,7 +383,7 @@ interface ImportReference {
 // language with a real CrossFileResolver adapter," which as of this phase is Tier 1 plus Java/
 // Kotlin, not exclusively Tier 1.
 //
-// AMENDED (Decision 16, `docs/plans/plan-workstream-d.md` Phase 1, 2026-09-26): `resolve()`
+// AMENDED (Decision 16, `plan-workstream-d` Phase 1, 2026-09-26): `resolve()`
 // gains a third parameter, `crossContainerCandidates`, so a bare/external specifier can match
 // another in-tenant container's declared package/module name before falling back to "external,
 // drop." This is a NEW parameter alongside `repoFiles`, not a widening of `repoFiles` itself and
@@ -407,7 +409,7 @@ interface CrossFileResolver {
   ): Promise<ResolvedImportEdge[]>
 }
 
-// AMENDED (Decision 16, `docs/plans/plan-workstream-d.md` Phase 1, 2026-09-26): new type, the
+// AMENDED (Decision 16, `plan-workstream-d` Phase 1, 2026-09-26): new type, the
 // tenant-wide candidate index's per-entry shape. NEVER carries file content — only what a
 // bare/external-specifier match needs: the declaring container's identity and its manifest's
 // declared package name. `containerId` is a stable, cheaply-derivable identifier
@@ -624,7 +626,7 @@ relative to raw chunk availability, so this introduces no new class of staleness
   changed files. The nightly-cycle target is decided; the exact incremental-invalidation
   mechanism is flagged as an assumption pending validation (see "Open questions") — the target
   gives a planning agent something to build toward even before that mechanism is fully designed.
-- **AMENDED (Decision 16, `docs/plans/plan-workstream-d.md` Phase 1, 2026-09-26): concrete target
+- **AMENDED (Decision 16, `plan-workstream-d` Phase 1, 2026-09-26): concrete target
   for the new tenant-wide candidate-index build step.** This step is bounded by a new
   `tenantIndexBuildTimeoutMs`, same `Promise.race`-against-a-deadline mechanism
   `resolution-scheduler.ts`'s existing `containerTimeoutMs` already uses, guarding the same
@@ -666,7 +668,7 @@ relative to raw chunk availability, so this introduces no new class of staleness
   degrades to "edges stay at their last-resolved state," never partial/corrupt writes (each
   container's resolution run is its own bounded unit of work, not a single transaction spanning
   the whole tenant).
-- **AMENDED (Decision 16, `docs/plans/plan-workstream-d.md` Phase 1, 2026-09-26):** the new
+- **AMENDED (Decision 16, `plan-workstream-d` Phase 1, 2026-09-26):** the new
   tenant-wide candidate-index build step is capped by `tenantIndexBuildTimeoutMs` (see
   "Performance" above) — a build exceeding it is aborted and that tenant's containers resolve for
   this tick with intra-container-only candidates (empty `crossContainerCandidates`), never a
@@ -683,7 +685,7 @@ relative to raw chunk availability, so this introduces no new class of staleness
   it (a container with tens of thousands of files, or many containers per tenant) is not sized
   here and should be re-evaluated against real measurement once this ships, not assumed to
   degrade linearly.
-- **AMENDED (Decision 16, `docs/plans/plan-workstream-d.md` Phase 1, 2026-09-26): in-tenant
+- **AMENDED (Decision 16, `plan-workstream-d` Phase 1, 2026-09-26): in-tenant
   cross-container resolution's algorithm and Big-O bound.** Let **C** = a tenant's container
   (repository+branch) count and **F** = the sum, across that tenant's containers, of unresolved
   bare/external import specifiers considered per resolution run (the same
@@ -1015,7 +1017,7 @@ checklist.
 | 13 | Future Tier 2 language admissions follow the "Language tiers" checklist above (`docs/plans/plan-extend-graph.md` Phase 4), not an ad hoc PR | PROPOSED — the checklist covers *how* to wire a language in once admitted; it deliberately does not set a numeric "real usage in an indexed corpus" threshold for *whether* to admit one — `docs/plans/plan-extend-graph.md` Phase 6 builds the usage telemetry that threshold would need, and the number itself is left open until that data exists |
 | 14 | Regex-signature Tier 3 fallback for `sql`/`shell`/`vue`/`protobuf`: no-go for now | PROPOSED (decision memo, `docs/plans/plan-extend-graph.md` Phase 7, 2026-09-25) — see "Evaluating a Tier 3 fallback" above; `shell` is the one candidate worth revisiting once Tier 3 usage telemetry exists, but no implementation is authorized by this entry |
 | 15 | JVM cluster (Java/Kotlin) `CrossFileResolver`: source-root-relative package-to-directory resolution (the `src/main/java`/`src/main/kotlin` Maven/Gradle convention), NOT a Maven `<modules>`/Gradle `settings.gradle` multi-module dependency-graph walk; Java and Kotlin share ONE package/directory resolution space so either can resolve to a declared symbol in the other (real JVM interop) | **PROPOSED — pending repo-owner review, not yet ratified.** An implementer agent made this call and marked it "DECIDED" while executing `docs/plans/plan-extend-graph.md` Phase 9 on 2026-09-25, without the repo owner's sign-off this plan's own "Open questions requiring a decision before execution" section explicitly reserves for exactly this call (Phase 9's open question 1). The code (`JavaCrossFileResolver`/`KotlinCrossFileResolver`, `jvm-classpath-shared.ts`) is implemented and tested against this semantics, but no later phase or reviewer should treat this row as settled until the repo owner explicitly confirms or overrides it. Multi-module cross-module resolution (module A importing module B) is a documented, accepted limitation: no real per-tenant usage data yet justifies the added complexity (Phase 8 was blocked on real data — see that phase's own note). `pom.xml`/`build.gradle(.kts)` dependency-coordinate extraction is implemented and guard-tested (XXE rejection, size cap, ReDoS-safe regex) but does not yet change which imports resolve — see `packages/code-analysis/src/adapters/jvm-classpath-shared.ts`'s own header comment for the full scope-reduction rationale, including the decision to dispatch manifest parsing in-process rather than through Phase 9's own much larger widened-worker-thread-protocol design |
-| 16 | In-tenant cross-container resolution: shared per-tenant candidate index of manifest-derived package NAMES only (never file content), O(C + F) build+lookup bound; lexicographically-smallest `containerId` tie-break; `CrossFileResolver.resolve()` gains a `crossContainerCandidates` parameter (narrows the port's invariant to "never reaches across tenants"); new narrow `DocumentStore.listCodeContainerManifestFiles` method (existing `listCodeContainers`/`listCodeContainerFiles` reused, not replaced, per architecture rule 6); `CrossFileEdgeResolver.execute()` widens to accept the tenant-wide index via a new injected `tenantCandidateIndexBuilder` dependency; new `tenantIndexBuildTimeoutMs` (default 600,000ms) | **RATIFIED 2026-10-16 by the repo owner.** Originally made by an implementer agent; design decision from `docs/plans/plan-workstream-d.md` Phase 1 (2026-09-26), made by an implementer agent per that plan's own "Open questions requiring a decision before execution" 1-3 and the two port-contract corrections it flags; no per-tenant multi-container corpus sample exists to validate the Big-O bound against real numbers (see "Scale" above) — treat the algorithm choice as sound by construction (linear, not quadratic) but the constant-factor cost as genuinely unmeasured until a real multi-container tenant exists. Phase 2/3 build against this row; no later phase should re-litigate the algorithm choice, only the constant-factor numbers once real data exists. |
+| 16 | In-tenant cross-container resolution: shared per-tenant candidate index of manifest-derived package NAMES only (never file content), O(C + F) build+lookup bound; lexicographically-smallest `containerId` tie-break; `CrossFileResolver.resolve()` gains a `crossContainerCandidates` parameter (narrows the port's invariant to "never reaches across tenants"); new narrow `DocumentStore.listCodeContainerManifestFiles` method (existing `listCodeContainers`/`listCodeContainerFiles` reused, not replaced, per architecture rule 6); `CrossFileEdgeResolver.execute()` widens to accept the tenant-wide index via a new injected `tenantCandidateIndexBuilder` dependency; new `tenantIndexBuildTimeoutMs` (default 600,000ms) | **RATIFIED 2026-10-16 by the repo owner.** Originally made by an implementer agent; design decision from `plan-workstream-d` Phase 1 (2026-09-26), made by an implementer agent per that plan's own "Open questions requiring a decision before execution" 1-3 and the two port-contract corrections it flags; no per-tenant multi-container corpus sample exists to validate the Big-O bound against real numbers (see "Scale" above) — treat the algorithm choice as sound by construction (linear, not quadratic) but the constant-factor cost as genuinely unmeasured until a real multi-container tenant exists. Phase 2/3 build against this row; no later phase should re-litigate the algorithm choice, only the constant-factor numbers once real data exists. |
 
 ## Open questions
 
@@ -1084,7 +1086,7 @@ behind a narrow port, consumed by an existing use case" this PRD's module shape 
   port widening, or `preloadAllOrDegrade` composition-root fix — see
   `jvm-classpath-shared.ts`'s own header comment for the full, stated scope reduction and its
   justification.
-- 2026-09-26: `docs/plans/plan-workstream-d.md` Phase 1 (design decision + spec amendment,
+- 2026-09-26: `plan-workstream-d` Phase 1 (design decision + spec amendment,
   in-tenant cross-container resolution) — narrowed the "Cross-repository / cross-tenant call
   graphs" Non-goal to permanently exclude only cross-*tenant* graphs while bringing in-tenant
   cross-container resolution into scope (Decision 16). Named the chosen algorithm (a shared

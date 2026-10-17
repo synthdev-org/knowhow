@@ -1,5 +1,7 @@
 # Reconciliation — Technical PRD
 
+Note: citations of `plan-workstream-*` below name delivery plans that were removed from `docs/plans/` (commit 82fb286); their content is mirrored in this document and in `docs/roadmap.md`.
+
 **Status: decided, implementation in progress (2026-08-06). Owner: Andy Beak.** Specs
 `reconciliation/`, the module `spec-modules.md`'s "Prioritization" section named as the one
 future module scheduled ahead of every other not-yet-built module (including later `wiki/`
@@ -77,7 +79,7 @@ than one silently picked and stated as fact. Both outcomes are strictly better t
   art" for why the operational *shape* is still borrowed from it.
 - **Cross-tenant conflict detection.** Every comparison is scoped to one tenant's fact store,
   same isolation boundary as every other tenant-scoped background job.
-- **Ingest dedup (amended 2026-10-16, `plan-workstream-7.md` D1).** The unchanged-re-delivery skip
+- **Ingest dedup (amended 2026-10-16, `plan-workstream-7` D1).** The unchanged-re-delivery skip
   (`spec-indexing.md` "Ingest dedup") handles *equivalent* content only; this module never reads or
   writes its stamp, and it does not treat a skipped delivery as a conflict, a supersession or a
   no-op to detect. Disagreement between facts stays this module's job; equivalence is not.

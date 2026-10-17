@@ -1,5 +1,7 @@
 # Indexing — Technical PRD
 
+Note: citations of `plan-workstream-*` below name delivery plans that were removed from `docs/plans/` (commit 82fb286); their content is mirrored in this document and in `docs/roadmap.md`.
+
 ## Overview
 
 This spec defines the **indexing subsystem** of knowhow: the pipeline that turns ingested
@@ -32,21 +34,21 @@ provider-contract fixtures join the Layer 2 suite, and a new `INDEXING_RECURRING
 switch is documented — see "Fact context"'s "Annual recurring windows and `components`"
 subsection below for the full amendment.
 
-**Amended 2026-10-12** (`docs/plans/plan-workstream-3.md` Phase 1, hybrid lexical + vector
+**Amended 2026-10-12** (`plan-workstream-3` Phase 1, hybrid lexical + vector
 retrieval): "Data model" gains chunk- and proposition-level `fts` tsvector columns (expression
 decided by that plan's Phase 2 and landed in migration 0019, Phase 3), and "Alternatives
 considered"'s "Contextual BM25" entry is corrected: lexical fusion is adapter-internal to
 `indexing/`'s read port (behind `INDEXING_HYBRID_RETRIEVAL`), not a `search/` ranking-policy
 decision, matching `spec-search.md` decision 15.
 
-**Amended 2026-10-15** (`docs/plans/plan-workstream-5.md` Phase 2, vector index + dense-arm
+**Amended 2026-10-15** (`plan-workstream-5` Phase 2, vector index + dense-arm
 efficiency; O1/O2 decided per the plan's recommendations at the owner's instruction to proceed):
 "Scale expectations" replaces the "sub-100ms at 50M" headroom claim with measured figures, and
 adds the HNSW query-time parameters (`hnsw.ef_search`, `hnsw.iterative_scan`) and how they
 interplay with the dense arm's filters. Code lands in that plan's Phase 3, opt-in; no default
 changes and no schema change.
 
-**Amended 2026-10-16** (`docs/plans/plan-workstream-7.md` Phase 2, ingest dedup / unchanged-skip):
+**Amended 2026-10-16** (`plan-workstream-7` Phase 2, ingest dedup / unchanged-skip):
 `documents` gains a nullable `ingest_fingerprint` column (migration `0020`), a new "Ingest dedup"
 section (after "Apache AGE graph") defines the same-key exact-content skip, `IngestDedupStore`
 joins "Ports", and `INDEXING_SKIP_UNCHANGED` / `INDEXING_DEDUP_SALT` are documented. **Status:
@@ -624,7 +626,7 @@ CREATE TABLE chunks (
 );
 
 -- Chunk-level lexical column for the hybrid-retrieval lexical arm (amended 2026-10-12,
--- docs/plans/plan-workstream-3.md; migration 0019). Config and text source were decided by that
+-- plan-workstream-3; migration 0019). Config and text source were decided by that
 -- plan's Phase 2 measurement: `english` config (stemming/stopwords keep question-shaped queries
 -- intact; `simple` regressed aggregate MRR/NDCG), text = content + Layer 1 `summary` +
 -- `questions` (`intent` measured, adds nothing). Empty metadata (degraded Layer 1) falls back to
@@ -668,7 +670,7 @@ CREATE TABLE propositions (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
--- Lexical column (migration 0019, docs/plans/plan-workstream-3.md). No Layer 1 metadata on this
+-- Lexical column (migration 0019, plan-workstream-3). No Layer 1 metadata on this
 -- table, so content only; same `english` config as `chunks.fts`. The propositions arm was not
 -- measured in Phase 2 (no propositions existed in the spike corpus) — chosen by analogy.
 ALTER TABLE propositions
@@ -1005,7 +1007,7 @@ truth, not the graph.
 
 ## Ingest dedup
 
-*(Decided in `docs/plans/plan-workstream-7.md`. **Status: shadow built, enforce unbuilt.** Phases 3
+*(Decided in `plan-workstream-7`. **Status: shadow built, enforce unbuilt.** Phases 3
 and 4 landed behind `INDEXING_SKIP_UNCHANGED=shadow`; the early return is Phase 4b, gated on a
 recorded go verdict. Nothing is enabled and no verdict exists yet.)*
 
@@ -1141,7 +1143,7 @@ Both are in the `docker-compose.yml` env allowlist. The build id is image-derive
 ### Deferred (D8, D10, D18)
 
 Deliberately out of scope here: cross-source alias rows, near-duplicate collapse, and
-repair/backfill/release machinery (archived in `plan-workstream-7b-alias-dedup-draft.md`, not
+repair/backfill/release machinery (archived in `plan-workstream-7b-alias-dedup-draft`, not
 executable); a metadata-only fast path (`row_only`, D10: metadata-only changes take the full write);
 skipping `code` documents (D18); a `last_delivered_at` column (D19). Follow-ups that need their own
 reviewed plans: **C9**, a post-commit guarded stamp that would lift D4(c), justified only if the
@@ -1463,7 +1465,7 @@ literal symbol name like `PricingEngine.Calculate` should embed as-is). **Known 
 degrades with a weak local LLM or a highly niche domain question the model can't write a
 plausible-looking answer for — the search layer should be able to fall back to raw-query
 embedding when the hypothetical generation fails or is empty. **Route rule (built, opt-in, 2026-10-15,
-`plan-workstream-6.md`):** `spec-search.md` "Query planning" defines the `lookup`/`standard`/
+`plan-workstream-6`):** `spec-search.md` "Query planning" defines the `lookup`/`standard`/
 `complex` route that decides which non-symbol queries skip HyDE or get expansion; that section
 owns the rule, so this one cannot drift from it.
 
@@ -1616,7 +1618,7 @@ per item actually materializes.
   decision 15 mandates only a monotone `baseScore`). If a chunk-level sparse index is added, it
   is a derived lexical column beside the chunk text, not a second `source_type`-shaped artifact
   and not a rewrite of this spec.
-  **Amended 2026-10-12** (`docs/plans/plan-workstream-3.md`): the earlier wording here said
+  **Amended 2026-10-12** (`plan-workstream-3`): the earlier wording here said
   search fuses; that contradicted `spec-search.md` decision 15 and the `IndexQuery` port shape and
   is corrected above. Chunk/proposition `fts` columns and an adapter-internal lexical arm
   (reciprocal-rank fusion, behind `INDEXING_HYBRID_RETRIEVAL`, default off) are now planned —
@@ -1764,7 +1766,7 @@ HNSW parameters (`m=16, ef_construction=64`) are conservative defaults — tune 
 recall at the cost of build time/memory once real query patterns are known.
 
 **Measured dense-arm latency (amended 2026-10-15).** The earlier "sub-100ms at 50M" claim was never
-measured and is withdrawn. Phase 1 of `plan-workstream-5.md` (`tools/dense-arm-scale-check.ts`,
+measured and is withdrawn. Phase 1 of `plan-workstream-5` (`tools/dense-arm-scale-check.ts`,
 pgvector 0.8.6, random unit vectors, 50 chunks/doc) measured the *shipped* dense statement
 (`SEARCH_CANDIDATES_SQL`): its plan is a `Seq Scan on embeddings` feeding hash joins, never
 `idx_embeddings_hnsw`, because tenant/sensitivity/temporal/supersession joins and filters precede

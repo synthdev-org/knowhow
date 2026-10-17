@@ -107,7 +107,9 @@ entry, recorded so the gap table stays trustworthy: Gap 2's original "no retriev
 metrics" was imprecise — `search_rerank_total{outcome}`, `search_answer_synthesis_total{outcome}`
 and `mcp_full_context_requests_total` already shipped; what was missing was the *query-level*
 instruments (latency, first-page outcome), which are exactly what landed. Deliberately not
-part of this landing: the gating flip (`--gate` + a checked-in baseline) — a future decision
+part of this landing: the gating flip (`--gate` + a checked-in baseline; **corrected 2026-10-16:**
+the `--gate` flag exists in `tools/golden-set-search-eval.ts`, what is missing is
+`tools/fixtures/golden-set-baseline.json` and passing `--gate` in the CI job) — a future decision
 per spec-search.md's graduation criterion (after Workstream 3 lands and the default ranking
 weights pass through two consecutive ranking-affecting changes without retuning); the admin
 search-quality inspection UI also remains unstarted, as it was never in Workstream 2's
@@ -483,6 +485,52 @@ Workstream 3's `fts` columns are stored generated columns derived from existing 
 from embeddings, so migration `0019` needs no backfill and a future embedder/dimension change
 (Workstream 1) neither requires nor is blocked by it.
 
+### Audit against code, 2026-10-16: what is outstanding
+
+**Status of the workstreams below.** A read-only audit of this file against the code (2026-10-16)
+found the entries accurate except where corrected inline (marked "Corrected 2026-10-16"). Workstreams
+1-7 are **built**; none of the opt-in capabilities is validated, enabled, or default-on, and no
+go/no-go verdict exists for Workstreams 4 (summaries), 6, or 7. The `docs/plans/plan-workstream-*.md`
+files cited below were removed in `82fb286`; their content is mirrored in the specs
+(`spec-search.md` "Workstream 6 verdicts", `spec-indexing.md` "Ingest dedup",
+`spec-multi-altitude-retrieval.md`, `docs/ops/hosting.md` Decisions 9 and 11), so the dead links
+are history, not pointers to follow. Measurement tables in this file were not re-run by the audit.
+
+**Outstanding, by kind.**
+
+1. *Defects:* (a) `doc:<uuid>` sensitivity gap — **fixed 2026-10-16** (also gated `listDocuments`
+   with the same predicate; unit-tested, Postgres integration tests written but not run). Known
+   conservative edges: the gate takes the MAX over ALL of a document's chunks, including
+   superseded/expired ones, and zero-chunk or mid-ingest documents read as confidential; denial
+   timing vs. a missing id was not measured. (b) Inconsistent sensitivity defaults for summaries vs.
+   communities — see Doc debt (blocked on O1).
+2. *Verdicts / measurements not run:*
+   - WS4: Phase 5 paired-eval verdict for summaries (R-15); O2 aggregate-staleness invalidation
+     decision before any managed enablement.
+   - WS5: recall vs. exact on a large tenant of real embeddings (the only measurement that could
+     justify an HNSW default; the golden-set eval is single-tenant).
+   - WS6: Phase 4 routing verdict, Phase 7a (multi-query quality/cost), Phase 7b (scale cost, D10,
+     `T_max`) — all awaiting D9; per-route SD/MDE; the manual/live checks listed under Workstream 6.
+   - WS7: enable shadow on dogfood and record a readout (14 days of counters or 10k eligible
+     deliveries); confirm the metric names on a live scrape, not only in a unit test.
+3. *Unbuilt:* WS7 enforce mode (Phase 4b; config rejects `true`) and its deferrals (`code`
+   documents D18, post-commit stamp C9, circuit breaker C11, metadata-only fast path, cross-source
+   and near-duplicate dedup); WS4 community arm and switch (blocked on O1, no follow-up spec yet);
+   WS6 reranker skip on lookup-route queries; WS2 gating flip (needs
+   `tools/fixtures/golden-set-baseline.json` and `--gate` in the CI job) and the admin
+   search-quality UI; WS1 Layer-1 prefix capping, the embedder swap / 256-vs-512 evaluation and
+   dimension-pinning decision; `RaptorScheduler.start()` immediate first tick
+   (`packages/indexing/src/adapters/scheduler/raptor-scheduler.ts`; needs an owner decision: every
+   boot would re-run LLM summarization, so decide every-boot vs. only-when-the-tenant's-summary-set-is-empty;
+   `docs/ops/hosting.md` §8).
+4. *Owner decisions pending:* D9, D10, D11 (`SEARCH_INFER_CONTEXT` is absent from the
+   `docker-compose.yml` allowlist, so compose deployments ignore it); every default flip (none may
+   happen without a recorded GO plus explicit owner approval); rebuilding the Postgres image on
+   pgvector 0.8.6.
+5. *Not roadmap workstreams but still open:* Workstream D production enablement (see Doc debt);
+   no blast-radius tool (Workstream F); `spec-licensing-billing-integration.md` still Draft;
+   "farther out" items (Leiden, late chunking, ColPali) have no code.
+
 ### Doc debt (running note)
 
 - **Corrected 2026-10-11:** the previous entry in this file (2026-09-24, code-indexing gaps
@@ -490,10 +538,11 @@ from embeddings, so migration `0019` needs no backfill and a future embedder/dim
   as "RRF-fused vector+lexical search" — false against code; retrieval is dense-only (gap 3).
   Do not re-cite that claim from anywhere that quoted it (it also appeared in this file's
   gortex comparison and nowhere else normative).
-- `spec-mcp-server.md`'s "No change-impact/blast-radius tool" non-goal and
-  `spec-code-ast-analysis.md`'s Draft status header were flagged stale by the removed entry
-  and were **not** re-verified by this one — whoever picks up code-graph work should confirm
-  them against the shipped code before acting on either.
+- **Re-verified 2026-10-16:** `spec-mcp-server.md`'s "No change-impact/blast-radius tool"
+  non-goal is already struck through and annotated; the caller/callee-schema premise is resolved,
+  but no blast-radius tool exists in `mcp-server/src` (a precomputed one is Workstream F,
+  `plan-extend-graph.md`). `spec-code-ast-analysis.md` is no longer Draft ("Decided,
+  implemented... Verified 2026-09-24").
 - **Recorded 2026-10-11 (merge with `main`):** the removed entry's Workstream D
   (in-tenant cross-container resolution) landed on `main` 2026-09-29 via
   `docs/plans/plan-workstream-d.md` Phases 1-4 — code-complete and unit-tested for all four
@@ -501,18 +550,24 @@ from embeddings, so migration `0019` needs no backfill and a future embedder/dim
   production-enabled**: the dogfood Ansible rollout, a configured healthcheck ping URL, and
   the induced-failure drill are still outstanding, and the underlying design decision
   (Decision 16 in `spec-code-ast-analysis.md`) is `PROPOSED` pending repo-owner
-  ratification. That workstream's live status is tracked in the plan file and the spec, not
-  restated here.
+  ratification. That workstream's live status is tracked in the spec, not restated here.
+  **Corrected 2026-10-16:** Decision 16 was **RATIFIED 2026-10-16** by the repo owner
+  (`spec-code-ast-analysis.md`). Still outstanding: the dogfood rollout (the
+  `infra/ansible/roles/cross-tenant-audit/` role is wired into the dogfood play, but whether it
+  has run is not verifiable from the repo), a configured healthcheck ping URL
+  (`knowhow_cross_tenant_audit_healthcheck_ping_url` defaults to `""`), and the induced-failure
+  drill. `plan-workstream-d.md` no longer exists.
 
 - **Recorded 2026-10-14 (Workstream 4, `docs/plans/plan-workstream-4.md` Phase 1):**
-  - **High, pre-existing, independent of Workstream 4, needs an owner and a ticket:** `doc:<uuid>`
+  - **FIXED 2026-10-16 (was High):** `doc:<uuid>`
     fetch applies no sensitivity filter (`SELECT_DOCUMENT_DETAIL_SQL`,
-    `pg-index-query.ts:~500-504`), so a chunk's `documentRef` leads to full document content at any
-    caller level.
+    `pg-index-query.ts:589-593`; re-verified still open 2026-10-16 — `GetRef`,
+    `get-ref.ts:53-58`, passes `accessLevel` but the document branch ignores it), so a chunk's
+    `documentRef` led to full document content at any caller level. Now `SELECT_DOCUMENT_DETAIL_SQL` gates on the MAX sensitivity of the document's chunks (fail closed: missing fact_context/unknown/no chunks = confidential); denial returns null, identical to an absent ref. Integration test written, not run (no DB).
   - Two sensitivity defaults for one column in one file, deliberately (A4): the summary search arm and
     `getAggregateDetail` default a keyless summary to `confidential`, while `LIST_SUMMARIES_SQL`,
-    `LIST_COMMUNITIES_SQL` and the community CASE at `pg-index-query.ts:~766` (wiki-only readers) stay
-    on `internal`. Reconcile when the community-sensitivity follow-up spec (O1) lands.
+    `LIST_COMMUNITIES_SQL` (`pg-index-query.ts:~809` and `~825`, wiki-only readers; re-verified
+    2026-10-16, the earlier `~766` reference was wrong) stay on `internal`. Reconcile when the community-sensitivity follow-up spec (O1) lands.
   - Workstream 4 narrowing: summaries first; community arm blocked on O1; aggregate staleness (O2)
     accepted on dogfood, with an invalidation decision required before any managed enablement.
 
