@@ -42,6 +42,10 @@ backups/
 .env.*
 .doppler.yaml
 
+# GNHF agent-run state (per-run iteration logs, notes, prompts) — local
+# scratch, never committed
+.gnhf/
+
 # Claude Code local state
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
