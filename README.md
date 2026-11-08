@@ -23,6 +23,26 @@ also starts a local Caddy proxy that unifies every HTTP surface at `http://local
 | `/webhooks` | `connectors/webhook/` receiver |
 | `/` | `packages/marketing` |
 
+## Agent skill
+
+A ready-made [Claude Code skill](packages/marketing/public/skills/knowhow/SKILL.md) teaches an
+agent when to search knowhow and how to use its refs (`doc:`, `chunk:`, `entity:`), fact context
+and follow-up tools. It complements the MCP server (or the `knowhow-axi` CLI), which it needs
+in order to do anything. Install it with either:
+
+```
+# from this repo
+cp -r packages/marketing/public/skills/knowhow ~/.claude/skills/
+
+# from a running server (this is how self-hosted customers get it)
+mkdir -p ~/.claude/skills/knowhow
+curl -o ~/.claude/skills/knowhow/SKILL.md http://localhost:3660/skills/knowhow/SKILL.md
+```
+
+Use `.claude/skills/` inside a project instead of `~/.claude/skills/` to scope it to that repo.
+The file is served by the marketing route, so every image ships the copy that matches its server
+version. That file is the only copy; edit it there.
+
 ## Dogfooding: indexing your own local projects
 
 You can point knowhow's `code/` connector at local git repositories and query them from an

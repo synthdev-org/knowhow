@@ -23,6 +23,7 @@ beforeEach(async () => {
   writeFileSync(join(staticDir, "index.html"), "<html>home</html>");
   writeFileSync(join(staticDir, "404.html"), "<html>not found</html>");
   writeFileSync(join(staticDir, "styles.css"), "body { color: red; }");
+  writeFileSync(join(staticDir, "skill.md"), "# skill");
 
   ({ server, close } = createMarketingServer({ staticDir }));
   await new Promise<void>((resolve) => server.listen(0, resolve));
@@ -60,6 +61,13 @@ describe("createMarketingServer", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
     expect(await res.text()).toBe("<html>home</html>");
+  });
+
+  it("serves a markdown file as text/markdown", async () => {
+    const res = await fetch(`${baseUrl}/skill.md`);
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/markdown");
   });
 
   it("serves a nested static asset with the correct content-type", async () => {
