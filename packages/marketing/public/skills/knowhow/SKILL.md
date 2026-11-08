@@ -5,11 +5,11 @@ description: Search the team's knowhow knowledge base (indexed code, docs, Confl
 
 # knowhow
 
-knowhow is a shared index of the team's code and documents. Prefer it over local grep when the answer may live in another repo, a doc, or a past conversation. Use local grep when you already know the file.
+knowhow is a shared index of the team's code and documents. Prefer it over local grep when the answer may live in another repo, a doc, or a past conversation. Use local grep when you already know the file. For code in your working tree, the tree is the source of truth: the index syncs on a schedule and may lag it, so check the file before relying on a result.
 
 ## Workflow
 
-1. `knowhow_search` with a natural-language question, not keywords. Start with `limit: 5`.
+1. `knowhow_search` with a natural-language question, not keywords. Start with `limit: 5`. Set `query_context.scopes` to the project you are working in (e.g. `["economy-simulator"]`); an unscoped search can return other projects' content.
 2. Read the results. Each one carries a `ref`, a content snippet, and `fact_context` (scope, validity, trust tier).
 3. If `content_truncated` is true and the snippet looks relevant, call `knowhow_fetch` with that ref for the full text.
 4. To see what connects to a person, service, or concept, call `knowhow_related` with an `entity:` ref (or a bare name).
@@ -27,10 +27,9 @@ Each result's `suggested_next` lists the sensible follow-up call. Use it.
 ## Reading results
 
 - Trust `fact_context` over wording. Expired or superseded facts are hidden by default. Set `query_context.include_expired` or `include_superseded` only when the question is historical.
-- A `conflictFlag` means two facts disagree and nobody has resolved it. Say so instead of picking one.
+- A non-null `conflict_flag` means two facts disagree and nobody has resolved it. Say so instead of picking one.
 - Summaries (`summary:`) are generated and mix sources. Verify against a `chunk:` or `doc:` before quoting.
-- Narrow with `query_context.scopes` (e.g. a project name) when results come from the wrong place.
-- Cite the source (`source_url` or the ref) when you rely on a result. If nothing relevant comes back, say knowhow had nothing rather than inventing an answer.
+- Cite the ref when you rely on a result, plus `source_url` when you have fetched the document (search results do not carry it). If nothing relevant comes back, say knowhow had nothing rather than inventing an answer.
 
 ## Large result sets
 
