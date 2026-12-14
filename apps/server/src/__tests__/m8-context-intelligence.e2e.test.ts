@@ -71,7 +71,7 @@ import {
   DocumentIngestService,
   EmbeddingTokenizer,
   PgDocumentStore,
-  PgEnrichmentLayerConfigStore,
+  PgContainerIndexingPolicyStore, PgEnrichmentLayerConfigStore,
   PgIndexQuery,
   type ContextDefaults,
   type DocumentFormat,
@@ -299,7 +299,7 @@ describe("M8 context intelligence — recurrence, components, staleness, and que
     await acquireSchemaResetLock(setupClient);
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
+      "DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents, communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await runMigrations(setupClient);
@@ -324,6 +324,7 @@ describe("M8 context intelligence — recurrence, components, staleness, and que
     const documentStore = new PgDocumentStore({ default: pool }, tenantResolver);
     const graphStore: GraphStore = new AgeGraphStore({ default: pool }, tenantResolver);
     const enrichmentLayerConfigResolver = new PgEnrichmentLayerConfigStore({ default: pool }, tenantResolver);
+    const containerIndexingPolicyResolver = new PgContainerIndexingPolicyStore({ default: pool }, tenantResolver);
     const documentIngest: DocumentIngest = new DocumentIngestService({
       chunker,
       enricher: fakeEnrichment,
@@ -331,7 +332,7 @@ describe("M8 context intelligence — recurrence, components, staleness, and que
       tenantResolver,
       documentStore,
       graphStore,
-      enrichmentLayerConfigResolver,
+      containerIndexingPolicyResolver,
     });
 
     // --- Seed the fixture corpus through the PUBLIC, connector-facing
@@ -402,7 +403,7 @@ describe("M8 context intelligence — recurrence, components, staleness, and que
     await teardownStep("mcpServer.close", () => mcpServer.close());
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
+      "DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents, communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     // `runMigrations` (this suite's `beforeAll`) applies every module's
