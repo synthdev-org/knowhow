@@ -5,6 +5,45 @@ Customer-facing changes to self-hosted and managed `knowhow` releases. Format lo
 
 ## Unreleased
 
+### Indexing: per-container LLM policy (turn off LLM use for one project)
+
+- **Upgrade cost:** the container key is now part of the ingest fingerprint, so the first sync after
+  upgrading re-chunks and re-enriches every previously indexed document once (LLM calls for the whole
+  corpus). Re-enabling enrichment for a container or the tenant default does the same for its documents.
+- **What changed:** an admin can now keep a single connector container (a code repo, Confluence
+  space, Slack channel, GitHub repo or webhook container) away from every indexing-time LLM call.
+  New "Indexing policy" admin screen, a tenant-wide default, and per-container switches for
+  enrichment (master), propositions (Layer 2) and entity graph (Layer 4). When a container is off,
+  its text is not sent to a model for chunk enrichment, propositions or entity extraction, and it is
+  excluded from RAPTOR summaries, community summaries and conflict judging. Search over it still
+  works (raw content is embedded). Static code-structure analysis makes no LLM calls and keeps
+  running. Four new migrations (0021-0024, additive) and a new metric
+  `indexing_llm_skipped_total{layer,reason}`.
+- **Wiki answers and pages:** the wiki "Ask" answer and AI-written wiki pages (behind
+  `WIKI_ANSWER_SYNTHESIS_ENABLED`) now leave a flagged container's text out of the model prompt. If every
+  retrieved source is flagged they return "restricted from AI processing" instead of calling the model.
+  Search results carry a new optional `llmEnrichment` flag, wiki search JSON includes it, and the metric
+  `search_answer_synthesis_total` has a new outcome `excluded_by_policy`. An unknown flag is treated as
+  flagged. The policy covers every model call path that the code and its guard test list; it is not an
+  absolute guarantee.
+- **Still not covered:** data derived before the policy was turned off (summaries, propositions,
+  entities, Confluence exports) is not purged; documents and entities indexed before migrations
+  0023/0024 need a re-sync of the container; a container key that does not match exactly falls back to
+  the tenant default; wiki sidebar and page titles built from flagged content stay visible to readers
+  (never sent to a model); the model provider choice is a separate setting; rolling back to an older
+  version ignores every policy.
+- **Impact if you do nothing:** none. The tenant default is "on", so behaviour is unchanged until
+  you set a policy. Documents indexed before this release are not matched to any policy; after
+  setting a policy on an already-indexed container, run a full re-sync. Existing derived data is not
+  purged when a policy is turned off.
+- **Behaviour change:** if the policy store cannot be read during ingest, the document is now
+  indexed with LLM enrichment off (fail closed) instead of on, and is repaired on its next ingest.
+  A sustained non-zero `reason=fail_closed` rate on the new metric means the store is unreadable.
+- **Upgrade note:** pause affected connectors (`enabled: false`) during the rollout so an old
+  instance cannot index them without the policy check, then re-enable them.
+- **Rollback:** rolling the code back makes every container LLM-eligible again regardless of
+  policy rows. Pause connectors before rolling back. The tables can stay.
+
 ### Indexing: shadow-mode ingest dedup measurement (off by default)
 
 - **What changed:** new opt-in setting `INDEXING_SKIP_UNCHANGED=shadow` records, per delivery, whether

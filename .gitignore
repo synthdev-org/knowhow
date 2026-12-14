@@ -66,3 +66,6 @@ pnpm-debug.log*
 # not ignored (it's the persistent Coverage/Open-issues state).
 scripts/auto-testing/STOP
 cookies.txt
+
+# design-system receipts
+.ds-receipts/

@@ -330,6 +330,12 @@ one shared surface):
 // Owned by indexing/domain. Consumed only by reconciliation/app. Distinct from search/'s
 // IndexQuery (spec-search.md explicitly reserves that port to search/'s consumer relationship
 // and says reconciliation/ "gets its own separate port ... not methods added" there).
+// Amended 2026-11-24 (plan-container-indexing-policy.md Phase 3): every read below excludes facts
+// whose chunk/proposition document is stamped `documents.llm_enrichment = false` (per-container
+// indexing policy). listFactIds/findConflictCandidates never return them; getFactWithContent
+// returns null for them (the sweep already treats null as "skip"). `link` facts resolve to no
+// document, hold no free text, and stay visible. Enforced in PgReconciliationSource's SQL, so
+// reconciliation/ and ConflictJudge are unchanged and can never be shown flagged content.
 interface ReconciliationSource {
   // Seed enumeration — implementation-necessity addition made during delivery (2026-08-06):
   // the sweep needs a way to walk this tenant's fact_context ids to seed
@@ -749,3 +755,9 @@ detection of a change a human should be able to see and, if wrong, override.
   renumbering criteria 2–14 accordingly.
 - 2026-08-06 — Status moved to decided; all eight "Required amendments to other specs" applied
   to their target files; implementation started per "Delivery phases."
+- 2026-11-24 — Amended (`docs/plans/plan-container-indexing-policy.md` Phase 3): `ReconciliationSource`
+  excludes facts whose chunk/proposition document is stamped `llm_enrichment = false` (per-container
+  indexing policy). `listFactIds` and `findConflictCandidates` never return them and
+  `getFactWithContent` returns `null`, so `ConflictJudge` is never shown a flagged container's
+  content. `reconciliation/` itself is unchanged; the filter lives in `PgReconciliationSource`.
+  A first-page `excludedByPolicy` count is logged per sweep.

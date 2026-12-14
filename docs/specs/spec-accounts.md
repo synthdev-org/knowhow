@@ -435,6 +435,10 @@ function defineAbilityFor(role: Role) {
                                                // same visibility-not-action tier as the 'read'
                                                // rules above — no corresponding 'manage' rule
                                                // exists, since nothing in this feature mutates
+  can('read', 'IndexingPolicy')               // any active member — GetIndexingPolicies/
+                                               // GetTenantIndexingDefault (spec-indexing.md,
+                                               // "Container indexing policy"); which containers
+                                               // are kept away from LLMs is informational
   if (role === 'admin') {
     can('invite', 'Member')
     can('changeRole', 'Member')
@@ -447,6 +451,10 @@ function defineAbilityFor(role: Role) {
     can('manage', 'TenantSettings')
     can('dismiss', 'FactConflict')              // DismissConflict (spec-reconciliation.md)
     can('revert', 'FactConflict')               // RevertResolution (spec-reconciliation.md)
+    can('manage', 'IndexingPolicy')             // SetContainerIndexingPolicy/
+                                                 // DeleteContainerIndexingPolicy/
+                                                 // SetTenantIndexingDefault
+                                                 // (spec-indexing.md, "Container indexing policy")
     can('manage', 'ConnectorHealth')            // RetryAccountConnectorSync/
                                                  // ClearAccountConnectorQuarantine/
                                                  // RedeliverAccountParkedEvents
@@ -808,6 +816,30 @@ CASL layer, unchanged by this section):
 | `GET /llm-usage/entries` | `ListLlmUsageEntries` | session (any role) |
 | `GET /llm-usage/entries/export.csv` | `ExportLlmUsageCsv` | session (any role), rate-limited |
 | `GET /confluence-pages` | `GetConfluencePageReport` | session (any role) |
+| `GET /indexing-policies` | `GetIndexingPolicies` | session (any role) |
+| `PUT /indexing-policies` | `SetContainerIndexingPolicy` | session (admin) |
+| `DELETE /indexing-policies?source=&containerKey=` | `DeleteContainerIndexingPolicy` | session (admin) |
+| `GET /indexing-default` | `GetTenantIndexingDefault` | session (any role) |
+| `PUT /indexing-default` | `SetTenantIndexingDefault` | session (admin) |
+
+**Amended 2026-11-24 (`docs/plans/plan-container-indexing-policy.md` Phase 4): indexing policy.**
+Five thin wrappers in `accounts/app/indexing-policy.ts` over `indexing/`'s
+`ContainerIndexingPolicyAdmin` port (`GetIndexingPolicies`, `SetContainerIndexingPolicy`,
+`DeleteContainerIndexingPolicy`, `GetTenantIndexingDefault`, `SetTenantIndexingDefault`), the
+`IndexingPolicy` CASL subject above (`read` for members, `manage` for admins), the five routes
+above (one optional `indexingPolicy` dependency group on the HTTP server; the composition root
+always wires it, sharing one `PgContainerIndexingPolicyStore` with the ingest path) and the
+`packages/admin` "Indexing policy" screen. Wrapper rules: `source` must be one of `confluence`,
+`github`, `slack`, `code`, `webhook`; `containerKey` is trimmed and 1-512 characters (the wire
+schema allows up to 1 024 and the wrapper rejects above 512); at most 1 000 policy rows per
+tenant; failures map to the existing `400 validation_failed`. `PUT` replaces the row's three
+fields (omitted or `null` means inherit) and returns `stampsPending`. `GET /indexing-policies`
+returns each policy with `matchedDocumentCount` (documents stamped with that exact `(source,
+containerKey)`; zero on a populated source suggests a typo), `stampedContainers` (key
+suggestions) and per-source `unstampedDocumentCounts`. Every write emits one structured log line
+(who, tenant, source, containerKey, before, after). This is a log line, not an audit capability
+(`spec-licensing.md` records that none exists). Management-plane only: query-time authorization
+is untouched.
 
 No route ever accepts a caller-supplied `tenantId` — every handler resolves it from the session,
 exactly the "never caller-supplied" discipline `spec-tenancy.md`/`spec-identity.md` already fix

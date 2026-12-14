@@ -284,6 +284,18 @@ silently ignored regardless of Doppler. Check with `docker compose config` and t
   `indexing_raptor_run_duration_ms` (the window search sees a partial set) and
   `indexing_raptor_last_success_timestamp_seconds{knowhow.tenant_id}`. Alert on `emptied` and on
   `now() - last_success > 2 × INDEXING_RAPTOR_INTERVAL_MS` — a job that never ticks logs nothing.
+- **Container indexing policy fail-closed (alert rule text; no rule file, same as every other
+  alert here, build it in your Grafana):** `indexing_llm_skipped_total{reason="fail_closed"}`
+  counts documents whose policy lookup failed and were indexed with LLM layers off.
+  - expr: `sum by (source)(increase(indexing_llm_skipped_total{reason="fail_closed"}[10m])) > 0`
+  - for: `30m` (a single blip during a Postgres restart is expected; sustained means the policy
+    store is unreadable)
+  - severity: `warning` (page only if it persists past 2h: documents are under-enriched, never
+    leaked, so this degrades retrieval quality rather than privacy)
+  - runbook: check Postgres reachability and the `container_indexing_policy` /
+    `tenant_indexing_default` tables and RLS for the tenant, restore the store, then re-sync the
+    affected containers (affected documents were indexed without Layer 1/2/4 and stay so until
+    re-ingested). `reason="policy"` is the admin's own choice working: never alert on it.
 - **Fetch:** `mcp_fetch_duration_ms{ref_type, outcome}`. `summary`/`not_found` is aggregate refs
   dangling after a rebuild (summary ids change every run); `summary` latency is the aggregate
   member lookup, which is unbounded in `chunk_ids`.
