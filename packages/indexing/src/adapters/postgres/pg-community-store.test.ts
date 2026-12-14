@@ -264,3 +264,43 @@ describe("PgCommunityStore.clearCommunities", () => {
     await expect(store.clearCommunities(TENANT_ID)).rejects.toThrow(/not_found/);
   });
 });
+
+describe("PgCommunityStore.loadPolicyExcludedEntityIds (container indexing policy, Phase 3)", () => {
+  function recordingStore(rows: unknown[]) {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const client: PgPoolClient = {
+      query: async (sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        return { rows: rows as never[] };
+      },
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    return { calls, store: new PgCommunityStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null })) };
+  }
+
+  it("returns the flagged entity ids, checking both durable provenance and the legacy last-seen stamp", async () => {
+    const { calls, store } = recordingStore([{ id: "e2" }]);
+
+    await expect(store.loadPolicyExcludedEntityIds(TENANT_ID, ["e1", "e2"])).resolves.toEqual(["e2"]);
+
+    const select = calls.find((c) => /entity_documents/i.test(c.sql))!;
+    expect(select.sql).toMatch(/lastSeenDocumentId/);
+    expect(select.sql).not.toMatch(/d\.id::text/);
+    // Set-based: starts from the tenant's flagged documents (partial index), then joins entity_documents.
+    expect(select.sql).toMatch(/WITH flagged AS \(\s*SELECT id FROM documents WHERE tenant_id = \$1 AND llm_enrichment = false/);
+    expect(select.sql).toMatch(/FROM flagged f\s+JOIN entity_documents ed ON ed\.tenant_id = \$1 AND ed\.document_id = f\.id/);
+    // The write-time copy only counts once the document is gone.
+    expect(select.sql).toMatch(/ed\.llm_enrichment = false\s+AND NOT EXISTS \(SELECT 1 FROM documents d/);
+    // The legacy stamp applies ONLY to entities with no provenance rows.
+    expect(select.sql).toMatch(/NOT EXISTS \(SELECT 1 FROM entity_documents ed WHERE ed\.tenant_id = e\.tenant_id AND ed\.entity_id = e\.id\)\s+AND \(CASE WHEN .*lastSeenDocumentId.* ~\* .*THEN \(e\.metadata->>'lastSeenDocumentId'\)::uuid END\) IN \(SELECT id FROM flagged\)/s);
+    expect(select.params).toEqual([TENANT_ID, ["e1", "e2"]]);
+  });
+
+  it("makes no query for an empty id list", async () => {
+    const { calls, store } = recordingStore([]);
+
+    await expect(store.loadPolicyExcludedEntityIds(TENANT_ID, [])).resolves.toEqual([]);
+    expect(calls).toHaveLength(0);
+  });
+});

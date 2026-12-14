@@ -47,7 +47,7 @@ import type { TenantResolver } from "@knowhow/tenancy";
 import { validateScopeNarrowing } from "../../domain/conflict-scope-narrowing.js";
 import type { FactContext, FactWithContent, Recurrence } from "../../domain/dtos.js";
 import type { ReconciliationSource } from "../../domain/ports.js";
-import type { TenantPoolMap } from "./pg-pool.js";
+import type { PgConnection, TenantPoolMap } from "./pg-pool.js";
 import { insertSupersessionEdge } from "./supersession-write.js";
 import { withTenantScopedConnection } from "./tenant-scoped.js";
 
@@ -65,13 +65,47 @@ import { withTenantScopedConnection } from "./tenant-scoped.js";
 // two fields instead of one.
 // -----------------------------------------------------------------------
 
+// Container indexing policy (docs/plans/plan-container-indexing-policy.md
+// Phase 3): a fact whose chunk/proposition document is stamped
+// `llm_enrichment = false` is invisible to the sweep — never listed, never a
+// candidate, never returned with content — so `ConflictJudge` can never be
+// shown it. `link` facts resolve to no document and stay visible (they carry
+// no free text; getFactWithContent already maps them to null). The
+// reconciliation/ package is not edited: the exclusion lives at this port.
+const POLICY_JOINS_SQL = `
+  LEFT JOIN chunks pc ON fc.subject_type = 'chunk' AND pc.id = fc.subject_id AND pc.tenant_id = fc.tenant_id
+  LEFT JOIN propositions pp ON fc.subject_type = 'proposition' AND pp.id = fc.subject_id AND pp.tenant_id = fc.tenant_id
+  LEFT JOIN documents pd ON pd.id = COALESCE(pc.document_id, pp.document_id) AND pd.tenant_id = fc.tenant_id
+`;
+const NOT_POLICY_FLAGGED_SQL = `(fc.subject_type NOT IN ('chunk', 'proposition') OR COALESCE(pd.llm_enrichment, false))`;
+
 const LIST_FACT_IDS_SQL = `
-  SELECT id, asserted_at
-  FROM fact_context
-  WHERE tenant_id = $1
-    AND ($2::timestamptz IS NULL OR (asserted_at, id) < ($2::timestamptz, $3::uuid))
-  ORDER BY asserted_at DESC, id DESC
+  SELECT fc.id, fc.asserted_at
+  FROM fact_context fc
+  ${POLICY_JOINS_SQL}
+  WHERE fc.tenant_id = $1
+    AND ($2::timestamptz IS NULL OR (fc.asserted_at, fc.id) < ($2::timestamptz, $3::uuid))
+    AND ${NOT_POLICY_FLAGGED_SQL}
+  ORDER BY fc.asserted_at DESC, fc.id DESC
   LIMIT $4
+`;
+
+// Log-line count only (first page of a sweep), see `listFactIds`. Starts from the (small) set of
+// llm_enrichment = false documents (partial index idx_documents_llm_disabled) and joins outward, so cost
+// scales with flagged documents rather than the whole corpus (review pass 4 #10). Equivalent to counting
+// the facts `NOT_POLICY_FLAGGED_SQL` hides.
+const COUNT_POLICY_EXCLUDED_FACTS_SQL = `
+  SELECT (
+    (SELECT count(*) FROM documents d
+       JOIN chunks c ON c.document_id = d.id AND c.tenant_id = d.tenant_id
+       JOIN fact_context fc ON fc.subject_type = 'chunk' AND fc.subject_id = c.id AND fc.tenant_id = d.tenant_id
+      WHERE d.tenant_id = $1 AND d.llm_enrichment = false)
+    +
+    (SELECT count(*) FROM documents d
+       JOIN propositions p ON p.document_id = d.id AND p.tenant_id = d.tenant_id
+       JOIN fact_context fc ON fc.subject_type = 'proposition' AND fc.subject_id = p.id AND fc.tenant_id = d.tenant_id
+      WHERE d.tenant_id = $1 AND d.llm_enrichment = false)
+  )::int AS excluded
 `;
 
 interface FactIdsCursor {
@@ -154,7 +188,9 @@ const FIND_CONFLICT_CANDIDATES_SQL = `
       ON e.tenant_id = fc.tenant_id
      AND e.source_type = fc.subject_type
      AND e.source_id = fc.subject_id
+    ${POLICY_JOINS_SQL}
     WHERE fc.id = $1 AND fc.tenant_id = $2
+      AND ${NOT_POLICY_FLAGGED_SQL}
   )
   SELECT fc.id AS fact_id, (1 - (e.embedding <=> target.embedding)) AS similarity
   FROM fact_context fc
@@ -163,8 +199,10 @@ const FIND_CONFLICT_CANDIDATES_SQL = `
    AND e.source_type = fc.subject_type
    AND e.source_id = fc.subject_id
   CROSS JOIN target
+  ${POLICY_JOINS_SQL}
   WHERE fc.tenant_id = $2
     AND fc.id <> $1
+    AND ${NOT_POLICY_FLAGGED_SQL}
   ORDER BY e.embedding <=> target.embedding ASC
   LIMIT $3
 `;
@@ -195,7 +233,9 @@ const GET_FACT_WITH_CONTENT_SQL = `
   FROM fact_context fc
   LEFT JOIN chunks c ON fc.subject_type = 'chunk' AND c.id = fc.subject_id AND c.tenant_id = fc.tenant_id
   LEFT JOIN propositions p ON fc.subject_type = 'proposition' AND p.id = fc.subject_id AND p.tenant_id = fc.tenant_id
+  LEFT JOIN documents pd ON pd.id = COALESCE(c.document_id, p.document_id) AND pd.tenant_id = fc.tenant_id
   WHERE fc.id = $1 AND fc.tenant_id = $2
+    AND ${NOT_POLICY_FLAGGED_SQL}
 `;
 
 interface FactWithContentRow extends FactContextRow {
@@ -316,6 +356,30 @@ const HAS_PRIOR_CONFLICT_FLAG_SQL = `
   ) AS has_flag
 `;
 
+// First page of a sweep only (cursor-less call = once per sweep) — counts (never content) so an
+// operator can see the filter working; a failing count never blocks the sweep. The client is
+// inside BEGIN, where a failed statement aborts the whole transaction, so the count runs under a
+// SAVEPOINT that is rolled back on error (review pass 3 #3) and later statements keep working.
+async function logExcludedByPolicy(
+  client: PgConnection,
+  tenantId: string,
+): Promise<void> {
+  await client.query("SAVEPOINT excluded_by_policy_count");
+  try {
+    const { rows } = await client.query<{ excluded: number }>(COUNT_POLICY_EXCLUDED_FACTS_SQL, [tenantId]);
+    await client.query("RELEASE SAVEPOINT excluded_by_policy_count");
+    const facts = Number(rows[0]?.excluded ?? 0);
+    if (facts > 0) {
+      // eslint-disable-next-line no-console
+      console.log("indexing: reconciliation excludedByPolicy", { tenantId, facts });
+    }
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.warn("indexing: reconciliation could not count policy-excluded facts", error);
+    await client.query("ROLLBACK TO SAVEPOINT excluded_by_policy_count").catch(() => undefined);
+  }
+}
+
 export class PgReconciliationSource implements ReconciliationSource {
   constructor(
     private readonly pools: TenantPoolMap,
@@ -335,6 +399,10 @@ export class PgReconciliationSource implements ReconciliationSource {
         after?.id ?? null,
         req.limit + 1,
       ]);
+
+      if (after === null) {
+        await logExcludedByPolicy(client, req.tenantId);
+      }
 
       const hasMore = rows.length > req.limit;
       const pageRows = hasMore ? rows.slice(0, req.limit) : rows;

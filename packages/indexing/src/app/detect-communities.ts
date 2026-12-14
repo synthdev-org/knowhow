@@ -81,6 +81,11 @@ export interface DetectCommunitiesDeps {
    * convention as `BuildRaptorTree`'s `onClusterFailure`). Overridable in
    * tests to assert on the degrade path instead of just its silent effect. */
   onCommunityFailure?: (level: number, communityId: string, error: unknown) => void;
+  /** Called once per run with how many entities were withheld from
+   * summarisation because a policy-flagged document contributed them
+   * (container indexing policy, Phase 3 observability). Defaults to a
+   * structured `console.log` carrying counts only, never entity names. */
+  onExcludedByPolicy?: (info: { tenantID: string; entities: number }) => void;
 }
 
 export interface CommunityDetectionResult {
@@ -93,6 +98,11 @@ export interface CommunityDetectionResult {
    * whose summarize/embed/save call failed, or that had nothing to
    * summarize, are NOT counted — see `buildOneCommunity`). */
   communitiesCreated: number;
+}
+
+function defaultOnExcludedByPolicy(info: { tenantID: string; entities: number }): void {
+  // eslint-disable-next-line no-console
+  console.log("indexing: DetectCommunities excludedByPolicy", info);
 }
 
 function defaultOnCommunityFailure(level: number, communityId: string, error: unknown): void {
@@ -119,7 +129,10 @@ export class DetectCommunities {
     await this.deps.communityStore.clearCommunities(tenantID);
 
     const allAssignments = await this.deps.graphStore.detectCommunities();
-    const tenantAssignments = await this.filterToTenant(allAssignments, tenantID);
+    const tenantAssignments = await this.excludePolicyFlaggedEntities(
+      tenantID,
+      await this.filterToTenant(allAssignments, tenantID),
+    );
 
     if (tenantAssignments.length === 0) {
       return { levelsBuilt: [], communitiesCreated: 0 };
@@ -193,6 +206,27 @@ export class DetectCommunities {
     }
 
     return result;
+  }
+
+  /**
+   * Removes every entity a policy-flagged document contributed from every
+   * assignment BEFORE any summarisation, so no flagged name reaches
+   * `summarizeCommunity` at any level; an assignment left empty is dropped.
+   * Deliberately NOT caught: if the exclusion set cannot be determined the
+   * run aborts (fail closed) rather than summarising unfiltered.
+   */
+  private async excludePolicyFlaggedEntities(
+    tenantID: string,
+    assignments: readonly CommunityAssignment[],
+  ): Promise<CommunityAssignment[]> {
+    const allEntityIds = [...new Set(assignments.flatMap((assignment) => assignment.entityIds))];
+    const excluded = new Set(await this.deps.communityStore.loadPolicyExcludedEntityIds(tenantID, allEntityIds));
+    if (excluded.size > 0) {
+      (this.deps.onExcludedByPolicy ?? defaultOnExcludedByPolicy)({ tenantID, entities: excluded.size });
+    }
+    return assignments
+      .map((assignment) => ({ ...assignment, entityIds: assignment.entityIds.filter((id) => !excluded.has(id)) }))
+      .filter((assignment) => assignment.entityIds.length > 0);
   }
 
   private async loadEntitiesById(

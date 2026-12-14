@@ -273,6 +273,9 @@ function responder(sql: string, params: unknown[]): { rows: unknown[] } {
   if (sql.includes("INSERT INTO links")) {
     return { rows: [{ id: "link-1" }] };
   }
+  if (sql.includes("INSERT INTO entity_documents")) {
+    return { rows: [] };
+  }
   if (sql.includes("INSERT INTO fact_context")) {
     return { rows: [{ id: "fc-1" }] }; // RETURNING id — see this file's supersession tests below
   }
@@ -364,6 +367,39 @@ describe("AgeGraphStore.upsertEntities — happy path, two-phase write", () => {
       effective_until: null,
       recurrence: null,
     });
+  });
+
+  it("records entity -> document provenance once per call, covering relationship endpoints resolved from existing rows", async () => {
+    const { pools, calls } = fakePools((sql, params) => {
+      if (sql.includes("SELECT id FROM entities")) {
+        return { rows: [{ id: "entity-existing" }] };
+      }
+      return responder(sql, params);
+    });
+    const store = new AgeGraphStore(pools, fakeTenantResolver());
+
+    await store.upsertEntities(
+      {
+        entities: [{ type: "service", name: "billing-api" }],
+        relationships: [
+          {
+            fromEntity: { type: "service", name: "billing-api" },
+            toEntity: { type: "service", name: "existing" },
+            rel: "calls",
+            factContext: FACT_CONTEXT,
+          },
+        ],
+      },
+      DOCUMENT_ID,
+    );
+
+    const provenance = calls.filter((c) => c.sql.includes("INSERT INTO entity_documents"));
+    expect(provenance).toHaveLength(1);
+    expect(provenance[0]!.params).toEqual([TENANT_ID, ["entity-billing-api", "entity-existing"], DOCUMENT_ID]);
+    // The flag is copied from the document row at write time so provenance survives document deletion.
+    expect(provenance[0]!.sql).toMatch(/llm_enrichment[\s\S]*FROM documents/);
+    // Re-ingest refreshes the copied flag (review pass 2 #8); a stale flag is never left behind.
+    expect(provenance[0]!.sql).toMatch(/ON CONFLICT \(tenant_id, entity_id, document_id\) DO UPDATE SET llm_enrichment = EXCLUDED\.llm_enrichment/);
   });
 
   it("resolves a relationship's endpoint against an already-stored entity not present in this call's own entities array", async () => {

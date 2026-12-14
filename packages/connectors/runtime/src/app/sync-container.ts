@@ -241,6 +241,7 @@ export class SyncContainer {
             assertedAt: event.document.assertedAt,
             metadata: event.document.metadata,
             contextDefaults: config.contextDefaults,
+            containerKey,
           });
           qualifiedSourceIdsUpserted.push(qualifiedSourceId);
           await this.recordDocumentStatusAttempt(

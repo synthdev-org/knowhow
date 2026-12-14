@@ -11,7 +11,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Chunk, ChunkWrite, ContextDefaults, Document, FactContextWrite } from "../domain/dtos.js";
 import type { EnrichmentLayerDefaults } from "../domain/enrichment-layer-defaults.js";
 import type { Chunker } from "../domain/ports.js";
-import { buildDocumentWrite, buildEntityExtractionWrite, computeCodeAnalysis, logCodeAnalysisBranch, type IngestPipelineDeps } from "./ingest-pipeline.js";
+import {
+  buildDocumentWrite,
+  buildEntityExtractionWrite,
+  computeCodeAnalysis,
+  emitLlmSkips,
+  llmSkippedLayers,
+  logCodeAnalysisBranch,
+  shouldExtractEntities,
+  stampBlockReason,
+  type IngestPipelineDeps,
+} from "./ingest-pipeline.js";
 
 // Today's always-on default — used by every pre-existing test in this file
 // (they exercise Layer 2's OWN behavior, not the gating this stage adds; the
@@ -880,5 +890,68 @@ describe("logCodeAnalysisBranch — durationMs field", () => {
     );
 
     expect(infoSpy).toHaveBeenCalledWith("indexing: code-analysis branch", expect.objectContaining({ durationMs: null }));
+  });
+});
+
+describe("container indexing policy helpers (plan-container-indexing-policy.md Phase 2)", () => {
+  const AST = { units: [], imports: [] } as CodeFileAnalysis;
+  const ON = { llmEnrichment: true, layer2Enabled: true, layer4Enabled: true, layer2Requested: true, layer4Requested: true };
+  const OFF = { llmEnrichment: false, layer2Enabled: false, layer4Enabled: false, layer2Requested: true, layer4Requested: true };
+
+  it("lists no skipped layers while the master switch is on, or when it is absent (legacy default)", () => {
+    expect(llmSkippedLayers(ON, null)).toEqual([]);
+    expect(llmSkippedLayers({ layer2Enabled: true, layer4Enabled: true }, null)).toEqual([]);
+  });
+
+  it("lists entities as skipped only when there is no AST path to keep running", () => {
+    expect(llmSkippedLayers(OFF, null)).toEqual(["enrich_chunk", "propositions", "entities"]);
+    expect(llmSkippedLayers(OFF, AST)).toEqual(["enrich_chunk", "propositions"]);
+  });
+
+  it("counts a layer as skipped only if it would have run without the master switch (Layer 2/4 off by source or tenant config => only enrich_chunk)", () => {
+    const bothOff = { ...OFF, layer2Requested: false, layer4Requested: false };
+    expect(llmSkippedLayers(bothOff, null)).toEqual(["enrich_chunk"]);
+    expect(llmSkippedLayers({ ...OFF, layer2Requested: false }, null)).toEqual(["enrich_chunk", "entities"]);
+    expect(llmSkippedLayers({ ...OFF, layer4Requested: false }, null)).toEqual(["enrich_chunk", "propositions"]);
+  });
+
+  it("emitLlmSkips reports each skipped layer with the reason, swallows callback errors, and is a no-op when on/undefined", () => {
+    const calls: Array<{ layer: string; reason: string }> = [];
+    emitLlmSkips((e) => calls.push(e), OFF, null, false);
+    expect(calls).toEqual([
+      { layer: "enrich_chunk", reason: "policy" },
+      { layer: "propositions", reason: "policy" },
+      { layer: "entities", reason: "policy" },
+    ]);
+    const closed: Array<{ reason: string }> = [];
+    emitLlmSkips((e) => closed.push(e), OFF, AST, true);
+    expect(closed.map((c) => c.reason)).toEqual(["fail_closed", "fail_closed"]);
+    const none: unknown[] = [];
+    emitLlmSkips((e) => none.push(e), ON, null, false);
+    expect(none).toEqual([]);
+    expect(() => emitLlmSkips(() => { throw new Error("boom"); }, OFF, null, false)).not.toThrow();
+    expect(() => emitLlmSkips(undefined, OFF, null, false)).not.toThrow();
+  });
+
+  it("extracts entities via the LLM path only when layer4 is enabled, and via the AST path whenever layer 4 was requested", () => {
+    expect(shouldExtractEntities(ON, null)).toBe(true);
+    expect(shouldExtractEntities(OFF, null)).toBe(false);
+    expect(shouldExtractEntities(OFF, AST)).toBe(true);
+    expect(shouldExtractEntities({ ...OFF, layer4Requested: false }, AST)).toBe(false);
+  });
+
+  it("blocks the dedup stamp with policy_unresolved ahead of every other reason", () => {
+    const chunks = { chunks: [] };
+    const none = { entities: [], relationships: [] };
+    expect(stampBlockReason(chunks, none, true, true)).toBe("policy_unresolved");
+    expect(stampBlockReason(chunks, none, true)).toBe("degraded");
+    expect(stampBlockReason(chunks, none, false)).toBeNull();
+  });
+
+  it("writes the container key and llm_enrichment stamp onto the DocumentWrite", async () => {
+    const doc = { ...DOCUMENT, containerKey: "chaptered" };
+    const deps: IngestPipelineDeps = { chunker: fakeChunker([]), enricher: {} as Enricher, embedder: fakeEmbedder() };
+    const write = await buildDocumentWrite(doc, CONTEXT_DEFAULTS, deps, OFF);
+    expect(write).toMatchObject({ containerKey: "chaptered", llmEnrichment: false });
   });
 });

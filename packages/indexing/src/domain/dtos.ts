@@ -31,6 +31,8 @@ export interface Document {
   format: DocumentFormat;
   assertedAt: string;
   metadata: Record<string, unknown>;
+  /** The connector container this document came from (plan-container-indexing-policy.md A5); absent for legacy callers. */
+  containerKey?: string;
 }
 
 // One Chunker output unit. Deliberately has no `id`: chunk ids are generated
@@ -59,6 +61,8 @@ export interface IndexDocumentInput {
   assertedAt: string; // ISO; source timestamp, NEVER ingestion time
   metadata: Record<string, unknown>;
   contextDefaults: ContextDefaults; // resolved by the runtime from per-container config
+  /** Optional, additive (plan-container-indexing-policy.md A5): the connector container key, matched exactly against container indexing policy. */
+  containerKey?: string;
 }
 
 // spec-fact-context.md axes 1/4/6; config-sourced, zero LLM.
@@ -108,6 +112,12 @@ export interface DocumentWrite {
   chunks: ChunkWrite[];
   /** Ingest-dedup stamp (plan-workstream-7.md D4/D17). Persisted in the same upsert; absent writes NULL, which also clears a stale stamp. */
   ingestFingerprint?: string;
+  /** Persisted to `documents.container_key`; absent/null writes NULL (plan-container-indexing-policy.md A3). */
+  containerKey?: string | null;
+  /** Persisted to `documents.llm_enrichment`; absent writes true (today's behaviour). */
+  llmEnrichment?: boolean;
+  /** When true an existing row keeps its stored stamp (an unresolved-policy ingest/reindex must never downgrade an enriched document); a new row still takes `llmEnrichment`. */
+  keepStoredStamp?: boolean;
 }
 
 export interface ChunkWrite {
@@ -190,6 +200,10 @@ export interface StoredDocument {
   title: string | null;
   sourceUrl: string | null;
   metadata: Record<string, unknown>;
+  /** `documents.container_key`; null for documents indexed before stamping existed (A4). */
+  containerKey?: string | null;
+  /** `documents.llm_enrichment` (the stored policy stamp). */
+  llmEnrichment?: boolean;
 }
 
 // Backing `DocumentStore.listCodeContainerFiles` (docs/plans/plan-code-ast-
@@ -435,6 +449,16 @@ export interface CandidateHit {
   summary: string | null;
   matchedExcerpt: string | null;
   conflictFlag: ConflictFlag | null;
+  /**
+   * Plain data (plan-container-indexing-policy.md Phase 5): the persisted
+   * container-policy stamp (`documents.llm_enrichment`) of the document this
+   * artifact derives from. A derived artifact (proposition, RAPTOR summary)
+   * carries the MOST RESTRICTIVE stamp of its source documents; one whose
+   * sources cannot be resolved is `false`. `false` = the content must never be
+   * sent to an LLM at query time. ABSENT = unknown: consumers MUST treat it as
+   * `false` (fail closed).
+   */
+  llmEnrichment?: boolean;
 }
 
 export interface SearchCandidatesRequest {
@@ -476,6 +500,8 @@ export interface DocumentDetail {
   content: string;
   updatedAt: string;
   conflictFlag: ConflictFlag | null;
+  /** Same contract as `CandidateHit.llmEnrichment`. */
+  llmEnrichment?: boolean;
 }
 
 export interface ChunkDetail {
@@ -485,6 +511,8 @@ export interface ChunkDetail {
   factContext: FactContext | null;
   summary: string | null; // Layer 1's summary — same field as CandidateHit.summary
   conflictFlag: ConflictFlag | null;
+  /** Same contract as `CandidateHit.llmEnrichment`. */
+  llmEnrichment?: boolean;
 }
 
 export interface PropositionDetail {
@@ -494,6 +522,8 @@ export interface PropositionDetail {
   content: string;
   factContext: FactContext | null;
   conflictFlag: ConflictFlag | null;
+  /** Same contract as `CandidateHit.llmEnrichment`. */
+  llmEnrichment?: boolean;
 }
 
 // Aggregate fetch (docs/plans/plan-workstream-4.md A1) — a new narrow
@@ -511,6 +541,8 @@ export interface SummaryDetail {
   // Visible member chunks only (A8): hard-filtered against the caller's
   // access level and capped; never a count of what was hidden.
   memberRefs: Array<{ type: "chunk"; id: string }>;
+  /** Same contract as `CandidateHit.llmEnrichment`. */
+  llmEnrichment?: boolean;
 }
 
 export interface ResolveEntityRequest {
@@ -694,6 +726,8 @@ export interface FingerprintInputs {
   chunkerId: string;
   buildId: string;
   salt: string;
+  /** The policy-matching container; a different/added key can change the effective policy, so it must invalidate a stamp. */
+  containerKey?: string;
 }
 
 export type DedupWriteReason = "no_state" | "fingerprint_null" | "fingerprint_changed" | "stored_row_mismatch" | "no_chunks";
@@ -715,7 +749,7 @@ export type DedupOutcomeDecision =
   | "ineligible_code"
   | "error_open";
 
-export type DedupStampOutcome = "stamped" | "degraded" | "supersession_pending" | "graph_pending" | "error" | "none";
+export type DedupStampOutcome = "stamped" | "policy_unresolved" | "degraded" | "supersession_pending" | "graph_pending" | "error" | "none";
 
 /** One per delivery, emitted by the composition-root callback (A3). Phase 3 defines the type only. */
 export interface DedupOutcome {

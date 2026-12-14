@@ -91,6 +91,15 @@ export interface CommunityStore {
    * every other adapter in this package uses). */
   loadEntities(tenantID: string, entityIds: readonly string[]): Promise<EntityDescriptor[]>;
 
+  /** The subset of `entityIds` that any policy-flagged document
+   * (`documents.llm_enrichment = false`) ever contributed — via
+   * `entity_documents` provenance (migrations/0024) or the legacy
+   * last-writer `metadata.lastSeenDocumentId` stamp. DetectCommunities
+   * removes these ids BEFORE summarisation so a flagged container's entity
+   * names never reach `Enricher.summarizeCommunity`
+   * (docs/plans/plan-container-indexing-policy.md Phase 3 Task 0 finding). */
+  loadPolicyExcludedEntityIds(tenantID: string, entityIds: readonly string[]): Promise<string[]>;
+
   /** The `sensitivity` of every `fact_context` row (`subject_type = 'link'`)
    * belonging to a `links` row that touches any of `entityIds` at either
    * endpoint (`from_id` or `to_id`, `from_type`/`to_type = 'entity'`) — the

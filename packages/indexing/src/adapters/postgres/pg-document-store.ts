@@ -40,9 +40,18 @@ import type { PgConnection, TenantPoolMap } from "./pg-pool.js";
 import { resolveAndInsertSupersession } from "./supersession-write.js";
 import { withTenantScopedConnection } from "./tenant-scoped.js";
 
+// container_key is btrim'd here, the ONE choke point (review pass 2 #3), so ' foo ' is stored as 'foo'
+// and matches a 'foo' policy in the guard below, resolve() and the stamp SQL; '' becomes NULL (key-less).
 const UPSERT_DOCUMENT_SQL = `
-  INSERT INTO documents (tenant_id, source, source_id, source_url, title, content, metadata, ingest_fingerprint)
-  VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+  INSERT INTO documents (tenant_id, source, source_id, source_url, title, content, metadata, ingest_fingerprint, container_key, llm_enrichment)
+  -- Monotonic toward off (insert AND update): an in-flight ingest that resolved the policy before a
+  -- concurrent set(llmEnrichment=false) / tenant-default flip must not stamp the row true. Authority is
+  -- the container policy row, else the tenant default, else true.
+  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF(btrim($9::text), ''), $10 AND COALESCE(
+    (SELECT p.llm_enrichment FROM container_indexing_policy p WHERE p.tenant_id = $1 AND p.source = $2 AND p.container_key = NULLIF(btrim($9::text), '')),
+    (SELECT t.llm_enrichment_default FROM tenant_indexing_default t WHERE t.tenant_id = $1),
+    true
+  ))
   ON CONFLICT (tenant_id, source, source_id)
   DO UPDATE SET
     source_url = EXCLUDED.source_url,
@@ -50,6 +59,12 @@ const UPSERT_DOCUMENT_SQL = `
     content = EXCLUDED.content,
     metadata = EXCLUDED.metadata,
     ingest_fingerprint = EXCLUDED.ingest_fingerprint,
+    -- A key-less write never erases the stored key. Against a row that HAS a stored key it is monotone toward
+    -- off (we cannot know that container's policy without the key); against a genuinely key-less row there is no
+    -- container policy, so EXCLUDED (already ANDed with the tenant default above) is authoritative and can recover
+    -- a row first stamped off by a transient fail-closed ingest.
+    container_key = COALESCE(EXCLUDED.container_key, documents.container_key),
+    llm_enrichment = CASE WHEN $11::boolean THEN documents.llm_enrichment WHEN EXCLUDED.container_key IS NULL AND documents.container_key IS NOT NULL THEN documents.llm_enrichment AND EXCLUDED.llm_enrichment ELSE EXCLUDED.llm_enrichment END,
     updated_at = now()
   RETURNING id
 `;
@@ -142,7 +157,7 @@ const SELECT_DOCUMENT_SOURCE_IDS_SQL = `
 `;
 
 const SELECT_STORED_DOCUMENT_SQL = `
-  SELECT content, title, source_url, metadata
+  SELECT content, title, source_url, metadata, container_key, llm_enrichment
   FROM documents
   WHERE tenant_id = $1 AND source = $2 AND source_id = $3
 `;
@@ -278,6 +293,8 @@ interface StoredDocumentRow {
   title: string | null;
   source_url: string | null;
   metadata: Record<string, unknown>;
+  container_key: string | null;
+  llm_enrichment: boolean;
 }
 
 interface CodeContainerFileRow {
@@ -408,6 +425,9 @@ export class PgDocumentStore implements DocumentStore, IngestDedupStore {
         doc.content,
         JSON.stringify(doc.metadata),
         doc.ingestFingerprint ?? null,
+        doc.containerKey ?? null,
+        doc.llmEnrichment ?? true,
+        doc.keepStoredStamp ?? false,
       ]);
       const documentId = upserted[0]!.id;
 
@@ -551,6 +571,8 @@ export class PgDocumentStore implements DocumentStore, IngestDedupStore {
         title: row.title,
         sourceUrl: row.source_url,
         metadata: row.metadata,
+        containerKey: row.container_key,
+        llmEnrichment: row.llm_enrichment,
       };
     });
   }

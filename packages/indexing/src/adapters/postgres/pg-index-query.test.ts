@@ -584,3 +584,99 @@ describe("PgIndexQuery document sensitivity gate (doc: fetch and listDocuments)"
     expect(call.params?.[4]).toBe(0);
   });
 });
+
+// plan-container-indexing-policy.md Phase 5: the stamp lookup is a SECOND,
+// post-LIMIT statement, so the DTO mapping (including the fail-closed default
+// for a ref the lookup did not return) is unit-testable with a scripted
+// connection. Real stamp SQL (flagged/unflagged documents, derived
+// propositions/summaries) is in pg-index-query.integration.test.ts.
+describe("PgIndexQuery.searchCandidates — llmEnrichment stamp mapping (fail closed)", () => {
+  const okTenantResolver: TenantResolver = { resolve: async () => ({ ok: true, dbTarget: null }) };
+  const CHUNK_A = "aaaaaaaa-0000-0000-0000-000000000001";
+  const CHUNK_B = "aaaaaaaa-0000-0000-0000-000000000002";
+
+  function chunkRow(id: string, score: number) {
+    return {
+      ref_type: "chunk",
+      ref_id: id,
+      content: `content ${id}`,
+      metadata: null,
+      base_score: score,
+      scopes: ["global"],
+      asserted_at: "2026-01-01T00:00:00Z",
+      effective_from: null,
+      effective_until: null,
+      recurrence: null,
+      epistemic_status: "stated",
+      trust_tier: 1,
+      sensitivity: "public",
+      environment: null,
+      region: null,
+      components: [],
+      conflict_subject_type: null,
+      conflict_subject_id: null,
+      conflict_detected_at: null,
+    };
+  }
+
+  function poolReturning(stampRows: Array<{ ref_type: string; ref_id: string; llm_enrichment: boolean }>): TenantPoolMap {
+    return {
+      default: {
+        connect: async () => ({
+          query: async (sql: string) => {
+            if (sql.includes("unnest(s.chunk_ids)")) {
+              return { rows: stampRows };
+            }
+            if (sql.includes("FROM embeddings e")) {
+              return { rows: [chunkRow(CHUNK_A, 0.9), chunkRow(CHUNK_B, 0.8)] };
+            }
+            return { rows: [] };
+          },
+          release: () => {},
+        }),
+      },
+    } as unknown as TenantPoolMap;
+  }
+
+  const request = {
+    tenantId: TENANT_ID,
+    vector: [0, 0, 0],
+    queryText: "",
+    sourceTypes: ["chunk" as const],
+    accessLevel: "public" as const,
+    asOf: "2026-01-01T00:00:00Z",
+    includeSuperseded: false,
+    includeExpired: false,
+    limit: 10,
+  };
+
+  it("maps the looked-up stamp onto each candidate and treats a ref the lookup did not return as flagged", async () => {
+    const indexQuery = new PgIndexQuery(
+      poolReturning([{ ref_type: "chunk", ref_id: CHUNK_A, llm_enrichment: true }]),
+      okTenantResolver,
+      poisonedGraphStore(),
+    );
+
+    const hits = await indexQuery.searchCandidates(request);
+
+    expect(hits.map((hit) => [hit.ref.id, hit.llmEnrichment])).toEqual([
+      [CHUNK_A, true],
+      [CHUNK_B, false],
+    ]);
+  });
+
+  it("carries an explicit false stamp through unchanged", async () => {
+    const indexQuery = new PgIndexQuery(
+      poolReturning([
+        { ref_type: "chunk", ref_id: CHUNK_A, llm_enrichment: false },
+        { ref_type: "chunk", ref_id: CHUNK_B, llm_enrichment: true },
+      ]),
+      okTenantResolver,
+      poisonedGraphStore(),
+    );
+
+    const hits = await indexQuery.searchCandidates(request);
+
+    expect(hits.map((hit) => hit.llmEnrichment)).toEqual([false, true]);
+  });
+});

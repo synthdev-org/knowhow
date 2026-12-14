@@ -97,6 +97,10 @@ const MIGRATIONS = [
   // existing `documents` table).
   "migrations/0017_create_code_resolution_cursor.sql",
   "migrations/0020_add_document_ingest_fingerprint.sql",
+  "migrations/0021_create_container_indexing_policy.sql",
+  "migrations/0022_create_tenant_indexing_default.sql",
+  "migrations/0023_add_document_container_policy_stamp.sql",
+  "migrations/0024_create_entity_document_provenance.sql",
 ].map((p) => path.join(CURRENT_DIR, p));
 
 const ROLE = "indexing_rls_test_role";
@@ -233,6 +237,7 @@ describe("indexing/adapters/postgres — real Postgres", () => {
     await setupClient.query("DROP TABLE IF EXISTS fact_conflicts CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS communities CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS links CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS entity_documents CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS entities CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS summaries CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS fact_supersessions CASCADE;");
@@ -240,6 +245,7 @@ describe("indexing/adapters/postgres — real Postgres", () => {
     await setupClient.query("DROP TABLE IF EXISTS fact_context CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS embeddings CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS chunks CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS documents CASCADE;");
 
     // The exact production artifacts — read and applied verbatim.
@@ -253,7 +259,7 @@ describe("indexing/adapters/postgres — real Postgres", () => {
     await setupClient.query(`DROP ROLE IF EXISTS ${ROLE};`);
     await setupClient.query(`CREATE ROLE ${ROLE} NOLOGIN;`);
     await setupClient.query(
-      `GRANT SELECT, INSERT ON documents, propositions, fact_supersessions, summaries, entities, links, communities, fact_conflicts, code_resolution_cursor TO ${ROLE};`,
+      `GRANT SELECT, INSERT ON documents, propositions, fact_supersessions, summaries, entities, entity_documents, links, communities, fact_conflicts, code_resolution_cursor TO ${ROLE};`,
     );
   });
 
@@ -262,6 +268,7 @@ describe("indexing/adapters/postgres — real Postgres", () => {
     await setupClient.query("DROP TABLE IF EXISTS fact_conflicts CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS communities CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS links CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS entity_documents CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS entities CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS summaries CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS fact_supersessions CASCADE;");
@@ -269,6 +276,7 @@ describe("indexing/adapters/postgres — real Postgres", () => {
     await setupClient.query("DROP TABLE IF EXISTS fact_context CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS embeddings CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS chunks CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS documents CASCADE;");
     await setupClient.query(`DROP ROLE IF EXISTS ${ROLE};`);
     await setupClient.end();

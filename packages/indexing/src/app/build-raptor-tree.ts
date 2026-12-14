@@ -56,6 +56,10 @@ export interface BuildRaptorTreeDeps {
    * pg-document-store.ts's unresolved-supersession warning). Overridable in
    * tests to assert on the degrade path instead of just its silent effect. */
   onClusterFailure?: (level: number, error: unknown) => void;
+  /** Called once per run when chunks were withheld from clustering because
+   * their document is policy-flagged (container indexing policy, Phase 3
+   * observability). Defaults to a structured `console.log` (counts only). */
+  onExcludedByPolicy?: (info: { tenantID: string; chunks: number }) => void;
 }
 
 export interface RaptorBuildResult {
@@ -72,6 +76,11 @@ export interface RaptorBuildResult {
 // tuning default (contrast with the GMM/UMAP parameters the adapter owns).
 const MAX_LEVELS = 3; // levels 0, 1, 2
 const MIN_CLUSTER_COUNT_TO_CONTINUE = 10;
+
+function defaultOnExcludedByPolicy(info: { tenantID: string; chunks: number }): void {
+  // eslint-disable-next-line no-console
+  console.log("indexing: BuildRaptorTree excludedByPolicy", info);
+}
 
 function defaultOnClusterFailure(level: number, error: unknown): void {
   // eslint-disable-next-line no-console
@@ -90,6 +99,8 @@ export class BuildRaptorTree {
     // Unconditional, even if this run ends up building nothing (an emptied
     // corpus must also clear stale summaries, not merely skip adding more).
     await this.deps.raptorStore.clearSummaries(tenantID);
+
+    await this.reportExcludedByPolicy(tenantID);
 
     const levelsBuilt: number[] = [];
     let summariesCreated = 0;
@@ -122,6 +133,20 @@ export class BuildRaptorTree {
     }
 
     return { levelsBuilt, summariesCreated };
+  }
+
+  /** Observability only — a failing count must never block the run (the
+   * filter itself lives in `loadChunkVectors`, not here). */
+  private async reportExcludedByPolicy(tenantID: string): Promise<void> {
+    try {
+      const chunks = await this.deps.raptorStore.countPolicyExcludedChunks(tenantID);
+      if (chunks > 0) {
+        (this.deps.onExcludedByPolicy ?? defaultOnExcludedByPolicy)({ tenantID, chunks });
+      }
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.warn("indexing: BuildRaptorTree could not count policy-excluded chunks", error);
+    }
   }
 
   /** Builds every non-empty cluster's summary at one level, returning how many were created. */

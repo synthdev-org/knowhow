@@ -49,7 +49,7 @@ const store = new PgDocumentStore(pools, tenantResolver);
 const TENANT = randomUUID();
 
 async function dropOwnTables(): Promise<void> {
-  for (const table of ["fact_supersessions", "propositions", "fact_context", "embeddings", "chunks", "documents"]) {
+  for (const table of ["container_indexing_policy", "tenant_indexing_default", "fact_supersessions", "propositions", "fact_context", "embeddings", "chunks", "documents"]) {
     await pool.query(`DROP TABLE IF EXISTS ${table} CASCADE;`);
   }
 }
@@ -105,6 +105,9 @@ beforeAll(async () => {
     await pool.query(readFileSync(migrationPath, "utf-8"));
   }
   await pool.query(readFileSync(MIGRATION_0020, "utf-8"));
+  for (const m of ["0021_create_container_indexing_policy", "0022_create_tenant_indexing_default", "0023_add_document_container_policy_stamp"]) {
+    await pool.query(readFileSync(path.join(CURRENT_DIR, `migrations/${m}.sql`), "utf-8"));
+  }
 });
 
 afterAll(async () => {

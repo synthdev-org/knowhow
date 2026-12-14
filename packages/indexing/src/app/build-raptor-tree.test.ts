@@ -44,6 +44,7 @@ function fakeRaptorStore(overrides: Partial<RaptorStore> = {}): RaptorStore {
     loadSummaryVectors: overrides.loadSummaryVectors ?? vi.fn(async () => [] as RaptorMember[]),
     saveSummary: overrides.saveSummary ?? vi.fn(async () => "new-summary-id"),
     clearSummaries: overrides.clearSummaries ?? vi.fn(async () => undefined),
+    countPolicyExcludedChunks: overrides.countPolicyExcludedChunks ?? vi.fn(async () => 0),
   };
 }
 
@@ -58,6 +59,7 @@ function makeDeps(overrides: Partial<BuildRaptorTreeDeps> = {}): BuildRaptorTree
     enricher: overrides.enricher ?? fakeEnricher(async () => "a cluster summary"),
     embedder: overrides.embedder ?? fakeEmbedder(),
     onClusterFailure: overrides.onClusterFailure,
+    onExcludedByPolicy: overrides.onExcludedByPolicy,
   };
 }
 
@@ -341,5 +343,40 @@ describe("BuildRaptorTree.execute — per-cluster degrade on failure", () => {
     const tree = new BuildRaptorTree(makeDeps({ raptorStore, clusterEngine, enricher }));
 
     await expect(tree.execute(TENANT_ID)).resolves.toEqual({ levelsBuilt: [0], summariesCreated: 0 });
+  });
+});
+
+describe("BuildRaptorTree.execute — container indexing policy observability (Phase 3)", () => {
+  it("reports how many chunks were withheld by policy, once per run, with counts only", async () => {
+    const raptorStore = fakeRaptorStore({ countPolicyExcludedChunks: vi.fn(async () => 7) });
+    const onExcludedByPolicy = vi.fn();
+    const tree = new BuildRaptorTree(makeDeps({ raptorStore, onExcludedByPolicy }));
+
+    await tree.execute(TENANT_ID);
+
+    expect(onExcludedByPolicy).toHaveBeenCalledExactlyOnceWith({ tenantID: TENANT_ID, chunks: 7 });
+  });
+
+  it("stays silent when nothing was excluded", async () => {
+    const onExcludedByPolicy = vi.fn();
+    const tree = new BuildRaptorTree(makeDeps({ onExcludedByPolicy }));
+
+    await tree.execute(TENANT_ID);
+
+    expect(onExcludedByPolicy).not.toHaveBeenCalled();
+  });
+
+  it("never lets a failing exclusion count block the rebuild", async () => {
+    const raptorStore = fakeRaptorStore({
+      countPolicyExcludedChunks: vi.fn(async () => {
+        throw new Error("count failed");
+      }),
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const tree = new BuildRaptorTree(makeDeps({ raptorStore }));
+
+    await expect(tree.execute(TENANT_ID)).resolves.toEqual({ levelsBuilt: [], summariesCreated: 0 });
+    expect(raptorStore.clearSummaries).toHaveBeenCalledWith(TENANT_ID);
+    warn.mockRestore();
   });
 });

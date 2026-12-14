@@ -101,6 +101,10 @@ export type {
   DocumentIngest,
   DocumentStore,
   DocumentSummaryReader,
+  ContainerIndexingPolicyAdmin,
+  ContainerIndexingPolicyInput,
+  ContainerIndexingPolicyResolver,
+  ContainerIndexingPolicyView,
   EnrichmentLayerConfigAdmin,
   EnrichmentLayerConfigResolver,
   EnrichmentLayerConfigView,
@@ -135,6 +139,8 @@ export {
 
 export { parseAssertedAt } from "./domain/asserted-at.js";
 
+export { normalizeContainerKey } from "./domain/container-indexing-policy.js";
+
 // Ingest dedup (docs/plans/plan-workstream-7.md Phase 3): pure fingerprint/decision functions and
 // their DTOs, for the composition root's wiring and `onDedupOutcome` instrument.
 export {
@@ -143,6 +149,7 @@ export {
   computeIngestFingerprint,
   contentSha256,
   decideDedup,
+  KNOWN_SOURCES as DEDUP_KNOWN_SOURCES,
 } from "./domain/dedup.js";
 export type {
   DedupDecision,
@@ -248,6 +255,21 @@ export { PgConflictAdmin, ConflictAlreadyResolvedError, MalformedConflictCursorE
 // same (pool map, TenantResolver) constructor convention as every other
 // Postgres adapter in this package.
 export { PgEnrichmentLayerConfigStore } from "./adapters/postgres/pg-enrichment-layer-config-store.js";
+
+// Per-container indexing policy (additive, docs/plans/plan-container-
+// indexing-policy.md Phase 1): pure resolver + its Postgres store implementing
+// ContainerIndexingPolicyResolver and ContainerIndexingPolicyAdmin.
+export {
+  ContainerPolicyLimitError,
+  MAX_POLICIES_PER_TENANT,
+  resolveEffectivePolicy,
+  sourcePolicyDefault,
+  type EffectiveIndexingPolicy,
+  type PolicyLayer,
+  type PolicyLayerName,
+} from "./domain/container-indexing-policy.js";
+export type { LlmSkippedLayer } from "./app/ingest-pipeline.js";
+export { PgContainerIndexingPolicyStore } from "./adapters/postgres/pg-container-indexing-policy-store.js";
 
 // PgRaptorStore (additive, Layer 3) — the RaptorStore port's Postgres
 // implementation, same (pool map, TenantResolver) constructor convention as

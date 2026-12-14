@@ -56,6 +56,9 @@ const MIGRATIONS = [
   "../../../indexing/src/adapters/postgres/migrations/0014_add_fact_context_recurrence.sql",
   "../../../indexing/src/adapters/postgres/migrations/0015_add_fact_context_components.sql",
   "../../../indexing/src/adapters/postgres/migrations/0020_add_document_ingest_fingerprint.sql",
+  "../../../indexing/src/adapters/postgres/migrations/0021_create_container_indexing_policy.sql",
+  "../../../indexing/src/adapters/postgres/migrations/0022_create_tenant_indexing_default.sql",
+  "../../../indexing/src/adapters/postgres/migrations/0023_add_document_container_policy_stamp.sql",
 ].map((p) => path.join(CURRENT_DIR, p));
 
 const PG_CONNECTION = {
@@ -142,6 +145,7 @@ describe("reconciliation/app — ReconciliationSweep against real Postgres (acce
     await setupClient.query("DROP TABLE IF EXISTS fact_context CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS embeddings CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS chunks CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS documents CASCADE;");
 
     for (const migrationPath of MIGRATIONS) {
@@ -156,6 +160,7 @@ describe("reconciliation/app — ReconciliationSweep against real Postgres (acce
     await setupClient.query("DROP TABLE IF EXISTS fact_context CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS embeddings CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS chunks CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS documents CASCADE;");
     await setupClient.end();
     await pool.end();

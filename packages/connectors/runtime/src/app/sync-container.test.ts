@@ -388,6 +388,8 @@ describe("SyncContainer", () => {
     // Delivery already happened before the cursor-save throw propagated.
     expect(documentIngest.indexDocumentCalls).toHaveLength(1);
     expect(documentIngest.indexDocumentCalls[0]?.sourceID).toBe("acme-confluence:page-1");
+    // The configured container key is what container indexing policy matches on (plan-container-indexing-policy.md A10).
+    expect(documentIngest.indexDocumentCalls[0]?.containerKey).toBe(CONTAINER_KEY);
   });
 
   it("qualifies sourceId with the connector instance for both upserts and deletes", async () => {

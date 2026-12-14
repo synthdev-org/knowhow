@@ -243,6 +243,7 @@ export class DeliverPushEvents {
           assertedAt: doc.assertedAt,
           metadata: doc.metadata,
           contextDefaults,
+          containerKey: row.containerRef,
         });
       } else {
         await this.deps.documentIngest.deleteDocument(

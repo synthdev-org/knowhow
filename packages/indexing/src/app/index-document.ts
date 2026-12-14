@@ -9,10 +9,11 @@ import type { TenantResolver } from "@knowhow/tenancy";
 import { parseAssertedAt } from "../domain/asserted-at.js";
 import { bucketDedupSource, computeIngestFingerprint, contentSha256, decideDedup } from "../domain/dedup.js";
 import type { DedupOutcome, DedupOutcomeDecision, DedupStampOutcome, IndexDocumentInput, IndexDocumentResult } from "../domain/dtos.js";
-import { defaultEnrichmentLayerConfig, type EnrichmentLayerDefaults } from "../domain/enrichment-layer-defaults.js";
-import type { CodeAnalysisConfig, Chunker, DocumentStore, EnrichmentLayerConfigResolver, GraphStore, IngestDedupStore } from "../domain/ports.js";
+import type { EffectiveIndexingPolicy } from "../domain/container-indexing-policy.js";
+import type { CodeAnalysisConfig, Chunker, ContainerIndexingPolicyResolver, DocumentStore, GraphStore, IngestDedupStore } from "../domain/ports.js";
 import { mapInputToDocument } from "./document-mapper.js";
-import { buildDocumentWrite, buildEntityExtractionWrite, computeCodeAnalysis, logCodeAnalysisBranch, stampBlockReason, type DegradeSignal } from "./ingest-pipeline.js";
+import { buildDocumentWrite, buildEntityExtractionWrite, computeCodeAnalysis, emitLlmSkips, logCodeAnalysisBranch, shouldExtractEntities, stampBlockReason, type DegradeSignal, type LlmSkippedLayer } from "./ingest-pipeline.js";
+import { logPolicyDecision, resolveIndexingPolicy } from "./resolve-indexing-policy.js";
 import { assertTenantUsable } from "./tenant-usability.js";
 
 export interface IndexDocumentDeps {
@@ -24,8 +25,10 @@ export interface IndexDocumentDeps {
   documentStore: DocumentStore;
   /** Layer 4 (plan-phase-5.md "Layer 4 — GraphRAG"; this stage's task brief). Called AFTER `documentStore.writeDocument` resolves, since `GraphStore.upsertEntities`'s frozen signature takes the just-generated `documentId` (spec-indexing.md `GraphStore`) — never during the compute phase alongside `enricher`/`embedder` above. */
   graphStore: GraphStore;
-  /** docs/plans/plan-improve-code-indexing.md Phase 5 — resolved ONCE per `execute()` call, right after `mapInputToDocument`, and used to gate both Layer 2 and Layer 4. A resolver failure degrades to `defaultEnrichmentLayerConfig(document.source)` rather than propagating (see `execute`'s own try/catch). */
-  enrichmentLayerConfigResolver: EnrichmentLayerConfigResolver;
+  /** docs/plans/plan-container-indexing-policy.md Phase 2 — resolved ONCE per `execute()` call, right after `mapInputToDocument`, gating Layers 1, 2 and the Layer 4 LLM path. A resolver failure FAILS CLOSED (all LLM layers off, document stamped `llm_enrichment=false`, never dedup-stamped) — see `resolve-indexing-policy.ts`. */
+  containerIndexingPolicyResolver: ContainerIndexingPolicyResolver;
+  /** `indexing_llm_skipped_total{layer,reason}` hook, one call per skipped layer per document; a throw is swallowed. */
+  onLlmSkipped?: (e: { layer: LlmSkippedLayer; reason: "policy" | "fail_closed" }) => void;
   /** docs/plans/plan-code-ast-analysis.md Phase 3 — OPTIONAL: no kill switch
    * exists (this system has never been deployed), but the dep itself stays
    * optional so every existing/test construction of `IndexDocumentDeps`
@@ -115,41 +118,21 @@ export class IndexDocument {
     const { codeMetadata, codeAnalysis, durationMs } = computeCodeAnalysis(document, this.deps.codeParser, this.deps.codeAnalysisConfig);
     logCodeAnalysisBranch(input.tenantId, document.sourceID, document.format, codeMetadata, this.deps.codeParser, codeAnalysis, durationMs);
 
-    // docs/plans/plan-improve-code-indexing.md Phase 5 — resolved exactly
-    // once, right after mapInputToDocument (document.source is now known),
-    // before buildDocumentWrite/buildEntityExtractionWrite. A resolver
-    // failure degrades to the pure defaultEnrichmentLayerConfig rather than
-    // failing the whole ingest (spec-indexing.md "Failure handling": "layers
-    // are additive, never blocking" — a config-resolution hiccup shouldn't be
-    // a harder failure than an enrichment-provider hiccup already degrades
-    // from today). docs/plans/plan-code-ast-analysis.md Phase 3: both calls
-    // gain `document.metadata.language ?? null` as a real third argument —
-    // this is what lets `resolve`'s language-tiered default (`AST_COVERED_
-    // LANGUAGES`) actually take effect for a `code` document.
+    // docs/plans/plan-container-indexing-policy.md Phase 2 — resolved exactly
+    // once, after the code-analysis parse (its language feeds the source
+    // default). FAILS CLOSED: a resolver error/timeout turns every LLM layer
+    // off for this document (enrichment is additive; the next ingest repairs).
     const language = codeMetadata.language ?? null;
-    let layerConfig: EnrichmentLayerDefaults;
-    try {
-      layerConfig = await this.deps.enrichmentLayerConfigResolver.resolve(input.tenantId, document.source, language);
-    } catch (error) {
-      // eslint-disable-next-line no-console
-      console.error("indexing: resolveEnrichmentLayerConfig failed, falling back to source-type default", {
-        tenantId: input.tenantId,
-        documentId: document.sourceID,
-        source: document.source,
-        error: error instanceof Error ? { name: error.name, message: error.message } : { name: "UnknownError", message: String(error) },
-      });
-      layerConfig = defaultEnrichmentLayerConfig(document.source, language);
-    }
-    // Always logged, success or fallback — a skipped call writes zero
-    // llm_usage_log rows either way, so this is the only signal
-    // distinguishing "correctly disabled" from "resolver bug".
-    // eslint-disable-next-line no-console
-    console.log("indexing: resolved enrichment layer config", {
+    const { policy: layerConfig, unresolved: policyUnresolved } = await resolveIndexingPolicy(this.deps.containerIndexingPolicyResolver, {
       tenantId: input.tenantId,
       source: document.source,
-      layer2Enabled: layerConfig.layer2Enabled,
-      layer4Enabled: layerConfig.layer4Enabled,
+      containerKey: input.containerKey,
+      language,
+      documentId: document.sourceID,
     });
+    logPolicyDecision(input.tenantId, document.source, input.containerKey, layerConfig, policyUnresolved);
+    // emitLlmSkips runs in buildAndWrite, AFTER the dedup decision, so a document the dedup step
+    // does not carry through to enrichment never counts as an LLM skip (review pass 3 #7).
 
     // (b)-(e): chunk -> generate ids -> enrich/embed (degrade-safe) ->
     // fact-context -> assemble DocumentWrite, all outside any DB transaction.
@@ -173,10 +156,19 @@ export class IndexDocument {
             contextDefaults: input.contextDefaults,
             assertedAt: document.assertedAt,
             embedderModel: this.deps.embedder.model,
-            layerConfig,
+            // The effective policy (not resolvedFrom: provenance must not invalidate the stamp).
+            // With the master switch off layer4Enabled is always false, yet layer4Requested still decides whether the
+            // zero-LLM AST entity path runs, so it must invalidate the stamp (only hashed when off: on-stamps unchanged).
+            layerConfig: {
+              llmEnrichment: layerConfig.llmEnrichment,
+              layer2Enabled: layerConfig.layer2Enabled,
+              layer4Enabled: layerConfig.layer4Enabled,
+              ...(layerConfig.llmEnrichment ? {} : { layer4Requested: layerConfig.layer4Requested }),
+            },
             chunkerId: dedup.chunkerId,
             buildId: dedup.buildId,
             salt: dedup.salt,
+            containerKey: input.containerKey,
           });
           const state = await dedup.store.getDedupState(
             input.tenantId,
@@ -204,7 +196,7 @@ export class IndexDocument {
     }
 
     try {
-      return await this.buildAndWrite(input, document, layerConfig, codeAnalysis, fingerprint, (s) => {
+      return await this.buildAndWrite(input, document, layerConfig, codeAnalysis, fingerprint, policyUnresolved, (s) => {
         stamp = s;
       });
     } finally {
@@ -228,13 +220,17 @@ export class IndexDocument {
   private async buildAndWrite(
     input: IndexDocumentInput,
     document: ReturnType<typeof mapInputToDocument>,
-    layerConfig: EnrichmentLayerDefaults,
+    layerConfig: EffectiveIndexingPolicy,
     codeAnalysis: ReturnType<typeof computeCodeAnalysis>["codeAnalysis"],
     fingerprint: string | undefined,
+    policyUnresolved: boolean,
     setStamp: (s: DedupStampOutcome) => void,
   ): Promise<IndexDocumentResult> {
+    emitLlmSkips(this.deps.onLlmSkipped, layerConfig, codeAnalysis, policyUnresolved);
     const degradeSignal: DegradeSignal = { degraded: false };
     let write = await buildDocumentWrite(document, input.contextDefaults, this.deps, layerConfig, codeAnalysis, degradeSignal);
+    // A fail-closed (unresolved) ingest must not downgrade an already-stamped document: keep its stored stamp.
+    if (policyUnresolved) write = { ...write, keepStoredStamp: true };
 
     // Layer 4, additive: same compute-phase, cross-module-call-outside-any-
     // transaction rule as (b)-(e) above — `extractEntities` is an Enricher
@@ -244,14 +240,15 @@ export class IndexDocument {
     // `codeAnalysis` is non-null, `buildEntityExtractionWrite` takes the
     // static AST-derived path and never calls `this.deps.enricher` at all
     // (docs/plans/plan-code-ast-analysis.md Phase 3, "zero LLM calls").
-    const entityExtraction = layerConfig.layer4Enabled
+    // The AST static path (zero LLM calls) is independent of the master switch — see shouldExtractEntities.
+    const entityExtraction = shouldExtractEntities(layerConfig, codeAnalysis)
       ? await buildEntityExtractionWrite(write.chunks, document, this.deps, codeAnalysis, degradeSignal)
       : { entities: [], relationships: [] };
 
     // Second, separate try/catch (D3): a classifier bug leaves the stamp NULL and is counted `error`.
     if (fingerprint !== undefined) {
       try {
-        const reason = stampBlockReason(write, entityExtraction, degradeSignal.degraded);
+        const reason = stampBlockReason(write, entityExtraction, degradeSignal.degraded, policyUnresolved);
         if (reason === null) {
           write = { ...write, ingestFingerprint: fingerprint };
           setStamp("stamped");

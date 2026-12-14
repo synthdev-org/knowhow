@@ -79,6 +79,7 @@ describe("DeliverPushEvents", () => {
       source: "webhook",
       sourceID: `${CONTAINER_REF}:42`,
       contextDefaults: DEFAULT_CONTEXT_DEFAULTS,
+      containerKey: CONTAINER_REF, // A6: the webhook container id is the policy key
     });
     expect(rows.has(row.id)).toBe(false); // deleted on success
   });

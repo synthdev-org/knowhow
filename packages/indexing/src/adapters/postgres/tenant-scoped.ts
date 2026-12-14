@@ -34,6 +34,8 @@ export async function withTenantScopedConnection<T>(
   tenantResolver: TenantResolver,
   tenantID: string,
   fn: (client: PgPoolClient) => Promise<T>,
+  // Optional: bounds every statement in this transaction (Postgres-side cancel), one extra round trip.
+  options: { statementTimeoutMs?: number } = {},
 ): Promise<T> {
   const resolution = await tenantResolver.resolve(tenantID);
 
@@ -53,6 +55,9 @@ export async function withTenantScopedConnection<T>(
   try {
     await client.query("BEGIN");
     await client.query(SET_LOCAL_TENANT_ID_SQL, [tenantID]);
+    if (options.statementTimeoutMs !== undefined) {
+      await client.query("SELECT set_config('statement_timeout', $1, true)", [String(options.statementTimeoutMs)]);
+    }
 
     const result = await fn(client);
 
