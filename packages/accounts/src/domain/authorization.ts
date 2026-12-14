@@ -166,6 +166,9 @@ export function defineAbilityFor(role: Role): AppAbility {
   // FactConflict`/`read ConnectorHealth`/`read OidcConfig`/`read LlmUsage`
   // above.
   can("read", "EnrichmentLayerConfig");
+  // docs/plans/plan-container-indexing-policy.md Phase 4: which containers are
+  // kept away from LLMs is informational for members, same shape as above.
+  can("read", "IndexingPolicy");
   if (role === "admin") {
     can("invite", "Member");
     can("changeRole", "Member");
@@ -190,6 +193,9 @@ export function defineAbilityFor(role: Role): AppAbility {
     // docs/plans/plan-improve-code-indexing.md Phase 3 — gates
     // UpdateEnrichmentLayerConfig.
     can("manage", "EnrichmentLayerConfig");
+    // docs/plans/plan-container-indexing-policy.md Phase 4 — gates
+    // Set/DeleteContainerIndexingPolicy and SetTenantIndexingDefault.
+    can("manage", "IndexingPolicy");
   }
   return build();
 }

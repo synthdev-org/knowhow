@@ -24,6 +24,7 @@ import type {
   ConflictDispositionDto,
   ConflictStatusDto,
   CreateWikiConfluenceExportConfigRequest,
+  DeleteIndexingPolicyResponse,
   DismissConflictRequest,
   EnrichmentLayerConfigDto,
   EnrichmentLayerConfigResponse,
@@ -31,6 +32,8 @@ import type {
   GetLlmTotalCostResponse,
   GetLlmUsageSummaryResponse,
   GetOidcConfigResponse,
+  IndexingDefaultResponse,
+  IndexingPoliciesResponse,
   LicenseStatusResponse,
   ListConflictsResponse,
   ListConfluencePagesResponse,
@@ -46,6 +49,8 @@ import type {
   RetryConnectorSyncResponse,
   RevertResolutionRequest,
   SessionResponse,
+  SetIndexingPolicyRequest,
+  SetIndexingPolicyResponse,
   UpdateEnrichmentLayerConfigRequest,
   UpdateOidcConfigRequest,
   UpdateWikiConfluenceExportConfigRequest,
@@ -58,6 +63,7 @@ import type {
 // (plan-deliver-licensing.md) landed GET /api/accounts/license on that
 // contract file in this same change, so the shape below is imported, not
 // hand-duplicated.
+export type { IndexingPolicyDto, StampedContainerDto } from "@knowhow/accounts/http-contract";
 export type { ConfluenceExportConfigDto, EnrichmentLayerConfigDto, ErrorResponse, LicenseStatusResponse, NotValidReasonDto, OidcConfigDto };
 
 export const API_BASE_PATH = "/api/accounts";
@@ -502,6 +508,34 @@ export function getEnrichmentLayerConfig(source: string, deps: ApiClientDeps = {
  * `contract.ts`). */
 export function updateEnrichmentLayerConfig(input: UpdateEnrichmentLayerConfigRequest, deps: ApiClientDeps = {}): Promise<EnrichmentLayerConfigResponse> {
   return apiPut<EnrichmentLayerConfigResponse, UpdateEnrichmentLayerConfigRequest>("/enrichment-config", input, deps);
+}
+
+/** `GET /api/accounts/indexing-policies` — docs/plans/plan-container-indexing-
+ * policy.md Phase 4. Any member may read; mutations are admin-only. */
+export function getIndexingPolicies(deps: ApiClientDeps = {}): Promise<IndexingPoliciesResponse> {
+  return apiGet<IndexingPoliciesResponse>("/indexing-policies", deps);
+}
+
+/** `PUT /api/accounts/indexing-policies` — admin-only; MERGES into the row (an
+ * omitted field keeps its stored value, `null` = inherit). */
+export function setIndexingPolicy(input: SetIndexingPolicyRequest, deps: ApiClientDeps = {}): Promise<SetIndexingPolicyResponse> {
+  return apiPut<SetIndexingPolicyResponse, SetIndexingPolicyRequest>("/indexing-policies", input, deps);
+}
+
+/** `DELETE /api/accounts/indexing-policies?source=&containerKey=` — admin-only. */
+export function deleteIndexingPolicy(source: string, containerKey: string, deps: ApiClientDeps = {}): Promise<DeleteIndexingPolicyResponse> {
+  const search = new URLSearchParams({ source, containerKey });
+  return apiDelete<DeleteIndexingPolicyResponse>(`/indexing-policies?${search.toString()}`, deps);
+}
+
+/** `GET /api/accounts/indexing-default` — the tenant's default for containers with no policy row. */
+export function getIndexingDefault(deps: ApiClientDeps = {}): Promise<IndexingDefaultResponse> {
+  return apiGet<IndexingDefaultResponse>("/indexing-default", deps);
+}
+
+/** `PUT /api/accounts/indexing-default` — admin-only. */
+export function setIndexingDefault(llmEnrichmentDefault: boolean, deps: ApiClientDeps = {}): Promise<IndexingDefaultResponse> {
+  return apiPut<IndexingDefaultResponse, { llmEnrichmentDefault: boolean }>("/indexing-default", { llmEnrichmentDefault }, deps);
 }
 
 /** `GET /api/accounts/llm-usage/summary` params — docs/specs/spec-llm-usage-

@@ -59,6 +59,7 @@ import { ConflictsScreen } from "./screens/conflicts/ConflictsScreen";
 import { ConfluencePagesScreen } from "./screens/confluence-pages/ConfluencePagesScreen";
 import { ConnectorsScreen } from "./screens/connectors/ConnectorsScreen";
 import { DashboardScreen } from "./screens/dashboard/DashboardScreen";
+import { IndexingPolicyScreen } from "./screens/indexing-policy/IndexingPolicyScreen";
 import { EnrichmentSettingsScreen } from "./screens/enrichment/EnrichmentSettingsScreen";
 import { LicenseScreen } from "./screens/license/LicenseScreen";
 import { LlmUsageScreen } from "./screens/llm-usage/LlmUsageScreen";
@@ -82,6 +83,7 @@ const KNOWN_ROUTES = [
   "/admin/oauth-clients",
   "/admin/llm-usage",
   "/admin/indexing",
+  "/admin/indexing-policy",
 ] as const;
 type KnownRoute = (typeof KNOWN_ROUTES)[number];
 
@@ -130,6 +132,8 @@ export function App({ pathname = window.location.pathname }: AppProps) {
             return <LlmUsageScreen />;
           case "/admin/indexing":
             return <EnrichmentSettingsScreen />;
+          case "/admin/indexing-policy":
+            return <IndexingPolicyScreen />;
           default:
             return <NotFoundPlaceholder />;
         }

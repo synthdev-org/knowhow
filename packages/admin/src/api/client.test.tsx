@@ -8,7 +8,12 @@ import {
   apiGet,
   apiPost,
   clearConnectorQuarantine,
+  deleteIndexingPolicy,
   getConflicts,
+  getIndexingDefault,
+  getIndexingPolicies,
+  setIndexingDefault,
+  setIndexingPolicy,
   getSession,
   listLlmUsageEntries,
   redeliverParkedEvents,
@@ -379,5 +384,27 @@ describe("redeliverParkedEvents", () => {
     expect(url).toBe(`${API_BASE_PATH}/webhook-containers/${encodeURIComponent("container 1")}/redeliver`);
     expect(init.method).toBe("POST");
     expect(result).toEqual({ status: "requested" });
+  });
+});
+
+describe("indexing policy client", () => {
+  it("hits the five routes with the right method, path and body", async () => {
+    const fetchImpl = vi.fn().mockImplementation(async () => jsonResponse(200, {}));
+    const deps = { fetchImpl };
+
+    await getIndexingPolicies(deps);
+    await setIndexingPolicy({ source: "code", containerKey: "a/b", llmEnrichment: false }, deps);
+    await deleteIndexingPolicy("code", "a/b", deps);
+    await getIndexingDefault(deps);
+    await setIndexingDefault(false, deps);
+
+    const seen = fetchImpl.mock.calls.map(([url, init]) => [(init as RequestInit).method, url, (init as RequestInit).body]);
+    expect(seen).toEqual([
+      ["GET", `${API_BASE_PATH}/indexing-policies`, undefined],
+      ["PUT", `${API_BASE_PATH}/indexing-policies`, JSON.stringify({ source: "code", containerKey: "a/b", llmEnrichment: false })],
+      ["DELETE", `${API_BASE_PATH}/indexing-policies?source=code&containerKey=a%2Fb`, undefined],
+      ["GET", `${API_BASE_PATH}/indexing-default`, undefined],
+      ["PUT", `${API_BASE_PATH}/indexing-default`, JSON.stringify({ llmEnrichmentDefault: false })],
+    ]);
   });
 });

@@ -66,6 +66,7 @@ import type { RevokeAccountOAuthClient } from "../../app/revoke-oauth-client.js"
 import type { RevokeInvitation } from "../../app/revoke-invitation.js";
 import type { RevokeWebhookToken } from "../../app/revoke-webhook-token.js";
 import type { UpdateAccountWebhookContainer } from "../../app/update-webhook-container.js";
+import type { IndexingPolicyHandlerDeps } from "./indexing-policy-handlers.js";
 import type { UpdateEnrichmentLayerConfig } from "../../app/update-enrichment-layer-config.js";
 import type { UpdateOidcConfig } from "../../app/update-oidc-config.js";
 import type { UpdateWikiConfluenceExportConfig } from "../../app/update-wiki-confluence-export-config.js";
@@ -100,6 +101,14 @@ import {
   handleUpdateEnrichmentLayerConfig,
   type EnrichmentConfigRouteContext,
 } from "./enrichment-config-handlers.js";
+import {
+  handleDeleteIndexingPolicy,
+  handleGetIndexingDefault,
+  handleGetIndexingPolicies,
+  handleSetIndexingDefault,
+  handleSetIndexingPolicy,
+  type IndexingPolicyRouteContext,
+} from "./indexing-policy-handlers.js";
 import { handleGetLicenseStatus, type LicenseRouteContext } from "./license-handlers.js";
 import {
   handleExportLlmUsageCsv,
@@ -312,6 +321,10 @@ export interface AccountsServerDeps {
    * below) — this feature carries no optional-provisioning gate. */
   getEnrichmentLayerConfig: Pick<GetEnrichmentLayerConfig, "execute">;
   updateEnrichmentLayerConfig: Pick<UpdateEnrichmentLayerConfig, "execute">;
+  /** docs/plans/plan-container-indexing-policy.md Phase 4 — `/api/accounts/indexing-policies`
+   * and `/indexing-default`. One optional group: absent => those routes 404 (like the
+   * OIDC-config/wiki-export groups below); the composition root always wires it. */
+  indexingPolicy?: Omit<IndexingPolicyHandlerDeps, "resolveSession">;
   /** docs/specs/spec-manage-confluence-index.md Decision 3 (plan-manage-
    * confluence-index.md WP3) — `GET /api/accounts/confluence-pages`. */
   getConfluencePageReport: Pick<GetConfluencePageReport, "execute">;
@@ -545,6 +558,9 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
   // No rate limiter/metrics of its own — same "no bucket needed" treatment
   // as connectorHealthRouteContext/confluencePageRouteContext above.
   const enrichmentConfigRouteContext: EnrichmentConfigRouteContext = { deps };
+  const indexingPolicyRouteContext: IndexingPolicyRouteContext | undefined = deps.indexingPolicy
+    ? { deps: { ...deps.indexingPolicy, resolveSession: deps.resolveSession } }
+    : undefined;
   // The SAME rate-limit-rejections counter as every other context above
   // (D13) — only webhookTokenIssueTenant is webhook-handlers-specific.
   const webhookRouteContext: WebhookRouteContext = {
@@ -631,6 +647,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
       connectorHealth: connectorHealthRouteContext,
       confluencePage: confluencePageRouteContext,
       enrichmentConfig: enrichmentConfigRouteContext,
+      indexingPolicy: indexingPolicyRouteContext,
       connectorAction: connectorActionRouteContext,
       llmUsage: llmUsageRouteContext,
       oidcConfig: oidcConfigRouteContext,
@@ -668,6 +685,7 @@ interface RouteContexts {
   connectorHealth: ConnectorHealthRouteContext;
   confluencePage: ConfluencePageRouteContext;
   enrichmentConfig: EnrichmentConfigRouteContext;
+  indexingPolicy: IndexingPolicyRouteContext | undefined;
   connectorAction: ConnectorActionRouteContext;
   llmUsage: LlmUsageRouteContext;
   oidcConfig: OidcConfigRouteContext | undefined;
@@ -696,6 +714,7 @@ async function handleRequest(
     connectorHealth: connectorHealthRouteContext,
     confluencePage: confluencePageRouteContext,
     enrichmentConfig: enrichmentConfigRouteContext,
+    indexingPolicy: indexingPolicyRouteContext,
     connectorAction: connectorActionRouteContext,
     llmUsage: llmUsageRouteContext,
     oidcConfig: oidcConfigRouteContext,
@@ -745,6 +764,9 @@ async function handleRequest(
     return;
   }
   if (await routeEnrichmentConfigRoutes(req, res, url, method, enrichmentConfigRouteContext)) {
+    return;
+  }
+  if (indexingPolicyRouteContext !== undefined && (await routeIndexingPolicyRoutes(req, res, url, method, indexingPolicyRouteContext))) {
     return;
   }
   if (await routeOptionalConfigRoutes(req, res, url, method, oidcConfigRouteContext, wikiExportRouteContext)) {
@@ -1208,6 +1230,30 @@ async function routeEnrichmentConfigRoutes(
   }
   if (method === "PUT") {
     await handleUpdateEnrichmentLayerConfig(req, res, enrichmentConfigRouteContext);
+    return true;
+  }
+  return false;
+}
+
+/** docs/plans/plan-container-indexing-policy.md Phase 4's five indexing-policy routes. */
+async function routeIndexingPolicyRoutes(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  method: string,
+  ctx: IndexingPolicyRouteContext,
+): Promise<boolean> {
+  if (url.pathname === "/api/accounts/indexing-policies") {
+    if (method === "GET") await handleGetIndexingPolicies(req, res, ctx);
+    else if (method === "PUT") await handleSetIndexingPolicy(req, res, ctx);
+    else if (method === "DELETE") await handleDeleteIndexingPolicy(req, res, ctx);
+    else return false;
+    return true;
+  }
+  if (url.pathname === "/api/accounts/indexing-default") {
+    if (method === "GET") await handleGetIndexingDefault(req, res, ctx);
+    else if (method === "PUT") await handleSetIndexingDefault(req, res, ctx);
+    else return false;
     return true;
   }
   return false;

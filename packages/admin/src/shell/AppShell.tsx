@@ -74,6 +74,7 @@ const NAV_ITEMS: ReadonlyArray<{ label: string; href: string; role?: RoleDto }> 
   { label: "Confluence export", href: "/admin/wiki-export" },
   { label: "LLM Usage", href: "/admin/llm-usage" },
   { label: "Indexing", href: "/admin/indexing" },
+  { label: "Indexing policy", href: "/admin/indexing-policy" },
   { label: "OAuth clients", href: "/admin/oauth-clients", role: "admin" },
 ];
 

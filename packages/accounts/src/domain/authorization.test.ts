@@ -53,6 +53,8 @@ const cases: Array<{ role: Role; action: string; subject: string; allowed: boole
   // same shape as `read OidcConfig`/`manage OidcConfig` above.
   { role: "member", action: "read", subject: "EnrichmentLayerConfig", allowed: true },
   { role: "member", action: "manage", subject: "EnrichmentLayerConfig", allowed: false },
+  { role: "member", action: "read", subject: "IndexingPolicy", allowed: true },
+  { role: "member", action: "manage", subject: "IndexingPolicy", allowed: false },
 
   { role: "admin", action: "read", subject: "Member", allowed: true },
   { role: "admin", action: "invite", subject: "Member", allowed: true },
@@ -74,6 +76,8 @@ const cases: Array<{ role: Role; action: string; subject: string; allowed: boole
   { role: "admin", action: "manage", subject: "OAuthClient", allowed: true },
   { role: "admin", action: "read", subject: "EnrichmentLayerConfig", allowed: true },
   { role: "admin", action: "manage", subject: "EnrichmentLayerConfig", allowed: true },
+  { role: "admin", action: "read", subject: "IndexingPolicy", allowed: true },
+  { role: "admin", action: "manage", subject: "IndexingPolicy", allowed: true },
 ];
 
 describe("defineAbilityFor", () => {
