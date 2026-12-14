@@ -61,6 +61,7 @@ function candidateHit(overrides: Partial<CandidateHit> & { ref: CandidateHit["re
     matchedExcerpt: null,
     factContext: neutralFactContext(),
     conflictFlag: null,
+    llmEnrichment: true,
     ...overrides,
   };
 }
@@ -392,5 +393,35 @@ describe("SynthesizeAnswer — adaptive routing lookup pool (plan-workstream-6.m
     expect(call.sources).toHaveLength(7);
     // The reduced lookup pool (20), not the standard 50, was requested.
     expect(searchCandidates.mock.calls[0]![0].limit).toBe(20);
+  });
+});
+
+describe("SynthesizeAnswer — container indexing policy exclusion (fail closed)", () => {
+  const SECRET = "FLAGGED-SECRET-TEXT";
+  const run = async (hits: CandidateHit[], onOutcome = vi.fn()) => {
+    const answerSynthesizer = fakeAnswerSynthesizer(async (req) => ({ status: "answered", answer: "ok", citedKeys: req.sources.map((s) => s.citationKey) }));
+    const useCase = new SynthesizeAnswer({ search: makeRealSearch(hits), answerSynthesizer, minSources: 1, minScore: 0, onOutcome });
+    return { answerSynthesizer, onOutcome, result: await useCase.execute("q", QUERY_CONTEXT) };
+  };
+
+  it("never passes flagged or unknown-stamp sources to the synthesizer or citations", async () => {
+    const { answerSynthesizer, result } = await run([
+      candidateHit({ ref: { type: "chunk", id: "ok" }, content: "fine text" }),
+      candidateHit({ ref: { type: "chunk", id: "flagged" }, content: SECRET, llmEnrichment: false }),
+      candidateHit({ ref: { type: "chunk", id: "unknown" }, content: SECRET, llmEnrichment: undefined }),
+    ]);
+    expect(JSON.stringify(answerSynthesizer.synthesizeAnswer.mock.calls)).not.toContain(SECRET);
+    expect(result).toMatchObject({ status: "answered" });
+    expect(result.status === "answered" && result.citations.map((c) => c.citationKey)).toEqual(["chunk:ok"]);
+  });
+
+  it("returns abstained/restricted_sources, counts excluded_by_policy and makes zero model calls when nothing is allowed", async () => {
+    const { answerSynthesizer, onOutcome, result } = await run([
+      candidateHit({ ref: { type: "chunk", id: "a" }, content: SECRET, llmEnrichment: false }),
+      candidateHit({ ref: { type: "chunk", id: "b" }, content: SECRET, llmEnrichment: undefined }),
+    ]);
+    expect(result).toEqual({ status: "abstained", reason: "restricted_sources" });
+    expect(answerSynthesizer.synthesizeAnswer).not.toHaveBeenCalled();
+    expect(onOutcome).toHaveBeenCalledWith("excluded_by_policy");
   });
 });

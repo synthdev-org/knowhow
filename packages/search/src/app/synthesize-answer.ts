@@ -123,13 +123,24 @@ export class SynthesizeAnswer {
       return { status: "no_results" };
     }
 
+    // Container indexing policy (docs/plans/plan-container-indexing-policy.md
+    // Phase 5): only sources whose document stamp is EXACTLY `true` may reach
+    // the model. `false` (flagged) and absent/unknown both fail CLOSED.
+    // Excluded results stay ordinary search results; they just never enter
+    // the prompt, the floors below, or the citations.
+    const allowed = searchResult.results.filter((result) => result.llmEnrichment === true);
+    if (allowed.length === 0) {
+      this.deps.onOutcome?.("excluded_by_policy");
+      return { status: "abstained", reason: "restricted_sources" };
+    }
+
     // Cheaper-than-the-model abstain path (Assumptions: "a second, cheaper
     // abstain path than the model's own"). `<` (not `<=`) on both checks —
     // a result set exactly AT either floor still proceeds to the model.
     const minSources = this.deps.minSources ?? DEFAULT_MIN_ANSWER_SOURCES;
     const minScore = this.deps.minScore ?? DEFAULT_MIN_ANSWER_SCORE;
-    const topScore = searchResult.results[0]?.score ?? 0;
-    if (searchResult.results.length < minSources || topScore < minScore) {
+    const topScore = allowed[0]?.score ?? 0;
+    if (allowed.length < minSources || topScore < minScore) {
       this.deps.onOutcome?.("abstained");
       return { status: "abstained", reason: "insufficient_sources" };
     }
@@ -140,7 +151,7 @@ export class SynthesizeAnswer {
     // `ScoredResult` set the model was shown, so a citation can never drift
     // from what the model actually cited).
     const sourceIndex = new Map<string, { ref: Ref; title: string; quote: string; trustTier: 1 | 2 | 3 | null; epistemicStatus: EpistemicStatus | null }>();
-    const sources: AnswerSynthesisSource[] = searchResult.results.map((result) => {
+    const sources: AnswerSynthesisSource[] = allowed.map((result) => {
       const source = toAnswerSynthesisSource(result);
       sourceIndex.set(source.citationKey, {
         ref: result.ref,

@@ -25,7 +25,7 @@ function searchResult(results: ScoredResult[]): SearchResult {
 }
 
 function scoredResult(overrides: Partial<ScoredResult> & { ref: ScoredResult["ref"] }): ScoredResult {
-  return { content: "content", score: 1, factContext: null, summary: null, matchedExcerpt: null, conflictFlag: null, ...overrides };
+  return { content: "content", score: 1, factContext: null, summary: null, matchedExcerpt: null, conflictFlag: null, llmEnrichment: true, ...overrides };
 }
 
 function fakeSearch(overrides: Partial<SearchQueryPort> = {}): SearchQueryPort {
@@ -100,11 +100,11 @@ describe("GetPage — entity/cluster/source_hierarchy synthesize via search + Pa
 
     const result = await getPage.execute({ slug: "surge-pricing" }, QUERY_CONTEXT);
 
-    expect(search.execute).toHaveBeenCalledWith("Surge pricing", QUERY_CONTEXT, { limit: 12 });
+    expect(search.execute).toHaveBeenCalledWith("Surge pricing", QUERY_CONTEXT, { limit: 12, noQueryRewrite: true });
     expect(pageSynthesizer.synthesizePage).toHaveBeenCalledWith(
       {
         kind: "cluster",
-        title: "Surge pricing",
+        title: "cluster page",
         sources: [
           {
             citationKey: "chunk:c1",
@@ -117,6 +117,21 @@ describe("GetPage — entity/cluster/source_hierarchy synthesize via search + Pa
       "tenant-a",
     );
     expect(result.body).toBe("Prose citing[^chunk:c1] the source.");
+  });
+
+  it("never sends a derived (entity/cluster) page title to the model, but keeps a source_hierarchy title", async () => {
+    const run = async (kind: "entity" | "cluster" | "source_hierarchy") => {
+      const store = createFakeStructureStore();
+      seedPage(store.state, "tenant-a", { id: "1", slug: "p", title: "FLAGGED-SYMBOL", kind });
+      const synthesizePage = vi.fn(async () => "body");
+      const search = fakeSearch({ execute: vi.fn(async () => searchResult([scoredResult({ ref: { type: "chunk", id: "c1" }, content: "allowed", score: 0.9 })])) });
+      await new GetPage({ structureStore: store, search, getRelated: fakeGetRelated(), pageSynthesizer: { synthesizePage } }).execute({ slug: "p" }, QUERY_CONTEXT);
+      return (synthesizePage.mock.calls as unknown as Array<[{ title: string }]>)[0]![0].title;
+    };
+
+    expect(await run("entity")).toBe("entity page");
+    expect(await run("cluster")).toBe("cluster page");
+    expect(await run("source_hierarchy")).toBe("FLAGGED-SYMBOL");
   });
 
   it("filters citations down to only the footnote keys the synthesized body actually used", async () => {
@@ -138,6 +153,27 @@ describe("GetPage — entity/cluster/source_hierarchy synthesize via search + Pa
     expect(result.citations).toHaveLength(1);
     expect(result.citations[0]!.ref).toEqual({ type: "chunk", id: "used" });
     expect(result.citations[0]!.quote).toBe("quote");
+  });
+
+  it("never sends flagged or unknown-stamp text to the synthesizer, nor cites it; all-restricted gives the restricted notice without a model call", async () => {
+    const store = createFakeStructureStore();
+    seedPage(store.state, "tenant-a", { id: "1", slug: "p", title: "P", kind: "cluster" });
+    const mixed = searchResult([
+      scoredResult({ ref: { type: "chunk", id: "ok" }, content: "fine text" }),
+      scoredResult({ ref: { type: "chunk", id: "flagged" }, content: "FLAGGED-SECRET", llmEnrichment: false }),
+      scoredResult({ ref: { type: "chunk", id: "unknown" }, content: "FLAGGED-SECRET", llmEnrichment: undefined }),
+    ]);
+    const synthesizePage = vi.fn(async () => "Cites[^chunk:ok][^chunk:flagged][^chunk:unknown]");
+    const result = await new GetPage({ structureStore: store, search: fakeSearch({ execute: vi.fn(async () => mixed) }), getRelated: fakeGetRelated(), pageSynthesizer: { synthesizePage } }).execute({ slug: "p" }, QUERY_CONTEXT);
+    expect(JSON.stringify(synthesizePage.mock.calls)).not.toContain("FLAGGED-SECRET");
+    expect(result.citations.map((c) => c.ref.id)).toEqual(["ok"]);
+
+    const none = vi.fn(async () => "x");
+    const restricted = searchResult([scoredResult({ ref: { type: "chunk", id: "f" }, content: "FLAGGED-SECRET", llmEnrichment: false })]);
+    const r2 = await new GetPage({ structureStore: store, search: fakeSearch({ execute: vi.fn(async () => restricted) }), getRelated: fakeGetRelated(), pageSynthesizer: { synthesizePage: none } }).execute({ slug: "p" }, QUERY_CONTEXT);
+    expect(none).not.toHaveBeenCalled();
+    expect(r2.body).toContain("restricted from AI processing");
+    expect(r2.citations).toEqual([]);
   });
 
   it("degrades to a retrieval-degraded notice, never crashes, when Search throws — and logs the failure", async () => {

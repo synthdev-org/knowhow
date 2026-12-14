@@ -316,6 +316,8 @@ export function renderAnswerResultHtml(query: string, result: AnswerResult, bann
   let resultHtml: string;
   if (result.status === "answered") {
     resultHtml = `<article>${renderMarkdownToHtml(result.answer, credential)}</article>${renderCitationsHtml(result.citations)}`;
+  } else if (result.status === "abstained" && result.reason === "restricted_sources") {
+    resultHtml = `<p class="ask-status" role="status">These results come from sources restricted from AI processing, so no answer was generated. Use search to read them directly.</p>`;
   } else if (result.status === "abstained") {
     resultHtml = `<p class="ask-status" role="status">Insufficient evidence to answer this question.</p>`;
   } else {

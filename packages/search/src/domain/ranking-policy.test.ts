@@ -607,4 +607,23 @@ describe("RankingPolicy", () => {
       expect(policy.score(withFlag, BASE_CONTEXT)).toBe(policy.score(withoutFlag, BASE_CONTEXT));
     });
   });
+
+  // plan-container-indexing-policy.md Phase 5 — plain-data pass-through, never a scoring input.
+  describe("llmEnrichment pass-through (container policy stamp, never a ranking signal)", () => {
+    it.each([true, false])("flows %s from CandidateHit to ScoredResult unchanged", (stamp) => {
+      const [result] = policy.rank([candidate({ ref: { type: "chunk", id: "c1" }, llmEnrichment: stamp })], BASE_CONTEXT);
+      expect(result.llmEnrichment).toBe(stamp);
+    });
+
+    it("leaves llmEnrichment absent (unknown) when the candidate has none, so old shapes are unchanged", () => {
+      const [result] = policy.rank([candidate({ ref: { type: "chunk", id: "c1" } })], BASE_CONTEXT);
+      expect("llmEnrichment" in result).toBe(false);
+    });
+
+    it("scores identically regardless of the stamp", () => {
+      const flagged = candidate({ ref: { type: "chunk", id: "a" }, llmEnrichment: false });
+      const open = candidate({ ref: { type: "chunk", id: "a" }, llmEnrichment: true });
+      expect(policy.score(flagged, BASE_CONTEXT)).toBe(policy.score(open, BASE_CONTEXT));
+    });
+  });
 });

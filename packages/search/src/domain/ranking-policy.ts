@@ -42,6 +42,11 @@ export interface ScoredResult {
   // including this optional field, is fixed by spec-search.md's Query port
   // contract (`ScoredResult: { ..., relatedEntities? }`).
   relatedEntities?: Array<{ entity: { id: string; name: string; type: string }; rel: string }>;
+  // Plain data (plan-container-indexing-policy.md Phase 5), carried straight
+  // from CandidateHit.llmEnrichment — never a ranking signal. `false` = the
+  // content must not be sent to an LLM at query time. ABSENT = unknown and
+  // MUST be treated as `false` (fail closed) by every synthesis consumer.
+  llmEnrichment?: boolean;
 }
 
 // Context RankingPolicy needs beyond each candidate's own factContext — the
@@ -355,6 +360,7 @@ export class RankingPolicy {
           summary: candidate.summary,
           matchedExcerpt: candidate.matchedExcerpt,
           conflictFlag: candidate.conflictFlag,
+          ...(candidate.llmEnrichment !== undefined ? { llmEnrichment: candidate.llmEnrichment } : {}),
         }),
       )
       .sort(compareScoredResults);

@@ -398,6 +398,12 @@ describe("renderAnswerResultHtml", () => {
     expect(html).not.toContain("<article>");
   });
 
+  it("renders a distinct restricted-sources message for abstained/restricted_sources", () => {
+    const html = renderAnswerResultHtml("q", { status: "abstained", reason: "restricted_sources" });
+    expect(html).toContain("restricted from AI processing");
+    expect(html).not.toContain("Insufficient evidence");
+  });
+
   it("renders an explicit no-results message for 'no_results', never a blank page", () => {
     const result: AnswerResult = { status: "no_results" };
     const html = renderAnswerResultHtml("nothing in the kb", result);
