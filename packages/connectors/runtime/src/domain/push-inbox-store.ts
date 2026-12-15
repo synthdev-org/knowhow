@@ -271,4 +271,22 @@ export interface PushInboxStore {
    * on the very next drain tick" promise above by one tick).
    */
   unparkContainer(tenantId: string, containerRef: string, asOf: Date): Promise<number>;
+
+  /**
+   * Last-writer-wins compaction (spec-webhook-connector.md, "Drain is
+   * serialized ... supersede rule"). Deletes every row for the SAME
+   * `(tenant, containerRef, source, source document id)` as `newer` that is
+   * OLDER than it — `(received_at, id)` strictly lower — whatever its state
+   * (due, backed-off, leased by a crashed drainer, or parked), WITHOUT
+   * applying it: each push event is a full upsert/delete of one document,
+   * so an older event is wholly superseded. `newer` itself and every other
+   * document/container/tenant are never touched. Idempotent (a repeat
+   * deletes nothing) and safe to retry. Returns the number of rows removed.
+   */
+  deleteOlderForSource(newer: PushInboxRow): Promise<number>;
+}
+
+/** The source-document id an inbox row's event targets (unqualified). */
+export function pushRowSourceId(row: Pick<PushInboxRow, "event">): string {
+  return row.event.type === "upsert" ? row.event.document.sourceId : row.event.sourceId;
 }

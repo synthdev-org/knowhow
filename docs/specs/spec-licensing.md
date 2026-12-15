@@ -286,6 +286,13 @@ type NotValidReason =
   restarting the container must not buy another 30 days. This is the same anti-bypass
   discipline `spec-tenancy.md` applies to `FORCE ROW LEVEL SECURITY`: the guard fails closed
   against the obvious workaround, not just against the happy path.
+  - **Token removal or swap does not reset the clock.** While the state is already not valid,
+    removing or swapping the token may change the reason (e.g. `expired` to `not_installed`)
+    but `notValidSince` never moves later: the earlier stamp is kept. Consequence support
+    will see: a deployment that has been `not_installed` for more than 30 days and then
+    installs an expired token stays `disabled` (before this rule the stamp moved to the
+    token's `notAfter`). Only a valid token, or phone-home `active` clearing a `revoked`
+    reason, clears the stamp.
 - **`warning` (0–30 days since `notValidSince`): full functionality continues.** A persistent
   banner appears on every rendered wiki page and as a field on `mcp-server` tool responses,
   naming the reason and the disable date. Nothing is blocked.

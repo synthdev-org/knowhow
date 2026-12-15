@@ -347,6 +347,83 @@ describe("RunDueSyncs — per-container fetch cadence", () => {
     expect(connector.fetchChangesCalls).toEqual([]);
   });
 
+  it("a plain Error on page 2 of a first sync leaves cursor null, so the next tick re-runs fetchAll from a null cursor (never fetchChanges)", async () => {
+    const requests: Array<{ method: string; cursor: string | null }> = [];
+    let n = 0;
+    const connector: Connector = {
+      descriptor: DESCRIPTOR,
+      fetchChanges: async (req: FetchRequest) => {
+        requests.push({ method: "fetchChanges", cursor: req.cursor });
+        return { events: [], cursor: "wm:1", hasMore: false };
+      },
+      fetchAll: async (req: FetchRequest) => {
+        requests.push({ method: "fetchAll", cursor: req.cursor });
+        n += 1;
+        if (n === 1) return { events: [], cursor: "off:1", hasMore: true };
+        // Call 3 is the same tick's sweep pass (a never-swept container is sweep-due), also failing.
+        if (n === 2 || n === 3) throw new Error("not a ConnectorError");
+        return { events: [], cursor: "wm:1", hasMore: false };
+      },
+    };
+    const { store } = fakeSyncStateStore();
+    const container = { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} };
+    const tickAt = (iso: string) =>
+      new RunDueSyncs({
+        connectorRegistry: new Map([[SOURCE, connector]]),
+        syncStateStore: store,
+        documentIngest: fakeDocumentIngest(),
+        tenantResolver: fakeTenantResolver(),
+        instances: instancesWith([container]),
+        clock: fixedClock(iso),
+        randomSource: fixedRandomSource(),
+      }).execute();
+
+    await tickAt("2026-07-24T00:00:00.000Z");
+    expect((await store.get(TENANT_ID, CONNECTOR_INSTANCE, "ARCH"))?.cursor).toBeNull();
+
+    await tickAt("2026-07-24T01:00:00.000Z");
+    expect(requests.every((r) => r.method === "fetchAll")).toBe(true);
+    expect(requests.slice(3).map((r) => r.cursor)).not.toHaveLength(0);
+    expect(requests[3]?.cursor).toBeNull(); // the next tick starts a fresh full run
+  });
+
+  it("a sweep that fails mid-way on an established container leaves the incremental watermark intact", async () => {
+    let n = 0;
+    const connector: Connector = {
+      descriptor: DESCRIPTOR,
+      fetchChanges: async () => ({ events: [], cursor: "wm:3", hasMore: false }),
+      fetchAll: async () => {
+        n += 1;
+        if (n === 1) return { events: [], cursor: "off:2", hasMore: true };
+        throw new Error("not a ConnectorError");
+      },
+    };
+    const { store } = fakeSyncStateStore([
+      makeSyncState({
+        tenantId: TENANT_ID,
+        connectorInstance: CONNECTOR_INSTANCE,
+        containerKey: "ARCH",
+        cursor: "wm:3",
+        lastIncrementalAt: "2026-07-24T00:00:00.000Z",
+        lastSweepAt: null,
+      }),
+    ]);
+    await new RunDueSyncs({
+      connectorRegistry: new Map([[SOURCE, connector]]),
+      syncStateStore: store,
+      documentIngest: fakeDocumentIngest({ listDocumentRefsResult: [] }),
+      tenantResolver: fakeTenantResolver(),
+      instances: instancesWith([
+        { containerKey: "ARCH", syncIntervalMs: 999_999_999_999, sweepIntervalMs: 3_600_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
+      ]),
+      clock: fixedClock("2026-07-24T00:00:00.000Z"),
+      randomSource: fixedRandomSource(),
+    }).execute();
+
+    expect(n).toBe(2); // the sweep did run and fail on page 2
+    expect((await store.get(TENANT_ID, CONNECTOR_INSTANCE, "ARCH"))?.cursor).toBe("wm:3");
+  });
+
   it("schedules an INCREMENTAL (not full) fetch exactly when elapsed time equals the sync interval, and stamps lastIncrementalAt with the current time", async () => {
     const connector = methodAwareConnector({
       ARCH: async () => ({ events: [], cursor: "existing-cursor", hasMore: false }),

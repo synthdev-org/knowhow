@@ -43,11 +43,12 @@ import { fakeDocumentIngest, fixedClock, fixedRandomSource } from "../../app/tes
 import { qualifySourceId } from "../../domain/instance-identity.js";
 import type { SyncEvent } from "../../domain/spi.js";
 import { PARKED_NEXT_ATTEMPT_AT } from "../../domain/push-inbox-store.js";
-import { PgPushInboxStore } from "./pg-push-inbox-store.js";
+import { DELETE_OLDER_FOR_SOURCE_SQL, PgPushInboxStore } from "./pg-push-inbox-store.js";
 import type { TenantPoolMap } from "./pg-pool.js";
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const MIGRATION_PATH = path.join(CURRENT_DIR, "migrations/0005_create_connector_push_inbox.sql");
+const SOURCE_DOCUMENT_INDEX_MIGRATION_PATH = path.join(CURRENT_DIR, "migrations/0009_push_inbox_source_document_index.sql");
 
 const ROLE = "connector_push_inbox_rls_test_role";
 
@@ -97,6 +98,7 @@ describe("connectors/runtime adapters/postgres — connector_push_inbox, real Po
     // drop only its own table for idempotency across repeated local runs.
     await setupClient.query("DROP TABLE IF EXISTS connector_push_inbox CASCADE;");
     await setupClient.query(readFileSync(MIGRATION_PATH, "utf-8"));
+    await setupClient.query(readFileSync(SOURCE_DOCUMENT_INDEX_MIGRATION_PATH, "utf-8"));
 
     // Disposable, NOLOGIN role for the RLS-enforcement section below —
     // reached only via SET LOCAL ROLE from this superuser connection, same
@@ -179,6 +181,79 @@ describe("connectors/runtime adapters/postgres — connector_push_inbox, real Po
         new Date("2026-08-01T00:00:00.000Z").toISOString(),
         new Date("2026-08-02T00:00:00.000Z").toISOString(),
       ]);
+    });
+
+    it("deleteOlderForSource removes only strictly-older rows of the same tenant+container+document, never newer/others, and is idempotent", async () => {
+      const containerRef = `container-${randomUUID()}`;
+      const otherTenant = randomUUID();
+      const up = (sourceId: string): SyncEvent => ({ type: "upsert", document: { ...UPSERT_EVENT.document, sourceId } as never });
+      const del: SyncEvent = { type: "delete", sourceId: "x" };
+      const ins = async (tenant: string, container: string, event: SyncEvent, receivedAt: string) => {
+        const { rows } = await setupClient.query<{ id: string }>(
+          `INSERT INTO connector_push_inbox (tenant_id, source, container_ref, event, received_at)
+           VALUES ($1, 'webhook', $2, $3, $4) RETURNING id;`,
+          [tenant, container, JSON.stringify(event), receivedAt],
+        );
+        return rows[0]!.id;
+      };
+      const older1 = await ins(tenantID, containerRef, up("x"), "2026-08-01T00:00:00.000000Z");
+      const older2 = await ins(tenantID, containerRef, del, "2026-08-01T00:00:00.000100Z"); // same ms, older by microseconds
+      const newest = await ins(tenantID, containerRef, up("x"), "2026-08-01T00:00:00.000200Z");
+      const newerThanNewest = await ins(tenantID, containerRef, up("x"), "2026-08-02T00:00:00.000000Z");
+      const otherDoc = await ins(tenantID, containerRef, up("y"), "2026-07-01T00:00:00.000000Z");
+      const otherContainer = await ins(tenantID, `${containerRef}-b`, up("x"), "2026-07-01T00:00:00.000000Z");
+      const otherTenantRow = await ins(otherTenant, containerRef, up("x"), "2026-07-01T00:00:00.000000Z");
+
+      const due = await store.claimDue(tenantID, containerRef, DEFINITELY_DUE);
+      const newestRow = due.find((r) => r.id === newest)!;
+
+      expect(await store.deleteOlderForSource(newestRow)).toBe(2);
+      expect(await store.deleteOlderForSource(newestRow)).toBe(0); // idempotent
+
+      const { rows } = await setupClient.query<{ id: string }>(
+        "SELECT id FROM connector_push_inbox WHERE container_ref IN ($1, $2);",
+        [containerRef, `${containerRef}-b`],
+      );
+      const left = new Set(rows.map((r) => r.id));
+      expect(left.has(older1) || left.has(older2)).toBe(false);
+      for (const id of [newest, newerThanNewest, otherDoc, otherContainer, otherTenantRow]) expect(left.has(id)).toBe(true);
+    });
+
+    it("deleteOlderForSource's DELETE is planned on the source-document index, not a scan of the container's backlog", async () => {
+      const containerRef = `container-${randomUUID()}`;
+      // A big backlog of distinct documents plus one anchor, then fresh statistics so the planner has a real choice.
+      await setupClient.query(
+        `INSERT INTO connector_push_inbox (tenant_id, source, container_ref, event, received_at)
+         SELECT $1, 'webhook', $2,
+                jsonb_build_object('type', 'upsert', 'document', jsonb_build_object('sourceId', 'doc-' || g)),
+                now() - make_interval(secs => g)
+           FROM generate_series(1, 5000) AS g;`,
+        [tenantID, containerRef],
+      );
+      await setupClient.query("ANALYZE connector_push_inbox;");
+      const { rows: anchors } = await setupClient.query<{ id: string }>(
+        "SELECT id FROM connector_push_inbox WHERE tenant_id = $1 AND container_ref = $2 LIMIT 1;",
+        [tenantID, containerRef],
+      );
+
+      const client = new Client(PG_CONNECTION);
+      await client.connect();
+      try {
+        await client.query("BEGIN;");
+        await client.query(SET_LOCAL_TENANT_ID_SQL, [tenantID]);
+        // Non-superuser path is covered elsewhere; here only the plan shape matters, so the planner is
+        // pushed off a seq scan to make the index choice (or its absence) decisive.
+        await client.query("SET LOCAL enable_seqscan = off;");
+        const { rows } = await client.query<{ "QUERY PLAN": string }>(
+          `EXPLAIN (COSTS OFF) ${DELETE_OLDER_FOR_SOURCE_SQL}`,
+          [tenantID, containerRef, "webhook", "doc-1", anchors[0]!.id],
+        );
+        await client.query("ROLLBACK;");
+        const plan = rows.map((r) => r["QUERY PLAN"]).join("\n");
+        expect(plan).toContain("idx_connector_push_inbox_source_document");
+      } finally {
+        await client.end();
+      }
     });
 
     it("reschedule persists a full replacement of attempts/nextAttemptAt/lastError, and the row survives (not deleted)", async () => {

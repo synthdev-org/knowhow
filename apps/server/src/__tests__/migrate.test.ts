@@ -374,6 +374,14 @@ describe("discoverModuleMigrations", () => {
           "0008_create_connector_document_status.sql",
         ),
       },
+      {
+        module: "connectors-runtime",
+        filename: "0009_push_inbox_source_document_index.sql",
+        path: path.join(
+          CONNECTORS_RUNTIME_MIGRATIONS_DIR,
+          "0009_push_inbox_source_document_index.sql",
+        ),
+      },
     ]);
   });
 
@@ -589,7 +597,7 @@ describe("runMigrations", () => {
     expect(createTableIndex).toBe(2);
   });
 
-  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 4 files, indexing: 24 files, connectors-runtime: 8 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 6 files, licensing: 2 files)", async () => {
+  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 4 files, indexing: 24 files, connectors-runtime: 9 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 6 files, licensing: 2 files)", async () => {
     const client = createFakeClient();
 
     await expect(runMigrations(client)).resolves.toBeUndefined();
@@ -704,8 +712,8 @@ describe("runMigrations", () => {
     // workstream-3.md Phase 3's chunk/proposition tsvector columns, +5
     // statements: 289 + 5 = 294; indexing: 20 files now —
     // 0020_add_document_ingest_fingerprint.sql, docs/plans/plan-workstream-7.md
-    // Phase 3's nullable documents.ingest_fingerprint, +5 statements: 294 + 5 = 299; indexing: 24 files now — 0021/0022/0023, docs/plans/plan-container-indexing-policy.md Phase 1, +15 statements: 299 + 15 = 314; 0024 entity_documents provenance, docs/plans/plan-container-indexing-policy.md Phase 3, +5 statements: 314 + 5 = 319.)
-    expect(client.executedSql).toHaveLength(319);
+    // Phase 3's nullable documents.ingest_fingerprint, +5 statements: 294 + 5 = 299; indexing: 24 files now — 0021/0022/0023, docs/plans/plan-container-indexing-policy.md Phase 1, +15 statements: 299 + 15 = 314; 0024 entity_documents provenance, docs/plans/plan-container-indexing-policy.md Phase 3, +5 statements: 314 + 5 = 319; connectors-runtime: 9 files now — 0009_push_inbox_source_document_index.sql, the push-inbox supersede DELETE's expression index, +5 statements: 319 + 5 = 324.)
+    expect(client.executedSql).toHaveLength(324);
   });
 
   it("0020 sets a lock_timeout (SET LOCAL) as its first non-comment statement", () => {

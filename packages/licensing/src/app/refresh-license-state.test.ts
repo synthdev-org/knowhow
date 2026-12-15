@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import type { Clock } from "../domain/clock.js";
 import { deriveLicenseStatus } from "../domain/derive-license-status.js";
 import type { DeploymentLicenseStore, PersistedDeploymentState } from "../domain/deployment-license-store.js";
+import { computeIntegrityTag } from "../domain/integrity-tag.js";
 import { effectiveNow } from "../domain/effective-now.js";
 import type { LicenseCheckClient } from "../domain/license-check-client.js";
 import type { License } from "../domain/license.js";
@@ -297,7 +298,8 @@ describe("RefreshLicenseState.runCheck", () => {
     await refresh.runCheck(); // now locally expired
     const raw = refresh.getCachedRawEntitlement();
     expect(raw.notValidReason).toBe("expired");
-    expect(raw.notValidSince).toEqual(fixedLicense.notAfter);
+    // Reason is overwritten, but the clock keeps the earlier revocation stamp (Decision 3).
+    expect(raw.notValidSince).toEqual(new Date("2025-06-01T00:00:00Z"));
   });
 
   it("clock-rollback watermark: a later run cannot un-disable state by rolling the system clock back", async () => {
@@ -371,6 +373,91 @@ describe("RefreshLicenseState.runCheck", () => {
 
     // And it produced real state, rather than settling by bailing out early.
     expect(refresh.getCachedRawEntitlement().notValidReason).toBeNull();
+  });
+});
+
+describe("RefreshLicenseState: token removal does not restart the clock (Decision 3)", () => {
+  const T_EXPIRED = new Date("2025-12-01T00:00:00Z");
+  const verifyByToken: LicenseValidator["verify"] = (token) => {
+    if (token === "bad") return { ok: false, reason: "invalid_signature" };
+    if (token === "expired") return { ok: false, reason: "expired", notAfter: T_EXPIRED };
+    return { ok: true, license: fixedLicense };
+  };
+
+  function boot(store: ReturnType<typeof createFakeDeploymentLicenseStore>, clock: ReturnType<typeof createFakeClock>, licenseToken: string | undefined, checkClient: LicenseCheckClient = neverCalledLicenseCheckClient()) {
+    return new RefreshLicenseState({
+      licenseValidator: createFakeLicenseValidator(verifyByToken),
+      licenseCheckClient: checkClient,
+      deploymentLicenseStore: store,
+      clock,
+      licenseToken,
+      stateIntegrityTagSecret: "secret",
+      generateInstanceId: () => "instance-1",
+    });
+  }
+
+  it("expired -> token removed keeps the token's notAfter as notValidSince", async () => {
+    const clock = createFakeClock(new Date("2026-01-10T00:00:00Z"));
+    const store = createFakeDeploymentLicenseStore(null);
+    await boot(store, clock, "expired").runCheck();
+    clock.set(new Date("2026-01-20T00:00:00Z"));
+    const removed = boot(store, clock, undefined);
+    await removed.runCheck();
+    expect(removed.getCachedRawEntitlement()).toMatchObject({ notValidReason: "not_installed", notValidSince: T_EXPIRED });
+  });
+
+  it("expired -> removed -> expired again never moves notValidSince later", async () => {
+    const clock = createFakeClock(new Date("2026-01-10T00:00:00Z"));
+    const store = createFakeDeploymentLicenseStore(null);
+    await boot(store, clock, "expired").runCheck();
+    await boot(store, clock, undefined).runCheck();
+    const again = boot(store, clock, "expired");
+    await again.runCheck();
+    expect(again.getCachedRawEntitlement().notValidSince).toEqual(T_EXPIRED);
+  });
+
+  it("invalid_signature -> token removed keeps the first-observed failure time", async () => {
+    const clock = createFakeClock(new Date("2026-01-10T00:00:00Z"));
+    const store = createFakeDeploymentLicenseStore(null);
+    await boot(store, clock, "bad").runCheck();
+    clock.set(new Date("2026-01-20T00:00:00Z"));
+    const removed = boot(store, clock, undefined);
+    await removed.runCheck();
+    expect(removed.getCachedRawEntitlement().notValidSince).toEqual(new Date("2026-01-10T00:00:00Z"));
+  });
+
+  it("revoked -> token removed keeps the revocation time", async () => {
+    const clock = createFakeClock(new Date("2025-06-01T00:00:00Z"));
+    const store = createFakeDeploymentLicenseStore(null);
+    const withToken = boot(store, clock, "good", createFakeLicenseCheckClient([{ result: "revoked" }]));
+    await withToken.runCheck();
+    await withToken.runPhoneHomeCheck();
+    clock.set(new Date("2025-07-01T00:00:00Z"));
+    const removed = boot(store, clock, undefined);
+    await removed.runCheck();
+    expect(removed.getCachedRawEntitlement()).toMatchObject({ notValidReason: "not_installed", notValidSince: new Date("2025-06-01T00:00:00Z") });
+  });
+
+  it("valid -> token removed stamps the current time", async () => {
+    const clock = createFakeClock(new Date("2025-06-01T00:00:00Z"));
+    const store = createFakeDeploymentLicenseStore(null);
+    await boot(store, clock, "good").runCheck();
+    clock.set(new Date("2025-07-01T00:00:00Z"));
+    const removed = boot(store, clock, undefined);
+    await removed.runCheck();
+    expect(removed.getCachedRawEntitlement()).toMatchObject({ notValidReason: "not_installed", notValidSince: new Date("2025-07-01T00:00:00Z") });
+  });
+
+  it("a future-dated stamp (scheduled expiry) is not treated as already invalid: a valid token still clears it", async () => {
+    const clock = createFakeClock(new Date("2025-06-01T00:00:00Z"));
+    const future = new Date("2025-09-01T00:00:00Z");
+    const store = createFakeDeploymentLicenseStore({
+      licenseToken: null, licenseId: null, notValidSince: future, notValidReason: null, lastPhoneHomeAt: null, lastPhoneHomeResult: null,
+      instanceId: "instance-1", highestObservedAt: clock.now(), stateIntegrityTag: computeIntegrityTag({ licenseId: null, notValidSince: future, notValidReason: null }, "secret"),
+    });
+    const refresh = boot(store, clock, "good");
+    await refresh.runCheck();
+    expect(refresh.getCachedRawEntitlement()).toMatchObject({ notValidReason: null, notValidSince: null });
   });
 });
 
