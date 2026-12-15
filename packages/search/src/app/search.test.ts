@@ -272,6 +272,20 @@ describe("Search — raw path", () => {
   });
 });
 
+describe("Search — noQueryRewrite", () => {
+  it("embeds the raw query and never calls QueryRewriter even for a HyDE-eligible query", async () => {
+    const { search, embedder, queryRewriter } = makeSearch({
+      queryRewriter: fakeQueryRewriter("hypothetical text"),
+      inferQueryContext: true,
+    });
+
+    await search.execute("How do I reset my password?", FULL_QUERY_CONTEXT, { noQueryRewrite: true });
+
+    expect(queryRewriter.hypotheticalAnswer).not.toHaveBeenCalled();
+    expect(embedder.embed).toHaveBeenCalledWith("How do I reset my password?");
+  });
+});
+
 describe("Search — HyDE path", () => {
   it("embeds the hypothetical answer (not the raw query) and threads tenantId through for attribution", async () => {
     const { search, embedder, queryRewriter, indexQuery } = makeSearch({

@@ -30,7 +30,8 @@ import type {
   IndexDocumentInput,
   IndexDocumentResult,
 } from "../domain/dtos.js";
-import type { DocumentStore, EnrichmentLayerConfigResolver, GraphStore, Tokenizer } from "../domain/ports.js";
+import { resolveEffectivePolicy, sourcePolicyDefault } from "../domain/container-indexing-policy.js";
+import type { ContainerIndexingPolicyResolver, DocumentStore, GraphStore, Tokenizer } from "../domain/ports.js";
 import { IndexDocument, type IndexDocumentDeps } from "./index-document.js";
 import type { DedupIncoming, DedupOutcome, DedupState } from "../domain/dtos.js";
 import { computeIngestFingerprint, contentSha256 } from "../domain/dedup.js";
@@ -47,10 +48,15 @@ function fakeTenantResolver(resolution: TenantResolution = { ok: true, dbTarget:
 // Always resolves to today's always-on default — the dedicated "Layer 2/4
 // gating" and "resolver failure" tests below construct their own resolver
 // fakes with different behavior.
-function fakeEnrichmentLayerConfigResolver(
+function fakePolicyResolver(
   result: { layer2Enabled: boolean; layer4Enabled: boolean } = { layer2Enabled: true, layer4Enabled: true },
-): EnrichmentLayerConfigResolver {
-  return { resolve: vi.fn(async () => result) };
+  llmEnrichment = true,
+): ContainerIndexingPolicyResolver {
+  return {
+    resolve: vi.fn(async (req) =>
+      resolveEffectivePolicy({ tenant: { ...result, llmEnrichment }, sourceDefault: sourcePolicyDefault(req.source, req.language) }),
+    ),
+  };
 }
 
 function fakeEmbedder(vector: number[] = [0.1, 0.2, 0.3]) {
@@ -151,7 +157,7 @@ function makeUseCase(opts: {
   enricher?: Enricher;
   embedder?: ReturnType<typeof fakeEmbedder>;
   graphStore?: ReturnType<typeof fakeGraphStore>;
-  enrichmentLayerConfigResolver?: EnrichmentLayerConfigResolver;
+  containerIndexingPolicyResolver?: ContainerIndexingPolicyResolver;
   ids?: string[];
   dedup?: IndexDocumentDeps["dedup"];
   onDedupOutcome?: IndexDocumentDeps["onDedupOutcome"];
@@ -161,7 +167,7 @@ function makeUseCase(opts: {
   const enricher = opts.enricher ?? succeedingEnricher({ summary: "s", intent: "i", questions: ["q?"] });
   const embedder = opts.embedder ?? fakeEmbedder();
   const graphStore = opts.graphStore ?? fakeGraphStore();
-  const enrichmentLayerConfigResolver = opts.enrichmentLayerConfigResolver ?? fakeEnrichmentLayerConfigResolver();
+  const containerIndexingPolicyResolver = opts.containerIndexingPolicyResolver ?? fakePolicyResolver();
   const chunker = new DefaultChunker(wordCountTokenizer, {
     plaintext: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 },
   });
@@ -177,13 +183,13 @@ function makeUseCase(opts: {
     tenantResolver,
     documentStore,
     graphStore,
-    enrichmentLayerConfigResolver,
+    containerIndexingPolicyResolver,
     generateChunkId,
     ...(opts.dedup ? { dedup: opts.dedup } : {}),
     ...(opts.onDedupOutcome ? { onDedupOutcome: opts.onDedupOutcome } : {}),
   });
 
-  return { useCase, tenantResolver, documentStore, enricher, embedder, graphStore, enrichmentLayerConfigResolver };
+  return { useCase, tenantResolver, documentStore, enricher, embedder, graphStore, containerIndexingPolicyResolver };
 }
 
 describe("IndexDocument", () => {
@@ -246,7 +252,7 @@ describe("IndexDocument", () => {
       tenantResolver: fakeTenantResolver(),
       documentStore,
       graphStore: fakeGraphStore(),
-      enrichmentLayerConfigResolver: fakeEnrichmentLayerConfigResolver(),
+      containerIndexingPolicyResolver: fakePolicyResolver(),
       generateChunkId: () => {
         idsGenerated++;
         return `id-${idsGenerated}`;
@@ -324,7 +330,7 @@ describe("IndexDocument", () => {
       tenantResolver: fakeTenantResolver(),
       documentStore,
       graphStore: fakeGraphStore(),
-      enrichmentLayerConfigResolver: fakeEnrichmentLayerConfigResolver(),
+      containerIndexingPolicyResolver: fakePolicyResolver(),
     });
 
     const result = await useCase.execute(
@@ -536,9 +542,9 @@ describe("IndexDocument — enrichment layer config gating", () => {
   it("skips extractEntities and graphStore.upsertEntities entirely when layer4Enabled is false", async () => {
     const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: ["q?"] });
     const graphStore = fakeGraphStore();
-    const enrichmentLayerConfigResolver = fakeEnrichmentLayerConfigResolver({ layer2Enabled: true, layer4Enabled: false });
+    const containerIndexingPolicyResolver = fakePolicyResolver({ layer2Enabled: true, layer4Enabled: false });
 
-    const { useCase } = makeUseCase({ enricher, graphStore, enrichmentLayerConfigResolver });
+    const { useCase } = makeUseCase({ enricher, graphStore, containerIndexingPolicyResolver });
     await useCase.execute(makeInput());
 
     expect(enricher.extractEntities).not.toHaveBeenCalled();
@@ -552,55 +558,47 @@ describe("IndexDocument — enrichment layer config gating", () => {
       relationships: [],
     });
     const graphStore = fakeGraphStore();
-    const enrichmentLayerConfigResolver = fakeEnrichmentLayerConfigResolver({ layer2Enabled: true, layer4Enabled: true });
+    const containerIndexingPolicyResolver = fakePolicyResolver({ layer2Enabled: true, layer4Enabled: true });
 
-    const { useCase } = makeUseCase({ enricher, graphStore, enrichmentLayerConfigResolver });
+    const { useCase } = makeUseCase({ enricher, graphStore, containerIndexingPolicyResolver });
     await useCase.execute(makeInput());
 
     expect(enricher.extractEntities).toHaveBeenCalled();
     expect(graphStore.upsertEntities).toHaveBeenCalledTimes(1);
   });
 
-  it("degrades to defaultEnrichmentLayerConfig(document.source) and still indexes when resolve() throws, logging the failure", async () => {
+  it("fails closed (no LLM call, document stamped llm_enrichment=false) and still indexes when the policy resolver throws, logging the failure", async () => {
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const consoleLogSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
       const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: ["q?"] });
-      const resolverError = new Error("db unreachable");
-      const enrichmentLayerConfigResolver: EnrichmentLayerConfigResolver = {
+      const containerIndexingPolicyResolver: ContainerIndexingPolicyResolver = {
         resolve: vi.fn(async () => {
-          throw resolverError;
+          throw new Error("db unreachable");
         }),
       };
 
-      const { useCase, documentStore } = makeUseCase({ enricher, enrichmentLayerConfigResolver });
-      // source "confluence" (makeInput's default) -> defaultEnrichmentLayerConfig
-      // falls back to { layer2Enabled: true, layer4Enabled: true }.
-      const result = await useCase.execute(makeInput());
+      const { useCase, documentStore } = makeUseCase({ enricher, containerIndexingPolicyResolver });
+      const result = await useCase.execute(makeInput({ containerKey: "chaptered" }));
 
-      // Never throws — the whole ingest still succeeds, degraded.
       expect(result.chunksIndexed).toBeGreaterThan(0);
-      expect(documentStore.writeDocument).toHaveBeenCalledTimes(1);
-
-      // The failure is logged, not silently swallowed.
+      expect(enricher.enrichChunk).not.toHaveBeenCalled();
+      expect(enricher.extractPropositions).not.toHaveBeenCalled();
+      expect(enricher.extractEntities).not.toHaveBeenCalled();
+      expect(documentStore.writes[0]!.doc.llmEnrichment).toBe(false);
       expect(consoleErrorSpy).toHaveBeenCalledWith(
-        "indexing: resolveEnrichmentLayerConfig failed, falling back to source-type default",
+        "indexing: policy unresolved, failing closed",
         expect.objectContaining({
           tenantId: expect.any(String),
           source: "confluence",
+          containerKey: "chaptered",
           error: expect.objectContaining({ message: "db unreachable" }),
         }),
       );
-
-      // The resolved (fallback) value is always logged too.
       expect(consoleLogSpy).toHaveBeenCalledWith(
-        "indexing: resolved enrichment layer config",
-        expect.objectContaining({ source: "confluence", layer2Enabled: true, layer4Enabled: true }),
+        "indexing: resolved indexing policy",
+        expect.objectContaining({ llmEnrichment: false, resolvedFrom: "fail_closed" }),
       );
-
-      // Degraded to the default for a non-code source -> both layers still ran.
-      expect(enricher.extractPropositions).toHaveBeenCalled();
-      expect(enricher.extractEntities).toHaveBeenCalled();
     } finally {
       consoleErrorSpy.mockRestore();
       consoleLogSpy.mockRestore();
@@ -614,9 +612,9 @@ describe("IndexDocument — enrichment layer config gating", () => {
       relationships: [],
     });
     const graphStore = fakeGraphStore();
-    const enrichmentLayerConfigResolver = fakeEnrichmentLayerConfigResolver({ layer2Enabled: true, layer4Enabled: true });
+    const containerIndexingPolicyResolver = fakePolicyResolver({ layer2Enabled: true, layer4Enabled: true });
 
-    const { useCase } = makeUseCase({ enricher, graphStore, enrichmentLayerConfigResolver });
+    const { useCase } = makeUseCase({ enricher, graphStore, containerIndexingPolicyResolver });
     await useCase.execute(makeInput({ source: "code" }));
 
     expect(enricher.extractPropositions).toHaveBeenCalled();
@@ -633,13 +631,16 @@ describe("IndexDocument — enrichment layer config gating", () => {
     const graphStore = fakeGraphStore();
     // A resolver standing in for the real PgEnrichmentLayerConfigStore with
     // no override row saved — falls through to defaultEnrichmentLayerConfig.
-    const enrichmentLayerConfigResolver: EnrichmentLayerConfigResolver = {
-      resolve: vi.fn(async (_tenantId: string, source: string) =>
-        source === "code" ? { layer2Enabled: false, layer4Enabled: false } : { layer2Enabled: true, layer4Enabled: true },
+    const containerIndexingPolicyResolver: ContainerIndexingPolicyResolver = {
+      resolve: vi.fn(async (req: { source: string; language?: string | null }) =>
+        resolveEffectivePolicy({
+          tenant: req.source === "code" ? { layer2Enabled: false, layer4Enabled: false } : { layer2Enabled: true, layer4Enabled: true },
+          sourceDefault: sourcePolicyDefault(req.source, req.language),
+        }),
       ),
     };
 
-    const { useCase } = makeUseCase({ enricher, graphStore, enrichmentLayerConfigResolver });
+    const { useCase } = makeUseCase({ enricher, graphStore, containerIndexingPolicyResolver });
     await useCase.execute(makeInput({ source: "slack" }));
 
     expect(enricher.extractPropositions).toHaveBeenCalled();
@@ -686,7 +687,7 @@ describe("IndexDocument — code-analysis (docs/plans/plan-code-ast-analysis.md 
     const codeParser = fakeCodeParser();
     const documentStore = fakeDocumentStore();
     const graphStore = fakeGraphStore();
-    const enrichmentLayerConfigResolver = fakeEnrichmentLayerConfigResolver({ layer2Enabled: false, layer4Enabled: true });
+    const containerIndexingPolicyResolver = fakePolicyResolver({ layer2Enabled: false, layer4Enabled: true });
 
     const useCase = new IndexDocument({
       chunker: new DefaultChunker(wordCountTokenizer, { code: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 } }),
@@ -695,7 +696,7 @@ describe("IndexDocument — code-analysis (docs/plans/plan-code-ast-analysis.md 
       tenantResolver: fakeTenantResolver(),
       documentStore,
       graphStore,
-      enrichmentLayerConfigResolver,
+      containerIndexingPolicyResolver,
       codeParser,
       codeAnalysisConfig: { ingestTimeoutMicros: 500_000 },
     });
@@ -715,7 +716,7 @@ describe("IndexDocument — code-analysis (docs/plans/plan-code-ast-analysis.md 
     const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: ["q?"] });
     (enricher.extractEntities as ReturnType<typeof vi.fn>).mockResolvedValue({ entities: [], relationships: [] });
     const codeParser = fakeCodeParser({ parseFile: null });
-    const enrichmentLayerConfigResolver = fakeEnrichmentLayerConfigResolver({ layer2Enabled: false, layer4Enabled: true });
+    const containerIndexingPolicyResolver = fakePolicyResolver({ layer2Enabled: false, layer4Enabled: true });
 
     const useCase = new IndexDocument({
       chunker: new DefaultChunker(wordCountTokenizer, { code: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 } }),
@@ -724,7 +725,7 @@ describe("IndexDocument — code-analysis (docs/plans/plan-code-ast-analysis.md 
       tenantResolver: fakeTenantResolver(),
       documentStore: fakeDocumentStore(),
       graphStore: fakeGraphStore(),
-      enrichmentLayerConfigResolver,
+      containerIndexingPolicyResolver,
       codeParser,
       codeAnalysisConfig: { ingestTimeoutMicros: 500_000 },
     });
@@ -739,7 +740,7 @@ describe("IndexDocument — code-analysis (docs/plans/plan-code-ast-analysis.md 
     const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: ["q?"] });
     (enricher.extractEntities as ReturnType<typeof vi.fn>).mockResolvedValue({ entities: [], relationships: [] });
     const codeParser = fakeCodeParser();
-    const enrichmentLayerConfigResolver = fakeEnrichmentLayerConfigResolver({ layer2Enabled: false, layer4Enabled: true });
+    const containerIndexingPolicyResolver = fakePolicyResolver({ layer2Enabled: false, layer4Enabled: true });
 
     const useCase = new IndexDocument({
       chunker: new DefaultChunker(wordCountTokenizer, { code: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 } }),
@@ -748,7 +749,7 @@ describe("IndexDocument — code-analysis (docs/plans/plan-code-ast-analysis.md 
       tenantResolver: fakeTenantResolver(),
       documentStore: fakeDocumentStore(),
       graphStore: fakeGraphStore(),
-      enrichmentLayerConfigResolver,
+      containerIndexingPolicyResolver,
       codeParser,
       codeAnalysisConfig: { ingestTimeoutMicros: 500_000 },
     });
@@ -765,7 +766,7 @@ describe("IndexDocument — code-analysis (docs/plans/plan-code-ast-analysis.md 
   it("never calls codeParser at all for a non-code document", async () => {
     const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: ["q?"] });
     const codeParser = fakeCodeParser();
-    const enrichmentLayerConfigResolver = fakeEnrichmentLayerConfigResolver({ layer2Enabled: true, layer4Enabled: true });
+    const containerIndexingPolicyResolver = fakePolicyResolver({ layer2Enabled: true, layer4Enabled: true });
 
     const useCase = new IndexDocument({
       chunker: new DefaultChunker(wordCountTokenizer, { plaintext: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 } }),
@@ -774,7 +775,7 @@ describe("IndexDocument — code-analysis (docs/plans/plan-code-ast-analysis.md 
       tenantResolver: fakeTenantResolver(),
       documentStore: fakeDocumentStore(),
       graphStore: fakeGraphStore(),
-      enrichmentLayerConfigResolver,
+      containerIndexingPolicyResolver,
       codeParser,
       codeAnalysisConfig: { ingestTimeoutMicros: 500_000 },
     });
@@ -836,7 +837,7 @@ describe("IndexDocument shadow-mode ingest dedup (plan-workstream-7.md Phase 4)"
     const h = makeUseCase({
       dedup: { store, ...DEDUP_CFG },
       onDedupOutcome: opts.onOutcome ?? ((o) => outcomes.push(o)),
-      enrichmentLayerConfigResolver: fakeEnrichmentLayerConfigResolver(opts.layers ?? OFF_LAYERS),
+      containerIndexingPolicyResolver: fakePolicyResolver(opts.layers ?? OFF_LAYERS),
       ...(opts.enricher ? { enricher: opts.enricher } : {}),
       ...(opts.documentStore ? { documentStore: opts.documentStore } : {}),
     });
@@ -850,7 +851,7 @@ describe("IndexDocument shadow-mode ingest dedup (plan-workstream-7.md Phase 4)"
       contextDefaults: input.contextDefaults,
       assertedAt: input.assertedAt,
       embedderModel: "fake-embedder-v1",
-      layerConfig: layers,
+      layerConfig: { llmEnrichment: true, ...layers },
       ...DEDUP_CFG,
     });
   }
@@ -1096,7 +1097,7 @@ describe("IndexDocument shadow-mode ingest dedup (plan-workstream-7.md Phase 4)"
       const h = makeUseCase({
         enricher,
         dedup: { store, ...DEDUP_CFG, ...o.cfg },
-        enrichmentLayerConfigResolver: fakeEnrichmentLayerConfigResolver(o.layers ?? OFF_LAYERS),
+        containerIndexingPolicyResolver: fakePolicyResolver(o.layers ?? OFF_LAYERS),
         ...(o.embedder ? { embedder: o.embedder } : {}),
       });
       await h.useCase.execute(makeInput());
@@ -1122,5 +1123,279 @@ describe("IndexDocument shadow-mode ingest dedup (plan-workstream-7.md Phase 4)"
 
     expect(documentStore.writes[0]!.doc.ingestFingerprint).toBeUndefined();
     expect(onDedupOutcome).not.toHaveBeenCalled();
+  });
+});
+
+// docs/plans/plan-container-indexing-policy.md Phase 2 — Layer 1/2/4 gates,
+// container-key threading, fail-closed, fingerprint and the skip counter.
+describe("IndexDocument — container indexing policy (plan-container-indexing-policy.md Phase 2)", () => {
+  const ALL_ON = { layer2Enabled: true, layer4Enabled: true };
+  const CODE_ANALYSIS: CodeFileAnalysis = {
+    units: [{ content: "function foo() {}", symbol: { kind: "function", name: "foo", qualifiedName: "acme/repo:main:src/a.ts#foo", localCalls: [] } }],
+    imports: [],
+  };
+  const codeParser = (): CodeParser => ({ supports: vi.fn(() => true), parseFile: vi.fn(() => CODE_ANALYSIS) });
+  const codeInput = (o: Partial<IndexDocumentInput> = {}) =>
+    makeInput({ source: "code", format: "code", content: "function foo() {}", metadata: { language: "typescript", path: "src/a.ts", repo: "acme/repo", branch: "main" }, ...o });
+
+  function llmCalls(enricher: Enricher): number {
+    return [enricher.enrichChunk, enricher.extractPropositions, enricher.extractEntities].reduce(
+      (n, fn) => n + (fn as ReturnType<typeof vi.fn>).mock.calls.length,
+      0,
+    );
+  }
+
+  it("makes zero Enricher calls for plaintext when llmEnrichment is off, still embedding raw content with empty prefix metadata", async () => {
+    const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: ["q?"] });
+    const { useCase, documentStore, embedder } = makeUseCase({ enricher, containerIndexingPolicyResolver: fakePolicyResolver(ALL_ON, false) });
+
+    const result = await useCase.execute(makeInput());
+
+    expect(llmCalls(enricher)).toBe(0);
+    expect(result.chunksIndexed).toBeGreaterThan(0);
+    const chunk = documentStore.writes[0]!.doc.chunks[0]!;
+    expect(chunk.metadata).toEqual({});
+    expect(chunk.propositions).toEqual([]);
+    expect(embedder.embed).toHaveBeenCalledWith(chunk.content);
+  });
+
+  it("makes zero Enricher calls for thread-format and non-AST code documents when llmEnrichment is off", async () => {
+    for (const input of [makeInput({ format: "thread" }), codeInput()]) {
+      const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: ["q?"] });
+      const { useCase } = makeUseCase({ enricher, containerIndexingPolicyResolver: fakePolicyResolver(ALL_ON, false) });
+      await useCase.execute(input);
+      expect(llmCalls(enricher)).toBe(0);
+    }
+  });
+
+  it("still produces static AST entities (zero LLM calls) for AST-covered code when llmEnrichment is off", async () => {
+    const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: ["q?"] });
+    const graphStore = fakeGraphStore();
+    const useCase = new IndexDocument({
+      chunker: new DefaultChunker(wordCountTokenizer, { code: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 } }),
+      enricher,
+      embedder: fakeEmbedder(),
+      tenantResolver: fakeTenantResolver(),
+      documentStore: fakeDocumentStore(),
+      graphStore,
+      containerIndexingPolicyResolver: fakePolicyResolver({ layer2Enabled: false, layer4Enabled: true }, false),
+      codeParser: codeParser(),
+      codeAnalysisConfig: { ingestTimeoutMicros: 500_000 },
+    });
+
+    await useCase.execute(codeInput());
+
+    expect(llmCalls(enricher)).toBe(0);
+    expect(graphStore.upsertEntities).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not write static AST entities when the layer 4 setting itself is off, even with the master switch on", async () => {
+    const graphStore = fakeGraphStore();
+    const useCase = new IndexDocument({
+      chunker: new DefaultChunker(wordCountTokenizer, { code: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 } }),
+      enricher: succeedingEnricher({ summary: "s", intent: "i", questions: [] }),
+      embedder: fakeEmbedder(),
+      tenantResolver: fakeTenantResolver(),
+      documentStore: fakeDocumentStore(),
+      graphStore,
+      containerIndexingPolicyResolver: fakePolicyResolver({ layer2Enabled: false, layer4Enabled: false }, true),
+      codeParser: codeParser(),
+      codeAnalysisConfig: { ingestTimeoutMicros: 500_000 },
+    });
+
+    await useCase.execute(codeInput());
+
+    expect(graphStore.upsertEntities).not.toHaveBeenCalled();
+  });
+
+  it("threads containerKey to the resolver and persists it, with llm_enrichment true, on a normal ingest", async () => {
+    const resolver = fakePolicyResolver();
+    const { useCase, documentStore } = makeUseCase({ containerIndexingPolicyResolver: resolver });
+
+    await useCase.execute(makeInput({ containerKey: "ENG" }));
+
+    expect(resolver.resolve).toHaveBeenCalledWith(expect.objectContaining({ source: "confluence", containerKey: "ENG" }));
+    expect(documentStore.writes[0]!.doc).toMatchObject({ containerKey: "ENG", llmEnrichment: true });
+  });
+
+  it("still accepts the old input shape with no containerKey (resolves with no container layer, stores NULL)", async () => {
+    const resolver = fakePolicyResolver();
+    const { useCase, documentStore } = makeUseCase({ containerIndexingPolicyResolver: resolver });
+
+    await useCase.execute(makeInput());
+
+    expect(resolver.resolve).toHaveBeenCalledWith(expect.objectContaining({ containerKey: undefined }));
+    expect(documentStore.writes[0]!.doc.containerKey).toBeNull();
+  });
+
+  it("never dedup-stamps a fail-closed ingest and reports the policy_unresolved stamp reason", async () => {
+    const outcomes: DedupOutcome[] = [];
+    const store = { getDedupState: vi.fn(async () => null) };
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const consoleLogSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const { useCase, documentStore } = makeUseCase({
+        dedup: { store, chunkerId: "c", buildId: "b", salt: "s" },
+        onDedupOutcome: (o) => outcomes.push(o),
+        containerIndexingPolicyResolver: { resolve: vi.fn(async () => { throw new Error("down"); }) },
+      });
+      await useCase.execute(makeInput());
+      expect(documentStore.writes[0]!.doc.ingestFingerprint).toBeUndefined();
+      expect(outcomes[0]!.stamp).toBe("policy_unresolved");
+    } finally {
+      consoleErrorSpy.mockRestore();
+      consoleLogSpy.mockRestore();
+    }
+  });
+
+  it("does not treat a deliberate policy skip as a degrade: no failure log, and the dedup stamp is still allowed", async () => {
+    const outcomes: DedupOutcome[] = [];
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { useCase, documentStore } = makeUseCase({
+        dedup: { store: { getDedupState: vi.fn(async () => null) }, chunkerId: "c", buildId: "b", salt: "s" },
+        onDedupOutcome: (o) => outcomes.push(o),
+        containerIndexingPolicyResolver: fakePolicyResolver(ALL_ON, false),
+      });
+      await useCase.execute(makeInput());
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+      expect(outcomes[0]!.stamp).toBe("stamped");
+      expect(documentStore.writes[0]!.doc.ingestFingerprint).toBeDefined();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
+  it("changes the ingest fingerprint when the effective policy flips", async () => {
+    const fingerprintWith = async (llm: boolean) => {
+      const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: [] });
+      (enricher.extractPropositions as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+      const { useCase, documentStore } = makeUseCase({
+        enricher,
+        dedup: { store: { getDedupState: vi.fn(async () => null) }, chunkerId: "c", buildId: "b", salt: "s" },
+        containerIndexingPolicyResolver: fakePolicyResolver(ALL_ON, llm),
+      });
+      await useCase.execute(makeInput());
+      return documentStore.writes[0]!.doc.ingestFingerprint;
+    };
+    const on = await fingerprintWith(true);
+    const off = await fingerprintWith(false);
+    expect(on).toBeDefined();
+    expect(off).toBeDefined();
+    expect(on).not.toBe(off);
+  });
+
+  it("reports each skipped layer with reason=policy, only entities for non-AST documents, and swallows a throwing callback", async () => {
+    const skipped: Array<{ layer: string; reason: string }> = [];
+    const direct = new IndexDocument({
+      chunker: new DefaultChunker(wordCountTokenizer, { plaintext: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 } }),
+      enricher: succeedingEnricher({ summary: "s", intent: "i", questions: [] }),
+      embedder: fakeEmbedder(),
+      tenantResolver: fakeTenantResolver(),
+      documentStore: fakeDocumentStore(),
+      graphStore: fakeGraphStore(),
+      containerIndexingPolicyResolver: fakePolicyResolver(ALL_ON, false),
+      onLlmSkipped: (e) => skipped.push(e),
+    });
+    await direct.execute(makeInput());
+    expect(skipped).toEqual([
+      { layer: "enrich_chunk", reason: "policy" },
+      { layer: "propositions", reason: "policy" },
+      { layer: "entities", reason: "policy" },
+    ]);
+
+    const throwing = new IndexDocument({
+      chunker: new DefaultChunker(wordCountTokenizer, { plaintext: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 } }),
+      enricher: succeedingEnricher({ summary: "s", intent: "i", questions: [] }),
+      embedder: fakeEmbedder(),
+      tenantResolver: fakeTenantResolver(),
+      documentStore: fakeDocumentStore(),
+      graphStore: fakeGraphStore(),
+      containerIndexingPolicyResolver: fakePolicyResolver(ALL_ON, false),
+      onLlmSkipped: () => {
+        throw new Error("telemetry down");
+      },
+    });
+    await expect(throwing.execute(makeInput())).resolves.toBeDefined();
+  });
+
+  it("emits LLM skips only after the dedup lookup has run (not before the dedup decision)", async () => {
+    const order: string[] = [];
+    const useCase = new IndexDocument({
+      chunker: new DefaultChunker(wordCountTokenizer, { plaintext: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 } }),
+      enricher: succeedingEnricher({ summary: "s", intent: "i", questions: [] }),
+      embedder: fakeEmbedder(),
+      tenantResolver: fakeTenantResolver(),
+      documentStore: fakeDocumentStore(),
+      graphStore: fakeGraphStore(),
+      containerIndexingPolicyResolver: fakePolicyResolver(ALL_ON, false),
+      dedup: {
+        store: { getDedupState: vi.fn(async () => { order.push("dedup"); return null; }) },
+        chunkerId: "c", buildId: "b", salt: "s",
+      },
+      onLlmSkipped: () => order.push("skip"),
+    });
+    await useCase.execute(makeInput());
+    expect(order[0]).toBe("dedup");
+    expect(order.filter((e) => e === "skip")).toHaveLength(3);
+  });
+
+  it("fail-closed on a code document: zero Enricher calls, but the zero-LLM AST static entities are still produced", async () => {
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const consoleLogSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: ["q?"] });
+      const graphStore = fakeGraphStore();
+      const codeParser: CodeParser = {
+        supports: vi.fn(() => true),
+        parseFile: vi.fn((): CodeFileAnalysis => ({
+          units: [{ content: "function foo() {}", symbol: { kind: "function", name: "foo", qualifiedName: "acme/repo:main:src/a.ts#foo", localCalls: [] } }],
+          imports: [],
+        })),
+      };
+      const useCase = new IndexDocument({
+        chunker: new DefaultChunker(wordCountTokenizer, { code: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 } }),
+        enricher,
+        embedder: fakeEmbedder(),
+        tenantResolver: fakeTenantResolver(),
+        documentStore: fakeDocumentStore(),
+        graphStore,
+        containerIndexingPolicyResolver: { resolve: vi.fn(async () => { throw new Error("read blip"); }) },
+        codeParser,
+        codeAnalysisConfig: { ingestTimeoutMicros: 500_000 },
+      });
+      await useCase.execute(makeInput({ source: "code", format: "code", content: "function foo() {}", metadata: { language: "typescript", path: "src/a.ts", repo: "acme/repo", branch: "main" } }));
+
+      expect(enricher.enrichChunk).not.toHaveBeenCalled();
+      expect(enricher.extractPropositions).not.toHaveBeenCalled();
+      expect(enricher.extractEntities).not.toHaveBeenCalled();
+      expect(graphStore.upsertEntities).toHaveBeenCalledTimes(1);
+    } finally {
+      consoleErrorSpy.mockRestore();
+      consoleLogSpy.mockRestore();
+    }
+  });
+
+  it("reports reason=fail_closed when the policy could not be resolved", async () => {
+    const skipped: Array<{ layer: string; reason: string }> = [];
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const consoleLogSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const useCase = new IndexDocument({
+        chunker: new DefaultChunker(wordCountTokenizer, { plaintext: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 } }),
+        enricher: succeedingEnricher({ summary: "s", intent: "i", questions: [] }),
+        embedder: fakeEmbedder(),
+        tenantResolver: fakeTenantResolver(),
+        documentStore: fakeDocumentStore(),
+        graphStore: fakeGraphStore(),
+        containerIndexingPolicyResolver: { resolve: vi.fn(async () => { throw new Error("down"); }) },
+        onLlmSkipped: (e) => skipped.push(e),
+      });
+      await useCase.execute(makeInput());
+      expect(skipped.map((e) => e.reason)).toEqual(["fail_closed", "fail_closed", "fail_closed"]);
+    } finally {
+      consoleErrorSpy.mockRestore();
+      consoleLogSpy.mockRestore();
+    }
   });
 });

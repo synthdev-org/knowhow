@@ -61,7 +61,7 @@ import {
   DocumentIngestService,
   PgCodeResolutionCursorStore,
   PgDocumentStore,
-  PgEnrichmentLayerConfigStore,
+  PgContainerIndexingPolicyStore, PgEnrichmentLayerConfigStore,
   PgIndexQuery,
   ResolveCrossFileEdges,
   TenantCandidateIndexBuilder,
@@ -184,7 +184,7 @@ describe("m19 — cross-container resolution (PHP): index two containers -> reso
     await acquireSchemaResetLock(setupClient);
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
+      "DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents, communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await runMigrations(setupClient);
@@ -206,6 +206,7 @@ describe("m19 — cross-container resolution (PHP): index two containers -> reso
     const documentStore = new PgDocumentStore({ default: pool }, tenantResolver);
     const graphStore: GraphStore = new AgeGraphStore({ default: pool }, tenantResolver);
     const enrichmentLayerConfigResolver = new PgEnrichmentLayerConfigStore({ default: pool }, tenantResolver);
+    const containerIndexingPolicyResolver = new PgContainerIndexingPolicyStore({ default: pool }, tenantResolver);
     const codeParser = new TreeSitterCodeParser();
     await codeParser.preloadLanguage("php");
 
@@ -216,7 +217,7 @@ describe("m19 — cross-container resolution (PHP): index two containers -> reso
       tenantResolver,
       documentStore,
       graphStore,
-      enrichmentLayerConfigResolver,
+      containerIndexingPolicyResolver,
       codeParser,
       codeAnalysisConfig: { ingestTimeoutMicros: 5_000_000 },
     });
@@ -318,7 +319,7 @@ describe("m19 — cross-container resolution (PHP): index two containers -> reso
     await teardownStep("mcpServer.close", () => mcpServer.close());
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
+      "DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents, communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");

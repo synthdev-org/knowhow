@@ -101,7 +101,7 @@ import {
   EmbeddingTokenizer,
   PgConflictAdmin,
   PgDocumentStore,
-  PgEnrichmentLayerConfigStore,
+  PgContainerIndexingPolicyStore, PgEnrichmentLayerConfigStore,
   PgIndexQuery,
   PgReconciliationSource,
   type ConflictAdmin,
@@ -366,6 +366,7 @@ describe("M7 reconciliation sweep — real ingest -> real ReconciliationSweep.ex
     const documentStore = new PgDocumentStore({ default: pool }, tenantResolver);
     const graphStore: GraphStore = new AgeGraphStore({ default: pool }, tenantResolver);
     const enrichmentLayerConfigResolver = new PgEnrichmentLayerConfigStore({ default: pool }, tenantResolver);
+    const containerIndexingPolicyResolver = new PgContainerIndexingPolicyStore({ default: pool }, tenantResolver);
 
     documentIngest = new DocumentIngestService({
       chunker,
@@ -374,7 +375,7 @@ describe("M7 reconciliation sweep — real ingest -> real ReconciliationSweep.ex
       tenantResolver,
       documentStore,
       graphStore,
-      enrichmentLayerConfigResolver,
+      containerIndexingPolicyResolver,
     });
 
     reconciliationSource = new PgReconciliationSource({ default: pool }, tenantResolver);
@@ -432,7 +433,7 @@ describe("M7 reconciliation sweep — real ingest -> real ReconciliationSweep.ex
     // suite in this repo relies on (support/schema-reset.ts).
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
+      "DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents, communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     // `runMigrations` applies every module's migrations, not only

@@ -17,6 +17,7 @@ import type { TenantResolver } from "@knowhow/tenancy";
 
 import { DefaultChunker } from "../../domain/chunking/default-chunker.js";
 import type { DedupOutcome, IndexDocumentInput } from "../../domain/dtos.js";
+import { resolveEffectivePolicy, sourcePolicyDefault } from "../../domain/container-indexing-policy.js";
 import type { GraphStore } from "../../domain/ports.js";
 import { IndexDocument } from "../../app/index-document.js";
 import { PgDocumentStore } from "./pg-document-store.js";
@@ -33,6 +34,9 @@ const MIGRATIONS = [
   "0014_add_fact_context_recurrence",
   "0015_add_fact_context_components",
   "0020_add_document_ingest_fingerprint",
+  "0021_create_container_indexing_policy",
+  "0022_create_tenant_indexing_default",
+  "0023_add_document_container_policy_stamp",
 ].map((n) => path.join(DIR, "migrations", `${n}.sql`));
 
 const pool = new Pool({
@@ -65,7 +69,9 @@ const makeUseCase = (dedup: boolean, layer2 = false): IndexDocument => new Index
   tenantResolver,
   documentStore: store,
   graphStore: { upsertEntities: async () => {} } as unknown as GraphStore,
-  enrichmentLayerConfigResolver: { resolve: async () => ({ layer2Enabled: layer2, layer4Enabled: false }) },
+  containerIndexingPolicyResolver: {
+    resolve: async () => resolveEffectivePolicy({ tenant: { layer2Enabled: layer2, layer4Enabled: false }, sourceDefault: sourcePolicyDefault("confluence") }),
+  },
   ...(dedup ? { dedup: { store, chunkerId: "c", buildId: "b", salt: "" }, onDedupOutcome: (o: DedupOutcome) => outcomes.push(o) } : {}),
 });
 const useCase = makeUseCase(true);
@@ -86,14 +92,14 @@ function input(sourceID: string, content = "alpha beta gamma", tenantId = TENANT
 }
 
 beforeAll(async () => {
-  for (const t of ["fact_supersessions", "propositions", "fact_context", "embeddings", "chunks", "documents"]) {
+  for (const t of ["container_indexing_policy", "tenant_indexing_default", "fact_supersessions", "propositions", "fact_context", "embeddings", "chunks", "documents"]) {
     await pool.query(`DROP TABLE IF EXISTS ${t} CASCADE;`);
   }
   for (const m of MIGRATIONS) await pool.query(readFileSync(m, "utf-8"));
 });
 
 afterAll(async () => {
-  for (const t of ["fact_supersessions", "propositions", "fact_context", "embeddings", "chunks", "documents"]) {
+  for (const t of ["container_indexing_policy", "tenant_indexing_default", "fact_supersessions", "propositions", "fact_context", "embeddings", "chunks", "documents"]) {
     await pool.query(`DROP TABLE IF EXISTS ${t} CASCADE;`);
   }
   await pool.end();

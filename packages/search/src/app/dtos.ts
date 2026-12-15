@@ -18,6 +18,13 @@ export interface SearchOpts {
   includeRelated?: boolean;
   limit?: number;
   cursor?: string;
+  /**
+   * Skip every query-rewriting LLM call (HyDE, query-context inference, multi-query rewrites) and
+   * embed the raw query. For callers whose query text is not a fresh user question but a stored
+   * label that may derive from content under a container indexing policy (wiki `GetPage` titles).
+   * Additive, optional; default false.
+   */
+  noQueryRewrite?: boolean;
 }
 
 /**
@@ -270,6 +277,9 @@ export interface AnswerCitation {
  *     that need to tell these apart for alerting, not just display, use the
  *     `search_answer_synthesis_total{outcome}` counter's finer
  *     `AnswerSynthesisOutcome` split below instead of this field.
+ *   - `"abstained"` with reason `"restricted_sources"` — every retrieved
+ *     source belongs to a container whose indexing policy forbids LLM use
+ *     (or carries no stamp: fail closed); the model is never called.
  *   - `"answered"` — `citations` resolves every `citedKeys` entry the model
  *     actually used back to its `{ citationKey, ref, title }`.
  */
@@ -290,4 +300,4 @@ export type AnswerOutcome =
  * abstain rate (a `plan-review` finding on the first draft, which had
  * collapsed the two).
  */
-export type AnswerSynthesisOutcome = "answered" | "abstained" | "no_results" | "synthesis_failed";
+export type AnswerSynthesisOutcome = "answered" | "abstained" | "no_results" | "synthesis_failed" | "excluded_by_policy";

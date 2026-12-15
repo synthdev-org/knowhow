@@ -23,6 +23,7 @@ import {
   type PushInboxRescheduleInput,
   type PushInboxRow,
   type PushInboxStore,
+  pushRowSourceId,
 } from "../../domain/push-inbox-store.js";
 import type { TenantPoolMap } from "./pg-pool.js";
 import { withTenantScopedConnection } from "./tenant-scoped.js";
@@ -84,7 +85,7 @@ const CLAIM_DUE_PUSH_INBOX_SQL = `
     WHERE tenant_id = $1 AND container_ref = $2 AND next_attempt_at <= $3
     RETURNING ${PUSH_INBOX_COLUMNS}
   )
-  SELECT ${PUSH_INBOX_COLUMNS} FROM claimed ORDER BY received_at ASC
+  SELECT ${PUSH_INBOX_COLUMNS} FROM claimed ORDER BY received_at ASC, id ASC
 `;
 
 const RESCHEDULE_PUSH_INBOX_SQL = `
@@ -137,6 +138,19 @@ const UNPARK_CONTAINER_SQL = `
   UPDATE connector_push_inbox
   SET attempts = 0, next_attempt_at = $4
   WHERE tenant_id = $1 AND container_ref = $2 AND next_attempt_at = $3
+  RETURNING id
+`;
+
+// Older = (received_at, id) strictly lower: the same total order claimDue sorts by.
+// The anchor's received_at is read in SQL, never round-tripped through a JS Date
+// (which would truncate Postgres's microseconds to ms and miss same-ms rows).
+export const DELETE_OLDER_FOR_SOURCE_SQL = `
+  DELETE FROM connector_push_inbox
+  WHERE tenant_id = $1 AND container_ref = $2 AND source = $3
+    AND COALESCE(event->'document'->>'sourceId', event->>'sourceId') = $4
+    AND (received_at, id) < (
+      SELECT received_at, id FROM connector_push_inbox WHERE tenant_id = $1 AND id = $5::uuid
+    )
   RETURNING id
 `;
 
@@ -234,6 +248,19 @@ export class PgPushInboxStore implements PushInboxStore {
         containerRef,
         PARKED_NEXT_ATTEMPT_AT,
         asOf.toISOString(),
+      ]);
+      return rows.length;
+    });
+  }
+
+  async deleteOlderForSource(newer: PushInboxRow): Promise<number> {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, newer.tenantId, async (client) => {
+      const { rows } = await client.query<{ id: string }>(DELETE_OLDER_FOR_SOURCE_SQL, [
+        newer.tenantId,
+        newer.containerRef,
+        newer.source,
+        pushRowSourceId(newer),
+        newer.id,
       ]);
       return rows.length;
     });

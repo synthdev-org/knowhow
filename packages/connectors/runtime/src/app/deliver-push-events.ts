@@ -60,6 +60,7 @@ import {
   type PendingContainerRef,
   type PushInboxRow,
   type PushInboxStore,
+  pushRowSourceId,
 } from "../domain/push-inbox-store.js";
 import { qualifySourceId } from "../domain/instance-identity.js";
 import { SingleFlightGuard } from "../domain/single-flight-guard.js";
@@ -223,13 +224,30 @@ export class DeliverPushEvents {
 
     // Sequential, never concurrent, for this (tenant, containerRef) — the
     // literal implementation of "serialized per (tenant, container_ref)".
+    // Last-writer-wins per source document: only the newest claimed row of
+    // each document is delivered; `deleteOlderForSource` (in deliverOne) then
+    // drops every older row of it, in this batch or backed-off/parked.
+    const newestIdPerDoc = new Map<string, string>();
+    for (const row of dueRows) newestIdPerDoc.set(pushRowSourceId(row), row.id);
+
     for (const row of dueRows) {
+      if (newestIdPerDoc.get(pushRowSourceId(row)) !== row.id) continue;
       await this.deliverOne(row, contextDefaults, now);
     }
   }
 
   private async deliverOne(row: PushInboxRow, contextDefaults: ContextDefaults, now: Date): Promise<void> {
     try {
+      // Before applying, supersede (delete unapplied) every older event of this
+      // document so a retried/parked older row can never land after this one.
+      const superseded = await this.deps.pushInboxStore.deleteOlderForSource(row);
+      if (superseded > 0) {
+        console.info("connectors/runtime: superseded older push events", {
+          tenantId: row.tenantId,
+          containerRef: row.containerRef,
+          superseded,
+        });
+      }
       if (row.event.type === "upsert") {
         const doc = row.event.document;
         await this.deps.documentIngest.indexDocument({
@@ -243,6 +261,7 @@ export class DeliverPushEvents {
           assertedAt: doc.assertedAt,
           metadata: doc.metadata,
           contextDefaults,
+          containerKey: row.containerRef,
         });
       } else {
         await this.deps.documentIngest.deleteDocument(

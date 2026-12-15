@@ -21,7 +21,19 @@ const SELECT_CHUNK_VECTORS_SQL = `
   FROM chunks c
   JOIN embeddings e ON e.source_id = c.id AND e.source_type = 'chunk' AND e.tenant_id = c.tenant_id
   JOIN fact_context fc ON fc.subject_type = 'chunk' AND fc.subject_id = c.id AND fc.tenant_id = c.tenant_id
+  JOIN documents d ON d.id = c.document_id AND d.tenant_id = c.tenant_id
   WHERE c.tenant_id = $1
+    AND d.llm_enrichment = true
+`;
+
+// Chunks `SELECT_CHUNK_VECTORS_SQL` withholds because their document is
+// policy-flagged (container indexing policy, Phase 3) — log-line count only.
+const COUNT_POLICY_EXCLUDED_CHUNKS_SQL = `
+  SELECT count(*)::int AS excluded
+  FROM chunks c
+  JOIN documents d ON d.id = c.document_id AND d.tenant_id = c.tenant_id
+  WHERE c.tenant_id = $1
+    AND d.llm_enrichment = false
 `;
 
 const SELECT_SUMMARY_VECTORS_SQL = `
@@ -82,6 +94,13 @@ export class PgRaptorStore implements RaptorStore {
           chunkIds: [row.id],
         }),
       );
+    });
+  }
+
+  async countPolicyExcludedChunks(tenantID: string): Promise<number> {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, tenantID, async (client) => {
+      const { rows } = await client.query<{ excluded: number }>(COUNT_POLICY_EXCLUDED_CHUNKS_SQL, [tenantID]);
+      return Number(rows[0]?.excluded ?? 0);
     });
   }
 

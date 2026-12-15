@@ -1342,7 +1342,9 @@ Ingested document
 ```
 
 **Amended 2026-09-05** (`docs/plans/plan-improve-code-indexing.md`): Layers 2 and 4 gain a
-per-tenant, per-source-type `layer2Enabled`/`layer4Enabled` override, resolved against this
+per-tenant, per-source-type `layer2Enabled`/`layer4Enabled` override (**amended 2026-11-24:** now
+the *tenant* layer of the four-layer resolution order in "Container indexing policy" below, which
+adds a per-container override above it and a master `llmEnrichment` switch), resolved against this
 source-type default table:
 
 | `source` | `layer2Enabled` default | `layer4Enabled` default |
@@ -1589,6 +1591,230 @@ second parse):
 When `CodeParser` is unsupported or `parseFile` fails, this whole path is skipped and today's
 LLM-based Layer 4 (gated by the language-aware `layer4Enabled` default above) runs exactly as it
 does now.
+
+### Container indexing policy
+
+*(Amended 2026-11-24/25, `docs/plans/plan-container-indexing-policy.md` Phases 1-5. Phase 5, query-time
+synthesis exclusion, is implemented; see "Query-time synthesis exclusion" and "Known gaps" below.)*
+
+**Closes:** an admin must be able to keep one connector container's content (e.g. a private code repo
+such as `chaptered`) away from every LLM call path that the code enumerates: indexing-time enrichment,
+the batch jobs (RAPTOR, community summaries, reconciliation judging) and query-time synthesis (wiki
+"Ask" and wiki page synthesis). The coverage claim is exactly what the code and the guard test
+(`apps/server/src/llm-consumer-policy-guard.test.ts`, every method of the five LLM-calling ports
+classified) enumerate. It is **not** an absolute guarantee: see "Known gaps" for what remains. The earlier per-tenant, per-source
+`enrichment_layer_config` could not do this: it gated only Layers 2 and 4, left Layer 1
+(`enrichChunk`) always on, and had no notion of a container. "Container" means one connector
+container: a code repo, Confluence space, Slack channel, GitHub repo or webhook container.
+
+**Resolution order.** For each of `llmEnrichment`, `layer2Enabled`, `layer4Enabled`, the effective
+value is the first defined value, highest priority first (pure function
+`resolveEffectivePolicy`, `domain/container-indexing-policy.ts`):
+
+1. Container override: a `container_indexing_policy` row for `(tenant, source, containerKey)`. Each
+   field is nullable; `NULL` inherits. Beats the tenant default in both directions (an admin may
+   turn LLM on for one container when the tenant default is off).
+2. Project policy: reserved for Piece 2 (named multi-connector projects). The pure resolver accepts
+   it as an optional layer; it is always absent today and the port has no argument for it.
+3. Tenant default: `tenant_indexing_default.llm_enrichment_default` for `llmEnrichment` (absent row =
+   `true`); for Layers 2/4 the existing `enrichment_layer_config(tenant, source)` row, read through
+   the existing `EnrichmentLayerConfigResolver` (not re-implemented).
+4. Source default: `defaultEnrichmentLayerConfig(source, language)`, with `llmEnrichment = true`.
+
+`containerKey` matching is exact, case-sensitive, whitespace-trimmed string equality. The key is
+the connector config's container `key`; for webhook containers it is the `webhook_container.id`
+UUID string. A key that matches nothing silently falls through to the tenant default.
+
+**Derived gates.** Layer 1 runs iff `llmEnrichment`. Layer 2 runs iff `llmEnrichment && layer2Enabled`.
+The Layer 4 LLM path runs iff `llmEnrichment && layer4Enabled`. The AST static entity path for
+covered code languages makes zero LLM calls and is **independent of `llmEnrichment`** (it keys off
+the raw `layer4Requested` value). A deliberate skip is not a degrade: no failure log, no degrade
+signal, no dedup-stamp block. With the master switch off the chunk is embedded as raw content with
+empty prefix metadata. RAPTOR, community summaries, reconciliation and query-time synthesis read the
+persisted stamp described below, not the resolver.
+
+**Fail closed.** `IndexDocument` and `ReindexDocument` resolve the policy once per call through
+`ContainerIndexingPolicyResolver`, with a 5 s timeout. If resolution throws or times out, the call
+uses `{llmEnrichment:false, layer2:false, layer4:false}`, stamps the document `llm_enrichment=false`,
+is **never** dedup-stamped (`stampBlockReason` gains `policy_unresolved`, first in precedence;
+`DedupStampOutcome` gains `policy_unresolved`), and logs `indexing: policy unresolved, failing
+closed`. This replaces the old fail-open fallback to `defaultEnrichmentLayerConfig`. The next
+ingest repairs the document. **Review pass 3:** fail-closed keeps `layer4Requested` at the *source
+default*, so a code document still gets its zero-LLM AST static entities when the resolver blips
+(only llmEnrichment/layer2/layer4-LLM go off); `resolve()` is **one SQL statement** on one scoped
+connection (container row, tenant default and the tenant `enrichment_layer_config` row, falling back
+to `defaultEnrichmentLayerConfig` as before) and is never cached (a cache would open a stale privacy
+window). No kill switch exists for this behaviour by design: a switch that
+disables a privacy control is itself a leak vector.
+
+**Persisted stamp (`documents`, migration `0023`).** `container_key TEXT NULL` and
+`llm_enrichment BOOLEAN NOT NULL DEFAULT true`, indexed on `(tenant_id, source, container_key)`.
+`IndexDocumentInput` gains an optional `containerKey` (additive); `connectors/runtime` passes it on
+every delivery (see `spec-connectors.md`). `ReindexDocument` reads the key back from
+`documents.container_key`, re-resolves the **current** policy (never the stored stamp) and
+re-stamps. Documents indexed before `0023` keep `container_key = NULL` and `llm_enrichment = true`;
+there is no backfill because container identity cannot be derived from `source_id`.
+
+**Policy writes stamp existing documents.** `ContainerIndexingPolicyAdmin.set`/`delete` commit the
+policy row first, then update `documents.llm_enrichment` for the matching `(tenant, source,
+containerKey)` in bounded batches (default 5 000, each its own short transaction, only rows not
+already matching, so a re-run resumes). The loop runs **synchronously inside the admin request, not in the background**, under a
+wall-clock budget (`DEFAULT_STAMP_BUDGET_MS` = 8 000 ms, injectable clock for tests; review pass 3):
+a failed batch or an exhausted budget returns `stampsPending: true` instead of failing the write, and
+re-saving the same policy resumes because each batch is idempotent. New ingests are protected
+meanwhile by the ingest-time monotone write guards (below). **`set()` merges** (review pass 3):
+`undefined` keeps the stored override, `null` clears it to inherit, a boolean sets it, in one atomic
+upsert; a merge that leaves all three overrides NULL deletes the row (`policy: null`) and re-stamps to
+the inherited value, and an all-null creation never counts against the cap. `countStampedForContainer`
+gives the single-container match count without the grouped scan. `delete` re-stamps to the tenant default. `setTenantDefault` writes the default row first, then
+re-stamps in the same bounded batches every document of the tenant with no policy row that sets
+`llm_enrichment` for its `(source, container_key)` (a policy row whose `llm_enrichment` is NULL inherits, so
+its documents are re-stamped too; `documents.llm_enrichment` itself is NOT NULL), returning `stampsPending` on a failed batch. **Deviation from plan A4:**
+legacy documents with `container_key IS NULL` are included — they can never match a policy, and
+with the default off the safe direction is off. Documents of containers that have a policy row are
+untouched. The fingerprint (below) also covers `containerKey`. **Review pass 2 (2026-11-24):** every
+stamp UPDATE (set/delete/setTenantDefault) sets `ingest_fingerprint = NULL` on the rows whose stamp
+flips, so the next ingest is not dedup-skipped and re-enriches them under the new stamp. **Review pass
+3:** only on a flip to `true`; a flip to `false` keeps the fingerprint because nothing needs
+re-ingesting. `indexing_llm_skipped_total` is emitted only once a document proceeds past the dedup
+lookup. Reconciliation's `excludedByPolicy` count runs under a `SAVEPOINT` (rolled back on error) so a
+failing count cannot leave the sweep's transaction aborted.
+
+**Write guard (review pass 2).** `UPSERT_DOCUMENT_SQL` stamps `incoming AND COALESCE(container
+policy row's llm_enrichment, tenant default, true)`, on insert and update: an in-flight ingest that
+resolved the policy before a concurrent policy or tenant-default flip to off can never stamp the row
+on (a container row whose `llm_enrichment` is NULL inherits the tenant default). A **key-less write**
+(no `containerKey`) never erases the stored key and is **monotone toward off**: new stamp = stored AND
+incoming, so it can turn a stamp off but never on (turning on happens only via `stampBatch`/policy
+writes or a keyed re-ingest). This replaces an earlier "leave the stamp untouched" behaviour that
+could not turn a fail-closed key-less write off. `container_key` is `btrim`med in this one SQL
+statement (a blank key becomes NULL), so `' foo '` is stored as `'foo'` and matches a `'foo'` policy.
+
+**Review pass 4 (2026-11-25).** The fingerprint hashes `llmEnrichment` only when it is `false` and
+`containerKey` only when non-empty after the shared `normalizeContainerKey` trim, so every pre-policy stamp
+stays valid. The effective policy also carries `layer2Requested`; `indexing_llm_skipped_total` counts a
+layer only if it would have run with the master switch on. `resolve()` sets a transaction-local
+`statement_timeout` (4 s) so Postgres cancels a slow read the 5 s race cannot. Reconciliation's
+`excludedByPolicy` count starts from `llm_enrichment = false` documents. `0023`'s plain index builds block
+writes to `documents` (the runner is transactional): run with connectors paused.
+
+**Review pass 5.** The admin read path is bounded: `matchedDocumentCount` is counted only for the tenant's
+policy `(source, container_key)` pairs (`idx_documents_container_policy`), the key-suggestion list is a
+`GROUP BY ... LIMIT` over that index capped at 200 containers (`stampedContainersTruncated`; per-container
+counts capped at 1000, so a lower bound), and unstamped counts use the partial index
+`idx_documents_unstamped (tenant_id, source) WHERE container_key IS NULL` added to `0023`. `resolve()`
+folds its `statement_timeout` into the tenant-scoping `set_config` round trip.
+
+**Per-tenant policy cap.** `set()` enforces at most `MAX_POLICIES_PER_TENANT` (1000) policy rows
+under `pg_advisory_xact_lock(hashtextextended(tenant_id, 0))` with a `COUNT(*)`, so concurrent
+creations cannot race past it. Creating a new row beyond the cap throws the typed
+`ContainerPolicyLimitError` (`code = "CONTAINER_POLICY_LIMIT"`), which `accounts/app` maps to its
+`ValidationError`; updating an existing row is always allowed.
+
+**Fingerprint inputs.** `computeIngestFingerprint`'s `layerConfig` input is now the effective
+policy's three booleans (`llmEnrichment`, `layer2Enabled`, `layer4Enabled`; `resolvedFrom` is
+deliberately excluded so provenance cannot invalidate a stamp). A policy flip therefore changes the
+fingerprint. `dedup.ts` also hashes the document's `containerKey` (so keying a previously key-less document, or moving it to another container, re-ingests it).
+
+**Batch jobs read the stamp** (all inside existing SQL, no new calls):
+
+- RAPTOR: `SELECT_CHUNK_VECTORS_SQL` joins `documents` and requires `llm_enrichment = true`, so
+  flagged chunks never enter clustering. Higher levels read `summaries`, which `clearSummaries`
+  empties each run and which are built only from level-0 members, so level 0 filtering is
+  transitively sufficient. `RaptorStore` gains `countPolicyExcludedChunks` for the
+  `excludedByPolicy` log line.
+- Community summaries: `CommunityStore.loadPolicyExcludedEntityIds` removes entities before
+  summarisation (once per run, before level 0; an emptied assignment is dropped). **Deviation from
+  the plan's A9 design:** the plan assumed `links` carry `document_id`. They do not, and
+  `entities.metadata.lastSeenDocumentId` is last-writer-wins, so "any supporting document is
+  flagged" was not computable. Migration `0024` adds `entity_documents(tenant_id, entity_id,
+  document_id, llm_enrichment)` (RLS as `0016`), written by `AgeGraphStore.upsertEntities` in the
+  same relational transaction for every entity it upserts or uses as a relationship endpoint
+  (`ON CONFLICT ... DO UPDATE SET llm_enrichment = EXCLUDED.llm_enrichment`, so re-ingesting a
+  document refreshes its copied flag, e.g. after the container is re-enabled). `llm_enrichment` is
+  copied from the document at write time and there is no FK on `document_id`, so the flag copied from a
+  document that has since been **deleted** or renamed remains: intentional fail-closed, because the
+  entity content already exists in the graph. An entity is excluded if **any** `entity_documents` row
+  points at a flagged live document, or at a deleted document whose copied flag is false; the legacy
+  `lastSeenDocumentId` stamp is consulted **only for entities with no `entity_documents` rows**. The
+  query is set-based: the tenant's flagged document ids first (partial index
+  `idx_documents_llm_disabled ON documents (tenant_id, id) WHERE llm_enrichment = false`, added to
+  migration `0023`), joined to `entity_documents`. A failure to
+  compute the exclusion set aborts the run (fail closed) rather than summarising unfiltered.
+- Reconciliation: `ReconciliationSource` excludes flagged facts (see `spec-reconciliation.md`).
+
+**Query-time synthesis exclusion (plan Phase 5, 2026-11-25).** The `documents.llm_enrichment` stamp
+is also read at query time. `PgIndexQuery` resolves it with one extra post-`LIMIT` statement
+(`SELECT_LLM_STAMPS_SQL`, bounded by the result page; the dense/lexical candidate SQL is unchanged) and
+returns it as an additive optional `llmEnrichment?: boolean` on `CandidateHit`, `ChunkDetail`,
+`PropositionDetail`, `DocumentDetail` and `SummaryDetail`. A chunk or proposition carries its own
+document's stamp; a RAPTOR summary is `true` only if it has at least one member chunk and every member
+resolves to an unflagged document (one rule for every level, since `chunk_ids` is the union of
+descendants); a ref the lookup did not return is `false`. **Absent means unknown and every consumer must
+treat it as flagged.** Query-time HyDE, query-context inference and multi-query rewriting send only the
+caller's query string, never retrieved text; the reranker is a local ONNX model with no `ChatModel`.
+`search/` and `wiki/` consume it (`spec-search.md`, `spec-wiki.md`); `mcp-server/`
+builds its wire objects field by field, so the field does not reach the MCP wire.
+
+**Ports (both owned by `indexing/domain`, rule 14).** `ContainerIndexingPolicyResolver`
+(`resolve({tenantId, source, containerKey?, language?}) -> EffectiveIndexingPolicy`), consumed only
+by `IndexDocument`/`ReindexDocument`; and `ContainerIndexingPolicyAdmin`
+(`get/list/set/delete`, `getTenantDefault/setTenantDefault`, `countUnstampedBySource` (one grouped query),
+`countStampedByContainer`), consumed only by `accounts/app`. Both are implemented by one
+`PgContainerIndexingPolicyStore` over `container_indexing_policy` (`0021`) and
+`tenant_indexing_default` (`0022`), all with `tenant_id` + RLS, and share one instance at the
+composition root. The existing `EnrichmentLayerConfigResolver`/`Admin` stay exported (the tenant
+layer reads through them). `DocumentIngestService`'s dependency changed from
+`enrichmentLayerConfigResolver` to `containerIndexingPolicyResolver`.
+
+**Observability.** Per-document decision log carries `llmEnrichment`, `layer2Enabled`,
+`layer4Enabled`, `containerKey` and `resolvedFrom` (the winning layer per field, or `fail_closed`).
+Counter `indexing_llm_skipped_total{layer=enrich_chunk|propositions|entities, reason=policy|fail_closed}`
+(`apps/server/src/indexing-policy-observability.ts`); **a sustained non-zero `reason=fail_closed` rate
+means the policy store is unreadable and documents are being under-enriched**, and is an alert
+condition. Each batch job logs an `excludedByPolicy` count (chunks / entities / facts) per run.
+
+**Known gaps (stated, not hidden).**
+
+- Documents indexed before `0023` are not matched to any policy (A4); set a policy, then run a full
+  re-sync of the container.
+- A policy written after a container's first sync does not purge already-derived artifacts
+  (propositions, prefix metadata, entities, summaries). Flipping off stops future calls and excludes
+  stored content from batch jobs; remediation of existing data is a re-sync or `ReindexDocument`.
+  A "purge derived data" action is not built.
+- Entities written before `0024` have no `entity_documents` rows. Only the last-writer stamp covers
+  them, so a flagged repo's symbol re-seen by a normal document before `0024` can still reach
+  community summarisation. Closed by re-sync of the flagged container.
+- Ingest/policy race: a document being ingested at the instant its policy flips may be enriched
+  with the old value. Closed in practice only by setting the policy before first sync.
+- `link` facts hold no free text and are not excluded from reconciliation.
+- Provider choice itself (`LLM_PROVIDER`/`INDEXING_LLM_PROVIDER`) is outside this policy.
+- Policy resolution and the stamp-based exclusions fail closed, which means a document can be
+  under-enriched (never over-exposed) while the policy store is unreadable; the next ingest repairs it.
+- A legacy document with `container_key` NULL cannot be matched by a container policy (A4) and
+  stays stamped `true` until a keyed re-sync; a tenant-default flip to off does stamp it. A stored
+  document with a NULL key is never re-enabled by `ReindexDocument` (it fails closed).
+- Wiki structure titles are not stamp-filtered: the `ObserveStructure`/`ListEntities`/`LIST_SUMMARIES`
+  inventories can show entity names and summary prefixes derived from a flagged container as sidebar
+  and page titles to readers who may already read that content. Those titles never reach a model
+  (see "Query-time synthesis exclusion"). Filtering them would need provenance stamps on entities and
+  summaries and a `wiki.page` schema change, which is not built.
+- Content already exported to Confluence by the wiki export, and prose generated before a flip,
+  stays where it is; re-export after the flip.
+- A flip to off is one atomic transaction (policy row and every matching `documents` stamp commit
+  together). On a very large container that transaction is long and the HTTP request can outlast the
+  8 s budget that only governs flips to on; this was accepted for privacy and is not measured on a
+  200k-document container.
+- Rollback to code older than this change, or to a deployment where connectors were not paused,
+  ignores the policy entirely (see "Rollout and rollback").
+
+**Rollout and rollback.** Migrations `0021`-`0024` are additive and expand-only; deploy ahead of
+code. *Mixed-version window:* between the first new pod starting and the last old pod stopping, an
+old pod can still write documents (`container_key = NULL`, `llm_enrichment = true`) with no policy
+check, so deploy with the affected connectors paused (`enabled: false`) and re-enable after the
+rollout (on the single-host compose stack that is one restart). *Rollback hazard:* rolling the code
+back to before this change makes every container LLM-eligible again regardless of policy rows (old
+code ignores them); pause connectors before any rollback.
 
 ### Layer shipping plan
 

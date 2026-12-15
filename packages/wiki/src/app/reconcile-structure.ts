@@ -26,6 +26,15 @@
 //     (individually sub-threshold for "overload") covering one oversized
 //     existing page — neither is exercised by this stage's required test
 //     coverage (added/merged/split + the persistence bar + idempotency).
+//   - KNOWN, ACCEPTED LIMITS (found by laws/wiki-structure-lifecycle.test.ts):
+//     (1) approving one candidate's merge can retire a page that ANOTHER
+//     candidate was stably matched to; that candidate is then proposed as
+//     "added" on the NEXT reconcile (converges in two rounds, the law allows 3).
+//     (2) a realised split family (`base-1..k` + `base-hub`) whose candidate later
+//     drifts below `jaccardMin` is not retired; a new family is created under
+//     the next free slug (`base-2`) and the old pages stay live until a
+//     maintainer retires them. Both are review-queue noise, never a duplicate
+//     slug or a broken redirect.
 //
 // TITLES for candidate-derived pages: `CandidateGrouping` (domain/dtos.ts,
 // frozen, not this stage's to change) carries only `{candidateId,
@@ -120,6 +129,70 @@ function computeSignals(memberCount: number, shallowMinMembers: number, overload
   return { shallow: memberCount < shallowMinMembers, overload: memberCount > overloadMaxMembers };
 }
 
+/** Slug-space view for one reconcile run: every live page (hubs included —
+ * they are never match candidates but they do own slugs) plus slugs already
+ * claimed by earlier entries of the SAME proposal. */
+interface SlugContext {
+  live: ReadonlyMap<string, PageRecord>;
+  claimed: Set<string>;
+  /** Slug has a stored redirect (a retired slug must not come back to life
+   * as a page while its redirect row still points elsewhere). Memoised. */
+  hasRedirect: (slug: string) => Promise<boolean>;
+}
+
+function splitSlugs(base: string, memberCount: number, overloadMaxMembers: number): string[] {
+  const children = Array.from({ length: Math.ceil(memberCount / overloadMaxMembers) }, (_, i) => `${base}-${i + 1}`);
+  return [`${base}-hub`, ...children];
+}
+
+/** Deterministic disambiguation: `base`, `base-2`, `base-3`, ... — the first
+ * variant none of whose slugs is live (unless the same proposal retires it)
+ * or already claimed. Same inputs -> same variant, so reruns are stable. */
+function variantBase(base: string, n: number): string {
+  return n === 1 ? base : `${base}-${n}`;
+}
+
+async function firstFreeVariant(
+  base: string,
+  slugsOf: (variant: string) => string[],
+  ctx: SlugContext,
+  retired: ReadonlySet<string>,
+): Promise<number> {
+  for (let n = 1; ; n++) {
+    let free = true;
+    for (const slug of slugsOf(variantBase(base, n))) {
+      if ((ctx.live.has(slug) && !retired.has(slug)) || ctx.claimed.has(slug) || (await ctx.hasRedirect(slug))) free = false;
+    }
+    if (free) return n;
+  }
+}
+
+/** True when `candidate` is already realised as an approved split: under some
+ * variant of `base` a non-manual hub plus its contiguous non-manual `-1..-k`
+ * children exist whose combined members still overlap the candidate by
+ * >= jaccardMin (drift-tolerant, like every other match). */
+async function isRealisedSplit(
+  candidate: CandidateGrouping,
+  base: string,
+  ctx: SlugContext,
+  jaccardMin: number,
+  overloadMaxMembers: number,
+): Promise<boolean> {
+  const slugsOf = (variant: string) => splitSlugs(variant, candidate.memberEntityIds.length, overloadMaxMembers);
+  const stop = await firstFreeVariant(base, slugsOf, ctx, new Set());
+  for (let n = 1; n < stop; n++) {
+    const variant = variantBase(base, n);
+    const hub = ctx.live.get(`${variant}-hub`);
+    if (hub === undefined || hub.origin === "manual") continue;
+    const members = new Set<string>();
+    for (let i = 1; ctx.live.has(`${variant}-${i}`) && ctx.live.get(`${variant}-${i}`)!.origin !== "manual"; i++) {
+      ctx.live.get(`${variant}-${i}`)!.memberEntityIds.forEach((id) => members.add(id));
+    }
+    if (jaccardSimilarity(candidate.memberEntityIds, [...members]) >= jaccardMin) return true;
+  }
+  return false;
+}
+
 /** Deterministic, order-preserving split of an oversized candidate's members
  * into `overloadMaxMembers`-sized chunks (spec-wiki.md: "an implementation
  * detail for whoever builds this" — see this stage's report). Each chunk
@@ -161,6 +234,9 @@ function buildSplitEntries(
     origin: "reconciled",
   };
 
+  // A redirect old==new, or from a slug a new page now owns, would shadow a live page.
+  const newSlugs = new Set([hubSlug, ...childWrites.map((page) => page.slug)]);
+  retiredSlugs = retiredSlugs?.filter((slug) => !newSlugs.has(slug));
   return [
     ...childWrites.map(
       (page, index): StructureDiffEntry => ({
@@ -182,27 +258,42 @@ function buildSplitEntries(
 /** Per-candidate diff classification (see the DIFF CLASSIFICATION block at
  * the top of this file) — returns zero, one, or several `StructureDiffEntry`
  * for one eligible candidate against the current `wiki.page` rows. */
-function buildDiffEntriesForCandidate(
+async function buildDiffEntriesForCandidate(
   candidate: CandidateGrouping,
   existingPages: readonly PageRecord[],
+  ctx: SlugContext,
   signature: StructureTree,
   jaccardMin: number,
   shallowMinMembers: number,
   overloadMaxMembers: number,
-): StructureDiffEntry[] {
+): Promise<StructureDiffEntry[]> {
   const matchedPages = existingPages.filter((page) => jaccardSimilarity(candidate.memberEntityIds, page.memberEntityIds) >= jaccardMin);
   const title = findTitleInSignature(signature, candidate.candidateId) ?? candidate.candidateId;
-  const baseSlug = slugify(candidate.candidateId);
+  const rawBase = slugify(candidate.candidateId);
   const signals = computeSignals(candidate.memberEntityIds.length, shallowMinMembers, overloadMaxMembers);
+
+  // Already approved as a split: nothing to do (fixed point).
+  if (signals.overload && (await isRealisedSplit(candidate, rawBase, ctx, jaccardMin, overloadMaxMembers))) return [];
+
+  const claim = (entries: StructureDiffEntry[]): StructureDiffEntry[] => {
+    entries.forEach((entry) => ctx.claimed.add(entry.page.slug));
+    return entries;
+  };
+  const splitWith = async (previousPageIds?: string[], retiredSlugs?: string[], sidebarPath = "") => {
+    const slugsOf = (variant: string) => splitSlugs(variant, candidate.memberEntityIds.length, overloadMaxMembers);
+    const n = await firstFreeVariant(rawBase, slugsOf, ctx, new Set(retiredSlugs));
+    return claim(buildSplitEntries(candidate, title, variantBase(rawBase, n), sidebarPath, overloadMaxMembers, previousPageIds, retiredSlugs));
+  };
+  const slugFor = async (retired: string[]) => variantBase(rawBase, await firstFreeVariant(rawBase, (v) => [v], ctx, new Set(retired)));
 
   if (matchedPages.length === 0) {
     if (signals.overload) {
-      return buildSplitEntries(candidate, title, baseSlug, "", overloadMaxMembers, undefined, undefined);
+      return await splitWith();
     }
-    return [
+    return claim([
       {
         page: {
-          slug: baseSlug,
+          slug: await slugFor([]),
           title,
           kind: kindForCandidate(candidate.candidateId),
           memberEntityIds: candidate.memberEntityIds,
@@ -213,7 +304,7 @@ function buildDiffEntriesForCandidate(
         reason: "added",
         signals,
       },
-    ];
+    ]);
   }
 
   if (matchedPages.length === 1) {
@@ -222,7 +313,7 @@ function buildDiffEntriesForCandidate(
       return []; // FR11 — pinned, excluded from automatic restructuring
     }
     if (signals.overload) {
-      return buildSplitEntries(candidate, title, baseSlug, page.sidebarPath, overloadMaxMembers, [page.id], [page.slug]);
+      return await splitWith([page.id], [page.slug], page.sidebarPath);
     }
     return []; // stable match, member drift only — no diff (idempotency).
   }
@@ -231,10 +322,12 @@ function buildDiffEntriesForCandidate(
   if (matchedPages.some((page) => page.origin === "manual")) {
     return []; // FR11 — a pinned page in the matched set blocks the whole merge
   }
-  return [
+  const retired = matchedPages.map((page) => page.slug);
+  const slug = await slugFor(retired);
+  return claim([
     {
       page: {
-        slug: baseSlug,
+        slug,
         title,
         kind: kindForCandidate(candidate.candidateId),
         memberEntityIds: candidate.memberEntityIds,
@@ -244,10 +337,10 @@ function buildDiffEntriesForCandidate(
       },
       reason: "merged",
       previousPageIds: matchedPages.map((page) => page.id),
-      retiredSlugs: matchedPages.map((page) => page.slug),
+      retiredSlugs: retired.filter((old) => old !== slug), // never a self-redirect
       signals,
     },
-  ];
+  ]);
 }
 
 export class ReconcileStructure {
@@ -271,14 +364,19 @@ export class ReconcileStructure {
       return null;
     }
 
-    const existingPages = (await this.deps.structureStore.listPages(tenantID)).filter(
-      (page) => page.kind !== "hub" && page.kind !== "front_door",
-    );
+    const allPages = await this.deps.structureStore.listPages(tenantID);
+    const existingPages = allPages.filter((page) => page.kind !== "hub" && page.kind !== "front_door");
+    const redirectMemo = new Map<string, boolean>();
+    const hasRedirect = async (slug: string) => {
+      if (!redirectMemo.has(slug)) redirectMemo.set(slug, (await this.deps.structureStore.getRedirect(tenantID, slug)) !== null);
+      return redirectMemo.get(slug)!;
+    };
+    const ctx: SlugContext = { live: new Map(allPages.map((page) => [page.slug, page])), claimed: new Set(), hasRedirect };
 
     const entries: StructureDiffEntry[] = [];
     for (const candidate of eligible) {
       entries.push(
-        ...buildDiffEntriesForCandidate(candidate, existingPages, latest.signature, jaccardMin, shallowMinMembers, overloadMaxMembers),
+        ...(await buildDiffEntriesForCandidate(candidate, existingPages, ctx, latest.signature, jaccardMin, shallowMinMembers, overloadMaxMembers)),
       );
     }
 

@@ -489,6 +489,23 @@ Semantics:
   analogue of the kernel's existing "at most one sync per (tenant, instance, container)"
   guarantee, honoring `spec-indexing.md`'s serialize-writes-per-source-document note. No
   cross-container ordering, matching the Non-goals.
+- **Last event per source document wins (supersede).** A failed row is rescheduled while later
+  rows run (a poisoned event must not starve the container), so strict ordering cannot hold per
+  row. Each push event is a full upsert/delete of one document, so instead: before delivering
+  the newest due row of a `(tenant, container_ref, source id)`, the drain deletes every OLDER
+  row of that document — `(received_at, id)` strictly lower, due, backed-off, leased or
+  **parked** — without applying it (`PushInboxStore.deleteOlderForSource`, idempotent). A
+  retried older event can therefore never overwrite a newer one; a newer delete supersedes
+  older upserts and vice versa; other documents are unaffected; the newest event still gets
+  at-least-once delivery. Superseded rows are dropped, so they no longer count as parked.
+  Residual limits: (1) an older row actively mid-delivery in a different process (outside the
+  per-container guard) is not interruptible; (2) "newest" is the database's `received_at`
+  (transaction-start `now()`) with the row id as tie-break, so a webhook transaction that
+  starts earlier but commits later is ordered as older than a row already applied, and two
+  events enqueued in one transaction are ordered by id — the same ordering assumption the
+  drain always made. The supersede DELETE is served by
+  `idx_connector_push_inbox_source_document` (migration 0009), an expression index that must
+  stay textually identical to the query's `COALESCE` (an EXPLAIN integration test pins it).
 - **Rows are deleted on successful delivery.** Transient failures reschedule with the kernel's
   existing exponential backoff + jitter (`attempts`/`next_attempt_at`); after the same
   `consecutive_failures`-style ceiling the pull path uses (**default 10**), the row is marked

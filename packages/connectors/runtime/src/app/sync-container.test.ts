@@ -388,6 +388,8 @@ describe("SyncContainer", () => {
     // Delivery already happened before the cursor-save throw propagated.
     expect(documentIngest.indexDocumentCalls).toHaveLength(1);
     expect(documentIngest.indexDocumentCalls[0]?.sourceID).toBe("acme-confluence:page-1");
+    // The configured container key is what container indexing policy matches on (plan-container-indexing-policy.md A10).
+    expect(documentIngest.indexDocumentCalls[0]?.containerKey).toBe(CONTAINER_KEY);
   });
 
   it("qualifies sourceId with the connector instance for both upserts and deletes", async () => {
@@ -895,9 +897,10 @@ describe("SyncContainer", () => {
     const outcome = await useCase.execute(TENANT_ID, CONNECTOR_INSTANCE, CONTAINER_KEY, "full", { cadence: "sweep" });
 
     expect(outcome.status).toBe("retrying");
-    // The successful page's persist wrote the mid-sweep offset (as it goes),
-    // but the error persist RESTORED the watermark — the durable end state.
-    expect(upsertCalls.map((c) => c.cursor)).toEqual(["full-offset-100", "incremental-watermark"]);
+    // Neither the non-terminal page's persist nor the error persist ever
+    // writes the mid-sweep offset: the watermark is intact at every step
+    // (a crash after page 1 must not clobber it either).
+    expect(upsertCalls.map((c) => c.cursor)).toEqual(["incremental-watermark", "incremental-watermark"]);
     const persisted = await store.get(TENANT_ID, CONNECTOR_INSTANCE, CONTAINER_KEY);
     expect(persisted?.cursor).toBe("incremental-watermark");
   });

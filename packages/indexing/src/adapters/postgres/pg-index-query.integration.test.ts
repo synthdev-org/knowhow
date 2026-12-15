@@ -90,6 +90,10 @@ const MIGRATIONS = [
   // generated columns — the hybrid lexical arm's "hybrid retrieval" section
   // below reads them.
   "migrations/0019_add_chunk_proposition_fts.sql",
+  // plan-container-indexing-policy.md Phase 5: documents.llm_enrichment (the
+  // policy stamp the query-time read path carries). 0023 only ALTERs documents
+  // and builds indexes, so it needs none of 0021/0022.
+  "migrations/0023_add_document_container_policy_stamp.sql",
 ].map((p) => path.join(CURRENT_DIR, p));
 
 // Depth > 1 delegates to GraphStore — never exercised by this suite (the AGE
@@ -1982,6 +1986,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
         level: 1,
         content: "agg",
         memberRefs: [{ type: "chunk", id: c1 }],
+        llmEnrichment: true,
       });
     });
 
@@ -3158,5 +3163,99 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
       expect(Number.isFinite(hit!.baseScore)).toBe(true);
     });
 
+  });
+
+  // plan-container-indexing-policy.md Phase 5: the document stamp
+  // (`documents.llm_enrichment`) rides every read DTO so query-time synthesis
+  // can drop flagged sources. A derived artifact carries the MOST RESTRICTIVE
+  // stamp of its members; unresolvable members fail closed.
+  describe("container-policy stamp on the read path (Phase 5)", () => {
+    const tenantId = randomUUID();
+    let openDoc: string;
+    let flaggedDoc: string;
+
+    const search = (seed: number, sourceTypes: Array<"chunk" | "proposition" | "summary">) =>
+      indexQuery.searchCandidates({
+        tenantId,
+        vector: fixtureEmbedding(seed),
+        queryText: "",
+        sourceTypes,
+        accessLevel: "confidential",
+        asOf: ASOF,
+        includeSuperseded: false,
+        includeExpired: false,
+        limit: 50,
+      });
+    const stampOf = (hits: Awaited<ReturnType<typeof search>>, id: string) => hits.find((hit) => hit.ref.id === id)?.llmEnrichment;
+
+    beforeAll(async () => {
+      openDoc = await insertDocument(tenantId, `stamp-open-${randomUUID()}`);
+      flaggedDoc = await insertDocument(tenantId, `stamp-flagged-${randomUUID()}`);
+      await setupClient.query("UPDATE documents SET llm_enrichment = false WHERE id = $1", [flaggedDoc]);
+    });
+
+    it("stamps chunk candidates and chunk detail from their document", async () => {
+      const open = await insertChunk({ tenantId, documentId: openDoc, content: "open", embeddingSeed: 8100, sensitivity: "public" });
+      const flagged = await insertChunk({ tenantId, documentId: flaggedDoc, content: "flagged", embeddingSeed: 8101, sensitivity: "public" });
+
+      const hits = await search(8100, ["chunk"]);
+      expect(stampOf(hits, open)).toBe(true);
+      expect(stampOf(hits, flagged)).toBe(false);
+
+      const detailArgs = { tenantId, accessLevel: "confidential" as const, asOf: ASOF, includeSuperseded: false, includeExpired: false };
+      expect((await indexQuery.getDetail({ ...detailArgs, ref: { type: "chunk", id: open } }))).toMatchObject({ llmEnrichment: true });
+      expect((await indexQuery.getDetail({ ...detailArgs, ref: { type: "chunk", id: flagged } }))).toMatchObject({ llmEnrichment: false });
+    });
+
+    it("stamps proposition candidates and detail from the proposition's own document", async () => {
+      const parent = await insertChunk({ tenantId, documentId: openDoc, content: "parent", embeddingSeed: 8110, sensitivity: "public" });
+      const open = await insertProposition({ tenantId, chunkId: parent, documentId: openDoc, content: "p open", embeddingSeed: 8111, sensitivity: "public" });
+      const flagged = await insertProposition({ tenantId, chunkId: parent, documentId: flaggedDoc, content: "p flagged", embeddingSeed: 8112, sensitivity: "public" });
+
+      const hits = await search(8111, ["proposition"]);
+      expect(stampOf(hits, open)).toBe(true);
+      expect(stampOf(hits, flagged)).toBe(false);
+
+      const detailArgs = { tenantId, accessLevel: "confidential" as const, asOf: ASOF, includeSuperseded: false, includeExpired: false };
+      expect((await indexQuery.getDetail({ ...detailArgs, ref: { type: "proposition", id: flagged } }))).toMatchObject({ llmEnrichment: false });
+    });
+
+    it("stamps a document detail from documents.llm_enrichment", async () => {
+      await insertChunk({ tenantId, documentId: openDoc, content: "doc chunk a", embeddingSeed: 8120, sensitivity: "public" });
+      await insertChunk({ tenantId, documentId: flaggedDoc, content: "doc chunk b", embeddingSeed: 8121, sensitivity: "public" });
+      const detailArgs = { tenantId, accessLevel: "confidential" as const, asOf: ASOF, includeSuperseded: false, includeExpired: false };
+      expect(await indexQuery.getDetail({ ...detailArgs, ref: { type: "document", id: openDoc } })).toMatchObject({ llmEnrichment: true });
+      expect(await indexQuery.getDetail({ ...detailArgs, ref: { type: "document", id: flaggedDoc } })).toMatchObject({ llmEnrichment: false });
+    });
+
+    it("a summary carries the most restrictive stamp of its member chunks, and fails closed on unresolved members", async () => {
+      const a = await insertChunk({ tenantId, documentId: openDoc, content: "m a", embeddingSeed: 8130, sensitivity: "public" });
+      const b = await insertChunk({ tenantId, documentId: openDoc, content: "m b", embeddingSeed: 8131, sensitivity: "public" });
+      const flagged = await insertChunk({ tenantId, documentId: flaggedDoc, content: "m f", embeddingSeed: 8132, sensitivity: "public" });
+
+      const allOpen = await insertSummary({ tenantId, content: "s open", embeddingSeed: 8133, sensitivity: "public", chunkIds: [a, b] });
+      const mixed = await insertSummary({ tenantId, content: "s mixed", embeddingSeed: 8134, sensitivity: "public", chunkIds: [a, flagged] });
+      const empty = await insertSummary({ tenantId, content: "s empty", embeddingSeed: 8135, sensitivity: "public", chunkIds: [] });
+      const dangling = await insertSummary({ tenantId, content: "s dangling", embeddingSeed: 8136, sensitivity: "public", chunkIds: [a, randomUUID()] });
+
+      const hits = await search(8133, ["summary"]);
+      expect(stampOf(hits, allOpen)).toBe(true);
+      expect(stampOf(hits, mixed)).toBe(false);
+      expect(stampOf(hits, empty)).toBe(false);
+      expect(stampOf(hits, dangling)).toBe(false);
+
+      const detail = (id: string) => indexQuery.getAggregateDetail({ tenantId, ref: { type: "summary", id }, accessLevel: "confidential" });
+      expect(await detail(allOpen)).toMatchObject({ llmEnrichment: true });
+      expect(await detail(mixed)).toMatchObject({ llmEnrichment: false });
+      expect(await detail(dangling)).toMatchObject({ llmEnrichment: false });
+    });
+
+    it("sees a stamp flip immediately (no caching): flipping the document off flips its chunk's stamp", async () => {
+      const doc = await insertDocument(tenantId, `stamp-flip-${randomUUID()}`);
+      const chunk = await insertChunk({ tenantId, documentId: doc, content: "flip", embeddingSeed: 8140, sensitivity: "public" });
+      expect(stampOf(await search(8140, ["chunk"]), chunk)).toBe(true);
+      await setupClient.query("UPDATE documents SET llm_enrichment = false WHERE id = $1", [doc]);
+      expect(stampOf(await search(8140, ["chunk"]), chunk)).toBe(false);
+    });
   });
 });

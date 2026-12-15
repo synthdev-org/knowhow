@@ -132,7 +132,7 @@ export class RefreshLicenseState {
     const { base, eNow } = await this.readBaseState();
     const previousRaw: RawEntitlement = { notValidSince: base.notValidSince, notValidReason: base.notValidReason };
 
-    const localResult = this.evaluateLocal(base, eNow);
+    const localResult = this.evaluateLocal(eNow);
 
     // A local problem always wins and overwrites whatever was persisted
     // (including a prior 'revoked' from phone-home) — a locally-verified
@@ -143,7 +143,14 @@ export class RefreshLicenseState {
     let finalNotValidSince: Date | null;
     let finalNotValidReason: SelfHostedReason;
     if (localResult.reason !== null) {
-      finalNotValidSince = localResult.notValidSince;
+      // Already not valid: the reason may change (e.g. expired -> not_installed
+      // after the token is removed) but the clock must not restart (Decision
+      // 3). Keep the earlier of stored/new, so re-adding an expired token
+      // after a removal can't move the stamp later either. Only a valid
+      // base (reason null) stamps the fresh value.
+      finalNotValidSince = base.notValidReason !== null && base.notValidSince !== null && base.notValidSince < localResult.notValidSince!
+        ? base.notValidSince
+        : localResult.notValidSince;
       finalNotValidReason = localResult.reason;
     } else if (base.notValidReason === "revoked") {
       finalNotValidSince = base.notValidSince;
@@ -230,14 +237,11 @@ export class RefreshLicenseState {
     this.onPhoneHomeResult(result.result);
   }
 
-  private evaluateLocal(base: PersistedDeploymentState, eNow: Date): LocalCheckResult {
+  private evaluateLocal(eNow: Date): LocalCheckResult {
     if (this.licenseToken === undefined) {
-      // Restart-proof (Decision 3: "never reset by a restart") — only stamp
-      // a fresh eNow the first time absence is observed.
-      return {
-        reason: "not_installed",
-        notValidSince: base.notValidReason === "not_installed" ? base.notValidSince : eNow,
-      };
+      // Restart-proof stamping is runCheck's job (it keeps the earlier stamp
+      // whenever the base is already not valid).
+      return { reason: "not_installed", notValidSince: eNow };
     }
 
     const verifyResult = this.licenseValidator.verify(this.licenseToken, eNow);
@@ -250,10 +254,7 @@ export class RefreshLicenseState {
       // itself on every run, unlike the other reasons.
       return { reason: "expired", notValidSince: verifyResult.notAfter };
     }
-    return {
-      reason: "invalid_signature",
-      notValidSince: base.notValidReason === "invalid_signature" ? base.notValidSince : eNow,
-    };
+    return { reason: "invalid_signature", notValidSince: eNow };
   }
 
   private async readBaseState(): Promise<{ base: PersistedDeploymentState; eNow: Date }> {

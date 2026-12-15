@@ -1,0 +1,454 @@
+// Postgres implementation of ContainerIndexingPolicyResolver AND
+// ContainerIndexingPolicyAdmin (docs/plans/plan-container-indexing-policy.md
+// Phase 1), one class over the same two tables like PgEnrichmentLayerConfigStore.
+// Same (pools, tenantResolver) shape and withTenantScopedConnection helper; the
+// tenant Layer 2/4 layer is read inline by RESOLVE_SQL (one statement on the ingest hot path) and falls
+// back to defaultEnrichmentLayerConfig; an integration parity test pins it to PgEnrichmentLayerConfigStore.resolve.
+//
+// `set`/`delete` commit the policy row FIRST in its own transaction, then stamp
+// `documents.llm_enrichment` in bounded batches (A3), each its own short
+// transaction, SYNCHRONOUSLY inside the caller's request (there is no background
+// worker) under a wall-clock budget (review pass 3 #2): when the budget is spent
+// the loop stops and the result reports `stampsPending`; re-saving resumes it.
+// Ingest-time monotone write guards already protect new writes meanwhile.
+// Everything is tenant-scoped via RLS plus an explicit tenant_id predicate.
+
+import type { TenantResolver } from "@knowhow/tenancy";
+
+import { defaultEnrichmentLayerConfig } from "../../domain/enrichment-layer-defaults.js";
+import { ContainerPolicyLimitError, normalizeContainerKey, MAX_POLICIES_PER_TENANT, resolveEffectivePolicy, sourcePolicyDefault, type EffectiveIndexingPolicy } from "../../domain/container-indexing-policy.js";
+import { DEFAULT_STAMP_BATCH_SIZE, DEFAULT_STAMP_BUDGET_MS, runStampBatches, stampDocumentsInBatches, type DocumentStampStore } from "../../domain/container-policy-stamping.js";
+import type {
+  ContainerIndexingPolicyAdmin,
+  ContainerIndexingPolicyInput,
+  ContainerIndexingPolicyResolver,
+  ContainerIndexingPolicyView,
+} from "../../domain/ports.js";
+import type { TenantPoolMap } from "./pg-pool.js";
+import { withTenantScopedConnection } from "./tenant-scoped.js";
+
+/**
+ * Postgres-side bound for resolve(), slightly below the 5 s race in resolveIndexingPolicy: the race
+ * cannot cancel a query, so without this a slow store would keep pooled connections busy after every
+ * fail-closed and exhaust the pool (review pass 4 #9).
+ */
+export const RESOLVE_STATEMENT_TIMEOUT_MS = 4000;
+
+const SELECT_POLICY_SQL = `
+  SELECT source, container_key, llm_enrichment, layer2_enabled, layer4_enabled, updated_at
+  FROM container_indexing_policy
+  WHERE tenant_id = $1 AND source = $2 AND container_key = $3
+`;
+
+const LIST_POLICY_SQL = `
+  SELECT source, container_key, llm_enrichment, layer2_enabled, layer4_enabled, updated_at
+  FROM container_indexing_policy
+  WHERE tenant_id = $1
+  ORDER BY source, container_key
+`;
+
+// MERGE semantics (review pass 3 #1): $4/$5/$6 are the values, $7/$8/$9 say whether the caller
+// PROVIDED each field. Provided null clears to inherit; provided boolean sets; not provided keeps
+// the stored value (an omitted field on a brand-new row is NULL). One atomic statement.
+const UPSERT_POLICY_SQL = `
+  INSERT INTO container_indexing_policy (tenant_id, source, container_key, llm_enrichment, layer2_enabled, layer4_enabled)
+  VALUES ($1, $2, $3, $4::boolean, $5::boolean, $6::boolean)
+  ON CONFLICT (tenant_id, source, container_key) DO UPDATE SET
+    llm_enrichment = CASE WHEN $7::boolean THEN $4::boolean ELSE container_indexing_policy.llm_enrichment END,
+    layer2_enabled = CASE WHEN $8::boolean THEN $5::boolean ELSE container_indexing_policy.layer2_enabled END,
+    layer4_enabled = CASE WHEN $9::boolean THEN $6::boolean ELSE container_indexing_policy.layer4_enabled END,
+    updated_at = now()
+  RETURNING source, container_key, llm_enrichment, layer2_enabled, layer4_enabled, updated_at
+`;
+
+// A row whose three overrides are all NULL means nothing (inherit everything) and would only
+// count against the cap, so a merge that ends all-NULL deletes the row (review pass 3 #5).
+const DELETE_ALL_NULL_POLICY_SQL = `
+  DELETE FROM container_indexing_policy
+  WHERE tenant_id = $1 AND source = $2 AND container_key = $3
+    AND llm_enrichment IS NULL AND layer2_enabled IS NULL AND layer4_enabled IS NULL
+`;
+
+// ONE statement for the ingest hot path (review pass 3 #6): the container row, the tenant default
+// and the tenant Layer 2/4 override row. No cache — a cache would open a stale privacy window.
+// $3 is NULL for a key-less document, which matches no policy row.
+const RESOLVE_SQL = `
+  SELECT p.llm_enrichment, p.layer2_enabled, p.layer4_enabled,
+         (SELECT d.llm_enrichment_default FROM tenant_indexing_default d WHERE d.tenant_id = $1) AS tenant_default,
+         c.layer2_enabled AS cfg_layer2, c.layer4_enabled AS cfg_layer4, (c.tenant_id IS NOT NULL) AS cfg_exists
+  FROM (SELECT 1) one
+  LEFT JOIN container_indexing_policy p ON p.tenant_id = $1 AND p.source = $2 AND p.container_key = $3::text
+  LEFT JOIN enrichment_layer_config c ON c.tenant_id = $1 AND c.source = $2
+`;
+
+const DELETE_POLICY_SQL = `
+  DELETE FROM container_indexing_policy WHERE tenant_id = $1 AND source = $2 AND container_key = $3
+`;
+
+const SELECT_TENANT_DEFAULT_SQL = `SELECT llm_enrichment_default FROM tenant_indexing_default WHERE tenant_id = $1`;
+
+const UPSERT_TENANT_DEFAULT_SQL = `
+  INSERT INTO tenant_indexing_default (tenant_id, llm_enrichment_default) VALUES ($1, $2)
+  ON CONFLICT (tenant_id) DO UPDATE SET llm_enrichment_default = $2, updated_at = now()
+`;
+
+// Only rows not already matching are touched, so a re-run resumes where a
+// failed run stopped and the loop is guaranteed to make progress. A row flipped ON has its
+// ingest_fingerprint cleared (review pass 2 #4, narrowed by pass 3 #8) so the next ingest is not
+// dedup-skipped and re-enriches it; a row flipped OFF needs no re-ingest, so its fingerprint stays.
+const STAMP_BATCH_SQL = `
+  WITH u AS (
+    UPDATE documents SET llm_enrichment = $4, ingest_fingerprint = CASE WHEN $4 THEN NULL ELSE ingest_fingerprint END
+    WHERE id IN (
+      SELECT id FROM documents
+      WHERE tenant_id = $1 AND source = $2 AND container_key = $3 AND llm_enrichment IS DISTINCT FROM $4
+        -- A flip ON runs after the policy commit, outside it: re-check the policy is still ON so a concurrent
+        -- set(off) that already stamped these rows false cannot be overwritten back to true (privacy fail-open).
+        AND (NOT $4 OR COALESCE(
+          (SELECT p.llm_enrichment FROM container_indexing_policy p WHERE p.tenant_id = $1 AND p.source = $2 AND p.container_key = $3),
+          (SELECT t.llm_enrichment_default FROM tenant_indexing_default t WHERE t.tenant_id = $1),
+          true))
+      LIMIT $5
+    )
+    RETURNING 1
+  )
+  SELECT count(*)::int AS n FROM u
+`;
+
+// Tenant-default re-stamp: every document with no policy row that sets llm_enrichment for its
+// (source, container_key) — including legacy container_key NULL rows, which can never match a
+// policy (deliberate fail-safe when the default flips off; deviation from plan A4). A POLICY row
+// whose llm_enrichment is NULL inherits the default, so its documents are re-stamped too (documents.llm_enrichment
+// itself is NOT NULL DEFAULT true).
+const STAMP_TENANT_DEFAULT_BATCH_SQL = `
+  WITH u AS (
+    UPDATE documents SET llm_enrichment = $2, ingest_fingerprint = CASE WHEN $2 THEN NULL ELSE ingest_fingerprint END
+    WHERE id IN (
+      SELECT d.id FROM documents d
+      WHERE d.tenant_id = $1 AND d.llm_enrichment IS DISTINCT FROM $2
+        -- Same re-check as STAMP_BATCH_SQL: never flip ON once the tenant default has gone back to off.
+        AND (NOT $2 OR COALESCE((SELECT t.llm_enrichment_default FROM tenant_indexing_default t WHERE t.tenant_id = $1), true))
+        AND NOT EXISTS (
+          SELECT 1 FROM container_indexing_policy p
+          WHERE p.tenant_id = d.tenant_id AND p.source = d.source AND p.container_key = d.container_key
+            AND p.llm_enrichment IS NOT NULL
+        )
+      LIMIT $3
+    )
+    RETURNING 1
+  )
+  SELECT count(*)::int AS n FROM u
+`;
+
+// Flips to OFF are the privacy-critical direction, so they run in the SAME transaction as the policy
+// row write, in one statement with no wall-clock budget: the policy row and every stamp commit
+// together or not at all, so no committed state has a flagged document still stamped true (a
+// batch-job fail-open window). Flips to ON stay batched/budgeted: a pending ON is merely
+// conservative (still excluded).
+const STAMP_OFF_CONTAINER_SQL = `
+  UPDATE documents SET llm_enrichment = false
+  WHERE tenant_id = $1 AND source = $2 AND container_key = $3 AND llm_enrichment
+`;
+const STAMP_OFF_TENANT_DEFAULT_SQL = `
+  UPDATE documents d SET llm_enrichment = false
+  WHERE d.tenant_id = $1 AND d.llm_enrichment
+    AND NOT EXISTS (
+      SELECT 1 FROM container_indexing_policy p
+      WHERE p.tenant_id = d.tenant_id AND p.source = d.source AND p.container_key = d.container_key
+        AND p.llm_enrichment IS NOT NULL
+    )
+`;
+
+// Served by the partial index idx_documents_unstamped (migration 0023): only legacy NULL-key rows are indexed,
+// so the count is a small index scan that shrinks as documents get stamped.
+export const COUNT_UNSTAMPED_BY_SOURCE_SQL = `
+  SELECT source, count(*)::int AS n FROM documents WHERE tenant_id = $1 AND container_key IS NULL GROUP BY source
+`;
+
+// Per-tenant serialisation of NEW policy rows so the cap cannot be raced past; the xact lock is
+// released at COMMIT and `set` uses one transaction per scoped() call.
+const LOCK_TENANT_POLICIES_SQL = `SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))`;
+const COUNT_POLICIES_SQL = `SELECT count(*)::int AS n FROM container_indexing_policy WHERE tenant_id = $1`;
+const POLICY_EXISTS_SQL = `SELECT 1 FROM container_indexing_policy WHERE tenant_id = $1 AND source = $2 AND container_key = $3`;
+
+const COUNT_STAMPED_ONE_CONTAINER_SQL = `
+  SELECT count(*)::int AS n FROM documents WHERE tenant_id = $1 AND source = $2 AND container_key = $3
+`;
+
+/** Cap on the stamped-container suggestion list and on the per-container count (bounded work per admin load). */
+export const MAX_STAMPED_CONTAINERS = 200;
+export const MAX_COUNTED_DOCUMENTS = 1000;
+
+// matchedDocumentCount for ONLY the given (source, container_key) pairs, via idx_documents_container_policy.
+export const COUNT_STAMPED_FOR_PAIRS_SQL = `
+  SELECT p.source, p.container_key,
+         (SELECT count(*)::int FROM documents d WHERE d.tenant_id = $1 AND d.source = p.source AND d.container_key = p.container_key) AS n
+  FROM unnest($2::text[], $3::text[]) AS p(source, container_key)
+`;
+
+// Suggestions: distinct stamped containers in index order, stopped early by LIMIT; each count is itself capped.
+export const LIST_STAMPED_CONTAINERS_SQL = `
+  SELECT s.source, s.container_key,
+         (SELECT count(*)::int FROM (
+            SELECT 1 FROM documents d WHERE d.tenant_id = $1 AND d.source = s.source AND d.container_key = s.container_key LIMIT ${MAX_COUNTED_DOCUMENTS}
+          ) c) AS n
+  FROM (
+    SELECT source, container_key FROM documents WHERE tenant_id = $1 AND container_key IS NOT NULL
+    GROUP BY source, container_key ORDER BY source, container_key LIMIT $2
+  ) s
+  ORDER BY s.source, s.container_key
+`;
+
+interface PolicyRow {
+  source: string;
+  container_key: string;
+  llm_enrichment: boolean | null;
+  layer2_enabled: boolean | null;
+  layer4_enabled: boolean | null;
+  updated_at: Date | string;
+}
+
+interface ResolveRow {
+  llm_enrichment: boolean | null;
+  layer2_enabled: boolean | null;
+  layer4_enabled: boolean | null;
+  tenant_default: boolean | null;
+  cfg_layer2: boolean | null;
+  cfg_layer4: boolean | null;
+  cfg_exists: boolean;
+}
+
+function toView(row: PolicyRow): ContainerIndexingPolicyView {
+  return {
+    source: row.source,
+    containerKey: row.container_key,
+    llmEnrichment: row.llm_enrichment,
+    layer2Enabled: row.layer2_enabled,
+    layer4Enabled: row.layer4_enabled,
+    updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : String(row.updated_at),
+  };
+}
+
+// A10: exact, case-sensitive match on the trimmed key. An empty key can never
+// name a container, so it is rejected rather than silently stored.
+function normalizeKey(containerKey: string): string {
+  const key = normalizeContainerKey(containerKey);
+  if (key === undefined) {
+    throw new Error("containerKey must not be empty");
+  }
+  return key;
+}
+
+export class PgContainerIndexingPolicyStore
+  implements ContainerIndexingPolicyResolver, ContainerIndexingPolicyAdmin, DocumentStampStore
+{
+  constructor(
+    private readonly pools: TenantPoolMap,
+    private readonly tenantResolver: TenantResolver,
+    private readonly options: {
+      stampBatchSize?: number;
+      /** Wall-clock budget for the synchronous stamping loop (default DEFAULT_STAMP_BUDGET_MS). */
+      stampBudgetMs?: number;
+      /** Injectable clock for the budget (tests). */
+      now?: () => number;
+      onStampError?: (error: unknown) => void;
+      maxPoliciesPerTenant?: number;
+      /** `statement_timeout` for the resolve() statement (default RESOLVE_STATEMENT_TIMEOUT_MS). */
+      resolveStatementTimeoutMs?: number;
+    } = {},
+  ) {}
+
+  private get budget(): { budgetMs: number; now?: () => number } {
+    return { budgetMs: this.options.stampBudgetMs ?? DEFAULT_STAMP_BUDGET_MS, now: this.options.now };
+  }
+
+  private get maxPolicies(): number {
+    return this.options.maxPoliciesPerTenant ?? MAX_POLICIES_PER_TENANT;
+  }
+
+  private scoped<T>(tenantId: string, fn: Parameters<typeof withTenantScopedConnection<T>>[3], options?: { statementTimeoutMs?: number }): Promise<T> {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, tenantId, fn, options);
+  }
+
+  async resolve(req: { tenantId: string; source: string; containerKey?: string; language?: string | null }): Promise<EffectiveIndexingPolicy> {
+    const key = normalizeContainerKey(req.containerKey) ?? null;
+    const row = await this.scoped(req.tenantId, async (client) => {
+      const { rows } = await client.query<ResolveRow>(RESOLVE_SQL, [req.tenantId, req.source, key]);
+      return rows[0];
+    }, { statementTimeoutMs: this.options.resolveStatementTimeoutMs ?? RESOLVE_STATEMENT_TIMEOUT_MS });
+    const layers = row?.cfg_exists ? { layer2Enabled: row.cfg_layer2!, layer4Enabled: row.cfg_layer4! } : defaultEnrichmentLayerConfig(req.source, req.language);
+
+    return resolveEffectivePolicy({
+      // No policy row yields all-NULL columns, which resolve identically to "no container layer".
+      container: { llmEnrichment: row?.llm_enrichment ?? undefined, layer2Enabled: row?.layer2_enabled ?? undefined, layer4Enabled: row?.layer4_enabled ?? undefined },
+      tenant: { llmEnrichment: row?.tenant_default ?? undefined, layer2Enabled: layers.layer2Enabled, layer4Enabled: layers.layer4Enabled },
+      sourceDefault: sourcePolicyDefault(req.source, req.language),
+    });
+  }
+
+  async get(tenantId: string, source: string, containerKey: string): Promise<ContainerIndexingPolicyView | null> {
+    const key = normalizeKey(containerKey);
+    return this.scoped(tenantId, async (client) => {
+      const { rows } = await client.query<PolicyRow>(SELECT_POLICY_SQL, [tenantId, source, key]);
+      return rows[0] ? toView(rows[0]) : null;
+    });
+  }
+
+  async list(tenantId: string): Promise<ContainerIndexingPolicyView[]> {
+    return this.scoped(tenantId, async (client) => {
+      const { rows } = await client.query<PolicyRow>(LIST_POLICY_SQL, [tenantId]);
+      return rows.map(toView);
+    });
+  }
+
+  async set(
+    tenantId: string,
+    source: string,
+    containerKey: string,
+    input: ContainerIndexingPolicyInput,
+  ): Promise<{ policy: ContainerIndexingPolicyView | null; stampsPending: boolean }> {
+    const key = normalizeKey(containerKey);
+    const { policy, tenantDefault, stampedOff } = await this.scoped(tenantId, async (client) => {
+      await client.query(LOCK_TENANT_POLICIES_SQL, [tenantId]);
+      const exists = (await client.query(POLICY_EXISTS_SQL, [tenantId, source, key])).rows.length > 0;
+      // A brand-new row that provides only nulls ends up deleted below, so it never counts against the cap.
+      const createsRow = !exists && [input.llmEnrichment, input.layer2Enabled, input.layer4Enabled].some((v) => v !== undefined && v !== null);
+      if (createsRow) {
+        const count = (await client.query<{ n: number }>(COUNT_POLICIES_SQL, [tenantId])).rows[0]?.n ?? 0;
+        if (count >= this.maxPolicies) {
+          throw new ContainerPolicyLimitError(this.maxPolicies);
+        }
+      }
+      const { rows } = await client.query<PolicyRow>(UPSERT_POLICY_SQL, [
+        tenantId,
+        source,
+        key,
+        input.llmEnrichment ?? null,
+        input.layer2Enabled ?? null,
+        input.layer4Enabled ?? null,
+        input.llmEnrichment !== undefined,
+        input.layer2Enabled !== undefined,
+        input.layer4Enabled !== undefined,
+      ]);
+      const merged = toView(rows[0]!);
+      const allNull = merged.llmEnrichment === null && merged.layer2Enabled === null && merged.layer4Enabled === null;
+      if (allNull) {
+        await client.query(DELETE_ALL_NULL_POLICY_SQL, [tenantId, source, key]);
+      }
+      const defaults = await client.query<{ llm_enrichment_default: boolean }>(SELECT_TENANT_DEFAULT_SQL, [tenantId]);
+      const tenantDefault = defaults.rows[0]?.llm_enrichment_default ?? true;
+      const policy = allNull ? null : merged;
+      // A cleared row inherits the tenant default, so it re-stamps to that.
+      const target = policy?.llmEnrichment ?? tenantDefault;
+      if (!target) await client.query(STAMP_OFF_CONTAINER_SQL, [tenantId, source, key]);
+      return { policy, tenantDefault, stampedOff: !target };
+    });
+
+    if (stampedOff) return { policy, stampsPending: false };
+    const { stampsPending } = await this.stamp(tenantId, source, key, policy?.llmEnrichment ?? tenantDefault);
+    return { policy, stampsPending };
+  }
+
+  async delete(tenantId: string, source: string, containerKey: string): Promise<{ stampsPending: boolean }> {
+    const key = normalizeKey(containerKey);
+    const tenantDefault = await this.scoped(tenantId, async (client) => {
+      await client.query(DELETE_POLICY_SQL, [tenantId, source, key]);
+      const { rows } = await client.query<{ llm_enrichment_default: boolean }>(SELECT_TENANT_DEFAULT_SQL, [tenantId]);
+      const inherited = rows[0]?.llm_enrichment_default ?? true;
+      if (!inherited) await client.query(STAMP_OFF_CONTAINER_SQL, [tenantId, source, key]);
+      return inherited;
+    });
+    // With the override gone the container inherits the tenant default.
+    return tenantDefault ? this.stamp(tenantId, source, key, true) : { stampsPending: false };
+  }
+
+  async getTenantDefault(tenantId: string): Promise<{ llmEnrichmentDefault: boolean }> {
+    return this.scoped(tenantId, async (client) => {
+      const { rows } = await client.query<{ llm_enrichment_default: boolean }>(SELECT_TENANT_DEFAULT_SQL, [tenantId]);
+      return { llmEnrichmentDefault: rows[0]?.llm_enrichment_default ?? true };
+    });
+  }
+
+  // Default row first (new ingests are protected at once), then re-stamp, in bounded batches,
+  // every document with no policy row that sets its own llmEnrichment — see STAMP_TENANT_DEFAULT_BATCH_SQL.
+  async setTenantDefault(tenantId: string, llmEnrichmentDefault: boolean): Promise<{ llmEnrichmentDefault: boolean; stampsPending: boolean }> {
+    await this.scoped(tenantId, async (client) => {
+      await client.query(UPSERT_TENANT_DEFAULT_SQL, [tenantId, llmEnrichmentDefault]);
+      if (!llmEnrichmentDefault) await client.query(STAMP_OFF_TENANT_DEFAULT_SQL, [tenantId]);
+    });
+    if (!llmEnrichmentDefault) return { llmEnrichmentDefault, stampsPending: false };
+    const { stampsPending } = await runStampBatches(
+      (limit) =>
+        this.scoped(tenantId, async (client) => {
+          const { rows } = await client.query<{ n: number }>(STAMP_TENANT_DEFAULT_BATCH_SQL, [tenantId, llmEnrichmentDefault, limit]);
+          return rows[0]?.n ?? 0;
+        }),
+      this.options.stampBatchSize ?? DEFAULT_STAMP_BATCH_SIZE,
+      this.options.onStampError ?? ((error) => console.error("indexing: tenant default stamping incomplete", { tenantId, error: String(error) })),
+      this.budget,
+    );
+    return { llmEnrichmentDefault, stampsPending };
+  }
+
+  async countUnstampedBySource(tenantId: string): Promise<Record<string, number>> {
+    return this.scoped(tenantId, async (client) => {
+      const { rows } = await client.query<{ source: string; n: number }>(COUNT_UNSTAMPED_BY_SOURCE_SQL, [tenantId]);
+      return Object.fromEntries(rows.map((r) => [r.source, r.n]));
+    });
+  }
+
+  async countStampedForContainer(tenantId: string, source: string, containerKey: string): Promise<number> {
+    const key = normalizeKey(containerKey);
+    return this.scoped(tenantId, async (client) => {
+      const { rows } = await client.query<{ n: number }>(COUNT_STAMPED_ONE_CONTAINER_SQL, [tenantId, source, key]);
+      return rows[0]?.n ?? 0;
+    });
+  }
+
+  async countStampedForContainers(
+    tenantId: string,
+    pairs: Array<{ source: string; containerKey: string }>,
+  ): Promise<Array<{ source: string; containerKey: string; documentCount: number }>> {
+    if (pairs.length === 0) return [];
+    return this.scoped(tenantId, async (client) => {
+      const { rows } = await client.query<{ source: string; container_key: string; n: number }>(COUNT_STAMPED_FOR_PAIRS_SQL, [
+        tenantId,
+        pairs.map((p) => p.source),
+        pairs.map((p) => p.containerKey),
+      ]);
+      return rows.map((r) => ({ source: r.source, containerKey: r.container_key, documentCount: r.n }));
+    });
+  }
+
+  async listStampedContainers(tenantId: string): Promise<{ containers: Array<{ source: string; containerKey: string; documentCount: number }>; truncated: boolean }> {
+    return this.scoped(tenantId, async (client) => {
+      const { rows } = await client.query<{ source: string; container_key: string; n: number }>(LIST_STAMPED_CONTAINERS_SQL, [tenantId, MAX_STAMPED_CONTAINERS + 1]);
+      const containers = rows.slice(0, MAX_STAMPED_CONTAINERS).map((r) => ({ source: r.source, containerKey: r.container_key, documentCount: r.n }));
+      return { containers, truncated: rows.length > MAX_STAMPED_CONTAINERS };
+    });
+  }
+
+  async stampBatch(req: { tenantId: string; source: string; containerKey: string; llmEnrichment: boolean; limit: number }): Promise<number> {
+    return this.scoped(req.tenantId, async (client) => {
+      const { rows } = await client.query<{ n: number }>(STAMP_BATCH_SQL, [
+        req.tenantId,
+        req.source,
+        req.containerKey,
+        req.llmEnrichment,
+        req.limit,
+      ]);
+      return rows[0]?.n ?? 0;
+    });
+  }
+
+  private stamp(tenantId: string, source: string, containerKey: string, llmEnrichment: boolean): Promise<{ stampsPending: boolean }> {
+    return stampDocumentsInBatches(
+      this,
+      { tenantId, source, containerKey, llmEnrichment },
+      this.options.stampBatchSize ?? DEFAULT_STAMP_BATCH_SIZE,
+      this.options.onStampError ??
+        ((error) => console.error("indexing: container policy stamping incomplete", { tenantId, source, containerKey, error: String(error) })),
+      this.budget,
+    );
+  }
+}

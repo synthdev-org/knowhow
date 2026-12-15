@@ -79,6 +79,7 @@ describe("DeliverPushEvents", () => {
       source: "webhook",
       sourceID: `${CONTAINER_REF}:42`,
       contextDefaults: DEFAULT_CONTEXT_DEFAULTS,
+      containerKey: CONTAINER_REF, // A6: the webhook container id is the policy key
     });
     expect(rows.has(row.id)).toBe(false); // deleted on success
   });
@@ -483,5 +484,116 @@ describe("DeliverPushEvents", () => {
     // container's claimDue throwing.
     expect(rows.has(okRow.id)).toBe(false); // delivered + deleted
     expect(rows.has(failingRow.id)).toBe(true); // untouched (claimDue threw before delivery was ever attempted)
+  });
+
+  describe("last-writer-wins per source document (supersede)", () => {
+    const up = (sourceId: string, content: string): SyncEvent => ({
+      type: "upsert",
+      document: { ...UPSERT_EVENT_DOCUMENT, sourceId, content },
+    });
+    const FUTURE = "2099-01-01T00:00:00.000Z";
+    const mk = (event: SyncEvent, receivedAt: string, extra: Partial<Parameters<typeof makePushInboxRow>[0]> = {}) =>
+      makePushInboxRow({ tenantId: TENANT_ID, containerRef: CONTAINER_REF, event, receivedAt, ...extra });
+
+    it("an older failed row backing off never overwrites a newer row for the same document", async () => {
+      const oldRow = mk(up("x", "e0"), "2026-08-01T00:00:00.000Z", { attempts: 1, nextAttemptAt: FUTURE, lastError: "boom" });
+      const newRow = mk(up("x", "e1"), "2026-08-02T00:00:00.000Z");
+      const { store, rows } = fakePushInboxStore([oldRow, newRow]);
+      const documentIngest = fakeDocumentIngest();
+      const { deps } = makeDeps({ pushInboxStore: store, documentIngest });
+
+      await new DeliverPushEvents(deps).execute();
+
+      expect(documentIngest.indexDocumentCalls.map((c) => c.content)).toEqual(["e1"]);
+      expect(rows.size).toBe(0); // old row compacted away, never applied, never retried
+    });
+
+    it("a newer delete supersedes an older upsert of the same document (and the upsert is never applied)", async () => {
+      const oldRow = mk(up("x", "e0"), "2026-08-01T00:00:00.000Z", { attempts: 2, nextAttemptAt: FUTURE });
+      const newRow = mk({ type: "delete", sourceId: "x" }, "2026-08-02T00:00:00.000Z");
+      const { store, rows } = fakePushInboxStore([oldRow, newRow]);
+      const documentIngest = fakeDocumentIngest();
+      const { deps } = makeDeps({ pushInboxStore: store, documentIngest });
+
+      await new DeliverPushEvents(deps).execute();
+
+      expect(documentIngest.indexDocumentCalls).toHaveLength(0);
+      expect(documentIngest.deleteDocumentCalls).toHaveLength(1);
+      expect(rows.size).toBe(0);
+    });
+
+    it("both rows due in one batch: only the newest is delivered", async () => {
+      const a = mk(up("x", "e0"), "2026-08-01T00:00:00.000Z");
+      const b = mk(up("x", "e1"), "2026-08-02T00:00:00.000Z");
+      const { store, rows } = fakePushInboxStore([a, b]);
+      const documentIngest = fakeDocumentIngest();
+      const { deps } = makeDeps({ pushInboxStore: store, documentIngest });
+
+      await new DeliverPushEvents(deps).execute();
+
+      expect(documentIngest.indexDocumentCalls.map((c) => c.content)).toEqual(["e1"]);
+      expect(rows.size).toBe(0);
+    });
+
+    it("a poisoned document does not block another document, and is not touched when no newer event exists", async () => {
+      const bad = mk(up("bad", "b0"), "2026-08-01T00:00:00.000Z");
+      const good = mk(up("good", "g0"), "2026-08-02T00:00:00.000Z");
+      const { store, rows } = fakePushInboxStore([bad, good]);
+      const documentIngest = fakeDocumentIngest({
+        indexDocumentImpl: async (input) => {
+          if (input.sourceID.endsWith(":bad")) throw new Error("poison");
+          return { documentId: input.sourceID, chunksIndexed: 1 };
+        },
+      });
+      const { deps } = makeDeps({ pushInboxStore: store, documentIngest });
+
+      await new DeliverPushEvents(deps).execute();
+
+      expect(rows.has(good.id)).toBe(false);
+      expect(rows.get(bad.id)?.attempts).toBe(1); // rescheduled, still retriable
+    });
+
+    it("a newer event enqueued while the older is parked drops the parked row", async () => {
+      const parked = mk(up("x", "e0"), "2026-08-01T00:00:00.000Z", {
+        attempts: TRANSIENT_FAILURE_QUARANTINE_CEILING,
+        nextAttemptAt: PARKED_NEXT_ATTEMPT_AT,
+        lastError: "boom",
+      });
+      const newRow = mk(up("x", "e1"), "2026-08-02T00:00:00.000Z");
+      const { store, rows } = fakePushInboxStore([parked, newRow]);
+      const documentIngest = fakeDocumentIngest();
+      const { deps } = makeDeps({ pushInboxStore: store, documentIngest });
+
+      await new DeliverPushEvents(deps).execute();
+
+      expect(documentIngest.indexDocumentCalls.map((c) => c.content)).toEqual(["e1"]);
+      expect(rows.size).toBe(0);
+      expect(await store.countParked(TENANT_ID, CONTAINER_REF)).toBe(0);
+    });
+
+    it("never removes another document's, container's or tenant's older rows", async () => {
+      const otherDoc = mk(up("y", "y0"), "2026-08-01T00:00:00.000Z", { nextAttemptAt: FUTURE });
+      const otherContainer = makePushInboxRow({
+        tenantId: TENANT_ID,
+        containerRef: "other-container",
+        event: up("x", "o0"),
+        receivedAt: "2026-08-01T00:00:00.000Z",
+        nextAttemptAt: FUTURE,
+      });
+      const otherTenant = makePushInboxRow({
+        tenantId: "99999999-9999-9999-9999-999999999999",
+        containerRef: CONTAINER_REF,
+        event: up("x", "t0"),
+        receivedAt: "2026-08-01T00:00:00.000Z",
+        nextAttemptAt: FUTURE,
+      });
+      const newRow = mk(up("x", "e1"), "2026-08-02T00:00:00.000Z");
+      const { store, rows } = fakePushInboxStore([otherDoc, otherContainer, otherTenant, newRow]);
+      const { deps } = makeDeps({ pushInboxStore: store });
+
+      await new DeliverPushEvents(deps).execute();
+
+      expect([...rows.keys()].sort()).toEqual([otherDoc.id, otherContainer.id, otherTenant.id].sort());
+    });
   });
 });

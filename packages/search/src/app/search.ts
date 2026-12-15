@@ -608,7 +608,7 @@ export class Search {
     }
 
     const lookupRoute = this.deps.adaptiveRouting === true && plan.route === "lookup";
-    const embedded = await this.resolveVector(query, queryContext, plan, lookupRoute);
+    const embedded = await this.resolveVector(query, queryContext, plan, lookupRoute, opts.noQueryRewrite === true);
     const merged = mergeInferredQueryContext({
       includeExpired: queryContext.includeExpired,
       components: queryContext.components,
@@ -877,6 +877,7 @@ export class Search {
     queryContext: QueryContext,
     plan: QueryPlan,
     lookupRoute: boolean,
+    noQueryRewrite: boolean,
   ): Promise<{
     vector: number[];
     hydeFallback: boolean;
@@ -888,7 +889,7 @@ export class Search {
     rewriteYield: RewriteYield | undefined;
   }> {
     const none = { extraVectors: [] as number[][], rewrites: [] as string[], requestedExtra: 0, rewriteYield: undefined };
-    if (plan.strategy === "raw" || lookupRoute) {
+    if (plan.strategy === "raw" || lookupRoute || noQueryRewrite) {
       // D3: a routed lookup skips the planned-path LLM call, which is also
       // what carries query-context inference — knowingly forgone here.
       // Assumption A4 — raw-path (symbol-like) queries get no inference in

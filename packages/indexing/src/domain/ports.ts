@@ -53,6 +53,7 @@ import type {
   SummaryWrite,
 } from "./dtos.js";
 import type { EnrichmentLayerDefaults } from "./enrichment-layer-defaults.js";
+import type { EffectiveIndexingPolicy } from "./container-indexing-policy.js";
 
 // -----------------------------------------------------------------------
 // Connector-facing ingest port (freeze #2). One narrow door
@@ -510,7 +511,14 @@ export interface RaptorStore {
   // Every chunk in the tenant's corpus, embedding + its fact_context
   // sensitivity, each contributing itself as its own chunkIds=[id] leaf set —
   // BuildRaptorTree's level-0 input.
+  // Chunks of documents stamped `llm_enrichment = false` (container indexing
+  // policy, docs/plans/plan-container-indexing-policy.md Phase 3) are NEVER
+  // returned: they must not enter clustering or any summarisation prompt.
   loadChunkVectors(tenantID: string): Promise<RaptorMember[]>;
+
+  // How many chunks `loadChunkVectors` withheld for policy this run, for the
+  // `excludedByPolicy` operator log line (Phase 3 observability).
+  countPolicyExcludedChunks(tenantID: string): Promise<number>;
 
   // Every summary at the given level, embedding + its own already-recorded
   // max-member sensitivity/chunk_ids — BuildRaptorTree's level>0 input (the
@@ -848,4 +856,71 @@ export interface EnrichmentLayerConfigAdmin {
     source: string,
     input: { layer2Enabled?: boolean; layer4Enabled?: boolean },
   ): Promise<EnrichmentLayerConfigView>;
+}
+
+// -----------------------------------------------------------------------
+// ContainerIndexingPolicyResolver / ContainerIndexingPolicyAdmin — indexing's
+// per-container LLM-enrichment policy ports (docs/plans/plan-container-
+// indexing-policy.md Phase 1). Split per architecture rule 14: the resolver
+// is consumed only by indexing/app's IndexDocument/ReindexDocument (Phase 2);
+// the admin port only by accounts/app (Phase 4). Backed by
+// `container_indexing_policy` + `tenant_indexing_default` (migrations 0021/
+// 0022); resolution order is domain/container-indexing-policy.ts's contract.
+// `containerKey` matching is exact, trimmed and case-sensitive (A10).
+// -----------------------------------------------------------------------
+export interface ContainerIndexingPolicyResolver {
+  resolve(req: { tenantId: string; source: string; containerKey?: string; language?: string | null }): Promise<EffectiveIndexingPolicy>;
+}
+
+/** A stored override; `null` field = inherit. */
+export interface ContainerIndexingPolicyView {
+  source: string;
+  containerKey: string;
+  llmEnrichment: boolean | null;
+  layer2Enabled: boolean | null;
+  layer4Enabled: boolean | null;
+  updatedAt: string;
+}
+
+/**
+ * MERGE semantics (review pass 3 #1): `undefined` = not provided, keep the stored value;
+ * `null` = clear to inherit; a boolean = set it.
+ */
+export interface ContainerIndexingPolicyInput {
+  llmEnrichment?: boolean | null;
+  layer2Enabled?: boolean | null;
+  layer4Enabled?: boolean | null;
+}
+
+export interface ContainerIndexingPolicyAdmin {
+  get(tenantId: string, source: string, containerKey: string): Promise<ContainerIndexingPolicyView | null>;
+  list(tenantId: string): Promise<ContainerIndexingPolicyView[]>;
+  /**
+   * Merges `input` into the policy row (see ContainerIndexingPolicyInput), then stamps matching
+   * documents in bounded batches, SYNCHRONOUSLY under a wall-clock budget; `stampsPending: true`
+   * means the budget ran out or a batch failed and re-saving the same policy resumes it. A merge
+   * that leaves all three overrides NULL deletes the row and returns `policy: null`. Creating a NEW
+   * row beyond MAX_POLICIES_PER_TENANT throws `ContainerPolicyLimitError` (enforced atomically in the store).
+   */
+  set(
+    tenantId: string,
+    source: string,
+    containerKey: string,
+    input: ContainerIndexingPolicyInput,
+  ): Promise<{ policy: ContainerIndexingPolicyView | null; stampsPending: boolean }>;
+  delete(tenantId: string, source: string, containerKey: string): Promise<{ stampsPending: boolean }>;
+  getTenantDefault(tenantId: string): Promise<{ llmEnrichmentDefault: boolean }>;
+  /** Writes the default first, then re-stamps (bounded batches) every document without a policy row of its own — including legacy container_key NULL rows. */
+  setTenantDefault(tenantId: string, llmEnrichmentDefault: boolean): Promise<{ llmEnrichmentDefault: boolean; stampsPending: boolean }>;
+  /** Documents indexed before container stamping existed (container_key IS NULL), grouped by source in ONE query; sources with none are absent. */
+  countUnstampedBySource(tenantId: string): Promise<Record<string, number>>;
+  /** Document count for ONE `(source, containerKey)`. */
+  countStampedForContainer(tenantId: string, source: string, containerKey: string): Promise<number>;
+  /** Document counts for ONLY the given `(source, containerKey)` pairs (index-friendly match verification). */
+  countStampedForContainers(tenantId: string, pairs: Array<{ source: string; containerKey: string }>): Promise<Array<{ source: string; containerKey: string; documentCount: number }>>;
+  /**
+   * Distinct stamped containers for key suggestions, in (source, key) order, capped at MAX_STAMPED_CONTAINERS
+   * (`truncated` = more exist); each `documentCount` is itself capped at 1000, so it is a lower bound.
+   */
+  listStampedContainers(tenantId: string): Promise<{ containers: Array<{ source: string; containerKey: string; documentCount: number }>; truncated: boolean }>;
 }

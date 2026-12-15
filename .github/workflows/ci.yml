@@ -158,6 +158,16 @@ jobs:
       - name: "Gate 3: Integration tests"
         run: pnpm run test:integration
 
+      # Laws (lexlegis stateful property tests, laws/). The DB-backed laws refuse any
+      # POSTGRES_DB that is not a dedicated test database (name containing "test");
+      # docker/postgres-initdb/002-test-database.sql creates knowhow_test in this same
+      # compose Postgres. A skipped law makes lexlegis exit non-zero, so a
+      # misconfigured database fails this gate instead of silently passing.
+      - name: "Gate 3b: Laws (stateful property tests)"
+        env:
+          POSTGRES_DB: knowhow_test
+        run: pnpm run test:laws
+
       # --- Gate 4: Boundary lint -------------------------------------------
       - name: "Gate 4a: Boundary lint (real graph)"
         run: pnpm run lint:boundary

@@ -100,11 +100,16 @@ const MIGRATIONS = [
   "migrations/0004_create_fact_context.sql",
   "migrations/0005_create_propositions.sql",
   "migrations/0006_create_fact_supersessions.sql",
+  // Phase 5: PgIndexQuery's stamp lookup statement names `summaries`.
+  "migrations/0007_create_summaries.sql",
   "migrations/0012_create_fact_conflicts.sql",
   "migrations/0013_add_fact_conflicts_narrowed_fact_id.sql",
   "migrations/0014_add_fact_context_recurrence.sql",
   "migrations/0015_add_fact_context_components.sql",
   "migrations/0020_add_document_ingest_fingerprint.sql",
+  "migrations/0021_create_container_indexing_policy.sql",
+  "migrations/0022_create_tenant_indexing_default.sql",
+  "migrations/0023_add_document_container_policy_stamp.sql",
 ].map((p) => path.join(CURRENT_DIR, p));
 
 const ROLE = "indexing_reconciliation_rls_test_role";
@@ -229,10 +234,12 @@ describe("indexing/adapters/postgres — PgReconciliationSource against real Pos
 
     await setupClient.query("DROP TABLE IF EXISTS fact_conflicts CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS fact_supersessions CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS summaries CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS propositions CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS fact_context CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS embeddings CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS chunks CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS documents CASCADE;");
 
     for (const migrationPath of MIGRATIONS) {
@@ -247,10 +254,12 @@ describe("indexing/adapters/postgres — PgReconciliationSource against real Pos
   afterAll(async () => {
     await setupClient.query("DROP TABLE IF EXISTS fact_conflicts CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS fact_supersessions CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS summaries CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS propositions CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS fact_context CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS embeddings CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS chunks CASCADE;");
+    await setupClient.query("DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS documents CASCADE;");
     await setupClient.query(`DROP ROLE IF EXISTS ${ROLE};`);
     await setupClient.end();

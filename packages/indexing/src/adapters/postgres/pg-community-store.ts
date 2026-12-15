@@ -32,6 +32,40 @@ const SELECT_ENTITIES_SQL = `
   SELECT id, type, name FROM entities WHERE tenant_id = $1 AND id = ANY($2::uuid[])
 `;
 
+// An entity is excluded if ANY flagged document ever contributed it (entity_documents,
+// migrations/0024). Set-based (review pass 2 #7): start from the tenant's flagged document ids (partial
+// index idx_documents_llm_disabled), join entity_documents. A document that no longer exists is covered by
+// the write-time flag copy on the entity_documents row (intentional fail-closed: the entity content is
+// already in the graph). The legacy last-writer `lastSeenDocumentId` stamp is consulted ONLY for entities
+// with no entity_documents rows (written before 0024); it is cast to uuid only when it matches the uuid
+// shape (CASE), so a malformed value yields NULL, never an error.
+const SELECT_POLICY_EXCLUDED_ENTITY_IDS_SQL = `
+  WITH flagged AS (
+    SELECT id FROM documents WHERE tenant_id = $1 AND llm_enrichment = false
+  )
+  SELECT e.id
+  FROM entities e
+  WHERE e.tenant_id = $1
+    AND e.id = ANY($2::uuid[])
+    AND (
+      e.id IN (
+        SELECT ed.entity_id FROM flagged f
+        JOIN entity_documents ed ON ed.tenant_id = $1 AND ed.document_id = f.id
+        WHERE ed.entity_id = ANY($2::uuid[])
+      )
+      OR e.id IN (
+        SELECT ed.entity_id FROM entity_documents ed
+        WHERE ed.tenant_id = $1 AND ed.entity_id = ANY($2::uuid[]) AND ed.llm_enrichment = false
+          AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.tenant_id = ed.tenant_id AND d.id = ed.document_id)
+      )
+      OR (
+        NOT EXISTS (SELECT 1 FROM entity_documents ed WHERE ed.tenant_id = e.tenant_id AND ed.entity_id = e.id)
+        AND (CASE WHEN e.metadata->>'lastSeenDocumentId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                  THEN (e.metadata->>'lastSeenDocumentId')::uuid END) IN (SELECT id FROM flagged)
+      )
+    )
+`;
+
 const SELECT_LINK_SENSITIVITIES_SQL = `
   SELECT fc.sensitivity
   FROM links l
@@ -96,6 +130,16 @@ export class PgCommunityStore implements CommunityStore {
     return withTenantScopedConnection(this.pools, this.tenantResolver, tenantID, async (client) => {
       const { rows } = await client.query<EntityRow>(SELECT_ENTITIES_SQL, [tenantID, entityIds]);
       return rows.map((row): EntityDescriptor => ({ id: row.id, type: row.type, name: row.name }));
+    });
+  }
+
+  async loadPolicyExcludedEntityIds(tenantID: string, entityIds: readonly string[]): Promise<string[]> {
+    if (entityIds.length === 0) {
+      return [];
+    }
+    return withTenantScopedConnection(this.pools, this.tenantResolver, tenantID, async (client) => {
+      const { rows } = await client.query<{ id: string }>(SELECT_POLICY_EXCLUDED_ENTITY_IDS_SQL, [tenantID, entityIds]);
+      return rows.map((row) => row.id);
     });
   }
 

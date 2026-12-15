@@ -171,7 +171,7 @@ import { gatherHybridCandidates, guardLexicalQueryText } from "../../domain/reci
 import type { LexicalOutcome } from "../../domain/reciprocal-rank-fusion.js";
 import { groupRelatedEntitiesForResult, mapGraphNodeToRelatedEdge } from "../../domain/related-mapping.js";
 import { pgVectorLiteral } from "./embedding-row.js";
-import type { TenantPoolMap } from "./pg-pool.js";
+import type { PgPoolClient, TenantPoolMap } from "./pg-pool.js";
 import { withTenantScopedConnection } from "./tenant-scoped.js";
 
 /**
@@ -232,6 +232,77 @@ const CONFLICT_LATERAL_JOIN = `
     LEFT JOIN fact_context conflict_fc
       ON conflict_fc.id = conflict.other_fact_id AND conflict_fc.tenant_id = fc.tenant_id
 `;
+
+// Container-policy stamp lookup (plan-container-indexing-policy.md Phase 5):
+// one batched statement per result page, run AFTER the candidate LIMIT so it
+// costs at most `limit` ids, never a per-row subplan inside the pre-LIMIT scan.
+// FAIL CLOSED by construction: a missing source document (LEFT JOIN miss) is
+// `false`; a summary is `true` only if it has >= 1 member chunk AND every
+// member chunk resolves to a document with `llm_enrichment = true` (the most
+// restrictive stamp of its members, same rule as sensitivity -- `chunk_ids`
+// is the union of all descendant chunks at every RAPTOR level). A (type, id)
+// absent from the result set is also treated as `false` by `stampFor`.
+// $1 = tenant, $2 = chunk ids, $3 = proposition ids, $4 = summary ids.
+const SELECT_LLM_STAMPS_SQL = `
+  SELECT 'chunk'::text AS ref_type, c.id AS ref_id, COALESCE(d.llm_enrichment, false) AS llm_enrichment
+  FROM chunks c
+  LEFT JOIN documents d ON d.id = c.document_id AND d.tenant_id = c.tenant_id
+  WHERE c.tenant_id = $1 AND c.id = ANY($2::uuid[])
+  UNION ALL
+  SELECT 'proposition'::text, p.id, COALESCE(d.llm_enrichment, false)
+  FROM propositions p
+  LEFT JOIN documents d ON d.id = p.document_id AND d.tenant_id = p.tenant_id
+  WHERE p.tenant_id = $1 AND p.id = ANY($3::uuid[])
+  UNION ALL
+  SELECT 'summary'::text, s.id,
+    (cardinality(s.chunk_ids) > 0 AND NOT EXISTS (
+      SELECT 1
+      FROM unnest(s.chunk_ids) AS m(chunk_id)
+      LEFT JOIN chunks mc ON mc.id = m.chunk_id AND mc.tenant_id = s.tenant_id
+      LEFT JOIN documents md ON md.id = mc.document_id AND md.tenant_id = s.tenant_id
+      WHERE md.id IS NULL OR md.llm_enrichment IS NOT TRUE
+    ))
+  FROM summaries s
+  WHERE s.tenant_id = $1 AND s.id = ANY($4::uuid[])
+`;
+
+interface LlmStampRow {
+  ref_type: string;
+  ref_id: string;
+  llm_enrichment: boolean;
+}
+
+/** Stamps for the given refs, keyed `type:id`. Document refs are not looked up
+ * here (they read `documents.llm_enrichment` directly). */
+async function loadLlmStamps(
+  client: PgPoolClient,
+  tenantId: string,
+  refs: ReadonlyArray<{ type: string; id: string }>,
+): Promise<Map<string, boolean>> {
+  const idsOf = (type: string): string[] => [...new Set(refs.filter((ref) => ref.type === type).map((ref) => ref.id))];
+  const chunks = idsOf("chunk");
+  const propositions = idsOf("proposition");
+  const summaries = idsOf("summary");
+  const stamps = new Map<string, boolean>();
+  if (chunks.length + propositions.length + summaries.length === 0) {
+    return stamps;
+  }
+  const { rows } = await client.query<LlmStampRow>(SELECT_LLM_STAMPS_SQL, [tenantId, chunks, propositions, summaries]);
+  for (const row of rows) {
+    stamps.set(`${row.ref_type}:${row.ref_id}`, row.llm_enrichment === true);
+  }
+  return stamps;
+}
+
+/** Single-ref convenience over `loadLlmStamps` (detail reads). */
+async function loadLlmStamp(client: PgPoolClient, tenantId: string, ref: { type: string; id: string }): Promise<boolean> {
+  return stampFor(await loadLlmStamps(client, tenantId, [ref]), ref);
+}
+
+/** Unresolved (absent) => `false`: privacy fails closed. */
+function stampFor(stamps: Map<string, boolean>, ref: { type: string; id: string }): boolean {
+  return stamps.get(`${ref.type}:${ref.id}`) ?? false;
+}
 
 // A7 (leap-day-safe, no make_date; docs/plans/plan-context-intelligence.md):
 // SQL twin of index-query-filters.ts's isWithinRecurringWindow +
@@ -605,7 +676,7 @@ const documentSensitivityGateSql = (rankParam: string): string => `
 // The MAX deliberately ignores temporal/supersession state (fail closed: a
 // superseded confidential chunk keeps its document confidential-only).
 const SELECT_DOCUMENT_DETAIL_SQL = `
-  SELECT d.id, d.source, d.source_url, d.title, d.content, d.updated_at
+  SELECT d.id, d.source, d.source_url, d.title, d.content, d.updated_at, d.llm_enrichment
   FROM documents d
   WHERE d.id = $1 AND d.tenant_id = $2${documentSensitivityGateSql("$3")}
 `;
@@ -976,6 +1047,7 @@ interface DocumentDetailRow {
   title: string | null;
   content: string;
   updated_at: string | Date;
+  llm_enrichment: boolean;
 }
 
 // Inventory arm (Phase 6) row shapes — each carries `id` (satisfying
@@ -1265,8 +1337,13 @@ export class PgIndexQuery implements IndexQuery {
         return rows.map(mapCandidateRow);
       };
 
+      const withStamps = async (hits: CandidateHit[]): Promise<CandidateHit[]> => {
+        const stamps = await loadLlmStamps(client, req.tenantId, hits.map((hit) => hit.ref));
+        return hits.map((hit) => ({ ...hit, llmEnrichment: stampFor(stamps, hit.ref) }));
+      };
+
       if (!this.options.hybridRetrieval) {
-        return dense();
+        return withStamps(await dense());
       }
 
       // Hybrid (plan-workstream-3.md Phase 5): dense then lexical,
@@ -1307,7 +1384,7 @@ export class PgIndexQuery implements IndexQuery {
           // Observability must never fail a working query.
         }
       }
-      return fused.map(({ item, score }): CandidateHit => ({ ...item, baseScore: score }));
+      return withStamps(fused.map(({ item, score }): CandidateHit => ({ ...item, baseScore: score })));
     });
   }
 
@@ -1336,6 +1413,7 @@ export class PgIndexQuery implements IndexQuery {
           // CALL), so it can never be a `fact_conflicts` pair member either
           // — unconditionally null, not a join result.
           conflictFlag: null,
+          llmEnrichment: row.llm_enrichment === true,
         };
       }
 
@@ -1361,6 +1439,7 @@ export class PgIndexQuery implements IndexQuery {
           factContext,
           summary: readSummary(row.metadata),
           conflictFlag: mapConflictFlagRow(row),
+          llmEnrichment: await loadLlmStamp(client, req.tenantId, { type: "chunk", id: row.id }),
         };
       }
 
@@ -1387,6 +1466,7 @@ export class PgIndexQuery implements IndexQuery {
         content: row.content,
         factContext,
         conflictFlag: mapConflictFlagRow(row),
+        llmEnrichment: await loadLlmStamp(client, req.tenantId, { type: "proposition", id: row.id }),
       };
     });
   }
@@ -1424,7 +1504,8 @@ export class PgIndexQuery implements IndexQuery {
         memberRefs = members.rows.map((member) => ({ type: "chunk", id: member.id }));
       }
 
-      return { ref: { type: "summary", id: row.id }, level: row.level, content: row.content, memberRefs };
+      const llmEnrichment = await loadLlmStamp(client, req.tenantId, { type: "summary", id: row.id });
+      return { ref: { type: "summary", id: row.id }, level: row.level, content: row.content, memberRefs, llmEnrichment };
     });
   }
 

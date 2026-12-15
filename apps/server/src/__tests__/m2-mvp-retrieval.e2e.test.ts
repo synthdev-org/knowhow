@@ -91,7 +91,7 @@ import {
   DocumentIngestService,
   EmbeddingTokenizer,
   PgDocumentStore,
-  PgEnrichmentLayerConfigStore,
+  PgContainerIndexingPolicyStore, PgEnrichmentLayerConfigStore,
   PgIndexQuery,
   type DocumentIngest,
   type GraphStore,
@@ -338,6 +338,7 @@ describe("M2 MVP retrieval — connector sync -> real /mcp transport, via a reso
     // intact.
     const graphStore: GraphStore = new AgeGraphStore({ default: pool }, tenantResolver);
     const enrichmentLayerConfigResolver = new PgEnrichmentLayerConfigStore({ default: pool }, tenantResolver);
+    const containerIndexingPolicyResolver = new PgContainerIndexingPolicyStore({ default: pool }, tenantResolver);
 
     const documentIngest: DocumentIngest = new DocumentIngestService({
       chunker,
@@ -346,7 +347,7 @@ describe("M2 MVP retrieval — connector sync -> real /mcp transport, via a reso
       tenantResolver,
       documentStore,
       graphStore,
-      enrichmentLayerConfigResolver,
+      containerIndexingPolicyResolver,
     });
 
     // --- Step 2: sync a document via a real Confluence connector (same
@@ -445,7 +446,7 @@ describe("M2 MVP retrieval — connector sync -> real /mcp transport, via a reso
     // suite in this repo relies on (see support/schema-reset.ts).
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
+      "DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents, communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");

@@ -48,6 +48,7 @@ import { loadRerankingConfig } from "./config/reranking.config.js";
 import { loadEnrichmentConfig } from "./config/enrichment.config.js";
 import { loadIdentityConfig } from "./config/identity.config.js";
 import { buildIdPath, dedupSaltId, readBuildId } from "./config/build-id.js";
+import { createLlmSkippedRecorder, createWikiRestrictedRecorder } from "./indexing-policy-observability.js";
 import { buildDedupDeps } from "./dedup-observability.js";
 import { buildChunkerOverrides, loadIndexingConfig } from "./config/indexing.config.js";
 import { loadCodeAnalysisConfig } from "./config/code-analysis.config.js";
@@ -230,7 +231,7 @@ import { PgConflictAdmin, PgReconciliationSource } from "@knowhow/indexing";
 // PgConflictAdmin/PgReconciliationSource just above — constructed on the SAME
 // (pools, tenantResolver) pair every other indexing/ Postgres adapter in this
 // file already uses.
-import { PgEnrichmentLayerConfigStore } from "@knowhow/indexing";
+import { PgContainerIndexingPolicyStore, PgEnrichmentLayerConfigStore } from "@knowhow/indexing";
 import { ReconciliationScheduler, ReconciliationSweep } from "@knowhow/reconciliation";
 
 // --- Phase 3 real imports — connectors/runtime/ and the four connector
@@ -417,6 +418,11 @@ import {
   // delegate wrappers around indexing/'s EnrichmentLayerConfigAdmin port,
   // mirroring GetConnectorHealth/GetWebhookHealth immediately above.
   GetEnrichmentLayerConfig,
+  GetIndexingPolicies,
+  GetTenantIndexingDefault,
+  SetContainerIndexingPolicy,
+  SetTenantIndexingDefault,
+  DeleteContainerIndexingPolicy,
   GetLicenseStatus,
   GetLlmTotalCost,
   GetLlmUsageSummary,
@@ -940,6 +946,7 @@ interface AccountsHttpWiringDeps {
   documentStatusStore: DocumentStatusStore;
   documentStore: DocumentStore;
   enrichmentLayerConfigAdmin: PgEnrichmentLayerConfigStore;
+  containerIndexingPolicyAdmin: PgContainerIndexingPolicyStore;
   getTotalCost: GetTotalCost;
   getUsageSummary: GetUsageSummary;
   getWebhookContainerHealth: GetWebhookContainerHealth;
@@ -1113,6 +1120,17 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     // getConnectorHealth/getWebhookHealth immediately above line for line.
     const getEnrichmentLayerConfig = new GetEnrichmentLayerConfig({ enrichmentLayerConfigAdmin: deps.enrichmentLayerConfigAdmin });
     const updateEnrichmentLayerConfig = new UpdateEnrichmentLayerConfig({ enrichmentLayerConfigAdmin: deps.enrichmentLayerConfigAdmin });
+
+    // docs/plans/plan-container-indexing-policy.md Phase 4 — the admin face of the SAME
+    // PgContainerIndexingPolicyStore instance the ingest path resolves through.
+    const policyAdmin = deps.containerIndexingPolicyAdmin;
+    const indexingPolicy = {
+      getIndexingPolicies: new GetIndexingPolicies({ admin: policyAdmin }),
+      setContainerIndexingPolicy: new SetContainerIndexingPolicy({ admin: policyAdmin }),
+      deleteContainerIndexingPolicy: new DeleteContainerIndexingPolicy({ admin: policyAdmin }),
+      getTenantIndexingDefault: new GetTenantIndexingDefault({ admin: policyAdmin }),
+      setTenantIndexingDefault: new SetTenantIndexingDefault({ admin: policyAdmin }),
+    };
 
     // docs/specs/spec-connector-health.md Decision 3 (plan-deliver-
     // connector-health.md WP5) — thin authorize-then-delegate wrappers
@@ -1440,6 +1458,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       getWebhookHealth,
       getEnrichmentLayerConfig,
       updateEnrichmentLayerConfig,
+      indexingPolicy,
       getConfluencePageReport,
       retryAccountConnectorSync,
       clearAccountConnectorQuarantine,
@@ -2101,6 +2120,12 @@ async function main(): Promise<void> {
   // as `enrichmentLayerConfigAdmin` for d.13's accounts wrapper further down.
   const enrichmentLayerConfigAdmin = new PgEnrichmentLayerConfigStore(pools, tenantResolver);
 
+  // docs/plans/plan-container-indexing-policy.md Phase 2 — the per-container policy
+  // store, injected below as `DocumentIngestService`'s resolver (its tenant Layer 2/4
+  // layer delegates to `enrichmentLayerConfigAdmin` above). Its
+  // `ContainerIndexingPolicyAdmin` face also reaches accounts/ (Phase 4).
+  const containerIndexingPolicyStore = new PgContainerIndexingPolicyStore(pools, tenantResolver);
+
   // The single `DocumentIngest` implementation (freeze #2). Exposed via
   // indexing/'s barrel; consumed below at d.8 as connectors/runtime's
   // delivery-path dependency (docs/plans/plan-phase-2.md "Cross-module
@@ -2174,7 +2199,9 @@ async function main(): Promise<void> {
     tenantResolver,
     documentStore,
     graphStore,
-    enrichmentLayerConfigResolver: enrichmentLayerConfigAdmin,
+    // Replaces the fail-open EnrichmentLayerConfigResolver: unresolvable policy fails CLOSED.
+    containerIndexingPolicyResolver: containerIndexingPolicyStore,
+    onLlmSkipped: createLlmSkippedRecorder(metrics.getMeter("@knowhow/indexing")),
     codeParser,
     codeAnalysisConfig: { ingestTimeoutMicros: codeAnalysisConfig.ingestTimeoutMicros },
     // plan-workstream-7 Phase 4 — shadow-mode dedup: decision + stamp + counters, never an early
@@ -3274,7 +3301,7 @@ async function main(): Promise<void> {
   // second meter for the same module.
   const searchAnswerSynthesisTotalCounter = searchMeter.createCounter("search_answer_synthesis_total", {
     description:
-      "search/app SynthesizeAnswer outcomes, labeled by outcome (answered|abstained|no_results|synthesis_failed) — synthesis_failed distinctly counts a timeout/thrown-error degradation, an LLM-provider health signal distinct from the model's own editorial abstain",
+      "search/app SynthesizeAnswer outcomes, labeled by outcome (answered|abstained|no_results|synthesis_failed|excluded_by_policy) — excluded_by_policy counts requests whose every source is LLM-restricted by container policy; synthesis_failed distinctly counts a timeout/thrown-error degradation, an LLM-provider health signal distinct from the model's own editorial abstain",
   });
   const synthesizeAnswerUseCase = new SynthesizeAnswer({
     search: searchUseCase,
@@ -3414,11 +3441,15 @@ async function main(): Promise<void> {
   // small, separate composition root (mirroring run-migrations-cli.ts/
   // lint-schema-rls.ts's existing "standalone ops script, own wiring"
   // convention) — not through this HTTP-serving `main()`.
+  // A restricted-sources page is otherwise invisible: a spike with no policy
+  // change points at a missing container-policy stamp (stamping/backfill bug).
+  const onWikiRestricted = createWikiRestrictedRecorder(metrics.getMeter("@knowhow/wiki"));
   const wikiGetPage = new WikiGetPage({
     structureStore: wikiStructureStore,
     search: searchUseCase,
     getRelated: getRelatedUseCase,
     pageSynthesizer,
+    onRestricted: onWikiRestricted,
   });
   const wikiGetStructureTree = new WikiGetStructureTree({ structureStore: wikiStructureStore });
   const wikiSearchUseCase = new WikiSearch({ search: searchUseCase });
@@ -3645,6 +3676,7 @@ async function main(): Promise<void> {
     documentStatusStore,
     documentStore,
     enrichmentLayerConfigAdmin,
+    containerIndexingPolicyAdmin: containerIndexingPolicyStore,
     getTotalCost,
     getUsageSummary,
     getWebhookContainerHealth,

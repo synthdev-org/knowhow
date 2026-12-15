@@ -3,6 +3,7 @@
 
 import { createHash } from "node:crypto";
 
+import { normalizeContainerKey } from "./container-indexing-policy.js";
 import type { DedupDecision, DedupSourceLabel, DedupState, FingerprintInputs } from "./dtos.js";
 
 /** Hex sha256 of the raw content: no normalization (D5), UTF-8 like the stored text. */
@@ -24,11 +25,16 @@ export function computeIngestFingerprint(inputs: FingerprintInputs): string {
     String(inputs.contextDefaults.trustTier),
     inputs.assertedAt,
     inputs.embedderModel,
-    JSON.stringify(Object.entries(inputs.layerConfig).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
+    // Append-only-when-meaningful (review pass 4 #1): `llmEnrichment: true` is today's behaviour and is
+    // NOT hashed, so every stamp written before the policy field existed stays valid; only `false` adds a marker.
+    JSON.stringify(Object.entries(inputs.layerConfig).filter(([k, v]) => !(k === "llmEnrichment" && v === true)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
     inputs.chunkerId,
     inputs.buildId,
     inputs.salt,
   ];
+  // Appended only when non-empty after trim (same normalisation as storage/policy), so key-less documents keep their existing stamps.
+  const containerKey = normalizeContainerKey(inputs.containerKey);
+  if (containerKey !== undefined) fields.push(containerKey);
   return createHash("sha256").update(JSON.stringify(fields), "utf8").digest("hex");
 }
 
@@ -46,7 +52,8 @@ export function decideDedup(incomingFingerprint: string, state: DedupState | nul
   return { kind: "unchanged", documentId: state.documentId, chunkCount: state.chunkCount };
 }
 
-const KNOWN_SOURCES: ReadonlySet<string> = new Set(["confluence", "github", "slack", "code", "webhook"]);
+/** Exported (via the barrel) only so apps/server's guard test can pin accounts' INDEXING_POLICY_SOURCES to it. */
+export const KNOWN_SOURCES: ReadonlySet<string> = new Set(["confluence", "github", "slack", "code", "webhook"]);
 
 /** Closed metric label set (never a tenant or document id); anything unknown is `other`. */
 export function bucketDedupSource(source: string): DedupSourceLabel {

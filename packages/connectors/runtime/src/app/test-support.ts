@@ -20,6 +20,7 @@ import type {
 import {
   CLAIM_LEASE_MS,
   PARKED_NEXT_ATTEMPT_AT,
+  pushRowSourceId,
   type PendingContainerRef,
   type PushInboxEnqueueInput,
   type PushInboxRescheduleInput,
@@ -200,7 +201,7 @@ export function fakePushInboxStore(initial: PushInboxRow[] = []) {
         attempts: 0,
         nextAttemptAt: new Date(0).toISOString(),
         lastError: null,
-        receivedAt: new Date(0).toISOString(),
+        receivedAt: new Date(nextGeneratedId).toISOString(),
       });
     }),
     claimDue: vi.fn(async (tenantId: string, containerRef: string, asOf: Date) => {
@@ -271,6 +272,28 @@ export function fakePushInboxStore(initial: PushInboxRow[] = []) {
         }
       }
       return resetCount;
+    }),
+    // Mirrors PgPushInboxStore.deleteOlderForSource: same tenant/container/
+    // source/document id, strictly earlier in (receivedAt, insertion) order.
+    deleteOlderForSource: vi.fn(async (newer: PushInboxRow): Promise<number> => {
+      const order = [...rows.keys()];
+      const key = (row: PushInboxRow) => [new Date(row.receivedAt).getTime(), order.indexOf(row.id)] as const;
+      const [nt, ni] = key(newer);
+      let removed = 0;
+      for (const [id, row] of [...rows.entries()]) {
+        const [t, i] = key(row);
+        if (
+          row.tenantId === newer.tenantId &&
+          row.containerRef === newer.containerRef &&
+          row.source === newer.source &&
+          pushRowSourceId(row) === pushRowSourceId(newer) &&
+          (t < nt || (t === nt && i < ni))
+        ) {
+          rows.delete(id);
+          removed += 1;
+        }
+      }
+      return removed;
     }),
   };
 

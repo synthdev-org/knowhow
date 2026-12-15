@@ -60,6 +60,7 @@ function fakeCommunityStore(overrides: Partial<CommunityStore> = {}): CommunityS
     loadLinkSensitivities: overrides.loadLinkSensitivities ?? vi.fn(async () => [] as Sensitivity[]),
     saveCommunity: overrides.saveCommunity ?? vi.fn(async () => "new-community-id"),
     clearCommunities: overrides.clearCommunities ?? vi.fn(async () => undefined),
+    loadPolicyExcludedEntityIds: overrides.loadPolicyExcludedEntityIds ?? vi.fn(async () => [] as string[]),
   };
 }
 
@@ -70,6 +71,7 @@ function makeDeps(overrides: Partial<DetectCommunitiesDeps> = {}): DetectCommuni
     enricher: overrides.enricher ?? fakeEnricher(async () => "a community summary"),
     embedder: overrides.embedder ?? fakeEmbedder(),
     onCommunityFailure: overrides.onCommunityFailure,
+    onExcludedByPolicy: overrides.onExcludedByPolicy,
   };
 }
 
@@ -384,5 +386,69 @@ describe("DetectCommunities.execute — never calls ChatModel directly", () => {
     // own dependency shape, not by a runtime check.
     expect(typeof deps.enricher.summarizeCommunity).toBe("function");
     expect((deps as unknown as Record<string, unknown>)["chatModel"]).toBeUndefined();
+  });
+});
+
+describe("DetectCommunities.execute — container indexing policy exclusion (Phase 3)", () => {
+  it("removes policy-flagged entities before summarisation so their names never reach the enricher", async () => {
+    const graphStore = fakeGraphStore(async () => [assignment("c1", 0, ["safe", "flagged"])]);
+    const communityStore = fakeCommunityStore({ loadPolicyExcludedEntityIds: vi.fn(async () => ["flagged"]) });
+    const enricher = fakeEnricher(async () => "summary");
+    const onExcludedByPolicy = vi.fn();
+
+    await new DetectCommunities(makeDeps({ graphStore, communityStore, enricher, onExcludedByPolicy })).execute(TENANT_ID);
+
+    const prompts = vi.mocked(enricher.summarizeCommunity).mock.calls.flatMap(([members]) => members);
+    expect(prompts).toEqual(["entity-safe (concept)"]);
+    expect(communityStore.saveCommunity).toHaveBeenCalledWith(
+      TENANT_ID,
+      expect.objectContaining({ entityIds: ["safe"] }),
+    );
+    expect(onExcludedByPolicy).toHaveBeenCalledWith({ tenantID: TENANT_ID, entities: 1 });
+  });
+
+  it("skips an assignment whose entities are all flagged, calling neither enricher nor embedder", async () => {
+    const graphStore = fakeGraphStore(async () => [assignment("c1", 0, ["flagged"])]);
+    const communityStore = fakeCommunityStore({ loadPolicyExcludedEntityIds: vi.fn(async () => ["flagged"]) });
+    const enricher = fakeEnricher(async () => "summary");
+    const embedder = fakeEmbedder();
+
+    const result = await new DetectCommunities(makeDeps({ graphStore, communityStore, enricher, embedder })).execute(
+      TENANT_ID,
+    );
+
+    expect(result).toEqual({ levelsBuilt: [], communitiesCreated: 0 });
+    expect(enricher.summarizeCommunity).not.toHaveBeenCalled();
+    expect(embedder.embed).not.toHaveBeenCalled();
+  });
+
+  it("keeps higher levels consistent: a level-1 summary is built only from filtered level-0 members", async () => {
+    const graphStore = fakeGraphStore(async () => [
+      assignment("c0", 0, ["a", "flagged"]),
+      assignment("c1", 1, ["a", "flagged"]),
+    ]);
+    const communityStore = fakeCommunityStore({ loadPolicyExcludedEntityIds: vi.fn(async () => ["flagged"]) });
+    const enricher = fakeEnricher(async (members) => `summary of ${members.join("|")}`);
+
+    const result = await new DetectCommunities(makeDeps({ graphStore, communityStore, enricher })).execute(TENANT_ID);
+
+    expect(result.communitiesCreated).toBe(2);
+    const allInputs = vi.mocked(enricher.summarizeCommunity).mock.calls.flatMap(([members]) => members);
+    expect(allInputs.some((text) => text.includes("flagged"))).toBe(false);
+  });
+
+  it("fails closed: if the exclusion set cannot be loaded the run aborts before any summarisation", async () => {
+    const graphStore = fakeGraphStore(async () => [assignment("c1", 0, ["e1"])]);
+    const communityStore = fakeCommunityStore({
+      loadPolicyExcludedEntityIds: vi.fn(async () => {
+        throw new Error("db down");
+      }),
+    });
+    const enricher = fakeEnricher(async () => "summary");
+
+    await expect(new DetectCommunities(makeDeps({ graphStore, communityStore, enricher })).execute(TENANT_ID)).rejects.toThrow(
+      "db down",
+    );
+    expect(enricher.summarizeCommunity).not.toHaveBeenCalled();
   });
 });

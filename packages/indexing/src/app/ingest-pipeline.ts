@@ -141,6 +141,59 @@ export interface DegradeSignal {
   degraded: boolean;
 }
 
+/**
+ * What the pipeline needs from the resolved indexing policy (plan-container-
+ * indexing-policy.md). Structurally satisfied by `EffectiveIndexingPolicy`; the
+ * extra fields are optional so a bare `EnrichmentLayerDefaults` (LLM on) still works.
+ */
+export interface PipelinePolicy extends EnrichmentLayerDefaults {
+  /** Master switch; absent = true (today's behaviour). Off => Layers 1/2 and the Layer 4 LLM path never run. */
+  llmEnrichment?: boolean;
+  /** Layer 2 setting before the master gate; only a layer that would have run counts as an LLM skip. Absent = true. */
+  layer2Requested?: boolean;
+  /** Layer 4 setting before the master gate; the AST static path (no LLM) keys off it. Absent = `layer4Enabled`. */
+  layer4Requested?: boolean;
+}
+
+/** A deliberate policy skip is NOT a degrade: no failure log, no degrade signal, no stamp block. */
+function llmAllowed(policy: PipelinePolicy): boolean {
+  return policy.llmEnrichment !== false;
+}
+
+/** Layer 4 runs the LLM path iff `layer4Enabled`; the AST static path (`codeAnalysis` non-null, zero LLM calls) is independent of the master switch. */
+export function shouldExtractEntities(policy: PipelinePolicy, codeAnalysis: CodeFileAnalysis | null): boolean {
+  return policy.layer4Enabled || (codeAnalysis !== null && (policy.layer4Requested ?? policy.layer4Enabled));
+}
+
+export type LlmSkippedLayer = "enrich_chunk" | "propositions" | "entities";
+
+/** Layers whose LLM call this document skipped because the policy's master switch is off. */
+export function llmSkippedLayers(policy: PipelinePolicy, codeAnalysis: CodeFileAnalysis | null): LlmSkippedLayer[] {
+  if (llmAllowed(policy)) return [];
+  // Layer 1 always would have run; Layers 2/4 only when they were requested (e.g. slack-style defaults keep them off).
+  const layers: LlmSkippedLayer[] = ["enrich_chunk"];
+  if (policy.layer2Requested ?? true) layers.push("propositions");
+  if (codeAnalysis === null && (policy.layer4Requested ?? true)) layers.push("entities");
+  return layers;
+}
+
+/** Emits one `onLlmSkipped` per skipped layer; a throwing telemetry callback never fails ingest/reindex. */
+export function emitLlmSkips(
+  onLlmSkipped: ((e: { layer: LlmSkippedLayer; reason: "policy" | "fail_closed" }) => void) | undefined,
+  policy: PipelinePolicy,
+  codeAnalysis: CodeFileAnalysis | null,
+  unresolved: boolean,
+): void {
+  if (onLlmSkipped === undefined) return;
+  for (const layer of llmSkippedLayers(policy, codeAnalysis)) {
+    try {
+      onLlmSkipped({ layer, reason: unresolved ? "fail_closed" : "policy" });
+    } catch {
+      // telemetry must never fail the pipeline
+    }
+  }
+}
+
 /** Shared shape for the three enrichment-layer degrade-path logs below
  * (enrichChunk/extractPropositions/extractEntities) — structured fields
  * only, never request/response body content, which could leak tenant
@@ -190,7 +243,7 @@ export async function buildDocumentWrite(
   document: Document,
   contextDefaults: ContextDefaults,
   deps: IngestPipelineDeps,
-  layerConfig: EnrichmentLayerDefaults,
+  layerConfig: PipelinePolicy,
   codeAnalysis: CodeFileAnalysis | null = null,
   degradeSignal?: DegradeSignal,
 ): Promise<DocumentWrite> {
@@ -213,6 +266,8 @@ export async function buildDocumentWrite(
     content: document.content,
     metadata: document.metadata,
     chunks,
+    containerKey: document.containerKey ?? null,
+    llmEnrichment: llmAllowed(layerConfig),
   };
 }
 
@@ -221,25 +276,28 @@ async function buildChunkWrite(
   document: Document,
   contextDefaults: ContextDefaults,
   deps: IngestPipelineDeps,
-  layerConfig: EnrichmentLayerDefaults,
+  layerConfig: PipelinePolicy,
   degradeSignal?: DegradeSignal,
 ): Promise<ChunkWrite> {
   let embeddingInput = chunk.content;
   let prefixMetadata: Record<string, unknown> = {};
 
-  try {
-    // Outside any DB transaction (rule 9) — a cross-module call.
-    const enrichment = await deps.enricher.enrichChunk(chunk.content, document.tenantId);
-    embeddingInput = assembleEmbeddingPrefix(enrichment, chunk.content);
-    prefixMetadata = { summary: enrichment.summary, intent: enrichment.intent, questions: enrichment.questions };
-  } catch (error) {
-    // Degrade path: embed raw content, leave prefix metadata empty, continue.
-    // Never fails the whole IndexDocument/ReindexDocument call — but must be
-    // observable, or a systemic enrichment-provider failure degrades every
-    // document silently (same class of fix as connectors/runtime's
-    // RunDueSyncs, commit cf514b4).
-    logEnrichmentFailure("enrichChunk", document, chunk.id, error);
-    if (degradeSignal) degradeSignal.degraded = true;
+  // Layer 1 gate: policy off => the chunk text never reaches the LLM (raw content embedded, empty prefix metadata).
+  if (llmAllowed(layerConfig)) {
+    try {
+      // Outside any DB transaction (rule 9) — a cross-module call.
+      const enrichment = await deps.enricher.enrichChunk(chunk.content, document.tenantId);
+      embeddingInput = assembleEmbeddingPrefix(enrichment, chunk.content);
+      prefixMetadata = { summary: enrichment.summary, intent: enrichment.intent, questions: enrichment.questions };
+    } catch (error) {
+      // Degrade path: embed raw content, leave prefix metadata empty, continue.
+      // Never fails the whole IndexDocument/ReindexDocument call — but must be
+      // observable, or a systemic enrichment-provider failure degrades every
+      // document silently (same class of fix as connectors/runtime's
+      // RunDueSyncs, commit cf514b4).
+      logEnrichmentFailure("enrichChunk", document, chunk.id, error);
+      if (degradeSignal) degradeSignal.degraded = true;
+    }
   }
 
   const embedding = await deps.embedder.embed(embeddingInput);
@@ -248,7 +306,7 @@ async function buildChunkWrite(
   // disabled, `buildPropositionWrites` — and therefore
   // `Enricher.extractPropositions` — is NEVER CALLED, not called-then-
   // discarded. The whole point of the gate is to avoid the LLM call itself.
-  const propositions = layerConfig.layer2Enabled
+  const propositions = layerConfig.layer2Enabled && llmAllowed(layerConfig)
     ? await buildPropositionWrites(chunk, document, factContext, deps, degradeSignal)
     : [];
 
@@ -563,12 +621,12 @@ function buildStaticEntityExtractionWrite(chunks: ChunkWrite[], codeAnalysis: Co
   return { entities, relationships };
 }
 
-export type StampBlockReason = "degraded" | "supersession_pending" | "graph_pending";
+export type StampBlockReason = "policy_unresolved" | "degraded" | "supersession_pending" | "graph_pending";
 
 /**
  * Ingest-dedup stamp classification (docs/plans/plan-workstream-7.md A5, D4). The ONLY classifier:
  * returns `null` iff the ingest is provably complete so its fingerprint may be persisted; else the
- * first applicable reason in fixed precedence `degraded` > `supersession_pending` > `graph_pending`.
+ * first applicable reason in fixed precedence `policy_unresolved` > `degraded` > `supersession_pending` > `graph_pending`.
  * Decided before the write: `degraded` is supplied by the caller (an enabled layer's degrade path
  * ran), a `supersedesRef` anywhere (proposition or relationship) means a late target could still
  * link, and any extracted entity/relationship needs the post-commit graph write that can fail.
@@ -577,7 +635,12 @@ export function stampBlockReason(
   write: Pick<DocumentWrite, "chunks">,
   entityExtraction: EntityExtractionWrite,
   degraded: boolean,
+  /** Policy resolution failed and the ingest failed closed: never dedup-stamp it (the next ingest must re-resolve). */
+  policyUnresolved = false,
 ): StampBlockReason | null {
+  if (policyUnresolved) {
+    return "policy_unresolved";
+  }
   if (degraded) {
     return "degraded";
   }

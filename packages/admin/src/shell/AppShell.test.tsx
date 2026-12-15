@@ -48,6 +48,7 @@ const NAV_LABELS = [
   "Confluence export",
   "LLM Usage",
   "Indexing",
+  "Indexing policy",
 ] as const;
 
 describe("AppShell", () => {
@@ -163,6 +164,7 @@ describe("AppShell", () => {
         ["Confluence export", "/admin/wiki-export"],
         ["LLM Usage", "/admin/llm-usage"],
         ["Indexing", "/admin/indexing"],
+        ["Indexing policy", "/admin/indexing-policy"],
       ] as const) {
         const link = screen.getByRole("link", { name: label });
         expect(link.tagName).toBe("A");

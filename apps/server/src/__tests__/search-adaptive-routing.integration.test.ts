@@ -20,7 +20,7 @@ import {
   DocumentIngestService,
   EmbeddingTokenizer,
   PgDocumentStore,
-  PgEnrichmentLayerConfigStore,
+  PgContainerIndexingPolicyStore, PgEnrichmentLayerConfigStore,
   PgIndexQuery,
   type DocumentIngest,
   type IndexDocumentInput,
@@ -112,7 +112,7 @@ describe("adaptive routing end to end (plan-workstream-6.md Phase 3)", () => {
       tenantResolver,
       documentStore: new PgDocumentStore(pools, tenantResolver),
       graphStore,
-      enrichmentLayerConfigResolver: new PgEnrichmentLayerConfigStore(pools, tenantResolver),
+      containerIndexingPolicyResolver: new PgContainerIndexingPolicyStore(pools, tenantResolver),
     });
     const indexQuery = new PgIndexQuery(pools, tenantResolver, graphStore);
     const make = (adaptiveRouting: boolean) =>
@@ -151,7 +151,7 @@ describe("adaptive routing end to end (plan-workstream-6.md Phase 3)", () => {
   afterAll(async () => {
     await dropModuleSchemas(setupClient);
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
+      "DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents, communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state, connector_push_inbox, connector_manifest_reconciliation, connector_document_status, webhook_container CASCADE;");

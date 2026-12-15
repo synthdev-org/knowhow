@@ -553,6 +553,29 @@ stamps the `wiki_page_synthesis` call site internally (`spec-llm-observability.m
 page-synthesis LLM cost is tracked like every other generation and `ChatModel`'s consumer set
 stays "enrichment (only)".
 
+### Container indexing policy exclusion (2026-11-25)
+
+*(`plan-container-indexing-policy.md` Phase 5; the stamp is defined in `spec-indexing.md`.)*
+`GetPage` keeps only retrieved results whose `llmEnrichment` is exactly `true` before building
+`PageSynthesisInput`; `false` and absent (unknown) both fail closed. Excluded results never enter the
+prompt or the citations. If none remain, `GetPage` makes no model call and returns the fixed body
+"This page's content comes from sources restricted from AI processing, so no generated summary is
+available. Use search to read the sources directly." (Wiki `Answer` passes the new
+`restricted_sources` abstain reason through unchanged and the Ask page renders a distinct message.)
+
+- The title-driven `Search` passes `SearchOpts.noQueryRewrite`, so no HyDE, context-inference or
+  multi-query call is made from a stored page title.
+- `entity` and `cluster` page titles derive from corpus content (an entity name such as an AST symbol,
+  the first characters of a RAPTOR summary, a community title) and cannot be traced to a stamp at
+  render time, so the model sees `"<kind> page"` instead; `source_hierarchy` titles are unchanged.
+- Nothing synthesized is cached or persisted, so a stamp change applies on the next request. A body
+  already exported to Confluence stays there; re-export after a flip.
+- **Not filtered:** the sidebar/structure inventories (`ObserveStructure`, entity and summary lists)
+  can still show titles derived from flagged content to readers who may read it. They never reach a
+  model. Filtering them would need provenance stamps on entities and summaries and a `wiki.page`
+  schema change; not built.
+- Wiki search results carry `llmEnrichment` (the `SearchResults` shape reuses `search/`'s DTO).
+
 ### Tone and style
 
 Synthesized prose must read as reference material, not as an AI assistant's answer. The synthesis

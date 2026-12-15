@@ -174,6 +174,10 @@ describe("M16 tier1-plugin no-op boot — PL10 scenarios 2-4 (ADR 0009)", () => 
     let baseURL: URL;
     let loadTotalCalls: Array<[number, Record<string, string> | undefined]>;
     let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
+    // Snapshotted in beforeAll: Vitest 5 clears mock call history before every
+    // test (clearMocks defaults to true), so the spy's own history is empty by
+    // the time an `it` runs.
+    let loggedErrors: unknown[][];
 
     beforeAll(async () => {
       loadTotalCalls = [];
@@ -202,6 +206,7 @@ describe("M16 tier1-plugin no-op boot — PL10 scenarios 2-4 (ADR 0009)", () => 
       expect(loadTotalCalls).toEqual([[1, { outcome: "load_failed" }]]);
 
       ({ close, baseURL } = await bootAccountsServer(ssoProvider));
+      loggedErrors = consoleErrorSpy.mock.calls.map((call: unknown[]) => [...call]);
     });
 
     afterAll(async () => {
@@ -218,8 +223,8 @@ describe("M16 tier1-plugin no-op boot — PL10 scenarios 2-4 (ADR 0009)", () => 
     });
 
     it("logs a structured console.error carrying only {reason, imageVariant} — never registry/license material", () => {
-      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-      const [message, payload] = consoleErrorSpy.mock.calls[0] as [string, Record<string, unknown>];
+      expect(loggedErrors).toHaveLength(1);
+      const [message, payload] = loggedErrors[0] as [string, Record<string, unknown>];
       expect(message).toBe("tier1-plugin: failed to load @knowhow/enterprise");
       expect(Object.keys(payload).sort()).toEqual(["imageVariant", "reason"]);
       expect(payload.reason).toBe("simulated construction failure — must never leak into console.error's payload");

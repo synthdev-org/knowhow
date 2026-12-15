@@ -270,3 +270,38 @@ describe("PgRaptorStore.clearSummaries", () => {
     await expect(store.clearSummaries(TENANT_ID)).rejects.toThrow(/not_found/);
   });
 });
+
+describe("PgRaptorStore — container indexing policy exclusion (Phase 3)", () => {
+  function recordingStore(rows: unknown[] = []) {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const client: PgPoolClient = {
+      query: async (sql: string, params?: unknown[]) => {
+        calls.push({ sql, params });
+        return { rows: rows as never[] };
+      },
+      release: () => {},
+    };
+    const pool: PgPool = { connect: async () => client };
+    return { calls, store: new PgRaptorStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null })) };
+  }
+
+  it("loadChunkVectors only reads chunks whose document is not policy-flagged", async () => {
+    const { calls, store } = recordingStore();
+
+    await store.loadChunkVectors(TENANT_ID);
+
+    const select = calls.find((c) => /FROM chunks c/i.test(c.sql))!;
+    expect(select.sql).toMatch(/JOIN documents d ON d\.id = c\.document_id/);
+    expect(select.sql).toMatch(/d\.llm_enrichment = true/);
+  });
+
+  it("countPolicyExcludedChunks counts exactly the flagged complement", async () => {
+    const { calls, store } = recordingStore([{ excluded: 3 }]);
+
+    await expect(store.countPolicyExcludedChunks(TENANT_ID)).resolves.toBe(3);
+
+    const count = calls.find((c) => /count\(\*\)/i.test(c.sql))!;
+    expect(count.sql).toMatch(/d\.llm_enrichment = false/);
+    expect(count.params).toEqual([TENANT_ID]);
+  });
+});

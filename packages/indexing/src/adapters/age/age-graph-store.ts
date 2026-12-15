@@ -155,6 +155,19 @@ const UPSERT_ENTITY_SQL = `
   RETURNING id
 `;
 
+// Durable entity -> document provenance (migrations/0024): lets the community
+// batch job exclude an entity any policy-flagged document ever contributed,
+// which the last-writer-wins `lastSeenDocumentId` stamp cannot answer. Re-ingesting a document REFRESHES
+// its copied flag (review pass 2 #8: a re-enabled container's re-ingest clears the exclusion). The flag
+// copied from a document that has since been DELETED is deliberately kept (fail closed: the entity
+// content already exists in the graph and cannot be attributed away).
+const INSERT_ENTITY_DOCUMENTS_SQL = `
+  INSERT INTO entity_documents (tenant_id, entity_id, document_id, llm_enrichment)
+  SELECT $1, unnest($2::uuid[]), $3,
+         COALESCE((SELECT d.llm_enrichment FROM documents d WHERE d.tenant_id = $1 AND d.id = $3), false)
+  ON CONFLICT (tenant_id, entity_id, document_id) DO UPDATE SET llm_enrichment = EXCLUDED.llm_enrichment
+`;
+
 const SELECT_ENTITY_ID_SQL = `
   SELECT id FROM entities WHERE tenant_id = $1 AND type = $2 AND name = $3
 `;
@@ -345,6 +358,7 @@ export class AgeGraphStore implements GraphStore {
         entityIdByKey.set(entityKey(entity), id);
       }
 
+      const provenanceEntityIds = new Set(entityIdByKey.values());
       const links: Array<{
         fromId: string;
         toId: string;
@@ -401,6 +415,8 @@ export class AgeGraphStore implements GraphStore {
           await resolveAndInsertSupersession(client, tenantId, linkFactContextId, relationship.supersedesRef);
         }
 
+        provenanceEntityIds.add(fromId);
+        provenanceEntityIds.add(toId);
         links.push({
           fromId,
           toId,
@@ -411,6 +427,10 @@ export class AgeGraphStore implements GraphStore {
           effectiveUntil: fc.effectiveUntil ?? null,
           recurrence: fc.recurrence ?? null,
         });
+      }
+
+      if (provenanceEntityIds.size > 0) {
+        await client.query(INSERT_ENTITY_DOCUMENTS_SQL, [tenantId, [...provenanceEntityIds], documentId]);
       }
 
       return {

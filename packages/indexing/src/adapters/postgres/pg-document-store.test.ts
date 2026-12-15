@@ -176,6 +176,9 @@ describe("PgDocumentStore.writeDocument", () => {
       "content",
       JSON.stringify({ format: "markdown", renamed: true }),
       null,
+      null,
+      true,
+      false,
     ]);
   });
 
@@ -187,11 +190,29 @@ describe("PgDocumentStore.writeDocument", () => {
     await store.writeDocument(TENANT_ID, BASE_DOC);
 
     const upserts = calls.filter((c) => /INSERT INTO documents/i.test(c.sql));
-    expect(upserts[0]?.params).toHaveLength(8);
+    expect(upserts[0]?.params).toHaveLength(11);
     expect(upserts[0]?.params?.[7]).toBe("fp-1");
     expect(upserts[1]?.params?.[7]).toBeNull();
     // Cleared on EVERY write, so a fingerprint-less rewrite never leaves a stale stamp.
     expect(upserts[0]?.sql).toMatch(/ingest_fingerprint = EXCLUDED\.ingest_fingerprint/i);
+  });
+
+  it("binds container_key and llm_enrichment (defaulting to NULL / true) and refreshes both on conflict", async () => {
+    const { pool, calls } = fakePool();
+    const store = new PgDocumentStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.writeDocument(TENANT_ID, { ...BASE_DOC, containerKey: "chaptered", llmEnrichment: false });
+    await store.writeDocument(TENANT_ID, BASE_DOC);
+
+    const upserts = calls.filter((c) => /INSERT INTO documents/i.test(c.sql));
+    expect(upserts[0]?.params?.slice(8, 10)).toEqual(["chaptered", false]);
+    expect(upserts[1]?.params?.slice(8, 10)).toEqual([null, true]);
+    // A key-less re-ingest keeps the stored key and is monotone toward off: stored AND incoming (never flips a stamp on).
+    // ONE choke point normalises the key (review pass 2 #3), in the stored value and the policy guard alike.
+    expect(upserts[0]?.sql).toContain("NULLIF(btrim($9::text), '')");
+    expect(upserts[0]?.sql).not.toMatch(/p\.container_key = \$9/);
+    expect(upserts[0]?.sql).toMatch(/container_key = COALESCE\(EXCLUDED\.container_key, documents\.container_key\)/i);
+    expect(upserts[0]?.sql).toMatch(/llm_enrichment = CASE WHEN \$11::boolean THEN documents\.llm_enrichment WHEN EXCLUDED\.container_key IS NULL AND documents\.container_key IS NOT NULL THEN documents\.llm_enrichment AND EXCLUDED\.llm_enrichment ELSE EXCLUDED\.llm_enrichment END/i);
   });
 
   it("propagates a tenant-resolution failure instead of writing anything", async () => {

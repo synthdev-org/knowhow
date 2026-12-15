@@ -521,6 +521,26 @@ literal isn't forced to set it; the field is never actually omitted by productio
   `CandidateHit` (see `IndexQuery` above) — `search/domain` does not compute any of the three;
   all are indexing-proximate concerns. `RankingPolicy.rank` builds `ScoredResult` field-by-field
   (never spreads the candidate), so `conflictFlag` is threaded explicitly, not implicitly.
+- **`llmEnrichment?: boolean` on `ScoredResult` and the detail DTOs (added 2026-11-25,
+  `plan-container-indexing-policy.md` Phase 5; additive, optional).** Carried straight from
+  `CandidateHit.llmEnrichment` (`RankingPolicy.rank` threads it explicitly, like `conflictFlag`) and
+  never a ranking signal: it is the container indexing policy's stamp (`spec-indexing.md`,
+  "Container indexing policy"). `false` means the content must not be sent to an LLM; **absent means
+  unknown and every consumer must treat it as `false` (fail closed)**. `mcp-server/` builds its wire
+  objects field by field, so the field is not on the MCP wire; wiki's `Search` passes `ScoredResult`
+  through, so it does appear on wiki search JSON (the reader may already read that content).
+- **`SearchOpts.noQueryRewrite?: boolean` (added 2026-11-25, additive, default false).** Skips every
+  query-rewriting LLM call (HyDE, query-context inference, multi-query rewrites) and embeds the raw
+  query. For callers whose query is a stored label that may derive from policy-flagged content (wiki
+  `GetPage` titles), not a fresh user question.
+- **`SynthesizeAnswer` policy exclusion (2026-11-25).** Before building any model input it keeps only
+  results with `llmEnrichment === true`. Excluded results stay ordinary search results but never enter
+  the prompt, the abstain floors (`minSources`/`minScore` apply to the allowed set) or the citations.
+  If nothing is allowed it returns `{status: "abstained", reason: "restricted_sources"}` without
+  calling the model and reports outcome `excluded_by_policy`. Metric: `search_answer_synthesis_total
+  {outcome}` gains the label value `excluded_by_policy` (`AnswerSynthesisOutcome` union widened; the
+  existing `abstained` value keeps meaning insufficient evidence). Existing `AnswerResult` DTO
+  shapes are unchanged (`reason` was already a string).
 - **v1 `sourceTypes` for `Search` is `['chunk', 'proposition']`** — the default
   (`DEFAULT_SEARCH_SOURCE_TYPES`). **Amended 2026-10-14
   (`spec-multi-altitude-retrieval.md`):** `SearchDeps.sourceTypes` is set by the composition roots

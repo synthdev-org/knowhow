@@ -282,6 +282,21 @@ export {
   type UpdateEnrichmentLayerConfigInput,
 } from "./app/update-enrichment-layer-config.js";
 
+// IndexingPolicy wrappers over indexing/'s ContainerIndexingPolicyAdmin port
+// (docs/plans/plan-container-indexing-policy.md Phase 4).
+export {
+  DeleteContainerIndexingPolicy,
+  GetIndexingPolicies,
+  GetTenantIndexingDefault,
+  INDEXING_POLICY_SOURCES,
+  normalizeIndexingPolicyContainerKey,
+  SetContainerIndexingPolicy,
+  SetTenantIndexingDefault,
+  type GetIndexingPoliciesResult,
+  type IndexingPolicyAuditLog,
+  type SetContainerIndexingPolicyInput,
+} from "./app/indexing-policy.js";
+
 // `accounts/app`'s thin authorize-then-delegate wrappers around indexing/'s
 // ConflictAdmin port (spec-reconciliation.md decision 7). Unlike the
 // ApiKey/WebhookContainer trios above, indexing/ exports no same-named

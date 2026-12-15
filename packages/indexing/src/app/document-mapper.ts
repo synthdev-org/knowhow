@@ -27,6 +27,7 @@
 // (depended on inward by both this file and the adapter) rather than being
 // private to this file — see that file's own header comment.
 
+import { normalizeContainerKey } from "../domain/container-indexing-policy.js";
 import type { ContextDefaults, Document, DocumentFormat, IndexDocumentInput, StoredDocument } from "../domain/dtos.js";
 import { REINDEX_DEFAULTS_METADATA_KEY, type ReindexDefaults } from "../domain/reindex-defaults.js";
 
@@ -50,6 +51,7 @@ function buildStoredMetadata(
 /** Maps a connector-facing `IndexDocumentInput` (already `assertedAt`-validated
  * by the caller) to indexing/domain's `Document` value object. */
 export function mapInputToDocument(input: IndexDocumentInput, validatedAssertedAt: string): Document {
+  const containerKey = normalizeContainerKey(input.containerKey);
   return {
     tenantId: input.tenantId,
     source: input.source,
@@ -60,6 +62,8 @@ export function mapInputToDocument(input: IndexDocumentInput, validatedAssertedA
     format: input.format,
     assertedAt: validatedAssertedAt,
     metadata: buildStoredMetadata(input.metadata, input.format, input.contextDefaults, validatedAssertedAt),
+    // A10: matching is on the trimmed key, so store it trimmed (blank = no container).
+    ...(containerKey !== undefined ? { containerKey } : {}),
   };
 }
 
@@ -103,6 +107,8 @@ export function mapStoredDocumentToDomain(
     format,
     assertedAt: reindexDefaults.assertedAt,
     metadata: stored.metadata,
+    // The documents.container_key column is the single source of truth (no copy in metadata).
+    ...(stored.containerKey ? { containerKey: stored.containerKey } : {}),
   };
 
   return { document, contextDefaults: reindexDefaults.contextDefaults };

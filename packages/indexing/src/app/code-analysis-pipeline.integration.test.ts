@@ -46,6 +46,7 @@ import { DefaultChunker } from "../domain/chunking/default-chunker.js";
 import type { Tokenizer } from "../domain/ports.js";
 import { AgeGraphStore } from "../adapters/age/age-graph-store.js";
 import { PgDocumentStore } from "../adapters/postgres/pg-document-store.js";
+import { PgContainerIndexingPolicyStore } from "../adapters/postgres/pg-container-indexing-policy-store.js";
 import { PgEnrichmentLayerConfigStore } from "../adapters/postgres/pg-enrichment-layer-config-store.js";
 import type { TenantPoolMap } from "../adapters/postgres/pg-pool.js";
 import { IndexDocument, type IndexDocumentDeps } from "./index-document.js";
@@ -68,6 +69,10 @@ const MIGRATIONS = [
   "0015_add_fact_context_components.sql",
   "0016_create_enrichment_layer_config.sql",
   "0020_add_document_ingest_fingerprint.sql",
+  "0021_create_container_indexing_policy.sql",
+  "0022_create_tenant_indexing_default.sql",
+  "0023_add_document_container_policy_stamp.sql",
+  "0024_create_entity_document_provenance.sql",
 ].map((f) => path.join(CURRENT_DIR, "../adapters/postgres/migrations", f));
 
 const PG_CONNECTION = {
@@ -125,6 +130,7 @@ async function dropAllTables(client: Client): Promise<void> {
   await client.query("DROP TABLE IF EXISTS fact_context CASCADE;");
   await client.query("DROP TABLE IF EXISTS embeddings CASCADE;");
   await client.query("DROP TABLE IF EXISTS chunks CASCADE;");
+  await client.query("DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents CASCADE;");
   await client.query("DROP TABLE IF EXISTS documents CASCADE;");
   await client.query("DROP FUNCTION IF EXISTS resolve_document_tenant(UUID);");
   await client.query("DROP FUNCTION IF EXISTS resolve_entity_tenant(UUID);");
@@ -152,6 +158,7 @@ describe("indexing/app — IndexDocument/ReindexDocument code-analysis pipeline 
   const documentStore = new PgDocumentStore(pools, tenantResolver);
   const graphStore = new AgeGraphStore(pools, tenantResolver);
   const enrichmentLayerConfigResolver = new PgEnrichmentLayerConfigStore(pools, tenantResolver);
+  const containerIndexingPolicyResolver = new PgContainerIndexingPolicyStore(pools, tenantResolver);
   const codeParser = new TreeSitterCodeParser();
 
   const TENANT_ID = "00000000-0000-0000-0000-0000000000c1";
@@ -205,7 +212,7 @@ describe("indexing/app — IndexDocument/ReindexDocument code-analysis pipeline 
       tenantResolver,
       documentStore,
       graphStore,
-      enrichmentLayerConfigResolver,
+      containerIndexingPolicyResolver,
       codeParser,
       codeAnalysisConfig: { ingestTimeoutMicros: 5_000_000 },
     };
@@ -222,7 +229,7 @@ describe("indexing/app — IndexDocument/ReindexDocument code-analysis pipeline 
       tenantResolver,
       documentStore,
       graphStore,
-      enrichmentLayerConfigResolver,
+      containerIndexingPolicyResolver,
       codeParser,
       codeAnalysisConfig: { ingestTimeoutMicros: 5_000_000 },
     };

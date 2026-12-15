@@ -18,7 +18,7 @@ import type { Enricher } from "@knowhow/enrichment";
 import type { TenantResolver } from "@knowhow/tenancy";
 
 import type { DocumentRef, IndexDocumentInput, IndexDocumentResult } from "../domain/dtos.js";
-import type { CodeAnalysisConfig, Chunker, DocumentIngest, DocumentStore, EnrichmentLayerConfigResolver, GraphStore } from "../domain/ports.js";
+import type { CodeAnalysisConfig, Chunker, ContainerIndexingPolicyResolver, DocumentIngest, DocumentStore, GraphStore } from "../domain/ports.js";
 import { DeleteDocument } from "./delete-document.js";
 import { IndexDocument, type IndexDocumentDeps } from "./index-document.js";
 import { ListDocumentRefs } from "./list-document-refs.js";
@@ -33,8 +33,10 @@ export interface DocumentIngestServiceDeps {
   documentStore: DocumentStore;
   /** Layer 4 (plan-phase-5.md "Layer 4 — GraphRAG") — see IndexDocumentDeps's own doc comment (index-document.ts) for the full reasoning. */
   graphStore: GraphStore;
-  /** docs/plans/plan-improve-code-indexing.md Phase 5 — threaded to IndexDocument/ReindexDocument below exactly like every other cross-module dependency in this same three-file chain. */
-  enrichmentLayerConfigResolver: EnrichmentLayerConfigResolver;
+  /** docs/plans/plan-container-indexing-policy.md Phase 2 — threaded to IndexDocument/ReindexDocument below (replaces the fail-open EnrichmentLayerConfigResolver dep). */
+  containerIndexingPolicyResolver: ContainerIndexingPolicyResolver;
+  /** `indexing_llm_skipped_total` hook — threaded to both use cases. */
+  onLlmSkipped?: IndexDocumentDeps["onLlmSkipped"];
   /** docs/plans/plan-code-ast-analysis.md Phase 3 — threaded to IndexDocument/ReindexDocument below exactly like every other cross-module dependency in this same three-file chain; see IndexDocumentDeps's own doc comment (index-document.ts) for the full reasoning. */
   codeParser?: CodeParser;
   /** docs/plans/plan-code-ast-analysis.md Phase 3 — required whenever `codeParser` is present. */

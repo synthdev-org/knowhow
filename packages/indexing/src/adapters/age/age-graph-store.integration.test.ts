@@ -67,6 +67,10 @@ const MIGRATIONS = [
   "0014_add_fact_context_recurrence.sql",
   "0015_add_fact_context_components.sql",
   "0020_add_document_ingest_fingerprint.sql",
+  "0021_create_container_indexing_policy.sql",
+  "0022_create_tenant_indexing_default.sql",
+  "0023_add_document_container_policy_stamp.sql",
+  "0024_create_entity_document_provenance.sql",
 ].map((f) => path.join(CURRENT_DIR, "../postgres/migrations", f));
 
 const PG_CONNECTION = {
@@ -94,6 +98,7 @@ function fakeTenantResolver(resolution: TenantResolution): TenantResolver {
 async function dropAllTables(client: Client): Promise<void> {
   await client.query("DROP TABLE IF EXISTS communities CASCADE;");
   await client.query("DROP TABLE IF EXISTS links CASCADE;");
+  await client.query("DROP TABLE IF EXISTS entity_documents CASCADE;");
   await client.query("DROP TABLE IF EXISTS entities CASCADE;");
   await client.query("DROP TABLE IF EXISTS summaries CASCADE;");
   await client.query("DROP TABLE IF EXISTS fact_supersessions CASCADE;");
@@ -101,6 +106,7 @@ async function dropAllTables(client: Client): Promise<void> {
   await client.query("DROP TABLE IF EXISTS fact_context CASCADE;");
   await client.query("DROP TABLE IF EXISTS embeddings CASCADE;");
   await client.query("DROP TABLE IF EXISTS chunks CASCADE;");
+  await client.query("DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents CASCADE;");
   await client.query("DROP TABLE IF EXISTS documents CASCADE;");
   await client.query("DROP FUNCTION IF EXISTS resolve_document_tenant(UUID);");
   await client.query("DROP FUNCTION IF EXISTS resolve_entity_tenant(UUID);");
@@ -183,6 +189,30 @@ describe("indexing/adapters/age — AgeGraphStore against real Postgres + Apache
     );
     return Number(rows[0]!.n);
   }
+
+  describe("entity_documents provenance flag refresh (review pass 2 #8)", () => {
+    it("re-ingesting a flagged document after it is re-enabled refreshes the copied flag and clears the exclusion", async () => {
+      const tenantId = randomUUID();
+      const documentId = await insertDocument(tenantId);
+      const write = () => store.upsertEntities({ entities: [{ type: "service", name: "prov-flag-svc" }], relationships: [] }, documentId);
+      const flagOf = async (): Promise<boolean> => {
+        const { rows } = await setupClient.query<{ llm_enrichment: boolean }>(
+          "SELECT llm_enrichment FROM entity_documents WHERE tenant_id = $1 AND document_id = $2",
+          [tenantId, documentId],
+        );
+        expect(rows).toHaveLength(1);
+        return rows[0]!.llm_enrichment;
+      };
+
+      await setupClient.query("UPDATE documents SET llm_enrichment = false WHERE id = $1", [documentId]);
+      await write();
+      expect(await flagOf()).toBe(false);
+
+      await setupClient.query("UPDATE documents SET llm_enrichment = true WHERE id = $1", [documentId]);
+      await write();
+      expect(await flagOf()).toBe(true);
+    });
+  });
 
   describe("graph creation + upsertEntities mirrors relational data into kb_graph", () => {
     it("creates entities/links relationally AND mirrors matching nodes/edges into kb_graph", async () => {

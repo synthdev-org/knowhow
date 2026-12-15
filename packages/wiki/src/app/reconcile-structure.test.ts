@@ -564,3 +564,65 @@ describe("ReconcileStructure — slug, title, and kind derivation for candidate-
     expect(proposal!.diff.entries[0]!.page.title).toBe("Second Sibling Match");
   });
 });
+
+describe("ReconcileStructure — fixed point and slug safety", () => {
+  const cfg = { window: 1, minPersistence: 0, jaccardMin: 0.5, overloadMaxMembers: 3 };
+  function observe(store: ReturnType<typeof createFakeStructureStore>, members: string[]) {
+    seedObservation(store.state, TENANT, { rerunRef: "r1", groupings: [{ candidateId: "community:c1", memberEntityIds: members }], signature: { nodes: [] } });
+  }
+
+  it("proposes nothing for an overloaded candidate that is already realised as an approved split", async () => {
+    const store = createFakeStructureStore();
+    observe(store, ["e1", "e2", "e3", "e4", "e5", "e6", "e7"]);
+    seedPage(store.state, TENANT, { slug: "community-c1-hub", kind: "hub" });
+    seedPage(store.state, TENANT, { slug: "community-c1-1", kind: "cluster", memberEntityIds: ["e1", "e2", "e3"] });
+    seedPage(store.state, TENANT, { slug: "community-c1-2", kind: "cluster", memberEntityIds: ["e4", "e5", "e6"] });
+    seedPage(store.state, TENANT, { slug: "community-c1-3", kind: "cluster", memberEntityIds: ["e7"] });
+
+    expect(await new ReconcileStructure({ structureStore: store, config: cfg }).execute(TENANT)).toBeNull();
+  });
+
+  it("still splits an oversized single matching page once", async () => {
+    const store = createFakeStructureStore();
+    observe(store, ["e1", "e2", "e3", "e4"]);
+    seedPage(store.state, TENANT, { slug: "big", kind: "cluster", memberEntityIds: ["e1", "e2", "e3", "e4"] });
+
+    const proposal = await new ReconcileStructure({ structureStore: store, config: cfg }).execute(TENANT);
+
+    expect(proposal!.diff.entries.map((e) => e.page.slug)).toEqual(["community-c1-1", "community-c1-2", "community-c1-hub"]);
+  });
+
+  it("disambiguates an 'added' slug that is already a live page's slug, stably", async () => {
+    const store = createFakeStructureStore();
+    observe(store, ["e1", "e2", "e3"]);
+    seedPage(store.state, TENANT, { slug: "community-c1", kind: "cluster", memberEntityIds: ["z1", "z2", "z3"] });
+    const useCase = new ReconcileStructure({ structureStore: store, config: cfg });
+
+    const first = await useCase.execute(TENANT);
+    const second = await useCase.execute(TENANT);
+
+    expect(first!.diff.entries[0]!.page.slug).toBe("community-c1-2");
+    expect(second!.diff.entries[0]!.page.slug).toBe("community-c1-2");
+  });
+
+  it("emits no redirect when a merge reuses a retired page's slug", async () => {
+    const store = createFakeStructureStore();
+    observe(store, ["e1", "e2", "e3", "e4"]);
+    seedPage(store.state, TENANT, { id: "p1", slug: "community-c1", kind: "cluster", memberEntityIds: ["e1", "e2"] });
+    seedPage(store.state, TENANT, { id: "p2", slug: "other", kind: "cluster", memberEntityIds: ["e3", "e4"] });
+
+    const proposal = await new ReconcileStructure({ structureStore: store, config: { ...cfg, jaccardMin: 0.4 } }).execute(TENANT);
+
+    expect(proposal!.diff.entries[0]).toMatchObject({ reason: "merged", page: { slug: "community-c1" }, retiredSlugs: ["other"] });
+  });
+
+  it("never claims a slug that still has a stored redirect", async () => {
+    const store = createFakeStructureStore();
+    observe(store, ["e1", "e2", "e3"]);
+    await store.writeRedirect(TENANT, { oldSlug: "community-c1", newSlug: "elsewhere" });
+
+    const proposal = await new ReconcileStructure({ structureStore: store, config: cfg }).execute(TENANT);
+
+    expect(proposal!.diff.entries[0]!.page.slug).toBe("community-c1-2");
+  });
+});

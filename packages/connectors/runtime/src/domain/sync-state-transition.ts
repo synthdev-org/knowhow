@@ -240,7 +240,13 @@ export function nextSyncState(
       return {
         write: enforceQuarantineInvariant({
           ...identity,
-          cursor: event.pageCursor,
+          // A full-mode run's mid-enumeration cursor is never persisted
+          // (see `survivingCursor`); only its terminal page's cursor is the
+          // new watermark. Incremental pages persist so a crash resumes.
+          cursor:
+            ctx.mode === "full" && !event.isTerminalPage
+              ? survivingCursor(priorState, ctx)
+              : event.pageCursor,
           // Only the terminal page stamps the run's own cadence clock —
           // and only that cadence's field (see `SyncCadence`'s doc comment
           // in sync-container.ts for why the two clocks must never be
@@ -286,8 +292,8 @@ export function nextSyncState(
 }
 
 /**
- * Which cursor survives a `connector-error` or `backfill-budget-exhausted`
- * event, given the mode:
+ * Which cursor survives a `connector-error`, `backfill-budget-exhausted`, or
+ * non-terminal `page-success` event, given the mode:
  *
  * - `mode: 'incremental'`: the local run cursor — pages already delivered
  *   and persisted earlier in this same run must not be rolled back

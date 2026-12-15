@@ -66,12 +66,22 @@ export const MAX_MEMBER_ENTITY_RESOLUTIONS = 25;
 const RETRIEVAL_DEGRADED_NOTICE =
   "This page's underlying content is temporarily unavailable — the current search/synthesis pipeline could not be reached. Please try again shortly.";
 
+// Shown when every retrieved source belongs to a container whose indexing
+// policy forbids LLM use (or carries no stamp: fail closed). Plain text, same
+// no-emphasis rule as above.
+const RESTRICTED_SOURCES_NOTICE =
+  "This page's content comes from sources restricted from AI processing, so no generated summary is available. Use search to read the sources directly.";
+
 export interface GetPageDeps {
   structureStore: StructureStore;
   search: SearchQueryPort;
   getRelated: GetRelatedQueryPort;
   pageSynthesizer: PageSynthesizer;
   searchLimit?: number;
+  /** Fired when a page degrades to the restricted-sources notice (every
+   * retrieved source policy-flagged or unstamped). Wired to a counter at the
+   * composition root; this module stays metrics-free. */
+  onRestricted?: () => void;
 }
 
 function isNotFoundOrAmbiguous(result: unknown): result is NotFound | AmbiguousReference {
@@ -118,7 +128,7 @@ export class GetPage {
 
     let searchResult: SearchResult;
     try {
-      searchResult = await this.deps.search.execute(page.title, queryContext, { limit: this.deps.searchLimit ?? DEFAULT_GETPAGE_SEARCH_LIMIT } satisfies SearchOpts);
+      searchResult = await this.deps.search.execute(page.title, queryContext, { limit: this.deps.searchLimit ?? DEFAULT_GETPAGE_SEARCH_LIMIT, noQueryRewrite: true } satisfies SearchOpts);
       if (searchResult.results.length === 0) {
         throw new NoSynthesizableContentError(page.slug);
       }
@@ -139,7 +149,17 @@ export class GetPage {
       return degradedPageContent(page, breadcrumbs, memberEntities);
     }
 
-    const sources = searchResult.results.map((result) => ({
+    // Container indexing policy (plan-container-indexing-policy.md Phase 5):
+    // only a stamp of exactly `true` may reach the model; false and absent
+    // (unknown) both fail CLOSED. Excluded results never enter the prompt or
+    // the citations.
+    const allowed = searchResult.results.filter((result) => result.llmEnrichment === true);
+    if (allowed.length === 0) {
+      this.deps.onRestricted?.();
+      return { ...degradedPageContent(page, breadcrumbs, memberEntities), body: RESTRICTED_SOURCES_NOTICE };
+    }
+
+    const sources = allowed.map((result) => ({
       citationKey: `${result.ref.type}:${result.ref.id}`,
       title: result.summary ?? truncate(result.content, 80),
       content: result.content,
@@ -148,14 +168,14 @@ export class GetPage {
 
     let body: string;
     try {
-      body = await this.deps.pageSynthesizer.synthesizePage({ kind: page.kind, title: page.title, sources }, queryContext.tenantId);
+      body = await this.deps.pageSynthesizer.synthesizePage({ kind: page.kind, title: modelSafeTitle(page), sources }, queryContext.tenantId);
     } catch (cause) {
       // eslint-disable-next-line no-console
       console.error("wiki: GetPage degraded — PageSynthesizer failed", { tenantId: queryContext.tenantId, slug: page.slug, cause });
       return degradedPageContent(page, breadcrumbs, memberEntities);
     }
 
-    const citations: Citation[] = searchResult.results
+    const citations: Citation[] = allowed
       .filter((result) => body.includes(`[^${result.ref.type}:${result.ref.id}]`))
       .map((result) => citationFromScoredResult(result, null));
 
@@ -183,6 +203,14 @@ export class GetPage {
     }
     return resolved;
   }
+}
+
+// Entity and cluster page titles are derived from corpus content (an entity name such as an AST
+// symbol, the first characters of a RAPTOR summary, an LLM community title) and may come from a
+// container whose policy forbids LLM use. The stored title cannot be traced to a stamp at render
+// time, so it never reaches a model (fail closed); sources carry the real content.
+function modelSafeTitle(page: PageRecord): string {
+  return page.kind === "entity" || page.kind === "cluster" ? `${page.kind} page` : page.title;
 }
 
 function degradedPageContent(page: PageRecord, breadcrumbs: Breadcrumb[], memberEntities: MemberEntityRef[]): PageContent {

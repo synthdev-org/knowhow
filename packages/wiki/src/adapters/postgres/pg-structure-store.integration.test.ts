@@ -43,6 +43,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { TenantResolution, TenantResolver } from "@knowhow/tenancy";
 
+import { ApproveStructureChange } from "../../app/approve-structure-change.js";
+import { ReconcileStructure } from "../../app/reconcile-structure.js";
 import type { PageWrite, StructureTree } from "../../domain/dtos.js";
 import { PgStructureStore } from "./pg-structure-store.js";
 import type { TenantPoolMap } from "./pg-pool.js";
@@ -398,6 +400,63 @@ describe("wiki/adapters/postgres — real Postgres", () => {
         expect(merged?.title).toBe("Community A+B");
         const redirect = await store.getRedirect(tenantID, "community-b");
         expect(redirect?.newSlug).toBe("community-a");
+      });
+    });
+
+    describe("ReconcileStructure + ApproveStructureChange over the real store (slug uniqueness, redirects, split fixed point)", () => {
+      const CONFIG = { window: 1, minPersistence: 0.75, jaccardMin: 0.5, overloadMaxMembers: 3, shallowMinMembers: 2 };
+      const entities = (n: number) => Array.from({ length: n }, () => randomUUID());
+
+      async function observeAndApprove(tenantID: string, rerunRef: string, groupings: Array<{ candidateId: string; memberEntityIds: string[] }>) {
+        await store.writeObservation(tenantID, { rerunRef, groupings, signature: EMPTY_SIGNATURE });
+        const proposal = await new ReconcileStructure({ structureStore: store, config: CONFIG }).execute(tenantID);
+        if (proposal === null) return null;
+        await new ApproveStructureChange({ structureStore: store }).execute(tenantID, proposal.id, "maintainer@example.com");
+        return proposal;
+      }
+
+      it("an approved split is a fixed point: the next reconcile proposes nothing, and the pages and hub are all live", async () => {
+        const tenantID = randomUUID();
+        const members = entities(7);
+        const first = await observeAndApprove(tenantID, "run-1", [{ candidateId: "community:1", memberEntityIds: members }]);
+        expect(first).not.toBeNull();
+        const slugs = (await store.listPages(tenantID, {})).map((page) => page.slug).sort();
+        expect(slugs).toEqual(expect.arrayContaining(["community-1-1", "community-1-2", "community-1-3", "community-1-hub"]));
+
+        await store.writeObservation(tenantID, { rerunRef: "run-2", groupings: [{ candidateId: "community:1", memberEntityIds: members }], signature: EMPTY_SIGNATURE });
+        await expect(new ReconcileStructure({ structureStore: store, config: CONFIG }).execute(tenantID)).resolves.toBeNull();
+      });
+
+      it("a candidate that shrinks below the match threshold is added under a free slug instead of violating UNIQUE(tenant_id, slug) on approve", async () => {
+        const tenantID = randomUUID();
+        const [e0, e1, e2] = entities(3) as [string, string, string];
+        await observeAndApprove(tenantID, "run-1", [{ candidateId: "community:1", memberEntityIds: [e0, e1, e2] }]);
+
+        // Same candidate id, now one member: Jaccard 1/3 < 0.5, so it matches no page.
+        const second = await observeAndApprove(tenantID, "run-2", [{ candidateId: "community:1", memberEntityIds: [e0] }]);
+        expect(second).not.toBeNull();
+
+        const slugs = (await store.listPages(tenantID, {})).map((page) => page.slug);
+        expect(new Set(slugs).size).toBe(slugs.length);
+        expect(slugs).toContain("community-1");
+        expect(slugs).toContain("community-1-2");
+      });
+
+      it("never writes a redirect from a slug to itself or from a slug that is live", async () => {
+        const tenantID = randomUUID();
+        const [e0, e1] = entities(2) as [string, string];
+        await store.upsertPage(tenantID, { slug: "community-1", title: "C1", kind: "cluster", memberEntityIds: [e0], sidebarPath: "", status: "published", origin: "reconciled" });
+        await store.upsertPage(tenantID, { slug: "misc", title: "Misc", kind: "cluster", memberEntityIds: [e0, e1], sidebarPath: "", status: "published", origin: "reconciled" });
+        await observeAndApprove(tenantID, "run-1", [{ candidateId: "community:1", memberEntityIds: [e0] }]);
+
+        const live = new Set((await store.listPages(tenantID, {})).map((page) => page.slug));
+        for (const slug of ["community-1", "misc"]) {
+          const redirect = await store.getRedirect(tenantID, slug);
+          if (redirect !== null) {
+            expect(redirect.newSlug).not.toBe(slug);
+            expect(live.has(slug)).toBe(false);
+          }
+        }
       });
     });
 

@@ -77,6 +77,34 @@ describe("nextSyncState — page-success", () => {
     expect(write.lastSweepAt).toBeNull();
   });
 
+  describe("cursor persistence by mode", () => {
+    const page = (pageCursor: string, isTerminalPage: boolean) =>
+      ({ type: "page-success", pageCursor, isTerminalPage, lastDocumentError: null }) as const;
+
+    it("full mode, first sync: a NON-terminal page persists null, never the mid-enumeration cursor", () => {
+      const { write } = nextSyncState(null, makeContext({ mode: "full", runCursor: "off:1" }), page("off:1", false));
+      expect(write.cursor).toBeNull();
+    });
+
+    it("full mode, sweep on an established container: a NON-terminal page keeps the prior watermark", () => {
+      const prior = makePriorState({ cursor: "wm:3" });
+      const { write } = nextSyncState(prior, makeContext({ mode: "full", cadence: "sweep", runCursor: "off:2" }), page("off:2", false));
+      expect(write.cursor).toBe("wm:3");
+    });
+
+    it("full mode: the TERMINAL page persists the new cursor as the watermark", () => {
+      const prior = makePriorState({ cursor: "wm:3" });
+      const { write } = nextSyncState(prior, makeContext({ mode: "full", cadence: "sweep" }), page("wm:9", true));
+      expect(write.cursor).toBe("wm:9");
+    });
+
+    it("incremental mode: a NON-terminal page still persists the page cursor so a crash resumes", () => {
+      const prior = makePriorState({ cursor: "wm:3" });
+      const { write } = nextSyncState(prior, makeContext({ mode: "incremental" }), page("wm:4", false));
+      expect(write.cursor).toBe("wm:4");
+    });
+  });
+
   it("resets both counters and stamps lastIncrementalAt (fetch cadence) on the terminal page", () => {
     const prior = makePriorState({ consecutiveFailures: 3, consecutiveReschedules: 2, lastSweepAt: "2026-01-02T00:00:00.000Z" });
 

@@ -39,6 +39,12 @@ describe("mapInputToDocument", () => {
     expect(document.assertedAt).toBe("2024-03-01T00:00:00Z");
   });
 
+  it("carries the trimmed containerKey onto the Document, and omits it when absent or blank", () => {
+    expect(mapInputToDocument(makeInput({ containerKey: "  chaptered " }), "2024-03-01T00:00:00Z").containerKey).toBe("chaptered");
+    expect(mapInputToDocument(makeInput(), "2024-03-01T00:00:00Z")).not.toHaveProperty("containerKey");
+    expect(mapInputToDocument(makeInput({ containerKey: "   " }), "2024-03-01T00:00:00Z")).not.toHaveProperty("containerKey");
+  });
+
   it("preserves the connector's own metadata alongside the reserved reindex fields", () => {
     const document = mapInputToDocument(makeInput({ metadata: { space: "ENG", labels: ["x"] } }), "2024-03-01T00:00:00Z");
 

@@ -1,0 +1,108 @@
+// Shared support for the database-backed laws (NOT a law file: the name does not end in .test.ts).
+//
+// docs/rules/rule-testing.md rule 10: these laws may only ever touch a dedicated test database. They
+// refuse to run (the law file registers a skipped test instead) unless POSTGRES_DB is set to a name
+// that is not the dev database and contains "test". Nothing is ever committed: every run lives in
+// the lexlegis outer transaction, schemas that are missing are created INSIDE it and rolled back too.
+import { readFileSync, readdirSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { begin, type Tx } from "@quodlex/lexlegis/pg";
+import pg from "pg";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const PACKAGES = path.join(HERE, "../../packages");
+const ACCOUNTS_MIGRATIONS = path.join(PACKAGES, "accounts/src/adapters/postgres/migrations");
+const IDENTITY_MIGRATIONS = path.join(PACKAGES, "identity/src/adapters/postgres/migrations");
+const TENANCY_MIGRATIONS = path.join(PACKAGES, "tenancy/src/adapters/postgres/migrations");
+
+export type DbGate = { ok: true } | { ok: false; reason: string };
+
+/** Fail-closed gate: only a clearly-named, non-dev test database passes. */
+export function testDatabaseGate(env: NodeJS.ProcessEnv = process.env): DbGate {
+  const db = env.POSTGRES_DB;
+  if (!db) return { ok: false, reason: "POSTGRES_DB is unset (no dedicated test database configured)" };
+  if (db === "knowhow") return { ok: false, reason: 'POSTGRES_DB is the real dev database "knowhow" (rule-testing rule 10)' };
+  if (!/test/i.test(db)) return { ok: false, reason: `POSTGRES_DB "${db}" does not look like a test database (expected a name containing "test", e.g. knowhow_test)` };
+  return { ok: true };
+}
+
+/** Opens a connection to the gated test DB and starts the lexlegis outer transaction. Throws if the gate fails. */
+export async function openTx(): Promise<Tx> {
+  const gate = testDatabaseGate();
+  if (!gate.ok) throw new Error(`refusing to connect: ${gate.reason}`);
+  const client = new pg.Client({
+    host: process.env.POSTGRES_HOST ?? "localhost",
+    port: Number(process.env.POSTGRES_PORT ?? 5432),
+    database: process.env.POSTGRES_DB,
+    user: process.env.POSTGRES_USER,
+    password: process.env.POSTGRES_PASSWORD,
+    connectionTimeoutMillis: 5000,
+  });
+  return begin(client);
+}
+
+type Queryable = { query(sql: string, params?: unknown[]): Promise<{ rows: any[] }> };
+
+const sqlFiles = (dir: string, only?: string[]): string[] =>
+  readdirSync(dir).filter((f) => f.endsWith(".sql") && (!only || only.includes(f))).sort().map((f) => readFileSync(path.join(dir, f), "utf-8"));
+
+async function missing(db: Queryable, rel: string): Promise<boolean> {
+  const { rows } = await db.query("SELECT to_regclass($1) IS NULL AS missing", [rel]);
+  return rows[0].missing === true;
+}
+
+/**
+ * Applies the real, shipped migrations (read verbatim) for any schema not already present, inside the
+ * current outer transaction, so a pristine test database works and nothing is left behind.
+ */
+export async function ensureSchemas(db: Queryable): Promise<void> {
+  if (await missing(db, "tenancy.tenant")) for (const s of sqlFiles(TENANCY_MIGRATIONS, ["0001_create_tenant.sql"])) await db.query(s);
+  if (await missing(db, "accounts.user")) for (const s of sqlFiles(ACCOUNTS_MIGRATIONS)) await db.query(s);
+  if (await missing(db, "identity.api_key")) for (const s of sqlFiles(IDENTITY_MIGRATIONS, ["0001_identity_schema.sql", "0002_api_key_tenant_id_index.sql"])) await db.query(s);
+  if (await missing(db, "identity.webhook_token")) for (const s of sqlFiles(IDENTITY_MIGRATIONS, ["0003_webhook_token.sql"])) await db.query(s);
+}
+
+/** Fixture row for tenancy.tenant (tenancy has no create use case at this layer; this mirrors the integration suites' seeding). */
+export async function insertTenant(db: Queryable, id: string, label: string, status: "active" | "suspended" = "active"): Promise<void> {
+  await db.query("INSERT INTO tenancy.tenant (id, key, name, status) VALUES ($1, $2, $3, $4)", [id, `law-${label}-${id}`, `Law ${label}`, status]);
+}
+
+/**
+ * identity's resolveWithRole sends `BEGIN; SAVEPOINT ..; SET LOCAL ROLE ..;` as ONE multi-statement text,
+ * which the lexlegis pg adapter refuses (control statements must be sent alone). This wrapper only splits
+ * that text into single statements; semantics are unchanged. LIMIT: if an `identity_resolution` role exists
+ * in the test DB the SET LOCAL ROLE would stick for the rest of the outer transaction (the adapter commits
+ * nothing), so such a database must not be used for these laws.
+ */
+export function splitControlStatements<P extends { connect(): Promise<any> }>(pool: P): P {
+  return {
+    connect: async () => {
+      const lease = await pool.connect();
+      return {
+        release: () => lease.release(),
+        query: async (sql: string, params?: unknown[]) => {
+          if (params === undefined && /^\s*BEGIN\s*;/i.test(sql)) {
+            let last: unknown = { rows: [] };
+            for (const stmt of sql.split(";").map((s) => s.trim()).filter(Boolean)) last = await lease.query(stmt);
+            return last;
+          }
+          return lease.query(sql, params);
+        },
+      };
+    },
+  } as unknown as P;
+}
+
+/** identity's resolveWithRole logs a console.warn on every resolve when the role is not provisioned; mute only that line. */
+export function muteIdentityRoleWarning(): () => void {
+  const original = console.warn;
+  console.warn = (...args: unknown[]) => {
+    if (typeof args[0] === "string" && args[0].startsWith("identity: identity_resolution role not provisioned")) return;
+    original(...args);
+  };
+  return () => {
+    console.warn = original;
+  };
+}

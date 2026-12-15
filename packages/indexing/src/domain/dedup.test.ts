@@ -43,8 +43,14 @@ describe("computeIngestFingerprint", () => {
     ["chunker id", { chunkerId: "default-v2" }],
     ["build id", { buildId: "build-2" }],
     ["salt", { salt: "v2" }],
+    ["an added containerKey", { containerKey: "org/repo" }],
   ])("changes when %s changes", (_name, override) => {
     expect(fp(override)).not.toBe(fp());
+  });
+
+  it("changes when containerKey changes and is deterministic per key", () => {
+    expect(fp({ containerKey: "a" })).not.toBe(fp({ containerKey: "b" }));
+    expect(fp({ containerKey: "a" })).toBe(fp({ containerKey: "a" }));
   });
 
   it("is insensitive to scope order and layer-config key order", () => {
@@ -54,6 +60,26 @@ describe("computeIngestFingerprint", () => {
 
   it("does not collide across adjacent-field boundaries (uniquely decodable)", () => {
     expect(fp({ buildId: "ab", salt: "c" })).not.toBe(fp({ buildId: "a", salt: "bc" }));
+  });
+});
+
+describe("fingerprint backward compatibility (review pass 4 #1, #8)", () => {
+  const ON = { llmEnrichment: true, layer2Enabled: true, layer4Enabled: true };
+
+  it("an LLM-on key-less document hashes exactly as it did before llmEnrichment existed (pinned)", () => {
+    expect(fp({ layerConfig: ON })).toBe(fp());
+    expect(fp()).toBe("55fcf82f5272c2f1c450ff246994a50687f110ed5b6330894eb0d83f3522b074");
+  });
+
+  it("llmEnrichment=false changes the fingerprint", () => {
+    expect(fp({ layerConfig: { ...ON, llmEnrichment: false } })).not.toBe(fp({ layerConfig: ON }));
+  });
+
+  it("containerKey is hashed trimmed; blank/undefined equal key-less; a real key changes it", () => {
+    expect(fp({ containerKey: " foo " })).toBe(fp({ containerKey: "foo" }));
+    expect(fp({ containerKey: "" })).toBe(fp());
+    expect(fp({ containerKey: "   " })).toBe(fp({ containerKey: undefined }));
+    expect(fp({ containerKey: "foo" })).not.toBe(fp());
   });
 });
 

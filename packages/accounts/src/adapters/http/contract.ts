@@ -20,6 +20,8 @@ import { z } from "zod";
 import { MIN_SIGNING_SECRET_LENGTH } from "@knowhow/connectors-webhook";
 import { MIN_API_TOKEN_LENGTH } from "@knowhow/wiki";
 
+import { MAX_CONTAINER_KEY_LENGTH } from "../../domain/indexing-policy-limits.js";
+
 // --- Shared literal unions, copied verbatim (see header comment) ---------
 
 /** Copied from `packages/accounts/src/domain/role.ts`'s `Role`. */
@@ -967,3 +969,87 @@ export const updateEnrichmentLayerConfigRequestSchema = z
     message: "at least one of layer2Enabled/layer4Enabled must be provided",
   });
 export type UpdateEnrichmentLayerConfigRequest = z.infer<typeof updateEnrichmentLayerConfigRequestSchema>;
+
+// --- indexing policy (docs/plans/plan-container-indexing-policy.md Phase 4) ---
+
+/** Wire bounds only; source membership/trim/cap rules live in accounts/app (indexing-policy.ts). */
+const indexingPolicySourceSchema = z.string().min(1).max(64);
+const indexingPolicyContainerKeySchema = z.string().trim().min(1).max(MAX_CONTAINER_KEY_LENGTH);
+const indexingPolicyFlagSchema = z.boolean().nullable().optional();
+
+export interface IndexingPolicyDto {
+  source: string;
+  containerKey: string;
+  /** `null` = inherit. */
+  llmEnrichment: boolean | null;
+  layer2Enabled: boolean | null;
+  layer4Enabled: boolean | null;
+  updatedAt: string;
+  /** Documents stamped with this exact (source, containerKey); 0 on a populated source = likely typo (A10). */
+  matchedDocumentCount: number;
+}
+
+export interface StampedContainerDto {
+  source: string;
+  containerKey: string;
+  documentCount: number;
+}
+
+/** GET /api/accounts/indexing-policies */
+export interface IndexingPoliciesResponse {
+  policies: IndexingPolicyDto[];
+  /** Capped list of distinct stamped containers (suggestions); `documentCount` is a lower bound. */
+  stampedContainers: StampedContainerDto[];
+  /** True when more stamped containers exist than `stampedContainers` lists. Optional for older servers. */
+  stampedContainersTruncated?: boolean;
+  /** Per source: documents indexed before container stamping existed (A4). */
+  unstampedDocumentCounts: Record<string, number>;
+}
+
+/**
+ * PUT /api/accounts/indexing-policies — MERGES into the row (review pass 3 #1): an omitted field
+ * keeps its stored value, `null` clears it to inherit, a boolean sets it. A merge that leaves all
+ * three NULL deletes the row (response `policy: null`).
+ */
+export const setIndexingPolicyRequestSchema = z
+  .object({
+    source: indexingPolicySourceSchema,
+    containerKey: indexingPolicyContainerKeySchema,
+    llmEnrichment: indexingPolicyFlagSchema,
+    layer2Enabled: indexingPolicyFlagSchema,
+    layer4Enabled: indexingPolicyFlagSchema,
+  })
+  .refine((b) => b.llmEnrichment !== undefined || b.layer2Enabled !== undefined || b.layer4Enabled !== undefined, {
+    message: "at least one of llmEnrichment/layer2Enabled/layer4Enabled must be provided",
+  });
+export type SetIndexingPolicyRequest = z.infer<typeof setIndexingPolicyRequestSchema>;
+
+export interface SetIndexingPolicyResponse {
+  /** `null` when the merge left no override, so no row is stored. */
+  policy: IndexingPolicyDto | null;
+  /**
+   * True when re-stamping existing documents did not finish within the request's wall-clock budget
+   * (or a batch failed). Stamping runs synchronously inside the request, not in the background;
+   * re-saving the same policy resumes it. New ingests are already protected by their own write guards.
+   */
+  stampsPending: boolean;
+}
+
+/** DELETE /api/accounts/indexing-policies?source=&containerKey= */
+export const deleteIndexingPolicyRequestSchema = z.object({
+  source: indexingPolicySourceSchema,
+  containerKey: indexingPolicyContainerKeySchema,
+});
+
+export interface DeleteIndexingPolicyResponse {
+  /** Same meaning as `SetIndexingPolicyResponse.stampsPending`; removing the policy again resumes it. */
+  stampsPending: boolean;
+}
+
+/** GET/PUT /api/accounts/indexing-default */
+export const setIndexingDefaultRequestSchema = z.object({ llmEnrichmentDefault: z.boolean() });
+export interface IndexingDefaultResponse {
+  llmEnrichmentDefault: boolean;
+  /** True when re-stamping existing documents did not finish within the request's budget (re-saving resumes it). */
+  stampsPending?: boolean;
+}

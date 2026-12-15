@@ -233,7 +233,14 @@ don't.
    exponential backoff + jitter, never assuming in-process success.
 4. **Fact-context default attachment.** Resolves the container's configured defaults
    (scopes, trust tier, sensitivity) and passes them with each `IndexDocument` call —
-   `spec-indexing.md`'s "Population at ingest" contract. `assertedAt` comes from the
+   `spec-indexing.md`'s "Population at ingest" contract. **Amended 2026-11-24
+   (`docs/plans/plan-container-indexing-policy.md` Phase 2):** the runtime also passes the
+   container's `containerKey` as `IndexDocumentInput.containerKey` (optional, additive):
+   `SyncContainer`'s page delivery passes the container `key` it is syncing, and
+   `DeliverPushEvents` passes the inbox row's `containerRef` (the `webhook_container.id` UUID
+   string). `indexing/` matches it exactly against per-container indexing policy
+   (`spec-indexing.md`, "Container indexing policy") and stamps it on `documents.container_key`.
+   The `Connector` SPI is unchanged; connectors never see the key's policy. `assertedAt` comes from the
    connector (it needs source knowledge); the rest comes from config (it must *not* depend
    on connector code, per `spec-fact-context.md` axis 4: trust is "never LLM-assigned" and
    never code-assigned either — it's configuration).

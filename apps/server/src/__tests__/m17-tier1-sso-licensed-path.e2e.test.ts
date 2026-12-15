@@ -390,7 +390,7 @@ describe.skipIf(enterpriseRepoMissing)("M17 tier1 SSO — the licensed path, aga
     await setupClient.query("DROP SCHEMA IF EXISTS tier1_sso CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS public.tier1_sso_schema_migrations;");
     await setupClient.query(
-      "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
+      "DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents, communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
     );
     await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
     await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");
@@ -671,7 +671,7 @@ describe.skipIf(enterpriseRepoMissing)("M17 tier1 SSO — the licensed path, aga
     await teardownStep("dropModuleSchemas", () => dropModuleSchemas(setupClient));
     await teardownStep("drop tables", () =>
       setupClient.query(
-        "DROP TABLE IF EXISTS communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
+        "DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents, communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
       ),
     );
     await teardownStep("drop tables", () =>

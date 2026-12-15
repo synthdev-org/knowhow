@@ -8,7 +8,7 @@
 // pg-reconciliation-source.integration.test.ts, a separate stage's work per
 // this stage's own brief.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { TenantResolution, TenantResolver } from "@knowhow/tenancy";
 
@@ -485,5 +485,81 @@ describe("PgReconciliationSource.hasPriorConflictFlag", () => {
     await expect(
       source.hasPriorConflictFlag({ tenantId: TENANT_ID, factAId: "fc-1", factBId: "fc-2" }),
     ).resolves.toBe(false);
+  });
+});
+
+describe("PgReconciliationSource — container indexing policy exclusion (Phase 3)", () => {
+  const FLAG_FILTER = /COALESCE\(pd\.llm_enrichment, false\)/;
+
+  it("filters policy-flagged documents out of listFactIds, findConflictCandidates (target and candidates) and getFactWithContent", async () => {
+    const { client, calls } = fakeClient(() => ({ rows: [] }));
+    const source = makeSource(client);
+
+    await source.listFactIds({ tenantId: TENANT_ID, limit: 5 });
+    await source.findConflictCandidates({ tenantId: TENANT_ID, factId: "fc-1", limit: 5 });
+    await source.getFactWithContent({ tenantId: TENANT_ID, factId: "fc-1" });
+
+    const list = calls.find((c) => /ORDER BY fc\.asserted_at/i.test(c.sql))!;
+    const candidates = calls.find((c) => /WITH target AS/i.test(c.sql))!;
+    const detail = calls.find((c) => /COALESCE\(c\.content, p\.content\)/i.test(c.sql))!;
+    expect(list.sql).toMatch(FLAG_FILTER);
+    expect(candidates.sql.match(new RegExp(FLAG_FILTER, "g"))).toHaveLength(2);
+    expect(detail.sql).toMatch(FLAG_FILTER);
+  });
+
+  it("logs an excludedByPolicy count (counts only) on the first page of a sweep, never on later pages", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const { client } = fakeClient((sql) => (/count\(\*\)/i.test(sql) ? { rows: [{ excluded: 4 }] } : { rows: [] }));
+    const source = makeSource(client);
+    const cursor = Buffer.from(JSON.stringify({ assertedAt: "2026-01-05T00:00:00.000Z", id: "fc-9" })).toString("base64");
+
+    await source.listFactIds({ tenantId: TENANT_ID, limit: 5 });
+    await source.listFactIds({ tenantId: TENANT_ID, limit: 5, cursor });
+
+    expect(log).toHaveBeenCalledExactlyOnceWith("indexing: reconciliation excludedByPolicy", {
+      tenantId: TENANT_ID,
+      facts: 4,
+    });
+    log.mockRestore();
+  });
+
+  it("never lets a failing exclusion count block listing", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { client } = fakeClient((sql) => {
+      if (/count\(\*\)/i.test(sql)) {
+        throw new Error("count failed");
+      }
+      return { rows: [{ id: "fc-1", asserted_at: "2026-01-01T00:00:00.000Z" }] };
+    });
+
+    await expect(makeSource(client).listFactIds({ tenantId: TENANT_ID, limit: 5 })).resolves.toEqual({ items: ["fc-1"] });
+    warn.mockRestore();
+  });
+
+  it("rolls the failed count back to its savepoint so the transaction is not left aborted (later statements and COMMIT still work)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let aborted = false;
+    const seen: string[] = [];
+    const client: PgPoolClient = {
+      release: () => {},
+      query: (async (sql: string) => {
+        seen.push(sql);
+        if (/^ROLLBACK TO SAVEPOINT/.test(sql)) {
+          aborted = false;
+          return { rows: [] };
+        }
+        if (aborted) throw new Error("current transaction is aborted, commands ignored until end of transaction block");
+        if (/count\(\*\)/i.test(sql)) {
+          aborted = true; // Postgres aborts the txn on any failed statement
+          throw new Error("count failed");
+        }
+        return { rows: /FROM fact_context/i.test(sql) ? [{ id: "fc-1", asserted_at: "2026-01-01T00:00:00.000Z" }] : [] };
+      }) as never,
+    };
+
+    await expect(makeSource(client).listFactIds({ tenantId: TENANT_ID, limit: 5 })).resolves.toEqual({ items: ["fc-1"] });
+    expect(seen.at(-1)).toBe("COMMIT");
+    expect(seen).toContain("ROLLBACK TO SAVEPOINT excluded_by_policy_count");
+    warn.mockRestore();
   });
 });
