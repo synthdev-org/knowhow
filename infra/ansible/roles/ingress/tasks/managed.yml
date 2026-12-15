@@ -94,6 +94,68 @@
     update_cache: true
   when: knowhow_caddy_version_check.rc != 0
 
+# DNS-01 for a tailnet-only host: the stock apt Caddy has no DNS provider
+# modules, so swap in a build that includes caddy-dns/cloudflare.
+# shortcut: `caddy add-package` replaces the apt-installed binary, so a later
+# `apt upgrade caddy` removes the module; re-running this role puts it back.
+- name: Assert a Cloudflare API token was supplied for the DNS-01 challenge
+  no_log: true
+  ansible.builtin.assert:
+    that:
+      - knowhow_caddy_cloudflare_api_token is defined
+      - knowhow_caddy_cloudflare_api_token | trim | length > 0
+    fail_msg: >-
+      knowhow_caddy_dns_provider is 'cloudflare', so knowhow_caddy_cloudflare_api_token
+      is required (pass it with -e @file for this run; never commit it).
+  when: knowhow_caddy_dns_provider == 'cloudflare'
+
+- name: List Caddy's compiled-in modules
+  ansible.builtin.command: caddy list-modules
+  register: knowhow_caddy_modules
+  changed_when: false
+  when: knowhow_caddy_dns_provider == 'cloudflare'
+
+- name: Install the Caddy Cloudflare DNS module
+  become: true
+  ansible.builtin.command: caddy add-package github.com/caddy-dns/cloudflare
+  when:
+    - knowhow_caddy_dns_provider == 'cloudflare'
+    - "'dns.providers.cloudflare' not in knowhow_caddy_modules.stdout"
+  notify: Restart caddy
+
+- name: Give the caddy service its Cloudflare API token
+  become: true
+  no_log: true
+  ansible.builtin.copy:
+    dest: /etc/caddy/environment
+    content: "CLOUDFLARE_API_TOKEN={{ knowhow_caddy_cloudflare_api_token }}\n"
+    owner: root
+    group: root
+    mode: "0600"
+  when: knowhow_caddy_dns_provider == 'cloudflare'
+  notify: Restart caddy
+
+- name: Ensure the caddy service drop-in directory exists
+  become: true
+  ansible.builtin.file:
+    path: /etc/systemd/system/caddy.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: knowhow_caddy_dns_provider == 'cloudflare'
+
+- name: Point the caddy service at that environment file
+  become: true
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/caddy.service.d/cloudflare.conf
+    content: "[Service]\nEnvironmentFile=/etc/caddy/environment\n"
+    owner: root
+    group: root
+    mode: "0644"
+  when: knowhow_caddy_dns_provider == 'cloudflare'
+  notify: Restart caddy
+
 # `validate` runs `caddy validate` against the rendered file *before* it
 # replaces the live Caddyfile, so a bad template/typo never reaches disk in
 # the first place — the cheapest possible layer of protection against
@@ -107,8 +169,22 @@
     owner: root
     group: root
     mode: "0644"
-    validate: caddy validate --config %s --adapter caddyfile
+    # The cloudflare module rejects a malformed token even in `validate`, and
+    # validate runs without the service's EnvironmentFile: give it a
+    # right-shaped placeholder (not a credential).
+    validate: env CLOUDFLARE_API_TOKEN=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA caddy validate --config %s --adapter caddyfile
   notify: Reload caddy
+
+# Caddy keeps serving a still-valid cached cert after acme_ca changes, so a
+# staging cert would outlive the switch to production. Drop the staging store
+# (a no-op once it is gone) so the next start issues from the production CA.
+- name: Remove cached staging certificates once the production CA is selected
+  become: true
+  ansible.builtin.file:
+    path: /var/lib/caddy/.local/share/caddy/certificates/acme-staging-v02.api.letsencrypt.org-directory
+    state: absent
+  when: not knowhow_caddy_use_staging_ca
+  notify: Restart caddy
 
 - name: Ensure Caddy is enabled and running
   become: true

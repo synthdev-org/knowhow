@@ -56,6 +56,8 @@ export interface LlmProviderConfig {
     /** `LLM_REQUEST_TIMEOUT_MS` — see `LmStudioChatModel`'s own
      * `DEFAULT_LM_STUDIO_TIMEOUT_MS` for the applied fallback when unset. */
     timeoutMs?: number;
+    /** `LLM_MAX_CONCURRENCY` — see `LmStudioChatModel`; unset means 1. */
+    maxConcurrency?: number;
   };
   bedrock: {
     region?: string;
@@ -89,6 +91,8 @@ export interface LlmProviderConfig {
      * `DEFAULT_FEIHOA_CHUNK_GAP_TIMEOUT_MS` for the applied fallback when
      * unset. */
     chunkGapTimeoutMs?: number;
+    /** `FEIHOA_MAX_CONCURRENCY` — see `FeihoaChatModel`; unset means 1. */
+    maxConcurrency?: number;
   };
 }
 
@@ -105,6 +109,7 @@ export function loadLlmProviderConfig(): LlmProviderConfig {
       baseUrl: process.env.LLM_BASE_URL,
       model: process.env.LLM_MODEL,
       timeoutMs: parseOptionalPositiveInteger("LLM_REQUEST_TIMEOUT_MS", process.env.LLM_REQUEST_TIMEOUT_MS),
+      maxConcurrency: parseOptionalPositiveInteger("LLM_MAX_CONCURRENCY", process.env.LLM_MAX_CONCURRENCY),
     },
     bedrock: {
       region: process.env.BEDROCK_REGION,
@@ -125,6 +130,7 @@ export function loadLlmProviderConfig(): LlmProviderConfig {
         "FEIHOA_CHUNK_GAP_TIMEOUT_MS",
         process.env.FEIHOA_CHUNK_GAP_TIMEOUT_MS,
       ),
+      maxConcurrency: parseOptionalPositiveInteger("FEIHOA_MAX_CONCURRENCY", process.env.FEIHOA_MAX_CONCURRENCY),
     },
   };
 }

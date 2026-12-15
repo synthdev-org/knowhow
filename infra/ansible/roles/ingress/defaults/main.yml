@@ -64,3 +64,10 @@ knowhow_caddy_acme_email: ""
 # production ACME rate-limit attempt on a config typo is not something a
 # mere re-run fixes within the rate-limit window (Phase 7).
 knowhow_caddy_use_staging_ca: true
+
+# ACME challenge for a host that is NOT reachable from the internet (a
+# tailnet-only VM): "" keeps Caddy's default HTTP-01, "cloudflare" switches to
+# DNS-01 through the caddy-dns/cloudflare module. The API token is supplied per
+# run as `knowhow_caddy_cloudflare_api_token` (never stored in this repo); it
+# needs DNS edit on the zone that holds knowhow_managed_domain.
+knowhow_caddy_dns_provider: ""

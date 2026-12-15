@@ -71,6 +71,29 @@
     name: git
     state: present
 
+# knowhow.service's ExecStart runs `doppler run`, so the CLI must exist before
+# the unit starts. A fresh VM from the Proxmox template does not have it.
+- name: Install the Doppler apt signing key
+  become: true
+  ansible.builtin.get_url:
+    url: https://packages.doppler.com/public/cli/gpg.DE2A7741A397C129.key
+    dest: /etc/apt/keyrings/doppler-cli.asc
+    mode: "0644"
+
+- name: Add the Doppler CLI apt repository
+  become: true
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/doppler-cli.asc] https://packages.doppler.com/public/cli/deb/debian any-version main"
+    filename: doppler-cli
+    state: present
+
+- name: Install the Doppler CLI
+  become: true
+  ansible.builtin.apt:
+    name: doppler
+    state: present
+    lock_timeout: 300
+
 - name: Ensure knowhow_install_dir exists, owned by the service user
   become: true
   ansible.builtin.file:
@@ -155,6 +178,18 @@
 # $POSTGRES_DB expand against the container's own compose-injected
 # environment — same "no Doppler credentials needed here" shape
 # roles/backup/templates/backup.sh.j2 already established for pg_dump.
+# A first deploy builds the images inside knowhow.service's ExecStart, which
+# can take 10+ minutes; the unit stays "activating" until `up -d` returns.
+# Wait for it here so the grants retry below only has to cover migrations.
+- name: Wait for knowhow.service to finish starting (first build can be slow)
+  become: true
+  ansible.builtin.command: systemctl is-active knowhow.service
+  register: knowhow_service_state
+  until: knowhow_service_state.stdout == 'active'
+  retries: 120
+  delay: 10
+  changed_when: false
+
 - name: Template the identity_resolution grants SQL (no secrets — safe to log)
   become: true
   ansible.builtin.template:

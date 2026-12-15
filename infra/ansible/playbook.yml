@@ -6,7 +6,7 @@
 # daily-driver machine).
 
 - name: Configure the dogfood host
-  hosts: dogfood
+  hosts: dogfood:dogfood_vm
   gather_facts: true
   # Roles are wired as explicit import_role tasks (not the `roles:` list)
   # so `meta: flush_handlers` can force the docker role's daemon-restart
