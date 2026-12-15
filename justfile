@@ -190,3 +190,12 @@ docker-push config="dev":
             # docker push "${tag}"
         done
     done
+
+# Push the local ~/knowhow-mirrors to the dogfood VM, where the `code` connector
+# reads them at /local-projects (see infra/ansible/roles/knowhow). Files are
+# chowned to uid 1000, the container's user: git refuses repos owned by anyone
+# else ("dubious ownership"). One-way:
+# --delete makes the VM copy match; the VM never writes back.
+mirrors_host := "knowhow.mystery.digital"
+sync-mirrors:
+    rsync -a --delete --chown=1000:1000 "$HOME/knowhow-mirrors/" "root@{{mirrors_host}}:/home/knowhow/knowhow-mirrors/"

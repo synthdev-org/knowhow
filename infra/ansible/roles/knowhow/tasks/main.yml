@@ -124,6 +124,18 @@
     version: "{{ knowhow_repo_version }}"
     force: true
 
+# docker-compose.yml bind-mounts ${HOME}/knowhow-mirrors at /local-projects
+# (read-only) for the `code` connector. Without this task Docker creates the
+# directory root-owned on first start. `just sync-mirrors` fills it.
+- name: Ensure the code-connector mirrors directory exists, owned by the service user
+  become: true
+  ansible.builtin.file:
+    path: "/home/{{ knowhow_service_user }}/knowhow-mirrors"
+    state: directory
+    owner: "{{ knowhow_service_user }}"
+    group: "{{ knowhow_service_user }}"
+    mode: "0755"
+
 - name: Ensure the EnvironmentFile's parent directory exists
   become: true
   ansible.builtin.file:
