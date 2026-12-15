@@ -82,7 +82,7 @@ db-status:
 # yet — add it here the day one does). Runs in cheapest-first order so a
 # broken story or a unit failure is reported before paying for the slower
 # integration suite; `just` stops at the first recipe that fails.
-test: test-storybook test-admin test-unit test-integration
+test: test-storybook test-admin test-unit test-integration test-laws
 
 # Builds every package's Storybook (catches broken stories/component
 # imports) and then runs every story as a real test via @storybook/addon-vitest
@@ -121,6 +121,12 @@ test-unit:
 # actual test process, one layer downstream of doppler's own injection.
 test-integration:
     doppler run --project {{doppler_project}} --config dev -- env POSTGRES_DB=knowhow_test pnpm run test:integration
+
+# lexlegis laws (laws/): stateful property tests. Same dedicated-database
+# override as test-integration (the DB-backed laws refuse anything but a "test"
+# database and make lexlegis exit non-zero if they cannot run).
+test-laws:
+    doppler run --project {{doppler_project}} --config dev -- env POSTGRES_DB=knowhow_test pnpm run test:laws
 
 # Syntax-checks infra/ansible/ (inventory, playbook, every role) without
 # applying anything. No local `ansible-playbook` binary is assumed to exist
