@@ -5,6 +5,17 @@
 # for Caddy to pick up a changed config/cert requirements without dropping
 # in-flight connections.
 
+# The DNS module swap and the environment file both need a full restart, not a
+# reload: the binary and the process environment only change on restart.
+- name: Restart caddy
+  become: true
+  ansible.builtin.systemd:
+    name: caddy
+    state: restarted
+    daemon_reload: true
+
+# Order matters: Ansible runs notified handlers in the order listed here, and a
+# reload against a process that predates a new EnvironmentFile fails.
 - name: Reload caddy
   become: true
   ansible.builtin.systemd:

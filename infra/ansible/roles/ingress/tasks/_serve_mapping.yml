@@ -42,15 +42,18 @@
 # `tailscale serve` CLI mount-point syntax has changed across releases —
 # confirm against `tailscale serve --help` on the target host before the
 # first real run. This uses the current (2026) documented form:
-#   tailscale serve --bg --https=<port> <mount-point> <target>
+#   tailscale serve --bg --https=<port> [--set-path=<mount-point>] <target>
+# NOTE: headscale answers `serve --https` with 501 (no cert feature); use the
+# caddy variant (DNS-01) on a headscale tailnet.
+# (validated against tailscale 1.104; a positional mount point is rejected
+# with "invalid argument format", and "/" is the default so it is omitted).
 - name: "Set tailscale serve mapping for {{ knowhow_ingress_surface_item.key }}"
   ansible.builtin.command:
-    argv:
-      - tailscale
-      - serve
-      - --bg
-      - "--https={{ knowhow_ingress_https_port }}"
-      - "{{ knowhow_ingress_mount_path }}"
-      - "{{ knowhow_ingress_desired_proxy }}"
+    argv: >-
+      {{
+        ['tailscale', 'serve', '--bg', '--https=' ~ knowhow_ingress_https_port]
+        + (['--set-path=' ~ knowhow_ingress_mount_path] if knowhow_ingress_mount_path != '/' else [])
+        + [knowhow_ingress_desired_proxy]
+      }}
   when: knowhow_ingress_current_proxy != knowhow_ingress_desired_proxy
   changed_when: true

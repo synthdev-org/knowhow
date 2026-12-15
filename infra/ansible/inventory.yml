@@ -20,6 +20,24 @@ all:
         # tailscale serve fronts this host — no public exposure.
         knowhow_ingress_variant: tailscale
 
+    # The Proxmox VM built by ~/projects/mystery-infra (VM 105). Same play as
+    # `dogfood`; deploy it with --limit knowhow.
+    dogfood_vm:
+      hosts:
+        knowhow:
+          ansible_host: 192.168.1.131
+          ansible_user: root
+          doppler_config: prd
+          knowhow_image_source: local_build
+          # headscale has no `tailscale serve --https`, so Caddy terminates TLS
+          # with a Let's Encrypt cert from the DNS-01 challenge (Cloudflare),
+          # because this host is reachable only over the tailnet.
+          knowhow_ingress_variant: caddy
+          knowhow_managed_domain: knowhow.mystery.digital
+          knowhow_caddy_dns_provider: cloudflare
+          knowhow_caddy_use_staging_ca: false
+          knowhow_repo_url: git@github.com:synthdev-org/knowhow.git
+
     managed:
       # Empty until docs/plans/plan-setup-hosting.md Phase 7. Example shape
       # once the VPS exists (fill in the real values, then uncomment):

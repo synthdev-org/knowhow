@@ -25,23 +25,32 @@
 }
 
 {{ knowhow_managed_domain }} {
-	# One handle_path block per non-root surface. handle_path strips the
-	# matched prefix before proxying, so each backend still sees
-	# root-relative paths exactly as it does today via its own dedicated
-	# local port (docker-compose.yml's server service).
+	{% if knowhow_caddy_dns_provider == "cloudflare" %}
+	# DNS-01: this host is tailnet-only, so Let's Encrypt can't reach it for
+	# HTTP-01. resolvers = public DNS, so the propagation check ignores any
+	# split-horizon resolver on the VM.
+	tls {
+		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+		resolvers 1.1.1.1
+	}
+	{% endif %}
+	# One handle block per non-root surface. Every backend registers its own full
+	# path (/mcp, /wiki, /admin, /api/accounts), so the prefix is NOT stripped:
+	# handle_path (which strips it) 404s every request. Verified against the
+	# backends' route tables.
 	{% for surface, path in knowhow_ingress_surface_paths.items() %}
 	{% if surface in knowhow_http_surfaces and path != "/" %}
 	{% if surface in knowhow_same_origin_surfaces %}
 	# {{ surface }}: knowhow_same_origin_surfaces — MUST stay on this one
 	# domain block (never split into its own site block/subdomain).
 	{% endif %}
-	handle_path {{ path }}* {
+	handle {{ path }}* {
 		reverse_proxy 127.0.0.1:{{ knowhow_http_surfaces[surface] }}
 	}
 	{% endif %}
 	{% endfor %}
 
 	# Root / catch-all surface (marketing site) — must stay last so the
-	# handle_path blocks above get first refusal on their own prefixes.
+	# handle blocks above get first refusal on their own prefixes.
 	reverse_proxy 127.0.0.1:{{ knowhow_http_surfaces.marketing }}
 }
