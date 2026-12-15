@@ -185,6 +185,25 @@ describe("LmStudioChatModel", () => {
       expect(results.map((r) => r.text)).toEqual(["ok-0", "ok-1", "ok-2", "ok-3", "ok-4"]);
     });
 
+    it("allows up to maxConcurrency requests in flight when configured", async () => {
+      let inFlight = 0;
+      let peak = 0;
+      const fetchFn = vi.fn<FetchLike>(async () => {
+        peak = Math.max(peak, ++inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        inFlight -= 1;
+        return fakeResponse({ choices: [{ message: { content: "ok" } }] });
+      });
+      const model = new LmStudioChatModel(
+        { baseUrl: "http://localhost:1234/v1", model: "local-model", maxConcurrency: 3 },
+        fetchFn,
+      );
+
+      await Promise.all(Array.from({ length: 6 }, (_, i) => model.generateRaw(String(i))));
+
+      expect(peak).toBe(3);
+    });
+
     it("still serializes subsequent calls after an earlier queued call fails — a failure never deadlocks the queue", async () => {
       const fetchFn = vi
         .fn<FetchLike>()

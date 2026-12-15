@@ -30,7 +30,7 @@
 // 2026-09-01 amendment).** Because Feihoa allows only one generation in
 // flight per account, and `apps/server/src/main.ts` shares exactly one
 // `FeihoaChatModel` instance across indexing's three enrichment consumers,
-// `generateRaw` (see below `mutexTail`'s doc comment) serializes calls
+// `generateRaw` (see below `gate`) serializes calls
 // against this instance itself via a simple async-mutex promise chain —
 // concurrent callers queue FIFO rather than firing in parallel and
 // retry-storming the account's single concurrency slot.
@@ -92,6 +92,7 @@ import type { RawChatModel, RawCompletion } from "../domain/raw-chat-model.js";
 // transport-shape type, not lm-studio-specific; only one copy should exist
 // in this module so the barrel never re-exports it twice.
 import type { FetchLike } from "./lm-studio.js";
+import { Semaphore } from "./semaphore.js";
 
 export interface FeihoaConfig {
   /** `FEIHOA_API_KEY` — sent as `Authorization: Bearer <apiKey>`. Never
@@ -118,6 +119,11 @@ export interface FeihoaConfig {
    * `FeihoaStreamStalledError` directly out of `generateRaw`. Defaults to
    * `DEFAULT_FEIHOA_CHUNK_GAP_TIMEOUT_MS`. */
   chunkGapTimeoutMs?: number;
+  /** `FEIHOA_MAX_CONCURRENCY` — calls in flight at once. Defaults to 1:
+   * Feihoa itself allows ONE generation per account (see the gate comment
+   * below), so raise this only for a different OpenAI-compatible host
+   * pointed at via `FEIHOA_BASE_URL` that allows more. */
+  maxConcurrency?: number;
 }
 
 /** The docs say "allow at least 30 minutes overall" for a generation — 35
@@ -337,26 +343,16 @@ export class FeihoaChatModel implements RawChatModel {
   // `retryCounter`.
   private readonly streamStallCounter: Counter | undefined;
 
-  // Size-1 concurrency gate (docs/adr/0008-indexing-scoped-llm-provider.md's
+  // Concurrency gate (docs/adr/0008-indexing-scoped-llm-provider.md's
   // 2026-09-01 amendment). Feihoa enforces exactly ONE generation in flight
   // per account — a second concurrent request gets `429`/`409
   // account_concurrency_limit`, and aborting our side does NOT cancel the
   // server-side generation (see the file header comment). `apps/server/src/
-  // main.ts` constructs exactly one `FeihoaChatModel` instance for
-  // indexing's three enrichment consumers (`DocumentIngestService`,
-  // `BuildRaptorTree`, `DetectCommunities`, all sharing the one
-  // `indexingEnricher`/`indexingChatModel`/`indexingRawChatModel` chain) —
-  // until `RunDueSyncs`'s old sequential for-loop was removed (commit
-  // e841291, for an unrelated fix), that loop accidentally serialized
-  // demand across all three; now they can genuinely fire concurrently and
-  // retry-storm each other's single concurrency slot every
-  // `DEFAULT_RETRY_AFTER_MS`. Enforced HERE, inside the one shared instance,
-  // rather than via composition-root wiring — a simple async-mutex promise
-  // chain: each `generateRaw` call queues behind whatever is already
-  // running instead of firing in parallel. `mutexTail` always resolves
-  // (never rejects) so a failed call never poisons the queue for the next
-  // one waiting behind it.
-  private mutexTail: Promise<void> = Promise.resolve();
+  // main.ts` shares one instance across indexing's three enrichment
+  // consumers, which can fire concurrently and retry-storm that slot, so
+  // callers queue FIFO here behind `FeihoaConfig.maxConcurrency` slots
+  // (default 1).
+  private readonly gate: Semaphore;
 
   constructor(
     private readonly config: FeihoaConfig,
@@ -375,6 +371,7 @@ export class FeihoaChatModel implements RawChatModel {
   ) {
     this.model = config.model;
     this.host = config.baseUrl;
+    this.gate = new Semaphore(config.maxConcurrency ?? 1);
     this.retryCounter = meter?.createCounter("knowhow.llm_provider.feihoa.retry_total", {
       description: "Retryable (429/503/409/time-to-first-chunk) Feihoa attempts retried after a Retry-After wait.",
       unit: "{retry}",
@@ -385,24 +382,9 @@ export class FeihoaChatModel implements RawChatModel {
     });
   }
 
-  /** Public entry point — acquires the size-1 concurrency gate (see
-   * `mutexTail`'s doc comment) before running the real call. Queued callers
-   * run strictly one-at-a-time, in FIFO order, regardless of how many fire
-   * concurrently against this one shared instance. */
-  async generateRaw(prompt: string, opts?: { maxTokens?: number }): Promise<RawCompletion> {
-    const acquired = this.mutexTail;
-    let release!: () => void;
-    this.mutexTail = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    await acquired;
-    try {
-      return await this.generateRawExclusive(prompt, opts);
-    } finally {
-      // Released even on failure — a failed call must not deadlock every
-      // subsequent call queued behind it.
-      release();
-    }
+  /** Public entry point — queues behind the concurrency gate (see `gate`). */
+  generateRaw(prompt: string, opts?: { maxTokens?: number }): Promise<RawCompletion> {
+    return this.gate.run(() => this.generateRawExclusive(prompt, opts));
   }
 
   /** The actual call — everything `generateRaw` did before the concurrency

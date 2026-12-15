@@ -32,7 +32,7 @@
 // consistent with contention-driven cascading timeouts rather than
 // independent unrelated slow calls.
 //
-// The gate is the same simple async-mutex promise chain (`mutexTail`)
+// The gate is a counting semaphore (`Semaphore`, size 1 by default)
 // Feihoa's fix uses, applied for a different underlying reason: it isn't
 // honoring an external rejection contract, it's simply not offering the
 // shared local backend more concurrent work than it can usefully do at
@@ -63,6 +63,7 @@
 // why it was timing out.
 
 import type { RawChatModel, RawCompletion } from "../domain/raw-chat-model.js";
+import { Semaphore } from "./semaphore.js";
 
 export interface LmStudioConfig {
   /** `LLM_BASE_URL` — the OpenAI-compatible `/v1` endpoint, e.g.
@@ -77,6 +78,10 @@ export interface LmStudioConfig {
    * starts streaming (observed ~110s end-to-end for a real page-synthesis
    * call) — this bounds an actually-hung request, not a slow-but-alive one. */
   timeoutMs?: number;
+  /** `LLM_MAX_CONCURRENCY` — calls in flight against this instance at once.
+   * Defaults to 1 (the ADR 0008 gate); raise it only if the backend really
+   * serves requests in parallel (e.g. LM Studio parallel slots, a hosted API). */
+  maxConcurrency?: number;
 }
 
 /** Default request timeout (ms) — comfortably above the ~110s observed
@@ -137,13 +142,10 @@ export class LmStudioChatModel implements RawChatModel {
   readonly model: string;
   readonly host: string;
 
-  // Size-1 concurrency gate (see this file's header comment). A simple
-  // async-mutex promise chain: each `generateRaw` call queues behind
-  // whatever is already running against THIS instance instead of firing in
-  // parallel and contending for the same local backend. `mutexTail` always
-  // resolves (never rejects) so a failed call never poisons the queue for
-  // the next one waiting behind it.
-  private mutexTail: Promise<void> = Promise.resolve();
+  // Concurrency gate (see this file's header comment): calls queue FIFO behind
+  // `LmStudioConfig.maxConcurrency` slots (default 1) instead of contending
+  // for the same local backend.
+  private readonly gate: Semaphore;
 
   constructor(
     private readonly config: LmStudioConfig,
@@ -151,27 +153,12 @@ export class LmStudioChatModel implements RawChatModel {
   ) {
     this.model = config.model;
     this.host = config.baseUrl;
+    this.gate = new Semaphore(config.maxConcurrency ?? 1);
   }
 
-  /** Public entry point — acquires the size-1 concurrency gate (see this
-   * file's header comment and `mutexTail`'s doc comment) before running the
-   * real call. Queued callers run strictly one-at-a-time, in FIFO order,
-   * regardless of how many fire concurrently against this one shared
-   * instance. */
-  async generateRaw(prompt: string, opts?: { maxTokens?: number }): Promise<RawCompletion> {
-    const acquired = this.mutexTail;
-    let release!: () => void;
-    this.mutexTail = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    await acquired;
-    try {
-      return await this.generateRawExclusive(prompt, opts);
-    } finally {
-      // Released even on failure — a failed call must not deadlock every
-      // subsequent call queued behind it.
-      release();
-    }
+  /** Public entry point — queues behind the concurrency gate (see `gate`). */
+  generateRaw(prompt: string, opts?: { maxTokens?: number }): Promise<RawCompletion> {
+    return this.gate.run(() => this.generateRawExclusive(prompt, opts));
   }
 
   /** The actual call — everything `generateRaw` did before the concurrency

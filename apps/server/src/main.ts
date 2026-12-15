@@ -662,6 +662,7 @@ export function selectRawChatModel(config: LlmProviderConfig, meter?: Meter): Ra
           maxQueueWaitMs: config.feihoa.maxQueueWaitMs,
           requestTimeoutMs: config.feihoa.requestTimeoutMs,
           chunkGapTimeoutMs: config.feihoa.chunkGapTimeoutMs,
+          maxConcurrency: config.feihoa.maxConcurrency,
         },
         undefined,
         undefined,
@@ -672,7 +673,12 @@ export function selectRawChatModel(config: LlmProviderConfig, meter?: Meter): Ra
     default: {
       const baseUrl = config.lmStudio.baseUrl ?? DEFAULT_LM_STUDIO_BASE_URL;
       const model = config.lmStudio.model ?? DEFAULT_LM_STUDIO_MODEL;
-      return new LmStudioChatModel({ baseUrl, model, timeoutMs: config.lmStudio.timeoutMs });
+      return new LmStudioChatModel({
+        baseUrl,
+        model,
+        timeoutMs: config.lmStudio.timeoutMs,
+        maxConcurrency: config.lmStudio.maxConcurrency,
+      });
     }
   }
 }

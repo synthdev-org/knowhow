@@ -15,6 +15,8 @@ const ALL_LLM_PROVIDER_ENV_VARS = [
   "LLM_BASE_URL",
   "LLM_MODEL",
   "LLM_REQUEST_TIMEOUT_MS",
+  "LLM_MAX_CONCURRENCY",
+  "FEIHOA_MAX_CONCURRENCY",
   "BEDROCK_REGION",
   "BEDROCK_MODEL_ID",
   "VERTEX_PROJECT_ID",
@@ -276,5 +278,37 @@ describe("LLM_REQUEST_TIMEOUT_MS (lmStudio.timeoutMs)", () => {
     vi.stubEnv("LLM_REQUEST_TIMEOUT_MS", "not-a-number");
 
     expect(() => loadLlmProviderConfig()).toThrow('LLM_REQUEST_TIMEOUT_MS must be a number, got "not-a-number"');
+  });
+});
+
+describe("LLM_MAX_CONCURRENCY / FEIHOA_MAX_CONCURRENCY", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("parses both into their provider blocks", () => {
+    vi.stubEnv("LLM_MAX_CONCURRENCY", "4");
+    vi.stubEnv("FEIHOA_MAX_CONCURRENCY", "2");
+
+    const config = loadLlmProviderConfig();
+
+    expect(config.lmStudio.maxConcurrency).toBe(4);
+    expect(config.feihoa.maxConcurrency).toBe(2);
+  });
+
+  it("leaves both undefined when unset (the adapters then default to 1)", () => {
+    vi.stubEnv("LLM_MAX_CONCURRENCY", undefined);
+    vi.stubEnv("FEIHOA_MAX_CONCURRENCY", undefined);
+
+    const config = loadLlmProviderConfig();
+
+    expect(config.lmStudio.maxConcurrency).toBeUndefined();
+    expect(config.feihoa.maxConcurrency).toBeUndefined();
+  });
+
+  it("rejects LLM_MAX_CONCURRENCY=0 with a named config error", () => {
+    vi.stubEnv("LLM_MAX_CONCURRENCY", "0");
+
+    expect(() => loadLlmProviderConfig()).toThrow('LLM_MAX_CONCURRENCY must be a positive integer, got "0"');
   });
 });
