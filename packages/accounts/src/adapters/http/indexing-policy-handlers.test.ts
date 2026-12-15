@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ForbiddenError, ValidationError } from "../../domain/errors.js";
-import { createAccountsServer, type AccountsServerDeps } from "./accounts-http-server.js";
+import { createAccountsServer, MAX_BODY_BYTES, type AccountsServerDeps } from "./accounts-http-server.js";
 
 function unexercisedUseCase(label: string): { execute: () => Promise<never> } {
   return {
@@ -181,6 +181,52 @@ describe("indexing-policy routes — HTTP mapping", () => {
     expect(policy.setContainerIndexingPolicy.execute).not.toHaveBeenCalled();
     expect(policy.deleteContainerIndexingPolicy.execute).not.toHaveBeenCalled();
     expect(policy.setTenantIndexingDefault.execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["GET", "/api/accounts/indexing-policies"],
+    ["PUT", "/api/accounts/indexing-policies"],
+    ["DELETE", "/api/accounts/indexing-policies?source=code&containerKey=k"],
+    ["GET", "/api/accounts/indexing-default"],
+    ["PUT", "/api/accounts/indexing-default"],
+  ])("returns 401 for %s %s without a session cookie", async (method, path) => {
+    const policy = policyDeps();
+    const server = createAccountsServer(buildDeps({ indexingPolicy: policy }));
+    await new Promise<void>((resolve) => server.server.listen(0, "127.0.0.1", resolve));
+    close = server.close;
+    const res = await fetch(`http://127.0.0.1:${(server.server.address() as AddressInfo).port}${path}`, { method });
+    expect(res.status).toBe(401);
+  });
+
+  it.each([
+    ["GET", "/api/accounts/indexing-policies", "getIndexingPolicies", undefined],
+    ["DELETE", "/api/accounts/indexing-policies?source=code&containerKey=k", "deleteContainerIndexingPolicy", undefined],
+    ["GET", "/api/accounts/indexing-default", "getTenantIndexingDefault", undefined],
+    ["PUT", "/api/accounts/indexing-default", "setTenantIndexingDefault", { llmEnrichmentDefault: false }],
+  ])("maps a use-case ForbiddenError to 403 and an unknown error to 503 for %s %s", async (method, path, useCase, body) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const fail = (error: Error) => policyDeps({ [useCase]: { execute: vi.fn(async () => Promise.reject(error)) } });
+    const forbidden = await start({ indexingPolicy: fail(new ForbiddenError("manage", "IndexingPolicy")) });
+    expect((await forbidden(method, path, body)).status).toBe(403);
+    await close?.();
+    const down = await start({ indexingPolicy: fail(new Error("db down")) });
+    expect((await down(method, path, body)).status).toBe(503);
+  });
+
+  it("answers 400 for a malformed JSON body and 413 for an oversized one, before any use case runs", async () => {
+    const policy = policyDeps();
+    const server = createAccountsServer(buildDeps({ resolveSession: { execute: vi.fn(async () => ADMIN_SESSION) }, indexingPolicy: policy }));
+    await new Promise<void>((resolve) => server.server.listen(0, "127.0.0.1", resolve));
+    close = server.close;
+    const url = `http://127.0.0.1:${(server.server.address() as AddressInfo).port}/api/accounts/indexing-policies`;
+    const headers = { cookie: "knowhow_session=tok", "content-type": "application/json" };
+    const malformed = await fetch(url, { method: "PUT", headers, body: "{not json" });
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toEqual({ error: "invalid_argument" });
+    const oversized = await fetch(url, { method: "PUT", headers, body: JSON.stringify({ source: "code", containerKey: "x".repeat(MAX_BODY_BYTES + 1_000), llmEnrichment: true }) });
+    expect(oversized.status).toBe(413);
+    expect(await oversized.json()).toEqual({ error: "payload_too_large" });
+    expect(policy.setContainerIndexingPolicy.execute).not.toHaveBeenCalled();
   });
 
   it("routes DELETE and the tenant default GET/PUT to their use cases", async () => {

@@ -15,3 +15,11 @@ export function createLlmSkippedRecorder(meter: MeterLike): (e: { layer: LlmSkip
   });
   return (e) => skipped.add(1, { layer: e.layer, reason: e.reason });
 }
+
+/** `wiki_page_synthesis_restricted_total`: a spike with no policy change points at a missing container-policy stamp. */
+export function createWikiRestrictedRecorder(meter: { createCounter(name: string, options: { description: string }): { add(value: number): void } }): () => void {
+  const restricted = meter.createCounter("wiki_page_synthesis_restricted_total", {
+    description: "Wiki pages degraded to the restricted-sources notice because every retrieved source is policy-flagged or unstamped.",
+  });
+  return () => restricted.add(1);
+}

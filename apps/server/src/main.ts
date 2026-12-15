@@ -48,7 +48,7 @@ import { loadRerankingConfig } from "./config/reranking.config.js";
 import { loadEnrichmentConfig } from "./config/enrichment.config.js";
 import { loadIdentityConfig } from "./config/identity.config.js";
 import { buildIdPath, dedupSaltId, readBuildId } from "./config/build-id.js";
-import { createLlmSkippedRecorder } from "./indexing-policy-observability.js";
+import { createLlmSkippedRecorder, createWikiRestrictedRecorder } from "./indexing-policy-observability.js";
 import { buildDedupDeps } from "./dedup-observability.js";
 import { buildChunkerOverrides, loadIndexingConfig } from "./config/indexing.config.js";
 import { loadCodeAnalysisConfig } from "./config/code-analysis.config.js";
@@ -3441,11 +3441,15 @@ async function main(): Promise<void> {
   // small, separate composition root (mirroring run-migrations-cli.ts/
   // lint-schema-rls.ts's existing "standalone ops script, own wiring"
   // convention) — not through this HTTP-serving `main()`.
+  // A restricted-sources page is otherwise invisible: a spike with no policy
+  // change points at a missing container-policy stamp (stamping/backfill bug).
+  const onWikiRestricted = createWikiRestrictedRecorder(metrics.getMeter("@knowhow/wiki"));
   const wikiGetPage = new WikiGetPage({
     structureStore: wikiStructureStore,
     search: searchUseCase,
     getRelated: getRelatedUseCase,
     pageSynthesizer,
+    onRestricted: onWikiRestricted,
   });
   const wikiGetStructureTree = new WikiGetStructureTree({ structureStore: wikiStructureStore });
   const wikiSearchUseCase = new WikiSearch({ search: searchUseCase });

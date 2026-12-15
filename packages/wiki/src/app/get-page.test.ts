@@ -169,9 +169,11 @@ describe("GetPage — entity/cluster/source_hierarchy synthesize via search + Pa
     expect(result.citations.map((c) => c.ref.id)).toEqual(["ok"]);
 
     const none = vi.fn(async () => "x");
+    const onRestricted = vi.fn();
     const restricted = searchResult([scoredResult({ ref: { type: "chunk", id: "f" }, content: "FLAGGED-SECRET", llmEnrichment: false })]);
-    const r2 = await new GetPage({ structureStore: store, search: fakeSearch({ execute: vi.fn(async () => restricted) }), getRelated: fakeGetRelated(), pageSynthesizer: { synthesizePage: none } }).execute({ slug: "p" }, QUERY_CONTEXT);
+    const r2 = await new GetPage({ structureStore: store, search: fakeSearch({ execute: vi.fn(async () => restricted) }), getRelated: fakeGetRelated(), pageSynthesizer: { synthesizePage: none }, onRestricted }).execute({ slug: "p" }, QUERY_CONTEXT);
     expect(none).not.toHaveBeenCalled();
+    expect(onRestricted).toHaveBeenCalledTimes(1);
     expect(r2.body).toContain("restricted from AI processing");
     expect(r2.citations).toEqual([]);
   });

@@ -95,3 +95,9 @@ describe("stamping wall-clock budget (review pass 3 #2)", () => {
     expect(await stampDocumentsInBatches(c.store, REQ, 2, () => {}, { budgetMs: 8000, now: c.now })).toEqual({ stampsPending: false });
   });
 });
+
+describe("runStampBatches without an error callback", () => {
+  it("still reports stampsPending when a batch throws", async () => {
+    expect(await runStampBatches(async () => Promise.reject(new Error("boom")), 2)).toEqual({ stampsPending: true });
+  });
+});

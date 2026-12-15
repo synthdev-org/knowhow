@@ -78,6 +78,10 @@ export interface GetPageDeps {
   getRelated: GetRelatedQueryPort;
   pageSynthesizer: PageSynthesizer;
   searchLimit?: number;
+  /** Fired when a page degrades to the restricted-sources notice (every
+   * retrieved source policy-flagged or unstamped). Wired to a counter at the
+   * composition root; this module stays metrics-free. */
+  onRestricted?: () => void;
 }
 
 function isNotFoundOrAmbiguous(result: unknown): result is NotFound | AmbiguousReference {
@@ -151,6 +155,7 @@ export class GetPage {
     // the citations.
     const allowed = searchResult.results.filter((result) => result.llmEnrichment === true);
     if (allowed.length === 0) {
+      this.deps.onRestricted?.();
       return { ...degradedPageContent(page, breadcrumbs, memberEntities), body: RESTRICTED_SOURCES_NOTICE };
     }
 
