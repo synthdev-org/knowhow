@@ -32,11 +32,11 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Client, Pool } from "pg";
+import { Client, Pool, type PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { AcceptInvitation } from "../../app/accept-invitation.js";
-import { EmailAlreadyInUseError, LastAdminError } from "../../domain/errors.js";
+import { EmailAlreadyInUseError, ForbiddenError, LastAdminError } from "../../domain/errors.js";
 import { hashOpaqueToken } from "../../domain/hash-token.js";
 import { PgInvitationRepository } from "./pg-invitation-repository.js";
 import { PgOidcIdentityRepository } from "./pg-oidc-identity-repository.js";
@@ -580,6 +580,146 @@ describe("accounts/adapters/postgres — real Postgres", () => {
 
       await expect(accept(token)).rejects.toBeInstanceOf(EmailAlreadyInUseError);
       await expect(invitations.findById(tenantA, invitation.id)).resolves.toMatchObject({ status: "pending" });
+    });
+  });
+
+  describe("invitations die with their sender's admin role", () => {
+    const pool = new Pool({
+      host: process.env.POSTGRES_HOST ?? "localhost",
+      port: Number(process.env.POSTGRES_PORT ?? 5432),
+      database: process.env.POSTGRES_DB,
+      user: process.env.POSTGRES_USER,
+      password: process.env.POSTGRES_PASSWORD,
+    });
+    const invitations = new PgInvitationRepository(pool, pool);
+    const users = new PgUserRepository(pool, pool);
+    afterAll(() => pool.end());
+
+    /** A second admin of tenant A (userA stays, so removing this one is allowed). */
+    const sender = async () =>
+      (await users.insert({ tenantId: tenantA, email: `sender-${randomUUID()}@acme.test`, passwordHash: "h", role: "admin" })).id;
+    const input = (invitedByUserId: string, email = `invitee-${randomUUID()}@acme.test`) => ({
+      tenantId: tenantA,
+      email,
+      role: "admin" as const,
+      invitedByUserId,
+      tokenHash: Buffer.from(randomUUID()),
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+    const status = async (id: string) =>
+      (await client.query<{ status: string }>("SELECT status FROM accounts.invitation WHERE id = $1", [id])).rows[0]?.status;
+    /** Demotes behind the repository's back, as before invitations were revoked with the role. */
+    const demoteOnly = (id: string) => client.query("UPDATE accounts.user SET role = 'member' WHERE id = $1", [id]);
+
+    /** Runs `blocked` while `holder`'s open transaction holds what it needs, then commits it. */
+    async function whileUncommitted<T>(holder: (tx: PoolClient) => Promise<unknown>, blocked: () => Promise<T>): Promise<T> {
+      const tx = await pool.connect();
+      try {
+        await tx.query("BEGIN");
+        await holder(tx);
+        const result = blocked();
+        result.catch(() => {});
+        await expect
+          .poll(async () => (await client.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")).rows.length)
+          .toBeGreaterThan(0);
+        await tx.query("COMMIT");
+        return await result;
+      } finally {
+        tx.release();
+      }
+    }
+
+    it.each([
+      ["demoted", (id: string) => users.updateRole(tenantA, id, "member")],
+      ["removed", (id: string) => users.updateStatus(tenantA, id, "suspended")],
+    ])("revokes the pending invitations of a sender who is %s, and nobody else's", async (_name, reduce) => {
+      const id = await sender();
+      const theirs = await invitations.insert(input(id));
+      const others = await invitations.insert(input(userA));
+
+      await reduce(id);
+
+      expect(await status(theirs.id)).toBe("revoked");
+      expect(await status(others.id)).toBe("pending");
+    });
+
+    it("keeps them when an active admin is set to admin again", async () => {
+      const id = await sender();
+      const invitation = await invitations.insert(input(id));
+
+      await users.updateRole(tenantA, id, "admin");
+
+      expect(await status(invitation.id)).toBe("pending");
+    });
+
+    it("never honours an invitation left pending by an earlier demotion, by password or SSO", async () => {
+      const id = await sender();
+      const invitation = await invitations.insert(input(id));
+      await demoteOnly(id);
+
+      await expect(invitations.accept(invitation, "h")).resolves.toBeNull();
+      const { user } = await new PgOidcIdentityRepository(pool, pool).provisionUser(
+        { tenantId: tenantA, email: invitation.email, passwordHash: null, role: "member" },
+        "https://idp.acme.test",
+        randomUUID(),
+      );
+
+      expect(user.role).toBe("member");
+      expect(await status(invitation.id)).toBe("pending");
+    });
+
+    it("revokes such a leftover when the sender is promoted again", async () => {
+      const id = await sender();
+      const invitation = await invitations.insert(input(id));
+      await demoteOnly(id);
+
+      await users.updateRole(tenantA, id, "admin");
+
+      expect(await status(invitation.id)).toBe("revoked");
+      await expect(invitations.accept(invitation, "h")).resolves.toBeNull();
+    });
+
+    it("makes an accept wait for an uncommitted demotion, then claim nothing", async () => {
+      const id = await sender();
+      const invitation = await invitations.insert(input(id));
+
+      const user = await whileUncommitted(
+        (tx) => tx.query("UPDATE accounts.user SET role = 'member' WHERE id = $1", [id]),
+        () => invitations.accept(invitation, "h"),
+      );
+
+      expect(user).toBeNull();
+    });
+
+    it("makes an invite wait for an uncommitted demotion, then refuse", async () => {
+      const id = await sender();
+      const email = `late-invite-${randomUUID()}@acme.test`;
+
+      await expect(
+        whileUncommitted(
+          (tx) => tx.query("UPDATE accounts.user SET role = 'member' WHERE id = $1", [id]),
+          () => invitations.insert(input(id, email)),
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenError);
+      expect((await client.query("SELECT 1 FROM accounts.invitation WHERE email::text = $1", [email])).rows).toEqual([]);
+    });
+
+    it("leaves nothing pending, and never deadlocks, when re-invites race the demotion", async () => {
+      for (let round = 0; round < 20; round++) {
+        const id = await sender();
+        const email = `race-${randomUUID()}@acme.test`;
+        await invitations.insert(input(id, email));
+
+        const results = await Promise.allSettled([
+          invitations.insert(input(id, email)),
+          users.updateRole(tenantA, id, "member"),
+          invitations.insert(input(id, email)),
+        ]);
+
+        for (const r of results) if (r.status === "rejected") expect(r.reason).toBeInstanceOf(ForbiddenError);
+        const { rows } = await client.query("SELECT 1 FROM accounts.invitation WHERE invited_by_user_id = $1 AND status = 'pending'", [id]);
+        expect(rows).toEqual([]);
+      }
     });
   });
 

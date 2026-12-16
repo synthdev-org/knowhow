@@ -865,6 +865,7 @@ the user is created with the invitation's role, that invitation is marked accept
 pending one is revoked, in the provisioning transaction. Invite, revoke and accept for one email
 serialize on an advisory lock, so a concurrent revoke or accept either wins first (no grant from it)
 or finds it already accepted: `InvitationRepository.updateStatus` changes only pending rows. With no such invitation the role is `member`, as before.
+An invitation whose sender is no longer an active admin counts as no invitation (`spec-accounts.md`).
 
 ## Decision log
 

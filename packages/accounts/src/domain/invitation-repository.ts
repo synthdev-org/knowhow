@@ -6,7 +6,9 @@ import type { User } from "./user.js";
 
 export interface InvitationRepository {
   /** Atomically revokes every pending invitation for the same email
-   *  (case-insensitive) in the tenant, including under concurrent inserts. */
+   *  (case-insensitive) in the tenant, including under concurrent inserts.
+   *  Throws `ForbiddenError`, writing nothing, unless the inviter is still an
+   *  active admin of the tenant. */
   insert(input: NewInvitation): Promise<Invitation>;
 
   /**
@@ -19,8 +21,8 @@ export interface InvitationRepository {
 
   /**
    * Claims the invitation and creates its user in one transaction. `null`
-   * (nothing written) unless it is still pending, unexpired and the newest
-   * invitation for the email. Throws `EmailAlreadyInUseError`, leaving it pending.
+   * (nothing written) unless it is still pending, unexpired, the newest
+   * invitation for the email and sent by a user who is still an active admin. Throws `EmailAlreadyInUseError`, leaving it pending.
    */
   accept(
     invitation: Pick<Invitation, "tenantId" | "id" | "email">,

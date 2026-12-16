@@ -51,6 +51,9 @@ export interface UserRepository {
    * exists to close: two concurrent mutual demotions could both pass the
    * count and leave the tenant with zero admins and no recovery path.
    * Promoting to `admin` can never violate the invariant and is unguarded.
+   *
+   * Unless the user is an active admin both before and after the write, the
+   * same transaction revokes the pending invitations they sent.
    */
   updateRole(tenantID: string, id: string, role: Role): Promise<void>;
 
@@ -60,7 +63,7 @@ export interface UserRepository {
    * active admin, checked atomically with the write (suspending a non-admin
    * — or a target that doesn't exist, a silent no-op — is always allowed,
    * even in a tenant with no other admins). Reactivating (`"active"`) is
-   * unguarded.
+   * unguarded. Revokes sent invitations as {@link updateRole} does.
    */
   updateStatus(tenantID: string, id: string, status: "active" | "suspended"): Promise<void>;
 

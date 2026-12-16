@@ -166,14 +166,14 @@ describe("PgOidcIdentityRepository.provisionUser", () => {
       "BEGIN",
       "SELECT",
       "SELECT",
-      "UPDATE",
+      "SELECT",
       "INSERT",
       "INSERT",
       "COMMIT",
     ]);
     expect(pool.calls[1]?.params).toEqual([USER_ROW.tenant_id]);
     expect(pool.calls[2]?.params).toEqual([USER_ROW.tenant_id, USER_ROW.email]);
-    expect(pool.calls[3]?.params).toEqual([USER_ROW.tenant_id, USER_ROW.email, null]);
+    expect(pool.calls[3]?.params).toEqual([USER_ROW.tenant_id, USER_ROW.email]);
     expect(pool.calls[4]?.params).toEqual([USER_ROW.tenant_id, USER_ROW.email, null, "member"]);
     expect(pool.calls[5]?.params).toEqual([USER_ROW.tenant_id, USER_ROW.id, IDENTITY_ROW.issuer, IDENTITY_ROW.subject]);
     expect(pool.released).toBe(true);
@@ -185,6 +185,9 @@ describe("PgOidcIdentityRepository.provisionUser", () => {
   ])("inserts the user with %s", async (_name, invitations, role, audits) => {
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     const pool = fakePool((sql) => {
+      if (sql.includes("FOR SHARE")) {
+        return { rows: [{ id: "sender" }] };
+      }
       if (sql.includes("UPDATE accounts.invitation")) {
         return { rows: invitations };
       }
@@ -269,7 +272,7 @@ describe("PgOidcIdentityRepository.provisionUser", () => {
 
     await expect(attempt).rejects.toBeInstanceOf(EmailAlreadyInUseError);
     await expect(attempt).rejects.toThrow(/dup@acme\.test/);
-    expect(pool.calls.map((c) => c.sql.trim().split(/\s+/)[0])).toEqual(["BEGIN", "SELECT", "SELECT", "UPDATE", "INSERT", "ROLLBACK"]);
+    expect(pool.calls.map((c) => c.sql.trim().split(/\s+/)[0])).toEqual(["BEGIN", "SELECT", "SELECT", "SELECT", "INSERT", "ROLLBACK"]);
     expect(pool.released).toBe(true);
   });
 

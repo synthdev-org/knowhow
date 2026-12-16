@@ -527,6 +527,14 @@ Principle 1 and Requirements R1/R12 for the seam's shape and the enforcement rul
   every earlier pending invitation for the same email (case-insensitive) in the same transaction as
   the insert, so a re-invite replaces the role and the old link stops working. Revoking or accepting
   also revokes any other pending one (rows created before this rule).
+  **An invitation lasts only as long as its sender is an active admin (2026-12-16):** demoting or
+  removing a user revokes the pending invitations they sent, in the same transaction as the write.
+  `InviteMember` refuses (`Forbidden`) a sender who has lost the role since their session was read,
+  and claiming checks the sender, so invitations left pending by an earlier demotion or removal
+  cannot be accepted. Any later role or status change that restores the sender revokes those too.
+  There is no data migration and no role history: an invitation whose sender was demoted **and**
+  promoted again before this rule shipped is indistinguishable from a valid one and stays usable
+  until it expires or is revoked.
 - **`RequestPasswordReset(email)` / `ResetPassword(token, newPassword)`.** The request path
   resolves the email exactly as login does, mints a single-use `accounts.password_reset` row, and
   sends the reset email; **its outcome is uniform regardless of whether the email exists** — the

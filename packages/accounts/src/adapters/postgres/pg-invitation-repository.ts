@@ -4,7 +4,7 @@
 // method (no tenant context yet), every other method is management-path.
 
 import type { Invitation, NewInvitation } from "../../domain/invitation.js";
-import { EmailAlreadyInUseError } from "../../domain/errors.js";
+import { EmailAlreadyInUseError, ForbiddenError } from "../../domain/errors.js";
 import type { InvitationRepository } from "../../domain/invitation-repository.js";
 import type { User } from "../../domain/user.js";
 import type { PgClient } from "./pg-client.js";
@@ -67,6 +67,21 @@ const REVOKE_PENDING_BY_EMAIL_SQL = `
   WHERE tenant_id = $1 AND lower(email::text) = lower($2) AND status = 'pending'
 `;
 
+// An invitation is only as good as its sender's standing. FOR SHARE makes a
+// concurrent demotion or removal wait for this transaction, or this one wait
+// for it and then see the new row.
+const LOCK_ACTIVE_ADMIN = `
+  SELECT id FROM accounts.user
+  WHERE tenant_id = $1 AND role = 'admin' AND status = 'active' AND id = `;
+const LOCK_INVITER_SQL = `${LOCK_ACTIVE_ADMIN}$2 FOR SHARE`;
+const LOCK_NEWEST_SENDER_SQL = `${LOCK_ACTIVE_ADMIN}(
+    SELECT invited_by_user_id FROM accounts.invitation
+    WHERE tenant_id = $1 AND lower(email::text) = lower($2)
+    ORDER BY created_at DESC
+    LIMIT 1
+  ) FOR SHARE
+`;
+
 // Resolves the pending invitation and revokes any other pending one for its
 // email (rows written before inviting cancelled the earlier ones).
 const UPDATE_STATUS_SQL = `
@@ -91,7 +106,8 @@ const CLAIM_BY_EMAIL_SQL = `
 `;
 
 /** Claims the newest invitation for `email` (only if it is `id`, when
- *  given), inside the caller's transaction. */
+ *  given, and only while its sender is an active admin), inside the caller's
+ *  transaction. */
 export async function claimInvitation(
   client: PgPoolClient,
   tenantId: string,
@@ -99,6 +115,10 @@ export async function claimInvitation(
   id: string | null = null,
 ): Promise<{ id: string; role: Invitation["role"] } | undefined> {
   await client.query(LOCK_BY_EMAIL_SQL, [tenantId, email]);
+  const sender = await client.query(LOCK_NEWEST_SENDER_SQL, [tenantId, email]);
+  if (!sender.rows[0]) {
+    return undefined;
+  }
   const { rows } = await client.query<{ id: string; role: Invitation["role"] }>(CLAIM_BY_EMAIL_SQL, [tenantId, email, id]);
   if (rows[0]) {
     await client.query(REVOKE_PENDING_BY_EMAIL_SQL, [tenantId, email]);
@@ -115,6 +135,10 @@ export class PgInvitationRepository implements InvitationRepository {
   async insert(input: NewInvitation): Promise<Invitation> {
     return withManagementConnection(this.pool, input.tenantId, async (client) => {
       await client.query(LOCK_BY_EMAIL_SQL, [input.tenantId, input.email]);
+      const inviter = await client.query(LOCK_INVITER_SQL, [input.tenantId, input.invitedByUserId]);
+      if (!inviter.rows[0]) {
+        throw new ForbiddenError("invite", "Member");
+      }
       await client.query(REVOKE_PENDING_BY_EMAIL_SQL, [input.tenantId, input.email]);
       const { rows } = await client.query<InvitationRow>(INSERT_INVITATION_SQL, [
         input.tenantId,

@@ -368,6 +368,28 @@ describe("PgUserRepository last-admin guard (updateRole to member / updateStatus
   });
 });
 
+describe("PgUserRepository revokes the invitations of a user who is not steadily an active admin", () => {
+  it.each([
+    ["demoted", true, false, true],
+    ["promoted", false, true, true],
+    ["left a non-admin", false, false, true],
+    ["left an active admin", true, true, false],
+  ])("when %s", async (_name, before, after, revokes) => {
+    const { client: resolutionClient } = fakeResolutionClient([]);
+    const pool = fakePool((sql) => {
+      if (sql.startsWith("UPDATE accounts.user")) return { rows: [{ active_admin: after }] };
+      if (sql.startsWith("SELECT role")) return { rows: [{ active_admin: before }] };
+      return { rows: [] };
+    });
+    const repo = new PgUserRepository(resolutionClient, pool);
+
+    await repo.updateRole(USER_ROW.tenant_id, USER_ROW.id, "admin");
+
+    const revoke = pool.calls.find((c) => c.sql.startsWith("UPDATE accounts.invitation"));
+    expect(revoke?.params).toEqual(revokes ? [USER_ROW.tenant_id, USER_ROW.id] : undefined);
+  });
+});
+
 describe("PgUserRepository.updateRole/updateStatus/updatePasswordHash", () => {
   it("updates the role scoped to tenant and id, bumping updated_at", async () => {
     const { client: resolutionClient } = fakeResolutionClient([]);
