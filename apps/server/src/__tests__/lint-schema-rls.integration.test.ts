@@ -14,8 +14,8 @@ const DATABASE = `knowhow_test_lint_${randomBytes(6).toString("hex")}`;
 
 async function sql(database: string, statement: string): Promise<void> {
   const client = new Client({
-    host: process.env.POSTGRES_HOST,
-    port: Number(process.env.POSTGRES_PORT),
+    host: process.env.POSTGRES_HOST ?? "localhost",
+    port: Number(process.env.POSTGRES_PORT ?? 5432),
     user: process.env.POSTGRES_USER,
     password: process.env.POSTGRES_PASSWORD,
     database,

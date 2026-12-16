@@ -18,9 +18,11 @@ const PASSWORD = "correct-horse-battery";
 const DOMAIN = `${randomUUID()}.test`;
 const ADMIN = `admin@${DOMAIN}`;
 const INVITEE = `invitee@${DOMAIN}`;
+const HOST = process.env.POSTGRES_HOST ?? "localhost";
+const PORT = Number(process.env.POSTGRES_PORT ?? 5432);
 
 function databaseUrl(database: string): string {
-  const url = new URL(`postgres://${process.env.POSTGRES_HOST}:${process.env.POSTGRES_PORT}/${database}`);
+  const url = new URL(`postgres://${HOST}:${PORT}/${database}`);
   url.username = process.env.POSTGRES_USER!;
   url.password = process.env.POSTGRES_PASSWORD!;
   return url.href;
@@ -110,7 +112,7 @@ describe("main.ts SSO wiring", () => {
   }, 120_000);
 
   afterAll(async () => {
-    if (server?.exitCode === null) {
+    if (server?.exitCode === null && server.signalCode === null) {
       server.kill("SIGKILL");
       await once(server, "exit");
     }

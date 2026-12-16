@@ -22,9 +22,9 @@
 const TEST_DATABASE_NAME = /(^|[_-])(test|ci)($|[_-])/;
 
 export default function setup(): void {
-  const { POSTGRES_DB: database, POSTGRES_HOST, POSTGRES_USER } = process.env;
-  // With no connection settings at all there is nothing real to reach (unit-only runs).
-  if (database === undefined && POSTGRES_HOST === undefined && POSTGRES_USER === undefined) {
+  const { POSTGRES_DB: database, POSTGRES_HOST, POSTGRES_USER, PGDATABASE, PGUSER } = process.env;
+  // Unit-only runs set no connection settings. PGDATABASE/PGUSER count: `pg` falls back to them.
+  if ([database, POSTGRES_HOST, POSTGRES_USER, PGDATABASE, PGUSER].every((value) => value === undefined)) {
     return;
   }
   if (!TEST_DATABASE_NAME.test(database ?? "")) {

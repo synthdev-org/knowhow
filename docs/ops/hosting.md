@@ -234,7 +234,8 @@ Fixed at the source, not papered over:
   `just test-integration` now points there, never at the real `knowhow` database.
 - A hard `vitest` `globalSetup` guard (`tools/assert-safe-test-postgres.ts`, wired into
   `vitest.integration.config.ts`/`vitest.mutation.config.ts`) that refuses to run *any*
-  integration/e2e/mutation suite if `POSTGRES_DB` ever resolves to `knowhow` again — a
+  integration/e2e/mutation suite unless `POSTGRES_DB` names a test database ("test" or "ci"
+  as a whole word) — a
   backstop for invocations that don't go through the justfile (e.g. an ad hoc mutation run).
 - Codified as `docs/rules/rule-testing.md` rule 10.
 - A related latent defect fixed alongside: `runMigrations`
