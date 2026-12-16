@@ -1,6 +1,6 @@
 # Plan: First-run flow of a self-hosted install
 
-**Status: Proposed. Q1-Q8 answered; Q9-Q12 are open and block the phases that name them.** No PRD; the
+**Status: Proposed. Q1-Q8 answered; Q9-Q13 are open and block the phases that name them.** No PRD; the
 requirements are the five decisions the user confirmed. Sequences them on top of
 `spec-accounts.md`, `spec-sso.md` and `docs/plans/plan-fix-tenant-sso.md`. Follows
 `docs/rules/architecture.md` (rules 2-4, 9-14) and `docs/rules/rule-testing.md`.
@@ -48,9 +48,10 @@ The plan is drafted on the recommended answers; a different answer changes only 
 | # | Question | Recommended | Phase |
 |---|---|---|---|
 | Q9 | With SSO skipped, where does the organisation's domain come from? Nothing stores one today (it lives only in the SSO config) | The admin confirms it when creating the link, prefilled from the admin's email; public mail domains refused; stored on the link | 3 |
-| Q10 | What happens to the per-person invitations (`InviteMember`, with a role)? | Remove the invite form from the Members screen; leave the routes, use cases, table and pending rows (SSO provisioning still honours an invited role). Admins are made with the existing role change | 3 |
+| Q10 | What happens to the per-person invitations (`InviteMember`, with a role)? | Remove the invite form from the Members screen; leave the routes, use cases, table and pending rows (SSO provisioning still honours an invited role). Admins are made with the existing role change. Consequence: an admin with only a public-mail address, no company domain and no SSO cannot add anyone | 3 |
 | Q11 | A link signup's email is unverified, and first SSO sign-in links an account by email (`spec-sso.md` P1). Someone could register `ceo@company` now and keep a password into that account after the real CEO signs in by SSO | When SSO first links an account that joined by the link, clear its password and revoke its sessions | 3 |
 | Q12 | Can an admin copy the link again later? | No: hashed at rest like every token, shown once; "replace" gives a new one and stops the old one | 3 |
+| Q13 | If someone squats a colleague's address and SSO is skipped, removing that account only suspends it, so the real owner can never use the address. Is that acceptable? | Yes for now: the admin leaves the account active and the operator gives its real owner a password reset token from the server log. With SSO, leave the account and let Q11 hand it over. No new feature | 3 |
 
 ## Scope
 
@@ -72,9 +73,11 @@ real-IdP gate (`plan-fix-tenant-sso.md` Phase 5, still to be run before customer
 - A refused claim is `409 {error:"install_claimed"}` (the state is public anyway); the disabled gate
   stays `404`.
 - The link needs a working creator, as per-person invitations do (`spec-accounts.md`): it stops
-  working once that admin is demoted or removed.
+  working once that admin is demoted or removed, and does not come back if they are promoted again.
 - "SSO configured" means SSO is on for the server and the organisation's OIDC config is `active`,
   enforced or not.
+- A link domain that another organisation has an active SSO config for is refused (only older
+  multi-org installs can hit this).
 - With SSO configured, a colleague in the allowed domain can still sign in without the link
   (decision 3), so the link's expiry and revocation limit password joins only.
 - The wizard is shown by redirecting there after a successful claim. No "onboarding done" flag;
@@ -85,12 +88,12 @@ real-IdP gate (`plan-fix-tenant-sso.md` Phase 5, still to be run before customer
 **Why first:** closing registration changes `spec-accounts.md` ("Registration and the two-module
 write", "Public signup gate"); a plan decides nothing.
 
-- Record the five decisions and the answers to Q1-Q4 and Q8-Q12 in a dated `spec-accounts.md` section,
+- Record the five decisions and the answers to Q1-Q4 and Q8-Q13 in a dated `spec-accounts.md` section,
   including the accepted claim risk. Note Q8 in `spec-sso.md`. Update
   `docs/documentation_index.md`.
 
 **Tests:** N/A, documents only. **Observability & rollback:** `git revert`.
-**Acceptance:** Q9-Q12 each read answered.
+**Acceptance:** Q9-Q13 each read answered.
 
 ## Phase 1: Atomic claim, then closed (Q2, Q3, Q4)
 
@@ -183,7 +186,12 @@ ingress or with `ACCOUNTS_PUBLIC_SIGNUP_ENABLED=false`.
   email outside the domain (`emailDomainMatches`, 400 `domain_not_allowed`); weak password; email in
   use (409). The role is the literal `member`; no input carries a role.
 - The user insert and a locking re-read of the link run in one transaction, so a revoke or replace
-  that has committed always wins.
+  that has committed always wins. Lock the creator's user row, then the link row (that order avoids
+  a deadlock), and compare the token hash, since replace reuses the row.
+- `writeAdminStanding` (`pg-user-repository.ts`) deletes the link of a demoted or removed creator,
+  as it revokes their invitations.
+- The join routes get their own rate-limit bucket: each join costs about three requests, and
+  `AUTH_IP_LIMIT` (10, then one per 5 s) would block colleagues behind one office address.
 - Q11: the first SSO link of a `joined_by_link` user clears `password_hash`, revokes its sessions
   and clears the flag, in the same transaction as the identity insert (`linkUser`).
 - Members screen: "Invite link" panel with domain field (hidden when SSO is configured), create,
@@ -196,13 +204,16 @@ ingress or with `ACCOUNTS_PUBLIC_SIGNUP_ENABLED=false`.
 
 **Tests:** unit for each refusal and its order, the fixed role, expiry at 7 days, CASL, and replace.
 Integration: lookup without tenant context, RLS, one link per tenant, revoke racing a join, Q11's
-password and session clearing. Component tests for the panel and each join state, rendered through
+password and session clearing, demote then promote leaving no link. Replace the Members screen
+tests for the removed invite form. Component tests for the panel and each join state, rendered through
 `App`. E2E: m4 adds admin creates link, colleague joins and reaches a session, revoked link fails.
 `migrate.test.ts` lists `0011`.
 
 **Observability & rollback:** `console.info` on create, replace, revoke and each join (userId,
 tenantId, client IP; never the token), so an admin can trace who came in by the link. Rollback:
-previous image; the table and column are ignored by it and outstanding links stop working.
+previous image; the table and column are ignored by it and outstanding links stop working. A
+link-joined account first SSO-linked on the old image keeps its password even after rolling
+forward, since Q11 acts only on the first link.
 
 **Acceptance:** two colleagues join from the same copied link as members; after revoke or 7 days it
 refuses; with SSO configured it creates no password account.
