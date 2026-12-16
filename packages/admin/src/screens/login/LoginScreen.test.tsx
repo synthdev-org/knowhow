@@ -163,7 +163,30 @@ describe("LoginScreen — email step", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: /different email/i }));
 
     expect(screen.getByRole("textbox", { name: /email/i })).toBeEnabled();
+    expect(screen.getByRole("textbox", { name: /email/i })).toHaveFocus();
     expect(screen.getByRole("button", { name: "Continue" })).toBeInTheDocument();
+  });
+
+  it("with SSO optional, the password step leads back to the single sign-on choice", async () => {
+    await renderAtChoiceStep();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: /use password instead/i }));
+    await user.click(screen.getByRole("button", { name: /use single sign-on instead/i }));
+
+    expect(screen.getByRole("button", { name: /continue with single sign-on/i })).toHaveFocus();
+  });
+
+  it("says why a password field appears when the chosen single sign-on is gone", async () => {
+    const { navigate, sso } = await renderAtChoiceStep(jsonResponse(200, { method: "password" }));
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 6 * 60 * 1000);
+
+    await userEvent.setup().click(sso);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/sign-in service is unavailable/i);
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
+    expect(navigate).not.toHaveBeenCalled();
+    clock.mockRestore();
   });
 
   it("with SSO optional, a choice left open too long starts a fresh attempt before redirecting", async () => {

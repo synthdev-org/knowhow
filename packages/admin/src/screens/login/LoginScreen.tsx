@@ -215,7 +215,9 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
   // programmatically to the revealed password field, or to the alert/
   // redirect region on an error/redirect state — never left for a
   // keyboard/screen-reader user to hunt for. The choice step focuses its SSO
-  // button, which is described by the text above it.
+  // button, which is described by the text above it. Coming back to the email
+  // step removes the focused control, so focus moves to the email field.
+  const previousStep = useRef(step);
   useEffect(() => {
     // `packages/ui`'s `Input` is a plain function component (not
     // `forwardRef`) — its `id` prop still lands on the real DOM node, so a
@@ -226,7 +228,11 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
       document.getElementById("login-password")?.focus();
     } else if (step === "choose") {
       document.getElementById("login-sso")?.focus();
+    } else if (step === "email" && previousStep.current !== "email") {
+      // Only on a return: the first render must not steal focus.
+      document.getElementById("login-email")?.focus();
     }
+    previousStep.current = step;
   }, [step]);
   useEffect(() => {
     if (error !== null || step === "redirecting") {
@@ -252,6 +258,14 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
     }
     setSubmitting(true);
     setError(null);
+    setSsoStart({ url: "", at: 0 });
+    // SSO was offered and chosen a moment ago: say why a password field appears instead.
+    const showPasswordStep = (): void => {
+      setStep("password");
+      if (ssoChosen) {
+        setError({ kind: "idp_unavailable", message: KNOWN_ERROR_MESSAGES.idp_unavailable });
+      }
+    };
     try {
       const result = await apiGet<LoginMethodResponse>(`/login-method?email=${encodeURIComponent(email)}`, apiDeps);
       if (result.method === "sso") {
@@ -264,7 +278,7 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
         navigate(result.startUrl);
         return;
       }
-      setStep("password");
+      showPasswordStep();
     } catch (cause) {
       // `/login-method` only exists when SSO is configured (main.ts: the
       // route "stay[s] undefined ... and 404s when SSO isn't wired" —
@@ -274,7 +288,7 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
       // exactly as a real {method:'password'} response would, instead of
       // surfacing the route's raw {error:"not_found"} body as a login error.
       if (cause instanceof ApiHttpError && cause.status === 404) {
-        setStep("password");
+        showPasswordStep();
         return;
       }
       setError(errorStateFrom(cause));
@@ -331,6 +345,12 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
     navigate(ssoStart.url);
   }
 
+  function backToSso(): void {
+    setPassword("");
+    setError(null);
+    setStep("choose");
+  }
+
   const showPassword = step === "password";
   const redirecting = step === "redirecting";
 
@@ -355,6 +375,7 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
           csrfToken={csrfToken}
           errorRegionRef={errorRegionRef}
           onSubmit={showPassword ? handlePasswordSubmit : handleContinue}
+          onBackToSso={showPassword && ssoStart.url !== "" ? backToSso : undefined}
         />
       )}
     </Stack>
@@ -414,6 +435,8 @@ interface LoginFormProps {
   csrfToken: string | undefined;
   errorRegionRef: RefObject<HTMLDivElement | null>;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  /** Set only when single sign-on was offered for this email. */
+  onBackToSso: (() => void) | undefined;
 }
 
 /** The email/password form (progressive disclosure + error banner), split
@@ -430,6 +453,7 @@ function LoginForm({
   csrfToken,
   errorRegionRef,
   onSubmit,
+  onBackToSso,
 }: LoginFormProps) {
   return (
     <form onSubmit={onSubmit} noValidate>
@@ -465,6 +489,11 @@ function LoginForm({
         <Button type="submit" intent="primary" disabled={submitting || csrfToken === undefined}>
           {submitButtonLabel(submitting, showPassword)}
         </Button>
+        {onBackToSso ? (
+          <Button type="button" intent="ghost" onClick={onBackToSso}>
+            Use single sign-on instead
+          </Button>
+        ) : null}
       </Stack>
     </form>
   );

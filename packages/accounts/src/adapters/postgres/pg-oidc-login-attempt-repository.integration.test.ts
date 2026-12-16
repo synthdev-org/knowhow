@@ -166,12 +166,12 @@ describe("accounts/adapters/postgres — PgOidcLoginAttemptRepository — real P
       const input = newAttemptInput(tenantA, state);
       const inserted = await repository.insert(input);
 
-      await repository.markConsumed(tenantA, inserted.id);
+      expect(await repository.markConsumed(tenantA, inserted.id)).toBe(true);
       const afterFirst = await repository.findByStateHash(input.stateHash);
       expect(afterFirst?.consumedAt).not.toBeNull();
       const consumedAtAfterFirst = afterFirst?.consumedAt;
 
-      await repository.markConsumed(tenantA, inserted.id);
+      expect(await repository.markConsumed(tenantA, inserted.id)).toBe(false);
       const afterSecond = await repository.findByStateHash(input.stateHash);
       expect(afterSecond?.consumedAt).toBe(consumedAtAfterFirst);
     });
