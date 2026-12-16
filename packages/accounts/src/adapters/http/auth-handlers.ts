@@ -87,7 +87,7 @@ export interface AuthHandlerDeps {
    * `CompleteOidcLogin` share the exact same composed redirect URI
    * (spec-sso.md NFR "Security" — "never caller-supplied"). */
   resolveLoginMethod?: Pick<ResolveLoginMethod, "execute">;
-  completeOidcLogin?: Pick<CompleteOidcLogin, "execute">;
+  completeOidcLogin?: Pick<CompleteOidcLogin, "execute" | "abandon">;
   /** `ACCOUNTS_OIDC_REDIRECT_BASE_URL` + the fixed `/api/accounts/sso/callback`
    * path — MUST equal exactly what `StartOidcLogin` built into the authorize
    * URL it sent the IdP (composed once, in `main.ts`, from the same config
@@ -619,9 +619,17 @@ export async function handleSsoCallback(req: IncomingMessage, res: ServerRespons
     // the user is not assigned to the app. Caller-controlled, so truncated.
     const idpError = url.searchParams.get("error");
     if (idpError && state) {
-      ctx.metrics.ssoLoginFailures?.add(1, { reason: "idp_error" });
       // eslint-disable-next-line no-console
       console.warn("accounts: sso callback returned an IdP error", { error: idpError.slice(0, 64) });
+      try {
+        const binding = parseCookieValue(req.headers.cookie, ssoBindingCookieName(hashOpaqueToken(state).toString("hex")));
+        if (await ctx.deps.completeOidcLogin.abandon(state, binding)) {
+          ctx.metrics.ssoLoginFailures?.add(1, { reason: "idp_error" });
+        }
+      } catch (error) {
+        // eslint-disable-next-line no-console
+        console.error("accounts: sso callback could not end the refused attempt", error);
+      }
     }
     res.writeHead(302, { location: `${ADMIN_LOGIN_ROUTE}?${SSO_ERROR_QUERY_PARAM}=sign_in_failed` });
     res.end();

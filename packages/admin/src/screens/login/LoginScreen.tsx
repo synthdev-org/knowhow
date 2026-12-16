@@ -168,11 +168,14 @@ async function checkIfSsoRequired(email: string, apiDeps: ApiClientDeps): Promis
 
 type Step = "email" | "choose" | "password" | "redirecting";
 
+// The server expires a login attempt and its cookie after 10 minutes; leave time at the IdP.
+const SSO_START_MAX_AGE_MS = 5 * 60 * 1000;
+
 export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, locationSearch = window.location.search }: LoginScreenProps) {
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [ssoStartUrl, setSsoStartUrl] = useState("");
+  const [ssoStart, setSsoStart] = useState({ url: "", at: 0 });
   const [csrfToken, setCsrfToken] = useState<string | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<LoginErrorState | null>(() => ssoErrorStateFromQuery(locationSearch));
@@ -230,7 +233,19 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
     }
   }, [error, step]);
 
-  async function resolveMethodAndAdvance(): Promise<void> {
+  // Back from the IdP can restore this page from the bfcache, still "redirecting".
+  useEffect(() => {
+    function reset(event: PageTransitionEvent): void {
+      if (event.persisted) {
+        setStep("email");
+        setPassword("");
+      }
+    }
+    window.addEventListener("pageshow", reset);
+    return () => window.removeEventListener("pageshow", reset);
+  }, []);
+
+  async function resolveMethodAndAdvance(ssoChosen = false): Promise<void> {
     if (submitting || csrfToken === undefined) {
       return;
     }
@@ -239,8 +254,8 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
     try {
       const result = await apiGet<LoginMethodResponse>(`/login-method?email=${encodeURIComponent(email)}`, apiDeps);
       if (result.method === "sso") {
-        if (result.passwordAllowed) {
-          setSsoStartUrl(result.startUrl);
+        if (result.passwordAllowed && !ssoChosen) {
+          setSsoStart({ url: result.startUrl, at: Date.now() });
           setStep("choose");
           return;
         }
@@ -261,7 +276,7 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
         setStep("password");
         return;
       }
-      setError(errorStateFrom(cause, () => void resolveMethodAndAdvance()));
+      setError(errorStateFrom(cause, () => void resolveMethodAndAdvance(ssoChosen)));
     } finally {
       setSubmitting(false);
     }
@@ -305,8 +320,14 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
   }
 
   function continueWithSso(): void {
+    if (Date.now() - ssoStart.at > SSO_START_MAX_AGE_MS) {
+      // Start a fresh attempt. The email step is where an error can show.
+      setStep("email");
+      void resolveMethodAndAdvance(true);
+      return;
+    }
     setStep("redirecting");
-    navigate(ssoStartUrl);
+    navigate(ssoStart.url);
   }
 
   const showPassword = step === "password";

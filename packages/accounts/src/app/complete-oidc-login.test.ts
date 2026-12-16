@@ -85,6 +85,18 @@ function buildUseCase(overrides: {
   return { useCase, oidcLoginAttemptRepository, oidcAuthenticationMethod, oidcConfigRepository, sessionStore, loginFailures };
 }
 
+describe("CompleteOidcLogin.abandon", () => {
+  it("consumes this browser's pending attempt, and nothing else", async () => {
+    const forged = buildUseCase({});
+    await expect(forged.useCase.abandon("real-state", "binding-2")).resolves.toBe(false);
+    expect(forged.oidcLoginAttemptRepository.markConsumedCalls).toEqual([]);
+
+    const own = buildUseCase({});
+    await expect(own.useCase.abandon("real-state", "binding-1")).resolves.toBe(true);
+    expect(own.oidcLoginAttemptRepository.markConsumedCalls).toEqual([{ tenantId: TENANT_ID, id: "attempt-1" }]);
+  });
+});
+
 describe("CompleteOidcLogin.execute", () => {
   it("R8: an unrecognized state is rejected before any exchange is attempted", async () => {
     const { useCase, oidcAuthenticationMethod } = buildUseCase({ attempt: null });

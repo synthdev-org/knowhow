@@ -1382,7 +1382,7 @@ describe("GET /api/accounts/sso/callback", () => {
   });
 
   it("returns 404 when completeOidcLogin is present but oidcRedirectUri is missing (the matched-pair invariant, half-configured)", async () => {
-    const completeOidcLogin = { execute: vi.fn() };
+    const completeOidcLogin = { abandon: vi.fn(), execute: vi.fn() };
     const deps = fakeDeps({ completeOidcLogin }); // no oidcRedirectUri override
     const { server } = createAccountsServer(deps);
 
@@ -1404,10 +1404,13 @@ describe("GET /api/accounts/sso/callback", () => {
   it("counts an IdP error redirect as sso.login.failures{reason:idp_error}", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const meter = fakeMeter();
-    const completeOidcLogin = { execute: vi.fn() };
+    const completeOidcLogin = { execute: vi.fn(), abandon: vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false) };
     const { server } = createAccountsServer(ssoCallbackDeps({ completeOidcLogin, meter }));
 
     const res = await dispatch(server, { url: "/api/accounts/sso/callback?error=access_denied&state=state-1" });
+    // A second or forged callback matches no pending attempt and is not counted.
+    await dispatch(server, { url: "/api/accounts/sso/callback?error=access_denied&state=state-1" });
+    expect(meter.counters.get("knowhow.accounts.sso.login.failures")?.add).toHaveBeenCalledTimes(1);
 
     expect(res.status).toBe(302);
     expect(meter.counters.get("knowhow.accounts.sso.login.failures")?.add).toHaveBeenCalledWith(1, { reason: "idp_error" });
@@ -1417,6 +1420,7 @@ describe("GET /api/accounts/sso/callback", () => {
   it("on success: 302s to /admin with the session cookie set, calls CompleteOidcLogin with the fixed redirectUri, and logs the created session", async () => {
     const consoleInfoSpy = vi.spyOn(console, "info").mockImplementation(() => undefined);
     const completeOidcLogin = {
+      abandon: vi.fn(),
       execute: vi.fn().mockResolvedValue({ ok: true, token: "sess-token-xyz", session: { userId: "user-1", tenantId: "tenant-1" } }),
     };
     const deps = ssoCallbackDeps({ completeOidcLogin, sessionTtlMs: 3_600_000 });
@@ -1439,7 +1443,7 @@ describe("GET /api/accounts/sso/callback", () => {
   });
 
   it("passes this attempt's own binding cookie to CompleteOidcLogin", async () => {
-    const completeOidcLogin = { execute: vi.fn().mockResolvedValue({ ok: false, reason: "invalid_or_expired_attempt" }) };
+    const completeOidcLogin = { abandon: vi.fn(), execute: vi.fn().mockResolvedValue({ ok: false, reason: "invalid_or_expired_attempt" }) };
     const { server } = createAccountsServer(ssoCallbackDeps({ completeOidcLogin }));
     const name = ssoBindingCookieName(hashOpaqueToken("state-1").toString("hex"));
 
@@ -1458,7 +1462,7 @@ describe("GET /api/accounts/sso/callback", () => {
     ["invalid_or_expired_attempt", "sign_in_failed"],
     ["unauthenticated", "sign_in_failed"],
   ])("on a %s rejection, 302s to /admin/login?ssoError=%s with NO session cookie set", async (reason, expectedQueryValue) => {
-    const completeOidcLogin = { execute: vi.fn().mockResolvedValue({ ok: false, reason }) };
+    const completeOidcLogin = { abandon: vi.fn(), execute: vi.fn().mockResolvedValue({ ok: false, reason }) };
     const deps = ssoCallbackDeps({ completeOidcLogin });
     const { server } = createAccountsServer(deps);
 
@@ -1472,7 +1476,7 @@ describe("GET /api/accounts/sso/callback", () => {
 
   it("logs the rejection reason via console.warn on a failed exchange", async () => {
     const consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const completeOidcLogin = { execute: vi.fn().mockResolvedValue({ ok: false, reason: "domain_not_allowed" }) };
+    const completeOidcLogin = { abandon: vi.fn(), execute: vi.fn().mockResolvedValue({ ok: false, reason: "domain_not_allowed" }) };
     const deps = ssoCallbackDeps({ completeOidcLogin });
     const { server } = createAccountsServer(deps);
 
@@ -1483,7 +1487,7 @@ describe("GET /api/accounts/sso/callback", () => {
   });
 
   it("redirects to the generic sign_in_failed error without calling the use case when BOTH code and state are missing", async () => {
-    const completeOidcLogin = { execute: vi.fn() };
+    const completeOidcLogin = { abandon: vi.fn(), execute: vi.fn() };
     const deps = ssoCallbackDeps({ completeOidcLogin });
     const { server } = createAccountsServer(deps);
 
@@ -1495,7 +1499,7 @@ describe("GET /api/accounts/sso/callback", () => {
   });
 
   it("redirects to the generic sign_in_failed error without calling the use case when code is present but state is missing", async () => {
-    const completeOidcLogin = { execute: vi.fn() };
+    const completeOidcLogin = { abandon: vi.fn(), execute: vi.fn() };
     const deps = ssoCallbackDeps({ completeOidcLogin });
     const { server } = createAccountsServer(deps);
 
@@ -1507,7 +1511,7 @@ describe("GET /api/accounts/sso/callback", () => {
   });
 
   it("redirects to the generic sign_in_failed error without calling the use case when state is present but code is missing", async () => {
-    const completeOidcLogin = { execute: vi.fn() };
+    const completeOidcLogin = { abandon: vi.fn(), execute: vi.fn() };
     const deps = ssoCallbackDeps({ completeOidcLogin });
     const { server } = createAccountsServer(deps);
 
@@ -1520,7 +1524,7 @@ describe("GET /api/accounts/sso/callback", () => {
 
   it("redirects to the generic sign_in_failed error (rather than a raw 500) when CompleteOidcLogin itself rejects, logging the real cause", async () => {
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const completeOidcLogin = { execute: vi.fn().mockRejectedValue(new Error("connection terminated")) };
+    const completeOidcLogin = { abandon: vi.fn(), execute: vi.fn().mockRejectedValue(new Error("connection terminated")) };
     const deps = ssoCallbackDeps({ completeOidcLogin });
     const { server } = createAccountsServer(deps);
 
@@ -1536,7 +1540,7 @@ describe("GET /api/accounts/sso/callback", () => {
     let now = 0;
     const consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const meter = fakeMeter();
-    const completeOidcLogin = { execute: vi.fn().mockResolvedValue({ ok: false, reason: "unauthenticated" }) };
+    const completeOidcLogin = { abandon: vi.fn(), execute: vi.fn().mockResolvedValue({ ok: false, reason: "unauthenticated" }) };
     const deps = ssoCallbackDeps({ completeOidcLogin, now: () => now, meter });
     const { server } = createAccountsServer(deps);
 
@@ -1552,7 +1556,7 @@ describe("GET /api/accounts/sso/callback", () => {
   });
 
   it("falls back to the root path (no crash) when req.url is undefined, redirecting to sign_in_failed (no code/state to read)", async () => {
-    const completeOidcLogin = { execute: vi.fn() };
+    const completeOidcLogin = { abandon: vi.fn(), execute: vi.fn() };
     const ctx = directCtx({ completeOidcLogin, oidcRedirectUri: "https://knowhow.example.com/api/accounts/sso/callback" });
     const res = new FakeResponse();
     const finished = new Promise<void>((resolve) => res.on("finish", resolve));

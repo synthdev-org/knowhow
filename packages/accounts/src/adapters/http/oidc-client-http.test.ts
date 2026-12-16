@@ -119,10 +119,13 @@ describe("HttpOidcClient.exchangeCode() — token endpoint authentication", () =
     expect(body.has("client_id")).toBe(false);
   });
 
-  it("reports a 401 from the token endpoint as invalid_client", async () => {
+  it.each([
+    [401, "{}"],
+    [400, '{"error":"invalid_client"}'],
+  ])("reports a %i %s from the token endpoint as invalid_client", async (status, responseBody) => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (url: URL) => (url.pathname === "/token" ? new Response("{}", { status: 401 }) : new Response(JSON.stringify(DOCUMENT)))),
+      vi.fn(async (url: URL) => (url.pathname === "/token" ? new Response(responseBody, { status }) : new Response(JSON.stringify(DOCUMENT)))),
     );
 
     await expect(

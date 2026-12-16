@@ -157,6 +157,28 @@ describe("LoginScreen — email step", () => {
     expect(screen.getByRole("status")).toHaveTextContent(/redirecting/i);
   });
 
+  it("with SSO optional, a choice left open too long starts a fresh attempt before redirecting", async () => {
+    const freshUrl = "https://idp.example.com/authorize?x=4";
+    const { navigate, sso } = await renderAtChoiceStep(jsonResponse(200, { ...optionalSso, startUrl: freshUrl }));
+    const later = Date.now() + 6 * 60 * 1000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+
+    await userEvent.setup().click(sso);
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(freshUrl));
+    expect(navigate).toHaveBeenCalledTimes(1);
+    clock.mockRestore();
+  });
+
+  it("leaves the 'Redirecting…' state when Back restores the page from the bfcache", async () => {
+    const { sso } = await renderAtChoiceStep();
+    await userEvent.setup().click(sso);
+
+    fireEvent(window, Object.assign(new Event("pageshow"), { persisted: true }));
+
+    expect(await screen.findByRole("button", { name: "Continue" })).toBeInTheDocument();
+  });
+
   it("with SSO optional, 'Use password instead' logs in with a password", async () => {
     const { navigate } = await renderAtChoiceStep(jsonResponse(200, { userId: "u1", tenantId: "t1", role: "admin" }));
 

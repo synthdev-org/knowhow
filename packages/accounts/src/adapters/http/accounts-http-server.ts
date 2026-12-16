@@ -362,7 +362,7 @@ export interface AccountsServerDeps {
    * fields flow straight through to it, this interface being a structural
    * superset). */
   resolveLoginMethod?: Pick<ResolveLoginMethod, "execute">;
-  completeOidcLogin?: Pick<CompleteOidcLogin, "execute">;
+  completeOidcLogin?: Pick<CompleteOidcLogin, "execute" | "abandon">;
   oidcRedirectUri?: string;
 
   /** docs/plans/plan-complete-wiki.md Phase 4 (spec-accounts.md's

@@ -314,12 +314,14 @@ export class HttpOidcClient implements OidcClient {
     // failure, since NFR "Reliability" calls out "no automatic retry of a
     // consumed authorization code" as a DIFFERENT failure class than an
     // outage.
-    if (response.status === 400) {
-      return { ok: false, reason: "invalid_grant" };
-    }
-    // The provider refused the client id or secret, e.g. the secret expired.
+    // 401, or a 400 naming `invalid_client` (RFC 6749 5.2), means the provider
+    // refused the client id or secret, e.g. the secret expired.
     if (response.status === 401) {
       return { ok: false, reason: "invalid_client" };
+    }
+    if (response.status === 400) {
+      const failure: unknown = await capResponseBody(response).json().catch(() => null);
+      return { ok: false, reason: isRecord(failure) && failure.error === "invalid_client" ? "invalid_client" : "invalid_grant" };
     }
     if (!response.ok) {
       return { ok: false, reason: "idp_unavailable" };

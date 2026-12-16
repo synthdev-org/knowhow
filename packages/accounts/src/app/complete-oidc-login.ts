@@ -61,22 +61,37 @@ const INVALID_OR_EXPIRED_ATTEMPT: CompleteOidcLoginResult = { ok: false, reason:
 export class CompleteOidcLogin {
   constructor(private readonly deps: CompleteOidcLoginDeps) {}
 
-  async execute(input: CompleteOidcLoginInput): Promise<CompleteOidcLoginResult> {
-    const stateHash = hashOpaqueToken(input.state);
-    const attempt = await this.deps.oidcLoginAttemptRepository.findByStateHash(stateHash);
+  /** Ends the attempt the IdP refused. `false` for a callback that is not this
+   *  browser's pending attempt, so anonymous requests cannot inflate `idp_error`. */
+  async abandon(state: string, browserBinding: string | undefined): Promise<boolean> {
+    const attempt = await this.pendingAttempt(state, browserBinding);
+    if (!attempt) {
+      return false;
+    }
+    await this.deps.oidcLoginAttemptRepository.markConsumed(attempt.tenantId, attempt.id);
+    return true;
+  }
+
+  private async pendingAttempt(state: string, browserBinding: string | undefined) {
+    const attempt = await this.deps.oidcLoginAttemptRepository.findByStateHash(hashOpaqueToken(state));
 
     if (!attempt || attempt.consumedAt !== null || new Date(attempt.expiresAt) < this.deps.clock.now()) {
-      return INVALID_OR_EXPIRED_ATTEMPT;
+      return undefined;
     }
 
     // Login CSRF (D5): only the browser that started the attempt may finish it.
     // Not consumed on failure, so a forged callback cannot burn a real attempt.
-    if (
-      attempt.nonce === null ||
-      input.browserBinding === undefined ||
-      hashOpaqueToken(input.browserBinding).toString("hex") !== attempt.browserBindingHash
-    ) {
+    const { nonce } = attempt;
+    if (nonce === null || browserBinding === undefined || hashOpaqueToken(browserBinding).toString("hex") !== attempt.browserBindingHash) {
       this.deps.metrics?.loginFailures?.add(1, { reason: "binding_mismatch" });
+      return undefined;
+    }
+    return { ...attempt, nonce };
+  }
+
+  async execute(input: CompleteOidcLoginInput): Promise<CompleteOidcLoginResult> {
+    const attempt = await this.pendingAttempt(input.state, input.browserBinding);
+    if (!attempt) {
       return INVALID_OR_EXPIRED_ATTEMPT;
     }
 

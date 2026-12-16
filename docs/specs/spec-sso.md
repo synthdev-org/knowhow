@@ -431,8 +431,9 @@ questions).
 - New counters: `knowhow.accounts.sso.login.failures` (labeled by `reason`, mirroring the
   existing `knowhow.accounts.login.failures` shape) and
   `knowhow.accounts.sso.jit_provisioned` (incremented once per new user created via R10).
-  `login.failures` also carries `invalid_client` (token endpoint 401), `secret_unreadable` (stored
-  secret does not decrypt) and `idp_error` (the IdP redirected back with `error`).
+  `login.failures` also carries `invalid_client` (token endpoint 401, or 400 naming it), `secret_unreadable` (stored
+  secret does not decrypt) and `idp_error` (the IdP redirected back with `error`,
+  counted once, and only for the browser's own pending attempt).
   `knowhow.accounts.sso.enforcement_disabled{cause}` counts enforcement turned off:
   `requested`, `config_changed` (needs a retest) or `disabled`.
 - Structured `console.info` on every OIDC-config mutation (who — resolved admin `userId`, never

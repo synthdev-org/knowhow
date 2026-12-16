@@ -545,7 +545,7 @@ describe("createAccountsServer routing — SSO login-flow routes (wired)", () =>
   function loginFlowDeps(): AccountsServerDeps {
     return fakeDeps({
       resolveLoginMethod: unexercisedUseCase(),
-      completeOidcLogin: unexercisedUseCase(),
+      completeOidcLogin: { ...unexercisedUseCase(), abandon: vi.fn() },
       oidcRedirectUri: "https://example.com/api/accounts/sso/callback",
     });
   }
