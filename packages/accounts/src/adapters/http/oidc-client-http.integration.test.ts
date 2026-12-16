@@ -105,6 +105,23 @@ describe("HttpOidcClient.discover() (real local HTTP server)", () => {
     expect(result).toEqual({ ok: false, reason: "unreachable" });
   });
 
+  it("does not follow a discovery redirect to a document that would otherwise be accepted", async () => {
+    let followed = false;
+    activeServer = await startServer((req, res) => {
+      const origin = `http://${req.headers.host}`;
+      if (req.url === "/.well-known/openid-configuration") {
+        res.writeHead(302, { location: `${origin}/moved` });
+        res.end();
+        return;
+      }
+      followed = true;
+      res.end(JSON.stringify(discoveryDocument(origin, origin)));
+    });
+
+    await expect(client().discover(activeServer.url)).resolves.toEqual({ ok: false, reason: "unreachable" });
+    expect(followed).toBe(false);
+  });
+
   it("returns a typed 'unreachable' failure rather than following a 302 redirect — redirects are rejected outright, never followed", async () => {
     activeServer = await startServer((_req, res) => {
       res.writeHead(302, { location: "https://attacker.example.com/discovery" });
@@ -575,6 +592,27 @@ describe("HttpOidcClient.exchangeCode() (real local HTTP server + real jose sign
     const result = await client().exchangeCode(exchangeInput(activeServer.url));
 
     expect(result).toEqual({ ok: false, reason: "idp_unavailable" });
+  });
+
+  it("does not follow a 307 on the token POST, which would resend the code, verifier and secret", async () => {
+    let resent = false;
+    activeServer = await startServer((req, res) => {
+      const origin = `http://${req.headers.host}`;
+      if (req.url === "/.well-known/openid-configuration") {
+        res.end(JSON.stringify(discoveryDocument(origin, origin)));
+        return;
+      }
+      if (req.url === "/token") {
+        res.writeHead(307, { location: `${origin}/moved` });
+        res.end();
+        return;
+      }
+      resent = true;
+      res.end(JSON.stringify({ id_token: "x.y.z" }));
+    });
+
+    await expect(client().exchangeCode(exchangeInput(activeServer.url))).resolves.toEqual({ ok: false, reason: "idp_unavailable" });
+    expect(resent).toBe(false);
   });
 
   it("returns a typed 'idp_unavailable' failure when isAllowedIssuerHost rejects, without making any HTTP request", async () => {

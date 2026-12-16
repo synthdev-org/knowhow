@@ -4,6 +4,8 @@
 // oidc-client-http.integration.test.ts, which exercises discover()/
 // exchangeCode()/JWKS verification against a real local HTTP server.
 
+import { generateKeyPairSync } from "node:crypto";
+
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -312,16 +314,20 @@ describe("HttpOidcClient.exchangeCode() — failure cause metric", () => {
     expectedNonce: "nonce-1",
   };
 
-  let keys: Awaited<ReturnType<typeof generateKeyPair>>;
+  // Node KeyObjects, so one private key can sign with algorithms outside the allowlist.
+  const keys = generateKeyPairSync("rsa", { modulusLength: 2048 });
   let otherKeys: Awaited<ReturnType<typeof generateKeyPair>>;
   let jwks: string;
   beforeAll(async () => {
-    keys = await generateKeyPair("RS256");
     otherKeys = await generateKeyPair("RS256");
     jwks = JSON.stringify({ keys: [{ ...(await exportJWK(keys.publicKey)), kid: "k" }] });
   });
 
-  async function idToken(claims: Record<string, unknown> = {}, signWith = keys.privateKey, alg = "RS256"): Promise<string> {
+  async function idToken(
+    claims: Record<string, unknown> = {},
+    signWith: Parameters<SignJWT["sign"]>[0] = keys.privateKey,
+    alg = "RS256",
+  ): Promise<string> {
     return new SignJWT({ iss: ISSUER, sub: "sub-1", aud: "client-abc", nonce: "nonce-1", exp: Math.floor(Date.now() / 1000) + 300, ...claims })
       .setProtectedHeader({ alg, kid: "k" })
       .sign(signWith);
@@ -360,7 +366,9 @@ describe("HttpOidcClient.exchangeCode() — failure cause metric", () => {
     ["claim_invalid", "invalid_signature", async () => ({ token: tokenOf(await idToken({ exp: 1 })) })],
     ["claim_invalid", "invalid_signature", async () => ({ token: tokenOf(await idToken({ aud: "someone-else" })) })],
     ["claim_invalid", "invalid_signature", async () => ({ token: tokenOf(await idToken({ iss: "https://evil.example.com" })) })],
-    ["alg_not_allowed", "invalid_signature", async () => ({ token: tokenOf(await idToken({}, (await generateKeyPair("PS256")).privateKey, "PS256")) })],
+    // Signed by the published key: only the algorithm allowlist refuses these.
+    ["alg_not_allowed", "invalid_signature", async () => ({ token: tokenOf(await idToken({}, keys.privateKey, "PS256")) })],
+    ["alg_not_allowed", "invalid_signature", async () => ({ token: tokenOf(await idToken({}, keys.privateKey, "RS384")) })],
     ["signature", "invalid_signature", async () => ({ token: tokenOf(await idToken({}, otherKeys.privateKey)) })],
     ["signature", "invalid_signature", async () => ({ token: tokenOf("not-a-jwt") })],
   ])("counts and logs %s, keeping the %s result", async (cause, reason, answers) => {

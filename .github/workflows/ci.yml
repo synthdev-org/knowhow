@@ -102,6 +102,20 @@ jobs:
       - name: "Gate 2: Unit tests"
         run: pnpm run test:unit --passWithNoTests
 
+      # Gate 2 collects `*.test.ts` only. packages/admin (`*.test.tsx`, jsdom) and
+      # the packages/ui stories (real Chromium) have their own configs; these
+      # mirror `just test-admin` and `just test-storybook`.
+      - name: "Gate 2b: Admin tests"
+        run: pnpm --filter @knowhow/admin run test
+
+      - name: Install Chromium (Gate 2c prerequisite)
+        run: pnpm --filter @knowhow/ui exec playwright install --with-deps chromium
+
+      - name: "Gate 2c: UI story tests"
+        run: |
+          pnpm --filter @knowhow/ui run build-storybook
+          pnpm --filter @knowhow/ui run test
+
       # --- Gate 3: Integration tests ---------------------------------------
       # knowhow-axi's bundled-binary e2e suite (cli.e2e.test.ts) needs the SEA
       # binary built first; actions/setup-node's official nodejs.org build has
