@@ -34,7 +34,7 @@ const FILES = [
   "*.pb.go", "*_pb2.py", "*.snap",
   ".DS_Store", "Thumbs.db", ".gitkeep", ".keep", "*.orig", "*.rej", "*.swo", "*~",
   // more binary assets: images, media, archives, office docs, native libs, packages
-  "*.bmp", "*.tif", "*.tiff", "*.avif", "*.heic", "*.psd", "*.ai", "*.sketch", "*.fig",
+  "*.svg", "*.bmp", "*.tif", "*.tiff", "*.avif", "*.heic", "*.psd", "*.ai", "*.sketch", "*.fig",
   "*.mov", "*.avi", "*.webm", "*.wav", "*.ogg", "*.flac", "*.m4a",
   "*.7z", "*.rar", "*.bz2", "*.xz", "*.zst", "*.iso", "*.dmg",
   "*.doc", "*.docx", "*.xls", "*.xlsx", "*.ppt", "*.pptx",
