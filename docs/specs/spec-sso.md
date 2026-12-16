@@ -242,7 +242,7 @@ interface VerifiedIdToken {
 
 type TokenExchangeResult =
   | { ok: true; idToken: VerifiedIdToken }
-  | { ok: false; reason: 'idp_unavailable' | 'invalid_grant' | 'invalid_signature' }
+  | { ok: false; reason: 'idp_unavailable' | 'invalid_grant' | 'invalid_client' | 'invalid_signature' | 'nonce_mismatch' }
 
 interface OidcClient {
   buildAuthorizeUrl(input: AuthorizeUrlInput): string

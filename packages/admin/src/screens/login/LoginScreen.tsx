@@ -479,6 +479,8 @@ function LoginForm({
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             disabled={showPassword}
+            // The in-flight lookup is for the address as submitted.
+            readOnly={submitting}
           />
         </Field>
         {showPassword ? (
