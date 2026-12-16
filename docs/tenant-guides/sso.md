@@ -71,4 +71,7 @@ and turn enforcement on again afterwards.
 - **"Sign-in didn't complete" for one person** can mean their IdP account was deleted and recreated,
   so it has a new identifier. knowhow refuses to link a second one. The instance operator must
   delete the old row in `accounts.oidc_identity`.
+- Some IdPs give each app its own identifier for a person ("pairwise" identifiers). With one of
+  these, a new client ID causes the same refusal for everybody already linked. Before you change the
+  client ID, ask the instance operator to plan the deletion of those rows.
 - Removing a member suspends the account, and SSO sign-in is refused too.
