@@ -1,6 +1,7 @@
 // Config namespace: CONNECTORS_* (docs/plans/plan-phase-0.md §D3; architecture
 // rule 13), nested per source-plugin-module: CONNECTORS_CONFLUENCE_*,
-// CONNECTORS_SLACK_*, CONNECTORS_GITHUB_*, CONNECTORS_CODE_*, plus
+// CONNECTORS_SLACK_*, CONNECTORS_GITHUB_*, CONNECTORS_CODE_*,
+// CONNECTORS_NOTION_*, plus
 // CONNECTORS_RUNTIME_* for the one connectors/runtime/-owned knob (the
 // scheduler tick interval) — all loaded from this one file because they
 // share the top-level CONNECTORS_* namespace root, but each nested block
@@ -50,12 +51,13 @@
 import type { ConfluenceInstanceConfig } from "@knowhow/connectors-confluence";
 import { isValidGlobPattern, type CodeContainerConfig, type CodeInstanceConfig } from "@knowhow/connectors-code";
 import type { GitHubInstanceConfig } from "@knowhow/connectors-github";
+import type { NotionContainerConfig, NotionInstanceConfig } from "@knowhow/connectors-notion";
 import type { SlackChannelConfig, SlackDigestGranularity, SlackInstanceConfig } from "@knowhow/connectors-slack";
 import type { ConnectorInstanceConfig, ContainerScheduleConfig } from "@knowhow/connectors-runtime";
 import type { ContextDefaults } from "@knowhow/indexing";
 
-export type ConnectorSourceName = "confluence" | "slack" | "github" | "code";
-const KNOWN_SOURCES: ReadonlySet<ConnectorSourceName> = new Set(["confluence", "slack", "github", "code"]);
+export type ConnectorSourceName = "confluence" | "slack" | "github" | "code" | "notion";
+const KNOWN_SOURCES: ReadonlySet<ConnectorSourceName> = new Set(["confluence", "slack", "github", "code", "notion"]);
 
 export type Sensitivity = ContextDefaults["sensitivity"];
 export type TrustTier = ContextDefaults["trustTier"];
@@ -222,7 +224,7 @@ function resolveAuthRef(value: unknown, path: string): string {
   const ref = requireString(value, path);
   const prefix = "env:";
   if (!ref.startsWith(prefix)) {
-    throw new Error(`${path}: must reference a secret as "env:VAR_NAME", never a literal value (got "${ref}")`);
+    throw new Error(`${path}: must reference a secret as "env:VAR_NAME", never a literal value`);
   }
   const envVarName = ref.slice(prefix.length);
   const resolved = process.env[envVarName];
@@ -322,6 +324,21 @@ export interface ValidatedCodeInstance extends ValidatedInstanceDefaults {
   readonly containers: readonly ValidatedCodeContainer[];
 }
 
+export interface ValidatedNotionContainer extends ValidatedContainerBase {
+  readonly rootId: string;
+  readonly rootType: NotionContainerConfig["rootType"];
+}
+
+export interface ValidatedNotionInstance extends ValidatedInstanceDefaults {
+  readonly connectorInstance: string;
+  readonly tenantId: string;
+  readonly apiToken: string;
+  readonly syncIntervalMs: number;
+  readonly sweepIntervalMs: number;
+  readonly backfillMaxPagesPerHour: number;
+  readonly containers: readonly ValidatedNotionContainer[];
+}
+
 export interface ConnectorSourceConfig<TInstance> {
   readonly enabled: boolean;
   readonly instances: readonly TInstance[];
@@ -332,6 +349,7 @@ export interface ConnectorsConfig {
   slack: ConnectorSourceConfig<ValidatedSlackInstance>;
   github: ConnectorSourceConfig<ValidatedGitHubInstance>;
   code: ConnectorSourceConfig<ValidatedCodeInstance>;
+  notion: ConnectorSourceConfig<ValidatedNotionInstance>;
   /** connectors/runtime/'s own knob — not a per-source plugin config, but
    *  loaded here alongside them since they share the CONNECTORS_* root. */
   runtime: {
@@ -522,6 +540,61 @@ function parseCodeInstances(): ValidatedCodeInstance[] {
   });
 }
 
+const NOTION_ENV_VAR = "CONNECTORS_NOTION_INSTANCES";
+
+function requireRootType(value: unknown, path: string): NotionContainerConfig["rootType"] {
+  if (value !== "page" && value !== "data_source") {
+    throw new Error(`${path}: must be "page" or "data_source", got ${JSON.stringify(value)}`);
+  }
+  return value;
+}
+
+function parseNotionInstances(): ValidatedNotionInstance[] {
+  // Only an identical root is detectable here; a root nested inside another is the operator's to avoid.
+  const roots = new Set<string>();
+  return parseJsonInstanceArray(NOTION_ENV_VAR).map((raw, i) => {
+    const path = `${NOTION_ENV_VAR}[${i}]`;
+    requireDeclaredSourceMatches(raw.source, "notion", `${path}.source`);
+    const connectorInstance = requireString(raw.key, `${path}.key`);
+    const tenantId = requireString(raw.tenant_id, `${path}.tenant_id`);
+    const auth = (raw.auth ?? {}) as Record<string, unknown>;
+    const defaults = (raw.defaults ?? {}) as Record<string, unknown>;
+    const instanceDefaults = {
+      trustTier: optionalTrustTier(defaults.trust_tier, `${path}.defaults.trust_tier`) ?? 2,
+      sensitivity: optionalSensitivity(defaults.sensitivity, `${path}.defaults.sensitivity`) ?? "internal",
+    };
+
+    return {
+      connectorInstance,
+      tenantId,
+      ...instanceDefaults,
+      apiToken: resolveAuthRef(auth.api_token_ref, `${path}.auth.api_token_ref`),
+      syncIntervalMs: parseDurationMs(defaults.sync_interval, `${path}.defaults.sync_interval`, DEFAULT_SYNC_INTERVAL_MS),
+      sweepIntervalMs: parseDurationMs(defaults.sweep_interval, `${path}.defaults.sweep_interval`, DEFAULT_SWEEP_INTERVAL_MS),
+      backfillMaxPagesPerHour: parseBackfillMaxPagesPerHour(defaults.backfill_max_pages_per_hour, `${path}.defaults.backfill_max_pages_per_hour`),
+      containers: requireContainers(raw, path).map((c, ci) => {
+        const base = resolveContainer(c, ci, NOTION_ENV_VAR, instanceDefaults);
+        const containerPath = `${path}.containers[${ci}]`;
+        const rootId = requireString(c.root_id, `${containerPath}.root_id`);
+        const rootKey = `${tenantId}\0${rootId.replaceAll("-", "").toLowerCase()}`;
+        if (roots.has(rootKey)) {
+          throw new Error(`${containerPath}.root_id: "${rootId}" is already a root of another container (roots must not overlap)`);
+        }
+        roots.add(rootKey);
+        return { ...base, rootId, rootType: requireRootType(c.root_type, `${containerPath}.root_type`) };
+      }),
+    };
+  });
+}
+
+/** Every sweep re-delivers every Notion page (spec-notion-connector.md "Limits"), so without enforce
+ *  mode each sweep pays for enrichment again. Takes plain values: the setting is indexing/'s. */
+export function requireSkipUnchangedForNotion(notionEnabled: boolean, skipUnchanged: string | undefined): void {
+  if (notionEnabled && skipUnchanged !== "enforce") {
+    throw new Error('CONNECTORS_NOTION_ENABLED requires INDEXING_SKIP_UNCHANGED="true" (enforce mode)');
+  }
+}
+
 function loadEnabled(envVarName: string): boolean {
   return process.env[envVarName] === "true";
 }
@@ -534,6 +607,7 @@ export function loadConnectorsConfig(): ConnectorsConfig {
     slack: { enabled: loadEnabled("CONNECTORS_SLACK_ENABLED"), instances: parseSlackInstances() },
     github: { enabled: loadEnabled("CONNECTORS_GITHUB_ENABLED"), instances: parseGitHubInstances() },
     code: { enabled: loadEnabled("CONNECTORS_CODE_ENABLED"), instances: parseCodeInstances() },
+    notion: { enabled: loadEnabled("CONNECTORS_NOTION_ENABLED"), instances: parseNotionInstances() },
     runtime: {
       schedulerTickIntervalMs:
         schedulerTickRaw === undefined ? DEFAULT_SCHEDULER_TICK_INTERVAL_MS : Number(schedulerTickRaw),
@@ -596,6 +670,15 @@ export function toCodeInstanceConfigs(instances: readonly ValidatedCodeInstance[
   }));
 }
 
+export function toNotionInstanceConfigs(instances: readonly ValidatedNotionInstance[]): NotionInstanceConfig[] {
+  return instances.map((i) => ({
+    connectorInstance: i.connectorInstance,
+    tenantId: i.tenantId,
+    apiToken: i.apiToken,
+    containers: i.containers.map((c) => ({ containerKey: c.containerKey, rootId: c.rootId, rootType: c.rootType })),
+  }));
+}
+
 // -- Mapping to connectors/runtime/'s scheduling shape -----------------------
 
 /** The common shape every source's validated instance satisfies, enough for
@@ -633,6 +716,7 @@ export function toRuntimeInstanceConfigs(config: ConnectorsConfig): ConnectorIns
     { name: "slack", source: config.slack },
     { name: "github", source: config.github },
     { name: "code", source: config.code },
+    { name: "notion", source: config.notion },
   ];
 
   for (const { name, source } of sources) {

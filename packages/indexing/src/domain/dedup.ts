@@ -52,7 +52,7 @@ export function decideDedup(incomingFingerprint: string, state: DedupState | nul
 }
 
 /** Exported (via the barrel) only so apps/server's guard test can pin accounts' INDEXING_POLICY_SOURCES to it. */
-export const KNOWN_SOURCES: ReadonlySet<string> = new Set(["confluence", "github", "slack", "code", "webhook"]);
+export const KNOWN_SOURCES: ReadonlySet<string> = new Set(["confluence", "github", "slack", "code", "webhook", "notion"]);
 
 /** Closed metric label set (never a tenant or document id); anything unknown is `other`. */
 export function bucketDedupSource(source: string): DedupSourceLabel {

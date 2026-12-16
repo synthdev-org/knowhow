@@ -166,6 +166,7 @@ export {
   type WholeSourceSweepResult,
 } from "./app/whole-source-sweep.js";
 
+export type { SyncMetrics, SyncRunOutcome, SweepResultLabel } from "./app/sync-metrics.js";
 export { RunDueSyncs, type RunDueSyncsDeps } from "./app/run-due-syncs.js";
 
 export { TriggerFullSync, type TriggerFullSyncDeps } from "./app/trigger-full-sync.js";

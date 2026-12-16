@@ -14,6 +14,7 @@
   "connectors-slack": ["connectors-runtime"],
   "connectors-github": ["connectors-runtime"],
   "connectors-code": ["connectors-runtime"],
+  "connectors-notion": ["connectors-runtime"],
   "connectors-webhook": ["connectors-runtime", "identity"],
   "search": ["embedding", "enrichment", "indexing", "reranking"],
   "mcp-server": ["search", "identity"],

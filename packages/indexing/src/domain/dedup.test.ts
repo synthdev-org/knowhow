@@ -133,7 +133,7 @@ describe("decideDedup", () => {
 });
 
 describe("bucketDedupSource", () => {
-  it.each(["confluence", "github", "slack", "code", "webhook"])("keeps known source %s", (s) => {
+  it.each(["confluence", "github", "slack", "code", "webhook", "notion"])("keeps known source %s", (s) => {
     expect(bucketDedupSource(s)).toBe(s);
   });
 
