@@ -63,3 +63,6 @@ cookies.txt
 
 # design-system receipts
 .ds-receipts/
+
+# Vitest browser-mode failure screenshots.
+.vitest/

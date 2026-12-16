@@ -362,7 +362,7 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
   const redirecting = step === "redirecting";
 
   return (
-    <Stack gap="lg" className="max-w-sm mx-auto pt-3xl">
+    <Stack gap="lg" className="max-w-sm mx-auto pt-3xl" data-touch-targets>
       <Heading size="xl" as="h1">
         Log in
       </Heading>

@@ -139,6 +139,29 @@ describe("AppShell", () => {
       expect(await screen.findByRole("alert")).toHaveTextContent("still signed in");
       expect(navigate).not.toHaveBeenCalled();
     });
+
+    it("treats a 401 from logout as already signed out, not as a failure", async () => {
+      const navigate = vi.fn();
+      renderShell(401, navigate);
+
+      await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
+
+      await waitFor(() => expect(navigate).toHaveBeenCalledWith("/admin/login"));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it.each([
+      [true, 1],
+      [false, 0],
+    ])("on pageshow with persisted=%s reloads %i time(s), so a back/forward-cache restore asks the server again", (persisted, reloads) => {
+      const reload = vi.fn();
+      vi.stubGlobal("location", { pathname: "/admin", reload });
+      renderShell(204, vi.fn());
+
+      fireEvent(window, Object.assign(new Event("pageshow"), { persisted }));
+
+      expect(reload).toHaveBeenCalledTimes(reloads);
+    });
   });
 
   describe("auth screens", () => {

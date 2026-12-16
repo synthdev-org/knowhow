@@ -7,7 +7,7 @@
 // state), error+retry, a successful save's toast/badge refresh, a
 // member-role render's disabled mutating controls, and (AppShell.test.tsx's
 // own technique) a matchMedia-stubbed narrow-viewport smoke check.
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -409,6 +409,20 @@ describe("SsoSettingsScreen", () => {
     expect(screen.getByLabelText("Allowed email domain")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Test connection" })).toBeDisabled();
     expect(screen.getByRole("switch", { name: "Require SSO for this tenant" })).toBeDisabled();
+  });
+
+  it("sends nothing when a member re-enables the Require SSO switch in the DOM and clicks it", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("member")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: oidcConfig({ hasBeenUsedSuccessfully: true }) }));
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+    const toggle = await screen.findByRole<HTMLInputElement>("switch", { name: "Require SSO for this tenant" });
+    toggle.disabled = false;
+    fireEvent.click(toggle);
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -640,7 +640,7 @@ breakdown that implements them.
 | 4 | Given the login page's `GET /login-method` call fails client-side (offline, DNS failure, timeout — not a server error), when the user clicks "Continue", then a distinct "couldn't reach the server" `ds-alert` renders with a manual retry action — never the generic `idp_unavailable` copy. | UX "Offline / slow network / client-side request failure" | Unit (component-level) |
 | 5 | Given a keyboard-only or screen-reader user, when they complete either the password or SSO login flow, then focus moves programmatically to the revealed password field or the alert/redirect region with no mouse interaction required, and the "Redirecting…" transient state is announced via `aria-live="polite"`. | UX "Accessibility" | Manual a11y spot-check — this SPA has no automated accessibility-testing harness today, the same posture `spec-connector-health.md` already established for its own contrast/touch-target checks |
 | 6 | Given an admin saves a valid OIDC configuration, when the save succeeds, then a `ds-toast` confirms it and the panel's badge/switch state refreshes in place — no silent success with no feedback. | UX "Test connection" success state | Unit (component-level) |
-| 7 | Given a viewport at or below the 768px breakpoint, when the login page or the admin SSO panel renders, then both collapse to their existing single-column layout with no overflow or clipped controls, and every actionable control (`Continue`, the email/SSO-panel buttons) meets the 44×44px touch-target minimum. | UX "Responsive/multi-device" (both surfaces) | Unit (component-level, `matchMedia`-mocked at the 768px breakpoint, the same technique `AppShell.test.tsx` already uses for this SPA's own responsive-collapse assertions) |
+| 7 | Given a viewport at or below the 768px breakpoint, when the login page or the admin SSO panel renders, then both collapse to their existing single-column layout with no overflow or clipped controls, and every actionable control (`Continue`, the email/SSO-panel buttons) meets the 44×44px touch-target minimum. | UX "Responsive/multi-device" (both surfaces) | Component-level in real Chromium at a 768px viewport (`packages/admin/src/screens/touch-targets.browser.tsx`; jsdom has no layout) |
 
 Scenarios 2 and 5 are deliberately manual, not a pyramid violation — `rule-testing.md`'s pyramid
 governs what's automated; verifying a real third-party IdP's actual behavior or actual
@@ -695,8 +695,8 @@ test, extending `spec-accounts.md`'s existing flow: register a company → admin
 (against the mock IdP) → a new employee email completes the SSO redirect/callback round trip →
 confirms JIT provisioning created the user (`role: member`) and the session cookie authenticates
 a subsequent request → admin flips `ssoEnforced` (succeeds now that R11's guard is satisfied) →
-confirms a direct password-login attempt for that tenant now returns `sso_required` rather than
-succeeding or generically failing.
+confirms a direct password-login attempt for that tenant is now refused with the same plain 401
+as a wrong password (`sso_required` is never sent over the wire; see "UX & Design").
 
 ## Data ownership and schema
 

@@ -243,7 +243,7 @@ describe("catalog query — no offending tables", () => {
 
     expect(code).toBe(0);
     expect(logSpy).toHaveBeenCalledWith(
-      "lint:schema: 0 tenant_id tables found / check passed (every tenant_id table, if any, has FORCE ROW LEVEL SECURITY).",
+      "lint:schema: 0 tenant_id table(s) checked, every one has row level security enabled and forced.",
     );
     expect(errorSpy).not.toHaveBeenCalled();
     expect(pg.endMock).toHaveBeenCalledTimes(1);
@@ -256,8 +256,9 @@ describe("catalog query — offending tables found", () => {
     vi.stubEnv("POSTGRES_USER", "svc_user");
     pg.queryMock.mockResolvedValueOnce({
       rows: [
-        { schema_name: "public", table_name: "orders" },
-        { schema_name: "tenanted", table_name: "invoices" },
+        { schema_name: "public", table_name: "orders", enabled: true, forced: false },
+        { schema_name: "tenanted", table_name: "invoices", enabled: false, forced: true },
+        { schema_name: "tenanted", table_name: "protected", enabled: true, forced: true },
       ],
     });
 
@@ -265,10 +266,11 @@ describe("catalog query — offending tables found", () => {
 
     expect(code).toBe(1);
     expect(errorSpy).toHaveBeenCalledWith(
-      "lint:schema: 2 table(s) with a tenant_id column are missing FORCE ROW LEVEL SECURITY:",
+      "lint:schema: 2 of 3 table(s) with a tenant_id column lack ENABLE or FORCE ROW LEVEL SECURITY:",
     );
     expect(errorSpy).toHaveBeenCalledWith("  - public.orders");
     expect(errorSpy).toHaveBeenCalledWith("  - tenanted.invoices");
+    expect(errorSpy).not.toHaveBeenCalledWith("  - tenanted.protected");
     expect(errorSpy).toHaveBeenCalledWith(
       "Fix: ALTER TABLE <schema>.<table> ENABLE ROW LEVEL SECURITY; ALTER TABLE <schema>.<table> FORCE ROW LEVEL SECURITY;",
     );
@@ -279,14 +281,14 @@ describe("catalog query — offending tables found", () => {
     vi.stubEnv("POSTGRES_DB", "knowhow");
     vi.stubEnv("POSTGRES_USER", "svc_user");
     pg.queryMock.mockResolvedValueOnce({
-      rows: [{ schema_name: "public", table_name: "sessions" }],
+      rows: [{ schema_name: "public", table_name: "sessions", enabled: false, forced: false }],
     });
 
     const code = await runLintSchemaRls();
 
     expect(code).toBe(1);
     expect(errorSpy).toHaveBeenCalledWith(
-      "lint:schema: 1 table(s) with a tenant_id column are missing FORCE ROW LEVEL SECURITY:",
+      "lint:schema: 1 of 1 table(s) with a tenant_id column lack ENABLE or FORCE ROW LEVEL SECURITY:",
     );
     expect(errorSpy).toHaveBeenCalledWith("  - public.sessions");
   });

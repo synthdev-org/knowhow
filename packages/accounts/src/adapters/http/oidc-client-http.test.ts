@@ -379,6 +379,17 @@ describe("HttpOidcClient.exchangeCode() — failure cause metric", () => {
     expect(warn).toHaveBeenCalledExactlyOnceWith("accounts: OIDC token exchange failed", { issuer: ISSUER, cause });
   });
 
+  it("checks the token endpoint host again right before the POST, not only during discovery", async () => {
+    let checks = 0;
+    const { result, add } = await exchange({
+      // Allowed while discovery looks at it, refused by the time of the call.
+      allowed: (url) => url.hostname !== "token.example.net" || ++checks === 1,
+    });
+
+    expect(result).toEqual({ ok: false, reason: "idp_unavailable" });
+    expect(add).toHaveBeenCalledExactlyOnceWith(1, { cause: "host_not_allowed" });
+  });
+
   it("counts nothing for a good exchange", async () => {
     const { result, add } = await exchange({});
 

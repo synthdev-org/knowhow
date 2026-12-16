@@ -26,3 +26,15 @@
  * https://tailwindcss.com/docs/detecting-classes-in-source-files.
  */
 @source "../../ui/src/components/**/*.tsx";
+
+/*
+ * spec-sso.md acceptance 7: 44x44px touch targets on the login screen and the
+ * SSO panel at and below 768px. The switch keeps its track size; its label is
+ * the target.
+ */
+@media (width <= 768px) {
+  [data-touch-targets] :is(button, input:not([role="switch"]), label:has([role="switch"])) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

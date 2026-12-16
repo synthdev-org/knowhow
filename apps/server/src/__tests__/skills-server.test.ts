@@ -22,7 +22,7 @@ describe("createSkillsServer", () => {
   it("serves the skill as markdown, ignoring a query string", () => {
     expect(get("/skills/knowhow/SKILL.md?v=1")).toMatchObject({
       status: 200,
-      headers: { "content-type": "text/markdown; charset=utf-8" },
+      headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "no-cache" },
     });
   });
 

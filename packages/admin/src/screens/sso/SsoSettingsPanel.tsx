@@ -97,7 +97,7 @@ export interface SsoSettingsPanelProps {
 /** Renders the full `/admin/sso` screen body from props alone. */
 export function SsoSettingsPanel({ loading, error, onRetry, oidcConfig, isAdmin, saving, saveError, onSave, toast }: SsoSettingsPanelProps) {
   return (
-    <Stack gap="lg" className="max-w-3xl mx-auto py-lg px-sm">
+    <Stack gap="lg" className="max-w-3xl mx-auto py-lg px-sm" data-touch-targets>
       <Heading size="xl" as="h1">
         Single Sign-On
       </Heading>

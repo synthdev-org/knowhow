@@ -17,20 +17,22 @@
 // a developer running `vitest` directly) that might not remember to
 // override POSTGRES_DB — it refuses to let a single test file start
 // rather than silently running real teardown against real data.
-const REAL_DOGFOOD_DATABASE_NAME = "knowhow";
+// An allowlist, not a list of names to refuse: "test" or "ci" must be a whole word
+// of the name (knowhow_test, knowhow_ci), so no other real database gets through.
+const TEST_DATABASE_NAME = /(^|[_-])(test|ci)($|[_-])/;
 
 export default function setup(): void {
-  const database = process.env.POSTGRES_DB;
-  if (database === REAL_DOGFOOD_DATABASE_NAME) {
+  const { POSTGRES_DB: database, POSTGRES_HOST, POSTGRES_USER } = process.env;
+  // With no connection settings at all there is nothing real to reach (unit-only runs).
+  if (database === undefined && POSTGRES_HOST === undefined && POSTGRES_USER === undefined) {
+    return;
+  }
+  if (!TEST_DATABASE_NAME.test(database ?? "")) {
     throw new Error(
-      "REFUSING TO RUN: POSTGRES_DB is set to the real dogfood/dev database " +
-        `("${REAL_DOGFOOD_DATABASE_NAME}"). Integration/e2e/mutation tests run real ` +
-        "migrations and real DROP SCHEMA/TABLE teardown — pointing them at the dev " +
-        "database can destroy real indexed data (this happened once already, " +
-        "2026-09-07). Use `just test-integration` (points POSTGRES_DB at a dedicated " +
-        `"knowhow_test" database), or set POSTGRES_DB to anything other than ` +
-        `"${REAL_DOGFOOD_DATABASE_NAME}" yourself before running these tests directly ` +
-        "(e.g. an ad hoc mutation-testing invocation).",
+      `REFUSING TO RUN: POSTGRES_DB ("${database ?? "unset"}") is not named as a test database. ` +
+        "Integration/e2e/mutation tests run real migrations and real DROP SCHEMA/TABLE teardown, " +
+        "which destroyed real indexed data once already (2026-09-07). Use `just test-integration`, " +
+        'or set POSTGRES_DB to a disposable database whose name has "test" or "ci" as a word.',
     );
   }
 }

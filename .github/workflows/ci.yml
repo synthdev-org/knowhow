@@ -102,14 +102,14 @@ jobs:
       - name: "Gate 2: Unit tests"
         run: pnpm run test:unit --passWithNoTests
 
-      # Gate 2 collects `*.test.ts` only. packages/admin (`*.test.tsx`, jsdom) and
+      # Gate 2 collects `*.test.ts` only. packages/admin (jsdom, then Chromium) and
       # the packages/ui stories (real Chromium) have their own configs; these
       # mirror `just test-admin` and `just test-storybook`.
+      - name: Install Chromium (Gates 2b and 2c prerequisite)
+        run: pnpm --filter @knowhow/ui exec playwright install --with-deps chromium
+
       - name: "Gate 2b: Admin tests"
         run: pnpm --filter @knowhow/admin run test
-
-      - name: Install Chromium (Gate 2c prerequisite)
-        run: pnpm --filter @knowhow/ui exec playwright install --with-deps chromium
 
       - name: "Gate 2c: UI story tests"
         run: |
