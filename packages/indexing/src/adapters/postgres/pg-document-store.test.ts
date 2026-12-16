@@ -35,7 +35,7 @@ function fakePool(opts: { existingChunkIds?: string[]; existingPropositionIds?: 
       calls.push({ sql, params });
 
       if (/INSERT INTO documents/i.test(sql)) {
-        return { rows: [{ id: "doc-1" }] as never[] };
+        return { rows: [{ id: "doc-1", row_version: "742" }] as never[] };
       }
       if (/SELECT id FROM chunks WHERE document_id/i.test(sql)) {
         return { rows: (opts.existingChunkIds ?? []).map((id) => ({ id })) as never[] };
@@ -106,7 +106,7 @@ describe("PgDocumentStore.writeDocument", () => {
 
     const result = await store.writeDocument(TENANT_ID, BASE_DOC);
 
-    expect(result).toEqual({ documentId: "doc-1", chunksIndexed: 1 });
+    expect(result).toEqual({ documentId: "doc-1", chunksIndexed: 1, rowVersion: "742" });
 
     const step = (pattern: RegExp) => executedSql.findIndex((sql) => pattern.test(sql));
     const upsertIdx = step(/INSERT INTO documents/i);

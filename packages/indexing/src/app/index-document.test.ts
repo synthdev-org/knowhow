@@ -107,7 +107,7 @@ function fakeDocumentStore(result: IndexDocumentResult = { documentId: "doc-1", 
     writes,
     writeDocument: vi.fn(async (tenantID: string, doc: DocumentWrite) => {
       writes.push({ tenantID, doc });
-      return { ...result, chunksIndexed: doc.chunks.length };
+      return { ...result, chunksIndexed: doc.chunks.length, rowVersion: "row-1" };
     }),
     deleteDocument: vi.fn(async () => {}),
     listDocumentRefs: vi.fn(async () => []),
@@ -161,6 +161,8 @@ function makeUseCase(opts: {
   ids?: string[];
   dedup?: IndexDocumentDeps["dedup"];
   onDedupOutcome?: IndexDocumentDeps["onDedupOutcome"];
+  codeParser?: CodeParser;
+  codeAnalysisConfig?: IndexDocumentDeps["codeAnalysisConfig"];
 }) {
   const tenantResolver = opts.tenantResolver ?? fakeTenantResolver();
   const documentStore = opts.documentStore ?? fakeDocumentStore();
@@ -186,6 +188,8 @@ function makeUseCase(opts: {
     containerIndexingPolicyResolver,
     generateChunkId,
     ...(opts.dedup ? { dedup: opts.dedup } : {}),
+    ...(opts.codeParser ? { codeParser: opts.codeParser } : {}),
+    ...(opts.codeAnalysisConfig ? { codeAnalysisConfig: opts.codeAnalysisConfig } : {}),
     ...(opts.onDedupOutcome ? { onDedupOutcome: opts.onDedupOutcome } : {}),
   });
 
@@ -409,7 +413,7 @@ describe("IndexDocument — Layer 4 (entities/relationships)", () => {
     const documentStore = fakeDocumentStore({ documentId: "doc-77", chunksIndexed: 0 });
     documentStore.writeDocument.mockImplementationOnce(async (_tenantID, doc) => {
       callOrder.push("writeDocument");
-      return { documentId: "doc-77", chunksIndexed: doc.chunks.length };
+      return { documentId: "doc-77", chunksIndexed: doc.chunks.length, rowVersion: "row-1" };
     });
     const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: ["q?"] });
     (enricher.extractEntities as ReturnType<typeof vi.fn>).mockImplementation(async () => {
@@ -816,7 +820,7 @@ describe("IndexDocument ingest-dedup inertness (plan-workstream-7.md Phase 3)", 
 describe("IndexDocument shadow-mode ingest dedup (plan-workstream-7.md Phase 4)", () => {
   const OFF_LAYERS = { layer2Enabled: false, layer4Enabled: false };
   const L2_ONLY = { layer2Enabled: true, layer4Enabled: false };
-  const DEDUP_CFG = { chunkerId: "chunker-1", buildId: "build-1", salt: "salt-1" };
+  const DEDUP_CFG = { chunkerId: "chunker-1", salt: "salt-1" };
 
   function setup(opts: {
     state?: DedupState | null | Error;
@@ -824,6 +828,8 @@ describe("IndexDocument shadow-mode ingest dedup (plan-workstream-7.md Phase 4)"
     enricher?: Enricher;
     onOutcome?: (o: DedupOutcome) => void;
     documentStore?: ReturnType<typeof fakeDocumentStore>;
+    graphStore?: ReturnType<typeof fakeGraphStore>;
+    mode?: "enforce";
   }) {
     const calls: Array<{ incoming: DedupIncoming; timeoutMs: number }> = [];
     const store = {
@@ -832,14 +838,17 @@ describe("IndexDocument shadow-mode ingest dedup (plan-workstream-7.md Phase 4)"
         if (opts.state instanceof Error) throw opts.state;
         return opts.state ?? null;
       }),
+      confirmIngest: vi.fn(async (_t: string, _d: string, _v: string, _f: string, _ms: number) => true),
+      touchUnchanged: vi.fn(async (_t: string, _d: string, _f: string, _ms: number) => true),
     };
     const outcomes: DedupOutcome[] = [];
     const h = makeUseCase({
-      dedup: { store, ...DEDUP_CFG },
+      dedup: { store, ...DEDUP_CFG, ...(opts.mode ? { mode: opts.mode } : {}) },
       onDedupOutcome: opts.onOutcome ?? ((o) => outcomes.push(o)),
       containerIndexingPolicyResolver: fakePolicyResolver(opts.layers ?? OFF_LAYERS),
       ...(opts.enricher ? { enricher: opts.enricher } : {}),
       ...(opts.documentStore ? { documentStore: opts.documentStore } : {}),
+      ...(opts.graphStore ? { graphStore: opts.graphStore } : {}),
     });
     return { ...h, store, calls, outcomes };
   }
@@ -910,14 +919,46 @@ describe("IndexDocument shadow-mode ingest dedup (plan-workstream-7.md Phase 4)"
     expect(outcomes.map((o) => o.decision)).toEqual([expected]);
   });
 
-  it("never looks up a code document, always writes it unstamped and counts ineligible_code", async () => {
+  const tsInput = () =>
+    makeInput({ source: "code", format: "code", content: "function a() {}", metadata: { language: "typescript", path: "a.ts", repo: "r", branch: "main" } });
+
+  it("looks up and stamps a code document like any other", async () => {
     const { useCase, documentStore, store, outcomes } = setup({ state: null });
 
-    await useCase.execute(makeInput({ source: "code", format: "code", content: "function a() {}", metadata: { language: "typescript", path: "a.ts", repo: "r", branch: "main" } }));
+    await useCase.execute(tsInput());
 
-    expect(store.getDedupState).not.toHaveBeenCalled();
-    expect(documentStore.writes[0]!.doc.ingestFingerprint).toBeUndefined();
-    expect(outcomes.map((o) => [o.decision, o.stamp])).toEqual([["ineligible_code", "none"]]);
+    expect(store.getDedupState).toHaveBeenCalledTimes(1);
+    expect(documentStore.writes[0]!.doc.ingestFingerprint).toBeDefined();
+    expect(outcomes.map((o) => [o.decision, o.stamp])).toEqual([["write_no_state", "stamped"]]);
+  });
+
+  it.each([
+    ["hit the ingest timeout", false, 500],
+    ["failed at once (syntax error, size guard)", true, 5],
+  ])("a parse that returned null and %s: stamped = %s", async (_label, stamped, elapsedMs) => {
+    vi.useFakeTimers();
+    try {
+      const codeParser: CodeParser = {
+        supports: () => true,
+        parseFile: () => {
+          vi.advanceTimersByTime(elapsedMs);
+          return null;
+        },
+      };
+      const store = { getDedupState: vi.fn(async () => null), confirmIngest: vi.fn(async () => true), touchUnchanged: vi.fn(async () => true) };
+      const { useCase, documentStore } = makeUseCase({
+        dedup: { store, ...DEDUP_CFG },
+        containerIndexingPolicyResolver: fakePolicyResolver(OFF_LAYERS),
+        codeParser,
+        codeAnalysisConfig: { ingestTimeoutMicros: 500_000 },
+      });
+
+      await useCase.execute(tsInput());
+
+      expect(documentStore.writes[0]!.doc.ingestFingerprint !== undefined).toBe(stamped);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("fails open on a lookup error: writes unstamped, counts error_open, throws nothing", async () => {
@@ -962,7 +1003,7 @@ describe("IndexDocument shadow-mode ingest dedup (plan-workstream-7.md Phase 4)"
   });
 
   it("never calls getDedupState when assertTenantUsable throws", async () => {
-    const store = { getDedupState: vi.fn(async () => null) };
+    const store = { getDedupState: vi.fn(async () => null), confirmIngest: vi.fn(async () => true), touchUnchanged: vi.fn(async () => true) };
     const { useCase } = makeUseCase({
       tenantResolver: fakeTenantResolver({ ok: false, reason: "suspended" }),
       dedup: { store, ...DEDUP_CFG },
@@ -1051,20 +1092,107 @@ describe("IndexDocument shadow-mode ingest dedup (plan-workstream-7.md Phase 4)"
     });
   });
 
-  it("does not stamp when extracted entities need a post-commit graph write", async () => {
-    const enricher = {
-      ...succeedingEnricher({ summary: "s", intent: "i", questions: [] }),
-      extractEntities: vi.fn(async () => ({
-        entities: [{ type: "person", name: "Ada" }],
-        relationships: [],
-      })),
-    } as unknown as Enricher;
-    const { useCase, documentStore, outcomes } = setup({ state: null, layers: { layer2Enabled: false, layer4Enabled: true }, enricher });
+  describe("enforce mode", () => {
+    const stamped = (input: IndexDocumentInput): DedupState => ({ documentId: "d", ingestFingerprint: fingerprintFor(input), rowMatches: true, chunkCount: 2 });
 
-    await useCase.execute(makeInput());
+    it("touches and skips an unchanged document with no enricher, embedder or write", async () => {
+      const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: [] });
+      const h = setup({ mode: "enforce", state: stamped(makeInput()), enricher });
 
-    expect(documentStore.writes[0]!.doc.ingestFingerprint).toBeUndefined();
-    expect(outcomes[0]!.stamp).toBe("graph_pending");
+      await expect(h.useCase.execute(makeInput())).resolves.toEqual({ documentId: "d", chunksIndexed: 2 });
+
+      expect(h.store.touchUnchanged).toHaveBeenCalledWith(makeInput().tenantId, "d", fingerprintFor(makeInput()), 2000);
+      expect(enricher.enrichChunk).not.toHaveBeenCalled();
+      expect(h.embedder.embed).not.toHaveBeenCalled();
+      expect(h.documentStore.writes).toHaveLength(0);
+      expect(h.outcomes).toEqual([expect.objectContaining({ decision: "unchanged_skip", stamp: "none" })]);
+    });
+
+    it.each([
+      ["changed content", makeInput({ content: "something else entirely" }), {}],
+      ["changed policy", makeInput(), { layers: L2_ONLY }],
+    ])("writes on %s", async (_label, delivery, opts) => {
+      const h = setup({ mode: "enforce", state: stamped(makeInput()), ...opts });
+      await h.useCase.execute(delivery);
+      expect(h.documentStore.writes).toHaveLength(1);
+      expect(h.store.touchUnchanged).not.toHaveBeenCalled();
+      expect(h.outcomes[0]!.decision).toBe("write_fingerprint_changed");
+    });
+
+    it.each([
+      ["a stamp made with another salt", computeIngestFingerprint({ contentSha256: contentSha256(makeInput().content), format: makeInput().format, contextDefaults: makeInput().contextDefaults, assertedAt: makeInput().assertedAt, embedderModel: "fake-embedder-v1", layerConfig: { llmEnrichment: true, ...OFF_LAYERS }, ...DEDUP_CFG, salt: "old" }), "write_fingerprint_changed"],
+      ["a NULL stamp", null, "write_fingerprint_null"],
+    ])("writes on %s", async (_label, ingestFingerprint, decision) => {
+      const h = setup({ mode: "enforce", state: { ...stamped(makeInput()), ingestFingerprint } });
+      await h.useCase.execute(makeInput());
+      expect(h.documentStore.writes).toHaveLength(1);
+      expect(h.outcomes[0]!.decision).toBe(decision);
+    });
+
+    it.each([
+      ["returns false", async (): Promise<boolean> => false],
+      ["throws", async (): Promise<boolean> => { throw new Error("db down"); }],
+    ])("writes and counts write_touch_missed when the touch %s", async (_label, touch) => {
+      const h = setup({ mode: "enforce", state: stamped(makeInput()) });
+      h.store.touchUnchanged.mockImplementationOnce(touch);
+
+      await h.useCase.execute(makeInput());
+
+      expect(h.documentStore.writes).toHaveLength(1);
+      expect(h.documentStore.writes[0]!.doc.ingestFingerprint).toBe(fingerprintFor(makeInput()));
+      expect(h.outcomes).toEqual([expect.objectContaining({ decision: "write_touch_missed", stamp: "stamped" })]);
+    });
+  });
+
+  describe("a document that needs a graph write", () => {
+    const withEntity = () =>
+      ({
+        ...succeedingEnricher({ summary: "s", intent: "i", questions: [] }),
+        extractEntities: vi.fn(async () => ({ entities: [{ type: "person", name: "Ada" }], relationships: [] })),
+      }) as unknown as Enricher;
+    const layers = { layer2Enabled: false, layer4Enabled: true };
+
+    it("is written unstamped, then confirmed with the written row version after the graph write", async () => {
+      const graphStore = fakeGraphStore();
+      const h = setup({ state: null, layers, enricher: withEntity(), graphStore });
+
+      const result = await h.useCase.execute(makeInput());
+
+      expect(h.documentStore.writes[0]!.doc.ingestFingerprint).toBeUndefined();
+      expect(h.store.confirmIngest).toHaveBeenCalledWith(makeInput().tenantId, "doc-1", "row-1", fingerprintFor(makeInput(), layers), 2000);
+      expect(h.store.confirmIngest.mock.invocationCallOrder[0]!).toBeGreaterThan(graphStore.upsertEntities.mock.invocationCallOrder[0]!);
+      expect(h.outcomes[0]!.stamp).toBe("stamped");
+      expect(result).toEqual({ documentId: "doc-1", chunksIndexed: 1 });
+    });
+
+    it("gets no stamp when the graph write fails", async () => {
+      const graphStore = fakeGraphStore();
+      graphStore.upsertEntities.mockRejectedValueOnce(new Error("graph down"));
+      const h = setup({ state: null, layers, enricher: withEntity(), graphStore });
+
+      await expect(h.useCase.execute(makeInput())).rejects.toThrow("graph down");
+
+      expect(h.store.confirmIngest).not.toHaveBeenCalled();
+      expect(h.outcomes[0]!.stamp).toBe("graph_pending");
+    });
+
+    it.each([
+      ["the row changed since the write", async () => false],
+      ["the confirm throws", async (): Promise<boolean> => { throw new Error("db down"); }],
+    ])("counts stamp=error and still succeeds when %s", async (_label, confirm) => {
+      const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const h = setup({ state: null, layers, enricher: withEntity() });
+        h.store.confirmIngest.mockImplementationOnce(confirm);
+
+        await expect(h.useCase.execute(makeInput())).resolves.toBeDefined();
+
+        expect(h.outcomes[0]!.stamp).toBe("error");
+        expect(consoleErrorSpy).toHaveBeenCalled();
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
   });
 
   it("emits exactly one outcome even when writeDocument throws, and the error still propagates", async () => {
@@ -1089,9 +1217,9 @@ describe("IndexDocument shadow-mode ingest dedup (plan-workstream-7.md Phase 4)"
     await expect(useCase.execute(makeInput())).resolves.toBeDefined();
   });
 
-  it("changes the stamped fingerprint when embedder model, layer config, chunker, build id or salt changes", async () => {
+  it("changes the stamped fingerprint when embedder model, layer config, chunker or salt changes", async () => {
     const stampOf = async (o: { embedder?: ReturnType<typeof fakeEmbedder>; layers?: typeof OFF_LAYERS; cfg?: Partial<typeof DEDUP_CFG> }) => {
-      const store = { getDedupState: vi.fn(async () => null) };
+      const store = { getDedupState: vi.fn(async () => null), confirmIngest: vi.fn(async () => true), touchUnchanged: vi.fn(async () => true) };
       const enricher = succeedingEnricher({ summary: "s", intent: "i", questions: [] });
       (enricher.extractPropositions as ReturnType<typeof vi.fn>).mockResolvedValue([]);
       const h = makeUseCase({
@@ -1108,7 +1236,6 @@ describe("IndexDocument shadow-mode ingest dedup (plan-workstream-7.md Phase 4)"
       await stampOf({ embedder: { ...fakeEmbedder(), model: "other-model" } }),
       await stampOf({ layers: { layer2Enabled: true, layer4Enabled: false } }),
       await stampOf({ cfg: { chunkerId: "chunker-2" } }),
-      await stampOf({ cfg: { buildId: "build-2" } }),
       await stampOf({ cfg: { salt: "salt-2" } }),
     ];
     expect(variants.every((v) => v !== undefined)).toBe(true);
@@ -1230,12 +1357,12 @@ describe("IndexDocument — container indexing policy (plan-container-indexing-p
 
   it("never dedup-stamps a fail-closed ingest and reports the policy_unresolved stamp reason", async () => {
     const outcomes: DedupOutcome[] = [];
-    const store = { getDedupState: vi.fn(async () => null) };
+    const store = { getDedupState: vi.fn(async () => null), confirmIngest: vi.fn(async () => true), touchUnchanged: vi.fn(async () => true) };
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const consoleLogSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
       const { useCase, documentStore } = makeUseCase({
-        dedup: { store, chunkerId: "c", buildId: "b", salt: "s" },
+        dedup: { store, chunkerId: "c", salt: "s" },
         onDedupOutcome: (o) => outcomes.push(o),
         containerIndexingPolicyResolver: { resolve: vi.fn(async () => { throw new Error("down"); }) },
       });
@@ -1253,7 +1380,7 @@ describe("IndexDocument — container indexing policy (plan-container-indexing-p
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const { useCase, documentStore } = makeUseCase({
-        dedup: { store: { getDedupState: vi.fn(async () => null) }, chunkerId: "c", buildId: "b", salt: "s" },
+        dedup: { store: { getDedupState: vi.fn(async () => null), confirmIngest: vi.fn(async () => true), touchUnchanged: vi.fn(async () => true) }, chunkerId: "c", salt: "s" },
         onDedupOutcome: (o) => outcomes.push(o),
         containerIndexingPolicyResolver: fakePolicyResolver(ALL_ON, false),
       });
@@ -1272,7 +1399,7 @@ describe("IndexDocument — container indexing policy (plan-container-indexing-p
       (enricher.extractPropositions as ReturnType<typeof vi.fn>).mockResolvedValue([]);
       const { useCase, documentStore } = makeUseCase({
         enricher,
-        dedup: { store: { getDedupState: vi.fn(async () => null) }, chunkerId: "c", buildId: "b", salt: "s" },
+        dedup: { store: { getDedupState: vi.fn(async () => null), confirmIngest: vi.fn(async () => true), touchUnchanged: vi.fn(async () => true) }, chunkerId: "c", salt: "s" },
         containerIndexingPolicyResolver: fakePolicyResolver(ALL_ON, llm),
       });
       await useCase.execute(makeInput());
@@ -1330,8 +1457,8 @@ describe("IndexDocument — container indexing policy (plan-container-indexing-p
       graphStore: fakeGraphStore(),
       containerIndexingPolicyResolver: fakePolicyResolver(ALL_ON, false),
       dedup: {
-        store: { getDedupState: vi.fn(async () => { order.push("dedup"); return null; }) },
-        chunkerId: "c", buildId: "b", salt: "s",
+        store: { getDedupState: vi.fn(async () => { order.push("dedup"); return null; }), confirmIngest: vi.fn(async () => true), touchUnchanged: vi.fn(async () => true) },
+        chunkerId: "c", salt: "s",
       },
       onLlmSkipped: () => order.push("skip"),
     });

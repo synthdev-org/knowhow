@@ -187,7 +187,7 @@ describe("indexing/app — ResolveCrossFileEdges (real Postgres + AGE)", () => {
     await setupClient.end();
   }, 60_000);
 
-  function makeIndexDocument(): IndexDocument {
+  function makeIndexDocument(dedup?: IndexDocumentDeps["dedup"], onDedupOutcome?: IndexDocumentDeps["onDedupOutcome"]): IndexDocument {
     const deps: IndexDocumentDeps = {
       chunker: new DefaultChunker(wordCountTokenizer, {
         code: { targetTokens: 64, prefixReserveTokens: 0, overlapTokens: 0 },
@@ -200,19 +200,19 @@ describe("indexing/app — ResolveCrossFileEdges (real Postgres + AGE)", () => {
       containerIndexingPolicyResolver,
       codeParser,
       codeAnalysisConfig: { ingestTimeoutMicros: 5_000_000 },
+      ...(dedup ? { dedup, onDedupOutcome } : {}),
     };
     return new IndexDocument(deps);
   }
 
-  async function indexFixtureRepo(tenantID: string, repo: string): Promise<void> {
-    const useCase = makeIndexDocument();
+  async function indexFixtureRepo(tenantID: string, repo: string, useCase = makeIndexDocument(), helperSource = HELPER_SOURCE): Promise<void> {
     await useCase.execute({
       tenantId: tenantID,
       source: "code",
       sourceID: `${repo}:main:src/helper.ts`,
       sourceUrl: null,
       title: null,
-      content: HELPER_SOURCE,
+      content: helperSource,
       format: "code",
       assertedAt: "2026-01-01T00:00:00Z",
       metadata: { language: "typescript", path: "src/helper.ts", repo, branch: "main" },
@@ -255,6 +255,23 @@ describe("indexing/app — ResolveCrossFileEdges (real Postgres + AGE)", () => {
       workerRunner: new CodeAnalysisWorkerRunner(),
     });
   }
+
+  it("re-resolves a skipped caller's edge after only the imported file changed (dedup enforce)", async () => {
+    const tenantID = randomUUID();
+    const decisions: string[] = [];
+    const indexer = makeIndexDocument({ store: documentStore, chunkerId: "c", salt: "", mode: "enforce" }, (o) => decisions.push(o.decision));
+    const resolve = makeResolveCrossFileEdges();
+    await indexFixtureRepo(tenantID, "skip-repo", indexer);
+    await resolve.execute(tenantID, "skip-repo", "main", []);
+    decisions.length = 0;
+
+    await indexFixtureRepo(tenantID, "skip-repo", indexer, `// changed\n${HELPER_SOURCE}`);
+    const second = await resolve.execute(tenantID, "skip-repo", "main", []);
+
+    expect(decisions).toEqual(["write_fingerprint_changed", "unchanged_skip"]);
+    expect(second).toMatchObject({ filesParsed: 2, importsResolved: 1, fileWriteFailures: 0 });
+    expect(await callsLinksFor(tenantID)).toHaveLength(1);
+  });
 
   it("AC #2 — a calling function's file importing a function from another file resolves to a real 'calls' link, with a valid persisted factContext (write -> read round trip)", async () => {
     const tenantID = randomUUID();

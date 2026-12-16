@@ -48,8 +48,8 @@ export interface IndexDocumentDeps {
   generateChunkId?: () => string;
   /** plan-workstream-7.md A3: composition-root telemetry callback; a throw is swallowed. */
   onDedupOutcome?: (o: DedupOutcome) => void;
-  /** plan-workstream-7.md Phase 4: present iff `INDEXING_SKIP_UNCHANGED=shadow` (decision + stamp, never an early return). Absent = off. */
-  dedup?: { store: IngestDedupStore; chunkerId: string; buildId: string; salt: string };
+  /** Present iff `INDEXING_SKIP_UNCHANGED` is on. Absent = off; `mode` absent = shadow (never skips). */
+  dedup?: { store: IngestDedupStore; chunkerId: string; salt: string; mode?: "shadow" | "enforce" };
 }
 
 /** D14: statement_timeout (SQLSTATE 57014) or pg's pool-acquire timeout (no SQLSTATE, message only). */
@@ -67,6 +67,8 @@ export const DEDUP_STATE_TIMEOUT_MS = 2000;
  * `fact_context` row per chunk, then writes the whole bundle in a single
  * `DocumentStore.writeDocument` call. Redelivery of the same
  * `(tenantId, source, sourceID)` is harmless (architecture rule 12).
+ * In dedup `enforce` mode an unchanged document is only touched: no chunking,
+ * enrichment, embedding, document write or graph write.
  *
  * Layer 4 (additive): once `writeDocument` returns a `documentId`, this
  * document's aggregated entity/relationship extraction
@@ -115,7 +117,7 @@ export class IndexDocument {
     // thread"), unlike Phase 4's worker-thread-dispatched batch job.
     // Shared with ReindexDocument via `computeCodeAnalysis` (ingest-pipeline.ts)
     // — both call sites take identical inputs, so this is ordinary DRY reuse.
-    const { codeMetadata, codeAnalysis, durationMs } = computeCodeAnalysis(document, this.deps.codeParser, this.deps.codeAnalysisConfig);
+    const { codeMetadata, codeAnalysis, durationMs, timedOut } = computeCodeAnalysis(document, this.deps.codeParser, this.deps.codeAnalysisConfig);
     logCodeAnalysisBranch(input.tenantId, document.sourceID, document.format, codeMetadata, this.deps.codeParser, codeAnalysis, durationMs);
 
     // docs/plans/plan-container-indexing-policy.md Phase 2 — resolved exactly
@@ -136,67 +138,71 @@ export class IndexDocument {
 
     // (b)-(e): chunk -> generate ids -> enrich/embed (degrade-safe) ->
     // fact-context -> assemble DocumentWrite, all outside any DB transaction.
-    // plan-workstream-7.md Phase 4 (shadow only): fail-open decision, never an early return (D12).
+    // Fail-open dedup decision; only `enforce` acts on it.
     const dedup = this.deps.dedup;
     let decision: DedupOutcomeDecision | undefined;
     let errorClass: "timeout" | "other" | undefined;
     let stamp: DedupStampOutcome = "none";
     let fingerprint: string | undefined;
     let lookupSeconds: number | undefined;
+    let skippable: { documentId: string; chunkCount: number } | undefined;
     if (dedup !== undefined) {
-      if (document.format === "code") {
-        decision = "ineligible_code";
-      } else {
-        const lookupStart = performance.now();
-        try {
-          const contentHash = contentSha256(document.content);
-          const computed = computeIngestFingerprint({
-            contentSha256: contentHash,
-            format: document.format,
-            contextDefaults: input.contextDefaults,
-            assertedAt: document.assertedAt,
-            embedderModel: this.deps.embedder.model,
-            // The effective policy (not resolvedFrom: provenance must not invalidate the stamp).
-            // With the master switch off layer4Enabled is always false, yet layer4Requested still decides whether the
-            // zero-LLM AST entity path runs, so it must invalidate the stamp (only hashed when off: on-stamps unchanged).
-            layerConfig: {
-              llmEnrichment: layerConfig.llmEnrichment,
-              layer2Enabled: layerConfig.layer2Enabled,
-              layer4Enabled: layerConfig.layer4Enabled,
-              ...(layerConfig.llmEnrichment ? {} : { layer4Requested: layerConfig.layer4Requested }),
-            },
-            chunkerId: dedup.chunkerId,
-            buildId: dedup.buildId,
-            salt: dedup.salt,
-            containerKey: input.containerKey,
-          });
-          const state = await dedup.store.getDedupState(
-            input.tenantId,
-            document.source,
-            document.sourceID,
-            { contentSha256: contentHash, title: document.title, sourceUrl: document.sourceUrl, metadata: document.metadata },
-            DEDUP_STATE_TIMEOUT_MS,
-          );
-          lookupSeconds = (performance.now() - lookupStart) / 1000;
-          const verdict = decideDedup(computed, state);
-          decision = verdict.kind === "unchanged" ? "shadow_would_skip" : `write_${verdict.reason}`;
-          fingerprint = computed;
-        } catch (error) {
-          lookupSeconds = (performance.now() - lookupStart) / 1000;
-          decision = "error_open";
-          errorClass = isTimeoutError(error) ? "timeout" : "other";
-          // eslint-disable-next-line no-console
-          console.error("indexing: ingest dedup lookup failed, indexing normally", {
-            tenantId: input.tenantId,
-            documentId: document.sourceID,
-            error: error instanceof Error ? error.name : "UnknownError",
-          });
-        }
+      const lookupStart = performance.now();
+      try {
+        const contentHash = contentSha256(document.content);
+        const computed = computeIngestFingerprint({
+          contentSha256: contentHash,
+          format: document.format,
+          contextDefaults: input.contextDefaults,
+          assertedAt: document.assertedAt,
+          embedderModel: this.deps.embedder.model,
+          // The effective policy (not resolvedFrom: provenance must not invalidate the stamp).
+          // With the master switch off layer4Enabled is always false, yet layer4Requested still decides whether the
+          // zero-LLM AST entity path runs, so it must invalidate the stamp (only hashed when off: on-stamps unchanged).
+          layerConfig: {
+            llmEnrichment: layerConfig.llmEnrichment,
+            layer2Enabled: layerConfig.layer2Enabled,
+            layer4Enabled: layerConfig.layer4Enabled,
+            ...(layerConfig.llmEnrichment ? {} : { layer4Requested: layerConfig.layer4Requested }),
+          },
+          chunkerId: dedup.chunkerId,
+          salt: dedup.salt,
+          containerKey: input.containerKey,
+        });
+        const state = await dedup.store.getDedupState(
+          input.tenantId,
+          document.source,
+          document.sourceID,
+          { contentSha256: contentHash, title: document.title, sourceUrl: document.sourceUrl, metadata: document.metadata },
+          DEDUP_STATE_TIMEOUT_MS,
+        );
+        lookupSeconds = (performance.now() - lookupStart) / 1000;
+        const verdict = decideDedup(computed, state);
+        decision = verdict.kind === "unchanged" ? "shadow_would_skip" : `write_${verdict.reason}`;
+        fingerprint = computed;
+        if (dedup.mode === "enforce" && verdict.kind === "unchanged") skippable = verdict;
+      } catch (error) {
+        lookupSeconds = (performance.now() - lookupStart) / 1000;
+        decision = "error_open";
+        errorClass = isTimeoutError(error) ? "timeout" : "other";
+        // eslint-disable-next-line no-console
+        console.error("indexing: ingest dedup lookup failed, indexing normally", {
+          tenantId: input.tenantId,
+          documentId: document.sourceID,
+          error: error instanceof Error ? error.name : "UnknownError",
+        });
       }
     }
 
     try {
-      return await this.buildAndWrite(input, document, layerConfig, codeAnalysis, fingerprint, policyUnresolved, (s) => {
+      if (skippable !== undefined) {
+        if (await this.touch(input.tenantId, skippable.documentId, fingerprint!)) {
+          decision = "unchanged_skip";
+          return { documentId: skippable.documentId, chunksIndexed: skippable.chunkCount };
+        }
+        decision = "write_touch_missed";
+      }
+      return await this.buildAndWrite(input, document, layerConfig, codeAnalysis, timedOut, fingerprint, policyUnresolved, (s) => {
         stamp = s;
       });
     } finally {
@@ -222,12 +228,14 @@ export class IndexDocument {
     document: ReturnType<typeof mapInputToDocument>,
     layerConfig: EffectiveIndexingPolicy,
     codeAnalysis: ReturnType<typeof computeCodeAnalysis>["codeAnalysis"],
+    parseTimedOut: boolean,
     fingerprint: string | undefined,
     policyUnresolved: boolean,
     setStamp: (s: DedupStampOutcome) => void,
   ): Promise<IndexDocumentResult> {
     emitLlmSkips(this.deps.onLlmSkipped, layerConfig, codeAnalysis, policyUnresolved);
-    const degradeSignal: DegradeSignal = { degraded: false };
+    // A timed-out parse may succeed next time, so it must not be stamped.
+    const degradeSignal: DegradeSignal = { degraded: parseTimedOut };
     let write = await buildDocumentWrite(document, input.contextDefaults, this.deps, layerConfig, codeAnalysis, degradeSignal);
     // A fail-closed (unresolved) ingest must not downgrade an already-stamped document: keep its stored stamp.
     if (policyUnresolved) write = { ...write, keepStoredStamp: true };
@@ -245,6 +253,7 @@ export class IndexDocument {
       ? await buildEntityExtractionWrite(write.chunks, document, this.deps, codeAnalysis, degradeSignal)
       : { entities: [], relationships: [] };
 
+    let confirmAfterGraph: string | undefined;
     // Second, separate try/catch (D3): a classifier bug leaves the stamp NULL and is counted `error`.
     if (fingerprint !== undefined) {
       try {
@@ -254,6 +263,7 @@ export class IndexDocument {
           setStamp("stamped");
         } else {
           setStamp(reason);
+          if (reason === "graph_pending") confirmAfterGraph = fingerprint;
         }
       } catch (error) {
         setStamp("error");
@@ -268,7 +278,7 @@ export class IndexDocument {
 
     // (f) One DocumentStore.writeDocument call — the only place the actual
     // persistence transaction happens.
-    const result = await this.deps.documentStore.writeDocument(input.tenantId, write);
+    const { rowVersion, ...result } = await this.deps.documentStore.writeDocument(input.tenantId, write);
 
     // Layer 4: persist the graph AFTER the relational document/chunk write
     // succeeds — GraphStore.upsertEntities needs the just-generated
@@ -277,6 +287,34 @@ export class IndexDocument {
       await this.deps.graphStore.upsertEntities(entityExtraction, result.documentId);
     }
 
+    if (confirmAfterGraph !== undefined) {
+      setStamp(await this.confirmStamp(input.tenantId, result.documentId, rowVersion, confirmAfterGraph));
+    }
+
     return result;
+  }
+
+  /** Fails open: `false` sends the delivery down the full write. */
+  private async touch(tenantId: string, documentId: string, fingerprint: string): Promise<boolean> {
+    try {
+      return await this.deps.dedup!.store.touchUnchanged(tenantId, documentId, fingerprint, DEDUP_STATE_TIMEOUT_MS);
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error("indexing: ingest dedup touch failed, indexing normally", { tenantId, documentId, error: error instanceof Error ? error.name : "UnknownError" });
+      return false;
+    }
+  }
+
+  /** Fails open: the stamp stays NULL, so the next delivery writes again. */
+  private async confirmStamp(tenantId: string, documentId: string, rowVersion: string, fingerprint: string): Promise<DedupStampOutcome> {
+    try {
+      if (await this.deps.dedup!.store.confirmIngest(tenantId, documentId, rowVersion, fingerprint, DEDUP_STATE_TIMEOUT_MS)) return "stamped";
+      // eslint-disable-next-line no-console
+      console.error("indexing: ingest dedup stamp not confirmed, row changed since the write", { tenantId, documentId });
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error("indexing: ingest dedup stamp confirm failed", { tenantId, documentId, error: error instanceof Error ? error.name : "UnknownError" });
+    }
+    return "error";
   }
 }

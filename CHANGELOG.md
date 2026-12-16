@@ -5,6 +5,24 @@ Customer-facing changes to self-hosted and managed `knowhow` releases. Format lo
 
 ## Unreleased
 
+### Indexing: skip unchanged documents (`INDEXING_SKIP_UNCHANGED=true`, off by default)
+
+- A re-delivered, unchanged document of any format (including `code`) is now only marked as seen
+  (`updated_at`): no LLM calls, no embedding, no rewrite. New metric decisions on
+  `indexing_dedup_total`: `unchanged_skip` and `write_touch_missed`.
+- Unset the variable and restart to write every delivery again. No schema change.
+
+### Indexing: a deploy no longer re-processes unchanged documents (ingest dedup)
+
+- The image build id is no longer part of the ingest fingerprint, and the image no longer contains
+  `dist/bundle/build-id`. After a change that should re-process everything (chat model, prompts,
+  chunker code, parser or grammar upgrade), bump `INDEXING_DEDUP_SALT`.
+- In shadow mode, `code` documents and documents with graph entities are now stamped and counted
+  like any other. The `ineligible_code` metric label is gone.
+- **Upgrade cost if shadow mode is on:** stored stamps no longer match, so each document is counted
+  once as `write_fingerprint_changed`, or `write_fingerprint_null` if it had no stamp (`code`, graph
+  entities).
+
 ### Indexing: per-container LLM policy (turn off LLM use for one project)
 
 - **Upgrade cost:** the container key is now part of the ingest fingerprint, so the first sync after

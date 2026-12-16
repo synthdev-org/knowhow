@@ -54,9 +54,10 @@ function fakePolicyResolver(): ContainerIndexingPolicyResolver {
 
 function fakeDocumentStore(opts: { refs?: DocumentRef[]; stored?: StoredDocument | null } = {}): DocumentStore {
   return {
-    writeDocument: vi.fn(async (_tenantID: string, doc: DocumentWrite): Promise<IndexDocumentResult> => ({
+    writeDocument: vi.fn(async (_tenantID: string, doc: DocumentWrite): Promise<IndexDocumentResult & { rowVersion: string }> => ({
       documentId: "doc-1",
       chunksIndexed: doc.chunks.length,
+      rowVersion: "row-1",
     })),
     deleteDocument: vi.fn(async () => {}),
     listDocumentRefs: vi.fn(async () => opts.refs ?? []),

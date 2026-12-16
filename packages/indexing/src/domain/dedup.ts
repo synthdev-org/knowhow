@@ -1,4 +1,4 @@
-// Pure ingest-dedup functions (docs/plans/plan-workstream-7.md A2, D4(d), D5, D11, D16).
+// Pure ingest-dedup functions (docs/plans/plan-workstream-7.md A2, D4(d), D5, D11).
 // No I/O, no framework types (architecture rule 4). `node:crypto` only.
 
 import { createHash } from "node:crypto";
@@ -14,7 +14,7 @@ export function contentSha256(content: string): string {
 /**
  * sha256 over `JSON.stringify` of an array of strings (uniquely decodable, A2).
  * The layer config is hashed whole (sorted entries), so a field added later flows in.
- * `chunkerId`/`buildId`/`salt` are opaque strings supplied by the composition root.
+ * `chunkerId`/`salt` are opaque strings supplied by the composition root.
  */
 export function computeIngestFingerprint(inputs: FingerprintInputs): string {
   const fields: string[] = [
@@ -29,7 +29,6 @@ export function computeIngestFingerprint(inputs: FingerprintInputs): string {
     // NOT hashed, so every stamp written before the policy field existed stays valid; only `false` adds a marker.
     JSON.stringify(Object.entries(inputs.layerConfig).filter(([k, v]) => !(k === "llmEnrichment" && v === true)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
     inputs.chunkerId,
-    inputs.buildId,
     inputs.salt,
   ];
   // Appended only when non-empty after trim (same normalisation as storage/policy), so key-less documents keep their existing stamps.

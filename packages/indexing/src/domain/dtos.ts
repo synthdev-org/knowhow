@@ -724,7 +724,6 @@ export interface FingerprintInputs {
   /** Whole resolved `EnrichmentLayerDefaults` (flat object of primitives); hashed entirely so a later field flows in. */
   layerConfig: object;
   chunkerId: string;
-  buildId: string;
   salt: string;
   /** The policy-matching container; a different/added key can change the effective policy, so it must invalidate a stamp. */
   containerKey?: string;
@@ -738,7 +737,7 @@ export type DedupDecision =
 
 export type DedupSourceLabel = "confluence" | "github" | "slack" | "code" | "webhook" | "other";
 
-/** `indexing_dedup_total` decision label (`unchanged_skip` joins in Phase 4b). */
+/** `indexing_dedup_total` decision label. */
 export type DedupOutcomeDecision =
   | "write_no_state"
   | "write_fingerprint_null"
@@ -746,7 +745,8 @@ export type DedupOutcomeDecision =
   | "write_stored_row_mismatch"
   | "write_no_chunks"
   | "shadow_would_skip"
-  | "ineligible_code"
+  | "unchanged_skip"
+  | "write_touch_missed"
   | "error_open";
 
 export type DedupStampOutcome = "stamped" | "policy_unresolved" | "degraded" | "supersession_pending" | "graph_pending" | "error" | "none";

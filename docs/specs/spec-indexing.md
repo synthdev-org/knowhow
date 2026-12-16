@@ -56,6 +56,12 @@ shadow built, enforce unbuilt.** Only `INDEXING_SKIP_UNCHANGED=shadow` exists to
 and counters; never an early return). The enforce branch is Phase 4b, built only after a recorded go
 verdict from shadow counters; nothing is enabled yet.
 
+**Amended 2026-12-16** (`docs/plans/plan-skip-unchanged-ingest.md`, supersedes the status above):
+enforce mode is built (`INDEXING_SKIP_UNCHANGED=true`) for every format including `code`, by owner
+decision instead of the D12 go/no-go gate. The image build id left the fingerprint, a document
+needing a graph write is stamped after that write succeeds, and a skip still advances `updated_at`.
+"Ingest dedup" below describes the result. The switch stays off by default.
+
 ## Problem statement
 
 Naive RAG embeds raw chunk text and raw query text, then does cosine similarity. This fails
@@ -544,12 +550,24 @@ interface IngestDedupStore {
     timeoutMs: number,
   ): Promise<{ documentId: string, ingestFingerprint: string | null,
                rowMatches: boolean, chunkCount: number } | null>
+
+  // Stamps a document written unstamped, after its graph write succeeded. false (no-op) when the
+  // row is no longer the version writeDocument returned, so a stamp never describes another write.
+  confirmIngest(tenantID: string, documentId: string, rowVersion: string, fingerprint: string,
+                timeoutMs: number): Promise<boolean>
+
+  // Bumps updated_at of a skipped document, only while it still carries fingerprint. false: the row
+  // changed or is gone since the lookup, so the caller must write.
+  touchUnchanged(tenantID: string, documentId: string, fingerprint: string,
+                 timeoutMs: number): Promise<boolean>
 }
 ```
 
 `DocumentWrite` gains an optional `ingestFingerprint?: string`; `writeDocument` writes it (or NULL
-when absent, which clears a stale stamp) in the same upsert on every write. `writeDocument`'s
-signature and `DocumentStore`'s method set are otherwise unchanged.
+when absent, which clears a stale stamp) in the same upsert on every write (the one exception is
+`keepStoredStamp`, set by a fail-closed policy ingest). `writeDocument` also returns `rowVersion`,
+an opaque token for the row as written that only `confirmIngest` consumes; the public
+`IndexDocumentResult` and `DocumentStore`'s method set are unchanged.
 
 Adapters implement these; nothing in `domain/` or `app/` references `pg`, AGE cypher syntax,
 or a specific embedding library. `embedding/`'s and `enrichment/`'s adapters live in their own
@@ -1007,21 +1025,20 @@ truth, not the graph.
 
 ## Ingest dedup
 
-*(Decided in `plan-workstream-7`. **Status: shadow built, enforce unbuilt.** Phases 3
-and 4 landed behind `INDEXING_SKIP_UNCHANGED=shadow`; the early return is Phase 4b, gated on a
-recorded go verdict. Nothing is enabled and no verdict exists yet.)*
+*(Decided in `plan-workstream-7`, amended by `plan-skip-unchanged-ingest.md`, 2026-12-16.
+**Status: shadow and enforce built; off by default.**)*
 
-Today nothing compares a document to any earlier version of itself: connectors deliver at-least-once
+With the switch off, nothing compares a document to any earlier version of itself: connectors deliver at-least-once
 and every sweep re-feeds every live document, so every sweep re-enriches and re-embeds unchanged
 content (LLM and embedding cost). This section defines the **same-key, exact-content-hash** skip that
 removes that work for an unchanged re-delivery, and the shadow mode that measures how much it would
-save before anything is skipped.
+save without skipping anything.
 
 ### Dedup vs supersession vs reconciliation (D1)
 
 | Relation | Mechanism | Writes |
 |---|---|---|
-| **Equivalent** (same content, same derived-row inputs) | this section: skip the redundant work | nothing |
+| **Equivalent** (same content, same derived-row inputs) | this section: skip the redundant work | `documents.updated_at` only |
 | **Replaced** (explicit in-text ref) | `fact_supersessions` at ingest | `fact_supersessions` |
 | **Disagree** (no explicit ordering) | `reconciliation/` weekly sweep | `fact_conflicts` |
 
@@ -1033,11 +1050,17 @@ replace-on-reindex, never a skip. Cross-referenced from `spec-fact-context.md` a
 
 ### Mechanism
 
-- **Switch (D2, D12): `INDEXING_SKIP_UNCHANGED`**, default off. Today only the literal `shadow` is
-  recognised (the whole dedup block runs and counts `shadow_would_skip` where enforce would skip, but
-  the document is **always written** and stamped as enforce would, so shadow has no data consequence
-  beyond one primary-key lookup per delivery). The literal `"true"` (enforce) is added only by
-  Phase 4b; anything else is off. No background job, loop or scheduler.
+- **Switch (D2): `INDEXING_SKIP_UNCHANGED`**, default off. `shadow`: the whole dedup block runs and
+  counts `shadow_would_skip` where enforce would skip, but the document is **always written** and
+  stamped as enforce would. `true` (enforce): an `unchanged` document is skipped. Anything else is
+  off. No background job, loop or scheduler.
+- **The skip (touch, not ignore; replaces D18).** In enforce mode an `unchanged` verdict calls
+  `touchUnchanged` (`updated_at = now()`, conditional on the stamp still matching) and returns
+  `{documentId, chunksIndexed}`: no chunking, enrichment, embedding, document write or graph write
+  (policy resolution, and the AST parse for code, still run first). Because `updated_at` advances,
+  `ResolveCrossFileEdges` still re-resolves a skipped file after its import target changes, and
+  `updated_at` readers see no change. A touch that returns false (row changed or deleted meanwhile)
+  or throws falls through to the full write, counted `write_touch_missed`.
 - **The stamp.** `documents.ingest_fingerprint` is persisted by `writeDocument` in the same single
   `INSERT ... ON CONFLICT DO UPDATE` as the content columns (D17), so for any interleaving of
   concurrent writers (two deliveries of one changed document, or a fingerprinted writer and a
@@ -1045,27 +1068,22 @@ replace-on-reindex, never a skip. Cross-referenced from `spec-fact-context.md` a
   always the stamp of the committed row's content, or NULL. `getDedupState` is a snapshot read that
   can only be stale in the safe direction. NULL always takes the full write: today's behaviour and
   the recovery path.
-- **Fingerprint (A2, D5, D16).** `sha256` over `JSON.stringify` of an array of strings (uniquely
+- **Fingerprint (A2, D5).** `sha256` over `JSON.stringify` of an array of strings (uniquely
   decodable; `node:crypto`, no new dependency): `contentSha256` of the **raw** content (no
   normalization; a whitespace-only change is a real change), `format`, `ContextDefaults`
-  (`sensitivity`, sorted `scopes`, `trustTier`), `assertedAt`, `Embedder.model`, the whole resolved
-  `EnrichmentLayerDefaults` as sorted entries (a field added later flows in), the chunker strategy id
-  (which, as wired, includes the resolved chunker overrides), the **image-derived build id**, and the
-  salt. Pure functions live in `indexing/domain/dedup.ts`.
-- **Build id (D16).** Computed at image build time, never set by a human: the Dockerfile build stage
-  writes `dist/bundle/build-id` = `sha256` over the sorted `(path, sha256)` list of every other
-  bundle file (`spec-self-hosted.md`); the composition root reads it once at startup and passes it to
-  `IndexDocument` as an opaque string. A new image with changed bundled code necessarily has a new
-  id. Residual risks, stated: a change outside the bundle (a production dependency under
-  `node_modules`, a grammar package) does not change the id and needs an `INDEXING_DEDUP_SALT`
-  bump; a non-image run (`tsx`, dev) has no file, so the id is empty (shadow logs "build id unset:
-  skip rate overstated"; enforce will refuse to start). Cost, stated: one full enrich/embed sweep per
-  deploy whose bundle changed; shadow measures this because the id is in the fingerprint.
+  (`sensitivity`, sorted `scopes`, `trustTier`), `assertedAt`, `Embedder.model`, the effective
+  indexing policy (see the per-container policy section), the chunker strategy id (which, as wired,
+  includes the resolved chunker overrides), the salt and, when present, `containerKey`. Pure
+  functions live in `indexing/domain/dedup.ts`.
+- **A deploy does not re-process (replaces D16).** There is no build id. Re-processing happens when
+  content, title/URL/metadata, context defaults, indexing policy, chunker settings, embedding model
+  or `INDEXING_DEDUP_SALT` change. A change to the chat model, prompts, chunker code, a parser or a
+  grammar is invisible to the fingerprint and needs a salt bump.
 - **Salt (D6).** `INDEXING_DEDUP_SALT` is an operator-set string replacing the LLM model id in the
   fingerprint: trimmed, max 128 chars, else a startup error. Not a secret, no entropy requirement;
-  the one permitted salt-derived log value is `first 8 hex of sha256(salt)` at startup. With dedup
-  on, swapping the chat model does **not** re-enrich unchanged documents until the salt changes
-  (O2/D6/D16 consequence, below). Bumping it makes the next sweep re-enrich everything.
+  the one permitted salt-derived log value is `first 8 hex of sha256(salt)` at startup. With enforce
+  on, swapping the chat model does **not** re-enrich unchanged documents until the salt changes.
+  Bumping it makes the next sweep re-enrich everything.
 - **Decision (A2, D4(d), D11).** `decideDedup` returns `unchanged` iff the stamp is non-NULL, equals
   the incoming fingerprint, `rowMatches`, **and the stored `chunkCount > 0`**; otherwise a write with
   reason `no_state | fingerprint_null | fingerprint_changed | stored_row_mismatch | no_chunks`
@@ -1076,25 +1094,25 @@ replace-on-reindex, never a skip. Cross-referenced from `spec-fact-context.md` a
   a numeric difference beyond double precision can only produce a mismatch, the safe direction). The
   compared `metadata` is the post-`mapInputToDocument` object (already containing `format` and the
   reindex-defaults blob), never raw connector metadata, i.e. exactly what `writeDocument` persists.
-- **What is stamped (D4).** Only provably complete ingests, decided before the write by the single
-  classifier `stampBlockReason` (precedence `degraded` > `supersession_pending` > `graph_pending`):
+- **What is stamped (D4).** Only provably complete ingests, classified by `stampBlockReason`
+  (precedence `policy_unresolved` > `degraded` > `supersession_pending` > `graph_pending`):
   (a) no enabled enrichment layer degraded (Layer 1, Layer 2, any Layer-4 chunk; degradation is
-  invisible in the committed row so it must be known before the write); (b) no proposition or
-  relationship write carries a `supersedesRef` (in-text supersession resolves at write time against
-  rows that exist then, so a late target is only linked by a later re-delivery); (c) no Layer-4
-  graph write is needed (the graph write is post-commit and can fail, so a document needing one is
-  never stamped); (d) a skip additionally requires the stored `chunkCount > 0`, so a stamped row
-  whose chunks were lost (failed re-embed, manual cleanup, interrupted reindex) takes the full write
-  and self-heals; zero-chunk documents carry almost no cost, so nothing is given up. Consequence:
-  (c) makes the feature a near no-op for Layer-4-on prose that yields entities; the stated hypothesis
-  is that savings concentrate in Layer-4-off prose, and the shadow `graph_pending` share measures it.
-  A stamp written by this binary implies a complete chunk set at commit (stamp and derived rows are
-  one transaction); only out-of-band partial deletion breaks that, and it is accepted (D20): healed
-  by `ReindexDocument` or a salt bump, no expected-count column.
-- **`code` documents are excluded (D18).** `format === "code"` is never looked up or stamped
-  (`ineligible_code`). Cross-file edge resolution selects files by their own `updated_at`, so a
-  skipped unchanged file would stop being re-resolved after its import target changes; lifting this
-  first requires dependents to re-resolve. Cost: code is re-processed every sweep as today.
+  invisible in the committed row so it must be known before the write). A code parse that hit the
+  ingest timeout counts as degraded, so one slow parse cannot leave a file without entities or
+  cross-file edges; permanent parse failures (size, node count, syntax error) are stamped.
+  (b) no proposition or relationship write carries a `supersedesRef` (in-text supersession resolves
+  at write time against rows that exist then, so a late target is only linked by a later
+  re-delivery). (c) A document that needs a graph write (`graph_pending`) is written **unstamped**,
+  then stamped by `confirmIngest` once `upsertEntities` succeeds (replaces D4(c)); a failed graph
+  write leaves no stamp, and `confirmIngest` changes nothing if the row's `xmin` moved. (d) A skip
+  additionally requires the stored `chunkCount > 0`, so a stamped row whose chunks were lost takes
+  the full write and self-heals.
+- **Not repaired by a skip (accepted).** Chunks partly lost or graph rows lost out of band (D20) are
+  healed by a salt bump (or `ReindexDocument`, which has no runtime caller today). Unchanged
+  documents no longer re-assert graph links they share with other documents, so another document's
+  lower-sensitivity or expired assertion can stay on a shared link. `confirmIngest` guards only the
+  `documents` row: two concurrent deliveries of one document can interleave their graph writes and
+  leave the newer stamp with the older link context. Both need a salt bump to repair.
 - **`ReindexDocument` is forced and never stamps (D7)**, writing NULL. For `N` documents reindexed
   with dedup on, the next sweep does `N` extra enrich+embed passes, after which they skip; never
   worse than today (switch off) across two sweeps. For a bulk migration (WS1 embedder change) leave
@@ -1105,50 +1123,49 @@ replace-on-reindex, never a skip. Cross-referenced from `spec-fact-context.md` a
   so sweep-diff does not delete it.
 - **Fail open (D3, rule 12).** The whole dedup block (fingerprint, `getDedupState` incl. pool
   acquisition and an unusable-tenant throw, decision) is one try/catch: any error indexes normally,
-  logs `error.name` once, counts `error_open` (`error_class` `timeout | other`). The stamp step is a
-  separate second try/catch: a failure leaves the stamp NULL and counts `stamp = error`.
-- **Lookup bound (D14, D15).** `getDedupState` runs `SELECT set_config('statement_timeout', $1, true)`
-  (bound parameter) inside its tenant-scoped transaction, so Postgres cancels a slow query and the
+  logs `error.name` once, counts `error_open` (`error_class` `timeout | other`). The stamp step, the
+  touch and the confirm each catch separately: a failed stamp or confirm leaves the stamp NULL and
+  counts `stamp = error`; a failed touch writes the document.
+- **Lookup bound (D14, D15).** `getDedupState`, `touchUnchanged` and `confirmIngest` each run `SELECT set_config('statement_timeout', $1, true)`
+  (bound parameter) inside their own tenant-scoped transaction, so Postgres cancels a slow query and the
   connection is released. The module constant is `DEDUP_STATE_TIMEOUT_MS = 2000`, a safety bound not
-  a tunable. Honest worst case per delivery: pool acquisition (5 s) + tenant resolve + 2 s, about 7 s.
+  a tunable. Honest worst case per dedup call: pool acquisition (5 s) + tenant resolve + 2 s, about 7 s.
   Kill step: unset `INDEXING_SKIP_UNCHANGED` and restart; nothing reads the stamp afterwards.
 - **Telemetry (A3, D12).** A composition-root `onDedupOutcome` callback emits exactly one
   `indexing_dedup_total{decision, stamp, source}` and one `indexing_dedup_content_bytes_total{decision,
   source}` per delivery reaching the block (in a `finally` after the stamp step, also when the write
   throws), plus `indexing_dedup_lookup_seconds`. `decision` is `write_no_state | write_fingerprint_null
   | write_fingerprint_changed | write_stored_row_mismatch | write_no_chunks | shadow_would_skip |
-  ineligible_code | error_open` (`unchanged_skip` joins with Phase 4b); `source` is the closed set
-  `confluence | github | slack | code | webhook | other`. Never tenant or document ids.
-- **Gate (D12).** Go/no-go is read on avoided content bytes (default bar 30% of eligible bytes,
-  owner-chosen, count share read beside it) after at least two sweeps, net of one per-deploy sweep at
-  the owner's deploy cadence. A source whose `write_stored_row_mismatch` exceeds 5% of eligible
-  deliveries is a defect to fix, not a no-go input.
+  unchanged_skip | write_touch_missed | error_open`; `stamp` is `stamped | policy_unresolved |
+  degraded | supersession_pending | graph_pending | error | none` (`graph_pending` now means the
+  graph write did not succeed; a skip is `none`). Content bytes of `unchanged_skip` are the avoided
+  work. `source` is the closed set `confluence | github | slack | code | webhook | other`. Never
+  tenant or document ids.
 
-### Consequence of the switch (O2/D6/D16)
+### Consequence of the switch
 
-Enabling dedup ends today's incidental "every sweep re-enriches everything". A chat-model swap or any
-change outside the bundle needs an `INDEXING_DEDUP_SALT` bump; a bundled-code change re-validates via
-the image-derived build id (one full sweep per such deploy); supersession-ref-carrying and
-graph-needing documents never skip.
+Enforce ends the incidental "every sweep re-enriches everything". A chat-model, prompt, chunker-code,
+parser or grammar change needs an `INDEXING_DEDUP_SALT` bump; a deploy alone re-processes nothing.
+Supersession-ref-carrying and degraded documents never skip, and neither do webhook documents whose
+mapping has no `assertedAt` (the receipt time is in the fingerprint).
 
 ### Configuration
 
 | Variable | Meaning |
 |---|---|
-| `INDEXING_SKIP_UNCHANGED` | Default off. `shadow` today (decision + stamp + counters, always writes). `true` (enforce) exists only after Phase 4b, which is built only after a recorded go verdict from shadow counters. Any other value is off. |
+| `INDEXING_SKIP_UNCHANGED` | Default off. `shadow`: decision, stamp and counters, always writes. `true`: enforce, skips unchanged documents. Any other value is off. Rollback: unset and restart, then every delivery writes again. |
 | `INDEXING_DEDUP_SALT` | Optional string, default empty, trimmed, max 128 chars (startup error above). Folded into the fingerprint; bump to force a full re-enrich on the next sweep. |
 
-Both are in the `docker-compose.yml` env allowlist. The build id is image-derived and has no env var.
+Both are in the `docker-compose.yml` env allowlist. No schema change beyond migration `0020`.
 
-### Deferred (D8, D10, D18)
+### Deferred (D8, D10)
 
 Deliberately out of scope here: cross-source alias rows, near-duplicate collapse, and
 repair/backfill/release machinery (archived in `plan-workstream-7b-alias-dedup-draft`, not
 executable); a metadata-only fast path (`row_only`, D10: metadata-only changes take the full write);
-skipping `code` documents (D18); a `last_delivered_at` column (D19). Follow-ups that need their own
-reviewed plans: **C9**, a post-commit guarded stamp that would lift D4(c), justified only if the
-shadow `graph_pending` share dominates; **C11**, a per-process consecutive-error circuit breaker
-around the lookup, only if `error_open` shows sustained DB degradation costs real latency.
+a `last_delivered_at` column (D19). Follow-up that needs its own reviewed plan: **C11**, a
+per-process consecutive-error circuit breaker around the lookup, only if `error_open` shows sustained
+DB degradation costs real latency.
 
 ## Chunking
 
@@ -2106,9 +2123,8 @@ to their own tunable defaults (recalibrate against evidence, don't guess ahead o
   migration.
 - **RAPTOR scheduler:** `start()` runs an immediate first tick on boot only for tenants whose summary set is
   empty; otherwise it waits for the interval (avoids re-running LLM summarization on every restart).
-- **Ingest dedup (Workstream 7):** enable `INDEXING_SKIP_UNCHANGED=shadow` on dogfood now. Building enforce
-  (Phase 4b) and flipping it for non-`code` documents are pre-approved iff the 14-day / 10k-delivery readout
-  shows zero hash-match/row-mismatch disagreements. `code` documents (D18), cross-source and near-duplicate
-  dedup stay deferred. Operator procedure: `docs/ops/hosting.md` Decision 11.
+- **Ingest dedup (Workstream 7):** superseded 2026-12-16: enforce is built for every format, `code`
+  included, without the readout gate (`plan-skip-unchanged-ingest.md`). Cross-source and
+  near-duplicate dedup stay deferred. Operator procedure: `docs/ops/hosting.md` Decision 11.
 - **Quantization / Matryoshka storage:** NO-GO stands. **Farther out** (Leiden, late chunking, ColPali):
   unsequenced.

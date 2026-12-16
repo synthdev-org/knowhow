@@ -47,9 +47,8 @@ import { loadEmbeddingConfig } from "./config/embedding.config.js";
 import { loadRerankingConfig } from "./config/reranking.config.js";
 import { loadEnrichmentConfig } from "./config/enrichment.config.js";
 import { loadIdentityConfig } from "./config/identity.config.js";
-import { buildIdPath, dedupSaltId, readBuildId } from "./config/build-id.js";
 import { createLlmSkippedRecorder, createWikiRestrictedRecorder } from "./indexing-policy-observability.js";
-import { buildDedupDeps } from "./dedup-observability.js";
+import { buildDedupDeps, dedupSaltId } from "./dedup-observability.js";
 import { buildChunkerOverrides, loadIndexingConfig } from "./config/indexing.config.js";
 import { loadCodeAnalysisConfig } from "./config/code-analysis.config.js";
 import { loadConnectorsConfig } from "./config/connectors.config.js";
@@ -1667,21 +1666,13 @@ async function main(): Promise<void> {
   const _enrichmentConfig = loadEnrichmentConfig();
   const identityConfig = loadIdentityConfig();
   const indexingConfig = loadIndexingConfig();
-  // plan-workstream-7 D6/D16 (Phase 3, inert): log the observable dedup identity once. The
+  // plan-workstream-7 D6 (Phase 3, inert): log the observable dedup identity once. The
   // salt string and fingerprint are never logged, only the first 8 hex of sha256(salt).
-  const dedupBuildId = indexingConfig.skipUnchangedShadow
-    ? readBuildId(buildIdPath(import.meta.url))
-    : "";
-  if (indexingConfig.skipUnchangedShadow) {
+  if (indexingConfig.skipUnchanged !== undefined && indexingConfig.skipUnchanged !== "off") {
     // eslint-disable-next-line no-console
-    console.log("indexing: ingest dedup shadow mode configured", {
+    console.log(`indexing: ingest dedup ${indexingConfig.skipUnchanged} mode configured`, {
       saltId: dedupSaltId(indexingConfig.dedupSalt ?? ""),
-      buildIdSet: dedupBuildId !== "",
     });
-    if (dedupBuildId === "") {
-      // eslint-disable-next-line no-console
-      console.warn("indexing: build id unset: skip rate overstated");
-    }
   }
   const codeAnalysisConfig = loadCodeAnalysisConfig();
   const connectorsConfig = loadConnectorsConfig();
@@ -2210,12 +2201,11 @@ async function main(): Promise<void> {
     onLlmSkipped: createLlmSkippedRecorder(metrics.getMeter("@knowhow/indexing")),
     codeParser,
     codeAnalysisConfig: { ingestTimeoutMicros: codeAnalysisConfig.ingestTimeoutMicros },
-    // plan-workstream-7 Phase 4 — shadow-mode dedup: decision + stamp + counters, never an early
-    // return. Absent unless INDEXING_SKIP_UNCHANGED=shadow (no lookup, no fingerprint, NULL stamp).
+    // Ingest dedup: shadow counts and always writes, enforce skips unchanged documents. Absent unless
+    // INDEXING_SKIP_UNCHANGED is shadow or true (no lookup, no fingerprint, NULL stamp).
     ...buildDedupDeps(indexingConfig, {
       store: pgDocumentStore,
       chunkerId: `default:${JSON.stringify(buildChunkerOverrides(indexingConfig))}`,
-      buildId: dedupBuildId,
       meter: metrics.getMeter("@knowhow/indexing"),
     }),
   });

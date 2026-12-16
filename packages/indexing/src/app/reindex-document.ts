@@ -127,7 +127,7 @@ export class ReindexDocument {
       ? await buildEntityExtractionWrite(write.chunks, document, this.deps, codeAnalysis)
       : { entities: [], relationships: [] };
 
-    const result = await this.deps.documentStore.writeDocument(tenantID, write);
+    const { rowVersion: _rowVersion, ...result } = await this.deps.documentStore.writeDocument(tenantID, write);
 
     if (entityExtraction.entities.length > 0 || entityExtraction.relationships.length > 0) {
       await this.deps.graphStore.upsertEntities(entityExtraction, result.documentId);

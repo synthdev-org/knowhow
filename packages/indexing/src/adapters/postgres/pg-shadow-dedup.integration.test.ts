@@ -10,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Pool } from "pg";
+import { TreeSitterCodeParser } from "@knowhow/code-analysis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { Enricher } from "@knowhow/enrichment";
@@ -20,6 +21,7 @@ import type { DedupOutcome, IndexDocumentInput } from "../../domain/dtos.js";
 import { resolveEffectivePolicy, sourcePolicyDefault } from "../../domain/container-indexing-policy.js";
 import type { GraphStore } from "../../domain/ports.js";
 import { IndexDocument } from "../../app/index-document.js";
+import { PgContainerIndexingPolicyStore } from "./pg-container-indexing-policy-store.js";
 import { PgDocumentStore } from "./pg-document-store.js";
 import type { TenantPoolMap } from "./pg-pool.js";
 
@@ -54,6 +56,7 @@ const outcomes: DedupOutcome[] = [];
 const makeUseCase = (dedup: boolean, layer2 = false): IndexDocument => new IndexDocument({
   chunker: new DefaultChunker({ countTokens: (t: string) => t.split(/\s+/).filter(Boolean).length }, {
     plaintext: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 },
+    code: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 },
   }),
   enricher: {
     enrichChunk: async () => ({ summary: "s", intent: "i", questions: [] }),
@@ -72,7 +75,7 @@ const makeUseCase = (dedup: boolean, layer2 = false): IndexDocument => new Index
   containerIndexingPolicyResolver: {
     resolve: async () => resolveEffectivePolicy({ tenant: { layer2Enabled: layer2, layer4Enabled: false }, sourceDefault: sourcePolicyDefault("confluence") }),
   },
-  ...(dedup ? { dedup: { store, chunkerId: "c", buildId: "b", salt: "" }, onDedupOutcome: (o: DedupOutcome) => outcomes.push(o) } : {}),
+  ...(dedup ? { dedup: { store, chunkerId: "c", salt: "" }, onDedupOutcome: (o: DedupOutcome) => outcomes.push(o) } : {}),
 });
 const useCase = makeUseCase(true);
 
@@ -189,5 +192,103 @@ describe("IndexDocument + PgDocumentStore shadow dedup", () => {
     }
     expect(on.doc).toEqual(off.doc);
     expect([off.stamped, on.stamped]).toEqual([false, true]);
+  });
+
+  it("counts an unchanged TypeScript file with entities as shadow_would_skip on re-delivery", async () => {
+    const codeParser = new TreeSitterCodeParser();
+    await codeParser.preloadLanguage("typescript");
+    const graphWrites: unknown[] = [];
+    const codeUseCase = new IndexDocument({
+      chunker: new DefaultChunker({ countTokens: (t: string) => t.split(/\s+/).filter(Boolean).length }, {
+        code: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 },
+      }),
+      enricher: { enrichChunk: async () => ({ summary: "s", intent: "i", questions: [] }) } as unknown as Enricher,
+      embedder: { embed: async () => Array.from({ length: 384 }, (_, i) => i / 1000), dimensions: 384, model: "fake-v1" },
+      tenantResolver,
+      documentStore: store,
+      graphStore: { upsertEntities: async (e: unknown) => void graphWrites.push(e) } as unknown as GraphStore,
+      containerIndexingPolicyResolver: {
+        resolve: async () => resolveEffectivePolicy({ tenant: { layer2Enabled: false, layer4Enabled: true }, sourceDefault: sourcePolicyDefault("code", "typescript") }),
+      },
+      codeParser,
+      codeAnalysisConfig: { ingestTimeoutMicros: 5_000_000 },
+      dedup: { store, chunkerId: "c", salt: "" },
+      onDedupOutcome: (o) => outcomes.push(o),
+    });
+    const file: IndexDocumentInput = {
+      ...input("r:main:a.ts", "export function alpha() {\n  return 1;\n}\n"),
+      source: "code",
+      format: "code",
+      metadata: { language: "typescript", path: "a.ts", repo: "r", branch: "main" },
+    };
+    outcomes.length = 0;
+
+    await codeUseCase.execute(file);
+    await codeUseCase.execute(file);
+
+    expect(graphWrites).toHaveLength(2);
+    expect(outcomes.map((o) => [o.decision, o.stamp])).toEqual([["write_no_state", "stamped"], ["shadow_would_skip", "stamped"]]);
+  });
+
+  it("enforce: a re-delivery leaves chunk ids unchanged and advances updated_at", async () => {
+    const enforce = new IndexDocument({
+      chunker: new DefaultChunker({ countTokens: (t: string) => t.split(/\s+/).filter(Boolean).length }, {
+        plaintext: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 },
+      }),
+      enricher: { enrichChunk: async () => ({ summary: "s", intent: "i", questions: [] }) } as unknown as Enricher,
+      embedder: { embed: async () => Array.from({ length: 384 }, (_, i) => i / 1000), dimensions: 384, model: "fake-v1" },
+      tenantResolver,
+      documentStore: store,
+      graphStore: { upsertEntities: async () => {} } as unknown as GraphStore,
+      containerIndexingPolicyResolver: {
+        resolve: async () => resolveEffectivePolicy({ tenant: { layer2Enabled: false, layer4Enabled: false }, sourceDefault: sourcePolicyDefault("confluence") }),
+      },
+      dedup: { store, chunkerId: "c", salt: "", mode: "enforce" },
+      onDedupOutcome: (o) => outcomes.push(o),
+    });
+    const snapshot = async (id: string) =>
+      (await pool.query<{ updated_at: Date; chunk_ids: string[] }>(
+        `SELECT d.updated_at, array_agg(c.id::text ORDER BY c.chunk_index) AS chunk_ids
+         FROM documents d JOIN chunks c ON c.document_id = d.id WHERE d.id = $1 GROUP BY d.updated_at`,
+        [id],
+      )).rows[0]!;
+    const first = await enforce.execute(input("enforced"));
+    await pool.query("UPDATE documents SET updated_at = updated_at - interval '1 minute' WHERE id = $1", [first.documentId]);
+    const before = await snapshot(first.documentId);
+    outcomes.length = 0;
+
+    await expect(enforce.execute(input("enforced"))).resolves.toEqual(first);
+
+    const after = await snapshot(first.documentId);
+    expect(outcomes.map((o) => o.decision)).toEqual(["unchanged_skip"]);
+    expect(after.chunk_ids).toEqual(before.chunk_ids);
+    expect(after.updated_at.getTime()).toBeGreaterThan(before.updated_at.getTime());
+    expect(await store.touchUnchanged(TENANT, first.documentId, "another-stamp", 2000)).toBe(false);
+    const { rows } = await pool.query<{ ingest_fingerprint: string }>("SELECT ingest_fingerprint FROM documents WHERE id = $1", [first.documentId]);
+    expect(await store.touchUnchanged(randomUUID(), first.documentId, rows[0]!.ingest_fingerprint, 2000)).toBe(false);
+  });
+
+  it("confirmIngest stamps only the version it was given, and only for its own tenant", async () => {
+    const write = () =>
+      store.writeDocument(TENANT, { source: "confluence", sourceID: "confirm", sourceUrl: null, title: "t", content: "c", metadata: {}, chunks: [] });
+    const stampOf = async () =>
+      (await pool.query<{ ingest_fingerprint: string | null }>("SELECT ingest_fingerprint FROM documents WHERE tenant_id = $1 AND source_id = 'confirm'", [TENANT])).rows[0]!.ingest_fingerprint;
+    const old = await write();
+    const current = await write();
+
+    expect(await store.confirmIngest(TENANT, old.documentId, old.rowVersion, "fp", 2000)).toBe(false);
+    expect(await store.confirmIngest(randomUUID(), current.documentId, current.rowVersion, "fp", 2000)).toBe(false);
+    expect(await stampOf()).toBeNull();
+    expect(await store.confirmIngest(TENANT, current.documentId, current.rowVersion, "fp", 2000)).toBe(true);
+    expect(await stampOf()).toBe("fp");
+  });
+
+  it("a policy change between write and confirm leaves no stamp", async () => {
+    const written = await store.writeDocument(TENANT, { source: "confluence", sourceID: "flip", sourceUrl: null, title: "t", content: "c", metadata: {}, containerKey: "SPACE", chunks: [] });
+
+    await new PgContainerIndexingPolicyStore({ default: pool } as unknown as TenantPoolMap, tenantResolver)
+      .set(TENANT, "confluence", "SPACE", { llmEnrichment: false });
+
+    expect(await store.confirmIngest(TENANT, written.documentId, written.rowVersion, "fp", 2000)).toBe(false);
   });
 });

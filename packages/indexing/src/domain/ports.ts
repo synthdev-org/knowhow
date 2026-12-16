@@ -105,7 +105,8 @@ export interface DocumentStore {
   // source_id=chunk.id), and one fact_context row per chunk
   // (subject_type='chunk', subject_id=chunk.id). Idempotent: redelivery is
   // harmless.
-  writeDocument(tenantID: string, doc: DocumentWrite): Promise<IndexDocumentResult>;
+  // `rowVersion` is an opaque token for the row as written (`IngestDedupStore.confirmIngest`).
+  writeDocument(tenantID: string, doc: DocumentWrite): Promise<IndexDocumentResult & { rowVersion: string }>;
 
   // Real DELETE on the documents row (chunks ON DELETE CASCADE fires); the
   // polymorphic embeddings + fact_context rows are deleted explicitly in the
@@ -423,6 +424,18 @@ export interface IngestDedupStore {
     incoming: DedupIncoming,
     timeoutMs: number,
   ): Promise<DedupState | null>;
+
+  /**
+   * Stamps a document written unstamped, after its graph write succeeded. No-op (`false`) when the row
+   * is no longer the version `writeDocument` returned, so a stamp never describes someone else's write.
+   */
+  confirmIngest(tenantID: string, documentId: string, rowVersion: string, fingerprint: string, timeoutMs: number): Promise<boolean>;
+
+  /**
+   * Bumps `updated_at` of a skipped document, only while it still carries `fingerprint`. `false`: the row
+   * changed or is gone since the lookup, so the caller must write.
+   */
+  touchUnchanged(tenantID: string, documentId: string, fingerprint: string, timeoutMs: number): Promise<boolean>;
 }
 
 export interface Chunker {

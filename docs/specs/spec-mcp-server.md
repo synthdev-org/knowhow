@@ -476,37 +476,14 @@ error code and `license_warning` response field this section previously specifie
 - `knowhow://graph/{entity_ref}` — same shape as `knowhow_related`'s output at `depth: 1`, browsable.
 
 **`documents.updated_at` consumer audit (ingest dedup, `plan-workstream-7` D19; re-run 2026-10-16
-with `rg "updated_at|updatedAt"` over `packages`, `apps`, `tools`).** Recorded before the amendment
-below because the amendment changes what the column means. Readers of `documents.updated_at`, with
-the direction of effect once `INDEXING_SKIP_UNCHANGED=true` skips an unchanged non-`code` delivery
-(a skipped delivery no longer bumps the column):
+with `rg "updated_at|updatedAt"` over `packages`, `apps`, `tools`).** Readers of
+`documents.updated_at`: `knowhow_fetch` `updated_at` (`doc:` refs), the `knowhow://documents` listing,
+its `updatedSince` filter, and the code-container selects feeding `resolve-cross-file-edges.ts`.
 
-| Reader | Where | Direction of effect |
-|---|---|---|
-| `knowhow_fetch` `updated_at` (`doc:` refs) | `fetch-tool.ts` `updated_at: detail.updatedAt`, from `SELECT_DOCUMENT_DETAIL_SQL` (`pg-index-query.ts`) | Wire value now reads "last content change", so for an unchanged document it stops advancing. **Wire-visible.** |
-| `knowhow://documents` listing `updated_at` | `LIST_DOCUMENTS_SQL` results (`pg-index-query.ts`) | Same: "last content change". Wire-visible once the resource is implemented (today reachable only through `search/app` `ListDocuments`; `resources.ts` still throws `NotImplementedUntilPhase6Error`). |
-| `updatedSince` filter (`updated_at >= $2`) | `LIST_DOCUMENTS_SQL`; plumbed `search/app` `list-documents.ts` -> `ListOpts.updatedSince`. No `mcp-server/` tool or resource parameter passes it today, and no in-repo caller supplies it | A poller using it to detect *re-delivery* of unchanged documents silently stops seeing them; they appear only on a real content change (intended direction). No in-repo consumer relies on the old behavior. |
-| Code-container selects | `SELECT_CODE_CONTAINER_FILES_SQL` / `..._MANIFEST_FILES_SQL` (`pg-document-store.ts`) feeding `resolve-cross-file-edges.ts`'s `file.updatedAt > resolved_as_of` | Unaffected: `code` documents never skip (`spec-indexing.md` "Ingest dedup"), so their `updated_at` bumps exactly as today. |
-| Wiki ports | `wiki/app/ports.ts` `GetRefQueryPort` wrapper does not surface a document `updated_at`; wiki's `updatedAt` is `page.updatedAt` from its own `wiki_page` table (`get-page.ts`, `wiki/domain/dtos.ts`: "a freshness signal, NOT a change event"); wiki ports' `updatedSince` is for entities/communities/summaries/links, which have no `updated_at` | Wiki freshness unaffected (re-confirmed). |
-
-Audited and found to select work by none of it: RAPTOR/community detection (entities/summaries
-tables), the reconciliation sweep (`pg-reconciliation-source.ts` reads `fact_*`/`chunks`),
-`wiki/adapters/postgres/pg-structure-store.ts` (its own `wiki_*` `updated_at`), and
-`packages/search` (no read of the column outside the `list-documents.ts` pass-through). Every other
-`updated_at` hit in the tree belongs to a different table (accounts, identity, licensing,
-connector sync state, webhook containers, code-resolution cursor, enrichment-layer config). Any
-further `documents.updated_at` reader found later blocks the enforce phase until added here.
-
-**Amended 2026-10-16 (`plan-workstream-7` D19; takes effect with Phase 4b, i.e. only when enforce
-mode exists and `INDEXING_SKIP_UNCHANGED=true`; nothing changes while it is off or `shadow`).**
-`updated_at` on `knowhow_fetch` and on `knowhow://documents` means **"last content change"** for
-non-`code` documents, where today it means "last delivered" (every re-delivery bumps it). A
-delivery whose content, title, URL, metadata and derived-row inputs are unchanged is skipped and does
-not advance it. `code` documents are unchanged (still bumped on every delivery). `updatedSince`
-pollers that used it to observe re-delivery of unchanged documents stop seeing them; external
-pollers should treat it as a content-change cursor. Shapes are unchanged; only the meaning moves.
-`shadow` always writes, so `updated_at` advances exactly as today. No `last_delivered_at` column is
-added (delivery recency has no consumer; connector sync state owns "last synced").
+**Amended 2026-12-16 (`plan-skip-unchanged-ingest.md`, replaces the 2026-10-16 `plan-workstream-7`
+D19 amendment).** `updated_at` keeps its meaning, "last delivered", for every format: a delivery
+skipped by `INDEXING_SKIP_UNCHANGED=true` (`code` included) still sets `updated_at = now()`. None of
+the readers above changes behavior, and no wire shape or meaning moves.
 
 **Phasing (normative).** `knowhow://documents` and `knowhow://stats` are the two *enumeration*
 resources: their only data path is `search/app`'s `Inventory` port over `indexing/`'s `IndexQuery`
