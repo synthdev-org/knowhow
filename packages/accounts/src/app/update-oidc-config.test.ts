@@ -93,13 +93,13 @@ describe("UpdateOidcConfig.execute", () => {
     const updateCalls: UpdateOidcConfigRecord[] = [];
     const useCase = new UpdateOidcConfig({
       oidcConfigRepository: fakeRepository(config, updateCalls),
-      oidcClient: fakeClient({ ok: false, reason: "endpoint_mismatch" }),
+      oidcClient: fakeClient({ ok: false, reason: "issuer_mismatch" }),
       clientSecretCipher: fakeCipher(),
     });
 
     const error = await useCase.execute({ actingRole: "admin", ...baseInput }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(OidcDiscoveryError);
-    expect((error as OidcDiscoveryError).reason).toBe("endpoint_mismatch");
+    expect((error as OidcDiscoveryError).reason).toBe("issuer_mismatch");
     expect(updateCalls).toEqual([]);
   });
 

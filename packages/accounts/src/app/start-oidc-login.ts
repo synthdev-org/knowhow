@@ -13,13 +13,14 @@
 import { createHash } from "node:crypto";
 
 import type { Clock } from "../domain/clock.js";
+import { OidcDiscoveryError } from "../domain/errors.js";
 import { hashOpaqueToken } from "../domain/hash-token.js";
 import type { OidcClient } from "../domain/oidc-client.js";
 import type { OidcLoginAttemptRepository } from "../domain/oidc-login-attempt-repository.js";
 import type { SecureTokenGenerator } from "../domain/secure-token-generator.js";
 
 export interface StartOidcLoginDeps {
-  oidcClient: Pick<OidcClient, "buildAuthorizeUrl">;
+  oidcClient: Pick<OidcClient, "discover" | "buildAuthorizeUrl">;
   oidcLoginAttemptRepository: Pick<OidcLoginAttemptRepository, "insert">;
   secureTokenGenerator: Pick<SecureTokenGenerator, "next">;
   clock: Clock;
@@ -50,7 +51,14 @@ export interface StartOidcLoginResult {
 export class StartOidcLogin {
   constructor(private readonly deps: StartOidcLoginDeps) {}
 
+  /** Throws {@link OidcDiscoveryError}, persisting nothing, when the IdP's
+   *  discovery document can't be used. */
   async execute(input: StartOidcLoginInput): Promise<StartOidcLoginResult> {
+    const discovery = await this.deps.oidcClient.discover(input.issuer);
+    if (!discovery.ok) {
+      throw new OidcDiscoveryError(input.issuer, discovery.reason);
+    }
+
     // RFC 7636 S256: 32 random bytes -> 43 base64url chars, well within the
     // 43-128 char / unreserved-URL-safe-charset bound.
     const codeVerifier = this.deps.secureTokenGenerator.next();
@@ -76,7 +84,7 @@ export class StartOidcLogin {
     });
 
     const startUrl = this.deps.oidcClient.buildAuthorizeUrl({
-      issuer: input.issuer,
+      authorizationEndpoint: discovery.document.authorizationEndpoint,
       clientId: input.clientId,
       redirectUri: this.deps.redirectUri,
       state,

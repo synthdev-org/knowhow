@@ -801,6 +801,10 @@ Under `accounts/`'s existing `ACCOUNTS_*` namespace (architecture rule 13):
   tenant's IdP; never derived from a request header (open-redirect guard, NFR "Security").
 - `OidcClient` → the `adapters/http` fetch-based implementation, with its 5s timeout and JWKS
   cache TTL also under this namespace.
+- `ACCOUNTS_OIDC_ALLOW_PRIVATE_NETWORK` — default off; only `true` enables. Lets an IdP resolve to
+  a private or loopback address (https still required, link-local still blocked), for every tenant,
+  so single-company installs only. For an IdP with a private CA, also set `NODE_EXTRA_CA_CERTS` to
+  a PEM bundle mounted into the server container.
 - No change to any other module's config namespace; no new cross-module dependency (this spec
   adds zero edges to `spec-modules.md`'s dependency graph — everything new lives inside
   `accounts/`).

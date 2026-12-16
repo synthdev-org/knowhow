@@ -87,6 +87,7 @@ const PG_CONNECTION = {
   password: process.env.POSTGRES_PASSWORD,
 };
 
+const AUTHORIZE_PATH = "/oauth2/v2/auth";
 const SESSION_TTL_MS = 60 * 60 * 1000;
 const LOGIN_ATTEMPT_TTL_MS = 10 * 60 * 1000;
 /** Must be EXACTLY what StartOidcLogin builds into the authorize URL AND
@@ -121,7 +122,7 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
 
   let accountsServer: { server: import("node:http").Server; close: () => Promise<void> };
   let baseURL: URL;
-  let mockIdp: { url: string; close: () => Promise<void> };
+  let mockIdp: Awaited<ReturnType<typeof startMockOidcProvider>>;
   // A real IdP echoes the authorize request's nonce; the test copies it here.
   let idTokenNonce: string | undefined;
 
@@ -152,19 +153,23 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
     await runMigrations(setupClient);
 
     const keys = await generateProviderKeys("m9-key-1");
-    // Always issues a token for the SAME fixed employee claims regardless of
-    // the `code` presented — this test never visits the mock IdP's own
-    // `/authorize` endpoint (there is no real browser here), so the token
-    // endpoint accepting any code is what stands in for a completed
-    // interactive IdP login, the same simplification
-    // `oidc-client-http.integration.test.ts` already makes for its own
-    // token-endpoint mock.
+    // Shaped like a real IdP: endpoints on another origin, its own authorize
+    // path, and `client_secret_basic` (no auth methods advertised). The token
+    // endpoint accepts any code for the same fixed employee claims.
     mockIdp = await startMockOidcProvider({
+      separateEndpointOrigin: true,
+      authorizePath: AUTHORIZE_PATH,
       jwksKeys: () => [keys.publicJwk],
-      tokenResponse: async (issuerUrl) => ({
-        status: 200,
-        body: { id_token: await signTokenWithRawClaims(keys, issuerUrl, { aud: CLIENT_ID, sub: employeeSubject, email: employeeEmail, email_verified: true, nonce: idTokenNonce }) },
-      }),
+      tokenResponse: async (issuerUrl, req) => {
+        const expected = `Basic ${Buffer.from(`${CLIENT_ID}:${CLIENT_SECRET}`).toString("base64")}`;
+        if (req.headers.authorization !== expected) {
+          return { status: 401, body: { error: "invalid_client" } };
+        }
+        return {
+          status: 200,
+          body: { id_token: await signTokenWithRawClaims(keys, issuerUrl, { aud: CLIENT_ID, sub: employeeSubject, email: employeeEmail, email_verified: true, nonce: idTokenNonce }) },
+        };
+      },
     });
 
     // --- accounts/'s real adapters, all sharing one real pg.Pool. ---
@@ -358,19 +363,22 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
     expect(loginMethod.method).toBe("sso");
     expect(loginMethod.startUrl).toEqual(expect.any(String));
 
-    // --- Step 4: extract the real `state` StartOidcLogin persisted, out of
-    // the real authorize URL — mirrors what a real browser redirect would
-    // carry back on the callback (this test never visits the mock IdP's own
-    // /authorize endpoint; there is no real browser here). ---
+    // --- Step 4: follow the real authorize URL, as a browser would, and take
+    // `state` from the IdP's redirect back. ---
     const authorizeUrl = new URL(loginMethod.startUrl!);
-    const state = authorizeUrl.searchParams.get("state");
+    expect(authorizeUrl.origin).toBe(mockIdp.endpointsUrl);
+    expect(authorizeUrl.pathname).toBe(AUTHORIZE_PATH);
+    const authorizeResponse = await fetch(authorizeUrl, { redirect: "manual" });
+    expect(authorizeResponse.status).toBe(302);
+    const idpRedirect = new URL(authorizeResponse.headers.get("location")!);
+    const state = idpRedirect.searchParams.get("state");
     expect(state).toEqual(expect.any(String));
 
     idTokenNonce = authorizeUrl.searchParams.get("nonce") ?? undefined;
     expect(idTokenNonce).toEqual(expect.any(String));
     const bindingCookie = loginMethodResponse.headers.get("set-cookie")?.split(";")[0];
     expect(bindingCookie).toMatch(/^knowhow_sso_[0-9a-f]{16}=./);
-    const callbackUrl = new URL(`/api/accounts/sso/callback?code=any-auth-code&state=${encodeURIComponent(state!)}`, baseURL);
+    const callbackUrl = new URL(`${idpRedirect.pathname}${idpRedirect.search}`, baseURL);
 
     // D5: the same callback from a browser without the cookie mints nothing.
     const forged = await fetch(callbackUrl, { redirect: "manual" });

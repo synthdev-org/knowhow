@@ -47,6 +47,7 @@ describe("loadAccountsConfig", () => {
       "ACCOUNTS_TRUSTED_PROXY_HOPS",
       "ACCOUNTS_SSO_ENABLED",
       "ACCOUNTS_OIDC_REDIRECT_BASE_URL",
+      "ACCOUNTS_OIDC_ALLOW_PRIVATE_NETWORK",
     ]) {
       vi.stubEnv(name, undefined);
     }
@@ -63,6 +64,7 @@ describe("loadAccountsConfig", () => {
       ssoEnabled: true,
       oidcEncryptionKey: Buffer.from(VALID_OIDC_KEY, "base64"),
       oidcRedirectBaseUrl: undefined,
+      oidcAllowPrivateNetwork: false,
       oidcLoginAttemptPurgeIntervalMs: 300_000,
     });
   });
@@ -90,6 +92,7 @@ describe("loadAccountsConfig", () => {
       ssoEnabled: true,
       oidcEncryptionKey: Buffer.from(VALID_OIDC_KEY, "base64"),
       oidcRedirectBaseUrl: "https://accounts.example.com/api/accounts/sso/callback",
+      oidcAllowPrivateNetwork: false,
       oidcLoginAttemptPurgeIntervalMs: 300_000,
     });
   });
@@ -243,5 +246,17 @@ describe("loadAccountsConfig", () => {
 
       expect(loadAccountsConfig().oidcLoginAttemptPurgeIntervalMs).toBe(60_000);
     });
+  });
+
+  it.each([
+    ["true", true],
+    ["TRUE", false],
+    ["1", false],
+    ["", false],
+    [undefined, false],
+  ])("reads ACCOUNTS_OIDC_ALLOW_PRIVATE_NETWORK=%j as %j: only the literal \"true\" enables", (raw, expected) => {
+    vi.stubEnv("ACCOUNTS_OIDC_ALLOW_PRIVATE_NETWORK", raw);
+
+    expect(loadAccountsConfig().oidcAllowPrivateNetwork).toBe(expected);
   });
 });

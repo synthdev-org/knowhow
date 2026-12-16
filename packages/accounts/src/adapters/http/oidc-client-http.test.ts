@@ -4,7 +4,7 @@
 // oidc-client-http.integration.test.ts, which exercises discover()/
 // exchangeCode()/JWKS verification against a real local HTTP server.
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { HttpOidcClient } from "./oidc-client-http.js";
 
@@ -12,85 +12,119 @@ function client(): HttpOidcClient {
   return new HttpOidcClient({ isAllowedIssuerHost: () => Promise.resolve(true), timeoutMs: 2_000 });
 }
 
+const AUTHORIZE_INPUT = {
+  authorizationEndpoint: "https://accounts.example.com/o/oauth2/v2/auth",
+  clientId: "client-abc",
+  redirectUri: "https://knowhow.example.com/api/accounts/sso/callback",
+  state: "state-value",
+  nonce: "nonce-1",
+  pkceChallenge: "challenge-value",
+};
+
 describe("HttpOidcClient.buildAuthorizeUrl", () => {
-  it("builds a {issuer}/authorize URL carrying every RFC 6749/7636 query param this adapter assembles", () => {
-    const url = client().buildAuthorizeUrl({
-      issuer: "https://idp.example.com",
-      clientId: "client-abc",
-      redirectUri: "https://knowhow.example.com/api/accounts/sso/callback",
+  it("adds every RFC 6749/7636 query param to the discovered authorization endpoint", () => {
+    const parsed = new URL(client().buildAuthorizeUrl(AUTHORIZE_INPUT));
+
+    expect(parsed.origin + parsed.pathname).toBe("https://accounts.example.com/o/oauth2/v2/auth");
+    expect(Object.fromEntries(parsed.searchParams)).toEqual({
+      response_type: "code",
+      client_id: "client-abc",
+      redirect_uri: "https://knowhow.example.com/api/accounts/sso/callback",
+      scope: "openid email",
       state: "state-value",
       nonce: "nonce-1",
-      pkceChallenge: "challenge-value",
+      code_challenge: "challenge-value",
+      code_challenge_method: "S256",
     });
-
-    const parsed = new URL(url);
-    expect(parsed.origin + parsed.pathname).toBe("https://idp.example.com/authorize");
-    expect(parsed.searchParams.get("response_type")).toBe("code");
-    expect(parsed.searchParams.get("client_id")).toBe("client-abc");
-    expect(parsed.searchParams.get("redirect_uri")).toBe("https://knowhow.example.com/api/accounts/sso/callback");
-    expect(parsed.searchParams.get("scope")).toBe("openid email");
-    expect(parsed.searchParams.get("state")).toBe("state-value");
-    expect(parsed.searchParams.get("code_challenge")).toBe("challenge-value");
-    expect(parsed.searchParams.get("code_challenge_method")).toBe("S256");
   });
 
-  it("is pure and synchronous — no I/O, never consults isAllowedIssuerHost", async () => {
+  it("keeps the endpoint's own query string", () => {
+    const url = client().buildAuthorizeUrl({ ...AUTHORIZE_INPUT, authorizationEndpoint: "https://idp.example.com/auth?tenant=acme" });
+
+    expect(new URL(url).searchParams.get("tenant")).toBe("acme");
+    expect(new URL(url).searchParams.get("state")).toBe("state-value");
+  });
+
+  it("is pure and synchronous — no I/O, never consults isAllowedIssuerHost", () => {
     let hostChecked = false;
     const instance = new HttpOidcClient({ isAllowedIssuerHost: () => { hostChecked = true; return Promise.resolve(true); }, timeoutMs: 2_000 });
 
-    instance.buildAuthorizeUrl({
-      issuer: "https://idp.example.com",
-      clientId: "c",
-      redirectUri: "https://x/callback",
-      state: "s",
-      nonce: "nonce-1",
-      pkceChallenge: "p",
-    });
+    instance.buildAuthorizeUrl(AUTHORIZE_INPUT);
 
     expect(hostChecked).toBe(false);
   });
+});
 
-  it("preserves an issuer with a non-root path when deriving the /authorize path", () => {
-    const url = client().buildAuthorizeUrl({
-      issuer: "https://idp.example.com/oauth2/default",
-      clientId: "c",
-      redirectUri: "https://x/callback",
-      state: "s",
-      nonce: "nonce-1",
-      pkceChallenge: "p",
-    });
+const ISSUER = "https://idp.example.com";
+const DOCUMENT = {
+  issuer: ISSUER,
+  authorization_endpoint: "https://auth.example.net/authorize",
+  token_endpoint: "https://token.example.net/token",
+  jwks_uri: "https://keys.example.net/jwks",
+};
 
-    expect(new URL(url).pathname).toBe("/oauth2/default/authorize");
+describe("HttpOidcClient.discover() — document checks", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function discoverWith(document: unknown, allowed: (url: URL) => boolean = () => true) {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(document))));
+    return new HttpOidcClient({ isAllowedIssuerHost: async (url) => allowed(url), timeoutMs: 2_000 }).discover(ISSUER);
+  }
+
+  it("accepts endpoints on origins other than the issuer's", async () => {
+    await expect(discoverWith(DOCUMENT)).resolves.toMatchObject({ ok: true });
   });
 
-  it("strips ALL trailing slashes from the issuer path, not just one, when deriving the /authorize path", () => {
-    const url = client().buildAuthorizeUrl({
-      issuer: "https://idp.example.com//",
-      clientId: "c",
-      redirectUri: "https://x/callback",
-      state: "s",
-      nonce: "nonce-1",
-      pkceChallenge: "p",
-    });
-
-    expect(new URL(url).pathname).toBe("/authorize");
+  it("accepts an issuer that differs only by a trailing slash", async () => {
+    await expect(discoverWith({ ...DOCUMENT, issuer: `${ISSUER}/` })).resolves.toMatchObject({ ok: true });
   });
 
-  it("strips ONLY the trailing slash run, leaving the rest of a non-root path intact, when deriving the /authorize path", () => {
-    // A regex that isn't anchored to the end of the string would instead
-    // strip the FIRST slash run it finds — the path's own leading slash —
-    // leaving the trailing "//" behind and producing a mangled
-    // "/oauth2///authorize" instead of "/oauth2/authorize".
-    const url = client().buildAuthorizeUrl({
-      issuer: "https://idp.example.com/oauth2//",
-      clientId: "c",
-      redirectUri: "https://x/callback",
-      state: "s",
-      nonce: "nonce-1",
-      pkceChallenge: "p",
-    });
+  it("rejects a document naming another issuer", async () => {
+    await expect(discoverWith({ ...DOCUMENT, issuer: "https://evil.example.com" })).resolves.toEqual({ ok: false, reason: "issuer_mismatch" });
+  });
 
-    expect(new URL(url).pathname).toBe("/oauth2/authorize");
+  it.each(["auth.example.net", "token.example.net", "keys.example.net"])("rejects a disallowed endpoint host (%s)", async (host) => {
+    await expect(discoverWith(DOCUMENT, (url) => url.hostname !== host)).resolves.toEqual({ ok: false, reason: "disallowed_host" });
+  });
+});
+
+describe("HttpOidcClient.exchangeCode() — token endpoint authentication", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function tokenRequest(authMethods: string[] | undefined): Promise<{ headers: Record<string, string>; body: URLSearchParams }> {
+    const fetchFake = vi.fn(async (url: URL, _init?: RequestInit) =>
+      url.pathname === "/token"
+        ? new Response("{}", { status: 400 })
+        : new Response(JSON.stringify({ ...DOCUMENT, token_endpoint_auth_methods_supported: authMethods })),
+    );
+    vi.stubGlobal("fetch", fetchFake);
+    await client().exchangeCode({
+      issuer: ISSUER,
+      clientId: "client id",
+      clientSecret: "p:ss+w&rd",
+      authorizationCode: "auth-code",
+      redirectUri: "https://knowhow.example.com/api/accounts/sso/callback",
+      pkceVerifier: "verifier",
+      expectedNonce: "nonce-1",
+    });
+    const init = fetchFake.mock.calls.find(([url]) => url.pathname === "/token")![1]!;
+    return { headers: init.headers as Record<string, string>, body: new URLSearchParams(init.body as string) };
+  }
+
+  it.each([[undefined], [["client_secret_basic"]]])("sends client_secret_basic, form-encoded, when post is not listed (%j)", async (methods) => {
+    const { headers, body } = await tokenRequest(methods);
+
+    expect(Buffer.from(headers.authorization!.replace("Basic ", ""), "base64").toString()).toBe("client+id:p%3Ass%2Bw%26rd");
+    expect(body.has("client_secret")).toBe(false);
+    expect(body.has("client_id")).toBe(false);
+  });
+
+  it("sends client_secret_post when the provider lists it", async () => {
+    const { headers, body } = await tokenRequest(["client_secret_basic", "client_secret_post"]);
+
+    expect(headers.authorization).toBeUndefined();
+    expect(body.get("client_id")).toBe("client id");
+    expect(body.get("client_secret")).toBe("p:ss+w&rd");
   });
 });
 

@@ -207,6 +207,18 @@ describe("isAllowedHostInProduction — allowPrivateNetwork escape hatch (docs/p
     await expect(isAllowedHostInProduction(new URL("https://issuer.example"))).resolves.toBe(false);
   });
 
+  it.each([
+    ["169.254.169.254", 4],
+    ["::ffff:169.254.169.254", 6],
+    ["::ffff:a9fe:a9fe", 6],
+    ["fe80::1", 6],
+    ["fe80::1%eth0", 6],
+    ["fd00:ec2::254", 6],
+  ])("keeps link-local/metadata address %s blocked with allowPrivateNetwork true", async (address, family) => {
+    mockedLookup.mockResolvedValueOnce([{ address, family }]);
+    await expect(isAllowedHostInProduction(new URL("https://issuer.example"), { allowPrivateNetwork: true })).resolves.toBe(false);
+  });
+
   it("still requires https even with allowPrivateNetwork true", async () => {
     await expect(isAllowedHostInProduction(new URL("http://10.0.0.5"), { allowPrivateNetwork: true })).resolves.toBe(false);
   });

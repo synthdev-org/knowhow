@@ -18,30 +18,19 @@
 // package's `jwks-fetch-guard.ts` header comment) that calls
 // `isAllowedIssuerHost` against the exact `jwks_uri` being requested —
 // deliberately NOT left to the incidental invariant that `discover()`
-// already rejects a `jwks_uri` whose origin differs from the issuer's, since
-// that invariant lives in a different method and would silently stop
-// protecting this fetch if it were ever relaxed. Every fetch passes
+// already checked that host, since a key refetch happens later. Every fetch passes
 // `redirect: "manual"` and treats ANY 3xx response (or the
 // `"opaqueredirect"` response type a cross-origin manual redirect surfaces
 // as) as a hard failure rather than following it — real OIDC
 // discovery/token/JWKS endpoints have no legitimate reason to redirect, so
 // rejecting all redirects outright is strictly safe, not merely a
-// mitigation (without this, a same-origin-checked `token_endpoint`/
+// mitigation (without this, a host-checked `token_endpoint`/
 // `jwks_uri` could still respond with an HTTP 30x to an internal address and
 // the host-allowance guard would be bypassed in a single request).
 //
-// `buildAuthorizeUrl` — a KNOWN, documented simplification: `AuthorizeUrlInput`
-// (spec-sso.md's own port shape) carries only `issuer`, not a discovered
-// `authorization_endpoint`, and this method must stay pure/synchronous (no
-// I/O — PKCE/state generation and the discovery round trip both already
-// happened by the time this is called, per plan-sso-delivery.md
-// Assumptions). This class therefore assumes the RFC-conventional
-// `{issuer}/authorize` path, the same "derive the path from the issuer
-// origin" shape `DISCOVERY_PATH` below already uses. A real IdP whose
-// `authorization_endpoint` doesn't follow that convention (many don't — e.g.
-// Google's is `/o/oauth2/v2/auth`) would need this reworked to accept the
-// discovered endpoint; exactly the kind of gap the plan's own real-IdP
-// pre-ship validation gate exists to surface.
+// Endpoints may sit on a different origin from the issuer (P5, spec-sso.md
+// amendment): the document's `issuer` must equal the configured one and every
+// endpoint passes the same host guard.
 
 import { createRemoteJWKSet, customFetch, jwtVerify, type JWTVerifyGetKey } from "jose";
 
@@ -61,7 +50,6 @@ import type {
 import type { IsAllowedIssuerHost } from "./issuer-host-guard.js";
 
 const DISCOVERY_PATH = "/.well-known/openid-configuration";
-const AUTHORIZE_PATH = "/authorize";
 /** Never HS256/none — closes the classic "HMAC-with-the-RSA-public-key"
  *  algorithm-confusion forgery by construction: jose simply refuses to
  *  select an HMAC verifier when the allowlist contains none. Mirrors
@@ -85,9 +73,7 @@ const CLOCK_TOLERANCE_SECONDS = 30;
 export type JwksFactory = (jwksUri: string) => JWTVerifyGetKey;
 
 /** Production default — NOT a bare `createRemoteJWKSet(new URL(jwksUri))`;
- *  see {@link guardedJwksFetch} above for why the host check must be wired in
- *  here rather than left to the same-origin invariant `discover()` already
- *  enforces. */
+ *  the host check is wired into every key fetch, not only `discover()`. */
 function defaultJwksFactory(isAllowedIssuerHost: IsAllowedIssuerHost): JwksFactory {
   return (jwksUri) => createRemoteJWKSet(new URL(jwksUri), { [customFetch]: guardedJwksFetch(isAllowedIssuerHost, "accounts") });
 }
@@ -120,20 +106,12 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
 }
 
-/** Scheme + host (+ explicit port, if any) — the same-origin comparison unit
- *  for the discovery-document endpoint check below. Deliberately narrower
- *  than `URL.origin`'s own definition is NOT needed here; `URL.origin`
- *  already gives exactly this. */
-function origin(url: URL): string {
-  return url.origin;
+/** RFC 6749 2.3.1: id and secret are form-encoded before base64. */
+function basicAuthorization(clientId: string, clientSecret: string): string {
+  const encode = (value: string) => new URLSearchParams({ v: value }).toString().slice(2);
+  return `Basic ${Buffer.from(`${encode(clientId)}:${encode(clientSecret)}`).toString("base64")}`;
 }
 
-/** Strips every trailing "/" from `input` (e.g. "/a//" -> "/a"), so a
- *  well-known path can be appended onto `issuerUrl.pathname` without a
- *  doubled slash. Equivalent to `input.replace(/\/+$/, "")`, but a plain
- *  backward scan instead of a regex — SonarQube typescript:S8786 flags
- *  `/\/+$/` as having super-linear worst-case backtracking; this has none,
- *  by construction, and is O(n) regardless of input. */
 export class HttpOidcClient implements OidcClient {
   /** One `jose` remote JWKS resolver per issuer's `jwks_uri`, reused across
    *  calls (spec-sso.md NFR "Scale" — "the JWKS cache carries at most one
@@ -170,21 +148,15 @@ export class HttpOidcClient implements OidcClient {
 
     const discoveryUrl = new URL(stripTrailingSlashes(issuerUrl.pathname) + DISCOVERY_PATH, issuerUrl.origin);
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.deps.timeoutMs);
+    // Covers the body read too: every SSO login start waits on this call.
+    const signal = AbortSignal.timeout(this.deps.timeoutMs);
 
     let response: Response;
     try {
-      response = await fetch(discoveryUrl, {
-        method: "GET",
-        redirect: "manual",
-        signal: controller.signal,
-      });
+      response = await fetch(discoveryUrl, { method: "GET", redirect: "manual", signal });
     } catch {
-      // Network error, DNS failure, or AbortController firing on timeout.
+      // Network error, DNS failure, or timeout.
       return this.fail("unreachable", issuer);
-    } finally {
-      clearTimeout(timer);
     }
 
     // `redirect: "manual"` — Node's fetch (undici) surfaces a same- or
@@ -221,37 +193,37 @@ export class HttpOidcClient implements OidcClient {
       return this.fail("invalid_response", issuer);
     }
 
-    let tokenEndpointUrl: URL;
-    let jwksUriUrl: URL;
+    if (canonicalizeIssuer(documentIssuer) !== canonicalizeIssuer(issuer)) {
+      return this.fail("issuer_mismatch", issuer);
+    }
+
+    let endpoints: URL[];
     try {
-      tokenEndpointUrl = new URL(tokenEndpoint);
-      jwksUriUrl = new URL(jwksUri);
+      endpoints = [authorizationEndpoint, tokenEndpoint, jwksUri].map((endpoint) => new URL(endpoint));
     } catch {
       return this.fail("invalid_response", issuer);
     }
-
-    // Defense in depth against a compromised/malicious discovery response
-    // redirecting subsequent calls elsewhere — see this file's header
-    // comment and oidc-client.ts's OidcDiscoveryFailureReason doc comment.
-    if (origin(tokenEndpointUrl) !== origin(issuerUrl) || origin(jwksUriUrl) !== origin(issuerUrl)) {
-      return this.fail("endpoint_mismatch", issuer);
+    for (const endpoint of endpoints) {
+      if (!(await this.deps.isAllowedIssuerHost(endpoint))) {
+        return this.fail("disallowed_host", issuer);
+      }
     }
 
+    const authMethods = body.token_endpoint_auth_methods_supported;
     const document: OidcDiscoveryDocument = {
       issuer: documentIssuer,
       authorizationEndpoint,
       tokenEndpoint,
       jwksUri,
+      ...(Array.isArray(authMethods) ? { tokenEndpointAuthMethods: authMethods.filter(isNonEmptyString) } : {}),
     };
     return { ok: true, document };
   }
 
   /** Pure, synchronous — no I/O (`StartOidcLogin`, accounts/app, already
-   *  generated `state`/`pkceChallenge` before calling this). See this file's
-   *  header comment for the `{issuer}/authorize` path assumption. */
+   *  discovered the endpoint and generated `state`/`pkceChallenge`). */
   buildAuthorizeUrl(input: AuthorizeUrlInput): string {
-    const issuerUrl = new URL(input.issuer);
-    const authorizeUrl = new URL(stripTrailingSlashes(issuerUrl.pathname) + AUTHORIZE_PATH, issuerUrl.origin);
+    const authorizeUrl = new URL(input.authorizationEndpoint);
     authorizeUrl.searchParams.set("response_type", "code");
     authorizeUrl.searchParams.set("client_id", input.clientId);
     authorizeUrl.searchParams.set("redirect_uri", input.redirectUri);
@@ -288,9 +260,8 @@ export class HttpOidcClient implements OidcClient {
     } catch {
       return { ok: false, reason: "idp_unavailable" };
     }
-    // Independently re-checked — discover() only validated the token
-    // endpoint's ORIGIN matches the issuer's; the host-allowance predicate
-    // itself is re-run before every outbound call this class makes.
+    // Re-run immediately before the call: the host-allowance predicate guards
+    // every outbound request this class makes.
     if (!(await this.deps.isAllowedIssuerHost(tokenEndpointUrl))) {
       return { ok: false, reason: "idp_unavailable" };
     }
@@ -299,10 +270,16 @@ export class HttpOidcClient implements OidcClient {
       grant_type: "authorization_code",
       code: input.authorizationCode,
       redirect_uri: input.redirectUri,
-      client_id: input.clientId,
-      client_secret: input.clientSecret,
       code_verifier: input.pkceVerifier,
     });
+    const headers: Record<string, string> = { "content-type": "application/x-www-form-urlencoded" };
+    // `client_secret_basic` is the OIDC default when nothing is listed.
+    if (discovery.document.tokenEndpointAuthMethods?.includes("client_secret_post")) {
+      body.set("client_id", input.clientId);
+      body.set("client_secret", input.clientSecret);
+    } else {
+      headers.authorization = basicAuthorization(input.clientId, input.clientSecret);
+    }
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.deps.timeoutMs);
@@ -311,7 +288,7 @@ export class HttpOidcClient implements OidcClient {
       response = await fetch(tokenEndpointUrl, {
         method: "POST",
         redirect: "manual",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
+        headers,
         body: body.toString(),
         signal: controller.signal,
       });

@@ -24,7 +24,7 @@ import type { Logout } from "../../app/logout.js";
 import type { RegisterAccount } from "../../app/register-account.js";
 import type { ResolveLoginMethod } from "../../app/resolve-login-method.js";
 import type { ResolveSession } from "../../app/resolve-session.js";
-import { AlreadyRegisteredError, EmailAlreadyInUseError, ValidationError } from "../../domain/errors.js";
+import { AlreadyRegisteredError, EmailAlreadyInUseError, OidcDiscoveryError, ValidationError } from "../../domain/errors.js";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { PayloadTooLargeError, readBoundedJsonBody, sendJson, type RateLimiter } from "./accounts-http-server.js";
 import { clientIpFrom } from "./client-ip.js";
@@ -236,6 +236,16 @@ function respondForUseCaseError(res: ServerResponse, route: string, error: unkno
     console.error(`accounts: ${route} failed — use case rejected`, error);
   }
   sendJson(res, mapped.status, mapped.body);
+}
+
+/** Both login-start routes: an enforced tenant's IdP is down (P10). The
+ * reason is already logged and counted by the `OidcClient` adapter. */
+function respondForLoginStartError(res: ServerResponse, route: string, error: unknown): void {
+  if (error instanceof OidcDiscoveryError) {
+    sendJson(res, 503, { error: "idp_unavailable" } satisfies ErrorResponse);
+    return;
+  }
+  respondForUseCaseError(res, route, error);
 }
 
 // --- GET /api/accounts/csrf --------------------------------------------------
@@ -503,7 +513,7 @@ export async function handleLoginMethod(req: IncomingMessage, res: ServerRespons
     }
     sendJson(res, 200, result satisfies LoginMethodResponse);
   } catch (error) {
-    respondForUseCaseError(res, "login-method", error);
+    respondForLoginStartError(res, "login-method", error);
   }
 }
 
@@ -555,7 +565,7 @@ export async function handleStartOidc(req: IncomingMessage, res: ServerResponse,
     const responseBody: StartSsoResponse = { startUrl: result.startUrl };
     sendJson(res, 200, responseBody);
   } catch (error) {
-    respondForUseCaseError(res, "sso-start", error);
+    respondForLoginStartError(res, "sso-start", error);
   }
 }
 

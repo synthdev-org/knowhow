@@ -963,8 +963,13 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       // {reason}`, the same `@knowhow/accounts` meter every other accounts/
       // counter above uses.
       const oidcDiscoveryFailures = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.oidc_discovery.failures");
+      const allowPrivateNetwork = deps.accountsConfig.oidcAllowPrivateNetwork;
+      if (allowPrivateNetwork) {
+        // eslint-disable-next-line no-console
+        console.warn("accounts: ACCOUNTS_OIDC_ALLOW_PRIVATE_NETWORK is on — any tenant admin can make this server call internal hosts");
+      }
       const oidcClient = new HttpOidcClient({
-        isAllowedIssuerHost: isAllowedIssuerHostInProduction,
+        isAllowedIssuerHost: (url) => isAllowedIssuerHostInProduction(url, { allowPrivateNetwork }),
         timeoutMs: 5_000, // spec-sso.md NFR "Reliability" — 5s bounded timeout on every IdP call
         metrics: { discoveryFailures: oidcDiscoveryFailures },
       });

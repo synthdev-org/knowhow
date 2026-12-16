@@ -46,39 +46,58 @@ export interface MockOidcProviderConfig {
    *  key-rotation scenarios. */
   jwksKeys: () => Record<string, unknown>[];
   /** Serves `POST /token` when provided; omit for discovery+JWKS-only
-   *  callers that never exercise a real authorization-code exchange. The
-   *  request body is drained before this is called (its own content is
-   *  never asserted on by any of this fixture's current callers) so a
-   *  caller that ignores its `req` argument still leaves the socket clean. */
-  tokenResponse?: (issuerUrl: string, req: http.IncomingMessage) => Promise<{ status: number; body: unknown }>;
+   *  callers that never exercise a real authorization-code exchange. `body`
+   *  is the raw request body, already read. */
+  tokenResponse?: (issuerUrl: string, req: http.IncomingMessage, body: string) => Promise<{ status: number; body: unknown }>;
+  /** Serve `/token`, `/jwks` and the authorize path from a second local
+   *  server, so their origin differs from the issuer's. */
+  separateEndpointOrigin?: boolean;
+  /** Advertise this authorize path and serve it: a GET redirects to
+   *  `redirect_uri` with `code` and the request's `state`. */
+  authorizePath?: string;
+  /** `token_endpoint_auth_methods_supported`; omitted from the document when unset. */
+  tokenEndpointAuthMethods?: string[];
 }
 
-function readBody(req: http.IncomingMessage): Promise<void> {
+function readBody(req: http.IncomingMessage): Promise<string> {
   return new Promise((resolve) => {
-    req.on("data", () => {
-      // Drained, never accumulated — no current caller asserts on the raw
-      // request body.
+    let body = "";
+    req.setEncoding("utf8");
+    req.on("data", (chunk: string) => {
+      body += chunk;
     });
-    req.on("end", () => resolve());
+    req.on("end", () => resolve(body));
   });
+}
+
+async function listen(handler: http.RequestListener): Promise<{ url: string; close: () => Promise<void> }> {
+  const server = http.createServer(handler);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return { url: `http://127.0.0.1:${port}`, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
 }
 
 /** Starts a real local mock OIDC provider on an ephemeral loopback port,
  *  serving `/.well-known/openid-configuration`, `/jwks`, and (if configured)
- *  `/token`. Never serves `/authorize` — no fixture consumer drives a real
- *  browser through it. */
-export async function startMockOidcProvider(config: MockOidcProviderConfig): Promise<{ url: string; close: () => Promise<void> }> {
+ *  `/token` and an authorize path. `endpointsUrl` is the origin those three
+ *  are served from: `url` itself unless `separateEndpointOrigin` is set. */
+export async function startMockOidcProvider(
+  config: MockOidcProviderConfig,
+): Promise<{ url: string; endpointsUrl: string; close: () => Promise<void> }> {
   let issuerUrl = "";
-  const server = http.createServer((req, res) => {
+  let endpointsUrl = "";
+  const handler: http.RequestListener = (req, res) => {
     void (async () => {
+      const requestUrl = new URL(req.url ?? "/", "http://fixture");
       if (req.url === "/.well-known/openid-configuration" && req.method === "GET") {
         res.writeHead(200, { "content-type": "application/json" });
         res.end(
           JSON.stringify({
             issuer: issuerUrl,
-            authorization_endpoint: `${issuerUrl}/authorize`,
-            token_endpoint: `${issuerUrl}/token`,
-            jwks_uri: `${issuerUrl}/jwks`,
+            authorization_endpoint: `${endpointsUrl}${config.authorizePath ?? "/authorize"}`,
+            token_endpoint: `${endpointsUrl}/token`,
+            jwks_uri: `${endpointsUrl}/jwks`,
+            token_endpoint_auth_methods_supported: config.tokenEndpointAuthMethods,
           }),
         );
         return;
@@ -89,20 +108,37 @@ export async function startMockOidcProvider(config: MockOidcProviderConfig): Pro
         return;
       }
       if (req.url === "/token" && req.method === "POST" && config.tokenResponse) {
-        await readBody(req);
-        const { status, body } = await config.tokenResponse(issuerUrl, req);
+        const requestBody = await readBody(req);
+        const { status, body } = await config.tokenResponse(issuerUrl, req, requestBody);
         res.writeHead(status, { "content-type": "application/json" });
         res.end(JSON.stringify(body));
+        return;
+      }
+      if (requestUrl.pathname === config.authorizePath && req.method === "GET") {
+        const callback = new URL(requestUrl.searchParams.get("redirect_uri") ?? "");
+        callback.searchParams.set("code", "mock-auth-code");
+        callback.searchParams.set("state", requestUrl.searchParams.get("state") ?? "");
+        res.writeHead(302, { location: callback.toString() });
+        res.end();
         return;
       }
       res.writeHead(404);
       res.end();
     })();
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
-  issuerUrl = `http://127.0.0.1:${port}`;
-  return { url: issuerUrl, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
+  };
+
+  const issuer = await listen(handler);
+  const endpoints = config.separateEndpointOrigin ? await listen(handler) : undefined;
+  issuerUrl = issuer.url;
+  endpointsUrl = endpoints?.url ?? issuer.url;
+  return {
+    url: issuerUrl,
+    endpointsUrl,
+    close: async () => {
+      await endpoints?.close();
+      await issuer.close();
+    },
+  };
 }
 
 /** Lower-level primitive `signToken` (below) is built on — signs whatever

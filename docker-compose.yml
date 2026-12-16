@@ -236,6 +236,10 @@ services:
       - ACCOUNTS_SSO_ENABLED
       - ACCOUNTS_OIDC_ENCRYPTION_KEY
       - ACCOUNTS_OIDC_REDIRECT_BASE_URL
+      # "true" lets an IdP live on a private address (single-company installs only).
+      - ACCOUNTS_OIDC_ALLOW_PRIVATE_NETWORK
+      # Path, inside this container, of a PEM bundle for a private CA (mount the file).
+      - NODE_EXTRA_CA_CERTS
       # Postgres connection info — same Doppler-injected values the postgres
       # service below defines, so the server container can eventually reach
       # it (docs/plans/plan-phase-0.md D3/D4).

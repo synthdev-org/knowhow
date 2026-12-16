@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { CryptoSecureTokenGenerator } from "../adapters/crypto/crypto-secure-token-generator.js";
 import type { Clock } from "../domain/clock.js";
+import { OidcDiscoveryError } from "../domain/errors.js";
 import { hashOpaqueToken } from "../domain/hash-token.js";
 import type { AuthorizeUrlInput, OidcClient } from "../domain/oidc-client.js";
 import type { NewOidcLoginAttempt } from "../domain/oidc-login-attempt.js";
@@ -24,10 +25,18 @@ function fixedClock(): Clock {
   return { now: () => NOW };
 }
 
-function fakeOidcClient(): Pick<OidcClient, "buildAuthorizeUrl"> & { calls: AuthorizeUrlInput[] } {
+const DOCUMENT = {
+  issuer: "https://idp.example.com",
+  authorizationEndpoint: "https://login.idp.example.com/o/auth",
+  tokenEndpoint: "https://idp.example.com/token",
+  jwksUri: "https://idp.example.com/jwks",
+};
+
+function fakeOidcClient(): Pick<OidcClient, "discover" | "buildAuthorizeUrl"> & { calls: AuthorizeUrlInput[] } {
   const calls: AuthorizeUrlInput[] = [];
   return {
     calls,
+    discover: vi.fn(async () => ({ ok: true as const, document: DOCUMENT })),
     buildAuthorizeUrl: vi.fn((input: AuthorizeUrlInput) => {
       calls.push(input);
       return `https://idp.example.com/authorize?state=${input.state}`;
@@ -84,13 +93,13 @@ describe("StartOidcLogin.execute", () => {
     expect(state).toMatch(UNRESERVED_URL_SAFE);
   });
 
-  it("R8: buildAuthorizeUrl receives issuer/clientId/redirectUri from the input, plus the generated state/pkceChallenge", async () => {
+  it("R8: buildAuthorizeUrl receives the discovered authorization endpoint, clientId/redirectUri, plus the generated state/pkceChallenge", async () => {
     const { useCase, oidcClient } = buildUseCase();
 
     const result = await useCase.execute({ tenantId: "tenant-1", issuer: "https://idp.example.com", clientId: "client-abc" });
 
     expect(oidcClient.calls[0]).toMatchObject({
-      issuer: "https://idp.example.com",
+      authorizationEndpoint: DOCUMENT.authorizationEndpoint,
       clientId: "client-abc",
       redirectUri: REDIRECT_URI,
     });
@@ -124,6 +133,14 @@ describe("StartOidcLogin.execute", () => {
     expect(persisted.browserBindingHash).toEqual(hashOpaqueToken(result.browserBinding.secret));
     expect(result.browserBinding.stateHash).toBe(persisted.stateHash.toString("hex"));
     expect(result.startUrl).not.toContain(result.browserBinding.secret);
+  });
+
+  it("P10: a failed discovery throws OidcDiscoveryError and persists no attempt", async () => {
+    const { useCase, oidcClient, oidcLoginAttemptRepository } = buildUseCase();
+    vi.mocked(oidcClient.discover).mockResolvedValueOnce({ ok: false, reason: "unreachable" });
+
+    await expect(useCase.execute({ tenantId: "tenant-1", issuer: "https://idp.example.com", clientId: "client-abc" })).rejects.toBeInstanceOf(OidcDiscoveryError);
+    expect(oidcLoginAttemptRepository.calls).toEqual([]);
   });
 
   it("S256: the pkceChallenge is the base64url-SHA256 of the persisted plaintext pkce_verifier", async () => {

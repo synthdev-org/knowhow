@@ -7,21 +7,15 @@
 // but missing from the spec's own interface snippet — flagged there as "a
 // spec-schema gap the plan fills mechanically, not a design choice."
 //
-// Phase 2 scope note: only `discover` has a real HTTP implementation in this
-// phase (`adapters/http/oidc-client-http.ts`) — `buildAuthorizeUrl`/
-// `exchangeCode` are declared here now (so the port's shape never changes
-// once Phase 4 lands, per Design Principle 1) but throw
-// "not implemented until Phase 4" from the one adapter class until then. No
-// `accounts/app` use case in this phase depends on more than
-// `Pick<OidcClient, "discover">` (architecture rule 14 — narrow consumption).
-
-/** The subset of the discovery document this phase's same-origin check and a
- *  later phase's token exchange / JWKS verification need. */
+/** The subset of the discovery document login start, token exchange and JWKS
+ *  verification need. */
 export interface OidcDiscoveryDocument {
   issuer: string;
   authorizationEndpoint: string;
   tokenEndpoint: string;
   jwksUri: string;
+  /** `token_endpoint_auth_methods_supported`, when the provider lists it. */
+  tokenEndpointAuthMethods?: string[];
 }
 
 /** Feeds the `knowhow.accounts.sso.oidc_discovery.failures{reason}` counter
@@ -29,8 +23,8 @@ export interface OidcDiscoveryDocument {
  *  {@link OidcDiscoveryError} (accounts/domain/errors.ts) `ConfigureOidc`/
  *  `UpdateOidcConfig` throw on a discovery failure. */
 export type OidcDiscoveryFailureReason =
-  /** The issuer (or a URL derived from it) failed the SSRF host-allowance
-   *  check before any request was made — non-`https`, or resolves to an
+  /** The issuer, or an authorize/token/JWKS endpoint its document names,
+   *  failed the SSRF host-allowance check — non-`https`, or resolves to an
    *  RFC1918/loopback/link-local/multicast address in production. */
   | "disallowed_host"
   /** Network error, timeout, non-2xx status, or any 3xx redirect response
@@ -40,18 +34,16 @@ export type OidcDiscoveryFailureReason =
   /** A 2xx response whose body isn't valid JSON, or is missing one of the
    *  required discovery-document fields this phase needs. */
   | "invalid_response"
-  /** The discovery document's `token_endpoint`/`jwks_uri` are not
-   *  same-origin (scheme + host) with the already-validated `issuer` —
-   *  defense in depth against a compromised/malicious discovery response
-   *  redirecting subsequent calls elsewhere. */
-  | "endpoint_mismatch";
+  /** The discovery document's `issuer` is not the configured issuer. */
+  | "issuer_mismatch";
 
 export type DiscoveryResult =
   | { ok: true; document: OidcDiscoveryDocument }
   | { ok: false; reason: OidcDiscoveryFailureReason };
 
 export interface AuthorizeUrlInput {
-  issuer: string;
+  /** From {@link OidcDiscoveryDocument}; its own query string is kept. */
+  authorizationEndpoint: string;
   clientId: string;
   redirectUri: string;
   state: string;
@@ -90,13 +82,11 @@ export interface OidcClient {
 
   /** Pure, synchronous URL-builder over already-generated inputs — PKCE/
    *  state generation itself lives in `accounts/app/start-oidc-login.ts`
-   *  (Phase 4), not here (plan-sso-delivery.md Assumptions). Not implemented
-   *  until Phase 4 — see this file's header comment. */
+   *  (Phase 4), not here (plan-sso-delivery.md Assumptions). */
   buildAuthorizeUrl(input: AuthorizeUrlInput): string;
 
   /** Exchanges the code, then verifies the returned ID token's signature
    *  against the issuer's cached JWKS before returning claims — never
-   *  returns an unverified claim set. Not implemented until Phase 4 — see
-   *  this file's header comment. */
+   *  returns an unverified claim set. */
   exchangeCode(input: TokenExchangeInput): Promise<TokenExchangeResult>;
 }

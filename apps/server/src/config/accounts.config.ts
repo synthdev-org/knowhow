@@ -82,6 +82,10 @@ export interface AccountsConfig {
    * consumer; carried through here now only because this phase owns
    * `accounts.config.ts`'s namespace. */
   oidcRedirectBaseUrl?: string;
+  /** ACCOUNTS_OIDC_ALLOW_PRIVATE_NETWORK — default `false`; only the literal
+   *  `"true"` enables. Lets an IdP sit on a private address, for every tenant:
+   *  single-company installs only (spec-sso.md amendment P7). */
+  oidcAllowPrivateNetwork: boolean;
   /** ACCOUNTS_OIDC_LOGIN_ATTEMPT_PURGE_INTERVAL_MS (plan-sso-delivery.md
    *  Phase 4) — the `OidcLoginAttemptPurgeScheduler`'s own tick interval,
    *  started/stopped inside `main.ts`'s `ssoEnabled` sub-gate. */
@@ -141,6 +145,7 @@ export function loadAccountsConfig(): AccountsConfig {
     ssoEnabled,
     oidcEncryptionKey: loadOidcEncryptionKey(ssoEnabled),
     oidcRedirectBaseUrl: process.env.ACCOUNTS_OIDC_REDIRECT_BASE_URL,
+    oidcAllowPrivateNetwork: process.env.ACCOUNTS_OIDC_ALLOW_PRIVATE_NETWORK === "true",
     oidcLoginAttemptPurgeIntervalMs: numberOrDefault(
       process.env.ACCOUNTS_OIDC_LOGIN_ATTEMPT_PURGE_INTERVAL_MS,
       DEFAULT_OIDC_LOGIN_ATTEMPT_PURGE_INTERVAL_MS,

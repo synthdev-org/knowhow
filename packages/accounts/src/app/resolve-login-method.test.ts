@@ -4,6 +4,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
+import { OidcDiscoveryError } from "../domain/errors.js";
 import type { OidcConfig } from "../domain/oidc-config.js";
 import type { OidcConfigRepository } from "../domain/oidc-config-repository.js";
 import { ResolveLoginMethod } from "./resolve-login-method.js";
@@ -97,5 +98,31 @@ describe("ResolveLoginMethod.execute — public mail domains", () => {
 
     await expect(useCase.execute({ email: "someone@gmail.com" })).resolves.toEqual({ method: "password" });
     expect(startOidcLogin.calls).toEqual([]);
+  });
+});
+
+describe("ResolveLoginMethod.execute — IdP discovery fails (P10)", () => {
+  function failingStart(error: Error): Pick<StartOidcLogin, "execute"> {
+    return { execute: vi.fn().mockRejectedValue(error) };
+  }
+  const discoveryError = new OidcDiscoveryError("https://idp.example.com", "unreachable");
+
+  it("offers the password form when SSO is not enforced", async () => {
+    const useCase = new ResolveLoginMethod({ oidcConfigRepository: fakeOidcConfigRepository(ACTIVE_CONFIG), startOidcLogin: failingStart(discoveryError) });
+
+    await expect(useCase.execute({ email: "user@acme.com" })).resolves.toEqual({ method: "password" });
+  });
+
+  it("surfaces the typed error when SSO is enforced", async () => {
+    const oidcConfigRepository = fakeOidcConfigRepository({ ...ACTIVE_CONFIG, ssoEnforced: true });
+    const useCase = new ResolveLoginMethod({ oidcConfigRepository, startOidcLogin: failingStart(discoveryError) });
+
+    await expect(useCase.execute({ email: "user@acme.com" })).rejects.toBe(discoveryError);
+  });
+
+  it("does not turn an unrelated failure into the password form", async () => {
+    const useCase = new ResolveLoginMethod({ oidcConfigRepository: fakeOidcConfigRepository(ACTIVE_CONFIG), startOidcLogin: failingStart(new Error("db down")) });
+
+    await expect(useCase.execute({ email: "user@acme.com" })).rejects.toThrow("db down");
   });
 });

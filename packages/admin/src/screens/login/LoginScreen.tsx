@@ -87,6 +87,9 @@ function errorStateFrom(cause: unknown, retry: () => void): LoginErrorState {
     if (cause.status === 429) {
       return { kind: "rate_limited", message: KNOWN_ERROR_MESSAGES.rate_limited };
     }
+    if (cause.status === 503 && cause.body?.error === "idp_unavailable") {
+      return { kind: "idp_unavailable", message: KNOWN_ERROR_MESSAGES.idp_unavailable };
+    }
     if (cause.status === 503) {
       return { kind: "unavailable", message: KNOWN_ERROR_MESSAGES.unavailable };
     }

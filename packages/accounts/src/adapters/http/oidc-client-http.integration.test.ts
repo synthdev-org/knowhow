@@ -2,8 +2,7 @@
 // rule 7; plan-sso-delivery.md Phase 2 Tests — "OidcClient.discover()
 // against a small locally-run mock HTTP server ... including a
 // deliberately-unreachable-issuer case exercising the typed failure path,
-// and a mismatched-token_endpoint-origin case exercising the new
-// same-origin check"). Real dependency only — a real local `node:http`
+// and an issuer-mismatch case"). Real dependency only — a real local `node:http`
 // server on 127.0.0.1, not a mocked library, following
 // packages/licensing/src/adapters/http/http-license-check-client.integration.test.ts's
 // `startServer(handler)` pattern.
@@ -139,43 +138,13 @@ describe("HttpOidcClient.discover() (real local HTTP server)", () => {
     expect(result).toEqual({ ok: false, reason: "invalid_response" });
   });
 
-  it("returns a typed 'endpoint_mismatch' failure when token_endpoint's origin differs from the issuer's own origin", async () => {
+  it("returns a typed 'issuer_mismatch' failure when the document names another issuer", async () => {
     activeServer = await startServer((_req, res) => {
       res.writeHead(200, { "content-type": "application/json" });
-      // token_endpoint deliberately points at a DIFFERENT origin than the
-      // issuer being discovered — defense in depth against a compromised/
-      // malicious discovery response redirecting subsequent calls elsewhere.
-      res.end(
-        JSON.stringify({
-          issuer: activeServer!.url,
-          authorization_endpoint: `${activeServer!.url}/authorize`,
-          token_endpoint: "https://attacker.example.com/token",
-          jwks_uri: `${activeServer!.url}/jwks`,
-        }),
-      );
+      res.end(JSON.stringify(discoveryDocument("https://attacker.example.com", activeServer!.url)));
     });
 
-    const result = await client().discover(activeServer.url);
-
-    expect(result).toEqual({ ok: false, reason: "endpoint_mismatch" });
-  });
-
-  it("returns a typed 'endpoint_mismatch' failure when jwks_uri's origin differs from the issuer's own origin", async () => {
-    activeServer = await startServer((_req, res) => {
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(
-        JSON.stringify({
-          issuer: activeServer!.url,
-          authorization_endpoint: `${activeServer!.url}/authorize`,
-          token_endpoint: `${activeServer!.url}/token`,
-          jwks_uri: "https://attacker.example.com/jwks",
-        }),
-      );
-    });
-
-    const result = await client().discover(activeServer.url);
-
-    expect(result).toEqual({ ok: false, reason: "endpoint_mismatch" });
+    await expect(client().discover(activeServer.url)).resolves.toEqual({ ok: false, reason: "issuer_mismatch" });
   });
 
   it("returns a typed 'disallowed_host' failure when isAllowedIssuerHost rejects, WITHOUT making any HTTP request", async () => {
@@ -242,7 +211,7 @@ describe("HttpOidcClient.discover() (real local HTTP server)", () => {
     activeServer = await startServer((req, res) => {
       if (req.url === "/oauth2/.well-known/openid-configuration") {
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify(discoveryDocument(activeServer!.url, activeServer!.url)));
+        res.end(JSON.stringify(discoveryDocument(`${activeServer!.url}/oauth2`, activeServer!.url)));
         return;
       }
       res.writeHead(404);
@@ -493,6 +462,30 @@ describe("HttpOidcClient.exchangeCode() (real local HTTP server + real jose sign
     expect(result).toEqual({ ok: false, reason: "invalid_signature" });
   });
 
+  it("completes the exchange when endpoints are on another origin and the provider only takes client_secret_basic", async () => {
+    const keys = await generateProviderKeys("key-1");
+    let authorization: string | undefined;
+    let requestBody = "";
+    const provider = await startMockOidcProvider({
+      separateEndpointOrigin: true,
+      tokenEndpointAuthMethods: ["client_secret_basic"],
+      tokenResponse: async (issuerUrl, req, body) => {
+        authorization = req.headers.authorization;
+        requestBody = body;
+        return { status: 200, body: { id_token: await signIdToken(keys, issuerUrl, { sub: "sub-1", email: "user@acme.com", email_verified: true }) } };
+      },
+      jwksKeys: () => [keys.publicJwk],
+    });
+    activeServer = provider;
+    expect(provider.endpointsUrl).not.toBe(provider.url);
+
+    const result = await client().exchangeCode(exchangeInput(provider.url));
+
+    expect(result).toEqual({ ok: true, idToken: { subject: "sub-1", email: "user@acme.com", emailVerified: true } });
+    expect(authorization).toBe(`Basic ${Buffer.from("client-abc:s3cr3t").toString("base64")}`);
+    expect(new URLSearchParams(requestBody).has("client_secret")).toBe(false);
+  });
+
   it("KEY ROTATION: a token signed by a key not yet cached succeeds after jose's own bounded refetch, once the new key is published", async () => {
     const oldKeys = await generateProviderKeys("key-old");
     const newKeys = await generateProviderKeys("key-new");
@@ -629,6 +622,7 @@ describe("HttpOidcClient.exchangeCode() (real local HTTP server + real jose sign
   it("returns a typed 'invalid_signature' failure, without fetching it, when isAllowedIssuerHost rejects the JWKS URI specifically (a host check that only covered the issuer/token endpoint would miss this)", async () => {
     const keys = await generateProviderKeys("key-1");
     let jwksRequestReceived = false;
+    let jwksChecks = 0;
     activeServer = await startMockOidcProvider({
       tokenResponse: async () => ({
         status: 200,
@@ -641,7 +635,8 @@ describe("HttpOidcClient.exchangeCode() (real local HTTP server + real jose sign
     });
 
     const jwksRejectingClient = new HttpOidcClient({
-      isAllowedIssuerHost: (url) => Promise.resolve(url.pathname !== "/jwks"),
+      // Passes discover()'s check, then fails the one made right before the fetch.
+      isAllowedIssuerHost: (url) => Promise.resolve(url.pathname !== "/jwks" || jwksChecks++ === 0),
       timeoutMs: 2_000,
     });
 
@@ -783,8 +778,6 @@ describe("HttpOidcClient.exchangeCode() (real local HTTP server + real jose sign
       grant_type: "authorization_code",
       code: "auth-code",
       redirect_uri: "https://knowhow.example.com/api/accounts/sso/callback",
-      client_id: "client-abc",
-      client_secret: "s3cr3t",
       code_verifier: "verifier",
     });
   });

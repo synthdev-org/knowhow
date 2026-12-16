@@ -7,6 +7,7 @@
 // rather than a second client round trip.
 
 import { extractEmailDomain, isPublicMailDomain } from "../domain/email-domain.js";
+import { OidcDiscoveryError } from "../domain/errors.js";
 import type { OidcConfigRepository } from "../domain/oidc-config-repository.js";
 import type { StartOidcLogin, StartOidcLoginResult } from "./start-oidc-login.js";
 
@@ -41,12 +42,19 @@ export class ResolveLoginMethod {
       return PASSWORD;
     }
 
-    const started = await this.deps.startOidcLogin.execute({
-      tenantId: config.tenantId,
-      issuer: config.issuer,
-      clientId: config.clientId,
-    });
-
-    return { method: "sso", ...started };
+    try {
+      const started = await this.deps.startOidcLogin.execute({
+        tenantId: config.tenantId,
+        issuer: config.issuer,
+        clientId: config.clientId,
+      });
+      return { method: "sso", ...started };
+    } catch (error) {
+      // P10: an IdP outage only blocks tenants that enforce SSO.
+      if (error instanceof OidcDiscoveryError && !config.ssoEnforced) {
+        return PASSWORD;
+      }
+      throw error;
+    }
   }
 }

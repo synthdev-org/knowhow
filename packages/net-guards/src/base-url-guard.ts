@@ -36,8 +36,9 @@
 // default `false`, resolved by that module's own composition-root config —
 // never read from `process.env` in here, architecture rule 13). When
 // `allowPrivateNetwork` is `true`, the https-only requirement and the
-// fail-closed-on-resolution-failure behavior both still apply — only the
-// private/loopback/link-local/multicast range check is skipped.
+// fail-closed-on-resolution-failure behavior both still apply, and link-local
+// (cloud metadata) stays blocked — only the private/loopback/multicast range
+// check is skipped.
 //
 // Residual, accepted gap (same one `issuer-host-guard.ts` originally
 // documented): an attacker who controls the target's own DNS could still
@@ -47,6 +48,7 @@
 // custom `dns.lookup`/agent) — not built in v1.
 
 import { lookup } from "node:dns/promises";
+import { BlockList } from "node:net";
 
 export type IsAllowedHost = (url: URL) => Promise<boolean>;
 
@@ -54,6 +56,13 @@ export interface IsAllowedHostOptions {
   /** Default `false`. See this file's header comment. */
   allowPrivateNetwork?: boolean;
 }
+
+/** Blocked even with `allowPrivateNetwork`: link-local and cloud metadata.
+ *  `BlockList` also matches the IPv4-mapped IPv6 forms of the IPv4 range. */
+const ALWAYS_BLOCKED = new BlockList();
+ALWAYS_BLOCKED.addSubnet("169.254.0.0", 16, "ipv4");
+ALWAYS_BLOCKED.addSubnet("fe80::", 10, "ipv6");
+ALWAYS_BLOCKED.addAddress("fd00:ec2::254", "ipv6"); // AWS metadata over IPv6
 
 function isPrivateIPv4(address: string): boolean {
   const parts = address.split(".").map(Number);
@@ -127,7 +136,7 @@ export async function isAllowedHostInProduction(url: URL, options?: IsAllowedHos
   }
 
   if (options?.allowPrivateNetwork) {
-    return true;
+    return !addresses.some(({ address, family }) => ALWAYS_BLOCKED.check(address, family === 6 ? "ipv6" : "ipv4"));
   }
 
   return addresses.every(({ address, family }) => !(family === 6 ? isPrivateIPv6(address) : isPrivateIPv4(address)));

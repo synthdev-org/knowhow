@@ -11,7 +11,7 @@ import { Readable, Writable } from "node:stream";
 import type { Meter } from "@opentelemetry/api";
 import { describe, expect, it, vi } from "vitest";
 
-import { AlreadyRegisteredError, EmailAlreadyInUseError, ValidationError } from "../../domain/errors.js";
+import { AlreadyRegisteredError, EmailAlreadyInUseError, ValidationError, OidcDiscoveryError } from "../../domain/errors.js";
 import { hashOpaqueToken } from "../../domain/hash-token.js";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { createAccountsServer, MAX_BODY_BYTES, type AccountsServerDeps } from "./accounts-http-server.js";
@@ -1141,6 +1141,16 @@ describe("GET /api/accounts/login-method", () => {
     consoleWarnSpy.mockRestore();
   });
 
+  it("P10: answers 503 idp_unavailable when an enforced tenant's IdP discovery fails", async () => {
+    const resolveLoginMethod = { execute: vi.fn().mockRejectedValue(new OidcDiscoveryError("https://idp.example.com", "unreachable")) };
+    const { server } = createAccountsServer(fakeDeps({ resolveLoginMethod }));
+
+    const res = await dispatch(server, { url: "/api/accounts/login-method?email=a@acme.com" });
+
+    expect(res.status).toBe(503);
+    expect(JSON.parse(res.body)).toEqual({ error: "idp_unavailable" });
+  });
+
   it("returns 503 when ResolveLoginMethod itself rejects", async () => {
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const resolveLoginMethod = { execute: vi.fn().mockRejectedValue(new Error("connection terminated")) };
@@ -1233,6 +1243,16 @@ describe("POST /api/accounts/sso/start", () => {
     expect(res.status).toBe(413);
     expect(JSON.parse(res.body)).toEqual({ error: "payload_too_large" });
     expect(resolveLoginMethod.execute).not.toHaveBeenCalled();
+  });
+
+  it("P10: answers 503 idp_unavailable when an enforced tenant's IdP discovery fails", async () => {
+    const resolveLoginMethod = { execute: vi.fn().mockRejectedValue(new OidcDiscoveryError("https://idp.example.com", "unreachable")) };
+    const { server } = createAccountsServer(fakeDeps({ resolveLoginMethod }));
+
+    const res = await dispatch(server, { url: "/api/accounts/sso/start", method: "POST", body: { email: "a@acme.com" } });
+
+    expect(res.status).toBe(503);
+    expect(JSON.parse(res.body)).toEqual({ error: "idp_unavailable" });
   });
 
   it("returns 503 when ResolveLoginMethod itself rejects", async () => {

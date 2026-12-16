@@ -172,6 +172,21 @@ describe("LoginScreen — email step", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(4);
   });
 
+  it("renders the idp_unavailable copy, not the generic 503 one, when /login-method answers 503 idp_unavailable", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }))
+      .mockResolvedValue(jsonResponse(503, { error: "idp_unavailable" }));
+
+    render(<LoginScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    await continueWithEmail();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveAttribute("data-error-kind", "idp_unavailable");
+    expect(alert).toHaveTextContent(/organization's sign-in service is unavailable/);
+  });
+
   it.each([
     [429, "Too many attempts. Wait a moment and try again."],
     [503, "The server is temporarily unavailable. Try again shortly."],
