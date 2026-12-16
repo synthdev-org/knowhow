@@ -1431,12 +1431,14 @@ describe("GET /api/accounts/sso/callback", () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const completeOidcLogin = { execute: vi.fn(), abandon: vi.fn().mockRejectedValue(new Error("connection terminated")) };
-    const { server } = createAccountsServer(ssoCallbackDeps({ completeOidcLogin }));
+    const meter = fakeMeter();
+    const { server } = createAccountsServer(ssoCallbackDeps({ completeOidcLogin, meter }));
 
     const res = await dispatch(server, { url: "/api/accounts/sso/callback?error=access_denied&state=state-1" });
 
     expect(res.status).toBe(302);
     expect(res.headers?.location).toBe("/admin/login?ssoError=sign_in_failed");
+    expect(meter.counters.get("knowhow.accounts.sso.callback.errors")!.add).toHaveBeenCalledExactlyOnceWith(1);
   });
 
   it("on success: 302s to /admin with the session cookie set, calls CompleteOidcLogin with the fixed redirectUri, and logs the created session", async () => {
@@ -1547,13 +1549,15 @@ describe("GET /api/accounts/sso/callback", () => {
   it("redirects to the generic sign_in_failed error (rather than a raw 500) when CompleteOidcLogin itself rejects, logging the real cause", async () => {
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const completeOidcLogin = { abandon: vi.fn(), execute: vi.fn().mockRejectedValue(new Error("connection terminated")) };
-    const deps = ssoCallbackDeps({ completeOidcLogin });
+    const meter = fakeMeter();
+    const deps = ssoCallbackDeps({ completeOidcLogin, meter });
     const { server } = createAccountsServer(deps);
 
     const res = await dispatch(server, { url: "/api/accounts/sso/callback?code=auth-code-1&state=state-1" });
 
     expect(res.status).toBe(302);
     expect(res.headers?.location).toBe("/admin/login?ssoError=sign_in_failed");
+    expect(meter.counters.get("knowhow.accounts.sso.callback.errors")!.add).toHaveBeenCalledExactlyOnceWith(1);
     expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("sso callback failed"), expect.any(Error));
     consoleErrorSpy.mockRestore();
   });

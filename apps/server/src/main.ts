@@ -955,6 +955,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       // counter above uses.
       const oidcDiscoveryFailures = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.oidc_discovery.failures");
       const ssoEnforcementDisabled = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.enforcement_disabled");
+      const ssoTokenExchangeFailures = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.token_exchange.failures");
       const allowPrivateNetwork = deps.accountsConfig.oidcAllowPrivateNetwork;
       if (allowPrivateNetwork) {
         // eslint-disable-next-line no-console
@@ -963,7 +964,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       const oidcClient = new HttpOidcClient({
         isAllowedIssuerHost: (url) => isAllowedIssuerHostInProduction(url, { allowPrivateNetwork }),
         timeoutMs: 5_000, // spec-sso.md NFR "Reliability" — 5s bounded timeout on every IdP call
-        metrics: { discoveryFailures: oidcDiscoveryFailures },
+        metrics: { discoveryFailures: oidcDiscoveryFailures, tokenExchangeFailures: ssoTokenExchangeFailures },
       });
       configureOidc = new ConfigureOidc({ oidcConfigRepository, oidcClient, clientSecretCipher });
       updateOidcConfig = new UpdateOidcConfig({ oidcConfigRepository, oidcClient, clientSecretCipher, metrics: { enforcementDisabled: ssoEnforcementDisabled } });
@@ -981,6 +982,8 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       ssoLoginFailuresCounter = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.login.failures");
       const ssoJitProvisioned = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.jit_provisioned");
       const ssoLinked = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.linked");
+
+      const ssoLoginSuccesses = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.login.successes");
 
       const oidcAuthenticationMethod = new OidcAuthenticationMethod({
         oidcConfigRepository,
@@ -1007,7 +1010,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       // through Phase 4.
       const resolveLoginMethod = new ResolveLoginMethod({ oidcConfigRepository, startOidcLogin });
       const completeOidcLogin = new CompleteOidcLogin({
-        metrics: { loginFailures: ssoLoginFailuresCounter },
+        metrics: { loginFailures: ssoLoginFailuresCounter, loginSuccesses: ssoLoginSuccesses },
         oidcLoginAttemptRepository,
         oidcAuthenticationMethod,
         oidcConfigRepository,

@@ -49,6 +49,30 @@ import type {
 } from "../../domain/oidc-client.js";
 import type { IsAllowedIssuerHost } from "./issuer-host-guard.js";
 
+/** `jose` error codes that are about the token. Any other error from
+ *  `jwtVerify` came from getting the keys. */
+const TOKEN_ERROR_CAUSES: Record<string, TokenExchangeFailureCause> = {
+  ERR_JWT_EXPIRED: "claim_invalid",
+  ERR_JWT_CLAIM_VALIDATION_FAILED: "claim_invalid",
+  ERR_JOSE_ALG_NOT_ALLOWED: "alg_not_allowed",
+  ERR_JWS_SIGNATURE_VERIFICATION_FAILED: "signature",
+  ERR_JWKS_NO_MATCHING_KEY: "signature",
+  ERR_JWKS_MULTIPLE_MATCHING_KEYS: "signature",
+  ERR_JWS_INVALID: "signature",
+  ERR_JWT_INVALID: "signature",
+};
+
+/** `cause` label of `knowhow.accounts.sso.token_exchange.failures`. */
+type TokenExchangeFailureCause =
+  | "host_not_allowed"
+  | "token_unreachable"
+  | "token_http_status"
+  | "token_bad_response"
+  | "jwks_unavailable"
+  | "claim_invalid"
+  | "alg_not_allowed"
+  | "signature";
+
 const DISCOVERY_PATH = "/.well-known/openid-configuration";
 /** Never HS256/none — closes the classic "HMAC-with-the-RSA-public-key"
  *  algorithm-confusion forgery by construction: jose simply refuses to
@@ -97,6 +121,8 @@ export interface HttpOidcClientDeps {
      *  domain-owned types, never the reverse, so the adapter reuses the
      *  domain's shape rather than domain importing the adapter's). */
     discoveryFailures?: MetricCounter;
+    /** `knowhow.accounts.sso.token_exchange.failures{cause}`. */
+    tokenExchangeFailures?: MetricCounter;
   };
   /** Defaults to a real `jose`-backed `createRemoteJWKSet` factory. */
   createJwks?: JwksFactory;
@@ -247,10 +273,10 @@ export class HttpOidcClient implements OidcClient {
     try {
       issuerUrl = new URL(input.issuer);
     } catch {
-      return { ok: false, reason: "idp_unavailable" };
+      return this.failExchange("host_not_allowed", "idp_unavailable", input.issuer);
     }
     if (!(await this.deps.isAllowedIssuerHost(issuerUrl))) {
-      return { ok: false, reason: "idp_unavailable" };
+      return this.failExchange("host_not_allowed", "idp_unavailable", input.issuer);
     }
 
     // Re-fetched (never cached from a prior discover() call) — a
@@ -265,12 +291,12 @@ export class HttpOidcClient implements OidcClient {
     try {
       tokenEndpointUrl = new URL(discovery.document.tokenEndpoint);
     } catch {
-      return { ok: false, reason: "idp_unavailable" };
+      return this.failExchange("host_not_allowed", "idp_unavailable", input.issuer);
     }
     // Re-run immediately before the call: the host-allowance predicate guards
     // every outbound request this class makes.
     if (!(await this.deps.isAllowedIssuerHost(tokenEndpointUrl))) {
-      return { ok: false, reason: "idp_unavailable" };
+      return this.failExchange("host_not_allowed", "idp_unavailable", input.issuer);
     }
 
     const body = new URLSearchParams({
@@ -300,13 +326,13 @@ export class HttpOidcClient implements OidcClient {
         signal,
       });
     } catch {
-      return { ok: false, reason: "idp_unavailable" };
+      return this.failExchange("token_unreachable", "idp_unavailable", input.issuer);
     }
 
     // Redirects are rejected outright, never followed — see this file's
     // header comment.
     if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
-      return { ok: false, reason: "idp_unavailable" };
+      return this.failExchange("token_http_status", "idp_unavailable", input.issuer);
     }
     // A 400 from the token endpoint is the OIDC-conventional shape for a
     // rejected/consumed/expired authorization code (`invalid_grant`) — the
@@ -324,17 +350,18 @@ export class HttpOidcClient implements OidcClient {
       return { ok: false, reason: isRecord(failure) && failure.error === "invalid_client" ? "invalid_client" : "invalid_grant" };
     }
     if (!response.ok) {
-      return { ok: false, reason: "idp_unavailable" };
+      return this.failExchange("token_http_status", "idp_unavailable", input.issuer);
     }
 
     let tokenBody: unknown;
     try {
       tokenBody = await capResponseBody(response).json();
     } catch {
-      return { ok: false, reason: "idp_unavailable" };
+      // The timeout covers the body read, so a stalled body is not a bad one.
+      return this.failExchange(signal.aborted ? "token_unreachable" : "token_bad_response", "idp_unavailable", input.issuer);
     }
     if (!isRecord(tokenBody) || !isNonEmptyString(tokenBody.id_token)) {
-      return { ok: false, reason: "idp_unavailable" };
+      return this.failExchange("token_bad_response", "idp_unavailable", input.issuer);
     }
     const idTokenJwt = tokenBody.id_token;
 
@@ -370,7 +397,7 @@ export class HttpOidcClient implements OidcClient {
         canonicalizeIssuer(iss) !== canonicalizeIssuer(discovery.document.issuer) ||
         typeof sub !== "string"
       ) {
-        return { ok: false, reason: "invalid_signature" };
+        return this.failExchange("claim_invalid", "invalid_signature", input.issuer);
       }
       if (payload.nonce !== input.expectedNonce) {
         return { ok: false, reason: "nonce_mismatch" };
@@ -384,9 +411,22 @@ export class HttpOidcClient implements OidcClient {
           ...(typeof hd === "string" ? { hostedDomain: hd } : {}),
         },
       };
-    } catch {
-      return { ok: false, reason: "invalid_signature" };
+    } catch (error) {
+      const code = isRecord(error) && typeof error.code === "string" ? error.code : "";
+      return this.failExchange(TOKEN_ERROR_CAUSES[code] ?? "jwks_unavailable", "invalid_signature", input.issuer);
     }
+  }
+
+  private failExchange(
+    cause: TokenExchangeFailureCause,
+    reason: "idp_unavailable" | "invalid_signature",
+    issuer: string,
+  ): TokenExchangeResult {
+    this.deps.metrics?.tokenExchangeFailures?.add(1, { cause });
+    // The counter has no issuer label; this line says which tenant's IdP.
+    // eslint-disable-next-line no-console
+    console.warn("accounts: OIDC token exchange failed", { issuer, cause });
+    return { ok: false, reason };
   }
 
   private fail(reason: OidcDiscoveryFailureReason, issuer: string): DiscoveryResult {

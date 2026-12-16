@@ -105,6 +105,8 @@ export interface AuthMetrics {
   rateLimitRejections?: Counter;
   /** `knowhow.accounts.sso.login.failures{reason:"idp_error"}`. */
   ssoLoginFailures?: Counter;
+  /** `knowhow.accounts.sso.callback.errors`. */
+  ssoCallbackErrors?: Counter;
 }
 
 export interface AuthRateLimiters {
@@ -631,6 +633,7 @@ export async function handleSsoCallback(req: IncomingMessage, res: ServerRespons
       } catch (error) {
         // eslint-disable-next-line no-console
         console.error("accounts: sso callback could not end the refused attempt", error);
+        ctx.metrics.ssoCallbackErrors?.add(1);
       }
     }
     res.writeHead(302, { location: `${ADMIN_LOGIN_ROUTE}?${SSO_ERROR_QUERY_PARAM}=sign_in_failed` });
@@ -671,6 +674,7 @@ export async function handleSsoCallback(req: IncomingMessage, res: ServerRespons
     // "log only the 503-class branch" discipline).
     // eslint-disable-next-line no-console
     console.error("accounts: sso callback failed — use case rejected", error);
+    ctx.metrics.ssoCallbackErrors?.add(1);
     res.writeHead(302, { location: `${ADMIN_LOGIN_ROUTE}?${SSO_ERROR_QUERY_PARAM}=sign_in_failed`, "set-cookie": clearBinding });
     res.end();
   }

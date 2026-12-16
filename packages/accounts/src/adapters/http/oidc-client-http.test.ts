@@ -4,7 +4,8 @@
 // oidc-client-http.integration.test.ts, which exercises discover()/
 // exchangeCode()/JWKS verification against a real local HTTP server.
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { HttpOidcClient } from "./oidc-client-http.js";
 
@@ -292,5 +293,97 @@ describe("HttpOidcClient — JWKS resolver cache", () => {
     await signInWith("k0");
 
     expect(created).toEqual(["https://keys.example.net/k0"]);
+  });
+});
+
+describe("HttpOidcClient.exchangeCode() — failure cause metric", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const INPUT = {
+    issuer: ISSUER,
+    clientId: "client-abc",
+    clientSecret: "s3cr3t",
+    authorizationCode: "auth-code",
+    redirectUri: "https://knowhow.example.com/api/accounts/sso/callback",
+    pkceVerifier: "verifier",
+    expectedNonce: "nonce-1",
+  };
+
+  let keys: Awaited<ReturnType<typeof generateKeyPair>>;
+  let otherKeys: Awaited<ReturnType<typeof generateKeyPair>>;
+  let jwks: string;
+  beforeAll(async () => {
+    keys = await generateKeyPair("RS256");
+    otherKeys = await generateKeyPair("RS256");
+    jwks = JSON.stringify({ keys: [{ ...(await exportJWK(keys.publicKey)), kid: "k" }] });
+  });
+
+  async function idToken(claims: Record<string, unknown> = {}, signWith = keys.privateKey, alg = "RS256"): Promise<string> {
+    return new SignJWT({ iss: ISSUER, sub: "sub-1", aud: "client-abc", nonce: "nonce-1", exp: Math.floor(Date.now() / 1000) + 300, ...claims })
+      .setProtectedHeader({ alg, kid: "k" })
+      .sign(signWith);
+  }
+
+  async function exchange(answers: { token?: () => Response; jwks?: () => Response; allowed?: (url: URL) => boolean }) {
+    const tokenExchangeFailures = { add: vi.fn() };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const good = await idToken();
+    vi.stubGlobal("fetch", vi.fn(async (input: URL | string) => {
+      const { pathname } = new URL(input);
+      if (pathname === "/token") return answers.token?.() ?? new Response(JSON.stringify({ id_token: good }));
+      if (pathname === "/jwks") return answers.jwks?.() ?? new Response(jwks);
+      return new Response(JSON.stringify(DOCUMENT));
+    }));
+    const result = await new HttpOidcClient({
+      isAllowedIssuerHost: async (url) => answers.allowed?.(url) ?? true,
+      timeoutMs: 2_000,
+      metrics: { tokenExchangeFailures },
+    }).exchangeCode(INPUT);
+    return { result, add: tokenExchangeFailures.add, warn };
+  }
+
+  const answer = (body: string, status = 200) => () => new Response(body, { status });
+  const tokenOf = (jwt: string) => answer(JSON.stringify({ id_token: jwt }));
+
+  it.each([
+    ["host_not_allowed", "idp_unavailable", async () => ({ allowed: (url: URL) => url.hostname !== "idp.example.com" })],
+    ["token_unreachable", "idp_unavailable", async () => ({ token: (): Response => { throw new TypeError("fetch failed"); } })],
+    ["token_http_status", "idp_unavailable", async () => ({ token: answer("", 503) })],
+    ["token_http_status", "idp_unavailable", async () => ({ token: answer("", 302) })],
+    ["token_bad_response", "idp_unavailable", async () => ({ token: answer("<html>") })],
+    ["token_bad_response", "idp_unavailable", async () => ({ token: answer("{}") })],
+    ["jwks_unavailable", "invalid_signature", async () => ({ jwks: answer("", 503) })],
+    ["jwks_unavailable", "invalid_signature", async () => ({ jwks: (): Response => { throw new TypeError("fetch failed"); } })],
+    ["claim_invalid", "invalid_signature", async () => ({ token: tokenOf(await idToken({ exp: 1 })) })],
+    ["claim_invalid", "invalid_signature", async () => ({ token: tokenOf(await idToken({ aud: "someone-else" })) })],
+    ["claim_invalid", "invalid_signature", async () => ({ token: tokenOf(await idToken({ iss: "https://evil.example.com" })) })],
+    ["alg_not_allowed", "invalid_signature", async () => ({ token: tokenOf(await idToken({}, (await generateKeyPair("PS256")).privateKey, "PS256")) })],
+    ["signature", "invalid_signature", async () => ({ token: tokenOf(await idToken({}, otherKeys.privateKey)) })],
+    ["signature", "invalid_signature", async () => ({ token: tokenOf("not-a-jwt") })],
+  ])("counts and logs %s, keeping the %s result", async (cause, reason, answers) => {
+    const { result, add, warn } = await exchange(await answers());
+
+    expect(result).toEqual({ ok: false, reason });
+    expect(add).toHaveBeenCalledExactlyOnceWith(1, { cause });
+    expect(warn).toHaveBeenCalledExactlyOnceWith("accounts: OIDC token exchange failed", { issuer: ISSUER, cause });
+  });
+
+  it("counts nothing for a good exchange", async () => {
+    const { result, add } = await exchange({});
+
+    expect(result).toMatchObject({ ok: true });
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [401, "{}"],
+    [400, "{}"],
+  ])("leaves a %i from the token endpoint to login.failures", async (status, body) => {
+    const { add } = await exchange({ token: answer(body, status) });
+
+    expect(add).not.toHaveBeenCalled();
   });
 });

@@ -69,6 +69,7 @@ function buildUseCase(overrides: {
   outcome?: AuthOutcome;
 }) {
   const loginFailures = { add: vi.fn() };
+  const loginSuccesses = { add: vi.fn() };
   const oidcLoginAttemptRepository = fakeAttemptRepository(overrides.attempt === undefined ? VALID_ATTEMPT : overrides.attempt);
   const oidcAuthenticationMethod = fakeAuthMethod(overrides.outcome ?? { ok: true, exchangedWith: EXCHANGED, user: { id: "user-1", tenantId: TENANT_ID, email: "u@acme.test", passwordHash: null, role: "member", status: "active", createdAt: NOW.toISOString(), updatedAt: NOW.toISOString() } });
   const oidcConfigRepository = fakeConfigRepository();
@@ -81,9 +82,9 @@ function buildUseCase(overrides: {
     secureTokenGenerator: fixedTokenGenerator("session-token"),
     clock: fixedClock(),
     sessionTtlMs: 3_600_000,
-    metrics: { loginFailures },
+    metrics: { loginFailures, loginSuccesses },
   });
-  return { useCase, oidcLoginAttemptRepository, oidcAuthenticationMethod, oidcConfigRepository, sessionStore, loginFailures };
+  return { useCase, oidcLoginAttemptRepository, oidcAuthenticationMethod, oidcConfigRepository, sessionStore, loginFailures, loginSuccesses };
 }
 
 describe("CompleteOidcLogin.abandon", () => {
@@ -99,6 +100,17 @@ describe("CompleteOidcLogin.abandon", () => {
 });
 
 describe("CompleteOidcLogin.execute", () => {
+  it("counts a completed sign-in, and nothing for a refused one", async () => {
+    const input = { browserBinding: "binding-1", state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" };
+    const ok = buildUseCase({});
+    await ok.useCase.execute(input);
+    expect(ok.loginSuccesses.add).toHaveBeenCalledExactlyOnceWith(1);
+
+    const refused = buildUseCase({ outcome: { ok: false, reason: "idp_unavailable" } });
+    await refused.useCase.execute(input);
+    expect(refused.loginSuccesses.add).not.toHaveBeenCalled();
+  });
+
   it("R8: a callback that loses the consume race never reaches the IdP, and is not counted as abandoned", async () => {
     const { useCase, oidcLoginAttemptRepository, oidcAuthenticationMethod } = buildUseCase({});
     vi.mocked(oidcLoginAttemptRepository.markConsumed).mockResolvedValue(false);

@@ -436,6 +436,18 @@ questions).
   counted once, and only for the browser's own pending attempt).
   `knowhow.accounts.sso.enforcement_disabled{cause}` counts enforcement turned off:
   `requested`, `config_changed` (needs a retest) or `disabled`.
+- `knowhow.accounts.sso.login.successes` counts every completed SSO sign-in, so
+  `login.failures` has a denominator.
+- `knowhow.accounts.sso.callback.errors` counts callbacks that failed on our side (database,
+  provisioning or session failure). A secret that does not decrypt counts here and as
+  `login.failures{reason=secret_unreadable}`.
+- `knowhow.accounts.sso.token_exchange.failures{cause}` says why an exchange failed:
+  `host_not_allowed`, `token_unreachable` (network or timeout), `token_http_status`,
+  `token_bad_response`, `jwks_unavailable`, `claim_invalid` (`exp`, `nbf`, `aud`, `iss`, `sub`),
+  `alg_not_allowed` or `signature`. `login.failures` keeps `idp_unavailable` and
+  `invalid_signature`. Discovery failures, `invalid_client`, `invalid_grant` and `nonce_mismatch`
+  are counted elsewhere and not here. Each counted failure also logs a warning with `issuer`
+  and `cause`.
 - Structured `console.info` on every OIDC-config mutation (who — resolved admin `userId`, never
   caller-claimed — configured/updated/disabled which tenant's SSO), matching this module's
   existing `console.info("accounts: ...")` convention — an admin-audit trail for a

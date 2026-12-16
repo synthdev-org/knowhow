@@ -34,6 +34,8 @@ export interface CompleteOidcLoginDeps {
   metrics?: {
     /** `knowhow.accounts.sso.login.failures{reason:"binding_mismatch"}`. */
     loginFailures?: MetricCounter;
+    /** `knowhow.accounts.sso.login.successes`. */
+    loginSuccesses?: MetricCounter;
   };
 }
 
@@ -141,6 +143,7 @@ export class CompleteOidcLogin {
       await this.deps.oidcConfigRepository.markUsedSuccessfully(attempt.tenantId, outcome.exchangedWith);
     }
 
+    this.deps.metrics?.loginSuccesses?.add(1);
     return { ok: true, token, session };
   }
 }
