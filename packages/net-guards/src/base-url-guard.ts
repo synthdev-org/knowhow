@@ -75,7 +75,7 @@ const ALWAYS_BLOCKED = new BlockList();
 addIPv4Subnet(ALWAYS_BLOCKED, "169.254.0.0", 16);
 ALWAYS_BLOCKED.addSubnet("fe80::", 10, "ipv6");
 ALWAYS_BLOCKED.addAddress("fd00:ec2::254", "ipv6"); // AWS metadata over IPv6
-ALWAYS_BLOCKED.addAddress("100.100.100.200", "ipv4"); // Alibaba Cloud metadata, outside link-local
+addIPv4Subnet(ALWAYS_BLOCKED, "100.100.100.200", 32); // Alibaba Cloud metadata, outside link-local
 
 /** `BlockList` also matches the IPv4-mapped IPv6 forms (`::ffff:10.0.0.1`,
  *  `::ffff:a00:1`) of every range here, so both families check this one list. */

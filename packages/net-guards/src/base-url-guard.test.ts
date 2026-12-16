@@ -232,6 +232,8 @@ describe("isAllowedHostInProduction — allowPrivateNetwork escape hatch (docs/p
     ["fe80::1%eth0", 6],
     ["fd00:ec2::254", 6],
     ["100.100.100.200", 4],
+    ["64:ff9b::6464:64c8", 6],
+    ["2002:6464:64c8::1", 6],
   ])("keeps link-local/metadata address %s blocked with allowPrivateNetwork true", async (address, family) => {
     mockedLookup.mockResolvedValueOnce([{ address, family }]);
     await expect(isAllowedHostInProduction(new URL("https://issuer.example"), { allowPrivateNetwork: true })).resolves.toBe(false);
