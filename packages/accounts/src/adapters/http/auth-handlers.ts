@@ -508,7 +508,8 @@ export async function handleLoginMethod(req: IncomingMessage, res: ServerRespons
     if (result.method === "sso") {
       // The binding secret goes in the cookie only, never in the body.
       res.setHeader("set-cookie", serializeSsoBindingCookie(result.browserBinding.stateHash, result.browserBinding.secret));
-      sendJson(res, 200, { method: "sso", startUrl: result.startUrl } satisfies LoginMethodResponse);
+      const { startUrl, passwordAllowed } = result;
+      sendJson(res, 200, { method: "sso", startUrl, passwordAllowed } satisfies LoginMethodResponse);
       return;
     }
     sendJson(res, 200, { method: "password" } satisfies LoginMethodResponse);

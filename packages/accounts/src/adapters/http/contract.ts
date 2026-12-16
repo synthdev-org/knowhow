@@ -712,7 +712,8 @@ export interface GetOidcConfigResponse {
  * email-first "which method" lookup. Mirrors `accounts/app`'s
  * `ResolveLoginMethodResult` verbatim (this file's own header comment: every
  * shape here is re-declared, never imported from `accounts/app`/`domain`). */
-export type LoginMethodResponse = { method: "password" } | { method: "sso"; startUrl: string };
+// `passwordAllowed` only drives what the login page offers; `Login` (R12) still decides.
+export type LoginMethodResponse = { method: "password" } | { method: "sso"; startUrl: string; passwordAllowed: boolean };
 
 /** `POST /api/accounts/sso/start` — a standalone re-entry point that does the
  * SAME domain-resolution `GET /login-method` already does (thin wrapper over

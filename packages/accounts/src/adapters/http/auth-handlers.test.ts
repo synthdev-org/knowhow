@@ -1100,14 +1100,14 @@ describe("GET /api/accounts/login-method", () => {
   });
 
   it("returns {method:'sso', startUrl} for a domain-matched email, with the binding secret in a cookie and never in the body", async () => {
-    const resolveLoginMethod = { execute: vi.fn().mockResolvedValue({ method: "sso", startUrl: "https://idp.example.com/authorize", browserBinding: BINDING }) };
+    const resolveLoginMethod = { execute: vi.fn().mockResolvedValue({ method: "sso", passwordAllowed: false, startUrl: "https://idp.example.com/authorize", browserBinding: BINDING }) };
     const deps = fakeDeps({ resolveLoginMethod });
     const { server } = createAccountsServer(deps);
 
     const res = await dispatch(server, { url: "/api/accounts/login-method?email=employee@acme.com" });
 
     expect(res.status).toBe(200);
-    expect(JSON.parse(res.body)).toEqual({ method: "sso", startUrl: "https://idp.example.com/authorize" });
+    expect(JSON.parse(res.body)).toEqual({ method: "sso", startUrl: "https://idp.example.com/authorize", passwordAllowed: false });
     expect(res.body).not.toContain(BINDING.secret);
     expect(res.headers?.["set-cookie"]).toBe("knowhow_sso_abababababababab=binding-secret; HttpOnly; Secure; SameSite=Lax; Path=/api/accounts; Max-Age=600");
   });
