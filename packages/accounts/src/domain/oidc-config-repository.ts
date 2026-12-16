@@ -40,7 +40,8 @@ export interface UpdateOidcConfigRecord {
    * contract, so a Phase 2/3-era caller that knows nothing about this field
    * keeps working byte-for-byte); pass explicitly to toggle it. The guard
    * itself (`ssoEnforced: true` requires `hasBeenUsedSuccessfully` already
-   * `true`) is enforced by `UpdateOidcConfig` (app/), not this adapter.
+   * `true`) is rejected typed by `UpdateOidcConfig` (app/); the adapter also
+   * enforces it atomically, storing `false` if a concurrent save cleared it.
    */
   ssoEnforced?: boolean;
 }

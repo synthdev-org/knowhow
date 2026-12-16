@@ -9,8 +9,7 @@
 //  - with an active enforced config, password login is refused (sso_required) and mints no session;
 //    otherwise a right password signs in;
 //  - the stored issuer, client id, status, tested and enforced flags equal the model.
-// LIMIT: sequential only. An admin save that lands while a callback or another save is waiting on the
-// IdP is NOT covered here.
+// LIMIT: sequential only. A save that lands during an IdP call is sso-enforcement-race.test.ts.
 // Runs only against a dedicated test database (rule-testing rule 10): see db-support.ts.
 import { randomUUID } from "node:crypto";
 

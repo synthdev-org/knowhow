@@ -362,6 +362,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
       });
       expect(inserted.ssoEnforced).toBe(false);
 
+      await repository.markUsedSuccessfully(tenantId, EXCHANGED);
       const updated = await repository.update({
         tenantId,
         issuer: "https://idp.example.com",
@@ -372,6 +373,16 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
       });
 
       expect(updated.ssoEnforced).toBe(true);
+    });
+
+    it("update never enforces an untested config, even when the caller asks (UpdateOidcConfig's own check can be stale)", async () => {
+      const tenantId = await newTenant();
+      const domain = `${tenantId}.example.com`;
+      await repository.insert(record(tenantId, domain));
+
+      const updated = await repository.update({ ...record(tenantId, domain), ssoEnforced: true });
+
+      expect(updated).toMatchObject({ ssoEnforced: false, hasBeenUsedSuccessfully: false });
     });
 
     it("update with ssoEnforced omitted preserves the previously stored value, unchanged", async () => {
@@ -387,6 +398,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
         clientSecretCiphertext: fixtureCiphertext(),
         allowedEmailDomain: `${tenantId}.example.com`,
       });
+      await repository.markUsedSuccessfully(tenantId, EXCHANGED);
       await repository.update({
         tenantId,
         issuer: "https://idp.example.com",

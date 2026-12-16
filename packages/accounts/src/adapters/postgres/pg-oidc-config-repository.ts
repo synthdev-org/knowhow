@@ -75,6 +75,8 @@ const INSERT_SQL = `
 // caller omits it (UpdateOidcConfigRecord.ssoEnforced's own doc comment).
 // Saving re-enables a disabled row. A new issuer or client id, or a re-enable,
 // clears "tested" and enforcement in the same statement, whatever $6 says.
+// Enforcement needs "tested" HERE: the app's check runs before discovery, so
+// another save can clear the flag in between.
 // Every column on the right-hand side is the row's OLD value.
 const NEEDS_RETEST = "(issuer <> $1 OR client_id <> $2 OR status = 'disabled')";
 
@@ -83,7 +85,7 @@ const UPDATE_SQL = `
   SET issuer = $1, client_id = $2, client_secret_ciphertext = $3, allowed_email_domain = $4,
       status = 'active',
       has_been_used_successfully = has_been_used_successfully AND NOT ${NEEDS_RETEST},
-      sso_enforced = COALESCE($6, sso_enforced) AND NOT ${NEEDS_RETEST},
+      sso_enforced = COALESCE($6, sso_enforced) AND has_been_used_successfully AND NOT ${NEEDS_RETEST},
       updated_at = now()
   WHERE tenant_id = $5
   RETURNING ${PUBLIC_COLUMNS}
