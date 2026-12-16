@@ -12,7 +12,7 @@ export interface OidcLoginAttemptRepository {
   /**
    * R8's callback-time half — a bootstrapping resolution (no tenant context
    * yet; the raw `state` query param is all `CompleteOidcLogin` has —
-   * `accounts.resolve_oidc_login_attempt`). Deliberately no `tenantID` param.
+   * `accounts.resolve_oidc_login_attempt_bound`). Deliberately no `tenantID` param.
    */
   findByStateHash(stateHash: Buffer): Promise<OidcLoginAttempt | null>;
 

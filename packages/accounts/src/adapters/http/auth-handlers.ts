@@ -40,7 +40,16 @@ import type {
 } from "./contract.js";
 import { loginRequestSchema, registerRequestSchema, startSsoRequestSchema, SSO_ERROR_QUERY_PARAM } from "./contract.js";
 import { csrfTokenMatches, mintCsrfToken, serializeCsrfCookie, CSRF_COOKIE_NAME, CSRF_HEADER_NAME } from "./csrf.js";
-import { parseCookieValue, serializeClearedSessionCookie, serializeSessionCookie, SESSION_COOKIE_NAME } from "./session-cookie.js";
+import { hashOpaqueToken } from "../../domain/hash-token.js";
+import {
+  parseCookieValue,
+  serializeClearedSessionCookie,
+  serializeClearedSsoBindingCookie,
+  serializeSessionCookie,
+  serializeSsoBindingCookie,
+  SESSION_COOKIE_NAME,
+  ssoBindingCookieName,
+} from "./session-cookie.js";
 
 /** spec-sso.md's UX section's fixed landing routes — `packages/admin`'s
  * dashboard/login screens (`docs/ops/hosting.md`'s "`/admin` and
@@ -486,6 +495,12 @@ export async function handleLoginMethod(req: IncomingMessage, res: ServerRespons
 
   try {
     const result = await ctx.deps.resolveLoginMethod.execute({ email });
+    if (result.method === "sso") {
+      // The binding secret goes in the cookie only, never in the body.
+      res.setHeader("set-cookie", serializeSsoBindingCookie(result.browserBinding.stateHash, result.browserBinding.secret));
+      sendJson(res, 200, { method: "sso", startUrl: result.startUrl } satisfies LoginMethodResponse);
+      return;
+    }
     sendJson(res, 200, result satisfies LoginMethodResponse);
   } catch (error) {
     respondForUseCaseError(res, "login-method", error);
@@ -536,6 +551,7 @@ export async function handleStartOidc(req: IncomingMessage, res: ServerResponse,
       sendJson(res, 400, { error: "sso_not_configured" } satisfies ErrorResponse);
       return;
     }
+    res.setHeader("set-cookie", serializeSsoBindingCookie(result.browserBinding.stateHash, result.browserBinding.secret));
     const responseBody: StartSsoResponse = { startUrl: result.startUrl };
     sendJson(res, 200, responseBody);
   } catch (error) {
@@ -587,20 +603,28 @@ export async function handleSsoCallback(req: IncomingMessage, res: ServerRespons
     return;
   }
 
+  const stateHash = hashOpaqueToken(state).toString("hex");
+  const clearBinding = serializeClearedSsoBindingCookie(stateHash);
+
   try {
-    const result = await ctx.deps.completeOidcLogin.execute({ state, authorizationCode: code, redirectUri: ctx.deps.oidcRedirectUri });
+    const result = await ctx.deps.completeOidcLogin.execute({
+      state,
+      authorizationCode: code,
+      redirectUri: ctx.deps.oidcRedirectUri,
+      browserBinding: parseCookieValue(req.headers.cookie, ssoBindingCookieName(stateHash)),
+    });
 
     if (!result.ok) {
       // eslint-disable-next-line no-console
       console.warn("accounts: sso callback rejected", { reason: result.reason });
-      res.writeHead(302, { location: `${ADMIN_LOGIN_ROUTE}?${SSO_ERROR_QUERY_PARAM}=${ssoErrorQueryValue(result.reason)}` });
+      res.writeHead(302, { location: `${ADMIN_LOGIN_ROUTE}?${SSO_ERROR_QUERY_PARAM}=${ssoErrorQueryValue(result.reason)}`, "set-cookie": clearBinding });
       res.end();
       return;
     }
 
     // eslint-disable-next-line no-console
     console.info("accounts: sso session created", { userId: result.session.userId, tenantId: result.session.tenantId });
-    res.writeHead(302, { location: ADMIN_DASHBOARD_ROUTE, "set-cookie": serializeSessionCookie(result.token, ctx.deps.sessionTtlMs) });
+    res.writeHead(302, { location: ADMIN_DASHBOARD_ROUTE, "set-cookie": [serializeSessionCookie(result.token, ctx.deps.sessionTtlMs), clearBinding] });
     res.end();
   } catch (error) {
     // A genuine infra failure (Postgres down/slow, or any other rejection
@@ -612,7 +636,7 @@ export async function handleSsoCallback(req: IncomingMessage, res: ServerRespons
     // "log only the 503-class branch" discipline).
     // eslint-disable-next-line no-console
     console.error("accounts: sso callback failed — use case rejected", error);
-    res.writeHead(302, { location: `${ADMIN_LOGIN_ROUTE}?${SSO_ERROR_QUERY_PARAM}=sign_in_failed` });
+    res.writeHead(302, { location: `${ADMIN_LOGIN_ROUTE}?${SSO_ERROR_QUERY_PARAM}=sign_in_failed`, "set-cookie": clearBinding });
     res.end();
   }
 }

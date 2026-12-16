@@ -20,6 +20,8 @@ const VALID_ATTEMPT: OidcLoginAttempt = {
   tenantId: TENANT_ID,
   stateHash: hashOpaqueToken("real-state").toString("hex"),
   pkceVerifier: "verifier-1",
+  nonce: "nonce-1",
+  browserBindingHash: hashOpaqueToken("binding-1").toString("hex"),
   expiresAt: new Date(NOW.getTime() + 600_000).toISOString(),
   consumedAt: null,
   createdAt: NOW.toISOString(),
@@ -63,6 +65,7 @@ function buildUseCase(overrides: {
   attempt?: OidcLoginAttempt | null;
   outcome?: AuthOutcome;
 }) {
+  const loginFailures = { add: vi.fn() };
   const oidcLoginAttemptRepository = fakeAttemptRepository(overrides.attempt === undefined ? VALID_ATTEMPT : overrides.attempt);
   const oidcAuthenticationMethod = fakeAuthMethod(overrides.outcome ?? { ok: true, user: { id: "user-1", tenantId: TENANT_ID, email: "u@acme.test", passwordHash: null, role: "member", status: "active", createdAt: NOW.toISOString(), updatedAt: NOW.toISOString() } });
   const oidcConfigRepository = fakeConfigRepository();
@@ -75,15 +78,16 @@ function buildUseCase(overrides: {
     secureTokenGenerator: fixedTokenGenerator("session-token"),
     clock: fixedClock(),
     sessionTtlMs: 3_600_000,
+    metrics: { loginFailures },
   });
-  return { useCase, oidcLoginAttemptRepository, oidcAuthenticationMethod, oidcConfigRepository, sessionStore };
+  return { useCase, oidcLoginAttemptRepository, oidcAuthenticationMethod, oidcConfigRepository, sessionStore, loginFailures };
 }
 
 describe("CompleteOidcLogin.execute", () => {
   it("R8: an unrecognized state is rejected before any exchange is attempted", async () => {
     const { useCase, oidcAuthenticationMethod } = buildUseCase({ attempt: null });
 
-    await expect(useCase.execute({ state: "unknown-state", authorizationCode: "code", redirectUri: "https://x/callback" })).resolves.toEqual({
+    await expect(useCase.execute({ browserBinding: "binding-1", state: "unknown-state", authorizationCode: "code", redirectUri: "https://x/callback" })).resolves.toEqual({
       ok: false,
       reason: "invalid_or_expired_attempt",
     });
@@ -93,7 +97,7 @@ describe("CompleteOidcLogin.execute", () => {
   it("R8: an already-consumed state is rejected", async () => {
     const { useCase } = buildUseCase({ attempt: { ...VALID_ATTEMPT, consumedAt: NOW.toISOString() } });
 
-    await expect(useCase.execute({ state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" })).resolves.toEqual({
+    await expect(useCase.execute({ browserBinding: "binding-1", state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" })).resolves.toEqual({
       ok: false,
       reason: "invalid_or_expired_attempt",
     });
@@ -102,16 +106,33 @@ describe("CompleteOidcLogin.execute", () => {
   it("R8: an expired attempt is rejected", async () => {
     const { useCase } = buildUseCase({ attempt: { ...VALID_ATTEMPT, expiresAt: new Date(NOW.getTime() - 1000).toISOString() } });
 
-    await expect(useCase.execute({ state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" })).resolves.toEqual({
+    await expect(useCase.execute({ browserBinding: "binding-1", state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" })).resolves.toEqual({
       ok: false,
       reason: "invalid_or_expired_attempt",
     });
   });
 
+  it.each([
+    ["no cookie", undefined, VALID_ATTEMPT],
+    ["another browser's secret", "binding-2", VALID_ATTEMPT],
+    ["a pre-0008 attempt with no nonce", "binding-1", { ...VALID_ATTEMPT, nonce: null }],
+    ["a pre-0008 attempt with no binding", "binding-1", { ...VALID_ATTEMPT, browserBindingHash: null }],
+  ])("D5: %s is rejected without consuming the attempt or calling the IdP", async (_name, browserBinding, attempt) => {
+    const { useCase, oidcLoginAttemptRepository, oidcAuthenticationMethod, loginFailures } = buildUseCase({ attempt });
+
+    await expect(useCase.execute({ browserBinding, state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" })).resolves.toEqual({
+      ok: false,
+      reason: "invalid_or_expired_attempt",
+    });
+    expect(oidcLoginAttemptRepository.markConsumedCalls).toEqual([]);
+    expect(oidcAuthenticationMethod.calls).toEqual([]);
+    expect(loginFailures.add).toHaveBeenCalledWith(1, { reason: "binding_mismatch" });
+  });
+
   it("marks the attempt consumed BEFORE attempting the exchange, and builds the AuthCredential from the resolved attempt (never caller input)", async () => {
     const { useCase, oidcLoginAttemptRepository, oidcAuthenticationMethod } = buildUseCase({});
 
-    await useCase.execute({ state: "real-state", authorizationCode: "code-from-idp", redirectUri: "https://x/callback" });
+    await useCase.execute({ browserBinding: "binding-1", state: "real-state", authorizationCode: "code-from-idp", redirectUri: "https://x/callback" });
 
     expect(oidcLoginAttemptRepository.markConsumedCalls).toEqual([{ tenantId: TENANT_ID, id: "attempt-1" }]);
     expect(oidcAuthenticationMethod.calls).toEqual([
@@ -121,6 +142,7 @@ describe("CompleteOidcLogin.execute", () => {
         authorizationCode: "code-from-idp",
         redirectUri: "https://x/callback",
         pkceVerifier: "verifier-1", // from the ATTEMPT
+        nonce: "nonce-1",
       },
     ]);
   });
@@ -132,7 +154,7 @@ describe("CompleteOidcLogin.execute", () => {
   ] as const)("R9/R10: AuthOutcome reason '%s' passes through unchanged, mints no session", async (outcomeReason, expected) => {
     const { useCase, sessionStore } = buildUseCase({ outcome: { ok: false, reason: outcomeReason } });
 
-    await expect(useCase.execute({ state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" })).resolves.toEqual({
+    await expect(useCase.execute({ browserBinding: "binding-1", state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" })).resolves.toEqual({
       ok: false,
       reason: expected,
     });
@@ -142,7 +164,7 @@ describe("CompleteOidcLogin.execute", () => {
   it("a suspended/gone linked user (AuthOutcome unauthenticated) collapses to unauthenticated here too", async () => {
     const { useCase } = buildUseCase({ outcome: { ok: false, reason: "unauthenticated" } });
 
-    await expect(useCase.execute({ state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" })).resolves.toEqual({
+    await expect(useCase.execute({ browserBinding: "binding-1", state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" })).resolves.toEqual({
       ok: false,
       reason: "unauthenticated",
     });
@@ -151,7 +173,7 @@ describe("CompleteOidcLogin.execute", () => {
   it("on success: mints a session via the shared mintSession path and flips has_been_used_successfully", async () => {
     const { useCase, sessionStore, oidcConfigRepository } = buildUseCase({});
 
-    const result = await useCase.execute({ state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" });
+    const result = await useCase.execute({ browserBinding: "binding-1", state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" });
 
     expect(result.ok).toBe(true);
     if (result.ok) {

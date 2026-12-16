@@ -21,6 +21,8 @@ interface OidcLoginAttemptRow {
   tenant_id: string;
   state_hash: Buffer;
   pkce_verifier: string;
+  nonce: string | null;
+  browser_binding_hash: Buffer | null;
   expires_at: string | Date;
   consumed_at: string | Date | null;
   created_at: string | Date;
@@ -40,6 +42,8 @@ function mapRow(row: OidcLoginAttemptRow): OidcLoginAttempt {
     tenantId: row.tenant_id,
     stateHash: row.state_hash.toString("hex"),
     pkceVerifier: row.pkce_verifier,
+    nonce: row.nonce,
+    browserBindingHash: row.browser_binding_hash?.toString("hex") ?? null,
     expiresAt: toIso(row.expires_at),
     consumedAt: toIsoOrNull(row.consumed_at),
     createdAt: toIso(row.created_at),
@@ -47,12 +51,12 @@ function mapRow(row: OidcLoginAttemptRow): OidcLoginAttempt {
 }
 
 const INSERT_SQL = `
-  INSERT INTO accounts.oidc_login_attempt (tenant_id, state_hash, pkce_verifier, expires_at)
-  VALUES ($1, $2, $3, $4)
+  INSERT INTO accounts.oidc_login_attempt (tenant_id, state_hash, pkce_verifier, expires_at, nonce, browser_binding_hash)
+  VALUES ($1, $2, $3, $4, $5, $6)
   RETURNING *
 `;
 
-const RESOLVE_BY_STATE_HASH_SQL = "SELECT * FROM accounts.resolve_oidc_login_attempt($1)";
+const RESOLVE_BY_STATE_HASH_SQL = "SELECT * FROM accounts.resolve_oidc_login_attempt_bound($1)";
 
 const MARK_CONSUMED_SQL =
   "UPDATE accounts.oidc_login_attempt SET consumed_at = now() WHERE tenant_id = $1 AND id = $2 AND consumed_at IS NULL";
@@ -77,6 +81,8 @@ export class PgOidcLoginAttemptRepository implements OidcLoginAttemptRepository 
         input.stateHash,
         input.pkceVerifier,
         input.expiresAt,
+        input.nonce,
+        input.browserBindingHash,
       ]);
       const row = rows[0];
       if (!row) {

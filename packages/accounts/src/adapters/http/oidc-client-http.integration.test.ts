@@ -436,7 +436,7 @@ describe("HttpOidcClient.discover() (real local HTTP server)", () => {
 // baked in once here rather than threading `aud` through every call site.
 
 const signIdToken = (keys: ProviderKeys, issuer: string, claims: Record<string, unknown>): Promise<string> =>
-  signTokenWithRawClaims(keys, issuer, { ...claims, aud: "client-abc" });
+  signTokenWithRawClaims(keys, issuer, { nonce: "nonce-1", ...claims, aud: "client-abc" });
 
 describe("HttpOidcClient.exchangeCode() (real local HTTP server + real jose signing)", () => {
   let activeServer: { url: string; close: () => Promise<void> } | undefined;
@@ -458,6 +458,7 @@ describe("HttpOidcClient.exchangeCode() (real local HTTP server + real jose sign
       authorizationCode: "auth-code",
       redirectUri: "https://knowhow.example.com/api/accounts/sso/callback",
       pkceVerifier: "verifier",
+      expectedNonce: "nonce-1",
     };
   }
 
@@ -899,6 +900,22 @@ describe("HttpOidcClient.exchangeCode() (real local HTTP server + real jose sign
     expect(result).toEqual({ ok: false, reason: "idp_unavailable" });
   });
 
+  it.each([
+    ["another attempt's nonce", { nonce: "nonce-2" }],
+    ["no nonce", { nonce: undefined }],
+  ])("D6: returns 'nonce_mismatch' for a validly-signed ID token carrying %s", async (_name, claims) => {
+    const keys = await generateProviderKeys("key-1");
+    activeServer = await startMockOidcProvider({
+      tokenResponse: async () => ({
+        status: 200,
+        body: { id_token: await signIdToken(keys, activeServer!.url, { sub: "sub-1", email: "user@acme.com", email_verified: true, ...claims }) },
+      }),
+      jwksKeys: () => [keys.publicJwk],
+    });
+
+    await expect(client().exchangeCode(exchangeInput(activeServer.url))).resolves.toEqual({ ok: false, reason: "nonce_mismatch" });
+  });
+
   it("returns a typed 'invalid_signature' failure when a validly-signed ID token is missing the email claim", async () => {
     const keys = await generateProviderKeys("key-1");
     activeServer = await startMockOidcProvider({
@@ -1035,7 +1052,7 @@ describe("HttpOidcClient.exchangeCode() (real local HTTP server + real jose sign
       tokenResponse: async () => ({
         status: 200,
         body: {
-          id_token: await new SignJWT({ sub: "sub-1", email: "user@acme.com", email_verified: true })
+          id_token: await new SignJWT({ sub: "sub-1", email: "user@acme.com", email_verified: true, nonce: "nonce-1" })
             .setProtectedHeader({ alg: "RS256", kid: keys.kid })
             .setIssuer(activeServer!.url)
             .setAudience("client-abc")
@@ -1058,7 +1075,7 @@ describe("HttpOidcClient.exchangeCode() (real local HTTP server + real jose sign
       tokenResponse: async () => ({
         status: 200,
         body: {
-          id_token: await new SignJWT({ sub: "sub-1", email: "user@acme.com", email_verified: true })
+          id_token: await new SignJWT({ sub: "sub-1", email: "user@acme.com", email_verified: true, nonce: "nonce-1" })
             .setProtectedHeader({ alg: "RS256", kid: keys.kid })
             .setIssuer(activeServer!.url)
             .setAudience("client-abc")
@@ -1083,7 +1100,7 @@ describe("HttpOidcClient.exchangeCode() (real local HTTP server + real jose sign
       tokenResponse: async () => ({
         status: 200,
         body: {
-          id_token: await new SignJWT({ sub: "sub-1", email: "user@acme.com", email_verified: true })
+          id_token: await new SignJWT({ sub: "sub-1", email: "user@acme.com", email_verified: true, nonce: "nonce-1" })
             .setProtectedHeader({ alg: "ES256", kid })
             .setIssuer(activeServer!.url)
             .setAudience("client-abc")
@@ -1109,7 +1126,7 @@ describe("HttpOidcClient.exchangeCode() (real local HTTP server + real jose sign
           // Deliberately never calls .setExpirationTime() — signTokenWithRawClaims
           // (and this suite's other raw-SignJWT tests) always set exp; this is the
           // one case that omits it entirely to prove requiredClaims enforces it.
-          id_token: await new SignJWT({ sub: "sub-1", email: "user@acme.com", email_verified: true })
+          id_token: await new SignJWT({ sub: "sub-1", email: "user@acme.com", email_verified: true, nonce: "nonce-1" })
             .setProtectedHeader({ alg: "RS256", kid: keys.kid })
             .setIssuer(activeServer!.url)
             .setAudience("client-abc")

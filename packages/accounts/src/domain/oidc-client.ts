@@ -55,6 +55,7 @@ export interface AuthorizeUrlInput {
   clientId: string;
   redirectUri: string;
   state: string;
+  nonce: string;
   pkceChallenge: string;
 }
 
@@ -67,6 +68,8 @@ export interface TokenExchangeInput {
   authorizationCode: string;
   redirectUri: string;
   pkceVerifier: string;
+  /** The ID token's `nonce` claim must equal this exactly (D6). */
+  expectedNonce: string;
 }
 
 export interface VerifiedIdToken {
@@ -77,7 +80,7 @@ export interface VerifiedIdToken {
 
 export type TokenExchangeResult =
   | { ok: true; idToken: VerifiedIdToken }
-  | { ok: false; reason: "idp_unavailable" | "invalid_grant" | "invalid_signature" };
+  | { ok: false; reason: "idp_unavailable" | "invalid_grant" | "invalid_signature" | "nonce_mismatch" };
 
 export interface OidcClient {
   /** R4 — validates the issuer by fetching `{issuer}/.well-known/

@@ -1009,6 +1009,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       // through Phase 4.
       const resolveLoginMethod = new ResolveLoginMethod({ oidcConfigRepository, startOidcLogin });
       const completeOidcLogin = new CompleteOidcLogin({
+        metrics: { loginFailures: ssoLoginFailuresCounter },
         oidcLoginAttemptRepository,
         oidcAuthenticationMethod,
         oidcConfigRepository,

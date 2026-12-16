@@ -11,6 +11,12 @@ export interface OidcLoginAttempt {
    *  plaintext (unlike `stateHash`) because it must be replayed verbatim to
    *  the token endpoint on a successful callback, not merely compared. */
   pkceVerifier: string;
+  /** Expected `nonce` claim of the ID token. `null` only on a row written
+   *  before migration 0008; such an attempt is rejected. */
+  nonce: string | null;
+  /** `hashOpaqueToken` (hex) of the secret held in the starting browser's
+   *  cookie. `null` only on a pre-0008 row. */
+  browserBindingHash: string | null;
   expiresAt: string;
   /** `null` while unconsumed — mirrors `Session.revokedAt`'s nullable
    *  single-use-marker idiom (plan-sso-delivery.md Assumptions). */
@@ -23,5 +29,7 @@ export interface NewOidcLoginAttempt {
   tenantId: string;
   stateHash: Buffer;
   pkceVerifier: string;
+  nonce: string;
+  browserBindingHash: Buffer;
   expiresAt: string;
 }

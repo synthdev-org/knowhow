@@ -7,14 +7,15 @@
 // `oidc_config.has_been_used_successfully` to `true`.
 //
 // R8's callback-time half: an unrecognized, already-consumed, or expired
-// `state` is rejected BEFORE any code exchange is attempted — the one
+// `state`, or a browser without that attempt's binding secret, is rejected
+// BEFORE the attempt is consumed or any code exchange is attempted — the one
 // outcome reason (`invalid_or_expired_attempt`) that isn't part of
 // `AuthOutcome`'s own union, since it's about the pre-auth attempt record,
 // not the credential itself.
 
 import type { Clock } from "../domain/clock.js";
 import { hashOpaqueToken } from "../domain/hash-token.js";
-import type { AuthenticationMethod } from "../domain/authentication-method.js";
+import type { AuthenticationMethod, MetricCounter } from "../domain/authentication-method.js";
 import type { OidcConfigRepository } from "../domain/oidc-config-repository.js";
 import type { OidcLoginAttemptRepository } from "../domain/oidc-login-attempt-repository.js";
 import type { SecureTokenGenerator } from "../domain/secure-token-generator.js";
@@ -30,12 +31,18 @@ export interface CompleteOidcLoginDeps {
   secureTokenGenerator: SecureTokenGenerator;
   clock: Clock;
   sessionTtlMs: number;
+  metrics?: {
+    /** `knowhow.accounts.sso.login.failures{reason:"binding_mismatch"}`. */
+    loginFailures?: MetricCounter;
+  };
 }
 
 export interface CompleteOidcLoginInput {
   /** The raw `state` query param the IdP redirect carried back. */
   state: string;
   authorizationCode: string;
+  /** The binding secret from the callback request's cookie, if it sent one. */
+  browserBinding: string | undefined;
   /** Must exactly match what `StartOidcLogin` sent (the fixed
    *  `ACCOUNTS_OIDC_REDIRECT_BASE_URL`-derived value, never caller-supplied). */
   redirectUri: string;
@@ -62,6 +69,17 @@ export class CompleteOidcLogin {
       return INVALID_OR_EXPIRED_ATTEMPT;
     }
 
+    // Login CSRF (D5): only the browser that started the attempt may finish it.
+    // Not consumed on failure, so a forged callback cannot burn a real attempt.
+    if (
+      attempt.nonce === null ||
+      input.browserBinding === undefined ||
+      hashOpaqueToken(input.browserBinding).toString("hex") !== attempt.browserBindingHash
+    ) {
+      this.deps.metrics?.loginFailures?.add(1, { reason: "binding_mismatch" });
+      return INVALID_OR_EXPIRED_ATTEMPT;
+    }
+
     // Single-use (R8) — consumed BEFORE the exchange is attempted; the
     // authorization code itself is already one-shot per the OIDC spec (NFR
     // "Reliability" — "no automatic retry of a consumed authorization code"),
@@ -75,6 +93,7 @@ export class CompleteOidcLogin {
       authorizationCode: input.authorizationCode,
       redirectUri: input.redirectUri,
       pkceVerifier: attempt.pkceVerifier,
+      nonce: attempt.nonce,
     });
 
     if (!outcome.ok) {

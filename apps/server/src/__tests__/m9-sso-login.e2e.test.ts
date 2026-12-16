@@ -47,7 +47,7 @@ import type { AddressInfo } from "node:net";
 import { Client as PgClient, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { generateProviderKeys, signToken, startMockOidcProvider } from "@knowhow/oidc-test-fixtures";
+import { generateProviderKeys, signTokenWithRawClaims, startMockOidcProvider } from "@knowhow/oidc-test-fixtures";
 
 import {
   ConfigureOidc,
@@ -122,6 +122,8 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
   let accountsServer: { server: import("node:http").Server; close: () => Promise<void> };
   let baseURL: URL;
   let mockIdp: { url: string; close: () => Promise<void> };
+  // A real IdP echoes the authorize request's nonce; the test copies it here.
+  let idTokenNonce: string | undefined;
 
 
   const CLIENT_ID = "m9-e2e-client";
@@ -161,7 +163,7 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
       jwksKeys: () => [keys.publicJwk],
       tokenResponse: async (issuerUrl) => ({
         status: 200,
-        body: { id_token: await signToken(keys, { iss: issuerUrl, aud: CLIENT_ID, sub: employeeSubject, email: employeeEmail, email_verified: true }) },
+        body: { id_token: await signTokenWithRawClaims(keys, issuerUrl, { aud: CLIENT_ID, sub: employeeSubject, email: employeeEmail, email_verified: true, nonce: idTokenNonce }) },
       }),
     });
 
@@ -364,11 +366,20 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
     const state = authorizeUrl.searchParams.get("state");
     expect(state).toEqual(expect.any(String));
 
+    idTokenNonce = authorizeUrl.searchParams.get("nonce") ?? undefined;
+    expect(idTokenNonce).toEqual(expect.any(String));
+    const bindingCookie = loginMethodResponse.headers.get("set-cookie")?.split(";")[0];
+    expect(bindingCookie).toMatch(/^knowhow_sso_[0-9a-f]{16}=./);
+    const callbackUrl = new URL(`/api/accounts/sso/callback?code=any-auth-code&state=${encodeURIComponent(state!)}`, baseURL);
+
+    // D5: the same callback from a browser without the cookie mints nothing.
+    const forged = await fetch(callbackUrl, { redirect: "manual" });
+    expect(forged.headers.get("location")).toBe("/admin/login?ssoError=sign_in_failed");
+    expect(extractCookiePair(forged, "knowhow_session")).toBeUndefined();
+
     // --- Step 5: complete the real callback round trip — real code
     // exchange, real JWKS signature verification, real JIT provisioning. ---
-    const callbackResponse = await fetch(new URL(`/api/accounts/sso/callback?code=any-auth-code&state=${encodeURIComponent(state!)}`, baseURL), {
-      redirect: "manual",
-    });
+    const callbackResponse = await fetch(callbackUrl, { redirect: "manual", headers: { cookie: bindingCookie! } });
     expect(callbackResponse.status).toBe(302);
     expect(callbackResponse.headers.get("location")).toBe("/admin");
     const employeeSessionCookie = extractCookiePair(callbackResponse, "knowhow_session");

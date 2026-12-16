@@ -42,6 +42,9 @@ export interface StartOidcLoginInput {
 
 export interface StartOidcLoginResult {
   startUrl: string;
+  /** For the transport to set as a cookie on the starting browser, never to
+   *  put in a response body. `stateHash` (hex) names the cookie per attempt. */
+  browserBinding: { stateHash: string; secret: string };
 }
 
 export class StartOidcLogin {
@@ -57,12 +60,18 @@ export class StartOidcLogin {
     // (256 bits), comfortably above the floor.
     const state = this.deps.secureTokenGenerator.next();
 
+    const nonce = this.deps.secureTokenGenerator.next();
+    const bindingSecret = this.deps.secureTokenGenerator.next();
+    const stateHash = hashOpaqueToken(state);
+
     const expiresAt = new Date(this.deps.clock.now().getTime() + this.deps.loginAttemptTtlMs).toISOString();
 
     await this.deps.oidcLoginAttemptRepository.insert({
       tenantId: input.tenantId,
-      stateHash: hashOpaqueToken(state),
+      stateHash,
       pkceVerifier: codeVerifier,
+      nonce,
+      browserBindingHash: hashOpaqueToken(bindingSecret),
       expiresAt,
     });
 
@@ -71,9 +80,10 @@ export class StartOidcLogin {
       clientId: input.clientId,
       redirectUri: this.deps.redirectUri,
       state,
+      nonce,
       pkceChallenge: codeChallenge,
     });
 
-    return { startUrl };
+    return { startUrl, browserBinding: { stateHash: stateHash.toString("hex"), secret: bindingSecret } };
   }
 }

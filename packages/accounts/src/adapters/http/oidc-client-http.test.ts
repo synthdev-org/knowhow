@@ -19,6 +19,7 @@ describe("HttpOidcClient.buildAuthorizeUrl", () => {
       clientId: "client-abc",
       redirectUri: "https://knowhow.example.com/api/accounts/sso/callback",
       state: "state-value",
+      nonce: "nonce-1",
       pkceChallenge: "challenge-value",
     });
 
@@ -42,6 +43,7 @@ describe("HttpOidcClient.buildAuthorizeUrl", () => {
       clientId: "c",
       redirectUri: "https://x/callback",
       state: "s",
+      nonce: "nonce-1",
       pkceChallenge: "p",
     });
 
@@ -54,6 +56,7 @@ describe("HttpOidcClient.buildAuthorizeUrl", () => {
       clientId: "c",
       redirectUri: "https://x/callback",
       state: "s",
+      nonce: "nonce-1",
       pkceChallenge: "p",
     });
 
@@ -66,6 +69,7 @@ describe("HttpOidcClient.buildAuthorizeUrl", () => {
       clientId: "c",
       redirectUri: "https://x/callback",
       state: "s",
+      nonce: "nonce-1",
       pkceChallenge: "p",
     });
 
@@ -82,6 +86,7 @@ describe("HttpOidcClient.buildAuthorizeUrl", () => {
       clientId: "c",
       redirectUri: "https://x/callback",
       state: "s",
+      nonce: "nonce-1",
       pkceChallenge: "p",
     });
 
@@ -129,6 +134,7 @@ describe("HttpOidcClient.exchangeCode() — invalid issuer string, no I/O", () =
       authorizationCode: "auth-code",
       redirectUri: "https://knowhow.example.com/api/accounts/sso/callback",
       pkceVerifier: "verifier",
+      expectedNonce: "nonce-1",
     });
 
     expect(result).toEqual({ ok: false, reason: "idp_unavailable" });

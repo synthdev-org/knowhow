@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { CryptoSecureTokenGenerator } from "../adapters/crypto/crypto-secure-token-generator.js";
 import type { Clock } from "../domain/clock.js";
+import { hashOpaqueToken } from "../domain/hash-token.js";
 import type { AuthorizeUrlInput, OidcClient } from "../domain/oidc-client.js";
 import type { NewOidcLoginAttempt } from "../domain/oidc-login-attempt.js";
 import type { OidcLoginAttemptRepository } from "../domain/oidc-login-attempt-repository.js";
@@ -40,7 +41,7 @@ function fakeLoginAttemptRepository(): Pick<OidcLoginAttemptRepository, "insert"
     calls,
     insert: vi.fn(async (input: NewOidcLoginAttempt) => {
       calls.push(input);
-      return { id: "attempt-1", tenantId: input.tenantId, stateHash: input.stateHash.toString("hex"), pkceVerifier: input.pkceVerifier, expiresAt: input.expiresAt, consumedAt: null, createdAt: NOW.toISOString() };
+      return { id: "attempt-1", tenantId: input.tenantId, stateHash: input.stateHash.toString("hex"), pkceVerifier: input.pkceVerifier, expiresAt: input.expiresAt, nonce: input.nonce, browserBindingHash: input.browserBindingHash.toString("hex"), consumedAt: null, createdAt: NOW.toISOString() };
     }),
   };
 }
@@ -111,6 +112,18 @@ describe("StartOidcLogin.execute", () => {
     // pkce_verifier IS stored in plaintext (must be replayed to the token endpoint later).
     expect(typeof persisted.pkceVerifier).toBe("string");
     expect(persisted.pkceVerifier.length).toBeGreaterThanOrEqual(32);
+  });
+
+  it("D5/D6: sends the persisted nonce to the IdP and returns the binding secret, storing only its hash", async () => {
+    const { useCase, oidcClient, oidcLoginAttemptRepository } = buildUseCase();
+
+    const result = await useCase.execute({ tenantId: "tenant-1", issuer: "https://idp.example.com", clientId: "client-abc" });
+
+    const persisted = oidcLoginAttemptRepository.calls[0]!;
+    expect(oidcClient.calls[0]!.nonce).toBe(persisted.nonce);
+    expect(persisted.browserBindingHash).toEqual(hashOpaqueToken(result.browserBinding.secret));
+    expect(result.browserBinding.stateHash).toBe(persisted.stateHash.toString("hex"));
+    expect(result.startUrl).not.toContain(result.browserBinding.secret);
   });
 
   it("S256: the pkceChallenge is the base64url-SHA256 of the persisted plaintext pkce_verifier", async () => {

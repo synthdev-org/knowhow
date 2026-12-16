@@ -8,7 +8,7 @@
 
 import { extractEmailDomain, isPublicMailDomain } from "../domain/email-domain.js";
 import type { OidcConfigRepository } from "../domain/oidc-config-repository.js";
-import type { StartOidcLogin } from "./start-oidc-login.js";
+import type { StartOidcLogin, StartOidcLoginResult } from "./start-oidc-login.js";
 
 export interface ResolveLoginMethodDeps {
   oidcConfigRepository: Pick<OidcConfigRepository, "findByAllowedDomain">;
@@ -19,7 +19,7 @@ export interface ResolveLoginMethodInput {
   email: string;
 }
 
-export type ResolveLoginMethodResult = { method: "password" } | { method: "sso"; startUrl: string };
+export type ResolveLoginMethodResult = { method: "password" } | ({ method: "sso" } & StartOidcLoginResult);
 
 const PASSWORD: ResolveLoginMethodResult = { method: "password" };
 
@@ -47,6 +47,6 @@ export class ResolveLoginMethod {
       clientId: config.clientId,
     });
 
-    return { method: "sso", startUrl: started.startUrl };
+    return { method: "sso", ...started };
   }
 }

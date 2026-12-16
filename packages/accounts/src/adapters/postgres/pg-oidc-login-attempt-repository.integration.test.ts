@@ -44,6 +44,8 @@ function newAttemptInput(tenantId: string, state: string, overrides: Partial<New
     tenantId,
     stateHash: hashOpaqueToken(state),
     pkceVerifier: `verifier-${state}`,
+    nonce: `nonce-${state}`,
+    browserBindingHash: hashOpaqueToken(`binding-${state}`),
     expiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
     ...overrides,
   };
@@ -135,11 +137,23 @@ describe("accounts/adapters/postgres — PgOidcLoginAttemptRepository — real P
       expect(inserted).toMatchObject({
         tenantId: tenantA,
         pkceVerifier: input.pkceVerifier,
+        nonce: input.nonce,
+        browserBindingHash: input.browserBindingHash.toString("hex"),
         consumedAt: null,
       });
 
       const resolved = await repository.findByStateHash(input.stateHash);
       expect(resolved).toEqual(inserted);
+    });
+
+    it("a row written by the previous image (no nonce or binding) resolves with both null", async () => {
+      const stateHash = hashOpaqueToken(`pre-0008-${tenantA}`);
+      await setupClient.query(
+        "INSERT INTO accounts.oidc_login_attempt (tenant_id, state_hash, pkce_verifier, expires_at) VALUES ($1, $2, 'old', now() + interval '5 minutes');",
+        [tenantA, stateHash],
+      );
+
+      await expect(repository.findByStateHash(stateHash)).resolves.toMatchObject({ nonce: null, browserBindingHash: null });
     });
 
     it("findByStateHash returns null for an unrecognized state", async () => {

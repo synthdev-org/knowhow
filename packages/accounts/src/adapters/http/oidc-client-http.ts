@@ -257,6 +257,7 @@ export class HttpOidcClient implements OidcClient {
     authorizeUrl.searchParams.set("redirect_uri", input.redirectUri);
     authorizeUrl.searchParams.set("scope", "openid email");
     authorizeUrl.searchParams.set("state", input.state);
+    authorizeUrl.searchParams.set("nonce", input.nonce);
     authorizeUrl.searchParams.set("code_challenge", input.pkceChallenge);
     authorizeUrl.searchParams.set("code_challenge_method", "S256");
     return authorizeUrl.toString();
@@ -384,6 +385,9 @@ export class HttpOidcClient implements OidcClient {
         typeof emailVerified !== "boolean"
       ) {
         return { ok: false, reason: "invalid_signature" };
+      }
+      if (payload.nonce !== input.expectedNonce) {
+        return { ok: false, reason: "nonce_mismatch" };
       }
       return { ok: true, idToken: { subject: sub, email, emailVerified } };
     } catch {

@@ -34,7 +34,7 @@ export interface OidcAuthenticationMethodDeps {
   userRepository: Pick<UserRepository, "findById">;
   metrics?: {
     /** `knowhow.accounts.sso.login.failures{reason}` — labeled with the
-     *  FINER reason (`idp_unavailable`/`invalid_grant`/`invalid_signature`/
+     *  FINER reason (`idp_unavailable`/`invalid_grant`/`invalid_signature`/`nonce_mismatch`/
      *  `domain_not_allowed`/`email_not_verified`), not the coarser
      *  `AuthOutcome` union (which collapses the first three into
      *  `idp_unavailable`). `Login.execute` increments the same counter with
@@ -53,7 +53,7 @@ export class OidcAuthenticationMethod implements AuthenticationMethod<"oidc"> {
 
   constructor(private readonly deps: OidcAuthenticationMethodDeps) {}
 
-  private recordFailure(reason: "idp_unavailable" | "invalid_grant" | "invalid_signature" | "domain_not_allowed" | "email_not_verified"): void {
+  private recordFailure(reason: "idp_unavailable" | "invalid_grant" | "invalid_signature" | "nonce_mismatch" | "domain_not_allowed" | "email_not_verified"): void {
     this.deps.metrics?.loginFailures?.add(1, { reason });
   }
 
@@ -82,6 +82,7 @@ export class OidcAuthenticationMethod implements AuthenticationMethod<"oidc"> {
       authorizationCode: credential.authorizationCode,
       redirectUri: credential.redirectUri,
       pkceVerifier: credential.pkceVerifier,
+      expectedNonce: credential.nonce,
     });
 
     if (!exchange.ok) {

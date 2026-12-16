@@ -41,6 +41,22 @@ export function serializeClearedSessionCookie(): string {
   return `${SESSION_COOKIE_NAME}=; HttpOnly; Secure; SameSite=Lax; Path=${SESSION_COOKIE_PATH}; Max-Age=0`;
 }
 
+/** One cookie per SSO attempt (prefix of the state hash), so two tabs do not
+ *  overwrite each other's binding secret. */
+export function ssoBindingCookieName(stateHashHex: string): string {
+  return `knowhow_sso_${stateHashHex.slice(0, 16)}`;
+}
+
+/** The secret that ties an SSO callback to the browser that started it. Lax,
+ *  not Strict: the callback is a top-level navigation from the IdP. */
+export function serializeSsoBindingCookie(stateHashHex: string, secret: string): string {
+  return `${ssoBindingCookieName(stateHashHex)}=${secret}; HttpOnly; Secure; SameSite=Lax; Path=${SESSION_COOKIE_PATH}; Max-Age=600`;
+}
+
+export function serializeClearedSsoBindingCookie(stateHashHex: string): string {
+  return `${ssoBindingCookieName(stateHashHex)}=; HttpOnly; Secure; SameSite=Lax; Path=${SESSION_COOKIE_PATH}; Max-Age=0`;
+}
+
 /**
  * Reads one named cookie's value out of an incoming `Cookie` request header
  * (`"a=1; b=2"` — RFC 6265 `cookie-pair` list, no attributes). Returns

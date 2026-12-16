@@ -31,6 +31,7 @@ export type AuthCredential =
       /** Must exactly match what was sent to the IdP (open-redirect guard). */
       redirectUri: string;
       pkceVerifier: string;
+      nonce: string;
     };
 
 /** The outcome union every {@link AuthenticationMethod} implementation

@@ -40,6 +40,7 @@ const CREDENTIAL: Extract<AuthCredential, { kind: "oidc" }> = {
   authorizationCode: "auth-code",
   redirectUri: "https://knowhow.example.com/api/accounts/sso/callback",
   pkceVerifier: "verifier",
+  nonce: "nonce-1",
 };
 
 function fakeOidcConfigRepository(
@@ -459,6 +460,7 @@ describe("OidcAuthenticationMethod.authenticate", () => {
       authorizationCode: CREDENTIAL.authorizationCode,
       redirectUri: CREDENTIAL.redirectUri,
       pkceVerifier: CREDENTIAL.pkceVerifier,
+      expectedNonce: "nonce-1",
     });
   });
 });

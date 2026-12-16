@@ -35,13 +35,15 @@ function fakeOidcConfigRepository(config: OidcConfig | null): Pick<OidcConfigRep
   };
 }
 
+const BINDING = { stateHash: "ab".repeat(32), secret: "binding-secret" };
+
 function fakeStartOidcLogin(startUrl = "https://idp.example.com/authorize?..."): Pick<StartOidcLogin, "execute"> & { calls: unknown[] } {
   const calls: unknown[] = [];
   return {
     calls,
     execute: vi.fn(async (input) => {
       calls.push(input);
-      return { startUrl };
+      return { startUrl, browserBinding: BINDING };
     }),
   };
 }
@@ -54,7 +56,7 @@ describe("ResolveLoginMethod.execute", () => {
 
     const result = await useCase.execute({ email: "new.hire@ACME.com" });
 
-    expect(result).toEqual({ method: "sso", startUrl: "https://idp.example.com/authorize?state=abc" });
+    expect(result).toEqual({ method: "sso", startUrl: "https://idp.example.com/authorize?state=abc", browserBinding: BINDING });
     expect(oidcConfigRepository.calls).toEqual(["acme.com"]); // lowercased before lookup
     expect(startOidcLogin.calls).toEqual([{ tenantId: "tenant-1", issuer: "https://idp.example.com", clientId: "client-abc" }]);
   });
