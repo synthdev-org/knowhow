@@ -88,6 +88,38 @@ assumptions live in Appendix A and are gated by Phase 0.)
 - **A6.** The wizard's LLM-enrichment control is a required explicit choice pre-filled from Piece 1's
   tenant default (privacy-safe default: off) — a UX sequencing choice, subject to D9.
 
+## Laws (guardrails, every phase)
+
+A **law** is a lexlegis stateful property test in `laws/` (`pnpm run test:laws`, CI gate 3b): a rule
+that must hold after **any** sequence of actions, not only the ones an example test thought of.
+
+Each phase from 1 to 8:
+
+1. **Identifies** its laws before writing code: what must never happen, and what must eventually be
+   true, whatever the order of actions, retries, failures and concurrent writes. Start from the list
+   below and add to it.
+2. **Implements** them with the phase. A law over database behaviour goes in `laws/db/` against the
+   dedicated test database; fakes only at ports.
+3. **Proves each one can fail**: break the guard it covers, see the law fail, restore it.
+4. Records them in the phase's acceptance. A phase with no law says why.
+
+A law that finds a bug means the code is fixed, never the law weakened to pass.
+
+| Phase | Starting laws |
+|---|---|
+| 1 | A failing instance source never removes an instance that was running. |
+| 2 | Container keys stay unique per tenant under any create, rename and remove; no tenant ever reads another's project. |
+| 3 | What syncs equals the active sources (env wins); a disabled or deleted source does not sync again. |
+| 4 | Content of a container whose effective policy is "no LLM" never reaches an LLM, whatever the order of policy edits, syncs and flag changes; an override never widens. |
+| 5 | No action by a member changes a project; no tenant changes another's. |
+| 6 | A purge deletes that project's documents and no others, and is safe to repeat; delete without purge removes none. |
+| 7 | Server-side guarantees are covered by phases 5 and 6; no UI law is expected. |
+| 7A | A sealed secret opens only in its own context; rotation and rewrap, interrupted anywhere, lose none. |
+| 7B | An installation is only ever bound to a tenant that proved it owns it; disconnecting one organisation never affects another; a used `state` is never accepted again. |
+| 7C | After any sequence of commits, failed fetches and restarts, a successful fetch makes the mirror match the remote and a failed one keeps the last good copy; no token is ever on disk; a removed source leaves no mirror. |
+| 7D | No response or log ever contains a token; a deleted or replaced token is never used again. |
+| 8 | 7D's laws, per source type. |
+
 ## Phase 0 — Ratify decisions (docs only, human gate)
 
 **Why first:** Appendix A contains choices that are expensive to reverse (new module, secret storage,
@@ -160,6 +192,8 @@ that is the proof of "no behavior change".
 when `list()` fails and the last-good list is used. Rollback = revert the refactor commit; no data or
 config changed.
 
+**Laws:** identify and implement this phase's laws ("Laws" above); they pass in CI.
+
 **Acceptance:** full existing connectors/runtime and connectors/code suites plus the sync e2e pass
 with the static source; no file outside `connectors/runtime`, `connectors/code`, and
 `apps/server` wiring changes.
@@ -226,6 +260,8 @@ log on rejection with the field name, **never** the candidate path content beyon
 Rollback: module is unwired until Phase 3 — revert or leave dormant; migrations are additive
 (new tables only).
 
+**Laws:** identify and implement this phase's laws ("Laws" above); they pass in CI.
+
 **Acceptance:** module builds, passes boundary lint (no illegal edges), unit + integration green; a
 path outside the allowed roots is rejected by `validateRepoPath` in every table-driven case.
 
@@ -267,6 +303,8 @@ temp git repo → run one `RunDueSyncs` tick → documents appear in `documents`
 `projects_instance_source_refresh_failures_total` (reuses Phase 1's last-good behavior), log on shadowed
 sources. Rollback: `PROJECTS_ENABLED=false` restores env-only behavior with no data change; DB rows
 remain inert.
+
+**Laws:** identify and implement this phase's laws ("Laws" above); they pass in CI.
 
 **Acceptance:** with the flag on, a project source created while the server is running begins syncing
 within `tick + TTL` without a restart; with the flag off, behavior is byte-identical to Phase 1.
@@ -322,6 +360,8 @@ container|project|tenant|source) so operators can see which tier decided. Rollba
 revert the Phase 4 commit; the safe interim state is leaving the read-only lookup wired and setting
 affected projects' policy off.
 
+**Laws:** identify and implement this phase's laws ("Laws" above); they pass in CI.
+
 **Acceptance:** the e2e above passes; a deliberately failing `ProjectPolicyLookup` results in zero LLM
 calls for a project-owned container.
 
@@ -355,6 +395,8 @@ new policy) — the repo has no audit-log capability (`spec-licensing.md` note, 
 the closest available record; say so in `spec-projects.md`. Rollback: routes return 404 when
 `PROJECTS_ENABLED` is off.
 
+**Laws:** identify and implement this phase's laws ("Laws" above); they pass in CI.
+
 **Acceptance:** admin can create/list/update/disable a project over HTTP; member cannot mutate; a
 discovery request outside the tenant's roots returns 400 with no filesystem information leaked.
 
@@ -387,6 +429,8 @@ nothing for them.
 purge is **not reversible** — it is idempotent and resumable (re-run continues), and always preceded by
 a UI confirm. Rollback of the code = revert; deleted data is not recoverable except from the nightly
 backup (`docs/ops/hosting.md`).
+
+**Laws:** identify and implement this phase's laws ("Laws" above); they pass in CI.
 
 **Acceptance:** after delete (no purge) documents remain searchable and no sync state lingers; after
 purge they are gone.
@@ -429,6 +473,8 @@ framework is introduced by this plan; adding one is a separate decision.
 Rollback: hide the nav item behind the server flag (`PROJECTS_ENABLED` exposed through the session/
 config endpoint); API remains.
 
+**Laws:** identify and implement this phase's laws ("Laws" above); they pass in CI.
+
 **Acceptance:** an admin completes the wizard with keyboard only, the created project appears in the
 Connectors health screen after its first sync, and the Review step states unambiguously whether content
 will be sent to an LLM.
@@ -461,6 +507,8 @@ Postgres.
 
 **Observability & rollback:** `projects_secret_open_failures_total{kind}`. A secret that cannot be
 opened fails its own source only. Rollback: revert; nothing reads the rows yet.
+
+**Laws:** identify and implement this phase's laws ("Laws" above); they pass in CI.
 
 **Acceptance:** a row copied to another tenant cannot be opened; rotating the key loses no secret.
 
@@ -496,6 +544,8 @@ repo. *Integration:* GitHub API adapter against a fake server. *E2E (one):* conn
 **Observability & rollback:** `projects_github_token_requests_total{outcome}`. Flag
 `PROJECTS_GITHUB_ENABLED`, off by default.
 
+**Laws:** identify and implement this phase's laws ("Laws" above); they pass in CI.
+
 **Acceptance:** an admin connects and picks a repo without copying any secret; another tenant cannot
 claim the installation; two organisations can be connected and synced at the same time.
 
@@ -526,6 +576,8 @@ copy, `.git/config` holds no token, quota refusal. *E2E:* covered by 7B's.
 **Observability & rollback:** `projects_mirror_fetch_total{outcome}`, gauge
 `projects_mirror_bytes{tenant}`, mirror age per source. Rollback: flag off; delete the volume.
 
+**Laws:** identify and implement this phase's laws ("Laws" above); they pass in CI.
+
 **Acceptance:** a new commit on GitHub is indexed after the next interval with no shell access.
 
 ## Phase 7D — Pasted token fallback
@@ -542,6 +594,8 @@ copy, `.git/config` holds no token, quota refusal. *E2E:* covered by 7B's.
 covered by 7A and 7C.
 
 **Observability & rollback:** `projects_pat_expiring` gauge. Own flag, off by default.
+
+**Laws:** identify and implement this phase's laws ("Laws" above); they pass in CI.
 
 **Acceptance:** a private repo syncs with a fine-grained token that no route can return.
 
@@ -569,6 +623,8 @@ fake server. *E2E:* one per source behind its flag.
 
 **Observability & rollback:** counters per source for credential-decrypt failures (a bad/rotated key
 must degrade one source, not the process). Rollback: per-source flag; rows stay encrypted at rest.
+
+**Laws:** identify and implement this phase's laws ("Laws" above); they pass in CI.
 
 **Acceptance:** a Confluence source can be added in the wizard with a token that is never retrievable
 afterwards via any route; a private-network base URL is rejected.

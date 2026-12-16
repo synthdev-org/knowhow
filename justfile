@@ -125,6 +125,7 @@ test-integration:
 # lexlegis laws (laws/): stateful property tests. Same dedicated-database
 # override as test-integration (the DB-backed laws refuse anything but a "test"
 # database and make lexlegis exit non-zero if they cannot run).
+alias law := test-laws
 test-laws:
     doppler run --project {{doppler_project}} --config dev -- env POSTGRES_DB=knowhow_test pnpm run test:laws
 
