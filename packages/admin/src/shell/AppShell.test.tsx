@@ -67,7 +67,7 @@ describe("AppShell", () => {
 
     it("marks no SidebarItem active for a route with no matching nav entry", () => {
       render(
-        <AppShell pathname="/admin/login">
+        <AppShell pathname="/admin/nowhere">
           <div>content</div>
         </AppShell>,
       );
@@ -139,11 +139,24 @@ describe("AppShell", () => {
       expect(await screen.findByRole("alert")).toHaveTextContent("still signed in");
       expect(navigate).not.toHaveBeenCalled();
     });
+  });
 
-    it("is not offered on the login screen", () => {
-      renderShell(204, vi.fn(), "/admin/login");
+  describe("auth screens", () => {
+    it("shows the login screen alone, with no menu, on wide and narrow viewports", () => {
+      for (const narrow of [false, true]) {
+        stubMatchMedia(narrow);
+        const { unmount } = render(
+          <AppShell pathname="/admin/login">
+            <div>content</div>
+          </AppShell>,
+        );
 
-      expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
+        expect(screen.getByRole("main")).toHaveTextContent("content");
+        expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+        expect(screen.queryByRole("link")).not.toBeInTheDocument();
+        expect(screen.queryByRole("button")).not.toBeInTheDocument();
+        unmount();
+      }
     });
   });
 

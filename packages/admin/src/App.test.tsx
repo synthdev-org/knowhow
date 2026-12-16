@@ -90,7 +90,7 @@ function expectShellNav(activeLabel: (typeof NAV_LABELS)[number] | undefined): v
 }
 
 describe("App", () => {
-  it("renders the login screen for /admin/login, with the shell's nav present but no item active", () => {
+  it("renders the login screen for /admin/login, with no menu", () => {
     render(<App pathname="/admin/login" />);
 
     expect(screen.getByRole("heading", { name: SCREEN_HEADINGS.login })).toBeInTheDocument();
@@ -100,7 +100,7 @@ describe("App", () => {
       apiKeys: false,
       conflicts: false,
     });
-    expectShellNav(undefined);
+    expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
   });
 
   it("renders the members screen for /admin/members, with Members active in the shell's nav", () => {

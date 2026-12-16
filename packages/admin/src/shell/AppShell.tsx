@@ -321,7 +321,7 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
             {heading}
           </Kicker>
           {links}
-          {heading === "Access" && pathname !== LOGIN_ROUTE ? renderSignOut(touchTarget) : null}
+          {heading === "Access" ? renderSignOut(touchTarget) : null}
         </div>
       );
     });
@@ -354,6 +354,11 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
       KnowHow
     </Text>
   );
+
+  // Signed-out screens get no menu: there is nowhere for it to lead yet.
+  if (pathname === LOGIN_ROUTE) {
+    return <main className="min-h-screen bg-canvas">{children}</main>;
+  }
 
   return (
     <div className={isNarrow ? "min-h-screen flex flex-col" : "min-h-screen flex"}>
