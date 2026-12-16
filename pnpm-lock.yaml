@@ -101,6 +101,9 @@ importers:
       '@knowhow/connectors-github':
         specifier: workspace:*
         version: link:../../packages/connectors/github
+      '@knowhow/connectors-notion':
+        specifier: workspace:*
+        version: link:../../packages/connectors/notion
       '@knowhow/connectors-runtime':
         specifier: workspace:*
         version: link:../../packages/connectors/runtime
@@ -362,6 +365,15 @@ importers:
       '@knowhow/connectors-runtime':
         specifier: workspace:*
         version: link:../runtime
+
+  packages/connectors/notion:
+    dependencies:
+      '@knowhow/connectors-runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@opentelemetry/api':
+        specifier: ^1.9.1
+        version: 1.9.1
 
   packages/connectors/runtime:
     dependencies:

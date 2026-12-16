@@ -18,6 +18,7 @@ import { nextSyncState, type SyncRunContext } from "../domain/sync-state-transit
 import { resolveContainerConfig, type ResolvedContainerConfig } from "./container-config.js";
 import { assertTenantUsable } from "./tenant-usability.js";
 import type { ConnectorInstanceConfig, ConnectorRegistry, RandomSource, RuntimeClock, SyncMode } from "./types.js";
+import type { SyncMetrics } from "./sync-metrics.js";
 
 const DEFAULT_PAGE_LIMIT = 100;
 
@@ -81,6 +82,7 @@ export interface SyncContainerDeps {
    *  (most unit tests) keeps working unthrottled; production wiring at the
    *  composition root always supplies a real one. */
   readonly backfillThrottle?: BackfillThrottle;
+  readonly metrics?: SyncMetrics;
 }
 
 export type SyncContainerOutcome =
@@ -178,6 +180,7 @@ export class SyncContainer {
     priorState: SyncState | null,
     runContext: () => SyncRunContext,
     error: ConnectorError,
+    source: string,
   ): Promise<SyncContainerOutcome> {
     // The transition owns the whole decision: retry-policy dispatch,
     // progress-aware failure counting (a run that delivered pages before
@@ -203,6 +206,8 @@ export class SyncContainer {
     } else {
       status = "retrying";
     }
+    const rateLimited = error.kind === "rate_limited" && status !== "quarantined";
+    this.deps.metrics?.syncRun(source, rateLimited ? "rate_limited" : status === "quarantined" ? status : "rescheduled");
     return { status, lastError: error.message };
   }
 
@@ -323,6 +328,7 @@ export class SyncContainer {
       message,
     });
     await this.deps.syncStateStore.upsert(write);
+    this.deps.metrics?.syncRun(config.source, "budget_exhausted");
     return { status: "rescheduled", lastError: message };
   }
 
@@ -338,13 +344,14 @@ export class SyncContainer {
     request: FetchRequest,
     priorState: SyncState | null,
     runContext: () => SyncRunContext,
+    source: string,
   ): Promise<{ page: FetchResponse } | { outcome: SyncContainerOutcome }> {
     try {
       const page = mode === "full" ? await connector.fetchAll(request) : await connector.fetchChanges(request);
       return { page };
     } catch (error) {
       if (!(error instanceof ConnectorError)) throw error;
-      return { outcome: await this.handleConnectorError(priorState, runContext, error) };
+      return { outcome: await this.handleConnectorError(priorState, runContext, error, source) };
     }
   }
 
@@ -439,7 +446,7 @@ export class SyncContainer {
         limit: this.deps.pageLimit ?? DEFAULT_PAGE_LIMIT,
       };
 
-      const fetchResult = await this.fetchPageOrHandleError(mode, connector, request, priorState, runContext);
+      const fetchResult = await this.fetchPageOrHandleError(mode, connector, request, priorState, runContext, config.source);
       if ("outcome" in fetchResult) {
         return fetchResult.outcome;
       }
@@ -483,6 +490,7 @@ export class SyncContainer {
       hasMore = page.hasMore;
     }
 
+    this.deps.metrics?.syncRun(config.source, lastDocumentError === null ? "ok" : "document_error");
     return { status: "ok", qualifiedSourceIdsUpserted, lastDocumentError };
   }
 }

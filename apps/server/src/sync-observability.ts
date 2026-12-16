@@ -1,0 +1,31 @@
+// OpenTelemetry instruments behind connectors/runtime's SyncMetrics.
+import type { SyncMetrics } from "@knowhow/connectors-runtime";
+import type { Meter } from "@opentelemetry/api";
+
+/** A sweep of a large source takes hours; the SDK's default buckets stop at 10s. */
+const SWEEP_BUCKETS_MS = [1_000, 10_000, 60_000, 300_000, 900_000, 1_800_000, 3_600_000, 7_200_000, 21_600_000, 86_400_000];
+
+export function createSyncMetrics(meter: Meter): SyncMetrics {
+  const runs = meter.createCounter("connectors_sync_runs_total", {
+    description: "Container sync runs by how they ended.",
+  });
+  const sweeps = meter.createCounter("connectors_sweeps_total", {
+    description: "Whole-source sweeps by result; only a clean sweep applies deletes.",
+  });
+  const deletes = meter.createCounter("connectors_sweep_deletes_total", {
+    description: "Documents deleted by the whole-source sweep.",
+  });
+  const duration = meter.createHistogram("connectors_sweep_duration_ms", {
+    unit: "ms",
+    description: "How long a whole-source sweep took.",
+    advice: { explicitBucketBoundaries: SWEEP_BUCKETS_MS },
+  });
+  return {
+    syncRun: (source, outcome) => runs.add(1, { source, outcome }),
+    sweep: (source, result, durationMs) => {
+      sweeps.add(1, { source, result });
+      duration.record(durationMs, { source, result });
+    },
+    sweepDeleted: (source) => deletes.add(1, { source }),
+  };
+}

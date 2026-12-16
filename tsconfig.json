@@ -24,6 +24,7 @@
     { "path": "./packages/connectors/slack" },
     { "path": "./packages/connectors/github" },
     { "path": "./packages/connectors/code" },
+    { "path": "./packages/connectors/notion" },
     { "path": "./packages/connectors/webhook" },
     { "path": "./packages/search" },
     { "path": "./packages/timeouts" },

@@ -221,6 +221,7 @@ const loadConnectorsConfigMock = vi.fn().mockReturnValue({
   slack: { enabled: false, instances: [] },
   github: { enabled: false, instances: [] },
   code: { enabled: false, instances: [] },
+  notion: { enabled: false, instances: [] },
   runtime: { schedulerTickIntervalMs: 60_000 },
 });
 // Partial mock: only `loadConnectorsConfig` is stubbed (fixed, disabled-
@@ -2168,10 +2169,19 @@ describe("main", () => {
     expect(deps.revertResolution).toBeDefined();
   });
 
-  it("registers all four connector plugins under their exact source-name keys, regardless of enabled state", async () => {
+  it("refuses to boot with Notion enabled while unchanged-document skipping is not in enforce mode", async () => {
+    loadConnectorsConfigMock.mockReturnValueOnce({
+      ...loadConnectorsConfigMock(),
+      notion: { enabled: true, instances: [] },
+    });
+
+    await expect(mainModule.main()).rejects.toThrow(/INDEXING_SKIP_UNCHANGED/);
+  });
+
+  it("registers all five connector plugins under their exact source-name keys, regardless of enabled state", async () => {
     await mainModule.main();
 
-    // Always constructed for all four sources, even disabled ones (main.ts's
+    // Always constructed for all five sources, even disabled ones (main.ts's
     // own d.8 comment: "so TriggerFullSync can still reach it deliberately").
     expect(confluenceConnectorCtorMock).toHaveBeenCalledWith([]);
     expect(slackConnectorCtorMock).toHaveBeenCalledWith([]);
@@ -2186,11 +2196,12 @@ describe("main", () => {
       { connectorRegistry: Map<string, unknown> },
     ];
     const registry = runDueSyncsDeps.connectorRegistry;
-    expect(Array.from(registry.keys())).toEqual(["confluence", "slack", "github", "code"]);
+    expect(Array.from(registry.keys())).toEqual(["confluence", "slack", "github", "code", "notion"]);
     expect(registry.get("confluence")).toBeDefined();
     expect(registry.get("slack")).toBeDefined();
     expect(registry.get("github")).toBeDefined();
     expect(registry.get("code")).toBeDefined();
+    expect(registry.get("notion")).toBeDefined();
   });
 
   it("wires connectorRuntimeDeps with the real instances/clock/backfillThrottle, shared by RunDueSyncs and TriggerFullSync", async () => {
@@ -2282,6 +2293,7 @@ describe("main", () => {
             },
           ],
         },
+        notion: { enabled: false, instances: [] },
         runtime: { schedulerTickIntervalMs: 45_000 },
       });
 
@@ -2376,6 +2388,7 @@ describe("main", () => {
             },
           ],
         },
+        notion: { enabled: false, instances: [] },
         runtime: { schedulerTickIntervalMs: 45_000 },
       });
 

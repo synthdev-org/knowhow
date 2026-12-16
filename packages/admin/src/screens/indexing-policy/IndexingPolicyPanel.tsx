@@ -10,7 +10,7 @@ import { Alert, Badge, Button, Field, FieldHint, FieldLabel, Heading, Input, Sel
 import type { IndexingPolicyDto, StampedContainerDto } from "../../api/client";
 
 /** Must match accounts/app's INDEXING_POLICY_SOURCES. */
-const SOURCES = ["code", "confluence", "github", "slack", "webhook"] as const;
+const SOURCES = ["code", "confluence", "github", "notion", "slack", "webhook"] as const;
 
 /** The field(s) to change; the server MERGES, so an omitted key keeps its stored value (`null` would clear it to inherit). */
 export interface PolicyPatch {

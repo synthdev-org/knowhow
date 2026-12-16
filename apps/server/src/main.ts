@@ -49,6 +49,7 @@ import { loadEnrichmentConfig } from "./config/enrichment.config.js";
 import { loadIdentityConfig } from "./config/identity.config.js";
 import { createLlmSkippedRecorder, createWikiRestrictedRecorder } from "./indexing-policy-observability.js";
 import { buildDedupDeps, dedupSaltId } from "./dedup-observability.js";
+import { createSyncMetrics } from "./sync-observability.js";
 import { buildChunkerOverrides, loadIndexingConfig } from "./config/indexing.config.js";
 import { loadCodeAnalysisConfig } from "./config/code-analysis.config.js";
 import { loadConnectorsConfig } from "./config/connectors.config.js";
@@ -239,6 +240,7 @@ import { ConfluenceConnector } from "@knowhow/connectors-confluence";
 import { SlackConnector } from "@knowhow/connectors-slack";
 import { GitHubConnector } from "@knowhow/connectors-github";
 import { CodeConnector } from "@knowhow/connectors-code";
+import { NotionConnector } from "@knowhow/connectors-notion";
 import {
   ClearConnectorQuarantine,
   DeliverManifestReconciliations,
@@ -271,6 +273,8 @@ import {
 
 import {
   toCodeInstanceConfigs,
+  toNotionInstanceConfigs,
+  requireSkipUnchangedForNotion,
   toConfluenceInstanceConfigs,
   toGitHubInstanceConfigs,
   toRuntimeInstanceConfigs,
@@ -1270,6 +1274,7 @@ async function main(): Promise<void> {
   }
   const codeAnalysisConfig = loadCodeAnalysisConfig();
   const connectorsConfig = loadConnectorsConfig();
+  requireSkipUnchangedForNotion(connectorsConfig.notion.enabled, indexingConfig.skipUnchanged);
   const connectorsWebhookConfig = loadConnectorsWebhookConfig();
   const mcpServerConfig = loadMcpServerConfig();
   const searchConfig = loadSearchConfig();
@@ -1738,7 +1743,7 @@ async function main(): Promise<void> {
     raptorScheduler.start();
   }
 
-  // d.8 — connectors/runtime/ + the four connector plugins
+  // d.8 — connectors/runtime/ + the five connector plugins
   // (docs/plans/plan-phase-3.md "Cross-module wiring (composition-root
   // additions)"). Per rule 5, everything below is injected here — the
   // runtime never imports a concrete connector; the composition root builds
@@ -1747,7 +1752,7 @@ async function main(): Promise<void> {
   // The connector REGISTRY — source name -> Connector implementation
   // (spec-connectors.md's microkernel/plugin pattern; the "one registration
   // line" per connector the extension test refers to). Always constructed
-  // for all four sources regardless of `enabled` — a disabled source's
+  // for all five sources regardless of `enabled` — a disabled source's
   // instances are still validated and its Connector still built, so
   // `TriggerFullSync` can still reach it deliberately (see
   // connectors.config.ts's "Why `enabled` is kept").
@@ -1756,6 +1761,7 @@ async function main(): Promise<void> {
     ["slack", new SlackConnector(toSlackInstanceConfigs(connectorsConfig.slack.instances))],
     ["github", new GitHubConnector(toGitHubInstanceConfigs(connectorsConfig.github.instances))],
     ["code", new CodeConnector(toCodeInstanceConfigs(connectorsConfig.code.instances), undefined, meter)],
+    ["notion", new NotionConnector(toNotionInstanceConfigs(connectorsConfig.notion.instances), undefined, undefined, metrics.getMeter("@knowhow/connectors-notion"))],
   ]);
 
   // The sync-state Postgres adapter (connector_sync_state, RLS) — same
@@ -1796,6 +1802,7 @@ async function main(): Promise<void> {
     clock: SYSTEM_CLOCK,
     randomSource: SYSTEM_RANDOM_SOURCE,
     backfillThrottle,
+    metrics: createSyncMetrics(metrics.getMeter("@knowhow/connectors-runtime")),
   };
 
   // RunDueSyncs — the scheduler's autonomous tick (both cadences: per-
