@@ -73,16 +73,19 @@ const INSERT_SQL = `
 
 // $6 (ssoEnforced) is nullable — COALESCE preserves the stored value when the
 // caller omits it (UpdateOidcConfigRecord.ssoEnforced's own doc comment).
-// Saving re-enables a disabled row. A new issuer or client id, or a re-enable,
+// Saving re-enables a disabled row. A new issuer, client id or domain (any
+// case), or a re-enable,
 // clears "tested" and enforcement in the same statement, whatever $6 says.
 // Enforcement needs "tested" HERE: the app's check runs before discovery, so
 // another save can clear the flag in between.
 // Every column on the right-hand side is the row's OLD value.
-const NEEDS_RETEST = "(issuer <> $1 OR client_id <> $2 OR status = 'disabled')";
+// accounts.citext's operators are not on the search_path, so fold case explicitly.
+const OTHER_DOMAIN = "lower(allowed_email_domain::text) <> lower($4::text)";
+const NEEDS_RETEST = `(issuer <> $1 OR client_id <> $2 OR ${OTHER_DOMAIN} OR status = 'disabled')`;
 
 const UPDATE_SQL = `
   UPDATE accounts.oidc_config
-  SET issuer = $1, client_id = $2, client_secret_ciphertext = $3, allowed_email_domain = $4,
+  SET issuer = $1, client_id = $2, client_secret_ciphertext = $3, allowed_email_domain = $4::text,
       status = 'active',
       has_been_used_successfully = has_been_used_successfully AND NOT ${NEEDS_RETEST},
       sso_enforced = COALESCE($6, sso_enforced) AND has_been_used_successfully AND NOT ${NEEDS_RETEST},
@@ -105,7 +108,7 @@ const FIND_BY_TENANT_SQL = `SELECT ${PUBLIC_COLUMNS} FROM accounts.oidc_config W
 const RESOLVE_BY_DOMAIN_SQL = `SELECT ${PUBLIC_COLUMNS} FROM accounts.resolve_oidc_config_by_domain($1)`;
 
 const MARK_USED_SUCCESSFULLY_SQL =
-  "UPDATE accounts.oidc_config SET has_been_used_successfully = true, updated_at = now() WHERE tenant_id = $1 AND issuer = $2 AND client_id = $3 AND has_been_used_successfully = false";
+  "UPDATE accounts.oidc_config SET has_been_used_successfully = true, updated_at = now() WHERE tenant_id = $1 AND issuer = $2 AND client_id = $3 AND lower(allowed_email_domain::text) = lower($4::text) AND has_been_used_successfully = false";
 
 const FIND_CLIENT_SECRET_CIPHERTEXT_SQL =
   "SELECT client_secret_ciphertext FROM accounts.oidc_config WHERE tenant_id = $1";
@@ -199,9 +202,9 @@ export class PgOidcConfigRepository implements OidcConfigRepository {
     return row ? mapOidcConfigRow(row) : null;
   }
 
-  async markUsedSuccessfully(tenantId: string, exchangedWith: { issuer: string; clientId: string }): Promise<void> {
+  async markUsedSuccessfully(tenantId: string, exchangedWith: { issuer: string; clientId: string; allowedEmailDomain: string }): Promise<void> {
     await withManagementConnection(this.pool, tenantId, async (client) => {
-      await client.query(MARK_USED_SUCCESSFULLY_SQL, [tenantId, exchangedWith.issuer, exchangedWith.clientId]);
+      await client.query(MARK_USED_SUCCESSFULLY_SQL, [tenantId, exchangedWith.issuer, exchangedWith.clientId, exchangedWith.allowedEmailDomain]);
     });
   }
 

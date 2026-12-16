@@ -273,7 +273,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
       });
       expect(inserted.hasBeenUsedSuccessfully).toBe(false);
 
-      await repository.markUsedSuccessfully(tenantId, EXCHANGED);
+      await repository.markUsedSuccessfully(tenantId, { ...EXCHANGED, allowedEmailDomain: (await repository.findByTenantId(tenantId))!.allowedEmailDomain });
       const afterFirstMark = await repository.findByTenantId(tenantId);
       expect(afterFirstMark?.hasBeenUsedSuccessfully).toBe(true);
 
@@ -282,7 +282,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
       // UPDATE — proven here by updated_at staying put, not just by the
       // flag remaining true (which a naive unconditional UPDATE would also
       // satisfy).
-      await repository.markUsedSuccessfully(tenantId, EXCHANGED);
+      await repository.markUsedSuccessfully(tenantId, { ...EXCHANGED, allowedEmailDomain: (await repository.findByTenantId(tenantId))!.allowedEmailDomain });
       const afterSecondMark = await repository.findByTenantId(tenantId);
       expect(afterSecondMark?.hasBeenUsedSuccessfully).toBe(true);
       expect(afterSecondMark?.updatedAt).toBe(afterFirstMark?.updatedAt);
@@ -291,17 +291,18 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
     it.each([
       ["issuer", { ...EXCHANGED, issuer: "https://old-idp.example.com" }],
       ["client id", { ...EXCHANGED, clientId: "old-client" }],
+      ["domain", { ...EXCHANGED, allowedEmailDomain: "old.example.com" }],
     ])("markUsedSuccessfully after the %s changed leaves the config untested", async (_what, stale) => {
       const tenantId = await newTenant();
       await repository.insert(record(tenantId, `${tenantId}.example.com`));
 
-      await repository.markUsedSuccessfully(tenantId, stale);
+      await repository.markUsedSuccessfully(tenantId, { allowedEmailDomain: `${tenantId}.example.com`, ...stale });
 
       expect((await repository.findByTenantId(tenantId))?.hasBeenUsedSuccessfully).toBe(false);
     });
 
     it("markUsedSuccessfully on a tenant with no config is a no-op, not an error", async () => {
-      await expect(repository.markUsedSuccessfully(randomUUID(), EXCHANGED)).resolves.toBeUndefined();
+      await expect(repository.markUsedSuccessfully(randomUUID(), { ...EXCHANGED, allowedEmailDomain: "acme.com" })).resolves.toBeUndefined();
     });
 
     it("insert stamps createdAt/updatedAt with genuine, parseable ISO-8601 timestamps (not just any truthy value)", async () => {
@@ -362,7 +363,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
       });
       expect(inserted.ssoEnforced).toBe(false);
 
-      await repository.markUsedSuccessfully(tenantId, EXCHANGED);
+      await repository.markUsedSuccessfully(tenantId, { ...EXCHANGED, allowedEmailDomain: (await repository.findByTenantId(tenantId))!.allowedEmailDomain });
       const updated = await repository.update({
         tenantId,
         issuer: "https://idp.example.com",
@@ -398,7 +399,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
         clientSecretCiphertext: fixtureCiphertext(),
         allowedEmailDomain: `${tenantId}.example.com`,
       });
-      await repository.markUsedSuccessfully(tenantId, EXCHANGED);
+      await repository.markUsedSuccessfully(tenantId, { ...EXCHANGED, allowedEmailDomain: (await repository.findByTenantId(tenantId))!.allowedEmailDomain });
       await repository.update({
         tenantId,
         issuer: "https://idp.example.com",
@@ -444,7 +445,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
       const first = await newTenant();
       const second = await newTenant();
       await repository.insert(record(first, domain));
-      await repository.markUsedSuccessfully(first, EXCHANGED);
+      await repository.markUsedSuccessfully(first, { ...EXCHANGED, allowedEmailDomain: (await repository.findByTenantId(first))!.allowedEmailDomain });
       await repository.update({ ...record(first, domain), ssoEnforced: true });
 
       await repository.disable(first);
@@ -464,12 +465,26 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
       const tenantId = await newTenant();
       const domain = `${tenantId}.example.com`;
       await repository.insert(record(tenantId, domain));
-      await repository.markUsedSuccessfully(tenantId, EXCHANGED);
+      await repository.markUsedSuccessfully(tenantId, { ...EXCHANGED, allowedEmailDomain: (await repository.findByTenantId(tenantId))!.allowedEmailDomain });
       await repository.update({ ...record(tenantId, domain), ssoEnforced: true });
 
       const updated = await repository.update({ ...record(tenantId, domain, issuer, clientId), ssoEnforced: true });
 
       expect(updated).toMatchObject({ ssoEnforced: false, hasBeenUsedSuccessfully: false });
+    });
+
+    it("changing the domain clears 'tested' and enforcement, but changing only its case does not", async () => {
+      const tenantId = await newTenant();
+      const domain = `${tenantId}.example.com`;
+      await repository.insert(record(tenantId, domain));
+      await repository.markUsedSuccessfully(tenantId, { ...EXCHANGED, allowedEmailDomain: domain.toUpperCase() });
+      await repository.update({ ...record(tenantId, domain), ssoEnforced: true });
+
+      const sameDomain = await repository.update(record(tenantId, domain.toUpperCase()));
+      expect(sameDomain).toMatchObject({ ssoEnforced: true, hasBeenUsedSuccessfully: true });
+
+      const otherDomain = await repository.update({ ...record(tenantId, `new-${domain}`), ssoEnforced: true });
+      expect(otherDomain).toMatchObject({ ssoEnforced: false, hasBeenUsedSuccessfully: false });
     });
 
     it("findByAllowedDomain resolves the config whose allowed_email_domain matches, via the SECURITY DEFINER resolver function", async () => {

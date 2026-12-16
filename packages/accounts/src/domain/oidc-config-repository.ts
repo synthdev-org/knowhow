@@ -60,7 +60,7 @@ export interface OidcConfigRepository {
   /**
    * Full replacement of `issuer`/`clientId`/`clientSecretCiphertext`/
    * `allowedEmailDomain` for the tenant's one row, and re-enables it. A new
-   * issuer or client id, or a re-enable, clears `hasBeenUsedSuccessfully` and
+   * issuer, client id or domain (compared ignoring case), or a re-enable, clears `hasBeenUsedSuccessfully` and
    * `ssoEnforced`. Throws {@link OidcDomainTakenError} when another tenant
    * holds the domain, and
    * {@link OidcConfigNotFoundError} if the tenant has no config yet (`update`
@@ -94,10 +94,10 @@ export interface OidcConfigRepository {
    * R11's precondition flag — flips `hasBeenUsedSuccessfully` to `true`.
    * Called once, as a side effect of `CompleteOidcLogin`'s FIRST success for
    * a tenant (idempotent: a repeat call on an already-`true` row is a safe
-   * no-op). Also a no-op unless the row still holds the issuer and client id
-   * in `exchangedWith`.
+   * no-op). Also a no-op unless the row still holds the issuer, client id and
+   * domain (any case) in `exchangedWith`.
    */
-  markUsedSuccessfully(tenantId: string, exchangedWith: { issuer: string; clientId: string }): Promise<void>;
+  markUsedSuccessfully(tenantId: string, exchangedWith: { issuer: string; clientId: string; allowedEmailDomain: string }): Promise<void>;
 
   /**
    * The ONE deliberate exception to "no read path ever returns the secret"

@@ -103,7 +103,7 @@ export class OidcAuthenticationMethod implements AuthenticationMethod<"oidc"> {
     }
 
     const outcome = await this.resolveUser(credential.tenantId, config, exchange.idToken);
-    return outcome.ok ? { ...outcome, exchangedWith: { issuer: config.issuer, clientId: config.clientId } } : outcome;
+    return outcome.ok ? { ...outcome, exchangedWith: { issuer: config.issuer, clientId: config.clientId, allowedEmailDomain: config.allowedEmailDomain } } : outcome;
   }
 
   private async resolveUser(tenantId: string, config: OidcConfig, idToken: VerifiedIdToken): Promise<AuthOutcome> {

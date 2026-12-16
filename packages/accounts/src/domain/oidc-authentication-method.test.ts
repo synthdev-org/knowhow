@@ -189,7 +189,7 @@ describe("OidcAuthenticationMethod.authenticate", () => {
 
     const outcome = await method.authenticate(CREDENTIAL);
 
-    expect(outcome).toEqual({ ok: true, user: existingUser, exchangedWith: { issuer: CONFIG.issuer, clientId: CONFIG.clientId } });
+    expect(outcome).toEqual({ ok: true, user: existingUser, exchangedWith: { issuer: CONFIG.issuer, clientId: CONFIG.clientId, allowedEmailDomain: CONFIG.allowedEmailDomain } });
     expect(identityRepository.provisionUser).not.toHaveBeenCalled();
   });
 
@@ -252,7 +252,7 @@ describe("OidcAuthenticationMethod.authenticate", () => {
 
     const outcome = await method.authenticate(CREDENTIAL);
 
-    expect(outcome).toEqual({ ok: true, user: PROVISIONED_USER, exchangedWith: { issuer: CONFIG.issuer, clientId: CONFIG.clientId } });
+    expect(outcome).toEqual({ ok: true, user: PROVISIONED_USER, exchangedWith: { issuer: CONFIG.issuer, clientId: CONFIG.clientId, allowedEmailDomain: CONFIG.allowedEmailDomain } });
     expect(identityRepository.provisionCalls).toEqual([
       { newUser: { tenantId: "tenant-1", email: "new-employee@acme.com", passwordHash: null, role: "member" }, subject: "sub-1" },
     ]);
@@ -276,7 +276,7 @@ describe("OidcAuthenticationMethod.authenticate", () => {
 
     const outcome = await method.authenticate(CREDENTIAL);
 
-    expect(outcome).toEqual({ ok: true, user: existingUser, exchangedWith: { issuer: CONFIG.issuer, clientId: CONFIG.clientId } });
+    expect(outcome).toEqual({ ok: true, user: existingUser, exchangedWith: { issuer: CONFIG.issuer, clientId: CONFIG.clientId, allowedEmailDomain: CONFIG.allowedEmailDomain } });
     expect(identityRepository.provisionUser).not.toHaveBeenCalled();
     expect(jitProvisioned.add).not.toHaveBeenCalled();
   });
@@ -422,7 +422,7 @@ describe("OidcAuthenticationMethod.authenticate", () => {
       userRepository: fakeUserRepository(null),
     });
 
-    await expect(method.authenticate(CREDENTIAL)).resolves.toEqual({ ok: true, user: PROVISIONED_USER, exchangedWith: { issuer: CONFIG.issuer, clientId: CONFIG.clientId } });
+    await expect(method.authenticate(CREDENTIAL)).resolves.toEqual({ ok: true, user: PROVISIONED_USER, exchangedWith: { issuer: CONFIG.issuer, clientId: CONFIG.clientId, allowedEmailDomain: CONFIG.allowedEmailDomain } });
   });
 
   it("R10: JIT-create-success does not throw when metrics is configured without jitProvisioned", async () => {
@@ -439,7 +439,7 @@ describe("OidcAuthenticationMethod.authenticate", () => {
       metrics: { loginFailures: { add: vi.fn() } },
     });
 
-    await expect(method.authenticate(CREDENTIAL)).resolves.toEqual({ ok: true, user: PROVISIONED_USER, exchangedWith: { issuer: CONFIG.issuer, clientId: CONFIG.clientId } });
+    await expect(method.authenticate(CREDENTIAL)).resolves.toEqual({ ok: true, user: PROVISIONED_USER, exchangedWith: { issuer: CONFIG.issuer, clientId: CONFIG.clientId, allowedEmailDomain: CONFIG.allowedEmailDomain } });
   });
 
   it("decrypts the client secret and passes it (never the ciphertext) to OidcClient.exchangeCode", async () => {
@@ -490,7 +490,7 @@ describe("OidcAuthenticationMethod.authenticate — existing user with no identi
 
     const { metrics, outcome } = setup({ identityRepository });
 
-    await expect(outcome).resolves.toEqual({ ok: true, user: passwordUser, exchangedWith: { issuer: CONFIG.issuer, clientId: CONFIG.clientId } });
+    await expect(outcome).resolves.toEqual({ ok: true, user: passwordUser, exchangedWith: { issuer: CONFIG.issuer, clientId: CONFIG.clientId, allowedEmailDomain: CONFIG.allowedEmailDomain } });
     expect(identityRepository.findBySubject).toHaveBeenCalledWith("tenant-1", CONFIG.issuer, "sub-1");
     expect(identityRepository.linkUser).toHaveBeenCalledWith("tenant-1", "user-9", CONFIG.issuer, "sub-1");
     expect(identityRepository.provisionUser).not.toHaveBeenCalled();
@@ -515,7 +515,7 @@ describe("OidcAuthenticationMethod.authenticate — existing user with no identi
 
     const { outcome } = setup({ identityRepository, byId: passwordUser });
 
-    await expect(outcome).resolves.toEqual({ ok: true, user: passwordUser, exchangedWith: { issuer: CONFIG.issuer, clientId: CONFIG.clientId } });
+    await expect(outcome).resolves.toEqual({ ok: true, user: passwordUser, exchangedWith: { issuer: CONFIG.issuer, clientId: CONFIG.clientId, allowedEmailDomain: CONFIG.allowedEmailDomain } });
   });
 
   it.each([
@@ -557,7 +557,7 @@ describe("OidcAuthenticationMethod.authenticate — existing user with no identi
       const identityRepository = fakeIdentityRepository({ provisionResult: collide });
       vi.mocked(identityRepository.findBySubject).mockResolvedValueOnce(null).mockResolvedValueOnce(identity);
 
-      await expect(method(identityRepository).authenticate(CREDENTIAL)).resolves.toEqual({ ok: true, user: PROVISIONED_USER, exchangedWith: { issuer: CONFIG.issuer, clientId: CONFIG.clientId } });
+      await expect(method(identityRepository).authenticate(CREDENTIAL)).resolves.toEqual({ ok: true, user: PROVISIONED_USER, exchangedWith: { issuer: CONFIG.issuer, clientId: CONFIG.clientId, allowedEmailDomain: CONFIG.allowedEmailDomain } });
     });
 
     it("rethrows when there is still no identity", async () => {

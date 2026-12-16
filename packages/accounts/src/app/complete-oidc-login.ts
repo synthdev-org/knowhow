@@ -119,7 +119,7 @@ export class CompleteOidcLogin {
     });
 
     // R11's precondition flag. Conditional on what was exchanged: an admin may
-    // have saved another issuer or client id while the IdP call was in flight.
+    // have saved another issuer, client id or domain while the IdP call was in flight.
     if (outcome.exchangedWith) {
       await this.deps.oidcConfigRepository.markUsedSuccessfully(attempt.tenantId, outcome.exchangedWith);
     }

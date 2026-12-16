@@ -55,7 +55,9 @@ address.
 
 After one successful SSO sign-in you can turn on enforcement, which refuses passwords for your
 organisation. If your IdP is down, nobody can sign in, and only the instance operator can lift
-enforcement (`ACCOUNTS_SSO_ENABLED=false`). Changing the issuer or client ID turns enforcement off.
+enforcement (`ACCOUNTS_SSO_ENABLED=false`). Changing the issuer, client ID or allowed email domain
+turns enforcement off, and you must sign in by SSO once more before you can turn it on again. A
+change of capital letters in the domain does not count.
 
 ## What to know about linking
 
