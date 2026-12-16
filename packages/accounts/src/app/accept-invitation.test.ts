@@ -224,3 +224,34 @@ describe("AcceptInvitation.execute", () => {
     );
   });
 });
+
+describe("AcceptInvitation.execute — tenant requires SSO", () => {
+  it("refuses a password account and leaves the invitation pending", async () => {
+    const invitationRepository = fakeInvitationRepository({ byTokenHash: PENDING_INVITATION });
+    const useCase = new AcceptInvitation({
+      invitationRepository,
+      sessionStore: fakeSessionStore(),
+      passwordHasher: fakePasswordHasher(),
+      secureTokenGenerator: fixedTokenGenerator("session-token"),
+      clock: fixedClock(),
+      sessionTtlMs: 3_600_000,
+      oidcConfigRepository: {
+        findByTenantId: async () => ({
+          id: "oidc-1",
+          tenantId: TENANT_ID,
+          issuer: "https://idp.example.com",
+          clientId: "client",
+          allowedEmailDomain: "acme.test",
+          ssoEnforced: true,
+          status: "active",
+          hasBeenUsedSuccessfully: true,
+          createdAt: NOW.toISOString(),
+          updatedAt: NOW.toISOString(),
+        }),
+      },
+    });
+
+    await expect(useCase.execute({ token: "valid", password: "chosen-password" })).resolves.toEqual({ ok: false, reason: "sso_required" });
+    expect(invitationRepository.accept).not.toHaveBeenCalled();
+  });
+});

@@ -15,10 +15,12 @@
 // original fields keeps working byte-for-byte; a caller that wants to toggle
 // enforcement passes it explicitly.
 
+import { canonicalizeIssuer } from "@knowhow/net-guards";
+
 import { assertCan, defineAbilityFor } from "../domain/authorization.js";
 import type { ClientSecretCipher } from "../domain/client-secret-cipher.js";
 import { claimableEmailDomain } from "../domain/email-domain.js";
-import { OidcDiscoveryError, SsoEnforcementNotAllowedError, ValidationError } from "../domain/errors.js";
+import { OidcConfigNotFoundError, OidcDiscoveryError, SsoEnforcementNotAllowedError, ValidationError } from "../domain/errors.js";
 import type { OidcClient } from "../domain/oidc-client.js";
 import type { OidcConfig } from "../domain/oidc-config.js";
 import type { OidcConfigRepository } from "../domain/oidc-config-repository.js";
@@ -42,6 +44,10 @@ export interface UpdateOidcConfigInput {
    *  enforcement (rejected unless `hasBeenUsedSuccessfully` is already
    *  `true`) or `false` to disable it (always allowed). */
   ssoEnforced?: boolean;
+}
+
+function sameIssuer(a: string, b: string): boolean {
+  return canonicalizeIssuer(a) === canonicalizeIssuer(b);
 }
 
 export class UpdateOidcConfig {
@@ -72,9 +78,14 @@ export class UpdateOidcConfig {
       throw new OidcDiscoveryError(input.issuer, discovery.reason);
     }
 
+    // Linked identities match the stored issuer string exactly, so another
+    // spelling of the same provider keeps the old one.
+    const current = await this.deps.oidcConfigRepository.findByTenantId(input.tenantId);
+    const issuer = current && sameIssuer(current.issuer, input.issuer) ? current.issuer : input.issuer;
+
     return this.deps.oidcConfigRepository.update({
       tenantId: input.tenantId,
-      issuer: input.issuer,
+      issuer,
       clientId: input.clientId,
       clientSecretCiphertext: kept ?? (await this.secretCiphertext(input.tenantId, input.clientSecret!)),
       allowedEmailDomain,
@@ -83,9 +94,14 @@ export class UpdateOidcConfig {
   }
 
   private async keptCiphertext(input: UpdateOidcConfigInput): Promise<Buffer> {
-    const current = await this.deps.oidcConfigRepository.findByTenantId(input.tenantId);
+    // Ciphertext first: a save landing between the two reads then shows up in
+    // `current`, instead of pairing the new secret with the old provider.
     const stored = await this.deps.oidcConfigRepository.findClientSecretCiphertext(input.tenantId);
-    if (!stored || current?.issuer !== input.issuer || current.clientId !== input.clientId) {
+    const current = await this.deps.oidcConfigRepository.findByTenantId(input.tenantId);
+    if (!current) {
+      throw new OidcConfigNotFoundError(input.tenantId);
+    }
+    if (!stored || !sameIssuer(current.issuer, input.issuer) || current.clientId !== input.clientId) {
       throw new ValidationError("clientSecret", "required when the issuer or client id changes");
     }
     return stored;

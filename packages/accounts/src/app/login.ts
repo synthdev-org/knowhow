@@ -37,8 +37,7 @@ import type { SecureTokenGenerator } from "../domain/secure-token-generator.js";
 import type { Session } from "../domain/session.js";
 import type { SessionStore } from "../domain/session-store.js";
 import type { UserRepository } from "../domain/user-repository.js";
-import { isPublicMailDomain } from "../domain/email-domain.js";
-import { mintSession } from "./session-issuer.js";
+import { isSsoEnforced, mintSession } from "./session-issuer.js";
 
 export interface LoginDeps {
   userRepository: UserRepository;
@@ -96,9 +95,7 @@ export class Login {
     }
 
     if (this.deps.oidcConfigRepository) {
-      // A public-domain row is ignored at SSO start too, so enforcing it would lock the tenant out.
-      const config = await this.deps.oidcConfigRepository.findByTenantId(outcome.user.tenantId);
-      if (config && config.status === "active" && config.ssoEnforced && !isPublicMailDomain(config.allowedEmailDomain)) {
+      if (await isSsoEnforced(this.deps.oidcConfigRepository, outcome.user.tenantId)) {
         this.deps.metrics?.ssoLoginFailures?.add(1, { reason: "sso_required" });
         return { ok: false, reason: "sso_required" };
       }

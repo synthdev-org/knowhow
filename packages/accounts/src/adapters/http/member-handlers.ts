@@ -224,7 +224,7 @@ export async function handleAcceptInvitation(req: IncomingMessage, res: ServerRe
   try {
     const result = await ctx.deps.acceptInvitation.execute(validation.data);
     if (!result.ok) {
-      sendJson(res, 401, { error: "invalid_or_expired_token" } satisfies ErrorResponse);
+      sendJson(res, result.reason === "sso_required" ? 403 : 401, { error: result.reason } satisfies ErrorResponse);
       return;
     }
 

@@ -851,14 +851,6 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       invitationTtlMs: deps.accountsConfig.invitationTtlMs,
       emailSender: accountsEmailSender,
     });
-    const acceptInvitation = new AcceptInvitation({
-      invitationRepository: accountsInvitationRepository,
-      sessionStore: accountsSessionStore,
-      passwordHasher: accountsPasswordHasher,
-      secureTokenGenerator: accountsSecureTokenGenerator,
-      clock: ACCOUNTS_SYSTEM_CLOCK,
-      sessionTtlMs: deps.accountsConfig.sessionTtlMs,
-    });
     const listMembers = new ListMembers({ userRepository: accountsUserRepository });
     const changeRole = new ChangeRole({ userRepository: accountsUserRepository });
     const removeMember = new RemoveMember({ userRepository: accountsUserRepository, sessionStore: accountsSessionStore });
@@ -1058,6 +1050,16 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       sessionTtlMs: deps.accountsConfig.sessionTtlMs,
       oidcConfigRepository: oidcConfigRepositoryForLogin,
       metrics: { ssoLoginFailures: ssoLoginFailuresCounter },
+    });
+
+    const acceptInvitation = new AcceptInvitation({
+      invitationRepository: accountsInvitationRepository,
+      sessionStore: accountsSessionStore,
+      passwordHasher: accountsPasswordHasher,
+      secureTokenGenerator: accountsSecureTokenGenerator,
+      clock: ACCOUNTS_SYSTEM_CLOCK,
+      sessionTtlMs: deps.accountsConfig.sessionTtlMs,
+      oidcConfigRepository: oidcConfigRepositoryForLogin,
     });
 
     const accountsServerDeps: AccountsServerDeps = {

@@ -297,4 +297,38 @@ describe("UpdateOidcConfig.execute — client secret omitted", () => {
     await expect(useCase(calls).execute({ ...noSecret, ...change, actingRole: "admin" })).rejects.toThrow(ValidationError);
     expect(calls).toEqual([]);
   });
+
+  it("reports a missing config as not found", async () => {
+    await expect(useCase([], null).execute({ ...noSecret, actingRole: "admin" })).rejects.toBeInstanceOf(OidcConfigNotFoundError);
+  });
+
+  it("never pairs a concurrently saved secret with the old provider", async () => {
+    const calls: UpdateOidcConfigRecord[] = [];
+    let saved = { issuer: config.issuer, secret: "old" };
+    // Another admin saves a new issuer and secret right after the first read.
+    const concurrentSave = <T>(read: T): T => {
+      saved = { issuer: "https://other.example.com", secret: "new" };
+      return read;
+    };
+    const repository = fakeRepository(config, calls);
+    repository.findByTenantId = async () => concurrentSave({ ...config, issuer: saved.issuer });
+    repository.findClientSecretCiphertext = async () => concurrentSave(Buffer.from(saved.secret));
+    const racing = new UpdateOidcConfig({ oidcConfigRepository: repository, oidcClient: fakeClient(okDiscovery), clientSecretCipher: fakeCipher() });
+
+    await expect(racing.execute({ ...noSecret, actingRole: "admin" })).rejects.toThrow(ValidationError);
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("UpdateOidcConfig.execute — issuer spelling", () => {
+  it("keeps the stored spelling of the same issuer", async () => {
+    const calls: UpdateOidcConfigRecord[] = [];
+    const useCase = new UpdateOidcConfig({
+      oidcConfigRepository: fakeRepository(config, calls, config),
+      oidcClient: fakeClient(okDiscovery),
+      clientSecretCipher: fakeCipher(),
+    });
+    await useCase.execute({ ...baseInput, issuer: "HTTPS://IDP.example.com/", actingRole: "admin" });
+    expect(calls[0]?.issuer).toBe(config.issuer);
+  });
 });
