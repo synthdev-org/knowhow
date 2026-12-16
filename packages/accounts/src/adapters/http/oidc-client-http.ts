@@ -63,6 +63,8 @@ const ALGORITHM_ALLOWLIST = ["RS256", "ES256"];
  *  brittle against normal NTP drift. Mirrors jwks-oauth-token-verifier.ts's
  *  identical constant. */
 const CLOCK_TOLERANCE_SECONDS = 30;
+// shortcut: oldest-first eviction, not LRU; raise it (or use an LRU) past this many active IdPs.
+const MAX_CACHED_JWKS = 256;
 
 /** Builds (or the test double returns) the `jose` key resolver `jwtVerify`
  *  consumes for a given JWKS URI. Injectable so unit tests can verify this
@@ -115,14 +117,12 @@ function basicAuthorization(clientId: string, clientSecret: string): string {
 }
 
 export class HttpOidcClient implements OidcClient {
-  /** One `jose` remote JWKS resolver per issuer's `jwks_uri`, reused across
-   *  calls (spec-sso.md NFR "Scale" — "the JWKS cache carries at most one
-   *  entry per tenant with an active OIDC configuration," `UNIQUE(tenant_id)`
-   *  self-bounding it). `jose`'s own resolver refetches (bounded by its
-   *  `cooldownDuration`) on a `kid` it doesn't recognize — this is where "one
-   *  refetch on a signature-verification miss before failing" (spec-sso.md
-   *  NFR "Security") structurally comes from; this class does not
-   *  re-implement that retry logic itself. */
+  /** One `jose` remote JWKS resolver per `jwks_uri`, reused across calls.
+   *  `jose`'s own resolver refetches (bounded by its `cooldownDuration`) on a
+   *  `kid` it doesn't recognize — this is where "one refetch on a
+   *  signature-verification miss before failing" (spec-sso.md NFR "Security")
+   *  comes from. Bounded: the tenant's IdP picks the URI, so it could name a
+   *  new one (with a large key set) on every sign-in. */
   private readonly jwksCache = new Map<string, JWTVerifyGetKey>();
 
   constructor(private readonly deps: HttpOidcClientDeps) {}
@@ -132,6 +132,10 @@ export class HttpOidcClient implements OidcClient {
     if (!jwks) {
       jwks = (this.deps.createJwks ?? defaultJwksFactory(this.deps.isAllowedIssuerHost))(jwksUri);
       this.jwksCache.set(jwksUri, jwks);
+      if (this.jwksCache.size > MAX_CACHED_JWKS) {
+        // Oldest first: a Map iterates in insertion order.
+        this.jwksCache.delete(this.jwksCache.keys().next().value!);
+      }
     }
     return jwks;
   }

@@ -387,9 +387,9 @@ questions).
   within 500ms p95.
 
 **Scale**
-- Per-tenant volume is self-bounding: `oidc_config` is `UNIQUE(tenant_id)` (R3), so the JWKS
-  cache carries at most one entry per tenant with an active OIDC configuration — no unbounded
-  cache-growth path, no capacity planning beyond "one small key set per active-SSO tenant."
+- `oidc_config` is `UNIQUE(tenant_id)` (R3), so normal use is one small key set per active-SSO
+  tenant. The IdP picks the `jwks_uri`, though, so the JWKS cache is capped at 256 entries
+  (oldest dropped first): a tenant's IdP cannot grow it without bound.
 - Concurrent in-flight login attempts are bounded the same way any other login traffic already
   is: by the rate limiters below, not by a separate SSO-specific ceiling — this spec introduces
   no new capacity dimension the existing login path doesn't already have.

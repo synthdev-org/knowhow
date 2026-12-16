@@ -230,3 +230,42 @@ describe("HttpOidcClient.discover() — the fetched host is the checked host", (
     expect(fetchFake.mock.calls[0]![0].href).toBe("https://example.com//127.0.0.1:8443/x/.well-known/openid-configuration");
   });
 });
+
+describe("HttpOidcClient — JWKS resolver cache", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("drops the oldest resolver once an IdP has named too many key URIs", async () => {
+    let jwksUri = "";
+    vi.stubGlobal("fetch", vi.fn(async (url: URL) =>
+      new Response(JSON.stringify(url.pathname === "/token" ? { id_token: "not-a-jwt" } : { ...DOCUMENT, jwks_uri: jwksUri })),
+    ));
+    const created: string[] = [];
+    const instance = new HttpOidcClient({
+      isAllowedIssuerHost: () => Promise.resolve(true),
+      timeoutMs: 2_000,
+      createJwks: (uri) => {
+        created.push(uri);
+        return () => Promise.reject(new Error("no key"));
+      },
+    });
+    const signInWith = async (name: string) => {
+      jwksUri = `https://keys.example.net/${name}`;
+      await instance.exchangeCode({
+        issuer: ISSUER,
+        clientId: "client-abc",
+        clientSecret: "secret",
+        authorizationCode: "auth-code",
+        redirectUri: "https://knowhow.example.com/api/accounts/sso/callback",
+        pkceVerifier: "verifier",
+        expectedNonce: "nonce-1",
+      });
+    };
+
+    for (let i = 0; i <= 256; i++) await signInWith(`k${i}`);
+    created.length = 0;
+    await signInWith("k256");
+    await signInWith("k0");
+
+    expect(created).toEqual(["https://keys.example.net/k0"]);
+  });
+});
