@@ -555,7 +555,9 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
 
     // Enforcement needs one real sign-in first.
     const enforce = (ssoEnforced: boolean) => call("/api/accounts/oidc-config", { method: "PUT", body: { ...config, ssoEnforced }, headers: { cookie: admin } });
-    expect((await enforce(true)).status).not.toBe(200);
+    const premature = await enforce(true);
+    expect(premature.status).toBe(400);
+    expect(await premature.json()).toEqual({ error: "sso_enforcement_not_allowed", field: "ssoEnforced" });
     idpClaims = { sub: `m9-owner-sub-${randomUUID()}`, email: owner };
     const signIn = await startSso(owner);
     expect((await call(signIn.path, { headers: { cookie: signIn.cookie } })).headers.get("location")).toBe("/admin");
@@ -575,6 +577,9 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
     expect((await passwordLogin(invitee)).status).toBe(200);
 
     // Disabled (R13): an attempt already at the IdP is refused and the email routes to password.
+    // Enforced again first, so that disabling is what reopens password login.
+    expect((await enforce(true)).status).toBe(200);
+    expect((await passwordLogin(owner)).status).toBe(401);
     const inFlight = await startSso(`late@${companyDomain}`);
     expect((await call("/api/accounts/oidc-config/disable", { method: "POST", headers: { cookie: admin } })).status).toBe(204);
     const afterDisable = await call(inFlight.path, { headers: { cookie: inFlight.cookie } });
