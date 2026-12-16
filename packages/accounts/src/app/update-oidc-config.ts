@@ -69,7 +69,7 @@ export class UpdateOidcConfig {
 
     // Checked before discovery and any write. A kept secret is only ever sent
     // to the provider and client it was typed for.
-    const kept = input.clientSecret === undefined ? await this.keptCiphertext(input) : undefined;
+    if (input.clientSecret === undefined) await this.assertSecretCanBeKept(input);
 
     // R4 — re-validated on every update, not just at initial configuration:
     // an admin may be pointing the tenant at a different issuer entirely.
@@ -87,24 +87,22 @@ export class UpdateOidcConfig {
       tenantId: input.tenantId,
       issuer,
       clientId: input.clientId,
-      clientSecretCiphertext: kept ?? (await this.secretCiphertext(input.tenantId, input.clientSecret!)),
+      // null: the repository keeps whatever is stored when it writes, so this
+      // save can never overwrite a secret.
+      clientSecretCiphertext: input.clientSecret === undefined ? null : await this.secretCiphertext(input.tenantId, input.clientSecret),
       allowedEmailDomain,
       ssoEnforced: input.ssoEnforced,
     });
   }
 
-  private async keptCiphertext(input: UpdateOidcConfigInput): Promise<Buffer> {
-    // Ciphertext first: a save landing between the two reads then shows up in
-    // `current`, instead of pairing the new secret with the old provider.
-    const stored = await this.deps.oidcConfigRepository.findClientSecretCiphertext(input.tenantId);
+  private async assertSecretCanBeKept(input: UpdateOidcConfigInput): Promise<void> {
     const current = await this.deps.oidcConfigRepository.findByTenantId(input.tenantId);
     if (!current) {
       throw new OidcConfigNotFoundError(input.tenantId);
     }
-    if (!stored || !sameIssuer(current.issuer, input.issuer) || current.clientId !== input.clientId) {
+    if (!sameIssuer(current.issuer, input.issuer) || current.clientId !== input.clientId) {
       throw new ValidationError("clientSecret", "required when the issuer or client id changes");
     }
-    return stored;
   }
 
   /** The stored ciphertext if the secret is unchanged (the repository then keeps

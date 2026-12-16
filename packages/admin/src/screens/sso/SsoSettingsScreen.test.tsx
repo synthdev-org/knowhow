@@ -337,6 +337,26 @@ describe("SsoSettingsScreen", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
 
+  it("retries a failed toggle as the same toggle, not as a form save with a blank secret", async () => {
+    const unlocked = oidcConfig({ hasBeenUsedSuccessfully: true });
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: unlocked }))
+      .mockResolvedValueOnce(jsonResponse(503, { error: "unavailable" }))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: { ...unlocked, ssoEnforced: true } }));
+    const user = userEvent.setup();
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    await user.click(await screen.findByRole("switch", { name: "Require SSO for this tenant" }));
+    await user.click(await screen.findByRole("button", { name: /retry/i }));
+
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(4));
+    const bodies = fetchImpl.mock.calls.slice(2).map(([, init]) => (init as RequestInit).body);
+    expect(bodies[1]).toBe(bodies[0]);
+  });
+
   it("renders every mutating control disabled (never hidden) for a member-role session", async () => {
     const fetchImpl = vi
       .fn()

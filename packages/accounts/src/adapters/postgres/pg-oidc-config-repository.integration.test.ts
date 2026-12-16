@@ -34,7 +34,7 @@ import { SET_LOCAL_TENANT_ID_SQL } from "@knowhow/tenancy";
 
 import { UpdateOidcConfig } from "../../app/update-oidc-config.js";
 import { OidcClientSecretCipher } from "../crypto/oidc-client-secret-cipher.js";
-import { OidcConfigAlreadyExistsError, OidcConfigNotFoundError, OidcDomainTakenError } from "../../domain/errors.js";
+import { OidcConfigAlreadyExistsError, OidcConfigNotFoundError, OidcDomainTakenError, ValidationError } from "../../domain/errors.js";
 import { PgOidcConfigRepository } from "./pg-oidc-config-repository.js";
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -231,6 +231,20 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
           allowedEmailDomain: "acme.com",
         }),
       ).rejects.toBeInstanceOf(OidcConfigNotFoundError);
+    });
+
+    it("update with a null secret keeps it and the tested flag, and refuses a changed provider", async () => {
+      const tenantId = await newTenant();
+      const domain = `${tenantId}.example.com`;
+      await repository.insert(record(tenantId, domain));
+      await repository.markUsedSuccessfully(tenantId, { ...EXCHANGED, allowedEmailDomain: domain });
+      const stored = await repository.findClientSecretCiphertext(tenantId);
+
+      const kept = await repository.update({ ...record(tenantId, domain), clientSecretCiphertext: null, ssoEnforced: true });
+
+      expect(kept).toMatchObject({ ssoEnforced: true, hasBeenUsedSuccessfully: true });
+      expect(await repository.findClientSecretCiphertext(tenantId)).toEqual(stored);
+      await expect(repository.update({ ...record(tenantId, domain), clientId: "other", clientSecretCiphertext: null })).rejects.toBeInstanceOf(ValidationError);
     });
 
     it("disable sets status to disabled, idempotently across repeat calls", async () => {

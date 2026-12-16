@@ -228,7 +228,7 @@ describe("UpdateOidcConfig.execute — the client secret", () => {
       clientSecretCipher: { encrypt: () => Buffer.from("fresh"), decrypt },
     });
     await useCase.execute({ actingRole: "admin", ...baseInput });
-    return calls[0]?.clientSecretCiphertext.toString();
+    return calls[0]?.clientSecretCiphertext?.toString();
   };
 
   it("sends the stored ciphertext back when the same secret is retyped", async () => {
@@ -289,7 +289,7 @@ describe("UpdateOidcConfig.execute — client secret omitted", () => {
   it("keeps the stored secret", async () => {
     const calls: UpdateOidcConfigRecord[] = [];
     await useCase(calls).execute({ ...noSecret, actingRole: "admin" });
-    expect(calls[0]?.clientSecretCiphertext).toEqual(Buffer.from("stored"));
+    expect(calls[0]?.clientSecretCiphertext).toBeNull();
   });
 
   it.each([{ issuer: "https://other.example.com" }, { clientId: "other" }])("rejects a changed %o without writing", async (change) => {
@@ -300,23 +300,6 @@ describe("UpdateOidcConfig.execute — client secret omitted", () => {
 
   it("reports a missing config as not found", async () => {
     await expect(useCase([], null).execute({ ...noSecret, actingRole: "admin" })).rejects.toBeInstanceOf(OidcConfigNotFoundError);
-  });
-
-  it("never pairs a concurrently saved secret with the old provider", async () => {
-    const calls: UpdateOidcConfigRecord[] = [];
-    let saved = { issuer: config.issuer, secret: "old" };
-    // Another admin saves a new issuer and secret right after the first read.
-    const concurrentSave = <T>(read: T): T => {
-      saved = { issuer: "https://other.example.com", secret: "new" };
-      return read;
-    };
-    const repository = fakeRepository(config, calls);
-    repository.findByTenantId = async () => concurrentSave({ ...config, issuer: saved.issuer });
-    repository.findClientSecretCiphertext = async () => concurrentSave(Buffer.from(saved.secret));
-    const racing = new UpdateOidcConfig({ oidcConfigRepository: repository, oidcClient: fakeClient(okDiscovery), clientSecretCipher: fakeCipher() });
-
-    await expect(racing.execute({ ...noSecret, actingRole: "admin" })).rejects.toThrow(ValidationError);
-    expect(calls).toEqual([]);
   });
 });
 

@@ -17,7 +17,7 @@
 // secret, because the secret is never fetched into that row object in the
 // first place.
 
-import { OidcConfigAlreadyExistsError, OidcConfigNotFoundError, OidcDomainTakenError } from "../../domain/errors.js";
+import { OidcConfigAlreadyExistsError, OidcConfigNotFoundError, OidcDomainTakenError, ValidationError } from "../../domain/errors.js";
 import type { OidcConfig } from "../../domain/oidc-config.js";
 import type {
   NewOidcConfigRecord,
@@ -81,19 +81,21 @@ const INSERT_SQL = `
 // Every column on the right-hand side is the row's OLD value.
 // A secret is "new" when its ciphertext is not byte-identical to the stored one:
 // UpdateOidcConfig sends the stored ciphertext back for an unchanged secret, so
-// a concurrent secret change also makes it differ.
+// a concurrent secret change also makes it differ. A NULL $3 keeps the stored
+// secret, and matches the row only while its issuer and client id are $1 and $2,
+// so a concurrent save cannot pair that secret with another provider.
 // accounts.citext's operators are not on the search_path, so fold case explicitly.
 const OTHER_DOMAIN = "lower(allowed_email_domain::text) <> lower($4::text)";
-const NEEDS_RETEST = `(issuer <> $1 OR client_id <> $2 OR ${OTHER_DOMAIN} OR client_secret_ciphertext <> $3 OR status = 'disabled')`;
+const NEEDS_RETEST = `(issuer <> $1 OR client_id <> $2 OR ${OTHER_DOMAIN} OR COALESCE(client_secret_ciphertext <> $3, false) OR status = 'disabled')`;
 
 const UPDATE_SQL = `
   UPDATE accounts.oidc_config
-  SET issuer = $1, client_id = $2, client_secret_ciphertext = $3, allowed_email_domain = $4::text,
+  SET issuer = $1, client_id = $2, client_secret_ciphertext = COALESCE($3, client_secret_ciphertext), allowed_email_domain = $4::text,
       status = 'active',
       has_been_used_successfully = has_been_used_successfully AND NOT ${NEEDS_RETEST},
       sso_enforced = COALESCE($6, sso_enforced) AND has_been_used_successfully AND NOT ${NEEDS_RETEST},
       updated_at = now()
-  WHERE tenant_id = $5
+  WHERE tenant_id = $5 AND ($3::bytea IS NOT NULL OR (issuer = $1 AND client_id = $2))
   RETURNING ${PUBLIC_COLUMNS}
 `;
 
@@ -170,6 +172,9 @@ export class PgOidcConfigRepository implements OidcConfigRepository {
         ]);
         const row = rows[0];
         if (!row) {
+          if (input.clientSecretCiphertext === null) {
+            throw new ValidationError("clientSecret", "required: the configuration changed while saving");
+          }
           throw new OidcConfigNotFoundError(input.tenantId);
         }
         return mapOidcConfigRow(row);

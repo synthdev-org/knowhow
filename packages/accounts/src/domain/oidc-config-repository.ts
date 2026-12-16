@@ -32,7 +32,9 @@ export interface UpdateOidcConfigRecord {
   tenantId: string;
   issuer: string;
   clientId: string;
-  clientSecretCiphertext: Buffer;
+  /** `null` keeps the stored secret; the update is then refused unless the
+   *  stored issuer and client id still equal the ones given. */
+  clientSecretCiphertext: Buffer | null;
   allowedEmailDomain: string;
   /**
    * R11 (Phase 4) — omitted (`undefined`) leaves the stored value UNCHANGED

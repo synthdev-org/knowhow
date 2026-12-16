@@ -29,7 +29,7 @@
 // same "shown once, never re-served" convention `ApiKeysScreen`'s issued-key
 // modal and `WebhookTokenDto`'s read path already establish, applied here to
 // a value the caller supplies rather than one the server generates.
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Alert, Badge, Button, Field, FieldLabel, Heading, Input, Skeleton, Stack, Switch, SwitchThumb, Text, Toast, ToastTitle, Tooltip } from "@knowhow/ui";
 
@@ -159,6 +159,8 @@ function SsoSettingsBody({ oidcConfig, isAdmin, saving, saveError, onSave }: Sso
   const [clientId, setClientId] = useState(oidcConfig?.clientId ?? "");
   const [allowedEmailDomain, setAllowedEmailDomain] = useState(oidcConfig?.allowedEmailDomain ?? "");
   const [clientSecret, setClientSecret] = useState("");
+  // Set while the last save was the toggle, so Retry resends that, not the form.
+  const lastToggle = useRef<SsoConfigFormInput | null>(null);
 
   // Depends on the `oidcConfig` object reference itself, NOT its destructured
   // fields (bug fix — a prior version depended on `oidcConfig?.issuer`/
@@ -209,6 +211,7 @@ function SsoSettingsBody({ oidcConfig, isAdmin, saving, saveError, onSave }: Sso
     if (!isAdmin || saving) {
       return;
     }
+    lastToggle.current = null;
     onSave({ issuer, clientId, clientSecret, allowedEmailDomain, ssoEnforced: currentSsoEnforced });
   }
 
@@ -219,7 +222,8 @@ function SsoSettingsBody({ oidcConfig, isAdmin, saving, saveError, onSave }: Sso
       return;
     }
     const { issuer, clientId, allowedEmailDomain } = oidcConfig;
-    onSave({ issuer, clientId, allowedEmailDomain, ssoEnforced: checked });
+    lastToggle.current = { issuer, clientId, allowedEmailDomain, ssoEnforced: checked };
+    onSave(lastToggle.current);
   }
 
   return (
@@ -293,7 +297,7 @@ function SsoSettingsBody({ oidcConfig, isAdmin, saving, saveError, onSave }: Sso
                   type="button"
                   intent="secondary"
                   disabled={!isAdmin || saving}
-                  onClick={() => onSave({ issuer, clientId, clientSecret, allowedEmailDomain, ssoEnforced: currentSsoEnforced })}
+                  onClick={() => onSave(lastToggle.current ?? { issuer, clientId, clientSecret, allowedEmailDomain, ssoEnforced: currentSsoEnforced })}
                 >
                   Retry
                 </Button>
