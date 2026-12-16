@@ -51,7 +51,7 @@ function fakeAuthMethod(outcome: AuthOutcome): Pick<AuthenticationMethod<"oidc">
   };
 }
 
-const EXCHANGED = { issuer: "https://idp.test", clientId: "client-1", allowedEmailDomain: "acme.test" };
+const EXCHANGED = { issuer: "https://idp.test", clientId: "client-1", allowedEmailDomain: "acme.test", clientSecretCiphertext: Buffer.from("ct") };
 
 function fakeConfigRepository(): Pick<OidcConfigRepository, "markUsedSuccessfully"> & { calls: unknown[][] } {
   const calls: unknown[][] = [];

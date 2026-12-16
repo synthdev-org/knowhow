@@ -55,9 +55,11 @@ address.
 
 After one successful SSO sign-in you can turn on enforcement, which refuses passwords for your
 organisation. If your IdP is down, nobody can sign in, and only the instance operator can lift
-enforcement (`ACCOUNTS_SSO_ENABLED=false`). Changing the issuer, client ID or allowed email domain
-turns enforcement off, and you must sign in by SSO once more before you can turn it on again. A
-change of capital letters in the domain does not count.
+enforcement (`ACCOUNTS_SSO_ENABLED=false`). Changing the issuer, client ID, client secret or
+allowed email domain turns enforcement off, and you must sign in by SSO once more before you can
+turn it on again. Entering the same secret again, or changing only capital letters in the domain,
+does not count. So before you rotate the secret, check that you can still sign in by SSO with it,
+and turn enforcement on again afterwards.
 
 ## What to know about linking
 

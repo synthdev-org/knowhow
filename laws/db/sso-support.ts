@@ -71,7 +71,8 @@ export async function openSso(oidcClient: OidcClient) {
   const identities = new PgOidcIdentityRepository(pool, pool);
   const attempts = new PgOidcLoginAttemptRepository(pool, pool);
   const secureTokenGenerator = new CryptoSecureTokenGenerator();
-  const clientSecretCipher = { encrypt: (s: string) => Buffer.from(s), decrypt: (b: Buffer) => b.toString() };
+  // Like the real cipher, the same secret encrypts differently every time.
+  const clientSecretCipher = { encrypt: (s: string) => Buffer.from(`${randomUUID()}${s}`), decrypt: (b: Buffer) => b.toString().slice(36) };
   const passwordHasher = { hash: async (p: string) => `h:${p}`, verify: async (p: string, h: string) => h === `h:${p}` };
   const common = { secureTokenGenerator, clock, sessionTtlMs: 3_600_000 };
 

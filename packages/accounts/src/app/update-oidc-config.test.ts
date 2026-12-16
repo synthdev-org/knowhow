@@ -45,15 +45,16 @@ function fakeClient(result: DiscoveryResult, calls: string[] = []): Pick<OidcCli
   };
 }
 
-function fakeCipher(ciphertext = Buffer.from("ct")): Pick<ClientSecretCipher, "encrypt"> {
-  return { encrypt: (_plaintext: string) => ciphertext };
+function fakeCipher(ciphertext = Buffer.from("ct")): Pick<ClientSecretCipher, "encrypt" | "decrypt"> {
+  return { encrypt: (_plaintext: string) => ciphertext, decrypt: (stored: Buffer) => stored.toString() };
 }
 
 function fakeRepository(
   result: OidcConfig | ((input: UpdateOidcConfigRecord) => never),
   calls: UpdateOidcConfigRecord[] = [],
   findByTenantIdResult: OidcConfig | null = null,
-): Pick<OidcConfigRepository, "update" | "findByTenantId"> {
+  storedCiphertext: Buffer | null = null,
+): Pick<OidcConfigRepository, "update" | "findByTenantId" | "findClientSecretCiphertext"> {
   return {
     update: async (input: UpdateOidcConfigRecord) => {
       calls.push(input);
@@ -63,6 +64,7 @@ function fakeRepository(
       return result;
     },
     findByTenantId: async () => findByTenantIdResult,
+    findClientSecretCiphertext: async () => storedCiphertext,
   };
 }
 
@@ -214,6 +216,34 @@ describe("UpdateOidcConfig.execute", () => {
       await useCase.execute({ actingRole: "admin", ...baseInput });
       expect(updateCalls[0]?.ssoEnforced).toBeUndefined();
     });
+  });
+});
+
+describe("UpdateOidcConfig.execute — the client secret", () => {
+  const sent = async (stored: Buffer, decrypt = (b: Buffer) => b.toString()) => {
+    const calls: UpdateOidcConfigRecord[] = [];
+    const useCase = new UpdateOidcConfig({
+      oidcConfigRepository: fakeRepository(config, calls, null, stored),
+      oidcClient: fakeClient(okDiscovery),
+      clientSecretCipher: { encrypt: () => Buffer.from("fresh"), decrypt },
+    });
+    await useCase.execute({ actingRole: "admin", ...baseInput });
+    return calls[0]?.clientSecretCiphertext.toString();
+  };
+
+  it("sends the stored ciphertext back when the same secret is retyped", async () => {
+    expect(await sent(Buffer.from("stored"), () => baseInput.clientSecret)).toBe("stored");
+  });
+
+  it("sends a new ciphertext for a different secret", async () => {
+    expect(await sent(Buffer.from("another-secret"))).toBe("fresh");
+  });
+
+  it("still saves when the stored ciphertext cannot be decrypted", async () => {
+    const unreadable = () => {
+      throw new Error("bad auth tag");
+    };
+    expect(await sent(Buffer.from("stored"), unreadable)).toBe("fresh");
   });
 });
 

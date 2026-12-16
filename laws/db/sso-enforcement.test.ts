@@ -4,10 +4,11 @@
 // the issuer and client id it was minted for, so a sign-in started before a change fails after it.
 //
 // Properties, after every step:
-//  - enforcement is on only if someone signed in by SSO with the CURRENT issuer, client id and domain
-//    since any of them (ignoring case) was last changed, or the config re-enabled;
+//  - enforcement is on only if someone signed in by SSO with the CURRENT issuer, client id, secret and
+//    domain since any of them (the domain ignoring case) was last changed, or the config re-enabled;
 //  - with an active enforced config, password login is refused (sso_required) and mints no session;
 //    otherwise a right password signs in;
+//  - a sign-in that exchanged under an earlier secret does not mark the config tested;
 //  - the stored issuer, client id, domain, status, tested and enforced flags equal the model.
 // LIMIT: sequential only. A save that lands during an IdP call is sso-enforcement-race.test.ts.
 // Runs only against a dedicated test database (rule-testing rule 10): see db-support.ts.
@@ -20,8 +21,8 @@ import { it } from "vitest";
 import { testDatabaseGate } from "./db-support.ts";
 import { FakeIdp, muteSsoAuditLog, openSso, REDIRECT_URI, type Sso } from "./sso-support.ts";
 
-interface MConfig { issuer: number; client: number; domain: number; active: boolean; tested: boolean; enforced: boolean }
-interface Pending { state: string; secret: string; code: string; issuer: number; client: number }
+interface MConfig { issuer: number; client: number; secret: number; domain: number; active: boolean; tested: boolean; enforced: boolean }
+interface Pending { state: string; binding: string; code: string; issuer: number; client: number }
 
 class SsoEnforcementLaw extends Law {
   s!: Sso;
@@ -43,8 +44,8 @@ class SsoEnforcementLaw extends Law {
     this.tenantId = await this.s.tenant("enforce");
     await this.s.users.insert({ tenantId: this.tenantId, email: this.email(), passwordHash: "h:right", role: "admin" });
     // Every run starts configured: an enforced state is several steps deep even so.
-    await this.s.configure.execute(this.record(0, 0, 0));
-    this.cfg = { issuer: 0, client: 0, domain: 0, active: true, tested: false, enforced: false };
+    await this.s.configure.execute(this.record(0, 0, 0, 0));
+    this.cfg = { issuer: 0, client: 0, secret: 0, domain: 0, active: true, tested: false, enforced: false };
     this.pending = [];
     this.sessions = 0;
     this.linked = new Set();
@@ -78,22 +79,22 @@ class SsoEnforcementLaw extends Law {
   // Domain 1 belongs to nobody who signs in here.
   domain(i: number) { return i === 0 ? `co-${this.tag}.test` : `other-${this.tag}.test`; }
 
-  record(issuer: number, client: number, domain: number, upper = false) {
-    return { actingRole: "admin" as const, tenantId: this.tenantId, issuer: this.issuer(issuer), clientId: `client-${client}`, clientSecret: "x", allowedEmailDomain: upper ? this.domain(domain).toUpperCase() : this.domain(domain) };
+  record(issuer: number, client: number, secret: number, domain: number, upper = false) {
+    return { actingRole: "admin" as const, tenantId: this.tenantId, issuer: this.issuer(issuer), clientId: `client-${client}`, clientSecret: `secret-${secret}`, allowedEmailDomain: upper ? this.domain(domain).toUpperCase() : this.domain(domain) };
   }
 
   async startSso() {
     const m = this.cfg!;
     const started = await this.s.start.execute({ tenantId: this.tenantId, issuer: this.issuer(m.issuer), clientId: `client-${m.client}` });
     const code = this.idp.codeFor(started.startUrl, { subject: "sub", email: this.email(), emailVerified: true });
-    this.pending.push({ state: new URL(started.startUrl).searchParams.get("state")!, secret: started.browserBinding.secret, code, issuer: m.issuer, client: m.client });
+    this.pending.push({ state: new URL(started.startUrl).searchParams.get("state")!, binding: started.browserBinding.secret, code, issuer: m.issuer, client: m.client });
   }
 
   async completeSso(i: number) {
     const [attempt] = this.pending.splice(i, 1);
     const m = this.cfg!;
     const expected = m.active && attempt!.issuer === m.issuer && attempt!.client === m.client && (this.linked.has(m.issuer) || m.domain === 0);
-    const res = await this.s.complete.execute({ state: attempt!.state, authorizationCode: attempt!.code, browserBinding: attempt!.secret, redirectUri: REDIRECT_URI });
+    const res = await this.s.complete.execute({ state: attempt!.state, authorizationCode: attempt!.code, browserBinding: attempt!.binding, redirectUri: REDIRECT_URI });
     if (res.ok !== expected) this.problems.push(`completeSso: ok=${res.ok}, expected ${expected}`);
     if (res.ok) {
       this.sessions++;
@@ -102,21 +103,21 @@ class SsoEnforcementLaw extends Law {
     }
   }
 
-  async save(issuer: number, client: number, domain: number, ssoEnforced: boolean | undefined, upper = false) {
+  async save(issuer: number, client: number, secret: number, domain: number, ssoEnforced: boolean | undefined, upper = false) {
     const m = this.cfg!;
     const expected = ssoEnforced && !m.tested ? "SsoEnforcementNotAllowedError" : "ok";
-    const ok = await this.attempt(`update(enforce=${ssoEnforced})`, expected, () => this.s.update.execute({ ...this.record(issuer, client, domain, upper), ssoEnforced }));
+    const ok = await this.attempt(`update(enforce=${ssoEnforced})`, expected, () => this.s.update.execute({ ...this.record(issuer, client, secret, domain, upper), ssoEnforced }));
     if (!ok) return;
-    const retest = issuer !== m.issuer || client !== m.client || domain !== m.domain || !m.active;
-    this.cfg = { issuer, client, domain, active: true, tested: m.tested && !retest, enforced: (ssoEnforced ?? m.enforced) && !retest };
+    const retest = issuer !== m.issuer || client !== m.client || secret !== m.secret || domain !== m.domain || !m.active;
+    this.cfg = { issuer, client, secret, domain, active: true, tested: m.tested && !retest, enforced: (ssoEnforced ?? m.enforced) && !retest };
   }
 
   actions() {
-    const pair = { issuer: Gen.choice([0, 0, 1]), client: Gen.choice([0, 0, 1]), domain: Gen.choice([0, 0, 1]) };
+    const pair = { issuer: Gen.choice([0, 0, 1]), client: Gen.choice([0, 0, 1]), secret: Gen.choice([0, 0, 1]), domain: Gen.choice([0, 0, 1]) };
     return [
-      action("update", { ...pair, enforce: Gen.choice(["keep", "on", "off"]), upper: Gen.choice(["no", "yes"]) }, ({ issuer, client, domain, enforce, upper }) => this.save(issuer, client, domain, enforce === "keep" ? undefined : enforce === "on", upper === "yes")),
+      action("update", { ...pair, enforce: Gen.choice(["keep", "on", "off"]), upper: Gen.choice(["no", "yes"]) }, ({ issuer, client, secret, domain, enforce, upper }) => this.save(issuer, client, secret, domain, enforce === "keep" ? undefined : enforce === "on", upper === "yes")),
       // The admin UI's toggle: the current issuer, client id and domain sent again with enforcement on.
-      action("enforce", {}, () => this.save(this.cfg!.issuer, this.cfg!.client, this.cfg!.domain, true)),
+      action("enforce", {}, () => this.save(this.cfg!.issuer, this.cfg!.client, this.cfg!.secret, this.cfg!.domain, true)),
       action("disable", {}, async () => {
         await this.s.disable.execute({ actingRole: "admin", tenantId: this.tenantId });
         this.cfg!.active = false;

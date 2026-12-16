@@ -52,7 +52,7 @@ visited and the test allows any host.
 | P5 | Cross-origin endpoints | Drop the same-origin rule. Require instead: discovery `issuer` equals the configured issuer, and every endpoint (authorize, token, JWKS) passes the https + public-host guard. No redirects, as today | Approved |
 | P6 | Second subject | Refuse to link a user who already has another `sub` for the same issuer (`sign_in_failed`, logged). Recovery is manual: delete the `oidc_identity` row | Approved |
 | P7 | Internal IdPs | `ACCOUNTS_OIDC_ALLOW_PRIVATE_NETWORK`, default `false`, instance-wide. https stays required; link-local (cloud metadata) stays blocked. With it on, any tenant admin can make the server call internal hosts: single-company installs only | Approved |
-| P8 | Changing issuer, client id or allowed email domain | Clears "tested" and turns enforcement off. The domain is compared ignoring case (added 2026-12-16) | Approved |
+| P8 | Changing issuer, client id, client secret or allowed email domain | Clears "tested" and turns enforcement off. The domain is compared ignoring case (added 2026-12-16). The secret is compared after decryption, so retyping the same one changes nothing (added 2026-12-16) | Approved |
 | P9 | Saving a disabled config | Re-enables it, with enforcement off | Approved |
 | P10 | IdP discovery fails at login start | Not enforced: offer the password form. Enforced: show "sign-in service unavailable" | Approved |
 
@@ -85,7 +85,7 @@ decides nothing.
   transaction. `CREATE OR REPLACE` the domain resolver with `status = 'active'` (same signature).
 - `PgOidcConfigRepository`: unique violation on that index becomes `OidcDomainTakenError` (insert
   and update); map it to 409 `domain_taken` in `oidc-handlers.ts` and to copy in `SsoSettingsScreen`.
-- `UPDATE_SQL`: set `status = 'active'`; when issuer, client id or domain (ignoring case) changes, or the row was disabled,
+- `UPDATE_SQL`: set `status = 'active'`; when issuer, client id, secret or domain (ignoring case) changes, or the row was disabled,
   set `has_been_used_successfully = false` and `sso_enforced = false` in the same statement (P8, P9).
   The statement decides, so the admin form's resent `ssoEnforced: true` cannot survive a change.
 

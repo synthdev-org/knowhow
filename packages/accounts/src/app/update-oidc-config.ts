@@ -25,9 +25,9 @@ import type { OidcConfigRepository } from "../domain/oidc-config-repository.js";
 import type { Role } from "../domain/role.js";
 
 export interface UpdateOidcConfigDeps {
-  oidcConfigRepository: Pick<OidcConfigRepository, "update" | "findByTenantId">;
+  oidcConfigRepository: Pick<OidcConfigRepository, "update" | "findByTenantId" | "findClientSecretCiphertext">;
   oidcClient: Pick<OidcClient, "discover">;
-  clientSecretCipher: Pick<ClientSecretCipher, "encrypt">;
+  clientSecretCipher: Pick<ClientSecretCipher, "encrypt" | "decrypt">;
 }
 
 export interface UpdateOidcConfigInput {
@@ -71,9 +71,23 @@ export class UpdateOidcConfig {
       tenantId: input.tenantId,
       issuer: input.issuer,
       clientId: input.clientId,
-      clientSecretCiphertext: this.deps.clientSecretCipher.encrypt(input.clientSecret),
+      clientSecretCiphertext: await this.secretCiphertext(input.tenantId, input.clientSecret),
       allowedEmailDomain,
       ssoEnforced: input.ssoEnforced,
     });
+  }
+
+  /** The stored ciphertext if the secret is unchanged (the repository then keeps
+   *  "tested" and enforcement), else a new encryption. */
+  private async secretCiphertext(tenantId: string, secret: string): Promise<Buffer> {
+    const stored = await this.deps.oidcConfigRepository.findClientSecretCiphertext(tenantId);
+    if (stored) {
+      try {
+        if (this.deps.clientSecretCipher.decrypt(stored) === secret) return stored;
+      } catch {
+        // Unreadable (e.g. a replaced key): saving must still repair it, as a new secret.
+      }
+    }
+    return this.deps.clientSecretCipher.encrypt(secret);
   }
 }

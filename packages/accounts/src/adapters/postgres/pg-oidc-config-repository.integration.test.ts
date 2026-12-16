@@ -22,7 +22,7 @@
 // Requires the `postgres` compose service to be up:
 //   docker compose up -d --wait postgres
 
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,6 +32,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { SET_LOCAL_TENANT_ID_SQL } from "@knowhow/tenancy";
 
+import { UpdateOidcConfig } from "../../app/update-oidc-config.js";
+import { OidcClientSecretCipher } from "../crypto/oidc-client-secret-cipher.js";
 import { OidcConfigAlreadyExistsError, OidcConfigNotFoundError, OidcDomainTakenError } from "../../domain/errors.js";
 import { PgOidcConfigRepository } from "./pg-oidc-config-repository.js";
 
@@ -56,7 +58,7 @@ function fixtureCiphertext(): Buffer {
   return Buffer.from("fixture-ciphertext-not-real-crypto");
 }
 
-const EXCHANGED = { issuer: "https://idp.example.com", clientId: "client" };
+const EXCHANGED = { issuer: "https://idp.example.com", clientId: "client", clientSecretCiphertext: fixtureCiphertext() };
 
 describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgres", () => {
   const setupClient = new Client(PG_CONNECTION);
@@ -292,6 +294,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
       ["issuer", { ...EXCHANGED, issuer: "https://old-idp.example.com" }],
       ["client id", { ...EXCHANGED, clientId: "old-client" }],
       ["domain", { ...EXCHANGED, allowedEmailDomain: "old.example.com" }],
+      ["client secret", { ...EXCHANGED, clientSecretCiphertext: Buffer.from("old-ciphertext") }],
     ])("markUsedSuccessfully after the %s changed leaves the config untested", async (_what, stale) => {
       const tenantId = await newTenant();
       await repository.insert(record(tenantId, `${tenantId}.example.com`));
@@ -384,6 +387,29 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
       const updated = await repository.update({ ...record(tenantId, domain), ssoEnforced: true });
 
       expect(updated).toMatchObject({ ssoEnforced: false, hasBeenUsedSuccessfully: false });
+    });
+
+    it("a different secret clears tested and enforcement; the same secret retyped keeps both (real cipher)", async () => {
+      const tenantId = await newTenant();
+      const domain = `${tenantId}.example.com`;
+      const cipher = new OidcClientSecretCipher({ key: randomBytes(32) });
+      const useCase = new UpdateOidcConfig({
+        oidcConfigRepository: repository,
+        oidcClient: { discover: async () => ({ ok: true, document: { issuer: EXCHANGED.issuer, authorizationEndpoint: "a", tokenEndpoint: "t", jwksUri: "j" } }) },
+        clientSecretCipher: cipher,
+      });
+      const save = (clientSecret: string, ssoEnforced?: boolean) =>
+        useCase.execute({ actingRole: "admin", tenantId, issuer: EXCHANGED.issuer, clientId: EXCHANGED.clientId, clientSecret, allowedEmailDomain: domain, ssoEnforced });
+      await repository.insert({ ...record(tenantId, domain), clientSecretCiphertext: cipher.encrypt("first") });
+      const exchanged = { ...EXCHANGED, allowedEmailDomain: domain, clientSecretCiphertext: (await repository.findClientSecretCiphertext(tenantId))! };
+      await repository.markUsedSuccessfully(tenantId, exchanged);
+      await save("first", true);
+
+      await expect(save("first")).resolves.toMatchObject({ hasBeenUsedSuccessfully: true, ssoEnforced: true });
+      await expect(save("second", true)).resolves.toMatchObject({ hasBeenUsedSuccessfully: false, ssoEnforced: false });
+      // A sign-in that exchanged with the old secret and finishes now.
+      await repository.markUsedSuccessfully(tenantId, exchanged);
+      expect((await repository.findByTenantId(tenantId))?.hasBeenUsedSuccessfully).toBe(false);
     });
 
     it("update with ssoEnforced omitted preserves the previously stored value, unchanged", async () => {
