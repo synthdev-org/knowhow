@@ -137,6 +137,20 @@ const SESSION_COOKIE_HEADER = { cookie: `${SESSION_COOKIE_NAME}=tok` };
 // --- POST /api/accounts/invitations/accept -----------------------------------
 
 describe("POST /api/accounts/invitations/accept", () => {
+  it.each([
+    ["sso_required", 403],
+    ["invalid_or_expired_token", 401],
+  ])("R12: answers a refused accept (%s) with %i and no session cookie", async (reason, status) => {
+    const acceptInvitation = { execute: vi.fn().mockResolvedValue({ ok: false, reason }) };
+    const { server } = createAccountsServer(fakeDeps({ acceptInvitation }));
+
+    const res = await dispatch(server, { url: "/api/accounts/invitations/accept", method: "POST", body: { token: "t", password: "correct-horse-battery" } });
+
+    expect(res.status).toBe(status);
+    expect(JSON.parse(res.body)).toEqual({ error: reason });
+    expect(res.headers?.["set-cookie"]).toBeUndefined();
+  });
+
   it("maps the request body to AcceptInvitation's input exactly", async () => {
     const acceptInvitation = { execute: vi.fn().mockResolvedValue({ ok: true, token: "sess-tok", session: {} }) };
     const resolveSession = fakeResolvedSession({ userId: "user-9", tenantId: "tenant-9", role: "member" });

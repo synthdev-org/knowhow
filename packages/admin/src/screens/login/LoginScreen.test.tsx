@@ -233,6 +233,25 @@ describe("LoginScreen — email step", () => {
     expect(await screen.findByRole("button", { name: "Continue" })).toBeInTheDocument();
   });
 
+  it("stays on the current step for a pageshow that is not a bfcache restore", async () => {
+    const { sso } = await renderAtChoiceStep();
+    await userEvent.setup().click(sso);
+
+    fireEvent(window, Object.assign(new Event("pageshow"), { persisted: false }));
+
+    expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
+  });
+
+  it("with SSO optional, a 401 while the IdP has gone down says so instead of blaming the password", async () => {
+    const { navigate } = await renderAtChoiceStep(jsonResponse(401, { error: "unauthenticated" }), jsonResponse(503, { error: "idp_unavailable" }));
+
+    await userEvent.setup().click(screen.getByRole("button", { name: /use password instead/i }));
+    await fillAndSubmitPassword();
+
+    expect(await screen.findByRole("alert")).toHaveAttribute("data-error-kind", "idp_unavailable");
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it("with SSO optional, 'Use password instead' logs in with a password", async () => {
     const { navigate } = await renderAtChoiceStep(jsonResponse(200, { userId: "u1", tenantId: "t1", role: "admin" }));
 

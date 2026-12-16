@@ -1212,6 +1212,16 @@ describe("GET /api/accounts/login-method", () => {
 });
 
 describe("POST /api/accounts/sso/start", () => {
+  it("P10: answers 503 idp_unavailable, not sso_not_configured, when an unenforced tenant's IdP is down", async () => {
+    const resolveLoginMethod = { execute: vi.fn().mockResolvedValue({ method: "password", idpUnavailable: true }) };
+    const { server } = createAccountsServer(fakeDeps({ resolveLoginMethod }));
+
+    const res = await dispatch(server, { url: "/api/accounts/sso/start", method: "POST", body: { email: "a@acme.com" } });
+
+    expect(res.status).toBe(503);
+    expect(JSON.parse(res.body)).toEqual({ error: "idp_unavailable" });
+  });
+
   it("returns 404 not_found when SSO isn't wired", async () => {
     const { server } = createAccountsServer(fakeDeps());
 
@@ -1415,6 +1425,18 @@ describe("GET /api/accounts/sso/callback", () => {
     expect(res.status).toBe(302);
     expect(meter.counters.get("knowhow.accounts.sso.login.failures")?.add).toHaveBeenCalledWith(1, { reason: "idp_error" });
     expect(completeOidcLogin.execute).not.toHaveBeenCalled();
+  });
+
+  it("still sends the browser back to the login page when the refused attempt cannot be ended", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const completeOidcLogin = { execute: vi.fn(), abandon: vi.fn().mockRejectedValue(new Error("connection terminated")) };
+    const { server } = createAccountsServer(ssoCallbackDeps({ completeOidcLogin }));
+
+    const res = await dispatch(server, { url: "/api/accounts/sso/callback?error=access_denied&state=state-1" });
+
+    expect(res.status).toBe(302);
+    expect(res.headers?.location).toBe("/admin/login?ssoError=sign_in_failed");
   });
 
   it("on success: 302s to /admin with the session cookie set, calls CompleteOidcLogin with the fixed redirectUri, and logs the created session", async () => {

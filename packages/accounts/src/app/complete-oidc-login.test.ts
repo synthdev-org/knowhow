@@ -209,4 +209,13 @@ describe("CompleteOidcLogin.execute", () => {
     expect(sessionStore.insertCalls).toHaveLength(1);
     expect(oidcConfigRepository.calls).toEqual([[TENANT_ID, EXCHANGED]]);
   });
+
+  it("R11: a sign-in that does not prove the domain works mints a session but leaves the config untested", async () => {
+    const { useCase, oidcConfigRepository } = buildUseCase({ outcome: { ok: true, user: { id: "user-1", tenantId: TENANT_ID, email: "u@other.test", passwordHash: null, role: "member", status: "active", createdAt: NOW.toISOString(), updatedAt: NOW.toISOString() } } });
+
+    const result = await useCase.execute({ browserBinding: "binding-1", state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" });
+
+    expect(result.ok).toBe(true);
+    expect(oidcConfigRepository.calls).toEqual([]);
+  });
 });

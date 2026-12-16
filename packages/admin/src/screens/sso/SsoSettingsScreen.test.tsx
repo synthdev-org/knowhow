@@ -357,6 +357,42 @@ describe("SsoSettingsScreen", () => {
     expect(bodies[1]).toBe(bodies[0]);
   });
 
+  it("P8: says Require SSO was turned off when a save drops it", async () => {
+    const enforced = oidcConfig({ hasBeenUsedSuccessfully: true, ssoEnforced: true });
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: enforced }))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: oidcConfig({ issuer: "https://new-idp.example.com" }) }));
+    const user = userEvent.setup();
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+    await user.type(await screen.findByLabelText("Client secret"), "new-secret");
+    await user.click(screen.getByRole("button", { name: /test connection/i }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Requiring SSO is now off");
+    expect(screen.getByRole("switch", { name: "Require SSO for this tenant" })).not.toBeChecked();
+  });
+
+  it("retries a failed form save with what is in the form now", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: oidcConfig() }))
+      .mockResolvedValueOnce(jsonResponse(503, { error: "unavailable" }))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: oidcConfig() }));
+    const user = userEvent.setup();
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+    await user.type(await screen.findByLabelText("Client secret"), "s3cret");
+    await user.click(screen.getByRole("button", { name: /test connection/i }));
+    await user.click(await screen.findByRole("button", { name: /retry/i }));
+
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(4));
+    const [, init] = fetchImpl.mock.calls[3] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toMatchObject({ clientSecret: "s3cret" });
+  });
+
   it("renders every mutating control disabled (never hidden) for a member-role session", async () => {
     const fetchImpl = vi
       .fn()

@@ -9,6 +9,11 @@ describe("capResponseBody", () => {
     await expect(capped.text()).resolves.toBe("12345");
   });
 
+  it("returns a bodyless response as it is", () => {
+    const response = new Response(null, { status: 204 });
+    expect(capResponseBody(response, 5)).toBe(response);
+  });
+
   it("fails the read of a body over the limit", async () => {
     await expect(capResponseBody(new Response("123456"), 5).text()).rejects.toThrow("response body too large");
   });
