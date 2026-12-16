@@ -110,11 +110,11 @@ describe("LoginScreen — email step", () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it("on {method:'sso', startUrl}, shows the 'Redirecting…' transient state (aria-live=polite) and navigates to startUrl, without ever revealing a password field", async () => {
+  it("on {method:'sso'} with SSO required, shows the 'Redirecting…' transient state (aria-live=polite) and navigates to startUrl, without ever revealing a password field", async () => {
     const fetchImpl = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }))
-      .mockResolvedValueOnce(jsonResponse(200, { method: "sso", startUrl: "https://idp.example.com/authorize?x=1" }));
+      .mockResolvedValueOnce(jsonResponse(200, { method: "sso", startUrl: "https://idp.example.com/authorize?x=1", passwordAllowed: false }));
     const navigate = vi.fn();
 
     render(<LoginScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
@@ -127,6 +127,54 @@ describe("LoginScreen — email step", () => {
     expect(status).toHaveTextContent(/redirecting/i);
     expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://idp.example.com/authorize?x=1"));
+    expect(screen.queryByRole("button", { name: /use password instead/i })).not.toBeInTheDocument();
+  });
+
+  const optionalSso = { method: "sso", startUrl: "https://idp.example.com/authorize?x=3", passwordAllowed: true };
+
+  async function renderAtChoiceStep(...responses: Response[]) {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" })).mockResolvedValueOnce(jsonResponse(200, optionalSso));
+    for (const response of responses) {
+      fetchImpl.mockResolvedValueOnce(response);
+    }
+    const navigate = vi.fn();
+    render(<LoginScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    await continueWithEmail();
+    return { navigate, sso: await screen.findByRole("button", { name: /continue with single sign-on/i }) };
+  }
+
+  it("with SSO optional, does not redirect: focuses a described SSO button that redirects only when chosen", async () => {
+    const { navigate, sso } = await renderAtChoiceStep();
+
+    await waitFor(() => expect(sso).toHaveFocus());
+    expect(sso).toHaveAccessibleDescription(/single sign-on/i);
+    expect(navigate).not.toHaveBeenCalled();
+
+    await userEvent.setup().keyboard("{Enter}");
+
+    expect(navigate).toHaveBeenCalledWith(optionalSso.startUrl);
+    expect(screen.getByRole("status")).toHaveTextContent(/redirecting/i);
+  });
+
+  it("with SSO optional, 'Use password instead' logs in with a password", async () => {
+    const { navigate } = await renderAtChoiceStep(jsonResponse(200, { userId: "u1", tenantId: "t1", role: "admin" }));
+
+    await userEvent.setup().click(screen.getByRole("button", { name: /use password instead/i }));
+    await waitFor(() => expect(screen.getByLabelText("Password")).toHaveFocus());
+    await fillAndSubmitPassword();
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(DASHBOARD_ROUTE));
+  });
+
+  it("with SSO optional, a wrong password shows the error instead of bouncing to the IdP", async () => {
+    const { navigate } = await renderAtChoiceStep(jsonResponse(401, { error: "unauthenticated" }), jsonResponse(200, optionalSso));
+
+    await userEvent.setup().click(screen.getByRole("button", { name: /use password instead/i }));
+    await fillAndSubmitPassword("wrong-password");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Incorrect email or password.");
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("ACCEPTANCE SCENARIO 4: a client-side network failure on /login-method renders the distinct 'couldn't reach the server' copy, not idp_unavailable, with a manual retry action", async () => {
@@ -266,7 +314,7 @@ describe("LoginScreen — password step", () => {
       .mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }))
       .mockResolvedValueOnce(jsonResponse(200, { method: "password" }))
       .mockResolvedValueOnce(jsonResponse(401, { error: "unauthenticated" }))
-      .mockResolvedValueOnce(jsonResponse(200, { method: "sso", startUrl: "https://idp.example.com/authorize?x=2" }));
+      .mockResolvedValueOnce(jsonResponse(200, { method: "sso", startUrl: "https://idp.example.com/authorize?x=2", passwordAllowed: false }));
     const navigate = await renderAtPasswordStep(fetchImpl);
 
     await fillAndSubmitPassword();

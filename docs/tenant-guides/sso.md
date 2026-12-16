@@ -40,7 +40,12 @@ The domain rule:
 
 ## 3. Sign in once
 
-On the login page, enter an address in your domain. You are sent to your IdP and back.
+On the login page, enter an address in your domain, then choose **Continue with single sign-on**.
+You are sent to your IdP and back.
+
+Until you require SSO (step 4), the same page also offers **Use password instead**. If the client
+secret is wrong or your IdP is broken, an admin with a password can still sign in and fix the
+settings. Once SSO is required, there is no choice: you are sent straight to your IdP.
 
 - **You already have a password account** with that address: the sign-in links to it. You keep the
   same account and role.

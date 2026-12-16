@@ -297,7 +297,9 @@ mutations and permitted on the read.
 
 **R7 (Unit 3).** Given an email whose domain matches a tenant's active, non-disabled
 `OidcConfig`, `ResolveLoginMethod(email)` returns `{method: 'sso', startUrl}`; any other email
-returns `{method: 'password'}`. *Acceptance:* covers domain match / no config / disabled config
+returns `{method: 'password'}`. The `sso` answer also carries `passwordAllowed`, `true` only while
+the config's `ssoEnforced` is `false`. It only drives what the login page offers; `Login` (R12)
+remains the authority. *Acceptance:* covers domain match / no config / disabled config
 / no domain match, each asserted independently.
 
 **R8 (Unit 3).** `StartOidcLogin` builds an authorize URL containing a fresh PKCE challenge
@@ -482,9 +484,13 @@ component primitives are needed; every screen below is composed from existing `d
    `GET /api/accounts/login-method?email=...` (R7) → if `{method:'password'}`, the password
    field reveals in place (progressive disclosure, one extra round trip, familiar pattern from
    Slack/Notion/GitHub SSO) → normal password submit, unchanged from today.
-2. *SSO flow:* if `{method:'sso', startUrl}`, show a brief "Redirecting to your organization's
-   sign-in..." transient state (`ds-skeleton` or a spinner within the existing form card), then
-   `window.location = startUrl`.
+2. *SSO flow:* if `{method:'sso', startUrl, passwordAllowed:false}` (SSO required), show a brief
+   "Redirecting to your organization's sign-in..." transient state (`ds-skeleton` or a spinner within
+   the existing form card), then `window.location = startUrl`. No password option is offered.
+   If `passwordAllowed` is `true`, do not redirect: show two buttons, "Continue with single sign-on"
+   (primary, focused, then the redirect above) and "Use password instead" (reveals the password
+   field). So a wrong client secret or a broken provider cannot keep a password holder out, and no
+   timer races the user.
 3. *Error states:*
    - IdP unreachable/misconfigured at callback (`idp_unavailable`): a distinct `ds-alert`
      (tone: `danger`) reading "Your organization's sign-in service is unavailable — try again,
@@ -495,7 +501,8 @@ component primitives are needed; every screen below is composed from existing `d
      email address — contact your workspace admin," never a raw claim dump.
    - `sso_required` on the password path (R12, defense-in-depth against a client that skips
      step 1): same "redirecting..." UX as a fresh SSO attempt, not an error at all — the user
-     just gets routed to where they should have started.
+     just gets routed to where they should have started. Only when the re-check answers
+     `passwordAllowed:false`; otherwise a 401 is an ordinary wrong password.
    - *Offline / slow network / client-side request failure:* distinct from `idp_unavailable`
      above, which is a server-observed IdP failure surfaced at callback time — this is the
      client's own call to `GET /api/accounts/login-method` or `POST /api/accounts/sso/start`

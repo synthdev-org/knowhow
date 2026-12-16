@@ -57,7 +57,7 @@ describe("ResolveLoginMethod.execute", () => {
 
     const result = await useCase.execute({ email: "new.hire@ACME.com" });
 
-    expect(result).toEqual({ method: "sso", startUrl: "https://idp.example.com/authorize?state=abc", browserBinding: BINDING });
+    expect(result).toEqual({ method: "sso", passwordAllowed: true, startUrl: "https://idp.example.com/authorize?state=abc", browserBinding: BINDING });
     expect(oidcConfigRepository.calls).toEqual(["acme.com"]); // lowercased before lookup
     expect(startOidcLogin.calls).toEqual([{ tenantId: "tenant-1", issuer: "https://idp.example.com", clientId: "client-abc" }]);
   });

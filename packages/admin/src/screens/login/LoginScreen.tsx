@@ -14,7 +14,8 @@
 // password field reveals IN PLACE, extending this same single-form
 // component rather than a second screen — or `{method:'sso', startUrl}` —
 // a brief "Redirecting…" transient state, then a real browser navigation to
-// the IdP. Error taxonomy extended with `idp_unavailable` /
+// the IdP. While SSO is not required (`passwordAllowed`), the user first picks
+// SSO or password, so a broken IdP setup cannot keep a password holder out. Error taxonomy extended with `idp_unavailable` /
 // `domain_not_allowed`+`email_not_verified` (surfaced via the
 // `?ssoError=...` query param `GET /api/accounts/sso/callback`'s own
 // redirect appends — read once, on mount, since that callback is a REAL
@@ -151,25 +152,27 @@ function defaultNavigate(path: string): void {
  * 401, deliberately, to avoid leaking account existence) — so this re-resolves
  * the SAME `/login-method` lookup a client that didn't skip step 1 would
  * already have gotten `{method:'sso'}` from. Returns the redirect URL when the
- * recheck says SSO, the recheck's own error when it says the IdP is down (so
+ * recheck says SSO is required (not merely offered, or every wrong password
+ * would bounce to the IdP), the recheck's own error when it says the IdP is down (so
  * that is not reported as a wrong password), and `null` otherwise, so the
  * caller falls through to its ordinary error state. Split out of `submitPassword` to keep the nested
  * try/catch out of that function's own complexity. */
 async function checkIfSsoRequired(email: string, apiDeps: ApiClientDeps): Promise<string | ApiHttpError | null> {
   try {
     const recheck = await apiGet<LoginMethodResponse>(`/login-method?email=${encodeURIComponent(email)}`, apiDeps);
-    return recheck.method === "sso" ? recheck.startUrl : null;
+    return recheck.method === "sso" && !recheck.passwordAllowed ? recheck.startUrl : null;
   } catch (cause) {
     return cause instanceof ApiHttpError && cause.body?.error === "idp_unavailable" ? cause : null;
   }
 }
 
-type Step = "email" | "password" | "redirecting";
+type Step = "email" | "choose" | "password" | "redirecting";
 
 export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, locationSearch = window.location.search }: LoginScreenProps) {
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [ssoStartUrl, setSsoStartUrl] = useState("");
   const [csrfToken, setCsrfToken] = useState<string | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<LoginErrorState | null>(() => ssoErrorStateFromQuery(locationSearch));
@@ -207,7 +210,8 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
   // Accessibility (spec-sso.md UX "Accessibility"): focus moves
   // programmatically to the revealed password field, or to the alert/
   // redirect region on an error/redirect state — never left for a
-  // keyboard/screen-reader user to hunt for.
+  // keyboard/screen-reader user to hunt for. The choice step focuses its SSO
+  // button, which is described by the text above it.
   useEffect(() => {
     // `packages/ui`'s `Input` is a plain function component (not
     // `forwardRef`) — its `id` prop still lands on the real DOM node, so a
@@ -216,6 +220,8 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
     // component doesn't implement.
     if (step === "password") {
       document.getElementById("login-password")?.focus();
+    } else if (step === "choose") {
+      document.getElementById("login-sso")?.focus();
     }
   }, [step]);
   useEffect(() => {
@@ -233,6 +239,11 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
     try {
       const result = await apiGet<LoginMethodResponse>(`/login-method?email=${encodeURIComponent(email)}`, apiDeps);
       if (result.method === "sso") {
+        if (result.passwordAllowed) {
+          setSsoStartUrl(result.startUrl);
+          setStep("choose");
+          return;
+        }
         setStep("redirecting");
         navigate(result.startUrl);
         return;
@@ -293,6 +304,11 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
     void submitPassword();
   }
 
+  function continueWithSso(): void {
+    setStep("redirecting");
+    navigate(ssoStartUrl);
+  }
+
   const showPassword = step === "password";
   const redirecting = step === "redirecting";
 
@@ -303,6 +319,8 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
       </Heading>
       {redirecting ? (
         <RedirectingNotice regionRef={errorRegionRef} />
+      ) : step === "choose" ? (
+        <SsoChoice onSso={continueWithSso} onPassword={() => setStep("password")} />
       ) : (
         <LoginForm
           showPassword={showPassword}
@@ -341,6 +359,22 @@ function RedirectingNotice({ regionRef }: RedirectingNoticeProps) {
         <Skeleton />
       </Stack>
     </div>
+  );
+}
+
+function SsoChoice({ onSso, onPassword }: { onSso: () => void; onPassword: () => void }) {
+  return (
+    <Stack gap="md">
+      <Text size="sm" tone="muted" id="login-sso-hint">
+        Your organization uses single sign-on.
+      </Text>
+      <Button id="login-sso" type="button" intent="primary" aria-describedby="login-sso-hint" onClick={onSso}>
+        Continue with single sign-on
+      </Button>
+      <Button type="button" intent="secondary" onClick={onPassword}>
+        Use password instead
+      </Button>
+    </Stack>
   );
 }
 
