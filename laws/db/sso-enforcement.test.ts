@@ -98,7 +98,8 @@ class SsoEnforcementLaw extends Law {
     if (res.ok !== expected) this.problems.push(`completeSso: ok=${res.ok}, expected ${expected}`);
     if (res.ok) {
       this.sessions++;
-      m.tested = true;
+      // Only the IdP address's own domain is proven; a linked identity signs in under any.
+      if (m.domain === 0) m.tested = true;
       this.linked.add(m.issuer);
     }
   }

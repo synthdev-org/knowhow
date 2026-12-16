@@ -31,7 +31,7 @@ import { ensureSchemas, insertTenant, openTx, testDatabaseGate } from "./db-supp
 
 type Role = "admin" | "member";
 interface MUser { id: string; email: string; role: Role; status: "active" | "suspended" }
-interface MInv { token: string; email: string; role: Role; state: "pending" | "accepted" | "revoked" }
+interface MInv { token: string; email: string; role: Role; sender: MUser; state: "pending" | "accepted" | "revoked" }
 
 const ROLES: Role[] = ["admin", "member"];
 
@@ -150,12 +150,14 @@ class LastAdminLaw extends Law {
         );
         // A re-invite revokes the earlier pending invitation for that email.
         if (ok) for (const i of this.invs) if (i.email === emailAddr && i.state === "pending") i.state = "revoked";
-        if (ok) this.invs.push({ token: `tok-${this.tag}-${tokenBefore}`, email: emailAddr, role, state: "pending" });
+        if (ok) this.invs.push({ token: `tok-${this.tag}-${tokenBefore}`, email: emailAddr, role, sender: by, state: "pending" });
       }),
       action("accept", { inv: Gen.int(0, 9), goodPassword: Gen.bool() }, async ({ inv, goodPassword }) => {
         const iv = this.invs[inv % this.invs.length]!;
         const emailTaken = this.users.some((u) => u.email === iv.email);
-        const expected = !goodPassword ? "ValidationError" : iv.state !== "pending" ? "invalid" : emailTaken ? "EmailAlreadyInUseError" : "ok";
+        // An invitation counts only while its sender is still an active admin.
+        const live = iv.state === "pending" && iv.sender.role === "admin" && iv.sender.status === "active";
+        const expected = !goodPassword ? "ValidationError" : !live ? "invalid" : emailTaken ? "EmailAlreadyInUseError" : "ok";
         const ok = await this.attempt(`accept(${iv.state}, taken=${emailTaken})`, expected, () =>
           this.acceptInvitation.execute({ token: iv.token, password: goodPassword ? "correct-horse" : "short" }),
         );
