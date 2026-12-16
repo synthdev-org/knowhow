@@ -119,6 +119,17 @@ describe("HttpOidcClient.exchangeCode() — token endpoint authentication", () =
     expect(body.has("client_id")).toBe(false);
   });
 
+  it("reports a 401 from the token endpoint as invalid_client", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: URL) => (url.pathname === "/token" ? new Response("{}", { status: 401 }) : new Response(JSON.stringify(DOCUMENT)))),
+    );
+
+    await expect(
+      client().exchangeCode({ issuer: ISSUER, clientId: "c", clientSecret: "s", authorizationCode: "a", redirectUri: "https://knowhow.example.com/cb", pkceVerifier: "v", expectedNonce: "n" }),
+    ).resolves.toEqual({ ok: false, reason: "invalid_client" });
+  });
+
   it("sends client_secret_post when the provider lists it", async () => {
     const { headers, body } = await tokenRequest(["client_secret_basic", "client_secret_post"]);
 

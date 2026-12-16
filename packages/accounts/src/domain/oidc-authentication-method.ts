@@ -35,7 +35,8 @@ export interface OidcAuthenticationMethodDeps {
     /** `knowhow.accounts.sso.login.failures{reason}` — labeled with the
      *  FINER reason (`idp_unavailable`/`invalid_grant`/`invalid_signature`/`nonce_mismatch`/
      *  `domain_not_allowed`/`hd_mismatch`/`email_not_verified`/
-     *  `user_not_eligible`/`second_subject`), not the coarser
+     *  `user_not_eligible`/`second_subject`/`invalid_client`/
+     *  `secret_unreadable`), not the coarser
      *  `AuthOutcome` union (which collapses the first three into
      *  `idp_unavailable`). `Login.execute` increments the same counter with
      *  `reason: "sso_required"` — this class never sees that branch. */
@@ -65,7 +66,9 @@ export class OidcAuthenticationMethod implements AuthenticationMethod<"oidc"> {
       | "hd_mismatch"
       | "email_not_verified"
       | "user_not_eligible"
-      | "second_subject",
+      | "second_subject"
+      | "invalid_client"
+      | "secret_unreadable",
   ): void {
     this.deps.metrics?.loginFailures?.add(1, { reason });
   }
@@ -91,7 +94,14 @@ export class OidcAuthenticationMethod implements AuthenticationMethod<"oidc"> {
       this.recordFailure("idp_unavailable");
       return { ok: false, reason: "idp_unavailable" };
     }
-    const clientSecret = this.deps.clientSecretCipher.decrypt(secretCiphertext);
+    let clientSecret: string;
+    try {
+      clientSecret = this.deps.clientSecretCipher.decrypt(secretCiphertext);
+    } catch (error) {
+      // A wrong or replaced encryption key breaks every SSO sign-in.
+      this.recordFailure("secret_unreadable");
+      throw error;
+    }
 
     // R9 — verify-then-read-claims. `exchangeCode` never throws (architecture
     // rule 12); every failure is a typed result.

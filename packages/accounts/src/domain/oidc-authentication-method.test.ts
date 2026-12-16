@@ -134,6 +134,25 @@ describe("OidcAuthenticationMethod.authenticate", () => {
     expect(loginFailures.add).toHaveBeenCalledWith(1, { reason: "invalid_grant" });
   });
 
+  it("counts and rethrows an unreadable stored client secret", async () => {
+    const loginFailures = { add: vi.fn() };
+    const method = new OidcAuthenticationMethod({
+      oidcConfigRepository: fakeOidcConfigRepository(),
+      clientSecretCipher: {
+        decrypt: () => {
+          throw new Error("bad auth tag");
+        },
+      },
+      oidcClient: fakeOidcClient({ ok: false, reason: "idp_unavailable" }),
+      oidcIdentityRepository: fakeIdentityRepository(),
+      userRepository: fakeUserRepository(null),
+      metrics: { loginFailures },
+    });
+
+    await expect(method.authenticate(CREDENTIAL)).rejects.toThrow("bad auth tag");
+    expect(loginFailures.add).toHaveBeenCalledWith(1, { reason: "secret_unreadable" });
+  });
+
   it("R9: invalid_signature collapses to the idp_unavailable AuthOutcome, with its own finer metric reason", async () => {
     const loginFailures = { add: vi.fn() };
     const method = new OidcAuthenticationMethod({

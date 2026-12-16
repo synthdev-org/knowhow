@@ -274,7 +274,14 @@ export async function handleUpdateOidcConfig(req: IncomingMessage, res: ServerRe
     });
 
     // eslint-disable-next-line no-console
-    console.info("accounts: OIDC config updated", { tenantId: session.tenantId, userId: session.userId, issuer: config.issuer });
+    console.info("accounts: OIDC config updated", {
+      tenantId: session.tenantId,
+      userId: session.userId,
+      issuer: config.issuer,
+      ssoEnforced: config.ssoEnforced,
+      // Whether one was sent, never the secret itself.
+      clientSecretSubmitted: validation.data.clientSecret !== undefined,
+    });
 
     const responseBody: OidcConfigResponse = { oidcConfig: toOidcConfigDto(config) };
     sendJson(res, 200, responseBody);

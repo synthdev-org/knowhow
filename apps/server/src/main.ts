@@ -954,6 +954,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       // {reason}`, the same `@knowhow/accounts` meter every other accounts/
       // counter above uses.
       const oidcDiscoveryFailures = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.oidc_discovery.failures");
+      const ssoEnforcementDisabled = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.enforcement_disabled");
       const allowPrivateNetwork = deps.accountsConfig.oidcAllowPrivateNetwork;
       if (allowPrivateNetwork) {
         // eslint-disable-next-line no-console
@@ -965,8 +966,8 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
         metrics: { discoveryFailures: oidcDiscoveryFailures },
       });
       configureOidc = new ConfigureOidc({ oidcConfigRepository, oidcClient, clientSecretCipher });
-      updateOidcConfig = new UpdateOidcConfig({ oidcConfigRepository, oidcClient, clientSecretCipher });
-      disableOidc = new DisableOidc({ oidcConfigRepository });
+      updateOidcConfig = new UpdateOidcConfig({ oidcConfigRepository, oidcClient, clientSecretCipher, metrics: { enforcementDisabled: ssoEnforcementDisabled } });
+      disableOidc = new DisableOidc({ oidcConfigRepository, metrics: { enforcementDisabled: ssoEnforcementDisabled } });
       getOidcConfig = new GetOidcConfig({ oidcConfigRepository });
       oidcConfigRepositoryForLogin = oidcConfigRepository;
 

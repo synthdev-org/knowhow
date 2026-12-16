@@ -18,6 +18,7 @@
 import { canonicalizeIssuer } from "@knowhow/net-guards";
 
 import { assertCan, defineAbilityFor } from "../domain/authorization.js";
+import type { MetricCounter } from "../domain/authentication-method.js";
 import type { ClientSecretCipher } from "../domain/client-secret-cipher.js";
 import { claimableEmailDomain } from "../domain/email-domain.js";
 import { OidcConfigNotFoundError, OidcDiscoveryError, SsoEnforcementNotAllowedError, ValidationError } from "../domain/errors.js";
@@ -30,6 +31,11 @@ export interface UpdateOidcConfigDeps {
   oidcConfigRepository: Pick<OidcConfigRepository, "update" | "findByTenantId" | "findClientSecretCiphertext">;
   oidcClient: Pick<OidcClient, "discover">;
   clientSecretCipher: Pick<ClientSecretCipher, "encrypt" | "decrypt">;
+  metrics?: {
+    /** `knowhow.accounts.sso.enforcement_disabled{cause:"requested"|"config_changed"}`
+     *  — `DisableOidc` adds `cause:"disabled"`. */
+    enforcementDisabled?: MetricCounter;
+  };
 }
 
 export interface UpdateOidcConfigInput {
@@ -83,7 +89,7 @@ export class UpdateOidcConfig {
     const current = await this.deps.oidcConfigRepository.findByTenantId(input.tenantId);
     const issuer = current && sameIssuer(current.issuer, input.issuer) ? current.issuer : input.issuer;
 
-    return this.deps.oidcConfigRepository.update({
+    const saved = await this.deps.oidcConfigRepository.update({
       tenantId: input.tenantId,
       issuer,
       clientId: input.clientId,
@@ -93,6 +99,12 @@ export class UpdateOidcConfig {
       allowedEmailDomain,
       ssoEnforced: input.ssoEnforced,
     });
+    // Password sign-in just opened again. A disabled row keeps its flag, so
+    // only an active one was still enforcing.
+    if (current?.status === "active" && current.ssoEnforced && !saved.ssoEnforced) {
+      this.deps.metrics?.enforcementDisabled?.add(1, { cause: input.ssoEnforced === false ? "requested" : "config_changed" });
+    }
+    return saved;
   }
 
   private async assertSecretCanBeKept(input: UpdateOidcConfigInput): Promise<void> {
@@ -114,6 +126,8 @@ export class UpdateOidcConfig {
         if (this.deps.clientSecretCipher.decrypt(stored) === secret) return stored;
       } catch {
         // Unreadable (e.g. a replaced key): saving must still repair it, as a new secret.
+        // eslint-disable-next-line no-console
+        console.warn("accounts: stored OIDC client secret is unreadable, replacing it", { tenantId });
       }
     }
     return this.deps.clientSecretCipher.encrypt(secret);

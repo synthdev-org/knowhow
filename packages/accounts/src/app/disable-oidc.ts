@@ -5,12 +5,17 @@
 // module's port — no naming-collision rename needed (unlike
 // DisableAccountWebhookContainer/DisableWebhookContainer).
 
+import type { MetricCounter } from "../domain/authentication-method.js";
 import { assertCan, defineAbilityFor } from "../domain/authorization.js";
 import type { OidcConfigRepository } from "../domain/oidc-config-repository.js";
 import type { Role } from "../domain/role.js";
 
 export interface DisableOidcDeps {
-  oidcConfigRepository: Pick<OidcConfigRepository, "disable">;
+  oidcConfigRepository: Pick<OidcConfigRepository, "disable" | "findByTenantId">;
+  metrics?: {
+    /** `knowhow.accounts.sso.enforcement_disabled{cause:"disabled"}`. */
+    enforcementDisabled?: MetricCounter;
+  };
 }
 
 export interface DisableOidcInput {
@@ -23,6 +28,10 @@ export class DisableOidc {
 
   async execute(input: DisableOidcInput): Promise<void> {
     assertCan(defineAbilityFor(input.actingRole), "manage", "OidcConfig");
-    return this.deps.oidcConfigRepository.disable(input.tenantId);
+    const current = await this.deps.oidcConfigRepository.findByTenantId(input.tenantId);
+    await this.deps.oidcConfigRepository.disable(input.tenantId);
+    if (current?.status === "active" && current.ssoEnforced) {
+      this.deps.metrics?.enforcementDisabled?.add(1, { cause: "disabled" });
+    }
   }
 }

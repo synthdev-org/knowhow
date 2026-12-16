@@ -103,6 +103,8 @@ export interface AuthMetrics {
   /** `meter.createCounter("knowhow.accounts.rate_limit.rejections")` (D13),
    * same lifecycle as {@link loginFailures}. */
   rateLimitRejections?: Counter;
+  /** `knowhow.accounts.sso.login.failures{reason:"idp_error"}`. */
+  ssoLoginFailures?: Counter;
 }
 
 export interface AuthRateLimiters {
@@ -613,6 +615,14 @@ export async function handleSsoCallback(req: IncomingMessage, res: ServerRespons
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
   if (!code || !state) {
+    // The IdP sent the browser back with a refusal (RFC 6749 4.1.2.1), e.g.
+    // the user is not assigned to the app. Caller-controlled, so truncated.
+    const idpError = url.searchParams.get("error");
+    if (idpError && state) {
+      ctx.metrics.ssoLoginFailures?.add(1, { reason: "idp_error" });
+      // eslint-disable-next-line no-console
+      console.warn("accounts: sso callback returned an IdP error", { error: idpError.slice(0, 64) });
+    }
     res.writeHead(302, { location: `${ADMIN_LOGIN_ROUTE}?${SSO_ERROR_QUERY_PARAM}=sign_in_failed` });
     res.end();
     return;

@@ -76,7 +76,7 @@ export interface VerifiedIdToken {
 
 export type TokenExchangeResult =
   | { ok: true; idToken: VerifiedIdToken }
-  | { ok: false; reason: "idp_unavailable" | "invalid_grant" | "invalid_signature" | "nonce_mismatch" };
+  | { ok: false; reason: "idp_unavailable" | "invalid_grant" | "invalid_client" | "invalid_signature" | "nonce_mismatch" };
 
 export interface OidcClient {
   /** R4 — validates the issuer by fetching `{issuer}/.well-known/

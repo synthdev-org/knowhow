@@ -507,6 +507,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
   const authMetrics = {
     loginFailures: deps.meter?.createCounter("knowhow.accounts.login.failures"),
     rateLimitRejections: deps.meter?.createCounter("knowhow.accounts.rate_limit.rejections"),
+    ssoLoginFailures: deps.meter?.createCounter("knowhow.accounts.sso.login.failures"),
   };
 
   const authRouteContext: AuthRouteContext = { deps, rateLimiters: authRateLimiters, metrics: authMetrics };

@@ -4,17 +4,19 @@
 // ResolveLoginMethod/Login.execute exist to observe — this phase only
 // proves the authorize-then-delegate wiring itself (R6).
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { ForbiddenError, OidcConfigNotFoundError } from "../domain/errors.js";
 import type { OidcConfigRepository } from "../domain/oidc-config-repository.js";
+import type { OidcConfig } from "../domain/oidc-config.js";
 import { DisableOidc } from "./disable-oidc.js";
 
 function fakeRepository(
   throwFn: (() => never) | undefined,
   calls: string[] = [],
-): Pick<OidcConfigRepository, "disable"> {
+): Pick<OidcConfigRepository, "disable" | "findByTenantId"> {
   return {
+    findByTenantId: async () => null,
     disable: async (tenantId: string) => {
       calls.push(tenantId);
       if (throwFn) {
@@ -48,6 +50,20 @@ describe("DisableOidc.execute", () => {
 
     await expect(useCase.execute({ actingRole: "admin", tenantId: "t-1" })).resolves.toBeUndefined();
     expect(calls).toEqual(["t-1"]);
+  });
+
+  it.each([
+    ["counts a disable that lifts enforcement", true, 1],
+    ["does not count a disable of an unenforced config", false, 0],
+  ])("%s", async (_name, ssoEnforced, times) => {
+    const enforcementDisabled = { add: vi.fn() };
+    const useCase = new DisableOidc({
+      oidcConfigRepository: { disable: async () => {}, findByTenantId: async () => ({ status: "active", ssoEnforced }) as OidcConfig },
+      metrics: { enforcementDisabled },
+    });
+
+    await useCase.execute({ actingRole: "admin", tenantId: "t-1" });
+    expect(enforcementDisabled.add.mock.calls).toEqual(times ? [[1, { cause: "disabled" }]] : []);
   });
 
   it("propagates OidcConfigNotFoundError from the repository", async () => {

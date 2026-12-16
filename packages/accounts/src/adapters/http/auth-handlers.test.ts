@@ -1401,6 +1401,19 @@ describe("GET /api/accounts/sso/callback", () => {
     expect(res.status).toBe(404);
   });
 
+  it("counts an IdP error redirect as sso.login.failures{reason:idp_error}", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const meter = fakeMeter();
+    const completeOidcLogin = { execute: vi.fn() };
+    const { server } = createAccountsServer(ssoCallbackDeps({ completeOidcLogin, meter }));
+
+    const res = await dispatch(server, { url: "/api/accounts/sso/callback?error=access_denied&state=state-1" });
+
+    expect(res.status).toBe(302);
+    expect(meter.counters.get("knowhow.accounts.sso.login.failures")?.add).toHaveBeenCalledWith(1, { reason: "idp_error" });
+    expect(completeOidcLogin.execute).not.toHaveBeenCalled();
+  });
+
   it("on success: 302s to /admin with the session cookie set, calls CompleteOidcLogin with the fixed redirectUri, and logs the created session", async () => {
     const consoleInfoSpy = vi.spyOn(console, "info").mockImplementation(() => undefined);
     const completeOidcLogin = {

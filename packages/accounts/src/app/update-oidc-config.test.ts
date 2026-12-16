@@ -4,7 +4,7 @@
 // rejection, R6's CASL split, and (Phase 4) R11's enforcement guard, both
 // branches (blocked before first success, allowed after).
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { ClientSecretCipher } from "../domain/client-secret-cipher.js";
 import { ForbiddenError, ValidationError, OidcConfigNotFoundError, OidcDiscoveryError, SsoEnforcementNotAllowedError } from "../domain/errors.js";
@@ -313,5 +313,25 @@ describe("UpdateOidcConfig.execute — issuer spelling", () => {
     });
     await useCase.execute({ ...baseInput, issuer: "HTTPS://IDP.example.com/", actingRole: "admin" });
     expect(calls[0]?.issuer).toBe(config.issuer);
+  });
+});
+
+describe("UpdateOidcConfig.execute — enforcement_disabled metric", () => {
+  it.each([
+    ["an admin switching it off", true, false, false, ["requested"]],
+    ["a save that needs a retest", true, false, undefined, ["config_changed"]],
+    ["a save that keeps enforcement", true, true, undefined, []],
+    ["a config that was not enforcing", false, false, false, []],
+  ])("records the cause for %s", async (_name, before, after, requested, causes) => {
+    const enforcementDisabled = { add: vi.fn() };
+    const useCase = new UpdateOidcConfig({
+      oidcConfigRepository: fakeRepository({ ...config, ssoEnforced: after }, [], { ...config, ssoEnforced: before }),
+      oidcClient: fakeClient(okDiscovery),
+      clientSecretCipher: fakeCipher(),
+      metrics: { enforcementDisabled },
+    });
+
+    await useCase.execute({ ...baseInput, actingRole: "admin", ssoEnforced: requested });
+    expect(enforcementDisabled.add.mock.calls).toEqual(causes.map((cause) => [1, { cause }]));
   });
 });

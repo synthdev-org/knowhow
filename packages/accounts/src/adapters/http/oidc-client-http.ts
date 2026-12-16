@@ -317,6 +317,10 @@ export class HttpOidcClient implements OidcClient {
     if (response.status === 400) {
       return { ok: false, reason: "invalid_grant" };
     }
+    // The provider refused the client id or secret, e.g. the secret expired.
+    if (response.status === 401) {
+      return { ok: false, reason: "invalid_client" };
+    }
     if (!response.ok) {
       return { ok: false, reason: "idp_unavailable" };
     }
