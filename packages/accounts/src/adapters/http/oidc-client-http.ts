@@ -148,7 +148,8 @@ export class HttpOidcClient implements OidcClient {
       return this.fail("disallowed_host", issuer);
     }
 
-    const discoveryUrl = new URL(stripTrailingSlashes(issuerUrl.pathname) + DISCOVERY_PATH, issuerUrl.origin);
+    // Concatenated, not resolved against the origin: a path starting "//" would be read as another host.
+    const discoveryUrl = new URL(issuerUrl.origin + stripTrailingSlashes(issuerUrl.pathname) + DISCOVERY_PATH);
 
     // Covers the body read too: every SSO login start waits on this call.
     const signal = AbortSignal.timeout(this.deps.timeoutMs);

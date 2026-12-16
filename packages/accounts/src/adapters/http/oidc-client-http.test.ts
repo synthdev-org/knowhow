@@ -219,3 +219,14 @@ describe("HttpOidcClient — response body size cap", () => {
     await vi.waitFor(() => expect(cancel).toHaveBeenCalled());
   });
 });
+
+describe("HttpOidcClient.discover() — the fetched host is the checked host", () => {
+  it.each(["//127.0.0.1:8443/x", "/\\127.0.0.1:8443/x"])("keeps an issuer path starting %s on the issuer's host", async (path) => {
+    const fetchFake = vi.fn(async (_url: URL) => new Response("{}"));
+    vi.stubGlobal("fetch", fetchFake);
+
+    await new HttpOidcClient({ isAllowedIssuerHost: async () => true, timeoutMs: 2_000 }).discover(`https://example.com${path}`);
+
+    expect(fetchFake.mock.calls[0]![0].href).toBe("https://example.com//127.0.0.1:8443/x/.well-known/openid-configuration");
+  });
+});

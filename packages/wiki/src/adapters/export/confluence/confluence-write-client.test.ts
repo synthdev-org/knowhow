@@ -243,3 +243,13 @@ describe("ConfluenceWriteClient — never logs the token", () => {
     expect(message).not.toContain("invalid token");
   });
 });
+
+describe("ConfluenceWriteClient — the fetched host is the checked host", () => {
+  it.each(["//127.0.0.1:8443/x", "/\\127.0.0.1:8443/x"])("keeps a base path starting %s on the base URL's host", async (path) => {
+    const fetchImpl = vi.fn(async (_url: RequestInfo | URL) => jsonResponse(200, { results: [] }));
+
+    await client({ fetchImpl, baseUrl: `https://confluence.example.com${path}` }).findPageByTitle("SPACE", "Page");
+
+    expect(new URL(String(fetchImpl.mock.calls[0]![0])).host).toBe("confluence.example.com");
+  });
+});

@@ -162,7 +162,8 @@ export class ConfluenceWriteClient {
       throw new ConfluenceWriteError("permanent", "Confluence write request blocked: baseUrl not allowed");
     }
     const joinedPath = `${base.pathname.replace(/\/$/, "")}${path}`;
-    return new URL(joinedPath, base);
+    // Concatenated, not resolved against base: a path starting "//" would be read as another host.
+    return new URL(base.origin + joinedPath);
   }
 
   private async request(url: URL, init: { method: string; body?: string }): Promise<Response> {
