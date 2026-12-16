@@ -1,6 +1,6 @@
 # Plan: First-run flow of a self-hosted install
 
-**Status: Proposed. Q1-Q8 answered; Q9-Q13 are open and block the phases that name them.** No PRD; the
+**Status: Proposed. All questions (Q1-Q13) are decided.** No PRD; the
 requirements are the five decisions the user confirmed. Sequences them on top of
 `spec-accounts.md`, `spec-sso.md` and `docs/plans/plan-fix-tenant-sso.md`. Follows
 `docs/rules/architecture.md` (rules 2-4, 9-14) and `docs/rules/rule-testing.md`.
@@ -30,7 +30,7 @@ wizard, and colleagues join later.
 
 ## Answered by the user
 
-| # | Question | Answer | Phase |
+| # | Question | Decided | Phase |
 |---|---|---|---|
 | Q1 | How do colleagues get an invitation? | **One shareable link** for anyone in the organisation, copied and sent by the admin; no SMTP. SSO configured: the invitee must sign in through it. SSO skipped: they set a password with an email on the organisation's domain (not verified). Expires after 7 days; joins as member, never admin; an admin can revoke or replace it | 3 |
 | Q2 | Existing installs with several orgs? | Keep them working; registration is closed; one-org applies to new installs only; no merge or delete | 1 |
@@ -40,13 +40,6 @@ wizard, and colleagues join later.
 | Q6 | Compose-only needs a same-origin proxy | Ansible is the supported path; document the proxy; no proxy in the app | 4 |
 | Q7 | Password reset is only logged | Out of scope; follow-up. Keep logging the reset token | - |
 | Q8 | "Require SSO" also blocks the admin's password | Leave it as it is: the wizard never sets enforcement; `ACCOUNTS_SSO_ENABLED=false` is the recovery | 4 |
-
-## Open questions
-
-The plan is drafted on the recommended answers; a different answer changes only the phase named.
-
-| # | Question | Recommended | Phase |
-|---|---|---|---|
 | Q9 | With SSO skipped, where does the organisation's domain come from? Nothing stores one today (it lives only in the SSO config) | The admin confirms it when creating the link, prefilled from the admin's email; public mail domains refused; stored on the link | 3 |
 | Q10 | What happens to the per-person invitations (`InviteMember`, with a role)? | Remove the invite form from the Members screen; leave the routes, use cases, table and pending rows (SSO provisioning still honours an invited role). Admins are made with the existing role change. Consequence: an admin with only a public-mail address, no company domain and no SSO cannot add anyone | 3 |
 | Q11 | A link signup's email is unverified, and first SSO sign-in links an account by email (`spec-sso.md` P1). Someone could register `ceo@company` now and keep a password into that account after the real CEO signs in by SSO | When SSO first links an account that joined by the link, clear its password and revoke its sessions | 3 |
@@ -93,7 +86,7 @@ write", "Public signup gate"); a plan decides nothing.
   `docs/documentation_index.md`.
 
 **Tests:** N/A, documents only. **Observability & rollback:** `git revert`.
-**Acceptance:** Q9-Q13 each read answered.
+**Acceptance:** the specs state Q1-Q4 and Q8-Q13.
 
 ## Phase 1: Atomic claim, then closed (Q2, Q3, Q4)
 
@@ -265,8 +258,7 @@ appears as a member; or Skip, and the admin lands on the dashboard.
   address. Limits: 7 days, revoke and replace, member role only, joins logged. Configuring SSO
   closes password joins. The token is in the URL fragment, out of server and proxy logs.
 - **Account pre-registration:** the real owner of a squatted address gets `email_in_use`, or, with
-  SSO later, is linked to the squatter's account; Q11 removes the squatter's access then. Until
-  Q11 is answered yes, this hole is open.
+  SSO later, is linked to the squatter's account; Q11 removes the squatter's access then.
 - **Account probing:** a link holder learns whether a domain address has an account (409). Rate
   limits bound it.
 - **Unauthenticated surface:** `GET /install` reveals only two booleans; `register`, `join` and
