@@ -14,6 +14,7 @@ import type { JitProvisionResult, OidcIdentityRepository } from "../../domain/oi
 import type { NewUser, User } from "../../domain/user.js";
 import type { Role } from "../../domain/role.js";
 import type { PgClient } from "./pg-client.js";
+import { claimInvitationByEmail } from "./pg-invitation-repository.js";
 import type { PgPool } from "./pg-pool.js";
 import { isUniqueViolationError, withManagementConnection } from "./tenant-scoped.js";
 
@@ -67,22 +68,6 @@ function mapUserRow(row: UserRow): User {
 
 const RESOLVE_BY_SUBJECT_SQL = "SELECT * FROM accounts.resolve_oidc_identity_by_subject($1, $2, $3)";
 
-// The newest pending, unexpired invitation for this email in this tenant. FOR
-// UPDATE makes a concurrent revoke or second claim wait, and re-checks `status`
-// after waiting on one. `lower()`, because citext's own `=` is not on the
-// search_path and a bare `=` would silently compare case-sensitively.
-const CLAIM_INVITATION_SQL = `
-  UPDATE accounts.invitation SET status = 'accepted'
-  WHERE tenant_id = $1 AND id = (
-    SELECT id FROM accounts.invitation
-    WHERE tenant_id = $1 AND lower(email::text) = lower($2) AND status = 'pending' AND expires_at > now()
-    ORDER BY created_at DESC
-    LIMIT 1
-    FOR UPDATE
-  )
-  RETURNING id, role
-`;
-
 const INSERT_USER_SQL = `
   INSERT INTO accounts.user (tenant_id, email, password_hash, role)
   VALUES ($1, $2, $3, $4)
@@ -135,17 +120,14 @@ export class PgOidcIdentityRepository implements OidcIdentityRepository {
     try {
       let invitationId: string | undefined;
       const result = await withManagementConnection(this.pool, newUser.tenantId, async (client) => {
-        const { rows: invitations } = await client.query<{ id: string; role: Role }>(CLAIM_INVITATION_SQL, [
-          newUser.tenantId,
-          newUser.email,
-        ]);
-        invitationId = invitations[0]?.id;
+        const invitation = await claimInvitationByEmail(client, newUser.tenantId, newUser.email);
+        invitationId = invitation?.id;
 
         const { rows: userRows } = await client.query<UserRow>(INSERT_USER_SQL, [
           newUser.tenantId,
           newUser.email,
           newUser.passwordHash,
-          invitations[0]?.role ?? newUser.role,
+          invitation?.role ?? newUser.role,
         ]);
         const userRow = userRows[0];
         if (!userRow) {

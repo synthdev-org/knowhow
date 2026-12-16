@@ -31,7 +31,7 @@ import { ensureSchemas, insertTenant, openTx, testDatabaseGate } from "./db-supp
 
 type Role = "admin" | "member";
 interface MUser { id: string; email: string; role: Role; status: "active" | "suspended" }
-interface MInv { token: string; email: string; role: Role; state: "pending" | "accepted" }
+interface MInv { token: string; email: string; role: Role; state: "pending" | "accepted" | "revoked" }
 
 const ROLES: Role[] = ["admin", "member"];
 
@@ -147,6 +147,8 @@ class LastAdminLaw extends Law {
         const ok = await this.attempt(`invite(${by.role})`, expected, () =>
           this.inviteMember.execute({ actingUserId: by.id, actingRole: by.role, tenantId: this.tenantId, email: emailAddr, role }),
         );
+        // A re-invite revokes the earlier pending invitation for that email.
+        if (ok) for (const i of this.invs) if (i.email === emailAddr && i.state === "pending") i.state = "revoked";
         if (ok) this.invs.push({ token: `tok-${this.tag}-${tokenBefore}`, email: emailAddr, role, state: "pending" });
       }),
       action("accept", { inv: Gen.int(0, 9), goodPassword: Gen.bool() }, async ({ inv, goodPassword }) => {

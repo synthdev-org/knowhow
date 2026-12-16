@@ -522,7 +522,10 @@ Principle 1 and Requirements R1/R12 for the seam's shape and the enforcement rul
   marks the invitation `accepted`. If the invitee's email is by then registered under any tenant
   (including a second tenant racing the same email), acceptance fails with the same typed
   `EmailAlreadyInUse` error registration uses; the invitation stays `pending` until it expires or
-  is revoked.
+  is revoked. **One pending invitation per email and tenant (2026-12-16):** `InviteMember` revokes
+  every earlier pending invitation for the same email (case-insensitive) in the same transaction as
+  the insert, so a re-invite replaces the role and the old link stops working. Revoking or accepting
+  also revokes any other pending one (rows created before this rule).
 - **`RequestPasswordReset(email)` / `ResetPassword(token, newPassword)`.** The request path
   resolves the email exactly as login does, mints a single-use `accounts.password_reset` row, and
   sends the reset email; **its outcome is uniform regardless of whether the email exists** — the

@@ -6,8 +6,11 @@
 // Properties, after every step:
 //  - a password accept succeeds exactly once, never after revoke or expiry, and creates the user in the
 //    inviting tenant with the invited role;
-//  - an SSO sign-in that provisions takes the role of the newest live invitation of ITS tenant (member if
-//    none) and uses that invitation up; signing in an existing user changes no role and uses nothing up;
+//  - inviting an email again (any case) revokes that tenant's earlier pending invitations for it;
+//  - revoking or accepting one also revokes its pending duplicates (`legacyDuplicate` writes the rows
+//    that exist from before re-invite revoked them);
+//  - an SSO sign-in that provisions takes the role of the newest pending invitation of ITS tenant, if
+//    unexpired (else member), and uses it up; signing in an existing user changes no role and uses nothing up;
 //  - only the inviting tenant's admin revokes;
 //  - users and invitation statuses in Postgres equal the model.
 // LIMIT: sequential only. Expiry is simulated by moving expires_at into the past; created_at is spaced
@@ -22,6 +25,7 @@ import { it } from "vitest";
 import { AcceptInvitation } from "../../packages/accounts/src/app/accept-invitation.ts";
 import { InviteMember } from "../../packages/accounts/src/app/invite-member.ts";
 import { RevokeInvitation } from "../../packages/accounts/src/app/revoke-invitation.ts";
+import { hashOpaqueToken } from "../../packages/accounts/src/domain/hash-token.ts";
 import { CryptoSecureTokenGenerator } from "../../packages/accounts/src/adapters/crypto/crypto-secure-token-generator.ts";
 import { PgInvitationRepository } from "../../packages/accounts/src/adapters/postgres/pg-invitation-repository.ts";
 import { testDatabaseGate } from "./db-support.ts";
@@ -32,7 +36,7 @@ interface MUser { id: string; tenant: number; role: Role }
 interface MInv { id: string; token: string; tenant: number; email: number; role: Role; state: "pending" | "accepted" | "revoked"; expired: boolean }
 
 const T = [0, 1];
-const EMAILS = [0, 1];
+const EMAILS = [0, 1, 2];
 
 class InvitationLaw extends Law {
   s!: Sso;
@@ -85,8 +89,8 @@ class InvitationLaw extends Law {
     this.unmute?.();
   }
 
-  override runs() { return 80; }
-  override maxActions() { return 16; }
+  override runs() { return 300; }
+  override maxActions() { return 20; }
 
   given() {}
 
@@ -94,6 +98,18 @@ class InvitationLaw extends Law {
   issuer() { return `https://idp-${this.tag}.test`; }
   email(e: number) { return `p${e}@${this.domain()}`; }
   live(i: MInv) { return i.state === "pending" && !i.expired; }
+  /** Every pending invitation of one (tenant, email) stops being usable. */
+  cancel(tenant: number, email: number) {
+    for (const i of this.invs) if (i.tenant === tenant && i.email === email && i.state === "pending") i.state = "revoked";
+  }
+
+  async inviteAs(t: number, e: number, role: Role, upper: boolean) {
+    const address = upper ? this.email(e).toUpperCase() : this.email(e);
+    const { invitationId } = await this.invite.execute({ actingUserId: this.users.get(-1 - t)!.id, actingRole: "admin", tenantId: this.tenants[t]!, email: address, role });
+    await this.s.pool.query("UPDATE accounts.invitation SET created_at = now() + make_interval(secs => $2) WHERE id = $1", [invitationId, ++this.seq]);
+    this.cancel(t, e);
+    this.invs.push({ id: invitationId, token: this.mailed, tenant: t, email: e, role, state: "pending", expired: false });
+  }
 
   actions() {
     const pick = Gen.int(0, 11);
@@ -101,15 +117,25 @@ class InvitationLaw extends Law {
     const some = () => this.invs.length > 0;
     return [
       action("invite", { tenant: Gen.choice([0, 0, 0, 1]), email: Gen.choice(EMAILS), role: Gen.choice<Role>(["admin", "member"]), upper: Gen.bool() }, async ({ tenant: t, email: e, role, upper }) => {
-        const address = upper ? this.email(e).toUpperCase() : this.email(e);
-        const { invitationId } = await this.invite.execute({ actingUserId: this.users.get(-1 - t)!.id, actingRole: "admin", tenantId: this.tenants[t]!, email: address, role });
-        await this.s.pool.query("UPDATE accounts.invitation SET created_at = now() + make_interval(secs => $2) WHERE id = $1", [invitationId, ++this.seq]);
-        this.invs.push({ id: invitationId, token: this.mailed, tenant: t, email: e, role, state: "pending", expired: false });
+        await this.inviteAs(t, e, role, upper);
       }),
-      action("revoke", { pick, tenant: Gen.int(0, 1) }, async ({ pick: p, tenant: t }) => {
+      action("reinvite", { pick, role: Gen.choice<Role>(["admin", "member"]), upper: Gen.bool() }, async ({ pick: p, role, upper }) => {
+        await this.inviteAs(inv(p).tenant, inv(p).email, role, upper);
+      }).when(some),
+      action("legacyDuplicate", { pick, role: Gen.choice<Role>(["admin", "member"]) }, async ({ pick: p, role }) => {
+        const { tenant, email } = inv(p);
+        const token = randomUUID();
+        const { rows } = await this.s.pool.query(
+          "INSERT INTO accounts.invitation (tenant_id, email, role, invited_by_user_id, token_hash, expires_at, created_at) VALUES ($1, $2, $3, $4, $5, now() + interval '1 day', now() + make_interval(secs => $6)) RETURNING id",
+          [this.tenants[tenant], this.email(email), role, this.users.get(-1 - tenant)!.id, hashOpaqueToken(token), ++this.seq],
+        );
+        this.invs.push({ id: rows[0].id, token, tenant, email, role, state: "pending", expired: false });
+      }).when(some),
+      action("revoke", { pick, foreign: Gen.choice([false, false, false, true]) }, async ({ pick: p, foreign }) => {
         const i = inv(p);
+        const t = foreign ? 1 - i.tenant : i.tenant;
         await this.revoke.execute({ actingRole: "admin", tenantId: this.tenants[t]!, invitationId: i.id });
-        if (t === i.tenant && i.state === "pending") i.state = "revoked";
+        if (!foreign && i.state === "pending") this.cancel(i.tenant, i.email);
       }).when(some),
       action("expire", { pick }, async ({ pick: p }) => {
         const i = inv(p);
@@ -132,6 +158,7 @@ class InvitationLaw extends Law {
         if (got !== expected) this.problems.push(`accept(${i.state}, expired=${i.expired}): expected ${expected}, got ${got}`);
         if (got === "ok") {
           i.state = "accepted";
+          this.cancel(i.tenant, i.email);
           this.users.set(i.email, { id: userId, tenant: i.tenant, role: i.role });
         }
       }).when(some),
@@ -153,8 +180,12 @@ class InvitationLaw extends Law {
           if (res.session.userId !== user.id) this.problems.push(`ssoSignIn(p${e}): signed in as another user`);
           return;
         }
-        const invited = this.invs.filter((i) => i.tenant === 0 && i.email === e && this.live(i)).at(-1);
-        if (invited) invited.state = "accepted";
+        const newest = this.invs.filter((i) => i.tenant === 0 && i.email === e && i.state === "pending").at(-1);
+        const invited = newest && !newest.expired ? newest : undefined;
+        if (invited) {
+          invited.state = "accepted";
+          this.cancel(0, e);
+        }
         this.users.set(e, { id: res.session.userId, tenant: 0, role: invited?.role ?? "member" });
       }),
     ];

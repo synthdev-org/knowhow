@@ -6,7 +6,7 @@
 import type { Invitation, NewInvitation } from "../../domain/invitation.js";
 import type { InvitationRepository } from "../../domain/invitation-repository.js";
 import type { PgClient } from "./pg-client.js";
-import type { PgPool } from "./pg-pool.js";
+import type { PgPool, PgPoolClient } from "./pg-pool.js";
 import { withManagementConnection } from "./tenant-scoped.js";
 
 interface InvitationRow {
@@ -50,8 +50,53 @@ const INSERT_INVITATION_SQL = `
 
 const FIND_BY_ID_SQL = "SELECT * FROM accounts.invitation WHERE tenant_id = $1 AND id = $2";
 
-const UPDATE_STATUS_SQL =
-  "UPDATE accounts.invitation SET status = $1 WHERE tenant_id = $2 AND id = $3 AND status = 'pending'";
+// Every writer of one (tenant, email)'s invitations takes this lock first, so
+// at most one stays pending even under concurrency.
+const LOCK_PREFIX = "SELECT pg_advisory_xact_lock(hashtextextended('accounts.invitation:' || ";
+const LOCK_BY_EMAIL_SQL = `${LOCK_PREFIX}$1::uuid::text || ':' || lower($2::text), 0))`;
+const LOCK_BY_ID_SQL = `${LOCK_PREFIX}tenant_id::text || ':' || lower(email::text), 0))
+  FROM accounts.invitation WHERE tenant_id = $1 AND id = $2`;
+
+// `lower()`, because citext's own `=` is not on the search_path and a bare `=`
+// would silently compare case-sensitively.
+const REVOKE_PENDING_BY_EMAIL_SQL = `
+  UPDATE accounts.invitation SET status = 'revoked'
+  WHERE tenant_id = $1 AND lower(email::text) = lower($2) AND status = 'pending'
+`;
+
+// Resolves the pending invitation and revokes any other pending one for its
+// email (rows written before inviting cancelled the earlier ones).
+const UPDATE_STATUS_SQL = `
+  UPDATE accounts.invitation SET status = CASE WHEN id = $3 THEN $1 ELSE 'revoked' END
+  WHERE tenant_id = $2 AND status = 'pending' AND lower(email::text) =
+    (SELECT lower(email::text) FROM accounts.invitation WHERE tenant_id = $2 AND id = $3 AND status = 'pending')
+`;
+
+// The newest pending invitation, only if unexpired: an older one is superseded.
+const CLAIM_BY_EMAIL_SQL = `
+  UPDATE accounts.invitation SET status = 'accepted'
+  WHERE tenant_id = $1 AND status = 'pending' AND expires_at > now() AND id = (
+    SELECT id FROM accounts.invitation
+    WHERE tenant_id = $1 AND lower(email::text) = lower($2) AND status = 'pending'
+    ORDER BY created_at DESC
+    LIMIT 1
+  )
+  RETURNING id, role
+`;
+
+/** Claims the invitation an SSO sign-in provisions from, inside the caller's transaction. */
+export async function claimInvitationByEmail(
+  client: PgPoolClient,
+  tenantId: string,
+  email: string,
+): Promise<{ id: string; role: Invitation["role"] } | undefined> {
+  await client.query(LOCK_BY_EMAIL_SQL, [tenantId, email]);
+  const { rows } = await client.query<{ id: string; role: Invitation["role"] }>(CLAIM_BY_EMAIL_SQL, [tenantId, email]);
+  if (rows[0]) {
+    await client.query(REVOKE_PENDING_BY_EMAIL_SQL, [tenantId, email]);
+  }
+  return rows[0];
+}
 
 export class PgInvitationRepository implements InvitationRepository {
   constructor(
@@ -61,6 +106,8 @@ export class PgInvitationRepository implements InvitationRepository {
 
   async insert(input: NewInvitation): Promise<Invitation> {
     return withManagementConnection(this.pool, input.tenantId, async (client) => {
+      await client.query(LOCK_BY_EMAIL_SQL, [input.tenantId, input.email]);
+      await client.query(REVOKE_PENDING_BY_EMAIL_SQL, [input.tenantId, input.email]);
       const { rows } = await client.query<InvitationRow>(INSERT_INVITATION_SQL, [
         input.tenantId,
         input.email,
@@ -96,6 +143,7 @@ export class PgInvitationRepository implements InvitationRepository {
 
   async updateStatus(tenantID: string, id: string, status: Invitation["status"]): Promise<void> {
     await withManagementConnection(this.pool, tenantID, async (client) => {
+      await client.query(LOCK_BY_ID_SQL, [tenantID, id]);
       await client.query(UPDATE_STATUS_SQL, [status, tenantID, id]);
     });
   }

@@ -36,6 +36,8 @@ import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { LastAdminError } from "../../domain/errors.js";
+import { PgInvitationRepository } from "./pg-invitation-repository.js";
+import { PgOidcIdentityRepository } from "./pg-oidc-identity-repository.js";
 import { PgUserRepository } from "./pg-user-repository.js";
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -419,6 +421,81 @@ describe("accounts/adapters/postgres — real Postgres", () => {
       } finally {
         await client.query("ROLLBACK");
       }
+    });
+  });
+
+  describe("one pending invitation per email and tenant", () => {
+    const pool = new Pool({
+      host: process.env.POSTGRES_HOST ?? "localhost",
+      port: Number(process.env.POSTGRES_PORT ?? 5432),
+      database: process.env.POSTGRES_DB,
+      user: process.env.POSTGRES_USER,
+      password: process.env.POSTGRES_PASSWORD,
+    });
+    const invitations = new PgInvitationRepository(pool, pool);
+    afterAll(() => pool.end());
+
+    const input = (email: string, role: "admin" | "member" = "member", tenantId = tenantA) => ({
+      tenantId,
+      email,
+      role,
+      invitedByUserId: tenantId === tenantA ? userA : userB,
+      tokenHash: Buffer.from(randomUUID()),
+      expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+    const statuses = async (email: string, tenantId = tenantA) =>
+      (
+        await client.query<{ status: string }>(
+          "SELECT status FROM accounts.invitation WHERE tenant_id = $1 AND lower(email::text) = lower($2) ORDER BY created_at",
+          [tenantId, email],
+        )
+      ).rows.map((r) => r.status);
+    /** A row as written before inviting cancelled the earlier ones. */
+    const legacy = async (email: string, role: string, ageSeconds: number) =>
+      (
+        await client.query<{ id: string }>(
+          `INSERT INTO accounts.invitation (tenant_id, email, role, invited_by_user_id, token_hash, expires_at, created_at)
+           VALUES ($1, $2, $3, $4, $5, now() + interval '1 day', now() - make_interval(secs => $6)) RETURNING id`,
+          [tenantA, email, role, userA, Buffer.from(randomUUID()), ageSeconds],
+        )
+      ).rows[0]!.id;
+
+    it("revokes the earlier invitation on re-invite, ignoring case, in that tenant only", async () => {
+      await invitations.insert(input("again@acme.test", "admin"));
+      await invitations.insert(input("again@acme.test", "admin", tenantB));
+      await invitations.insert(input("Again@ACME.test"));
+
+      expect(await statuses("again@acme.test")).toEqual(["revoked", "pending"]);
+      expect(await statuses("again@acme.test", tenantB)).toEqual(["pending"]);
+    });
+
+    it("leaves exactly one pending after concurrent invites", async () => {
+      await Promise.all(Array.from({ length: 8 }, () => invitations.insert(input("race@acme.test"))));
+
+      expect((await statuses("race@acme.test")).filter((s) => s === "pending")).toHaveLength(1);
+    });
+
+    it("revokes the older duplicate along with the revoked one", async () => {
+      await legacy("dup-revoke@acme.test", "admin", 60);
+      const newer = await legacy("Dup-Revoke@acme.test", "member", 0);
+
+      await invitations.updateStatus(tenantA, newer, "revoked");
+
+      expect(await statuses("dup-revoke@acme.test")).toEqual(["revoked", "revoked"]);
+    });
+
+    it("revokes the older duplicate when SSO provisioning claims the newest", async () => {
+      await legacy("dup-claim@acme.test", "admin", 60);
+      await legacy("dup-claim@acme.test", "member", 0);
+
+      const { user } = await new PgOidcIdentityRepository(pool, pool).provisionUser(
+        { tenantId: tenantA, email: "dup-claim@acme.test", passwordHash: null, role: "member" },
+        "https://idp.acme.test",
+        randomUUID(),
+      );
+
+      expect(user.role).toBe("member");
+      expect(await statuses("dup-claim@acme.test")).toEqual(["revoked", "accepted"]);
     });
   });
 

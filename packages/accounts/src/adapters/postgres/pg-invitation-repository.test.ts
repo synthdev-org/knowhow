@@ -140,11 +140,15 @@ describe("PgInvitationRepository.insert", () => {
     expect(pool.calls.map((c) => c.sql.trim().split(/\s+/)[0])).toEqual([
       "BEGIN",
       "SELECT",
+      "SELECT",
+      "UPDATE",
       "INSERT",
       "COMMIT",
     ]);
     expect(pool.calls[1]?.params).toEqual([INVITATION_ROW.tenant_id]);
-    expect(pool.calls[2]?.params).toEqual([
+    expect(pool.calls[2]?.params).toEqual([INVITATION_ROW.tenant_id, INVITATION_ROW.email]);
+    expect(pool.calls[3]?.params).toEqual([INVITATION_ROW.tenant_id, INVITATION_ROW.email]);
+    expect(pool.calls[4]?.params).toEqual([
       INVITATION_ROW.tenant_id,
       INVITATION_ROW.email,
       "member",
@@ -194,8 +198,8 @@ describe("PgInvitationRepository.updateStatus", () => {
 
     await repo.updateStatus(INVITATION_ROW.tenant_id, INVITATION_ROW.id, "revoked");
 
-    const updateCall = pool.calls.find((c) => c.sql.startsWith("UPDATE accounts.invitation"));
+    const updateCall = pool.calls.find((c) => c.sql.trim().startsWith("UPDATE accounts.invitation"));
     expect(updateCall?.params).toEqual(["revoked", INVITATION_ROW.tenant_id, INVITATION_ROW.id]);
-    expect(updateCall?.sql).toContain("AND status = 'pending'");
+    expect(updateCall?.sql).toContain("status = 'pending'");
   });
 });
