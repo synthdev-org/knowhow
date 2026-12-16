@@ -50,8 +50,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { generateProviderKeys, signTokenWithRawClaims, startMockOidcProvider } from "@knowhow/oidc-test-fixtures";
 
 import {
+  AcceptInvitation,
   ConfigureOidc,
   CompleteOidcLogin,
+  DisableOidc,
   createAccountsServer,
   CryptoSecureTokenGenerator,
   HashWasmPasswordHasher,
@@ -135,6 +137,7 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
   const employeeEmail = `newhire@${domain}`;
   const employeeSubject = `m9-employee-sub-${randomUUID()}`;
   const adminEmail = `admin-${randomUUID()}@${domain}`;
+  const inviteTokens = new Map<string, string>();
   // Who the mock IdP says is signing in.
   let idpClaims = { sub: employeeSubject, email: employeeEmail };
 
@@ -252,12 +255,14 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
       };
     }
 
+    const invitationRepository = new PgInvitationRepository(pool, pool);
     const inviteMember = new InviteMember({
-      invitationRepository: new PgInvitationRepository(pool, pool),
+      invitationRepository,
       secureTokenGenerator,
       clock,
       invitationTtlMs: SESSION_TTL_MS,
-      emailSender: { send: async () => {} },
+      // The only way out for an invitation token is the email.
+      emailSender: { send: async (to, _template, data) => void inviteTokens.set(to, data.token!) },
     });
 
     const deps: AccountsServerDeps = {
@@ -266,7 +271,7 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
       logout,
       resolveSession,
       inviteMember,
-      acceptInvitation: unexercisedUseCase("acceptInvitation"),
+      acceptInvitation: new AcceptInvitation({ invitationRepository, sessionStore, passwordHasher, secureTokenGenerator, clock, sessionTtlMs: SESSION_TTL_MS, oidcConfigRepository }),
       listMembers: unexercisedUseCase("listMembers"),
       changeRole: unexercisedUseCase("changeRole"),
       removeMember: unexercisedUseCase("removeMember"),
@@ -303,12 +308,11 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
       exportLlmUsageCsv: { execute: async function* () { throw new Error("not exercised by this test: exportLlmUsageCsv"); } },
       configureOidc,
       updateOidcConfig,
-      // Not exercised by this suite's scenario, but `oidcConfigRouteContext`
-      // (accounts-http-server.ts) only wires the four oidc-config routes
-      // when ALL FOUR use cases are present — mirrors main.ts's own
+      // `oidcConfigRouteContext` (accounts-http-server.ts) only wires the four
+      // oidc-config routes when ALL FOUR use cases are present — mirrors main.ts's own
       // "all four are always present or all four are always absent"
       // composition-root invariant.
-      disableOidc: unexercisedUseCase("disableOidc"),
+      disableOidc: new DisableOidc({ oidcConfigRepository }),
       getOidcConfig: unexercisedUseCase("getOidcConfig"),
       resolveLoginMethod,
       completeOidcLogin,
@@ -496,5 +500,86 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
     });
     expect(blockedLoginResponse.status).toBe(401);
     expect(await blockedLoginResponse.json()).toEqual({ error: "unauthenticated" });
+  });
+
+  it("keeps password accept and login closed while SSO is required, and reopens them when it is lifted or disabled", async () => {
+    const companyDomain = `m9-lifecycle-${randomUUID()}.test`;
+    const owner = `owner@${companyDomain}`;
+    const invitee = `invitee@${companyDomain}`;
+    const password = "a-strong-test-password-1";
+
+    // A fresh client address per call, and a fresh email per routing question (routing is by
+    // domain), so the auth rate limits are not the subject here.
+    let client = 0;
+    function call(path: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<Response> {
+      return fetch(new URL(path, baseURL), {
+        method: init.method ?? (init.body ? "POST" : "GET"),
+        redirect: "manual",
+        headers: { "x-forwarded-for": `198.51.100.${++client}`, "content-type": "application/json", ...init.headers },
+        body: init.body ? JSON.stringify(init.body) : undefined,
+      });
+    }
+    async function csrfHeaders(cookie = ""): Promise<Record<string, string>> {
+      const response = await call("/api/accounts/csrf");
+      const { csrfToken } = (await response.json()) as { csrfToken: string };
+      return { cookie: `${cookie}; ${extractCookiePair(response, "knowhow_csrf")!}`, "x-csrf-token": csrfToken };
+    }
+    const loginMethod = async (email: string) => call(`/api/accounts/login-method?email=${encodeURIComponent(email)}`);
+    const passwordLogin = async (email: string) => call("/api/accounts/login", { body: { email, password }, headers: await csrfHeaders() });
+    const accept = () => call("/api/accounts/invitations/accept", { body: { token: inviteTokens.get(invitee), password } });
+    /** Starts an attempt and visits the IdP; returns the callback path and the browser's binding cookie. */
+    async function startSso(email: string): Promise<{ path: string; cookie: string }> {
+      const started = await loginMethod(email);
+      const authorizeUrl = new URL(((await started.json()) as { startUrl: string }).startUrl);
+      idTokenNonce = authorizeUrl.searchParams.get("nonce") ?? undefined;
+      const back = new URL((await fetch(authorizeUrl, { redirect: "manual" })).headers.get("location")!);
+      return { path: `${back.pathname}${back.search}`, cookie: started.headers.get("set-cookie")!.split(";")[0]! };
+    }
+
+    const registered = await call("/api/accounts/register", {
+      body: { companyKey: `m9-lifecycle-${randomUUID()}`, companyName: "M9 Lifecycle Co", adminEmail: owner, adminPassword: password },
+    });
+    const admin = extractCookiePair(registered, "knowhow_session")!;
+    const config = { issuer: mockIdp.url, clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, allowedEmailDomain: companyDomain };
+    expect((await call("/api/accounts/oidc-config", { body: config, headers: { cookie: admin } })).status).toBe(201);
+    expect((await call("/api/accounts/members/invite", { body: { email: invitee, role: "member" }, headers: await csrfHeaders(admin) })).status).toBe(201);
+
+    // The IdP refuses: back to the login page, and the attempt cannot be finished afterwards.
+    const refused = await startSso(`denied@${companyDomain}`);
+    const state = new URL(refused.path, baseURL).searchParams.get("state")!;
+    const denied = await call(`/api/accounts/sso/callback?error=access_denied&state=${state}`, { headers: { cookie: refused.cookie } });
+    expect(denied.headers.get("location")).toBe("/admin/login?ssoError=sign_in_failed");
+    const late = await call(refused.path, { headers: { cookie: refused.cookie } });
+    expect(late.headers.get("location")).toBe("/admin/login?ssoError=sign_in_failed");
+    expect(extractCookiePair(late, "knowhow_session")).toBeUndefined();
+
+    // Enforcement needs one real sign-in first.
+    const enforce = (ssoEnforced: boolean) => call("/api/accounts/oidc-config", { method: "PUT", body: { ...config, ssoEnforced }, headers: { cookie: admin } });
+    expect((await enforce(true)).status).not.toBe(200);
+    idpClaims = { sub: `m9-owner-sub-${randomUUID()}`, email: owner };
+    const signIn = await startSso(owner);
+    expect((await call(signIn.path, { headers: { cookie: signIn.cookie } })).headers.get("location")).toBe("/admin");
+    expect((await enforce(true)).status).toBe(200);
+
+    // Required: no password accept, no password login, no "use password instead".
+    const blocked = await accept();
+    expect(blocked.status).toBe(403);
+    expect(await blocked.json()).toEqual({ error: "sso_required" });
+    expect((await passwordLogin(owner)).status).toBe(401);
+    expect(await (await loginMethod(`probe1@${companyDomain}`)).json()).toMatchObject({ method: "sso", passwordAllowed: false });
+
+    // Lifted: the same invitation is still good and passwords work again.
+    expect((await enforce(false)).status).toBe(200);
+    expect(await (await loginMethod(`probe2@${companyDomain}`)).json()).toMatchObject({ method: "sso", passwordAllowed: true });
+    expect((await accept()).status).toBe(200);
+    expect((await passwordLogin(invitee)).status).toBe(200);
+
+    // Disabled (R13): an attempt already at the IdP is refused and the email routes to password.
+    const inFlight = await startSso(`late@${companyDomain}`);
+    expect((await call("/api/accounts/oidc-config/disable", { method: "POST", headers: { cookie: admin } })).status).toBe(204);
+    const afterDisable = await call(inFlight.path, { headers: { cookie: inFlight.cookie } });
+    expect(afterDisable.headers.get("location")).toBe("/admin/login?ssoError=idp_unavailable");
+    expect(await (await loginMethod(`probe3@${companyDomain}`)).json()).toEqual({ method: "password" });
+    expect((await passwordLogin(owner)).status).toBe(200);
   });
 });
