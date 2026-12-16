@@ -175,3 +175,47 @@ describe("HttpOidcClient.exchangeCode() — invalid issuer string, no I/O", () =
     expect(hostChecked).toBe(false);
   });
 });
+
+describe("HttpOidcClient — response body size cap", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const INPUT = {
+    issuer: ISSUER,
+    clientId: "client-abc",
+    clientSecret: "s3cr3t",
+    authorizationCode: "auth-code",
+    redirectUri: "https://knowhow.example.com/api/accounts/sso/callback",
+    pkceVerifier: "verifier",
+    expectedNonce: "nonce-1",
+  };
+  // Only the header has to parse for jose to go and fetch the keys.
+  const ID_TOKEN = `${Buffer.from('{"alg":"RS256","kid":"k"}').toString("base64url")}.e30.c2ln`;
+
+  /** Serves an endless body at `oversizedPath` and normal answers elsewhere. */
+  function idpWithEndlessBody(oversizedPath: string) {
+    const cancel = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async (input: URL | string) => {
+      const { pathname } = new URL(input);
+      if (pathname === oversizedPath) {
+        return new Response(new ReadableStream<Uint8Array>({ pull: (c) => c.enqueue(new Uint8Array(64 * 1024).fill(32)), cancel }));
+      }
+      return new Response(JSON.stringify(pathname === "/token" ? { id_token: ID_TOKEN } : DOCUMENT));
+    }));
+    return cancel;
+  }
+
+  it("rejects an oversized discovery document", async () => {
+    const cancel = idpWithEndlessBody("/.well-known/openid-configuration");
+    await expect(client().discover(ISSUER)).resolves.toEqual({ ok: false, reason: "invalid_response" });
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalled());
+  });
+
+  it.each([
+    ["/token", "idp_unavailable"],
+    ["/jwks", "invalid_signature"],
+  ])("stops reading an oversized %s body", async (path, reason) => {
+    const cancel = idpWithEndlessBody(path);
+    await expect(client().exchangeCode(INPUT)).resolves.toEqual({ ok: false, reason });
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalled());
+  });
+});

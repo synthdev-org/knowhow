@@ -34,7 +34,7 @@
 
 import { createRemoteJWKSet, customFetch, jwtVerify, type JWTVerifyGetKey } from "jose";
 
-import { canonicalizeIssuer, guardedJwksFetch } from "@knowhow/net-guards";
+import { canonicalizeIssuer, capResponseBody, guardedJwksFetch } from "@knowhow/net-guards";
 import { stripTrailingSlashes } from "@knowhow/text-utils";
 
 import type { MetricCounter } from "../../domain/authentication-method.js";
@@ -75,7 +75,9 @@ export type JwksFactory = (jwksUri: string) => JWTVerifyGetKey;
 /** Production default — NOT a bare `createRemoteJWKSet(new URL(jwksUri))`;
  *  the host check is wired into every key fetch, not only `discover()`. */
 function defaultJwksFactory(isAllowedIssuerHost: IsAllowedIssuerHost): JwksFactory {
-  return (jwksUri) => createRemoteJWKSet(new URL(jwksUri), { [customFetch]: guardedJwksFetch(isAllowedIssuerHost, "accounts") });
+  const guarded = guardedJwksFetch(isAllowedIssuerHost, "accounts");
+  return (jwksUri) =>
+    createRemoteJWKSet(new URL(jwksUri), { [customFetch]: async (url, options) => capResponseBody(await guarded(url, options)) });
 }
 
 export interface HttpOidcClientDeps {
@@ -172,7 +174,7 @@ export class HttpOidcClient implements OidcClient {
 
     let body: unknown;
     try {
-      body = await response.json();
+      body = await capResponseBody(response).json();
     } catch {
       return this.fail("invalid_response", issuer);
     }
@@ -281,8 +283,8 @@ export class HttpOidcClient implements OidcClient {
       headers.authorization = basicAuthorization(input.clientId, input.clientSecret);
     }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.deps.timeoutMs);
+    // Covers the body read too.
+    const signal = AbortSignal.timeout(this.deps.timeoutMs);
     let response: Response;
     try {
       response = await fetch(tokenEndpointUrl, {
@@ -290,12 +292,10 @@ export class HttpOidcClient implements OidcClient {
         redirect: "manual",
         headers,
         body: body.toString(),
-        signal: controller.signal,
+        signal,
       });
     } catch {
       return { ok: false, reason: "idp_unavailable" };
-    } finally {
-      clearTimeout(timer);
     }
 
     // Redirects are rejected outright, never followed — see this file's
@@ -318,7 +318,7 @@ export class HttpOidcClient implements OidcClient {
 
     let tokenBody: unknown;
     try {
-      tokenBody = await response.json();
+      tokenBody = await capResponseBody(response).json();
     } catch {
       return { ok: false, reason: "idp_unavailable" };
     }
