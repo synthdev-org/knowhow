@@ -103,7 +103,7 @@ const FIND_BY_TENANT_SQL = `SELECT ${PUBLIC_COLUMNS} FROM accounts.oidc_config W
 const RESOLVE_BY_DOMAIN_SQL = `SELECT ${PUBLIC_COLUMNS} FROM accounts.resolve_oidc_config_by_domain($1)`;
 
 const MARK_USED_SUCCESSFULLY_SQL =
-  "UPDATE accounts.oidc_config SET has_been_used_successfully = true, updated_at = now() WHERE tenant_id = $1 AND has_been_used_successfully = false";
+  "UPDATE accounts.oidc_config SET has_been_used_successfully = true, updated_at = now() WHERE tenant_id = $1 AND issuer = $2 AND client_id = $3 AND has_been_used_successfully = false";
 
 const FIND_CLIENT_SECRET_CIPHERTEXT_SQL =
   "SELECT client_secret_ciphertext FROM accounts.oidc_config WHERE tenant_id = $1";
@@ -197,9 +197,9 @@ export class PgOidcConfigRepository implements OidcConfigRepository {
     return row ? mapOidcConfigRow(row) : null;
   }
 
-  async markUsedSuccessfully(tenantId: string): Promise<void> {
+  async markUsedSuccessfully(tenantId: string, exchangedWith: { issuer: string; clientId: string }): Promise<void> {
     await withManagementConnection(this.pool, tenantId, async (client) => {
-      await client.query(MARK_USED_SUCCESSFULLY_SQL, [tenantId]);
+      await client.query(MARK_USED_SUCCESSFULLY_SQL, [tenantId, exchangedWith.issuer, exchangedWith.clientId]);
     });
   }
 

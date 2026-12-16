@@ -37,7 +37,8 @@ export type AuthCredential =
 /** The outcome union every {@link AuthenticationMethod} implementation
  *  returns. */
 export type AuthOutcome =
-  | { ok: true; user: User }
+  // `exchangedWith` (oidc path only): the configuration the code was actually exchanged under.
+  | { ok: true; user: User; exchangedWith?: { issuer: string; clientId: string } }
   | { ok: false; reason: "unauthenticated" } // password: unknown/suspended/wrong password/null passwordHash (R14)
   | { ok: false; reason: "sso_required" } // password path, tenant has ssoEnforced=true (R12)
   | { ok: false; reason: "domain_not_allowed" } // oidc path, JIT gate failed (R10)

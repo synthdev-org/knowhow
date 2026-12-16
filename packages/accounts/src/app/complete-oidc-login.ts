@@ -118,10 +118,11 @@ export class CompleteOidcLogin {
       sessionTtlMs: this.deps.sessionTtlMs,
     });
 
-    // R11's precondition flag — idempotent no-op after the tenant's first
-    // success (PgOidcConfigRepository.markUsedSuccessfully's own WHERE
-    // has_been_used_successfully = false guard).
-    await this.deps.oidcConfigRepository.markUsedSuccessfully(attempt.tenantId);
+    // R11's precondition flag. Conditional on what was exchanged: an admin may
+    // have saved another issuer or client id while the IdP call was in flight.
+    if (outcome.exchangedWith) {
+      await this.deps.oidcConfigRepository.markUsedSuccessfully(attempt.tenantId, outcome.exchangedWith);
+    }
 
     return { ok: true, token, session };
   }

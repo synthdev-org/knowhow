@@ -51,12 +51,14 @@ function fakeAuthMethod(outcome: AuthOutcome): Pick<AuthenticationMethod<"oidc">
   };
 }
 
-function fakeConfigRepository(): Pick<OidcConfigRepository, "markUsedSuccessfully"> & { calls: string[] } {
-  const calls: string[] = [];
+const EXCHANGED = { issuer: "https://idp.test", clientId: "client-1" };
+
+function fakeConfigRepository(): Pick<OidcConfigRepository, "markUsedSuccessfully"> & { calls: unknown[][] } {
+  const calls: unknown[][] = [];
   return {
     calls,
-    markUsedSuccessfully: vi.fn(async (tenantId: string) => {
-      calls.push(tenantId);
+    markUsedSuccessfully: vi.fn(async (tenantId: string, exchangedWith: unknown) => {
+      calls.push([tenantId, exchangedWith]);
     }),
   };
 }
@@ -67,7 +69,7 @@ function buildUseCase(overrides: {
 }) {
   const loginFailures = { add: vi.fn() };
   const oidcLoginAttemptRepository = fakeAttemptRepository(overrides.attempt === undefined ? VALID_ATTEMPT : overrides.attempt);
-  const oidcAuthenticationMethod = fakeAuthMethod(overrides.outcome ?? { ok: true, user: { id: "user-1", tenantId: TENANT_ID, email: "u@acme.test", passwordHash: null, role: "member", status: "active", createdAt: NOW.toISOString(), updatedAt: NOW.toISOString() } });
+  const oidcAuthenticationMethod = fakeAuthMethod(overrides.outcome ?? { ok: true, exchangedWith: EXCHANGED, user: { id: "user-1", tenantId: TENANT_ID, email: "u@acme.test", passwordHash: null, role: "member", status: "active", createdAt: NOW.toISOString(), updatedAt: NOW.toISOString() } });
   const oidcConfigRepository = fakeConfigRepository();
   const sessionStore = fakeSessionStore();
   const useCase = new CompleteOidcLogin({
@@ -170,7 +172,7 @@ describe("CompleteOidcLogin.execute", () => {
     });
   });
 
-  it("on success: mints a session via the shared mintSession path and flips has_been_used_successfully", async () => {
+  it("on success: mints a session via the shared mintSession path and flips has_been_used_successfully for the configuration exchanged", async () => {
     const { useCase, sessionStore, oidcConfigRepository } = buildUseCase({});
 
     const result = await useCase.execute({ browserBinding: "binding-1", state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" });
@@ -180,6 +182,6 @@ describe("CompleteOidcLogin.execute", () => {
       expect(result.token).toBe("session-token");
     }
     expect(sessionStore.insertCalls).toHaveLength(1);
-    expect(oidcConfigRepository.calls).toEqual([TENANT_ID]);
+    expect(oidcConfigRepository.calls).toEqual([[TENANT_ID, EXCHANGED]]);
   });
 });

@@ -11,7 +11,8 @@
 
 import type { ClientSecretCipher } from "./client-secret-cipher.js";
 import type { AuthCredential, AuthenticationMethod, AuthOutcome, MetricCounter } from "./authentication-method.js";
-import type { OidcClient } from "./oidc-client.js";
+import type { OidcClient, VerifiedIdToken } from "./oidc-client.js";
+import type { OidcConfig } from "./oidc-config.js";
 import type { OidcConfigRepository } from "./oidc-config-repository.js";
 import type { OidcIdentity } from "./oidc-identity.js";
 import type { OidcIdentityRepository } from "./oidc-identity-repository.js";
@@ -101,11 +102,14 @@ export class OidcAuthenticationMethod implements AuthenticationMethod<"oidc"> {
       return { ok: false, reason: "idp_unavailable" };
     }
 
-    const { idToken } = exchange;
+    const outcome = await this.resolveUser(credential.tenantId, config, exchange.idToken);
+    return outcome.ok ? { ...outcome, exchangedWith: { issuer: config.issuer, clientId: config.clientId } } : outcome;
+  }
 
+  private async resolveUser(tenantId: string, config: OidcConfig, idToken: VerifiedIdToken): Promise<AuthOutcome> {
     // A linked user authenticates on (issuer, subject) alone: re-applying the
     // gates would lock them out the moment the IdP asserts something else.
-    const existingIdentity = await this.deps.oidcIdentityRepository.findBySubject(credential.tenantId, config.issuer, idToken.subject);
+    const existingIdentity = await this.deps.oidcIdentityRepository.findBySubject(tenantId, config.issuer, idToken.subject);
     if (existingIdentity) {
       return this.signIn(existingIdentity);
     }
@@ -122,14 +126,14 @@ export class OidcAuthenticationMethod implements AuthenticationMethod<"oidc"> {
         return { ok: false, reason: decision.reason === "email_not_verified" ? "email_not_verified" : "domain_not_allowed" };
 
       case "link": {
-        const linked = await this.deps.oidcIdentityRepository.linkUser(credential.tenantId, decision.user.id, config.issuer, idToken.subject);
+        const linked = await this.deps.oidcIdentityRepository.linkUser(tenantId, decision.user.id, config.issuer, idToken.subject);
         if (linked) {
           this.deps.metrics?.linked?.add(1);
           return { ok: true, user: decision.user };
         }
         // Either a concurrent callback linked this subject first, or the user
         // already has another one (P6; recovery: delete the oidc_identity row).
-        const concurrent = await this.deps.oidcIdentityRepository.findBySubject(credential.tenantId, config.issuer, idToken.subject);
+        const concurrent = await this.deps.oidcIdentityRepository.findBySubject(tenantId, config.issuer, idToken.subject);
         if (concurrent) {
           return this.signIn(concurrent);
         }
@@ -137,7 +141,7 @@ export class OidcAuthenticationMethod implements AuthenticationMethod<"oidc"> {
         // eslint-disable-next-line no-console
         console.warn("accounts: sso link refused, user already has another subject for this issuer", {
           userId: decision.user.id,
-          tenantId: credential.tenantId,
+          tenantId: tenantId,
           issuer: config.issuer,
         });
         return UNAUTHENTICATED;
@@ -146,7 +150,7 @@ export class OidcAuthenticationMethod implements AuthenticationMethod<"oidc"> {
       case "provision":
         try {
           const provisioned = await this.deps.oidcIdentityRepository.provisionUser(
-            { tenantId: credential.tenantId, email: decision.email, passwordHash: null, role: "member" },
+            { tenantId: tenantId, email: decision.email, passwordHash: null, role: "member" },
             config.issuer,
             idToken.subject,
           );
@@ -155,7 +159,7 @@ export class OidcAuthenticationMethod implements AuthenticationMethod<"oidc"> {
         } catch (error) {
           // A concurrent callback provisioned the same person first.
           if (error instanceof EmailAlreadyInUseError) {
-            const concurrent = await this.deps.oidcIdentityRepository.findBySubject(credential.tenantId, config.issuer, idToken.subject);
+            const concurrent = await this.deps.oidcIdentityRepository.findBySubject(tenantId, config.issuer, idToken.subject);
             if (concurrent) {
               return this.signIn(concurrent);
             }

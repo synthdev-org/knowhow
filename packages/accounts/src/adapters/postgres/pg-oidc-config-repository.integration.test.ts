@@ -56,6 +56,8 @@ function fixtureCiphertext(): Buffer {
   return Buffer.from("fixture-ciphertext-not-real-crypto");
 }
 
+const EXCHANGED = { issuer: "https://idp.example.com", clientId: "client" };
+
 describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgres", () => {
   const setupClient = new Client(PG_CONNECTION);
 
@@ -271,7 +273,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
       });
       expect(inserted.hasBeenUsedSuccessfully).toBe(false);
 
-      await repository.markUsedSuccessfully(tenantId);
+      await repository.markUsedSuccessfully(tenantId, EXCHANGED);
       const afterFirstMark = await repository.findByTenantId(tenantId);
       expect(afterFirstMark?.hasBeenUsedSuccessfully).toBe(true);
 
@@ -280,14 +282,26 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
       // UPDATE — proven here by updated_at staying put, not just by the
       // flag remaining true (which a naive unconditional UPDATE would also
       // satisfy).
-      await repository.markUsedSuccessfully(tenantId);
+      await repository.markUsedSuccessfully(tenantId, EXCHANGED);
       const afterSecondMark = await repository.findByTenantId(tenantId);
       expect(afterSecondMark?.hasBeenUsedSuccessfully).toBe(true);
       expect(afterSecondMark?.updatedAt).toBe(afterFirstMark?.updatedAt);
     });
 
+    it.each([
+      ["issuer", { ...EXCHANGED, issuer: "https://old-idp.example.com" }],
+      ["client id", { ...EXCHANGED, clientId: "old-client" }],
+    ])("markUsedSuccessfully after the %s changed leaves the config untested", async (_what, stale) => {
+      const tenantId = await newTenant();
+      await repository.insert(record(tenantId, `${tenantId}.example.com`));
+
+      await repository.markUsedSuccessfully(tenantId, stale);
+
+      expect((await repository.findByTenantId(tenantId))?.hasBeenUsedSuccessfully).toBe(false);
+    });
+
     it("markUsedSuccessfully on a tenant with no config is a no-op, not an error", async () => {
-      await expect(repository.markUsedSuccessfully(randomUUID())).resolves.toBeUndefined();
+      await expect(repository.markUsedSuccessfully(randomUUID(), EXCHANGED)).resolves.toBeUndefined();
     });
 
     it("insert stamps createdAt/updatedAt with genuine, parseable ISO-8601 timestamps (not just any truthy value)", async () => {
@@ -418,7 +432,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
       const first = await newTenant();
       const second = await newTenant();
       await repository.insert(record(first, domain));
-      await repository.markUsedSuccessfully(first);
+      await repository.markUsedSuccessfully(first, EXCHANGED);
       await repository.update({ ...record(first, domain), ssoEnforced: true });
 
       await repository.disable(first);
@@ -438,7 +452,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
       const tenantId = await newTenant();
       const domain = `${tenantId}.example.com`;
       await repository.insert(record(tenantId, domain));
-      await repository.markUsedSuccessfully(tenantId);
+      await repository.markUsedSuccessfully(tenantId, EXCHANGED);
       await repository.update({ ...record(tenantId, domain), ssoEnforced: true });
 
       const updated = await repository.update({ ...record(tenantId, domain, issuer, clientId), ssoEnforced: true });

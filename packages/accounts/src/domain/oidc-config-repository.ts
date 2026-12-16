@@ -93,9 +93,10 @@ export interface OidcConfigRepository {
    * R11's precondition flag — flips `hasBeenUsedSuccessfully` to `true`.
    * Called once, as a side effect of `CompleteOidcLogin`'s FIRST success for
    * a tenant (idempotent: a repeat call on an already-`true` row is a safe
-   * no-op).
+   * no-op). Also a no-op unless the row still holds the issuer and client id
+   * in `exchangedWith`.
    */
-  markUsedSuccessfully(tenantId: string): Promise<void>;
+  markUsedSuccessfully(tenantId: string, exchangedWith: { issuer: string; clientId: string }): Promise<void>;
 
   /**
    * The ONE deliberate exception to "no read path ever returns the secret"
