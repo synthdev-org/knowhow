@@ -44,8 +44,9 @@ On the login page, enter an address in your domain. You are sent to your IdP and
 
 - **You already have a password account** with that address: the sign-in links to it. You keep the
   same account and role.
-- **You have no account:** one is created with the `member` role. A pending invitation's role is not
-  applied.
+- **You have no account:** one is created with the `member` role. If your company has a pending
+  invitation for that address, you get the invited role instead and the invitation counts as
+  accepted. An expired or revoked invitation is ignored.
 
 After the first sign-in, knowhow recognises you by the IdP's account identifier, not by your email
 address.

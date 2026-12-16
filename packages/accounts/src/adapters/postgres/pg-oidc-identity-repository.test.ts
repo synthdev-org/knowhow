@@ -165,14 +165,43 @@ describe("PgOidcIdentityRepository.provisionUser", () => {
     expect(pool.calls.map((c) => c.sql.trim().split(/\s+/)[0])).toEqual([
       "BEGIN",
       "SELECT",
+      "UPDATE",
       "INSERT",
       "INSERT",
       "COMMIT",
     ]);
     expect(pool.calls[1]?.params).toEqual([USER_ROW.tenant_id]);
-    expect(pool.calls[2]?.params).toEqual([USER_ROW.tenant_id, USER_ROW.email, null, "member"]);
-    expect(pool.calls[3]?.params).toEqual([USER_ROW.tenant_id, USER_ROW.id, IDENTITY_ROW.issuer, IDENTITY_ROW.subject]);
+    expect(pool.calls[2]?.params).toEqual([USER_ROW.tenant_id, USER_ROW.email]);
+    expect(pool.calls[3]?.params).toEqual([USER_ROW.tenant_id, USER_ROW.email, null, "member"]);
+    expect(pool.calls[4]?.params).toEqual([USER_ROW.tenant_id, USER_ROW.id, IDENTITY_ROW.issuer, IDENTITY_ROW.subject]);
     expect(pool.released).toBe(true);
+  });
+
+  it.each([
+    ["the pending invitation's role", [{ id: "invitation-1", role: "admin" }], "admin", 1],
+    ["the given role when no invitation is pending", [], "member", 0],
+  ])("inserts the user with %s", async (_name, invitations, role, audits) => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const pool = fakePool((sql) => {
+      if (sql.includes("UPDATE accounts.invitation")) {
+        return { rows: invitations };
+      }
+      if (sql.includes("INSERT INTO accounts.user")) {
+        return { rows: [USER_ROW] };
+      }
+      return { rows: sql.includes("INSERT INTO accounts.oidc_identity") ? [IDENTITY_ROW] : [] };
+    });
+    const repo = new PgOidcIdentityRepository(fakeResolutionClient([]).client, pool);
+
+    await repo.provisionUser(
+      { tenantId: USER_ROW.tenant_id, email: USER_ROW.email, passwordHash: null, role: "member" },
+      IDENTITY_ROW.issuer,
+      IDENTITY_ROW.subject,
+    );
+
+    expect(pool.calls.find((c) => c.sql.includes("INSERT INTO accounts.user"))?.params?.[3]).toBe(role);
+    expect(info).toHaveBeenCalledTimes(audits);
+    info.mockRestore();
   });
 
   it("throws a descriptive error and never attempts the identity insert when the accounts.user INSERT returns no row", async () => {
@@ -238,7 +267,7 @@ describe("PgOidcIdentityRepository.provisionUser", () => {
 
     await expect(attempt).rejects.toBeInstanceOf(EmailAlreadyInUseError);
     await expect(attempt).rejects.toThrow(/dup@acme\.test/);
-    expect(pool.calls.map((c) => c.sql.trim().split(/\s+/)[0])).toEqual(["BEGIN", "SELECT", "INSERT", "ROLLBACK"]);
+    expect(pool.calls.map((c) => c.sql.trim().split(/\s+/)[0])).toEqual(["BEGIN", "SELECT", "UPDATE", "INSERT", "ROLLBACK"]);
     expect(pool.released).toBe(true);
   });
 

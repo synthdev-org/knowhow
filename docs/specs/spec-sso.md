@@ -858,6 +858,14 @@ suspended user get the same `sign_in_failed`. Metrics: `knowhow.accounts.sso.lin
 `accounts_resolution` grants are applied by hand:
 `GRANT EXECUTE ON FUNCTION accounts.resolve_oidc_identity_by_subject(UUID, TEXT, TEXT)`.
 
+**Invited role on provisioning (approved by the user 2026-12-16; changes R10).** When
+`decideOidcSignIn` says to provision (so the verified-email, domain and Google `hd` gates passed) and
+the same tenant holds a pending, unexpired invitation for that email (case-insensitive; the newest
+if several), the user is created with the invitation's role and the invitation is marked accepted,
+in the provisioning transaction. The invitation row is locked, so a concurrent revoke or accept
+either wins first (no grant from it) or finds it already accepted: `InvitationRepository.updateStatus`
+changes only pending rows. With no such invitation the role is `member`, as before.
+
 ## Decision log
 
 | # | Question | Decision |
@@ -872,6 +880,7 @@ suspended user get the same `sign_in_failed`. Metrics: `knowhow.accounts.sso.lin
 | 8 | Does the pluggable seam live in `identity/` (unifying with machine credentials) or inside `accounts/`? | Inside `accounts/` — `accounts.user`/`accounts.session` are `accounts/`-owned tables; routing human-session resolution through `identity/` would mean `identity/` reading another module's schema (rule 11). The two modules keep the identical *pattern* (one port, many adapters), not a shared *interface* — forcing the latter would be the same false-symmetry mistake `spec-identity.md` explicitly avoided for the wiki `accessLevel` case |
 
 **Revision log**
+- 2026-12-16: SSO provisioning honours a pending invitation's role (approved by the user).
 - 2026-12-16: Added "Amendment (2026-12-16)" (P1-P10 of `docs/plans/plan-fix-tenant-sso.md`,
   approved by the user; implemented in the plan's Phases 1-4). Corrected "default `true`" for
   `ACCOUNTS_SSO_ENABLED`: SSO is off until configured.
@@ -936,7 +945,7 @@ suspended user get the same `sign_in_failed`. Metrics: `knowhow.accounts.sso.lin
 - **A shared/social-login provider model** (e.g. "Sign in with Google" available to every
   tenant without per-tenant configuration) — rejected during scoping in favor of bring-your-own-
   IdP, the actual enterprise-SSO expectation.
-- **Claim/group-based role assignment.** JIT-provisioned users always land as `role: 'member'`
+- **Claim/group-based role assignment.** JIT-provisioned users land as `role: 'member'`, unless a pending invitation names a role (amendment above)
   (Decision log #5's option text); mapping an IdP group/claim to `admin` automatically is not
   built — role elevation stays the existing manual `ChangeRole` action.
 - **Merging this seam into `identity/`'s `IdentityResolver`.** Deliberately rejected (Decision

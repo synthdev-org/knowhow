@@ -56,10 +56,12 @@ import {
   CryptoSecureTokenGenerator,
   HashWasmPasswordHasher,
   HttpOidcClient,
+  InviteMember,
   Login,
   Logout,
   OidcAuthenticationMethod,
   OidcClientSecretCipher,
+  PgInvitationRepository,
   PgOidcConfigRepository,
   PgOidcIdentityRepository,
   PgOidcLoginAttemptRepository,
@@ -250,12 +252,20 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
       };
     }
 
+    const inviteMember = new InviteMember({
+      invitationRepository: new PgInvitationRepository(pool, pool),
+      secureTokenGenerator,
+      clock,
+      invitationTtlMs: SESSION_TTL_MS,
+      emailSender: { send: async () => {} },
+    });
+
     const deps: AccountsServerDeps = {
       registerAccount,
       login,
       logout,
       resolveSession,
-      inviteMember: unexercisedUseCase("inviteMember"),
+      inviteMember,
       acceptInvitation: unexercisedUseCase("acceptInvitation"),
       listMembers: unexercisedUseCase("listMembers"),
       changeRole: unexercisedUseCase("changeRole"),
@@ -305,7 +315,7 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
       oidcRedirectUri: OIDC_REDIRECT_URI,
       publicSignupEnabled: true,
       sessionTtlMs: SESSION_TTL_MS,
-      trustedProxyHops: 0,
+      trustedProxyHops: 1,
     };
 
     accountsServer = createAccountsServer(deps, { readinessCheck: () => Promise.resolve(true) });
@@ -420,6 +430,39 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
       headers: { cookie: extractCookiePair(adminCallback, "knowhow_session")! },
     });
     expect(await adminSsoSession.json()).toMatchObject({ userId: registered.userId, tenantId: registered.tenantId, role: "admin" });
+
+    // --- Step 6c: an invited address with no account signs in by SSO and
+    // gets the invitation's role, not the JIT default. ---
+    // A second client address, so these requests do not spend the per-IP auth
+    // budget the rest of this scenario runs on.
+    const otherIp = { "x-forwarded-for": "203.0.113.7" };
+    const invitedEmail = `invited-${randomUUID()}@${domain}`;
+    const inviteCsrf = await fetch(new URL("/api/accounts/csrf", baseURL), { headers: otherIp });
+    const inviteCsrfToken = ((await inviteCsrf.json()) as { csrfToken: string }).csrfToken;
+    const inviteResponse = await fetch(new URL("/api/accounts/members/invite", baseURL), {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...otherIp,
+        cookie: `${adminSessionCookie!}; ${extractCookiePair(inviteCsrf, "knowhow_csrf")!}`,
+        "x-csrf-token": inviteCsrfToken,
+      },
+      body: JSON.stringify({ email: invitedEmail, role: "admin" }),
+    });
+    expect(inviteResponse.status).toBe(201);
+    idpClaims = { sub: `m9-invited-sub-${randomUUID()}`, email: invitedEmail };
+    const invitedMethod = await fetch(new URL(`/api/accounts/login-method?email=${encodeURIComponent(invitedEmail)}`, baseURL), { headers: otherIp });
+    const invitedAuthorizeUrl = new URL(((await invitedMethod.json()) as { startUrl: string }).startUrl);
+    idTokenNonce = invitedAuthorizeUrl.searchParams.get("nonce") ?? undefined;
+    const invitedRedirect = new URL((await fetch(invitedAuthorizeUrl, { redirect: "manual" })).headers.get("location")!);
+    const invitedCallback = await fetch(new URL(`${invitedRedirect.pathname}${invitedRedirect.search}`, baseURL), {
+      redirect: "manual",
+      headers: { ...otherIp, cookie: invitedMethod.headers.get("set-cookie")!.split(";")[0]! },
+    });
+    const invitedSession = await fetch(new URL("/api/accounts/session", baseURL), {
+      headers: { cookie: extractCookiePair(invitedCallback, "knowhow_session")! },
+    });
+    expect(await invitedSession.json()).toMatchObject({ tenantId: registered.tenantId, role: "admin" });
 
     // --- Step 7: admin flips ssoEnforced — now succeeds, R11's guard is
     // satisfied by Step 5's completed login (CompleteOidcLogin flips

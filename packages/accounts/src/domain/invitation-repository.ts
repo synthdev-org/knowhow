@@ -14,5 +14,7 @@ export interface InvitationRepository {
 
   findById(tenantID: string, id: string): Promise<Invitation | null>;
 
+  /** Changes only a `pending` invitation, so a late revoke or accept cannot
+   *  overwrite one that was already resolved. */
   updateStatus(tenantID: string, id: string, status: Invitation["status"]): Promise<void>;
 }

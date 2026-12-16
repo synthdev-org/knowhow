@@ -14,7 +14,8 @@ an existing user on first SSO sign-in, and the four related gaps (G1-G4) found w
 removing passwords (the password path keeps its behaviour); DNS TXT domain ownership proof
 (follow-up, required before anyone outside our own company uses an instance); Microsoft Entra ID
 (sends no `email_verified` claim, so it can neither link nor provision); revoking password sessions
-when enforcement is turned on; honouring a pending invitation's role at SSO provisioning.
+when enforcement is turned on. (Honouring a pending invitation's role at SSO provisioning was
+listed here; the user approved it on 2026-12-16 after Phases 1-4, see `spec-sso.md`.)
 
 ## Defects, verified against the code (2026-12-16)
 

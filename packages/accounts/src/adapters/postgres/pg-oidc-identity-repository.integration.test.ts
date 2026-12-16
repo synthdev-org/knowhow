@@ -20,6 +20,7 @@ import { SET_LOCAL_TENANT_ID_SQL } from "@knowhow/tenancy";
 
 import { EmailAlreadyInUseError } from "../../domain/errors.js";
 import type { NewUser } from "../../domain/user.js";
+import { PgInvitationRepository } from "./pg-invitation-repository.js";
 import { PgOidcIdentityRepository } from "./pg-oidc-identity-repository.js";
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -449,6 +450,121 @@ describe("accounts/adapters/postgres — PgOidcIdentityRepository — real Postg
       await repository.linkUser(tenantId, userId, ISSUER, "sub-shared");
 
       await expect(repository.linkUser(tenantId, rows[0]!.id, ISSUER, "sub-shared")).resolves.toBeNull();
+    });
+  });
+
+  describe("provisionUser and a pending invitation", () => {
+    const pool = new Pool(PG_CONNECTION);
+    const repository = new PgOidcIdentityRepository(pool, pool);
+    const invitations = new PgInvitationRepository(pool, pool);
+
+    afterAll(async () => {
+      await pool.end();
+    });
+
+    async function seedTenant(): Promise<{ tenantId: string; inviterId: string }> {
+      const tenantId = randomUUID();
+      await setupClient.query("INSERT INTO tenancy.tenant (id, key, name) VALUES ($1, $2, 'Invite Tenant');", [tenantId, `invite-${tenantId}`]);
+      const { rows } = await setupClient.query<{ id: string }>(
+        "INSERT INTO accounts.user (tenant_id, email, password_hash, role) VALUES ($1, $2, 'h', 'admin') RETURNING id;",
+        [tenantId, `inviter-${tenantId}@acme.test`],
+      );
+      return { tenantId, inviterId: rows[0]!.id };
+    }
+
+    async function invite(
+      seed: { tenantId: string; inviterId: string },
+      email: string,
+      options: { status?: string; expiresIn?: string } = {},
+    ): Promise<string> {
+      const { rows } = await setupClient.query<{ id: string }>(
+        `INSERT INTO accounts.invitation (tenant_id, email, role, invited_by_user_id, token_hash, status, expires_at)
+         VALUES ($1, $2, 'admin', $3, decode(md5(random()::text), 'hex'), $4, now() + $5::interval) RETURNING id;`,
+        [seed.tenantId, email, seed.inviterId, options.status ?? "pending", options.expiresIn ?? "1 day"],
+      );
+      return rows[0]!.id;
+    }
+
+    const statusOf = async (id: string) =>
+      (await setupClient.query<{ status: string }>("SELECT status FROM accounts.invitation WHERE id = $1;", [id])).rows[0]?.status;
+
+    const provision = (tenantId: string, email: string, subject: string) =>
+      repository.provisionUser({ tenantId, email, passwordHash: null, role: "member" }, ISSUER, subject);
+
+    it("gives the invited role and accepts the invitation, matching the email case-insensitively", async () => {
+      const seed = await seedTenant();
+      const id = await invite(seed, `New.Hire-${seed.tenantId}@Acme.test`);
+
+      const { user } = await provision(seed.tenantId, `new.hire-${seed.tenantId}@acme.test`, "sub-invited");
+
+      expect(user.role).toBe("admin");
+      await expect(statusOf(id)).resolves.toBe("accepted");
+    });
+
+    it.each([
+      ["revoked", { status: "revoked" }],
+      ["already accepted", { status: "accepted" }],
+      ["expired", { expiresIn: "-1 minute" }],
+    ])("ignores a %s invitation", async (_name, options) => {
+      const seed = await seedTenant();
+      const email = `ignored-${seed.tenantId}@acme.test`;
+      const id = await invite(seed, email, options);
+      const before = await statusOf(id);
+
+      const { user } = await provision(seed.tenantId, email, "sub-ignored");
+
+      expect(user.role).toBe("member");
+      await expect(statusOf(id)).resolves.toBe(before);
+    });
+
+    it("ignores another tenant's invitation", async () => {
+      const [inviting, signingIn] = [await seedTenant(), await seedTenant()];
+      const email = `elsewhere-${inviting.tenantId}@acme.test`;
+      const id = await invite(inviting, email);
+
+      const { user } = await provision(signingIn.tenantId, email, "sub-elsewhere");
+
+      expect(user.role).toBe("member");
+      await expect(statusOf(id)).resolves.toBe("pending");
+    });
+
+    it("leaves the invitation pending when provisioning rolls back", async () => {
+      const seed = await seedTenant();
+      const email = `rollback-${seed.tenantId}@acme.test`;
+      await provision(seed.tenantId, `first-${seed.tenantId}@acme.test`, "sub-taken");
+      const id = await invite(seed, email);
+
+      await expect(provision(seed.tenantId, email, "sub-taken")).rejects.toBeInstanceOf(EmailAlreadyInUseError);
+
+      await expect(statusOf(id)).resolves.toBe("pending");
+    });
+
+    it("waits for a revoke in flight and then does not grant the revoked role", async () => {
+      const seed = await seedTenant();
+      const email = `race-${seed.tenantId}@acme.test`;
+      const id = await invite(seed, email);
+      await setupClient.query("BEGIN");
+      await setupClient.query("UPDATE accounts.invitation SET status = 'revoked' WHERE id = $1;", [id]);
+
+      const provisioning = provision(seed.tenantId, email, "sub-race");
+      await expect
+        .poll(async () => (await pool.query("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%accounts.invitation%';")).rows.length)
+        .toBeGreaterThan(0);
+      await setupClient.query("COMMIT");
+
+      expect((await provisioning).user.role).toBe("member");
+      await expect(statusOf(id)).resolves.toBe("revoked");
+    });
+
+    it("a revoke that lost the race does not overwrite the accepted status", async () => {
+      const seed = await seedTenant();
+      const email = `late-revoke-${seed.tenantId}@acme.test`;
+      const id = await invite(seed, email);
+      await provision(seed.tenantId, email, "sub-late");
+
+      await invitations.updateStatus(seed.tenantId, id, "revoked");
+
+      await expect(statusOf(id)).resolves.toBe("accepted");
     });
   });
 

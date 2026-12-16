@@ -196,5 +196,6 @@ describe("PgInvitationRepository.updateStatus", () => {
 
     const updateCall = pool.calls.find((c) => c.sql.startsWith("UPDATE accounts.invitation"));
     expect(updateCall?.params).toEqual(["revoked", INVITATION_ROW.tenant_id, INVITATION_ROW.id]);
+    expect(updateCall?.sql).toContain("AND status = 'pending'");
   });
 });

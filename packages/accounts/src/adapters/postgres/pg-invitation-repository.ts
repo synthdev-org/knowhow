@@ -51,7 +51,7 @@ const INSERT_INVITATION_SQL = `
 const FIND_BY_ID_SQL = "SELECT * FROM accounts.invitation WHERE tenant_id = $1 AND id = $2";
 
 const UPDATE_STATUS_SQL =
-  "UPDATE accounts.invitation SET status = $1 WHERE tenant_id = $2 AND id = $3";
+  "UPDATE accounts.invitation SET status = $1 WHERE tenant_id = $2 AND id = $3 AND status = 'pending'";
 
 export class PgInvitationRepository implements InvitationRepository {
   constructor(

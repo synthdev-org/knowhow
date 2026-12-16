@@ -1,6 +1,6 @@
 // Driven port (architecture rule 3). Sole owner of `accounts.oidc_identity`
 // reads/writes (architecture rule 11), with ONE deliberate exception:
-// `provisionUser` also writes `accounts.user` — see its own doc comment for
+// `provisionUser` also writes `accounts.user` (and `accounts.invitation`) — see its own doc comment for
 // why that is still "one data owner" in the sense architecture rule 11
 // actually cares about (cross-MODULE ownership; both tables here are
 // accounts/-owned, and rule 9's "no cross-module transactions" does not
@@ -23,10 +23,13 @@ export interface OidcIdentityRepository {
   findBySubject(tenantId: string, issuer: string, subject: string): Promise<OidcIdentity | null>;
 
   /**
-   * R10 / NFR "Reliability" — creates `newUser` (role `'member'`,
-   * `passwordHash: null`) and its linking `OidcIdentity` row in ONE Postgres
-   * transaction, so a partial provision (a user row with no identity link)
-   * can never occur. Throws `EmailAlreadyInUseError` on a unique violation.
+   * R10 / NFR "Reliability" — creates `newUser` and its linking `OidcIdentity`
+   * row in ONE Postgres transaction, so a partial provision (a user row with no
+   * identity link) can never occur. If `newUser.tenantId` holds a pending,
+   * unexpired invitation for `newUser.email` (case-insensitive), the user gets
+   * the invitation's role instead of `newUser.role`, and the invitation is
+   * marked accepted in the same transaction. The caller must already have
+   * verified the email. Throws `EmailAlreadyInUseError` on a unique violation.
    */
   provisionUser(newUser: NewUser, issuer: string, subject: string): Promise<JitProvisionResult>;
 

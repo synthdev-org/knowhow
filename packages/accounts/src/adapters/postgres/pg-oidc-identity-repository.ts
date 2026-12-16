@@ -1,6 +1,6 @@
 // Postgres-backed `OidcIdentityRepository` implementation (architecture rule
 // 3). `provisionUser` is the ONE method in this file that also writes
-// `accounts.user` — see the domain port's own header comment for why that's
+// `accounts.user` (and `accounts.invitation`) — see the domain port's own header comment for why that's
 // still "one data owner" in architecture rule 11's actual sense (both tables
 // are accounts/-owned; this is intra-module atomicity, not a cross-module
 // transaction rule 9 forbids). Duplicates `PgUserRepository`'s own
@@ -67,6 +67,22 @@ function mapUserRow(row: UserRow): User {
 
 const RESOLVE_BY_SUBJECT_SQL = "SELECT * FROM accounts.resolve_oidc_identity_by_subject($1, $2, $3)";
 
+// The newest pending, unexpired invitation for this email in this tenant. FOR
+// UPDATE makes a concurrent revoke or second claim wait, and re-checks `status`
+// after waiting on one. `lower()`, because citext's own `=` is not on the
+// search_path and a bare `=` would silently compare case-sensitively.
+const CLAIM_INVITATION_SQL = `
+  UPDATE accounts.invitation SET status = 'accepted'
+  WHERE tenant_id = $1 AND id = (
+    SELECT id FROM accounts.invitation
+    WHERE tenant_id = $1 AND lower(email::text) = lower($2) AND status = 'pending' AND expires_at > now()
+    ORDER BY created_at DESC
+    LIMIT 1
+    FOR UPDATE
+  )
+  RETURNING id, role
+`;
+
 const INSERT_USER_SQL = `
   INSERT INTO accounts.user (tenant_id, email, password_hash, role)
   VALUES ($1, $2, $3, $4)
@@ -117,12 +133,19 @@ export class PgOidcIdentityRepository implements OidcIdentityRepository {
 
   async provisionUser(newUser: NewUser, issuer: string, subject: string): Promise<JitProvisionResult> {
     try {
-      return await withManagementConnection(this.pool, newUser.tenantId, async (client) => {
+      let invitationId: string | undefined;
+      const result = await withManagementConnection(this.pool, newUser.tenantId, async (client) => {
+        const { rows: invitations } = await client.query<{ id: string; role: Role }>(CLAIM_INVITATION_SQL, [
+          newUser.tenantId,
+          newUser.email,
+        ]);
+        invitationId = invitations[0]?.id;
+
         const { rows: userRows } = await client.query<UserRow>(INSERT_USER_SQL, [
           newUser.tenantId,
           newUser.email,
           newUser.passwordHash,
-          newUser.role,
+          invitations[0]?.role ?? newUser.role,
         ]);
         const userRow = userRows[0];
         if (!userRow) {
@@ -142,6 +165,17 @@ export class PgOidcIdentityRepository implements OidcIdentityRepository {
 
         return { user: mapUserRow(userRow), identity: mapIdentityRow(identityRow) };
       });
+      if (invitationId) {
+        // Security audit trail: the invitation decided this user's role.
+        // eslint-disable-next-line no-console
+        console.info("accounts: sso sign-in accepted an invitation", {
+          userId: result.user.id,
+          tenantId: newUser.tenantId,
+          invitationId,
+          role: result.user.role,
+        });
+      }
+      return result;
     } catch (error) {
       // Both a duplicate email (accounts.user.email) and a duplicate
       // (tenant_id, issuer, subject) (a race between two concurrent callbacks
