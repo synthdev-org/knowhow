@@ -132,6 +132,9 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
   const domain = `m9-sso-${randomUUID()}.test`;
   const employeeEmail = `newhire@${domain}`;
   const employeeSubject = `m9-employee-sub-${randomUUID()}`;
+  const adminEmail = `admin-${randomUUID()}@${domain}`;
+  // Who the mock IdP says is signing in.
+  let idpClaims = { sub: employeeSubject, email: employeeEmail };
 
   beforeAll(async () => {
     await setupClient.connect();
@@ -167,7 +170,7 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
         }
         return {
           status: 200,
-          body: { id_token: await signTokenWithRawClaims(keys, issuerUrl, { aud: CLIENT_ID, sub: employeeSubject, email: employeeEmail, email_verified: true, nonce: idTokenNonce }) },
+          body: { id_token: await signTokenWithRawClaims(keys, issuerUrl, { aud: CLIENT_ID, ...idpClaims, email_verified: true, nonce: idTokenNonce }) },
         };
       },
     });
@@ -332,7 +335,6 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
   it("registers a company, configures OIDC, JIT-provisions a new employee over a real callback round trip, then flips ssoEnforced and blocks password login", async () => {
     // --- Step 1: register a company + admin over the real transport. ---
     const companyKey = `m9-e2e-${randomUUID()}`;
-    const adminEmail = `admin-${randomUUID()}@m9-e2e.test`;
     const adminPassword = "a-strong-test-password-1";
 
     const registerResponse = await fetch(new URL("/api/accounts/register", baseURL), {
@@ -401,6 +403,23 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
     const session = (await sessionResponse.json()) as { userId: string; tenantId: string; role: string };
     expect(session.role).toBe("member");
     expect(session.tenantId).toBe(registered.tenantId);
+
+    // --- Step 6b: the admin, who registered with a password, signs in by SSO
+    // and is the same user with the same role and tenant (D3). ---
+    idpClaims = { sub: `m9-admin-sub-${randomUUID()}`, email: adminEmail };
+    const adminMethod = await fetch(new URL(`/api/accounts/login-method?email=${encodeURIComponent(adminEmail)}`, baseURL));
+    const adminAuthorizeUrl = new URL(((await adminMethod.json()) as { startUrl: string }).startUrl);
+    idTokenNonce = adminAuthorizeUrl.searchParams.get("nonce") ?? undefined;
+    const adminRedirect = new URL((await fetch(adminAuthorizeUrl, { redirect: "manual" })).headers.get("location")!);
+    const adminCallback = await fetch(new URL(`${adminRedirect.pathname}${adminRedirect.search}`, baseURL), {
+      redirect: "manual",
+      headers: { cookie: adminMethod.headers.get("set-cookie")!.split(";")[0]! },
+    });
+    expect(adminCallback.headers.get("location")).toBe("/admin");
+    const adminSsoSession = await fetch(new URL("/api/accounts/session", baseURL), {
+      headers: { cookie: extractCookiePair(adminCallback, "knowhow_session")! },
+    });
+    expect(await adminSsoSession.json()).toMatchObject({ userId: registered.userId, tenantId: registered.tenantId, role: "admin" });
 
     // --- Step 7: admin flips ssoEnforced — now succeeds, R11's guard is
     // satisfied by Step 5's completed login (CompleteOidcLogin flips

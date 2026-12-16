@@ -829,9 +829,9 @@ documents, recorded here as the record of what changed.
 ## Amendment (2026-12-16): fixes before SSO is used with a real IdP
 
 Approved by the user (Andy Beak) on 2026-12-16: decisions P1-P10 as written in
-`docs/plans/plan-fix-tenant-sso.md`. **Not yet implemented**: the plan's later phases deliver them.
-Until then the code behaves as the sections above describe. Where this section and an earlier one
-differ, this section is the decision.
+`docs/plans/plan-fix-tenant-sso.md`. **Implemented** by the plan's Phases 1-4; its
+real-IdP gate (Phase 5) has not run. Where this section and an earlier one differ, this section is
+the decision.
 
 | # | Decision | Changes |
 |---|---|---|
@@ -845,6 +845,18 @@ differ, this section is the decision.
 | P8 | **Changing issuer or client id** clears "used successfully" and turns enforcement off. | R11 |
 | P9 | **Saving a disabled config** re-enables it, with enforcement off. | R3, R11, R13 |
 | P10 | **IdP discovery fails at login start.** Not enforced: offer the password form. Enforced: show "sign-in service unavailable". | R7, `OidcClient.buildAuthorizeUrl` (takes the discovered authorization endpoint), UX error states |
+
+**Linking as built (Phase 4, migration 0009).** `oidc_identity` carries `issuer`, the configured
+issuer string verbatim, with `UNIQUE (tenant_id, issuer, subject)` and
+`UNIQUE (tenant_id, user_id, issuer)`. A sign-in matching (tenant, issuer, subject) passes no gate
+beyond the user being active. Otherwise `decideOidcSignIn` links, provisions or refuses. The ID
+token must carry a valid signature, `sub` and `nonce`; a missing or non-boolean `email_verified`
+means not verified, and `email` is needed only here. A Google issuer (`accounts.google.com`) also
+needs `hd` equal to the domain. P6 is enforced by the second constraint. Another tenant's user and a
+suspended user get the same `sign_in_failed`. Metrics: `knowhow.accounts.sso.linked`, and
+`login.failures` reasons `user_not_eligible`, `second_subject`, `hd_mismatch`. Where
+`accounts_resolution` grants are applied by hand:
+`GRANT EXECUTE ON FUNCTION accounts.resolve_oidc_identity_by_subject(UUID, TEXT, TEXT)`.
 
 ## Decision log
 
@@ -861,7 +873,7 @@ differ, this section is the decision.
 
 **Revision log**
 - 2026-12-16: Added "Amendment (2026-12-16)" (P1-P10 of `docs/plans/plan-fix-tenant-sso.md`,
-  approved by the user, not yet implemented). Corrected "default `true`" for
+  approved by the user; implemented in the plan's Phases 1-4). Corrected "default `true`" for
   `ACCOUNTS_SSO_ENABLED`: SSO is off until configured.
 - 2026-08-17: The 2026-08-11 "keep completed delivery plans" convention below was reversed by the
   repo owner: `docs/plans/plan-sso-delivery.md` was removed again, this time for good — once a

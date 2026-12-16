@@ -23,6 +23,11 @@ also starts a local Caddy proxy that unifies every HTTP surface at `http://local
 | `/webhooks` | `connectors/webhook/` receiver |
 | `/skills/knowhow/SKILL.md` | agent skill download (`/` redirects to `/admin/`) |
 
+## Single sign-on
+
+A tenant can sign in through its own OpenID Connect identity provider; SSO is off until the
+`ACCOUNTS_OIDC_*` variables are set. See `docs/tenant-guides/sso.md`.
+
 ## Agent skill
 
 A ready-made [Claude Code skill](apps/server/public/skills/knowhow/SKILL.md) teaches an

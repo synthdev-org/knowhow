@@ -21,6 +21,7 @@ interface OidcIdentityRow {
   id: string;
   tenant_id: string;
   user_id: string;
+  issuer: string;
   subject: string;
   created_at: string | Date;
 }
@@ -45,6 +46,7 @@ function mapIdentityRow(row: OidcIdentityRow): OidcIdentity {
     id: row.id,
     tenantId: row.tenant_id,
     userId: row.user_id,
+    issuer: row.issuer,
     subject: row.subject,
     createdAt: toIso(row.created_at),
   };
@@ -63,7 +65,7 @@ function mapUserRow(row: UserRow): User {
   };
 }
 
-const RESOLVE_BY_SUBJECT_SQL = "SELECT * FROM accounts.resolve_oidc_identity_by_subject($1, $2)";
+const RESOLVE_BY_SUBJECT_SQL = "SELECT * FROM accounts.resolve_oidc_identity_by_subject($1, $2, $3)";
 
 const INSERT_USER_SQL = `
   INSERT INTO accounts.user (tenant_id, email, password_hash, role)
@@ -72,8 +74,8 @@ const INSERT_USER_SQL = `
 `;
 
 const INSERT_IDENTITY_SQL = `
-  INSERT INTO accounts.oidc_identity (tenant_id, user_id, subject)
-  VALUES ($1, $2, $3)
+  INSERT INTO accounts.oidc_identity (tenant_id, user_id, issuer, subject)
+  VALUES ($1, $2, $3, $4)
   RETURNING *
 `;
 
@@ -86,13 +88,34 @@ export class PgOidcIdentityRepository implements OidcIdentityRepository {
     private readonly pool: PgPool,
   ) {}
 
-  async findBySubject(tenantId: string, subject: string): Promise<OidcIdentity | null> {
-    const { rows } = await this.resolutionClient.query<OidcIdentityRow>(RESOLVE_BY_SUBJECT_SQL, [tenantId, subject]);
+  async findBySubject(tenantId: string, issuer: string, subject: string): Promise<OidcIdentity | null> {
+    const { rows } = await this.resolutionClient.query<OidcIdentityRow>(RESOLVE_BY_SUBJECT_SQL, [tenantId, issuer, subject]);
     const row = rows[0];
     return row ? mapIdentityRow(row) : null;
   }
 
-  async provisionUser(newUser: NewUser, subject: string): Promise<JitProvisionResult> {
+  async linkUser(tenantId: string, userId: string, issuer: string, subject: string): Promise<OidcIdentity | null> {
+    try {
+      const identity = await withManagementConnection(this.pool, tenantId, async (client) => {
+        const { rows } = await client.query<OidcIdentityRow>(INSERT_IDENTITY_SQL, [tenantId, userId, issuer, subject]);
+        if (!rows[0]) {
+          throw new Error("accounts.oidc_identity insert (linking) returned no row");
+        }
+        return mapIdentityRow(rows[0]);
+      });
+      // Security audit trail: this identity can now sign in as an existing user.
+      // eslint-disable-next-line no-console
+      console.info("accounts: sso identity linked", { userId, tenantId, issuer });
+      return identity;
+    } catch (error) {
+      if (isUniqueViolationError(error)) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  async provisionUser(newUser: NewUser, issuer: string, subject: string): Promise<JitProvisionResult> {
     try {
       return await withManagementConnection(this.pool, newUser.tenantId, async (client) => {
         const { rows: userRows } = await client.query<UserRow>(INSERT_USER_SQL, [
@@ -109,6 +132,7 @@ export class PgOidcIdentityRepository implements OidcIdentityRepository {
         const { rows: identityRows } = await client.query<OidcIdentityRow>(INSERT_IDENTITY_SQL, [
           newUser.tenantId,
           userRow.id,
+          issuer,
           subject,
         ]);
         const identityRow = identityRows[0];
@@ -120,7 +144,7 @@ export class PgOidcIdentityRepository implements OidcIdentityRepository {
       });
     } catch (error) {
       // Both a duplicate email (accounts.user.email) and a duplicate
-      // (tenant_id, subject) pair (a race between two concurrent callbacks
+      // (tenant_id, issuer, subject) (a race between two concurrent callbacks
       // for the same never-before-seen subject) surface here as a unique
       // violation; the caller has already checked `findBySubject` returned
       // null moments earlier, so a duplicate-email collision is the far more

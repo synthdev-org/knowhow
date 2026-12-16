@@ -30,6 +30,7 @@ const TENANCY_MIGRATION_PATH = path.join(
 );
 
 const ROLE = "accounts_oidc_identity_rls_test_role";
+const ISSUER = "https://idp.example.com";
 
 const PG_CONNECTION = {
   host: process.env.POSTGRES_HOST ?? "localhost",
@@ -137,21 +138,21 @@ describe("accounts/adapters/postgres — PgOidcIdentityRepository — real Postg
       ]);
 
       const newUser: NewUser = { tenantId, email: `jit-${tenantId}@acme.test`, passwordHash: null, role: "member" };
-      const { user, identity } = await repository.provisionUser(newUser, "sub-1");
+      const { user, identity } = await repository.provisionUser(newUser, ISSUER, "sub-1");
 
       expect(user).toMatchObject({ tenantId, email: newUser.email, passwordHash: null, role: "member", status: "active" });
-      expect(identity).toMatchObject({ tenantId, userId: user.id, subject: "sub-1" });
+      expect(identity).toMatchObject({ tenantId, userId: user.id, issuer: ISSUER, subject: "sub-1" });
 
-      const resolved = await repository.findBySubject(tenantId, "sub-1");
+      const resolved = await repository.findBySubject(tenantId, ISSUER, "sub-1");
       expect(resolved).toEqual(identity);
     });
 
     it("findBySubject returns null for an unknown subject", async () => {
-      const resolved = await repository.findBySubject(randomUUID(), "no-such-subject");
+      const resolved = await repository.findBySubject(randomUUID(), ISSUER, "no-such-subject");
       expect(resolved).toBeNull();
     });
 
-    it("R3-style UNIQUE(tenant_id, subject): a second provisionUser for the same (tenant, subject) pair throws typed, not a raw pg error", async () => {
+    it("UNIQUE(tenant_id, issuer, subject): a second provisionUser for the same triple throws typed, not a raw pg error", async () => {
       const tenantId = randomUUID();
       await setupClient.query("INSERT INTO tenancy.tenant (id, key, name) VALUES ($1, $2, 'Dup Identity Tenant');", [
         tenantId,
@@ -159,10 +160,10 @@ describe("accounts/adapters/postgres — PgOidcIdentityRepository — real Postg
       ]);
       const email1 = `first-${tenantId}@acme.test`;
       const email2 = `second-${tenantId}@acme.test`;
-      await repository.provisionUser({ tenantId, email: email1, passwordHash: null, role: "member" }, "sub-dup");
+      await repository.provisionUser({ tenantId, email: email1, passwordHash: null, role: "member" }, ISSUER, "sub-dup");
 
       await expect(
-        repository.provisionUser({ tenantId, email: email2, passwordHash: null, role: "member" }, "sub-dup"),
+        repository.provisionUser({ tenantId, email: email2, passwordHash: null, role: "member" }, ISSUER, "sub-dup"),
       ).rejects.toBeInstanceOf(EmailAlreadyInUseError);
     });
 
@@ -174,7 +175,7 @@ describe("accounts/adapters/postgres — PgOidcIdentityRepository — real Postg
       ]);
       const firstEmail = `atomicity-first-${tenantId}@acme.test`;
       const orphanCandidateEmail = `atomicity-orphan-candidate-${tenantId}@acme.test`;
-      await repository.provisionUser({ tenantId, email: firstEmail, passwordHash: null, role: "member" }, "sub-atomicity");
+      await repository.provisionUser({ tenantId, email: firstEmail, passwordHash: null, role: "member" }, ISSUER, "sub-atomicity");
 
       // orphanCandidateEmail is unique, so the accounts.user INSERT inside
       // this call succeeds; the accounts.oidc_identity INSERT that follows
@@ -185,6 +186,7 @@ describe("accounts/adapters/postgres — PgOidcIdentityRepository — real Postg
       await expect(
         repository.provisionUser(
           { tenantId, email: orphanCandidateEmail, passwordHash: null, role: "member" },
+          ISSUER,
           "sub-atomicity",
         ),
       ).rejects.toBeInstanceOf(EmailAlreadyInUseError);
@@ -205,6 +207,7 @@ describe("accounts/adapters/postgres — PgOidcIdentityRepository — real Postg
 
       const { identity } = await repository.provisionUser(
         { tenantId, email: `timestamp-${tenantId}@acme.test`, passwordHash: null, role: "member" },
+        ISSUER,
         "sub-timestamp",
       );
 
@@ -220,6 +223,7 @@ describe("accounts/adapters/postgres — PgOidcIdentityRepository — real Postg
       const nonExistentTenantId = randomUUID();
       const attempt = repository.provisionUser(
         { tenantId: nonExistentTenantId, email: `fk-${nonExistentTenantId}@acme.test`, passwordHash: null, role: "member" },
+        ISSUER,
         "sub-fk-violation",
       );
 
@@ -235,12 +239,13 @@ describe("accounts/adapters/postgres — PgOidcIdentityRepository — real Postg
       ]);
       const { user } = await repository.provisionUser(
         { tenantId, email: `cascade-${tenantId}@acme.test`, passwordHash: null, role: "member" },
+        ISSUER,
         "sub-cascade",
       );
 
       await setupClient.query("DELETE FROM accounts.user WHERE id = $1;", [user.id]);
 
-      const resolved = await repository.findBySubject(tenantId, "sub-cascade");
+      const resolved = await repository.findBySubject(tenantId, ISSUER, "sub-cascade");
       expect(resolved).toBeNull();
     });
 
@@ -306,6 +311,7 @@ describe("accounts/adapters/postgres — PgOidcIdentityRepository — real Postg
         await expect(
           repository.provisionUser(
             { tenantId, email: `jit-${tenantId}${sentinelUserEmailDomain}`, passwordHash: null, role: "member" },
+            ISSUER,
             "sub-suppressed-user",
           ),
         ).rejects.toThrow("accounts.user insert (JIT provisioning) returned no row");
@@ -321,6 +327,7 @@ describe("accounts/adapters/postgres — PgOidcIdentityRepository — real Postg
         await expect(
           repository.provisionUser(
             { tenantId, email: `jit-${tenantId}@acme.test`, passwordHash: null, role: "member" },
+            ISSUER,
             sentinelIdentitySubject,
           ),
         ).rejects.toThrow("accounts.oidc_identity insert (JIT provisioning) returned no row");
@@ -398,6 +405,107 @@ describe("accounts/adapters/postgres — PgOidcIdentityRepository — real Postg
       } finally {
         await setupClient.query("COMMIT");
       }
+    });
+  });
+
+  describe("linkUser and the issuer key (0009)", () => {
+    const pool = new Pool(PG_CONNECTION);
+    const repository = new PgOidcIdentityRepository(pool, pool);
+
+    afterAll(async () => {
+      await pool.end();
+    });
+
+    async function seedUser(): Promise<{ tenantId: string; userId: string }> {
+      const tenantId = randomUUID();
+      await setupClient.query("INSERT INTO tenancy.tenant (id, key, name) VALUES ($1, $2, 'Link Tenant');", [tenantId, `link-${tenantId}`]);
+      const { rows } = await setupClient.query<{ id: string }>(
+        "INSERT INTO accounts.user (tenant_id, email, password_hash, role) VALUES ($1, $2, 'h', 'member') RETURNING id;",
+        [tenantId, `link-${tenantId}@acme.test`],
+      );
+      return { tenantId, userId: rows[0]!.id };
+    }
+
+    it("links one subject per user per issuer, and resolves by issuer and subject together", async () => {
+      const { tenantId, userId } = await seedUser();
+
+      const linked = await repository.linkUser(tenantId, userId, ISSUER, "sub-link");
+
+      await expect(repository.findBySubject(tenantId, ISSUER, "sub-link")).resolves.toEqual(linked);
+      await expect(repository.findBySubject(tenantId, "https://other.example.com", "sub-link")).resolves.toBeNull();
+      // UNIQUE(tenant_id, user_id, issuer), then UNIQUE(tenant_id, issuer, subject).
+      await expect(repository.linkUser(tenantId, userId, ISSUER, "sub-second")).resolves.toBeNull();
+      await expect(repository.linkUser(tenantId, userId, ISSUER, "sub-link")).resolves.toBeNull();
+      // The same subject from a new issuer is a separate identity.
+      await expect(repository.linkUser(tenantId, userId, "https://other.example.com", "sub-link")).resolves.not.toBeNull();
+    });
+
+    it("refuses a subject already linked to another user of the tenant", async () => {
+      const { tenantId, userId } = await seedUser();
+      const { rows } = await setupClient.query<{ id: string }>(
+        "INSERT INTO accounts.user (tenant_id, email, password_hash, role) VALUES ($1, $2, 'h', 'member') RETURNING id;",
+        [tenantId, `second-${tenantId}@acme.test`],
+      );
+      await repository.linkUser(tenantId, userId, ISSUER, "sub-shared");
+
+      await expect(repository.linkUser(tenantId, rows[0]!.id, ISSUER, "sub-shared")).resolves.toBeNull();
+    });
+  });
+
+  describe("migration 0009 over existing identities", () => {
+    // A non-superuser, non-BYPASSRLS owner: a superuser would skip RLS and
+    // hide a backfill that cannot run without NO FORCE.
+    const OWNER = "accounts_oidc_identity_owner_test_role";
+    const RESOLVER = "accounts.resolve_oidc_identity_by_subject(uuid, text, text)";
+
+    afterAll(async () => {
+      await setupClient.query("RESET ROLE;");
+      await setupClient.query("ALTER TABLE accounts.oidc_identity OWNER TO CURRENT_USER;");
+      await setupClient.query("ALTER TABLE accounts.oidc_config OWNER TO CURRENT_USER;");
+      await setupClient.query(`ALTER FUNCTION ${RESOLVER} OWNER TO CURRENT_USER;`);
+      await setupClient.query(`DROP OWNED BY ${OWNER};`);
+      await setupClient.query(`DROP ROLE ${OWNER};`);
+    });
+
+    it("backfills each identity with its tenant's configured issuer, verbatim, and leaves RLS forced", async () => {
+      // Back to the 0008 shape.
+      await setupClient.query("DELETE FROM accounts.oidc_identity;");
+      await setupClient.query("ALTER TABLE accounts.oidc_identity DROP COLUMN issuer CASCADE;");
+      await setupClient.query("ALTER TABLE accounts.oidc_identity ADD CONSTRAINT oidc_identity_tenant_id_subject_key UNIQUE (tenant_id, subject);");
+      const tenantId = randomUUID();
+      await setupClient.query("INSERT INTO tenancy.tenant (id, key, name) VALUES ($1, $2, 'Backfill');", [tenantId, `backfill-${tenantId}`]);
+      await setupClient.query(
+        `INSERT INTO accounts.oidc_config (tenant_id, issuer, client_id, client_secret_ciphertext, allowed_email_domain)
+         VALUES ($1, 'https://idp.example.com/', 'client', '\\x00', 'backfill.example.com');`,
+        [tenantId],
+      );
+      const { rows: users } = await setupClient.query<{ id: string }>(
+        "INSERT INTO accounts.user (tenant_id, email, password_hash, role) VALUES ($1, $2, NULL, 'member') RETURNING id;",
+        [tenantId, `backfill-${tenantId}@acme.test`],
+      );
+      await setupClient.query("INSERT INTO accounts.oidc_identity (tenant_id, user_id, subject) VALUES ($1, $2, 'sub-old');", [
+        tenantId,
+        users[0]!.id,
+      ]);
+      await setupClient.query(`CREATE ROLE ${OWNER} NOLOGIN;`);
+      await setupClient.query(`GRANT USAGE, CREATE ON SCHEMA accounts TO ${OWNER};`);
+      await setupClient.query(`ALTER TABLE accounts.oidc_identity OWNER TO ${OWNER};`);
+      await setupClient.query(`ALTER TABLE accounts.oidc_config OWNER TO ${OWNER};`);
+      await setupClient.query(`ALTER FUNCTION ${RESOLVER} OWNER TO ${OWNER};`);
+
+      await setupClient.query(`SET ROLE ${OWNER};`);
+      await setupClient.query(readFileSync(path.join(MIGRATIONS_DIR, "0009_accounts_oidc_identity_issuer.sql"), "utf-8"));
+      await setupClient.query("RESET ROLE;");
+
+      const { rows } = await setupClient.query<{ issuer: string }>(
+        "SELECT issuer FROM accounts.oidc_identity WHERE tenant_id = $1;",
+        [tenantId],
+      );
+      expect(rows).toEqual([{ issuer: "https://idp.example.com/" }]);
+      const { rows: rls } = await setupClient.query<{ relforcerowsecurity: boolean }>(
+        "SELECT relforcerowsecurity FROM pg_class WHERE oid IN ('accounts.oidc_identity'::regclass, 'accounts.oidc_config'::regclass);",
+      );
+      expect(rls).toEqual([{ relforcerowsecurity: true }, { relforcerowsecurity: true }]);
     });
   });
 });

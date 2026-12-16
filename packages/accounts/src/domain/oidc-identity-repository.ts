@@ -18,15 +18,19 @@ export interface OidcIdentityRepository {
   /**
    * R10's "existing identity authenticates directly" branch — a
    * bootstrapping resolution scoped to a known `tenantId` (carried through
-   * `state` from `StartOidcLogin`, R8; `accounts.resolve_oidc_identity_by_subject`).
+   * `state` from `StartOidcLogin`, R8). Matches issuer AND subject (G1).
    */
-  findBySubject(tenantId: string, subject: string): Promise<OidcIdentity | null>;
+  findBySubject(tenantId: string, issuer: string, subject: string): Promise<OidcIdentity | null>;
 
   /**
    * R10 / NFR "Reliability" — creates `newUser` (role `'member'`,
-   * `passwordHash: null`) and its linking `OidcIdentity` row (`subject`) in
-   * ONE Postgres transaction, so a partial provision (a user row with no
-   * identity link) can never occur.
+   * `passwordHash: null`) and its linking `OidcIdentity` row in ONE Postgres
+   * transaction, so a partial provision (a user row with no identity link)
+   * can never occur. Throws `EmailAlreadyInUseError` on a unique violation.
    */
-  provisionUser(newUser: NewUser, subject: string): Promise<JitProvisionResult>;
+  provisionUser(newUser: NewUser, issuer: string, subject: string): Promise<JitProvisionResult>;
+
+  /** Links an existing user. `null` on a unique violation: the subject is
+   *  already linked, or the user already has another subject for this issuer. */
+  linkUser(tenantId: string, userId: string, issuer: string, subject: string): Promise<OidcIdentity | null>;
 }

@@ -66,8 +66,12 @@ export interface TokenExchangeInput {
 
 export interface VerifiedIdToken {
   subject: string;
-  email: string;
+  /** Only needed when no identity matches `subject` yet (G3). */
+  email?: string;
+  /** False unless the provider says `true`. */
   emailVerified: boolean;
+  /** Google Workspace's `hd` claim. */
+  hostedDomain?: string;
 }
 
 export type TokenExchangeResult =

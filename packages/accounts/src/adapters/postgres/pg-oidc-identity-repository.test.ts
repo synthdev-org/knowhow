@@ -10,7 +10,7 @@
 // the same behavior against real Postgres (RLS, real trigger-suppressed
 // no-row cases, real FK violations).
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { EmailAlreadyInUseError } from "../../domain/errors.js";
 import { PgOidcIdentityRepository } from "./pg-oidc-identity-repository.js";
@@ -21,6 +21,7 @@ const IDENTITY_ROW = {
   id: "33333333-3333-3333-3333-333333333333",
   tenant_id: "22222222-2222-2222-2222-222222222222",
   user_id: "11111111-1111-1111-1111-111111111111",
+  issuer: "https://idp.example.com",
   subject: "oidc-subject-1",
   created_at: "2026-01-01T00:00:00.000Z",
 };
@@ -79,10 +80,11 @@ describe("PgOidcIdentityRepository.findBySubject", () => {
     const { client } = fakeResolutionClient([IDENTITY_ROW]);
     const repo = new PgOidcIdentityRepository(client, fakePool(() => ({ rows: [] })));
 
-    await expect(repo.findBySubject(IDENTITY_ROW.tenant_id, IDENTITY_ROW.subject)).resolves.toEqual({
+    await expect(repo.findBySubject(IDENTITY_ROW.tenant_id, IDENTITY_ROW.issuer, IDENTITY_ROW.subject)).resolves.toEqual({
       id: IDENTITY_ROW.id,
       tenantId: IDENTITY_ROW.tenant_id,
       userId: IDENTITY_ROW.user_id,
+      issuer: IDENTITY_ROW.issuer,
       subject: IDENTITY_ROW.subject,
       createdAt: IDENTITY_ROW.created_at,
     });
@@ -94,28 +96,28 @@ describe("PgOidcIdentityRepository.findBySubject", () => {
     ]);
     const repo = new PgOidcIdentityRepository(client, fakePool(() => ({ rows: [] })));
 
-    const identity = await repo.findBySubject(IDENTITY_ROW.tenant_id, IDENTITY_ROW.subject);
+    const identity = await repo.findBySubject(IDENTITY_ROW.tenant_id, IDENTITY_ROW.issuer, IDENTITY_ROW.subject);
 
     expect(identity?.createdAt).toBe("2026-02-03T04:05:06.000Z");
   });
 
-  it("returns null when no row matches the (tenantId, subject) pair", async () => {
+  it("returns null when no row matches the (tenantId, issuer, subject) triple", async () => {
     const { client } = fakeResolutionClient([]);
     const repo = new PgOidcIdentityRepository(client, fakePool(() => ({ rows: [] })));
 
-    await expect(repo.findBySubject(IDENTITY_ROW.tenant_id, "no-such-subject")).resolves.toBeNull();
+    await expect(repo.findBySubject(IDENTITY_ROW.tenant_id, IDENTITY_ROW.issuer, "no-such-subject")).resolves.toBeNull();
   });
 
-  it("sends the resolve_oidc_identity_by_subject SECURITY DEFINER SQL with tenantId and subject as the bound parameters, in that order", async () => {
+  it("sends the resolve_oidc_identity_by_subject SECURITY DEFINER SQL with tenantId, issuer and subject as the bound parameters, in that order", async () => {
     const { client, calls } = fakeResolutionClient([]);
     const repo = new PgOidcIdentityRepository(client, fakePool(() => ({ rows: [] })));
 
-    await repo.findBySubject(IDENTITY_ROW.tenant_id, IDENTITY_ROW.subject);
+    await repo.findBySubject(IDENTITY_ROW.tenant_id, IDENTITY_ROW.issuer, IDENTITY_ROW.subject);
 
     expect(calls).toEqual([
       {
-        sql: "SELECT * FROM accounts.resolve_oidc_identity_by_subject($1, $2)",
-        params: [IDENTITY_ROW.tenant_id, IDENTITY_ROW.subject],
+        sql: "SELECT * FROM accounts.resolve_oidc_identity_by_subject($1, $2, $3)",
+        params: [IDENTITY_ROW.tenant_id, IDENTITY_ROW.issuer, IDENTITY_ROW.subject],
       },
     ]);
   });
@@ -137,6 +139,7 @@ describe("PgOidcIdentityRepository.provisionUser", () => {
 
     const result = await repo.provisionUser(
       { tenantId: USER_ROW.tenant_id, email: USER_ROW.email, passwordHash: null, role: "member" },
+      IDENTITY_ROW.issuer,
       IDENTITY_ROW.subject,
     );
 
@@ -154,6 +157,7 @@ describe("PgOidcIdentityRepository.provisionUser", () => {
       id: IDENTITY_ROW.id,
       tenantId: IDENTITY_ROW.tenant_id,
       userId: IDENTITY_ROW.user_id,
+      issuer: IDENTITY_ROW.issuer,
       subject: IDENTITY_ROW.subject,
       createdAt: IDENTITY_ROW.created_at,
     });
@@ -167,7 +171,7 @@ describe("PgOidcIdentityRepository.provisionUser", () => {
     ]);
     expect(pool.calls[1]?.params).toEqual([USER_ROW.tenant_id]);
     expect(pool.calls[2]?.params).toEqual([USER_ROW.tenant_id, USER_ROW.email, null, "member"]);
-    expect(pool.calls[3]?.params).toEqual([USER_ROW.tenant_id, USER_ROW.id, IDENTITY_ROW.subject]);
+    expect(pool.calls[3]?.params).toEqual([USER_ROW.tenant_id, USER_ROW.id, IDENTITY_ROW.issuer, IDENTITY_ROW.subject]);
     expect(pool.released).toBe(true);
   });
 
@@ -184,6 +188,7 @@ describe("PgOidcIdentityRepository.provisionUser", () => {
     await expect(
       repo.provisionUser(
         { tenantId: USER_ROW.tenant_id, email: USER_ROW.email, passwordHash: null, role: "member" },
+        IDENTITY_ROW.issuer,
         IDENTITY_ROW.subject,
       ),
     ).rejects.toThrow("accounts.user insert (JIT provisioning) returned no row");
@@ -207,6 +212,7 @@ describe("PgOidcIdentityRepository.provisionUser", () => {
     await expect(
       repo.provisionUser(
         { tenantId: USER_ROW.tenant_id, email: USER_ROW.email, passwordHash: null, role: "member" },
+        IDENTITY_ROW.issuer,
         IDENTITY_ROW.subject,
       ),
     ).rejects.toThrow("accounts.oidc_identity insert (JIT provisioning) returned no row");
@@ -226,6 +232,7 @@ describe("PgOidcIdentityRepository.provisionUser", () => {
 
     const attempt = repo.provisionUser(
       { tenantId: USER_ROW.tenant_id, email: "dup@acme.test", passwordHash: null, role: "member" },
+      IDENTITY_ROW.issuer,
       IDENTITY_ROW.subject,
     );
 
@@ -247,6 +254,7 @@ describe("PgOidcIdentityRepository.provisionUser", () => {
 
     const attempt = repo.provisionUser(
       { tenantId: USER_ROW.tenant_id, email: USER_ROW.email, passwordHash: null, role: "member" },
+      IDENTITY_ROW.issuer,
       IDENTITY_ROW.subject,
     );
 
@@ -274,8 +282,53 @@ describe("PgOidcIdentityRepository.provisionUser", () => {
     await expect(
       repo.provisionUser(
         { tenantId: USER_ROW.tenant_id, email: USER_ROW.email, passwordHash: null, role: "member" },
+        IDENTITY_ROW.issuer,
         IDENTITY_ROW.subject,
       ),
     ).rejects.toBeInstanceOf(EmailAlreadyInUseError);
+  });
+});
+
+describe("PgOidcIdentityRepository.linkUser", () => {
+  const link = (pool: PgPool) =>
+    new PgOidcIdentityRepository(fakeResolutionClient([]).client, pool).linkUser(
+      IDENTITY_ROW.tenant_id,
+      IDENTITY_ROW.user_id,
+      IDENTITY_ROW.issuer,
+      IDENTITY_ROW.subject,
+    );
+  const failingInsert = (error: Error) =>
+    fakePool((sql) => {
+      if (sql.includes("INSERT INTO accounts.oidc_identity")) {
+        throw error;
+      }
+      return { rows: [] };
+    });
+
+  it("inserts the identity under the tenant and writes an audit line", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const pool = fakePool((sql) => ({ rows: sql.includes("INSERT INTO accounts.oidc_identity") ? [IDENTITY_ROW] : [] }));
+
+    await expect(link(pool)).resolves.toMatchObject({ userId: IDENTITY_ROW.user_id, issuer: IDENTITY_ROW.issuer });
+
+    expect(pool.calls[1]?.params).toEqual([IDENTITY_ROW.tenant_id]);
+    expect(info).toHaveBeenCalledWith("accounts: sso identity linked", {
+      userId: IDENTITY_ROW.user_id,
+      tenantId: IDENTITY_ROW.tenant_id,
+      issuer: IDENTITY_ROW.issuer,
+    });
+    info.mockRestore();
+  });
+
+  it("returns null on a unique violation", async () => {
+    await expect(link(failingInsert(Object.assign(new Error("duplicate"), { code: "23505" })))).resolves.toBeNull();
+  });
+
+  it("propagates any other database error", async () => {
+    await expect(link(failingInsert(new Error("connection reset")))).rejects.toThrow("connection reset");
+  });
+
+  it("throws when the insert returns no row", async () => {
+    await expect(link(fakePool(() => ({ rows: [] })))).rejects.toThrow("returned no row");
   });
 });

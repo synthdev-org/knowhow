@@ -497,6 +497,11 @@ describe("discoverModuleMigrations", () => {
         filename: "0008_accounts_oidc_login_binding.sql",
         path: path.join(ACCOUNTS_MIGRATIONS_DIR, "0008_accounts_oidc_login_binding.sql"),
       },
+      {
+        module: "accounts",
+        filename: "0009_accounts_oidc_identity_issuer.sql",
+        path: path.join(ACCOUNTS_MIGRATIONS_DIR, "0009_accounts_oidc_identity_issuer.sql"),
+      },
     ]);
   });
 
@@ -602,13 +607,13 @@ describe("runMigrations", () => {
     expect(createTableIndex).toBe(2);
   });
 
-  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 4 files, indexing: 24 files, connectors-runtime: 9 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 8 files, licensing: 2 files)", async () => {
+  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 4 files, indexing: 24 files, connectors-runtime: 9 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 9 files, licensing: 2 files)", async () => {
     const client = createFakeClient();
 
     await expect(runMigrations(client)).resolves.toBeUndefined();
 
     // The two platform-bootstrap statements + the tracking-table DDL (3),
-    // then each of the 54 real migration files (tenancy: 2 —
+    // then each of the 55 real migration files (tenancy: 2 —
     // 0001_create_tenant.sql + 0002's created_at/id index for
     // PgTenantLister's keyset-paginated reconciliation sweep, llm-usage: 5 —
     // 0001_create_llm_usage_log.sql + 0002_create_llm_pricing.sql +
@@ -703,8 +708,8 @@ describe("runMigrations", () => {
     // workstream-3.md Phase 3's chunk/proposition tsvector columns, +5
     // statements: 289 + 5 = 294; indexing: 20 files now —
     // 0020_add_document_ingest_fingerprint.sql, docs/plans/plan-workstream-7.md
-    // Phase 3's nullable documents.ingest_fingerprint, +5 statements: 294 + 5 = 299; indexing: 24 files now — 0021/0022/0023, docs/plans/plan-container-indexing-policy.md Phase 1, +15 statements: 299 + 15 = 314; 0024 entity_documents provenance, docs/plans/plan-container-indexing-policy.md Phase 3, +5 statements: 314 + 5 = 319; connectors-runtime: 9 files now — 0009_push_inbox_source_document_index.sql, the push-inbox supersede DELETE's expression index, +5 statements: 319 + 5 = 324; accounts: 7 files now — 0007_accounts_oidc_domain_claim.sql, docs/plans/plan-fix-tenant-sso.md Phase 1, +5 statements; 8 with 0008_accounts_oidc_login_binding.sql, Phase 2, +5 statements.)
-    expect(client.executedSql).toHaveLength(323);
+    // Phase 3's nullable documents.ingest_fingerprint, +5 statements: 294 + 5 = 299; indexing: 24 files now — 0021/0022/0023, docs/plans/plan-container-indexing-policy.md Phase 1, +15 statements: 299 + 15 = 314; 0024 entity_documents provenance, docs/plans/plan-container-indexing-policy.md Phase 3, +5 statements: 314 + 5 = 319; connectors-runtime: 9 files now — 0009_push_inbox_source_document_index.sql, the push-inbox supersede DELETE's expression index, +5 statements: 319 + 5 = 324; accounts: 7 files now — 0007_accounts_oidc_domain_claim.sql, docs/plans/plan-fix-tenant-sso.md Phase 1, +5 statements; 8 with 0008_accounts_oidc_login_binding.sql, Phase 2, +5 statements; 9 with 0009_accounts_oidc_identity_issuer.sql, Phase 4, +5 statements.)
+    expect(client.executedSql).toHaveLength(328);
   });
 
   it("0020 sets a lock_timeout (SET LOCAL) as its first non-comment statement", () => {

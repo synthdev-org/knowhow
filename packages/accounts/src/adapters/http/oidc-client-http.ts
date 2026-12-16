@@ -328,10 +328,10 @@ export class HttpOidcClient implements OidcClient {
     const idTokenJwt = tokenBody.id_token;
 
     // R9 — verify-then-read-claims: the signature check happens before any
-    // claim is trusted. A malformed/incomplete claim set (missing
-    // sub/email/email_verified) is treated the same as a signature failure
-    // — it can't safely be trusted either way (R9's "never partially
-    // trusted").
+    // claim is trusted. A missing `sub` or a wrong `iss` is treated the same
+    // as a signature failure (R9's "never partially trusted"). The email
+    // claims only matter when no identity matches, so they are not required
+    // here (G3).
     try {
       const jwks = this.jwksFor(discovery.document.jwksUri);
       // No `issuer` option here (code-review finding — mirrors
@@ -353,20 +353,26 @@ export class HttpOidcClient implements OidcClient {
         // identical fix).
         requiredClaims: ["exp"],
       });
-      const { iss, sub, email, email_verified: emailVerified } = payload;
+      const { iss, sub, email, email_verified: emailVerified, hd } = payload;
       if (
         typeof iss !== "string" ||
         canonicalizeIssuer(iss) !== canonicalizeIssuer(discovery.document.issuer) ||
-        typeof sub !== "string" ||
-        typeof email !== "string" ||
-        typeof emailVerified !== "boolean"
+        typeof sub !== "string"
       ) {
         return { ok: false, reason: "invalid_signature" };
       }
       if (payload.nonce !== input.expectedNonce) {
         return { ok: false, reason: "nonce_mismatch" };
       }
-      return { ok: true, idToken: { subject: sub, email, emailVerified } };
+      return {
+        ok: true,
+        idToken: {
+          subject: sub,
+          emailVerified: emailVerified === true,
+          ...(typeof email === "string" ? { email } : {}),
+          ...(typeof hd === "string" ? { hostedDomain: hd } : {}),
+        },
+      };
     } catch {
       return { ok: false, reason: "invalid_signature" };
     }

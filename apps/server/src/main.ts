@@ -988,6 +988,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
 
       ssoLoginFailuresCounter = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.login.failures");
       const ssoJitProvisioned = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.jit_provisioned");
+      const ssoLinked = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.linked");
 
       const oidcAuthenticationMethod = new OidcAuthenticationMethod({
         oidcConfigRepository,
@@ -995,7 +996,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
         oidcClient,
         oidcIdentityRepository,
         userRepository: accountsUserRepository,
-        metrics: { loginFailures: ssoLoginFailuresCounter, jitProvisioned: ssoJitProvisioned },
+        metrics: { loginFailures: ssoLoginFailuresCounter, jitProvisioned: ssoJitProvisioned, linked: ssoLinked },
       });
 
       const startOidcLogin = new StartOidcLogin({

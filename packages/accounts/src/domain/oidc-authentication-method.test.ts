@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { ClientSecretCipher } from "./client-secret-cipher.js";
 import type { AuthCredential } from "./authentication-method.js";
+import { EmailAlreadyInUseError } from "./errors.js";
 import type { OidcClient, TokenExchangeResult, VerifiedIdToken } from "./oidc-client.js";
 import type { OidcConfig } from "./oidc-config.js";
 import type { OidcConfigRepository } from "./oidc-config-repository.js";
@@ -64,12 +65,14 @@ function fakeOidcClient(result: TokenExchangeResult): Pick<OidcClient, "exchange
 function fakeIdentityRepository(options?: {
   existing?: OidcIdentity | null;
   provisionResult?: JitProvisionResult | ((subject: string) => never);
-}): Pick<OidcIdentityRepository, "findBySubject" | "provisionUser"> & { provisionCalls: unknown[] } {
+  linkResult?: OidcIdentity | null;
+}): Pick<OidcIdentityRepository, "findBySubject" | "provisionUser" | "linkUser"> & { provisionCalls: unknown[] } {
   const provisionCalls: unknown[] = [];
   return {
     provisionCalls,
     findBySubject: vi.fn(async () => options?.existing ?? null),
-    provisionUser: vi.fn(async (newUser, subject) => {
+    linkUser: vi.fn(async () => options?.linkResult ?? null),
+    provisionUser: vi.fn(async (newUser, _issuer, subject) => {
       provisionCalls.push({ newUser, subject });
       if (typeof options?.provisionResult === "function") {
         return options.provisionResult(subject);
@@ -82,8 +85,8 @@ function fakeIdentityRepository(options?: {
   };
 }
 
-function fakeUserRepository(user: User | null): Pick<UserRepository, "findById"> {
-  return { findById: vi.fn(async () => user) };
+function fakeUserRepository(user: User | null, byEmail: User | null = null): Pick<UserRepository, "findById" | "findByEmail"> {
+  return { findById: vi.fn(async () => user), findByEmail: vi.fn(async () => byEmail) };
 }
 
 function verifiedIdToken(overrides: Partial<VerifiedIdToken> = {}): VerifiedIdToken {
@@ -174,7 +177,7 @@ describe("OidcAuthenticationMethod.authenticate", () => {
     // already-provisioned user out of their own account.
     const existingUser: User = { ...PROVISIONED_USER, id: "user-3" };
     const identityRepository = fakeIdentityRepository({
-      existing: { id: "id-1", tenantId: "tenant-1", userId: "user-3", subject: "sub-1", createdAt: NOW },
+      existing: { id: "id-1", tenantId: "tenant-1", userId: "user-3", issuer: "https://idp.example.com", subject: "sub-1", createdAt: NOW },
     });
     const method = new OidcAuthenticationMethod({
       oidcConfigRepository: fakeOidcConfigRepository(),
@@ -236,7 +239,7 @@ describe("OidcAuthenticationMethod.authenticate", () => {
     const jitProvisioned = { add: vi.fn() };
     const identityRepository = fakeIdentityRepository({
       existing: null,
-      provisionResult: { user: PROVISIONED_USER, identity: { id: "id-1", tenantId: "tenant-1", userId: "user-2", subject: "sub-1", createdAt: NOW } },
+      provisionResult: { user: PROVISIONED_USER, identity: { id: "id-1", tenantId: "tenant-1", userId: "user-2", issuer: "https://idp.example.com", subject: "sub-1", createdAt: NOW } },
     });
     const method = new OidcAuthenticationMethod({
       oidcConfigRepository: fakeOidcConfigRepository(),
@@ -260,7 +263,7 @@ describe("OidcAuthenticationMethod.authenticate", () => {
     const jitProvisioned = { add: vi.fn() };
     const existingUser: User = { ...PROVISIONED_USER, id: "user-3" };
     const identityRepository = fakeIdentityRepository({
-      existing: { id: "id-1", tenantId: "tenant-1", userId: "user-3", subject: "sub-1", createdAt: NOW },
+      existing: { id: "id-1", tenantId: "tenant-1", userId: "user-3", issuer: "https://idp.example.com", subject: "sub-1", createdAt: NOW },
     });
     const method = new OidcAuthenticationMethod({
       oidcConfigRepository: fakeOidcConfigRepository(),
@@ -280,7 +283,7 @@ describe("OidcAuthenticationMethod.authenticate", () => {
 
   it("existing identity but the linked user is suspended/gone — rejects unauthenticated, not idp_unavailable", async () => {
     const identityRepository = fakeIdentityRepository({
-      existing: { id: "id-1", tenantId: "tenant-1", userId: "user-3", subject: "sub-1", createdAt: NOW },
+      existing: { id: "id-1", tenantId: "tenant-1", userId: "user-3", issuer: "https://idp.example.com", subject: "sub-1", createdAt: NOW },
     });
     const method = new OidcAuthenticationMethod({
       oidcConfigRepository: fakeOidcConfigRepository(),
@@ -379,7 +382,7 @@ describe("OidcAuthenticationMethod.authenticate", () => {
   it("existing identity but the linked user is suspended (not just missing) — rejects unauthenticated, not idp_unavailable", async () => {
     const suspendedUser: User = { ...PROVISIONED_USER, id: "user-3", status: "suspended" };
     const identityRepository = fakeIdentityRepository({
-      existing: { id: "id-1", tenantId: "tenant-1", userId: "user-3", subject: "sub-1", createdAt: NOW },
+      existing: { id: "id-1", tenantId: "tenant-1", userId: "user-3", issuer: "https://idp.example.com", subject: "sub-1", createdAt: NOW },
     });
     const method = new OidcAuthenticationMethod({
       oidcConfigRepository: fakeOidcConfigRepository(),
@@ -409,7 +412,7 @@ describe("OidcAuthenticationMethod.authenticate", () => {
   it("R10: JIT-create-success does not throw when no metrics are configured at all", async () => {
     const identityRepository = fakeIdentityRepository({
       existing: null,
-      provisionResult: { user: PROVISIONED_USER, identity: { id: "id-1", tenantId: "tenant-1", userId: "user-2", subject: "sub-1", createdAt: NOW } },
+      provisionResult: { user: PROVISIONED_USER, identity: { id: "id-1", tenantId: "tenant-1", userId: "user-2", issuer: "https://idp.example.com", subject: "sub-1", createdAt: NOW } },
     });
     const method = new OidcAuthenticationMethod({
       oidcConfigRepository: fakeOidcConfigRepository(),
@@ -425,7 +428,7 @@ describe("OidcAuthenticationMethod.authenticate", () => {
   it("R10: JIT-create-success does not throw when metrics is configured without jitProvisioned", async () => {
     const identityRepository = fakeIdentityRepository({
       existing: null,
-      provisionResult: { user: PROVISIONED_USER, identity: { id: "id-1", tenantId: "tenant-1", userId: "user-2", subject: "sub-1", createdAt: NOW } },
+      provisionResult: { user: PROVISIONED_USER, identity: { id: "id-1", tenantId: "tenant-1", userId: "user-2", issuer: "https://idp.example.com", subject: "sub-1", createdAt: NOW } },
     });
     const method = new OidcAuthenticationMethod({
       oidcConfigRepository: fakeOidcConfigRepository(),
@@ -446,7 +449,7 @@ describe("OidcAuthenticationMethod.authenticate", () => {
       clientSecretCipher: fakeCipher("decrypted-secret"),
       oidcClient: { exchangeCode },
       oidcIdentityRepository: fakeIdentityRepository({
-        existing: { id: "id-1", tenantId: "tenant-1", userId: "user-2", subject: "sub-1", createdAt: NOW },
+        existing: { id: "id-1", tenantId: "tenant-1", userId: "user-2", issuer: "https://idp.example.com", subject: "sub-1", createdAt: NOW },
       }),
       userRepository: fakeUserRepository(PROVISIONED_USER),
     });
@@ -461,6 +464,106 @@ describe("OidcAuthenticationMethod.authenticate", () => {
       redirectUri: CREDENTIAL.redirectUri,
       pkceVerifier: CREDENTIAL.pkceVerifier,
       expectedNonce: "nonce-1",
+    });
+  });
+});
+
+describe("OidcAuthenticationMethod.authenticate — existing user with no identity yet", () => {
+  const passwordUser: User = { ...PROVISIONED_USER, id: "user-9", passwordHash: "hash", role: "admin" };
+  const identity: OidcIdentity = { id: "id-9", tenantId: "tenant-1", userId: "user-9", issuer: CONFIG.issuer, subject: "sub-1", createdAt: NOW };
+
+  function setup(options: { identityRepository: ReturnType<typeof fakeIdentityRepository>; byEmail?: User; byId?: User; token?: Partial<VerifiedIdToken> }) {
+    const metrics = { linked: { add: vi.fn() }, loginFailures: { add: vi.fn() } };
+    const method = new OidcAuthenticationMethod({
+      oidcConfigRepository: fakeOidcConfigRepository(),
+      clientSecretCipher: fakeCipher(),
+      oidcClient: fakeOidcClient({ ok: true, idToken: verifiedIdToken(options.token) }),
+      oidcIdentityRepository: options.identityRepository,
+      userRepository: fakeUserRepository(options.byId ?? null, options.byEmail ?? passwordUser),
+      metrics,
+    });
+    return { metrics, outcome: method.authenticate(CREDENTIAL) };
+  }
+
+  it("links under the configured issuer and signs in as that user (also how an issuer change relinks)", async () => {
+    const identityRepository = fakeIdentityRepository({ linkResult: identity });
+
+    const { metrics, outcome } = setup({ identityRepository });
+
+    await expect(outcome).resolves.toEqual({ ok: true, user: passwordUser });
+    expect(identityRepository.findBySubject).toHaveBeenCalledWith("tenant-1", CONFIG.issuer, "sub-1");
+    expect(identityRepository.linkUser).toHaveBeenCalledWith("tenant-1", "user-9", CONFIG.issuer, "sub-1");
+    expect(identityRepository.provisionUser).not.toHaveBeenCalled();
+    expect(metrics.linked.add).toHaveBeenCalledWith(1);
+  });
+
+  it("refuses a second subject for the same issuer", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const { metrics, outcome } = setup({ identityRepository: fakeIdentityRepository({ linkResult: null }) });
+
+    await expect(outcome).resolves.toEqual({ ok: false, reason: "unauthenticated" });
+    expect(metrics.loginFailures.add).toHaveBeenCalledWith(1, { reason: "second_subject" });
+    expect(metrics.linked.add).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("another subject"), { userId: "user-9", tenantId: "tenant-1", issuer: CONFIG.issuer });
+    warn.mockRestore();
+  });
+
+  it("uses the identity a concurrent callback linked first", async () => {
+    const identityRepository = fakeIdentityRepository({ linkResult: null });
+    vi.mocked(identityRepository.findBySubject).mockResolvedValueOnce(null).mockResolvedValueOnce(identity);
+
+    const { outcome } = setup({ identityRepository, byId: passwordUser });
+
+    await expect(outcome).resolves.toEqual({ ok: true, user: passwordUser });
+  });
+
+  it.each([
+    ["another tenant's user", { ...passwordUser, tenantId: "tenant-2" }],
+    ["a suspended user", { ...passwordUser, status: "suspended" as const }],
+  ])("refuses %s with the generic outcome and links nothing", async (_name, byEmail) => {
+    const identityRepository = fakeIdentityRepository();
+
+    const { metrics, outcome } = setup({ identityRepository, byEmail });
+
+    await expect(outcome).resolves.toEqual({ ok: false, reason: "unauthenticated" });
+    expect(metrics.loginFailures.add).toHaveBeenCalledWith(1, { reason: "user_not_eligible" });
+    expect(identityRepository.linkUser).not.toHaveBeenCalled();
+  });
+
+  it("treats a token without an email as unverified", async () => {
+    const identityRepository = fakeIdentityRepository();
+
+    const { outcome } = setup({ identityRepository, token: { email: undefined } });
+
+    await expect(outcome).resolves.toEqual({ ok: false, reason: "email_not_verified" });
+    expect(identityRepository.linkUser).not.toHaveBeenCalled();
+  });
+
+  describe("when another callback provisions the same person first", () => {
+    const method = (identityRepository: ReturnType<typeof fakeIdentityRepository>) =>
+      new OidcAuthenticationMethod({
+        oidcConfigRepository: fakeOidcConfigRepository(),
+        clientSecretCipher: fakeCipher(),
+        oidcClient: fakeOidcClient({ ok: true, idToken: verifiedIdToken() }),
+        oidcIdentityRepository: identityRepository,
+        userRepository: fakeUserRepository(PROVISIONED_USER),
+      });
+    const collide = () => {
+      throw new EmailAlreadyInUseError("new-employee@acme.com");
+    };
+
+    it("re-reads the identity and signs in", async () => {
+      const identityRepository = fakeIdentityRepository({ provisionResult: collide });
+      vi.mocked(identityRepository.findBySubject).mockResolvedValueOnce(null).mockResolvedValueOnce(identity);
+
+      await expect(method(identityRepository).authenticate(CREDENTIAL)).resolves.toEqual({ ok: true, user: PROVISIONED_USER });
+    });
+
+    it("rethrows when there is still no identity", async () => {
+      const identityRepository = fakeIdentityRepository({ provisionResult: collide });
+
+      await expect(method(identityRepository).authenticate(CREDENTIAL)).rejects.toBeInstanceOf(EmailAlreadyInUseError);
     });
   });
 });

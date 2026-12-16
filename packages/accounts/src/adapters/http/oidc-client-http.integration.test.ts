@@ -909,36 +909,23 @@ describe("HttpOidcClient.exchangeCode() (real local HTTP server + real jose sign
     await expect(client().exchangeCode(exchangeInput(activeServer.url))).resolves.toEqual({ ok: false, reason: "nonce_mismatch" });
   });
 
-  it("returns a typed 'invalid_signature' failure when a validly-signed ID token is missing the email claim", async () => {
+  it.each([
+    ["no email claims", {}, { emailVerified: false }],
+    ["a non-boolean email_verified", { email: "user@acme.com", email_verified: "true" }, { email: "user@acme.com", emailVerified: false }],
+    ["Google's hd claim", { email: "user@acme.com", email_verified: true, hd: "acme.com" }, { email: "user@acme.com", emailVerified: true, hostedDomain: "acme.com" }],
+  ])("G3/G4: accepts a validly-signed ID token with %s", async (_name, claims, expected) => {
     const keys = await generateProviderKeys("key-1");
     activeServer = await startMockOidcProvider({
       tokenResponse: async () => ({
         status: 200,
-        body: { id_token: await signIdToken(keys, activeServer!.url, { sub: "sub-1", email_verified: true }) },
+        body: { id_token: await signIdToken(keys, activeServer!.url, { sub: "sub-1", ...claims }) },
       }),
       jwksKeys: () => [keys.publicJwk],
     });
 
     const result = await client().exchangeCode(exchangeInput(activeServer.url));
 
-    expect(result).toEqual({ ok: false, reason: "invalid_signature" });
-  });
-
-  it("returns a typed 'invalid_signature' failure when a validly-signed ID token's email_verified claim is not a boolean", async () => {
-    const keys = await generateProviderKeys("key-1");
-    activeServer = await startMockOidcProvider({
-      tokenResponse: async () => ({
-        status: 200,
-        body: {
-          id_token: await signIdToken(keys, activeServer!.url, { sub: "sub-1", email: "user@acme.com", email_verified: "true" }),
-        },
-      }),
-      jwksKeys: () => [keys.publicJwk],
-    });
-
-    const result = await client().exchangeCode(exchangeInput(activeServer.url));
-
-    expect(result).toEqual({ ok: false, reason: "invalid_signature" });
+    expect(result).toStrictEqual({ ok: true, idToken: { subject: "sub-1", ...expected } });
   });
 
   it("returns a typed 'invalid_signature' failure when a validly-signed ID token's sub claim is not a string", async () => {

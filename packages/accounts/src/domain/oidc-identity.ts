@@ -6,6 +6,8 @@ export interface OidcIdentity {
   id: string;
   tenantId: string;
   userId: string;
+  /** The configured issuer, verbatim, that asserted `subject`. */
+  issuer: string;
   /** The IdP's `sub` claim. */
   subject: string;
   createdAt: string;
