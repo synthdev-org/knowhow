@@ -94,9 +94,12 @@ write", "Public signup gate"); a plan decides nothing.
   | null>`. Inside `tenancy/`, in one transaction under its own advisory lock: no tenant, insert it;
   exactly one, return it (the submitted key and name are ignored); several, `null`. Concurrent
   claimants therefore get the same tenant and no orphan is left, without wrapping a cross-module
-  call in a transaction (rule 9).
+  call in a transaction (rule 9). The adapter must run it all on one checked-out connection: it is
+  wired with a `Pool` today, and separate `pool.query` calls would make the lock do nothing. Update
+  the `TenantProvisioner` fakes (`accounts/app/test-support.ts`, `provision-tenant.test.ts`).
 - `RegisterAccount`: refuse with `InstallClaimedError` if claimed; call `provisionSoleTenant`; refuse
-  and log on `null` or a status other than `active`; call `insertFirstAdmin`; `null` there is
+  and log on `null` or a status other than `active` (a new `InstallUnavailableError`, 409
+  `install_unavailable`; the screen says an operator must fix it); call `insertFirstAdmin`; `null` there is
   `InstallClaimedError` too. This replaces the `created: false` guard: the claim lock now stops a
   second admin. The organisation name is the first claimant's, even if another wins the user insert.
 - Wiki provisioning after the insert: `upsertTenantConfig` overwrites, so on an adopted tenant write
@@ -117,7 +120,7 @@ write", "Public signup gate"); a plan decides nothing.
 **Tests:** unit for `RegisterAccount` (claimed; lost race; `null` and suspended tenant; wiki config
 kept), the CSRF refusal and the install route. Integration (real Postgres): concurrent
 `RegisterAccount` calls with different keys on separate connections yield one tenant and one user;
-`provisionSoleTenant` with 0, 1 and several tenants; `any_user_exists()` works with no tenant context.
+`provisionSoleTenant` with 0, 1 and several tenants (the concurrency test wires a real `Pool`); `any_user_exists()` works with no tenant context.
 E2E: m4 adds "a second register answers 409".
 
 **Observability & rollback:** `console.info` on the claim (userId, tenantId, client IP), so the
@@ -163,7 +166,8 @@ ingress or with `ACCOUNTS_PUBLIC_SIGNUP_ENABLED=false`.
   `apiPost` must let the caller opt out of the redirect on 401, because `invalid_or_expired_token`
   is a 401.
 - `POST /invitations/accept` gets the same CSRF check as login, so a token holder cannot sign someone
-  else's browser into that account.
+  else's browser into that account. The screen fetches `/csrf` first; update the accept calls in m4,
+  m9 and `member-handlers.test.ts`.
 - `LoggingEmailSender`: stop writing the invitation token. Password-reset logging is unchanged (Q7).
 
 **Tests:** unit for the returned token and the redacted log; component tests for the link display
