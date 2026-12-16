@@ -21,8 +21,8 @@ provider (IdP), such as Google Workspace or Okta, so people in your company can 
 - Type: a web application using the authorization code flow (with PKCE).
 - Redirect URI: `<ACCOUNTS_OIDC_REDIRECT_BASE_URL>/api/accounts/sso/callback`, exactly.
 - Scopes: `openid` and `email`.
-- Client authentication: client secret (`client_secret_basic`, or `client_secret_post` if your IdP
-  lists it).
+- Client authentication: client secret. If your IdP lists `client_secret_post` as supported,
+  knowhow uses it, so the app must allow it. Otherwise knowhow uses `client_secret_basic`.
 
 Keep the issuer URL, client ID and client secret.
 

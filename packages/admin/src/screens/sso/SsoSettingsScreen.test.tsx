@@ -268,6 +268,18 @@ describe("SsoSettingsScreen", () => {
   // SSO enforcement from this UI even though the backend
   // (`UpdateOidcConfig`) has always accepted and enforced R11's
   // `ssoEnforced`/`hasBeenUsedSuccessfully` guard.
+  it("keeps the 'Require SSO' switch disabled for a disabled configuration, so a toggle cannot re-enable it", async () => {
+    const disabled = oidcConfig({ hasBeenUsedSuccessfully: true, status: "disabled" });
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: disabled }));
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    expect(await screen.findByRole("switch", { name: "Require SSO for this tenant" })).toBeDisabled();
+  });
+
   it("toggling the unlocked 'Require SSO' switch calls PUT /oidc-config with ssoEnforced: true and refreshes the switch state", async () => {
     const unlocked = oidcConfig({ hasBeenUsedSuccessfully: true });
     const enforced = oidcConfig({ hasBeenUsedSuccessfully: true, ssoEnforced: true });

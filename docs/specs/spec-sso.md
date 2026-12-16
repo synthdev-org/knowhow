@@ -859,7 +859,8 @@ needs `hd` equal to the domain. P6 is enforced by the second constraint. Another
 suspended user get the same `sign_in_failed`. Metrics: `knowhow.accounts.sso.linked`, and
 `login.failures` reasons `user_not_eligible`, `second_subject`, `hd_mismatch`. Where
 `accounts_resolution` grants are applied by hand:
-`GRANT EXECUTE ON FUNCTION accounts.resolve_oidc_identity_by_subject(UUID, TEXT, TEXT)`.
+`GRANT EXECUTE ON FUNCTION accounts.resolve_oidc_identity_by_subject(UUID, TEXT, TEXT)` and
+`GRANT EXECUTE ON FUNCTION accounts.resolve_oidc_login_attempt_bound(BYTEA)` (migration 0008).
 
 **Invited role on provisioning (approved by the user 2026-12-16; changes R10).** When
 `decideOidcSignIn` says to provision (so the verified-email, domain and Google `hd` gates passed) and

@@ -193,7 +193,8 @@ function SsoSettingsBody({ oidcConfig, isAdmin, saving, saveError, onSave }: Sso
   // looking control that silently did nothing, with no way to ever enable
   // SSO enforcement for their tenant from this UI).
   const enforceUnlocked = oidcConfig?.hasBeenUsedSuccessfully ?? false;
-  const switchDisabled = !isAdmin || !enforceUnlocked || saving;
+  // Any update re-enables a disabled config, so the toggle must not send one.
+  const switchDisabled = !isAdmin || !enforceUnlocked || saving || oidcConfig?.status === "disabled";
   const badge = oidcConfig ? ssoStatusBadge(oidcConfig) : null;
 
   // R11's enforcement flag is never edited by this form's own fields — it
