@@ -442,7 +442,8 @@ questions).
   provisioning or session failure). A secret that does not decrypt counts here and as
   `login.failures{reason=secret_unreadable}`.
 - `knowhow.accounts.sso.token_exchange.failures{cause}` says why an exchange failed:
-  `host_not_allowed`, `token_unreachable` (network or timeout), `token_http_status`,
+  `host_not_allowed` (also an issuer or token host name that does not resolve), `token_unreachable`
+  (network or timeout), `token_http_status`,
   `token_bad_response`, `jwks_unavailable`, `claim_invalid` (`exp`, `nbf`, `aud`, `iss`, `sub`),
   `alg_not_allowed` or `signature`. `login.failures` keeps `idp_unavailable` and
   `invalid_signature`. Discovery failures, `invalid_client`, `invalid_grant` and `nonce_mismatch`

@@ -5,13 +5,8 @@
 // at all; ENABLE without FORCE is a silent no-op for the role that owns the table
 // (the common case for an app's own DB role).
 //
-// Phase 0 state: zero `tenant_id` tables exist anywhere in the schema, so this
-// check passes trivially. It still runs in CI (see root package.json's
-// "lint:schema" script) so the check cannot be silently forgotten once the
-// first tenant-scoped table lands in Phase 1.
-//
 // Mechanism: live-catalog introspection, not a static SQL-file parse — the
-// catalog is the actual runtime source of truth for relforcerowsecurity, and
+// catalog is the actual runtime source of truth for both RLS flags, and
 // a static parse of migration files could miss tables created/altered via any
 // path other than the migrations we happen to scan (spec-tenancy.md decision 1;
 // plan-phase-0.md D7 explicitly prefers this over static parsing).

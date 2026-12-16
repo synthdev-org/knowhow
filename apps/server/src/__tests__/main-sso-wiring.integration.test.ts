@@ -1,7 +1,7 @@
 // The SSO wiring of the real composition root: `main.ts` runs as its own
-// process against its own database, and is observed over HTTP. The other SSO
-// e2e (m9) builds its own composition, so it cannot see main.ts dropping a
-// dependency.
+// process against its own database, and is observed over HTTP. The SSO e2e (m9)
+// builds its own composition, so it cannot see main.ts dropping a dependency.
+// An integration test, not an e2e: it seeds rows directly (rule-testing rule 8).
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";

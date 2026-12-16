@@ -25,9 +25,9 @@
 // (new sessions pick it up; `ALTER DATABASE ... RESET ALL` afterwards). The
 // plan is "index" if `idx_embeddings_hnsw` appears, "hash/seq join" otherwise.
 //
-// Usage (scratch DB only — assertSafeTestPostgres refuses POSTGRES_DB=knowhow;
+// Usage (scratch DB only — assertSafeTestPostgres needs "test" or "ci" in the name;
 // migrations must already be applied, `pnpm run migrate:apply`):
-//   POSTGRES_DB=knowhow_p6_scale pnpm run scale:dense-arm -- \
+//   POSTGRES_DB=knowhow_test_p6_scale pnpm run scale:dense-arm -- \
 //     [--sizes 50000,200000,500000] [--reps 20] [--queries 20] [--json <path>]
 //     [--ef-search 40,64,100,200,400] [--iterative-scan relaxed_order,strict_order]
 // (Phase 4 sweep: each value is an extra arm through PgIndexQuery's knobs-on
