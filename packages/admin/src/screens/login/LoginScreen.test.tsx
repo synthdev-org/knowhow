@@ -132,7 +132,7 @@ describe("LoginScreen — email step", () => {
 
   const optionalSso = { method: "sso", startUrl: "https://idp.example.com/authorize?x=3", passwordAllowed: true };
 
-  async function renderAtChoiceStep(...responses: Response[]) {
+  async function renderAtChoiceStep(...responses: (Response | Promise<Response>)[]) {
     const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" })).mockResolvedValueOnce(jsonResponse(200, optionalSso));
     for (const response of responses) {
       fetchImpl.mockResolvedValueOnce(response);
@@ -186,6 +186,17 @@ describe("LoginScreen — email step", () => {
 
     expect(screen.getByRole("textbox", { name: /email/i })).toBeEnabled();
     expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+  });
+
+  it("locks the ways off the password step while the login is in flight", async () => {
+    await renderAtChoiceStep(new Promise<Response>(() => {}));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /use password instead/i }));
+
+    await fillAndSubmitPassword();
+
+    expect(screen.getByRole("button", { name: /different email/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /use single sign-on instead/i })).toBeDisabled();
   });
 
   it("says why a password field appears when the chosen single sign-on is gone", async () => {

@@ -500,12 +500,12 @@ function LoginForm({
           {submitButtonLabel(submitting, showPassword)}
         </Button>
         {onBackToSso ? (
-          <Button type="button" intent="ghost" onClick={onBackToSso}>
+          <Button type="button" intent="ghost" disabled={submitting} onClick={onBackToSso}>
             Use single sign-on instead
           </Button>
         ) : null}
         {showPassword ? (
-          <Button type="button" intent="ghost" onClick={onChangeEmail}>
+          <Button type="button" intent="ghost" disabled={submitting} onClick={onChangeEmail}>
             Use a different email
           </Button>
         ) : null}
