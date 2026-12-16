@@ -17,6 +17,7 @@ import type { OidcConfigRepository } from "./oidc-config-repository.js";
 import type { OidcIdentity } from "./oidc-identity.js";
 import type { OidcIdentityRepository } from "./oidc-identity-repository.js";
 import { decideOidcSignIn } from "./oidc-linking.js";
+import { emailDomainMatches } from "./email-domain.js";
 import { EmailAlreadyInUseError } from "./errors.js";
 import type { UserRepository } from "./user-repository.js";
 
@@ -83,9 +84,10 @@ export class OidcAuthenticationMethod implements AuthenticationMethod<"oidc"> {
       this.recordFailure("idp_unavailable");
       return { ok: false, reason: "idp_unavailable" };
     }
-    // A save between the two reads would send the new secret to the old provider.
+    // A save between the two reads would send the new secret to the old provider,
+    // and a disable (R13) must still stop the sign-in.
     const current = await this.deps.oidcConfigRepository.findByTenantId(credential.tenantId);
-    if (current?.issuer !== config.issuer || current.clientId !== config.clientId) {
+    if (current?.status !== "active" || current.issuer !== config.issuer || current.clientId !== config.clientId) {
       this.recordFailure("idp_unavailable");
       return { ok: false, reason: "idp_unavailable" };
     }
@@ -109,7 +111,11 @@ export class OidcAuthenticationMethod implements AuthenticationMethod<"oidc"> {
     }
 
     const outcome = await this.resolveUser(credential.tenantId, config, exchange.idToken);
-    return outcome.ok ? { ...outcome, exchangedWith: { issuer: config.issuer, clientId: config.clientId, allowedEmailDomain: config.allowedEmailDomain, clientSecretCiphertext: secretCiphertext } } : outcome;
+    // A linked identity signs in whatever its address, so only an address in the
+    // configured domain shows that this domain works and may mark it tested.
+    const { email } = exchange.idToken;
+    const provesDomain = email !== undefined && emailDomainMatches(email, config.allowedEmailDomain);
+    return outcome.ok && provesDomain ? { ...outcome, exchangedWith: { issuer: config.issuer, clientId: config.clientId, allowedEmailDomain: config.allowedEmailDomain, clientSecretCiphertext: secretCiphertext } } : outcome;
   }
 
   private async resolveUser(tenantId: string, config: OidcConfig, idToken: VerifiedIdToken): Promise<AuthOutcome> {

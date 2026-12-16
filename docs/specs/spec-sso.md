@@ -1,6 +1,6 @@
 # SSO — Technical PRD
 
-Status: decided, implemented (2026-08-11); amended 2026-12-16 (approved, not yet implemented — see
+Status: decided, implemented (2026-08-11); amended 2026-12-16 (implemented; real-IdP gate not yet run — see
 "Amendment (2026-12-16)") · Owner: Andy Beak · Last updated: 2026-12-16
 
 This spec gives `accounts/` a pluggable authentication-method seam and, as its first and only
@@ -845,7 +845,7 @@ the decision.
 | P5 | **Cross-origin endpoints.** No same-origin rule. Instead the discovery `issuer` must equal the configured issuer, and the authorize, token and JWKS endpoints must each pass the https + public-host guard. No redirects. | R4, `OidcClient`, implementation addendum |
 | P6 | **Second subject.** Refuse to link a user who already has another `sub` for the same issuer (`sign_in_failed`, logged). Recovery is manual: delete the `oidc_identity` row. | R10 |
 | P7 | **Internal IdPs.** `ACCOUNTS_OIDC_ALLOW_PRIVATE_NETWORK`, default `false`, instance-wide. https stays required; link-local (cloud metadata) stays blocked. With it on, any tenant admin can make the server call internal hosts, so it is for single-company installs only. | Implementation addendum (SSRF guard), composition root wiring |
-| P8 | **Changing issuer, client id, client secret or allowed email domain** (domain compared ignoring case) clears "used successfully" and turns enforcement off. The secret is compared after decryption: the same one retyped changes nothing, and `UpdateOidcConfig` then keeps the stored ciphertext. The repository treats any other ciphertext as a new secret, and `markUsedSuccessfully` requires the ciphertext the sign-in exchanged with. Domain and secret added 2026-12-16. `PUT /oidc-config` may omit the client secret to keep the stored one, only with an unchanged issuer and client id; the enforcement switch does so, so it can never overwrite the secret. Another spelling of the stored issuer (scheme or host case, trailing slash) is not a change: the stored string is kept, because identities match it exactly. | R11 |
+| P8 | **Changing issuer, client id, client secret or allowed email domain** (domain compared ignoring case) clears "used successfully" and turns enforcement off. The secret is compared after decryption: the same one retyped changes nothing, and `UpdateOidcConfig` then keeps the stored ciphertext. The repository treats any other ciphertext as a new secret, and `markUsedSuccessfully` requires the ciphertext the sign-in exchanged with. Domain and secret added 2026-12-16. `PUT /oidc-config` may omit the client secret to keep the stored one, only with an unchanged issuer and client id; the enforcement switch does so, so it can never overwrite the secret. Another spelling of the stored issuer (scheme or host case, trailing slash) is not a change: the stored string is kept, because identities match it exactly. A sign-in marks the config tested only if the ID token email is in the allowed domain; an already linked identity can otherwise sign in without proving it. | R11 |
 | P9 | **Saving a disabled config** re-enables it, with enforcement off. | R3, R11, R13 |
 | P10 | **IdP discovery fails at login start.** Not enforced: offer the password form. Enforced: show "sign-in service unavailable". | R7, `OidcClient.buildAuthorizeUrl` (takes the discovered authorization endpoint), UX error states |
 

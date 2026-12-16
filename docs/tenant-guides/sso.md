@@ -58,8 +58,8 @@ organisation. Members whose address is outside the allowed domain can then no lo
 unless their account is already linked to the IdP. Check that your own account can sign in by SSO
 first. If your IdP is down, nobody can sign in, and only the instance operator can lift
 enforcement (`ACCOUNTS_SSO_ENABLED=false`). Changing the issuer, client ID, client secret or
-allowed email domain turns enforcement off, and you must sign in by SSO once more before you can
-turn it on again. Entering the same secret again, or changing only capital letters in the domain,
+allowed email domain turns enforcement off, and someone with an address in the allowed domain
+must sign in by SSO once more before you can turn it on again. Entering the same secret again, or changing only capital letters in the domain,
 does not count. So before you rotate the secret, check that you can still sign in by SSO with it,
 and turn enforcement on again afterwards.
 

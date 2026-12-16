@@ -189,7 +189,8 @@ describe("OidcAuthenticationMethod.authenticate", () => {
 
     const outcome = await method.authenticate(CREDENTIAL);
 
-    expect(outcome).toEqual({ ok: true, user: existingUser, exchangedWith: { issuer: CONFIG.issuer, clientId: CONFIG.clientId, allowedEmailDomain: CONFIG.allowedEmailDomain, clientSecretCiphertext: Buffer.from("ct") } });
+    // No `exchangedWith`: an address outside the domain does not mark it tested.
+    expect(outcome).toEqual({ ok: true, user: existingUser });
     expect(identityRepository.provisionUser).not.toHaveBeenCalled();
   });
 
@@ -458,6 +459,22 @@ describe("OidcAuthenticationMethod.authenticate", () => {
     expect(oidcClient.exchangeCode).not.toHaveBeenCalled();
   });
 
+  it("stops when the configuration is disabled between the two reads", async () => {
+    const configRepository = fakeOidcConfigRepository();
+    vi.mocked(configRepository.findByTenantId).mockResolvedValueOnce(CONFIG).mockResolvedValueOnce({ ...CONFIG, status: "disabled" });
+    const oidcClient = fakeOidcClient({ ok: false, reason: "idp_unavailable" });
+    const method = new OidcAuthenticationMethod({
+      oidcConfigRepository: configRepository,
+      clientSecretCipher: fakeCipher(),
+      oidcClient,
+      oidcIdentityRepository: fakeIdentityRepository(),
+      userRepository: fakeUserRepository(null),
+    });
+
+    await expect(method.authenticate(CREDENTIAL)).resolves.toEqual({ ok: false, reason: "idp_unavailable" });
+    expect(oidcClient.exchangeCode).not.toHaveBeenCalled();
+  });
+
   it("decrypts the client secret and passes it (never the ciphertext) to OidcClient.exchangeCode", async () => {
     const exchangeCode = vi.fn(async () => ({ ok: true, idToken: verifiedIdToken() }) as TokenExchangeResult);
     const method = new OidcAuthenticationMethod({
@@ -481,6 +498,27 @@ describe("OidcAuthenticationMethod.authenticate", () => {
       pkceVerifier: CREDENTIAL.pkceVerifier,
       expectedNonce: "nonce-1",
     });
+  });
+});
+
+describe("OidcAuthenticationMethod.authenticate — what marks a configuration tested", () => {
+  it.each([
+    ["user@acme.com", true],
+    ["user@other-domain.com", false],
+    [undefined, false],
+  ])("a linked identity with email %s proves the domain: %s", async (email, proves) => {
+    const method = new OidcAuthenticationMethod({
+      oidcConfigRepository: fakeOidcConfigRepository(CONFIG),
+      clientSecretCipher: fakeCipher(),
+      oidcClient: fakeOidcClient({ ok: true, idToken: verifiedIdToken({ email }) }),
+      oidcIdentityRepository: fakeIdentityRepository({ existing: { tenantId: "tenant-1", userId: "user-1" } as OidcIdentity }),
+      userRepository: fakeUserRepository(PROVISIONED_USER),
+    });
+
+    const outcome = await method.authenticate(CREDENTIAL);
+
+    expect(outcome.ok).toBe(true);
+    expect("exchangedWith" in outcome).toBe(proves);
   });
 });
 
