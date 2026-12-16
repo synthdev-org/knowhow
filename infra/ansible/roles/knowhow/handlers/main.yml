@@ -1,8 +1,7 @@
 ---
-# Only fires when tasks/main.yml's template/copy tasks for the unit file or
-# the EnvironmentFile actually change content (Ansible's template/copy
-# modules only report `changed` — and therefore only notify — on a real
-# diff) — never an unconditional restart on every playbook run.
+# Only fires when tasks/main.yml's git checkout moves, or the unit file or
+# EnvironmentFile template changes content — never an unconditional restart on
+# every playbook run. A Doppler-only change does not trigger it.
 
 - name: Restart knowhow service
   become: true
