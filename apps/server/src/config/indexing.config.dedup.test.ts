@@ -8,19 +8,22 @@ afterEach(() => {
   delete process.env.INDEXING_DEDUP_SALT;
 });
 
-describe("loadIndexingConfig skipUnchangedShadow", () => {
+describe("loadIndexingConfig skipUnchanged", () => {
   it("is off when unset", () => {
-    expect(loadIndexingConfig().skipUnchangedShadow).toBe(false);
+    expect(loadIndexingConfig().skipUnchanged).toBe("off");
   });
 
-  it("is on only for the literal shadow", () => {
-    process.env.INDEXING_SKIP_UNCHANGED = "shadow";
-    expect(loadIndexingConfig().skipUnchangedShadow).toBe(true);
-  });
-
-  it.each(["true", "SHADOW", "1", "on", ""])("is off for %j (enforce arrives in Phase 4b)", (raw) => {
+  it.each([
+    ["shadow", "shadow"],
+    ["true", "enforce"],
+  ])("maps the literal %j to %s", (raw, mode) => {
     process.env.INDEXING_SKIP_UNCHANGED = raw;
-    expect(loadIndexingConfig().skipUnchangedShadow).toBe(false);
+    expect(loadIndexingConfig().skipUnchanged).toBe(mode);
+  });
+
+  it.each(["TRUE", "SHADOW", "1", "on", "enforce", ""])("is off for %j", (raw) => {
+    process.env.INDEXING_SKIP_UNCHANGED = raw;
+    expect(loadIndexingConfig().skipUnchanged).toBe("off");
   });
 });
 

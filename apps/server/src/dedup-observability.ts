@@ -1,5 +1,7 @@
 // Ingest-dedup OTel instruments (docs/plans/plan-workstream-7.md Phase 4, D12/D14) and the
 // DedupOutcome -> label mapping, kept out of main.ts so it is unit-testable.
+import { createHash } from "node:crypto";
+
 import type { DedupOutcome, IngestDedupStore } from "@knowhow/indexing";
 
 interface MeterLike {
@@ -33,16 +35,21 @@ export function createDedupOutcomeRecorder(meter: MeterLike): (o: DedupOutcome) 
   };
 }
 
-// Composition helper for main.ts: absent (no lookup, no fingerprint, no counters) unless shadow mode is on.
+/** First 8 hex of sha256(salt): the only salt-derived value that may be logged. */
+export function dedupSaltId(salt: string): string {
+  return createHash("sha256").update(salt).digest("hex").slice(0, 8);
+}
+
+// Composition helper for main.ts: absent (no lookup, no fingerprint, no counters) unless the switch is on.
 export function buildDedupDeps(
-  cfg: { skipUnchangedShadow?: boolean; dedupSalt?: string },
-  d: { store: IngestDedupStore; chunkerId: string; buildId: string; meter: MeterLike },
+  cfg: { skipUnchanged?: "off" | "shadow" | "enforce"; dedupSalt?: string },
+  d: { store: IngestDedupStore; chunkerId: string; meter: MeterLike },
 ):
-  | { dedup: { store: IngestDedupStore; chunkerId: string; buildId: string; salt: string }; onDedupOutcome: (o: DedupOutcome) => void }
+  | { dedup: { store: IngestDedupStore; chunkerId: string; salt: string; mode: "shadow" | "enforce" }; onDedupOutcome: (o: DedupOutcome) => void }
   | undefined {
-  if (!cfg.skipUnchangedShadow) return undefined;
+  if (cfg.skipUnchanged === undefined || cfg.skipUnchanged === "off") return undefined;
   return {
-    dedup: { store: d.store, chunkerId: d.chunkerId, buildId: d.buildId, salt: cfg.dedupSalt ?? "" },
+    dedup: { store: d.store, chunkerId: d.chunkerId, salt: cfg.dedupSalt ?? "", mode: cfg.skipUnchanged },
     onDedupOutcome: createDedupOutcomeRecorder(d.meter),
   };
 }

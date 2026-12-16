@@ -190,10 +190,9 @@ export interface IndexingConfig {
    * Unset/`off` = undefined = inert. A non-off value (or efSearch) also
    * selects the ANN-ordered dense statement. Invalid value fails startup. */
   readonly hnswIterativeScan?: IterativeScanMode;
-  /** INDEXING_SKIP_UNCHANGED — docs/plans/plan-workstream-7.md D2/D12. Only the literal `"shadow"`
-   * enables (decision + counters, always writes); anything else is off. The enforce literal
-   * `"true"` arrives with Phase 4b and is deliberately not accepted yet. */
-  readonly skipUnchangedShadow?: boolean;
+  /** INDEXING_SKIP_UNCHANGED — docs/plans/plan-skip-unchanged-ingest.md. The literal `"shadow"` is
+   * decision + counters (always writes), `"true"` skips unchanged documents; anything else is off. */
+  readonly skipUnchanged?: "off" | "shadow" | "enforce";
   /** INDEXING_DEDUP_SALT — D6. Operator-set string folded into the ingest fingerprint; trimmed,
    * max 128 chars (startup error otherwise), default empty. Not a secret. */
   readonly dedupSalt?: string;
@@ -299,7 +298,7 @@ export function loadIndexingConfig(): IndexingConfig {
     hybridRetrievalEnabled: process.env.INDEXING_HYBRID_RETRIEVAL === "true",
     hnswEfSearch: parseHnswEfSearch(process.env.INDEXING_HNSW_EF_SEARCH),
     hnswIterativeScan: parseHnswIterativeScan(process.env.INDEXING_HNSW_ITERATIVE_SCAN),
-    skipUnchangedShadow: process.env.INDEXING_SKIP_UNCHANGED === "shadow",
+    skipUnchanged: process.env.INDEXING_SKIP_UNCHANGED === "true" ? "enforce" : process.env.INDEXING_SKIP_UNCHANGED === "shadow" ? "shadow" : "off",
     dedupSalt: parseDedupSalt(process.env.INDEXING_DEDUP_SALT),
     llmProvider: process.env.INDEXING_LLM_PROVIDER as LlmProviderSelector | undefined,
   };

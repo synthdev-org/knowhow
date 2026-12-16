@@ -90,12 +90,6 @@ RUN case "${BUILD_VARIANT}" in \
       *) echo "Dockerfile: unknown BUILD_VARIANT '${BUILD_VARIANT}' (expected 'managed' or 'self-hosted')" >&2; exit 1 ;; \
     esac
 
-# Image-derived build identity (docs/plans/plan-workstream-7.md D16): writes
-# dist/bundle/build-id = sha256 over every other bundle file, AFTER bundling
-# and variant selection, so any change to bundled code changes the id. It
-# stamps the ingest-dedup fingerprint; nothing is set by a human.
-RUN node tools/write-build-id.mjs "apps/${APP_NAME}/dist/selected-runtime-root/apps/${APP_NAME}/dist/bundle"
-
 # Installs only the third-party dependencies the bundle still imports
 # (apps/${APP_NAME}/dist/runtime-root/package.json), producing a real,
 # non-symlinked node_modules scoped to exactly that list — not the workspace

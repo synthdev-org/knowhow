@@ -18,7 +18,6 @@ const BASE: FingerprintInputs = {
   embedderModel: "model-a",
   layerConfig: { layer2Enabled: true, layer4Enabled: true },
   chunkerId: "default-v1",
-  buildId: "build-1",
   salt: "",
 };
 
@@ -41,7 +40,6 @@ describe("computeIngestFingerprint", () => {
     ["layer4", { layerConfig: { layer2Enabled: true, layer4Enabled: false } }],
     ["a cast-added layer-config key", { layerConfig: { layer2Enabled: true, layer4Enabled: true, layer9: true } }],
     ["chunker id", { chunkerId: "default-v2" }],
-    ["build id", { buildId: "build-2" }],
     ["salt", { salt: "v2" }],
     ["an added containerKey", { containerKey: "org/repo" }],
   ])("changes when %s changes", (_name, override) => {
@@ -59,16 +57,16 @@ describe("computeIngestFingerprint", () => {
   });
 
   it("does not collide across adjacent-field boundaries (uniquely decodable)", () => {
-    expect(fp({ buildId: "ab", salt: "c" })).not.toBe(fp({ buildId: "a", salt: "bc" }));
+    expect(fp({ chunkerId: "ab", salt: "c" })).not.toBe(fp({ chunkerId: "a", salt: "bc" }));
   });
 });
 
 describe("fingerprint backward compatibility (review pass 4 #1, #8)", () => {
   const ON = { llmEnrichment: true, layer2Enabled: true, layer4Enabled: true };
 
-  it("an LLM-on key-less document hashes exactly as it did before llmEnrichment existed (pinned)", () => {
+  it("an LLM-on key-less document hashes the same as one without llmEnrichment (pinned)", () => {
     expect(fp({ layerConfig: ON })).toBe(fp());
-    expect(fp()).toBe("55fcf82f5272c2f1c450ff246994a50687f110ed5b6330894eb0d83f3522b074");
+    expect(fp()).toBe("1b7cd1a8ed08001201862793b5a44c75e7b6f39f061800fe4686bb62c8b1dcd6");
   });
 
   it("llmEnrichment=false changes the fingerprint", () => {

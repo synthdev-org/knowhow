@@ -41,7 +41,7 @@ describe("loadIndexingConfig", () => {
       },
       recurringWindowsEnabled: true,
       hybridRetrievalEnabled: false,
-      skipUnchangedShadow: false,
+      skipUnchanged: "off",
       dedupSalt: "",
       llmProvider: undefined,
     });

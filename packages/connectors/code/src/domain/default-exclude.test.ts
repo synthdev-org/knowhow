@@ -12,6 +12,7 @@ describe("matchesDefaultExclude", () => {
     "tsconfig.tsbuildinfo",
     "deep/dir/server.LOG",
     "assets/logo.png",
+    "assets/icon.svg",
     "rulesets/build/a.wasm",
     "lib/app.jar",
     "fonts/a.otf",

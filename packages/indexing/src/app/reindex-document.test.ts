@@ -70,9 +70,9 @@ function fakeDocumentStore(stored: StoredDocument | null) {
   const writes: Array<{ tenantID: string; doc: DocumentWrite }> = [];
   return {
     writes,
-    writeDocument: vi.fn(async (tenantID: string, doc: DocumentWrite): Promise<IndexDocumentResult> => {
+    writeDocument: vi.fn(async (tenantID: string, doc: DocumentWrite): Promise<IndexDocumentResult & { rowVersion: string }> => {
       writes.push({ tenantID, doc });
-      return { documentId: "doc-1", chunksIndexed: doc.chunks.length };
+      return { documentId: "doc-1", chunksIndexed: doc.chunks.length, rowVersion: "row-1" };
     }),
     deleteDocument: vi.fn(async () => {}),
     listDocumentRefs: vi.fn(async () => []),

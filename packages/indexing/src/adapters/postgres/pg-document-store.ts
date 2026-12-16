@@ -66,7 +66,7 @@ const UPSERT_DOCUMENT_SQL = `
     container_key = COALESCE(EXCLUDED.container_key, documents.container_key),
     llm_enrichment = CASE WHEN $11::boolean THEN documents.llm_enrichment WHEN EXCLUDED.container_key IS NULL AND documents.container_key IS NOT NULL THEN documents.llm_enrichment AND EXCLUDED.llm_enrichment ELSE EXCLUDED.llm_enrichment END,
     updated_at = now()
-  RETURNING id
+  RETURNING id, xmin::text AS row_version
 `;
 
 const SELECT_CHUNK_IDS_FOR_DOCUMENT_SQL = `SELECT id FROM chunks WHERE document_id = $1`;
@@ -274,6 +274,18 @@ const SELECT_DEDUP_STATE_SQL = `
   WHERE d.tenant_id = $1 AND d.source = $2 AND d.source_id = $3
 `;
 
+const CONFIRM_INGEST_SQL = `
+  UPDATE documents SET ingest_fingerprint = $4
+  WHERE tenant_id = $1 AND id = $2 AND xmin::text = $3
+  RETURNING id
+`;
+
+const TOUCH_UNCHANGED_SQL = `
+  UPDATE documents SET updated_at = now()
+  WHERE tenant_id = $1 AND id = $2 AND ingest_fingerprint = $3
+  RETURNING id
+`;
+
 /** Default and fallback bound for the lookup's server-side `statement_timeout` (D14/D15). */
 export const DEFAULT_DEDUP_STATEMENT_TIMEOUT_MS = 2000;
 
@@ -412,11 +424,27 @@ export class PgDocumentStore implements DocumentStore, IngestDedupStore {
     });
   }
 
-  async writeDocument(tenantID: string, doc: DocumentWrite): Promise<IndexDocumentResult> {
+  async confirmIngest(tenantID: string, documentId: string, rowVersion: string, fingerprint: string, timeoutMs: number): Promise<boolean> {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, tenantID, async (client) => {
+      await applyStatementTimeout(client, timeoutMs);
+      const { rows } = await client.query(CONFIRM_INGEST_SQL, [tenantID, documentId, rowVersion, fingerprint]);
+      return rows.length > 0;
+    });
+  }
+
+  async touchUnchanged(tenantID: string, documentId: string, fingerprint: string, timeoutMs: number): Promise<boolean> {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, tenantID, async (client) => {
+      await applyStatementTimeout(client, timeoutMs);
+      const { rows } = await client.query(TOUCH_UNCHANGED_SQL, [tenantID, documentId, fingerprint]);
+      return rows.length > 0;
+    });
+  }
+
+  async writeDocument(tenantID: string, doc: DocumentWrite): Promise<IndexDocumentResult & { rowVersion: string }> {
     return withTenantScopedConnection(this.pools, this.tenantResolver, tenantID, async (client) => {
       // 1. Upsert the documents row on (tenant_id, source, source_id) — the
       // idempotency key (plan-phase-2.md "IndexDocument — upsert, idempotent").
-      const { rows: upserted } = await client.query<{ id: string }>(UPSERT_DOCUMENT_SQL, [
+      const { rows: upserted } = await client.query<{ id: string; row_version: string }>(UPSERT_DOCUMENT_SQL, [
         tenantID,
         doc.source,
         doc.sourceID,
@@ -508,7 +536,7 @@ export class PgDocumentStore implements DocumentStore, IngestDedupStore {
         }
       }
 
-      return { documentId, chunksIndexed: doc.chunks.length };
+      return { documentId, chunksIndexed: doc.chunks.length, rowVersion: upserted[0]!.row_version };
     });
   }
 

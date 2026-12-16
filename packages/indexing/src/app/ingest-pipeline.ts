@@ -43,7 +43,7 @@ export function computeCodeAnalysis(
    * — same injectable-`now()` pattern `resolve-cross-file-edges.ts` already
    * uses. Defaults to the real clock. */
   now?: () => Date,
-): { codeMetadata: Partial<CodeDocumentMetadata>; codeAnalysis: CodeFileAnalysis | null; durationMs: number | null } {
+): { codeMetadata: Partial<CodeDocumentMetadata>; codeAnalysis: CodeFileAnalysis | null; durationMs: number | null; timedOut: boolean } {
   const clock = now ?? (() => new Date());
   const codeMetadata = document.metadata as Partial<CodeDocumentMetadata>;
   const { language, path, repo, branch } = codeMetadata;
@@ -57,13 +57,14 @@ export function computeCodeAnalysis(
     codeParser.supports(language);
 
   if (!canParse) {
-    return { codeMetadata, codeAnalysis: null, durationMs: null };
+    return { codeMetadata, codeAnalysis: null, durationMs: null, timedOut: false };
   }
 
   // durationMs (docs/plans/plan-extend-graph.md Phase 3) measures
   // `codeParser.parseFile` SPECIFICALLY — not the surrounding metadata
   // checks above, which are pure/cheap and not the cost this field exists to
   // surface.
+  const timeoutMicros = codeAnalysisConfig?.ingestTimeoutMicros ?? DEFAULT_INGEST_TIMEOUT_MICROS;
   const startedAt = clock();
   const codeAnalysis = codeParser.parseFile({
     content: document.content,
@@ -71,11 +72,14 @@ export function computeCodeAnalysis(
     path,
     repo,
     branch,
-    timeoutMicros: codeAnalysisConfig?.ingestTimeoutMicros ?? DEFAULT_INGEST_TIMEOUT_MICROS,
+    timeoutMicros,
   });
   const durationMs = clock().getTime() - startedAt.getTime();
 
-  return { codeMetadata, codeAnalysis, durationMs };
+  // `null` covers both a timeout and permanent failures; only the elapsed time tells them apart.
+  const timedOut = codeAnalysis === null && durationMs >= timeoutMicros / 1000;
+
+  return { codeMetadata, codeAnalysis, durationMs, timedOut };
 }
 
 /** Per-call branch-outcome log (plan-review observability finding — "invisible until someone
