@@ -103,7 +103,7 @@ import { PgDocumentStore } from "@knowhow/indexing";
 import type { TenantResolver } from "@knowhow/tenancy";
 import { PgTenantLister } from "@knowhow/tenancy";
 
-import { logEvent, safeErrorMessage, withRoleScopedTenantTransaction } from "./migrate-oidc-to-tier1-sso.js";
+import { logEvent, safeErrorMessage, withRoleScopedTenantTransaction } from "./tenant-scoped-db.js";
 
 // ---------------------------------------------------------------------------------------------
 // Role (this script's own — see this file's header comment; deliberately NOT one of

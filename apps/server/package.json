@@ -39,8 +39,6 @@
     "@knowhow/llm-provider": "workspace:*",
     "@knowhow/identity": "workspace:*",
     "@knowhow/accounts": "workspace:*",
-    "@knowhow/licensing": "workspace:*",
-    "@knowhow/tier1-ports": "workspace:*",
     "@knowhow/embedding": "workspace:*",
     "@knowhow/reranking": "workspace:*",
     "@knowhow/enrichment": "workspace:*",
@@ -60,7 +58,6 @@
   "devDependencies": {
     "@types/pg": "^8.20.0",
     "jose": "^6.2.4",
-    "@knowhow/oidc-test-fixtures": "workspace:*",
-    "@knowhow/license-test-fixtures": "workspace:*"
+    "@knowhow/oidc-test-fixtures": "workspace:*"
   }
 }

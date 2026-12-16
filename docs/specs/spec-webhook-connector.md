@@ -6,7 +6,7 @@
 (HMAC signature verification, batch payloads, manifest reconciliation) are now decided AND
 **implemented**; see decision log entries #24–26, the "Optional HMAC signature verification" and
 "Deletion correctness" sections (updated in place), and the new "Alerting" subsection.** **Owner:** knowhow core/architecture
-maintainers — the same accountable group `spec-licensing.md` names, since this spec now carries
+maintainers, since this spec carries
 an equivalent security/operability surface (a public HTTP endpoint gated only by token
 resolution). All four original open questions are resolved — see "Open questions — RESOLVED" and
 the decision log. Required amendments to other specs are listed at the end and are **applied**
@@ -243,7 +243,7 @@ case.
 ### Container config — DB-backed, management-plane-managed
 
 The pull connectors' composition-root YAML model **cannot** satisfy the self-serve goal: on
-managed SaaS hosting (`spec-licensing.md`'s `ManagedTenantSource` mode), tenants register
+managed SaaS hosting, tenants register
 themselves through `accounts/` and never have access to deployment config, and even
 self-hosted, "point Zapier at a URL" loses most of its value if it requires an operator config
 edit and a restart. So webhook containers follow the **API-key model, not the YAML model**:
@@ -702,14 +702,6 @@ existing one, not a copy. Everything after `resolve` (container lookup, inbox wr
 delivery) runs under a normal tenant context: resolve-then-acquire, `SET LOCAL`, RLS on
 `webhook_container` and `connector_push_inbox`, verbatim `spec-tenancy.md`.
 
-### Licensing
-
-Per `spec-licensing.md`'s state machine, **only query-time paths ever disable — ingestion/
-connectors never do.** The webhook receiver is an ingestion path: it keeps accepting and
-indexing events for a tenant in `warning` or even `disabled` state. Stated explicitly here
-because this is the one connector where an external party observes knowhow's availability
-directly — a license lapse must not surface as Zap failures.
-
 ### Rollout & operability (2026-08-05 addition — closes a PRD-review gap; see decision log #17)
 
 **Migration strategy.** All three new tables (`identity.webhook_token`, `webhook_container`,
@@ -726,11 +718,8 @@ in `apps/server/src/config/`, and already covered by `spec-modules.md` Amendment
 `CONNECTORS_WEBHOOK_*` namespace — no further cross-spec amendment needed for it), read once at
 boot (toggling requires a restart, same as those). When disabled, the receiver's HTTP route is
 never registered — an incoming POST gets a plain `404` from the surrounding server, not a
-`401`/`503` from the module (no existence oracle, same posture as the token-auth `401`). This is
-deliberately **not** the same lever as `spec-licensing.md`'s state machine: "Licensing" above
-already establishes that license state must never gate ingestion, so this flag exists precisely
-to give operations an incident-response lever (abuse, a runaway misconfigured caller, a security
-incident) that is orthogonal to entitlement. `DeliverPushEvents` (the drain loop) is unaffected by
+`401`/`503` from the module (no existence oracle, same posture as the token-auth `401`). This flag gives
+operations an incident-response lever (abuse, a runaway misconfigured caller, a security incident). `DeliverPushEvents` (the drain loop) is unaffected by
 this flag — it keeps draining any already-accepted inbox rows even while the receiver is
 disabled, so disabling intake never strands already-acked events.
 
@@ -760,9 +749,7 @@ not sufficient for knowhow's own operators to detect a systemic problem (e.g. ev
 failing, not just one) without someone remembering to look — this subsection is the push half.
 
 Following the same composition-root-owned OTel pattern already established for `llm-usage/`'s
-`InstrumentedChatModel` (`spec-llm-observability.md`) and the licensing reconciliation job's
-`licensing_tenant_state_missing_total` counter
-(`apps/server/src/jobs/tenant-entitlement-reconciliation.ts`), `connectors/webhook/adapters/http`
+`InstrumentedChatModel` (`spec-llm-observability.md`), `connectors/webhook/adapters/http`
 and the `DeliverPushEvents` drain loop emit:
 
 - **`connectors_webhook_requests_total`** (counter, labeled by response-code class:
@@ -864,7 +851,6 @@ it — the missing behavioral layer above the engineering breakdown, not a repla
 | 6 | Given the inbox drain loop crashes after committing an inbox row but before indexing succeeds, when the process restarts, then the row is redelivered exactly as the kernel's existing retry/backoff already guarantees, and `IndexDocument`'s idempotent upsert makes the redelivery harmless. | Durable inbox, Success metrics (durability) | Integration |
 | 7 | Given a container's events fail past the `consecutive_failures` ceiling, when the ceiling is crossed, then the row is parked, `connectors_webhook_inbox_parked_total` increments, and the container's health surface reflects the parked count. | Durable inbox, Observability | Integration (drain loop) + the metric increment is asserted alongside it |
 | 8 | Given `CONNECTORS_WEBHOOK_ENABLED=false` at boot, when a caller POSTs to any webhook URL, then the response is a plain `404` with no distinguishable module-level error. | Rollout & operability (kill switch) | Integration (boot-time route registration) |
-| 9 | Given a tenant is in `licensing/`'s `disabled` state, when a caller POSTs to their webhook URL, then ingestion still succeeds normally (the endpoint is never license-gated). | Licensing | Integration (same pattern as the existing licensing-crash-window integration test) |
 
 ### Engineering test breakdown
 
@@ -902,8 +888,6 @@ it — the missing behavioral layer above the engineering breakdown, not a repla
   - **`CONNECTORS_WEBHOOK_ENABLED=false` boot-time route-registration test**, beside
     `apps/server`'s existing config/boot test suite (e.g. `accounts.config.test.ts`'s
     kill-switch pattern). (Scenario 8.)
-  - **Licensing-disabled-tenant-still-ingests**, same integration pattern as the existing
-    `licensing-crash-window.integration.test.ts`. (Scenario 9.)
 - **E2E (fewest — one, justified).** Unlike the four pull connectors (which fold into the
   existing ingest→retrieve E2E), the webhook receiver is a genuinely new **public entry
   point** (rule 8: E2E tests only exercise public entry points), and no existing E2E enters
@@ -1014,12 +998,11 @@ such constraint and can start immediately alongside 1a/1b.
 | 10 | Identity namespace per container | Effective document id is `{container_id}:{sourceId}` via the kernel's existing instance-qualification — containers are collision-free namespaces by construction |
 | 11 | Trust default | 3 (informal), the `slack/` reasoning applied to arbitrary automation feeds; overridable per container. Sensitivity defaults `internal` |
 | 12 | Limits | 60 rpm sustained / 120 burst per token; 1 MiB body cap; `application/json` only; POST only. Deployment defaults, per-container overridable |
-| 13 | Licensing interaction | Webhook ingestion is never license-gated (`spec-licensing.md`: only query-time paths disable) — stated explicitly because callers observe this endpoint's availability directly |
 | 14 | Vendor-specific integration (Zapier App Directory listing, IFTTT Service) in v1? | No — self-serve via each tool's own generic outbound-webhook action, not a published knowhow integration. One fixed hostname per deployment (not per-tenant, unlike the wiki's subdomain routing), since tenant/container resolve entirely from the token. See "Exposing the endpoint to a caller's automation" |
 | 15 | What does "success" mean, measurably? | Durability (zero acked-event loss, tested), ack-latency p99 <300ms, drain-lag p99 <60s, and a stated v1-honest onboarding-friction target — added 2026-08-05 after PRD review found "Goals" was feature-only with no measurable target. See "Success metrics" |
 | 16 | What order do the four amended specs/module get implemented in? | Four explicit phases with per-phase acceptance: 1a `identity/` and 1b `connectors/runtime` (independent, parallelizable), 2 `connectors/webhook` itself (needs both real), 3 `accounts/` wrappers (needs 2 real), 4 composition-root wiring (needs 1a/1b/2/3 real) — added 2026-08-05. See "Implementation sequencing & per-phase acceptance" |
-| 17 | Rollout/operability lever, given licensing can never gate ingestion? | A new, licensing-independent `CONNECTORS_WEBHOOK_ENABLED` kill switch (boot-time, same convention as every other `*_ENABLED` flag); staged rollout is inapplicable since the feature is opt-in by construction — added 2026-08-05. See "Rollout & operability" |
-| 18 | How do operators detect systemic failure without polling every container's health surface? | Push-side OTel counters/histograms (`connectors_webhook_requests_total`, `_inbox_drain_lag_seconds`, `_inbox_parked_total`, `_rate_limited_total`), same composition-root OTel pattern as `llm-usage/` and the licensing reconciliation job, plus alerting thresholds tied to the success metrics — added 2026-08-05. See "Observability" |
+| 17 | Rollout/operability lever? | A new `CONNECTORS_WEBHOOK_ENABLED` kill switch (boot-time, same convention as every other `*_ENABLED` flag); staged rollout is inapplicable since the feature is opt-in by construction — added 2026-08-05. See "Rollout & operability" |
+| 18 | How do operators detect systemic failure without polling every container's health surface? | Push-side OTel counters/histograms (`connectors_webhook_requests_total`, `_inbox_drain_lag_seconds`, `_inbox_parked_total`, `_rate_limited_total`), same composition-root OTel pattern as `llm-usage/`, plus alerting thresholds tied to the success metrics — added 2026-08-05. See "Observability" |
 | 19 | Is there a connector-specific privacy/retention obligation? | No — identical posture to every other connector's ingested content (`spec-fact-context.md`'s sensitivity axis is the existing control); no new mechanism introduced or needed; already-indexed documents follow the existing deletion/offboarding policy, not a connector-specific one — added 2026-08-05. See "Privacy & data handling" |
 | 20 | What's the error shape for the six management calls? | Reuses `accounts/adapters/http`'s existing shared `ErrorResponse`/`ValidationError` convention verbatim (`400 validation_failed`/`403`/`404`/`401`) — no new error taxonomy invented — added 2026-08-05. See "Management-call error taxonomy" |
 | 21 | Is there a behavioral/acceptance-scenario layer above the engineering test breakdown? | Yes — nine Given/When/Then scenarios added, each mapped to a requirement and a pyramid level, explicitly covering token rotation/loss and the management-call error taxonomy that were previously untested — added 2026-08-05. See "Testing plan" → "Acceptance scenarios" |

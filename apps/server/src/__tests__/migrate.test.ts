@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { discoverModuleMigrations, requiredConfirmationEnvVar, runMigrations } from "../bootstrap/migrate.js";
+import { discoverModuleMigrations, runMigrations } from "../bootstrap/migrate.js";
 import { getOrderedModules } from "../bootstrap/migration-order.js";
 import type { PgClient } from "../bootstrap/platform-bootstrap.js";
 
@@ -455,7 +455,7 @@ describe("discoverModuleMigrations", () => {
     ]);
   });
 
-  it("discovers accounts/'s real migrations on disk, sorted by filename (spec-accounts.md acceptance pass: user/invitation/session/password_reset land for real; 0002: tenant-scoped indexes, 0003: email_in_use pre-check, 0004: single-query resolve_session_with_user; 0005: spec-sso.md R3-R6's accounts.oidc_config, plan-sso-delivery.md Phase 2; 0006: R7-R14's oidc_identity/oidc_login_attempt + nullable password_hash, plan-sso-delivery.md Phase 4; 0007: plan-knowhow-phase-3.md Phase 5's contract-step drop of the three oidc_* tables + their resolver functions)", () => {
+  it("discovers accounts/'s real migrations on disk, sorted by filename (spec-accounts.md acceptance pass: user/invitation/session/password_reset land for real; 0002: tenant-scoped indexes, 0003: email_in_use pre-check, 0004: single-query resolve_session_with_user; 0005: spec-sso.md R3-R6's accounts.oidc_config, plan-sso-delivery.md Phase 2; 0006: R7-R14's oidc_identity/oidc_login_attempt + nullable password_hash, plan-sso-delivery.md Phase 4)", () => {
     expect(discoverModuleMigrations("accounts")).toEqual([
       {
         module: "accounts",
@@ -486,11 +486,6 @@ describe("discoverModuleMigrations", () => {
         module: "accounts",
         filename: "0006_accounts_oidc_login.sql",
         path: path.join(ACCOUNTS_MIGRATIONS_DIR, "0006_accounts_oidc_login.sql"),
-      },
-      {
-        module: "accounts",
-        filename: "0007_drop_accounts_oidc_tables.sql",
-        path: path.join(ACCOUNTS_MIGRATIONS_DIR, "0007_drop_accounts_oidc_tables.sql"),
       },
     ]);
   });
@@ -665,34 +660,20 @@ describe("runMigrations", () => {
     // 0006_create_confluence_export_config.sql (docs/plans/
     // plan-complete-wiki.md Phase 4) and
     // 0007_create_confluence_export_page_map.sql (docs/plans/
-    // plan-complete-wiki.md Phase 5) — accounts: 7 —
+    // plan-complete-wiki.md Phase 5) — accounts: 6 —
     // spec-accounts.md's 0001_accounts_schema.sql + 0002's tenant-scoped
     // indexes + 0003's email_in_use pre-check + 0004's
     // resolve_session_with_user + spec-sso.md's
     // 0005_accounts_oidc_config.sql (plan-sso-delivery.md Phase 2) +
     // 0006_accounts_oidc_login.sql (plan-sso-delivery.md Phase 4 —
-    // oidc_identity/oidc_login_attempt + nullable password_hash) +
-    // 0007_drop_accounts_oidc_tables.sql (plan-knowhow-phase-3.md Phase 5's
-    // contract step — drops the three oidc_* tables + their resolver
-    // functions once the pre-flight gate, tools/contract-step-gate.ts,
-    // passes) — but 0007 carries a REQUIRES-CONFIRMATION-ENV marker
-    // (2026-09-09 plan-audit fix) and TIER1_SSO_CONTRACT_STEP_CONFIRMED is
-    // unset in this test process, so it contributes only its own
-    // alreadyApplied() SELECT (1 statement), not the usual 5 — it is
-    // SKIPPED, not applied, leaving accounts' own 7 files 4 statements short
-    // of what a fully-applied 0007 would contribute; see the dedicated
-    // confirmation-gate describe block below for direct coverage of this
-    // exact mechanism,
+    // oidc_identity/oidc_login_attempt + nullable password_hash),
     // licensing: 2 —
     // plan-deliver-licensing.md's 0001_create_deployment_state.sql +
     // 0002_create_tenant_state.sql) applying as exactly one alreadyApplied()
     // SELECT + BEGIN + one migration-SQL execution + one recordApplied()
     // INSERT + COMMIT (5 statements each, since 2026-09-07's transaction-
     // safety fix wraps the SQL+ledger-write pair in one transaction — see
-    // runMigrations' own header comment) — 3 + 58*5 = 293, MINUS 4 for
-    // accounts' own 0007 (skipped by the confirmation-gate marker above,
-    // contributing only its 1-statement alreadyApplied() SELECT instead of
-    // the usual 5) = 289. (llm-usage: 5 files now —
+    // runMigrations' own header comment).
     // 0004_add_llm_usage_tenant_time_id_index.sql +
     // 0005_drop_redundant_llm_usage_tenant_time_index.sql, both code-review
     // findings — two more than the 51-file/156-statement count this test
@@ -713,7 +694,7 @@ describe("runMigrations", () => {
     // statements: 289 + 5 = 294; indexing: 20 files now —
     // 0020_add_document_ingest_fingerprint.sql, docs/plans/plan-workstream-7.md
     // Phase 3's nullable documents.ingest_fingerprint, +5 statements: 294 + 5 = 299; indexing: 24 files now — 0021/0022/0023, docs/plans/plan-container-indexing-policy.md Phase 1, +15 statements: 299 + 15 = 314; 0024 entity_documents provenance, docs/plans/plan-container-indexing-policy.md Phase 3, +5 statements: 314 + 5 = 319; connectors-runtime: 9 files now — 0009_push_inbox_source_document_index.sql, the push-inbox supersede DELETE's expression index, +5 statements: 319 + 5 = 324.)
-    expect(client.executedSql).toHaveLength(324);
+    expect(client.executedSql).toHaveLength(313);
   });
 
   it("0020 sets a lock_timeout (SET LOCAL) as its first non-comment statement", () => {
@@ -911,134 +892,5 @@ describe("runMigrations when a module has migration files", () => {
           call.params[1] === FIRST_FILE,
       ),
     ).toHaveLength(1);
-  });
-});
-
-// 2026-09-09 plan-audit fix — packages/accounts/src/adapters/postgres/migrations/
-// 0007_drop_accounts_oidc_tables.sql (an irreversible DROP) used to be applied unconditionally by
-// this runner the moment it existed on disk, gated only by an operator's discipline to run
-// tools/contract-step-gate.ts first — nothing in the runner itself prevented a premature drop.
-// This suite proves the generic `REQUIRES-CONFIRMATION-ENV` marker mechanism (migrate.ts's own
-// header comment on it) actually gates apply, independent of any specific migration's content.
-describe("requiredConfirmationEnvVar", () => {
-  it("returns the env var name when the SQL starts with the marker comment on its own line", () => {
-    expect(requiredConfirmationEnvVar("-- REQUIRES-CONFIRMATION-ENV: SOME_VAR\nDROP TABLE x;")).toBe("SOME_VAR");
-  });
-
-  it("matches the marker anywhere a full line, not just the first line (a leading comment block is common)", () => {
-    expect(requiredConfirmationEnvVar("-- some other comment\n-- REQUIRES-CONFIRMATION-ENV: SOME_VAR\nDROP TABLE x;")).toBe("SOME_VAR");
-  });
-
-  it("returns null for ordinary migration SQL with no marker", () => {
-    expect(requiredConfirmationEnvVar("CREATE TABLE x (id uuid PRIMARY KEY);")).toBeNull();
-  });
-
-  it("does not match the marker text appearing mid-line (must be its own comment line)", () => {
-    expect(requiredConfirmationEnvVar("-- see REQUIRES-CONFIRMATION-ENV docs\nCREATE TABLE x (id uuid);")).toBeNull();
-  });
-});
-
-describe("runMigrations — confirmation-gated migrations", () => {
-  const GATED_FILE = "001_dangerous_drop.sql";
-  const GATED_SQL = "-- REQUIRES-CONFIRMATION-ENV: TEST_DANGEROUS_MIGRATION_CONFIRMED\nDROP TABLE tenants;";
-  const ENV_VAR = "TEST_DANGEROUS_MIGRATION_CONFIRMED";
-
-  function stageGatedMigration(): void {
-    vi.mocked(fsModule.existsSync).mockImplementation((p) => p === TENANCY_MIGRATIONS_DIR);
-    vi.mocked(fsModule.readdirSync).mockImplementation(((p: fsModule.PathLike) => {
-      if (p !== TENANCY_MIGRATIONS_DIR) {
-        throw new Error(`unexpected readdirSync path: ${String(p)}`);
-      }
-      return [GATED_FILE];
-    }) as typeof fsModule.readdirSync);
-    vi.mocked(fsModule.readFileSync).mockImplementation(((p: fsModule.PathOrFileDescriptor, opts?: unknown) => {
-      const filePath = String(p);
-      if (filePath === path.join(TENANCY_MIGRATIONS_DIR, GATED_FILE)) return GATED_SQL;
-      return actualFs.readFileSync(p as never, opts as never);
-    }) as typeof fsModule.readFileSync);
-  }
-
-  afterEach(() => {
-    delete process.env[ENV_VAR];
-  });
-
-  it("skips a gated migration (no BEGIN/apply/COMMIT/record) when the required env var is unset, but still completes the whole run successfully", async () => {
-    stageGatedMigration();
-    const client = createFakeClient();
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    await expect(runMigrations(client)).resolves.toBeUndefined();
-
-    expect(client.executedSql).not.toContain(GATED_SQL);
-    expect(client.executedSql).not.toContain("BEGIN");
-    expect(
-      client.calls.some(
-        (call) =>
-          call.sql.trim().toUpperCase().startsWith("INSERT INTO SCHEMA_MIGRATIONS") &&
-          Array.isArray(call.params) &&
-          call.params[1] === GATED_FILE,
-      ),
-    ).toBe(false);
-    const warned = warnSpy.mock.calls.map((c) => JSON.parse(c[0] as string)).find((e) => e.event === "migration_confirmation_gate_not_met");
-    expect(warned).toMatchObject({ module: "tenancy", filename: GATED_FILE, requiredEnvVar: ENV_VAR });
-    warnSpy.mockRestore();
-  });
-
-  it("skips a gated migration when the required env var is set to anything other than exactly 'true'", async () => {
-    stageGatedMigration();
-    process.env[ENV_VAR] = "1";
-    const client = createFakeClient();
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    await runMigrations(client);
-
-    expect(client.executedSql).not.toContain(GATED_SQL);
-  });
-
-  it("applies a gated migration normally once the required env var is set to exactly 'true'", async () => {
-    stageGatedMigration();
-    process.env[ENV_VAR] = "true";
-    const client = createFakeClient();
-
-    await runMigrations(client);
-
-    expect(client.executedSql).toContain(GATED_SQL);
-    expect(
-      client.calls.some(
-        (call) =>
-          call.sql.trim().toUpperCase().startsWith("INSERT INTO SCHEMA_MIGRATIONS") &&
-          Array.isArray(call.params) &&
-          call.params[1] === GATED_FILE,
-      ),
-    ).toBe(true);
-  });
-
-  it("a gated-but-unconfirmed migration is retried (and re-skipped) on every subsequent run, never permanently marked done or failed", async () => {
-    stageGatedMigration();
-    const client = createFakeClient();
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    await runMigrations(client);
-    await expect(runMigrations(client)).resolves.toBeUndefined();
-
-    // alreadyApplied() is checked (and finds nothing) on every run, since the
-    // migration is never recorded — proving this is a genuine skip, not a
-    // silent permanent failure state.
-    expect(
-      client.calls.filter(
-        (call) =>
-          call.sql.trim().toUpperCase().startsWith("SELECT 1 AS APPLIED") &&
-          Array.isArray(call.params) &&
-          call.params[1] === GATED_FILE,
-      ),
-    ).toHaveLength(2);
-  });
-
-  it("0007_drop_accounts_oidc_tables.sql itself carries the marker with TIER1_SSO_CONTRACT_STEP_CONFIRMED — the exact real-world case this mechanism protects", () => {
-    const sql = actualFs.readFileSync(
-      path.join(ACCOUNTS_MIGRATIONS_DIR, "0007_drop_accounts_oidc_tables.sql"),
-      "utf-8",
-    );
-    expect(requiredConfirmationEnvVar(sql)).toBe("TIER1_SSO_CONTRACT_STEP_CONFIRMED");
   });
 });

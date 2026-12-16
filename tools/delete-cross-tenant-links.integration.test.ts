@@ -42,7 +42,7 @@ import {
   loadFindingsFile,
   runDeletion,
 } from "./delete-cross-tenant-links.js";
-import { withRoleScopedTenantTransaction } from "./migrate-oidc-to-tier1-sso.js";
+import { withRoleScopedTenantTransaction } from "./tenant-scoped-db.js";
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const TENANCY_MIGRATION_PATH = path.join(

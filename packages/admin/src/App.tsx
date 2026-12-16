@@ -61,7 +61,6 @@ import { ConnectorsScreen } from "./screens/connectors/ConnectorsScreen";
 import { DashboardScreen } from "./screens/dashboard/DashboardScreen";
 import { IndexingPolicyScreen } from "./screens/indexing-policy/IndexingPolicyScreen";
 import { EnrichmentSettingsScreen } from "./screens/enrichment/EnrichmentSettingsScreen";
-import { LicenseScreen } from "./screens/license/LicenseScreen";
 import { LlmUsageScreen } from "./screens/llm-usage/LlmUsageScreen";
 import { LoginScreen } from "./screens/login/LoginScreen";
 import { MembersScreen } from "./screens/members/MembersScreen";
@@ -74,7 +73,6 @@ const KNOWN_ROUTES = [
   "/admin/login",
   "/admin/members",
   "/admin/api-keys",
-  "/admin/license",
   "/admin/conflicts",
   "/admin/connectors",
   "/admin/confluence-pages",
@@ -114,8 +112,6 @@ export function App({ pathname = window.location.pathname }: AppProps) {
             return <MembersScreen />;
           case "/admin/api-keys":
             return <ApiKeysScreen />;
-          case "/admin/license":
-            return <LicenseScreen />;
           case "/admin/conflicts":
             return <ConflictsScreen />;
           case "/admin/connectors":

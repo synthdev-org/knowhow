@@ -56,7 +56,6 @@
 //      down), which would misrepresent one failure as two.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Counter } from "@opentelemetry/api";
-import { decideLicenseGateOutcome, type LicenseStatusProvider } from "@knowhow/licensing";
 
 import {
   MalformedCursorError,
@@ -91,8 +90,6 @@ import type {
   GetLlmUsageSummaryResponse,
   ListLlmUsageEntriesResponse,
   LlmUsageGroupByDto,
-  LlmUsageLicenseInvalidResponse,
-  LlmUsageLicenseWarningDto,
   LlmUsageStatusDto,
   UsageLogEntryDto,
   UsageSummaryRowDto,
@@ -265,11 +262,6 @@ export interface LlmUsageHandlerDeps {
   listLlmUsageEntries: Pick<ListLlmUsageEntries, "execute">;
   exportLlmUsageCsv: Pick<ExportLlmUsageCsv, "execute">;
   resolveSession: Pick<ResolveSession, "execute">;
-  /** spec-llm-usage-dashboard.md "Licensing" — the Tier 2 gate all four
-   * routes below now enforce; the exact port `mcp-server`/`wiki/adapters/
-   * http` used to consult before ADR 0003's 2026-09-07 revision de-gated
-   * them and narrowed the gate to here instead. */
-  licenseStatusProvider: Pick<LicenseStatusProvider, "getStatus">;
 }
 
 export interface LlmUsageRateLimiters {
@@ -303,50 +295,10 @@ async function requireSession(req: IncomingMessage, res: ServerResponse, ctx: Ll
   }
 }
 
-/** spec-llm-usage-dashboard.md "Licensing" (plan-knowhow-conversion-phase-0-
- * 1.md Phase 2) — the Tier 2 gate on all four llm-usage routes, checked
- * right after session resolution and before anything else (Security review:
- * "the license check runs first ... before CASL" — not the other order).
- * `undefined` means the caller already sent a `402` and must return without
- * running its use case; otherwise the (possibly empty) result carries the
- * `warning`-state fields the caller attaches to its own success response. A
- * caught `getStatus` failure is logged with a distinct, greppable message —
- * the exact pattern `mcp-http-server.ts`/`wiki-http-server.ts` used to log
- * for the same failure before this revision relocated the gate here. */
-async function checkLicenseGate(
-  res: ServerResponse,
-  ctx: LlmUsageRouteContext,
-  tenantId: string,
-  route: string,
-): Promise<{ warning?: LlmUsageLicenseWarningDto } | undefined> {
-  let outcome;
-  try {
-    const status = await ctx.deps.licenseStatusProvider.getStatus(tenantId);
-    outcome = decideLicenseGateOutcome({ ok: true, status });
-  } catch (error) {
-    // eslint-disable-next-line no-console
-    console.error("accounts: licenseStatusProvider.getStatus threw; refusing llm-usage request", { tenantId, route, error });
-    outcome = decideLicenseGateOutcome({ ok: false });
-  }
-
-  if (outcome.kind === "disabled" || outcome.kind === "error") {
-    sendJson(res, 402, {
-      error: "license_invalid",
-      reason: outcome.kind === "disabled" ? outcome.reason : "license_check_failed",
-    } satisfies LlmUsageLicenseInvalidResponse);
-    return undefined;
-  }
-  if (outcome.kind === "warning") {
-    return { warning: { reason: outcome.reason, disablesAt: outcome.disablesAt.toISOString() } };
-  }
-  return {};
-}
-
 interface UsageSessionAndRange {
   session: AuthenticatedSession;
   url: URL;
   range: { from: string; to: string };
-  licenseWarning?: LlmUsageLicenseWarningDto;
 }
 
 /** Shared `requireSession -> license gate -> build URL ->
@@ -368,11 +320,6 @@ async function resolveUsageSessionAndRange(
     return undefined;
   }
 
-  const licenseGate = await checkLicenseGate(res, ctx, session.tenantId, "llm-usage");
-  if (licenseGate === undefined) {
-    return undefined;
-  }
-
   const url = new URL(req.url ?? "/", "https://internal");
 
   const range = parseDateRangeQuery(url, { enforce90DayCap: true });
@@ -381,7 +328,7 @@ async function resolveUsageSessionAndRange(
     return undefined;
   }
 
-  return { session, url, range, licenseWarning: licenseGate.warning };
+  return { session, url, range };
 }
 
 /** Shared `try { execute -> map DTO -> sendJson 200 } catch { log ->
@@ -413,7 +360,7 @@ export async function handleGetLlmUsageSummary(req: IncomingMessage, res: Server
   if (resolved === undefined) {
     return;
   }
-  const { session, url, range, licenseWarning } = resolved;
+  const { session, url, range } = resolved;
 
   const groupByParam = url.searchParams.get("groupBy");
   if (groupByParam === null || !isGroupBy(groupByParam)) {
@@ -426,7 +373,7 @@ export async function handleGetLlmUsageSummary(req: IncomingMessage, res: Server
     session,
     "llm-usage/summary",
     () => ctx.deps.getLlmUsageSummary.execute({ actingRole: session.role, tenantId: session.tenantId, from: range.from, to: range.to, groupBy: groupByParam }),
-    (rows): GetLlmUsageSummaryResponse => ({ summary: rows.map(toUsageSummaryRowDto), ...(licenseWarning ? { license_warning: licenseWarning } : {}) }),
+    (rows): GetLlmUsageSummaryResponse => ({ summary: rows.map(toUsageSummaryRowDto) }),
   );
 }
 
@@ -440,7 +387,7 @@ export async function handleGetLlmTotalCost(req: IncomingMessage, res: ServerRes
   if (resolved === undefined) {
     return;
   }
-  const { session, range, licenseWarning } = resolved;
+  const { session, range } = resolved;
 
   await runUsageRoute(
     res,
@@ -452,7 +399,7 @@ export async function handleGetLlmTotalCost(req: IncomingMessage, res: ServerRes
       totalInputTokens: result.totalInputTokens,
       totalOutputTokens: result.totalOutputTokens,
       callCount: result.callCount,
-      ...(licenseWarning ? { license_warning: licenseWarning } : {}),
+
     }),
   );
 }
@@ -464,7 +411,7 @@ export async function handleListLlmUsageEntries(req: IncomingMessage, res: Serve
   if (resolved === undefined) {
     return;
   }
-  const { session, url, range, licenseWarning } = resolved;
+  const { session, url, range } = resolved;
 
   const filterParams = parseUsageEntryFilterParams(url);
   if ("failure" in filterParams) {
@@ -502,7 +449,7 @@ export async function handleListLlmUsageEntries(req: IncomingMessage, res: Serve
     (page): ListLlmUsageEntriesResponse => ({
       entries: page.entries.map(toUsageLogEntryDto),
       nextCursor: page.nextCursor,
-      ...(licenseWarning ? { license_warning: licenseWarning } : {}),
+
     }),
   );
 }
@@ -598,11 +545,6 @@ export async function handleExportLlmUsageCsv(req: IncomingMessage, res: ServerR
     return;
   }
 
-  const licenseGate = await checkLicenseGate(res, ctx, session.tenantId, "llm-usage/entries/export.csv");
-  if (licenseGate === undefined) {
-    return;
-  }
-
   // CASL check BEFORE parsing query params, BEFORE the rate-limiter check,
   // and BEFORE any byte is written (Assumption A4 point 1) — an unauthorized
   // caller must not be able to use validation-error responses to probe which
@@ -645,7 +587,6 @@ export async function handleExportLlmUsageCsv(req: IncomingMessage, res: ServerR
     // The `warning`-state analog of the three JSON routes' `license_warning`
     // body field (contract.ts's own doc comment) — this route's body streams
     // CSV, not JSON, so the same information goes out as a header instead.
-    ...(licenseGate.warning ? { "x-license-warning": licenseGate.warning.reason } : {}),
   });
 
   let footerWritten = false;

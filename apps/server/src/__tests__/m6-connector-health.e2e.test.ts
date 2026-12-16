@@ -70,7 +70,6 @@ import {
   createAccountsServer,
   CryptoSecureTokenGenerator,
   GetConnectorHealth,
-  GetLicenseStatus,
   GetWebhookHealth,
   HashWasmPasswordHasher,
   ClearAccountConnectorQuarantine,
@@ -107,7 +106,6 @@ import {
   RedeliverParkedEvents,
 } from "@knowhow/connectors-webhook";
 import { PgTenantProvisioner } from "@knowhow/tenancy";
-import type { LicenseStatusProvider } from "@knowhow/licensing";
 
 import { runMigrations } from "../bootstrap/migrate.js";
 import { acquireSchemaResetLock, dropModuleSchemas, releaseSchemaResetLock, teardownStep } from "./support/schema-reset.js";
@@ -279,10 +277,9 @@ describe("M6 connector health — pull-connector remediation actions over real H
     // opinion on licensing/trials (m4's own scenario covers that); the
     // real RegisterAccount step still calls it unconditionally, so it must
     // be satisfied, not omitted.
-    const tenantEntitlementWriter = { grantTrial: async () => {}, setLapsed: async () => {}, clear: async () => {} };
     const wikiIngressIssuer = stubWikiIngressIssuer();
     const wikiTenantConfigWriter = stubWikiTenantConfigWriter();
-    const registerAccount = new RegisterAccount({ tenantProvisioner, userRepository, passwordHasher, tenantEntitlementWriter, wikiIngressIssuer, wikiTenantConfigWriter, clock });
+    const registerAccount = new RegisterAccount({ tenantProvisioner, userRepository, passwordHasher, wikiIngressIssuer, wikiTenantConfigWriter, clock });
     const login = new Login({ userRepository, passwordHasher, sessionStore, secureTokenGenerator, clock, sessionTtlMs: SESSION_TTL_MS });
 
     const adminEmail = `admin-${randomUUID()}@m6-e2e.test`;
@@ -388,8 +385,6 @@ describe("M6 connector health — pull-connector remediation actions over real H
 
     // A minimal always-valid LicenseStatusProvider — this suite has no
     // opinion on licensing gating either.
-    const licenseStatusProvider: LicenseStatusProvider = { getStatus: async () => ({ state: "valid" }) };
-    const getLicenseStatus = new GetLicenseStatus({ licenseStatusProvider });
 
     const resolveSession = new ResolveSession({ sessionStore, clock });
     const logout = new Logout({ sessionStore });
@@ -420,8 +415,6 @@ describe("M6 connector health — pull-connector remediation actions over real H
       listAccountWebhookTokens: unexercisedUseCase("listAccountWebhookTokens"),
       revokeAccountWebhookToken: unexercisedUseCase("revokeAccountWebhookToken"),
       getAccountWebhookContainerHealth: unexercisedUseCase("getAccountWebhookContainerHealth"),
-      getLicenseStatus,
-      licenseStatusProvider,
       listConflicts: unexercisedUseCase("listConflicts"),
       dismissConflict: unexercisedUseCase("dismissConflict"),
       revertResolution: unexercisedUseCase("revertResolution"),

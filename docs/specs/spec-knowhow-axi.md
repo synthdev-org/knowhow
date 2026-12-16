@@ -210,12 +210,11 @@ whatever plain data `mcp-server/` returns, per G2 — never dependent on that se
   | `3` | `INVALID_ARGUMENT` |
   | `10` | Transport/network failure (`mcp-server/` unreachable or timed out — see NFR "Reliability" below) |
   | `11` | Auth failure (missing/invalid/expired credential) |
-  | `12` | `LICENSE_INVALID` |
   | `64` | Usage error — unrecognized flag/subcommand, or a missing required argument (`64` matches the long-standing `sysexits.h` `EX_USAGE` convention many CLIs already follow, rather than an arbitrary pick) |
 
   Every non-zero exit is paired with a structured stderr message (the `error_code`, or `transport`/
   `auth`/`usage` for the codes above 3) — never a raw stack trace for a well-formed error.
-- **R6.2** Codes `10`–`12` (transport/auth/license) are clearly distinguishable from codes `1`–`3`
+- **R6.2** Codes `10`–`12` (transport/auth) are clearly distinguishable from codes `1`–`3`
   (tool-level errors, R6.1) by both their numeric range and their distinct stderr message shape —
   a caller scripting against this CLI can branch on "was it my request, or was the service
   unavailable" without parsing message text.
@@ -277,8 +276,8 @@ purely a new caller of an already-existing surface.
   fail-loud posture). *(Open item: whether this escape hatch is ever actually needed depends on
   `docs/ops/hosting.md`'s dogfood transport already being TLS-terminated by Tailscale itself — see
   Open items.)*
-- No new auth/authz surface: the CLI never bypasses `identity/`'s or `licensing/`'s existing
-  request-edge gates at `mcp-server/` — every response is exactly what an equivalent authenticated
+- No new auth/authz surface: the CLI never bypasses `identity/`'s existing
+  request-edge gate at `mcp-server/` — every response is exactly what an equivalent authenticated
   MCP call would already return to any other caller.
 
 **Reliability:** Every `mcp-server/` HTTP call is bounded by a request timeout — default 15000ms
@@ -297,7 +296,7 @@ the same transport-error class (exit `10`) the CLI already handles, nothing new 
 
 **Scale:** N/A — a single-user client process with no shared state and no scale concerns of its
 own, beyond whatever `mcp-server/`'s existing request-edge already handles per
-`spec-licensing.md`/`spec-tenancy.md`.
+`spec-tenancy.md`.
 
 **Privacy / Compliance:** No new category of data — every field the CLI displays is already
 returned by an authenticated `mcp-server/` call today. The CLI persists nothing itself for v1 (no
@@ -347,9 +346,7 @@ section, since the AXI principles themselves **are** the UX spec for this surfac
 - **Legal sign-off:** not applicable to this PRD's data scope (no new user-data category), but
   flagged: a **public** package/binary release is a new kind of artifact this repo hasn't shipped
   before (every other deployable is server-side and never leaves knowhow's own infrastructure) —
-  worth a quick sanity check (OSS license file, any EULA-adjacent terms) before first publish,
-  independent of `spec-self-hosted.md`'s existing licensing-enforcement machinery, which this PRD
-  doesn't touch.
+  worth a quick sanity check (OSS license file, any EULA-adjacent terms) before first publish.
 - **Acceptance criterion, feature-level:** an agent holding a valid knowhow API key, pointed at a
   running `mcp-server/` instance via `KNOWHOW_MCP_URL`, can run `knowhow-axi search`/`fetch`/
   `related` and get TOON-encoded, minimally-schemad, truncation-aware, next-step-annotated output

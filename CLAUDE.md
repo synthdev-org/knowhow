@@ -86,14 +86,7 @@ tested, and CI-gated. Current contents:
 - `docs/specs/spec-accounts.md` *(accepted 2026-07-27, implemented)* — human user
   accounts + management-plane authorization for a tenant: registration, login, invitations,
   sessions, password reset, and a binary admin/member role (CASL) gating management actions
-  only; query-time authorization is untouched. Amended by `spec-licensing.md`: registration
-  also grants a 14-day trial, and a `GetLicenseStatus` management read is added.
-- `docs/specs/spec-licensing.md` *(decided, implemented)* — product entitlement
-  enforcement shared by self-hosted deployments and our own managed SaaS hosting: one
-  `licensing/` module (a true leaf), an offline-verifiable signed license token plus weekly
-  best-effort phone-home for self-host, billing-driven tenant rows for managed, and one
-  valid/warning/disabled state machine (30-day grace; only query-time paths ever disable —
-  ingestion/connectors never do). Consumed by `mcp-server/`, `wiki/adapters/http`, `accounts/`.
+  only; query-time authorization is untouched.
 - `docs/specs/spec-self-hosted.md` *(decided)* — self-hosted packaging/distribution: bundled,
   minified, source-free Docker images (no raw TypeScript, no sourcemaps, no bytecode); a
   build/ops decision, not a `packages/*` module.
@@ -109,7 +102,7 @@ tested, and CI-gated. Current contents:
   how we host our own instances (not what ships to customers — that's `spec-self-hosted.md`): one
   host per environment running the same compose stack; dogfood as a resident systemd service on a
   dev machine (tailnet ingress, LM Studio); the managed multi-tenant SaaS on one Hetzner-class VPS
-  (GHCR `-managed` image, Caddy TLS, Bedrock, nightly `pg_dump` backups); all host state managed by
+  (dropped 2026-09-10; see the doc's status note); all host state managed by
   Ansible under `infra/ansible/` (`docs/adr/0006`).
 - `docs/adr/0001-implementation-language-typescript-over-go.md` — accepted decision record for
   TypeScript over Go, driven by the local-embeddings pathway and the I/O-bound nature of the
@@ -139,7 +132,7 @@ tested, and CI-gated. Current contents:
 
 Module architecture, indexing, fact-context, tenancy, identity, connectors, the webhook
 connector, search, mcp-server, its AXI agent-ergonomics adoption, LLM usage/cost observability,
-wiki, accounts, licensing, and
+wiki, accounts, and
 reconciliation are decided/normative; self-hosted packaging/distribution is likewise decided
 (`spec-self-hosted.md`). The stack is fixed:
 TypeScript, pnpm-workspace monorepo, local embeddings via `@xenova/transformers`. See
@@ -193,7 +186,6 @@ knowhow/
       spec-llm-observability.md ← LLM usage/cost tracking spec (accepted)
       spec-wiki.md             ← human-facing wiki spec (accepted)
       spec-accounts.md         ← human accounts / management-plane authz spec (accepted, built)
-      spec-licensing.md        ← product entitlement/licensing spec (decided, built)
       spec-self-hosted.md      ← self-hosted packaging/distribution spec (decided)
     adr/
       0001-implementation-language-typescript-over-go.md ← TypeScript-over-Go decision record
@@ -214,7 +206,7 @@ knowhow/
   packages/                   ← every module from spec-modules.md's module list, one package
                                 each, plus eleven non-module exceptions (ui/, admin/,
                                 crypto/, net-guards/, lazy-load/, framing/, oidc-test-fixtures/,
-                                cursor-codec/, tier1-ports/, timeouts/, license-test-fixtures/)
+                                cursor-codec/, timeouts/)
     crypto/                    non-module exception (architecture.md's own "skip ceremony for a
                                 plain function with no plausible second backing technology" — no
                                 domain/app/adapters split): shared AES-256-GCM buffer cipher, the
@@ -250,27 +242,10 @@ knowhow/
                                 Postgres adapters independently implemented the identical
                                 base64-JSON overfetch-by-`limit+1` cursor and drifted
                                 (code-review finding)
-    tier1-ports/               non-module exception (architecture.md's own ceremony-skipping
-                                rule — no domain/app/adapters split, a contract with no plausible
-                                second backing technology): the `SsoProvider` port interface +
-                                DTOs (spec-tier1-sso-extraction-port.md), one of four packages in
-                                this repo published outside the monorepo's own workspace
-                                resolution (alongside crypto/, oidc-test-fixtures/, and
-                                license-test-fixtures/) so the private knowhow-enterprise repo can
-                                implement it without deep-importing accounts/'s internals (rule 14)
     timeouts/                  non-module exception (same ceremony-skipping rule as crypto/ — no
                                 domain/app/adapters split): shared `withTimeout`/`TimeoutError`
                                 race-against-timeout primitive, promoted out of search/'s HyDE
-                                timeout helper (Phase 2) so accounts/'s bounded SsoProvider call
-                                sites didn't have to reimplement it
-    license-test-fixtures/     non-module exception (TEST-ONLY — same ceremony-skipping rule as
-                                crypto/ — no domain/app/adapters split, never wired at any
-                                composition root): shared license-token test fixtures +
-                                `runLicenseValidatorContractTests`, extracted (Phase 3) so
-                                licensing/'s `JwtLicenseValidator` and knowhow-enterprise's
-                                independent `Ed25519LicenseValidator` (PL6 defense-in-depth) pass
-                                the same accept/reject contract suite without sharing
-                                implementation code
+                                timeout helper (Phase 2)
     tenancy/                   leaf: TenantResolver port + Postgres/RLS adapter
     llm-usage/                 leaf: usage/cost ledger, depends on tenancy/ plus the shared
                                 cursor-codec/ non-module leaf (its Postgres adapter's cursor
@@ -304,8 +279,6 @@ knowhow/
                                 packages/admin (below) are its transport, built; also gains
                                 connectors/webhook/'s WebhookContainerAdmin + identity/'s
                                 webhook-token trio as six thin management-plane wrappers
-    licensing/                 (decided, implemented — product entitlement; LicenseStatusProvider +
-                                two pluggable LicenseSource adapters, a true leaf)
     wiki/                      live, human-facing browsable/searchable surface over the KB
     ui/                        (non-module exception, ADR 0003 — presentation-only React
                                 component library, outside the module graph and backend build)

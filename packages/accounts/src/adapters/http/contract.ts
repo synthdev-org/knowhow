@@ -242,34 +242,6 @@ export interface RegisterOAuthClientResponse {
   oauthResolutionEnabled: boolean;
 }
 
-// --- GET /api/accounts/license ------------------------------------------------
-
-/** Copied from `packages/licensing/src/domain/license-status.ts`'s
- * `NotValidReason` (see header comment — every shape here is re-declared
- * verbatim, never imported from another module's domain). This DTO shape is
- * PINNED (spec-licensing.md Decision 5) — `packages/admin`'s license status
- * UI is built against it in parallel; do not rename/reshape these fields. */
-export type NotValidReasonDto =
-  | "not_installed"
-  | "invalid_signature"
-  | "expired"
-  | "revoked"
-  | "subscription_lapsed"
-  | "suspended"
-  | "trial_expired"
-  | "data_integrity_error";
-
-/** Maps `@knowhow/licensing`'s `LicenseStatus` discriminated union to a flat
- * DTO: `reason`/`notValidSince` absent when `state === "valid"`, `disablesAt`
- * present ONLY when `state === "warning"` (a `"disabled"` status has no
- * further disable date — it already happened). */
-export interface LicenseStatusResponse {
-  state: "valid" | "warning" | "disabled";
-  reason?: NotValidReasonDto;
-  notValidSince?: string;
-  disablesAt?: string;
-}
-
 // --- connector health (spec-connector-health.md Decision 1/2/5/6) ----------
 
 /** Copied from connectors/runtime's `ConnectorHealthStatus` (see this file's
@@ -404,28 +376,6 @@ export type LlmUsageGroupByDto = "provider" | "model" | "call_site" | "day";
 export type LlmUsageStatusDto = "success" | "error";
 export type LlmUsageErrorTypeDto = "timeout" | "rate_limited" | "malformed_json" | "provider_error";
 
-// --- llm-usage licensing (spec-llm-usage-dashboard.md "Licensing") --------
-
-/** Attached to the three JSON-returning llm-usage routes' success bodies when
- * the tenant's license is in `warning` state; the CSV export route (its body
- * streams CSV, not JSON) carries the same two fields via an
- * `X-License-Warning: <reason>` response header instead — the same shape
- * `mcp-server/`'s tool responses used to carry before ADR 0003's 2026-09-07
- * revision removed it there. */
-export interface LlmUsageLicenseWarningDto {
-  reason: NotValidReasonDto;
-  disablesAt: string;
-}
-
-/** `402` body for a `disabled` license or a caught `getStatus` failure.
- * `"license_check_failed"` is a caught-failure-only reason with no
- * corresponding `NotValidReasonDto` member — there is no persisted license
- * state for a status check that never completed. */
-export interface LlmUsageLicenseInvalidResponse {
-  error: "license_invalid";
-  reason: NotValidReasonDto | "license_check_failed";
-}
-
 // --- GET /api/accounts/llm-usage/summary --------------------------------
 
 /** Mirrors llm-usage/'s `UsageSummaryRow` fields exactly. */
@@ -440,8 +390,6 @@ export interface UsageSummaryRowDto {
 
 export interface GetLlmUsageSummaryResponse {
   summary: UsageSummaryRowDto[];
-  /** Present only when the tenant's license is in `warning` state. */
-  license_warning?: LlmUsageLicenseWarningDto;
 }
 
 // --- GET /api/accounts/llm-usage/total-cost -------------------------------
@@ -452,8 +400,6 @@ export interface GetLlmTotalCostResponse {
   totalInputTokens: number;
   totalOutputTokens: number;
   callCount: number;
-  /** Present only when the tenant's license is in `warning` state. */
-  license_warning?: LlmUsageLicenseWarningDto;
 }
 
 // --- GET /api/accounts/llm-usage/entries ----------------------------------
@@ -479,8 +425,6 @@ export interface UsageLogEntryDto {
 export interface ListLlmUsageEntriesResponse {
   entries: UsageLogEntryDto[];
   nextCursor: string | null;
-  /** Present only when the tenant's license is in `warning` state. */
-  license_warning?: LlmUsageLicenseWarningDto;
 }
 
 // --- GET /api/accounts/llm-usage/entries/export.csv -----------------------

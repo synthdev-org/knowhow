@@ -3,22 +3,40 @@
 // before). Pure function reading process.env, so per
 // docs/rules/rule-testing.md rule 1 this needs a unit test in the same
 // change as the loader itself. Mirrors wiki.config.test.ts's structure.
-//
-// ACCOUNTS_OIDC_ENCRYPTION_KEY coverage removed (plan-knowhow-phase-3.md
-// Phase 5's "Contract step" bullet retires it — accounts.config.ts no
-// longer reads or validates this var at all; see that file's own header
-// comment).
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadAccountsConfig } from "../config/accounts.config.js";
 
+/** A valid 32-byte AES-256-GCM key, standard base64 — computed rather than
+ * hand-encoded, so its byte length is unambiguous to a reader. Every test
+ * below that doesn't specifically exercise the encryption-key validation
+ * itself stubs this, since `ACCOUNTS_SSO_ENABLED` defaults to `true`
+ * (spec-sso.md), which now makes the key required at load time — see the
+ * "ACCOUNTS_SSO_ENABLED / ACCOUNTS_OIDC_ENCRYPTION_KEY" describe block below
+ * for the dedicated missing/malformed-key coverage this phase requires
+ * (docs/plans/plan-sso-delivery.md Phase 2 Tests: "loadAccountsConfig()
+ * rejects a missing/malformed ACCOUNTS_OIDC_ENCRYPTION_KEY at startup"). */
+const VALID_OIDC_KEY = Buffer.alloc(32, 7).toString("base64");
+
 describe("loadAccountsConfig", () => {
+  // ACCOUNTS_SSO_ENABLED defaults `true` (spec-sso.md), which now makes
+  // ACCOUNTS_OIDC_ENCRYPTION_KEY required at load time — every test in this
+  // file that doesn't care about SSO specifically gets a valid default key
+  // here, same as it already gets sensible defaults for every other
+  // ACCOUNTS_* var it doesn't stub itself. The dedicated
+  // "ACCOUNTS_SSO_ENABLED / ACCOUNTS_OIDC_ENCRYPTION_KEY" describe block
+  // below overrides this per-test to exercise the missing/malformed/
+  // sso-disabled cases directly.
+  beforeEach(() => {
+    vi.stubEnv("ACCOUNTS_OIDC_ENCRYPTION_KEY", VALID_OIDC_KEY);
+  });
+
   afterEach(() => {
     vi.unstubAllEnvs();
   });
 
-  it("falls back to defaults when nothing is set", () => {
+  it("falls back to defaults when nothing is set (given a valid encryption key — required since ACCOUNTS_SSO_ENABLED defaults true)", () => {
     for (const name of [
       "ACCOUNTS_HTTP_PORT",
       "ACCOUNTS_HTTP_TRANSPORT_ENABLED",
@@ -32,6 +50,7 @@ describe("loadAccountsConfig", () => {
     ]) {
       vi.stubEnv(name, undefined);
     }
+    vi.stubEnv("ACCOUNTS_OIDC_ENCRYPTION_KEY", VALID_OIDC_KEY);
 
     expect(loadAccountsConfig()).toEqual({
       port: undefined,
@@ -42,6 +61,7 @@ describe("loadAccountsConfig", () => {
       passwordResetTtlMs: 3_600_000,
       trustedProxyHops: 1,
       ssoEnabled: true,
+      oidcEncryptionKey: Buffer.from(VALID_OIDC_KEY, "base64"),
       oidcRedirectBaseUrl: undefined,
       oidcLoginAttemptPurgeIntervalMs: 300_000,
     });
@@ -56,6 +76,7 @@ describe("loadAccountsConfig", () => {
     vi.stubEnv("ACCOUNTS_PASSWORD_RESET_TTL", "900000");
     vi.stubEnv("ACCOUNTS_TRUSTED_PROXY_HOPS", "2");
     vi.stubEnv("ACCOUNTS_SSO_ENABLED", "true");
+    vi.stubEnv("ACCOUNTS_OIDC_ENCRYPTION_KEY", VALID_OIDC_KEY);
     vi.stubEnv("ACCOUNTS_OIDC_REDIRECT_BASE_URL", "https://accounts.example.com/api/accounts/sso/callback");
 
     expect(loadAccountsConfig()).toEqual({
@@ -67,6 +88,7 @@ describe("loadAccountsConfig", () => {
       passwordResetTtlMs: 900_000,
       trustedProxyHops: 2,
       ssoEnabled: true,
+      oidcEncryptionKey: Buffer.from(VALID_OIDC_KEY, "base64"),
       oidcRedirectBaseUrl: "https://accounts.example.com/api/accounts/sso/callback",
       oidcLoginAttemptPurgeIntervalMs: 300_000,
     });
@@ -130,9 +152,10 @@ describe("loadAccountsConfig", () => {
     });
   });
 
-  describe("ACCOUNTS_SSO_ENABLED (spec-sso.md 'Composition root wiring')", () => {
+  describe("ACCOUNTS_SSO_ENABLED / ACCOUNTS_OIDC_ENCRYPTION_KEY (spec-sso.md 'Composition root wiring')", () => {
     it('disables only when set to exactly "false" — same enabledUnlessLiterallyFalse semantics as transportEnabled/publicSignupEnabled', () => {
       vi.stubEnv("ACCOUNTS_SSO_ENABLED", "false");
+      vi.stubEnv("ACCOUNTS_OIDC_ENCRYPTION_KEY", undefined);
 
       expect(loadAccountsConfig().ssoEnabled).toBe(false);
     });
@@ -143,10 +166,58 @@ describe("loadAccountsConfig", () => {
       expect(loadAccountsConfig().ssoEnabled).toBe(true);
     });
 
-    it("stays enabled when unset (default true)", () => {
+    it("is off when nothing about SSO is configured, so an existing install still boots", () => {
       vi.stubEnv("ACCOUNTS_SSO_ENABLED", undefined);
+      vi.stubEnv("ACCOUNTS_OIDC_ENCRYPTION_KEY", undefined);
+      vi.stubEnv("ACCOUNTS_OIDC_REDIRECT_BASE_URL", undefined);
+
+      expect(loadAccountsConfig().ssoEnabled).toBe(false);
+    });
+
+    it("is on when unset but a key is configured", () => {
+      vi.stubEnv("ACCOUNTS_SSO_ENABLED", undefined);
+      vi.stubEnv("ACCOUNTS_OIDC_ENCRYPTION_KEY", VALID_OIDC_KEY);
 
       expect(loadAccountsConfig().ssoEnabled).toBe(true);
+    });
+
+    it("decodes a valid standard-base64 32-byte key", () => {
+      vi.stubEnv("ACCOUNTS_SSO_ENABLED", "true");
+      vi.stubEnv("ACCOUNTS_OIDC_ENCRYPTION_KEY", VALID_OIDC_KEY);
+
+      const key = loadAccountsConfig().oidcEncryptionKey;
+      expect(key).toBeInstanceOf(Buffer);
+      expect(key?.length).toBe(32);
+      expect(key?.equals(Buffer.from(VALID_OIDC_KEY, "base64"))).toBe(true);
+    });
+
+    it("fails fast when ssoEnabled is true and the key is missing", () => {
+      vi.stubEnv("ACCOUNTS_SSO_ENABLED", "true");
+      vi.stubEnv("ACCOUNTS_OIDC_ENCRYPTION_KEY", undefined);
+
+      expect(() => loadAccountsConfig()).toThrow(/ACCOUNTS_OIDC_ENCRYPTION_KEY is required/);
+    });
+
+    it("fails fast when ssoEnabled is true and the key is the wrong length once decoded", () => {
+      vi.stubEnv("ACCOUNTS_SSO_ENABLED", "true");
+      vi.stubEnv("ACCOUNTS_OIDC_ENCRYPTION_KEY", Buffer.alloc(16, 1).toString("base64")); // 16 bytes, not 32
+
+      expect(() => loadAccountsConfig()).toThrow(/exactly 32 bytes/);
+    });
+
+    it("does NOT require the key when ssoEnabled is false — an operator who opted out isn't forced to provision one", () => {
+      vi.stubEnv("ACCOUNTS_SSO_ENABLED", "false");
+      vi.stubEnv("ACCOUNTS_OIDC_ENCRYPTION_KEY", undefined);
+
+      expect(() => loadAccountsConfig()).not.toThrow();
+      expect(loadAccountsConfig().oidcEncryptionKey).toBeUndefined();
+    });
+
+    it("still fails fast on a malformed (present but wrong-length) key even when ssoEnabled is false — a present value is always an authoring mistake worth surfacing", () => {
+      vi.stubEnv("ACCOUNTS_SSO_ENABLED", "false");
+      vi.stubEnv("ACCOUNTS_OIDC_ENCRYPTION_KEY", Buffer.alloc(16, 1).toString("base64"));
+
+      expect(() => loadAccountsConfig()).toThrow(/exactly 32 bytes/);
     });
 
     it("passes ACCOUNTS_OIDC_REDIRECT_BASE_URL through unvalidated (Phase 4's own concern)", () => {
@@ -171,16 +242,6 @@ describe("loadAccountsConfig", () => {
       vi.stubEnv("ACCOUNTS_OIDC_LOGIN_ATTEMPT_PURGE_INTERVAL_MS", "60000");
 
       expect(loadAccountsConfig().oidcLoginAttemptPurgeIntervalMs).toBe(60_000);
-    });
-  });
-
-  describe("ACCOUNTS_OIDC_ENCRYPTION_KEY (retired)", () => {
-    it("is never read — setting it has no effect and loadAccountsConfig() never throws because of it", () => {
-      vi.stubEnv("ACCOUNTS_SSO_ENABLED", "true");
-      vi.stubEnv("ACCOUNTS_OIDC_ENCRYPTION_KEY", "not-a-valid-key-at-all");
-
-      expect(() => loadAccountsConfig()).not.toThrow();
-      expect("oidcEncryptionKey" in loadAccountsConfig()).toBe(false);
     });
   });
 });

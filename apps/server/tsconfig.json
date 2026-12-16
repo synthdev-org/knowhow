@@ -12,7 +12,7 @@
     { "path": "../../packages/llm-provider" },
     { "path": "../../packages/identity" },
     { "path": "../../packages/accounts" },
-    { "path": "../../packages/licensing" },
+    
     { "path": "../../packages/embedding" },
     { "path": "../../packages/reranking" },
     { "path": "../../packages/enrichment" },

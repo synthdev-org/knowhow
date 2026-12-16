@@ -12,7 +12,6 @@ import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import type { IdentityResolver, WikiIngressRecord, WikiIngressStore } from "@knowhow/identity";
-import { LicenseStatusProviderImpl, type LicenseSource } from "@knowhow/licensing";
 import { InvalidCursorError } from "@knowhow/search";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -766,34 +765,6 @@ describe("createWikiServer — transport integration", () => {
 
     expect(response.status).toBe(401);
     expect(tryConsume).toHaveBeenCalledWith(expect.any(String));
-  });
-
-  it("serves a request normally even when the underlying LicenseSource reports a disabled entitlement — the license gate no longer exists on this surface (ADR 0003 item 3a regression guard)", async () => {
-    // wiki/adapters/http no longer holds a `licenseStatusProvider` field at
-    // all (ports.ts), so there is nothing to wire a fake into here — that IS
-    // the regression guard. This still builds the exact lower-level
-    // `LicenseSource` port a `LicenseStatusProvider` used to read from, and
-    // proves it would in fact resolve to `disabled`, to rule out "the fake
-    // was just wrong" as an explanation for the request succeeding below.
-    const disabledSource: LicenseSource = {
-      resolve: async () => ({ notValidSince: new Date("2026-01-01T00:00:00.000Z"), notValidReason: "subscription_lapsed" }),
-    };
-    const licenseStatusProvider = new LicenseStatusProviderImpl({ licenseSource: disabledSource, clock: { now: () => new Date("2026-09-08T00:00:00.000Z") } });
-    expect((await licenseStatusProvider.getStatus(TENANT_ID)).state).toBe("disabled");
-
-    const getPage = { execute: vi.fn(async () => DEFAULT_PAGE) };
-    const server = await startServer(buildDeps({ getPage }));
-    close = server.close;
-
-    const pageResponse = await authedGet(server.baseURL, "/wiki/page/hello");
-    const structureResponse = await authedGet(server.baseURL, "/wiki/structure");
-
-    expect(pageResponse.status).toBe(200);
-    const pageHtml = await pageResponse.text();
-    expect(pageHtml).not.toContain("License warning");
-    expect(pageHtml).not.toContain("License disabled");
-    expect(structureResponse.status).toBe(200);
-    expect(getPage.execute).toHaveBeenCalled();
   });
 
   it("renders the empty-query search page with an actually-empty query, not a placeholder", async () => {

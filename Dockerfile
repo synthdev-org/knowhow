@@ -19,29 +19,12 @@
 # confirmed pre-existing, unrelated to this Dockerfile's bundling change;
 # it would affect the old per-package-dist build the same way. Overridable
 # via --build-arg NODE_IMAGE for apps that don't carry that dependency.
-#
-# BUILD_VARIANT ("managed" default, or "self-hosted") — plan-deliver-
-# licensing.md §1/§2 Phase 0, spec-self-hosted.md Decision 1's 2026-08-04
-# amendment. Passed straight through to tools/build-bundle.mjs, which is the
-# ONE mechanism that actually excludes ManagedTenantSource/
-# PostgresTenantLicenseStore/the licensing.tenant_state read path from a
-# self-hosted image (bundler `define` + dead-code elimination + its own
-# module-graph/schema-string verification — see that script's header
-# comment). This Dockerfile does not itself know or care which variant it's
-# building beyond selecting the matching runtime-root directory the script
-# already emits under a distinct name per variant
-# (dist/runtime-root vs. dist/runtime-root-self-hosted) — the same
-# structural-unambiguity property the image tag/publish step also relies on
-# (justfile's `docker-push`), so a self-hosted build can never be confused
-# for a managed one at any stage from bundling through to publishing.
 ARG APP_NAME=server
-ARG BUILD_VARIANT=managed
 ARG PNPM_VERSION=11.16.0
 ARG NODE_IMAGE=node:22-bookworm-slim
 
 FROM ${NODE_IMAGE} AS build
 ARG APP_NAME
-ARG BUILD_VARIANT
 ARG PNPM_VERSION
 RUN corepack enable && corepack prepare pnpm@${PNPM_VERSION} --activate
 WORKDIR /repo
@@ -56,8 +39,7 @@ RUN pnpm run typecheck
 
 # App-declared pre-bundle step: an app that needs extra build output ready
 # before bundling declares a `prebundle` script in its own package.json —
-# e.g. apps/server's builds packages/marketing's Next.js static export
-# (packages/marketing/out), a runtime asset served off disk by
+# e.g. apps/server's builds its agent skill and admin build, runtime assets served off disk by
 # bootstrap/marketing-server.ts, not an importable @knowhow/* dependency
 # (docs/adr/0002), so the bundling step below can't derive it from the
 # dependency graph. Apps without a prebundle script skip this
@@ -67,28 +49,10 @@ RUN pnpm run typecheck
 # here at build time, never as a crash-loop at container startup.
 RUN pnpm --filter "@knowhow/${APP_NAME}" run --if-present prebundle
 
-# Bundles apps/${APP_NAME} + its first-party @knowhow/* dependency closure
-# into apps/${APP_NAME}/dist/runtime-root/ (managed) or
-# apps/${APP_NAME}/dist/runtime-root-self-hosted/ (self-hosted, ${BUILD_VARIANT}
-# above) — a self-contained tree (bundle, third-party-only package.json with
-# lockfile-resolved exact versions, and the handful of non-code runtime
-# assets the app reads off disk: tools/module-graph.json, packages/*/migrations
-# *.sql, and the app's own declared "knowhow.bundleAssets") ready to become
-# the runtime image's filesystem as-is. For BUILD_VARIANT=self-hosted this
-# step FAILS THE BUILD (non-zero exit) if either the module-graph or
-# schema-string exclusion check finds managed-mode-only code reachable — see
-# tools/build-bundle.mjs's own header comment.
-RUN node tools/build-bundle.mjs "${APP_NAME}" "${BUILD_VARIANT}"
-
-# Selects the variant-specific runtime-root directory name (see the bundling
-# step's comment above) into one fixed path, so every step below this one —
-# same as before this ARG existed — never needs to know which variant it's
-# copying.
-RUN case "${BUILD_VARIANT}" in \
-      managed) ln -s "runtime-root" "apps/${APP_NAME}/dist/selected-runtime-root" ;; \
-      self-hosted) ln -s "runtime-root-self-hosted" "apps/${APP_NAME}/dist/selected-runtime-root" ;; \
-      *) echo "Dockerfile: unknown BUILD_VARIANT '${BUILD_VARIANT}' (expected 'managed' or 'self-hosted')" >&2; exit 1 ;; \
-    esac
+# Bundles apps/${APP_NAME} + its first-party @knowhow/* dependency closure into
+# apps/${APP_NAME}/dist/runtime-root/: the bundle, a third-party-only
+# package.json with exact versions, and the non-code runtime assets.
+RUN node tools/build-bundle.mjs "${APP_NAME}"
 
 # Installs only the third-party dependencies the bundle still imports
 # (apps/${APP_NAME}/dist/runtime-root/package.json), producing a real,
@@ -108,7 +72,7 @@ RUN case "${BUILD_VARIANT}" in \
 # non-zero when a dependency's build scripts are ignored, so a new,
 # un-vetted postinstall fails this build loudly — extend the workspace
 # allow-list consciously instead of blanket-approving here.
-WORKDIR /repo/apps/${APP_NAME}/dist/selected-runtime-root
+WORKDIR /repo/apps/${APP_NAME}/dist/runtime-root
 RUN pnpm install --prod
 
 FROM ${NODE_IMAGE} AS runtime
@@ -125,7 +89,7 @@ WORKDIR /app
 # (packages/connectors/runtime/src/app/run-due-syncs.ts). Installed before
 # switching to the unprivileged `node` user below.
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
-COPY --from=build --chown=node:node /repo/apps/${APP_NAME}/dist/selected-runtime-root /app
+COPY --from=build --chown=node:node /repo/apps/${APP_NAME}/dist/runtime-root /app
 ENV NODE_ENV=production
 WORKDIR /app/apps/${APP_NAME}
 USER node

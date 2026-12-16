@@ -35,13 +35,6 @@ text (see "Tools" below). Field names below are re-checked against what actually
 `adapters/http/tool-registrations.ts`), not `spec-axi.md`'s originally proposed names verbatim —
 they matched, but this amendment records the shipped contract, not the PRD's draft of it.
 
-**Amended 2026-09-08** (`docs/plans/plan-knowhow-conversion-phase-0-1.md` Phase 1, implementing
-the 2026-09-07 revision of `docs/adr/0003-open-core-licensing-and-distribution-model.md`):
-`mcp-server/`'s tools are core product surface and are never license-gated — the `LICENSE_INVALID`
-error code and `license_warning` response field this spec previously added are removed. See
-`spec-licensing.md`'s "Required amendments to other specs" item 2 and its 2026-09-08 changelog
-entry for the full amendment.
-
 ## Problem
 
 The system needs an agent-facing query surface over the knowledge base `indexing/` builds.
@@ -461,14 +454,6 @@ transport-level failures, so the calling agent can branch on `error_code`:
 No `ACCESS_DENIED` code exists deliberately — collapsing it into `NOT_FOUND` is the same
 existence-hiding rule applied consistently, not an oversight.
 
-## Licensing
-
-**Amended 2026-09-08** (`docs/plans/plan-knowhow-conversion-phase-0-1.md` Phase 1, implementing
-the 2026-09-07 revision of `docs/adr/0003-open-core-licensing-and-distribution-model.md`):
-`mcp-server/`'s tools are core product surface and are never license-gated — the `LICENSE_INVALID`
-error code and `license_warning` response field this section previously specified are removed. See
-`spec-licensing.md`'s "Required amendments to other specs" item 2 for the amendment.
-
 ## Resources
 
 - `knowhow://documents` — indexed documents (`ref, source, title, updated_at`), paginated like `knowhow_search`.
@@ -525,8 +510,7 @@ token }` and is handed to `identity/`'s `OAuthResolver`, anything else normalize
 behind one composed `DispatchingIdentityResolver` — still a single injected `IdentityResolver` at
 `mcp-server/`'s boundary, so this remains a thin adapter with zero business logic of its own; the
 routing switch lives in `identity/app`, not here. Credential issuance/rotation (the operational side) remains out of scope here, per
-`spec-identity.md`'s Open questions. No further request-edge call follows that resolution —
-`mcp-server/` never consumes `licensing/`; see "Licensing" above.
+`spec-identity.md`'s Open questions. No further request-edge call follows that resolution.
 
 ## Transport & operational endpoints
 
@@ -593,12 +577,6 @@ existing tool's schema.
 5. **`id_type`/`entity_type` disambiguation** — resolved: prefixed opaque refs (`doc:`, `chunk:`,
    `entity:`) make type inference automatic; bare names (entities only) fall back to an
    `AMBIGUOUS_REFERENCE` error instead of a guess.
-6. **Where license enforcement lives** — resolved by `spec-licensing.md`: a second request-edge
-   port call, alongside `identity/`'s, never inside `search/app`. `disabled` → new
-   `LICENSE_INVALID` error code, no query executed; `warning` → an additional non-error
-   `license_warning` response field; `valid` → no change. See "Licensing". **Superseded
-   (2026-09-08):** `spec-licensing.md`'s ADR 0003 revision removed this dependency entirely —
-   `mcp-server/` never calls `LicenseStatusProvider`; see "Licensing" above.
 
 ## Remaining open decisions
 

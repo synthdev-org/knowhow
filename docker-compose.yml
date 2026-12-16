@@ -235,17 +235,7 @@ services:
       - ADMIN_STATIC_DIR
       - ACCOUNTS_SSO_ENABLED
       - ACCOUNTS_OIDC_ENCRYPTION_KEY
-      - LICENSING_MODE
-      - LICENSING_LICENSE_TOKEN
-      - LICENSING_LICENSE_FILE_PATH
-      - LICENSING_PUBLIC_KEYS
-      - LICENSING_PHONE_HOME_ENDPOINT_URL
-      - LICENSING_PHONE_HOME_RESPONSE_PUBLIC_KEY_PEM
-      - LICENSING_PHONE_HOME_INTERVAL_MS
-      - LICENSING_PHONE_HOME_TIMEOUT_MS
-      - LICENSING_STATE_INTEGRITY_SECRET
-      - LICENSING_STATUS_CACHE_TTL_MS
-      - LICENSING_STATUS_STALE_ON_ERROR_MS
+      - ACCOUNTS_OIDC_REDIRECT_BASE_URL
       # Postgres connection info — same Doppler-injected values the postgres
       # service below defines, so the server container can eventually reach
       # it (docs/plans/plan-phase-0.md D3/D4).

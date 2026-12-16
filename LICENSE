@@ -20,17 +20,13 @@ corporate group, not per subsidiary or business unit), unless you hold a separat
 license from the licensor covering that use. This limitation does not apply to use by an
 individual, or by a company or organization below both thresholds.
 
-You may not move, change, disable, or circumvent the license key functionality in the software,
-and you may not remove or obscure any functionality in the software that is protected by the
-license key.
-
 You may not alter, remove, or obscure any licensing, copyright, or other notices of the licensor
 in the software. Any use of the licensor's trademarks is subject to applicable law.
 
 Other than the two limitations above, nothing in this license restricts use of any capability of
-the software. An individual, or a company or organization below both thresholds in the first
-limitation, may use every capability of the software that ships in this public repository without
-restriction, without a signup, and without a license key of any kind.
+the software. There are no paid features and no license keys. An individual, or a company or
+organization below both thresholds in the first limitation, may use every capability of the
+software without restriction and without a signup.
 
 Patents
 
@@ -75,12 +71,6 @@ matter (including non-contractual disputes or claims), is governed by and constr
 with the law of England and Wales. Each party irrevocably agrees that the courts of England and
 Wales have exclusive jurisdiction to settle any dispute or claim arising out of or in connection
 with this license.
-
-Scope
-
-This license covers only the software distributed in this public repository. It does not cover,
-and no license is granted here to, the software distributed separately as the knowhow-enterprise
-plugin -- that software is licensed under separate proprietary terms.
 
 Definitions
 

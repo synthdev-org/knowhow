@@ -15,7 +15,6 @@ import {
   NOW,
   TENANT_ID,
   fakePasswordHasher,
-  fakeTenantEntitlementWriter,
   fakeTenantProvisioner,
   fakeUserRepository,
   fakeWikiIngressIssuer,
@@ -41,7 +40,7 @@ describe("RegisterAccount.execute", () => {
       tenantProvisioner,
       userRepository,
       passwordHasher: fakePasswordHasher(),
-      tenantEntitlementWriter: fakeTenantEntitlementWriter(),
+      
       wikiIngressIssuer: fakeWikiIngressIssuer(),
       wikiTenantConfigWriter: fakeWikiTenantConfigWriter(),
       clock: fixedClock(),
@@ -77,7 +76,7 @@ describe("RegisterAccount.execute", () => {
       tenantProvisioner: fakeTenantProvisioner({ tenant: TENANT, created: false }),
       userRepository,
       passwordHasher: fakePasswordHasher(),
-      tenantEntitlementWriter: fakeTenantEntitlementWriter(),
+      
       wikiIngressIssuer: fakeWikiIngressIssuer(),
       wikiTenantConfigWriter: fakeWikiTenantConfigWriter(),
       clock: fixedClock(),
@@ -107,7 +106,7 @@ describe("RegisterAccount.execute", () => {
         insertResult: "echo",
       }),
       passwordHasher: fakePasswordHasher(),
-      tenantEntitlementWriter: fakeTenantEntitlementWriter(),
+      
       wikiIngressIssuer: fakeWikiIngressIssuer(),
       wikiTenantConfigWriter: fakeWikiTenantConfigWriter(),
       clock: fixedClock(),
@@ -122,7 +121,7 @@ describe("RegisterAccount.execute", () => {
       tenantProvisioner,
       userRepository: fakeUserRepository({ emailInUse: true, insertResult: "echo" }),
       passwordHasher: fakePasswordHasher(),
-      tenantEntitlementWriter: fakeTenantEntitlementWriter(),
+      
       wikiIngressIssuer: fakeWikiIngressIssuer(),
       wikiTenantConfigWriter: fakeWikiTenantConfigWriter(),
       clock: fixedClock(),
@@ -140,7 +139,7 @@ describe("RegisterAccount.execute", () => {
       tenantProvisioner,
       userRepository: fakeUserRepository({ insertResult: "echo" }),
       passwordHasher: fakePasswordHasher(),
-      tenantEntitlementWriter: fakeTenantEntitlementWriter(),
+      
       wikiIngressIssuer: fakeWikiIngressIssuer(),
       wikiTenantConfigWriter: fakeWikiTenantConfigWriter(),
       clock: fixedClock(),
@@ -158,7 +157,7 @@ describe("RegisterAccount.execute", () => {
       tenantProvisioner: fakeTenantProvisioner({ tenant: TENANT, created: true }),
       userRepository: fakeUserRepository({ insertResult: "echo" }),
       passwordHasher: fakePasswordHasher(),
-      tenantEntitlementWriter: fakeTenantEntitlementWriter(),
+      
       wikiIngressIssuer: fakeWikiIngressIssuer(),
       wikiTenantConfigWriter: fakeWikiTenantConfigWriter(),
       clock: fixedClock(),
@@ -180,7 +179,7 @@ describe("RegisterAccount.execute", () => {
       tenantProvisioner: fakeTenantProvisioner({ tenant: TENANT, created: true }),
       userRepository: fakeUserRepository({ insertResult: "echo" }),
       passwordHasher: fakePasswordHasher(),
-      tenantEntitlementWriter: fakeTenantEntitlementWriter(),
+      
       wikiIngressIssuer: fakeWikiIngressIssuer(),
       wikiTenantConfigWriter: fakeWikiTenantConfigWriter(),
       clock: fixedClock(),
@@ -200,7 +199,7 @@ describe("RegisterAccount.execute", () => {
       tenantProvisioner: fakeTenantProvisioner({ tenant: TENANT, created: true }),
       userRepository: fakeUserRepository({ insertResult: "echo" }),
       passwordHasher: fakePasswordHasher(),
-      tenantEntitlementWriter: fakeTenantEntitlementWriter(),
+      
       wikiIngressIssuer: fakeWikiIngressIssuer(),
       wikiTenantConfigWriter: fakeWikiTenantConfigWriter(),
       clock: fixedClock(),
@@ -225,132 +224,13 @@ describe("RegisterAccount.execute", () => {
         },
       }),
       passwordHasher: fakePasswordHasher(),
-      tenantEntitlementWriter: fakeTenantEntitlementWriter(),
+      
       wikiIngressIssuer: fakeWikiIngressIssuer(),
       wikiTenantConfigWriter: fakeWikiTenantConfigWriter(),
       clock: fixedClock(),
     });
 
     await expect(useCase.execute(INPUT)).rejects.toBeInstanceOf(EmailAlreadyInUseError);
-  });
-
-  // spec-licensing.md Decision 5 — step 4 (see register-account.ts's own
-  // header comment): a successful registration always grants a 14-day
-  // trial, and a failure of that grant must never fail the registration
-  // itself (plan-deliver-licensing.md §8.5's named crash-window unit test).
-  it("grants a 14-day trial for the newly created tenant, expiring exactly 14 days after the clock's now()", async () => {
-    const tenantEntitlementWriter = fakeTenantEntitlementWriter();
-    const useCase = new RegisterAccount({
-      tenantProvisioner: fakeTenantProvisioner({ tenant: TENANT, created: true }),
-      userRepository: fakeUserRepository({ insertResult: "echo" }),
-      passwordHasher: fakePasswordHasher(),
-      tenantEntitlementWriter,
-      wikiIngressIssuer: fakeWikiIngressIssuer(),
-      wikiTenantConfigWriter: fakeWikiTenantConfigWriter(),
-      clock: fixedClock(NOW),
-    });
-
-    await useCase.execute(INPUT);
-
-    const expectedExpiresAt = new Date(NOW.getTime() + 14 * 24 * 60 * 60 * 1000);
-    expect(tenantEntitlementWriter.grantTrialCalls).toEqual([{ tenantId: TENANT_ID, expiresAt: expectedExpiresAt }]);
-  });
-
-  // WHY THERE IS NO "execute the same registration twice and assert one
-  // trial" test HERE (docs/plans/plan-deliver-licensing.md task #12): a
-  // retried registration can never reach the grantTrial step a second time.
-  // `execute` rejects with AlreadyRegisteredError the moment
-  // `provision()` reports `created: false` (see the "rejects ... when the
-  // tenant already existed" tests above and register-account.ts's own header
-  // comment) — the throw happens BEFORE step 4, so a literal double-execute
-  // would only ever prove that the guard fired, not that grantTrial is
-  // idempotent. The real idempotency guarantee (`ON CONFLICT (tenant_id) DO
-  // NOTHING` being a TRUE no-op on a retry, never a second/later/shorter
-  // trial window) is therefore proven where it actually lives — against real
-  // Postgres, in
-  // packages/licensing/src/app/tenant-entitlement-writer-impl.integration.test.ts.
-  //
-  // What DOES have to hold here for that licensing-level guarantee to apply
-  // to a real retried registration is the property below: the (tenantId,
-  // expiresAt) pair this use case passes must be a pure function of the
-  // registration's own inputs (the provisioned tenant + the injected clock),
-  // never a freshly-randomized value per attempt — otherwise a retry that
-  // did reach licensing/ would be asking for a *different* window and the
-  // no-op would be hiding a discrepancy rather than absorbing a duplicate.
-  it("never reaches the grantTrial step when the tenant already existed — a retried registration is rejected before step 4", async () => {
-    // Pins the claim the comment above depends on: on a retry, `created:
-    // false` short-circuits `execute` before the licensing call, which is
-    // why the ON CONFLICT DO NOTHING idempotency proof belongs in
-    // licensing/'s own integration suite rather than here.
-    const tenantEntitlementWriter = fakeTenantEntitlementWriter();
-    const useCase = new RegisterAccount({
-      tenantProvisioner: fakeTenantProvisioner({ tenant: TENANT, created: false }),
-      userRepository: fakeUserRepository({ insertResult: "echo" }),
-      passwordHasher: fakePasswordHasher(),
-      tenantEntitlementWriter,
-      wikiIngressIssuer: fakeWikiIngressIssuer(),
-      wikiTenantConfigWriter: fakeWikiTenantConfigWriter(),
-      clock: fixedClock(NOW),
-    });
-
-    await expect(useCase.execute(INPUT)).rejects.toBeInstanceOf(AlreadyRegisteredError);
-
-    expect(tenantEntitlementWriter.grantTrialCalls).toEqual([]);
-  });
-
-  it("passes a deterministic (tenantId, expiresAt) pair derived only from the provisioned tenant and the clock — identical across repeated executions, never re-randomized", async () => {
-    const tenantEntitlementWriter = fakeTenantEntitlementWriter();
-    const buildUseCase = () =>
-      new RegisterAccount({
-        tenantProvisioner: fakeTenantProvisioner({ tenant: TENANT, created: true }),
-        userRepository: fakeUserRepository({ insertResult: "echo" }),
-        passwordHasher: fakePasswordHasher(),
-        tenantEntitlementWriter,
-        wikiIngressIssuer: fakeWikiIngressIssuer(),
-        wikiTenantConfigWriter: fakeWikiTenantConfigWriter(),
-        clock: fixedClock(NOW),
-      });
-
-    // Two independent executions of the SAME registration inputs against the
-    // same shared writer — only possible in this fake world (see the comment
-    // above: production's `created` guard forbids it), which is exactly what
-    // makes it a clean probe of the argument-determinism property alone.
-    await buildUseCase().execute(INPUT);
-    await buildUseCase().execute(INPUT);
-
-    const expectedExpiresAt = new Date(NOW.getTime() + 14 * 24 * 60 * 60 * 1000);
-    expect(tenantEntitlementWriter.grantTrialCalls).toEqual([
-      { tenantId: TENANT_ID, expiresAt: expectedExpiresAt },
-      { tenantId: TENANT_ID, expiresAt: expectedExpiresAt },
-    ]);
-  });
-
-  it("still completes registration successfully when grantTrial rejects — the failure is observable (logged), never fatal to signup", async () => {
-    const tenantEntitlementWriter = fakeTenantEntitlementWriter({ grantTrialRejects: true });
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const useCase = new RegisterAccount({
-      tenantProvisioner: fakeTenantProvisioner({ tenant: TENANT, created: true }),
-      userRepository: fakeUserRepository({ insertResult: "echo" }),
-      passwordHasher: fakePasswordHasher(),
-      tenantEntitlementWriter,
-      wikiIngressIssuer: fakeWikiIngressIssuer(),
-      wikiTenantConfigWriter: fakeWikiTenantConfigWriter(),
-      clock: fixedClock(NOW),
-    });
-
-    await expect(useCase.execute(INPUT)).resolves.toEqual({ tenantId: TENANT_ID, userId: "user-1" });
-
-    // The failed attempt still happened (proves it wasn't silently skipped)
-    // and was logged, not swallowed without a trace — with the actual
-    // tenant/cause context attached, not an empty placeholder.
-    expect(tenantEntitlementWriter.grantTrialCalls).toHaveLength(1);
-    expect(errorSpy).toHaveBeenCalledTimes(1);
-    expect(errorSpy.mock.calls[0]?.[0]).toBe(
-      "accounts: RegisterAccount failed to grantTrial — tenant/user already committed, trial grant will lag until reconciliation",
-    );
-    expect(errorSpy.mock.calls[0]?.[1]).toMatchObject({ tenantId: TENANT_ID });
-
-    errorSpy.mockRestore();
   });
 
   it("provisions wiki ingress and onboards the wiki tenant config on successful registration", async () => {
@@ -360,7 +240,7 @@ describe("RegisterAccount.execute", () => {
       tenantProvisioner: fakeTenantProvisioner({ tenant: TENANT, created: true }),
       userRepository: fakeUserRepository({ insertResult: "echo" }),
       passwordHasher: fakePasswordHasher(),
-      tenantEntitlementWriter: fakeTenantEntitlementWriter(),
+      
       wikiIngressIssuer,
       wikiTenantConfigWriter,
       clock: fixedClock(),
@@ -379,7 +259,7 @@ describe("RegisterAccount.execute", () => {
       tenantProvisioner: fakeTenantProvisioner({ tenant: TENANT, created: false }),
       userRepository: fakeUserRepository({ insertResult: "echo" }),
       passwordHasher: fakePasswordHasher(),
-      tenantEntitlementWriter: fakeTenantEntitlementWriter(),
+      
       wikiIngressIssuer,
       wikiTenantConfigWriter,
       clock: fixedClock(),
@@ -400,7 +280,7 @@ describe("RegisterAccount.execute", () => {
       tenantProvisioner: fakeTenantProvisioner({ tenant: TENANT, created: true }),
       userRepository: fakeUserRepository({ insertResult: "echo" }),
       passwordHasher: fakePasswordHasher(),
-      tenantEntitlementWriter: fakeTenantEntitlementWriter(),
+      
       wikiIngressIssuer,
       wikiTenantConfigWriter,
       onWikiProvisioningFailure: (tenantId, step, cause) => failures.push({ tenantId, step, cause }),
@@ -425,7 +305,7 @@ describe("RegisterAccount.execute", () => {
       tenantProvisioner: fakeTenantProvisioner({ tenant: TENANT, created: true }),
       userRepository: fakeUserRepository({ insertResult: "echo" }),
       passwordHasher: fakePasswordHasher(),
-      tenantEntitlementWriter: fakeTenantEntitlementWriter(),
+      
       wikiIngressIssuer,
       wikiTenantConfigWriter,
       onWikiProvisioningFailure: (tenantId, step, cause) => failures.push({ tenantId, step, cause }),

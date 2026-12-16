@@ -41,7 +41,6 @@ import {
   createAccountsServer,
   CryptoSecureTokenGenerator,
   GetConnectorHealth,
-  GetLicenseStatus,
   GetWebhookHealth,
   HashWasmPasswordHasher,
   ClearAccountConnectorQuarantine,
@@ -77,7 +76,6 @@ import {
   RedeliverParkedEvents,
 } from "@knowhow/connectors-webhook";
 import { PgTenantProvisioner } from "@knowhow/tenancy";
-import type { LicenseStatusProvider } from "@knowhow/licensing";
 
 import { runMigrations } from "../bootstrap/migrate.js";
 import { stubWikiIngressIssuer, stubWikiTenantConfigWriter } from "../__tests__/support/wiki-provisioning-stubs.js";
@@ -128,10 +126,9 @@ async function main(): Promise<void> {
   const secureTokenGenerator = new CryptoSecureTokenGenerator();
   const clock = ACCOUNTS_SYSTEM_CLOCK;
 
-  const tenantEntitlementWriter = { grantTrial: async () => {}, setLapsed: async () => {}, clear: async () => {} };
   const wikiIngressIssuer = stubWikiIngressIssuer();
   const wikiTenantConfigWriter = stubWikiTenantConfigWriter();
-  const registerAccount = new RegisterAccount({ tenantProvisioner, userRepository, passwordHasher, tenantEntitlementWriter, wikiIngressIssuer, wikiTenantConfigWriter, clock });
+  const registerAccount = new RegisterAccount({ tenantProvisioner, userRepository, passwordHasher, wikiIngressIssuer, wikiTenantConfigWriter, clock });
   const login = new Login({ userRepository, passwordHasher, sessionStore, secureTokenGenerator, clock, sessionTtlMs: SESSION_TTL_MS });
 
   const adminEmail = `admin-${randomUUID()}@wp7-smoke.test`;
@@ -252,8 +249,6 @@ async function main(): Promise<void> {
   const redeliverParkedEvents = new RedeliverParkedEvents({ pushInboxStore, deliverPushEvents, webhookContainerStore, clock: { now: () => new Date() } });
   const redeliverAccountParkedEvents = new RedeliverAccountParkedEvents({ redeliverParkedEvents });
 
-  const licenseStatusProvider: LicenseStatusProvider = { getStatus: async () => ({ state: "valid" }) };
-  const getLicenseStatus = new GetLicenseStatus({ licenseStatusProvider });
 
   const resolveSession = new ResolveSession({ sessionStore, clock });
   const logout = new Logout({ sessionStore });
@@ -284,8 +279,6 @@ async function main(): Promise<void> {
     listAccountWebhookTokens: unexercisedUseCase("listAccountWebhookTokens"),
     revokeAccountWebhookToken: unexercisedUseCase("revokeAccountWebhookToken"),
     getAccountWebhookContainerHealth: unexercisedUseCase("getAccountWebhookContainerHealth"),
-    getLicenseStatus,
-    licenseStatusProvider,
     listConflicts: unexercisedUseCase("listConflicts"),
     dismissConflict: unexercisedUseCase("dismissConflict"),
     revertResolution: unexercisedUseCase("revertResolution"),

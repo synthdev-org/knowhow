@@ -152,8 +152,7 @@ uses its `QueryRewriter` arm: each consumer depends only on its own narrow arm o
 dependency is load-bearing, not optional. It owns its own Postgres schema for structural bookkeeping, separate from `indexing/`'s
 schema. At its `adapters/http` edge it additionally depends on `identity/`'s `IdentityResolver`
 port (via a `WikiRequestResolver` credential adapter) to resolve *which tenant* an incoming request
-is for, before any `WikiContent` call — see `spec-identity.md` and "Multi-tenancy" below. It does
-**not** depend on `licensing/` — see "Licensing" below.
+is for, before any `WikiContent` call — see `spec-identity.md` and "Multi-tenancy" below.
 
 ```
 connectors/*  ──────────┐
@@ -176,7 +175,6 @@ connectors/*  ──────────┐
                                    ├─uses──▶  tenancy/  (port: TenantResolver, own connection routing)
                                    └─uses──▶  identity/ (port: IdentityResolver — WikiRequestResolver
                                                credential adapter at the /wiki edge; tenant resolution)
-                                               (no licensing/ edge — see "Licensing" below)
 ```
 
 Directory shape, per `docs/rules/architecture.md`'s template:
@@ -936,14 +934,6 @@ because getting them confused is the actual risk:
   assumed solved by the sensitivity filter, which answers "how secret," not "whose," and remains
   a separate, orthogonal guarantee.
 
-## Licensing
-
-**Amended 2026-09-08** (`docs/plans/plan-knowhow-conversion-phase-0-1.md` Phase 1, implementing
-the 2026-09-07 revision of `docs/adr/0003-open-core-licensing-and-distribution-model.md`):
-`wiki/adapters/http`'s pages are core product surface and are never license-gated — the persistent
-warning banner and static refusal page this section previously specified are removed. See
-`spec-licensing.md`'s "Required amendments to other specs" item 3 for the amendment.
-
 ## Relationship to other systems
 
 - **`indexing/`+`search/`** are upstream. `wiki/` is a read-only consumer of `search/app` (existing
@@ -967,7 +957,6 @@ warning banner and static refusal page this section previously specified are rem
   `WikiContent` call — the resolution mechanism OQ3 previously left open, now decided.
   `search/`/`mcp-server/` don't share this edge; request-time tenant resolution is a `wiki/`-specific
   transport concern, not a `wiki/domain`/`wiki/app` one.
-- Does **not** depend on `licensing/` — see "Licensing" above.
 - `spec-modules.md`'s module list and dependency graph now carry a line for `wiki/` — it's a real
   bounded context (owns a schema, exposes an HTTP adapter), not an external process outside that
   spec's scope the way the previous design's `wiki-builder` was.

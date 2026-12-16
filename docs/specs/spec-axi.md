@@ -233,7 +233,7 @@ implementation.)*
 only changes which already-computed context *fields* are echoed back for results the caller could
 already see; it must never surface a field the caller couldn't otherwise retrieve. Every field this
 PRD adds is read-path-only and additive — no new write path, no new credential surface, no
-interaction with the `identity/`/`licensing/` request-edge gates `spec-mcp-server.md` already fixes
+interaction with the `identity/` request-edge gate `spec-mcp-server.md` already fixes
 before any of this logic runs.
 
 **Reliability:** `response_format: "toon"` degrades to an explicit `INVALID_ARGUMENT`/structured

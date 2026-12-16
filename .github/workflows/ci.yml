@@ -10,27 +10,6 @@ name: CI
 # integration suite creates and drops its own schema/tables in its own
 # beforeAll/afterAll, so without this step the database is empty again by the
 # time Gate 6 runs).
-# Gate 7 (self-hosted build-variant exclusion check) was added by
-# plan-deliver-licensing.md §2 Phase 0/§8.1/§9: runs the real self-hosted
-# bundling path (tools/build-bundle.mjs's module-graph + schema-string
-# checks) on every PR, so a regression that lets ManagedTenantSource/
-# PostgresTenantLicenseStore/the managed-mode read path back into a
-# self-hosted image fails CI immediately rather than being caught only by a
-# unit test of the check's own logic. Placed after Gate 1 (needs a clean
-# typecheck first) and doesn't touch Postgres, so it doesn't need to sit
-# inside the gates 3/5/6 block that shares the compose Postgres service.
-# Gate 8 (pnpm install — zero network calls to any private registry) was
-# added by a plan-audit fix (2026-09-09) closing a real gap in
-# plan-knowhow-phase-3.md Phase 4's own Acceptance criterion: PL1/PL2's "zero
-# network calls to a private registry" claim was previously only an assumed
-# consequence of `@knowhow/enterprise` never being a declared dependency,
-# never actively verified. Re-runs `pnpm install --frozen-lockfile` from a
-# completely fresh pnpm store (so every package must actually be
-# resolved/fetched again, not replayed from the warm cache the first Install
-# step already populated) with `npm.pkg.github.com` — the private registry
-# `@knowhow/enterprise`/`@knowhow/tier1-ports` would eventually publish to —
-# blackholed at the hosts-file level. Doesn't touch Postgres, so it runs
-# alongside Gate 7, before the gates 3/5/6 block.
 # All gates run as steps of one job (not separate jobs) because gates 5 and 6
 # reuse the same running `postgres` compose service gate 3 started —
 # splitting into parallel jobs would mean spinning it up twice or losing that
@@ -112,28 +91,6 @@ jobs:
       # --- Gate 1: Typecheck ---------------------------------------------
       - name: "Gate 1: Typecheck"
         run: pnpm run typecheck
-
-      # --- Gate 7: Self-hosted build-variant exclusion check ---------------
-      # Real esbuild run, not just the unit-tested helper functions — proves
-      # the actual bundling pipeline still excludes ManagedTenantSource,
-      # PostgresTenantLicenseStore, and the managed-mode
-      # `FROM licensing.tenant_state` read path from a self-hosted build.
-      # No Postgres needed, so it runs early, right after typecheck.
-      - name: "Gate 7: Self-hosted build-variant exclusion check"
-        run: |
-          pnpm --filter "@knowhow/server" run prebundle
-          node tools/build-bundle.mjs server self-hosted
-
-      # --- Gate 8: pnpm install — zero network calls to any private registry (PL1/PL2) -----
-      - name: "Gate 8: pnpm install — zero network calls to any private registry (PL1/PL2)"
-        run: |
-          set -euo pipefail
-          echo "127.0.0.1 npm.pkg.github.com" | sudo tee -a /etc/hosts
-          find . -type d -name node_modules -prune -exec rm -rf {} +
-          # Deliberately NOT cleaned up afterward — node_modules now holds symlinks INTO this
-          # store, which every later gate (unit tests, etc.) needs to actually run code from.
-          FRESH_STORE="$(mktemp -d)"
-          pnpm install --frozen-lockfile --store-dir "$FRESH_STORE"
 
       # --- Gate 2: Unit tests ---------------------------------------------
       # `--passWithNoTests` is required today: Phase 0 has zero new logic

@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   AuthFailureError,
-  LicenseInvalidError,
   TransportFailureError,
   UnexpectedResponseShapeError,
   type CallToolResult,
@@ -201,17 +200,6 @@ describe("related-command execute", () => {
 
     expect(outcome.exitCode).toBe(11);
     expect(outcome.stderr).toMatch(/unauthenticated/);
-  });
-
-  it("maps LicenseInvalidError to exit 12", async () => {
-    const deps = depsWithClient({
-      callTool: () => Promise.reject(new LicenseInvalidError("license expired")),
-    });
-
-    const outcome = await execute({ entityRef: "entity:1" }, deps);
-
-    expect(outcome.exitCode).toBe(12);
-    expect(outcome.stderr).toBe("license expired");
   });
 
   it("maps TransportFailureError to exit 10", async () => {

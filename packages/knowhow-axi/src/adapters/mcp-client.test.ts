@@ -10,7 +10,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   AuthFailureError,
   createMcpClient,
-  LicenseInvalidError,
   SEND_ERROR_BODY_MARKER,
   TransportFailureError,
   UnexpectedResponseShapeError,
@@ -125,30 +124,6 @@ describe("createMcpClient", () => {
 
     expect(error).toBeInstanceOf(AuthFailureError);
     expect((error as AuthFailureError).reason).toBe("unauthenticated");
-  });
-
-  it("translates a 402 {error_code: 'LICENSE_INVALID', ...} body to LicenseInvalidError", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(
-      buildFakeFetch(() => jsonErrorResponse(402, { error_code: "LICENSE_INVALID", message: "license disabled" })),
-    );
-
-    const client = createMcpClient(CONFIG);
-    const error = await captureRejection(client.callTool("knowhow_search", { query: "hello" }));
-
-    expect(error).toBeInstanceOf(LicenseInvalidError);
-    expect((error as Error).message).toBe("license disabled");
-  });
-
-  it("translates a 503 {error_code: 'LICENSE_INVALID', ...} body (getStatus-throws case) to the SAME LicenseInvalidError — proving the translation reads the body shape, not the status", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(
-      buildFakeFetch(() => jsonErrorResponse(503, { error_code: "LICENSE_INVALID", message: "license check failed" })),
-    );
-
-    const client = createMcpClient(CONFIG);
-    const error = await captureRejection(client.callTool("knowhow_search", { query: "hello" }));
-
-    expect(error).toBeInstanceOf(LicenseInvalidError);
-    expect((error as Error).message).toBe("license check failed");
   });
 
   it("translates an unparseable non-JSON error body to TransportFailureError, never crashing the translation itself", async () => {

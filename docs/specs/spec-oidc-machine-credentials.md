@@ -130,8 +130,7 @@ Because knowhow only **verifies** tokens the machine client already obtained fro
 (client-credentials grant happens entirely between the machine client and its IdP, out of band),
 knowhow never needs a client secret — only public information: the issuer and the client's
 public identifier (`client_id`/`aud`). `identity.oauth_client` therefore stores no ciphertext
-column, unlike `knowhow-enterprise`'s `tier1_sso.oidc_config` (formerly `accounts.oidc_config`
-before its Phase 3–4 extraction), which does store an AES-256-GCM `client_secret_ciphertext`
+column, unlike `accounts.oidc_config`, which does store an AES-256-GCM `client_secret_ciphertext`
 via `@knowhow/crypto`. This removes an entire class of risk (a leaked
 `client_secret_ciphertext` compromising every registered tenant) that doesn't apply to this
 design, and removes `@knowhow/crypto` from `identity/`'s dependency list entirely.
@@ -141,8 +140,7 @@ design, and removes `@knowhow/crypto` from `identity/`'s dependency list entirel
 `identity/` resolves a credential on **every** MCP request — unlike SSO's one-time login
 validation. Token introspection would add a network round-trip (and a new failure mode: the
 IdP's introspection endpoint being slow or down) to every single API call. Local JWKS validation
-(`jose`'s `createRemoteJWKSet`, same library already a workspace dependency via `accounts`/
-`licensing`) verifies signatures against a cached public-key set, refreshed automatically on a
+(`jose`'s `createRemoteJWKSet`, same library already a workspace dependency via `accounts`) verifies signatures against a cached public-key set, refreshed automatically on a
 `kid` cache-miss — steady state adds zero network calls. Discovery happens **once**, eagerly, at
 registration time (Decision 6) to fail fast on a broken/unreachable issuer, and the resulting
 JWKS client is cached per-issuer at the composition root for the process lifetime.
@@ -244,7 +242,7 @@ the existing `/api/accounts/api-keys` trio.
 
 `UNIQUE(issuer, client_id)` (Decision 4) enforces *first-registrant-wins*, but does not verify
 the first registrant actually controls that client. Client IDs in a client-credentials flow are
-typically not secret, so any tenant admin (trivially self-service via `spec-licensing.md`'s trial
+typically not secret, so any tenant admin (trivially self-service via public
 signup) who learns or guesses a target's `(issuer, client_id)` could otherwise register it first;
 a subsequent genuinely-signed token minted by the real IdP for that client would then resolve to
 the *squatter's* tenant, not the legitimate one — `OAuthResolver.resolve()` has no way to

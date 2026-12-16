@@ -522,7 +522,7 @@ component primitives are needed; every screen below is composed from existing `d
 
 **Admin settings — new "Single Sign-On" panel (admin-only, gated by `manage OidcConfig`).**
 - *Initial load:* the panel shows `ds-skeleton` placeholders while fetching the tenant's existing
-  `OidcConfig` (matching `LicenseStatusPanel`/`ConflictsPanel`'s existing loading pattern, per
+  `OidcConfig` (matching `ConflictsPanel`'s existing loading pattern, per
   `spec-connector-health.md`), replaced by the real form (or the empty "no SSO configured yet"
   state) within the 500ms p95 write-path budget's read equivalent; a load failure gets the same
   `ds-alert` (tone: `danger`) + manual "Retry" `ds-button` treatment as every other admin-panel
@@ -831,7 +831,6 @@ documents, recorded here as the record of what changed.
 | 6 | Does configuring SSO disable passwords for that tenant? | No — additive by default; an explicit, guarded `ssoEnforced` toggle (R11) is the enforcement lever, not a side effect of configuration |
 | 7 | How does the login page know which IdP to use? | Email-first, domain-routed (R7) — familiar pattern (Slack/Notion/GitHub), no separate URL for employees to remember |
 | 8 | Does the pluggable seam live in `identity/` (unifying with machine credentials) or inside `accounts/`? | Inside `accounts/` — `accounts.user`/`accounts.session` are `accounts/`-owned tables; routing human-session resolution through `identity/` would mean `identity/` reading another module's schema (rule 11). The two modules keep the identical *pattern* (one port, many adapters), not a shared *interface* — forcing the latter would be the same false-symmetry mistake `spec-identity.md` explicitly avoided for the wiki `accessLevel` case |
-| 9 | Is SSO gated by license tier? | **Assumption, not decided** — ships to every tenant regardless of plan in this spec, since `spec-licensing.md`'s current model is a binary valid/warning/disabled state machine with no tiering concept; tiering SSO would be a `licensing/` spec change, out of scope here. Flagged in Open questions — validate before this ships if a paid-tier gate is actually wanted |
 
 **Revision log**
 - 2026-08-17: The 2026-08-11 "keep completed delivery plans" convention below was reversed by the
@@ -868,10 +867,6 @@ documents, recorded here as the record of what changed.
 
 ## Open questions
 
-- **License-tier gating (Decision log #9).** Recorded as an assumption, not a decision — this
-  spec ships SSO to every tenant. If SSO should be a paid-tier-only feature, that requires
-  extending `licensing/`'s binary state machine with a tiering concept first — a separate spec
-  change, not something to bolt on here.
 - **Client secret key rotation.** The schema and encryption scheme support rotation (re-encrypt
   every `oidc_config` row under a new key), but the operational runbook — rotation cadence,
   dual-key decrypt-during-transition — is not written here, mirroring `spec-identity.md`'s
@@ -911,8 +906,6 @@ documents, recorded here as the record of what changed.
   authorization engine or a reason to make authorization pluggable, per
   `docs/rules/architecture.md`'s "don't cargo-cult DDD" guidance (a port needs a plausible second
   implementation, and there isn't one yet).
-- **License-tier gating** — see Open questions; explicitly an assumption, not a decision, and
-  not built either way as a *mechanism* in this spec.
 
 ## Prior art
 

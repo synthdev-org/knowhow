@@ -13,7 +13,6 @@
 
 import type { ConflictAdmin, ConflictDisposition, ConflictStatus, ConflictSummary } from "@knowhow/indexing";
 import type { ProvisionWikiIngressInput, ProvisionedWikiIngress, WikiIngressIssuer } from "@knowhow/identity";
-import type { LicenseStatus, LicenseStatusProvider, TenantEntitlementWriter } from "@knowhow/licensing";
 import type { ProvisionTenantInput, ProvisionTenantResult, TenantProvisioner } from "@knowhow/tenancy";
 import type { AccessLevel, StructureStore, TenantConfigRecord, TenantConfigStatus } from "@knowhow/wiki";
 import { vi } from "vitest";
@@ -356,34 +355,6 @@ export function fakeTenantProvisioner(result: ProvisionTenantResult): FakeTenant
   };
 }
 
-/** RegisterAccount's step-4 port (@knowhow/licensing). */
-export type FakeTenantEntitlementWriter = TenantEntitlementWriter & {
-  grantTrialCalls: Array<{ tenantId: string; expiresAt: Date }>;
-};
-
-export function fakeTenantEntitlementWriter(options?: {
-  /** When set, `grantTrial` rejects with this (default: a plain Error) —
-   *  the crash-window path RegisterAccount's own test suite exercises. */
-  grantTrialRejects?: boolean;
-}): FakeTenantEntitlementWriter {
-  const grantTrialCalls: Array<{ tenantId: string; expiresAt: Date }> = [];
-  return {
-    grantTrialCalls,
-    grantTrial: vi.fn(async (tenantId: string, expiresAt: Date) => {
-      grantTrialCalls.push({ tenantId, expiresAt });
-      if (options?.grantTrialRejects) {
-        throw new Error("fakeTenantEntitlementWriter: grantTrial rejected");
-      }
-    }),
-    setLapsed: vi.fn(async () => {
-      throw new Error("fakeTenantEntitlementWriter: setLapsed not configured for this test");
-    }),
-    clear: vi.fn(async () => {
-      throw new Error("fakeTenantEntitlementWriter: clear not configured for this test");
-    }),
-  };
-}
-
 /** RegisterAccount's STEP 5 wiki-ingress port (@knowhow/identity). */
 export type FakeWikiIngressIssuer = WikiIngressIssuer & {
   provisionCalls: ProvisionWikiIngressInput[];
@@ -424,19 +395,6 @@ export function fakeWikiTenantConfigWriter(options?: {
         throw new Error("fakeWikiTenantConfigWriter: upsertTenantConfig rejected");
       }
       return { tenantId, accessLevel, status, createdAt: NOW.toISOString(), updatedAt: NOW.toISOString() };
-    }),
-  };
-}
-
-export type FakeLicenseStatusProvider = LicenseStatusProvider & { calls: string[] };
-
-export function fakeLicenseStatusProvider(status: LicenseStatus): FakeLicenseStatusProvider {
-  const calls: string[] = [];
-  return {
-    calls,
-    getStatus: vi.fn(async (tenantId: string) => {
-      calls.push(tenantId);
-      return status;
     }),
   };
 }

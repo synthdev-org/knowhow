@@ -11,12 +11,10 @@
 -- verification time.
 --
 -- `signing_secret_ciphertext` — reversibly AES-256-GCM encrypted (NOT
--- hashed — spec-webhook-connector.md's HMAC storage decision) via
--- `@knowhow/crypto`, the same `nonce || ciphertext || authTag` wire format
--- `knowhow-enterprise`'s `tier1_sso.oidc_config.client_secret_ciphertext`
--- uses for its own OIDC client secret (formerly `accounts.oidc_config`
--- before its Phase 3–4 extraction). `NULL` means "no signing secret
--- configured" — verification stays skipped for that container.
+-- hashed — spec-webhook-connector.md's HMAC storage decision), the same
+-- `nonce || ciphertext || authTag` wire format as
+-- `accounts.oidc_config.client_secret_ciphertext`. `NULL` means "no signing
+-- secret configured" — verification stays skipped for that container.
 --
 -- `signing_header_name` — the request header carrying `t=<ts>,v1=<hex>`
 -- (e.g. "x-webhook-signature"). `NULL` alongside a `NULL` ciphertext for an

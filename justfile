@@ -145,50 +145,24 @@ infra-check:
             ansible-playbook playbook.yml -i inventory.yml --syntax-check'
 
 # Build every apps/* image with its environment pulled from Doppler, then
-# push to GitHub Container Registry — once per BUILD_VARIANT ("managed" and,
-# for apps that ship one, "self-hosted"; today only `server` has a
-# self-hosted variant — see tools/build-bundle.mjs and spec-self-hosted.md
-# Decision 1's 2026-08-04 amendment).
-#
-# Tag/channel separation (plan-deliver-licensing.md §2 Phase 0, §6 —
-# resolved 2026-08-04): the two variants publish under a MANDATORY,
-# non-omittable tag component (`-managed`/`-self-hosted`), never a shared
-# default tag, so a self-hosted pull configuration can never silently
-# resolve to the managed variant by a tag typo or fallback. This is
-# necessary but not sufficient on its own — the actual security-relevant
-# exclusion is `tools/build-bundle.mjs`'s module-graph + schema-string
-# checks, run as part of `docker build` itself (Gate: this recipe fails
-# loudly, before any push, if BUILD_VARIANT=self-hosted and either check
-# finds managed-mode-only code reachable).
+# push to GitHub Container Registry.
 #
 # STUB: the actual `docker login`/`docker push` to ghcr.io is commented out
 # below until the GHCR owner/org and credentials are decided — see the
-# TODO. Building (both variants, for `server`) already works end to end.
+# TODO. Building already works end to end.
 docker-push config="dev":
     #!/usr/bin/env bash
     set -euo pipefail
     rev="$(git rev-parse --short HEAD 2>/dev/null || echo dev)"
     for app in {{apps}}; do
-        # `server` is the only apps/* deployable with a self-hosted variant
-        # today (spec-self-hosted.md scopes self-hosted packaging to it) —
-        # every other app in `apps :=` above only ever builds "managed".
-        # Extend this list, not the loop shape, the day a second app needs
-        # a self-hosted variant.
-        if [ "${app}" = "server" ]; then
-            variants="managed self-hosted"
-        else
-            variants="managed"
-        fi
-        for variant in ${variants}; do
-            tag="ghcr.io/todo-owner/knowhow-${app}:${variant}-${rev}"
-            echo "==> building ${tag} (BUILD_VARIANT=${variant})"
-            doppler run --project {{doppler_project}} --config {{config}} -- \
-                docker build --build-arg APP_NAME="${app}" --build-arg BUILD_VARIANT="${variant}" -t "${tag}" .
-            echo "STUB: not pushing yet — ghcr.io owner/credentials not wired up."
-            # doppler run --project {{doppler_project}} --config {{config}} -- \
-            #     docker login ghcr.io -u "$GITHUB_ACTOR" -p "$GITHUB_TOKEN"
-            # docker push "${tag}"
-        done
+        tag="ghcr.io/todo-owner/knowhow-${app}:${rev}"
+        echo "==> building ${tag}"
+        doppler run --project {{doppler_project}} --config {{config}} -- \
+            docker build --build-arg APP_NAME="${app}" -t "${tag}" .
+        echo "STUB: not pushing yet — ghcr.io owner/credentials not wired up."
+        # doppler run --project {{doppler_project}} --config {{config}} -- \
+        #     docker login ghcr.io -u "$GITHUB_ACTOR" -p "$GITHUB_TOKEN"
+        # docker push "${tag}"
     done
 
 # Push the local ~/knowhow-mirrors to the dogfood VM, where the `code` connector

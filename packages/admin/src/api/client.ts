@@ -34,7 +34,6 @@ import type {
   GetOidcConfigResponse,
   IndexingDefaultResponse,
   IndexingPoliciesResponse,
-  LicenseStatusResponse,
   ListConflictsResponse,
   ListConfluencePagesResponse,
   ListConnectorHealthResponse,
@@ -42,7 +41,6 @@ import type {
   ListWebhookHealthResponse,
   LlmUsageGroupByDto,
   LlmUsageStatusDto,
-  NotValidReasonDto,
   OidcConfigDto,
   OidcConfigResponse,
   RedeliverParkedEventsResponse,
@@ -64,7 +62,7 @@ import type {
 // contract file in this same change, so the shape below is imported, not
 // hand-duplicated.
 export type { IndexingPolicyDto, StampedContainerDto } from "@knowhow/accounts/http-contract";
-export type { ConfluenceExportConfigDto, EnrichmentLayerConfigDto, ErrorResponse, LicenseStatusResponse, NotValidReasonDto, OidcConfigDto };
+export type { ConfluenceExportConfigDto, EnrichmentLayerConfigDto, ErrorResponse, OidcConfigDto };
 
 export const API_BASE_PATH = "/api/accounts";
 export const REQUEST_TIMEOUT_MS = 10_000;
@@ -251,12 +249,6 @@ export function getSession(deps: ApiClientDeps = {}): Promise<SessionResponse> {
     });
   }
   return cachedSessionPromise;
-}
-
-/** `GET /api/accounts/license` — available to both admin and member roles
- * (unlike `/members`/`/api-keys`, this is not admin-only). */
-export function getLicenseStatus(deps: ApiClientDeps = {}): Promise<LicenseStatusResponse> {
-  return apiGet<LicenseStatusResponse>("/license", deps);
 }
 
 /** `GET /api/accounts/conflicts` params (spec-reconciliation.md decision 7's

@@ -5,5 +5,5 @@
     "rootDir": "src"
   },
   "include": ["src"],
-  "references": [{ "path": "../enrichment" }, { "path": "../identity" }, { "path": "../licensing" }, { "path": "../net-guards" }, { "path": "../search" }, { "path": "../tenancy" }]
+  "references": [{ "path": "../enrichment" }, { "path": "../identity" }, { "path": "../net-guards" }, { "path": "../search" }, { "path": "../tenancy" }]
 }
