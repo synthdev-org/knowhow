@@ -57,7 +57,7 @@ import { loadMcpServerConfig } from "./config/mcp-server.config.js";
 import { buildRankingWeights, buildSearchTuning, checkMultiQueryCompatibility, loadSearchConfig } from "./config/search.config.js";
 import { createQueryOutcomeRecorder } from "./search-query-duration-observability.js";
 import { loadWikiConfig } from "./config/wiki.config.js";
-import { loadMarketingConfig } from "./config/marketing.config.js";
+import { loadSkillsConfig } from "./config/skills.config.js";
 import { loadAccountsConfig } from "./config/accounts.config.js";
 import { loadAdminConfig } from "./config/admin.config.js";
 import { loadLicensingConfig } from "./config/licensing.config.js";
@@ -351,11 +351,8 @@ import {
   type WikiServerDeps,
 } from "@knowhow/wiki";
 
-// --- The marketing site's static-file server (docs/adr/0002) — lives in
-// this file's own bootstrap/, not a @knowhow/* package barrel, since
-// packages/marketing has no backend-importable code (see the file's own
-// header comment).
-import { createMarketingServer } from "./bootstrap/marketing-server.js";
+// --- The agent-skill download server (bootstrap/, not a @knowhow/* package).
+import { createSkillsServer } from "./bootstrap/skills-server.js";
 
 // --- Shared reranker decorator-stack wiring (code-review finding, fixed
 // 2026-08-13) — lives in bootstrap/ so main.ts and wiki-admin-cli.ts build
@@ -484,7 +481,7 @@ import {
 } from "@knowhow/accounts";
 
 // --- packages/admin's static-file server (docs/adr/0005) — same
-// bootstrap/-not-a-package-barrel shape as the marketing site's own server
+// bootstrap/-not-a-package-barrel shape as the skills server
 // above, for the same reason: packages/admin has no backend-importable code
 // (see that file's own header comment).
 import { createAdminServer } from "./bootstrap/admin-server.js";
@@ -594,11 +591,9 @@ const DEFAULT_MCP_SERVER_PORT = 3600;
  * own dedicated server (createWikiServer), never mounted on mcp-server/'s. */
 const DEFAULT_WIKI_HTTP_PORT = 3610;
 
-/** The marketing site's static-file server default port when
- * `MARKETING_HTTP_PORT` is unset — its own dedicated server
- * (createMarketingServer, bootstrap/marketing-server.ts), same
- * one-server-per-concern pattern as mcp-server/'s and wiki/'s. */
-const DEFAULT_MARKETING_HTTP_PORT = 3620;
+/** The agent-skill download server's default port when `SKILLS_HTTP_PORT` is
+ * unset. */
+const DEFAULT_SKILLS_HTTP_PORT = 3620;
 
 /** accounts/'s HTTP transport default port when `ACCOUNTS_HTTP_PORT` is
  * unset — its own dedicated server (createAccountsServer), following the
@@ -983,7 +978,7 @@ interface AccountsHttpWiringDeps {
 // WP10). Unlike every wiring step above, this one (and d.14 below) is
 // wrapped in its own try/catch that LOGS AND SKIPS rather than throwing —
 // a broken new surface must not take down the already-bound mcp/wiki/
-// marketing listeners above. Gated on `accountsConfig.transportEnabled`
+// skills listeners above. Gated on `accountsConfig.transportEnabled`
 // (D9 kill switch, default true). Extracted out of `main()`'s own body
 // (SonarQube S3776) — takes every already-constructed dependency it needs
 // as one bundled `deps` object rather than as positional parameters
@@ -1515,7 +1510,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     // .listen() — by the time it fires, this try/catch has already
     // returned, so it can never see it. Without this listener, that event
     // is an unhandled 'error', which Node treats as an uncaught exception
-    // and crashes the WHOLE process (mcp/wiki/marketing included) —
+    // and crashes the WHOLE process (mcp/wiki/skills included) —
     // exactly what the try/catch above exists to prevent.
     accountsHttpServer.on("error", (error) => {
       // eslint-disable-next-line no-console
@@ -1680,7 +1675,7 @@ async function main(): Promise<void> {
   const mcpServerConfig = loadMcpServerConfig();
   const searchConfig = loadSearchConfig();
   const wikiConfig = loadWikiConfig();
-  const marketingConfig = loadMarketingConfig();
+  const skillsConfig = loadSkillsConfig();
   const accountsConfig = loadAccountsConfig();
   const adminConfig = loadAdminConfig();
   const licensingConfig = loadLicensingConfig();
@@ -2744,7 +2739,7 @@ async function main(): Promise<void> {
   // never a sub-path mount). Gated on connectorsWebhookConfig.enabled — the
   // SAME log-and-skip try/catch shape as d.13's accounts transport below,
   // since a broken new surface must not take down the already-bound
-  // mcp/wiki/marketing listeners above. When disabled, NOTHING is
+  // mcp/wiki/skills listeners above. When disabled, NOTHING is
   // registered — spec "Rollout & operability": "an incoming POST gets a
   // plain 404 from the surrounding server, not a 401/503 from the module (no
   // existence oracle)" — simply skipping construction/listen achieves this
@@ -2768,7 +2763,7 @@ async function main(): Promise<void> {
       // listeners below — a bind failure (e.g. EADDRINUSE) surfaces
       // asynchronously via the server's OWN 'error' event, AFTER this
       // try/catch has already returned, so it needs its own handler or it
-      // crashes the WHOLE process (mcp/wiki/marketing/accounts/admin
+      // crashes the WHOLE process (mcp/wiki/skills/accounts/admin
       // included).
       connectorsWebhookHttpServer.on("error", (error) => {
         // eslint-disable-next-line no-console
@@ -3640,23 +3635,15 @@ async function main(): Promise<void> {
     confluenceExportScheduler.start();
   }
 
-  // d.12 — the marketing site's static-file server (docs/adr/0002): no
-  // ports into any module (see marketing-server.ts's header), so this is
-  // the whole of its wiring — just start it, serving packages/marketing's
-  // pre-built static export off disk.
-  const { server: marketingHttpServer } = createMarketingServer({ staticDir: marketingConfig.staticDir });
-  const marketingHttpPort = marketingConfig.port ?? DEFAULT_MARKETING_HTTP_PORT;
-  // Same reasoning as accountsHttpServer's/adminHttpServer's 'error'
-  // listeners below — a bind failure (e.g. EADDRINUSE) surfaces
-  // asynchronously via the server's OWN 'error' event, not a thrown/rejected
-  // exception from .listen(). Without this listener, that event is an
-  // unhandled 'error', which Node treats as an uncaught exception and
-  // crashes the WHOLE process (mcp/wiki/accounts/admin included).
-  marketingHttpServer.on("error", (error) => {
+  // d.12 — the agent-skill download server: no ports into any module.
+  const { server: skillsHttpServer } = createSkillsServer({ skillFile: skillsConfig.skillFile });
+  // A bind failure (e.g. EADDRINUSE) arrives as an 'error' event; without this
+  // listener it would crash every other surface in the process.
+  skillsHttpServer.on("error", (error) => {
     // eslint-disable-next-line no-console
-    console.error("marketing: transport failed after starting — surface disabled", error);
+    console.error("skills: transport failed after starting — surface disabled", error);
   });
-  marketingHttpServer.listen(marketingHttpPort);
+  skillsHttpServer.listen(skillsConfig.port ?? DEFAULT_SKILLS_HTTP_PORT);
 
   // d.13 — accounts/'s HTTP transport; extracted into wireAccountsHttpTransport
   // (below main()) to keep this function's own cognitive complexity down

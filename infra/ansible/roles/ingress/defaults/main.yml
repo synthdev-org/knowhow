@@ -17,9 +17,9 @@
 # docs/ops/hosting.md Decision 2's explicit same-origin note. The rest are
 # this role's own convention (not fixed by any spec/ADR read for this role) —
 # override per-environment if apps/server's actual route registration
-# differs. `marketing` is deliberately "/" — it is the public landing page
-# and, on the managed variant, the catch-all (see templates/Caddyfile.j2).
-# Order matters for the managed Caddy template: keep "/" (marketing) last so
+# differs. `skills` is deliberately "/": it serves the agent-skill download,
+# redirects "/" to /admin/ and is the managed variant's catch-all.
+# Order matters for the managed Caddy template: keep "/" (skills) last so
 # the more specific handle_path blocks get first refusal on their prefixes.
 knowhow_ingress_surface_paths:
   mcp: /mcp
@@ -27,7 +27,7 @@ knowhow_ingress_surface_paths:
   admin: /admin
   accounts: /api/accounts
   webhook: /webhook
-  marketing: /
+  skills: /
 
 # ---------------------------------------------------------------------------
 # Dogfood (tailscale serve) variant

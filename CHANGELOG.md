@@ -5,6 +5,12 @@ Customer-facing changes to self-hosted and managed `knowhow` releases. Format lo
 
 ## Unreleased
 
+### The landing page is no longer part of the image
+
+- `/` now redirects to `/admin/`. The agent skill stays at `/skills/knowhow/SKILL.md`.
+- `MARKETING_HTTP_PORT` and `MARKETING_STATIC_DIR` are gone. The port is `SKILLS_HTTP_PORT`
+  (default 3620).
+
 ### Indexing: skip unchanged documents (`INDEXING_SKIP_UNCHANGED=true`, off by default)
 
 - A re-delivered, unchanged document of any format (including `code`) is now only marked as seen

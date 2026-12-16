@@ -2,7 +2,10 @@
 
 ## Status
 
-Accepted (revised — see "Revision note")
+Superseded (2026-12-16). The marketing site moved out of this repo to `synthdev-org-site`, so
+that this repo can be public and holds only what deploys. `apps/server` now serves only the
+agent-skill download on the port the site used (`bootstrap/skills-server.ts`). The text below is
+kept as history.
 
 ## Revision note
 

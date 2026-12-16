@@ -23,12 +23,6 @@ coverage/
 # Storybook static build (packages/ui and any future consumer)
 storybook-static/
 
-# Next.js build cache + static-export output (packages/marketing). out/ is
-# a build artifact produced in the Docker build stage (see Dockerfile /
-# tools/build-bundle.mjs), never committed.
-packages/marketing/.next/
-packages/marketing/out/
-
 # graphify output (regenerated on demand — see graphify skill)
 graphify-out/
 

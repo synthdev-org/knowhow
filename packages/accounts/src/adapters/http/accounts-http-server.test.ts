@@ -1,6 +1,6 @@
 // Unit coverage for accounts-http-server.ts's WP1 scope: the request
 // listener invoked directly against a fake req/res pair, no TCP socket ever
-// bound — mirrors apps/server/src/__tests__/marketing-server.test.ts's own
+// bound — mirrors apps/server/src/__tests__/skills-server.test.ts's own
 // "createXServer request handling (no socket)" pattern (rule-testing rule 4:
 // node:http IS the port/SDK boundary here).
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -290,7 +290,7 @@ describe("createAccountsServer unhandled errors", () => {
 // integration test exists for this server (mirrors wiki-http-server
 // .integration.test.ts's own "close() actually shuts the underlying HTTP
 // server down" test) — rule-testing rule 4/8: this unit suite never binds a
-// socket, matching marketing-server.test.ts's own "no socket" convention.
+// socket, matching skills-server.test.ts's own "no socket" convention.
 
 function fakeReq(chunks: Buffer[]): IncomingMessage {
   return Readable.from(chunks) as unknown as IncomingMessage;

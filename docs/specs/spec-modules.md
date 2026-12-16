@@ -574,7 +574,7 @@ No module constructs its own dependencies; everything above is injected at this 
 
 Every transport-owning module (`mcp-server/`, `wiki/adapters/http`,
 `accounts/adapters/http`, plus the two static-file surfaces
-`packages/marketing`/`packages/admin`) gets its **own dedicated `node:http`
+the agent-skill download/`packages/admin`) gets its **own dedicated `node:http`
 listener on its own port**, all started from this same `apps/server`
 process. This is a decision, not an accident (`docs/plans/plan-management-
 plane.md` decision D1, "Separate listener, not a path mount") — the
@@ -585,7 +585,7 @@ module's HTTP server:
 |---|---|---|
 | `mcp-server/` | 3600 | `MCP_SERVER_PORT` |
 | `wiki/adapters/http` | 3610 | `WIKI_HTTP_PORT` |
-| `packages/marketing` (static) | 3620 | `MARKETING_HTTP_PORT` |
+| agent-skill download (static; `/` redirects to `/admin/`) | 3620 | `SKILLS_HTTP_PORT` |
 | `accounts/adapters/http` | 3630 | `ACCOUNTS_HTTP_PORT` |
 | `packages/admin` (static) | 3640 | `ADMIN_HTTP_PORT` |
 

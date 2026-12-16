@@ -115,20 +115,16 @@ tested, and CI-gated. Current contents:
   TypeScript over Go, driven by the local-embeddings pathway and the I/O-bound nature of the
   system's core work.
 - `docs/adr/0002-marketing-site-separate-from-wiki.md` — accepted (revised) decision record:
-  the marketing/brochure site is `packages/marketing`, served as a route inside `apps/server`
-  rather than a separate deployable — a deliberate exception to "every `packages/*` is a domain
-  module".
+  superseded — the marketing site moved to the separate `synthdev-org-site` repo.
 - `docs/adr/0003-ui-component-library-package.md` — accepted decision record for `packages/ui`
   (`@knowhow/ui`), a presentation-only React component library outside the module dependency
-  graph and the backend build/lint pipeline; `packages/marketing` and, since ADR 0005,
-  `packages/admin` are its real consumers.
+  graph and the backend build/lint pipeline; `packages/admin` is its consumer.
 - `docs/adr/0004-rbac-library-casl.md` — accepted decision record for CASL (`@casl/ability`)
   as the authorization library backing `accounts/`'s admin/member checks.
 - `docs/adr/0005-admin-webapp-package.md` — accepted decision record for `packages/admin`, the
   tenant self-service management UI: a client-rendered Vite/React SPA (not a static export,
-  unlike `packages/marketing`) served as a route inside `apps/server`, calling
-  `accounts/adapters/http` at runtime — same non-module carve-out as `packages/ui`/
-  `packages/marketing`.
+  unlike a static export) served as a route inside `apps/server`, calling
+  `accounts/adapters/http` at runtime — same non-module carve-out as `packages/ui`.
 - `docs/adr/0006-infra-ansible-directory.md` — accepted decision record for `infra/`, a new
   top-level directory (sibling of `apps/` and `packages/`, not a `packages/*` module) holding
   `infra/ansible/`'s configuration-management code for `docs/ops/hosting.md`'s dogfood + managed
@@ -136,7 +132,7 @@ tested, and CI-gated. Current contents:
   TypeScript packages inside `packages/`.
 - `docs/synthesisui.md` — reference note (not normative) tracking the SynthesisUI CLI's effect
   on this repo: the `_synthesisui/` design-system assets, this file's component manifest, the
-  `packages/ui` Storybook workshop, and `packages/marketing`'s landing page.
+  and the `packages/ui` Storybook workshop.
 - `docs/tenant-guides/webhook-connector.md` — customer-facing guide for connecting Zapier/Make/
   custom scripts via `connectors/webhook/`, including the explicit-delete-only deletion
   limitation surfaced in `spec-webhook-connector.md`.
@@ -162,7 +158,7 @@ Repo shape resolved by `spec-modules.md`'s "Open decisions": TypeScript, one pnp
 monorepo, one package per module. `apps/` holds every deployable process (composition roots,
 architecture rule 5); `packages/` holds every module from `spec-modules.md`'s module list, each
 following the `domain/app/adapters` split (`docs/rules/architecture.md`, "Directory shape"),
-plus two documented non-module exceptions — `marketing/` (ADR 0002) and `ui/` (ADR 0003).
+plus a documented non-module exception — `ui/` (ADR 0003).
 Adding a new service means adding a folder under `apps/`; adding a new module means adding a
 folder under `packages/` — root itself does not grow, with one deliberate exception: `infra/`
 (ADR 0006), a third top-level directory holding `infra/ansible/`'s host-configuration code for
@@ -201,7 +197,7 @@ knowhow/
       spec-self-hosted.md      ← self-hosted packaging/distribution spec (decided)
     adr/
       0001-implementation-language-typescript-over-go.md ← TypeScript-over-Go decision record
-      0002-marketing-site-separate-from-wiki.md ← marketing-as-module-in-server decision record
+      0002-marketing-site-separate-from-wiki.md ← superseded: marketing site moved out
       0003-ui-component-library-package.md ← packages/ui presentation-package decision record
       0004-rbac-library-casl.md ← CASL-for-accounts-authorization decision record
       0005-admin-webapp-package.md ← packages/admin presentation-package decision record
@@ -216,7 +212,7 @@ knowhow/
         main.ts                composition root — wires port → adapter for this process
         config/                 per-module config loading (LLM_PROVIDER_*, TENANCY_*, ...)
   packages/                   ← every module from spec-modules.md's module list, one package
-                                each, plus twelve non-module exceptions (marketing/, ui/, admin/,
+                                each, plus eleven non-module exceptions (ui/, admin/,
                                 crypto/, net-guards/, lazy-load/, framing/, oidc-test-fixtures/,
                                 cursor-codec/, tier1-ports/, timeouts/, license-test-fixtures/)
     crypto/                    non-module exception (architecture.md's own "skip ceremony for a
@@ -313,8 +309,6 @@ knowhow/
     wiki/                      live, human-facing browsable/searchable surface over the KB
     ui/                        (non-module exception, ADR 0003 — presentation-only React
                                 component library, outside the module graph and backend build)
-    marketing/                 (non-module exception, ADR 0002 — public marketing/landing site,
-                                served as a route by apps/server; consumes ui/)
     admin/                     (non-module exception, ADR 0005 — tenant self-service
                                 management SPA, Vite/React consuming ui/, served as a route by
                                 apps/server; calls accounts/adapters/http at runtime)

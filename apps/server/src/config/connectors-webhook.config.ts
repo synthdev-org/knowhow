@@ -73,7 +73,7 @@ function loadSigningEncryptionKey(): Buffer {
 export interface ConnectorsWebhookConfig {
   /** connectors/webhook/adapters/http's own dedicated HTTP server port
    *  (mirrors ACCOUNTS_HTTP_PORT/WIKI_HTTP_PORT/MCP_SERVER_PORT/
-   *  MARKETING_HTTP_PORT/ADMIN_HTTP_PORT — main.ts's own
+   *  SKILLS_HTTP_PORT/ADMIN_HTTP_PORT — main.ts's own
    *  `DEFAULT_CONNECTORS_WEBHOOK_HTTP_PORT` fallback applies when unset). */
   readonly port?: number;
   /** CONNECTORS_WEBHOOK_ENABLED — the receiver's own incident-response kill

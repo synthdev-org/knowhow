@@ -1,5 +1,5 @@
 // Unit coverage for resolveAdminStaticFile's path-resolution logic and
-// createAdminServer's request handling, mirroring marketing-server.test.ts's
+// createAdminServer's request handling, using the same no-socket
 // own structure and rationale (docs/rules/rule-testing.md rule 1) — direct,
 // async assertions on the pure path-resolution behavior plus a no-socket
 // exercise of the request listener itself. Exercises the traversal defense
@@ -60,7 +60,7 @@ describe("resolveAdminStaticFile", () => {
     expect(await resolveAdminStaticFile(staticDir, "/assets/does-not-exist.js")).toBeUndefined();
   });
 
-  it("does NOT fall back to '<path>.html' or '<path>/index.html' — unlike marketing's static export, a Vite SPA build has no per-route files to guess at", async () => {
+  it("does NOT fall back to '<path>.html' or '<path>/index.html' — a Vite SPA build has no per-route files to guess at", async () => {
     expect(await resolveAdminStaticFile(staticDir, "/members")).toBeUndefined();
   });
 

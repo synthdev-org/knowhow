@@ -6,7 +6,7 @@
  * adapter itself. These import the *stable* re-export entrypoints under
  * _synthesisui/ds/knowhow/ (not the versioned v3/ files directly) so a
  * `synthesisui add knowhow` version bump doesn't require touching this file
- * — same pattern as packages/ui/src/styles.css and packages/marketing's
+ * — same pattern as packages/ui/src/styles.css and the marketing site's (now its own repo)
  * app/globals.css (see docs/synthesisui.md).
  *
  * The root `data-ds="knowhow"` scope element lives in main.tsx.

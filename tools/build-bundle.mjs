@@ -18,7 +18,7 @@
 //
 // Path-depth note (apps/server-specific, but harmless for any other app):
 // a few of apps/server's own modules (bootstrap/migrate.ts,
-// bootstrap/migration-order.ts, config/marketing.config.ts) locate
+// bootstrap/migration-order.ts, config/skills.config.ts) locate
 // repo-relative runtime assets (migration *.sql files, tools/module-graph.json)
 // by walking up from their own `import.meta.url` — they were written
 // assuming tsc's per-file dist/ output, which mirrors src/'s nesting depth
@@ -135,11 +135,11 @@
 //                                        that aren't discoverable from the
 //                                        @knowhow/* dependency walk — e.g.
 //                                        apps/server declares
-//                                        packages/marketing's Next.js
-//                                        static-export output (out/), which
-//                                        bootstrap/marketing-server.ts
-//                                        serves at runtime and refuses to
-//                                        boot without (docs/adr/0002, 0003).
+//                                        apps/server/public (the agent
+//                                        skill), which
+//                                        bootstrap/skills-server.ts
+//                                        serves and refuses to boot
+//                                        without.
 //                                        A `required: true` asset that is
 //                                        missing fails THIS step loudly
 //                                        (its `prebundle` build step was
@@ -952,12 +952,10 @@ export function copyModuleMigrations(visitedModules, appPkgName, runtimeRoot, ro
 /** App-declared bundle assets (package.json `"knowhow.bundleAssets"`) — the
  * non-code runtime files this app reads off disk that can't be discovered
  * from the `@knowhow/*` dependency walk. E.g. apps/server declares
- * packages/marketing's static export (`next build` with output: "export",
- * producing packages/marketing/out): config/marketing.config.ts resolves it
- * at `<runtime root>/packages/marketing/out` (four levels up from the bundle
- * at apps/<app>/dist/bundle/main.js — same path arithmetic as the migrations
- * note above) and bootstrap/marketing-server.ts fails fast at boot if the
- * directory is missing, so the manifest's "to" must stay byte-identical to
+ * apps/server/public (the agent skill): config/skills.config.ts resolves it
+ * at `<runtime root>/apps/server/public` (four levels up from the bundle at
+ * apps/<app>/dist/bundle/main.js) and bootstrap/skills-server.ts fails fast
+ * at boot if the file is missing, so the manifest's "to" must stay byte-identical to
  * that path. A missing `required: true` asset means the build pipeline
  * skipped this app's `prebundle` script (the Dockerfile runs it before this
  * one) — returns `{ok:false, message}` so `main()` can fail the bundle

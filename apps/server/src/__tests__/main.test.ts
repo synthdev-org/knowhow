@@ -364,24 +364,17 @@ vi.mock("@knowhow/wiki", async (importActual) => {
   return { ...actual, createWikiServer: createWikiServerMock };
 });
 
-const loadMarketingConfigMock = vi.fn().mockReturnValue({ port: undefined, staticDir: "/tmp/marketing-static" });
-vi.mock("../config/marketing.config.js", () => ({ loadMarketingConfig: loadMarketingConfigMock }));
+const loadSkillsConfigMock = vi.fn().mockReturnValue({ port: undefined, skillFile: "/tmp/SKILL.md" });
+vi.mock("../config/skills.config.js", () => ({ loadSkillsConfig: loadSkillsConfigMock }));
 
-// --- ./bootstrap/marketing-server.js mock: `createMarketingServer` is the
-// marketing site's ONE owned HTTP-transport adapter (a plain node:http
-// static-file server — docs/adr/0002) — same "must never actually bind a
-// TCP socket in a unit test" reasoning as @knowhow/mcp-server/@knowhow/wiki
-// above. It's a local bootstrap/ module rather than a package barrel (see
-// its own header comment for why: packages/marketing has no
-// backend-importable code), so it's mocked directly by path, not via
-// importActual partial-mock.
-const marketingListenMock = vi.fn();
-const marketingServerOnMock = vi.fn();
-const createMarketingServerMock = vi.fn().mockReturnValue({
-  server: { listen: marketingListenMock, on: marketingServerOnMock },
+// --- ./bootstrap/skills-server.js mock: must never bind a real socket here.
+const skillsListenMock = vi.fn();
+const skillsServerOnMock = vi.fn();
+const createSkillsServerMock = vi.fn().mockReturnValue({
+  server: { listen: skillsListenMock, on: skillsServerOnMock },
   close: vi.fn().mockResolvedValue(undefined),
 });
-vi.mock("../bootstrap/marketing-server.js", () => ({ createMarketingServer: createMarketingServerMock }));
+vi.mock("../bootstrap/skills-server.js", () => ({ createSkillsServer: createSkillsServerMock }));
 
 // --- WP10 config mocks (docs/plans/plan-management-plane.md "Composition-
 // root wiring + build pipeline") — same fixed-fake-config convention as
@@ -433,9 +426,9 @@ vi.mock("@knowhow/accounts", async (importActual) => {
 
 // --- ./bootstrap/admin-server.js mock: `createAdminServer` is
 // packages/admin's ONE owned HTTP-transport adapter (a plain node:http
-// static-file server, mirroring bootstrap/marketing-server.js — docs/adr/
+// static-file server, mirroring bootstrap/skills-server.js — docs/adr/
 // 0005) — same "must never actually bind a TCP socket in a unit test"
-// reasoning as the marketing-server mock above. It's a local bootstrap/
+// reasoning as the skills-server mock above. It's a local bootstrap/
 // module rather than a package barrel (see its own header comment for why:
 // packages/admin has no backend-importable code), so it's mocked directly
 // by path, not via importActual partial-mock.
@@ -2016,23 +2009,23 @@ describe("main", () => {
     }
   });
 
-  it("attaches an 'error' listener to marketingHttpServer BEFORE calling listen(), and that listener logs (never throws) on a post-bind failure like EADDRINUSE — same reasoning as accountsHttpServer's/adminHttpServer's own 'error' listeners, but for d.12's marketing server, which previously had no such listener and would crash the whole process on a bind failure", async () => {
+  it("attaches an 'error' listener to skillsHttpServer BEFORE calling listen(), and that listener logs (never throws) on a post-bind failure like EADDRINUSE — same reasoning as accountsHttpServer's/adminHttpServer's own 'error' listeners, for d.12's skills server", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
 
     try {
       await mainModule.main();
 
-      expect(marketingServerOnMock).toHaveBeenCalledWith("error", expect.any(Function));
+      expect(skillsServerOnMock).toHaveBeenCalledWith("error", expect.any(Function));
       // .on('error', ...) must be wired BEFORE .listen() is called — a bind
       // failure can fire on the very next tick after listen() starts.
-      const onCallOrder = marketingServerOnMock.mock.invocationCallOrder[0];
-      const listenCallOrder = marketingListenMock.mock.invocationCallOrder[0];
+      const onCallOrder = skillsServerOnMock.mock.invocationCallOrder[0];
+      const listenCallOrder = skillsListenMock.mock.invocationCallOrder[0];
       expect(onCallOrder).toBeLessThan(listenCallOrder as number);
 
-      const registeredHandler = marketingServerOnMock.mock.calls[0]?.[1] as (error: Error) => void;
+      const registeredHandler = skillsServerOnMock.mock.calls[0]?.[1] as (error: Error) => void;
       const bindError = new Error("listen EADDRINUSE: address already in use :::3620");
       expect(() => registeredHandler(bindError)).not.toThrow();
-      expect(errorSpy).toHaveBeenCalledWith("marketing: transport failed after starting — surface disabled", bindError);
+      expect(errorSpy).toHaveBeenCalledWith("skills: transport failed after starting — surface disabled", bindError);
     } finally {
       errorSpy.mockRestore();
     }
@@ -2822,7 +2815,7 @@ describe("main", () => {
       expect(webhookListenMock).not.toHaveBeenCalled();
     });
 
-    it("logs and skips (never throws) when the receiver's transport fails to construct — the already-bound mcp/wiki/marketing/accounts/admin listeners must stay up", async () => {
+    it("logs and skips (never throws) when the receiver's transport fails to construct — the already-bound mcp/wiki/skills/accounts/admin listeners must stay up", async () => {
       createWebhookReceiverServerMock.mockImplementationOnce(() => {
         throw new Error("boom");
       });
