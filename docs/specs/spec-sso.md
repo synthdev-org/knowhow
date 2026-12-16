@@ -1,6 +1,7 @@
 # SSO — Technical PRD
 
-Status: decided, implemented (2026-08-11) · Owner: Andy Beak · Last updated: 2026-08-11
+Status: decided, implemented (2026-08-11); amended 2026-12-16 (approved, not yet implemented — see
+"Amendment (2026-12-16)") · Owner: Andy Beak · Last updated: 2026-12-16
 
 This spec gives `accounts/` a pluggable authentication-method seam and, as its first and only
 concrete consumer of that seam in v1, per-tenant OIDC single sign-on for human login. It
@@ -459,8 +460,9 @@ questions).
 - Fully additive: no existing column is dropped; `accounts.user.password_hash` moves from
   `NOT NULL` to nullable, which is backward-compatible for every existing row (all hold a real
   hash already). No existing route's request/response shape changes.
-- Gated by a deployment-level kill switch, `ACCOUNTS_SSO_ENABLED` (default `true`), matching
-  the precedent of `CONNECTORS_WEBHOOK_ENABLED`/`SEARCH_INFER_CONTEXT` — when `false`, the new
+- Gated by a deployment-level switch. SSO is off until one of `ACCOUNTS_SSO_ENABLED`,
+  `ACCOUNTS_OIDC_ENCRYPTION_KEY` or `ACCOUNTS_OIDC_REDIRECT_BASE_URL` is set;
+  `ACCOUNTS_SSO_ENABLED=false` keeps it off regardless. When off, the new
   routes 404 and the OIDC-config use cases are not wired at the composition root at all, letting
   a self-hosted operator opt out entirely without a code change.
 - Existing management-plane E2E (`spec-accounts.md`'s registration → invite → accept → login →
@@ -790,8 +792,9 @@ overview") rather than being deleted on completion.
 
 Under `accounts/`'s existing `ACCOUNTS_*` namespace (architecture rule 13):
 
-- `ACCOUNTS_SSO_ENABLED` (default `true`) — the rollout kill switch; when `false`, none of this
-  spec's routes or use cases are wired.
+- `ACCOUNTS_SSO_ENABLED` — the rollout kill switch. Unset, SSO is off until the encryption key or
+  redirect base URL below is set; `false` always turns it off. When off, none of this spec's
+  routes or use cases are wired. When on, both variables below are required at startup.
 - `ACCOUNTS_OIDC_ENCRYPTION_KEY` — the AES-256-GCM key backing `OidcClientSecretCipher`. Key
   rotation is out of scope (Open questions).
 - `ACCOUNTS_OIDC_REDIRECT_BASE_URL` — fixes the exact callback URL registered with every
@@ -819,6 +822,26 @@ documents, recorded here as the record of what changed.
 3. **the former roadmap (removed 2026-10-17)** — moved the "OAuth/SSO for human login" row from "Deferred feature
    backlog" to "Shipped" per the file's own promotion convention, linking to this spec.
 
+## Amendment (2026-12-16): fixes before SSO is used with a real IdP
+
+Approved by the user (Andy Beak) on 2026-12-16: decisions P1-P10 as written in
+`docs/plans/plan-fix-tenant-sso.md`. **Not yet implemented**: the plan's later phases deliver them.
+Until then the code behaves as the sections above describe. Where this section and an earlier one
+differ, this section is the decision.
+
+| # | Decision | Changes |
+|---|---|---|
+| P1 | **Linking.** On first SSO sign-in, link an existing user only if the provider says the email is verified, its domain is the tenant's configured domain, the user is in that tenant and is not suspended, and, for Google, `hd` matches. Afterwards match on issuer + subject only. Residual risk: a reassigned mailbox inherits the account; a tenant admin who controls the IdP can sign in as any user of their own tenant in that domain. | R10, `OidcIdentity` (gains the issuer), `VerifiedIdToken` |
+| P2 | **Domains.** One active config per domain; public mail domains are refused; DNS TXT ownership proof comes later. Residual risk: the first claimant wins, so a stranger can squat an unclaimed company domain and receive its users at their IdP. | R3, R7, R10 |
+| P3 | **Real-IdP gate.** Google Workspace, else a free Okta tenant. | Acceptance scenario 2 |
+| P4 | **Existing duplicate domain claims.** The migration disables every config that shares a domain. Password login keeps working, but users provisioned by SSO have no password and are locked out until an admin saves a config again. | R13, R14, schema |
+| P5 | **Cross-origin endpoints.** No same-origin rule. Instead the discovery `issuer` must equal the configured issuer, and the authorize, token and JWKS endpoints must each pass the https + public-host guard. No redirects. | R4, `OidcClient`, implementation addendum |
+| P6 | **Second subject.** Refuse to link a user who already has another `sub` for the same issuer (`sign_in_failed`, logged). Recovery is manual: delete the `oidc_identity` row. | R10 |
+| P7 | **Internal IdPs.** `ACCOUNTS_OIDC_ALLOW_PRIVATE_NETWORK`, default `false`, instance-wide. https stays required; link-local (cloud metadata) stays blocked. With it on, any tenant admin can make the server call internal hosts, so it is for single-company installs only. | Implementation addendum (SSRF guard), composition root wiring |
+| P8 | **Changing issuer or client id** clears "used successfully" and turns enforcement off. | R11 |
+| P9 | **Saving a disabled config** re-enables it, with enforcement off. | R3, R11, R13 |
+| P10 | **IdP discovery fails at login start.** Not enforced: offer the password form. Enforced: show "sign-in service unavailable". | R7, `OidcClient.buildAuthorizeUrl` (takes the discovered authorization endpoint), UX error states |
+
 ## Decision log
 
 | # | Question | Decision |
@@ -833,6 +856,9 @@ documents, recorded here as the record of what changed.
 | 8 | Does the pluggable seam live in `identity/` (unifying with machine credentials) or inside `accounts/`? | Inside `accounts/` — `accounts.user`/`accounts.session` are `accounts/`-owned tables; routing human-session resolution through `identity/` would mean `identity/` reading another module's schema (rule 11). The two modules keep the identical *pattern* (one port, many adapters), not a shared *interface* — forcing the latter would be the same false-symmetry mistake `spec-identity.md` explicitly avoided for the wiki `accessLevel` case |
 
 **Revision log**
+- 2026-12-16: Added "Amendment (2026-12-16)" (P1-P10 of `docs/plans/plan-fix-tenant-sso.md`,
+  approved by the user, not yet implemented). Corrected "default `true`" for
+  `ACCOUNTS_SSO_ENABLED`: SSO is off until configured.
 - 2026-08-17: The 2026-08-11 "keep completed delivery plans" convention below was reversed by the
   repo owner: `docs/plans/plan-sso-delivery.md` was removed again, this time for good — once a
   plan's decisions are fully captured in its spec (this document already is), the plan is
