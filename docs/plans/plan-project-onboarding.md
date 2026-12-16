@@ -11,7 +11,8 @@ management-plane-managed" (the precedent this plan generalizes), `docs/specs/spe
 "Configuration", and `docs/specs/spec-connector-health.md` / `docs/adr/0005` for the admin UI.
 
 **There is no PRD.** The `prd-create` interview was paused after two answers (project = named group
-of connector sources, decided; code-repo acquisition, unanswered). This plan therefore sequences
+of connector sources, decided; code-repo acquisition, unanswered at the time). On 2026-12-16 the owner
+asked for remote GitHub repos to be included, with a key vault to follow later (Phases 7A-7D). This plan therefore sequences
 **chat context**, and its Appendix A lists every PRD-level decision it assumes, tagged *decided* vs
 *assumption pending validation*. Phase 0 exists to turn Appendix A into a ratified spec
 (`docs/specs/spec-projects.md`) and an ADR before any code lands — a plan decides nothing, so
@@ -23,7 +24,7 @@ directory was created by this plan; earlier plans were deleted on completion, pe
 Scope → Assumptions → numbered Phases (Why first / deliverables / Tests / Observability & rollback /
 Acceptance) → Security review → Compatibility & rollout.
 
-**Prerequisite — Piece 1 (`docs/plans/plan-container-indexing-policy.md`, planned in parallel; this
+**Prerequisite — Piece 1 (built; its plan is removed, see `spec-indexing.md` "Container indexing policy"; this
 plan does not re-plan it):** a per-container indexing policy keyed `(tenant, source, container_key)`
 with a resolver, covering every LLM path (Layer 1 `enrichChunk`, Layers 2/4, RAPTOR, communities,
 `ConflictJudge`), failing closed, plus tenant default and admin editing. Effective policy =
@@ -40,8 +41,9 @@ depend on it, Phase 4 does.
 - A **dynamic instance-config seam** in `connectors/runtime` so connector instances/containers can
   come from the DB at runtime, not only from `CONNECTORS_*_INSTANCES` env JSON at boot — runtime
   reload without a restart.
-- **v1 source type: `code`**, from operator-allowed root directories (no arbitrary paths, no remote
-  clone) — the "chaptered" case.
+- **v1 source type: `code`**, from two places: operator-allowed root directories (the "chaptered"
+  case), and **GitHub repos that knowhow clones and keeps updated** (Phases 7A-7D): through a GitHub
+  App, with a pasted fine-grained token as the fallback.
 - `accounts/app` thin management-plane wrappers, a CASL `Project` subject (admin-only), HTTP routes,
   and the **`packages/admin` Projects screens** (list, add-project wizard, edit, disable/delete).
 - The **project policy tier** wired into Piece 1's resolver, failing closed.
@@ -50,8 +52,9 @@ depend on it, Phase 4 does.
   encrypted-at-rest, write-only credentials.
 
 **Out of scope** (tracked as follow-ups, not rejected)
-- **Remote git clone with a stored token** (the "(b)" option of the unanswered Q2). Needs clone
-  storage, disk quotas, credential rotation. Follow-up plan after Q2 is answered.
+- **Remote hosts other than github.com** (GitHub Enterprise Server, GitLab, arbitrary git URLs).
+- **A key vault.** Planned for later; Phase 7A leaves the seam for it and builds no vault adapter.
+- **GitHub webhooks** for push-triggered sync; repos are fetched on the sync interval.
 - **Importing existing env-declared instances into projects.** v1 coexists (Appendix A, D8); an
   optional one-shot import tool is a follow-up.
 - **Editing connector types' non-policy tuning** (sync/sweep intervals, trust tier, scopes) beyond
@@ -98,8 +101,9 @@ Phase 2 builds on them. Nothing in Phases 1 is blocked on this, but Phase 2+ is.
   write time): new `packages/projects/` module (rule 6) vs. growing `connectors/runtime` or `accounts/`
   (Appendix A, D1), the runtime `ConnectorInstanceSource` port, and the "env wins on collision"
   coexistence rule.
-- Resolve the **unanswered Q2** (code-repo acquisition): confirm (a) operator-allowed roots for v1.
-- Verify Piece 1's landed plan against the contract above; if Piece 1 does not expose a project-tier
+- Record the answer to **Q2** (code-repo acquisition): operator-allowed roots **and** remote GitHub
+  repos (D4, D16-D21). Confirm D20 (one private app per organisation) before Phase 7B.
+- Verify Piece 1's landed behaviour (`spec-indexing.md` "Container indexing policy") against the contract above; if Piece 1 does not expose a project-tier
   seam in its resolver chain, record that Phase 4 widens it (additive, mirrors the 2026-09-07 language
   widening of `EnrichmentLayerConfigResolver.resolve`).
 - Land the `spec-modules.md` amendment *text* (module list, dependency graph, data ownership,
@@ -112,7 +116,7 @@ spec's decision log.
 **Observability & rollback:** N/A (no runtime change). Rollback = revert the docs commit.
 
 **Acceptance:** `spec-projects.md` and ADR 0010 merged with every Appendix A row marked decided or
-explicitly deferred; owner sign-off on D1, D3, D4, D5, D9, D12, D15.
+explicitly deferred; owner sign-off on D1, D3, D4, D5, D9, D12, D15, D16-D21.
 
 ## Phase 1 — Runtime instance-source seam (pure refactor)
 
@@ -167,7 +171,7 @@ is wired to the runtime or the API. Depends on Phase 0 (ratified shape) and not 
 
 - New `packages/projects/` with the standard `domain/ app/ adapters/` split (architecture "Directory
   shape"); registered in `tools/module-graph.json` and `.dependency-cruiser.cjs`; barrel-only exports
-  (rule 14). Depends on `tenancy/` only (+ `crypto/` in Phase 8). **No dependency on any connector
+  (rule 14). Depends on `tenancy/` only (+ `crypto/` from Phase 7A). **No dependency on any connector
   module** — source-type knowledge arrives through an injected `SourceTypeDescriptor` registry
   (microkernel pattern from `connectors/runtime`'s `ConnectorRegistry`).
 - **Tables (owned solely by `projects/`, rule 11, RLS verbatim per `spec-tenancy.md`):**
@@ -389,12 +393,13 @@ purge they are gone.
 
 ## Phase 7 — Admin UI: Projects screens
 
-**Why last (for v1):** consumes the Phase 5/6 API only; no business logic (ADR 0005).
+**Why here:** consumes the Phase 5/6 API only; no business logic (ADR 0005). The wizard's "GitHub"
+choice is added with Phase 7B and its token field with 7D; until then it offers local folders only.
 
 - `packages/admin/src/screens/projects/`: `ProjectsScreen` (list: name, status badge **with text**,
   source count, policy summary), `AddProjectWizard` (steps via `ds-steps`: 1 Name → 2 Sources
   [type picker: `code` enabled; Confluence/Slack/GitHub shown disabled with "coming soon"] → 3 Source
-  config [code: repo picker populated from the discovery endpoint, include/exclude globs, scopes,
+  config [code: "local folder" or "GitHub"; repo picker populated from the discovery endpoint or the GitHub installation, include/exclude globs, scopes,
   trust tier, sensitivity] → 4 Indexing [LLM enrichment explicit choice, per-layer toggles, plain-
   language "what leaves your server" summary] → 5 Review & create), `ProjectDetailScreen` (edit,
   per-source override, disable, delete with purge confirm, "Sync now" reusing the existing
@@ -428,24 +433,134 @@ config endpoint); API remains.
 Connectors health screen after its first sync, and the Review step states unambiguously whether content
 will be sent to an LLM.
 
+## Phase 7A — Secret protection with a key-vault seam
+
+**Why first:** nothing may store a GitHub secret before this exists. Depends on Phase 0 and 2.
+
+- Two narrow ports owned by `projects/domain` (rule 3), plain data only, **async** so a network-backed
+  vault fits without changing callers:
+  - **`SecretProtector`**: `seal(plaintext, context) -> { keyId, ciphertext }` and
+    `open({ keyId, ciphertext }, context)`. `context` = (tenant id, record id, secret kind).
+  - **`AppJwtSigner`**: `sign(claims) -> jwt`. Separate from `SecretProtector` on purpose: a vault can
+    hold the App private key as **sign-only**, so the key never enters the knowhow process. A caller
+    that asked for the key itself would rule that out.
+- v1 adapters: AES-256-GCM through `@knowhow/crypto` with key `PROJECTS_CREDENTIAL_ENCRYPTION_KEY` (its
+  own env var, validated at the composition root); the signer opens the sealed private key and signs.
+- **Extend `@knowhow/crypto` with optional additional authenticated data** so `context` is bound to the
+  ciphertext (it takes none today). Existing callers keep their format.
+- **`keyId` is stored with every secret.** The adapter accepts one current key plus previous keys
+  (`PROJECTS_CREDENTIAL_PREVIOUS_KEYS`), and a `RewrapSecrets` job re-seals rows to the current key. The
+  same job moves secrets into a vault later: open with the old adapter, seal with the new one, chosen
+  per row by `keyId`. No schema change and no user re-entry.
+- Secrets are write-only: no API, DTO, log line or error returns one.
+
+**Tests:** *Unit:* round trip; wrong context, tenant or record fails to open; unknown `keyId` fails
+closed; previous key opens and rewrap moves it; rewrap is idempotent. A contract suite both ports'
+adapters must pass, so a vault adapter is tested by running it. *Integration:* sealed round trip in
+Postgres.
+
+**Observability & rollback:** `projects_secret_open_failures_total{kind}`. A secret that cannot be
+opened fails its own source only. Rollback: revert; nothing reads the rows yet.
+
+**Acceptance:** a row copied to another tenant cannot be opened; rotating the key loses no secret.
+
+## Phase 7B — Connect GitHub with a GitHub App
+
+**Why next:** the preferred way in: no user token is stored. Depends on 7A and 5.
+
+- **Register the app by [manifest flow](https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-from-a-manifest)**:
+  "Connect GitHub" posts a manifest (permissions `contents: read`, `metadata: read` only; webhook
+  inactive); the server exchanges the returned code within the hour and seals the private key. Keep
+  nothing from the response that is not used.
+- **One connection per GitHub organisation or user account**, any number per tenant: "Add organisation"
+  runs the flow again, registering the app under that account. Each connection stores its own app id,
+  sealed key and installation, and each repo source names its connection, so one project can mix repos
+  from several organisations. App names are unique across GitHub, so suggest one with the account name. **Verify on the dogfood host** that a tailnet-only
+  redirect URL works: the docs do not say either way.
+- **Install and prove ownership.** `state` is single-use and bound to the admin session. The
+  `installation_id` on the setup URL
+  [can be spoofed](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/about-the-setup-url):
+  get a user access token for the installing user, check the installation is in their list, then discard
+  that token. Only then record (tenant, installation).
+- **Mint per fetch.** [Installation tokens](https://docs.github.com/en/rest/apps/apps#create-an-installation-access-token-for-an-app)
+  last one hour; request one narrowed to the single repo with `contents: read`. Keep it in memory only.
+  Do not assume a token length or format.
+- Accounts wrappers, admin-only routes, and a repo picker fed by the installation's repo list.
+- Disconnect and uninstall: a revoked installation marks its sources `failing` with a plain reason;
+  disconnect deletes that connection's sealed secrets and leaves the others working.
+
+**Tests:** *Unit:* manifest permissions are exactly the two reads; spoofed or foreign
+`installation_id` rejected; replayed or other-session `state` rejected; token request narrows to one
+repo. *Integration:* GitHub API adapter against a fake server. *E2E (one):* connect, pick a repo, sync.
+
+**Observability & rollback:** `projects_github_token_requests_total{outcome}`. Flag
+`PROJECTS_GITHUB_ENABLED`, off by default.
+
+**Acceptance:** an admin connects and picks a repo without copying any secret; another tenant cannot
+claim the installation; two organisations can be connected and synced at the same time.
+
+## Phase 7C — Clone and keep GitHub repos updated
+
+**Why next:** turns a connected repo into files the `code` connector reads. Depends on 7B (7D reuses it).
+
+- Port `RepoMirror` (`ensureUpToDate(source) -> local path`), adapter in `connectors/code`. Mirrors live
+  in a server-owned volume, one directory per tenant, outside `CONNECTORS_CODE_ROOTS`; the path is built
+  from ids, never from user input. Verify `CodeConnector` can read the chosen clone shape.
+- Fetch before each sync. A failed fetch keeps the last good copy and shows on the source's status with
+  the age of that copy (a hand-synced mirror sat three months stale without anything saying so).
+- **The token never appears in the URL, `.git/config` or argv.** Pass it to the single git child process
+  through [`GIT_CONFIG_COUNT`/`KEY`/`VALUE`](https://git-scm.com/docs/git-config) as
+  `http.https://github.com/.extraheader`, with `GIT_TERMINAL_PROMPT=0`. Processes of the same OS user can
+  read that environment, so do not spread it to any other child. A
+  [credential helper](https://git-scm.com/docs/gitcredentials) on stdin is the alternative if that is
+  not acceptable.
+- **Only `https://github.com/<owner>/<repo>`**, built from validated parts. No redirects, no
+  submodules, no LFS; the S2 git hardening applies.
+- Disk and time limits: per-tenant quota, per-repo size cap, clone timeout, limited concurrency. Removing
+  a source deletes its mirror.
+
+**Tests:** *Unit:* URL builder rejects other hosts, userinfo and traversal; token absent from argv, logs
+and errors. *Integration:* against a local git HTTP server: clone, fetch, failed fetch keeps the old
+copy, `.git/config` holds no token, quota refusal. *E2E:* covered by 7B's.
+
+**Observability & rollback:** `projects_mirror_fetch_total{outcome}`, gauge
+`projects_mirror_bytes{tenant}`, mirror age per source. Rollback: flag off; delete the volume.
+
+**Acceptance:** a new commit on GitHub is indexed after the next interval with no shell access.
+
+## Phase 7D — Pasted token fallback
+
+**Why last:** only for users who cannot create or install an app. Depends on 7A and 7C. Can be cut.
+
+- Accept a **fine-grained** token only (reject classic `ghp_`). The form asks for selected repos,
+  contents read-only, and an expiry.
+- Seal it with `SecretProtector`; write-only; "replace" rather than view. Show the expiry GitHub reports
+  and warn before it passes. Deleting the source deletes the token.
+- Say in the UI that this is a long-lived token tied to a person, and that the app is preferred.
+
+**Tests:** *Unit:* classic token rejected; token in no response or log; expiry warning. *Integration:*
+covered by 7A and 7C.
+
+**Observability & rollback:** `projects_pat_expiring` gauge. Own flag, off by default.
+
+**Acceptance:** a private repo syncs with a fine-grained token that no route can return.
+
 ## Phase 8 — Credentialed sources: Confluence, Slack, GitHub (separately gated, later)
 
 **Why last:** needs secret storage, per-source HTTP clients built from per-container credentials
 (today baked into each connector instance at construction), and SSRF controls — each is its own risk.
 Gated on Phase 0's D6 sign-off; each source ships independently behind its own flag.
 
-- `projects/` credential store: AES-256-GCM via `@knowhow/crypto`, in a `ProjectCredentialCipher`
-  adapter mirroring `WebhookSigningSecretCipher` / `OidcClientSecretCipher` (thin wrapper, key
-  validated at the composition root, **its own env var** `PROJECTS_CREDENTIAL_ENCRYPTION_KEY`, rule 13).
-  Credentials are **write-only**: never returned by any API, never logged, shown as "set" + "replace".
+- Credentials are stored through Phase 7A's `SecretProtector`. **Write-only**: never returned by any
+  API, never logged, shown as "set" + "replace".
 - Per-source descriptors; Confluence/GitHub base URLs validated with `packages/net-guards`
   (`isAllowedHostInProduction`, `noRedirectFetch`) as `wiki/`'s Confluence export already does.
 - Connector refactor (same seam as Phase 1's `CodeContainerResolver`) so Confluence/Slack/GitHub
   build clients lazily from a per-container credential resolver; Confluence `page_subtree` mode reuses
   the existing container field.
 - `PurgeProjectData` support for each source's `sourceId` shape.
-- Known gap carried over: the shared AES keys are deployment-wide and un-rotatable (documented in
-  `connectors/webhook`'s cipher header); this plan inherits, and does not fix, that.
+- The webhook and OIDC ciphers' keys stay deployment-wide and un-rotatable; this plan does not fix
+  that. Secrets sealed through Phase 7A are rotatable.
 
 **Tests:** *Unit:* descriptors, cipher key validation (delegates to crypto's own tests), credential
 never present in any DTO/serialization (a snapshot-style test over every response shape). *Integration:*
@@ -476,8 +591,14 @@ One pass across every new trust boundary this plan introduces.
   tenant isolation tests in Phase 2.
 - **S4 — Privilege.** Mutations are `manage Project` (admin) via existing session + CSRF; members read
   only. Wrappers hold no logic, so there is one authorization point (`accounts/app`).
-- **S5 — Secrets (Phase 8).** Encrypted at rest, write-only, own key, never in logs/errors/DTOs; a
-  serialization test enforces it. Key un-rotatability inherited and called out.
+- **S5 — Secrets (Phases 7A-8).** Sealed at rest and bound to tenant and record, write-only, own key,
+  rotatable, never in logs/errors/DTOs; a serialization test enforces it. Sealing protects a stolen
+  database or backup, **not** a compromised running server, which holds the key until a sign-only vault
+  holds it. Short-lived, single-repo tokens limit what a leak is worth.
+- **S11 — Claiming another tenant's repos.** Spoofed `installation_id`; ownership check and
+  session-bound `state` (7B).
+- **S12 — SSRF and token leakage through clone.** github.com only, no redirects or submodules, token
+  outside URL, config and argv (7C).
 - **S6 — SSRF (Phase 8).** `net-guards` host allowlist + no-redirect fetch for admin-supplied base URLs.
 - **S7 — Resource exhaustion.** Discovery endpoint: depth/count/time caps + rate limit; per-tenant project
   and source count soft ceilings enforced in the use case (default generous, configurable) so one tenant
@@ -496,11 +617,11 @@ One pass across every new trust boundary this plan introduces.
 
 - **Additive only.** New module, new tables, new routes, new nav item, new optional env vars
   (`PROJECTS_ENABLED`, `CONNECTORS_CODE_ROOTS`, `PROJECTS_INSTANCE_CACHE_TTL_MS`, later
-  `PROJECTS_CREDENTIAL_ENCRYPTION_KEY`). No existing table, API, or env var changes shape.
+  `PROJECTS_CREDENTIAL_ENCRYPTION_KEY`, `PROJECTS_CREDENTIAL_PREVIOUS_KEYS`, `PROJECTS_GITHUB_ENABLED`). No existing table, API, or env var changes shape.
 - **Existing env-declared instances are untouched** and win on any collision (D8). `CONNECTORS_*_INSTANCES`
   remains the operator-owned path; nothing is migrated automatically.
 - **Order:** Phase 1 ships and soaks alone (pure refactor, flag-less) → Phases 2–6 ship dark behind
-  `PROJECTS_ENABLED=false` → Phase 7 enables the UI for the dogfood tenant first (`docs/ops/hosting.md`
+  `PROJECTS_ENABLED=false` → Phases 7A-7D ship behind `PROJECTS_GITHUB_ENABLED` → Phase 7 enables the UI for the dogfood tenant first (`docs/ops/hosting.md`
   dogfood host) → general enablement after the Phase 4 e2e has run against real dogfood data and the
   owner has verified, with a canary project, that no LLM call occurs. Rollback at every step is the flag.
 - **Flag-off after use:** if `PROJECTS_ENABLED` is turned off once projects exist, their sources stop
@@ -522,7 +643,7 @@ One pass across every new trust boundary this plan introduces.
 | D1 | `projects/` is a **new module** (not part of `connectors/runtime` or `accounts/`) | Assumption pending validation | Rule 6: a project spans several connector types and owns its own data; `runtime` owns sync state/scheduling (adding project CRUD makes a god-module); `accounts/` owns human users/authz and, per the webhook precedent, only *wraps* other modules' admin ports. Needs ADR 0010. |
 | D2 | Admin-UI editable; webhook-style management plane (accounts wrappers, CASL admin, write-time validation) | **Decided** (user: "editable in the admin ui") | Mechanism follows the webhook precedent. |
 | D3 | v1 source types: **`code` only**; Confluence/Slack/GitHub in Phase 8 | Assumption pending validation | Code needs no credentials, which defers the secret store. |
-| D4 | Code repos come from **operator-configured, per-tenant allowed roots** (`CONNECTORS_CODE_ROOTS`); no arbitrary paths; no remote clone in v1; no local-path sources on managed multi-tenant hosting | Assumption pending validation (**unanswered Q2**; recommended option (a)) | Per-tenant roots added by this plan (S3). |
+| D4 | Code repos come from **operator-configured, per-tenant allowed roots** (`CONNECTORS_CODE_ROOTS`, no arbitrary paths) **or from GitHub**, cloned by knowhow; no local-path sources on managed multi-tenant hosting | GitHub: **decided** (user, 2026-12-16). Roots: assumption pending validation | Per-tenant roots added by this plan (S3). |
 | D5 | Runtime config comes through a new `ConnectorInstanceSource` port; env + DB composite | Assumption pending validation | Alternatives (restart-on-change, direct DB read in runtime) rejected: restart defeats the goal; direct read breaks rule 11. |
 | D6 | Credentialed sources use AES-256-GCM at rest, write-only, own key env var | Assumption pending validation | Precedent: `OidcClientSecretCipher`, `WebhookSigningSecretCipher`. |
 | D7 | Config changes propagate within a bounded TTL (default 30 s); no cross-replica push | Assumption pending validation | Single-process today (`spec-modules.md`: one deployable). |
@@ -534,6 +655,12 @@ One pass across every new trust boundary this plan introduces.
 | D13 | Policy precedence: container override > project > tenant default > source default | **Decided** (user/Piece 1 contract) | |
 | D14 | Source keys: DB-created sources use `project-<id>-<source>` instance keys | Assumption (sequencing, A3) | |
 | D15 | A source-level (container) override may only **narrow** the project policy (turn LLM/layers off), never re-enable | Assumption pending validation | Mirrors `spec-fact-context.md` axis 6 narrow-only; needs Piece 1's resolver to support it for project-owned containers. |
+| D16 | GitHub access is through a **GitHub App** registered by manifest flow; 1-hour, single-repo, read-only tokens | **Decided** (user, 2026-12-16) | Phase 7B. |
+| D17 | A pasted **fine-grained** token is the fallback | **Decided** (user, 2026-12-16) | Phase 7D; may ship after 7B. |
+| D18 | A **key vault** comes later; v1 uses an env-var key behind `SecretProtector` and `AppJwtSigner` | **Decided** (user, 2026-12-16) | Which vault is open. |
+| D19 | github.com only in v1 | Assumption pending validation | |
+| D20 | A tenant can connect **several GitHub organisations**. Each gets its **own private app** (a private app installs only on its owning account), so nothing is public and a leaked key reaches one organisation | Several organisations: **decided** (user, 2026-12-16). One app per organisation: assumption pending validation | Alternative: one public app installed on each. Fewer keys, but anyone can install it and one key reaches every organisation. |
+| D21 | GitHub repos are part of v1 and ship with the Projects screens | Assumption pending validation | Without it, onboarding still needs shell access. |
 
 ## Appendix B — Reuse map (verified in this codebase while drafting)
 
@@ -543,7 +670,7 @@ One pass across every new trust boundary this plan introduces.
 | accounts wrappers | `create/update/disable-webhook-container.ts` | `packages/accounts/src/app/` |
 | HTTP handlers + error taxonomy | `connector-action-handlers.ts`, `contract.ts` | `packages/accounts/src/adapters/http/` |
 | CASL subject | `authorization.ts` | `packages/accounts/src/domain/` |
-| Secret-at-rest | `@knowhow/crypto`, `WebhookSigningSecretCipher` | `packages/crypto`, `packages/connectors/webhook/src/adapters/crypto` |
+| Secret-at-rest (needs additional authenticated data, Phase 7A) | `@knowhow/crypto`, `WebhookSigningSecretCipher` | `packages/crypto`, `packages/connectors/webhook/src/adapters/crypto` |
 | SSRF guard | `isAllowedHostInProduction`, `noRedirectFetch` | `packages/net-guards` |
 | Instance/container resolution helpers | `resolveContainerConfig`, `listSourceContainers` | `packages/connectors/runtime/src/app/` |
 | Glob validation, default excludes | `isValidGlobPattern`, `default-exclude.ts` | `packages/connectors/code` |
