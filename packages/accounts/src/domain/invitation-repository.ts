@@ -2,6 +2,7 @@
 // reads/writes (architecture rule 11).
 
 import type { Invitation, NewInvitation } from "./invitation.js";
+import type { User } from "./user.js";
 
 export interface InvitationRepository {
   /** Atomically revokes every pending invitation for the same email
@@ -15,6 +16,16 @@ export interface InvitationRepository {
   findByTokenHash(tokenHash: Buffer): Promise<Invitation | null>;
 
   findById(tenantID: string, id: string): Promise<Invitation | null>;
+
+  /**
+   * Claims the invitation and creates its user in one transaction. `null`
+   * (nothing written) unless it is still pending, unexpired and the newest
+   * invitation for the email. Throws `EmailAlreadyInUseError`, leaving it pending.
+   */
+  accept(
+    invitation: Pick<Invitation, "tenantId" | "id" | "email">,
+    passwordHash: string,
+  ): Promise<User | null>;
 
   /** Changes only a `pending` invitation, so a late revoke or accept cannot
    *  overwrite one that was already resolved. Any other pending invitation for

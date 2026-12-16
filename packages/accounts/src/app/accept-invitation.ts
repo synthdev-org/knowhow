@@ -1,8 +1,7 @@
 // accounts/app's invite-acceptance use case (spec-accounts.md Decision log
 // #12 — this is where the accounts.user row is actually created, not at
-// invite time; a user row requires a chosen password). The invitation stays
-// 'pending' unless user creation succeeds — a step-2 EmailAlreadyInUseError
-// must not leave the invitation falsely marked accepted.
+// invite time; a user row requires a chosen password). Claiming the invitation
+// and creating the user is one atomic port call.
 //
 // docs/plans/plan-sso-delivery.md Phase 1 (R2): session issuance delegates
 // to the shared `mintSession` helper (`session-issuer.ts`), the same path
@@ -17,12 +16,10 @@ import type { PasswordHasher } from "../domain/password-hasher.js";
 import type { SecureTokenGenerator } from "../domain/secure-token-generator.js";
 import type { Session } from "../domain/session.js";
 import type { SessionStore } from "../domain/session-store.js";
-import type { UserRepository } from "../domain/user-repository.js";
 import { mintSession } from "./session-issuer.js";
 
 export interface AcceptInvitationDeps {
   invitationRepository: InvitationRepository;
-  userRepository: UserRepository;
   sessionStore: SessionStore;
   passwordHasher: PasswordHasher;
   secureTokenGenerator: SecureTokenGenerator;
@@ -48,7 +45,7 @@ export class AcceptInvitation {
    * May throw {@link ValidationError} (module-wide password policy, before
    * any port is touched — the same floor RegisterAccount enforces, so an
    * invitee cannot end up with a weaker password than a registrant) or
-   * {@link EmailAlreadyInUseError} — propagated from `userRepository.insert`.
+   * {@link EmailAlreadyInUseError} — propagated from `invitationRepository.accept`.
    */
   async execute(input: AcceptInvitationInput): Promise<AcceptInvitationResult> {
     assertAcceptablePassword("password", input.password);
@@ -62,17 +59,12 @@ export class AcceptInvitation {
 
     const passwordHash = await this.deps.passwordHasher.hash(input.password);
 
-    // Propagates EmailAlreadyInUseError if the adapter detects a
-    // unique-violation — the invitation stays 'pending' in that case, do NOT
-    // mark it accepted before this line succeeds.
-    const user = await this.deps.userRepository.insert({
-      tenantId: invitation.tenantId,
-      email: invitation.email,
-      passwordHash,
-      role: invitation.role,
-    });
-
-    await this.deps.invitationRepository.updateStatus(invitation.tenantId, invitation.id, "accepted");
+    // Re-checks the invitation where it claims it: it may have been revoked or
+    // replaced since the read above.
+    const user = await this.deps.invitationRepository.accept(invitation, passwordHash);
+    if (!user) {
+      return INVALID_OR_EXPIRED;
+    }
 
     const { token: sessionToken, session } = await mintSession(user, {
       sessionStore: this.deps.sessionStore,

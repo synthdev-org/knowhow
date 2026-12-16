@@ -35,9 +35,12 @@ import { fileURLToPath } from "node:url";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { LastAdminError } from "../../domain/errors.js";
+import { AcceptInvitation } from "../../app/accept-invitation.js";
+import { EmailAlreadyInUseError, LastAdminError } from "../../domain/errors.js";
+import { hashOpaqueToken } from "../../domain/hash-token.js";
 import { PgInvitationRepository } from "./pg-invitation-repository.js";
 import { PgOidcIdentityRepository } from "./pg-oidc-identity-repository.js";
+import { PgSessionStore } from "./pg-session-store.js";
 import { PgUserRepository } from "./pg-user-repository.js";
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -472,7 +475,8 @@ describe("accounts/adapters/postgres — real Postgres", () => {
     it("leaves exactly one pending after concurrent invites", async () => {
       await Promise.all(Array.from({ length: 8 }, () => invitations.insert(input("race@acme.test"))));
 
-      expect((await statuses("race@acme.test")).filter((s) => s === "pending")).toHaveLength(1);
+      // ...and it is the newest one, the only one that can be claimed.
+      expect(await statuses("race@acme.test")).toEqual([...Array(7).fill("revoked"), "pending"]);
     });
 
     it("revokes the older duplicate along with the revoked one", async () => {
@@ -496,6 +500,86 @@ describe("accounts/adapters/postgres — real Postgres", () => {
 
       expect(user.role).toBe("member");
       expect(await statuses("dup-claim@acme.test")).toEqual(["revoked", "accepted"]);
+    });
+  });
+
+  describe("password accept claims the invitation atomically", () => {
+    const pool = new Pool({
+      host: process.env.POSTGRES_HOST ?? "localhost",
+      port: Number(process.env.POSTGRES_PORT ?? 5432),
+      database: process.env.POSTGRES_DB,
+      user: process.env.POSTGRES_USER,
+      password: process.env.POSTGRES_PASSWORD,
+    });
+    const invitations = new PgInvitationRepository(pool, pool);
+    afterAll(() => pool.end());
+
+    async function invite(email: string, expiresInMs = 3_600_000) {
+      const token = randomUUID();
+      const invitation = await invitations.insert({
+        tenantId: tenantA,
+        email,
+        role: "admin",
+        invitedByUserId: userA,
+        tokenHash: hashOpaqueToken(token),
+        expiresAt: new Date(Date.now() + expiresInMs).toISOString(),
+      });
+      return { token, invitation };
+    }
+    const accept = (token: string, duringHash: () => Promise<unknown> = async () => {}) =>
+      new AcceptInvitation({
+        invitationRepository: invitations,
+        sessionStore: new PgSessionStore(pool, pool),
+        passwordHasher: { hash: async () => (await duringHash(), "h"), verify: async () => true },
+        secureTokenGenerator: { next: () => randomUUID() },
+        clock: { now: () => new Date() },
+        sessionTtlMs: 3_600_000,
+      }).execute({ token, password: "correct-horse" });
+    const users = async (email: string) =>
+      (await client.query("SELECT role FROM accounts.user WHERE email::text = $1", [email])).rows;
+
+    it("creates no user when the invitation is revoked while the password is being hashed", async () => {
+      const { token, invitation } = await invite("revoked-midway@acme.test");
+
+      const result = await accept(token, () => invitations.updateStatus(tenantA, invitation.id, "revoked"));
+
+      expect(result.ok).toBe(false);
+      expect(await users("revoked-midway@acme.test")).toEqual([]);
+    });
+
+    it("creates exactly one user for two concurrent accepts of one token", async () => {
+      const { token } = await invite("twice@acme.test");
+
+      const results = await Promise.all([accept(token), accept(token)]);
+
+      expect(results.filter((r) => r.ok)).toHaveLength(1);
+      expect(await users("twice@acme.test")).toEqual([{ role: "admin" }]);
+    });
+
+    it("claims nothing once the invitation has expired", async () => {
+      const { invitation } = await invite("late@acme.test", -1000);
+
+      await expect(invitations.accept(invitation, "h")).resolves.toBeNull();
+    });
+
+    it("never claims an older invitation left pending behind a revoked newer one", async () => {
+      const { token } = await invite("stale@acme.test");
+      await client.query(
+        `INSERT INTO accounts.invitation (tenant_id, email, role, invited_by_user_id, token_hash, status, expires_at)
+         VALUES ($1, 'Stale@acme.test', 'member', $2, $3, 'revoked', now() + interval '1 day')`,
+        [tenantA, userA, Buffer.from(randomUUID())],
+      );
+
+      expect((await accept(token)).ok).toBe(false);
+      expect(await users("stale@acme.test")).toEqual([]);
+    });
+
+    it("leaves the invitation pending when the email is already in use", async () => {
+      const email = `admin-b-${tenantB}@acme.test`;
+      const { token, invitation } = await invite(email);
+
+      await expect(accept(token)).rejects.toBeInstanceOf(EmailAlreadyInUseError);
+      await expect(invitations.findById(tenantA, invitation.id)).resolves.toMatchObject({ status: "pending" });
     });
   });
 

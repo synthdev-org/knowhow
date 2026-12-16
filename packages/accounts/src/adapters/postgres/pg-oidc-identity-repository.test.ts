@@ -173,7 +173,7 @@ describe("PgOidcIdentityRepository.provisionUser", () => {
     ]);
     expect(pool.calls[1]?.params).toEqual([USER_ROW.tenant_id]);
     expect(pool.calls[2]?.params).toEqual([USER_ROW.tenant_id, USER_ROW.email]);
-    expect(pool.calls[3]?.params).toEqual([USER_ROW.tenant_id, USER_ROW.email]);
+    expect(pool.calls[3]?.params).toEqual([USER_ROW.tenant_id, USER_ROW.email, null]);
     expect(pool.calls[4]?.params).toEqual([USER_ROW.tenant_id, USER_ROW.email, null, "member"]);
     expect(pool.calls[5]?.params).toEqual([USER_ROW.tenant_id, USER_ROW.id, IDENTITY_ROW.issuer, IDENTITY_ROW.subject]);
     expect(pool.released).toBe(true);

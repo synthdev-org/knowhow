@@ -61,7 +61,8 @@ class LastAdminLaw extends Law {
     this.repo = new PgUserRepository(pool, pool);
     const invitationRepository = new PgInvitationRepository(pool, pool);
     const sessionStore = new PgSessionStore(pool, pool);
-    const clock = { now: () => new Date("2026-07-27T00:00:00.000Z") };
+    const startedAt = Date.now(); // the invitation claim compares expires_at with the database's now()
+    const clock = { now: () => new Date(startedAt) };
     const secureTokenGenerator = { next: () => `tok-${this.tag}-${this.seq++}` };
     const passwordHasher = { hash: async (p: string) => `h:${p}`, verify: async (p: string, h: string) => h === `h:${p}` };
     const emailSender = { send: async () => {} };
@@ -69,7 +70,7 @@ class LastAdminLaw extends Law {
     this.changeRole = new ChangeRole({ userRepository: this.repo });
     this.removeMember = new RemoveMember({ userRepository: this.repo, sessionStore });
     this.inviteMember = new InviteMember({ invitationRepository, secureTokenGenerator, clock, invitationTtlMs: 86_400_000, emailSender });
-    this.acceptInvitation = new AcceptInvitation({ invitationRepository, userRepository: this.repo, sessionStore, passwordHasher, secureTokenGenerator, clock, sessionTtlMs: 3_600_000 });
+    this.acceptInvitation = new AcceptInvitation({ invitationRepository, sessionStore, passwordHasher, secureTokenGenerator, clock, sessionTtlMs: 3_600_000 });
 
     // The tenant starts with exactly one active admin (the law's precondition), created via the real repository.
     const seed = await this.repo.insert({ tenantId: this.tenantId, email: this.email(0), passwordHash: "h:seed-password", role: "admin" });

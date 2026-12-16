@@ -7,10 +7,12 @@
 //  - a password accept succeeds exactly once, never after revoke or expiry, and creates the user in the
 //    inviting tenant with the invited role;
 //  - inviting an email again (any case) revokes that tenant's earlier pending invitations for it;
+//  - a revoke or re-invite that lands while a password accept is in flight wins: no user is created;
+//  - only the newest invitation of an email can be accepted;
 //  - revoking or accepting one also revokes its pending duplicates (`legacyDuplicate` writes the rows
 //    that exist from before re-invite revoked them);
-//  - an SSO sign-in that provisions takes the role of the newest pending invitation of ITS tenant, if
-//    unexpired (else member), and uses it up; signing in an existing user changes no role and uses nothing up;
+//  - an SSO sign-in that provisions takes the role of the newest invitation of ITS tenant, if
+//    pending and unexpired (else member), and uses it up; signing in an existing user changes no role and uses nothing up;
 //  - only the inviting tenant's admin revokes;
 //  - users and invitation statuses in Postgres equal the model.
 // LIMIT: sequential only. Expiry is simulated by moving expires_at into the past; created_at is spaced
@@ -50,6 +52,7 @@ class InvitationLaw extends Law {
   problems: string[] = [];
   seq = 0;
   mailed = "";
+  duringHash?: () => Promise<void>;
 
   invite!: InviteMember;
   revoke!: RevokeInvitation;
@@ -69,6 +72,7 @@ class InvitationLaw extends Law {
     this.linked = new Set();
     this.problems = [];
     this.seq = 0;
+    this.duringHash = undefined;
     // One inviting admin per tenant, keyed outside EMAILS.
     for (const t of T) {
       const admin = await this.s.users.insert({ tenantId: this.tenants[t]!, email: `root${t}-${this.tag}@root.test`, passwordHash: "h:pw", role: "admin" });
@@ -77,11 +81,12 @@ class InvitationLaw extends Law {
 
     const invitationRepository = new PgInvitationRepository(this.s.pool, this.s.pool);
     const secureTokenGenerator = new CryptoSecureTokenGenerator();
-    const passwordHasher = { hash: async (p: string) => `h:${p}`, verify: async (p: string, h: string) => h === `h:${p}` };
+    // Runs between AcceptInvitation's read of the invitation and its claim.
+    const passwordHasher = { hash: async (p: string) => { const hook = this.duringHash; this.duringHash = undefined; await hook?.(); return `h:${p}`; }, verify: async (p: string, h: string) => h === `h:${p}` };
     const emailSender = { send: async (_to: string, _kind: string, data: { token: string }) => { this.mailed = data.token; } };
     this.invite = new InviteMember({ invitationRepository, secureTokenGenerator, clock: this.s.clock, invitationTtlMs: 86_400_000, emailSender: emailSender as never });
     this.revoke = new RevokeInvitation({ invitationRepository });
-    this.accept = new AcceptInvitation({ invitationRepository, userRepository: this.s.users, sessionStore: this.s.sessionStore, passwordHasher, secureTokenGenerator, clock: this.s.clock, sessionTtlMs: 3_600_000 });
+    this.accept = new AcceptInvitation({ invitationRepository, sessionStore: this.s.sessionStore, passwordHasher, secureTokenGenerator, clock: this.s.clock, sessionTtlMs: 3_600_000 });
   }
 
   override async afterRun() {
@@ -101,6 +106,40 @@ class InvitationLaw extends Law {
   /** Every pending invitation of one (tenant, email) stops being usable. */
   cancel(tenant: number, email: number) {
     for (const i of this.invs) if (i.tenant === tenant && i.email === email && i.state === "pending") i.state = "revoked";
+  }
+
+  newest(tenant: number, email: number) {
+    return this.invs.filter((i) => i.tenant === tenant && i.email === email).at(-1);
+  }
+
+  async acceptByPassword(i: MInv, meanwhile?: () => Promise<void>) {
+    const usable = () => this.live(i) && this.newest(i.tenant, i.email) === i;
+    // The invitation must look pending and unexpired when first read for the hasher to run.
+    if (meanwhile && this.live(i)) this.duringHash = meanwhile;
+    let got = "ok";
+    let userId = "";
+    try {
+      const res = await this.accept.execute({ token: i.token, password: "correct-horse" });
+      if (res.ok) userId = res.session.userId;
+      else got = "invalid";
+      if (res.ok && res.session.tenantId !== this.tenants[i.tenant]) this.problems.push("accept: session in another tenant");
+    } catch (e) {
+      got = (e as Error).name;
+    }
+    this.duringHash = undefined;
+    // Judged after the call: `meanwhile` has updated the model by now.
+    const expected = !usable() ? "invalid" : this.users.has(i.email) ? "EmailAlreadyInUseError" : "ok";
+    if (got !== expected) this.problems.push(`accept(${i.state}, expired=${i.expired}, raced=${!!meanwhile}): expected ${expected}, got ${got}`);
+    if (got === "ok") {
+      i.state = "accepted";
+      this.cancel(i.tenant, i.email);
+      this.users.set(i.email, { id: userId, tenant: i.tenant, role: i.role });
+    }
+  }
+
+  async revokeAs(t: number, i: MInv) {
+    await this.revoke.execute({ actingRole: "admin", tenantId: this.tenants[t]!, invitationId: i.id });
+    if (t === i.tenant && i.state === "pending") this.cancel(i.tenant, i.email);
   }
 
   async inviteAs(t: number, e: number, role: Role, upper: boolean) {
@@ -131,11 +170,17 @@ class InvitationLaw extends Law {
         );
         this.invs.push({ id: rows[0].id, token, tenant, email, role, state: "pending", expired: false });
       }).when(some),
+      // A revoke from before the fix: it left the older duplicates pending.
+      action("legacyRevoke", { pick }, async ({ pick: p }) => {
+        const i = inv(p);
+        if (i.state !== "pending") return;
+        await this.s.pool.query("UPDATE accounts.invitation SET status = 'revoked' WHERE id = $1", [i.id]);
+        i.state = "revoked";
+      }).when(some),
       action("revoke", { pick, foreign: Gen.choice([false, false, false, true]) }, async ({ pick: p, foreign }) => {
         const i = inv(p);
         const t = foreign ? 1 - i.tenant : i.tenant;
-        await this.revoke.execute({ actingRole: "admin", tenantId: this.tenants[t]!, invitationId: i.id });
-        if (!foreign && i.state === "pending") this.cancel(i.tenant, i.email);
+        await this.revokeAs(t, i);
       }).when(some),
       action("expire", { pick }, async ({ pick: p }) => {
         const i = inv(p);
@@ -143,24 +188,15 @@ class InvitationLaw extends Law {
         i.expired = true;
       }).when(some),
       action("acceptByPassword", { pick }, async ({ pick: p }) => {
+        await this.acceptByPassword(inv(p));
+      }).when(some),
+      action("acceptWhileRevoked", { pick }, async ({ pick: p }) => {
         const i = inv(p);
-        const expected = !this.live(i) ? "invalid" : this.users.has(i.email) ? "EmailAlreadyInUseError" : "ok";
-        let got = "ok";
-        let userId = "";
-        try {
-          const res = await this.accept.execute({ token: i.token, password: "correct-horse" });
-          if (res.ok) userId = res.session.userId;
-          else got = "invalid";
-          if (res.ok && res.session.tenantId !== this.tenants[i.tenant]) this.problems.push("accept: session in another tenant");
-        } catch (e) {
-          got = (e as Error).name;
-        }
-        if (got !== expected) this.problems.push(`accept(${i.state}, expired=${i.expired}): expected ${expected}, got ${got}`);
-        if (got === "ok") {
-          i.state = "accepted";
-          this.cancel(i.tenant, i.email);
-          this.users.set(i.email, { id: userId, tenant: i.tenant, role: i.role });
-        }
+        await this.acceptByPassword(i, () => this.revokeAs(i.tenant, i));
+      }).when(some),
+      action("acceptWhileReinvited", { pick, role: Gen.choice<Role>(["admin", "member"]) }, async ({ pick: p, role }) => {
+        const i = inv(p);
+        await this.acceptByPassword(i, () => this.inviteAs(i.tenant, i.email, role, false));
       }).when(some),
       action("ssoSignIn", { email: Gen.choice(EMAILS) }, async ({ email: e }) => {
         const started = await this.s.start.execute({ tenantId: this.tenants[0]!, issuer: this.issuer(), clientId: "client" });
@@ -180,8 +216,8 @@ class InvitationLaw extends Law {
           if (res.session.userId !== user.id) this.problems.push(`ssoSignIn(p${e}): signed in as another user`);
           return;
         }
-        const newest = this.invs.filter((i) => i.tenant === 0 && i.email === e && i.state === "pending").at(-1);
-        const invited = newest && !newest.expired ? newest : undefined;
+        const newest = this.newest(0, e);
+        const invited = newest && this.live(newest) ? newest : undefined;
         if (invited) {
           invited.state = "accepted";
           this.cancel(0, e);

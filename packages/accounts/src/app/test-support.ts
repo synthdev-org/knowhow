@@ -261,6 +261,8 @@ export function fakeInvitationRepository(options?: {
   byTokenHash?: Invitation | null;
   /** `findById` result (default `null`) — the management/revocation path. */
   byId?: Invitation | null;
+  /** `accept` behaviour (default: no claim, `null`). */
+  accept?: () => User | null;
 }): FakeInvitationRepository {
   const insertCalls: NewInvitation[] = [];
   const statusUpdates: Array<{ tenantId: string; id: string; status: string }> = [];
@@ -284,6 +286,7 @@ export function fakeInvitationRepository(options?: {
     }),
     findByTokenHash: vi.fn(async () => options?.byTokenHash ?? null),
     findById: vi.fn(async () => options?.byId ?? null),
+    accept: vi.fn(async () => options?.accept?.() ?? null),
     updateStatus: vi.fn(async (tenantID: string, id: string, status: Invitation["status"]) => {
       statusUpdates.push({ tenantId: tenantID, id, status });
     }),

@@ -4,10 +4,13 @@
 // method (no tenant context yet), every other method is management-path.
 
 import type { Invitation, NewInvitation } from "../../domain/invitation.js";
+import { EmailAlreadyInUseError } from "../../domain/errors.js";
 import type { InvitationRepository } from "../../domain/invitation-repository.js";
+import type { User } from "../../domain/user.js";
 import type { PgClient } from "./pg-client.js";
 import type { PgPool, PgPoolClient } from "./pg-pool.js";
-import { withManagementConnection } from "./tenant-scoped.js";
+import { INSERT_USER_SQL, mapUserRow, type UserRow } from "./pg-user-repository.js";
+import { isUniqueViolationError, withManagementConnection } from "./tenant-scoped.js";
 
 interface InvitationRow {
   id: string;
@@ -43,8 +46,8 @@ function mapInvitationRow(row: InvitationRow): Invitation {
 const RESOLVE_INVITATION_BY_TOKEN_SQL = "SELECT * FROM accounts.resolve_invitation_by_token($1)";
 
 const INSERT_INVITATION_SQL = `
-  INSERT INTO accounts.invitation (tenant_id, email, role, invited_by_user_id, token_hash, expires_at)
-  VALUES ($1, $2, $3, $4, $5, $6)
+  INSERT INTO accounts.invitation (tenant_id, email, role, invited_by_user_id, token_hash, expires_at, created_at)
+  VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp())
   RETURNING *
 `;
 
@@ -72,26 +75,31 @@ const UPDATE_STATUS_SQL = `
     (SELECT lower(email::text) FROM accounts.invitation WHERE tenant_id = $2 AND id = $3 AND status = 'pending')
 `;
 
-// The newest pending invitation, only if unexpired: an older one is superseded.
+// Only the newest invitation for the email, whatever its status, can be claimed:
+// an older one still pending behind it (rows from before re-invite revoked them)
+// is superseded. `clock_timestamp()` above, not `now()`, so "newest" follows
+// lock order.
 const CLAIM_BY_EMAIL_SQL = `
   UPDATE accounts.invitation SET status = 'accepted'
   WHERE tenant_id = $1 AND status = 'pending' AND expires_at > now() AND id = (
     SELECT id FROM accounts.invitation
-    WHERE tenant_id = $1 AND lower(email::text) = lower($2) AND status = 'pending'
+    WHERE tenant_id = $1 AND lower(email::text) = lower($2)
     ORDER BY created_at DESC
     LIMIT 1
-  )
+  ) AND ($3::uuid IS NULL OR id = $3)
   RETURNING id, role
 `;
 
-/** Claims the invitation an SSO sign-in provisions from, inside the caller's transaction. */
-export async function claimInvitationByEmail(
+/** Claims the newest invitation for `email` (only if it is `id`, when
+ *  given), inside the caller's transaction. */
+export async function claimInvitation(
   client: PgPoolClient,
   tenantId: string,
   email: string,
+  id: string | null = null,
 ): Promise<{ id: string; role: Invitation["role"] } | undefined> {
   await client.query(LOCK_BY_EMAIL_SQL, [tenantId, email]);
-  const { rows } = await client.query<{ id: string; role: Invitation["role"] }>(CLAIM_BY_EMAIL_SQL, [tenantId, email]);
+  const { rows } = await client.query<{ id: string; role: Invitation["role"] }>(CLAIM_BY_EMAIL_SQL, [tenantId, email, id]);
   if (rows[0]) {
     await client.query(REVOKE_PENDING_BY_EMAIL_SQL, [tenantId, email]);
   }
@@ -139,6 +147,30 @@ export class PgInvitationRepository implements InvitationRepository {
       const row = rows[0];
       return row ? mapInvitationRow(row) : null;
     });
+  }
+
+  async accept(
+    { tenantId, id, email }: Pick<Invitation, "tenantId" | "id" | "email">,
+    passwordHash: string,
+  ): Promise<User | null> {
+    try {
+      return await withManagementConnection(this.pool, tenantId, async (client) => {
+        const claimed = await claimInvitation(client, tenantId, email, id);
+        if (!claimed) {
+          return null;
+        }
+        const { rows } = await client.query<UserRow>(INSERT_USER_SQL, [tenantId, email, passwordHash, claimed.role]);
+        if (!rows[0]) {
+          throw new Error("accounts.user insert (invitation accept) returned no row");
+        }
+        return mapUserRow(rows[0]);
+      });
+    } catch (error) {
+      if (isUniqueViolationError(error)) {
+        throw new EmailAlreadyInUseError(email);
+      }
+      throw error;
+    }
   }
 
   async updateStatus(tenantID: string, id: string, status: Invitation["status"]): Promise<void> {

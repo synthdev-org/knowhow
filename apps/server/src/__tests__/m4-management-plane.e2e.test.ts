@@ -265,7 +265,6 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
     });
     const acceptInvitation = new AcceptInvitation({
       invitationRepository,
-      userRepository,
       sessionStore,
       passwordHasher,
       secureTokenGenerator,

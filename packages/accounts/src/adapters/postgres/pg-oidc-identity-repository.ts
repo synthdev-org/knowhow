@@ -14,7 +14,7 @@ import type { JitProvisionResult, OidcIdentityRepository } from "../../domain/oi
 import type { NewUser, User } from "../../domain/user.js";
 import type { Role } from "../../domain/role.js";
 import type { PgClient } from "./pg-client.js";
-import { claimInvitationByEmail } from "./pg-invitation-repository.js";
+import { claimInvitation } from "./pg-invitation-repository.js";
 import type { PgPool } from "./pg-pool.js";
 import { isUniqueViolationError, withManagementConnection } from "./tenant-scoped.js";
 
@@ -120,7 +120,7 @@ export class PgOidcIdentityRepository implements OidcIdentityRepository {
     try {
       let invitationId: string | undefined;
       const result = await withManagementConnection(this.pool, newUser.tenantId, async (client) => {
-        const invitation = await claimInvitationByEmail(client, newUser.tenantId, newUser.email);
+        const invitation = await claimInvitation(client, newUser.tenantId, newUser.email);
         invitationId = invitation?.id;
 
         const { rows: userRows } = await client.query<UserRow>(INSERT_USER_SQL, [

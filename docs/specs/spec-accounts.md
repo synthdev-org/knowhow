@@ -518,8 +518,9 @@ Principle 1 and Requirements R1/R12 for the seam's shape and the enforcement rul
   log #12; a user row requires a password hash, which the invitee hasn't chosen yet).
   `AcceptInvitation(token, password)` resolves `token` via
   `accounts.resolve_invitation_by_token(token_hash BYTEA)` — same `SECURITY DEFINER` reasoning,
-  same pattern — then creates the user row (`role` from the invitation, status `active`) and
-  marks the invitation `accepted`. If the invitee's email is by then registered under any tenant
+  same pattern — then, in one transaction, marks the invitation `accepted` (only if it is still
+  pending, unexpired and the newest one for the email) and creates the user row (`role` from the
+  invitation, status `active`), so a concurrent revoke or re-invite yields no user. If the invitee's email is by then registered under any tenant
   (including a second tenant racing the same email), acceptance fails with the same typed
   `EmailAlreadyInUse` error registration uses; the invitation stays `pending` until it expires or
   is revoked. **One pending invitation per email and tenant (2026-12-16):** `InviteMember` revokes

@@ -853,7 +853,6 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     });
     const acceptInvitation = new AcceptInvitation({
       invitationRepository: accountsInvitationRepository,
-      userRepository: accountsUserRepository,
       sessionStore: accountsSessionStore,
       passwordHasher: accountsPasswordHasher,
       secureTokenGenerator: accountsSecureTokenGenerator,

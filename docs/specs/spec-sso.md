@@ -860,7 +860,7 @@ suspended user get the same `sign_in_failed`. Metrics: `knowhow.accounts.sso.lin
 
 **Invited role on provisioning (approved by the user 2026-12-16; changes R10).** When
 `decideOidcSignIn` says to provision (so the verified-email, domain and Google `hd` gates passed) and
-the newest pending invitation the same tenant holds for that email (case-insensitive) is unexpired,
+the newest invitation the same tenant holds for that email (case-insensitive) is pending and unexpired,
 the user is created with the invitation's role, that invitation is marked accepted and any older
 pending one is revoked, in the provisioning transaction. Invite, revoke and accept for one email
 serialize on an advisory lock, so a concurrent revoke or accept either wins first (no grant from it)

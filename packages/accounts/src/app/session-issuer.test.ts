@@ -81,8 +81,7 @@ describe("mintSession (R2 — single shared session-issuing path)", () => {
     expect(loginResult.ok).toBe(true);
 
     const acceptInvitation = new AcceptInvitation({
-      invitationRepository: fakeInvitationRepository({ byTokenHash: PENDING_INVITATION }),
-      userRepository: fakeUserRepository({ insertResult: CREATED_USER }),
+      invitationRepository: fakeInvitationRepository({ byTokenHash: PENDING_INVITATION, accept: () => CREATED_USER }),
       sessionStore: fakeSessionStore(),
       passwordHasher: fakePasswordHasher(),
       secureTokenGenerator: fixedTokenGenerator("invite-token"),

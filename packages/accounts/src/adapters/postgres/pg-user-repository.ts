@@ -21,7 +21,7 @@ import type { PgClient } from "./pg-client.js";
 import type { PgPool, PgPoolClient } from "./pg-pool.js";
 import { isUniqueViolationError, withManagementConnection } from "./tenant-scoped.js";
 
-interface UserRow {
+export interface UserRow {
   id: string;
   tenant_id: string;
   email: string;
@@ -37,7 +37,7 @@ function toIso(value: string | Date): string {
   return value instanceof Date ? value.toISOString() : value;
 }
 
-function mapUserRow(row: UserRow): User {
+export function mapUserRow(row: UserRow): User {
   return {
     id: row.id,
     tenantId: row.tenant_id,
@@ -54,7 +54,7 @@ const RESOLVE_USER_BY_EMAIL_SQL = "SELECT * FROM accounts.resolve_user_by_email(
 
 const EMAIL_IN_USE_SQL = "SELECT accounts.email_in_use($1) AS in_use";
 
-const INSERT_USER_SQL = `
+export const INSERT_USER_SQL = `
   INSERT INTO accounts.user (tenant_id, email, password_hash, role)
   VALUES ($1, $2, $3, $4)
   RETURNING *
