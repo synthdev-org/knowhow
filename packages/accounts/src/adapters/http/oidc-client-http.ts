@@ -413,7 +413,9 @@ export class HttpOidcClient implements OidcClient {
       };
     } catch (error) {
       const code = isRecord(error) && typeof error.code === "string" ? error.code : "";
-      return this.failExchange(TOKEN_ERROR_CAUSES[code] ?? "jwks_unavailable", "invalid_signature", input.issuer);
+      // jose uses one code for an unknown `crit` header and for a key it cannot use.
+      const unknownCrit = code === "ERR_JOSE_NOT_SUPPORTED" && (error as Error).message.startsWith("Extension Header Parameter");
+      return this.failExchange(unknownCrit ? "signature" : (TOKEN_ERROR_CAUSES[code] ?? "jwks_unavailable"), "invalid_signature", input.issuer);
     }
   }
 

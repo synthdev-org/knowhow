@@ -371,6 +371,11 @@ describe("HttpOidcClient.exchangeCode() — failure cause metric", () => {
     ["alg_not_allowed", "invalid_signature", async () => ({ token: tokenOf(await idToken({}, keys.privateKey, "RS384")) })],
     ["signature", "invalid_signature", async () => ({ token: tokenOf(await idToken({}, otherKeys.privateKey)) })],
     ["signature", "invalid_signature", async () => ({ token: tokenOf("not-a-jwt") })],
+    ["signature", "invalid_signature", async () => ({
+      token: tokenOf(
+        await new SignJWT({}).setProtectedHeader({ alg: "RS256", kid: "k", crit: ["x"], x: 1 }).sign(keys.privateKey, { crit: { x: true } }),
+      ),
+    })],
   ])("counts and logs %s, keeping the %s result", async (cause, reason, answers) => {
     const { result, add, warn } = await exchange(await answers());
 

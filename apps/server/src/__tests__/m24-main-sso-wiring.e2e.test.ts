@@ -74,7 +74,8 @@ describe("main.ts SSO wiring", () => {
         ),
       ),
     );
-    server = spawn(`${ROOT}node_modules/.bin/tsx`, ["apps/server/src/main.ts"], {
+    // Not the tsx CLI: it runs the script in a child, which the SIGKILL below would orphan.
+    server = spawn(process.execPath, ["--import", "tsx", "apps/server/src/main.ts"], {
       cwd: ROOT,
       // Not inherited: a developer's own settings must not reach this process.
       env: {

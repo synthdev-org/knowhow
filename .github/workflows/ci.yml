@@ -92,6 +92,10 @@ jobs:
       - name: "Gate 1: Typecheck"
         run: pnpm run typecheck
 
+      # packages/admin is outside `tsc -b`, and its `build` fails on a type error.
+      - name: "Gate 1b: Admin typecheck"
+        run: pnpm --filter @knowhow/admin run typecheck
+
       # --- Gate 2: Unit tests ---------------------------------------------
       # `--passWithNoTests` is required today: Phase 0 has zero new logic
       # (rule-testing rule 1 only binds from Phase 1), so vitest's default
