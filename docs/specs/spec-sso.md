@@ -495,7 +495,8 @@ component primitives are needed; every screen below is composed from existing `d
    If `passwordAllowed` is `true`, do not redirect: show two buttons, "Continue with single sign-on"
    (primary, focused, then the redirect above) and "Use password instead" (reveals the password
    field), plus a quieter "Use a different email" that returns to the email step, and on the password field
-   a "Use single sign-on instead" that returns to the choice. If the SSO offer is gone by the time it is
+   a "Use single sign-on instead" that returns to the choice. The password step always offers
+   "Use a different email". If the SSO offer is gone by the time it is
    chosen, the password field appears with the `idp_unavailable` alert. So a wrong client secret or a broken provider cannot keep a password holder out, and no
    timer races the user.
 3. *Error states:*

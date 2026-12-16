@@ -351,6 +351,13 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
     setStep("choose");
   }
 
+  // The password step disables the email field, so this is the way to correct it.
+  function changeEmail(): void {
+    setPassword("");
+    setError(null);
+    setStep("email");
+  }
+
   const showPassword = step === "password";
   const redirecting = step === "redirecting";
 
@@ -362,7 +369,7 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
       {redirecting ? (
         <RedirectingNotice regionRef={errorRegionRef} />
       ) : step === "choose" ? (
-        <SsoChoice onSso={continueWithSso} onPassword={() => setStep("password")} onChangeEmail={() => setStep("email")} />
+        <SsoChoice onSso={continueWithSso} onPassword={() => setStep("password")} onChangeEmail={changeEmail} />
       ) : (
         <LoginForm
           showPassword={showPassword}
@@ -376,6 +383,7 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
           errorRegionRef={errorRegionRef}
           onSubmit={showPassword ? handlePasswordSubmit : handleContinue}
           onBackToSso={showPassword && ssoStart.url !== "" ? backToSso : undefined}
+          onChangeEmail={changeEmail}
         />
       )}
     </Stack>
@@ -437,6 +445,7 @@ interface LoginFormProps {
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   /** Set only when single sign-on was offered for this email. */
   onBackToSso: (() => void) | undefined;
+  onChangeEmail: () => void;
 }
 
 /** The email/password form (progressive disclosure + error banner), split
@@ -454,6 +463,7 @@ function LoginForm({
   errorRegionRef,
   onSubmit,
   onBackToSso,
+  onChangeEmail,
 }: LoginFormProps) {
   return (
     <form onSubmit={onSubmit} noValidate>
@@ -492,6 +502,11 @@ function LoginForm({
         {onBackToSso ? (
           <Button type="button" intent="ghost" onClick={onBackToSso}>
             Use single sign-on instead
+          </Button>
+        ) : null}
+        {showPassword ? (
+          <Button type="button" intent="ghost" onClick={onChangeEmail}>
+            Use a different email
           </Button>
         ) : null}
       </Stack>

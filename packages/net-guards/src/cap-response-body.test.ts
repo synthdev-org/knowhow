@@ -13,6 +13,10 @@ describe("capResponseBody", () => {
     await expect(capResponseBody(new Response("123456"), 5).text()).rejects.toThrow("response body too large");
   });
 
+  it("caps an error body too", async () => {
+    await expect(capResponseBody(new Response("123456", { status: 400 }), 5).text()).rejects.toThrow("response body too large");
+  });
+
   it("stops reading an endless body and cancels its source", async () => {
     const cancel = vi.fn();
     const endless = new ReadableStream<Uint8Array>({

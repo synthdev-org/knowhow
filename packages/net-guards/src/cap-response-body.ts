@@ -4,10 +4,10 @@
 const DEFAULT_MAX_BYTES = 1024 * 1024;
 
 /** Same response, but reading its body fails once it passes `maxBytes`.
- *  Counts the decoded bytes, so a compressed bomb is bounded too. Only 2xx
- *  bodies are wrapped — no caller reads any other. */
+ *  Counts the decoded bytes, so a compressed bomb is bounded too. Error bodies
+ *  are wrapped as well: the token endpoint's 400 is read. */
 export function capResponseBody(response: Response, maxBytes: number = DEFAULT_MAX_BYTES): Response {
-  if (!response.ok || !response.body) {
+  if (!response.body) {
     return response;
   }
   let received = 0;
