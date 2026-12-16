@@ -54,7 +54,9 @@ address.
 ## 4. Require SSO (optional)
 
 After one successful SSO sign-in you can turn on enforcement, which refuses passwords for your
-organisation. If your IdP is down, nobody can sign in, and only the instance operator can lift
+organisation. Members whose address is outside the allowed domain can then no longer sign in,
+unless their account is already linked to the IdP. Check that your own account can sign in by SSO
+first. If your IdP is down, nobody can sign in, and only the instance operator can lift
 enforcement (`ACCOUNTS_SSO_ENABLED=false`). Changing the issuer, client ID, client secret or
 allowed email domain turns enforcement off, and you must sign in by SSO once more before you can
 turn it on again. Entering the same secret again, or changing only capital letters in the domain,

@@ -83,6 +83,12 @@ export class OidcAuthenticationMethod implements AuthenticationMethod<"oidc"> {
       this.recordFailure("idp_unavailable");
       return { ok: false, reason: "idp_unavailable" };
     }
+    // A save between the two reads would send the new secret to the old provider.
+    const current = await this.deps.oidcConfigRepository.findByTenantId(credential.tenantId);
+    if (current?.issuer !== config.issuer || current.clientId !== config.clientId) {
+      this.recordFailure("idp_unavailable");
+      return { ok: false, reason: "idp_unavailable" };
+    }
     const clientSecret = this.deps.clientSecretCipher.decrypt(secretCiphertext);
 
     // R9 — verify-then-read-claims. `exchangeCode` never throws (architecture

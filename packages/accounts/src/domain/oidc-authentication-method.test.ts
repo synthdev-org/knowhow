@@ -442,6 +442,22 @@ describe("OidcAuthenticationMethod.authenticate", () => {
     await expect(method.authenticate(CREDENTIAL)).resolves.toEqual({ ok: true, user: PROVISIONED_USER, exchangedWith: { issuer: CONFIG.issuer, clientId: CONFIG.clientId, allowedEmailDomain: CONFIG.allowedEmailDomain, clientSecretCiphertext: Buffer.from("ct") } });
   });
 
+  it("never sends a secret read after the provider changed to the old provider", async () => {
+    const configRepository = fakeOidcConfigRepository();
+    vi.mocked(configRepository.findByTenantId).mockResolvedValueOnce(CONFIG).mockResolvedValueOnce({ ...CONFIG, issuer: "https://new-idp.example.com" });
+    const oidcClient = fakeOidcClient({ ok: false, reason: "idp_unavailable" });
+    const method = new OidcAuthenticationMethod({
+      oidcConfigRepository: configRepository,
+      clientSecretCipher: fakeCipher(),
+      oidcClient,
+      oidcIdentityRepository: fakeIdentityRepository(),
+      userRepository: fakeUserRepository(null),
+    });
+
+    await expect(method.authenticate(CREDENTIAL)).resolves.toEqual({ ok: false, reason: "idp_unavailable" });
+    expect(oidcClient.exchangeCode).not.toHaveBeenCalled();
+  });
+
   it("decrypts the client secret and passes it (never the ciphertext) to OidcClient.exchangeCode", async () => {
     const exchangeCode = vi.fn(async () => ({ ok: true, idToken: verifiedIdToken() }) as TokenExchangeResult);
     const method = new OidcAuthenticationMethod({
