@@ -62,6 +62,21 @@ export async function ensureSchemas(db: Queryable): Promise<void> {
   if (await missing(db, "accounts.user")) for (const s of sqlFiles(ACCOUNTS_MIGRATIONS)) await db.query(s);
   if (await missing(db, "identity.api_key")) for (const s of sqlFiles(IDENTITY_MIGRATIONS, ["0001_identity_schema.sql", "0002_api_key_tenant_id_index.sql"])) await db.query(s);
   if (await missing(db, "identity.webhook_token")) for (const s of sqlFiles(IDENTITY_MIGRATIONS, ["0003_webhook_token.sql"])) await db.query(s);
+  if (await missing(db, "identity.oauth_client")) for (const s of sqlFiles(IDENTITY_MIGRATIONS, ["0004_oauth_client.sql"])) await db.query(s);
+}
+
+/** The other tables the management use cases write (webhook containers, sync state and inbox, indexing, wiki export). */
+export async function ensureManagementSchemas(db: Queryable): Promise<void> {
+  await ensureSchemas(db);
+  const modules: [sentinel: string, dir: string, only?: string[]][] = [
+    ["public.webhook_container", "connectors/webhook"],
+    ["public.connector_sync_state", "connectors/runtime"],
+    ["public.documents", "indexing"],
+    ["wiki.confluence_export_config", "wiki", ["0001_create_tenant_config.sql", "0006_create_confluence_export_config.sql", "0007_create_confluence_export_page_map.sql"]],
+  ];
+  for (const [sentinel, dir, only] of modules) {
+    if (await missing(db, sentinel)) for (const s of sqlFiles(path.join(PACKAGES, dir, "src/adapters/postgres/migrations"), only)) await db.query(s);
+  }
 }
 
 /** Fixture row for tenancy.tenant (tenancy has no create use case at this layer; this mirrors the integration suites' seeding). */
