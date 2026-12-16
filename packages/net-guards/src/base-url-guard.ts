@@ -48,7 +48,7 @@
 // custom `dns.lookup`/agent) — not built in v1.
 
 import { lookup } from "node:dns/promises";
-import { BlockList } from "node:net";
+import { BlockList, isIPv4 } from "node:net";
 
 export type IsAllowedHost = (url: URL) => Promise<boolean>;
 
@@ -64,22 +64,25 @@ ALWAYS_BLOCKED.addSubnet("169.254.0.0", 16, "ipv4");
 ALWAYS_BLOCKED.addSubnet("fe80::", 10, "ipv6");
 ALWAYS_BLOCKED.addAddress("fd00:ec2::254", "ipv6"); // AWS metadata over IPv6
 
+/** `BlockList` also matches the IPv4-mapped IPv6 forms (`::ffff:10.0.0.1`,
+ *  `::ffff:a00:1`) of every range here, so both families check this one list. */
+const PRIVATE_IPV4 = new BlockList();
+for (const [network, prefix] of [
+  ["0.0.0.0", 8], // "this network" (RFC 5735)
+  ["10.0.0.0", 8], // RFC1918
+  ["127.0.0.0", 8], // loopback
+  ["169.254.0.0", 16], // link-local (cloud metadata)
+  ["172.16.0.0", 12], // RFC1918
+  ["192.168.0.0", 16], // RFC1918
+  ["100.64.0.0", 10], // CGNAT (shared address space)
+  ["224.0.0.0", 4], // multicast
+] as const) {
+  PRIVATE_IPV4.addSubnet(network, prefix, "ipv4");
+}
+
 function isPrivateIPv4(address: string): boolean {
-  const parts = address.split(".").map(Number);
-  if (parts.length !== 4 || parts.some((part) => Number.isNaN(part))) {
-    // Unparseable — fail closed (treat as private/disallowed).
-    return true;
-  }
-  const [a, b] = parts as [number, number, number, number];
-  if (a === 0) return true; // "this network" (RFC 5735)
-  if (a === 10) return true; // RFC1918 10.0.0.0/8
-  if (a === 127) return true; // loopback 127.0.0.0/8
-  if (a === 169 && b === 254) return true; // link-local 169.254.0.0/16 (cloud metadata)
-  if (a === 172 && b >= 16 && b <= 31) return true; // RFC1918 172.16.0.0/12
-  if (a === 192 && b === 168) return true; // RFC1918 192.168.0.0/16
-  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT (shared address space) 100.64.0.0/10
-  if (a >= 224 && a <= 239) return true; // multicast 224.0.0.0/4
-  return false;
+  // Unparseable — fail closed (treat as private/disallowed).
+  return !isIPv4(address) || PRIVATE_IPV4.check(address, "ipv4");
 }
 
 /** First 16-bit group of an IPv6 address, as an integer — good enough for
@@ -98,6 +101,7 @@ function firstHextet(address: string): number {
 function isPrivateIPv6(address: string): boolean {
   const normalized = address.toLowerCase();
   if (normalized === "::1" || normalized === "::") return true; // loopback / unspecified
+  if (PRIVATE_IPV4.check(normalized, "ipv6")) return true; // IPv4-mapped private
   const first = firstHextet(normalized);
   if (first === -1) return true; // unparseable — fail closed
   if (first >= 0xfe80 && first <= 0xfebf) return true; // link-local fe80::/10

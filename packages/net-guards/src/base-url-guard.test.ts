@@ -109,6 +109,23 @@ describe("isAllowedHostInProduction", () => {
   });
 });
 
+describe("isAllowedHostInProduction — IPv4-mapped IPv6 addresses", () => {
+  const blocked = ["0.1.2.3", "10.0.0.1", "127.0.0.1", "169.254.169.254", "172.16.0.1", "192.168.1.1", "100.64.0.1", "224.0.0.1"];
+
+  it.each(blocked)("rejects the literal mapped form of %s", async (v4) => {
+    await expect(isAllowedHostInProduction(new URL(`https://[::ffff:${v4}]/`))).resolves.toBe(false);
+  });
+
+  it.each(["::ffff:10.0.0.1", "::ffff:a00:1", "0:0:0:0:0:FFFF:7F00:1"])("rejects a hostname resolving to %s", async (address) => {
+    mockedLookup.mockResolvedValueOnce([{ address, family: 6 }]);
+    await expect(isAllowedHostInProduction(new URL("https://issuer.example"))).resolves.toBe(false);
+  });
+
+  it("allows the mapped form of a public address", async () => {
+    await expect(isAllowedHostInProduction(new URL("https://[::ffff:8.8.8.8]/"))).resolves.toBe(true);
+  });
+});
+
 describe("isAllowedHostInProduction — DNS resolution failure paths (dns.lookup mocked)", () => {
   it("rejects when DNS resolution throws (fails closed)", async () => {
     mockedLookup.mockRejectedValueOnce(new Error("ENOTFOUND"));
