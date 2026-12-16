@@ -1,6 +1,6 @@
 # Plan: First-run flow of a self-hosted install
 
-**Status: Proposed. Q1-Q7 answered; Q8-Q12 are open and block the phases that name them.** No PRD; the
+**Status: Proposed. Q1-Q8 answered; Q9-Q12 are open and block the phases that name them.** No PRD; the
 requirements are the five decisions the user confirmed. Sequences them on top of
 `spec-accounts.md`, `spec-sso.md` and `docs/plans/plan-fix-tenant-sso.md`. Follows
 `docs/rules/architecture.md` (rules 2-4, 9-14) and `docs/rules/rule-testing.md`.
@@ -39,6 +39,7 @@ wizard, and colleagues join later.
 | Q5 | SSO variables are unset on a new install | The operator sets them; without them the wizard says so and offers Skip. No generated key | 4 |
 | Q6 | Compose-only needs a same-origin proxy | Ansible is the supported path; document the proxy; no proxy in the app | 4 |
 | Q7 | Password reset is only logged | Out of scope; follow-up. Keep logging the reset token | - |
+| Q8 | "Require SSO" also blocks the admin's password | Leave it as it is: the wizard never sets enforcement; `ACCOUNTS_SSO_ENABLED=false` is the recovery | 4 |
 
 ## Open questions
 
@@ -46,7 +47,6 @@ The plan is drafted on the recommended answers; a different answer changes only 
 
 | # | Question | Recommended | Phase |
 |---|---|---|---|
-| Q8 | "Require SSO" also blocks the admin's password (`spec-sso.md` R12). Does "admin keeps a password" mean admins are exempt? | No change: the wizard never sets enforcement; `ACCOUNTS_SSO_ENABLED=false` is the recovery | 4 |
 | Q9 | With SSO skipped, where does the organisation's domain come from? Nothing stores one today (it lives only in the SSO config) | The admin confirms it when creating the link, prefilled from the admin's email; public mail domains refused; stored on the link | 3 |
 | Q10 | What happens to the per-person invitations (`InviteMember`, with a role)? | Remove the invite form from the Members screen; leave the routes, use cases, table and pending rows (SSO provisioning still honours an invited role). Admins are made with the existing role change | 3 |
 | Q11 | A link signup's email is unverified, and first SSO sign-in links an account by email (`spec-sso.md` P1). Someone could register `ceo@company` now and keep a password into that account after the real CEO signs in by SSO | When SSO first links an account that joined by the link, clear its password and revoke its sessions | 3 |
@@ -90,7 +90,7 @@ write", "Public signup gate"); a plan decides nothing.
   `docs/documentation_index.md`.
 
 **Tests:** N/A, documents only. **Observability & rollback:** `git revert`.
-**Acceptance:** Q8-Q12 each read answered.
+**Acceptance:** Q9-Q12 each read answered.
 
 ## Phase 1: Atomic claim, then closed (Q2, Q3, Q4)
 
