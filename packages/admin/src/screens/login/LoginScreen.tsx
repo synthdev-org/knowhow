@@ -151,16 +151,16 @@ function defaultNavigate(path: string): void {
  * 401, deliberately, to avoid leaking account existence) — so this re-resolves
  * the SAME `/login-method` lookup a client that didn't skip step 1 would
  * already have gotten `{method:'sso'}` from. Returns the redirect URL when the
- * recheck says SSO, `null` otherwise (including the recheck itself failing —
- * no worse than not re-checking at all, so the caller falls through to its
- * ordinary error state). Split out of `submitPassword` to keep the nested
+ * recheck says SSO, the recheck's own error when it says the IdP is down (so
+ * that is not reported as a wrong password), and `null` otherwise, so the
+ * caller falls through to its ordinary error state. Split out of `submitPassword` to keep the nested
  * try/catch out of that function's own complexity. */
-async function checkIfSsoRequired(email: string, apiDeps: ApiClientDeps): Promise<string | null> {
+async function checkIfSsoRequired(email: string, apiDeps: ApiClientDeps): Promise<string | ApiHttpError | null> {
   try {
     const recheck = await apiGet<LoginMethodResponse>(`/login-method?email=${encodeURIComponent(email)}`, apiDeps);
     return recheck.method === "sso" ? recheck.startUrl : null;
-  } catch {
-    return null;
+  } catch (cause) {
+    return cause instanceof ApiHttpError && cause.body?.error === "idp_unavailable" ? cause : null;
   }
 }
 
@@ -276,13 +276,13 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
       // A 401 whose email genuinely still resolves to `{method:'password'}`
       // (the ordinary wrong-password case) falls through to the normal
       // error state unchanged — see checkIfSsoRequired's own doc comment.
-      const ssoStartUrl = cause instanceof ApiHttpError && cause.status === 401 ? await checkIfSsoRequired(email, apiDeps) : null;
-      if (ssoStartUrl !== null) {
+      const recheck = cause instanceof ApiHttpError && cause.status === 401 ? await checkIfSsoRequired(email, apiDeps) : null;
+      if (typeof recheck === "string") {
         setStep("redirecting");
-        navigate(ssoStartUrl);
+        navigate(recheck);
         return;
       }
-      setError(errorStateFrom(cause, () => void submitPassword()));
+      setError(errorStateFrom(recheck ?? cause, () => void submitPassword()));
     } finally {
       setSubmitting(false);
     }

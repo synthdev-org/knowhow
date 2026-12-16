@@ -34,10 +34,11 @@ export function emailDomainMatches(email: string, allowedDomain: string): boolea
 }
 
 /** Stored form of an admin-typed allowed domain: trimmed, lowercased, no
- *  trailing dot. `null` when it is not a domain (has an `@`, or no dot). */
+ *  trailing dot. `null` when it is not a domain (has an `@`, whitespace, `/`,
+ *  `:` or a leading dot, or no dot at all). */
 export function normalizeEmailDomain(input: string): string | null {
   const domain = input.trim().toLowerCase().replace(/\.+$/, "");
-  return domain.includes("@") || !domain.includes(".") ? null : domain;
+  return /[@\s/:]|^\./.test(domain) || !domain.includes(".") ? null : domain;
 }
 
 // shortcut: a fixed list, not the public suffix list; DNS TXT ownership proof replaces it.

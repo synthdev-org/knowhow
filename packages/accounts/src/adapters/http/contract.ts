@@ -680,11 +680,10 @@ export type ConfigureOidcRequest = z.infer<typeof configureOidcRequestSchema>;
 
 /** `PUT /api/accounts/oidc-config` (update) — a FULL replacement, same
  * shape/rationale as `updateWebhookContainerRequestSchema` above: every
- * field required, no partial-patch semantics. `clientSecret` is required on
- * every update too (Phase 2 has no "leave unchanged" affordance — Phase 3's
- * admin UI is responsible for re-prompting it, matching the masked/
- * write-only-input convention its own screen already commits to).
- * `ssoEnforced` (plan-sso-delivery.md Phase 5) is the one OPTIONAL field —
+ * field required, no partial-patch semantics, except two. `clientSecret` may
+ * be omitted to keep the stored one (only with an unchanged issuer and client
+ * id), so toggling enforcement never rewrites it.
+ * `ssoEnforced` (plan-sso-delivery.md Phase 5) is the other —
  * mirrors `UpdateOidcConfigInput.ssoEnforced`'s own doc comment in
  * `accounts/app`: omitted leaves the stored value unchanged, so a Phase
  * 2/3-era caller sending only the four original fields keeps working
@@ -692,6 +691,7 @@ export type ConfigureOidcRequest = z.infer<typeof configureOidcRequestSchema>;
  * (rejected server-side unless `hasBeenUsedSuccessfully` is already `true`)
  * passes it explicitly. */
 export const updateOidcConfigRequestSchema = configureOidcRequestSchema.extend({
+  clientSecret: z.string().min(1).optional(),
   ssoEnforced: z.boolean().optional(),
 });
 export type UpdateOidcConfigRequest = z.infer<typeof updateOidcConfigRequestSchema>;

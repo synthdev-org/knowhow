@@ -96,3 +96,9 @@ describe("claimableEmailDomain", () => {
     expect(() => claimableEmailDomain(input)).toThrow(/allowedEmailDomain/);
   });
 });
+
+describe("normalizeEmailDomain rejects what is not a bare domain", () => {
+  it.each(["https://acme.com", "acme.com/", "acme .com", ".acme.com", "acme.com:443"])("%s", (input) => {
+    expect(normalizeEmailDomain(input)).toBeNull();
+  });
+});

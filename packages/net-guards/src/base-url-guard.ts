@@ -57,10 +57,22 @@ export interface IsAllowedHostOptions {
   allowPrivateNetwork?: boolean;
 }
 
+/** Adds an IPv4 range and the IPv6 forms that carry it: NAT64 (RFC 6052),
+ *  SIIT (RFC 2765), IPv4-compatible and 6to4 (RFC 3056). Checking the embedded
+ *  address, not the whole prefix, keeps public hosts reachable over NAT64. */
+function addIPv4Subnet(list: BlockList, network: string, prefix: number): void {
+  list.addSubnet(network, prefix, "ipv4");
+  for (const form of ["64:ff9b::", "::ffff:0:", "::"]) {
+    list.addSubnet(`${form}${network}`, 96 + prefix, "ipv6");
+  }
+  const [a, b, c, d] = network.split(".").map(Number) as [number, number, number, number];
+  list.addSubnet(`2002:${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}::`, 16 + prefix, "ipv6");
+}
+
 /** Blocked even with `allowPrivateNetwork`: link-local and cloud metadata.
  *  `BlockList` also matches the IPv4-mapped IPv6 forms of the IPv4 range. */
 const ALWAYS_BLOCKED = new BlockList();
-ALWAYS_BLOCKED.addSubnet("169.254.0.0", 16, "ipv4");
+addIPv4Subnet(ALWAYS_BLOCKED, "169.254.0.0", 16);
 ALWAYS_BLOCKED.addSubnet("fe80::", 10, "ipv6");
 ALWAYS_BLOCKED.addAddress("fd00:ec2::254", "ipv6"); // AWS metadata over IPv6
 
@@ -77,8 +89,10 @@ for (const [network, prefix] of [
   ["100.64.0.0", 10], // CGNAT (shared address space)
   ["224.0.0.0", 4], // multicast
 ] as const) {
-  PRIVATE_IPV4.addSubnet(network, prefix, "ipv4");
+  addIPv4Subnet(PRIVATE_IPV4, network, prefix);
 }
+// Local-use NAT64 (RFC 8215): the operator picks the layout, so block it whole.
+PRIVATE_IPV4.addSubnet("64:ff9b:1::", 48, "ipv6");
 
 function isPrivateIPv4(address: string): boolean {
   // Unparseable — fail closed (treat as private/disallowed).
@@ -101,7 +115,7 @@ function firstHextet(address: string): number {
 function isPrivateIPv6(address: string): boolean {
   const normalized = address.toLowerCase();
   if (normalized === "::1" || normalized === "::") return true; // loopback / unspecified
-  if (PRIVATE_IPV4.check(normalized, "ipv6")) return true; // IPv4-mapped private
+  if (PRIVATE_IPV4.check(normalized, "ipv6")) return true; // an IPv6 form of a private IPv4
   const first = firstHextet(normalized);
   if (first === -1) return true; // unparseable — fail closed
   if (first >= 0xfe80 && first <= 0xfebf) return true; // link-local fe80::/10

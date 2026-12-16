@@ -437,8 +437,8 @@ export function configureOidc(input: ConfigureOidcRequest, deps: ApiClientDeps =
 }
 
 /** `PUT /api/accounts/oidc-config` — replaces the tenant's existing OIDC
- * configuration wholesale (every field required, including `clientSecret` —
- * no partial-patch semantics, per `contract.ts`'s own header comment on
+ * configuration wholesale (an omitted `clientSecret` keeps the stored one,
+ * per `contract.ts`'s own header comment on
  * `updateOidcConfigRequestSchema`). Admin-only; same discovery-validation
  * gate as `configureOidc` above. */
 export function updateOidcConfig(input: UpdateOidcConfigRequest, deps: ApiClientDeps = {}): Promise<OidcConfigResponse> {

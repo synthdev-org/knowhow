@@ -54,11 +54,8 @@ function describeApiError(cause: unknown): string {
         return "Enter your organisation's own email domain, such as example.com. Public mail providers are not allowed.";
       }
       if (status === 400 && body?.error === "invalid_argument") {
-        // The server accepts no partial update for this resource (see
-        // update-oidc-config.ts's own header comment: "no 'leave unchanged'
-        // affordance"), so every field — including the client secret — must
-        // be re-typed on every save, or this is the failure a blank secret
-        // produces. Without this override the shared default falls through
+        // The form sends every field, so a save with a blank client secret
+        // fails here. Without this override the shared default falls through
         // to the raw `invalid_argument` error code.
         return "Check that every field, including the client secret, is filled in.";
       }
@@ -123,9 +120,8 @@ export function SsoSettingsScreen({ apiDeps = {} }: SsoSettingsScreenProps) {
     try {
       const request = { issuer: input.issuer, clientId: input.clientId, clientSecret: input.clientSecret, allowedEmailDomain: input.allowedEmailDomain };
       // No config exists yet -> create (R3); one already exists -> a full
-      // replacement (contract.ts: PUT carries every field, including a
-      // freshly-typed client secret — there is no "leave unchanged"
-      // affordance in this phase). `ssoEnforced` (R11) rides along on the
+      // replacement (contract.ts: PUT carries every field; only the
+      // enforcement toggle leaves the client secret out, which keeps it). `ssoEnforced` (R11) rides along on the
       // update call only — `ConfigureOidcRequest`'s own schema has no such
       // field (a brand-new config can never satisfy R11's guard yet anyway,
       // since `hasBeenUsedSuccessfully` starts false) — this is also the
@@ -133,10 +129,16 @@ export function SsoSettingsScreen({ apiDeps = {} }: SsoSettingsScreenProps) {
       // used to be wired to nothing at all).
       const response =
         oidcConfig === null
-          ? await configureOidc(request, apiDeps)
+          ? await configureOidc({ ...request, clientSecret: input.clientSecret ?? "" }, apiDeps)
           : await updateOidcConfig({ ...request, ssoEnforced: input.ssoEnforced }, apiDeps);
       setOidcConfig(response.oidcConfig);
-      setToast("SSO configuration saved.");
+      // The server turns enforcement off when the issuer, client, secret or domain changed.
+      const enforcementDropped = oidcConfig !== null && input.ssoEnforced && !response.oidcConfig.ssoEnforced;
+      setToast(
+        enforcementDropped
+          ? "SSO configuration saved. Requiring SSO is now off: sign in by SSO once, then turn it on again."
+          : "SSO configuration saved.",
+      );
     } catch (cause) {
       setSaveError(describeApiError(cause));
     } finally {

@@ -110,7 +110,7 @@ describe("ResolveLoginMethod.execute — IdP discovery fails (P10)", () => {
   it("offers the password form when SSO is not enforced", async () => {
     const useCase = new ResolveLoginMethod({ oidcConfigRepository: fakeOidcConfigRepository(ACTIVE_CONFIG), startOidcLogin: failingStart(discoveryError) });
 
-    await expect(useCase.execute({ email: "user@acme.com" })).resolves.toEqual({ method: "password" });
+    await expect(useCase.execute({ email: "user@acme.com" })).resolves.toEqual({ method: "password", idpUnavailable: true });
   });
 
   it("surfaces the typed error when SSO is enforced", async () => {

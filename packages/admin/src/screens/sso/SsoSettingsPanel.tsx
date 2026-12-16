@@ -60,7 +60,8 @@ function ssoStatusBadge(config: OidcConfigDto): { tone: BadgeTone; label: string
 export interface SsoConfigFormInput {
   issuer: string;
   clientId: string;
-  clientSecret: string;
+  /** Absent from an enforcement toggle: the server keeps the stored secret. */
+  clientSecret?: string;
   allowedEmailDomain: string;
   /** R11's enforcement flag, carried on every save (including a plain "Test
    *  connection" resubmit of the other fields) so an ordinary save never
@@ -210,24 +211,14 @@ function SsoSettingsBody({ oidcConfig, isAdmin, saving, saveError, onSave }: Sso
     onSave({ issuer, clientId, clientSecret, allowedEmailDomain, ssoEnforced: currentSsoEnforced });
   }
 
-  // Bug fix (this switch was previously wired to a permanent no-op — see
-  // SsoEnforcementSwitch's own former header comment): once R11's guard is
-  // satisfied, this IS the real toggle mutation, reusing the exact same
-  // `onSave`/`updateOidcConfig` full-replacement call the form's own "Test
-  // connection" button uses (there is no separate, partial-update endpoint
-  // for `ssoEnforced` alone — `UpdateOidcConfig` requires a freshly-typed
-  // client secret on every write, same as any other field change). If the
-  // secret field is currently blank, this fails with the same friendly
-  // "Check that every field, including the client secret, is filled in."
-  // message a blank-secret "Test connection" save already produces
-  // (`SsoSettingsScreen`'s own `describeApiError` override) — informing the
-  // admin they need to re-enter it to change this too, rather than silently
-  // doing nothing.
+  // Sends the saved values, not the form's drafts, and no client secret: a
+  // mistyped one would otherwise replace the working secret.
   function handleToggleEnforce(checked: boolean): void {
-    if (!isAdmin || saving) {
+    if (!isAdmin || saving || !oidcConfig) {
       return;
     }
-    onSave({ issuer, clientId, clientSecret, allowedEmailDomain, ssoEnforced: checked });
+    const { issuer, clientId, allowedEmailDomain } = oidcConfig;
+    onSave({ issuer, clientId, allowedEmailDomain, ssoEnforced: checked });
   }
 
   return (

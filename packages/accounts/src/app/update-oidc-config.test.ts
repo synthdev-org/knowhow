@@ -274,3 +274,27 @@ describe("UpdateOidcConfig.execute — domain claims", () => {
     expect(calls[0]?.allowedEmailDomain).toBe("acme.com");
   });
 });
+
+describe("UpdateOidcConfig.execute — client secret omitted", () => {
+  const { clientSecret: _, ...noSecret } = baseInput;
+
+  function useCase(calls: UpdateOidcConfigRecord[], current: OidcConfig | null = config) {
+    return new UpdateOidcConfig({
+      oidcConfigRepository: fakeRepository(config, calls, current, Buffer.from("stored")),
+      oidcClient: fakeClient(okDiscovery),
+      clientSecretCipher: fakeCipher(),
+    });
+  }
+
+  it("keeps the stored secret", async () => {
+    const calls: UpdateOidcConfigRecord[] = [];
+    await useCase(calls).execute({ ...noSecret, actingRole: "admin" });
+    expect(calls[0]?.clientSecretCiphertext).toEqual(Buffer.from("stored"));
+  });
+
+  it.each([{ issuer: "https://other.example.com" }, { clientId: "other" }])("rejects a changed %o without writing", async (change) => {
+    const calls: UpdateOidcConfigRecord[] = [];
+    await expect(useCase(calls).execute({ ...noSecret, ...change, actingRole: "admin" })).rejects.toThrow(ValidationError);
+    expect(calls).toEqual([]);
+  });
+});

@@ -250,3 +250,28 @@ describe("isAllowedHostInProduction — allowPrivateNetwork escape hatch (docs/p
     await expect(isAllowedHostInProduction(new URL("https://issuer.example"), { allowPrivateNetwork: true })).resolves.toBe(false);
   });
 });
+
+describe("isAllowedHostInProduction — IPv6 forms that carry an IPv4 address", () => {
+  it.each([
+    "64:ff9b::10.0.0.1",
+    "64:ff9b::169.254.169.254",
+    "64:ff9b:1::1",
+    "2002:a00:1::1",
+    "2002:7f00:1::",
+    "::10.0.0.1",
+    "::ffff:0:192.168.1.1",
+  ])("rejects %s", async (address) => {
+    await expect(isAllowedHostInProduction(new URL(`https://[${address}]/`))).resolves.toBe(false);
+  });
+
+  it.each(["64:ff9b::8.8.8.8", "2002:808:808::1"])("allows %s, which carries a public address", async (address) => {
+    await expect(isAllowedHostInProduction(new URL(`https://[${address}]/`))).resolves.toBe(true);
+  });
+
+  it.each(["64:ff9b::169.254.169.254", "2002:a9fe:a9fe::", "::ffff:0:169.254.169.254"])(
+    "rejects metadata as %s even with allowPrivateNetwork",
+    async (address) => {
+      await expect(isAllowedHostInProduction(new URL(`https://[${address}]/`), { allowPrivateNetwork: true })).resolves.toBe(false);
+    },
+  );
+});

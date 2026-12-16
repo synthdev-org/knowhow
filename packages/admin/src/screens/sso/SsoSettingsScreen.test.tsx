@@ -284,10 +284,8 @@ describe("SsoSettingsScreen", () => {
     expect(enforceSwitch).not.toBeDisabled();
     expect(enforceSwitch).not.toBeChecked();
 
-    // The full-replacement contract requires a freshly-typed client secret
-    // on every write, including one that only flips `ssoEnforced` (same
-    // rule the form's own "Test connection" save already follows).
-    await user.type(screen.getByLabelText("Client secret"), "s3cr3t");
+    // A half-typed secret in the form must not travel with the toggle.
+    await user.type(screen.getByLabelText("Client secret"), "typo");
     await user.click(enforceSwitch);
 
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
@@ -297,7 +295,6 @@ describe("SsoSettingsScreen", () => {
     expect(JSON.parse(init.body as string)).toEqual({
       issuer: unlocked.issuer,
       clientId: unlocked.clientId,
-      clientSecret: "s3cr3t",
       allowedEmailDomain: unlocked.allowedEmailDomain,
       ssoEnforced: true,
     });

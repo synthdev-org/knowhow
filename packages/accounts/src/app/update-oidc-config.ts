@@ -18,7 +18,7 @@
 import { assertCan, defineAbilityFor } from "../domain/authorization.js";
 import type { ClientSecretCipher } from "../domain/client-secret-cipher.js";
 import { claimableEmailDomain } from "../domain/email-domain.js";
-import { OidcDiscoveryError, SsoEnforcementNotAllowedError } from "../domain/errors.js";
+import { OidcDiscoveryError, SsoEnforcementNotAllowedError, ValidationError } from "../domain/errors.js";
 import type { OidcClient } from "../domain/oidc-client.js";
 import type { OidcConfig } from "../domain/oidc-config.js";
 import type { OidcConfigRepository } from "../domain/oidc-config-repository.js";
@@ -35,7 +35,8 @@ export interface UpdateOidcConfigInput {
   tenantId: string;
   issuer: string;
   clientId: string;
-  clientSecret: string;
+  /** Omit to keep the stored secret; refused if the issuer or client id changes. */
+  clientSecret?: string;
   allowedEmailDomain: string;
   /** R11 — omit to leave the stored value unchanged; pass `true` to enable
    *  enforcement (rejected unless `hasBeenUsedSuccessfully` is already
@@ -60,6 +61,10 @@ export class UpdateOidcConfig {
       }
     }
 
+    // Checked before discovery and any write. A kept secret is only ever sent
+    // to the provider and client it was typed for.
+    const kept = input.clientSecret === undefined ? await this.keptCiphertext(input) : undefined;
+
     // R4 — re-validated on every update, not just at initial configuration:
     // an admin may be pointing the tenant at a different issuer entirely.
     const discovery = await this.deps.oidcClient.discover(input.issuer);
@@ -71,10 +76,19 @@ export class UpdateOidcConfig {
       tenantId: input.tenantId,
       issuer: input.issuer,
       clientId: input.clientId,
-      clientSecretCiphertext: await this.secretCiphertext(input.tenantId, input.clientSecret),
+      clientSecretCiphertext: kept ?? (await this.secretCiphertext(input.tenantId, input.clientSecret!)),
       allowedEmailDomain,
       ssoEnforced: input.ssoEnforced,
     });
+  }
+
+  private async keptCiphertext(input: UpdateOidcConfigInput): Promise<Buffer> {
+    const current = await this.deps.oidcConfigRepository.findByTenantId(input.tenantId);
+    const stored = await this.deps.oidcConfigRepository.findClientSecretCiphertext(input.tenantId);
+    if (!stored || current?.issuer !== input.issuer || current.clientId !== input.clientId) {
+      throw new ValidationError("clientSecret", "required when the issuer or client id changes");
+    }
+    return stored;
   }
 
   /** The stored ciphertext if the secret is unchanged (the repository then keeps

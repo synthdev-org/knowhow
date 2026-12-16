@@ -20,7 +20,7 @@ export interface ResolveLoginMethodInput {
   email: string;
 }
 
-export type ResolveLoginMethodResult = { method: "password" } | ({ method: "sso" } & StartOidcLoginResult);
+export type ResolveLoginMethodResult = { method: "password"; idpUnavailable?: true } | ({ method: "sso" } & StartOidcLoginResult);
 
 const PASSWORD: ResolveLoginMethodResult = { method: "password" };
 
@@ -52,7 +52,7 @@ export class ResolveLoginMethod {
     } catch (error) {
       // P10: an IdP outage only blocks tenants that enforce SSO.
       if (error instanceof OidcDiscoveryError && !config.ssoEnforced) {
-        return PASSWORD;
+        return { method: "password", idpUnavailable: true };
       }
       throw error;
     }

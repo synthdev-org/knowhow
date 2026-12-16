@@ -511,7 +511,7 @@ export async function handleLoginMethod(req: IncomingMessage, res: ServerRespons
       sendJson(res, 200, { method: "sso", startUrl: result.startUrl } satisfies LoginMethodResponse);
       return;
     }
-    sendJson(res, 200, result satisfies LoginMethodResponse);
+    sendJson(res, 200, { method: "password" } satisfies LoginMethodResponse);
   } catch (error) {
     respondForLoginStartError(res, "login-method", error);
   }
@@ -551,6 +551,10 @@ export async function handleStartOidc(req: IncomingMessage, res: ServerResponse,
 
   try {
     const result = await ctx.deps.resolveLoginMethod.execute({ email });
+    if (result.method === "password" && result.idpUnavailable) {
+      sendJson(res, 503, { error: "idp_unavailable" } satisfies ErrorResponse);
+      return;
+    }
     if (result.method === "password") {
       // Not an error taxonomy `spec-sso.md` names explicitly — this route's
       // whole point is "start an SSO attempt," so an email with no matching
