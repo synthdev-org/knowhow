@@ -88,22 +88,31 @@ const INSERT_SQL = `
 const OTHER_DOMAIN = "lower(allowed_email_domain::text) <> lower($4::text)";
 const NEEDS_RETEST = `(issuer <> $1 OR client_id <> $2 OR ${OTHER_DOMAIN} OR COALESCE(client_secret_ciphertext <> $3, false) OR status = 'disabled')`;
 
+// The row's enforcement before this write, locked so concurrent writes see each other's result.
+// Only an active row was enforcing: a disabled one keeps its flag.
+const PREVIOUS = (tenant: string) =>
+  `WITH previous AS (SELECT sso_enforced AND status = 'active' AS was_enforced FROM accounts.oidc_config WHERE tenant_id = ${tenant} FOR UPDATE)`;
+
 const UPDATE_SQL = `
+  ${PREVIOUS("$5")}
   UPDATE accounts.oidc_config
   SET issuer = $1, client_id = $2, client_secret_ciphertext = COALESCE($3, client_secret_ciphertext), allowed_email_domain = $4::text,
       status = 'active',
       has_been_used_successfully = has_been_used_successfully AND NOT ${NEEDS_RETEST},
       sso_enforced = COALESCE($6, sso_enforced) AND has_been_used_successfully AND NOT ${NEEDS_RETEST},
       updated_at = now()
+  FROM previous
   WHERE tenant_id = $5 AND ($3::bytea IS NOT NULL OR (issuer = $1 AND client_id = $2))
-  RETURNING ${PUBLIC_COLUMNS}
+  RETURNING ${PUBLIC_COLUMNS}, was_enforced
 `;
 
 const DISABLE_SQL = `
+  ${PREVIOUS("$1")}
   UPDATE accounts.oidc_config
   SET status = 'disabled', updated_at = now()
+  FROM previous
   WHERE tenant_id = $1
-  RETURNING id
+  RETURNING was_enforced
 `;
 
 const FIND_BY_TENANT_SQL = `SELECT ${PUBLIC_COLUMNS} FROM accounts.oidc_config WHERE tenant_id = $1`;
@@ -159,10 +168,10 @@ export class PgOidcConfigRepository implements OidcConfigRepository {
     }
   }
 
-  async update(input: UpdateOidcConfigRecord): Promise<OidcConfig> {
+  async update(input: UpdateOidcConfigRecord): Promise<OidcConfig & { wasEnforced: boolean }> {
     try {
       return await withManagementConnection(this.pool, input.tenantId, async (client) => {
-        const { rows } = await client.query<OidcConfigRow>(UPDATE_SQL, [
+        const { rows } = await client.query<OidcConfigRow & { was_enforced: boolean }>(UPDATE_SQL, [
           input.issuer,
           input.clientId,
           input.clientSecretCiphertext,
@@ -177,7 +186,7 @@ export class PgOidcConfigRepository implements OidcConfigRepository {
           }
           throw new OidcConfigNotFoundError(input.tenantId);
         }
-        return mapOidcConfigRow(row);
+        return { ...mapOidcConfigRow(row), wasEnforced: row.was_enforced };
       });
     } catch (error) {
       if (isDomainTakenViolation(error)) {
@@ -187,12 +196,13 @@ export class PgOidcConfigRepository implements OidcConfigRepository {
     }
   }
 
-  async disable(tenantId: string): Promise<void> {
-    await withManagementConnection(this.pool, tenantId, async (client) => {
-      const { rows } = await client.query<{ id: string }>(DISABLE_SQL, [tenantId]);
+  async disable(tenantId: string): Promise<boolean> {
+    return withManagementConnection(this.pool, tenantId, async (client) => {
+      const { rows } = await client.query<{ was_enforced: boolean }>(DISABLE_SQL, [tenantId]);
       if (!rows[0]) {
         throw new OidcConfigNotFoundError(tenantId);
       }
+      return rows[0].was_enforced;
     });
   }
 

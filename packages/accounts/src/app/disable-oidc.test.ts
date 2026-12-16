@@ -8,20 +8,19 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ForbiddenError, OidcConfigNotFoundError } from "../domain/errors.js";
 import type { OidcConfigRepository } from "../domain/oidc-config-repository.js";
-import type { OidcConfig } from "../domain/oidc-config.js";
 import { DisableOidc } from "./disable-oidc.js";
 
 function fakeRepository(
   throwFn: (() => never) | undefined,
   calls: string[] = [],
-): Pick<OidcConfigRepository, "disable" | "findByTenantId"> {
+): Pick<OidcConfigRepository, "disable"> {
   return {
-    findByTenantId: async () => null,
     disable: async (tenantId: string) => {
       calls.push(tenantId);
       if (throwFn) {
         throwFn();
       }
+      return false;
     },
   };
 }
@@ -58,7 +57,7 @@ describe("DisableOidc.execute", () => {
   ])("%s", async (_name, ssoEnforced, times) => {
     const enforcementDisabled = { add: vi.fn() };
     const useCase = new DisableOidc({
-      oidcConfigRepository: { disable: async () => {}, findByTenantId: async () => ({ status: "active", ssoEnforced }) as OidcConfig },
+      oidcConfigRepository: { disable: async () => ssoEnforced },
       metrics: { enforcementDisabled },
     });
 

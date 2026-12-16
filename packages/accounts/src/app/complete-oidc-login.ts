@@ -68,8 +68,7 @@ export class CompleteOidcLogin {
     if (!attempt) {
       return false;
     }
-    await this.deps.oidcLoginAttemptRepository.markConsumed(attempt.tenantId, attempt.id);
-    return true;
+    return this.deps.oidcLoginAttemptRepository.markConsumed(attempt.tenantId, attempt.id);
   }
 
   private async pendingAttempt(state: string, browserBinding: string | undefined) {
@@ -100,7 +99,10 @@ export class CompleteOidcLogin {
     // "Reliability" — "no automatic retry of a consumed authorization code"),
     // so there is no scenario where leaving `state` usable a moment longer
     // would help a legitimate retry.
-    await this.deps.oidcLoginAttemptRepository.markConsumed(attempt.tenantId, attempt.id);
+    // `false`: a concurrent callback consumed it between the read and this write.
+    if (!(await this.deps.oidcLoginAttemptRepository.markConsumed(attempt.tenantId, attempt.id))) {
+      return INVALID_OR_EXPIRED_ATTEMPT;
+    }
 
     const outcome = await this.deps.oidcAuthenticationMethod.authenticate({
       kind: "oidc",

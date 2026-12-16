@@ -157,6 +157,15 @@ describe("LoginScreen — email step", () => {
     expect(screen.getByRole("status")).toHaveTextContent(/redirecting/i);
   });
 
+  it("with SSO optional, 'Use a different email' returns to an editable email field", async () => {
+    await renderAtChoiceStep();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: /different email/i }));
+
+    expect(screen.getByRole("textbox", { name: /email/i })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeInTheDocument();
+  });
+
   it("with SSO optional, a choice left open too long starts a fresh attempt before redirecting", async () => {
     const freshUrl = "https://idp.example.com/authorize?x=4";
     const { navigate, sso } = await renderAtChoiceStep(jsonResponse(200, { ...optionalSso, startUrl: freshUrl }));
@@ -240,6 +249,29 @@ describe("LoginScreen — email step", () => {
 
     expect(await screen.findByLabelText("Password")).toBeInTheDocument();
     expect(fetchImpl).toHaveBeenCalledTimes(4);
+  });
+
+  it("'Try again' sends the email the field holds now, not the one that failed", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }))
+      .mockRejectedValueOnce(new TypeError("network failure"))
+      .mockRejectedValueOnce(new TypeError("network failure"))
+      .mockResolvedValueOnce(jsonResponse(200, { method: "password" }));
+
+    render(<LoginScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    await continueWithEmail();
+    await screen.findByRole("alert");
+
+    const user = userEvent.setup();
+    const email = screen.getByRole("textbox", { name: /email/i });
+    await user.clear(email);
+    await user.type(email, "fixed@acme.com");
+    await user.click(screen.getByRole("button", { name: /try again/i }));
+
+    await screen.findByLabelText("Password");
+    expect(String(fetchImpl.mock.calls[3]?.[0])).toContain("fixed%40acme.com");
   });
 
   it("renders the idp_unavailable copy, not the generic 503 one, when /login-method answers 503 idp_unavailable", async () => {

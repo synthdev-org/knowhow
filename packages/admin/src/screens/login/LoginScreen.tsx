@@ -62,8 +62,9 @@ interface LoginErrorState {
   message: string;
   /** Only `client_network_error` offers a manual retry action (spec-sso.md
    * UX: "no auto-retry loop", matching this SPA's existing zero-polling
-   * precedent) — every other kind is a terminal answer for that attempt. */
-  retry?: () => void;
+   * precedent) — every other kind is a terminal answer for that attempt. It
+   * resubmits the form, so it sends what the fields hold now. */
+  retry?: true;
 }
 
 /** §3.6's three rows this screen is required to render distinctly, plus
@@ -80,7 +81,7 @@ const KNOWN_ERROR_MESSAGES: Record<Exclude<LoginErrorKind, "generic" | "client_n
 
 const CLIENT_NETWORK_ERROR_MESSAGE = "Couldn't reach the server — check your connection and try again.";
 
-function errorStateFrom(cause: unknown, retry: () => void): LoginErrorState {
+function errorStateFrom(cause: unknown): LoginErrorState {
   if (cause instanceof ApiHttpError) {
     if (cause.status === 401) {
       return { kind: "unauthenticated", message: KNOWN_ERROR_MESSAGES.unauthenticated };
@@ -101,7 +102,7 @@ function errorStateFrom(cause: unknown, retry: () => void): LoginErrorState {
     // — distinct from `idp_unavailable` (a SERVER-observed IdP failure
     // surfaced at callback time). This is the client's own call to
     // `/login-method` failing before the flow even starts.
-    return { kind: "client_network_error", message: CLIENT_NETWORK_ERROR_MESSAGE, retry };
+    return { kind: "client_network_error", message: CLIENT_NETWORK_ERROR_MESSAGE, retry: true };
   }
   return { kind: "generic", message: "Something went wrong. Try again." };
 }
@@ -276,7 +277,7 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
         setStep("password");
         return;
       }
-      setError(errorStateFrom(cause, () => void resolveMethodAndAdvance(ssoChosen)));
+      setError(errorStateFrom(cause));
     } finally {
       setSubmitting(false);
     }
@@ -308,7 +309,7 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
         navigate(recheck);
         return;
       }
-      setError(errorStateFrom(recheck ?? cause, () => void submitPassword()));
+      setError(errorStateFrom(recheck ?? cause));
     } finally {
       setSubmitting(false);
     }
@@ -341,7 +342,7 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
       {redirecting ? (
         <RedirectingNotice regionRef={errorRegionRef} />
       ) : step === "choose" ? (
-        <SsoChoice onSso={continueWithSso} onPassword={() => setStep("password")} />
+        <SsoChoice onSso={continueWithSso} onPassword={() => setStep("password")} onChangeEmail={() => setStep("email")} />
       ) : (
         <LoginForm
           showPassword={showPassword}
@@ -383,7 +384,7 @@ function RedirectingNotice({ regionRef }: RedirectingNoticeProps) {
   );
 }
 
-function SsoChoice({ onSso, onPassword }: { onSso: () => void; onPassword: () => void }) {
+function SsoChoice({ onSso, onPassword, onChangeEmail }: { onSso: () => void; onPassword: () => void; onChangeEmail: () => void }) {
   return (
     <Stack gap="md">
       <Text size="sm" tone="muted" id="login-sso-hint">
@@ -394,6 +395,9 @@ function SsoChoice({ onSso, onPassword }: { onSso: () => void; onPassword: () =>
       </Button>
       <Button type="button" intent="secondary" onClick={onPassword}>
         Use password instead
+      </Button>
+      <Button type="button" intent="ghost" onClick={onChangeEmail}>
+        Use a different email
       </Button>
     </Stack>
   );
@@ -478,7 +482,7 @@ function LoginErrorBanner({ error, regionRef }: LoginErrorBannerProps) {
         <Stack gap="xs">
           <span>{error.message}</span>
           {error.retry ? (
-            <Button type="button" intent="secondary" onClick={error.retry}>
+            <Button type="submit" intent="secondary">
               Try again
             </Button>
           ) : null}

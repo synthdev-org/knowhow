@@ -17,7 +17,7 @@ export interface OidcLoginAttemptRepository {
   findByStateHash(stateHash: Buffer): Promise<OidcLoginAttempt | null>;
 
   /** Single-use marker (R8) — sets `consumedAt`, mirrors `SessionStore.revoke`'s idempotent-write shape. */
-  markConsumed(tenantId: string, id: string): Promise<void>;
+  markConsumed(tenantId: string, id: string): Promise<boolean>;
 
   /**
    * The purge sweep's own delete (plan-sso-delivery.md Phase 4 Security

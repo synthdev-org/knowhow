@@ -36,6 +36,7 @@ function fakeAttemptRepository(
     findByStateHash: vi.fn(async () => attempt),
     markConsumed: vi.fn(async (tenantId: string, id: string) => {
       markConsumedCalls.push({ tenantId, id });
+      return true;
     }),
   };
 }
@@ -98,6 +99,18 @@ describe("CompleteOidcLogin.abandon", () => {
 });
 
 describe("CompleteOidcLogin.execute", () => {
+  it("R8: a callback that loses the consume race never reaches the IdP, and is not counted as abandoned", async () => {
+    const { useCase, oidcLoginAttemptRepository, oidcAuthenticationMethod } = buildUseCase({});
+    vi.mocked(oidcLoginAttemptRepository.markConsumed).mockResolvedValue(false);
+
+    await expect(useCase.abandon("real-state", "binding-1")).resolves.toBe(false);
+    await expect(useCase.execute({ browserBinding: "binding-1", state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" })).resolves.toEqual({
+      ok: false,
+      reason: "invalid_or_expired_attempt",
+    });
+    expect(oidcAuthenticationMethod.calls).toEqual([]);
+  });
+
   it("R8: an unrecognized state is rejected before any exchange is attempted", async () => {
     const { useCase, oidcAuthenticationMethod } = buildUseCase({ attempt: null });
 

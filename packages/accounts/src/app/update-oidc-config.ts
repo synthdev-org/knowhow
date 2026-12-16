@@ -89,7 +89,7 @@ export class UpdateOidcConfig {
     const current = await this.deps.oidcConfigRepository.findByTenantId(input.tenantId);
     const issuer = current && sameIssuer(current.issuer, input.issuer) ? current.issuer : input.issuer;
 
-    const saved = await this.deps.oidcConfigRepository.update({
+    const { wasEnforced, ...saved } = await this.deps.oidcConfigRepository.update({
       tenantId: input.tenantId,
       issuer,
       clientId: input.clientId,
@@ -99,9 +99,8 @@ export class UpdateOidcConfig {
       allowedEmailDomain,
       ssoEnforced: input.ssoEnforced,
     });
-    // Password sign-in just opened again. A disabled row keeps its flag, so
-    // only an active one was still enforcing.
-    if (current?.status === "active" && current.ssoEnforced && !saved.ssoEnforced) {
+    // Password sign-in just opened again.
+    if (wasEnforced && !saved.ssoEnforced) {
       this.deps.metrics?.enforcementDisabled?.add(1, { cause: input.ssoEnforced === false ? "requested" : "config_changed" });
     }
     return saved;

@@ -242,7 +242,12 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
 
       const kept = await repository.update({ ...record(tenantId, domain), clientSecretCiphertext: null, ssoEnforced: true });
 
-      expect(kept).toMatchObject({ ssoEnforced: true, hasBeenUsedSuccessfully: true });
+      expect(kept).toMatchObject({ ssoEnforced: true, hasBeenUsedSuccessfully: true, wasEnforced: false });
+      // Each write reports the enforcement it replaced, so lifting it counts once.
+      expect(await repository.update({ ...record(tenantId, domain), clientSecretCiphertext: null })).toMatchObject({ wasEnforced: true });
+      expect(await repository.disable(tenantId)).toBe(true);
+      expect(await repository.disable(tenantId)).toBe(false);
+      await repository.update({ ...record(tenantId, domain), clientSecretCiphertext: null });
       expect(await repository.findClientSecretCiphertext(tenantId)).toEqual(stored);
       await expect(repository.update({ ...record(tenantId, domain), clientId: "other", clientSecretCiphertext: null })).rejects.toBeInstanceOf(ValidationError);
     });
@@ -265,7 +270,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
       const afterFirstDisable = await repository.findByTenantId(tenantId);
       expect(afterFirstDisable?.status).toBe("disabled");
 
-      await expect(repository.disable(tenantId)).resolves.toBeUndefined();
+      await expect(repository.disable(tenantId)).resolves.toBe(false);
       const afterSecondDisable = await repository.findByTenantId(tenantId);
       expect(afterSecondDisable?.status).toBe("disabled");
     });

@@ -70,7 +70,7 @@ export interface OidcConfigRepository {
    * never creates one — that is `insert`'s job, per R3's "update the
    * existing one instead" acceptance criterion).
    */
-  update(input: UpdateOidcConfigRecord): Promise<OidcConfig>;
+  update(input: UpdateOidcConfigRecord): Promise<OidcConfig & { wasEnforced: boolean }>;
 
   /**
    * Sets `status = 'disabled'` for the tenant's row. Throws
@@ -80,8 +80,10 @@ export interface OidcConfigRepository {
    * "no row to disable" is the one case this method cannot treat as a
    * silent no-op; disabling an already-disabled row still succeeds
    * idempotently (the same `UPDATE` simply reaffirms `status='disabled'`).
+   * Returns whether THIS call lifted enforcement, as `update`'s `wasEnforced`
+   * reports the state its own write replaced: concurrent saves count once.
    */
-  disable(tenantId: string): Promise<void>;
+  disable(tenantId: string): Promise<boolean>;
 
   findByTenantId(tenantId: string): Promise<OidcConfig | null>;
 

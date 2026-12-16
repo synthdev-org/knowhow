@@ -11,7 +11,7 @@ import type { OidcConfigRepository } from "../domain/oidc-config-repository.js";
 import type { Role } from "../domain/role.js";
 
 export interface DisableOidcDeps {
-  oidcConfigRepository: Pick<OidcConfigRepository, "disable" | "findByTenantId">;
+  oidcConfigRepository: Pick<OidcConfigRepository, "disable">;
   metrics?: {
     /** `knowhow.accounts.sso.enforcement_disabled{cause:"disabled"}`. */
     enforcementDisabled?: MetricCounter;
@@ -28,9 +28,7 @@ export class DisableOidc {
 
   async execute(input: DisableOidcInput): Promise<void> {
     assertCan(defineAbilityFor(input.actingRole), "manage", "OidcConfig");
-    const current = await this.deps.oidcConfigRepository.findByTenantId(input.tenantId);
-    await this.deps.oidcConfigRepository.disable(input.tenantId);
-    if (current?.status === "active" && current.ssoEnforced) {
+    if (await this.deps.oidcConfigRepository.disable(input.tenantId)) {
       this.deps.metrics?.enforcementDisabled?.add(1, { cause: "disabled" });
     }
   }

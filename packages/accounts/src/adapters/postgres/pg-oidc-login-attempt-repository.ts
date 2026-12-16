@@ -59,7 +59,7 @@ const INSERT_SQL = `
 const RESOLVE_BY_STATE_HASH_SQL = "SELECT * FROM accounts.resolve_oidc_login_attempt_bound($1)";
 
 const MARK_CONSUMED_SQL =
-  "UPDATE accounts.oidc_login_attempt SET consumed_at = now() WHERE tenant_id = $1 AND id = $2 AND consumed_at IS NULL";
+  "UPDATE accounts.oidc_login_attempt SET consumed_at = now() WHERE tenant_id = $1 AND id = $2 AND consumed_at IS NULL RETURNING id";
 
 // RETURNING id (rather than relying on the driver's rowCount) — this
 // module's own minimal PgConnection/PgClient shapes (pg-pool.ts) declare
@@ -98,9 +98,10 @@ export class PgOidcLoginAttemptRepository implements OidcLoginAttemptRepository 
     return row ? mapRow(row) : null;
   }
 
-  async markConsumed(tenantId: string, id: string): Promise<void> {
-    await withManagementConnection(this.pool, tenantId, async (client) => {
-      await client.query(MARK_CONSUMED_SQL, [tenantId, id]);
+  async markConsumed(tenantId: string, id: string): Promise<boolean> {
+    return withManagementConnection(this.pool, tenantId, async (client) => {
+      const { rows } = await client.query<{ id: string }>(MARK_CONSUMED_SQL, [tenantId, id]);
+      return rows.length > 0;
     });
   }
 

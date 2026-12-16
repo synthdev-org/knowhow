@@ -61,7 +61,7 @@ function fakeRepository(
       if (typeof result === "function") {
         return result(input);
       }
-      return result;
+      return { ...result, wasEnforced: findByTenantIdResult?.ssoEnforced ?? false };
     },
     findByTenantId: async () => findByTenantIdResult,
     findClientSecretCiphertext: async () => storedCiphertext,

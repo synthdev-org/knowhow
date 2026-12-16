@@ -494,7 +494,7 @@ component primitives are needed; every screen below is composed from existing `d
    the existing form card), then `window.location = startUrl`. No password option is offered.
    If `passwordAllowed` is `true`, do not redirect: show two buttons, "Continue with single sign-on"
    (primary, focused, then the redirect above) and "Use password instead" (reveals the password
-   field). So a wrong client secret or a broken provider cannot keep a password holder out, and no
+   field), plus a quieter "Use a different email" that returns to the email step. So a wrong client secret or a broken provider cannot keep a password holder out, and no
    timer races the user.
 3. *Error states:*
    - IdP unreachable/misconfigured at callback (`idp_unavailable`): a distinct `ds-alert`

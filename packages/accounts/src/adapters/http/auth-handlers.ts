@@ -622,8 +622,10 @@ export async function handleSsoCallback(req: IncomingMessage, res: ServerRespons
       // eslint-disable-next-line no-console
       console.warn("accounts: sso callback returned an IdP error", { error: idpError.slice(0, 64) });
       try {
-        const binding = parseCookieValue(req.headers.cookie, ssoBindingCookieName(hashOpaqueToken(state).toString("hex")));
+        const stateHash = hashOpaqueToken(state).toString("hex");
+        const binding = parseCookieValue(req.headers.cookie, ssoBindingCookieName(stateHash));
         if (await ctx.deps.completeOidcLogin.abandon(state, binding)) {
+          res.setHeader("set-cookie", serializeClearedSsoBindingCookie(stateHash));
           ctx.metrics.ssoLoginFailures?.add(1, { reason: "idp_error" });
         }
       } catch (error) {
