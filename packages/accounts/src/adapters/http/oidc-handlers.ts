@@ -21,7 +21,7 @@ import type { DisableOidc } from "../../app/disable-oidc.js";
 import type { GetOidcConfig } from "../../app/get-oidc-config.js";
 import type { UpdateOidcConfig } from "../../app/update-oidc-config.js";
 import type { ResolveSession } from "../../app/resolve-session.js";
-import { ForbiddenError, OidcConfigAlreadyExistsError, OidcConfigNotFoundError, OidcDiscoveryError, SsoEnforcementNotAllowedError } from "../../domain/errors.js";
+import { ForbiddenError, OidcConfigAlreadyExistsError, OidcConfigNotFoundError, OidcDiscoveryError, OidcDomainTakenError, SsoEnforcementNotAllowedError, ValidationError } from "../../domain/errors.js";
 import type { OidcConfig } from "../../domain/oidc-config.js";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { PayloadTooLargeError, readBoundedJsonBody, sendJson, type RateLimiter } from "./accounts-http-server.js";
@@ -112,6 +112,12 @@ function mapUseCaseError(error: unknown): { status: number; body: ErrorResponse 
   if (error instanceof OidcConfigAlreadyExistsError) {
     return { status: 409, body: { error: "already_exists" } };
   }
+  if (error instanceof OidcDomainTakenError) {
+    return { status: 409, body: { error: "domain_taken", field: "allowedEmailDomain" } };
+  }
+  if (error instanceof ValidationError) {
+    return { status: 400, body: { error: "invalid_argument", field: error.field } };
+  }
   if (error instanceof SsoEnforcementNotAllowedError) {
     // R11 — plan-sso-delivery.md Phase 5's own guard-propagation gap: a
     // typed 400 (not a raw 503), `field: "ssoEnforced"` so a form-driven
@@ -135,6 +141,14 @@ function respondForUseCaseError(res: ServerResponse, route: string, error: unkno
     console.error(`accounts: ${route} failed — use case rejected`, error);
   }
   sendJson(res, mapped.status, mapped.body);
+}
+
+/** Audit trail for domain-squatting attempts and mistakes. */
+function logRefusedDomainClaim(error: unknown, session: AuthenticatedSession, domain: string): void {
+  if (error instanceof OidcDomainTakenError || (error instanceof ValidationError && error.field === "allowedEmailDomain")) {
+    // eslint-disable-next-line no-console
+    console.warn("accounts: OIDC domain claim refused", { userId: session.userId, tenantId: session.tenantId, domain });
+  }
 }
 
 async function requireSession(req: IncomingMessage, res: ServerResponse, resolveSession: Pick<ResolveSession, "execute">, route: string): Promise<AuthenticatedSession | undefined> {
@@ -211,6 +225,7 @@ export async function handleConfigureOidc(req: IncomingMessage, res: ServerRespo
     const responseBody: OidcConfigResponse = { oidcConfig: toOidcConfigDto(config) };
     sendJson(res, 201, responseBody);
   } catch (error) {
+    logRefusedDomainClaim(error, session, validation.data.allowedEmailDomain);
     respondForUseCaseError(res, "oidc-config", error);
   }
 }
@@ -264,6 +279,7 @@ export async function handleUpdateOidcConfig(req: IncomingMessage, res: ServerRe
     const responseBody: OidcConfigResponse = { oidcConfig: toOidcConfigDto(config) };
     sendJson(res, 200, responseBody);
   } catch (error) {
+    logRefusedDomainClaim(error, session, validation.data.allowedEmailDomain);
     respondForUseCaseError(res, "oidc-config", error);
   }
 }

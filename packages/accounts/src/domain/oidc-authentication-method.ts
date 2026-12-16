@@ -14,7 +14,7 @@
 // suffix check), then create-user-and-identity in ONE Postgres transaction
 // (`OidcIdentityRepository.provisionUser`).
 
-import { emailDomainMatches } from "./email-domain.js";
+import { emailDomainMatches, isPublicMailDomain } from "./email-domain.js";
 import type { ClientSecretCipher } from "./client-secret-cipher.js";
 import type { AuthCredential, AuthenticationMethod, AuthOutcome, MetricCounter } from "./authentication-method.js";
 import type { OidcClient } from "./oidc-client.js";
@@ -119,7 +119,7 @@ export class OidcAuthenticationMethod implements AuthenticationMethod<"oidc"> {
     // R10, second JIT gate: exact, case-insensitive domain match — never a
     // suffix/substring check (email-domain.ts's own header comment explains
     // why that would be exploitable).
-    if (!emailDomainMatches(idToken.email, config.allowedEmailDomain)) {
+    if (isPublicMailDomain(config.allowedEmailDomain) || !emailDomainMatches(idToken.email, config.allowedEmailDomain)) {
       this.recordFailure("domain_not_allowed");
       return { ok: false, reason: "domain_not_allowed" };
     }

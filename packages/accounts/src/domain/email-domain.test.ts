@@ -8,7 +8,8 @@
 
 import { describe, expect, it } from "vitest";
 
-import { emailDomainMatches, extractEmailDomain } from "./email-domain.js";
+import { ValidationError } from "./errors.js";
+import { claimableEmailDomain, emailDomainMatches, extractEmailDomain, isPublicMailDomain, normalizeEmailDomain } from "./email-domain.js";
 
 describe("extractEmailDomain", () => {
   it("returns the lowercased substring after a single '@'", () => {
@@ -61,5 +62,37 @@ describe("emailDomainMatches", () => {
 
   it("rejects an email with no '@' character", () => {
     expect(emailDomainMatches("not-an-email", "acme.com")).toBe(false);
+  });
+});
+
+describe("normalizeEmailDomain", () => {
+  it("trims, lowercases and strips the trailing dot", () => {
+    expect(normalizeEmailDomain("  Acme.COM. ")).toBe("acme.com");
+  });
+
+  it.each(["user@acme.com", "localhost", "com.", ""])("rejects %j as not a domain", (input) => {
+    expect(normalizeEmailDomain(input)).toBeNull();
+  });
+});
+
+describe("isPublicMailDomain", () => {
+  it.each(["gmail.com", " Outlook.COM.", "proton.me"])("recognises %j as public", (domain) => {
+    expect(isPublicMailDomain(domain)).toBe(true);
+  });
+
+  it("does not treat a company domain or a lookalike as public", () => {
+    expect(isPublicMailDomain("acme.com")).toBe(false);
+    expect(isPublicMailDomain("gmail.com.acme.com")).toBe(false);
+  });
+});
+
+describe("claimableEmailDomain", () => {
+  it("returns the stored form of a company domain", () => {
+    expect(claimableEmailDomain("Acme.com.")).toBe("acme.com");
+  });
+
+  it.each(["gmail.com", "not-a-domain"])("refuses %j, naming the field", (input) => {
+    expect(() => claimableEmailDomain(input)).toThrow(ValidationError);
+    expect(() => claimableEmailDomain(input)).toThrow(/allowedEmailDomain/);
   });
 });

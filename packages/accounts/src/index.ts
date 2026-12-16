@@ -82,6 +82,7 @@ export {
   LastAdminError,
   OidcConfigAlreadyExistsError,
   OidcConfigNotFoundError,
+  OidcDomainTakenError,
   OidcDiscoveryError,
   SsoEnforcementNotAllowedError,
   ValidationError,

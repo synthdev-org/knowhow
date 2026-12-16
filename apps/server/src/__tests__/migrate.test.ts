@@ -455,7 +455,7 @@ describe("discoverModuleMigrations", () => {
     ]);
   });
 
-  it("discovers accounts/'s real migrations on disk, sorted by filename (spec-accounts.md acceptance pass: user/invitation/session/password_reset land for real; 0002: tenant-scoped indexes, 0003: email_in_use pre-check, 0004: single-query resolve_session_with_user; 0005: spec-sso.md R3-R6's accounts.oidc_config, plan-sso-delivery.md Phase 2; 0006: R7-R14's oidc_identity/oidc_login_attempt + nullable password_hash, plan-sso-delivery.md Phase 4)", () => {
+  it("discovers accounts/'s real migrations on disk, sorted by filename (spec-accounts.md acceptance pass: user/invitation/session/password_reset land for real; 0002: tenant-scoped indexes, 0003: email_in_use pre-check, 0004: single-query resolve_session_with_user; 0005: spec-sso.md R3-R6's accounts.oidc_config, plan-sso-delivery.md Phase 2; 0006: R7-R14's oidc_identity/oidc_login_attempt + nullable password_hash, plan-sso-delivery.md Phase 4; 0007: one active claim per email domain, plan-fix-tenant-sso.md Phase 1)", () => {
     expect(discoverModuleMigrations("accounts")).toEqual([
       {
         module: "accounts",
@@ -486,6 +486,11 @@ describe("discoverModuleMigrations", () => {
         module: "accounts",
         filename: "0006_accounts_oidc_login.sql",
         path: path.join(ACCOUNTS_MIGRATIONS_DIR, "0006_accounts_oidc_login.sql"),
+      },
+      {
+        module: "accounts",
+        filename: "0007_accounts_oidc_domain_claim.sql",
+        path: path.join(ACCOUNTS_MIGRATIONS_DIR, "0007_accounts_oidc_domain_claim.sql"),
       },
     ]);
   });
@@ -592,7 +597,7 @@ describe("runMigrations", () => {
     expect(createTableIndex).toBe(2);
   });
 
-  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 4 files, indexing: 24 files, connectors-runtime: 9 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 6 files, licensing: 2 files)", async () => {
+  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 4 files, indexing: 24 files, connectors-runtime: 9 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 7 files, licensing: 2 files)", async () => {
     const client = createFakeClient();
 
     await expect(runMigrations(client)).resolves.toBeUndefined();
@@ -693,8 +698,8 @@ describe("runMigrations", () => {
     // workstream-3.md Phase 3's chunk/proposition tsvector columns, +5
     // statements: 289 + 5 = 294; indexing: 20 files now —
     // 0020_add_document_ingest_fingerprint.sql, docs/plans/plan-workstream-7.md
-    // Phase 3's nullable documents.ingest_fingerprint, +5 statements: 294 + 5 = 299; indexing: 24 files now — 0021/0022/0023, docs/plans/plan-container-indexing-policy.md Phase 1, +15 statements: 299 + 15 = 314; 0024 entity_documents provenance, docs/plans/plan-container-indexing-policy.md Phase 3, +5 statements: 314 + 5 = 319; connectors-runtime: 9 files now — 0009_push_inbox_source_document_index.sql, the push-inbox supersede DELETE's expression index, +5 statements: 319 + 5 = 324.)
-    expect(client.executedSql).toHaveLength(313);
+    // Phase 3's nullable documents.ingest_fingerprint, +5 statements: 294 + 5 = 299; indexing: 24 files now — 0021/0022/0023, docs/plans/plan-container-indexing-policy.md Phase 1, +15 statements: 299 + 15 = 314; 0024 entity_documents provenance, docs/plans/plan-container-indexing-policy.md Phase 3, +5 statements: 314 + 5 = 319; connectors-runtime: 9 files now — 0009_push_inbox_source_document_index.sql, the push-inbox supersede DELETE's expression index, +5 statements: 319 + 5 = 324; accounts: 7 files now — 0007_accounts_oidc_domain_claim.sql, docs/plans/plan-fix-tenant-sso.md Phase 1, +5 statements.)
+    expect(client.executedSql).toHaveLength(318);
   });
 
   it("0020 sets a lock_timeout (SET LOCAL) as its first non-comment statement", () => {

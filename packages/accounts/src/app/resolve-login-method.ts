@@ -6,7 +6,7 @@
 // GET /api/accounts/login-method?email=... -> if {method:'sso', startUrl}")
 // rather than a second client round trip.
 
-import { extractEmailDomain } from "../domain/email-domain.js";
+import { extractEmailDomain, isPublicMailDomain } from "../domain/email-domain.js";
 import type { OidcConfigRepository } from "../domain/oidc-config-repository.js";
 import type { StartOidcLogin } from "./start-oidc-login.js";
 
@@ -28,7 +28,8 @@ export class ResolveLoginMethod {
 
   async execute(input: ResolveLoginMethodInput): Promise<ResolveLoginMethodResult> {
     const domain = extractEmailDomain(input.email);
-    if (domain === null) {
+    // A public-domain row saved before claims were refused is ignored.
+    if (domain === null || isPublicMailDomain(domain)) {
       return PASSWORD;
     }
 

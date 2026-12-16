@@ -17,7 +17,7 @@
 // secret, because the secret is never fetched into that row object in the
 // first place.
 
-import { OidcConfigAlreadyExistsError, OidcConfigNotFoundError } from "../../domain/errors.js";
+import { OidcConfigAlreadyExistsError, OidcConfigNotFoundError, OidcDomainTakenError } from "../../domain/errors.js";
 import type { OidcConfig } from "../../domain/oidc-config.js";
 import type {
   NewOidcConfigRecord,
@@ -73,10 +73,18 @@ const INSERT_SQL = `
 
 // $6 (ssoEnforced) is nullable — COALESCE preserves the stored value when the
 // caller omits it (UpdateOidcConfigRecord.ssoEnforced's own doc comment).
+// Saving re-enables a disabled row. A new issuer or client id, or a re-enable,
+// clears "tested" and enforcement in the same statement, whatever $6 says.
+// Every column on the right-hand side is the row's OLD value.
+const NEEDS_RETEST = "(issuer <> $1 OR client_id <> $2 OR status = 'disabled')";
+
 const UPDATE_SQL = `
   UPDATE accounts.oidc_config
   SET issuer = $1, client_id = $2, client_secret_ciphertext = $3, allowed_email_domain = $4,
-      sso_enforced = COALESCE($6, sso_enforced), updated_at = now()
+      status = 'active',
+      has_been_used_successfully = has_been_used_successfully AND NOT ${NEEDS_RETEST},
+      sso_enforced = COALESCE($6, sso_enforced) AND NOT ${NEEDS_RETEST},
+      updated_at = now()
   WHERE tenant_id = $5
   RETURNING ${PUBLIC_COLUMNS}
 `;
@@ -90,10 +98,8 @@ const DISABLE_SQL = `
 
 const FIND_BY_TENANT_SQL = `SELECT ${PUBLIC_COLUMNS} FROM accounts.oidc_config WHERE tenant_id = $1`;
 
-// R7 — bootstrapping resolution (no tenant context yet); the app layer
-// decides 'password' vs 'sso' from `status`, so this selects the public
-// columns regardless of it (mirrors the SECURITY DEFINER function's own
-// no-status-filter shape).
+// R7 — bootstrapping resolution (no tenant context yet). Since migration 0007
+// the function returns only the domain's one active config.
 const RESOLVE_BY_DOMAIN_SQL = `SELECT ${PUBLIC_COLUMNS} FROM accounts.resolve_oidc_config_by_domain($1)`;
 
 const MARK_USED_SUCCESSFULLY_SQL =
@@ -101,6 +107,11 @@ const MARK_USED_SUCCESSFULLY_SQL =
 
 const FIND_CLIENT_SECRET_CIPHERTEXT_SQL =
   "SELECT client_secret_ciphertext FROM accounts.oidc_config WHERE tenant_id = $1";
+
+/** Migration 0007's partial unique index — one active claim per domain. */
+function isDomainTakenViolation(error: unknown): boolean {
+  return isUniqueViolationError(error) && (error as { constraint?: unknown }).constraint === "oidc_config_active_domain_key";
+}
 
 export class PgOidcConfigRepository implements OidcConfigRepository {
   constructor(
@@ -128,6 +139,9 @@ export class PgOidcConfigRepository implements OidcConfigRepository {
         return mapOidcConfigRow(row);
       });
     } catch (error) {
+      if (isDomainTakenViolation(error)) {
+        throw new OidcDomainTakenError(input.allowedEmailDomain);
+      }
       if (isUniqueViolationError(error)) {
         throw new OidcConfigAlreadyExistsError(input.tenantId);
       }
@@ -136,21 +150,28 @@ export class PgOidcConfigRepository implements OidcConfigRepository {
   }
 
   async update(input: UpdateOidcConfigRecord): Promise<OidcConfig> {
-    return withManagementConnection(this.pool, input.tenantId, async (client) => {
-      const { rows } = await client.query<OidcConfigRow>(UPDATE_SQL, [
-        input.issuer,
-        input.clientId,
-        input.clientSecretCiphertext,
-        input.allowedEmailDomain,
-        input.tenantId,
-        input.ssoEnforced ?? null,
-      ]);
-      const row = rows[0];
-      if (!row) {
-        throw new OidcConfigNotFoundError(input.tenantId);
+    try {
+      return await withManagementConnection(this.pool, input.tenantId, async (client) => {
+        const { rows } = await client.query<OidcConfigRow>(UPDATE_SQL, [
+          input.issuer,
+          input.clientId,
+          input.clientSecretCiphertext,
+          input.allowedEmailDomain,
+          input.tenantId,
+          input.ssoEnforced ?? null,
+        ]);
+        const row = rows[0];
+        if (!row) {
+          throw new OidcConfigNotFoundError(input.tenantId);
+        }
+        return mapOidcConfigRow(row);
+      });
+    } catch (error) {
+      if (isDomainTakenViolation(error)) {
+        throw new OidcDomainTakenError(input.allowedEmailDomain);
       }
-      return mapOidcConfigRow(row);
-    });
+      throw error;
+    }
   }
 
   async disable(tenantId: string): Promise<void> {

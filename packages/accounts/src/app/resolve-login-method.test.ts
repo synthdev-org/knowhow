@@ -86,3 +86,14 @@ describe("ResolveLoginMethod.execute", () => {
     expect(oidcConfigRepository.calls).toEqual([]);
   });
 });
+
+describe("ResolveLoginMethod.execute — public mail domains", () => {
+  it("ignores a saved config for a public mail domain", async () => {
+    const oidcConfigRepository = fakeOidcConfigRepository({ ...ACTIVE_CONFIG, allowedEmailDomain: "gmail.com" });
+    const startOidcLogin = fakeStartOidcLogin();
+    const useCase = new ResolveLoginMethod({ oidcConfigRepository, startOidcLogin });
+
+    await expect(useCase.execute({ email: "someone@gmail.com" })).resolves.toEqual({ method: "password" });
+    expect(startOidcLogin.calls).toEqual([]);
+  });
+});

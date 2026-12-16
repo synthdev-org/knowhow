@@ -10,6 +10,7 @@
 
 import { assertCan, defineAbilityFor } from "../domain/authorization.js";
 import type { ClientSecretCipher } from "../domain/client-secret-cipher.js";
+import { claimableEmailDomain } from "../domain/email-domain.js";
 import { OidcDiscoveryError } from "../domain/errors.js";
 import type { OidcClient } from "../domain/oidc-client.js";
 import type { OidcConfig } from "../domain/oidc-config.js";
@@ -39,6 +40,7 @@ export class ConfigureOidc {
 
   async execute(input: ConfigureOidcInput): Promise<OidcConfig> {
     assertCan(defineAbilityFor(input.actingRole), "manage", "OidcConfig");
+    const allowedEmailDomain = claimableEmailDomain(input.allowedEmailDomain);
 
     // R4 — validate BEFORE writing anything; a discovery failure must never
     // silently save a broken/unreachable issuer.
@@ -57,7 +59,7 @@ export class ConfigureOidc {
       // ResetPassword), never inside a repository adapter. The repository
       // never sees plaintext.
       clientSecretCiphertext: this.deps.clientSecretCipher.encrypt(input.clientSecret),
-      allowedEmailDomain: input.allowedEmailDomain,
+      allowedEmailDomain,
     });
   }
 }

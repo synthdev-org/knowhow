@@ -141,6 +141,26 @@ describe("SsoSettingsScreen", () => {
     expect(screen.getByLabelText("Client secret")).toHaveValue("");
   });
 
+  it.each([
+    [409, { error: "domain_taken", field: "allowedEmailDomain" }, /already used for SSO by another organisation/],
+    [400, { error: "invalid_argument", field: "allowedEmailDomain" }, /Public mail providers are not allowed/],
+  ])("explains a refused email domain claim (%i)", async (status, body, copy) => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: oidcConfig() }))
+      .mockResolvedValueOnce(jsonResponse(status, body));
+    const user = userEvent.setup();
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    await screen.findByLabelText("Client secret");
+    await user.type(screen.getByLabelText("Client secret"), "secret");
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+
+    expect(await screen.findByText(copy)).toBeInTheDocument();
+  });
+
   it("updates (PUT) rather than creates when a configuration already exists", async () => {
     const existing = oidcConfig();
     const updated = oidcConfig({ issuer: "https://new-issuer.example.com" });

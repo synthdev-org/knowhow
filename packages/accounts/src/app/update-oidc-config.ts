@@ -17,6 +17,7 @@
 
 import { assertCan, defineAbilityFor } from "../domain/authorization.js";
 import type { ClientSecretCipher } from "../domain/client-secret-cipher.js";
+import { claimableEmailDomain } from "../domain/email-domain.js";
 import { OidcDiscoveryError, SsoEnforcementNotAllowedError } from "../domain/errors.js";
 import type { OidcClient } from "../domain/oidc-client.js";
 import type { OidcConfig } from "../domain/oidc-config.js";
@@ -47,6 +48,7 @@ export class UpdateOidcConfig {
 
   async execute(input: UpdateOidcConfigInput): Promise<OidcConfig> {
     assertCan(defineAbilityFor(input.actingRole), "manage", "OidcConfig");
+    const allowedEmailDomain = claimableEmailDomain(input.allowedEmailDomain);
 
     // R11 — checked BEFORE the discovery call (and before any write), so a
     // rejected enforcement attempt never triggers an unnecessary outbound
@@ -70,7 +72,7 @@ export class UpdateOidcConfig {
       issuer: input.issuer,
       clientId: input.clientId,
       clientSecretCiphertext: this.deps.clientSecretCipher.encrypt(input.clientSecret),
-      allowedEmailDomain: input.allowedEmailDomain,
+      allowedEmailDomain,
       ssoEnforced: input.ssoEnforced,
     });
   }

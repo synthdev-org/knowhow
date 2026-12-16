@@ -1,6 +1,6 @@
 # Plan: Fix tenant OIDC single sign-on
 
-**Status: Approved (2026-12-16); Phase 0 done.** No PRD. Sequences phase 0 of the "OAuth2 and OIDC SSO" stage 1
+**Status: Approved (2026-12-16); Phases 0 and 1 done.** No PRD. Sequences phase 0 of the "OAuth2 and OIDC SSO" stage 1
 spec (section 1.6, defects D1-D10; linking rules from its section 6) on top of `spec-sso.md`.
 The user approved decisions P1-P10 as written on 2026-12-16; `spec-sso.md` records them.
 Follows `docs/rules/architecture.md` (rules 2-4, 10-13) and `docs/rules/rule-testing.md`.

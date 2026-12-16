@@ -47,6 +47,12 @@ function describeApiError(cause: unknown): string {
       if (status === 409 && body?.error === "already_exists") {
         return "This tenant already has an SSO configuration. Reload the page to see the latest version.";
       }
+      if (status === 409 && body?.error === "domain_taken") {
+        return "That email domain is already used for SSO by another organisation.";
+      }
+      if (status === 400 && body?.error === "invalid_argument" && body.field === "allowedEmailDomain") {
+        return "Enter your organisation's own email domain, such as example.com. Public mail providers are not allowed.";
+      }
       if (status === 400 && body?.error === "invalid_argument") {
         // The server accepts no partial update for this resource (see
         // update-oidc-config.ts's own header comment: "no 'leave unchanged'

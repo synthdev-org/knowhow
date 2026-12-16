@@ -91,6 +91,17 @@ export class OidcConfigAlreadyExistsError extends Error {
 }
 
 /**
+ * `ConfigureOidc`/`UpdateOidcConfig` when another tenant's active config
+ * already claims the allowed email domain.
+ */
+export class OidcDomainTakenError extends Error {
+  constructor(readonly domain: string) {
+    super(`Email domain "${domain}" is already claimed by an active OIDC configuration`);
+    this.name = "OidcDomainTakenError";
+  }
+}
+
+/**
  * `UpdateOidcConfig`/`DisableOidc` when the tenant has no OIDC configuration
  * row yet — both operate on the tenant's single existing row and never
  * create one (spec-sso.md R3 — that is `ConfigureOidc`'s job).

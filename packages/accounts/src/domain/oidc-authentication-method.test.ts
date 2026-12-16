@@ -217,6 +217,20 @@ describe("OidcAuthenticationMethod.authenticate", () => {
     expect(identityRepository.provisionUser).not.toHaveBeenCalled();
   });
 
+  it("never provisions through a saved public-mail-domain config", async () => {
+    const identityRepository = fakeIdentityRepository();
+    const method = new OidcAuthenticationMethod({
+      oidcConfigRepository: fakeOidcConfigRepository({ ...CONFIG, allowedEmailDomain: "gmail.com" }),
+      clientSecretCipher: fakeCipher(),
+      oidcClient: fakeOidcClient({ ok: true, idToken: verifiedIdToken({ email: "stranger@gmail.com" }) }),
+      oidcIdentityRepository: identityRepository,
+      userRepository: fakeUserRepository(null),
+    });
+
+    await expect(method.authenticate(CREDENTIAL)).resolves.toEqual({ ok: false, reason: "domain_not_allowed" });
+    expect(identityRepository.provisionUser).not.toHaveBeenCalled();
+  });
+
   it("R10: JIT-create-success — no existing identity, both gates pass, provisions a new user+identity atomically and mints jit_provisioned", async () => {
     const jitProvisioned = { add: vi.fn() };
     const identityRepository = fakeIdentityRepository({

@@ -48,6 +48,7 @@ export interface UpdateOidcConfigRecord {
 export interface OidcConfigRepository {
   /**
    * Throws {@link OidcConfigAlreadyExistsError} (accounts/domain/errors.ts)
+   * or {@link OidcDomainTakenError} when another tenant holds the domain;
    * on the `tenant_id` unique-violation (`accounts.oidc_config.tenant_id` is
    * `UNIQUE` — R3) — the ADAPTER detects the raw Postgres unique-violation
    * and throws this typed error, callers never see a raw pg error
@@ -57,7 +58,10 @@ export interface OidcConfigRepository {
 
   /**
    * Full replacement of `issuer`/`clientId`/`clientSecretCiphertext`/
-   * `allowedEmailDomain` for the tenant's one row. Throws
+   * `allowedEmailDomain` for the tenant's one row, and re-enables it. A new
+   * issuer or client id, or a re-enable, clears `hasBeenUsedSuccessfully` and
+   * `ssoEnforced`. Throws {@link OidcDomainTakenError} when another tenant
+   * holds the domain, and
    * {@link OidcConfigNotFoundError} if the tenant has no config yet (`update`
    * never creates one — that is `insert`'s job, per R3's "update the
    * existing one instead" acceptance criterion).
@@ -80,10 +84,8 @@ export interface OidcConfigRepository {
   /**
    * R7 — genuinely tenant-context-free bootstrapping resolution (an email's
    * domain is all `ResolveLoginMethod` has before any tenant is known;
-   * `accounts.resolve_oidc_config_by_domain`). Returns the row regardless of
-   * `status`; the caller (`ResolveLoginMethod`) decides `'password'` vs
-   * `'sso'` from it — same "decide in application code" split R10's
-   * domain-match gate already uses.
+   * `accounts.resolve_oidc_config_by_domain`). Returns only an `active` row:
+   * at most one tenant holds an active claim on a domain.
    */
   findByAllowedDomain(domain: string): Promise<OidcConfig | null>;
 

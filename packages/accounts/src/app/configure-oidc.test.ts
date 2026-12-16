@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ClientSecretCipher } from "../domain/client-secret-cipher.js";
-import { ForbiddenError, OidcConfigAlreadyExistsError, OidcDiscoveryError } from "../domain/errors.js";
+import { ForbiddenError, ValidationError, OidcConfigAlreadyExistsError, OidcDiscoveryError } from "../domain/errors.js";
 import type { DiscoveryResult, OidcClient } from "../domain/oidc-client.js";
 import type { OidcConfig } from "../domain/oidc-config.js";
 import type { NewOidcConfigRecord, OidcConfigRepository } from "../domain/oidc-config-repository.js";
@@ -144,5 +144,33 @@ describe("ConfigureOidc.execute", () => {
         allowedEmailDomain: "acme.com",
       },
     ]);
+  });
+});
+
+describe("ConfigureOidc.execute — domain claims", () => {
+  it("refuses a public mail domain before discovery or any write", async () => {
+    const calls: NewOidcConfigRecord[] = [];
+    const discoverCalls: string[] = [];
+    const useCase = new ConfigureOidc({
+      oidcConfigRepository: fakeRepository(config, calls),
+      oidcClient: fakeClient(okDiscovery, discoverCalls),
+      clientSecretCipher: fakeCipher(),
+    });
+
+    await expect(useCase.execute({ actingRole: "admin", ...baseInput, allowedEmailDomain: "GMail.com." })).rejects.toBeInstanceOf(ValidationError);
+    expect(discoverCalls).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  it("stores the normalized domain", async () => {
+    const calls: NewOidcConfigRecord[] = [];
+    const useCase = new ConfigureOidc({
+      oidcConfigRepository: fakeRepository(config, calls),
+      oidcClient: fakeClient(okDiscovery),
+      clientSecretCipher: fakeCipher(),
+    });
+
+    await useCase.execute({ actingRole: "admin", ...baseInput, allowedEmailDomain: " ACME.com. " });
+    expect(calls[0]?.allowedEmailDomain).toBe("acme.com");
   });
 });

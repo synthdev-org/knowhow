@@ -428,6 +428,26 @@ describe("POST /api/accounts/oidc-config", () => {
     expect(JSON.parse(res.body)).toEqual({ error: "already_exists" });
   });
 
+  it.each([
+    ["OidcDomainTakenError", 409, { error: "domain_taken", field: "allowedEmailDomain" }],
+    ["ValidationError", 400, { error: "invalid_argument", field: "allowedEmailDomain" }],
+  ])("maps a refused domain claim (%s) to %i and logs who tried", async (kind, status, body) => {
+    const errors = await import("../../domain/errors.js");
+    const error = kind === "ValidationError" ? new errors.ValidationError("allowedEmailDomain", "public") : new errors.OidcDomainTakenError("acme.com");
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const configureOidc = { execute: vi.fn().mockRejectedValue(error) };
+    const { server } = createAccountsServer(
+      fakeDeps({ resolveSession: fakeResolvedSession({ userId: "user-1", tenantId: "tenant-1", role: "admin" }), configureOidc }),
+    );
+
+    const res = await dispatch(server, { url: "/api/accounts/oidc-config", method: "POST", headers: SESSION_COOKIE_HEADER, body: CONFIGURE_BODY });
+
+    expect(res.status).toBe(status);
+    expect(JSON.parse(res.body)).toEqual(body);
+    expect(warnSpy).toHaveBeenCalledWith("accounts: OIDC domain claim refused", { userId: "user-1", tenantId: "tenant-1", domain: "acme.com" });
+    warnSpy.mockRestore();
+  });
+
   it("returns 503 (not 500) when the use case rejects unexpectedly", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const configureOidc = { execute: vi.fn().mockRejectedValue(new Error("connection terminated")) };

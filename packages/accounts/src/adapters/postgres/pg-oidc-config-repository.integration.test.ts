@@ -32,7 +32,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { SET_LOCAL_TENANT_ID_SQL } from "@knowhow/tenancy";
 
-import { OidcConfigAlreadyExistsError, OidcConfigNotFoundError } from "../../domain/errors.js";
+import { OidcConfigAlreadyExistsError, OidcConfigNotFoundError, OidcDomainTakenError } from "../../domain/errors.js";
 import { PgOidcConfigRepository } from "./pg-oidc-config-repository.js";
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -138,14 +138,14 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
         issuer: "https://idp.example.com",
         clientId: "client-abc",
         clientSecretCiphertext: fixtureCiphertext(),
-        allowedEmailDomain: "acme.com",
+        allowedEmailDomain: `${tenantId}.example.com`,
       });
 
       expect(inserted).toMatchObject({
         tenantId,
         issuer: "https://idp.example.com",
         clientId: "client-abc",
-        allowedEmailDomain: "acme.com",
+        allowedEmailDomain: `${tenantId}.example.com`,
         ssoEnforced: false,
         hasBeenUsedSuccessfully: false,
         status: "active",
@@ -173,7 +173,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
         issuer: "https://idp.example.com",
         clientId: "client-1",
         clientSecretCiphertext: fixtureCiphertext(),
-        allowedEmailDomain: "acme.com",
+        allowedEmailDomain: `${tenantId}.example.com`,
       });
 
       await expect(
@@ -182,7 +182,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
           issuer: "https://idp2.example.com",
           clientId: "client-2",
           clientSecretCiphertext: fixtureCiphertext(),
-          allowedEmailDomain: "acme.com",
+          allowedEmailDomain: `${tenantId}.example.com`,
         }),
       ).rejects.toBeInstanceOf(OidcConfigAlreadyExistsError);
     });
@@ -240,7 +240,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
         issuer: "https://idp.example.com",
         clientId: "client",
         clientSecretCiphertext: fixtureCiphertext(),
-        allowedEmailDomain: "acme.com",
+        allowedEmailDomain: `${tenantId}.example.com`,
       });
 
       await repository.disable(tenantId);
@@ -267,7 +267,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
         issuer: "https://idp.example.com",
         clientId: "client",
         clientSecretCiphertext: fixtureCiphertext(),
-        allowedEmailDomain: "acme.com",
+        allowedEmailDomain: `${tenantId}.example.com`,
       });
       expect(inserted.hasBeenUsedSuccessfully).toBe(false);
 
@@ -303,7 +303,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
         issuer: "https://idp.example.com",
         clientId: "client",
         clientSecretCiphertext: fixtureCiphertext(),
-        allowedEmailDomain: "acme.com",
+        allowedEmailDomain: `${tenantId}.example.com`,
       });
 
       const after = Date.now();
@@ -326,7 +326,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
         issuer: "https://idp.example.com",
         clientId: "client",
         clientSecretCiphertext: fixtureCiphertext(),
-        allowedEmailDomain: "acme.com",
+        allowedEmailDomain: `${nonExistentTenantId}.example.com`,
       });
 
       await expect(attempt).rejects.not.toBeInstanceOf(OidcConfigAlreadyExistsError);
@@ -344,7 +344,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
         issuer: "https://idp.example.com",
         clientId: "client",
         clientSecretCiphertext: fixtureCiphertext(),
-        allowedEmailDomain: "acme.com",
+        allowedEmailDomain: `${tenantId}.example.com`,
       });
       expect(inserted.ssoEnforced).toBe(false);
 
@@ -353,7 +353,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
         issuer: "https://idp.example.com",
         clientId: "client",
         clientSecretCiphertext: fixtureCiphertext(),
-        allowedEmailDomain: "acme.com",
+        allowedEmailDomain: `${tenantId}.example.com`,
         ssoEnforced: true,
       });
 
@@ -371,26 +371,79 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
         issuer: "https://idp.example.com",
         clientId: "client",
         clientSecretCiphertext: fixtureCiphertext(),
-        allowedEmailDomain: "acme.com",
+        allowedEmailDomain: `${tenantId}.example.com`,
       });
       await repository.update({
         tenantId,
         issuer: "https://idp.example.com",
         clientId: "client",
         clientSecretCiphertext: fixtureCiphertext(),
-        allowedEmailDomain: "acme.com",
+        allowedEmailDomain: `${tenantId}.example.com`,
         ssoEnforced: true,
       });
 
       const updatedAgain = await repository.update({
         tenantId,
-        issuer: "https://idp-again.example.com",
-        clientId: "client-again",
+        issuer: "https://idp.example.com",
+        clientId: "client",
         clientSecretCiphertext: fixtureCiphertext(),
-        allowedEmailDomain: "acme.com",
+        allowedEmailDomain: `${tenantId}.example.com`,
       });
 
       expect(updatedAgain.ssoEnforced).toBe(true);
+    });
+
+    async function newTenant(): Promise<string> {
+      const tenantId = randomUUID();
+      await setupClient.query("INSERT INTO tenancy.tenant (id, key, name) VALUES ($1, $2, 'Claim Tenant');", [tenantId, `claim-${tenantId}`]);
+      return tenantId;
+    }
+
+    function record(tenantId: string, allowedEmailDomain: string, issuer = "https://idp.example.com", clientId = "client") {
+      return { tenantId, issuer, clientId, clientSecretCiphertext: fixtureCiphertext(), allowedEmailDomain };
+    }
+
+    it("rejects a second tenant's claim on the same domain, on insert and on update, whatever the casing", async () => {
+      const domain = `${randomUUID()}.example.com`;
+      const second = await newTenant();
+      await repository.insert(record(await newTenant(), domain));
+
+      await expect(repository.insert(record(second, domain.toUpperCase()))).rejects.toBeInstanceOf(OidcDomainTakenError);
+      await repository.insert(record(second, `other-${domain}`));
+      await expect(repository.update(record(second, domain))).rejects.toBeInstanceOf(OidcDomainTakenError);
+    });
+
+    it("a disabled config frees its domain, stops resolving, and saving it again re-enables it", async () => {
+      const domain = `${randomUUID()}.example.com`;
+      const first = await newTenant();
+      const second = await newTenant();
+      await repository.insert(record(first, domain));
+      await repository.markUsedSuccessfully(first);
+      await repository.update({ ...record(first, domain), ssoEnforced: true });
+
+      await repository.disable(first);
+      expect(await repository.findByAllowedDomain(domain)).toBeNull();
+      await repository.insert(record(second, domain));
+      await expect(repository.update(record(first, domain))).rejects.toBeInstanceOf(OidcDomainTakenError);
+
+      await repository.disable(second);
+      const reEnabled = await repository.update({ ...record(first, domain), ssoEnforced: true });
+      expect(reEnabled).toMatchObject({ status: "active", ssoEnforced: false, hasBeenUsedSuccessfully: false });
+    });
+
+    it.each([
+      ["issuer", "https://new-idp.example.com", "client"],
+      ["client id", "https://idp.example.com", "new-client"],
+    ])("changing the %s clears 'tested' and enforcement even when the caller asks to enforce", async (_what, issuer, clientId) => {
+      const tenantId = await newTenant();
+      const domain = `${tenantId}.example.com`;
+      await repository.insert(record(tenantId, domain));
+      await repository.markUsedSuccessfully(tenantId);
+      await repository.update({ ...record(tenantId, domain), ssoEnforced: true });
+
+      const updated = await repository.update({ ...record(tenantId, domain, issuer, clientId), ssoEnforced: true });
+
+      expect(updated).toMatchObject({ ssoEnforced: false, hasBeenUsedSuccessfully: false });
     });
 
     it("findByAllowedDomain resolves the config whose allowed_email_domain matches, via the SECURITY DEFINER resolver function", async () => {
@@ -430,7 +483,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
         issuer: "https://idp.example.com",
         clientId: "client",
         clientSecretCiphertext: ciphertext,
-        allowedEmailDomain: "acme.com",
+        allowedEmailDomain: `${tenantId}.example.com`,
       });
 
       const found = await repository.findClientSecretCiphertext(tenantId);
@@ -492,7 +545,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
             issuer: sentinelIssuer,
             clientId: "client",
             clientSecretCiphertext: fixtureCiphertext(),
-            allowedEmailDomain: "acme.com",
+            allowedEmailDomain: `${tenantId}.example.com`,
           }),
         ).rejects.toThrow("accounts.oidc_config insert returned no row");
       });
@@ -508,7 +561,7 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
       ]);
       await setupClient.query(
         `INSERT INTO accounts.oidc_config (tenant_id, issuer, client_id, client_secret_ciphertext, allowed_email_domain)
-         VALUES ($1, 'https://idp.example.com', 'client', $2, 'ACME.com');`,
+         VALUES ($1, 'https://idp.example.com', 'client', $2, 'CiText.com');`,
         [tenantId, fixtureCiphertext()],
       );
 
@@ -530,13 +583,66 @@ describe("accounts/adapters/postgres — PgOidcConfigRepository — real Postgre
       try {
         const { rows } = await setupClient.query(
           "SELECT id FROM accounts.oidc_config WHERE tenant_id = $1 AND allowed_email_domain = $2;",
-          [tenantId, "acme.com"],
+          [tenantId, "citext.com"],
         );
 
         expect(rows).toHaveLength(1);
       } finally {
         await setupClient.query("SET search_path TO DEFAULT;");
       }
+    });
+  });
+
+  describe("migration 0007 over existing duplicate claims", () => {
+    // A non-superuser, non-BYPASSRLS owner: a superuser would skip RLS and
+    // hide a data step that cannot run without NO FORCE.
+    const OWNER = "accounts_oidc_config_owner_test_role";
+
+    afterAll(async () => {
+      await setupClient.query("RESET ROLE;");
+      await setupClient.query("ALTER TABLE accounts.oidc_config OWNER TO CURRENT_USER;");
+      await setupClient.query("ALTER FUNCTION accounts.resolve_oidc_config_by_domain(accounts.citext) OWNER TO CURRENT_USER;");
+      await setupClient.query(`DROP OWNED BY ${OWNER};`);
+      await setupClient.query(`DROP ROLE ${OWNER};`);
+    });
+
+    it("disables and un-enforces every claimant of a shared domain, leaves others alone, and leaves RLS forced", async () => {
+      await setupClient.query("DROP INDEX accounts.oidc_config_active_domain_key;");
+      const [dupA, dupB, single] = [randomUUID(), randomUUID(), randomUUID()];
+      for (const [tenantId, domain] of [
+        [dupA, "Shared.example.com"],
+        [dupB, "shared.example.com"],
+        [single, "single.example.com"],
+      ] as const) {
+        await setupClient.query("INSERT INTO tenancy.tenant (id, key, name) VALUES ($1, $2, 'Dup Claim');", [tenantId, `dup-claim-${tenantId}`]);
+        await setupClient.query(
+          `INSERT INTO accounts.oidc_config (tenant_id, issuer, client_id, client_secret_ciphertext, allowed_email_domain, sso_enforced)
+           VALUES ($1, 'https://idp.example.com', 'client', $2, $3, true);`,
+          [tenantId, fixtureCiphertext(), domain],
+        );
+      }
+      await setupClient.query(`CREATE ROLE ${OWNER} NOLOGIN;`);
+      await setupClient.query(`GRANT USAGE, CREATE ON SCHEMA accounts TO ${OWNER};`);
+      await setupClient.query(`ALTER TABLE accounts.oidc_config OWNER TO ${OWNER};`);
+      await setupClient.query(`ALTER FUNCTION accounts.resolve_oidc_config_by_domain(accounts.citext) OWNER TO ${OWNER};`);
+
+      await setupClient.query(`SET ROLE ${OWNER};`);
+      await setupClient.query(readFileSync(path.join(MIGRATIONS_DIR, "0007_accounts_oidc_domain_claim.sql"), "utf-8"));
+      await setupClient.query("RESET ROLE;");
+
+      const { rows } = await setupClient.query<{ tenant_id: string; status: string; sso_enforced: boolean }>(
+        "SELECT tenant_id, status, sso_enforced FROM accounts.oidc_config WHERE tenant_id = ANY($1::uuid[]);",
+        [[dupA, dupB, single]],
+      );
+      const byTenant = new Map(rows.map((row) => [row.tenant_id, [row.status, row.sso_enforced]]));
+      expect(byTenant.get(dupA)).toEqual(["disabled", false]);
+      expect(byTenant.get(dupB)).toEqual(["disabled", false]);
+      expect(byTenant.get(single)).toEqual(["active", true]);
+
+      const { rows: rls } = await setupClient.query<{ relforcerowsecurity: boolean }>(
+        "SELECT relforcerowsecurity FROM pg_class WHERE oid = 'accounts.oidc_config'::regclass;",
+      );
+      expect(rls[0]?.relforcerowsecurity).toBe(true);
     });
   });
 

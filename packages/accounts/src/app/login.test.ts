@@ -205,6 +205,22 @@ describe("Login.execute — R12 (sso_required)", () => {
     expect(oidcConfigRepository.calls).toEqual([]);
   });
 
+  it("ignores enforcement on a saved public-mail-domain config, which SSO login start also ignores", async () => {
+    const login = new Login({
+      userRepository: fakeUserRepository({ byEmail: ACTIVE_USER }),
+      passwordHasher: fakePasswordHasher({ verifyResult: true }),
+      sessionStore: fakeSessionStore(),
+      secureTokenGenerator: fixedTokenGenerator("raw-token"),
+      clock: fixedClock(),
+      sessionTtlMs: 3_600_000,
+      oidcConfigRepository: fakeOidcConfigRepository({ ...SSO_ENFORCED_CONFIG, allowedEmailDomain: "gmail.com" }),
+    });
+
+    const result = await login.execute({ email: ACTIVE_USER.email, password: "correct" });
+
+    expect(result.ok).toBe(true);
+  });
+
   it("a config that is disabled (R13) never blocks password login, even with ssoEnforced left true on the row", async () => {
     const oidcConfigRepository = fakeOidcConfigRepository({ ...SSO_ENFORCED_CONFIG, status: "disabled" });
     const login = new Login({
