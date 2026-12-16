@@ -39,34 +39,33 @@ afterEach(() => {
 
 const NAV_LABELS = [
   "Home",
-  "Members",
-  "License",
-  "Conflicts",
   "Connectors",
   "Confluence Pages",
-  "Single Sign-On",
+  "Conflicts",
   "Confluence export",
-  "LLM Usage",
   "Indexing",
   "Indexing policy",
+  "LLM Usage",
+  "Members",
+  "Single Sign-On",
 ] as const;
 
 describe("AppShell", () => {
   describe("aria-current", () => {
-    it("marks only the active NavbarItem with aria-current='page'", () => {
+    it("marks only the active SidebarItem with aria-current='page'", () => {
       render(
-        <AppShell pathname="/admin/license">
+        <AppShell pathname="/admin/connectors">
           <div>content</div>
         </AppShell>,
       );
 
-      expect(screen.getByRole("link", { name: "License" })).toHaveAttribute("aria-current", "page");
-      for (const label of NAV_LABELS.filter((label) => label !== "License")) {
+      expect(screen.getByRole("link", { name: "Connectors" })).toHaveAttribute("aria-current", "page");
+      for (const label of NAV_LABELS.filter((label) => label !== "Connectors")) {
         expect(screen.getByRole("link", { name: label })).not.toHaveAttribute("aria-current");
       }
     });
 
-    it("marks no NavbarItem active for a route with no matching nav entry", () => {
+    it("marks no SidebarItem active for a route with no matching nav entry", () => {
       render(
         <AppShell pathname="/admin/login">
           <div>content</div>
@@ -76,6 +75,75 @@ describe("AppShell", () => {
       for (const label of NAV_LABELS) {
         expect(screen.getByRole("link", { name: label })).not.toHaveAttribute("aria-current");
       }
+    });
+  });
+
+  describe("groups", () => {
+    it("files each nav link under its group heading, leaving Home ungrouped", () => {
+      render(
+        <AppShell pathname="/admin">
+          <div>content</div>
+        </AppShell>,
+      );
+
+      const names = (group: string) =>
+        within(screen.getByRole("group", { name: group }))
+          .getAllByRole("link")
+          .map((link) => link.textContent);
+      expect(names("Content")).toEqual(["Connectors", "Confluence Pages", "Conflicts", "Confluence export"]);
+      expect(names("Indexing")).toEqual(["Indexing", "Indexing policy", "LLM Usage"]);
+      expect(names("Access")).toEqual(["Members", "Single Sign-On"]);
+      expect(screen.getByRole("link", { name: "Home" }).closest('[role="group"]')).toBeNull();
+    });
+  });
+
+  describe("sign out", () => {
+    // Answers GET /session and POST /logout separately.
+    const fetchWithLogout = (logoutStatus: number) =>
+      vi.fn((url: RequestInfo | URL) =>
+        Promise.resolve(
+          String(url).endsWith("/logout") ? new Response(null, { status: logoutStatus }) : sessionResponse("member"),
+        ),
+      );
+
+    const renderShell = (logoutStatus: number, navigate: (path: string) => void, pathname = "/admin") => {
+      const fetchImpl = fetchWithLogout(logoutStatus);
+      render(
+        <AppShell pathname={pathname} navigate={navigate} apiDeps={{ fetchImpl, navigate }}>
+          <div>content</div>
+        </AppShell>,
+      );
+      return fetchImpl;
+    };
+
+    it("sits in the Access group, ends the session server-side, then goes to the login screen", async () => {
+      const navigate = vi.fn();
+      const fetchImpl = renderShell(204, navigate);
+
+      const access = screen.getByRole("group", { name: "Access" });
+      await userEvent.setup().click(within(access).getByRole("button", { name: "Sign out" }));
+
+      expect(fetchImpl).toHaveBeenCalledWith(
+        "/api/accounts/logout",
+        expect.objectContaining({ method: "POST", credentials: "include" }),
+      );
+      await waitFor(() => expect(navigate).toHaveBeenCalledWith("/admin/login"));
+    });
+
+    it("stays put and says so when the server could not end the session", async () => {
+      const navigate = vi.fn();
+      renderShell(503, navigate);
+
+      await userEvent.setup().click(screen.getByRole("button", { name: "Sign out" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("still signed in");
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it("is not offered on the login screen", () => {
+      renderShell(204, vi.fn(), "/admin/login");
+
+      expect(screen.queryByRole("button", { name: "Sign out" })).not.toBeInTheDocument();
     });
   });
 
@@ -114,7 +182,7 @@ describe("AppShell", () => {
         </AppShell>,
       );
 
-      const expectedOrder = ["Skip to main content", ...NAV_LABELS, "First content control"];
+      const expectedOrder = ["Skip to main content", ...NAV_LABELS, "Sign out", "First content control"];
 
       for (const name of expectedOrder) {
         await user.tab();
@@ -156,7 +224,6 @@ describe("AppShell", () => {
       for (const [label, href] of [
         ["Home", "/admin"],
         ["Members", "/admin/members"],
-        ["License", "/admin/license"],
         ["Conflicts", "/admin/conflicts"],
         ["Connectors", "/admin/connectors"],
         ["Confluence Pages", "/admin/confluence-pages"],
@@ -207,7 +274,7 @@ describe("AppShell", () => {
   });
 
   describe("responsive collapse at the 768px breakpoint", () => {
-    it("renders the desktop Navbar and no menu trigger above the breakpoint", () => {
+    it("renders the desktop Sidebar and no menu trigger above the breakpoint", () => {
       stubMatchMedia(false);
       render(
         <AppShell pathname="/admin">
@@ -228,7 +295,7 @@ describe("AppShell", () => {
         </AppShell>,
       );
 
-      // No desktop Navbar landmark at all until the drawer is opened.
+      // No desktop Sidebar landmark at all until the drawer is opened.
       expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
 
       await user.click(screen.getByRole("button", { name: "Open navigation menu" }));
@@ -337,8 +404,7 @@ describe("AppShell", () => {
       // Shift+Tab from the FIRST element wraps to the LAST — never escapes
       // the drawer into the (visually hidden) desktop nav/page behind it.
       await user.tab({ shift: true });
-      const lastNavLink = within(dialog).getAllByRole("link").at(-1)!;
-      expect(lastNavLink).toHaveFocus();
+      expect(within(dialog).getByRole("button", { name: "Sign out" })).toHaveFocus();
 
       // Tab from the LAST element wraps back to the FIRST.
       await user.tab();

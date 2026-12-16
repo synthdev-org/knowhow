@@ -219,6 +219,12 @@ export function apiDelete<TResponse = void>(path: string, deps: ApiClientDeps = 
   return request<TResponse>("DELETE", path, undefined, deps);
 }
 
+/** `POST /api/accounts/logout` — revokes the session server-side and clears
+ * the HttpOnly session cookie (which script cannot do itself). */
+export function logout(deps: ApiClientDeps = {}): Promise<void> {
+  return apiPost<void, undefined>("/logout", undefined, deps);
+}
+
 /** Deduped across every component that calls it in the same page load — a
  *  single in-flight `GET /session` promise, shared. `AppShell` (nav-gating
  *  the admin-only "OAuth clients" link) and several wrapped screens

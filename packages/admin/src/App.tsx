@@ -40,7 +40,7 @@
 // listing/revocation of OIDC machine-credential clients, structurally
 // mirroring `/admin/api-keys` (that screen's own header comment names
 // `ApiKeysScreen` as its closest UI precedent). Its nav entry is admin-only,
-// gated inside `AppShell` (see that file's `NAV_ITEMS`); server-side CASL
+// gated inside `AppShell` (see that file's `NAV_GROUPS`); server-side CASL
 // enforcement of the routes it calls is unchanged (Phase 3).
 //
 // `/admin/indexing` (docs/plans/plan-improve-code-indexing.md Phase 4)
