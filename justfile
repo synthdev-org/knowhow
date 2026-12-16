@@ -95,7 +95,8 @@ test-storybook:
 # packages/admin has its own jsdom-backed vitest.config.ts (deliberately NOT
 # folded into the root config — docs/plans/plan-management-plane.md WP7),
 # so it needs its own gate here or its SPA tests never run in any `just`
-# invocation.
+# invocation. Its layout tests (`*.browser.tsx`) also need Playwright's Chromium:
+# `pnpm --filter @knowhow/ui exec playwright install chromium`.
 test-admin:
     pnpm --filter @knowhow/admin run test
 

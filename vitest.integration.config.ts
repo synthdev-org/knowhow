@@ -18,8 +18,8 @@ import { defineConfig } from "vitest/config";
 // budget (plan-high-level.md "Testing gates") without duplicating config.
 export default defineConfig({
   test: {
-    // Fail loudly before any suite starts if POSTGRES_DB resolves to the
-    // real dogfood/dev database (docs/rules/rule-testing.md rule 10,
+    // Fail loudly before any suite starts unless POSTGRES_DB names a test
+    // database (docs/rules/rule-testing.md rule 10,
     // 2026-09-07 incident) — see tools/assert-safe-test-postgres.ts's own
     // header comment for the full story.
     globalSetup: ["./tools/assert-safe-test-postgres.ts"],
