@@ -1,6 +1,6 @@
 # Plan: First-run flow of a self-hosted install
 
-**Status: Proposed. Open questions Q1-Q8 below block the phases that name them.** No PRD; the
+**Status: Proposed. Q1-Q7 answered; Q8-Q12 are open and block the phases that name them.** No PRD; the
 requirements are the five decisions the user confirmed. Sequences them on top of
 `spec-accounts.md`, `spec-sso.md` and `docs/plans/plan-fix-tenant-sso.md`. Follows
 `docs/rules/architecture.md` (rules 2-4, 9-14) and `docs/rules/rule-testing.md`.
@@ -28,26 +28,34 @@ wizard, and colleagues join later.
 | OIDC SSO, domain rule, create on first sign-in, invited role | built (`spec-sso.md`, fix plan Phases 1-4) | none; its Phase 5 real-IdP gate has not run |
 | SSO settings UI | `SsoSettingsScreen` / `SsoSettingsPanel` | not part of any first-run path |
 
+## Answered by the user
+
+| # | Question | Answer | Phase |
+|---|---|---|---|
+| Q1 | How do colleagues get an invitation? | **One shareable link** for anyone in the organisation, copied and sent by the admin; no SMTP. SSO configured: the invitee must sign in through it. SSO skipped: they set a password with an email on the organisation's domain (not verified). Expires after 7 days; joins as member, never admin; an admin can revoke or replace it | 3 |
+| Q2 | Existing installs with several orgs? | Keep them working; registration is closed; one-org applies to new installs only; no merge or delete | 1 |
+| Q3 | No users but a tenant already exists? | Exactly one tenant: the claim adopts it, including its indexed data. Several: refuse, ops fixes it | 1 |
+| Q4 | `ACCOUNTS_PUBLIC_SIGNUP_ENABLED`? | Keep it. `false` still 404s the claim; `true` means "open until claimed" | 1 |
+| Q5 | SSO variables are unset on a new install | The operator sets them; without them the wizard says so and offers Skip. No generated key | 4 |
+| Q6 | Compose-only needs a same-origin proxy | Ansible is the supported path; document the proxy; no proxy in the app | 4 |
+| Q7 | Password reset is only logged | Out of scope; follow-up. Keep logging the reset token | - |
+
 ## Open questions
 
-Sent to the user on 2026-12-16. The plan is drafted on the recommended answers; a different answer
-changes only the phase named.
+The plan is drafted on the recommended answers; a different answer changes only the phase named.
 
 | # | Question | Recommended | Phase |
 |---|---|---|---|
-| Q1 | How does an invitation link reach the invitee? | The invite response returns a one-time link that the admin copies and sends. No SMTP | 3 |
-| Q2 | Existing installs with several orgs? | Keep them working; registration is closed; one-org applies to new installs only; no merge or delete | 1 |
-| Q3 | No users but a tenant already exists (ops-provisioned, or a crashed signup)? | Exactly one tenant: the claim adopts it, **including its indexed data**. Several: refuse, ops fixes it | 1 |
-| Q4 | What happens to `ACCOUNTS_PUBLIC_SIGNUP_ENABLED`? | Keep it. `false` still 404s the claim; `true` means "open until claimed" | 1 |
-| Q5 | SSO needs `ACCOUNTS_OIDC_ENCRYPTION_KEY` and `ACCOUNTS_OIDC_REDIRECT_BASE_URL`, unset on a new install | The operator sets them (Ansible/compose); without them the wizard says so and offers Skip. No generated key | 4 |
-| Q6 | Plain compose serves admin and API on different ports; sign-in needs a same-origin proxy (only Ansible `ingress` provides one) | Ansible is the supported path; document the proxy for compose-only; no proxy in the app | 4 |
-| Q7 | Password reset is also only logged | Out of scope; follow-up. Keep logging the reset token, it is the operator's only recovery | - |
-| Q8 | "Require SSO" also blocks the admin's password (`spec-sso.md` R12). Does "admin keeps a password" mean admins are exempt? | No change: the wizard never sets enforcement; it stays a later opt-in in settings; `ACCOUNTS_SSO_ENABLED=false` is the recovery | 4 |
+| Q8 | "Require SSO" also blocks the admin's password (`spec-sso.md` R12). Does "admin keeps a password" mean admins are exempt? | No change: the wizard never sets enforcement; `ACCOUNTS_SSO_ENABLED=false` is the recovery | 4 |
+| Q9 | With SSO skipped, where does the organisation's domain come from? Nothing stores one today (it lives only in the SSO config) | The admin confirms it when creating the link, prefilled from the admin's email; public mail domains refused; stored on the link | 3 |
+| Q10 | What happens to the per-person invitations (`InviteMember`, with a role)? | Remove the invite form from the Members screen; leave the routes, use cases, table and pending rows (SSO provisioning still honours an invited role). Admins are made with the existing role change | 3 |
+| Q11 | A link signup's email is unverified, and first SSO sign-in links an account by email (`spec-sso.md` P1). Someone could register `ceo@company` now and keep a password into that account after the real CEO signs in by SSO | When SSO first links an account that joined by the link, clear its password and revoke its sessions | 3 |
+| Q12 | Can an admin copy the link again later? | No: hashed at rest like every token, shown once; "replace" gives a new one and stops the old one | 3 |
 
 ## Scope
 
-**In scope:** the claim (atomic, then closed), a claim screen, an accept-invitation screen with link
-delivery, and a one-step onboarding wizard reusing the SSO form.
+**In scope:** the claim (atomic, then closed), a claim screen, a shareable invite link with a join
+screen, and a one-step onboarding wizard reusing the SSO form.
 
 **Out of scope:** OAuth2 social login; setup token or configured admin email; SMTP (Q1); password
 reset screens (Q7); Helm; merging or deleting orgs; changes to RLS or `identity/` (`tenancy/`
@@ -63,6 +71,12 @@ real-IdP gate (`plan-fix-tenant-sso.md` Phase 5, still to be run before customer
   name.
 - A refused claim is `409 {error:"install_claimed"}` (the state is public anyway); the disabled gate
   stays `404`.
+- The link needs a working creator, as per-person invitations do (`spec-accounts.md`): it stops
+  working once that admin is demoted or removed.
+- "SSO configured" means SSO is on for the server and the organisation's OIDC config is `active`,
+  enforced or not.
+- With SSO configured, a colleague in the allowed domain can still sign in without the link
+  (decision 3), so the link's expiry and revocation limit password joins only.
 - The wizard is shown by redirecting there after a successful claim. No "onboarding done" flag;
   the SSO screen stays reachable from the nav.
 
@@ -71,12 +85,12 @@ real-IdP gate (`plan-fix-tenant-sso.md` Phase 5, still to be run before customer
 **Why first:** closing registration changes `spec-accounts.md` ("Registration and the two-module
 write", "Public signup gate"); a plan decides nothing.
 
-- Record the five decisions and the answers to Q1-Q4 and Q8 in a dated `spec-accounts.md` section,
+- Record the five decisions and the answers to Q1-Q4 and Q8-Q12 in a dated `spec-accounts.md` section,
   including the accepted claim risk. Note Q8 in `spec-sso.md`. Update
   `docs/documentation_index.md`.
 
 **Tests:** N/A, documents only. **Observability & rollback:** `git revert`.
-**Acceptance:** Q1-Q8 each read answered.
+**Acceptance:** Q8-Q12 each read answered.
 
 ## Phase 1: Atomic claim, then closed (Q2, Q3, Q4)
 
@@ -148,37 +162,50 @@ ingress or with `ACCOUNTS_PUBLIC_SIGNUP_ENABLED=false`.
 **Observability & rollback:** server logs of Phase 1; ship or revert with the admin bundle.
 **Acceptance:** on an empty database, a browser claims the install without `curl`.
 
-## Phase 3: Invitations that arrive (Q1)
+## Phase 3: One shareable invite link (Q1, Q9-Q12)
 
 **Why here:** needs a claimed install with an admin; independent of Phase 4.
 
-- `InviteMember` returns the raw token with `invitationId`; the route returns it once, over the
-  admin's session. No list or read route ever returns it.
-- Members screen: after inviting, show `<origin>/admin/accept-invitation#token=...` with a copy
-  button and "shown once; invite again to get a new link" (re-inviting already revokes the old one).
-  The fragment keeps the token out of server and proxy logs.
-- New route `/admin/accept-invitation` in `App.tsx`, outside the signed-in nav: read the fragment,
-  remove it from the address bar, ask for a password, call `POST /invitations/accept`. Show the
-  existing outcomes: invalid or expired; weak password; `email_in_use`; `sso_required` with a link to
-  sign in by SSO.
-- Two changes without which this page cannot work: `AppShell` must treat this route like
-  `/admin/login` (no `getSession` call, no nav), or its 401 redirects away and loses the token; and
-  `apiPost` must let the caller opt out of the redirect on 401, because `invalid_or_expired_token`
-  is a 401.
-- `POST /invitations/accept` gets the same CSRF check as login, so a token holder cannot sign someone
-  else's browser into that account. The screen fetches `/csrf` first; update the accept calls in m4,
-  m9 and `member-handlers.test.ts`.
-- `LoggingEmailSender`: stop writing the invitation token. Password-reset logging is unchanged (Q7).
+- Migration `0011`: `accounts.invite_link` with `tenant_id` as primary key (one current link per
+  organisation), unique `token_hash`, nullable `allowed_email_domain`, `created_by_user_id`,
+  `expires_at`, FORCE RLS; a `SECURITY DEFINER` lookup by token hash, as for invitations. Add
+  `accounts.user.joined_by_link boolean NOT NULL DEFAULT false` (Q11).
+- Use cases, admin only through the existing `invite Member` ability: create or replace (upsert),
+  revoke (delete), read status (domain and expiry, never the token). Lifetime 7 days, its own
+  constant; `ACCOUNTS_INVITATION_TTL` stays for per-person invitations. Reuse
+  `SecureTokenGenerator`, `hashOpaqueToken` and `claimableEmailDomain` (normalises, refuses public
+  domains). Routes: `GET`, `POST`, `DELETE /api/accounts/invite-link`.
+- `POST /api/accounts/join/preview {token}` returns `{method: "sso"}` or `{method: "password",
+  domain}`. `POST /api/accounts/join {token, email, password}` creates the user and a session.
+  Both public, CSRF-checked, per-IP and per-email limited, token in the body.
+- Join refuses, in order: link unknown, expired, revoked or its creator no longer an active admin
+  (410 `invalid_or_expired_link`); SSO configured (403 `sso_required`); no stored domain (410);
+  email outside the domain (`emailDomainMatches`, 400 `domain_not_allowed`); weak password; email in
+  use (409). The role is the literal `member`; no input carries a role.
+- The user insert and a locking re-read of the link run in one transaction, so a revoke or replace
+  that has committed always wins.
+- Q11: the first SSO link of a `joined_by_link` user clears `password_hash`, revokes its sessions
+  and clears the flag, in the same transaction as the identity insert (`linkUser`).
+- Members screen: "Invite link" panel with domain field (hidden when SSO is configured), create,
+  copy `<origin>/admin/join#token=...`, expiry, replace, revoke. Remove the per-person invite form
+  (Q10). The remove-member confirmation says to replace the link if that person has it.
+- New route `/admin/join` in `App.tsx`: read the fragment, remove it from the address bar, fetch
+  `/csrf`, preview. `sso`: send them to the sign-in page. `password`: email and password form
+  naming the domain. `AppShell` must treat this route like `/admin/login` (no `getSession`, no
+  nav), or its 401 redirects away and loses the token.
 
-**Tests:** unit for the returned token and the redacted log; component tests for the link display
-and each accept outcome, rendered through `App` so the shell is included. Update
-`logging-email-sender.test.ts`. E2E: m4 already invites and accepts; change it to take the token from the
-response.
+**Tests:** unit for each refusal and its order, the fixed role, expiry at 7 days, CASL, and replace.
+Integration: lookup without tenant context, RLS, one link per tenant, revoke racing a join, Q11's
+password and session clearing. Component tests for the panel and each join state, rendered through
+`App`. E2E: m4 adds admin creates link, colleague joins and reaches a session, revoked link fails.
+`migrate.test.ts` lists `0011`.
 
-**Observability & rollback:** existing `member invited` log (no token). Revert; pending invitations
-stay valid.
+**Observability & rollback:** `console.info` on create, replace, revoke and each join (userId,
+tenantId, client IP; never the token), so an admin can trace who came in by the link. Rollback:
+previous image; the table and column are ignored by it and outstanding links stop working.
 
-**Acceptance:** an admin invites a colleague, who sets a password from the copied link and signs in.
+**Acceptance:** two colleagues join from the same copied link as members; after revoke or 7 days it
+refuses; with SSO configured it creates no password account.
 
 ## Phase 4: Onboarding wizard (Q5, Q6, Q8)
 
@@ -220,11 +247,19 @@ appears as a member; or Skip, and the admin lands on the dashboard.
 - **Cross-site claim:** closed by the CSRF check (Phase 1).
 - **Adopting a tenant (Q3):** on a user-less install with data, the claimant gets that data. Same
   trust as the accepted risk, but larger; this is why it is a question.
-- **Invitation link (Q1):** a bearer secret until accepted: single use, expiring, hashed at rest,
-  revoked by re-invite. An admin can use it to set the invitee's password; an admin already controls
-  membership, but this lets them act under the invitee's name. SMTP would avoid that.
-- **Unauthenticated surface:** `GET /install` reveals only two booleans; `register` and `accept`
-  keep their rate limits. Password floor unchanged.
+- **Shared link, unverified email (accepted with Q1):** anyone who gets the link within 7 days
+  (forwarded mail, chat history, an ex-employee) can create a member account with any made-up or
+  someone else's address on the domain; a member can read the organisation's knowledge base.
+  Nothing proves they own the mailbox. A removed member who kept the link can rejoin under another
+  address. Limits: 7 days, revoke and replace, member role only, joins logged. Configuring SSO
+  closes password joins. The token is in the URL fragment, out of server and proxy logs.
+- **Account pre-registration:** the real owner of a squatted address gets `email_in_use`, or, with
+  SSO later, is linked to the squatter's account; Q11 removes the squatter's access then. Until
+  Q11 is answered yes, this hole is open.
+- **Account probing:** a link holder learns whether a domain address has an account (409). Rate
+  limits bound it.
+- **Unauthenticated surface:** `GET /install` reveals only two booleans; `register`, `join` and
+  `join/preview` are rate limited. Password floor unchanged.
 - **SSO:** no new trust boundary; `spec-sso.md`'s guards apply, including domain squatting, which
   matters less with one org per install.
 
@@ -233,8 +268,9 @@ appears as a member; or Skip, and the admin lands on the dashboard.
 - `POST /register` changes: needs CSRF, works once per install, may answer `install_claimed`. Any
   script that creates several orgs stops working (Q2). Managed multi-tenant hosting was already
   dropped (`docs/ops/hosting.md`).
-- `POST /members/invite` gains a field; old clients ignore it.
-- The migration only adds a function, so the previous image runs on the new schema.
+- Per-person invitation routes are unchanged; only the Members screen form goes (Q10). Already
+  pending invitations keep working for SSO provisioning and expire on their own TTL.
+- Migrations `0010` and `0011` only add, so the previous image runs on the new schema.
 - Phases 1 and 2 should ship in one release: Phase 1 alone leaves claiming to `curl`, which works
   but is not the goal. Phases 3 and 4 can follow separately.
 - Database down during a claim: `503`, no user created; a tenant provisioned before the failure is
