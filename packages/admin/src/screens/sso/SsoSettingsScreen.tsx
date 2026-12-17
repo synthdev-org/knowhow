@@ -41,6 +41,11 @@ const TOAST_DURATION_MS = 5_000;
 function describeApiError(cause: unknown): string {
   return describeApiErrorDefault(cause, {
     describeStatus: (status, body) => {
+      // The server only 404s the oidc-config routes when SSO is not wired
+      // at startup (a tenant with no config gets 200 + null instead).
+      if (status === 404 && body?.error === "not_found") {
+        return "Single sign-on is not enabled on this server. Ask whoever runs it to set ACCOUNTS_OIDC_ENCRYPTION_KEY and ACCOUNTS_OIDC_REDIRECT_BASE_URL, then restart.";
+      }
       if (status === 400 && body?.error === "discovery_failed") {
         return "Could not verify the issuer's OIDC discovery document. Check the issuer URL and try again.";
       }
