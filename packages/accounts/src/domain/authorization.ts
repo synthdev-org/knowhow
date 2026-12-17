@@ -160,6 +160,8 @@ export function defineAbilityFor(role: Role): AppAbility {
   // same shape as `read TenantSettings`/`read FactConflict`/`read
   // ConnectorHealth`/`read OidcConfig` above.
   can("read", "LlmUsage");
+  // spec-activity.md: the "what is happening now" read model, both roles.
+  can("read", "Activity");
   // docs/plans/plan-improve-code-indexing.md Phase 3: an admin's Layer 2/4
   // toggle choice is informational, not a mutation — granted to BOTH roles,
   // unconditionally, same shape as `read TenantSettings`/`read

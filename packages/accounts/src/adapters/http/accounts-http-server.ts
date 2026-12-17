@@ -32,6 +32,7 @@ import type { DismissConflict } from "../../app/dismiss-conflict.js";
 import type { GetAccountWebhookContainerHealth } from "../../app/get-webhook-container-health.js";
 import type { ExportLlmUsageCsv } from "../../app/export-llm-usage-csv.js";
 import type { GetConfluencePageReport } from "../../app/get-confluence-page-report.js";
+import type { GetActivity } from "../../app/get-activity.js";
 import type { GetConnectorHealth } from "../../app/get-connector-health.js";
 import type { GetEnrichmentLayerConfig } from "../../app/get-enrichment-layer-config.js";
 import type { GetLlmTotalCost } from "../../app/get-llm-total-cost.js";
@@ -92,6 +93,7 @@ import {
   handleRetryConnectorSync,
   type ConnectorActionRouteContext,
 } from "./connector-action-handlers.js";
+import { handleGetActivity, type ActivityRouteContext } from "./activity-handlers.js";
 import { handleGetConnectorHealth, handleGetWebhookHealth, type ConnectorHealthRouteContext } from "./connector-health-handlers.js";
 import { handleGetConfluencePageReport, type ConfluencePageRouteContext } from "./confluence-page-handlers.js";
 import {
@@ -306,6 +308,9 @@ export interface AccountsServerDeps {
   /** docs/specs/spec-connector-health.md Decision 1/2 —
    * `GET /api/accounts/connectors/health`. */
   getConnectorHealth: Pick<GetConnectorHealth, "execute">;
+  /** docs/specs/spec-activity.md — `GET /api/accounts/activity`; absent
+   * (ACTIVITY_ENABLED=false) means the route answers 404. */
+  getActivity?: Pick<GetActivity, "execute">;
   /** docs/specs/spec-connector-health.md Decision 1/2 (plan-deliver-
    * connector-health.md WP3) — `GET /api/accounts/connectors/webhook-health`. */
   getWebhookHealth: Pick<GetWebhookHealth, "execute">;
@@ -732,6 +737,7 @@ async function handleRequest(
     await routeManagementReadRoutes(req, res, url, method, {
       oauthClient: oauthClientRouteContext,
       connectorHealth: connectorHealthRouteContext,
+      activity: { deps },
       confluencePage: confluencePageRouteContext,
       llmUsage: llmUsageRouteContext,
     })
@@ -941,6 +947,7 @@ async function routeApiKeyRoutes(
 interface ManagementReadRouteContexts {
   oauthClient: OAuthClientRouteContext;
   connectorHealth: ConnectorHealthRouteContext;
+  activity: ActivityRouteContext;
   confluencePage: ConfluencePageRouteContext;
   llmUsage: LlmUsageRouteContext;
 }
@@ -957,13 +964,17 @@ async function routeManagementReadRoutes(
   method: string,
   contexts: ManagementReadRouteContexts,
 ): Promise<boolean> {
-  const { oauthClient, connectorHealth, confluencePage, llmUsage } = contexts;
+  const { oauthClient, connectorHealth, activity, confluencePage, llmUsage } = contexts;
   if (await routeOAuthClientRoutes(req, res, url, method, oauthClient)) {
     return true;
   }
   // docs/specs/spec-connector-health.md Decision 1/2's read routes.
   if (url.pathname === "/api/accounts/connectors/health" && method === "GET") {
     await handleGetConnectorHealth(req, res, connectorHealth);
+    return true;
+  }
+  if (url.pathname === "/api/accounts/activity" && method === "GET") {
+    await handleGetActivity(req, res, activity);
     return true;
   }
   if (url.pathname === "/api/accounts/connectors/webhook-health" && method === "GET") {
