@@ -286,6 +286,17 @@ describe("nextSyncState — connector-error", () => {
 });
 
 describe("nextSyncState — backfill-budget-exhausted", () => {
+  it("keeps a real earlier error instead of replacing it with the throttle message", () => {
+    const prior = makePriorState({ lastError: "credentials revoked" });
+
+    const { write } = nextSyncState(prior, makeContext({ mode: "full" }), {
+      type: "backfill-budget-exhausted",
+      message: "budget exhausted",
+    });
+
+    expect(write.lastError).toBe("credentials revoked");
+  });
+
   it("carries every health/backoff field forward unchanged, and for mode 'incremental' records the run cursor", () => {
     const prior = makePriorState({
       cursor: "old",
@@ -304,7 +315,8 @@ describe("nextSyncState — backfill-budget-exhausted", () => {
 
     expect(retryAction).toBeUndefined();
     expect(write.cursor).toBe("page-2");
-    expect(write.lastError).toBe("budget exhausted");
+    // Throttling is pacing, not a failure: it must not surface as "Recent error".
+    expect(write.lastError).toBeNull();
     expect(write.lastIncrementalAt).toBe("2026-01-01T00:00:00.000Z");
     expect(write.lastSweepAt).toBe("2026-01-02T00:00:00.000Z");
     expect(write.consecutiveFailures).toBe(4);

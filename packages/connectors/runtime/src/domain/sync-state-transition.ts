@@ -150,7 +150,8 @@ export function nextSyncState(
           cursor: survivingCursor(priorState, ctx),
           lastIncrementalAt: priorState?.lastIncrementalAt ?? null,
           lastSweepAt: priorState?.lastSweepAt ?? null,
-          lastError: event.message,
+          // Not recorded as an error: deriveConnectorStatus treats any lastError as "Recent error".
+          lastError: priorState?.lastError ?? null,
           consecutiveFailures: priorState?.consecutiveFailures ?? 0,
           consecutiveReschedules: priorState?.consecutiveReschedules ?? 0,
           consecutiveErrorRuns: priorState?.consecutiveErrorRuns ?? 0,
