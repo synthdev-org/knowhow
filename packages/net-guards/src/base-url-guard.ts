@@ -71,33 +71,46 @@ function addIPv4Subnet(list: BlockList, network: string, prefix: number): void {
 
 /** Blocked even with `allowPrivateNetwork`: link-local and cloud metadata.
  *  `BlockList` also matches the IPv4-mapped IPv6 forms of the IPv4 range. */
-const ALWAYS_BLOCKED = new BlockList();
-addIPv4Subnet(ALWAYS_BLOCKED, "169.254.0.0", 16);
-ALWAYS_BLOCKED.addSubnet("fe80::", 10, "ipv6");
-ALWAYS_BLOCKED.addAddress("fd00:ec2::254", "ipv6"); // AWS metadata over IPv6
-addIPv4Subnet(ALWAYS_BLOCKED, "100.100.100.200", 32); // Alibaba Cloud metadata, outside link-local
+// Built on first use, not at import: the admin SPA's bundle reaches this module through
+// a barrel, and a module-level `new BlockList()` throws in the browser (node:net is
+// stubbed there) even though the guard itself never runs.
+let alwaysBlocked: BlockList | undefined;
+function alwaysBlockedList(): BlockList {
+  if (alwaysBlocked) return alwaysBlocked;
+  const list = new BlockList();
+  addIPv4Subnet(list, "169.254.0.0", 16);
+  list.addSubnet("fe80::", 10, "ipv6");
+  list.addAddress("fd00:ec2::254", "ipv6"); // AWS metadata over IPv6
+  addIPv4Subnet(list, "100.100.100.200", 32); // Alibaba Cloud metadata, outside link-local
+  return (alwaysBlocked = list);
+}
 
 /** `BlockList` also matches the IPv4-mapped IPv6 forms (`::ffff:10.0.0.1`,
  *  `::ffff:a00:1`) of every range here, so both families check this one list. */
-const PRIVATE_IPV4 = new BlockList();
-for (const [network, prefix] of [
-  ["0.0.0.0", 8], // "this network" (RFC 5735)
-  ["10.0.0.0", 8], // RFC1918
-  ["127.0.0.0", 8], // loopback
-  ["169.254.0.0", 16], // link-local (cloud metadata)
-  ["172.16.0.0", 12], // RFC1918
-  ["192.168.0.0", 16], // RFC1918
-  ["100.64.0.0", 10], // CGNAT (shared address space)
-  ["224.0.0.0", 4], // multicast
-] as const) {
-  addIPv4Subnet(PRIVATE_IPV4, network, prefix);
+let privateIPv4: BlockList | undefined;
+function privateIPv4List(): BlockList {
+  if (privateIPv4) return privateIPv4;
+  const list = new BlockList();
+  for (const [network, prefix] of [
+    ["0.0.0.0", 8], // "this network" (RFC 5735)
+    ["10.0.0.0", 8], // RFC1918
+    ["127.0.0.0", 8], // loopback
+    ["169.254.0.0", 16], // link-local (cloud metadata)
+    ["172.16.0.0", 12], // RFC1918
+    ["192.168.0.0", 16], // RFC1918
+    ["100.64.0.0", 10], // CGNAT (shared address space)
+    ["224.0.0.0", 4], // multicast
+  ] as const) {
+    addIPv4Subnet(list, network, prefix);
+  }
+  // Local-use NAT64 (RFC 8215): the operator picks the layout, so block it whole.
+  list.addSubnet("64:ff9b:1::", 48, "ipv6");
+  return (privateIPv4 = list);
 }
-// Local-use NAT64 (RFC 8215): the operator picks the layout, so block it whole.
-PRIVATE_IPV4.addSubnet("64:ff9b:1::", 48, "ipv6");
 
 function isPrivateIPv4(address: string): boolean {
   // Unparseable — fail closed (treat as private/disallowed).
-  return !isIPv4(address) || PRIVATE_IPV4.check(address, "ipv4");
+  return !isIPv4(address) || privateIPv4List().check(address, "ipv4");
 }
 
 /** First 16-bit group of an IPv6 address, as an integer — good enough for
@@ -116,7 +129,7 @@ function firstHextet(address: string): number {
 function isPrivateIPv6(address: string): boolean {
   const normalized = address.toLowerCase();
   if (normalized === "::1" || normalized === "::") return true; // loopback / unspecified
-  if (PRIVATE_IPV4.check(normalized, "ipv6")) return true; // an IPv6 form of a private IPv4
+  if (privateIPv4List().check(normalized, "ipv6")) return true; // an IPv6 form of a private IPv4
   const first = firstHextet(normalized);
   if (first === -1) return true; // unparseable — fail closed
   if (first >= 0xfe80 && first <= 0xfebf) return true; // link-local fe80::/10
@@ -155,7 +168,7 @@ export async function isAllowedHostInProduction(url: URL, options?: IsAllowedHos
   }
 
   if (options?.allowPrivateNetwork) {
-    return !addresses.some(({ address, family }) => ALWAYS_BLOCKED.check(address, family === 6 ? "ipv6" : "ipv4"));
+    return !addresses.some(({ address, family }) => alwaysBlockedList().check(address, family === 6 ? "ipv6" : "ipv4"));
   }
 
   return addresses.every(({ address, family }) => !(family === 6 ? isPrivateIPv6(address) : isPrivateIPv4(address)));
