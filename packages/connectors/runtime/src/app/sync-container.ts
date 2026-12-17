@@ -124,8 +124,27 @@ export type SyncContainerOutcome =
  * retry/backoff policy and ends this run early with the resulting
  * quarantine/reschedule/retry state persisted.
  */
+/** A throttled full pass older than this restarts at page 0: its snapshot is too stale to
+ *  trust for the sweep's delete diff (a doc added since would look deleted). */
+const FULL_RESUME_MAX_AGE_MS = 12 * 3_600_000;
+
 export class SyncContainer {
   constructor(private readonly deps: SyncContainerDeps) {}
+
+  // Where a budget-throttled `mode: 'full'` pass stopped, plus every id it had already upserted
+  // (the sweep deletes whatever the final outcome does not list, so a resumed run must carry the
+  // earlier pages' ids). shortcut: in-memory like InMemoryBackfillThrottle, so a restart starts the
+  // pass over; persist it in connector_sync_state if passes must survive restarts.
+  private readonly fullRunResume = new Map<string, { cursor: string; sourceIds: string[]; savedAtMs: number }>();
+
+  private takeFullRunResume(key: string): { cursor: string; sourceIds: string[] } | undefined {
+    const saved = this.fullRunResume.get(key);
+    this.fullRunResume.delete(key);
+    if (saved === undefined || this.deps.clock.now().getTime() - saved.savedAtMs > FULL_RESUME_MAX_AGE_MS) {
+      return undefined;
+    }
+    return saved;
+  }
 
   /** Per-document status tracking (Decision 2/Assumption A2) — gated to
    *  Confluence only, and isolated in its OWN try/catch so a write failure
@@ -396,10 +415,12 @@ export class SyncContainer {
     // original (possibly still-future) pre-run `nextAttemptAt`.
     let priorState = await this.deps.syncStateStore.get(tenantID, connectorInstance, containerKey);
 
-    let cursor = mode === "full" ? null : (priorState?.cursor ?? null);
+    const resumeKey = [tenantID, connectorInstance, containerKey, cadence].join("\u0000");
+    const resume = mode === "full" ? this.takeFullRunResume(resumeKey) : undefined;
+    let cursor = mode === "full" ? (resume?.cursor ?? null) : (priorState?.cursor ?? null);
     let hasMore = true;
     let pagesDeliveredThisRun = 0;
-    const qualifiedSourceIdsUpserted: string[] = [];
+    const qualifiedSourceIdsUpserted: string[] = resume ? [...resume.sourceIds] : [];
     let lastDocumentError: string | null = null;
 
     // Every sync-state persist below routes through the domain's single
@@ -436,6 +457,13 @@ export class SyncContainer {
         runContext,
       );
       if (throttled) {
+        if (mode === "full" && cursor !== null) {
+          this.fullRunResume.set(resumeKey, {
+            cursor,
+            sourceIds: qualifiedSourceIdsUpserted,
+            savedAtMs: this.deps.clock.now().getTime(),
+          });
+        }
         return throttled;
       }
 

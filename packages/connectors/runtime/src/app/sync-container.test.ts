@@ -1139,7 +1139,7 @@ describe("SyncContainer", () => {
       // un-quarantine event either.
       expect(upsertCalls.at(-1)?.quarantined).toBe(true);
       expect(upsertCalls.at(-1)?.consecutiveFailures).toBe(0);
-      // mode: 'full' always restarts its local cursor at null regardless of
+      // mode: 'full' never reads its resume point from the persisted cursor (a throttled pass resumes from SyncContainer.fullRunResume), regardless of
       // what gets persisted here (SyncContainer.execute's `let cursor =
       // mode === "full" ? null : ...`), so the mid-run progress cursor
       // ("page-2") is never actually read back to resume anything — the
@@ -1162,6 +1162,121 @@ describe("SyncContainer", () => {
       // carries through unchanged — pinned by the transition's own unit
       // tests in sync-state-transition.test.ts.)
       expect(upsertCalls.at(-1)?.nextAttemptAt).toBeNull();
+    });
+
+    describe("resuming a budget-throttled full run", () => {
+      const upsert = (id: string) => ({
+        type: "upsert" as const,
+        document: { sourceId: id, sourceUrl: null, title: null, content: id, format: "html" as const, assertedAt: "2026-07-01T00:00:00.000Z", metadata: {} },
+      });
+      // Three pages: a-> b-> c. A scripted throttle allows `allow` pages per execute().
+      function setup(allowPerRun: number[]) {
+        const requestedCursors: Array<string | null> = [];
+        const connector = {
+          descriptor: DESCRIPTOR,
+          fetchChanges: async () => {
+            throw new Error("not used");
+          },
+          fetchAll: async (req: { cursor: string | null }) => {
+            requestedCursors.push(req.cursor);
+            if (req.cursor === null) return { events: [upsert("a")], cursor: "p1", hasMore: true };
+            if (req.cursor === "p1") return { events: [upsert("b")], cursor: "p2", hasMore: true };
+            return { events: [upsert("c")], cursor: "p3", hasMore: false };
+          },
+        };
+        let left = allowPerRun.shift() ?? 0;
+        const backfillThrottle = {
+          tryConsumePage: () => {
+            if (left > 0) {
+              left -= 1;
+              return true;
+            }
+            return false;
+          },
+        };
+        const useCase = new SyncContainer({
+          documentStatusStore: fakeDocumentStatusStore().store,
+          connectorRegistry: new Map([[SOURCE, connector]]),
+          syncStateStore: fakeSyncStateStore().store,
+          documentIngest: fakeDocumentIngest(),
+          tenantResolver: fakeTenantResolver(),
+          instances: makeInstances(),
+          clock: fixedClock("2026-07-24T00:00:00.000Z"),
+          randomSource: fixedRandomSource(),
+          backfillThrottle,
+        });
+        const run = () => useCase.execute(TENANT_ID, CONNECTOR_INSTANCE, CONTAINER_KEY, "full");
+        return { run, requestedCursors, grant: (n: number) => (left = n) };
+      }
+
+      it("resumes from the page after the last one delivered instead of restarting at page 0", async () => {
+        const { run, requestedCursors, grant } = setup([1]);
+        await run(); // budget 1: delivers page 0, denied before page 1
+        grant(5);
+        await run();
+
+        expect(requestedCursors).toEqual([null, "p1", "p2"]);
+      });
+
+      it("reports the source ids from BEFORE and after the resume, so the sweep never deletes the earlier pages' documents", async () => {
+        const { run, grant } = setup([1]);
+        await run();
+        grant(5);
+        const outcome = await run();
+
+        expect(outcome.status === "ok" && [...outcome.qualifiedSourceIdsUpserted].sort()).toEqual([
+          `${CONNECTOR_INSTANCE}:a`,
+          `${CONNECTOR_INSTANCE}:b`,
+          `${CONNECTOR_INSTANCE}:c`,
+        ]);
+      });
+
+      it("restarts at page 0 when the throttled pass is too old to trust for the sweep's delete diff", async () => {
+        let nowIso = "2026-07-24T00:00:00.000Z";
+        const requestedCursors: Array<string | null> = [];
+        let allow = 1;
+        const useCase = new SyncContainer({
+          documentStatusStore: fakeDocumentStatusStore().store,
+          connectorRegistry: new Map([
+            [
+              SOURCE,
+              {
+                descriptor: DESCRIPTOR,
+                fetchChanges: async () => {
+                  throw new Error("not used");
+                },
+                fetchAll: async (req: { cursor: string | null }) => {
+                  requestedCursors.push(req.cursor);
+                  return { events: [], cursor: "p1", hasMore: true };
+                },
+              },
+            ],
+          ]),
+          syncStateStore: fakeSyncStateStore().store,
+          documentIngest: fakeDocumentIngest(),
+          tenantResolver: fakeTenantResolver(),
+          instances: makeInstances(),
+          clock: { now: () => new Date(nowIso) },
+          randomSource: fixedRandomSource(),
+          backfillThrottle: { tryConsumePage: () => allow-- > 0 },
+        });
+
+        await useCase.execute(TENANT_ID, CONNECTOR_INSTANCE, CONTAINER_KEY, "full");
+        nowIso = "2026-07-24T12:00:01.000Z"; // just past the 12h limit
+        allow = 1;
+        await useCase.execute(TENANT_ID, CONNECTOR_INSTANCE, CONTAINER_KEY, "full");
+
+        expect(requestedCursors).toEqual([null, null]);
+      });
+
+      it("starts from page 0 again after a completed pass — a finished run leaves nothing to resume", async () => {
+        const { run, requestedCursors, grant } = setup([5]);
+        await run();
+        grant(5);
+        await run();
+
+        expect(requestedCursors).toEqual([null, "p1", "p2", null, "p1", "p2"]);
+      });
     });
 
     it("does not resurrect a stale pre-run nextAttemptAt when the budget is exhausted AFTER an earlier page in the same run already cleared it", async () => {
