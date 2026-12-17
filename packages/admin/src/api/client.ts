@@ -29,6 +29,7 @@ import type {
   EnrichmentLayerConfigDto,
   EnrichmentLayerConfigResponse,
   ErrorResponse,
+  GetActivityResponse,
   GetLlmTotalCostResponse,
   GetLlmUsageSummaryResponse,
   GetOidcConfigResponse,
@@ -319,6 +320,13 @@ export function revertResolution(conflictId: string, note: string, deps: ApiClie
  * client-side). */
 export function getConnectorHealth(deps: ApiClientDeps = {}): Promise<ListConnectorHealthResponse> {
   return apiGet<ListConnectorHealthResponse>("/connectors/health", deps);
+}
+
+/** `GET /api/accounts/activity` — docs/specs/spec-activity.md. Both roles.
+ * A `404` means the server runs with ACTIVITY_ENABLED=false (callers hide
+ * the section); a `null` block in the response means that source failed. */
+export function getActivity(deps: ApiClientDeps = {}): Promise<GetActivityResponse> {
+  return apiGet<GetActivityResponse>("/activity", deps);
 }
 
 /** `GET /api/accounts/connectors/webhook-health` — docs/specs/spec-connector-
