@@ -11,6 +11,7 @@ import type { TenantResolver } from "@knowhow/tenancy";
 import type { BackfillThrottle } from "../domain/backfill-throttle.js";
 import { ConnectorError } from "../domain/connector-error.js";
 import type { DocumentStatusStore } from "../domain/document-status.js";
+import type { SyncActivityRecorder, SyncRunStart } from "../domain/sync-activity.js";
 import { qualifySourceId } from "../domain/instance-identity.js";
 import type { Connector, FetchRequest, FetchResponse } from "../domain/spi.js";
 import type { SyncState, SyncStateStore } from "../domain/sync-state.js";
@@ -83,6 +84,9 @@ export interface SyncContainerDeps {
    *  composition root always supplies a real one. */
   readonly backfillThrottle?: BackfillThrottle;
   readonly metrics?: SyncMetrics;
+  /** In-flight run registry for the admin activity view (docs/specs/spec-activity.md).
+   *  Optional; every call is best-effort and never affects a sync. */
+  readonly syncActivity?: SyncActivityRecorder;
 }
 
 export type SyncContainerOutcome =
@@ -374,6 +378,30 @@ export class SyncContainer {
     }
   }
 
+  private activityBegin(run: SyncRunStart): string | null {
+    try {
+      return this.deps.syncActivity?.begin(run) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private activityPage(runId: string | null): void {
+    try {
+      if (runId !== null) this.deps.syncActivity?.pageDelivered(runId);
+    } catch {
+      // best-effort
+    }
+  }
+
+  private activityEnd(runId: string | null): void {
+    try {
+      if (runId !== null) this.deps.syncActivity?.end(runId);
+    } catch {
+      // best-effort
+    }
+  }
+
   async execute(
     tenantID: string,
     connectorInstance: string,
@@ -439,86 +467,100 @@ export class SyncContainer {
       randomFraction: () => this.deps.randomSource.next(),
     });
 
-    while (hasMore) {
-      // Proactive backfill throttle (plan-phase-3.md "Scheduler as a
-      // swappable adapter") — only `fetchAll` ("full" mode: first sync +
-      // sweep healing) draws on the per-(tenant, instance, container)
-      // pages-per-hour budget; steady-state `fetchChanges` is bounded by
-      // `sync_interval` instead and is never throttled here. Checked
-      // BEFORE the page is fetched, so a denied attempt never calls the
-      // connector at all.
-      const throttled = await this.checkBackfillThrottle(
-        mode,
-        tenantID,
-        connectorInstance,
-        containerKey,
-        config,
-        priorState,
-        runContext,
-      );
-      if (throttled) {
-        if (mode === "full" && cursor !== null) {
-          this.fullRunResume.set(resumeKey, {
-            cursor,
-            sourceIds: qualifiedSourceIdsUpserted,
-            savedAtMs: this.deps.clock.now().getTime(),
-          });
+    const runId = this.activityBegin({
+      tenantId: tenantID,
+      connectorInstance,
+      containerKey,
+      source: config.source,
+      mode,
+      cadence,
+      startedAt: this.deps.clock.now().toISOString(),
+    });
+    try {
+      while (hasMore) {
+        // Proactive backfill throttle (plan-phase-3.md "Scheduler as a
+        // swappable adapter") — only `fetchAll` ("full" mode: first sync +
+        // sweep healing) draws on the per-(tenant, instance, container)
+        // pages-per-hour budget; steady-state `fetchChanges` is bounded by
+        // `sync_interval` instead and is never throttled here. Checked
+        // BEFORE the page is fetched, so a denied attempt never calls the
+        // connector at all.
+        const throttled = await this.checkBackfillThrottle(
+          mode,
+          tenantID,
+          connectorInstance,
+          containerKey,
+          config,
+          priorState,
+          runContext,
+        );
+        if (throttled) {
+          if (mode === "full" && cursor !== null) {
+            this.fullRunResume.set(resumeKey, {
+              cursor,
+              sourceIds: qualifiedSourceIdsUpserted,
+              savedAtMs: this.deps.clock.now().getTime(),
+            });
+          }
+          return throttled;
         }
-        return throttled;
+
+        const request: FetchRequest = {
+          tenantId: tenantID,
+          containerKey,
+          cursor,
+          limit: this.deps.pageLimit ?? DEFAULT_PAGE_LIMIT,
+        };
+
+        const fetchResult = await this.fetchPageOrHandleError(mode, connector, request, priorState, runContext, config.source);
+        if ("outcome" in fetchResult) {
+          return fetchResult.outcome;
+        }
+        const page = fetchResult.page;
+
+        // Deliver first, persist cursor after (at-least-once delivery). Per-
+        // document failure isolation: one bad document is recorded and
+        // skipped, never aborts the page or the container sync.
+        lastDocumentError = await this.deliverPageEvents(
+          page,
+          tenantID,
+          config,
+          containerKey,
+          connectorInstance,
+          qualifiedSourceIdsUpserted,
+          lastDocumentError,
+        );
+
+        const pageSuccessCtx = runContext();
+        const { write } = nextSyncState(priorState, pageSuccessCtx, {
+          type: "page-success",
+          pageCursor: page.cursor,
+          isTerminalPage: !page.hasMore,
+          lastDocumentError,
+        });
+        await this.deps.syncStateStore.upsert(write);
+        // Re-point `priorState` at what this page just wrote (see its
+        // declaration above) so a later transition in this same run sees this
+        // page's fields — most importantly, its cleared `nextAttemptAt` —
+        // instead of the run's original pre-loop snapshot. `cursor` is
+        // deliberately EXCLUDED from this update and pinned to the original
+        // `priorState.cursor`: `survivingCursor` (sync-state-transition.ts)
+        // depends on `priorState.cursor` staying the true pre-run watermark
+        // for `mode: 'full'` — it must never observe this run's own
+        // mid-enumeration `event.pageCursor`, which is tracked separately via
+        // `ctx.runCursor`/the local `cursor` variable below.
+        priorState = { ...write, cursor: priorState?.cursor ?? null, updatedAt: pageSuccessCtx.now.toISOString() };
+
+        pagesDeliveredThisRun += 1;
+        this.activityPage(runId);
+        cursor = page.cursor;
+        hasMore = page.hasMore;
       }
 
-      const request: FetchRequest = {
-        tenantId: tenantID,
-        containerKey,
-        cursor,
-        limit: this.deps.pageLimit ?? DEFAULT_PAGE_LIMIT,
-      };
-
-      const fetchResult = await this.fetchPageOrHandleError(mode, connector, request, priorState, runContext, config.source);
-      if ("outcome" in fetchResult) {
-        return fetchResult.outcome;
-      }
-      const page = fetchResult.page;
-
-      // Deliver first, persist cursor after (at-least-once delivery). Per-
-      // document failure isolation: one bad document is recorded and
-      // skipped, never aborts the page or the container sync.
-      lastDocumentError = await this.deliverPageEvents(
-        page,
-        tenantID,
-        config,
-        containerKey,
-        connectorInstance,
-        qualifiedSourceIdsUpserted,
-        lastDocumentError,
-      );
-
-      const pageSuccessCtx = runContext();
-      const { write } = nextSyncState(priorState, pageSuccessCtx, {
-        type: "page-success",
-        pageCursor: page.cursor,
-        isTerminalPage: !page.hasMore,
-        lastDocumentError,
-      });
-      await this.deps.syncStateStore.upsert(write);
-      // Re-point `priorState` at what this page just wrote (see its
-      // declaration above) so a later transition in this same run sees this
-      // page's fields — most importantly, its cleared `nextAttemptAt` —
-      // instead of the run's original pre-loop snapshot. `cursor` is
-      // deliberately EXCLUDED from this update and pinned to the original
-      // `priorState.cursor`: `survivingCursor` (sync-state-transition.ts)
-      // depends on `priorState.cursor` staying the true pre-run watermark
-      // for `mode: 'full'` — it must never observe this run's own
-      // mid-enumeration `event.pageCursor`, which is tracked separately via
-      // `ctx.runCursor`/the local `cursor` variable below.
-      priorState = { ...write, cursor: priorState?.cursor ?? null, updatedAt: pageSuccessCtx.now.toISOString() };
-
-      pagesDeliveredThisRun += 1;
-      cursor = page.cursor;
-      hasMore = page.hasMore;
+      this.deps.metrics?.syncRun(config.source, lastDocumentError === null ? "ok" : "document_error");
+      return { status: "ok", qualifiedSourceIdsUpserted, lastDocumentError };
+    } finally {
+      this.activityEnd(runId);
     }
-
-    this.deps.metrics?.syncRun(config.source, lastDocumentError === null ? "ok" : "document_error");
-    return { status: "ok", qualifiedSourceIdsUpserted, lastDocumentError };
   }
 }

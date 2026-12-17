@@ -112,3 +112,8 @@ export { ListEntities, type ListEntitiesDeps } from "./app/list-entities.js";
 export { ListSummaries, type ListSummariesDeps } from "./app/list-summaries.js";
 export { ListCommunities, type ListCommunitiesDeps } from "./app/list-communities.js";
 export { ListLinks, type ListLinksDeps } from "./app/list-links.js";
+
+// Query-activity read model (spec-activity.md): write/read ports plus the
+// in-memory per-tenant rolling-bucket adapter.
+export type { QueryActivityReader, QueryActivityRecorder, QueryActivitySample, QueryActivitySnapshot } from "./domain/query-activity.js";
+export { InMemoryQueryActivity } from "./adapters/memory/in-memory-query-activity.js";

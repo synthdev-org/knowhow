@@ -937,3 +937,14 @@ export interface ContainerIndexingPolicyAdmin {
    */
   listStampedContainers(tenantId: string): Promise<{ containers: Array<{ source: string; containerKey: string; documentCount: number }>; truncated: boolean }>;
 }
+
+// IndexingActivityReader — read-only "what is being indexed now" counts for the admin activity
+// screen (spec-activity.md). Counts chunks.created_at (rows written), not documents.updated_at.
+export interface IndexingActivityCounts {
+  chunksLastHour: number;
+  chunksLast24h: number;
+}
+
+export interface IndexingActivityReader {
+  countRecentChunks(tenantId: string, now: Date): Promise<IndexingActivityCounts>;
+}

@@ -23,6 +23,7 @@ import {
 } from "../domain/cursor.js";
 import { fuseCandidateArms } from "../domain/candidate-fusion.js";
 import { SearchUnavailable } from "../domain/degradation.js";
+import type { QueryActivityRecorder } from "../domain/query-activity.js";
 import { type HardFilterContext, toHardFilterContext, type QueryContext } from "../domain/query-context.js";
 import { mergeInferredQueryContext } from "../domain/query-context-inference.js";
 import type { QueryPlan, QueryPlanner } from "../domain/query-planner.js";
@@ -197,6 +198,8 @@ export interface SearchDeps {
    * attributable. Best-effort: a throwing callback is swallowed.
    */
   onCursorRejected?: (reason: CursorRejectionReason) => void;
+  /** spec-activity.md — per-tenant query rate/latency/error sample sink. Best-effort; carries no query text. */
+  queryActivity?: QueryActivityRecorder;
 }
 
 /**
@@ -226,9 +229,13 @@ export class Search {
   constructor(private readonly deps: SearchDeps) {}
 
   async execute(query: string, queryContext: QueryContext, opts: SearchOpts = {}): Promise<SearchResult> {
+    const startedAt = Date.now();
+    let failed = false;
     try {
       return await this.executeUnobserved(query, queryContext, opts);
     } catch (error) {
+      // A client's own bad cursor is a rejected request, not a failing service: keep it out of the error count.
+      failed = !(error instanceof InvalidCursorError);
       if (error instanceof InvalidCursorError) {
         try {
           this.deps.onCursorRejected?.(error.rejection);
@@ -237,6 +244,12 @@ export class Search {
         }
       }
       throw error;
+    } finally {
+      try {
+        this.deps.queryActivity?.record({ tenantId: queryContext.tenantId, durationMs: Date.now() - startedAt, failed });
+      } catch {
+        // activity is best-effort — never fail a search over it
+      }
     }
   }
 
