@@ -12,19 +12,19 @@ import { parseOptionalPort } from "../config/parse-port.js";
 
 describe("parseOptionalPort", () => {
   it("returns undefined when the variable is unset, so the caller's default applies", () => {
-    expect(parseOptionalPort("MARKETING_HTTP_PORT", undefined)).toBeUndefined();
+    expect(parseOptionalPort("SKILLS_HTTP_PORT", undefined)).toBeUndefined();
   });
 
   it("returns undefined for an empty string — never port 0 / a random ephemeral bind", () => {
-    expect(parseOptionalPort("MARKETING_HTTP_PORT", "")).toBeUndefined();
+    expect(parseOptionalPort("SKILLS_HTTP_PORT", "")).toBeUndefined();
   });
 
   it("returns undefined for a whitespace-only value", () => {
-    expect(parseOptionalPort("MARKETING_HTTP_PORT", "   ")).toBeUndefined();
+    expect(parseOptionalPort("SKILLS_HTTP_PORT", "   ")).toBeUndefined();
   });
 
   it("parses a valid port string to its number", () => {
-    expect(parseOptionalPort("MARKETING_HTTP_PORT", "3300")).toBe(3300);
+    expect(parseOptionalPort("SKILLS_HTTP_PORT", "3300")).toBe(3300);
   });
 
   it("throws a config error naming the variable for a non-numeric value", () => {
@@ -40,10 +40,10 @@ describe("parseOptionalPort", () => {
   });
 
   it("throws for port 0 — an explicit random ephemeral bind is never a valid server config", () => {
-    expect(() => parseOptionalPort("MARKETING_HTTP_PORT", "0")).toThrow(/MARKETING_HTTP_PORT/);
+    expect(() => parseOptionalPort("SKILLS_HTTP_PORT", "0")).toThrow(/SKILLS_HTTP_PORT/);
   });
 
   it("throws for a non-integer numeric value", () => {
-    expect(() => parseOptionalPort("MARKETING_HTTP_PORT", "3300.5")).toThrow(/MARKETING_HTTP_PORT/);
+    expect(() => parseOptionalPort("SKILLS_HTTP_PORT", "3300.5")).toThrow(/SKILLS_HTTP_PORT/);
   });
 });

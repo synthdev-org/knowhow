@@ -40,7 +40,7 @@
 // listing/revocation of OIDC machine-credential clients, structurally
 // mirroring `/admin/api-keys` (that screen's own header comment names
 // `ApiKeysScreen` as its closest UI precedent). Its nav entry is admin-only,
-// gated inside `AppShell` (see that file's `NAV_ITEMS`); server-side CASL
+// gated inside `AppShell` (see that file's `NAV_GROUPS`); server-side CASL
 // enforcement of the routes it calls is unchanged (Phase 3).
 //
 // `/admin/indexing` (docs/plans/plan-improve-code-indexing.md Phase 4)
@@ -61,7 +61,6 @@ import { ConnectorsScreen } from "./screens/connectors/ConnectorsScreen";
 import { DashboardScreen } from "./screens/dashboard/DashboardScreen";
 import { IndexingPolicyScreen } from "./screens/indexing-policy/IndexingPolicyScreen";
 import { EnrichmentSettingsScreen } from "./screens/enrichment/EnrichmentSettingsScreen";
-import { LicenseScreen } from "./screens/license/LicenseScreen";
 import { LlmUsageScreen } from "./screens/llm-usage/LlmUsageScreen";
 import { LoginScreen } from "./screens/login/LoginScreen";
 import { MembersScreen } from "./screens/members/MembersScreen";
@@ -74,7 +73,6 @@ const KNOWN_ROUTES = [
   "/admin/login",
   "/admin/members",
   "/admin/api-keys",
-  "/admin/license",
   "/admin/conflicts",
   "/admin/connectors",
   "/admin/confluence-pages",
@@ -114,8 +112,6 @@ export function App({ pathname = window.location.pathname }: AppProps) {
             return <MembersScreen />;
           case "/admin/api-keys":
             return <ApiKeysScreen />;
-          case "/admin/license":
-            return <LicenseScreen />;
           case "/admin/conflicts":
             return <ConflictsScreen />;
           case "/admin/connectors":

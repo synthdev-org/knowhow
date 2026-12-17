@@ -3,7 +3,7 @@
  *  regardless of how a caller anchors it. Extracted after
  *  packages/accounts/src/adapters/http/oidc-client-http.ts,
  *  packages/identity/src/adapters/http/jwks-oauth-token-verifier.ts, and
- *  apps/server/src/bootstrap/marketing-server.ts independently reimplemented
+ *  apps/server's former static-site server independently reimplemented
  *  the identical fix and drifted (code-review finding). */
 export function stripTrailingSlashes(input: string): string {
   let end = input.length;

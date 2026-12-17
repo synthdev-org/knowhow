@@ -108,7 +108,7 @@ import type { AddressInfo } from "node:net";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { metrics, trace } from "@opentelemetry/api";
-import { Client as PgClient, Pool } from "pg";
+import { Client as PgClientImpl, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -171,6 +171,7 @@ import {
 import { PgTenantProvisioner, PgTenantResolver, ProvisionTenant, type TenantResolver } from "@knowhow/tenancy";
 
 import { runMigrations } from "../bootstrap/migrate.js";
+import type { PgClient } from "../bootstrap/platform-bootstrap.js";
 import { TEST_TOON_MCP_DEPS } from "./support/mcp-server-deps-fixture.js";
 import {
   acquireSchemaResetLock,
@@ -250,9 +251,28 @@ async function startLmStudioStub(): Promise<{ baseUrl: string; close: () => Prom
   };
 }
 
+/** Module schemas plus this suite's tables in `public`. */
+async function resetSchema(setupClient: PgClient): Promise<void> {
+  await dropModuleSchemas(setupClient);
+  await setupClient.query(
+    "DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents, communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
+  );
+  await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
+  await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");
+  await setupClient.query("DROP TABLE IF EXISTS connector_push_inbox CASCADE;");
+  await setupClient.query("DROP TABLE IF EXISTS connector_manifest_reconciliation CASCADE;");
+  await setupClient.query("DROP TABLE IF EXISTS connector_document_status CASCADE;");
+  await setupClient.query("DROP TABLE IF EXISTS webhook_container CASCADE;");
+}
+
+/** A tick later than every enqueue before it. `next_attempt_at` is the database's
+ *  `now()` in microseconds; a `Date` truncated to the same millisecond sorts
+ *  before it, so a drain started right after a `202` could skip that row. */
+const NEXT_TICK = { now: () => new Date(Date.now() + 1) };
+
 describe("M6 webhook ingestion -> retrieval — real POST -> real drain -> real IndexDocument -> real /mcp search", () => {
   const pool = new Pool(PG_CONNECTION);
-  const setupClient = new PgClient(PG_CONNECTION);
+  const setupClient = new PgClientImpl(PG_CONNECTION);
 
   let lmStudio: { baseUrl: string; close: () => Promise<void> };
   let webhookReceiver: { server: Server; close: () => Promise<void> };
@@ -301,7 +321,9 @@ describe("M6 webhook ingestion -> retrieval — real POST -> real drain -> real 
     // see acquireSchemaResetLock's doc comment (support/schema-reset.ts) for why
     // this has to wrap the suite's entire lifetime, not just this step.
     await acquireSchemaResetLock(setupClient);
-    await dropModuleSchemas(setupClient);
+    // Not only the module schemas: an interrupted run or `migrate:apply` leaves
+    // `public` tables behind, and `runMigrations` then fails on "already exists".
+    await resetSchema(setupClient);
     await runMigrations(setupClient);
 
     // --- Step 1: provision a real tenant through tenancy/app's own public
@@ -461,7 +483,7 @@ describe("M6 webhook ingestion -> retrieval — real POST -> real drain -> real 
       pushInboxStore,
       documentIngest,
       resolveContextDefaults,
-      clock: SYSTEM_CLOCK,
+      clock: NEXT_TICK,
       randomSource: SYSTEM_RANDOM_SOURCE,
       onInboxDrainTick: () => undefined,
       onRowParked: () => undefined,
@@ -525,16 +547,7 @@ describe("M6 webhook ingestion -> retrieval — real POST -> real drain -> real 
     // comment: module-owned tables in the public schema — indexing's,
     // llm-usage's, connectors-runtime's, connectors/webhook's — are each
     // suite's own responsibility to drop, alongside dropModuleSchemas).
-    await dropModuleSchemas(setupClient);
-    await setupClient.query(
-      "DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents, communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
-    );
-    await setupClient.query("DROP TABLE IF EXISTS llm_usage_log, llm_pricing CASCADE;");
-    await setupClient.query("DROP TABLE IF EXISTS connector_sync_state CASCADE;");
-    await setupClient.query("DROP TABLE IF EXISTS connector_push_inbox CASCADE;");
-    await setupClient.query("DROP TABLE IF EXISTS connector_manifest_reconciliation CASCADE;");
-    await setupClient.query("DROP TABLE IF EXISTS connector_document_status CASCADE;");
-    await setupClient.query("DROP TABLE IF EXISTS webhook_container CASCADE;");
+    await resetSchema(setupClient);
     await teardownStep("release schema-reset lock", () => releaseSchemaResetLock(setupClient));
     await setupClient.end();
     await pool.end();
@@ -698,7 +711,7 @@ describe("M6 webhook ingestion -> retrieval — real POST -> real drain -> real 
         pushInboxStore: pushInboxStoreForManifest,
         documentIngest,
         resolveContextDefaults: resolveContextDefaultsForManifest,
-        clock: SYSTEM_CLOCK,
+        clock: NEXT_TICK,
         randomSource: SYSTEM_RANDOM_SOURCE,
         onInboxDrainTick: () => undefined,
         onRowParked: () => undefined,

@@ -31,7 +31,7 @@ knowhow_compose_project: knowhow
 knowhow_http_surfaces:
   mcp: 3600
   wiki: 3610
-  marketing: 3620
+  skills: 3620
   accounts: 3630
   admin: 3640
   webhook: 3650

@@ -8,7 +8,6 @@
   "references": [
     { "path": "../search" },
     { "path": "../identity" },
-    { "path": "../licensing" },
     { "path": "../content-preview" }
   ]
 }

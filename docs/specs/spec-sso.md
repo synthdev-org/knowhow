@@ -1,6 +1,7 @@
 # SSO — Technical PRD
 
-Status: decided, implemented (2026-08-11) · Owner: Andy Beak · Last updated: 2026-08-11
+Status: decided, implemented (2026-08-11); amended 2026-12-16 (implemented; real-IdP gate not yet run — see
+"Amendment (2026-12-16)") · Owner: Andy Beak · Last updated: 2026-12-16
 
 This spec gives `accounts/` a pluggable authentication-method seam and, as its first and only
 concrete consumer of that seam in v1, per-tenant OIDC single sign-on for human login. It
@@ -241,7 +242,7 @@ interface VerifiedIdToken {
 
 type TokenExchangeResult =
   | { ok: true; idToken: VerifiedIdToken }
-  | { ok: false; reason: 'idp_unavailable' | 'invalid_grant' | 'invalid_signature' }
+  | { ok: false; reason: 'idp_unavailable' | 'invalid_grant' | 'invalid_client' | 'invalid_signature' | 'nonce_mismatch' }
 
 interface OidcClient {
   buildAuthorizeUrl(input: AuthorizeUrlInput): string
@@ -296,7 +297,9 @@ mutations and permitted on the read.
 
 **R7 (Unit 3).** Given an email whose domain matches a tenant's active, non-disabled
 `OidcConfig`, `ResolveLoginMethod(email)` returns `{method: 'sso', startUrl}`; any other email
-returns `{method: 'password'}`. *Acceptance:* covers domain match / no config / disabled config
+returns `{method: 'password'}`. The `sso` answer also carries `passwordAllowed`, `true` only while
+the config's `ssoEnforced` is `false`. It only drives what the login page offers; `Login` (R12)
+remains the authority. *Acceptance:* covers domain match / no config / disabled config
 / no domain match, each asserted independently.
 
 **R8 (Unit 3).** `StartOidcLogin` builds an authorize URL containing a fresh PKCE challenge
@@ -339,6 +342,9 @@ applies, so a probe cannot distinguish "SSO-enforced tenant" from "wrong passwor
 latency). *Acceptance:* a correct password for an SSO-enforced tenant's user still returns
 `sso_required`, not a successful login; timing is asserted equalized against the existing
 `unauthenticated` path within the same tolerance the current dummy-verify test already uses.
+
+Accepting an invitation mints a password session, so the same rule refuses it (403
+`sso_required`); the invitation stays pending for the first SSO sign-in.
 
 **R13 (Unit 3).** `DisableOidc` (or setting `status: 'disabled'`) immediately makes
 `ResolveLoginMethod` stop routing that tenant's emails to SSO and makes `Login`'s password path
@@ -383,9 +389,9 @@ questions).
   within 500ms p95.
 
 **Scale**
-- Per-tenant volume is self-bounding: `oidc_config` is `UNIQUE(tenant_id)` (R3), so the JWKS
-  cache carries at most one entry per tenant with an active OIDC configuration — no unbounded
-  cache-growth path, no capacity planning beyond "one small key set per active-SSO tenant."
+- `oidc_config` is `UNIQUE(tenant_id)` (R3), so normal use is one small key set per active-SSO
+  tenant. The IdP picks the `jwks_uri`, though, so the JWKS cache is capped at 256 entries
+  (oldest dropped first): a tenant's IdP cannot grow it without bound.
 - Concurrent in-flight login attempts are bounded the same way any other login traffic already
   is: by the rate limiters below, not by a separate SSO-specific ceiling — this spec introduces
   no new capacity dimension the existing login path doesn't already have.
@@ -425,6 +431,24 @@ questions).
 - New counters: `knowhow.accounts.sso.login.failures` (labeled by `reason`, mirroring the
   existing `knowhow.accounts.login.failures` shape) and
   `knowhow.accounts.sso.jit_provisioned` (incremented once per new user created via R10).
+  `login.failures` also carries `invalid_client` (token endpoint 401, or 400 naming it), `secret_unreadable` (stored
+  secret does not decrypt) and `idp_error` (the IdP redirected back with `error`,
+  counted once, and only for the browser's own pending attempt).
+  `knowhow.accounts.sso.enforcement_disabled{cause}` counts enforcement turned off:
+  `requested`, `config_changed` (needs a retest) or `disabled`.
+- `knowhow.accounts.sso.login.successes` counts every completed SSO sign-in, so
+  `login.failures` has a denominator.
+- `knowhow.accounts.sso.callback.errors` counts callbacks that failed on our side (database,
+  provisioning or session failure). A secret that does not decrypt counts here and as
+  `login.failures{reason=secret_unreadable}`.
+- `knowhow.accounts.sso.token_exchange.failures{cause}` says why an exchange failed:
+  `host_not_allowed` (also an issuer or token host name that does not resolve), `token_unreachable`
+  (network or timeout), `token_http_status`,
+  `token_bad_response`, `jwks_unavailable`, `claim_invalid` (`exp`, `nbf`, `aud`, `iss`, `sub`),
+  `alg_not_allowed` or `signature`. `login.failures` keeps `idp_unavailable` and
+  `invalid_signature`. Discovery failures, `invalid_client`, `invalid_grant` and `nonce_mismatch`
+  are counted elsewhere and not here. Each counted failure also logs a warning with `issuer`
+  and `cause`.
 - Structured `console.info` on every OIDC-config mutation (who — resolved admin `userId`, never
   caller-claimed — configured/updated/disabled which tenant's SSO), matching this module's
   existing `console.info("accounts: ...")` convention — an admin-audit trail for a
@@ -459,8 +483,9 @@ questions).
 - Fully additive: no existing column is dropped; `accounts.user.password_hash` moves from
   `NOT NULL` to nullable, which is backward-compatible for every existing row (all hold a real
   hash already). No existing route's request/response shape changes.
-- Gated by a deployment-level kill switch, `ACCOUNTS_SSO_ENABLED` (default `true`), matching
-  the precedent of `CONNECTORS_WEBHOOK_ENABLED`/`SEARCH_INFER_CONTEXT` — when `false`, the new
+- Gated by a deployment-level switch. SSO is off until one of `ACCOUNTS_SSO_ENABLED`,
+  `ACCOUNTS_OIDC_ENCRYPTION_KEY` or `ACCOUNTS_OIDC_REDIRECT_BASE_URL` is set;
+  `ACCOUNTS_SSO_ENABLED=false` keeps it off regardless. When off, the new
   routes 404 and the OIDC-config use cases are not wired at the composition root at all, letting
   a self-hosted operator opt out entirely without a code change.
 - Existing management-plane E2E (`spec-accounts.md`'s registration → invite → accept → login →
@@ -477,9 +502,16 @@ component primitives are needed; every screen below is composed from existing `d
    `GET /api/accounts/login-method?email=...` (R7) → if `{method:'password'}`, the password
    field reveals in place (progressive disclosure, one extra round trip, familiar pattern from
    Slack/Notion/GitHub SSO) → normal password submit, unchanged from today.
-2. *SSO flow:* if `{method:'sso', startUrl}`, show a brief "Redirecting to your organization's
-   sign-in..." transient state (`ds-skeleton` or a spinner within the existing form card), then
-   `window.location = startUrl`.
+2. *SSO flow:* if `{method:'sso', startUrl, passwordAllowed:false}` (SSO required), show a brief
+   "Redirecting to your organization's sign-in..." transient state (`ds-skeleton` or a spinner within
+   the existing form card), then `window.location = startUrl`. No password option is offered.
+   If `passwordAllowed` is `true`, do not redirect: show two buttons, "Continue with single sign-on"
+   (primary, focused, then the redirect above) and "Use password instead" (reveals the password
+   field), plus a quieter "Use a different email" that returns to the email step, and on the password field
+   a "Use single sign-on instead" that returns to the choice. The password step always offers
+   "Use a different email". If the SSO offer is gone by the time it is
+   chosen, the password field appears with the `idp_unavailable` alert. So a wrong client secret or a broken provider cannot keep a password holder out, and no
+   timer races the user.
 3. *Error states:*
    - IdP unreachable/misconfigured at callback (`idp_unavailable`): a distinct `ds-alert`
      (tone: `danger`) reading "Your organization's sign-in service is unavailable — try again,
@@ -490,7 +522,8 @@ component primitives are needed; every screen below is composed from existing `d
      email address — contact your workspace admin," never a raw claim dump.
    - `sso_required` on the password path (R12, defense-in-depth against a client that skips
      step 1): same "redirecting..." UX as a fresh SSO attempt, not an error at all — the user
-     just gets routed to where they should have started.
+     just gets routed to where they should have started. Only when the re-check answers
+     `passwordAllowed:false`; otherwise a 401 is an ordinary wrong password.
    - *Offline / slow network / client-side request failure:* distinct from `idp_unavailable`
      above, which is a server-observed IdP failure surfaced at callback time — this is the
      client's own call to `GET /api/accounts/login-method` or `POST /api/accounts/sso/start`
@@ -522,7 +555,7 @@ component primitives are needed; every screen below is composed from existing `d
 
 **Admin settings — new "Single Sign-On" panel (admin-only, gated by `manage OidcConfig`).**
 - *Initial load:* the panel shows `ds-skeleton` placeholders while fetching the tenant's existing
-  `OidcConfig` (matching `LicenseStatusPanel`/`ConflictsPanel`'s existing loading pattern, per
+  `OidcConfig` (matching `ConflictsPanel`'s existing loading pattern, per
   `spec-connector-health.md`), replaced by the real form (or the empty "no SSO configured yet"
   state) within the 500ms p95 write-path budget's read equivalent; a load failure gets the same
   `ds-alert` (tone: `danger`) + manual "Retry" `ds-button` treatment as every other admin-panel
@@ -608,7 +641,7 @@ breakdown that implements them.
 | 4 | Given the login page's `GET /login-method` call fails client-side (offline, DNS failure, timeout — not a server error), when the user clicks "Continue", then a distinct "couldn't reach the server" `ds-alert` renders with a manual retry action — never the generic `idp_unavailable` copy. | UX "Offline / slow network / client-side request failure" | Unit (component-level) |
 | 5 | Given a keyboard-only or screen-reader user, when they complete either the password or SSO login flow, then focus moves programmatically to the revealed password field or the alert/redirect region with no mouse interaction required, and the "Redirecting…" transient state is announced via `aria-live="polite"`. | UX "Accessibility" | Manual a11y spot-check — this SPA has no automated accessibility-testing harness today, the same posture `spec-connector-health.md` already established for its own contrast/touch-target checks |
 | 6 | Given an admin saves a valid OIDC configuration, when the save succeeds, then a `ds-toast` confirms it and the panel's badge/switch state refreshes in place — no silent success with no feedback. | UX "Test connection" success state | Unit (component-level) |
-| 7 | Given a viewport at or below the 768px breakpoint, when the login page or the admin SSO panel renders, then both collapse to their existing single-column layout with no overflow or clipped controls, and every actionable control (`Continue`, the email/SSO-panel buttons) meets the 44×44px touch-target minimum. | UX "Responsive/multi-device" (both surfaces) | Unit (component-level, `matchMedia`-mocked at the 768px breakpoint, the same technique `AppShell.test.tsx` already uses for this SPA's own responsive-collapse assertions) |
+| 7 | Given a viewport at or below the 768px breakpoint, when the login page or the admin SSO panel renders, then both collapse to their existing single-column layout with no overflow or clipped controls, and every actionable control (`Continue`, the email/SSO-panel buttons) meets the 44×44px touch-target minimum. | UX "Responsive/multi-device" (both surfaces) | Component-level in real Chromium at a 768px viewport (`packages/admin/src/screens/touch-targets.browser.tsx`; jsdom has no layout) |
 
 Scenarios 2 and 5 are deliberately manual, not a pyramid violation — `rule-testing.md`'s pyramid
 governs what's automated; verifying a real third-party IdP's actual behavior or actual
@@ -663,8 +696,8 @@ test, extending `spec-accounts.md`'s existing flow: register a company → admin
 (against the mock IdP) → a new employee email completes the SSO redirect/callback round trip →
 confirms JIT provisioning created the user (`role: member`) and the session cookie authenticates
 a subsequent request → admin flips `ssoEnforced` (succeeds now that R11's guard is satisfied) →
-confirms a direct password-login attempt for that tenant now returns `sso_required` rather than
-succeeding or generically failing.
+confirms a direct password-login attempt for that tenant is now refused with the same plain 401
+as a wrong password (`sso_required` is never sent over the wire; see "UX & Design").
 
 ## Data ownership and schema
 
@@ -790,14 +823,19 @@ overview") rather than being deleted on completion.
 
 Under `accounts/`'s existing `ACCOUNTS_*` namespace (architecture rule 13):
 
-- `ACCOUNTS_SSO_ENABLED` (default `true`) — the rollout kill switch; when `false`, none of this
-  spec's routes or use cases are wired.
+- `ACCOUNTS_SSO_ENABLED` — the rollout kill switch. Unset, SSO is off until the encryption key or
+  redirect base URL below is set; `false` always turns it off. When off, none of this spec's
+  routes or use cases are wired. When on, both variables below are required at startup.
 - `ACCOUNTS_OIDC_ENCRYPTION_KEY` — the AES-256-GCM key backing `OidcClientSecretCipher`. Key
   rotation is out of scope (Open questions).
 - `ACCOUNTS_OIDC_REDIRECT_BASE_URL` — fixes the exact callback URL registered with every
   tenant's IdP; never derived from a request header (open-redirect guard, NFR "Security").
 - `OidcClient` → the `adapters/http` fetch-based implementation, with its 5s timeout and JWKS
   cache TTL also under this namespace.
+- `ACCOUNTS_OIDC_ALLOW_PRIVATE_NETWORK` — default off; only `true` enables. Lets an IdP resolve to
+  a private or loopback address (https still required, link-local still blocked), for every tenant,
+  so single-company installs only. For an IdP with a private CA, also set `NODE_EXTRA_CA_CERTS` to
+  a PEM bundle mounted into the server container.
 - No change to any other module's config namespace; no new cross-module dependency (this spec
   adds zero edges to `spec-modules.md`'s dependency graph — everything new lives inside
   `accounts/`).
@@ -819,6 +857,48 @@ documents, recorded here as the record of what changed.
 3. **the former roadmap (removed 2026-10-17)** — moved the "OAuth/SSO for human login" row from "Deferred feature
    backlog" to "Shipped" per the file's own promotion convention, linking to this spec.
 
+## Amendment (2026-12-16): fixes before SSO is used with a real IdP
+
+Approved by the user (Andy Beak) on 2026-12-16: decisions P1-P10 as written in
+`docs/plans/plan-fix-tenant-sso.md`. **Implemented** by the plan's Phases 1-4; its
+real-IdP gate (Phase 5) has not run. Where this section and an earlier one differ, this section is
+the decision.
+
+| # | Decision | Changes |
+|---|---|---|
+| P1 | **Linking.** On first SSO sign-in, link an existing user only if the provider says the email is verified, its domain is the tenant's configured domain, the user is in that tenant and is not suspended, and, for Google, `hd` matches. Afterwards match on issuer + subject only. Residual risk: a reassigned mailbox inherits the account; a tenant admin who controls the IdP can sign in as any user of their own tenant in that domain. | R10, `OidcIdentity` (gains the issuer), `VerifiedIdToken` |
+| P2 | **Domains.** One active config per domain; public mail domains are refused; DNS TXT ownership proof comes later. Residual risk: the first claimant wins, so a stranger can squat an unclaimed company domain and receive its users at their IdP. | R3, R7, R10 |
+| P3 | **Real-IdP gate.** Google Workspace, else a free Okta tenant. | Acceptance scenario 2 |
+| P4 | **Existing duplicate domain claims.** The migration disables every config that shares a domain. Password login keeps working, but users provisioned by SSO have no password and are locked out until an admin saves a config again. | R13, R14, schema |
+| P5 | **Cross-origin endpoints.** No same-origin rule. Instead the discovery `issuer` must equal the configured issuer, and the authorize, token and JWKS endpoints must each pass the https + public-host guard. No redirects. | R4, `OidcClient`, implementation addendum |
+| P6 | **Second subject.** Refuse to link a user who already has another `sub` for the same issuer (`sign_in_failed`, logged). Recovery is manual: delete the `oidc_identity` row. | R10 |
+| P7 | **Internal IdPs.** `ACCOUNTS_OIDC_ALLOW_PRIVATE_NETWORK`, default `false`, instance-wide. https stays required; link-local (cloud metadata) stays blocked. With it on, any tenant admin can make the server call internal hosts, so it is for single-company installs only. | Implementation addendum (SSRF guard), composition root wiring |
+| P8 | **Changing issuer, client id, client secret or allowed email domain** (domain compared ignoring case) clears "used successfully" and turns enforcement off. The secret is compared after decryption: the same one retyped changes nothing, and `UpdateOidcConfig` then keeps the stored ciphertext. The repository treats any other ciphertext as a new secret, and `markUsedSuccessfully` requires the ciphertext the sign-in exchanged with. Domain and secret added 2026-12-16. `PUT /oidc-config` may omit the client secret to keep the stored one, only with an unchanged issuer and client id; the enforcement switch does so, so it can never overwrite the secret. Another spelling of the stored issuer (scheme or host case, trailing slash) is not a change: the stored string is kept, because identities match it exactly. A sign-in marks the config tested only if the ID token email is in the allowed domain; an already linked identity can otherwise sign in without proving it. | R11 |
+| P9 | **Saving a disabled config** re-enables it, with enforcement off. | R3, R11, R13 |
+| P10 | **IdP discovery fails at login start.** Not enforced: offer the password form. Enforced: show "sign-in service unavailable". | R7, `OidcClient.buildAuthorizeUrl` (takes the discovered authorization endpoint), UX error states |
+
+**Linking as built (Phase 4, migration 0009).** `oidc_identity` carries `issuer`, the configured
+issuer string verbatim, with `UNIQUE (tenant_id, issuer, subject)` and
+`UNIQUE (tenant_id, user_id, issuer)`. A sign-in matching (tenant, issuer, subject) passes no gate
+beyond the user being active. Otherwise `decideOidcSignIn` links, provisions or refuses. The ID
+token must carry a valid signature, `sub` and `nonce`; a missing or non-boolean `email_verified`
+means not verified, and `email` is needed only here. A Google issuer (`accounts.google.com`) also
+needs `hd` equal to the domain. P6 is enforced by the second constraint. Another tenant's user and a
+suspended user get the same `sign_in_failed`. Metrics: `knowhow.accounts.sso.linked`, and
+`login.failures` reasons `user_not_eligible`, `second_subject`, `hd_mismatch`. Where
+`accounts_resolution` grants are applied by hand:
+`GRANT EXECUTE ON FUNCTION accounts.resolve_oidc_identity_by_subject(UUID, TEXT, TEXT)` and
+`GRANT EXECUTE ON FUNCTION accounts.resolve_oidc_login_attempt_bound(BYTEA)` (migration 0008).
+
+**Invited role on provisioning (approved by the user 2026-12-16; changes R10).** When
+`decideOidcSignIn` says to provision (so the verified-email, domain and Google `hd` gates passed) and
+the newest invitation the same tenant holds for that email (case-insensitive) is pending and unexpired,
+the user is created with the invitation's role, that invitation is marked accepted and any older
+pending one is revoked, in the provisioning transaction. Invite, revoke and accept for one email
+serialize on an advisory lock, so a concurrent revoke or accept either wins first (no grant from it)
+or finds it already accepted: `InvitationRepository.updateStatus` changes only pending rows. With no such invitation the role is `member`, as before.
+An invitation whose sender is no longer an active admin counts as no invitation (`spec-accounts.md`).
+
 ## Decision log
 
 | # | Question | Decision |
@@ -831,9 +911,12 @@ documents, recorded here as the record of what changed.
 | 6 | Does configuring SSO disable passwords for that tenant? | No — additive by default; an explicit, guarded `ssoEnforced` toggle (R11) is the enforcement lever, not a side effect of configuration |
 | 7 | How does the login page know which IdP to use? | Email-first, domain-routed (R7) — familiar pattern (Slack/Notion/GitHub), no separate URL for employees to remember |
 | 8 | Does the pluggable seam live in `identity/` (unifying with machine credentials) or inside `accounts/`? | Inside `accounts/` — `accounts.user`/`accounts.session` are `accounts/`-owned tables; routing human-session resolution through `identity/` would mean `identity/` reading another module's schema (rule 11). The two modules keep the identical *pattern* (one port, many adapters), not a shared *interface* — forcing the latter would be the same false-symmetry mistake `spec-identity.md` explicitly avoided for the wiki `accessLevel` case |
-| 9 | Is SSO gated by license tier? | **Assumption, not decided** — ships to every tenant regardless of plan in this spec, since `spec-licensing.md`'s current model is a binary valid/warning/disabled state machine with no tiering concept; tiering SSO would be a `licensing/` spec change, out of scope here. Flagged in Open questions — validate before this ships if a paid-tier gate is actually wanted |
 
 **Revision log**
+- 2026-12-16: SSO provisioning honours a pending invitation's role (approved by the user).
+- 2026-12-16: Added "Amendment (2026-12-16)" (P1-P10 of `docs/plans/plan-fix-tenant-sso.md`,
+  approved by the user; implemented in the plan's Phases 1-4). Corrected "default `true`" for
+  `ACCOUNTS_SSO_ENABLED`: SSO is off until configured.
 - 2026-08-17: The 2026-08-11 "keep completed delivery plans" convention below was reversed by the
   repo owner: `docs/plans/plan-sso-delivery.md` was removed again, this time for good — once a
   plan's decisions are fully captured in its spec (this document already is), the plan is
@@ -868,10 +951,6 @@ documents, recorded here as the record of what changed.
 
 ## Open questions
 
-- **License-tier gating (Decision log #9).** Recorded as an assumption, not a decision — this
-  spec ships SSO to every tenant. If SSO should be a paid-tier-only feature, that requires
-  extending `licensing/`'s binary state machine with a tiering concept first — a separate spec
-  change, not something to bolt on here.
 - **Client secret key rotation.** The schema and encryption scheme support rotation (re-encrypt
   every `oidc_config` row under a new key), but the operational runbook — rotation cadence,
   dual-key decrypt-during-transition — is not written here, mirroring `spec-identity.md`'s
@@ -899,7 +978,7 @@ documents, recorded here as the record of what changed.
 - **A shared/social-login provider model** (e.g. "Sign in with Google" available to every
   tenant without per-tenant configuration) — rejected during scoping in favor of bring-your-own-
   IdP, the actual enterprise-SSO expectation.
-- **Claim/group-based role assignment.** JIT-provisioned users always land as `role: 'member'`
+- **Claim/group-based role assignment.** JIT-provisioned users land as `role: 'member'`, unless a pending invitation names a role (amendment above)
   (Decision log #5's option text); mapping an IdP group/claim to `admin` automatically is not
   built — role elevation stays the existing manual `ChangeRole` action.
 - **Merging this seam into `identity/`'s `IdentityResolver`.** Deliberately rejected (Decision
@@ -911,8 +990,6 @@ documents, recorded here as the record of what changed.
   authorization engine or a reason to make authorization pluggable, per
   `docs/rules/architecture.md`'s "don't cargo-cult DDD" guidance (a port needs a plausible second
   implementation, and there isn't one yet).
-- **License-tier gating** — see Open questions; explicitly an assumption, not a decision, and
-  not built either way as a *mechanism* in this spec.
 
 ## Prior art
 

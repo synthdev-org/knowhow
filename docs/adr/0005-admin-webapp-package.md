@@ -6,9 +6,9 @@ Accepted
 
 ## Context
 
-`spec-accounts.md`, `spec-webhook-connector.md`, and `spec-licensing.md` between them specify a
+`spec-accounts.md` and `spec-webhook-connector.md` between them specify a
 full backend for tenant self-service — register a company, invite/manage teammates, issue/list/
-revoke API keys, create/manage webhook containers and their tokens, view license status — but
+revoke API keys, create/manage webhook containers and their tokens — but
 none of them build a transport. `spec-accounts.md` says so explicitly in its own Non-goals: "Any
 HTTP/UI transport... are separate, later work." That work is now being scoped
 (`docs/plans/plan-management-plane.md`), which raises the same question `docs/adr/0002` and
@@ -122,7 +122,7 @@ time — no new reasoning needed, the pattern already generalizes):
 
 `docs/specs/spec-connector-health.md` (Decision 4) is the point where this ADR's implicit
 "no nav pattern here to extend" premise stops holding. Every screen this ADR anticipated
-(`MembersScreen`, `ApiKeysScreen`, `LicenseScreen`, `ConflictsScreen`) was reached, until now, by
+(`MembersScreen`, `ApiKeysScreen`, `ConflictsScreen`) was reached, until now, by
 `packages/admin/src/App.tsx`'s bare `location.pathname` switch with no surrounding chrome — no
 persistent nav, no app shell, each screen rendered standalone. That PRD adds `AppShell.tsx`, a
 persistent layout wrapping every route, composed from `@knowhow/ui`'s existing `Topbar` +

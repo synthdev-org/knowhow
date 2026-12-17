@@ -50,8 +50,6 @@ function buildDeps(overrides: Partial<AccountsServerDeps> = {}): AccountsServerD
     listAccountWebhookTokens: unexercisedUseCase("listAccountWebhookTokens"),
     revokeAccountWebhookToken: unexercisedUseCase("revokeAccountWebhookToken"),
     getAccountWebhookContainerHealth: unexercisedUseCase("getAccountWebhookContainerHealth"),
-    getLicenseStatus: unexercisedUseCase("getLicenseStatus"),
-    licenseStatusProvider: { getStatus: async () => ({ state: "valid" as const }) },
     listConflicts: unexercisedUseCase("listConflicts"),
     dismissConflict: unexercisedUseCase("dismissConflict"),
     revertResolution: unexercisedUseCase("revertResolution"),

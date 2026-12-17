@@ -141,7 +141,12 @@ describe.each([
   ["dark (default)", ROOT_TOKENS] as const,
   ['light ([data-scheme="light"])', LIGHT_TOKENS] as const,
 ])("nav color contrast — %s", (_label, mode) => {
-  it("inactive nav text/icons (text-muted, shared by NavbarItem and the mobile menu IconButton) meet 4.5:1 against the Topbar background (bg-canvas)", () => {
+  it("inactive nav items (text-foreground) meet 4.5:1 against the menu background (bg-canvas)", () => {
+    const ratio = contrastRatio(resolveHex("ds-color-semantic-foreground", mode), resolveHex("ds-color-semantic-canvas", mode));
+    expect(ratio).toBeGreaterThanOrEqual(NORMAL_TEXT_MIN);
+  });
+
+  it("group headings and the mobile menu IconButton (text-muted) meet 4.5:1 against the menu background (bg-canvas)", () => {
     const ratio = contrastRatio(resolveHex("ds-color-semantic-muted", mode), resolveHex("ds-color-semantic-canvas", mode));
     expect(ratio).toBeGreaterThanOrEqual(NORMAL_TEXT_MIN);
   });

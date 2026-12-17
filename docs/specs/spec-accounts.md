@@ -35,25 +35,18 @@ It implements *within* boundaries other specs have already fixed — it does not
 - `docs/adr/0004-rbac-library-casl.md` fixes CASL (`@casl/ability`) as the authorization library
   backing the admin/member checks this spec defines.
 
-**Amended by `spec-licensing.md`:** `accounts/` gains a third dependency, `licensing/` — a
-new `GetLicenseStatus` read (backed by `LicenseStatusProvider`) and a third step in
-`RegisterAccount` granting a 14-day trial (via `TenantEntitlementWriter.grantTrial`). See
-"Position and dependencies," "Registration and the two-module write," "Authorization model,"
-and Decision log #16–17 below — all updated in place, since this module is accepted but not yet
-implemented, so there is no spec/code reconciliation to manage.
-
-**Amended by `spec-webhook-connector.md` (decided, 2026-08-03):** `accounts/` gains a fourth
+**Amended by `spec-webhook-connector.md` (decided, 2026-08-03):** `accounts/` gains a third
 dependency, `connectors/webhook/` — management-plane CRUD over webhook containers (create/
 update/disable) via a new `WebhookContainerAdmin` port — plus three new thin-wrapper use cases
 over `identity/`'s new `WebhookTokenIssuer`/`WebhookTokenLister`/`WebhookTokenRevoker` ports,
 gated by the same admin-only CASL rules as the existing API-key trio. See "Position and
 dependencies," "Authorization model," and Decision log #18–19 below — all updated in place, for
-the same not-yet-implemented reason as the licensing amendment above.
+this module was accepted but not yet implemented.
 
-**Amended by `spec-reconciliation.md` (decided, 2026-08-06):** `accounts/` gains a fifth
+**Amended by `spec-reconciliation.md` (decided, 2026-08-06):** `accounts/` gains a fourth
 dependency, `indexing/`'s new `ConflictAdmin` port (a separate, narrower port from
 `reconciliation/`'s own `ReconciliationSource`, per architecture rule 14) — three new thin-wrapper
-use cases, `ListConflicts` (read, open to any active member — same tier as `GetLicenseStatus`),
+use cases, `ListConflicts` (read, open to any active member — same tier as `ListMembers`),
 `DismissConflict` and `RevertResolution` (writes, admin-only). See "Position and dependencies,"
 "Authorization model," and the HTTP endpoint table below — all updated in place.
 
@@ -63,7 +56,7 @@ and three admin-only mutating (`RetryAccountConnectorSync`, `ClearAccountConnect
 `RedeliverAccountParkedEvents`) — thin authorize-then-delegate wrappers over
 `connectors/runtime/app`'s and `connectors/webhook/app`'s new health/remediation ports, gated by a
 new `ConnectorHealth` CASL subject (`read` both roles, `manage` admin-only). `accounts` gains a
-sixth dependency, `connectors/runtime/` (`connectors/webhook/` is already a dependency). See
+fifth dependency, `connectors/runtime/` (`connectors/webhook/` is already a dependency). See
 "Authorization model," the HTTP endpoint table below, and Decision log #24–25 — all updated in
 place.
 
@@ -78,22 +71,8 @@ model beyond these two — `spec-sso.md` owns its own `oidc_config`/`oidc_identi
 `oidc_login_attempt` tables and use cases entirely within `accounts/`'s existing module boundary.
 See "Domain model" below and Decision log #3, superseded.
 
-**Amended by `spec-tier1-sso-extraction-port.md` (decided, extracted, implemented 2026-09-08):**
-the paragraph above is now historical, not current — `spec-sso.md`'s OIDC tables/use cases were
-extracted out of `accounts/`'s module boundary into the closed-source `knowhow-enterprise` repo's
-own `tier1_sso` schema (`platform/docs/plans/plan-knowhow-phase-3.md`), behind a new `SsoProvider`
-port (`packages/tier1-ports/`). `accounts/app`'s seven OIDC use cases (`ConfigureOidc`/
-`UpdateOidcConfig`/`GetOidcConfig`/`DisableOidc`/`ResolveLoginMethod`/`CompleteOidcLogin`/
-`Login`'s own `isSsoEnforced` check) now depend on that injected port instead of constructing
-`OidcConfigRepository`/`OidcClient` directly — `Login`'s public contract (`sso_required`) and
-`User.passwordHash`'s nullability are unchanged by this move. `accounts.oidc_config`/`oidc_identity`/
-`oidc_login_attempt` are legacy tables retained only for a bake period (`accounts/` is no longer
-their sole owner in any durable sense — `knowhow-enterprise`'s `tier1_sso` schema is authoritative
-post-cutover) and are dropped entirely once `plan-knowhow-phase-3.md`'s Phase 5 contract step's
-signal-gated conditions all hold. See `spec-tier1-sso-extraction-port.md` for the current design.
-
 **Amended by `docs/plans/plan-complete-wiki.md` (decided, applied 2026-08-12):** `accounts/` gains
-a seventh dependency, `wiki/` — management-plane CRUD over a tenant's Confluence export
+a sixth dependency, `wiki/` — management-plane CRUD over a tenant's Confluence export
 configuration (create/update/disable) via a new `ConfluenceExportConfigAdmin` port, plus three new
 thin-wrapper use cases (`create`/`update`/`disable-wiki-confluence-export-config.ts`) gated by a
 new `manage WikiConfluenceExportConfig` CASL rule. Same "accounts/ gains a wrapper over another
@@ -181,7 +160,7 @@ existing `DocumentStore`) are all built, alongside `connectors/runtime`'s `ListD
 deferred "Any HTTP/UI transport... separate, later work"; that work is now scoped by
 `docs/plans/plan-management-plane.md` and decided here rather than left implicit further.
 `accounts/` gains its first transport adapter, `adapters/http` — a thin REST/JSON layer over
-every `accounts/app` use case (including the webhook-container and license-status ones just
+every `accounts/app` use case (including the webhook-container ones just
 amended above), authenticated by the opaque `Session` this module's domain already models. See
 "HTTP transport (`adapters/http`)" below, `docs/adr/0005-admin-webapp-package.md` for the
 consuming webapp's package shape, and Decision log #20–23.
@@ -209,8 +188,7 @@ surface is a separate concern for whenever one is needed." This spec is that sur
 
 **New module `accounts/`**, sitting beside `identity/` in the dependency graph — a leaf like
 `identity/`, depending on `tenancy/` for tenant resolution/provisioning, on `identity/` for
-credential-management ports, on `licensing/` (since `spec-licensing.md`) for a
-read (`LicenseStatusProvider`) and a write (`TenantEntitlementWriter.grantTrial`), on
+credential-management ports, on
 `connectors/webhook/` (since `spec-webhook-connector.md`) for webhook-container administration
 (`WebhookContainerAdmin`), on `indexing/` (since `spec-reconciliation.md`) for conflict
 admin visibility/reversal (`ConflictAdmin`: list/dismiss/revert), on `wiki/` (since
@@ -227,13 +205,13 @@ through).
 ```
                  tenancy/  (ports: TenantResolver; TenantProvisioner — amended
                     ▲       to be idempotent on `key`, see amendments)
-                    │ usability + provisioning         ▲
-                 identity/ ◄────────────────────── accounts/ ────▶ licensing/
-             (ports: ApiKeyIssuer,                  (app: account-management       (ports:
-              WebhookTokenIssuer — existing;         use cases)                     LicenseStatusProvider —
-              ApiKeyLister/Revoker,                                                read; TenantEntitlementWriter
-              WebhookTokenLister/Revoker — new,                                    .grantTrial — write;
-              see amendments; IdentityResolver              │                      spec-licensing.md)
+                    │ usability + provisioning
+                 identity/ ◄────────────────────── accounts/
+             (ports: ApiKeyIssuer,                  (app: account-management
+              WebhookTokenIssuer — existing;         use cases)
+              ApiKeyLister/Revoker,                         │
+              WebhookTokenLister/Revoker — new,             │
+              see amendments; IdentityResolver              │
               unchanged)                                    ▼
                     ▲                                connectors/webhook/
       (unchanged) mcp-server/, wiki/adapters/http     (port: WebhookContainerAdmin —
@@ -257,8 +235,7 @@ accounts/
               WebhookTokenIssuer/WebhookTokenLister/WebhookTokenRevoker, and
               OAuthClientRegistrar/OAuthClientLister/OAuthClientRevoker (identity/'s public
               ports — the webhook-token trio per spec-webhook-connector.md, the OAuth-client trio
-              per spec-oidc-machine-credentials.md), LicenseStatusProvider/
-              TenantEntitlementWriter (licensing/'s public ports, spec-licensing.md),
+              per spec-oidc-machine-credentials.md),
               WebhookContainerAdmin (connectors/webhook's public port, create/update/disable —
               spec-webhook-connector.md), and ConflictAdmin (indexing/'s public port,
               list/dismiss/revert — spec-reconciliation.md) are consumed across the module
@@ -266,15 +243,14 @@ accounts/
   app/        RegisterAccount, Login, Logout, InviteMember, AcceptInvitation, ListMembers,
               ChangeRole, RemoveMember, RevokeInvitation, RequestPasswordReset, ResetPassword,
               IssueApiKey/ListApiKeys/RevokeApiKey (thin wrappers that authorize, then call
-              identity/'s corresponding port), GetLicenseStatus (thin wrapper, same shape,
-              over licensing/'s LicenseStatusProvider — spec-licensing.md),
+              identity/'s corresponding port),
               CreateWebhookContainer/UpdateWebhookContainer/DisableWebhookContainer (thin
               wrappers over connectors/webhook's WebhookContainerAdmin port),
               IssueWebhookToken/ListWebhookTokens/RevokeWebhookToken (thin wrappers over
               identity/'s WebhookToken trio) — all six gated the same way as the API-key
               trio, spec-webhook-connector.md — ListConflicts/DismissConflict/
               RevertResolution (thin wrappers over indexing/'s ConflictAdmin port —
-              ListConflicts open to any active member like GetLicenseStatus;
+              ListConflicts open to any active member like ListMembers;
               DismissConflict/RevertResolution admin-only — spec-reconciliation.md), and
               RegisterAccountOAuthClient/ListAccountOAuthClients/RevokeAccountOAuthClient
               (thin wrappers over identity/'s OAuthClient trio, gated the same way as the
@@ -417,8 +393,7 @@ import { AbilityBuilder, createMongoAbility } from '@casl/ability'
 function defineAbilityFor(role: Role) {
   const { can, build } = new AbilityBuilder(createMongoAbility)
   can('read', 'Member')                       // any active member can list teammates
-  can('read', 'TenantSettings')               // any active member — e.g. GetLicenseStatus
-                                               // (spec-licensing.md); informational, not a
+  can('read', 'TenantSettings')               // any active member — informational, not a
                                                // mutation, unlike 'manage' below
   can('read', 'FactConflict')                 // any active member — ListConflicts
                                                // (spec-reconciliation.md); same tier as
@@ -489,8 +464,7 @@ failure mode of the two (Decision log #7).
 
 `RegisterAccount(companyKey, companyName, adminEmail, adminPasswordPlaintext)` creates a
 `tenancy.tenant` row and an `accounts.user` row (role `admin`, status `active`) — **two modules'
-data, no shared transaction** (architecture rule 9) — and, per `spec-licensing.md`, grants a
-14-day trial through a third module's port. Made idempotent-safe (rule 12/design principle 5)
+data, no shared transaction** (architecture rule 9). Made idempotent-safe (rule 12/design principle 5)
 by keying on `companyKey` (the same slug `tenancy.tenant.key` already exists for request-time
 tenant resolution, per `spec-tenancy.md`'s schema):
 
@@ -510,25 +484,13 @@ tenant resolution, per `spec-tenancy.md`'s schema):
 3. Create the `accounts.user` admin row for that `tenantId`. If `adminEmail` is already
    registered under a *different* tenant, this step fails with a typed `EmailAlreadyInUse` error
    (one tenant per user, Decision log #2; email is globally unique).
-4. Call `licensing/`'s `TenantEntitlementWriter.grantTrial(tenantId, now + 14 days)`
-   (`spec-licensing.md`) — unconditionally, regardless of `LICENSING_MODE`; the writer is wired
-   in both modes and the row genuinely lands in `licensing.tenant_state` either way — inert in
-   self-hosted mode (that mode's `LicenseSource` never reads it), the start of the trial clock
-   in managed mode. Only reachable once step 3 has succeeded, which itself only happens once
-   per tenant (the step-2 `created` guard above) — so a retry of this step re-writes an
-   almost-identical future timestamp, never a compounding or duplicate grant.
-
 A retry after full success correctly rejects via the `AlreadyRegistered` path above, before
-step 4 is ever reached again. A crash between step 1 and step 3 (tenant created, user never
+step 3 is ever reached again. A crash between step 1 and step 3 (tenant created, user never
 persisted) leaves an orphaned, user-less tenant whose key can never be registered again through
 this use case — the step-2 guard rejects the retry too. **Accepted availability wart, decided
 deliberately (security amendment above):** the original self-healing retry was exactly the
 takeover/race hole; recovery is an ops action (delete the orphaned `tenancy.tenant` row), not a
-weakening of the guard. A crash *between* step 3 and step 4 (user created, trial grant never
-persisted) leaves the tenant unrestricted rather than mis-licensed — `licensing/`'s
-"no row = valid" default (`spec-licensing.md`) rather than a broken or blocked signup; an
-accepted, honestly-documented edge case rather than saga/compensation machinery built to close
-it.
+weakening of the guard.
 
 ## Invitations, login, password reset, and the bootstrapping subtlety
 
@@ -556,11 +518,23 @@ Principle 1 and Requirements R1/R12 for the seam's shape and the enforcement rul
   log #12; a user row requires a password hash, which the invitee hasn't chosen yet).
   `AcceptInvitation(token, password)` resolves `token` via
   `accounts.resolve_invitation_by_token(token_hash BYTEA)` — same `SECURITY DEFINER` reasoning,
-  same pattern — then creates the user row (`role` from the invitation, status `active`) and
-  marks the invitation `accepted`. If the invitee's email is by then registered under any tenant
+  same pattern — then, in one transaction, marks the invitation `accepted` (only if it is still
+  pending, unexpired and the newest one for the email) and creates the user row (`role` from the
+  invitation, status `active`), so a concurrent revoke or re-invite yields no user. If the invitee's email is by then registered under any tenant
   (including a second tenant racing the same email), acceptance fails with the same typed
   `EmailAlreadyInUse` error registration uses; the invitation stays `pending` until it expires or
-  is revoked.
+  is revoked. **One pending invitation per email and tenant (2026-12-16):** `InviteMember` revokes
+  every earlier pending invitation for the same email (case-insensitive) in the same transaction as
+  the insert, so a re-invite replaces the role and the old link stops working. Revoking or accepting
+  also revokes any other pending one (rows created before this rule).
+  **An invitation lasts only as long as its sender is an active admin (2026-12-16):** demoting or
+  removing a user revokes the pending invitations they sent, in the same transaction as the write.
+  `InviteMember` refuses (`Forbidden`) a sender who has lost the role since their session was read,
+  and claiming checks the sender, so invitations left pending by an earlier demotion or removal
+  cannot be accepted. Any later role or status change that restores the sender revokes those too.
+  There is no data migration and no role history: an invitation whose sender was demoted **and**
+  promoted again before this rule shipped is indistinguishable from a valid one and stays usable
+  until it expires or is revoked.
 - **`RequestPasswordReset(email)` / `ResetPassword(token, newPassword)`.** The request path
   resolves the email exactly as login does, mints a single-use `accounts.password_reset` row, and
   sends the reset email; **its outcome is uniform regardless of whether the email exists** — the
@@ -799,7 +773,6 @@ CASL layer, unchanged by this section):
 | `GET /webhook-containers/{id}/tokens` | `ListWebhookTokens` | session (admin) |
 | `POST /webhook-containers/{id}/tokens` | `IssueWebhookToken` | session (admin) |
 | `DELETE /webhook-tokens/{tokenId}` | `RevokeWebhookToken` | session (admin) |
-| `GET /license` | `GetLicenseStatus` | session (any role) |
 | `GET /conflicts` | `ListConflicts` | session (any role) |
 | `POST /conflicts/{id}/dismiss` | `DismissConflict` | session (admin) |
 | `POST /conflicts/{id}/revert` | `RevertResolution` | session (admin) |
@@ -838,7 +811,7 @@ returns each policy with `matchedDocumentCount` (documents stamped with that exa
 containerKey)`; zero on a populated source suggests a typo), `stampedContainers` (key
 suggestions) and per-source `unstampedDocumentCounts`. Every write emits one structured log line
 (who, tenant, source, containerKey, before, after). This is a log line, not an audit capability
-(`spec-licensing.md` records that none exists). Management-plane only: query-time authorization
+(none exists). Management-plane only: query-time authorization
 is untouched.
 
 No route ever accepts a caller-supplied `tenantId` — every handler resolves it from the session,
@@ -885,16 +858,12 @@ this system. None of this is new authorization logic — the adapter maps typed 
   - Every `accounts/app` use case against faked `UserRepository`/`InvitationRepository`/
     `SessionStore`/`PasswordResetRepository`/`TenantResolver`/`TenantProvisioner`/
     `ApiKeyIssuer`/`ApiKeyLister`/`ApiKeyRevoker`/`WebhookTokenIssuer`/`WebhookTokenLister`/
-    `WebhookTokenRevoker`/`WebhookContainerAdmin`/`LicenseStatusProvider`/
-    `TenantEntitlementWriter` — covering the `LastAdminError` guard (both
+    `WebhookTokenRevoker`/`WebhookContainerAdmin` — covering the `LastAdminError` guard (both
     `ChangeRole` and `RemoveMember`, both the "only admin" and "not the only admin" branches),
     the `RegisterAccount` idempotency path (existing key, existing key + existing user →
-    `AlreadyRegistered`, email under another tenant → `EmailAlreadyInUse`, and that step 3's
-    `grantTrial` call is only reached once step 2 succeeds), `AcceptInvitation`'s
+    `AlreadyRegistered`, email under another tenant → `EmailAlreadyInUse`), `AcceptInvitation`'s
     expiry/revoked/already-registered-email branches, `ResetPassword`'s single-use and
-    session-revocation behavior, `GetLicenseStatus`'s authorization check (both roles permitted,
-    per the new `read TenantSettings` rule) and that it returns exactly what a faked
-    `LicenseStatusProvider` reports, and `Login`/`AcceptInvitation`/`RequestPasswordReset`'s
+    session-revocation behavior, and `Login`/`AcceptInvitation`/`RequestPasswordReset`'s
     uniform outcomes (bad password vs. missing email must be indistinguishable to the caller —
     a dedicated property test, mirroring `spec-identity.md`'s equivalent).
   - `PasswordHasher`/`SecureTokenGenerator` adapters get their own narrow unit tests
@@ -915,8 +884,7 @@ this system. None of this is new authorization logic — the adapter maps typed 
   now in scope, per `rule-testing.md` rule 8 (E2E exercises a real public transport, never
   internals). The flow: real HTTP calls, real Postgres, real migrations, real adapters
   throughout — register a company → invite a teammate → accept the invitation → log in as the
-  teammate → confirm a `member`-role mutation attempt gets `403` → confirm the registered
-  tenant's `GET /license` reflects the 14-day trial `RegisterAccount` granted → create a webhook
+  teammate → confirm a `member`-role mutation attempt gets `403` → create a webhook
   container and issue a token as the admin. Sequenced in
   `docs/plans/plan-management-plane.md`. The integration-level flow test this section
   previously described (same scenario, driven through `accounts/app`'s use cases directly, no
@@ -949,18 +917,11 @@ this system. None of this is new authorization logic — the adapter maps typed 
 | 14 | Self-service signup vs. ops-provisioned tenants? | The module is designed self-service-capable (`RegisterAccount` is a complete public-signup flow); whether the eventual endpoint is publicly exposed or internal-only is a transport/deployment decision for the HTTP-transport build, and changes nothing in this spec's ports or schema. No longer blocks acceptance |
 | 15 | Concrete email provider? | Deferred behind the `EmailSender` port; v1 wires a structured-logging dev adapter so every use case is buildable and testable now. Provider chosen when the HTTP transport ships |
 
-**Amended by `spec-licensing.md`:**
-
-| # | Question | Decision |
-|---|---|---|
-| 16 | Does `RegisterAccount` grant anything at signup? | Yes — a 14-day trial via `licensing/`'s `TenantEntitlementWriter.grantTrial`, as step 3 of "Registration and the two-module write," unconditional of `LICENSING_MODE` |
-| 17 | Is license/subscription status visible in the management plane? | Yes — `GetLicenseStatus` in `accounts/app`, gated by a new `can('read', 'TenantSettings')` CASL rule granted to both `admin` and `member` (informational, unlike the admin-only `manage TenantSettings`) |
-
 **Amended by `spec-webhook-connector.md` (decided, 2026-08-03):**
 
 | # | Question | Decision |
 |---|---|---|
-| 18 | Does the management plane manage webhook containers, or is that a separate transport? | Same plane — `accounts/app` gains `CreateWebhookContainer`/`UpdateWebhookContainer`/`DisableWebhookContainer` as thin, authorize-then-delegate wrappers over `connectors/webhook`'s new `WebhookContainerAdmin` port, admin-gated by a new `manage WebhookContainer` CASL rule. Mirrors how `GetLicenseStatus` wraps `licensing/`'s port rather than reimplementing its logic |
+| 18 | Does the management plane manage webhook containers, or is that a separate transport? | Same plane — `accounts/app` gains `CreateWebhookContainer`/`UpdateWebhookContainer`/`DisableWebhookContainer` as thin, authorize-then-delegate wrappers over `connectors/webhook`'s new `WebhookContainerAdmin` port, admin-gated by a new `manage WebhookContainer` CASL rule. Each wraps the other module's port rather than reimplementing its logic |
 | 19 | Does webhook-token issue/list/revoke get its own authorization model, or reuse the API-key trio's? | Reuses it exactly — a `manage WebhookToken` CASL rule, admin-only, same shape as `manage ApiKey`; `accounts/app` gains `IssueWebhookToken`/`ListWebhookTokens`/`RevokeWebhookToken` calling straight through to `identity/`'s new `WebhookTokenIssuer`/`WebhookTokenLister`/`WebhookTokenRevoker` ports, never touching `identity.webhook_token` directly (rule 11) |
 
 **Amended (2026-08-03) — the deferred transport is scoped:**
@@ -976,7 +937,7 @@ this system. None of this is new authorization logic — the adapter maps typed 
 
 | # | Question | Decision |
 |---|---|---|
-| 24 | Does `accounts/app` gain use cases for connector/webhook operational health, and how many? | Yes — five thin authorize-then-delegate wrappers, mirroring `GetLicenseStatus`'s shape exactly: two reads (`GetConnectorHealth` over `connectors/runtime/app`'s new `ListConnectorHealth`; `GetWebhookHealth` over `connectors/webhook/app`'s new `ListWebhookContainerHealth`) and three admin-only mutations (`RetryAccountConnectorSync`, `ClearAccountConnectorQuarantine`, `RedeliverAccountParkedEvents` — renamed from their wrapped modules' own class names to avoid a barrel-import collision, same precedent as `GetAccountWebhookContainerHealth`). `accounts` gains a sixth module dependency, `connectors/runtime/` (`tools/module-graph.json` amended additively) |
+| 24 | Does `accounts/app` gain use cases for connector/webhook operational health, and how many? | Yes — five thin authorize-then-delegate wrappers, authorize, then delegate: two reads (`GetConnectorHealth` over `connectors/runtime/app`'s new `ListConnectorHealth`; `GetWebhookHealth` over `connectors/webhook/app`'s new `ListWebhookContainerHealth`) and three admin-only mutations (`RetryAccountConnectorSync`, `ClearAccountConnectorQuarantine`, `RedeliverAccountParkedEvents` — renamed from their wrapped modules' own class names to avoid a barrel-import collision, same precedent as `GetAccountWebhookContainerHealth`). `accounts` gains a fifth module dependency, `connectors/runtime/` (`tools/module-graph.json` amended additively) |
 | 25 | What CASL subject gates the five new use cases? | A new `ConnectorHealth` subject: `can('read', 'ConnectorHealth')` unconditional (both roles — visibility, not action, same tier as `TenantSettings`/`FactConflict` reads), `can('manage', 'ConnectorHealth')` admin-only (gates all three mutations). `RetryAccountConnectorSync`/`RedeliverAccountParkedEvents` are additionally rate-limited per tenant (`CONNECTOR_ACTION_TENANT_LIMIT`, capacity 20/refill 1 per 30s, reusing `adapters/http/rate-limiter.ts`'s existing `TokenBucketRateLimiter` convention) since — unlike every other mutation this spec gates — they place load on systems outside knowhow's own infrastructure; `ClearAccountConnectorQuarantine` is a single synchronous DB write and is not rate-limited |
 
 **Amended by `docs/plans/plan-complete-wiki.md` (decided, applied 2026-08-12):**
@@ -990,13 +951,13 @@ this system. None of this is new authorization logic — the adapter maps typed 
 
 | # | Question | Decision |
 |---|---|---|
-| 28 | Does `RegisterAccount` provision wiki access for the new tenant, and how? | Yes, automatically — a new unconditional, fire-and-forget STEP 5, added after the existing STEP 4 trial-grant, calling `identity/`'s `WikiIngressIssuer` and `wiki/`'s `Pick<StructureStore, "upsertTenantConfig">` directly (domain ports, not app-layer command classes — matches how STEP 4 already depends on `TenantEntitlementWriter`, not a wrapping use case). No new CASL rule, no new HTTP route — unlike Decisions #18/#19/#26/#27, this is not an admin-triggered management action, it's an automatic consequence of registration itself. `ingressKey` defaults to `tenant.key` (already the documented routing-slug purpose of that column); `accessLevel`/`status` default to `"internal"`/`"active"`. Ops-provisioned tenants (bypassing `RegisterAccount` via `tenancy/`'s standalone `ProvisionTenant`) remain unprovisioned for wiki access — an explicitly out-of-scope follow-up, not solved by this decision |
+| 28 | Does `RegisterAccount` provision wiki access for the new tenant, and how? | Yes, automatically — a new unconditional, fire-and-forget STEP 5, added after user creation, calling `identity/`'s `WikiIngressIssuer` and `wiki/`'s `Pick<StructureStore, "upsertTenantConfig">` directly (domain ports, not app-layer command classes). No new CASL rule, no new HTTP route — unlike Decisions #18/#19/#26/#27, this is not an admin-triggered management action, it's an automatic consequence of registration itself. `ingressKey` defaults to `tenant.key` (already the documented routing-slug purpose of that column); `accessLevel`/`status` default to `"internal"`/`"active"`. Ops-provisioned tenants (bypassing `RegisterAccount` via `tenancy/`'s standalone `ProvisionTenant`) remain unprovisioned for wiki access — an explicitly out-of-scope follow-up, not solved by this decision |
 
 **Amended by `spec-llm-usage-dashboard.md` (decided, implemented 2026-08-24):**
 
 | # | Question | Decision |
 |---|---|---|
-| 29 | Does the management plane surface per-tenant LLM cost/usage data, and how? | Yes — four thin authorize-then-delegate wrappers, `GetLlmUsageSummary`/`GetLlmTotalCost`/`ListLlmUsageEntries`/`ExportLlmUsageCsv`, mirroring `GetLicenseStatus`'s/`GetConnectorHealth`'s shape exactly, over `llm-usage/app`'s `GetUsageSummary`/`GetTotalCost`/new `ListUsageEntries` (`ExportLlmUsageCsv` wraps `ListUsageEntries` too — cursor-following it internally and formatting CSV, not a fifth `llm-usage/app` use case). `accounts` gains an eighth module dependency, `llm-usage/` (`tools/module-graph.json` amended additively). Unlike every prior health/admin-port amendment (Decisions #18/#24/#26/#27), this feature has no mutating half at all — a failed generation call already completed by the time it's recorded, so there is nothing here to retry/clear/redeliver |
+| 29 | Does the management plane surface per-tenant LLM cost/usage data, and how? | Yes — four thin authorize-then-delegate wrappers, `GetLlmUsageSummary`/`GetLlmTotalCost`/`ListLlmUsageEntries`/`ExportLlmUsageCsv`, mirroring `GetConnectorHealth`'s shape exactly, over `llm-usage/app`'s `GetUsageSummary`/`GetTotalCost`/new `ListUsageEntries` (`ExportLlmUsageCsv` wraps `ListUsageEntries` too — cursor-following it internally and formatting CSV, not a fifth `llm-usage/app` use case). `accounts` gains a seventh module dependency, `llm-usage/` (`tools/module-graph.json` amended additively). Unlike every prior health/admin-port amendment (Decisions #18/#24/#26/#27), this feature has no mutating half at all — a failed generation call already completed by the time it's recorded, so there is nothing here to retry/clear/redeliver |
 | 30 | What CASL subject gates the four new use cases, and is cost visibility redacted by role? | A new `LlmUsage` subject: `can('read', 'LlmUsage')` unconditional, **both roles** — no corresponding `manage` rule exists, unlike `ConnectorHealth`'s admin-only `manage` half, because nothing here mutates. No field-level redaction by role either: `cost_usd` and every other field is knowhow's own computed/set value, not third-party free text, so there's no leak surface analogous to `ConnectorHealth`'s `last_error` sanitization to redact against — both roles see identical data, the same "visibility, not action" tier as `TenantSettings`/`FactConflict`/`ConnectorHealth` reads above. `ExportLlmUsageCsv`'s route is additionally rate-limited per tenant by a new `LLM_USAGE_EXPORT_TENANT_LIMIT` bucket (capacity 5, refill 1 per 60s) — a *self-inflicted* resource-exhaustion risk against knowhow's own Postgres (repeated multi-page cursor-following), a different threat model from `CONNECTOR_ACTION_TENANT_LIMIT`'s third-party-load rationale (Decision #25), so a new bucket rather than a reused one |
 
 **Amended by `spec-manage-confluence-index.md` (decided, implemented 2026-08-27):**
@@ -1044,10 +1005,7 @@ this system. None of this is new authorization logic — the adapter maps typed 
   (`adapters/http`)." The admin UI consuming it is `packages/admin`
   (`docs/adr/0005-admin-webapp-package.md`), scoped as its own build exactly as this bullet
   anticipated, sequenced in `docs/plans/plan-management-plane.md`.
-- **Billing/plan concepts.** Nothing here *models* seats, pricing tiers, entitlement policy, or
-  usage limits — that's entirely `licensing/`'s (`spec-licensing.md`). `accounts/` composes two
-  of its ports (`GetLicenseStatus`'s read, `RegisterAccount`'s trial-grant write) the same way
-  it already composes `tenancy/`'s and `identity/`'s, but owns none of the underlying policy.
+- **Billing/plan concepts.** There are none: knowhow has no seats, tiers, entitlements or usage limits.
 
 ## Prior art
 

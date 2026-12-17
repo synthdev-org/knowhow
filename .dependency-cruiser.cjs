@@ -27,7 +27,7 @@ module.exports = {
       path: "node_modules",
     },
     exclude: {
-      // packages/ui, packages/marketing, and packages/admin are deliberately
+      // packages/ui and packages/admin are deliberately
       // excluded: all three are non-domain-module packages (pure
       // presentation — no domain/app/adapters shape, see
       // docs/adr/0003-ui-component-library-package.md,
@@ -37,10 +37,10 @@ module.exports = {
       // graph module (and this scan) resolves against, and aren't part of
       // module-graph.json. Backend isolation from them is enforced instead
       // by pnpm's workspace dependency resolution: no backend package.json
-      // declares "@knowhow/ui", "@knowhow/marketing", or "@knowhow/admin",
+      // declares "@knowhow/ui" or "@knowhow/admin",
       // so none can be imported at all — see the ADRs for the full
       // rationale (ADR 0005 D10: "no new CI lint rule for packages/admin").
-      path: "(^|/)(dist|node_modules)(/|$)|^packages/(ui|marketing|admin)/",
+      path: "(^|/)(dist|node_modules)(/|$)|^packages/(ui|admin)/",
     },
     // The shared compiler-options base every package's tsconfig.json
     // extends — gives dependency-cruiser the same module resolution rules

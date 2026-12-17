@@ -1,10 +1,10 @@
 // Config namespace: ADMIN_* (architecture rule 13 — this loader reads only
-// its own module's env vars, mirroring marketing.config.ts's own convention
-// exactly — packages/admin, like packages/marketing, has no backend/
+// its own module's env vars, like every
+// other loader here — packages/admin has no backend/
 // NodeNext-compatible code this deployable can import (docs/adr/
 // 0005-admin-webapp-package.md — same isolation shape as ADR 0003's
 // packages/ui). This loader only points a future admin static-file server
-// (mirroring bootstrap/marketing-server.ts's shape) at that SPA's pre-built
+// (mirroring the bootstrap/ static servers' shape) at that SPA's pre-built
 // static output on disk; it never imports anything from packages/admin
 // itself.
 //
@@ -24,12 +24,12 @@ import { parseOptionalPort } from "./parse-port.js";
 // location (not process.cwd()) — four levels up from
 // apps/server/{src,dist}/config/ reaches the repo root in both the source
 // tree and the compiled dist/ tree, since dist/ mirrors src/'s structure at
-// the same nesting depth (identical reasoning to marketing.config.ts's own
+// the same nesting depth (same path arithmetic as every bundle asset
 // DEFAULT_STATIC_DIR).
 const DEFAULT_STATIC_DIR = fileURLToPath(new URL("../../../../packages/admin/dist", import.meta.url));
 
 export interface AdminConfig {
-  /** The admin static-file server's own dedicated HTTP server port (mirrors MARKETING_HTTP_PORT). */
+  /** The admin static-file server's own dedicated HTTP server port (see SKILLS_HTTP_PORT for the sibling). */
   port?: number;
   /** ADMIN_UI_ENABLED — D9 kill switch. Boot-time read only; toggling requires a process restart. Inert when ACCOUNTS_HTTP_TRANSPORT_ENABLED is off. */
   uiEnabled: boolean;

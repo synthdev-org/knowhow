@@ -109,6 +109,23 @@ describe("isAllowedHostInProduction", () => {
   });
 });
 
+describe("isAllowedHostInProduction — IPv4-mapped IPv6 addresses", () => {
+  const blocked = ["0.1.2.3", "10.0.0.1", "127.0.0.1", "169.254.169.254", "172.16.0.1", "192.168.1.1", "100.64.0.1", "224.0.0.1"];
+
+  it.each(blocked)("rejects the literal mapped form of %s", async (v4) => {
+    await expect(isAllowedHostInProduction(new URL(`https://[::ffff:${v4}]/`))).resolves.toBe(false);
+  });
+
+  it.each(["::ffff:10.0.0.1", "::ffff:a00:1", "0:0:0:0:0:FFFF:7F00:1"])("rejects a hostname resolving to %s", async (address) => {
+    mockedLookup.mockResolvedValueOnce([{ address, family: 6 }]);
+    await expect(isAllowedHostInProduction(new URL("https://issuer.example"))).resolves.toBe(false);
+  });
+
+  it("allows the mapped form of a public address", async () => {
+    await expect(isAllowedHostInProduction(new URL("https://[::ffff:8.8.8.8]/"))).resolves.toBe(true);
+  });
+});
+
 describe("isAllowedHostInProduction — DNS resolution failure paths (dns.lookup mocked)", () => {
   it("rejects when DNS resolution throws (fails closed)", async () => {
     mockedLookup.mockRejectedValueOnce(new Error("ENOTFOUND"));
@@ -207,6 +224,21 @@ describe("isAllowedHostInProduction — allowPrivateNetwork escape hatch (docs/p
     await expect(isAllowedHostInProduction(new URL("https://issuer.example"))).resolves.toBe(false);
   });
 
+  it.each([
+    ["169.254.169.254", 4],
+    ["::ffff:169.254.169.254", 6],
+    ["::ffff:a9fe:a9fe", 6],
+    ["fe80::1", 6],
+    ["fe80::1%eth0", 6],
+    ["fd00:ec2::254", 6],
+    ["100.100.100.200", 4],
+    ["64:ff9b::6464:64c8", 6],
+    ["2002:6464:64c8::1", 6],
+  ])("keeps link-local/metadata address %s blocked with allowPrivateNetwork true", async (address, family) => {
+    mockedLookup.mockResolvedValueOnce([{ address, family }]);
+    await expect(isAllowedHostInProduction(new URL("https://issuer.example"), { allowPrivateNetwork: true })).resolves.toBe(false);
+  });
+
   it("still requires https even with allowPrivateNetwork true", async () => {
     await expect(isAllowedHostInProduction(new URL("http://10.0.0.5"), { allowPrivateNetwork: true })).resolves.toBe(false);
   });
@@ -220,4 +252,29 @@ describe("isAllowedHostInProduction — allowPrivateNetwork escape hatch (docs/p
     mockedLookup.mockResolvedValueOnce([]);
     await expect(isAllowedHostInProduction(new URL("https://issuer.example"), { allowPrivateNetwork: true })).resolves.toBe(false);
   });
+});
+
+describe("isAllowedHostInProduction — IPv6 forms that carry an IPv4 address", () => {
+  it.each([
+    "64:ff9b::10.0.0.1",
+    "64:ff9b::169.254.169.254",
+    "64:ff9b:1::1",
+    "2002:a00:1::1",
+    "2002:7f00:1::",
+    "::10.0.0.1",
+    "::ffff:0:192.168.1.1",
+  ])("rejects %s", async (address) => {
+    await expect(isAllowedHostInProduction(new URL(`https://[${address}]/`))).resolves.toBe(false);
+  });
+
+  it.each(["64:ff9b::8.8.8.8", "2002:808:808::1"])("allows %s, which carries a public address", async (address) => {
+    await expect(isAllowedHostInProduction(new URL(`https://[${address}]/`))).resolves.toBe(true);
+  });
+
+  it.each(["64:ff9b::169.254.169.254", "2002:a9fe:a9fe::", "::ffff:0:169.254.169.254"])(
+    "rejects metadata as %s even with allowPrivateNetwork",
+    async (address) => {
+      await expect(isAllowedHostInProduction(new URL(`https://[${address}]/`), { allowPrivateNetwork: true })).resolves.toBe(false);
+    },
+  );
 });

@@ -480,3 +480,14 @@ describe("JwksOAuthTokenVerifier — verify() cache-miss discovery de-duplicatio
     expect(fetchCalls).toBe(1);
   });
 });
+
+describe("JwksOAuthTokenVerifier.discover — the fetched host is the checked host", () => {
+  it.each(["//127.0.0.1:8443/x", "/\\127.0.0.1:8443/x"])("keeps an issuer path starting %s on the issuer's host", async (path) => {
+    const fetchImpl = vi.fn(async (_url: URL) => new Response("{}"));
+    const verifier = new JwksOAuthTokenVerifier({ isAllowedHost: async () => true, fetchImpl: fetchImpl as unknown as typeof fetch });
+
+    await verifier.discover(`https://example.com${path}`);
+
+    expect(fetchImpl.mock.calls[0]![0].href).toBe("https://example.com//127.0.0.1:8443/x/.well-known/openid-configuration");
+  });
+});

@@ -174,7 +174,8 @@ export class JwksOAuthTokenVerifier implements OAuthTokenVerifier, OAuthIssuerDi
       return { ok: false, reason: "host_not_allowed" };
     }
 
-    const discoveryUrl = new URL(stripTrailingSlashes(issuerUrl.pathname) + DISCOVERY_PATH, issuerUrl.origin);
+    // Concatenated, not resolved against the origin: a path starting "//" would be read as another host.
+    const discoveryUrl = new URL(issuerUrl.origin + stripTrailingSlashes(issuerUrl.pathname) + DISCOVERY_PATH);
     const fetchImpl = this.deps.fetchImpl ?? fetch;
 
     const controller = new AbortController();

@@ -21,7 +21,7 @@ import type { PgClient } from "./pg-client.js";
 import type { PgPool, PgPoolClient } from "./pg-pool.js";
 import { isUniqueViolationError, withManagementConnection } from "./tenant-scoped.js";
 
-interface UserRow {
+export interface UserRow {
   id: string;
   tenant_id: string;
   email: string;
@@ -37,7 +37,7 @@ function toIso(value: string | Date): string {
   return value instanceof Date ? value.toISOString() : value;
 }
 
-function mapUserRow(row: UserRow): User {
+export function mapUserRow(row: UserRow): User {
   return {
     id: row.id,
     tenantId: row.tenant_id,
@@ -54,7 +54,7 @@ const RESOLVE_USER_BY_EMAIL_SQL = "SELECT * FROM accounts.resolve_user_by_email(
 
 const EMAIL_IN_USE_SQL = "SELECT accounts.email_in_use($1) AS in_use";
 
-const INSERT_USER_SQL = `
+export const INSERT_USER_SQL = `
   INSERT INTO accounts.user (tenant_id, email, password_hash, role)
   VALUES ($1, $2, $3, $4)
   RETURNING *
@@ -77,10 +77,16 @@ const FIND_ACTIVE_BY_TENANT_SQL =
 const LOCK_ACTIVE_ADMINS_SQL =
   "SELECT id FROM accounts.user WHERE tenant_id = $1 AND role = 'admin' AND status = 'active' ORDER BY id FOR UPDATE";
 
-const UPDATE_ROLE_SQL = "UPDATE accounts.user SET role = $1, updated_at = now() WHERE tenant_id = $2 AND id = $3";
+const IS_ACTIVE_ADMIN = "role = 'admin' AND status = 'active' AS active_admin";
 
-const UPDATE_STATUS_SQL =
-  "UPDATE accounts.user SET status = $1, updated_at = now() WHERE tenant_id = $2 AND id = $3";
+const LOCK_USER_SQL = `SELECT ${IS_ACTIVE_ADMIN} FROM accounts.user WHERE tenant_id = $1 AND id = $2 FOR UPDATE`;
+
+const UPDATE_ROLE_SQL = `UPDATE accounts.user SET role = $1, updated_at = now() WHERE tenant_id = $2 AND id = $3 RETURNING ${IS_ACTIVE_ADMIN}`;
+
+const UPDATE_STATUS_SQL = `UPDATE accounts.user SET status = $1, updated_at = now() WHERE tenant_id = $2 AND id = $3 RETURNING ${IS_ACTIVE_ADMIN}`;
+
+const REVOKE_SENT_INVITATIONS_SQL =
+  "UPDATE accounts.invitation SET status = 'revoked' WHERE tenant_id = $1 AND invited_by_user_id = $2 AND status = 'pending'";
 
 const UPDATE_PASSWORD_HASH_SQL =
   "UPDATE accounts.user SET password_hash = $1, updated_at = now() WHERE tenant_id = $2 AND id = $3";
@@ -150,7 +156,7 @@ export class PgUserRepository implements UserRepository {
       if (role === "member") {
         await assertNotLastActiveAdmin(client, tenantID, id);
       }
-      await client.query(UPDATE_ROLE_SQL, [role, tenantID, id]);
+      await writeAdminStanding(client, tenantID, id, UPDATE_ROLE_SQL, role);
     });
   }
 
@@ -159,7 +165,7 @@ export class PgUserRepository implements UserRepository {
       if (status === "suspended") {
         await assertNotLastActiveAdmin(client, tenantID, id);
       }
-      await client.query(UPDATE_STATUS_SQL, [status, tenantID, id]);
+      await writeAdminStanding(client, tenantID, id, UPDATE_STATUS_SQL, status);
     });
   }
 
@@ -190,5 +196,27 @@ async function assertNotLastActiveAdmin(
   const otherActiveAdmins = rows.length - (targetIsActiveAdmin ? 1 : 0);
   if (targetIsActiveAdmin && otherActiveAdmins === 0) {
     throw new LastAdminError(tenantID);
+  }
+}
+
+/**
+ * Runs a role/status write and revokes the pending invitations the user sent,
+ * unless they were an active admin both before and after it. Revoking on the
+ * way back up too covers invitations left pending by a demotion that predates
+ * this rule. The user row is locked before any invitation row, the order
+ * `PgInvitationRepository` uses.
+ */
+async function writeAdminStanding(
+  client: PgPoolClient,
+  tenantID: string,
+  id: string,
+  updateSql: string,
+  value: string,
+): Promise<void> {
+  type Standing = { active_admin: boolean };
+  const before = await client.query<Standing>(LOCK_USER_SQL, [tenantID, id]);
+  const after = await client.query<Standing>(updateSql, [value, tenantID, id]);
+  if (!(before.rows[0]?.active_admin && after.rows[0]?.active_admin)) {
+    await client.query(REVOKE_SENT_INVITATIONS_SQL, [tenantID, id]);
   }
 }

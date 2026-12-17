@@ -6,7 +6,7 @@
  * adapter itself. These import the *stable* re-export entrypoints under
  * _synthesisui/ds/knowhow/ (not the versioned v3/ files directly) so a
  * `synthesisui add knowhow` version bump doesn't require touching this file
- * — same pattern as packages/ui/src/styles.css and packages/marketing's
+ * — same pattern as packages/ui/src/styles.css and the marketing site's (now its own repo)
  * app/globals.css (see docs/synthesisui.md).
  *
  * The root `data-ds="knowhow"` scope element lives in main.tsx.
@@ -26,3 +26,15 @@
  * https://tailwindcss.com/docs/detecting-classes-in-source-files.
  */
 @source "../../ui/src/components/**/*.tsx";
+
+/*
+ * spec-sso.md acceptance 7: 44x44px touch targets on the login screen and the
+ * SSO panel at and below 768px. The switch keeps its track size; its label is
+ * the target.
+ */
+@media (width <= 768px) {
+  [data-touch-targets] :is(button, input:not([role="switch"]), label:has([role="switch"])) {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

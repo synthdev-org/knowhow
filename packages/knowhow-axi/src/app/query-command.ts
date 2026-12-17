@@ -25,7 +25,6 @@ import { isRecord } from "../domain/is-record.js";
 import { exitCodeForToolError, parseToolErrorFromResult, renderToolErrorStderr } from "../domain/tool-error.js";
 import {
   AuthFailureError,
-  LicenseInvalidError,
   TransportFailureError,
   UnexpectedResponseShapeError,
   type CallToolResult,
@@ -101,9 +100,6 @@ function mapResolveConfigError(cause: unknown): CommandResult | undefined {
 function mapCallToolError(cause: unknown): CommandResult | undefined {
   if (cause instanceof AuthFailureError) {
     return { exitCode: exitCodeFor("AUTH_FAILURE"), stderr: cause.message };
-  }
-  if (cause instanceof LicenseInvalidError) {
-    return { exitCode: exitCodeFor("LICENSE_INVALID"), stderr: cause.message };
   }
   if (cause instanceof TransportFailureError) {
     return { exitCode: exitCodeFor("TRANSPORT_FAILURE"), stderr: cause.message };

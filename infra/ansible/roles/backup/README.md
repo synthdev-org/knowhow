@@ -24,7 +24,7 @@ under `set -euo pipefail` before the ping is ever reached, so a missed or
 failed backup surfaces as a monitoring alert instead of silently succeeding.
 
 One dump captures every module's schema — `indexing`, `identity`,
-`accounts`, `licensing`, everything else — since it's one modular-monolith
+`accounts`, everything else — since it's one modular-monolith
 database (`docs/rules/architecture.md`'s data-ownership rules don't change
 that at the physical-storage level).
 

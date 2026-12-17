@@ -735,7 +735,7 @@ export type DedupDecision =
   | { kind: "unchanged"; documentId: string; chunkCount: number }
   | { kind: "write"; reason: DedupWriteReason };
 
-export type DedupSourceLabel = "confluence" | "github" | "slack" | "code" | "webhook" | "other";
+export type DedupSourceLabel = "confluence" | "github" | "slack" | "code" | "webhook" | "notion" | "other";
 
 /** `indexing_dedup_total` decision label. */
 export type DedupOutcomeDecision =

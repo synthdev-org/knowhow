@@ -13,10 +13,6 @@ import {
   selectBundleAssets,
   selectWorkerBundleEntries,
   pinVersions,
-  findExcludedModulesInMetafile,
-  SELF_HOSTED_EXCLUDED_MODULE_FRAGMENTS,
-  bundleContainsExcludedSchemaString,
-  SELF_HOSTED_EXCLUDED_SCHEMA_STRING,
   findPackageJsonsIn,
   resolveViaPackageJsonSubpath,
   resolveViaNodeModulesWalk,
@@ -25,14 +21,21 @@ import {
   resolveBuildTarget,
   collectWorkspacePackagesByName,
   walkDependencyGraph,
-  buildEsbuildOptions,
   buildWorkerBundleEsbuildOptions,
-  verifySelfHostedBundle,
   copyModuleGraphIfPresent,
   copyModuleMigrations,
   copyBundleAssets,
   writeRuntimeManifests,
 } from "./build-bundle.mjs";
+
+function makeTmpDir() {
+  return mkdtempSync(path.join(tmpdir(), "knowhow-build-bundle-"));
+}
+
+function writePackageJson(dir, name, extra = {}) {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name, ...extra }));
+}
 
 describe("extractOnlyBuiltDependencies", () => {
   it("extracts a block-sequence allow-list", () => {
@@ -360,101 +363,6 @@ describe("pinVersions", () => {
   });
 });
 
-describe("findExcludedModulesInMetafile", () => {
-  it("returns empty when none of the excluded fragments appear in the metafile's inputs", () => {
-    const inputs = {
-      "packages/licensing/src/app/self-hosted-token-source.ts": {},
-      "packages/licensing/src/adapters/jwt/jwt-license-validator.ts": {},
-      "apps/server/src/main.ts": {},
-    };
-    expect(findExcludedModulesInMetafile(inputs)).toEqual([]);
-  });
-
-  it("flags managed-tenant-source.ts if it ends up in the module graph", () => {
-    const inputs = {
-      "packages/licensing/src/app/managed-tenant-source.ts": {},
-      "apps/server/src/main.ts": {},
-    };
-    const found = findExcludedModulesInMetafile(inputs);
-    expect(found).toHaveLength(1);
-    expect(found[0].fragment).toBe("packages/licensing/src/app/managed-tenant-source.ts");
-    expect(found[0].matches).toEqual(["packages/licensing/src/app/managed-tenant-source.ts"]);
-  });
-
-  it("flags postgres-tenant-license-store.ts and postgres-tenant-state-auditor.ts independently", () => {
-    const inputs = {
-      "packages/licensing/src/adapters/postgres/postgres-tenant-license-store.ts": {},
-      "packages/licensing/src/adapters/postgres/postgres-tenant-state-auditor.ts": {},
-    };
-    const found = findExcludedModulesInMetafile(inputs);
-    expect(found.map((f) => f.fragment).sort()).toEqual(
-      [
-        "packages/licensing/src/adapters/postgres/postgres-tenant-license-store.ts",
-        "packages/licensing/src/adapters/postgres/postgres-tenant-state-auditor.ts",
-      ].sort(),
-    );
-  });
-
-  it("matches on absolute paths too (esbuild may report either form)", () => {
-    const inputs = {
-      "/home/andy/projects/knowhow/packages/licensing/src/app/managed-tenant-source.ts": {},
-    };
-    expect(findExcludedModulesInMetafile(inputs)).toHaveLength(1);
-  });
-
-  it("handles a missing/undefined inputs object without throwing", () => {
-    expect(findExcludedModulesInMetafile(undefined)).toEqual([]);
-  });
-});
-
-describe("bundleContainsExcludedSchemaString", () => {
-  it("returns false when the managed-only read SQL is absent", () => {
-    expect(bundleContainsExcludedSchemaString("const x=1;function main(){}")).toBe(false);
-  });
-
-  it("returns true when the literal read-path SQL fragment is present, unaffected by minification of surrounding code", () => {
-    const minified = `var a="not_valid_since,not_valid_reason FROM licensing.tenant_state WHERE";function b(c){return c+a}`;
-    expect(bundleContainsExcludedSchemaString(minified)).toBe(true);
-  });
-
-  it("does NOT flag TenantEntitlementWriterImpl's legitimate dual-mode INSERT statement", () => {
-    const grantTrialSql = "INSERT INTO licensing.tenant_state (tenant_id, not_valid_since, not_valid_reason, updated_at) VALUES ($1, $2, 'trial_expired', now()) ON CONFLICT (tenant_id) DO NOTHING";
-    expect(bundleContainsExcludedSchemaString(grantTrialSql)).toBe(false);
-  });
-
-  it("does NOT flag assertTenantContext's error message, which also names the table", () => {
-    const errorMessage = "licensing.tenant_state read for tenant abc-123, but session app.tenant_id was unset";
-    expect(bundleContainsExcludedSchemaString(errorMessage)).toBe(false);
-  });
-
-  it(`defaults to the real "${SELF_HOSTED_EXCLUDED_SCHEMA_STRING}" needle`, () => {
-    expect(SELF_HOSTED_EXCLUDED_SCHEMA_STRING).toBe("FROM licensing.tenant_state");
-  });
-
-  it("SELF_HOSTED_EXCLUDED_MODULE_FRAGMENTS names exactly the three managed-mode-only source files", () => {
-    expect(SELF_HOSTED_EXCLUDED_MODULE_FRAGMENTS).toEqual([
-      "packages/licensing/src/app/managed-tenant-source.ts",
-      "packages/licensing/src/adapters/postgres/postgres-tenant-license-store.ts",
-      "packages/licensing/src/adapters/postgres/postgres-tenant-state-auditor.ts",
-    ]);
-  });
-});
-
-// --- characterization tests for findWorkspacePackageJsons' extracted
-// per-directory helper and resolveInstalledVersion's three tier helpers
-// (added alongside the S3776 cognitive-complexity refactor that extracted
-// them — neither had unit coverage before since both were previously
-// unexported implementation details of a much larger function).
-
-function makeTmpDir() {
-  return mkdtempSync(path.join(tmpdir(), "knowhow-build-bundle-"));
-}
-
-function writePackageJson(dir, name, extra = {}) {
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name, ...extra }));
-}
-
 describe("findPackageJsonsIn", () => {
   let tmpDir;
   beforeEach(() => {
@@ -635,43 +543,13 @@ describe("resolveInstalledVersion", () => {
 // ~300-line orchestration function with zero test coverage of its own).
 
 describe("resolveBuildTarget", () => {
-  it("answers ok:false with the usage message when neither argv[2] nor env.APP_NAME is set", () => {
-    expect(resolveBuildTarget(["node", "build-bundle.mjs"], {})).toEqual({
-      ok: false,
-      message: "usage: node tools/build-bundle.mjs <appName> [variant]",
-    });
+  it("answers ok:false with a usage message when no app is named", () => {
+    expect(resolveBuildTarget(["node", "x"], {})).toEqual({ ok: false, message: "usage: node tools/build-bundle.mjs <appName>" });
   });
 
-  it("falls back to env.APP_NAME when argv[2] is absent", () => {
-    const result = resolveBuildTarget(["node", "build-bundle.mjs"], { APP_NAME: "server" });
-    expect(result).toEqual({ ok: true, appName: "server", variant: "managed", isSelfHosted: false });
-  });
-
-  it("defaults variant to 'managed' when neither argv[3] nor env.BUILD_VARIANT is set", () => {
-    const result = resolveBuildTarget(["node", "build-bundle.mjs", "server"], {});
-    expect(result.variant).toBe("managed");
-    expect(result.isSelfHosted).toBe(false);
-  });
-
-  it("falls back to env.BUILD_VARIANT when argv[3] is absent", () => {
-    const result = resolveBuildTarget(["node", "build-bundle.mjs", "server"], { BUILD_VARIANT: "self-hosted" });
-    expect(result).toEqual({ ok: true, appName: "server", variant: "self-hosted", isSelfHosted: true });
-  });
-
-  it("answers ok:false with a usage message naming the bad value for an unrecognized variant", () => {
-    expect(resolveBuildTarget(["node", "build-bundle.mjs", "server", "bogus"], {})).toEqual({
-      ok: false,
-      message:
-        'usage: node tools/build-bundle.mjs <appName> [variant] — variant must be "managed" or "self-hosted", got "bogus"',
-    });
-  });
-
-  it("argv takes precedence over env for both appName and variant", () => {
-    const result = resolveBuildTarget(["node", "build-bundle.mjs", "admin", "self-hosted"], {
-      APP_NAME: "server",
-      BUILD_VARIANT: "managed",
-    });
-    expect(result).toEqual({ ok: true, appName: "admin", variant: "self-hosted", isSelfHosted: true });
+  it("takes the app from argv first, then APP_NAME", () => {
+    expect(resolveBuildTarget(["node", "x", "admin"], { APP_NAME: "server" })).toEqual({ ok: true, appName: "admin" });
+    expect(resolveBuildTarget(["node", "x"], { APP_NAME: "server" })).toEqual({ ok: true, appName: "server" });
   });
 });
 
@@ -750,47 +628,6 @@ describe("walkDependencyGraph", () => {
   });
 });
 
-describe("buildEsbuildOptions", () => {
-  const baseArgs = { appDir: "/repo/apps/server", appName: "server", outfile: "/repo/apps/server/dist/bundle/main.js", external: ["esbuild"] };
-
-  it("omits define/plugins for the managed variant", () => {
-    const options = buildEsbuildOptions({ ...baseArgs, isSelfHosted: false, env: {} });
-    expect(options.define).toBeUndefined();
-    expect(options.plugins).toBeUndefined();
-    expect(options.entryPoints).toEqual([path.join("/repo/apps/server", "src", "main.ts")]);
-    expect(options.outfile).toBe(baseArgs.outfile);
-    expect(options.external).toEqual(["esbuild"]);
-    expect(options.metafile).toBe(true);
-  });
-
-  it("bakes the four LICENSING_* env values into define and adds the stub plugin for the self-hosted variant", () => {
-    const options = buildEsbuildOptions({
-      ...baseArgs,
-      isSelfHosted: true,
-      env: {
-        LICENSING_PUBLIC_KEYS: "key-material",
-        LICENSING_PHONE_HOME_ENDPOINT_URL: "https://example.test/phone-home",
-        LICENSING_PHONE_HOME_RESPONSE_PUBLIC_KEY_PEM: "pem-material",
-        LICENSING_STATE_INTEGRITY_SECRET: "secret-material",
-      },
-    });
-    expect(options.define).toEqual({
-      "process.env.LICENSING_MODE": JSON.stringify("self_hosted"),
-      "process.env.LICENSING_PUBLIC_KEYS": JSON.stringify("key-material"),
-      "process.env.LICENSING_PHONE_HOME_ENDPOINT_URL": JSON.stringify("https://example.test/phone-home"),
-      "process.env.LICENSING_PHONE_HOME_RESPONSE_PUBLIC_KEY_PEM": JSON.stringify("pem-material"),
-      "process.env.LICENSING_STATE_INTEGRITY_SECRET": JSON.stringify("secret-material"),
-    });
-    expect(options.plugins).toHaveLength(1);
-  });
-
-  it("defaults each self-hosted LICENSING_* value to an empty string when unset in env", () => {
-    const options = buildEsbuildOptions({ ...baseArgs, isSelfHosted: true, env: {} });
-    expect(options.define["process.env.LICENSING_PUBLIC_KEYS"]).toBe(JSON.stringify(""));
-    expect(options.define["process.env.LICENSING_STATE_INTEGRITY_SECRET"]).toBe(JSON.stringify(""));
-  });
-});
-
 describe("buildWorkerBundleEsbuildOptions", () => {
   it("builds a standalone, minified, sourcemap-free options object with no define/plugins/metafile", () => {
     const options = buildWorkerBundleEsbuildOptions({
@@ -810,48 +647,6 @@ describe("buildWorkerBundleEsbuildOptions", () => {
       logLevel: "info",
       external: ["web-tree-sitter", "tree-sitter-typescript"],
     });
-  });
-});
-
-describe("verifySelfHostedBundle", () => {
-  let tmpDir;
-  let outfile;
-  beforeEach(() => {
-    tmpDir = makeTmpDir();
-    outfile = path.join(tmpDir, "main.js");
-  });
-  afterEach(() => {
-    rmSync(tmpDir, { recursive: true, force: true });
-  });
-
-  it("answers ok:true when neither the module-graph nor schema-string check finds anything", () => {
-    writeFileSync(outfile, "const x = 1; function main() {}");
-    const result = verifySelfHostedBundle({ metafile: { inputs: { "apps/server/src/main.ts": {} } } }, outfile);
-    expect(result).toEqual({ ok: true });
-  });
-
-  it("answers ok:false naming the excluded module when one is reachable in the metafile", () => {
-    writeFileSync(outfile, "const x = 1;");
-    const result = verifySelfHostedBundle(
-      { metafile: { inputs: { [SELF_HOSTED_EXCLUDED_MODULE_FRAGMENTS[0]]: {} } } },
-      outfile,
-    );
-    expect(result.ok).toBe(false);
-    expect(result.message).toContain("SELF-HOSTED BUILD REJECTED");
-    expect(result.message).toContain(SELF_HOSTED_EXCLUDED_MODULE_FRAGMENTS[0]);
-  });
-
-  it("answers ok:false when the module-graph check passes but the excluded schema string is present in the bundle text", () => {
-    writeFileSync(outfile, `var a="${SELF_HOSTED_EXCLUDED_SCHEMA_STRING}";`);
-    const result = verifySelfHostedBundle({ metafile: { inputs: {} } }, outfile);
-    expect(result.ok).toBe(false);
-    expect(result.message).toContain("SELF-HOSTED BUILD REJECTED");
-    expect(result.message).toContain(SELF_HOSTED_EXCLUDED_SCHEMA_STRING);
-  });
-
-  it("tolerates a missing metafile (undefined inputs)", () => {
-    writeFileSync(outfile, "const x = 1;");
-    expect(verifySelfHostedBundle({}, outfile)).toEqual({ ok: true });
   });
 });
 

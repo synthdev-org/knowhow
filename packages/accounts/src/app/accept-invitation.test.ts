@@ -1,7 +1,7 @@
 // Unit test for AcceptInvitation (rule-testing rule 4 — faked ports).
 // Covers spec-accounts.md's required branches: expired token, revoked/
-// non-pending token, and EmailAlreadyInUseError propagating from
-// userRepository.insert without the invitation being marked accepted — plus
+// non-pending token, a claim lost to a revoke, and EmailAlreadyInUseError
+// propagating from the claim — plus
 // the module-wide password policy (domain/password-policy.ts): an invitee
 // choosing an empty/too-short password is rejected exactly like a
 // registrant, before any port is touched.
@@ -18,7 +18,6 @@ import {
   fakeInvitationRepository,
   fakePasswordHasher,
   fakeSessionStore,
-  fakeUserRepository,
   fixedClock,
   fixedTokenGenerator,
 } from "./test-support.js";
@@ -49,10 +48,8 @@ const CREATED_USER: User = {
 describe("AcceptInvitation.execute", () => {
   it("rejects an empty password with ValidationError before creating any user (same policy as registration)", async () => {
     const invitationRepository = fakeInvitationRepository({ byTokenHash: PENDING_INVITATION });
-    const userRepository = fakeUserRepository({ insertResult: CREATED_USER });
     const useCase = new AcceptInvitation({
       invitationRepository,
-      userRepository,
       sessionStore: fakeSessionStore(),
       passwordHasher: fakePasswordHasher(),
       secureTokenGenerator: fixedTokenGenerator("session-token"),
@@ -63,15 +60,13 @@ describe("AcceptInvitation.execute", () => {
     await expect(useCase.execute({ token: "valid", password: "" })).rejects.toBeInstanceOf(
       ValidationError,
     );
-    expect(userRepository.insertCalls).toEqual([]);
-    expect(invitationRepository.statusUpdates).toEqual([]);
+    expect(invitationRepository.accept).not.toHaveBeenCalled();
   });
 
   it("rejects a password shorter than the module-wide minimum with ValidationError", async () => {
-    const userRepository = fakeUserRepository({ insertResult: CREATED_USER });
+    const invitationRepository = fakeInvitationRepository({ byTokenHash: PENDING_INVITATION });
     const useCase = new AcceptInvitation({
-      invitationRepository: fakeInvitationRepository({ byTokenHash: PENDING_INVITATION }),
-      userRepository,
+      invitationRepository,
       sessionStore: fakeSessionStore(),
       passwordHasher: fakePasswordHasher(),
       secureTokenGenerator: fixedTokenGenerator("session-token"),
@@ -82,13 +77,12 @@ describe("AcceptInvitation.execute", () => {
     await expect(useCase.execute({ token: "valid", password: "short7c" })).rejects.toBeInstanceOf(
       ValidationError,
     );
-    expect(userRepository.insertCalls).toEqual([]);
+    expect(invitationRepository.accept).not.toHaveBeenCalled();
   });
 
   it("returns invalid_or_expired_token when no invitation matches the token", async () => {
     const useCase = new AcceptInvitation({
       invitationRepository: fakeInvitationRepository(),
-      userRepository: fakeUserRepository({ insertResult: CREATED_USER }),
       sessionStore: fakeSessionStore(),
       passwordHasher: fakePasswordHasher(),
       secureTokenGenerator: fixedTokenGenerator("session-token"),
@@ -107,7 +101,6 @@ describe("AcceptInvitation.execute", () => {
       invitationRepository: fakeInvitationRepository({
         byTokenHash: { ...PENDING_INVITATION, expiresAt: "2020-01-01T00:00:00.000Z" },
       }),
-      userRepository: fakeUserRepository({ insertResult: CREATED_USER }),
       sessionStore: fakeSessionStore(),
       passwordHasher: fakePasswordHasher(),
       secureTokenGenerator: fixedTokenGenerator("session-token"),
@@ -126,7 +119,6 @@ describe("AcceptInvitation.execute", () => {
       invitationRepository: fakeInvitationRepository({
         byTokenHash: { ...PENDING_INVITATION, status: "revoked" },
       }),
-      userRepository: fakeUserRepository({ insertResult: CREATED_USER }),
       sessionStore: fakeSessionStore(),
       passwordHasher: fakePasswordHasher(),
       secureTokenGenerator: fixedTokenGenerator("session-token"),
@@ -144,8 +136,8 @@ describe("AcceptInvitation.execute", () => {
     const useCase = new AcceptInvitation({
       invitationRepository: fakeInvitationRepository({
         byTokenHash: { ...PENDING_INVITATION, expiresAt: NOW.toISOString() },
+        accept: () => CREATED_USER,
       }),
-      userRepository: fakeUserRepository({ insertResult: CREATED_USER }),
       sessionStore: fakeSessionStore(),
       passwordHasher: fakePasswordHasher(),
       secureTokenGenerator: fixedTokenGenerator("session-token"),
@@ -158,12 +150,29 @@ describe("AcceptInvitation.execute", () => {
     expect(result.ok).toBe(true);
   });
 
-  it("propagates EmailAlreadyInUseError and leaves the invitation NOT marked accepted", async () => {
-    const invitationRepository = fakeInvitationRepository({ byTokenHash: PENDING_INVITATION });
+  it("returns invalid_or_expired_token, with no session, when the invitation is revoked before the claim", async () => {
+    const sessionStore = fakeSessionStore();
     const useCase = new AcceptInvitation({
-      invitationRepository,
-      userRepository: fakeUserRepository({
-        insertResult: () => {
+      invitationRepository: fakeInvitationRepository({ byTokenHash: PENDING_INVITATION, accept: () => null }),
+      sessionStore,
+      passwordHasher: fakePasswordHasher(),
+      secureTokenGenerator: fixedTokenGenerator("session-token"),
+      clock: fixedClock(),
+      sessionTtlMs: 3_600_000,
+    });
+
+    await expect(useCase.execute({ token: "valid", password: "chosen-password" })).resolves.toEqual({
+      ok: false,
+      reason: "invalid_or_expired_token",
+    });
+    expect(sessionStore.insertCalls).toEqual([]);
+  });
+
+  it("propagates EmailAlreadyInUseError from the claim", async () => {
+    const useCase = new AcceptInvitation({
+      invitationRepository: fakeInvitationRepository({
+        byTokenHash: PENDING_INVITATION,
+        accept: () => {
           throw new EmailAlreadyInUseError("invitee@acme.test");
         },
       }),
@@ -177,16 +186,13 @@ describe("AcceptInvitation.execute", () => {
     await expect(useCase.execute({ token: "valid", password: "chosen-password" })).rejects.toBeInstanceOf(
       EmailAlreadyInUseError,
     );
-    expect(invitationRepository.statusUpdates).toEqual([]);
   });
 
-  it("creates the user, marks the invitation accepted, and issues a session on success", async () => {
-    const invitationRepository = fakeInvitationRepository({ byTokenHash: PENDING_INVITATION });
-    const userRepository = fakeUserRepository({ insertResult: CREATED_USER });
+  it("claims the invitation with the password hash and issues a session on success", async () => {
+    const invitationRepository = fakeInvitationRepository({ byTokenHash: PENDING_INVITATION, accept: () => CREATED_USER });
     const sessionStore = fakeSessionStore();
     const useCase = new AcceptInvitation({
       invitationRepository,
-      userRepository,
       sessionStore,
       passwordHasher: fakePasswordHasher(),
       secureTokenGenerator: fixedTokenGenerator("session-token"),
@@ -209,25 +215,43 @@ describe("AcceptInvitation.execute", () => {
         revokedAt: null,
       },
     });
-    expect(invitationRepository.statusUpdates).toEqual([
-      { tenantId: TENANT_ID, id: "invitation-1", status: "accepted" },
-    ]);
-    // Kills an ObjectLiteral mutant that would replace this call's argument
-    // object with `{}` — the invitation's own tenant/email/role must flow
-    // through to the created user row, plus the freshly hashed password.
-    expect(userRepository.insertCalls).toEqual([
-      {
-        tenantId: PENDING_INVITATION.tenantId,
-        email: PENDING_INVITATION.email,
-        passwordHash: "hashed:chosen-password",
-        role: PENDING_INVITATION.role,
-      },
-    ]);
+    expect(invitationRepository.accept).toHaveBeenCalledWith(PENDING_INVITATION, "hashed:chosen-password");
     // Kills an ArithmeticOperator mutant on `now + sessionTtlMs` (e.g. a
     // `+` -> `-` swap) — the session must expire strictly `sessionTtlMs`
     // milliseconds after `clock.now()`, not before it.
     expect(sessionStore.insertCalls[0]?.expiresAt).toBe(
       new Date(NOW.getTime() + 3_600_000).toISOString(),
     );
+  });
+});
+
+describe("AcceptInvitation.execute — tenant requires SSO", () => {
+  it("refuses a password account and leaves the invitation pending", async () => {
+    const invitationRepository = fakeInvitationRepository({ byTokenHash: PENDING_INVITATION });
+    const useCase = new AcceptInvitation({
+      invitationRepository,
+      sessionStore: fakeSessionStore(),
+      passwordHasher: fakePasswordHasher(),
+      secureTokenGenerator: fixedTokenGenerator("session-token"),
+      clock: fixedClock(),
+      sessionTtlMs: 3_600_000,
+      oidcConfigRepository: {
+        findByTenantId: async () => ({
+          id: "oidc-1",
+          tenantId: TENANT_ID,
+          issuer: "https://idp.example.com",
+          clientId: "client",
+          allowedEmailDomain: "acme.test",
+          ssoEnforced: true,
+          status: "active",
+          hasBeenUsedSuccessfully: true,
+          createdAt: NOW.toISOString(),
+          updatedAt: NOW.toISOString(),
+        }),
+      },
+    });
+
+    await expect(useCase.execute({ token: "valid", password: "chosen-password" })).resolves.toEqual({ ok: false, reason: "sso_required" });
+    expect(invitationRepository.accept).not.toHaveBeenCalled();
   });
 });

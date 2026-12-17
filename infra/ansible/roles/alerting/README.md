@@ -6,7 +6,7 @@ job with a real notification mechanism — closing that script's own
 documented "Wiring into a real notification channel — TODO for the
 operator" gap. Runs only against the `managed` group
 (`infra/ansible/playbook.yml` — this role has no internal host guard,
-that's the play's job). Self-hosted-enterprise alerting remains the
+that's the play's job). Self-hosted alerting remains the
 customer's own operational responsibility; this role is never applied
 against a customer's own deployment.
 

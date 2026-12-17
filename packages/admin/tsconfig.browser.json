@@ -1,0 +1,7 @@
+// Apart from tsconfig.json: `vitest/browser` redeclares DOM matchers such as
+// `toHaveTextContent` globally, which breaks the jsdom tests' types.
+{
+  "extends": "./tsconfig.json",
+  "include": ["src/**/*.browser.tsx", "vitest.browser.config.ts"],
+  "exclude": []
+}

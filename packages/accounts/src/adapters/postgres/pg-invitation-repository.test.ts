@@ -7,6 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { ForbiddenError } from "../../domain/errors.js";
 import { PgInvitationRepository } from "./pg-invitation-repository.js";
 import type { PgClient } from "./pg-client.js";
 import type { PgPool, PgPoolClient } from "./pg-pool.js";
@@ -123,7 +124,7 @@ describe("PgInvitationRepository.insert", () => {
       if (sql.includes("INSERT INTO accounts.invitation")) {
         return { rows: [INVITATION_ROW] };
       }
-      return { rows: [] };
+      return { rows: sql.includes("FOR SHARE") ? [{ id: INVITATION_ROW.invited_by_user_id }] : [] };
     });
     const repo = new PgInvitationRepository(resolutionClient, pool);
 
@@ -140,11 +141,17 @@ describe("PgInvitationRepository.insert", () => {
     expect(pool.calls.map((c) => c.sql.trim().split(/\s+/)[0])).toEqual([
       "BEGIN",
       "SELECT",
+      "SELECT",
+      "SELECT",
+      "UPDATE",
       "INSERT",
       "COMMIT",
     ]);
     expect(pool.calls[1]?.params).toEqual([INVITATION_ROW.tenant_id]);
-    expect(pool.calls[2]?.params).toEqual([
+    expect(pool.calls[2]?.params).toEqual([INVITATION_ROW.tenant_id, INVITATION_ROW.email]);
+    expect(pool.calls[3]?.params).toEqual([INVITATION_ROW.tenant_id, INVITATION_ROW.invited_by_user_id]);
+    expect(pool.calls[4]?.params).toEqual([INVITATION_ROW.tenant_id, INVITATION_ROW.email]);
+    expect(pool.calls[5]?.params).toEqual([
       INVITATION_ROW.tenant_id,
       INVITATION_ROW.email,
       "member",
@@ -156,6 +163,25 @@ describe("PgInvitationRepository.insert", () => {
   });
 
   it("throws when the INSERT returns no row", async () => {
+    const { client: resolutionClient } = fakeResolutionClient([]);
+    const pool = fakePool((sql) => ({ rows: sql.includes("FOR SHARE") ? [{ id: "inviter" }] : [] }));
+    const repo = new PgInvitationRepository(resolutionClient, pool);
+
+    await expect(
+      repo.insert({
+        tenantId: INVITATION_ROW.tenant_id,
+        email: INVITATION_ROW.email,
+        role: "member",
+        invitedByUserId: INVITATION_ROW.invited_by_user_id,
+        tokenHash: TOKEN_HASH,
+        expiresAt: INVITATION_ROW.expires_at,
+      }),
+    ).rejects.toThrow("accounts.invitation insert returned no row");
+  });
+});
+
+describe("PgInvitationRepository sender standing", () => {
+  it("refuses an insert from someone who is no longer an active admin, writing nothing", async () => {
     const { client: resolutionClient } = fakeResolutionClient([]);
     const pool = fakePool(() => ({ rows: [] }));
     const repo = new PgInvitationRepository(resolutionClient, pool);
@@ -169,7 +195,22 @@ describe("PgInvitationRepository.insert", () => {
         tokenHash: TOKEN_HASH,
         expiresAt: INVITATION_ROW.expires_at,
       }),
-    ).rejects.toThrow("accounts.invitation insert returned no row");
+    ).rejects.toBeInstanceOf(ForbiddenError);
+
+    expect(pool.calls.some((c) => /^\s*(UPDATE|INSERT)/.test(c.sql))).toBe(false);
+    expect(pool.calls.at(-1)?.sql).toBe("ROLLBACK");
+  });
+
+  it("claims nothing when the newest invitation's sender is no longer an active admin", async () => {
+    const { client: resolutionClient } = fakeResolutionClient([]);
+    const pool = fakePool(() => ({ rows: [] }));
+    const repo = new PgInvitationRepository(resolutionClient, pool);
+
+    await expect(
+      repo.accept({ tenantId: INVITATION_ROW.tenant_id, id: INVITATION_ROW.id, email: INVITATION_ROW.email }, "h"),
+    ).resolves.toBeNull();
+
+    expect(pool.calls.some((c) => /^\s*(UPDATE|INSERT)/.test(c.sql))).toBe(false);
   });
 });
 
@@ -194,7 +235,8 @@ describe("PgInvitationRepository.updateStatus", () => {
 
     await repo.updateStatus(INVITATION_ROW.tenant_id, INVITATION_ROW.id, "revoked");
 
-    const updateCall = pool.calls.find((c) => c.sql.startsWith("UPDATE accounts.invitation"));
+    const updateCall = pool.calls.find((c) => c.sql.trim().startsWith("UPDATE accounts.invitation"));
     expect(updateCall?.params).toEqual(["revoked", INVITATION_ROW.tenant_id, INVITATION_ROW.id]);
+    expect(updateCall?.sql).toContain("status = 'pending'");
   });
 });

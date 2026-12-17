@@ -202,7 +202,6 @@ export const PRIORITY = [
   "docs/adr/0006-infra-ansible-directory.md",
   "docs/adr/0007-knowhow-axi-non-module-package.md",
   "docs/adr/0008-indexing-scoped-llm-provider.md",
-  "docs/adr/0009-tier1-plugin-loading-mechanism.md",
 
   // Source files with stable public symbols — the symbol-like stratum's real
   // identifiers (plan-workstream-2.md Open question 1: well-named domain/app
@@ -234,9 +233,7 @@ export const PRIORITY = [
   "docs/specs/spec-llm-observability.md",
   "docs/specs/spec-reconciliation.md",
   "docs/specs/spec-knowhow-axi.md",
-  "docs/specs/spec-tier1-sso-extraction-port.md",
   "docs/specs/spec-manage-confluence-index.md",
-  "docs/specs/spec-licensing-billing-integration.md",
   "docs/specs/spec-fact-context.md",
   "docs/specs/spec-modules.md",
 
@@ -260,9 +257,7 @@ export const PRIORITY = [
   "docs/specs/spec-webhook-connector.md",
   "docs/specs/spec-oidc-machine-credentials.md",
   "docs/specs/spec-llm-usage-dashboard.md",
-  "docs/specs/spec-billing-paddle.md",
   "docs/specs/spec-code-ast-analysis.md",
-  "docs/specs/spec-licensing.md",
   "docs/specs/spec-indexing.md",
 ];
 

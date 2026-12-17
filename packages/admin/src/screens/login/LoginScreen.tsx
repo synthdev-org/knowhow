@@ -14,7 +14,8 @@
 // password field reveals IN PLACE, extending this same single-form
 // component rather than a second screen — or `{method:'sso', startUrl}` —
 // a brief "Redirecting…" transient state, then a real browser navigation to
-// the IdP. Error taxonomy extended with `idp_unavailable` /
+// the IdP. While SSO is not required (`passwordAllowed`), the user first picks
+// SSO or password, so a broken IdP setup cannot keep a password holder out. Error taxonomy extended with `idp_unavailable` /
 // `domain_not_allowed`+`email_not_verified` (surfaced via the
 // `?ssoError=...` query param `GET /api/accounts/sso/callback`'s own
 // redirect appends — read once, on mount, since that callback is a REAL
@@ -61,8 +62,9 @@ interface LoginErrorState {
   message: string;
   /** Only `client_network_error` offers a manual retry action (spec-sso.md
    * UX: "no auto-retry loop", matching this SPA's existing zero-polling
-   * precedent) — every other kind is a terminal answer for that attempt. */
-  retry?: () => void;
+   * precedent) — every other kind is a terminal answer for that attempt. It
+   * resubmits the form, so it sends what the fields hold now. */
+  retry?: true;
 }
 
 /** §3.6's three rows this screen is required to render distinctly, plus
@@ -79,13 +81,16 @@ const KNOWN_ERROR_MESSAGES: Record<Exclude<LoginErrorKind, "generic" | "client_n
 
 const CLIENT_NETWORK_ERROR_MESSAGE = "Couldn't reach the server — check your connection and try again.";
 
-function errorStateFrom(cause: unknown, retry: () => void): LoginErrorState {
+function errorStateFrom(cause: unknown): LoginErrorState {
   if (cause instanceof ApiHttpError) {
     if (cause.status === 401) {
       return { kind: "unauthenticated", message: KNOWN_ERROR_MESSAGES.unauthenticated };
     }
     if (cause.status === 429) {
       return { kind: "rate_limited", message: KNOWN_ERROR_MESSAGES.rate_limited };
+    }
+    if (cause.status === 503 && cause.body?.error === "idp_unavailable") {
+      return { kind: "idp_unavailable", message: KNOWN_ERROR_MESSAGES.idp_unavailable };
     }
     if (cause.status === 503) {
       return { kind: "unavailable", message: KNOWN_ERROR_MESSAGES.unavailable };
@@ -97,7 +102,7 @@ function errorStateFrom(cause: unknown, retry: () => void): LoginErrorState {
     // — distinct from `idp_unavailable` (a SERVER-observed IdP failure
     // surfaced at callback time). This is the client's own call to
     // `/login-method` failing before the flow even starts.
-    return { kind: "client_network_error", message: CLIENT_NETWORK_ERROR_MESSAGE, retry };
+    return { kind: "client_network_error", message: CLIENT_NETWORK_ERROR_MESSAGE, retry: true };
   }
   return { kind: "generic", message: "Something went wrong. Try again." };
 }
@@ -148,25 +153,30 @@ function defaultNavigate(path: string): void {
  * 401, deliberately, to avoid leaking account existence) — so this re-resolves
  * the SAME `/login-method` lookup a client that didn't skip step 1 would
  * already have gotten `{method:'sso'}` from. Returns the redirect URL when the
- * recheck says SSO, `null` otherwise (including the recheck itself failing —
- * no worse than not re-checking at all, so the caller falls through to its
- * ordinary error state). Split out of `submitPassword` to keep the nested
+ * recheck says SSO is required (not merely offered, or every wrong password
+ * would bounce to the IdP), the recheck's own error when it says the IdP is down (so
+ * that is not reported as a wrong password), and `null` otherwise, so the
+ * caller falls through to its ordinary error state. Split out of `submitPassword` to keep the nested
  * try/catch out of that function's own complexity. */
-async function checkIfSsoRequired(email: string, apiDeps: ApiClientDeps): Promise<string | null> {
+async function checkIfSsoRequired(email: string, apiDeps: ApiClientDeps): Promise<string | ApiHttpError | null> {
   try {
     const recheck = await apiGet<LoginMethodResponse>(`/login-method?email=${encodeURIComponent(email)}`, apiDeps);
-    return recheck.method === "sso" ? recheck.startUrl : null;
-  } catch {
-    return null;
+    return recheck.method === "sso" && !recheck.passwordAllowed ? recheck.startUrl : null;
+  } catch (cause) {
+    return cause instanceof ApiHttpError && cause.body?.error === "idp_unavailable" ? cause : null;
   }
 }
 
-type Step = "email" | "password" | "redirecting";
+type Step = "email" | "choose" | "password" | "redirecting";
+
+// The server expires a login attempt and its cookie after 10 minutes; leave time at the IdP.
+const SSO_START_MAX_AGE_MS = 5 * 60 * 1000;
 
 export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, locationSearch = window.location.search }: LoginScreenProps) {
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [ssoStart, setSsoStart] = useState({ url: "", at: 0 });
   const [csrfToken, setCsrfToken] = useState<string | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<LoginErrorState | null>(() => ssoErrorStateFromQuery(locationSearch));
@@ -204,7 +214,10 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
   // Accessibility (spec-sso.md UX "Accessibility"): focus moves
   // programmatically to the revealed password field, or to the alert/
   // redirect region on an error/redirect state — never left for a
-  // keyboard/screen-reader user to hunt for.
+  // keyboard/screen-reader user to hunt for. The choice step focuses its SSO
+  // button, which is described by the text above it. Coming back to the email
+  // step removes the focused control, so focus moves to the email field.
+  const previousStep = useRef(step);
   useEffect(() => {
     // `packages/ui`'s `Input` is a plain function component (not
     // `forwardRef`) — its `id` prop still lands on the real DOM node, so a
@@ -213,7 +226,13 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
     // component doesn't implement.
     if (step === "password") {
       document.getElementById("login-password")?.focus();
+    } else if (step === "choose") {
+      document.getElementById("login-sso")?.focus();
+    } else if (step === "email" && previousStep.current !== "email") {
+      // Only on a return: the first render must not steal focus.
+      document.getElementById("login-email")?.focus();
     }
+    previousStep.current = step;
   }, [step]);
   useEffect(() => {
     if (error !== null || step === "redirecting") {
@@ -221,20 +240,45 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
     }
   }, [error, step]);
 
-  async function resolveMethodAndAdvance(): Promise<void> {
+  // Back from the IdP can restore this page from the bfcache, still "redirecting".
+  useEffect(() => {
+    function reset(event: PageTransitionEvent): void {
+      if (event.persisted) {
+        setStep("email");
+        setPassword("");
+      }
+    }
+    window.addEventListener("pageshow", reset);
+    return () => window.removeEventListener("pageshow", reset);
+  }, []);
+
+  async function resolveMethodAndAdvance(ssoChosen = false): Promise<void> {
     if (submitting || csrfToken === undefined) {
       return;
     }
     setSubmitting(true);
     setError(null);
+    setSsoStart({ url: "", at: 0 });
+    // SSO was offered and chosen a moment ago: say why a password field appears instead.
+    const showPasswordStep = (): void => {
+      setStep("password");
+      if (ssoChosen) {
+        setError({ kind: "idp_unavailable", message: KNOWN_ERROR_MESSAGES.idp_unavailable });
+      }
+    };
     try {
       const result = await apiGet<LoginMethodResponse>(`/login-method?email=${encodeURIComponent(email)}`, apiDeps);
       if (result.method === "sso") {
+        if (result.passwordAllowed && !ssoChosen) {
+          setSsoStart({ url: result.startUrl, at: Date.now() });
+          setStep("choose");
+          return;
+        }
         setStep("redirecting");
         navigate(result.startUrl);
         return;
       }
-      setStep("password");
+      showPasswordStep();
     } catch (cause) {
       // `/login-method` only exists when SSO is configured (main.ts: the
       // route "stay[s] undefined ... and 404s when SSO isn't wired" —
@@ -244,10 +288,10 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
       // exactly as a real {method:'password'} response would, instead of
       // surfacing the route's raw {error:"not_found"} body as a login error.
       if (cause instanceof ApiHttpError && cause.status === 404) {
-        setStep("password");
+        showPasswordStep();
         return;
       }
-      setError(errorStateFrom(cause, () => void resolveMethodAndAdvance()));
+      setError(errorStateFrom(cause));
     } finally {
       setSubmitting(false);
     }
@@ -273,13 +317,13 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
       // A 401 whose email genuinely still resolves to `{method:'password'}`
       // (the ordinary wrong-password case) falls through to the normal
       // error state unchanged — see checkIfSsoRequired's own doc comment.
-      const ssoStartUrl = cause instanceof ApiHttpError && cause.status === 401 ? await checkIfSsoRequired(email, apiDeps) : null;
-      if (ssoStartUrl !== null) {
+      const recheck = cause instanceof ApiHttpError && cause.status === 401 ? await checkIfSsoRequired(email, apiDeps) : null;
+      if (typeof recheck === "string") {
         setStep("redirecting");
-        navigate(ssoStartUrl);
+        navigate(recheck);
         return;
       }
-      setError(errorStateFrom(cause, () => void submitPassword()));
+      setError(errorStateFrom(recheck ?? cause));
     } finally {
       setSubmitting(false);
     }
@@ -290,16 +334,42 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
     void submitPassword();
   }
 
+  function continueWithSso(): void {
+    if (Date.now() - ssoStart.at > SSO_START_MAX_AGE_MS) {
+      // Start a fresh attempt. The email step is where an error can show.
+      setStep("email");
+      void resolveMethodAndAdvance(true);
+      return;
+    }
+    setStep("redirecting");
+    navigate(ssoStart.url);
+  }
+
+  function backToSso(): void {
+    setPassword("");
+    setError(null);
+    setStep("choose");
+  }
+
+  // The password step disables the email field, so this is the way to correct it.
+  function changeEmail(): void {
+    setPassword("");
+    setError(null);
+    setStep("email");
+  }
+
   const showPassword = step === "password";
   const redirecting = step === "redirecting";
 
   return (
-    <Stack gap="lg" className="max-w-sm mx-auto pt-3xl">
+    <Stack gap="lg" className="max-w-sm mx-auto pt-3xl" data-touch-targets>
       <Heading size="xl" as="h1">
         Log in
       </Heading>
       {redirecting ? (
         <RedirectingNotice regionRef={errorRegionRef} />
+      ) : step === "choose" ? (
+        <SsoChoice onSso={continueWithSso} onPassword={() => setStep("password")} onChangeEmail={changeEmail} />
       ) : (
         <LoginForm
           showPassword={showPassword}
@@ -312,6 +382,8 @@ export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, location
           csrfToken={csrfToken}
           errorRegionRef={errorRegionRef}
           onSubmit={showPassword ? handlePasswordSubmit : handleContinue}
+          onBackToSso={showPassword && ssoStart.url !== "" ? backToSso : undefined}
+          onChangeEmail={changeEmail}
         />
       )}
     </Stack>
@@ -341,6 +413,25 @@ function RedirectingNotice({ regionRef }: RedirectingNoticeProps) {
   );
 }
 
+function SsoChoice({ onSso, onPassword, onChangeEmail }: { onSso: () => void; onPassword: () => void; onChangeEmail: () => void }) {
+  return (
+    <Stack gap="md">
+      <Text size="sm" tone="muted" id="login-sso-hint">
+        Your organization uses single sign-on.
+      </Text>
+      <Button id="login-sso" type="button" intent="primary" aria-describedby="login-sso-hint" onClick={onSso}>
+        Continue with single sign-on
+      </Button>
+      <Button type="button" intent="secondary" onClick={onPassword}>
+        Use password instead
+      </Button>
+      <Button type="button" intent="ghost" onClick={onChangeEmail}>
+        Use a different email
+      </Button>
+    </Stack>
+  );
+}
+
 interface LoginFormProps {
   showPassword: boolean;
   email: string;
@@ -352,6 +443,9 @@ interface LoginFormProps {
   csrfToken: string | undefined;
   errorRegionRef: RefObject<HTMLDivElement | null>;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  /** Set only when single sign-on was offered for this email. */
+  onBackToSso: (() => void) | undefined;
+  onChangeEmail: () => void;
 }
 
 /** The email/password form (progressive disclosure + error banner), split
@@ -368,6 +462,8 @@ function LoginForm({
   csrfToken,
   errorRegionRef,
   onSubmit,
+  onBackToSso,
+  onChangeEmail,
 }: LoginFormProps) {
   return (
     <form onSubmit={onSubmit} noValidate>
@@ -383,6 +479,8 @@ function LoginForm({
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             disabled={showPassword}
+            // The in-flight lookup is for the address as submitted.
+            readOnly={submitting}
           />
         </Field>
         {showPassword ? (
@@ -403,6 +501,16 @@ function LoginForm({
         <Button type="submit" intent="primary" disabled={submitting || csrfToken === undefined}>
           {submitButtonLabel(submitting, showPassword)}
         </Button>
+        {onBackToSso ? (
+          <Button type="button" intent="ghost" disabled={submitting} onClick={onBackToSso}>
+            Use single sign-on instead
+          </Button>
+        ) : null}
+        {showPassword ? (
+          <Button type="button" intent="ghost" disabled={submitting} onClick={onChangeEmail}>
+            Use a different email
+          </Button>
+        ) : null}
       </Stack>
     </form>
   );
@@ -420,7 +528,7 @@ function LoginErrorBanner({ error, regionRef }: LoginErrorBannerProps) {
         <Stack gap="xs">
           <span>{error.message}</span>
           {error.retry ? (
-            <Button type="button" intent="secondary" onClick={error.retry}>
+            <Button type="submit" intent="secondary">
               Try again
             </Button>
           ) : null}

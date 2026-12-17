@@ -27,22 +27,8 @@
 // (delete the orphaned tenancy.tenant row). Do NOT reintroduce a "no active
 // users yet, so allow it" bypass to smooth that retry — it is exactly the
 // takeover/race hole above.
-//
-// STEP 4 (spec-licensing.md Decision 5): every successful registration also
-// grants the new tenant a 14-day trial via licensing/'s TenantEntitlementWriter.
-// This call happens AFTER steps 1-3 are already committed — it is a THIRD
-// separate cross-module call, never wrapped in a shared transaction with the
-// tenant/user writes (architecture rule 9) — is UNCONDITIONAL (this class
-// never branches on LICENSING_MODE; it doesn't know or care which
-// LicenseSource is wired at the composition root), and its failure is
-// swallowed on purpose: a crash here must yield a longer-than-14-day
-// effective trial (nothing gates the tenant until licensing's own
-// reconciliation job notices and grants it later), never a shorter one and
-// never a broken signup. Do NOT let a grantTrial failure fail
-// RegisterAccount.execute or roll back the tenant/user already committed.
 
 import type { TenantProvisioner } from "@knowhow/tenancy";
-import type { TenantEntitlementWriter } from "@knowhow/licensing";
 import type { WikiIngressIssuer } from "@knowhow/identity";
 import type { StructureStore } from "@knowhow/wiki";
 
@@ -52,16 +38,10 @@ import { assertAcceptablePassword } from "../domain/password-policy.js";
 import type { PasswordHasher } from "../domain/password-hasher.js";
 import type { UserRepository } from "../domain/user-repository.js";
 
-/** How long a fresh registration's grantTrial(...) window is
- * (spec-licensing.md Decision 5 — "registration also grants a 14-day
- * trial"). */
-const TRIAL_DURATION_MS = 14 * 24 * 60 * 60 * 1000;
-
 export interface RegisterAccountDeps {
   tenantProvisioner: TenantProvisioner;
   userRepository: UserRepository;
   passwordHasher: PasswordHasher;
-  tenantEntitlementWriter: TenantEntitlementWriter;
   clock: Clock;
   wikiIngressIssuer: WikiIngressIssuer;
   wikiTenantConfigWriter: Pick<StructureStore, "upsertTenantConfig">;
@@ -142,26 +122,10 @@ export class RegisterAccount {
       role: "admin",
     });
 
-    // Step 4 (see header comment): unconditional, best-effort, fire-and-forget
-    // — never awaited, since its outcome/timing must never affect the
-    // caller-visible registration result or its latency (mirrors main.ts's own
-    // `void refreshLicenseState.runPhoneHomeCheck().catch(...)` pattern for
-    // the same "best-effort, must never block" contract). The crash-window
-    // reconciliation job (a different module's concern) is what detects and
-    // heals a failure here in production — this method only logs it.
-    const expiresAt = new Date(this.deps.clock.now().getTime() + TRIAL_DURATION_MS);
-    void this.deps.tenantEntitlementWriter.grantTrial(tenant.id, expiresAt).catch((cause: unknown) => {
-      // eslint-disable-next-line no-console
-      console.error("accounts: RegisterAccount failed to grantTrial — tenant/user already committed, trial grant will lag until reconciliation", {
-        tenantId: tenant.id,
-        cause,
-      });
-    });
-
     // STEP 5 (docs/plans/plan-fix-wiki-ingress-provision.md; spec-accounts.md
     // Decision #28): provision the new tenant's wiki access. Two independent
-    // fire-and-forget calls, each with its own catch, matching STEP 4's
-    // safety envelope exactly (never awaited, never blocks or fails
+    // fire-and-forget calls, each with its own catch, both
+    // best-effort (never awaited, never blocks or fails
     // registration, never rolled back) and architecture rule 9 (no ordering
     // dependency between unrelated cross-module writes). Shared failure
     // handling lives in reportWikiProvisioningFailure below so the two calls

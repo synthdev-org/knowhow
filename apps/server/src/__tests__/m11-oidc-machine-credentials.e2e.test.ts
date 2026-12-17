@@ -60,7 +60,6 @@ import { generateProviderKeys, signToken, startMockOidcProvider, type ProviderKe
 import {
   createAccountsServer,
   CryptoSecureTokenGenerator,
-  GetLicenseStatus,
   HashWasmPasswordHasher,
   ListAccountOAuthClients,
   Login,
@@ -84,12 +83,6 @@ import {
   RegisterOAuthClient,
   type IdentityResolver,
 } from "@knowhow/identity";
-import {
-  LicenseStatusProviderImpl,
-  ManagedTenantSource,
-  PostgresTenantLicenseStore,
-  type Clock as LicensingClock,
-} from "@knowhow/licensing";
 import { createMcpServer } from "@knowhow/mcp-server";
 import { PgTenantProvisioner, PgTenantResolver } from "@knowhow/tenancy";
 
@@ -148,7 +141,6 @@ describe("M11 OIDC machine credentials — real admin registration, a real knowh
   let mockIdp: { url: string; close: () => Promise<void> };
   let idpKeys: ProviderKeys;
 
-  const licensingClock: LicensingClock = { now: () => new Date() };
 
   beforeAll(async () => {
     await setupClient.connect();
@@ -182,17 +174,10 @@ describe("M11 OIDC machine credentials — real admin registration, a real knowh
     // licensing/'s real managed-mode read side only — same minimal
     // construction m6-connector-health.e2e.test.ts/m9-sso-login.e2e.test.ts
     // both use, licensing isn't this file's concern.
-    const tenantEntitlementWriter = { grantTrial: async () => {}, setLapsed: async () => {}, clear: async () => {} };
     const wikiIngressIssuer = stubWikiIngressIssuer();
     const wikiTenantConfigWriter = stubWikiTenantConfigWriter();
-    const tenantLicenseStore = new PostgresTenantLicenseStore(pool);
-    const licenseStatusProvider = new LicenseStatusProviderImpl({
-      licenseSource: new ManagedTenantSource({ tenantLicenseStore, clock: licensingClock, cacheTtlMs: 50, staleOnErrorMs: 50 }),
-      clock: licensingClock,
-    });
 
-    const registerAccount = new RegisterAccount({ tenantProvisioner, userRepository, passwordHasher, tenantEntitlementWriter, wikiIngressIssuer, wikiTenantConfigWriter, clock });
-    const getLicenseStatus = new GetLicenseStatus({ licenseStatusProvider });
+    const registerAccount = new RegisterAccount({ tenantProvisioner, userRepository, passwordHasher, wikiIngressIssuer, wikiTenantConfigWriter, clock });
     const login = new Login({ userRepository, passwordHasher, sessionStore, secureTokenGenerator, clock, sessionTtlMs: SESSION_TTL_MS });
     const logout = new Logout({ sessionStore });
     const resolveSession = new ResolveSession({ sessionStore, clock });
@@ -252,8 +237,6 @@ describe("M11 OIDC machine credentials — real admin registration, a real knowh
       listAccountWebhookTokens: unexercisedUseCase("listAccountWebhookTokens"),
       revokeAccountWebhookToken: unexercisedUseCase("revokeAccountWebhookToken"),
       getAccountWebhookContainerHealth: unexercisedUseCase("getAccountWebhookContainerHealth"),
-      getLicenseStatus,
-      licenseStatusProvider,
       listConflicts: unexercisedUseCase("listConflicts"),
       dismissConflict: unexercisedUseCase("dismissConflict"),
       revertResolution: unexercisedUseCase("revertResolution"),

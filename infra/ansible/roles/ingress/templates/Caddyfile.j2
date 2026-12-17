@@ -50,7 +50,7 @@
 	{% endif %}
 	{% endfor %}
 
-	# Root / catch-all surface (marketing site) — must stay last so the
+	# Root / catch-all surface (agent-skill download) — must stay last so the
 	# handle blocks above get first refusal on their own prefixes.
-	reverse_proxy 127.0.0.1:{{ knowhow_http_surfaces.marketing }}
+	reverse_proxy 127.0.0.1:{{ knowhow_http_surfaces.skills }}
 }

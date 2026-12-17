@@ -36,8 +36,9 @@
 // default `false`, resolved by that module's own composition-root config —
 // never read from `process.env` in here, architecture rule 13). When
 // `allowPrivateNetwork` is `true`, the https-only requirement and the
-// fail-closed-on-resolution-failure behavior both still apply — only the
-// private/loopback/link-local/multicast range check is skipped.
+// fail-closed-on-resolution-failure behavior both still apply, and link-local
+// (cloud metadata) stays blocked — only the private/loopback/multicast range
+// check is skipped.
 //
 // Residual, accepted gap (same one `issuer-host-guard.ts` originally
 // documented): an attacker who controls the target's own DNS could still
@@ -47,6 +48,7 @@
 // custom `dns.lookup`/agent) — not built in v1.
 
 import { lookup } from "node:dns/promises";
+import { BlockList, isIPv4 } from "node:net";
 
 export type IsAllowedHost = (url: URL) => Promise<boolean>;
 
@@ -55,22 +57,60 @@ export interface IsAllowedHostOptions {
   allowPrivateNetwork?: boolean;
 }
 
-function isPrivateIPv4(address: string): boolean {
-  const parts = address.split(".").map(Number);
-  if (parts.length !== 4 || parts.some((part) => Number.isNaN(part))) {
-    // Unparseable — fail closed (treat as private/disallowed).
-    return true;
+/** Adds an IPv4 range and the IPv6 forms that carry it: NAT64 (RFC 6052),
+ *  SIIT (RFC 2765), IPv4-compatible and 6to4 (RFC 3056). Checking the embedded
+ *  address, not the whole prefix, keeps public hosts reachable over NAT64. */
+function addIPv4Subnet(list: BlockList, network: string, prefix: number): void {
+  list.addSubnet(network, prefix, "ipv4");
+  for (const form of ["64:ff9b::", "::ffff:0:", "::"]) {
+    list.addSubnet(`${form}${network}`, 96 + prefix, "ipv6");
   }
-  const [a, b] = parts as [number, number, number, number];
-  if (a === 0) return true; // "this network" (RFC 5735)
-  if (a === 10) return true; // RFC1918 10.0.0.0/8
-  if (a === 127) return true; // loopback 127.0.0.0/8
-  if (a === 169 && b === 254) return true; // link-local 169.254.0.0/16 (cloud metadata)
-  if (a === 172 && b >= 16 && b <= 31) return true; // RFC1918 172.16.0.0/12
-  if (a === 192 && b === 168) return true; // RFC1918 192.168.0.0/16
-  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT (shared address space) 100.64.0.0/10
-  if (a >= 224 && a <= 239) return true; // multicast 224.0.0.0/4
-  return false;
+  const [a, b, c, d] = network.split(".").map(Number) as [number, number, number, number];
+  list.addSubnet(`2002:${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}::`, 16 + prefix, "ipv6");
+}
+
+/** Blocked even with `allowPrivateNetwork`: link-local and cloud metadata.
+ *  `BlockList` also matches the IPv4-mapped IPv6 forms of the IPv4 range. */
+// Built on first use, not at import: the admin SPA's bundle reaches this module through
+// a barrel, and a module-level `new BlockList()` throws in the browser (node:net is
+// stubbed there) even though the guard itself never runs.
+let alwaysBlocked: BlockList | undefined;
+function alwaysBlockedList(): BlockList {
+  if (alwaysBlocked) return alwaysBlocked;
+  const list = new BlockList();
+  addIPv4Subnet(list, "169.254.0.0", 16);
+  list.addSubnet("fe80::", 10, "ipv6");
+  list.addAddress("fd00:ec2::254", "ipv6"); // AWS metadata over IPv6
+  addIPv4Subnet(list, "100.100.100.200", 32); // Alibaba Cloud metadata, outside link-local
+  return (alwaysBlocked = list);
+}
+
+/** `BlockList` also matches the IPv4-mapped IPv6 forms (`::ffff:10.0.0.1`,
+ *  `::ffff:a00:1`) of every range here, so both families check this one list. */
+let privateIPv4: BlockList | undefined;
+function privateIPv4List(): BlockList {
+  if (privateIPv4) return privateIPv4;
+  const list = new BlockList();
+  for (const [network, prefix] of [
+    ["0.0.0.0", 8], // "this network" (RFC 5735)
+    ["10.0.0.0", 8], // RFC1918
+    ["127.0.0.0", 8], // loopback
+    ["169.254.0.0", 16], // link-local (cloud metadata)
+    ["172.16.0.0", 12], // RFC1918
+    ["192.168.0.0", 16], // RFC1918
+    ["100.64.0.0", 10], // CGNAT (shared address space)
+    ["224.0.0.0", 4], // multicast
+  ] as const) {
+    addIPv4Subnet(list, network, prefix);
+  }
+  // Local-use NAT64 (RFC 8215): the operator picks the layout, so block it whole.
+  list.addSubnet("64:ff9b:1::", 48, "ipv6");
+  return (privateIPv4 = list);
+}
+
+function isPrivateIPv4(address: string): boolean {
+  // Unparseable — fail closed (treat as private/disallowed).
+  return !isIPv4(address) || privateIPv4List().check(address, "ipv4");
 }
 
 /** First 16-bit group of an IPv6 address, as an integer — good enough for
@@ -89,6 +129,7 @@ function firstHextet(address: string): number {
 function isPrivateIPv6(address: string): boolean {
   const normalized = address.toLowerCase();
   if (normalized === "::1" || normalized === "::") return true; // loopback / unspecified
+  if (privateIPv4List().check(normalized, "ipv6")) return true; // an IPv6 form of a private IPv4
   const first = firstHextet(normalized);
   if (first === -1) return true; // unparseable — fail closed
   if (first >= 0xfe80 && first <= 0xfebf) return true; // link-local fe80::/10
@@ -127,7 +168,7 @@ export async function isAllowedHostInProduction(url: URL, options?: IsAllowedHos
   }
 
   if (options?.allowPrivateNetwork) {
-    return true;
+    return !addresses.some(({ address, family }) => alwaysBlockedList().check(address, family === 6 ? "ipv6" : "ipv4"));
   }
 
   return addresses.every(({ address, family }) => !(family === 6 ? isPrivateIPv6(address) : isPrivateIPv4(address)));

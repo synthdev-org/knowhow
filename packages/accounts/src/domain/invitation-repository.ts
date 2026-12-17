@@ -2,8 +2,13 @@
 // reads/writes (architecture rule 11).
 
 import type { Invitation, NewInvitation } from "./invitation.js";
+import type { User } from "./user.js";
 
 export interface InvitationRepository {
+  /** Atomically revokes every pending invitation for the same email
+   *  (case-insensitive) in the tenant, including under concurrent inserts.
+   *  Throws `ForbiddenError`, writing nothing, unless the inviter is still an
+   *  active admin of the tenant. */
   insert(input: NewInvitation): Promise<Invitation>;
 
   /**
@@ -14,5 +19,18 @@ export interface InvitationRepository {
 
   findById(tenantID: string, id: string): Promise<Invitation | null>;
 
+  /**
+   * Claims the invitation and creates its user in one transaction. `null`
+   * (nothing written) unless it is still pending, unexpired, the newest
+   * invitation for the email and sent by a user who is still an active admin. Throws `EmailAlreadyInUseError`, leaving it pending.
+   */
+  accept(
+    invitation: Pick<Invitation, "tenantId" | "id" | "email">,
+    passwordHash: string,
+  ): Promise<User | null>;
+
+  /** Changes only a `pending` invitation, so a late revoke or accept cannot
+   *  overwrite one that was already resolved. Any other pending invitation for
+   *  the same email in the tenant is revoked with it. */
   updateStatus(tenantID: string, id: string, status: Invitation["status"]): Promise<void>;
 }

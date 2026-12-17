@@ -7,13 +7,12 @@
   "include": ["src"],
   "references": [
     { "path": "../../packages/tenancy" },
-    { "path": "../../packages/text-utils" },
     { "path": "../../packages/oidc-test-fixtures" },
     { "path": "../../packages/llm-usage" },
     { "path": "../../packages/llm-provider" },
     { "path": "../../packages/identity" },
     { "path": "../../packages/accounts" },
-    { "path": "../../packages/licensing" },
+    
     { "path": "../../packages/embedding" },
     { "path": "../../packages/reranking" },
     { "path": "../../packages/enrichment" },
@@ -24,6 +23,7 @@
     { "path": "../../packages/connectors/slack" },
     { "path": "../../packages/connectors/github" },
     { "path": "../../packages/connectors/code" },
+    { "path": "../../packages/connectors/notion" },
     { "path": "../../packages/search" },
     { "path": "../../packages/mcp-server" },
     { "path": "../../packages/reconciliation" },

@@ -7,7 +7,7 @@
 // state), error+retry, a successful save's toast/badge refresh, a
 // member-role render's disabled mutating controls, and (AppShell.test.tsx's
 // own technique) a matchMedia-stubbed narrow-viewport smoke check.
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -141,6 +141,26 @@ describe("SsoSettingsScreen", () => {
     expect(screen.getByLabelText("Client secret")).toHaveValue("");
   });
 
+  it.each([
+    [409, { error: "domain_taken", field: "allowedEmailDomain" }, /already used for SSO by another organisation/],
+    [400, { error: "invalid_argument", field: "allowedEmailDomain" }, /Public mail providers are not allowed/],
+  ])("explains a refused email domain claim (%i)", async (status, body, copy) => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: oidcConfig() }))
+      .mockResolvedValueOnce(jsonResponse(status, body));
+    const user = userEvent.setup();
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    await screen.findByLabelText("Client secret");
+    await user.type(screen.getByLabelText("Client secret"), "secret");
+    await user.click(screen.getByRole("button", { name: "Test connection" }));
+
+    expect(await screen.findByText(copy)).toBeInTheDocument();
+  });
+
   it("updates (PUT) rather than creates when a configuration already exists", async () => {
     const existing = oidcConfig();
     const updated = oidcConfig({ issuer: "https://new-issuer.example.com" });
@@ -248,6 +268,18 @@ describe("SsoSettingsScreen", () => {
   // SSO enforcement from this UI even though the backend
   // (`UpdateOidcConfig`) has always accepted and enforced R11's
   // `ssoEnforced`/`hasBeenUsedSuccessfully` guard.
+  it("keeps the 'Require SSO' switch disabled for a disabled configuration, so a toggle cannot re-enable it", async () => {
+    const disabled = oidcConfig({ hasBeenUsedSuccessfully: true, status: "disabled" });
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: disabled }));
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    expect(await screen.findByRole("switch", { name: "Require SSO for this tenant" })).toBeDisabled();
+  });
+
   it("toggling the unlocked 'Require SSO' switch calls PUT /oidc-config with ssoEnforced: true and refreshes the switch state", async () => {
     const unlocked = oidcConfig({ hasBeenUsedSuccessfully: true });
     const enforced = oidcConfig({ hasBeenUsedSuccessfully: true, ssoEnforced: true });
@@ -264,10 +296,8 @@ describe("SsoSettingsScreen", () => {
     expect(enforceSwitch).not.toBeDisabled();
     expect(enforceSwitch).not.toBeChecked();
 
-    // The full-replacement contract requires a freshly-typed client secret
-    // on every write, including one that only flips `ssoEnforced` (same
-    // rule the form's own "Test connection" save already follows).
-    await user.type(screen.getByLabelText("Client secret"), "s3cr3t");
+    // A half-typed secret in the form must not travel with the toggle.
+    await user.type(screen.getByLabelText("Client secret"), "typo");
     await user.click(enforceSwitch);
 
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
@@ -277,7 +307,6 @@ describe("SsoSettingsScreen", () => {
     expect(JSON.parse(init.body as string)).toEqual({
       issuer: unlocked.issuer,
       clientId: unlocked.clientId,
-      clientSecret: "s3cr3t",
       allowedEmailDomain: unlocked.allowedEmailDomain,
       ssoEnforced: true,
     });
@@ -308,6 +337,62 @@ describe("SsoSettingsScreen", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
 
+  it("retries a failed toggle as the same toggle, not as a form save with a blank secret", async () => {
+    const unlocked = oidcConfig({ hasBeenUsedSuccessfully: true });
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: unlocked }))
+      .mockResolvedValueOnce(jsonResponse(503, { error: "unavailable" }))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: { ...unlocked, ssoEnforced: true } }));
+    const user = userEvent.setup();
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    await user.click(await screen.findByRole("switch", { name: "Require SSO for this tenant" }));
+    await user.click(await screen.findByRole("button", { name: /retry/i }));
+
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(4));
+    const bodies = fetchImpl.mock.calls.slice(2).map(([, init]) => (init as RequestInit).body);
+    expect(bodies[1]).toBe(bodies[0]);
+  });
+
+  it("P8: says Require SSO was turned off when a save drops it", async () => {
+    const enforced = oidcConfig({ hasBeenUsedSuccessfully: true, ssoEnforced: true });
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: enforced }))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: oidcConfig({ issuer: "https://new-idp.example.com" }) }));
+    const user = userEvent.setup();
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+    await user.type(await screen.findByLabelText("Client secret"), "new-secret");
+    await user.click(screen.getByRole("button", { name: /test connection/i }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Requiring SSO is now off");
+    expect(screen.getByRole("switch", { name: "Require SSO for this tenant" })).not.toBeChecked();
+  });
+
+  it("retries a failed form save with what is in the form now", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: oidcConfig() }))
+      .mockResolvedValueOnce(jsonResponse(503, { error: "unavailable" }))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: oidcConfig() }));
+    const user = userEvent.setup();
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+    await user.type(await screen.findByLabelText("Client secret"), "s3cret");
+    await user.click(screen.getByRole("button", { name: /test connection/i }));
+    await user.click(await screen.findByRole("button", { name: /retry/i }));
+
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(4));
+    const [, init] = fetchImpl.mock.calls[3] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toMatchObject({ clientSecret: "s3cret" });
+  });
+
   it("renders every mutating control disabled (never hidden) for a member-role session", async () => {
     const fetchImpl = vi
       .fn()
@@ -324,6 +409,20 @@ describe("SsoSettingsScreen", () => {
     expect(screen.getByLabelText("Allowed email domain")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Test connection" })).toBeDisabled();
     expect(screen.getByRole("switch", { name: "Require SSO for this tenant" })).toBeDisabled();
+  });
+
+  it("sends nothing when a member re-enables the Require SSO switch in the DOM and clicks it", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("member")))
+      .mockResolvedValueOnce(jsonResponse(200, { oidcConfig: oidcConfig({ hasBeenUsedSuccessfully: true }) }));
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+    const toggle = await screen.findByRole<HTMLInputElement>("switch", { name: "Require SSO for this tenant" });
+    toggle.disabled = false;
+    fireEvent.click(toggle);
+
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
   });
 });
 

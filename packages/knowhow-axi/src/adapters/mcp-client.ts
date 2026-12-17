@@ -31,10 +31,6 @@
 //    parsed body's shape — the real shapes
 //    packages/mcp-server/src/adapters/http/mcp-http-server.ts actually sends
 //    (`{ error: reason }` for 401 via domain/auth-error.ts's `McpAuthError`;
-//    `{ error_code: "LICENSE_INVALID", message }` for 402/503 via
-//    domain/license-error.ts's `McpLicenseError`) — not the numeric status
-//    alone, so this keeps working even if a future status code carries
-//    either shape.
 // 3. Timeout wiring: one `AbortSignal.timeout(timeoutMs)` is created per
 //    `callTool()` invocation and passed as `{ signal }` to BOTH
 //    `client.connect()` and `client.callTool()` — a single deadline for the
@@ -96,13 +92,6 @@ export class AuthFailureError extends Error {
     super(`mcp-server rejected the request: ${reason}`);
     this.name = "AuthFailureError";
     this.reason = reason;
-  }
-}
-
-export class LicenseInvalidError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "LicenseInvalidError";
   }
 }
 
@@ -227,10 +216,6 @@ function translateStreamableHttpError(cause: StreamableHTTPError): Error {
     return new UnexpectedResponseShapeError();
   }
   const body = parseEmbeddedResponseBody(cause.message);
-  if (isRecord(body) && body.error_code === "LICENSE_INVALID") {
-    const message = typeof body.message === "string" ? body.message : cause.message;
-    return new LicenseInvalidError(message);
-  }
   if (isRecord(body) && typeof body.error === "string") {
     return new AuthFailureError(body.error);
   }

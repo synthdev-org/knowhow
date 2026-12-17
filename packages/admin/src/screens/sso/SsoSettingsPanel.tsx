@@ -29,7 +29,7 @@
 // same "shown once, never re-served" convention `ApiKeysScreen`'s issued-key
 // modal and `WebhookTokenDto`'s read path already establish, applied here to
 // a value the caller supplies rather than one the server generates.
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Alert, Badge, Button, Field, FieldLabel, Heading, Input, Skeleton, Stack, Switch, SwitchThumb, Text, Toast, ToastTitle, Tooltip } from "@knowhow/ui";
 
@@ -60,7 +60,8 @@ function ssoStatusBadge(config: OidcConfigDto): { tone: BadgeTone; label: string
 export interface SsoConfigFormInput {
   issuer: string;
   clientId: string;
-  clientSecret: string;
+  /** Absent from an enforcement toggle: the server keeps the stored secret. */
+  clientSecret?: string;
   allowedEmailDomain: string;
   /** R11's enforcement flag, carried on every save (including a plain "Test
    *  connection" resubmit of the other fields) so an ordinary save never
@@ -96,7 +97,7 @@ export interface SsoSettingsPanelProps {
 /** Renders the full `/admin/sso` screen body from props alone. */
 export function SsoSettingsPanel({ loading, error, onRetry, oidcConfig, isAdmin, saving, saveError, onSave, toast }: SsoSettingsPanelProps) {
   return (
-    <Stack gap="lg" className="max-w-3xl mx-auto py-lg px-sm">
+    <Stack gap="lg" className="max-w-3xl mx-auto py-lg px-sm" data-touch-targets>
       <Heading size="xl" as="h1">
         Single Sign-On
       </Heading>
@@ -158,6 +159,8 @@ function SsoSettingsBody({ oidcConfig, isAdmin, saving, saveError, onSave }: Sso
   const [clientId, setClientId] = useState(oidcConfig?.clientId ?? "");
   const [allowedEmailDomain, setAllowedEmailDomain] = useState(oidcConfig?.allowedEmailDomain ?? "");
   const [clientSecret, setClientSecret] = useState("");
+  // Set while the last save was the toggle, so Retry resends that, not the form.
+  const lastToggle = useRef<SsoConfigFormInput | null>(null);
 
   // Depends on the `oidcConfig` object reference itself, NOT its destructured
   // fields (bug fix — a prior version depended on `oidcConfig?.issuer`/
@@ -192,7 +195,8 @@ function SsoSettingsBody({ oidcConfig, isAdmin, saving, saveError, onSave }: Sso
   // looking control that silently did nothing, with no way to ever enable
   // SSO enforcement for their tenant from this UI).
   const enforceUnlocked = oidcConfig?.hasBeenUsedSuccessfully ?? false;
-  const switchDisabled = !isAdmin || !enforceUnlocked || saving;
+  // Any update re-enables a disabled config, so the toggle must not send one.
+  const switchDisabled = !isAdmin || !enforceUnlocked || saving || oidcConfig?.status === "disabled";
   const badge = oidcConfig ? ssoStatusBadge(oidcConfig) : null;
 
   // R11's enforcement flag is never edited by this form's own fields — it
@@ -207,27 +211,19 @@ function SsoSettingsBody({ oidcConfig, isAdmin, saving, saveError, onSave }: Sso
     if (!isAdmin || saving) {
       return;
     }
+    lastToggle.current = null;
     onSave({ issuer, clientId, clientSecret, allowedEmailDomain, ssoEnforced: currentSsoEnforced });
   }
 
-  // Bug fix (this switch was previously wired to a permanent no-op — see
-  // SsoEnforcementSwitch's own former header comment): once R11's guard is
-  // satisfied, this IS the real toggle mutation, reusing the exact same
-  // `onSave`/`updateOidcConfig` full-replacement call the form's own "Test
-  // connection" button uses (there is no separate, partial-update endpoint
-  // for `ssoEnforced` alone — `UpdateOidcConfig` requires a freshly-typed
-  // client secret on every write, same as any other field change). If the
-  // secret field is currently blank, this fails with the same friendly
-  // "Check that every field, including the client secret, is filled in."
-  // message a blank-secret "Test connection" save already produces
-  // (`SsoSettingsScreen`'s own `describeApiError` override) — informing the
-  // admin they need to re-enter it to change this too, rather than silently
-  // doing nothing.
+  // Sends the saved values, not the form's drafts, and no client secret: a
+  // mistyped one would otherwise replace the working secret.
   function handleToggleEnforce(checked: boolean): void {
-    if (!isAdmin || saving) {
+    if (!isAdmin || saving || !oidcConfig) {
       return;
     }
-    onSave({ issuer, clientId, clientSecret, allowedEmailDomain, ssoEnforced: checked });
+    const { issuer, clientId, allowedEmailDomain } = oidcConfig;
+    lastToggle.current = { issuer, clientId, allowedEmailDomain, ssoEnforced: checked };
+    onSave(lastToggle.current);
   }
 
   return (
@@ -301,7 +297,7 @@ function SsoSettingsBody({ oidcConfig, isAdmin, saving, saveError, onSave }: Sso
                   type="button"
                   intent="secondary"
                   disabled={!isAdmin || saving}
-                  onClick={() => onSave({ issuer, clientId, clientSecret, allowedEmailDomain, ssoEnforced: currentSsoEnforced })}
+                  onClick={() => onSave(lastToggle.current ?? { issuer, clientId, clientSecret, allowedEmailDomain, ssoEnforced: currentSsoEnforced })}
                 >
                   Retry
                 </Button>

@@ -689,16 +689,6 @@
       "note": "Current-state query: the revert amendment decides unset-in-dev; the decision doc supplies the unset-mirrors-LLM_PROVIDER semantics."
     },
     {
-      "id": "gen-16",
-      "query": "TIER1_PLUGIN_ENABLED",
-      "relevant": [
-        "adr-0009-tier1-plugin-loading-mechanism-decision",
-        "adr-0009-tier1-plugin-loading-mechanism-requirements"
-      ],
-      "category": "narrow",
-      "note": "Kill switch defined (default true) in the decision; PL11 is its binding requirement."
-    },
-    {
       "id": "gen-17",
       "query": "halfLifeDaysByTier",
       "relevant": [
@@ -863,18 +853,6 @@
       ],
       "category": "broad",
       "note": "ADR 0008's core story: degrade mechanisms, the INDEXING_LLM_PROVIDER split, and its consequences."
-    },
-    {
-      "id": "gen-33",
-      "query": "Tier 1 enterprise plugin loading mechanism",
-      "relevant": [
-        "adr-0009-tier1-plugin-loading-mechanism-preamble",
-        "adr-0009-tier1-plugin-loading-mechanism-decision",
-        "adr-0009-tier1-plugin-loading-mechanism-requirements",
-        "adr-0009-tier1-plugin-loading-mechanism-alternatives-considered"
-      ],
-      "category": "broad",
-      "note": "All four ADR 0009 sections genuinely answer a survey of the mechanism."
     },
     {
       "id": "gen-34",
@@ -1188,7 +1166,7 @@
     }
   ],
   "adjudication": {
-    "queriesInspected": 119,
+    "queriesInspected": 117,
     "labelsChanged": 28
   }
 }

@@ -12,7 +12,6 @@
     "@knowhow/crypto": "workspace:*",
     "@knowhow/enrichment": "workspace:*",
     "@knowhow/identity": "workspace:*",
-    "@knowhow/licensing": "workspace:*",
     "@knowhow/net-guards": "workspace:*",
     "@knowhow/search": "workspace:*",
     "@knowhow/tenancy": "workspace:*",

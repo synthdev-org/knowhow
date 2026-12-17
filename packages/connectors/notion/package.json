@@ -1,0 +1,15 @@
+{
+  "name": "@knowhow/connectors-notion",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@knowhow/connectors-runtime": "workspace:*",
+    "@opentelemetry/api": "^1.9.1"
+  }
+}

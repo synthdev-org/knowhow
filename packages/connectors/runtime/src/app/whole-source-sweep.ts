@@ -10,6 +10,7 @@ import type { DocumentIngest } from "@knowhow/indexing";
 import type { SyncState } from "../domain/sync-state.js";
 import { isExcludedFromScheduling } from "../domain/retry-policy.js";
 import { planSweepDeletes, type ContainerFetchOutcome } from "../domain/sweep-diff.js";
+import type { SweepResultLabel } from "./sync-metrics.js";
 import { listSourceContainers } from "./container-config.js";
 import { SyncContainer, type SyncContainerDeps } from "./sync-container.js";
 import { readStatesByRef, refKey } from "./sync-state-scan.js";
@@ -64,6 +65,24 @@ export async function runWholeSourceSweep(
   deps: WholeSourceSweepDeps,
   preloadedGateStates?: ReadonlyMap<string, SyncState>,
 ): Promise<WholeSourceSweepResult> {
+  const startedAt = deps.clock.now().getTime();
+  const report = (result: SweepResultLabel) => deps.metrics?.sweep(source, result, deps.clock.now().getTime() - startedAt);
+  try {
+    const sweep = await sweepSource(tenantID, source, deps, preloadedGateStates);
+    report(sweep.skipped ? "deletes_skipped" : "clean");
+    return sweep;
+  } catch (error) {
+    report("failed");
+    throw error;
+  }
+}
+
+async function sweepSource(
+  tenantID: string,
+  source: string,
+  deps: WholeSourceSweepDeps,
+  preloadedGateStates: ReadonlyMap<string, SyncState> | undefined,
+): Promise<WholeSourceSweepResult> {
   const syncContainer = new SyncContainer(deps);
   const refs = listSourceContainers(deps.instances, tenantID, source);
 
@@ -80,6 +99,8 @@ export async function runWholeSourceSweep(
   const liveSourceIds: string[] = [];
   const outcomes: ContainerFetchOutcome[] = [];
   const containerOutcomes = new Map<string, ContainerFetchOutcome>();
+  /** Why a container failed, for the skipped-deletes log line. */
+  const errors: Record<string, string> = {};
 
   for (const ref of refs) {
     const key = refKey(ref.connectorInstance, ref.containerKey);
@@ -118,14 +139,17 @@ export async function runWholeSourceSweep(
         const outcome: ContainerFetchOutcome = result.lastDocumentError === null ? "ok" : "errored";
         outcomes.push(outcome);
         containerOutcomes.set(key, outcome);
+        if (result.lastDocumentError !== null) errors[key] = result.lastDocumentError;
       } else {
+        errors[key] = result.lastError;
         // A ConnectorError-driven outcome (quarantined/rescheduled/retrying)
         // means this container's fetchAll did not complete cleanly this
         // cycle — its live set is incomplete/unknown, same as a thrown error.
         outcomes.push("errored");
         containerOutcomes.set(key, "errored");
       }
-    } catch {
+    } catch (error) {
+      errors[key] = error instanceof Error ? error.message : String(error);
       outcomes.push("errored");
       containerOutcomes.set(key, "errored");
     }
@@ -139,7 +163,15 @@ export async function runWholeSourceSweep(
   if (!plan.skipped) {
     for (const sourceID of plan.toDelete) {
       await deps.documentIngest.deleteDocument(tenantID, source, sourceID);
+      deps.metrics?.sweepDeleted(source);
     }
+  } else {
+    console.warn("connectors/runtime: whole-source sweep skipped its deletes", {
+      tenantId: tenantID,
+      source,
+      containerOutcomes: Object.fromEntries(containerOutcomes),
+      errors,
+    });
   }
 
   return { skipped: plan.skipped, deleted: plan.skipped ? [] : plan.toDelete, containerOutcomes };

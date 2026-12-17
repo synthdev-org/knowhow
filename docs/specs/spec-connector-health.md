@@ -8,7 +8,7 @@ two new CASL abilities, and `packages/admin`'s dashboard shell + Connectors scre
 panels, retry/clear-quarantine/redeliver actions) are all built, typechecked, unit-tested, and
 pass real-Postgres integration/E2E runs. Its delivery plan, `docs/plans/plan-deliver-connector-
 health.md`, sequenced the build and has been removed now that it's complete — the same pattern
-`plan-management-plane.md`/`plan-deliver-licensing.md`/`plan-deliver-webhook-connector.md` set.
+`plan-management-plane.md`/`plan-deliver-webhook-connector.md` set.
 
 Amends `docs/adr/0005-admin-webapp-package.md` (introduces a persistent nav/dashboard shell that
 ADR 0005 did not anticipate), `docs/specs/spec-connectors.md` (new read/write use cases over
@@ -16,8 +16,8 @@ ADR 0005 did not anticipate), `docs/specs/spec-connectors.md` (new read/write us
 `WebhookContainerHealth`/`connector_push_inbox`), and `docs/specs/spec-accounts.md` (new
 management-plane wrapper use cases, HTTP routes, and CASL abilities).
 
-**Prior art in this repo:** `LicenseStatusPanel.tsx` and `ConflictsPanel.tsx`
-(`packages/admin/src/screens/`) are the two existing "operational status" screens and set the UI
+**Prior art in this repo:** `ConflictsPanel.tsx`
+(`packages/admin/src/screens/`) is the existing "operational status" screen and sets the UI
 conventions this PRD follows (loading/error/retry pattern, badge-always-has-text a11y rule,
 cursor pagination). `connectors/runtime`'s `connector_sync_state` table and
 `connectors/webhook`'s `WebhookContainerHealth` type are the two existing data sources this
@@ -76,7 +76,7 @@ current state" — silently degrades with zero visibility and zero recourse toda
   `console.info`-after-mutation convention (Decision 7), not a new persisted audit trail. Building
   a `fact_conflicts`-style dedicated audit table for this feature would be scope well beyond what
   detectability/recoverability require.
-- **Changing Members/API keys/License/Conflicts screens' internal behavior.** They gain a
+- **Changing Members/API keys/Conflicts screens' internal behavior.** They gain a
   surrounding nav shell (Decision 4); their existing logic, routes-as-fetched-data, and tests are
   unchanged.
 
@@ -103,8 +103,7 @@ never the underlying health visibility or the nav shell — those are the point 
 
 ### 1. Health read ports, owned by the producing module (architecture rule 3/11)
 
-Following the established pattern (`LicenseStatusProvider` in `licensing/`,
-`GetWebhookContainerHealth` in `connectors/webhook/app`) — the module that owns the table owns the
+Following the established pattern (`GetWebhookContainerHealth` in `connectors/webhook/app`) — the module that owns the table owns the
 use case:
 
 - `connectors/runtime/app` gains `ListConnectorHealth(tenantId): ConnectorHealthSummary[]`,
@@ -120,7 +119,7 @@ use case:
 
 ### 2. `accounts/app` thin wrappers + CASL abilities
 
-Matching the `GetLicenseStatus`/`GetAccountWebhookContainerHealth` precedent exactly:
+Matching the `GetAccountWebhookContainerHealth` precedent exactly:
 `accounts/app` adds `GetConnectorHealth` and `GetWebhookHealth`, each a thin
 authorize-then-delegate wrapper (`assertCan(ability, "read", "ConnectorHealth")`) around the two
 ports from Decision 1 — no re-implementation of the read logic in `accounts/`.
@@ -193,7 +192,7 @@ New CASL abilities:
 container; `NavbarItem` already accepts an `active` prop for current-route styling) — **not** a
 new design-system component, and not the invented "no reusable component exists" premise an
 earlier draft of this PRD wrongly asserted. `Topbar` holds the brand/actions row; `Navbar` inside
-it holds one `NavbarItem` per link (Home, Members, API keys, License, Conflicts, Connectors). At
+it holds one `NavbarItem` per link (Home, Members, API keys, Conflicts, Connectors). At
 and below the 768px breakpoint (UX & Design → Responsive) this collapses into `@knowhow/ui`'s
 existing `Sheet`/`SheetOverlay`/`SheetPanel` off-canvas drawer (already the Responsive section's
 stated mobile-nav mechanism — Decision 4 and Responsive were previously inconsistent about
@@ -204,7 +203,7 @@ attribute), the skip-to-content link, and the open/close state driving `Sheet` a
 breakpoint — this app-specific wiring is what Unit 1 actually builds, not a from-scratch nav
 component. `/admin` becomes a new route, the post-login landing page. `LoginScreen` redirects to
 `/admin` instead of `/admin/members` on success. The four existing screens' internal components
-(`MembersScreen`, `ApiKeysScreen`, `LicenseScreen`, `ConflictsScreen`) are unchanged — only
+(`MembersScreen`, `ApiKeysScreen`, `ConflictsScreen`) are unchanged — only
 wrapped.
 
 ### 5. "Needs attention" definition
@@ -311,7 +310,7 @@ surrounding chrome and is Unit 1's stated "Risk: medium." No feature-flag mechan
 anywhere in `packages/admin` (verified) or `packages/accounts`, so this PRD does not introduce
 one for a single feature — instead, Unit 1 gets a rollback path from sequencing itself, not a
 flag: it merges and deploys to production **on its own**, verified against every existing
-Members/API keys/License/Conflicts test with zero behavioral diff, and is left running alone
+Members/API keys/Conflicts test with zero behavioral diff, and is left running alone
 (observed for regressions via Decision 8's smoke check plus normal usage) before any Unit 2–6 work
 begins. Because nothing later depends on Unit 1 being merged until Unit 2 starts, a regression
 found during that window is a plain `git revert` of one self-contained change — not a rollback
@@ -326,7 +325,7 @@ Unit 1's revert-based rollback and from reverting the read-only Units 2–4.
 
 **Flows:**
 - *Initial load*: both `/admin` and `/admin/connectors` show `Skeleton` placeholders (matching
-  `LicenseStatusPanel`/`ConflictsPanel`'s existing loading pattern) while data fetches, replaced by
+  `ConflictsPanel`'s existing loading pattern) while data fetches, replaced by
   real content within the Non-Functional Requirements' 2s p95 target — restated here because a
   perceived-performance target that only lives in the NFR section is easy for an implementer to
   miss; this is the flow it governs.
@@ -345,7 +344,7 @@ Unit 1's revert-based rollback and from reverting the read-only Units 2–4.
   a visible way to clear the filter (not a dead end requiring the admin to guess the toggle is
   still on).
 - *Error loading health data*: `Alert tone="danger"` + manual "Retry" `Button`, matching
-  `LicenseStatusPanel`'s existing pattern exactly — no auto-retry, no polling (matches this SPA's
+  `ConflictsPanel`'s existing pattern exactly — no auto-retry, no polling (matches this SPA's
   app-wide precedent of zero polling anywhere). On `/admin` specifically, Unit 4's summary depends
   on *two* independent reads (Units 2 and 3) — if only one fails, the dashboard shows the
   succeeding family's real count plus an inline `Alert` for the failed family's count (e.g. "Pull
@@ -477,7 +476,7 @@ not split into separate user-facing phases:
 1. **Nav/dashboard shell** (Decision 4) — no dependency. **Risk: medium** — touches every existing
    screen's surrounding chrome; regression risk across all four existing screens. Decided, not an
    assumption.
-   - **Unit acceptance criterion:** every existing screen (Members/API keys/License/Conflicts)
+   - **Unit acceptance criterion:** every existing screen (Members/API keys/Conflicts)
      renders and behaves identically to today when reached through the new nav shell, verified by
      their existing test suites passing unmodified; the nav is keyboard-navigable with
      `aria-current` on the active link; at a narrow viewport the nav collapses into the `ds-sheet`

@@ -13,6 +13,8 @@
 // not a use case)"). Only `login.ts`/`accept-invitation.ts` (and, from
 // Phase 4, `complete-oidc-login.ts`) import it directly.
 
+import { isPublicMailDomain } from "../domain/email-domain.js";
+import type { OidcConfigRepository } from "../domain/oidc-config-repository.js";
 import type { Clock } from "../domain/clock.js";
 import { hashOpaqueToken } from "../domain/hash-token.js";
 import type { SecureTokenGenerator } from "../domain/secure-token-generator.js";
@@ -52,4 +54,12 @@ export async function mintSession(user: User, deps: MintSessionDeps): Promise<Mi
   });
 
   return { token, session };
+}
+
+/** R12: the tenant only allows SSO, so no password flow may mint a session. A
+ *  public-domain row is ignored at SSO start too, so enforcing it would lock
+ *  the tenant out. */
+export async function isSsoEnforced(repository: Pick<OidcConfigRepository, "findByTenantId">, tenantId: string): Promise<boolean> {
+  const config = await repository.findByTenantId(tenantId);
+  return !!config && config.status === "active" && config.ssoEnforced && !isPublicMailDomain(config.allowedEmailDomain);
 }

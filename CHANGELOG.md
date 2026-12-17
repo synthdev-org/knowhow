@@ -5,6 +5,24 @@ Customer-facing changes to self-hosted and managed `knowhow` releases. Format lo
 
 ## Unreleased
 
+### Everything is free
+
+- There are no paid features, tiers, trials or license keys. There is one image, and every
+  feature, including SSO and the LLM usage dashboard, is available without a signup.
+- License tokens are no longer used and `LICENSING_*` variables are ignored; you can delete them.
+  The admin License screen and `GET /api/accounts/license` are gone, and new accounts no longer
+  get a trial.
+- The `LICENSE` file still applies: a company with 50 or more employees, or £5M or more annual
+  revenue, needs a separate commercial license.
+- OIDC SSO is included. It turns on once you set `ACCOUNTS_OIDC_REDIRECT_BASE_URL` (your public
+  base URL) and `ACCOUNTS_OIDC_ENCRYPTION_KEY` (`openssl rand -base64 32`). Both are needed.
+
+### The landing page is no longer part of the image
+
+- `/` now redirects to `/admin/`. The agent skill stays at `/skills/knowhow/SKILL.md`.
+- `MARKETING_HTTP_PORT` and `MARKETING_STATIC_DIR` are gone. The port is `SKILLS_HTTP_PORT`
+  (default 3620).
+
 ### Indexing: skip unchanged documents (`INDEXING_SKIP_UNCHANGED=true`, off by default)
 
 - A re-delivered, unchanged document of any format (including `code`) is now only marked as seen

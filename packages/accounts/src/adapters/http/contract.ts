@@ -242,34 +242,6 @@ export interface RegisterOAuthClientResponse {
   oauthResolutionEnabled: boolean;
 }
 
-// --- GET /api/accounts/license ------------------------------------------------
-
-/** Copied from `packages/licensing/src/domain/license-status.ts`'s
- * `NotValidReason` (see header comment — every shape here is re-declared
- * verbatim, never imported from another module's domain). This DTO shape is
- * PINNED (spec-licensing.md Decision 5) — `packages/admin`'s license status
- * UI is built against it in parallel; do not rename/reshape these fields. */
-export type NotValidReasonDto =
-  | "not_installed"
-  | "invalid_signature"
-  | "expired"
-  | "revoked"
-  | "subscription_lapsed"
-  | "suspended"
-  | "trial_expired"
-  | "data_integrity_error";
-
-/** Maps `@knowhow/licensing`'s `LicenseStatus` discriminated union to a flat
- * DTO: `reason`/`notValidSince` absent when `state === "valid"`, `disablesAt`
- * present ONLY when `state === "warning"` (a `"disabled"` status has no
- * further disable date — it already happened). */
-export interface LicenseStatusResponse {
-  state: "valid" | "warning" | "disabled";
-  reason?: NotValidReasonDto;
-  notValidSince?: string;
-  disablesAt?: string;
-}
-
 // --- connector health (spec-connector-health.md Decision 1/2/5/6) ----------
 
 /** Copied from connectors/runtime's `ConnectorHealthStatus` (see this file's
@@ -404,28 +376,6 @@ export type LlmUsageGroupByDto = "provider" | "model" | "call_site" | "day";
 export type LlmUsageStatusDto = "success" | "error";
 export type LlmUsageErrorTypeDto = "timeout" | "rate_limited" | "malformed_json" | "provider_error";
 
-// --- llm-usage licensing (spec-llm-usage-dashboard.md "Licensing") --------
-
-/** Attached to the three JSON-returning llm-usage routes' success bodies when
- * the tenant's license is in `warning` state; the CSV export route (its body
- * streams CSV, not JSON) carries the same two fields via an
- * `X-License-Warning: <reason>` response header instead — the same shape
- * `mcp-server/`'s tool responses used to carry before ADR 0003's 2026-09-07
- * revision removed it there. */
-export interface LlmUsageLicenseWarningDto {
-  reason: NotValidReasonDto;
-  disablesAt: string;
-}
-
-/** `402` body for a `disabled` license or a caught `getStatus` failure.
- * `"license_check_failed"` is a caught-failure-only reason with no
- * corresponding `NotValidReasonDto` member — there is no persisted license
- * state for a status check that never completed. */
-export interface LlmUsageLicenseInvalidResponse {
-  error: "license_invalid";
-  reason: NotValidReasonDto | "license_check_failed";
-}
-
 // --- GET /api/accounts/llm-usage/summary --------------------------------
 
 /** Mirrors llm-usage/'s `UsageSummaryRow` fields exactly. */
@@ -440,8 +390,6 @@ export interface UsageSummaryRowDto {
 
 export interface GetLlmUsageSummaryResponse {
   summary: UsageSummaryRowDto[];
-  /** Present only when the tenant's license is in `warning` state. */
-  license_warning?: LlmUsageLicenseWarningDto;
 }
 
 // --- GET /api/accounts/llm-usage/total-cost -------------------------------
@@ -452,8 +400,6 @@ export interface GetLlmTotalCostResponse {
   totalInputTokens: number;
   totalOutputTokens: number;
   callCount: number;
-  /** Present only when the tenant's license is in `warning` state. */
-  license_warning?: LlmUsageLicenseWarningDto;
 }
 
 // --- GET /api/accounts/llm-usage/entries ----------------------------------
@@ -479,8 +425,6 @@ export interface UsageLogEntryDto {
 export interface ListLlmUsageEntriesResponse {
   entries: UsageLogEntryDto[];
   nextCursor: string | null;
-  /** Present only when the tenant's license is in `warning` state. */
-  license_warning?: LlmUsageLicenseWarningDto;
 }
 
 // --- GET /api/accounts/llm-usage/entries/export.csv -----------------------
@@ -736,11 +680,10 @@ export type ConfigureOidcRequest = z.infer<typeof configureOidcRequestSchema>;
 
 /** `PUT /api/accounts/oidc-config` (update) — a FULL replacement, same
  * shape/rationale as `updateWebhookContainerRequestSchema` above: every
- * field required, no partial-patch semantics. `clientSecret` is required on
- * every update too (Phase 2 has no "leave unchanged" affordance — Phase 3's
- * admin UI is responsible for re-prompting it, matching the masked/
- * write-only-input convention its own screen already commits to).
- * `ssoEnforced` (plan-sso-delivery.md Phase 5) is the one OPTIONAL field —
+ * field required, no partial-patch semantics, except two. `clientSecret` may
+ * be omitted to keep the stored one (only with an unchanged issuer and client
+ * id), so toggling enforcement never rewrites it.
+ * `ssoEnforced` (plan-sso-delivery.md Phase 5) is the other —
  * mirrors `UpdateOidcConfigInput.ssoEnforced`'s own doc comment in
  * `accounts/app`: omitted leaves the stored value unchanged, so a Phase
  * 2/3-era caller sending only the four original fields keeps working
@@ -748,6 +691,7 @@ export type ConfigureOidcRequest = z.infer<typeof configureOidcRequestSchema>;
  * (rejected server-side unless `hasBeenUsedSuccessfully` is already `true`)
  * passes it explicitly. */
 export const updateOidcConfigRequestSchema = configureOidcRequestSchema.extend({
+  clientSecret: z.string().min(1).optional(),
   ssoEnforced: z.boolean().optional(),
 });
 export type UpdateOidcConfigRequest = z.infer<typeof updateOidcConfigRequestSchema>;
@@ -768,7 +712,8 @@ export interface GetOidcConfigResponse {
  * email-first "which method" lookup. Mirrors `accounts/app`'s
  * `ResolveLoginMethodResult` verbatim (this file's own header comment: every
  * shape here is re-declared, never imported from `accounts/app`/`domain`). */
-export type LoginMethodResponse = { method: "password" } | { method: "sso"; startUrl: string };
+// `passwordAllowed` only drives what the login page offers; `Login` (R12) still decides.
+export type LoginMethodResponse = { method: "password" } | { method: "sso"; startUrl: string; passwordAllowed: boolean };
 
 /** `POST /api/accounts/sso/start` — a standalone re-entry point that does the
  * SAME domain-resolution `GET /login-method` already does (thin wrapper over

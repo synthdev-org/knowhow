@@ -24,7 +24,7 @@ import type { Logout } from "../../app/logout.js";
 import type { RegisterAccount } from "../../app/register-account.js";
 import type { ResolveLoginMethod } from "../../app/resolve-login-method.js";
 import type { ResolveSession } from "../../app/resolve-session.js";
-import { AlreadyRegisteredError, EmailAlreadyInUseError, ValidationError } from "../../domain/errors.js";
+import { AlreadyRegisteredError, EmailAlreadyInUseError, OidcDiscoveryError, ValidationError } from "../../domain/errors.js";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { PayloadTooLargeError, readBoundedJsonBody, sendJson, type RateLimiter } from "./accounts-http-server.js";
 import { clientIpFrom } from "./client-ip.js";
@@ -40,7 +40,16 @@ import type {
 } from "./contract.js";
 import { loginRequestSchema, registerRequestSchema, startSsoRequestSchema, SSO_ERROR_QUERY_PARAM } from "./contract.js";
 import { csrfTokenMatches, mintCsrfToken, serializeCsrfCookie, CSRF_COOKIE_NAME, CSRF_HEADER_NAME } from "./csrf.js";
-import { parseCookieValue, serializeClearedSessionCookie, serializeSessionCookie, SESSION_COOKIE_NAME } from "./session-cookie.js";
+import { hashOpaqueToken } from "../../domain/hash-token.js";
+import {
+  parseCookieValue,
+  serializeClearedSessionCookie,
+  serializeClearedSsoBindingCookie,
+  serializeSessionCookie,
+  serializeSsoBindingCookie,
+  SESSION_COOKIE_NAME,
+  ssoBindingCookieName,
+} from "./session-cookie.js";
 
 /** spec-sso.md's UX section's fixed landing routes — `packages/admin`'s
  * dashboard/login screens (`docs/ops/hosting.md`'s "`/admin` and
@@ -78,7 +87,7 @@ export interface AuthHandlerDeps {
    * `CompleteOidcLogin` share the exact same composed redirect URI
    * (spec-sso.md NFR "Security" — "never caller-supplied"). */
   resolveLoginMethod?: Pick<ResolveLoginMethod, "execute">;
-  completeOidcLogin?: Pick<CompleteOidcLogin, "execute">;
+  completeOidcLogin?: Pick<CompleteOidcLogin, "execute" | "abandon">;
   /** `ACCOUNTS_OIDC_REDIRECT_BASE_URL` + the fixed `/api/accounts/sso/callback`
    * path — MUST equal exactly what `StartOidcLogin` built into the authorize
    * URL it sent the IdP (composed once, in `main.ts`, from the same config
@@ -94,6 +103,10 @@ export interface AuthMetrics {
   /** `meter.createCounter("knowhow.accounts.rate_limit.rejections")` (D13),
    * same lifecycle as {@link loginFailures}. */
   rateLimitRejections?: Counter;
+  /** `knowhow.accounts.sso.login.failures{reason:"idp_error"}`. */
+  ssoLoginFailures?: Counter;
+  /** `knowhow.accounts.sso.callback.errors`. */
+  ssoCallbackErrors?: Counter;
 }
 
 export interface AuthRateLimiters {
@@ -227,6 +240,16 @@ function respondForUseCaseError(res: ServerResponse, route: string, error: unkno
     console.error(`accounts: ${route} failed — use case rejected`, error);
   }
   sendJson(res, mapped.status, mapped.body);
+}
+
+/** Both login-start routes: an enforced tenant's IdP is down (P10). The
+ * reason is already logged and counted by the `OidcClient` adapter. */
+function respondForLoginStartError(res: ServerResponse, route: string, error: unknown): void {
+  if (error instanceof OidcDiscoveryError) {
+    sendJson(res, 503, { error: "idp_unavailable" } satisfies ErrorResponse);
+    return;
+  }
+  respondForUseCaseError(res, route, error);
 }
 
 // --- GET /api/accounts/csrf --------------------------------------------------
@@ -486,9 +509,16 @@ export async function handleLoginMethod(req: IncomingMessage, res: ServerRespons
 
   try {
     const result = await ctx.deps.resolveLoginMethod.execute({ email });
-    sendJson(res, 200, result satisfies LoginMethodResponse);
+    if (result.method === "sso") {
+      // The binding secret goes in the cookie only, never in the body.
+      res.setHeader("set-cookie", serializeSsoBindingCookie(result.browserBinding.stateHash, result.browserBinding.secret));
+      const { startUrl, passwordAllowed } = result;
+      sendJson(res, 200, { method: "sso", startUrl, passwordAllowed } satisfies LoginMethodResponse);
+      return;
+    }
+    sendJson(res, 200, { method: "password" } satisfies LoginMethodResponse);
   } catch (error) {
-    respondForUseCaseError(res, "login-method", error);
+    respondForLoginStartError(res, "login-method", error);
   }
 }
 
@@ -526,6 +556,10 @@ export async function handleStartOidc(req: IncomingMessage, res: ServerResponse,
 
   try {
     const result = await ctx.deps.resolveLoginMethod.execute({ email });
+    if (result.method === "password" && result.idpUnavailable) {
+      sendJson(res, 503, { error: "idp_unavailable" } satisfies ErrorResponse);
+      return;
+    }
     if (result.method === "password") {
       // Not an error taxonomy `spec-sso.md` names explicitly — this route's
       // whole point is "start an SSO attempt," so an email with no matching
@@ -536,10 +570,11 @@ export async function handleStartOidc(req: IncomingMessage, res: ServerResponse,
       sendJson(res, 400, { error: "sso_not_configured" } satisfies ErrorResponse);
       return;
     }
+    res.setHeader("set-cookie", serializeSsoBindingCookie(result.browserBinding.stateHash, result.browserBinding.secret));
     const responseBody: StartSsoResponse = { startUrl: result.startUrl };
     sendJson(res, 200, responseBody);
   } catch (error) {
-    respondForUseCaseError(res, "sso-start", error);
+    respondForLoginStartError(res, "sso-start", error);
   }
 }
 
@@ -582,25 +617,52 @@ export async function handleSsoCallback(req: IncomingMessage, res: ServerRespons
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
   if (!code || !state) {
+    // The IdP sent the browser back with a refusal (RFC 6749 4.1.2.1), e.g.
+    // the user is not assigned to the app. Caller-controlled, so truncated.
+    const idpError = url.searchParams.get("error");
+    if (idpError && state) {
+      // eslint-disable-next-line no-console
+      console.warn("accounts: sso callback returned an IdP error", { error: idpError.slice(0, 64) });
+      try {
+        const stateHash = hashOpaqueToken(state).toString("hex");
+        const binding = parseCookieValue(req.headers.cookie, ssoBindingCookieName(stateHash));
+        if (await ctx.deps.completeOidcLogin.abandon(state, binding)) {
+          res.setHeader("set-cookie", serializeClearedSsoBindingCookie(stateHash));
+          ctx.metrics.ssoLoginFailures?.add(1, { reason: "idp_error" });
+        }
+      } catch (error) {
+        // eslint-disable-next-line no-console
+        console.error("accounts: sso callback could not end the refused attempt", error);
+        ctx.metrics.ssoCallbackErrors?.add(1);
+      }
+    }
     res.writeHead(302, { location: `${ADMIN_LOGIN_ROUTE}?${SSO_ERROR_QUERY_PARAM}=sign_in_failed` });
     res.end();
     return;
   }
 
+  const stateHash = hashOpaqueToken(state).toString("hex");
+  const clearBinding = serializeClearedSsoBindingCookie(stateHash);
+
   try {
-    const result = await ctx.deps.completeOidcLogin.execute({ state, authorizationCode: code, redirectUri: ctx.deps.oidcRedirectUri });
+    const result = await ctx.deps.completeOidcLogin.execute({
+      state,
+      authorizationCode: code,
+      redirectUri: ctx.deps.oidcRedirectUri,
+      browserBinding: parseCookieValue(req.headers.cookie, ssoBindingCookieName(stateHash)),
+    });
 
     if (!result.ok) {
       // eslint-disable-next-line no-console
       console.warn("accounts: sso callback rejected", { reason: result.reason });
-      res.writeHead(302, { location: `${ADMIN_LOGIN_ROUTE}?${SSO_ERROR_QUERY_PARAM}=${ssoErrorQueryValue(result.reason)}` });
+      res.writeHead(302, { location: `${ADMIN_LOGIN_ROUTE}?${SSO_ERROR_QUERY_PARAM}=${ssoErrorQueryValue(result.reason)}`, "set-cookie": clearBinding });
       res.end();
       return;
     }
 
     // eslint-disable-next-line no-console
     console.info("accounts: sso session created", { userId: result.session.userId, tenantId: result.session.tenantId });
-    res.writeHead(302, { location: ADMIN_DASHBOARD_ROUTE, "set-cookie": serializeSessionCookie(result.token, ctx.deps.sessionTtlMs) });
+    res.writeHead(302, { location: ADMIN_DASHBOARD_ROUTE, "set-cookie": [serializeSessionCookie(result.token, ctx.deps.sessionTtlMs), clearBinding] });
     res.end();
   } catch (error) {
     // A genuine infra failure (Postgres down/slow, or any other rejection
@@ -612,7 +674,8 @@ export async function handleSsoCallback(req: IncomingMessage, res: ServerRespons
     // "log only the 503-class branch" discipline).
     // eslint-disable-next-line no-console
     console.error("accounts: sso callback failed — use case rejected", error);
-    res.writeHead(302, { location: `${ADMIN_LOGIN_ROUTE}?${SSO_ERROR_QUERY_PARAM}=sign_in_failed` });
+    ctx.metrics.ssoCallbackErrors?.add(1);
+    res.writeHead(302, { location: `${ADMIN_LOGIN_ROUTE}?${SSO_ERROR_QUERY_PARAM}=sign_in_failed`, "set-cookie": clearBinding });
     res.end();
   }
 }

@@ -1,452 +1,233 @@
-// Unit test for CompleteOidcLogin (rule-testing rule 4 — "fakes/mocks only
-// at ports"). Refactored (plan-knowhow-phase-3.md Phase 2) to fake the
-// injected `SsoProvider` port instead of `OidcLoginAttemptRepository`/
-// `AuthenticationMethod`/`OidcConfigRepository` directly — same
-// authorize-then-delegate shape, same external `CompleteOidcLoginResult`
-// contract, same behavioral assertions for every scenario the pre-refactor
-// suite covered, just one level further out.
-//
-// CRITICAL (spec-tier1-sso-extraction-port.md Requirement EP5, Design
-// principle 4): the JIT-provisioning ordering test below —
-// `UserRepository.insert` before `ssoProvider.linkProvisionedUser`, and
-// `UserRepository.insert` NEVER called for an `existing_identity`
-// resolution — is the single most safety-critical assertion in this file.
+// Unit test for CompleteOidcLogin (rule-testing rule 4). Covers R8's
+// callback-time half (unrecognized/already-consumed/expired state rejected
+// before any exchange is attempted) and R9/R10/R11's flip-side/R13 wiring —
+// the actual authentication branches themselves are OidcAuthenticationMethod's
+// own test file's concern (oidc-authentication-method.test.ts); this file
+// fakes that port entirely.
 
 import { describe, expect, it, vi } from "vitest";
 
-import type { LicenseStatus, LicenseStatusProvider } from "@knowhow/licensing";
-import type { CompleteSsoLoginInput, CompleteSsoLoginResult, LinkProvisionedUserInput, LinkProvisionedUserResult } from "@knowhow/tier1-ports";
+import type { AuthCredential, AuthenticationMethod, AuthOutcome } from "../domain/authentication-method.js";
+import { hashOpaqueToken } from "../domain/hash-token.js";
+import type { OidcConfigRepository } from "../domain/oidc-config-repository.js";
+import type { OidcLoginAttempt } from "../domain/oidc-login-attempt.js";
+import type { OidcLoginAttemptRepository } from "../domain/oidc-login-attempt-repository.js";
+import { CompleteOidcLogin } from "./complete-oidc-login.js";
+import { NOW, TENANT_ID, fixedClock, fixedTokenGenerator, fakeSessionStore } from "./test-support.js";
 
-import { CompleteOidcLogin, type CompleteOidcLoginDeps } from "./complete-oidc-login.js";
-import { NOW, TENANT_ID, fakeSessionStore, fakeUserRepository, fixedClock, fixedTokenGenerator, makeUser } from "./test-support.js";
-
-const VALID_INPUT = { state: "real-state", authorizationCode: "code-from-idp", redirectUri: "https://x/callback" };
-
-const EXISTING_IDENTITY_RESULT: CompleteSsoLoginResult = {
-  ok: true,
-  resolution: "existing_identity",
+const VALID_ATTEMPT: OidcLoginAttempt = {
+  id: "attempt-1",
   tenantId: TENANT_ID,
-  userId: "user-1",
+  stateHash: hashOpaqueToken("real-state").toString("hex"),
+  pkceVerifier: "verifier-1",
+  nonce: "nonce-1",
+  browserBindingHash: hashOpaqueToken("binding-1").toString("hex"),
+  expiresAt: new Date(NOW.getTime() + 600_000).toISOString(),
+  consumedAt: null,
+  createdAt: NOW.toISOString(),
 };
 
-const NEEDS_PROVISIONING_RESULT: CompleteSsoLoginResult = {
-  ok: true,
-  resolution: "needs_provisioning",
-  tenantId: TENANT_ID,
-  email: "new.user@acme.test",
-  subject: "sub-123",
-};
-
-/** Records call order across BOTH ports (a single shared array), so the
- *  JIT-provisioning ordering test can assert relative order, not just that
- *  both were called. */
-function fakeSsoProvider(options: {
-  completeLoginResult?: CompleteSsoLoginResult | (() => Promise<CompleteSsoLoginResult>);
-  linkProvisionedUserResult?: LinkProvisionedUserResult | (() => Promise<LinkProvisionedUserResult>);
-  callOrder?: string[];
-}): Pick<import("@knowhow/tier1-ports").SsoProvider, "completeLogin" | "linkProvisionedUser"> & {
-  completeLoginCalls: CompleteSsoLoginInput[];
-  linkProvisionedUserCalls: LinkProvisionedUserInput[];
-} {
-  const completeLoginCalls: CompleteSsoLoginInput[] = [];
-  const linkProvisionedUserCalls: LinkProvisionedUserInput[] = [];
-  const callOrder = options.callOrder ?? [];
-
+function fakeAttemptRepository(
+  attempt: OidcLoginAttempt | null,
+): Pick<OidcLoginAttemptRepository, "findByStateHash" | "markConsumed"> & { markConsumedCalls: Array<{ tenantId: string; id: string }> } {
+  const markConsumedCalls: Array<{ tenantId: string; id: string }> = [];
   return {
-    completeLoginCalls,
-    linkProvisionedUserCalls,
-    completeLogin: vi.fn(async (input: CompleteSsoLoginInput) => {
-      completeLoginCalls.push(input);
-      callOrder.push("ssoProvider.completeLogin");
-      const result = options.completeLoginResult ?? EXISTING_IDENTITY_RESULT;
-      return typeof result === "function" ? result() : result;
-    }),
-    linkProvisionedUser: vi.fn(async (input: LinkProvisionedUserInput) => {
-      linkProvisionedUserCalls.push(input);
-      callOrder.push("ssoProvider.linkProvisionedUser");
-      const result = options.linkProvisionedUserResult ?? { ok: true };
-      return typeof result === "function" ? result() : result;
+    markConsumedCalls,
+    findByStateHash: vi.fn(async () => attempt),
+    markConsumed: vi.fn(async (tenantId: string, id: string) => {
+      markConsumedCalls.push({ tenantId, id });
+      return true;
     }),
   };
 }
 
-function fakeCounter(): { add: (value: number, attributes?: Record<string, unknown>) => void; calls: Array<{ value: number; attributes?: Record<string, unknown> }> } {
-  const calls: Array<{ value: number; attributes?: Record<string, unknown> }> = [];
+function fakeAuthMethod(outcome: AuthOutcome): Pick<AuthenticationMethod<"oidc">, "authenticate"> & { calls: AuthCredential[] } {
+  const calls: AuthCredential[] = [];
   return {
     calls,
-    add: (value, attributes) => {
-      calls.push({ value, attributes });
-    },
+    authenticate: vi.fn(async (credential: Extract<AuthCredential, { kind: "oidc" }>) => {
+      calls.push(credential);
+      return outcome;
+    }),
   };
 }
 
-function buildDeps(overrides: {
-  ssoProvider?: ReturnType<typeof fakeSsoProvider>;
-  userRepository?: ReturnType<typeof fakeUserRepository>;
-  metrics?: CompleteOidcLoginDeps["metrics"];
-}): CompleteOidcLoginDeps & {
-  ssoProvider: ReturnType<typeof fakeSsoProvider>;
-  userRepository: ReturnType<typeof fakeUserRepository>;
-  sessionStore: ReturnType<typeof fakeSessionStore>;
-} {
-  const ssoProvider = overrides.ssoProvider ?? fakeSsoProvider({});
-  const userRepository = overrides.userRepository ?? fakeUserRepository({ activeUsers: [makeUser("user-1", "member")] });
+const EXCHANGED = { issuer: "https://idp.test", clientId: "client-1", allowedEmailDomain: "acme.test", clientSecretCiphertext: Buffer.from("ct") };
+
+function fakeConfigRepository(): Pick<OidcConfigRepository, "markUsedSuccessfully"> & { calls: unknown[][] } {
+  const calls: unknown[][] = [];
   return {
-    ssoProvider,
-    userRepository,
-    sessionStore: fakeSessionStore(),
+    calls,
+    markUsedSuccessfully: vi.fn(async (tenantId: string, exchangedWith: unknown) => {
+      calls.push([tenantId, exchangedWith]);
+    }),
+  };
+}
+
+function buildUseCase(overrides: {
+  attempt?: OidcLoginAttempt | null;
+  outcome?: AuthOutcome;
+}) {
+  const loginFailures = { add: vi.fn() };
+  const loginSuccesses = { add: vi.fn() };
+  const oidcLoginAttemptRepository = fakeAttemptRepository(overrides.attempt === undefined ? VALID_ATTEMPT : overrides.attempt);
+  const oidcAuthenticationMethod = fakeAuthMethod(overrides.outcome ?? { ok: true, exchangedWith: EXCHANGED, user: { id: "user-1", tenantId: TENANT_ID, email: "u@acme.test", passwordHash: null, role: "member", status: "active", createdAt: NOW.toISOString(), updatedAt: NOW.toISOString() } });
+  const oidcConfigRepository = fakeConfigRepository();
+  const sessionStore = fakeSessionStore();
+  const useCase = new CompleteOidcLogin({
+    oidcLoginAttemptRepository,
+    oidcAuthenticationMethod,
+    oidcConfigRepository,
+    sessionStore,
     secureTokenGenerator: fixedTokenGenerator("session-token"),
     clock: fixedClock(),
     sessionTtlMs: 3_600_000,
-    metrics: overrides.metrics,
-  };
+    metrics: { loginFailures, loginSuccesses },
+  });
+  return { useCase, oidcLoginAttemptRepository, oidcAuthenticationMethod, oidcConfigRepository, sessionStore, loginFailures, loginSuccesses };
 }
 
+describe("CompleteOidcLogin.abandon", () => {
+  it("consumes this browser's pending attempt, and nothing else", async () => {
+    const forged = buildUseCase({});
+    await expect(forged.useCase.abandon("real-state", "binding-2")).resolves.toBe(false);
+    expect(forged.oidcLoginAttemptRepository.markConsumedCalls).toEqual([]);
+
+    const own = buildUseCase({});
+    await expect(own.useCase.abandon("real-state", "binding-1")).resolves.toBe(true);
+    expect(own.oidcLoginAttemptRepository.markConsumedCalls).toEqual([{ tenantId: TENANT_ID, id: "attempt-1" }]);
+  });
+});
+
 describe("CompleteOidcLogin.execute", () => {
+  it("counts a completed sign-in, and nothing for a refused one", async () => {
+    const input = { browserBinding: "binding-1", state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" };
+    const ok = buildUseCase({});
+    await ok.useCase.execute(input);
+    expect(ok.loginSuccesses.add).toHaveBeenCalledExactlyOnceWith(1);
+
+    const refused = buildUseCase({ outcome: { ok: false, reason: "idp_unavailable" } });
+    await refused.useCase.execute(input);
+    expect(refused.loginSuccesses.add).not.toHaveBeenCalled();
+  });
+
+  it("R8: a callback that loses the consume race never reaches the IdP, and is not counted as abandoned", async () => {
+    const { useCase, oidcLoginAttemptRepository, oidcAuthenticationMethod } = buildUseCase({});
+    vi.mocked(oidcLoginAttemptRepository.markConsumed).mockResolvedValue(false);
+
+    await expect(useCase.abandon("real-state", "binding-1")).resolves.toBe(false);
+    await expect(useCase.execute({ browserBinding: "binding-1", state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" })).resolves.toEqual({
+      ok: false,
+      reason: "invalid_or_expired_attempt",
+    });
+    expect(oidcAuthenticationMethod.calls).toEqual([]);
+  });
+
+  it("R8: an unrecognized state is rejected before any exchange is attempted", async () => {
+    const { useCase, oidcAuthenticationMethod } = buildUseCase({ attempt: null });
+
+    await expect(useCase.execute({ browserBinding: "binding-1", state: "unknown-state", authorizationCode: "code", redirectUri: "https://x/callback" })).resolves.toEqual({
+      ok: false,
+      reason: "invalid_or_expired_attempt",
+    });
+    expect(oidcAuthenticationMethod.calls).toEqual([]);
+  });
+
+  it("R8: an already-consumed state is rejected", async () => {
+    const { useCase } = buildUseCase({ attempt: { ...VALID_ATTEMPT, consumedAt: NOW.toISOString() } });
+
+    await expect(useCase.execute({ browserBinding: "binding-1", state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" })).resolves.toEqual({
+      ok: false,
+      reason: "invalid_or_expired_attempt",
+    });
+  });
+
+  it("R8: an expired attempt is rejected", async () => {
+    const { useCase } = buildUseCase({ attempt: { ...VALID_ATTEMPT, expiresAt: new Date(NOW.getTime() - 1000).toISOString() } });
+
+    await expect(useCase.execute({ browserBinding: "binding-1", state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" })).resolves.toEqual({
+      ok: false,
+      reason: "invalid_or_expired_attempt",
+    });
+  });
+
   it.each([
-    ["invalid_or_expired_attempt", "invalid_or_expired_attempt"],
-    ["unauthenticated", "unauthenticated"],
+    ["no cookie", undefined, VALID_ATTEMPT],
+    ["another browser's secret", "binding-2", VALID_ATTEMPT],
+    ["a pre-0008 attempt with no nonce", "binding-1", { ...VALID_ATTEMPT, nonce: null }],
+    ["a pre-0008 attempt with no binding", "binding-1", { ...VALID_ATTEMPT, browserBindingHash: null }],
+  ])("D5: %s is rejected without consuming the attempt or calling the IdP", async (_name, browserBinding, attempt) => {
+    const { useCase, oidcLoginAttemptRepository, oidcAuthenticationMethod, loginFailures } = buildUseCase({ attempt });
+
+    await expect(useCase.execute({ browserBinding, state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" })).resolves.toEqual({
+      ok: false,
+      reason: "invalid_or_expired_attempt",
+    });
+    expect(oidcLoginAttemptRepository.markConsumedCalls).toEqual([]);
+    expect(oidcAuthenticationMethod.calls).toEqual([]);
+    expect(loginFailures.add).toHaveBeenCalledWith(1, { reason: "binding_mismatch" });
+  });
+
+  it("marks the attempt consumed BEFORE attempting the exchange, and builds the AuthCredential from the resolved attempt (never caller input)", async () => {
+    const { useCase, oidcLoginAttemptRepository, oidcAuthenticationMethod } = buildUseCase({});
+
+    await useCase.execute({ browserBinding: "binding-1", state: "real-state", authorizationCode: "code-from-idp", redirectUri: "https://x/callback" });
+
+    expect(oidcLoginAttemptRepository.markConsumedCalls).toEqual([{ tenantId: TENANT_ID, id: "attempt-1" }]);
+    expect(oidcAuthenticationMethod.calls).toEqual([
+      {
+        kind: "oidc",
+        tenantId: TENANT_ID, // from the ATTEMPT, never re-derived from caller input
+        authorizationCode: "code-from-idp",
+        redirectUri: "https://x/callback",
+        pkceVerifier: "verifier-1", // from the ATTEMPT
+        nonce: "nonce-1",
+      },
+    ]);
+  });
+
+  it.each([
     ["domain_not_allowed", "domain_not_allowed"],
     ["email_not_verified", "email_not_verified"],
     ["idp_unavailable", "idp_unavailable"],
-  ] as const)("passes a '%s' ssoProvider.completeLogin failure straight through, mints no session", async (reason, expected) => {
-    const deps = buildDeps({ ssoProvider: fakeSsoProvider({ completeLoginResult: { ok: false, reason } }) });
+  ] as const)("R9/R10: AuthOutcome reason '%s' passes through unchanged, mints no session", async (outcomeReason, expected) => {
+    const { useCase, sessionStore } = buildUseCase({ outcome: { ok: false, reason: outcomeReason } });
 
-    await expect(new CompleteOidcLogin(deps).execute(VALID_INPUT)).resolves.toEqual({ ok: false, reason: expected });
-    expect(deps.sessionStore.insertCalls).toEqual([]);
-    expect(deps.userRepository.insertCalls).toEqual([]);
+    await expect(useCase.execute({ browserBinding: "binding-1", state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" })).resolves.toEqual({
+      ok: false,
+      reason: expected,
+    });
+    expect(sessionStore.insertCalls).toEqual([]);
   });
 
-  it("existing_identity: hydrates the user via UserRepository.findById and mints a session, never calling UserRepository.insert", async () => {
-    const deps = buildDeps({});
+  it("a suspended/gone linked user (AuthOutcome unauthenticated) collapses to unauthenticated here too", async () => {
+    const { useCase } = buildUseCase({ outcome: { ok: false, reason: "unauthenticated" } });
 
-    const result = await new CompleteOidcLogin(deps).execute(VALID_INPUT);
-
-    expect(result).toEqual({ ok: true, token: "session-token", session: expect.objectContaining({ userId: "user-1" }) });
-    expect(deps.sessionStore.insertCalls).toEqual([{ userId: "user-1", tenantId: TENANT_ID, tokenHash: expect.anything(), expiresAt: expect.any(String) }]);
-    expect(deps.ssoProvider.linkProvisionedUserCalls).toEqual([]);
+    await expect(useCase.execute({ browserBinding: "binding-1", state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" })).resolves.toEqual({
+      ok: false,
+      reason: "unauthenticated",
+    });
   });
 
-  it("existing_identity: a missing/inactive hydrated user fails closed to unauthenticated, mints no session", async () => {
-    const deps = buildDeps({ userRepository: fakeUserRepository({ activeUsers: [] }) });
+  it("on success: mints a session via the shared mintSession path and flips has_been_used_successfully for the configuration exchanged", async () => {
+    const { useCase, sessionStore, oidcConfigRepository } = buildUseCase({});
 
-    await expect(new CompleteOidcLogin(deps).execute(VALID_INPUT)).resolves.toEqual({ ok: false, reason: "unauthenticated" });
-    expect(deps.sessionStore.insertCalls).toEqual([]);
-  });
-
-  it("needs_provisioning: creates the user, links it, then mints a session", async () => {
-    const callOrder: string[] = [];
-    const ssoProvider = fakeSsoProvider({ completeLoginResult: NEEDS_PROVISIONING_RESULT, callOrder });
-    const userRepository = fakeUserRepository({ insertResult: "echo" });
-    const deps = buildDeps({ ssoProvider, userRepository });
-
-    const result = await new CompleteOidcLogin(deps).execute(VALID_INPUT);
+    const result = await useCase.execute({ browserBinding: "binding-1", state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" });
 
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.token).toBe("session-token");
     }
-    expect(userRepository.insertCalls).toEqual([{ tenantId: TENANT_ID, email: "new.user@acme.test", passwordHash: null, role: "member" }]);
-    expect(ssoProvider.linkProvisionedUserCalls).toEqual([{ tenantId: TENANT_ID, userId: "user-1", subject: "sub-123" }]);
-    expect(deps.sessionStore.insertCalls).toHaveLength(1);
+    expect(sessionStore.insertCalls).toHaveLength(1);
+    expect(oidcConfigRepository.calls).toEqual([[TENANT_ID, EXCHANGED]]);
   });
 
-  it("needs_provisioning: UserRepository.insert happens strictly BEFORE ssoProvider.linkProvisionedUser (Design principle 4 / EP5)", async () => {
-    const callOrder: string[] = [];
-    const userRepository = fakeUserRepository({
-      insertResult: async (input) => {
-        callOrder.push("userRepository.insert");
-        return { id: "user-new", tenantId: input.tenantId, email: input.email, passwordHash: input.passwordHash, role: input.role, status: "active", createdAt: NOW.toISOString(), updatedAt: NOW.toISOString() };
-      },
-    });
-    const ssoProvider = fakeSsoProvider({ completeLoginResult: NEEDS_PROVISIONING_RESULT, callOrder });
-    const deps = buildDeps({ ssoProvider, userRepository });
+  it("R11: a sign-in that does not prove the domain works mints a session but leaves the config untested", async () => {
+    const { useCase, oidcConfigRepository } = buildUseCase({ outcome: { ok: true, user: { id: "user-1", tenantId: TENANT_ID, email: "u@other.test", passwordHash: null, role: "member", status: "active", createdAt: NOW.toISOString(), updatedAt: NOW.toISOString() } } });
 
-    await new CompleteOidcLogin(deps).execute(VALID_INPUT);
+    const result = await useCase.execute({ browserBinding: "binding-1", state: "real-state", authorizationCode: "code", redirectUri: "https://x/callback" });
 
-    expect(callOrder).toEqual(["ssoProvider.completeLogin", "userRepository.insert", "ssoProvider.linkProvisionedUser"]);
-  });
-
-  it("existing_identity: UserRepository.insert is NEVER called (the safety-critical negative case)", async () => {
-    const userRepository = fakeUserRepository({ activeUsers: [makeUser("user-1", "member")] });
-    const deps = buildDeps({ userRepository });
-
-    await new CompleteOidcLogin(deps).execute(VALID_INPUT);
-
-    expect(userRepository.insertCalls).toEqual([]);
-  });
-
-  it("needs_provisioning: a failed linkProvisionedUser fails the whole login closed (idp_unavailable), mints no session, but the user row already inserted is not retracted", async () => {
-    const ssoProvider = fakeSsoProvider({ completeLoginResult: NEEDS_PROVISIONING_RESULT, linkProvisionedUserResult: { ok: false, reason: "unavailable" } });
-    const userRepository = fakeUserRepository({ insertResult: "echo" });
-    const deps = buildDeps({ ssoProvider, userRepository });
-
-    await expect(new CompleteOidcLogin(deps).execute(VALID_INPUT)).resolves.toEqual({ ok: false, reason: "idp_unavailable" });
-    expect(deps.sessionStore.insertCalls).toEqual([]);
-    expect(userRepository.insertCalls).toHaveLength(1);
-  });
-
-  it("a timed-out ssoProvider.completeLogin call degrades to idp_unavailable, never leaving an unhandled rejection", async () => {
-    vi.useFakeTimers();
-    try {
-      const hang = new Promise<CompleteSsoLoginResult>(() => {
-        // never resolves — simulates a hung plugin call.
-      });
-      const deps = buildDeps({ ssoProvider: fakeSsoProvider({ completeLoginResult: () => hang }) });
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-      const promise = new CompleteOidcLogin(deps).execute(VALID_INPUT);
-      await vi.advanceTimersByTimeAsync(3_000);
-
-      await expect(promise).resolves.toEqual({ ok: false, reason: "idp_unavailable" });
-      expect(warn).toHaveBeenCalledWith("accounts: ssoProvider call timed out", expect.objectContaining({ method: "completeLogin" }));
-      warn.mockRestore();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("a rejecting (misbehaving) ssoProvider.linkProvisionedUser call degrades the whole login to idp_unavailable, never propagating the rejection", async () => {
-    const ssoProvider = fakeSsoProvider({
-      completeLoginResult: NEEDS_PROVISIONING_RESULT,
-      linkProvisionedUserResult: () => Promise.reject(new Error("plugin exploded")),
-    });
-    const userRepository = fakeUserRepository({ insertResult: "echo" });
-    const deps = buildDeps({ ssoProvider, userRepository });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    await expect(new CompleteOidcLogin(deps).execute(VALID_INPUT)).resolves.toEqual({ ok: false, reason: "idp_unavailable" });
-    expect(deps.sessionStore.insertCalls).toEqual([]);
-    expect(warn).toHaveBeenCalledWith("accounts: ssoProvider call failed", expect.objectContaining({ method: "linkProvisionedUser" }));
-    warn.mockRestore();
-  });
-
-  it("a synchronously-throwing (never returns a promise at all) ssoProvider.completeLogin degrades to idp_unavailable, never propagating the raw exception", async () => {
-    const deps = buildDeps({
-      ssoProvider: {
-        completeLoginCalls: [],
-        linkProvisionedUserCalls: [],
-        completeLogin: (): never => {
-          throw new Error("plugin exploded synchronously");
-        },
-        linkProvisionedUser: async () => ({ ok: true }),
-      },
-    });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    await expect(new CompleteOidcLogin(deps).execute(VALID_INPUT)).resolves.toEqual({ ok: false, reason: "idp_unavailable" });
-    expect(deps.sessionStore.insertCalls).toEqual([]);
-    expect(warn).toHaveBeenCalledWith("accounts: ssoProvider call failed", expect.objectContaining({ method: "completeLogin" }));
-    warn.mockRestore();
-  });
-
-  it("a synchronously-throwing (never returns a promise at all) ssoProvider.linkProvisionedUser degrades the whole login to idp_unavailable, never propagating the raw exception", async () => {
-    const userRepository = fakeUserRepository({ insertResult: "echo" });
-    const deps = buildDeps({
-      ssoProvider: {
-        completeLoginCalls: [],
-        linkProvisionedUserCalls: [],
-        completeLogin: async () => NEEDS_PROVISIONING_RESULT,
-        linkProvisionedUser: (): never => {
-          throw new Error("plugin exploded synchronously");
-        },
-      },
-      userRepository,
-    });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    await expect(new CompleteOidcLogin(deps).execute(VALID_INPUT)).resolves.toEqual({ ok: false, reason: "idp_unavailable" });
-    expect(deps.sessionStore.insertCalls).toEqual([]);
-    expect(userRepository.insertCalls).toHaveLength(1);
-    expect(warn).toHaveBeenCalledWith("accounts: ssoProvider call failed", expect.objectContaining({ method: "linkProvisionedUser" }));
-    warn.mockRestore();
-  });
-
-  it("on success flips no config flag itself (that's now ssoProvider.completeLogin's own job) — passes tenantId through unchanged", async () => {
-    const ssoProvider = fakeSsoProvider({});
-    const deps = buildDeps({ ssoProvider });
-
-    await new CompleteOidcLogin(deps).execute(VALID_INPUT);
-
-    expect(ssoProvider.completeLoginCalls).toEqual([VALID_INPUT]);
-  });
-
-  // Restores the pre-Phase-2 observability OidcAuthenticationMethod used to
-  // provide via its own injected metrics — this use case's Deps now carries
-  // the equivalent hook directly.
-  describe("metrics", () => {
-    it.each([
-      "invalid_or_expired_attempt",
-      "unauthenticated",
-      "domain_not_allowed",
-      "email_not_verified",
-      "idp_unavailable",
-    ] as const)("increments loginFailures{reason:'%s'} on that ssoProvider.completeLogin failure", async (reason) => {
-      const loginFailures = fakeCounter();
-      const deps = buildDeps({
-        ssoProvider: fakeSsoProvider({ completeLoginResult: { ok: false, reason } }),
-        metrics: { loginFailures },
-      });
-
-      await new CompleteOidcLogin(deps).execute(VALID_INPUT);
-
-      expect(loginFailures.calls).toEqual([{ value: 1, attributes: { reason } }]);
-    });
-
-    it("increments loginFailures{reason:'unauthenticated'} when the existing-identity user lookup comes back missing/inactive", async () => {
-      const loginFailures = fakeCounter();
-      const userRepository = fakeUserRepository({ activeUsers: [] });
-      const deps = buildDeps({
-        ssoProvider: fakeSsoProvider({ completeLoginResult: EXISTING_IDENTITY_RESULT }),
-        userRepository,
-        metrics: { loginFailures },
-      });
-
-      await new CompleteOidcLogin(deps).execute(VALID_INPUT);
-
-      expect(loginFailures.calls).toEqual([{ value: 1, attributes: { reason: "unauthenticated" } }]);
-    });
-
-    it("increments loginFailures{reason:'idp_unavailable'} when linkProvisionedUser fails, and never increments jitProvisioned", async () => {
-      const loginFailures = fakeCounter();
-      const jitProvisioned = fakeCounter();
-      const deps = buildDeps({
-        ssoProvider: fakeSsoProvider({ completeLoginResult: NEEDS_PROVISIONING_RESULT, linkProvisionedUserResult: { ok: false, reason: "unavailable" } }),
-        userRepository: fakeUserRepository({ insertResult: "echo" }),
-        metrics: { loginFailures, jitProvisioned },
-      });
-
-      await new CompleteOidcLogin(deps).execute(VALID_INPUT);
-
-      expect(loginFailures.calls).toEqual([{ value: 1, attributes: { reason: "idp_unavailable" } }]);
-      expect(jitProvisioned.calls).toEqual([]);
-    });
-
-    it("increments jitProvisioned exactly once on a successful needs_provisioning login, never loginFailures", async () => {
-      const loginFailures = fakeCounter();
-      const jitProvisioned = fakeCounter();
-      const deps = buildDeps({
-        ssoProvider: fakeSsoProvider({ completeLoginResult: NEEDS_PROVISIONING_RESULT }),
-        userRepository: fakeUserRepository({ insertResult: "echo" }),
-        metrics: { loginFailures, jitProvisioned },
-      });
-
-      await new CompleteOidcLogin(deps).execute(VALID_INPUT);
-
-      expect(jitProvisioned.calls).toEqual([{ value: 1, attributes: undefined }]);
-      expect(loginFailures.calls).toEqual([]);
-    });
-
-    it("increments neither counter on a successful existing_identity login", async () => {
-      const loginFailures = fakeCounter();
-      const jitProvisioned = fakeCounter();
-      const deps = buildDeps({
-        ssoProvider: fakeSsoProvider({ completeLoginResult: EXISTING_IDENTITY_RESULT }),
-        metrics: { loginFailures, jitProvisioned },
-      });
-
-      await new CompleteOidcLogin(deps).execute(VALID_INPUT);
-
-      expect(loginFailures.calls).toEqual([]);
-      expect(jitProvisioned.calls).toEqual([]);
-    });
-
-    it("never throws when metrics is omitted entirely", async () => {
-      const deps = buildDeps({
-        ssoProvider: fakeSsoProvider({ completeLoginResult: NEEDS_PROVISIONING_RESULT }),
-        userRepository: fakeUserRepository({ insertResult: "echo" }),
-      });
-
-      await expect(new CompleteOidcLogin(deps).execute(VALID_INPUT)).resolves.toMatchObject({ ok: true });
-    });
-  });
-
-  // ADR 0009 Gate 2 "managed" / plan-knowhow-phase-3.md Phase 4 — TWO
-  // independent per-tenant gate checkpoints in this file (unlike every other
-  // gated use case's single checkpoint): one right after
-  // `ssoProvider.completeLogin` resolves the tenant (the input carries no
-  // `tenantId` up front — see this use case's own inline comment), one right
-  // before `ssoProvider.linkProvisionedUser` is called on a
-  // `needs_provisioning` resolution.
-  describe("managed-mode per-tenant license gate (ADR 0009 PL5)", () => {
-    function fakeLicenseStatusProvider(status: LicenseStatus): Pick<LicenseStatusProvider, "getStatus"> {
-      return { getStatus: async () => status };
-    }
-
-    it("existing_identity: denies BEFORE hydrating the user or minting a session when the tenant's license is disabled", async () => {
-      const userRepository = fakeUserRepository({ activeUsers: [makeUser("user-1", "member")] });
-      const deps = buildDeps({
-        ssoProvider: fakeSsoProvider({ completeLoginResult: EXISTING_IDENTITY_RESULT }),
-        userRepository,
-      });
-      deps.licenseStatusProvider = fakeLicenseStatusProvider({ state: "disabled", reason: "subscription_lapsed", notValidSince: new Date() });
-
-      await expect(new CompleteOidcLogin(deps).execute(VALID_INPUT)).resolves.toEqual({ ok: false, reason: "idp_unavailable" });
-      expect(userRepository.insertCalls).toEqual([]);
-      expect(deps.sessionStore.insertCalls).toEqual([]);
-    });
-
-    it("needs_provisioning: denies BEFORE ssoProvider.linkProvisionedUser is called once the license goes disabled between the two checkpoints — UserRepository.insert has ALREADY happened (Design principle 4's ordering is unaffected by the gate)", async () => {
-      const ssoProvider = fakeSsoProvider({ completeLoginResult: NEEDS_PROVISIONING_RESULT });
-      const userRepository = fakeUserRepository({ insertResult: "echo" });
-      const deps = buildDeps({ ssoProvider, userRepository });
-      // The FIRST checkpoint (right after completeLogin resolves) must pass
-      // for this test to reach the JIT-provisioning insert at all — only the
-      // SECOND checkpoint (right before linkProvisionedUser) is under test
-      // here.
-      let call = 0;
-      deps.licenseStatusProvider = {
-        getStatus: async () => {
-          call += 1;
-          return call === 1 ? { state: "valid" } : { state: "disabled", reason: "expired", notValidSince: new Date() };
-        },
-      };
-
-      await expect(new CompleteOidcLogin(deps).execute(VALID_INPUT)).resolves.toEqual({ ok: false, reason: "idp_unavailable" });
-      expect(userRepository.insertCalls).toHaveLength(1);
-      expect(ssoProvider.linkProvisionedUserCalls).toEqual([]);
-      expect(deps.sessionStore.insertCalls).toEqual([]);
-    });
-
-    it("the two checkpoints are genuinely independent: a license that is valid on the first check but disabled by the second still denies before linkProvisionedUser", async () => {
-      const ssoProvider = fakeSsoProvider({ completeLoginResult: NEEDS_PROVISIONING_RESULT });
-      const userRepository = fakeUserRepository({ insertResult: "echo" });
-      const deps = buildDeps({ ssoProvider, userRepository });
-      let call = 0;
-      deps.licenseStatusProvider = {
-        getStatus: async () => {
-          call += 1;
-          return call === 1 ? { state: "valid" } : { state: "disabled", reason: "expired", notValidSince: new Date() };
-        },
-      };
-
-      await expect(new CompleteOidcLogin(deps).execute(VALID_INPUT)).resolves.toEqual({ ok: false, reason: "idp_unavailable" });
-      expect(userRepository.insertCalls).toHaveLength(1);
-      expect(ssoProvider.linkProvisionedUserCalls).toEqual([]);
-      expect(call).toBe(2);
-    });
-
-    it("delegates through both checkpoints as normal when the tenant's license is valid throughout", async () => {
-      const ssoProvider = fakeSsoProvider({ completeLoginResult: NEEDS_PROVISIONING_RESULT });
-      const userRepository = fakeUserRepository({ insertResult: "echo" });
-      const deps = buildDeps({ ssoProvider, userRepository });
-      deps.licenseStatusProvider = fakeLicenseStatusProvider({ state: "valid" });
-
-      const result = await new CompleteOidcLogin(deps).execute(VALID_INPUT);
-
-      expect(result.ok).toBe(true);
-      expect(ssoProvider.linkProvisionedUserCalls).toHaveLength(1);
-    });
-
-    it("increments licenseGateDeniedCounter on each denial", async () => {
-      const add = vi.fn();
-      const deps = buildDeps({ ssoProvider: fakeSsoProvider({ completeLoginResult: EXISTING_IDENTITY_RESULT }) });
-      deps.licenseStatusProvider = fakeLicenseStatusProvider({ state: "disabled", reason: "expired", notValidSince: new Date() });
-      deps.licenseGateDeniedCounter = { add };
-
-      await new CompleteOidcLogin(deps).execute(VALID_INPUT);
-
-      expect(add).toHaveBeenCalledTimes(1);
-    });
+    expect(result.ok).toBe(true);
+    expect(oidcConfigRepository.calls).toEqual([]);
   });
 });

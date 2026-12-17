@@ -81,7 +81,6 @@ import {
   CryptoSecureTokenGenerator,
   DisableAccountWebhookContainer,
   GetAccountWebhookContainerHealth,
-  GetLicenseStatus,
   HashWasmPasswordHasher,
   InviteMember,
   IssueAccountApiKey,
@@ -125,13 +124,6 @@ import {
   PgWikiIngressStore,
   WikiRequestResolver,
 } from "@knowhow/identity";
-import {
-  LicenseStatusProviderImpl,
-  ManagedTenantSource,
-  PostgresTenantLicenseStore,
-  TenantEntitlementWriterImpl,
-  type Clock as LicensingClock,
-} from "@knowhow/licensing";
 import { PgTenantProvisioner, PgTenantResolver } from "@knowhow/tenancy";
 import { PgStructureStore } from "@knowhow/wiki";
 
@@ -150,16 +142,6 @@ const SESSION_TTL_MS = 60 * 60 * 1000;
 const INVITATION_TTL_MS = 24 * 60 * 60 * 1000;
 const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
 
-/** spec-licensing.md Decision 5's trial window — the same 14 days
- * `RegisterAccount`'s own `TRIAL_DURATION_MS` uses, restated here so this
- * test asserts against the spec'd number rather than importing accounts/'s
- * private constant. */
-const TRIAL_DURATION_MS = 14 * 24 * 60 * 60 * 1000;
-/** `deriveLicenseStatus`'s 30-day warning window (Decision 3), likewise
- * restated rather than imported — `WARNING_WINDOW_MS` is exported, but
- * pinning the literal here is what makes this test fail loudly if the spec'd
- * number ever silently changes. */
-const WARNING_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 /** A real (non-zero) TTL for `ManagedTenantSource`'s cache, so the cache
  * code path is genuinely exercised rather than disabled — small enough that
  * it never masks the deliberate multi-day clock advance the trial assertion
@@ -210,18 +192,6 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
   // PgTenantResolver instance to construct its own WikiRequestResolver.
   let wikiTenantResolver: PgTenantResolver;
 
-  // The ONE controllable seam on licensing/'s side: its `Clock` domain port.
-  // Everything else (store, writer, source, provider) is the real production
-  // class against real Postgres. A trial's defining characteristic is a date
-  // 14 days out, and `LicenseStatus`'s `valid` variant is deliberately
-  // opaque (`{ state: "valid" }` — no dates), so the only way to observe
-  // WHICH date was persisted through the real `GET /api/accounts/license`
-  // surface is to move licensing/'s clock past it and read the resulting
-  // `warning`. rule-testing rule 6 mandates exactly this (a fake clock, not
-  // a sleep); rule 8 is respected because the observation still happens
-  // purely over real HTTP — no test ever reads `licensing.tenant_state`.
-  let licensingNow = new Date();
-  const licensingClock: LicensingClock = { now: () => licensingNow };
 
   beforeAll(async () => {
     await setupClient.connect();
@@ -271,34 +241,6 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
     const apiKeyIssuer = new PgApiKeyIssuer(pool);
     const apiKeyLister = new PgApiKeyLister(pool);
     const apiKeyRevoker = new PgApiKeyRevoker(pool);
-
-    // licensing/'s REAL managed-mode composition (plan-deliver-licensing.md
-    // Phase 3, §9 scenario 7) — the exact four-object shape
-    // apps/server/src/main.ts's d.2b `LICENSING_MODE === "managed"` branch
-    // builds, all sharing the one `pool` above, so the write side
-    // (`RegisterAccount` -> `TenantEntitlementWriterImpl.grantTrial`) and the
-    // read side (`GetLicenseStatus` -> `LicenseStatusProviderImpl` ->
-    // `ManagedTenantSource` -> `PostgresTenantLicenseStore`) meet in real
-    // `licensing.tenant_state` rows, not in a hand-built fake.
-    const tenantLicenseStore = new PostgresTenantLicenseStore(pool);
-    const tenantEntitlementWriter = new TenantEntitlementWriterImpl(pool, tenantLicenseStore);
-    const licenseStatusProvider = new LicenseStatusProviderImpl({
-      licenseSource: new ManagedTenantSource({
-        tenantLicenseStore,
-        clock: licensingClock,
-        cacheTtlMs: LICENSE_STATUS_CACHE_TTL_MS,
-        staleOnErrorMs: LICENSE_STATUS_STALE_ON_ERROR_MS,
-      }),
-      clock: licensingClock,
-    });
-
-    // plan-fix-wiki-ingress-provision.md Phase 2 — the REAL identity/wiki
-    // adapters (not the minimal inline fakes used by the other broken
-    // RegisterAccount call sites elsewhere in this app), because this file's
-    // own new test below proves the cross-module wiring actually works end
-    // to end via a real WikiRequestResolver. Mirrors
-    // m3-wiki-live-view.e2e.test.ts's own construction of PgStructureStore
-    // and PgTenantResolver exactly.
     wikiTenantResolver = new PgTenantResolver(pool);
     const wikiIngressIssuer = new PgWikiIngressIssuer(pool);
     const wikiTenantConfigWriter = new PgStructureStore({ default: pool }, wikiTenantResolver);
@@ -307,12 +249,10 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
       tenantProvisioner,
       userRepository,
       passwordHasher,
-      tenantEntitlementWriter,
       clock,
       wikiIngressIssuer,
       wikiTenantConfigWriter,
     });
-    const getLicenseStatus = new GetLicenseStatus({ licenseStatusProvider });
     const login = new Login({ userRepository, passwordHasher, sessionStore, secureTokenGenerator, clock, sessionTtlMs: SESSION_TTL_MS });
     const logout = new Logout({ sessionStore });
     const resolveSession = new ResolveSession({ sessionStore, clock });
@@ -325,7 +265,6 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
     });
     const acceptInvitation = new AcceptInvitation({
       invitationRepository,
-      userRepository,
       sessionStore,
       passwordHasher,
       secureTokenGenerator,
@@ -464,8 +403,6 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
       listAccountWebhookTokens,
       revokeAccountWebhookToken,
       getAccountWebhookContainerHealth,
-      getLicenseStatus,
-      licenseStatusProvider,
       listConflicts,
       dismissConflict,
       revertResolution,
@@ -629,85 +566,6 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
     const revokedKey = listed.apiKeys.find((key) => key.id === issued.id);
     expect(revokedKey).toBeDefined();
     expect(revokedKey!.status).toBe("revoked");
-  });
-
-  // plan-deliver-licensing.md §9 scenario 7 / §8.5 Phase 3: "registration ->
-  // 14-day trial visible via GetLicenseStatus", real Postgres on BOTH the
-  // accounts/tenancy side and the licensing side. Driven exclusively through
-  // the real HTTP surface (`POST /api/accounts/register`, then
-  // `GET /api/accounts/license`) — this test never reads
-  // `licensing.tenant_state` itself, so what it proves is that the whole
-  // real chain (RegisterAccount step 4 -> TenantEntitlementWriterImpl ->
-  // Postgres -> PostgresTenantLicenseStore -> ManagedTenantSource ->
-  // deriveLicenseStatus -> GetLicenseStatus -> the license route's DTO map)
-  // agrees end to end.
-  it("grants a 14-day trial on registration that GET /api/accounts/license reports as valid, and as trial_expired warning once the trial's own expiry passes", async () => {
-    const registeredAt = new Date();
-    licensingNow = registeredAt;
-
-    const registerResponse = await fetch(new URL("/api/accounts/register", baseURL), {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        companyKey: `m4-license-${randomUUID()}`,
-        companyName: "M4 Licensing Co",
-        adminEmail: `license-admin-${randomUUID()}@m4-e2e.test`,
-        adminPassword: "a-strong-test-password-3",
-      }),
-    });
-    expect(registerResponse.status).toBe(201);
-    const sessionCookie = extractCookiePair(registerResponse, "knowhow_session");
-    expect(sessionCookie).toBeDefined();
-
-    // --- Inside the trial window: the tenant is `valid`. `LicenseStatus`'s
-    // `valid` variant is deliberately opaque (no dates — contract.ts's
-    // LicenseStatusResponse omits `reason`/`notValidSince`/`disablesAt` for
-    // it), so this half proves only that a freshly-registered tenant is not
-    // gated. ---
-    const duringTrialResponse = await fetch(new URL("/api/accounts/license", baseURL), {
-      headers: { cookie: sessionCookie! },
-    });
-    expect(duringTrialResponse.status).toBe(200);
-    expect(await duringTrialResponse.json()).toEqual({ state: "valid" });
-
-    // Still valid one minute BEFORE the 14-day mark — pins the boundary, so
-    // a trial accidentally granted for (say) 14 hours or 14 minutes would
-    // fail here rather than passing the coarser check below.
-    licensingNow = new Date(registeredAt.getTime() + TRIAL_DURATION_MS - 60_000);
-    const justBeforeExpiryResponse = await fetch(new URL("/api/accounts/license", baseURL), {
-      headers: { cookie: sessionCookie! },
-    });
-    expect(justBeforeExpiryResponse.status).toBe(200);
-    expect(await justBeforeExpiryResponse.json()).toEqual({ state: "valid" });
-
-    // --- Past the trial's own expiry: the persisted row's actual
-    // `notValidSince`/`notValidReason` become observable over the SAME real
-    // route, which is what makes the trial's characteristics assertable at
-    // all (Decision 5's "valid until this date, then the ordinary warning
-    // clock starts"). Advancing licensing/'s injected `Clock` is the
-    // deterministic alternative to waiting 14 days (rule-testing rule 6). ---
-    licensingNow = new Date(registeredAt.getTime() + TRIAL_DURATION_MS + 60_000);
-    const afterTrialResponse = await fetch(new URL("/api/accounts/license", baseURL), {
-      headers: { cookie: sessionCookie! },
-    });
-    expect(afterTrialResponse.status).toBe(200);
-    const afterTrial = (await afterTrialResponse.json()) as {
-      state: string;
-      reason?: string;
-      notValidSince?: string;
-      disablesAt?: string;
-    };
-    expect(afterTrial.state).toBe("warning");
-    expect(afterTrial.reason).toBe("trial_expired");
-
-    // `notValidSince` is the trial's expiry — 14 days after registration.
-    // The tolerance covers only the sub-second gap between this test's own
-    // `registeredAt` reading and `RegisterAccount`'s internal clock read.
-    const notValidSince = new Date(afterTrial.notValidSince!);
-    expect(Math.abs(notValidSince.getTime() - (registeredAt.getTime() + TRIAL_DURATION_MS))).toBeLessThan(10_000);
-
-    // ...and the 30-day grace clock starts from it, never from "now".
-    expect(new Date(afterTrial.disablesAt!).getTime()).toBe(notValidSince.getTime() + WARNING_WINDOW_MS);
   });
 
   // plan-fix-wiki-ingress-provision.md Phase 2's own acceptance criterion:

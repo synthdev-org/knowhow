@@ -19,10 +19,6 @@
 //       why this bridge exists), actually delivers a real enqueued row
 //       end-to-end against real Postgres, regardless of the kill switch
 //       (main.ts starts this scheduler unconditionally).
-//   (d) licensing never gates ingestion (spec "Licensing"; Testing plan
-//       Acceptance scenario 9) — a real `disabled` LicenseStatus (managed
-//       mode, a real `licensing.tenant_state` row) for the SAME tenant a
-//       real webhook POST targets still round-trips to 202.
 //
 // This is NOT a re-derivation of Phase 2's own webhook-connector.e2e.test.ts,
 // which already covers the request-mapping/durability contract in depth
@@ -69,13 +65,6 @@ import {
   ReceiveWebhook,
   type PgPool as WebhookPgPool,
 } from "@knowhow/connectors-webhook";
-import {
-  LicenseStatusProviderImpl,
-  ManagedTenantSource,
-  PostgresTenantLicenseStore,
-  SYSTEM_CLOCK as LICENSING_SYSTEM_CLOCK,
-  type PgPool as LicensingPgPool,
-} from "@knowhow/licensing";
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
 
@@ -104,14 +93,6 @@ const WEBHOOK_MIGRATIONS = [
   path.join(CURRENT_DIR, "../../../../packages/connectors/webhook/src/adapters/postgres/migrations/0004_webhook_container_full_sync.sql"),
 ];
 const TENANCY_MIGRATION = path.join(CURRENT_DIR, "../../../../packages/tenancy/src/adapters/postgres/migrations/0001_create_tenant.sql");
-// licensing/'s managed-mode tenant_state table only (0001_create_deployment_state.sql
-// is self-hosted-only, unneeded here) — real migration file, read verbatim,
-// same "never hand-copy the shipped artifact" discipline as every other
-// migration this file applies.
-const LICENSING_TENANT_STATE_MIGRATION = path.join(
-  CURRENT_DIR,
-  "../../../../packages/licensing/src/adapters/postgres/migrations/0002_create_tenant_state.sql",
-);
 
 const PG_CONNECTION = {
   host: process.env.POSTGRES_HOST ?? "localhost",
@@ -164,14 +145,6 @@ describe("connectors/webhook — composition-root wiring against real Postgres (
     for (const migrationPath of WEBHOOK_MIGRATIONS) {
       await setupClient.query(readFileSync(migrationPath, "utf-8"));
     }
-
-    // spec-webhook-connector.md "Licensing" — needed only so the licensing
-    // scenario below has somewhere real to write a `disabled` tenant_state
-    // row; 0001's own `CREATE SCHEMA IF NOT EXISTS licensing` is skipped
-    // deliberately (this suite applies no self-hosted migration), so that
-    // statement is reproduced here instead.
-    await setupClient.query("CREATE SCHEMA IF NOT EXISTS licensing;");
-    await setupClient.query(readFileSync(LICENSING_TENANT_STATE_MIGRATION, "utf-8"));
   });
 
   afterAll(async () => {
@@ -505,88 +478,6 @@ describe("connectors/webhook — composition-root wiring against real Postgres (
     // Cleanup: this row is never delivered/deleted (by design — it always
     // fails), so it's left rescheduled in the inbox; remove it explicitly.
     await setupClient.query("DELETE FROM connector_push_inbox WHERE tenant_id = $1 AND container_ref = $2;", [tenantId, container.id]);
-  });
-
-  // spec-webhook-connector.md "Licensing": "Per spec-licensing.md's state
-  // machine, only query-time paths ever disable — ingestion/connectors never
-  // do... a license lapse must not surface as Zap failures." Testing plan
-  // Acceptance scenario 9. Integration, same pattern as
-  // licensing-crash-window.integration.test.ts: a REAL `disabled`
-  // LicenseStatusProvider (managed mode — a real `licensing.tenant_state`
-  // row, real ManagedTenantSource/LicenseStatusProviderImpl), for the SAME
-  // tenant a real webhook POST targets. The receiver/ingest path never
-  // accepts a LicenseStatusProvider dependency at all (confirmed by grep:
-  // zero "licens" references anywhere under connectors/webhook or
-  // connectors/runtime's push-related files) — this test proves that
-  // absence holds under a real disabled tenant, not just by code inspection.
-  it("a tenant in licensing's real disabled state still gets a 202 for a webhook POST — ingestion is never license-gated", async () => {
-    const { webhookContainerStore, pushInboxStore, receiveWebhook } = buildWiring();
-
-    // --- Real disabled LicenseStatus for `tenantId`, via managed mode. ---
-    const licensingPool = pool as unknown as LicensingPgPool;
-    const tenantLicenseStore = new PostgresTenantLicenseStore(licensingPool);
-    await tenantLicenseStore.write(tenantId, {
-      // 31 days in the past — past spec-licensing.md's 30-day grace, so this
-      // resolves straight to `disabled`, not `warning` (mirrors
-      // m5-licensing-enforcement.e2e.test.ts's own 31-day-expired framing).
-      notValidSince: new Date(Date.now() - 31 * 24 * 60 * 60 * 1000),
-      notValidReason: "subscription_lapsed",
-    });
-    const licenseStatusProvider = new LicenseStatusProviderImpl({
-      licenseSource: new ManagedTenantSource({
-        tenantLicenseStore,
-        clock: LICENSING_SYSTEM_CLOCK,
-        cacheTtlMs: 0,
-        staleOnErrorMs: 60_000,
-      }),
-      clock: LICENSING_SYSTEM_CLOCK,
-    });
-
-    // Sanity check the fixture itself is real before asserting the
-    // interesting property below — this scenario is worthless if the
-    // "disabled" tenant isn't actually disabled.
-    const status = await licenseStatusProvider.getStatus(tenantId);
-    expect(status.state).toBe("disabled");
-
-    // --- Real container/token/receiver for that SAME disabled tenant. ---
-    const container = await webhookContainerStore.insert({
-      tenantId,
-      name: "Licensing-never-gates container",
-      fieldMapping: { sourceId: "id", content: "body" },
-      format: "markdown",
-      scopes: ["general"],
-      trustTier: 3,
-      sensitivity: "internal",
-    });
-    const webhookTokenIssuer = new PgWebhookTokenIssuer(pool as unknown as IdentityPgPool);
-    const issued = await webhookTokenIssuer.issue({ tenantId, containerId: container.id });
-
-    const { server, close } = createWebhookReceiverServer({ receiveWebhook });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as AddressInfo;
-
-    try {
-      const response = await fetch(`http://127.0.0.1:${port}/webhooks/incoming/${issued.token}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ id: "licensing-never-gates-1", body: "ingestion must not be license-gated" }),
-      });
-
-      // The whole point: 202, not 401/403/503 — a real license lapse for
-      // this exact tenant changes nothing about ingestion.
-      expect(response.status).toBe(202);
-
-      // Fixed future asOf — see this file's other DeliverPushEvents/claimDue
-      // call sites for why (rule-testing rules 5/6).
-      const due = await pushInboxStore.claimDue(tenantId, container.id, new Date("2099-01-01T00:00:00.000Z"));
-      expect(due).toHaveLength(1);
-      for (const row of due) {
-        await pushInboxStore.delete(row.tenantId, row.id);
-      }
-    } finally {
-      await close();
-      await setupClient.query("DELETE FROM licensing.tenant_state WHERE tenant_id = $1;", [tenantId]);
-    }
   });
 
   // Closes a gap an independent audit of this delivery found: every existing

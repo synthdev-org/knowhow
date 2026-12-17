@@ -184,32 +184,15 @@ actually split X out" doesn't have to be re-derived from `main.ts` each time:
 
 ## Documented exceptions
 
-- **Rule 11, one-time data migration scripts.** `knowhow/tools/migrate-oidc-to-tier1-sso.ts`
-  (`platform/docs/plans/plan-knowhow-phase-3.md` Phase 3) reads `accounts`'s OIDC tables directly
-  and writes `knowhow-enterprise`'s `tier1_sso` schema directly, bypassing both modules' own
-  ports — a direct violation of rule 11 on its face. Accepted as a narrow, named exception because
-  it is a standalone, least-privilege, one-time operational script (two dedicated DB roles, neither
-  the table owner nor `BYPASSRLS`, never wired into any composition root or standing module
-  dependency), not a runtime cross-module coupling. This is the precedent to reuse — not
-  re-litigate — for a future migration/ETL script that needs the same shape: direct, narrowly
-  scoped cross-module reads/writes are acceptable for a one-time, least-privilege operational
-  script, never for code that runs as part of normal request handling.
-  Same carve-out, same shape, extended (2026-09-10 code-review fix) to three sibling
-  Phase-4/5 scripts that raw-read/write `accounts.oidc_*`/`tier1_sso.*` for the identical
-  reason: `knowhow/tools/cutover-tier1-sso.ts` (plan-knowhow-phase-3.md Phase 4 cutover state
-  machine), `knowhow/tools/rollback-orphan-tenant-check.ts` (that phase's rollback-safety
-  mitigation), and `knowhow/tools/contract-step-gate.ts` (Phase 5's pre-flight gate before the
-  irreversible `oidc_*` table drop) — all standalone, never wired into any composition root, and
-  documented in their own header comments as the same carve-out as `migrate-oidc-to-tier1-sso.ts`.
-  Extended again (2026-09-26, `plan-workstream-d` Phase 2) to
-  `knowhow/tools/delete-cross-tenant-links.ts` — the explicitly-invoked, `--confirm`-gated
-  remediation companion to `detect-cross-tenant-links.ts`'s own recurring-audit exception below. It
-  `DELETE`s flagged `links` rows and `INSERT`s their full content into `cross_tenant_link_backup`
-  before doing so, bypassing `indexing/`'s own `GraphStore`/`DocumentStore` ports, via a dedicated,
-  least-privilege, non-superuser, non-`BYPASSRLS` role, never wired into any composition root or
-  standing module dependency, and never run on a recurring cadence — the same shape as
-  `migrate-oidc-to-tier1-sso.ts` and its three siblings above, not the read-only recurring category
-  below (which explicitly excludes any write path).
+- **Rule 11, one-time data migration scripts.** Direct, narrowly scoped cross-module reads/writes,
+  bypassing the owning modules' ports, are acceptable for a standalone, least-privilege, one-time
+  operational script (dedicated non-owner, non-`BYPASSRLS` DB role, never wired into any composition
+  root or standing module dependency), never for code that runs as part of normal request handling.
+  Current instance (`plan-workstream-d` Phase 2): `knowhow/tools/delete-cross-tenant-links.ts`, the
+  explicitly-invoked, `--confirm`-gated remediation companion to `detect-cross-tenant-links.ts`'s own
+  recurring-audit exception below. It `DELETE`s flagged `links` rows and `INSERT`s their full content
+  into `cross_tenant_link_backup` before doing so, bypassing `indexing/`'s own
+  `GraphStore`/`DocumentStore` ports.
 
 - **Rule 11, standalone recurring read-only audit scripts (a second, narrower exception category —
   not the one above stretched to cover a different shape).** The one-time-script exception above is

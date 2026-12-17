@@ -18,7 +18,6 @@
 // lives in `accounts/app`/`accounts/domain`.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Meter } from "@opentelemetry/api";
-import type { LicenseStatusProvider } from "@knowhow/licensing";
 import type { AcceptInvitation } from "../../app/accept-invitation.js";
 import type { ChangeRole } from "../../app/change-role.js";
 import type { ClearAccountConnectorQuarantine } from "../../app/clear-account-connector-quarantine.js";
@@ -35,7 +34,6 @@ import type { ExportLlmUsageCsv } from "../../app/export-llm-usage-csv.js";
 import type { GetConfluencePageReport } from "../../app/get-confluence-page-report.js";
 import type { GetConnectorHealth } from "../../app/get-connector-health.js";
 import type { GetEnrichmentLayerConfig } from "../../app/get-enrichment-layer-config.js";
-import type { GetLicenseStatus } from "../../app/get-license-status.js";
 import type { GetLlmTotalCost } from "../../app/get-llm-total-cost.js";
 import type { GetLlmUsageSummary } from "../../app/get-llm-usage-summary.js";
 import type { GetOidcConfig } from "../../app/get-oidc-config.js";
@@ -109,7 +107,6 @@ import {
   handleSetIndexingPolicy,
   type IndexingPolicyRouteContext,
 } from "./indexing-policy-handlers.js";
-import { handleGetLicenseStatus, type LicenseRouteContext } from "./license-handlers.js";
 import {
   handleExportLlmUsageCsv,
   handleGetLlmTotalCost,
@@ -299,8 +296,6 @@ export interface AccountsServerDeps {
   listAccountWebhookTokens: Pick<ListWebhookTokens, "execute">;
   revokeAccountWebhookToken: Pick<RevokeWebhookToken, "execute">;
   getAccountWebhookContainerHealth: Pick<GetAccountWebhookContainerHealth, "execute">;
-  /** spec-licensing.md Decision 5 — `GET /api/accounts/license`. */
-  getLicenseStatus: Pick<GetLicenseStatus, "execute">;
   /** spec-reconciliation.md decision 7 — `GET /api/accounts/conflicts`,
    * `POST /api/accounts/conflicts/{id}/dismiss`,
    * `POST /api/accounts/conflicts/{id}/revert`; three thin wrappers over
@@ -344,13 +339,6 @@ export interface AccountsServerDeps {
   getLlmTotalCost: Pick<GetLlmTotalCost, "execute">;
   listLlmUsageEntries: Pick<ListLlmUsageEntries, "execute">;
   exportLlmUsageCsv: Pick<ExportLlmUsageCsv, "execute">;
-  /** docs/specs/spec-llm-usage-dashboard.md "Licensing" (plan-knowhow-
-   * conversion-phase-0-1.md Phase 2) — the Tier 2 gate on the four llm-usage
-   * routes above, checked by llm-usage-handlers.ts at each route's own
-   * request edge. The SAME shared instance `getLicenseStatus` above is built
-   * from (composition root wires one `LicenseStatusProvider` per process),
-   * not a second one. */
-  licenseStatusProvider: Pick<LicenseStatusProvider, "getStatus">;
 
   /** spec-sso.md R3-R6 (plan-sso-delivery.md Phase 2) — the four OIDC-config
    * management-plane use cases behind `/api/accounts/oidc-config`.
@@ -374,7 +362,7 @@ export interface AccountsServerDeps {
    * fields flow straight through to it, this interface being a structural
    * superset). */
   resolveLoginMethod?: Pick<ResolveLoginMethod, "execute">;
-  completeOidcLogin?: Pick<CompleteOidcLogin, "execute">;
+  completeOidcLogin?: Pick<CompleteOidcLogin, "execute" | "abandon">;
   oidcRedirectUri?: string;
 
   /** docs/plans/plan-complete-wiki.md Phase 4 (spec-accounts.md's
@@ -519,6 +507,8 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
   const authMetrics = {
     loginFailures: deps.meter?.createCounter("knowhow.accounts.login.failures"),
     rateLimitRejections: deps.meter?.createCounter("knowhow.accounts.rate_limit.rejections"),
+    ssoLoginFailures: deps.meter?.createCounter("knowhow.accounts.sso.login.failures"),
+    ssoCallbackErrors: deps.meter?.createCounter("knowhow.accounts.sso.callback.errors"),
   };
 
   const authRouteContext: AuthRouteContext = { deps, rateLimiters: authRateLimiters, metrics: authMetrics };
@@ -540,17 +530,13 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
   };
   // No rate limiter/metrics of its own — a read with no request body, same
   // as `GET /members`'s own no-bucket treatment.
-  const licenseRouteContext: LicenseRouteContext = { deps };
   // No rate limiter/metrics of its own — a `plan-review` finding removed an
   // earlier draft's dedicated tenant-scoped bucket here (oauth-client-
   // handlers.ts's own header comment); same "no bucket needed" treatment as
-  // licenseRouteContext/conflictRouteContext.
   const oauthClientRouteContext: OAuthClientRouteContext = { deps, oauthResolutionEnabled: deps.oauthResolutionEnabled ?? false };
   // No rate limiter/metrics of its own — same "no bucket needed" treatment
-  // as licenseRouteContext above (conflict-handlers.ts's own header comment).
   const conflictRouteContext: ConflictRouteContext = { deps };
   // No rate limiter/metrics of its own — same "no bucket needed" treatment
-  // as licenseRouteContext/conflictRouteContext above.
   const connectorHealthRouteContext: ConnectorHealthRouteContext = { deps };
   // No rate limiter/metrics of its own — same "no bucket needed" treatment
   // as connectorHealthRouteContext above.
@@ -616,7 +602,6 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
   // 404 rather than call a handler with a missing dependency — the exact
   // same `oidcConfigRouteContext` pattern immediately above, applied to a
   // different optional route group. No rate limiter/metrics of its own —
-  // same "no bucket needed" treatment as licenseRouteContext/
   // conflictRouteContext above (these three routes carry no dedicated
   // tenant-scoped bucket of their own, unlike webhook-tokens/oidc-config).
   const wikiExportRouteContext: WikiExportRouteContext | undefined =
@@ -640,7 +625,6 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
       auth: authRouteContext,
       member: memberRouteContext,
       apiKey: apiKeyRouteContext,
-      license: licenseRouteContext,
       oauthClient: oauthClientRouteContext,
       webhook: webhookRouteContext,
       conflict: conflictRouteContext,
@@ -678,7 +662,6 @@ interface RouteContexts {
   auth: AuthRouteContext;
   member: MemberRouteContext;
   apiKey: ApiKeyRouteContext;
-  license: LicenseRouteContext;
   oauthClient: OAuthClientRouteContext;
   webhook: WebhookRouteContext;
   conflict: ConflictRouteContext;
@@ -707,7 +690,6 @@ async function handleRequest(
     auth: authRouteContext,
     member: memberRouteContext,
     apiKey: apiKeyRouteContext,
-    license: licenseRouteContext,
     oauthClient: oauthClientRouteContext,
     webhook: webhookRouteContext,
     conflict: conflictRouteContext,
@@ -748,7 +730,6 @@ async function handleRequest(
   }
   if (
     await routeManagementReadRoutes(req, res, url, method, {
-      license: licenseRouteContext,
       oauthClient: oauthClientRouteContext,
       connectorHealth: connectorHealthRouteContext,
       confluencePage: confluencePageRouteContext,
@@ -958,7 +939,6 @@ async function routeApiKeyRoutes(
 /** Bundles `routeManagementReadRoutes`'s five route-group contexts into one
  * object parameter (S107 — nine positional params was one too many). */
 interface ManagementReadRouteContexts {
-  license: LicenseRouteContext;
   oauthClient: OAuthClientRouteContext;
   connectorHealth: ConnectorHealthRouteContext;
   confluencePage: ConfluencePageRouteContext;
@@ -977,12 +957,7 @@ async function routeManagementReadRoutes(
   method: string,
   contexts: ManagementReadRouteContexts,
 ): Promise<boolean> {
-  const { license, oauthClient, connectorHealth, confluencePage, llmUsage } = contexts;
-  // spec-licensing.md Decision 5's one accounts/ route (WP-licensing).
-  if (url.pathname === "/api/accounts/license" && method === "GET") {
-    await handleGetLicenseStatus(req, res, license);
-    return true;
-  }
+  const { oauthClient, connectorHealth, confluencePage, llmUsage } = contexts;
   if (await routeOAuthClientRoutes(req, res, url, method, oauthClient)) {
     return true;
   }

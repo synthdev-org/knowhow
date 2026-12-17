@@ -286,8 +286,7 @@ holds:
   repository proving the cutoff filter's boundary (a tenant created exactly at `cutoff` is
   excluded, one created before it is included). Integration — real Postgres, seeding tenants with
   backdated `created_at` values, proving the plain (non-RLS, no `dbTarget` routing) query returns
-  the correct set. No new E2E — this port has no caller reachable from a public entry point; its
-  only consumer is `licensing/`'s composition-root-adjacent `TenantEntitlementReconciliation` job.
+  the correct set. No new E2E — this port has no caller reachable from a public entry point.
 
 ## Decision log
 
@@ -300,7 +299,7 @@ holds:
 | 5 | Where can the tenant registry itself live? | Always the default pool — never subject to its own routing (decision 3) |
 | 6 | Can a caller supply `tenant_id`? | No — server-injected only, same rule as `access_level` (decision 4) |
 | 7 | What stops a suspended/offboarding tenant being served? | Enforced once, at `tenancy/`'s port, not left to per-call-site checks (decision 5) |
-| 8 | How does a caller enumerate tenants (e.g. for reconciliation) rather than resolve one by ID? | A third, narrow, additive port, `TenantLister.listCreatedBefore(cutoff)` — added 2026-08-04 for `spec-licensing.md`'s orphaned-tenant reconciliation job; see Non-goals' "UI or API for tenant CRUD" amendment |
+| 8 | How does a caller enumerate tenants (e.g. for reconciliation) rather than resolve one by ID? | A third, narrow, additive port, `TenantLister.listCreatedBefore(cutoff)` — added 2026-08-04; see Non-goals' "UI or API for tenant CRUD" amendment |
 
 ## Open questions
 
@@ -398,11 +397,8 @@ holds:
   `ON CONFLICT (key) DO NOTHING ... RETURNING` plus a select-existing fallback). The `created`
   flag is security-load-bearing: `RegisterAccount` rejects registration whenever it is `false`
   (see `spec-accounts.md`'s security amendment — dormant-tenant takeover / concurrent
-  co-admin race). *Amended again by `spec-licensing.md`'s delivery-plan review (2026-08-04):*
-  no port here previously supported bulk enumeration — `resolve` answers "is this one tenant
-  usable," never "which tenants exist." `spec-licensing.md`'s `licensing_tenant_state_missing_total`
-  reconciliation job (Decision 4 there) needs exactly that, to find `tenancy.tenant` rows older
-  than one hour with no matching `licensing.tenant_state` row, without reaching past `tenancy/`'s
+  co-admin race). No port here previously supported bulk enumeration — `resolve` answers "is this one tenant
+  usable," never "which tenants exist." Cross-tenant tooling needs exactly that, without reaching past `tenancy/`'s
   port into its schema (architecture rule 11). A third, narrow, additive port answers it — sibling
   to `TenantResolver`/`TenantProvisioner`, not a signature change to either (the same "widen by a
   new port, never a leaked special case" pattern `TenantProvisioner` itself already established):
@@ -420,12 +416,7 @@ holds:
 
   Implemented by `tenancy/adapters/postgres` as a plain `SELECT id, created_at FROM tenancy.tenant
   WHERE created_at < $1` — no RLS to interact with (this table carries none, per Schema above) and
-  no `dbTarget` routing (the reconciliation job runs against the default pool only, the same
-  placement `licensing.tenant_state` itself uses). Consumed by exactly one caller in v1: the
-  composition-root-adjacent reconciliation job `spec-licensing.md`'s delivery plan places outside
-  every module's own package (see that plan's §8.7) — not by any `licensing/`, `accounts/`, or
-  other module code directly, keeping this port's blast radius to the one relationship that
-  motivated it.
+  no `dbTarget` routing (it runs against the default pool only).
 - Picking the caller-identity/auth mechanism — out of scope here; it's `identity/`'s and
   `spec-identity.md`'s concern (see Open questions, "Caller-identity system," resolved above).
   This spec only consumes the `Principal.tenantId` that system produces.

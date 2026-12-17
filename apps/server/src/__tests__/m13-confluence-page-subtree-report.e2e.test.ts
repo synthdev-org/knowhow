@@ -51,7 +51,6 @@ import {
   createAccountsServer,
   CryptoSecureTokenGenerator,
   GetConfluencePageReport,
-  GetLicenseStatus,
   HashWasmPasswordHasher,
   Login,
   Logout,
@@ -77,7 +76,6 @@ import {
   type SyncStateStore,
 } from "@knowhow/connectors-runtime";
 import { PgTenantProvisioner } from "@knowhow/tenancy";
-import type { LicenseStatusProvider } from "@knowhow/licensing";
 
 import { runMigrations } from "../bootstrap/migrate.js";
 import { acquireSchemaResetLock, dropModuleSchemas, releaseSchemaResetLock, teardownStep } from "./support/schema-reset.js";
@@ -230,10 +228,9 @@ describe("M13 Confluence page-subtree report — connector sync -> report over r
     const secureTokenGenerator = new CryptoSecureTokenGenerator();
     const clock = ACCOUNTS_SYSTEM_CLOCK;
 
-    const tenantEntitlementWriter = { grantTrial: async () => {}, setLapsed: async () => {}, clear: async () => {} };
     const wikiIngressIssuer = stubWikiIngressIssuer();
     const wikiTenantConfigWriter = stubWikiTenantConfigWriter();
-    const registerAccount = new RegisterAccount({ tenantProvisioner, userRepository, passwordHasher, tenantEntitlementWriter, wikiIngressIssuer, wikiTenantConfigWriter, clock });
+    const registerAccount = new RegisterAccount({ tenantProvisioner, userRepository, passwordHasher, wikiIngressIssuer, wikiTenantConfigWriter, clock });
     const login = new Login({ userRepository, passwordHasher, sessionStore, secureTokenGenerator, clock, sessionTtlMs: SESSION_TTL_MS });
 
     const adminEmail = `admin-${randomUUID()}@m13-e2e.test`;
@@ -328,8 +325,6 @@ describe("M13 Confluence page-subtree report — connector sync -> report over r
 
     // A minimal always-valid LicenseStatusProvider — this suite has no
     // opinion on licensing gating (same as m6/m12).
-    const licenseStatusProvider: LicenseStatusProvider = { getStatus: async () => ({ state: "valid" }) };
-    const getLicenseStatus = new GetLicenseStatus({ licenseStatusProvider });
 
     const resolveSession = new ResolveSession({ sessionStore, clock });
     const logout = new Logout({ sessionStore });
@@ -360,8 +355,6 @@ describe("M13 Confluence page-subtree report — connector sync -> report over r
       listAccountWebhookTokens: unexercisedUseCase("listAccountWebhookTokens"),
       revokeAccountWebhookToken: unexercisedUseCase("revokeAccountWebhookToken"),
       getAccountWebhookContainerHealth: unexercisedUseCase("getAccountWebhookContainerHealth"),
-      getLicenseStatus,
-      licenseStatusProvider,
       listConflicts: unexercisedUseCase("listConflicts"),
       dismissConflict: unexercisedUseCase("dismissConflict"),
       revertResolution: unexercisedUseCase("revertResolution"),

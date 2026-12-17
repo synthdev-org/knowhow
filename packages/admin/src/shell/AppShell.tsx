@@ -4,15 +4,15 @@
 //
 // Composed entirely from `@knowhow/ui` primitives that already exist,
 // unmodified (verified against `packages/ui/src/components/{topbar,navbar,
-// sheet}/*.tsx`): `Topbar` + `Navbar`/`NavbarItem` for the desktop nav,
+// sheet}/*.tsx`): `Sidebar`/`SidebarItem` for the desktop nav, `Topbar` +
 // `Sheet`/`SheetOverlay`/`SheetPanel` for the below-768px collapse. None of
 // those primitives implement any accessibility/interactivity beyond a
-// className string — `NavbarItem` is a plain, non-interactive `<div>`
+// className string — `SidebarItem` is a plain, non-interactive `<div>`
 // (`ComponentPropsWithoutRef<"div">`), a purely visual styling shell with no
 // concept of `href`. Each nav item is therefore a REAL `<a href>` (native
 // link semantics — keyboard-activatable, middle-click/ctrl+click opens a new
 // tab, right-click offers "copy link address", none of which a `div`, even
-// one wearing `role="link"`, ever provides) wrapping a `NavbarItem` purely
+// one wearing `role="link"`, ever provides) wrapping a `SidebarItem` purely
 // for its visual styling; the anchor's own `onClick` intercepts a plain
 // unmodified left-click to route through the injectable `navigate` seam
 // below (`goTo`), but explicitly steps aside for a modified click (Ctrl/Cmd/
@@ -21,7 +21,7 @@
 //
 // What's new composition here (none of it exists in `@knowhow/ui`):
 //  - `aria-current="page"` on the active nav `<a>`, driven from the current
-//    pathname — `NavbarItem`'s own `active` prop only drives its
+//    pathname — `SidebarItem`'s own `active` prop only drives its
 //    `data-active` styling hook, never an ARIA attribute.
 //  - a skip-to-main-content link as the very first focusable element,
 //    landing focus on the `<main>` region via an explicit ref rather than
@@ -40,11 +40,11 @@
 //    Escape doing nothing, despite promising assistive tech otherwise.
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 
-import { IconButton, Navbar, NavbarItem, Sheet, SheetOverlay, SheetPanel, Text, Topbar } from "@knowhow/ui";
+import { IconButton, Kicker, Sheet, SheetOverlay, SheetPanel, Sidebar, SidebarItem, Text, Topbar } from "@knowhow/ui";
 
 import type { RoleDto } from "@knowhow/accounts/http-contract";
 
-import { getSession, LOGIN_ROUTE, type ApiClientDeps } from "../api/client";
+import { ApiHttpError, getSession, logout, LOGIN_ROUTE, type ApiClientDeps } from "../api/client";
 import { useModalFocusTrap } from "../lib/use-modal-focus-trap.js";
 
 /** UX & Design → Responsive's literal value: "at and below the 768px
@@ -52,30 +52,44 @@ import { useModalFocusTrap } from "../lib/use-modal-focus-trap.js";
  * `max-width: 767px` desktop-exclusive convention. */
 const NARROW_VIEWPORT_QUERY = "(max-width: 768px)";
 
-/** One entry per Decision 4's stated nav item list, in reading/DOM order —
- * both the desktop `Navbar` and the mobile `Sheet` render them in this same
- * order, since "keyboard reachable in DOM order" applies to whichever
- * surface is actually visible. An entry with a `role` is rendered only for a
- * signed-in user whose own session role matches it — the concrete mechanism
- * behind "OAuth clients" (docs/plans/plan-oidc-machine-credentials.md Phase
- * 4) being admin-only: the nav entry itself is hidden from a `member`, so
- * they never reach the screen at all. Server-side CASL enforcement of the
- * routes it calls remains the actual authorization boundary (Phase 3) — this
- * is a convenience, not the enforcement point. */
-const NAV_ITEMS: ReadonlyArray<{ label: string; href: string; role?: RoleDto }> = [
-  { label: "Home", href: "/admin" },
-  { label: "Members", href: "/admin/members" },
-  { label: "API keys", href: "/admin/api-keys", role: "admin" },
-  { label: "License", href: "/admin/license" },
-  { label: "Conflicts", href: "/admin/conflicts" },
-  { label: "Connectors", href: "/admin/connectors" },
-  { label: "Confluence Pages", href: "/admin/confluence-pages" },
-  { label: "Single Sign-On", href: "/admin/sso" },
-  { label: "Confluence export", href: "/admin/wiki-export" },
-  { label: "LLM Usage", href: "/admin/llm-usage" },
-  { label: "Indexing", href: "/admin/indexing" },
-  { label: "Indexing policy", href: "/admin/indexing-policy" },
-  { label: "OAuth clients", href: "/admin/oauth-clients", role: "admin" },
+/** The nav, grouped, in reading/DOM order — both the desktop `Sidebar` and
+ * the mobile `Sheet` render it in this same order. A group without a
+ * `heading` renders its items bare. An entry with a `role` is rendered only
+ * for a signed-in user whose own session role matches it (admin-only "API
+ * keys" and "OAuth clients"): a member never reaches the screen at all.
+ * Server-side CASL enforcement of the routes remains the actual
+ * authorization boundary — this is a convenience, not the enforcement point. */
+const NAV_GROUPS: ReadonlyArray<{
+  heading?: string;
+  items: ReadonlyArray<{ label: string; href: string; role?: RoleDto }>;
+}> = [
+  { items: [{ label: "Home", href: "/admin" }] },
+  {
+    heading: "Content",
+    items: [
+      { label: "Connectors", href: "/admin/connectors" },
+      { label: "Confluence Pages", href: "/admin/confluence-pages" },
+      { label: "Conflicts", href: "/admin/conflicts" },
+      { label: "Confluence export", href: "/admin/wiki-export" },
+    ],
+  },
+  {
+    heading: "Indexing",
+    items: [
+      { label: "Indexing", href: "/admin/indexing" },
+      { label: "Indexing policy", href: "/admin/indexing-policy" },
+      { label: "LLM Usage", href: "/admin/llm-usage" },
+    ],
+  },
+  {
+    heading: "Access",
+    items: [
+      { label: "Members", href: "/admin/members" },
+      { label: "Single Sign-On", href: "/admin/sso" },
+      { label: "API keys", href: "/admin/api-keys", role: "admin" },
+      { label: "OAuth clients", href: "/admin/oauth-clients", role: "admin" },
+    ],
+  },
 ];
 
 /** WCAG 2.5.5 / iOS HIG's 44x44px minimum tappable-control size (UX &
@@ -105,7 +119,15 @@ const TOUCH_TARGET_STYLE = { minWidth: 44, minHeight: 44 } as const;
  * utilities for the same CSS property" rule, echoed by `TOUCH_TARGET_STYLE`
  * above) — same-specificity classes would make the winner depend on
  * stylesheet emission order, not source order. */
-const DRAWER_PANEL_STYLE = { backgroundColor: "var(--ds-color-semantic-canvas)" } as const;
+const CANVAS_STYLE = { backgroundColor: "var(--ds-color-semantic-canvas)" } as const;
+
+/** Items are full-strength text so the muted group headings read a shade
+ * lighter than them. Inline so it beats `SidebarItem`'s own colour classes. */
+const ITEM_STYLE = { color: "var(--ds-color-semantic-foreground)" } as const;
+
+/** `SidebarItem`'s own active classes (primary on overlay) are a pairing
+ * AppShell.contrast.test.tsx does not prove; foreground on surface it does. */
+const ACTIVE_ITEM_STYLE = { ...ITEM_STYLE, backgroundColor: "var(--ds-color-semantic-surface)" } as const;
 
 /** Tracks `NARROW_VIEWPORT_QUERY` with a live listener (not a one-time
  * read) so a real resize/rotate updates the shell without a reload.
@@ -179,7 +201,7 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
   // entry stays hidden until a role is actually known, never shown
   // optimistically. A failed lookup (e.g. not yet signed in, on the login
   // route) leaves this `null` forever, which is the same "hidden" outcome —
-  // this is a convenience gate, not the enforcement point (see NAV_ITEMS's
+  // this is a convenience gate, not the enforcement point (see NAV_GROUPS's
   // own header comment), so there is nothing further to surface on failure.
   const [viewerRole, setViewerRole] = useState<RoleDto | null>(null);
 
@@ -207,7 +229,34 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
     loadSessionRole();
   }, [loadSessionRole, pathname]);
 
-  const visibleNavItems = NAV_ITEMS.filter((item) => item.role === undefined || item.role === viewerRole);
+  const [signOutFailed, setSignOutFailed] = useState(false);
+
+  async function signOut(): Promise<void> {
+    setSignOutFailed(false);
+    try {
+      await logout(apiDeps);
+    } catch (error) {
+      // A 401 means there is no session left to end (the client already
+      // redirects); anything else may have left it live, so say so.
+      if (!(error instanceof ApiHttpError && error.status === 401)) {
+        setSignOutFailed(true);
+      }
+      return;
+    }
+    goTo(LOGIN_ROUTE);
+  }
+
+  // Back after signing out can restore a page from the browser's
+  // back/forward cache, data and all; reloading makes it ask the server again.
+  useEffect(() => {
+    function handlePageShow(event: PageTransitionEvent): void {
+      if (event.persisted) {
+        window.location.reload();
+      }
+    }
+    window.addEventListener("pageshow", handlePageShow);
+    return () => window.removeEventListener("pageshow", handlePageShow);
+  }, []);
 
   // A resize back to desktop width while the mobile drawer happens to be
   // open must not leave it stuck open underneath the now-visible desktop
@@ -241,26 +290,78 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
   }
 
   function renderNavItems(touchTarget: boolean) {
-    return visibleNavItems.map((item) => {
-      const active = pathname === item.href;
+    return NAV_GROUPS.map(({ heading, items }) => {
+      const links = items
+        .filter((item) => item.role === undefined || item.role === viewerRole)
+        .map((item) => {
+          const active = pathname === item.href;
+          return (
+            <a
+              key={item.href}
+              href={item.href}
+              className="flex items-center rounded-md"
+              tabIndex={0}
+              aria-current={active ? "page" : undefined}
+              style={touchTarget ? TOUCH_TARGET_STYLE : undefined}
+              onClick={(event) => handleNavItemClick(event, item.href)}
+            >
+              <SidebarItem active={active} className="w-full" style={active ? ACTIVE_ITEM_STYLE : ITEM_STYLE}>
+                {item.label}
+              </SidebarItem>
+            </a>
+          );
+        });
+      if (heading === undefined) {
+        return links;
+      }
+      const headingId = `nav-group-${heading.toLowerCase()}`;
       return (
-        <a
-          key={item.href}
-          href={item.href}
-          className="inline-flex items-center"
-          tabIndex={0}
-          aria-current={active ? "page" : undefined}
-          style={touchTarget ? TOUCH_TARGET_STYLE : undefined}
-          onClick={(event) => handleNavItemClick(event, item.href)}
-        >
-          <NavbarItem active={active}>{item.label}</NavbarItem>
-        </a>
+        <div key={heading} role="group" aria-labelledby={headingId} className="flex flex-col gap-3xs">
+          <Kicker id={headingId} className="px-sm pt-sm">
+            {heading}
+          </Kicker>
+          {links}
+          {heading === "Access" ? renderSignOut(touchTarget) : null}
+        </div>
       );
     });
   }
 
+  function renderSignOut(touchTarget: boolean) {
+    return (
+      <>
+        <button
+          type="button"
+          className="flex items-center rounded-md text-left cursor-pointer"
+          style={touchTarget ? TOUCH_TARGET_STYLE : undefined}
+          onClick={() => void signOut()}
+        >
+          <SidebarItem className="w-full" style={ITEM_STYLE}>
+            Sign out
+          </SidebarItem>
+        </button>
+        {signOutFailed ? (
+          <Text role="alert" size="sm" className="px-sm">
+            Sign out failed. You are still signed in; try again.
+          </Text>
+        ) : null}
+      </>
+    );
+  }
+
+  const brand = (
+    <Text as="strong" size="lg" className="font-display text-foreground">
+      KnowHow
+    </Text>
+  );
+
+  // Signed-out screens get no menu: there is nowhere for it to lead yet.
+  if (pathname === LOGIN_ROUTE) {
+    return <main className="min-h-screen bg-canvas">{children}</main>;
+  }
+
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className={isNarrow ? "min-h-screen flex flex-col" : "min-h-screen flex"}>
       {/* Very first focusable element in the document (Accessibility —
           "a skip to main content link precedes the nav"). */}
       <a
@@ -271,12 +372,9 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
         Skip to main content
       </a>
 
-      <Topbar>
-        <Text as="strong" size="lg" className="font-display text-foreground">
-          KnowHow
-        </Text>
-
-        {isNarrow ? (
+      {isNarrow ? (
+        <Topbar>
+          {brand}
           <IconButton
             style={TOUCH_TARGET_STYLE}
             aria-label="Open navigation menu"
@@ -286,12 +384,19 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
           >
             <MenuGlyph />
           </IconButton>
-        ) : (
-          <Navbar role="navigation" aria-label="Main">
-            {renderNavItems(false)}
-          </Navbar>
-        )}
-      </Topbar>
+        </Topbar>
+      ) : (
+        // Sticky and self-scrolling so the menu stays put beside long screens.
+        <Sidebar
+          role="navigation"
+          aria-label="Main"
+          className="w-56 shrink-0 h-screen sticky top-0 overflow-y-auto"
+          style={CANVAS_STYLE}
+        >
+          <div className="px-sm pb-sm">{brand}</div>
+          {renderNavItems(false)}
+        </Sidebar>
+      )}
 
       {isNarrow && sheetOpen ? (
         <NavigationDrawer onClose={() => setSheetOpen(false)}>{renderNavItems(true)}</NavigationDrawer>
@@ -307,7 +412,7 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
           it (confirmed: dark-mode `text-foreground` against that
           undocumented white fallback measured 1.10:1, WCAG AA needs
           4.5:1 — see ConnectorsPanel.contrast.test.tsx). */}
-      <main id="main-content" ref={mainRef} tabIndex={-1} className="flex-1 bg-canvas">
+      <main id="main-content" ref={mainRef} tabIndex={-1} className="flex-1 min-w-0 bg-canvas">
         {children}
       </main>
     </div>
@@ -340,7 +445,7 @@ function NavigationDrawer({ onClose, children }: NavigationDrawerProps) {
   return (
     <Sheet role="dialog" aria-modal="true" aria-label="Navigation">
       <SheetOverlay onClick={onClose} />
-      <SheetPanel style={DRAWER_PANEL_STYLE}>
+      <SheetPanel style={CANVAS_STYLE}>
         <div ref={panelRef}>
           <div className="flex items-center justify-between mb-md">
             <Text as="strong">Menu</Text>
@@ -348,9 +453,9 @@ function NavigationDrawer({ onClose, children }: NavigationDrawerProps) {
               <CloseGlyph />
             </IconButton>
           </div>
-          <Navbar role="navigation" aria-label="Main" className="flex-col items-stretch">
+          <div role="navigation" aria-label="Main" className="flex flex-col gap-3xs">
             {children}
-          </Navbar>
+          </div>
         </div>
       </SheetPanel>
     </Sheet>

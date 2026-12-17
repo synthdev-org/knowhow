@@ -123,6 +123,8 @@
     dest: "{{ knowhow_install_dir }}"
     version: "{{ knowhow_repo_version }}"
     force: true
+  # New code only runs after a restart: the unit's ExecStart rebuilds the images.
+  notify: Restart knowhow service
 
 # docker-compose.yml bind-mounts ${HOME}/knowhow-mirrors at /local-projects
 # (read-only) for the `code` connector. Without this task Docker creates the
@@ -170,10 +172,9 @@
   notify: Restart knowhow service
 
 # First-time bring-up only — this does not restart an already-running unit
-# when the unit file/EnvironmentFile changed underneath it (that's the
-# "Restart knowhow service" handler above, which only fires on an actual
-# content change to one of those two templated files, never
-# unconditionally).
+# when the checkout, unit file or EnvironmentFile changed underneath it (that's
+# the "Restart knowhow service" handler, which only fires on an actual change to
+# one of those three, never unconditionally).
 - name: Enable and start knowhow.service
   become: true
   ansible.builtin.systemd:
@@ -181,6 +182,11 @@
     enabled: true
     state: started
     daemon_reload: true
+
+# Restart now, not at the end of the role, so the grants below run against the
+# new code and its migrations.
+- name: Apply any pending knowhow.service restart
+  ansible.builtin.meta: flush_handlers
 
 # --- identity_resolution least-privilege grants (docs/plans/plan-oidc-
 # machine-credentials.md Phase 1 "Acceptance" — a plan-review finding) -----

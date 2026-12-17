@@ -72,7 +72,7 @@
 		reverse_proxy server:3650
 	}
 
-	# packages/marketing (static) — root catch-all. Must stay last so the
+	# Agent-skill download; "/" redirects to /admin/. Root catch-all. Must stay last so the
 	# handle blocks above get first refusal on their own prefixes.
 	reverse_proxy server:3620
 }

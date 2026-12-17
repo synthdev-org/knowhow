@@ -11,11 +11,19 @@ import { Readable, Writable } from "node:stream";
 import type { Meter } from "@opentelemetry/api";
 import { describe, expect, it, vi } from "vitest";
 
-import { AlreadyRegisteredError, EmailAlreadyInUseError, ValidationError } from "../../domain/errors.js";
+import { AlreadyRegisteredError, EmailAlreadyInUseError, ValidationError, OidcDiscoveryError } from "../../domain/errors.js";
+import { hashOpaqueToken } from "../../domain/hash-token.js";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { createAccountsServer, MAX_BODY_BYTES, type AccountsServerDeps } from "./accounts-http-server.js";
 import { handleLoginMethod, handleSsoCallback, resolveAuthenticatedSession, type AuthRouteContext } from "./auth-handlers.js";
-import { parseCookieValue, serializeClearedSessionCookie, serializeSessionCookie, SESSION_COOKIE_NAME } from "./session-cookie.js";
+import {
+  parseCookieValue,
+  serializeClearedSessionCookie,
+  serializeClearedSsoBindingCookie,
+  serializeSessionCookie,
+  SESSION_COOKIE_NAME,
+  ssoBindingCookieName,
+} from "./session-cookie.js";
 
 function unexercisedUseCase(label: string): { execute: () => Promise<never> } {
   return {
@@ -52,8 +60,6 @@ function fakeDeps(overrides: Partial<AccountsServerDeps> = {}): AccountsServerDe
     listAccountWebhookTokens: unexercisedUseCase("listAccountWebhookTokens"),
     revokeAccountWebhookToken: unexercisedUseCase("revokeAccountWebhookToken"),
     getAccountWebhookContainerHealth: unexercisedUseCase("getAccountWebhookContainerHealth"),
-    getLicenseStatus: unexercisedUseCase("getLicenseStatus"),
-    licenseStatusProvider: { getStatus: async () => ({ state: "valid" as const }) },
     listConflicts: unexercisedUseCase("listConflicts"),
     dismissConflict: unexercisedUseCase("dismissConflict"),
     revertResolution: unexercisedUseCase("revertResolution"),
@@ -97,9 +103,17 @@ class FakeResponse extends Writable {
   body = "";
   headersSent = false;
 
+  private preset: Record<string, string> = {};
+
+  setHeader(name: string, value: string): this {
+    this.preset[name] = value;
+    return this;
+  }
+
   writeHead(status: number, headers?: Record<string, string>): this {
     this.status = status;
-    this.headers = headers;
+    // Node merges headers set earlier with `setHeader`.
+    this.headers = { ...this.preset, ...headers };
     this.headersSent = true;
     return this;
   }
@@ -1059,6 +1073,8 @@ describe("GET /api/accounts/session", () => {
   });
 });
 
+const BINDING = { stateHash: "ab".repeat(32), secret: "binding-secret" };
+
 // --- spec-sso.md R7-R14's login-flow routes (plan-sso-delivery.md Phase 5) --
 
 describe("GET /api/accounts/login-method", () => {
@@ -1083,15 +1099,17 @@ describe("GET /api/accounts/login-method", () => {
     expect(resolveLoginMethod.execute).toHaveBeenCalledWith({ email: "a@acme.com" });
   });
 
-  it("returns {method:'sso', startUrl} for a domain-matched email", async () => {
-    const resolveLoginMethod = { execute: vi.fn().mockResolvedValue({ method: "sso", startUrl: "https://idp.example.com/authorize" }) };
+  it("returns {method:'sso', startUrl} for a domain-matched email, with the binding secret in a cookie and never in the body", async () => {
+    const resolveLoginMethod = { execute: vi.fn().mockResolvedValue({ method: "sso", passwordAllowed: false, startUrl: "https://idp.example.com/authorize", browserBinding: BINDING }) };
     const deps = fakeDeps({ resolveLoginMethod });
     const { server } = createAccountsServer(deps);
 
     const res = await dispatch(server, { url: "/api/accounts/login-method?email=employee@acme.com" });
 
     expect(res.status).toBe(200);
-    expect(JSON.parse(res.body)).toEqual({ method: "sso", startUrl: "https://idp.example.com/authorize" });
+    expect(JSON.parse(res.body)).toEqual({ method: "sso", startUrl: "https://idp.example.com/authorize", passwordAllowed: false });
+    expect(res.body).not.toContain(BINDING.secret);
+    expect(res.headers?.["set-cookie"]).toBe("knowhow_sso_abababababababab=binding-secret; HttpOnly; Secure; SameSite=Lax; Path=/api/accounts; Max-Age=600");
   });
 
   it("returns 400 invalid_argument for a missing/empty email query param, without calling the use case", async () => {
@@ -1121,6 +1139,16 @@ describe("GET /api/accounts/login-method", () => {
     expect(blocked.status).toBe(429);
     expect(consoleWarnSpy).toHaveBeenCalledWith("accounts: rate limited", { route: "login-method", key: "email:dup@acme.com" });
     consoleWarnSpy.mockRestore();
+  });
+
+  it("P10: answers 503 idp_unavailable when an enforced tenant's IdP discovery fails", async () => {
+    const resolveLoginMethod = { execute: vi.fn().mockRejectedValue(new OidcDiscoveryError("https://idp.example.com", "unreachable")) };
+    const { server } = createAccountsServer(fakeDeps({ resolveLoginMethod }));
+
+    const res = await dispatch(server, { url: "/api/accounts/login-method?email=a@acme.com" });
+
+    expect(res.status).toBe(503);
+    expect(JSON.parse(res.body)).toEqual({ error: "idp_unavailable" });
   });
 
   it("returns 503 when ResolveLoginMethod itself rejects", async () => {
@@ -1184,6 +1212,16 @@ describe("GET /api/accounts/login-method", () => {
 });
 
 describe("POST /api/accounts/sso/start", () => {
+  it("P10: answers 503 idp_unavailable, not sso_not_configured, when an unenforced tenant's IdP is down", async () => {
+    const resolveLoginMethod = { execute: vi.fn().mockResolvedValue({ method: "password", idpUnavailable: true }) };
+    const { server } = createAccountsServer(fakeDeps({ resolveLoginMethod }));
+
+    const res = await dispatch(server, { url: "/api/accounts/sso/start", method: "POST", body: { email: "a@acme.com" } });
+
+    expect(res.status).toBe(503);
+    expect(JSON.parse(res.body)).toEqual({ error: "idp_unavailable" });
+  });
+
   it("returns 404 not_found when SSO isn't wired", async () => {
     const { server } = createAccountsServer(fakeDeps());
 
@@ -1217,6 +1255,16 @@ describe("POST /api/accounts/sso/start", () => {
     expect(resolveLoginMethod.execute).not.toHaveBeenCalled();
   });
 
+  it("P10: answers 503 idp_unavailable when an enforced tenant's IdP discovery fails", async () => {
+    const resolveLoginMethod = { execute: vi.fn().mockRejectedValue(new OidcDiscoveryError("https://idp.example.com", "unreachable")) };
+    const { server } = createAccountsServer(fakeDeps({ resolveLoginMethod }));
+
+    const res = await dispatch(server, { url: "/api/accounts/sso/start", method: "POST", body: { email: "a@acme.com" } });
+
+    expect(res.status).toBe(503);
+    expect(JSON.parse(res.body)).toEqual({ error: "idp_unavailable" });
+  });
+
   it("returns 503 when ResolveLoginMethod itself rejects", async () => {
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const resolveLoginMethod = { execute: vi.fn().mockRejectedValue(new Error("connection terminated")) };
@@ -1234,7 +1282,7 @@ describe("POST /api/accounts/sso/start", () => {
   it("is rate-limited per-IP (distinct from the per-email bucket), reporting the 'sso-start' route", async () => {
     const consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const meter = fakeMeter();
-    const resolveLoginMethod = { execute: vi.fn().mockResolvedValue({ method: "sso", startUrl: "https://idp.example.com/authorize" }) };
+    const resolveLoginMethod = { execute: vi.fn().mockResolvedValue({ method: "sso", startUrl: "https://idp.example.com/authorize", browserBinding: BINDING }) };
     const deps = fakeDeps({ resolveLoginMethod, meter });
     const { server } = createAccountsServer(deps);
 
@@ -1252,7 +1300,7 @@ describe("POST /api/accounts/sso/start", () => {
   });
 
   it("returns {startUrl} for an email that resolves to SSO", async () => {
-    const resolveLoginMethod = { execute: vi.fn().mockResolvedValue({ method: "sso", startUrl: "https://idp.example.com/authorize" }) };
+    const resolveLoginMethod = { execute: vi.fn().mockResolvedValue({ method: "sso", startUrl: "https://idp.example.com/authorize", browserBinding: BINDING }) };
     const deps = fakeDeps({ resolveLoginMethod });
     const { server } = createAccountsServer(deps);
 
@@ -1260,6 +1308,7 @@ describe("POST /api/accounts/sso/start", () => {
 
     expect(res.status).toBe(200);
     expect(JSON.parse(res.body)).toEqual({ startUrl: "https://idp.example.com/authorize" });
+    expect(res.headers?.["set-cookie"]).toContain("=binding-secret; HttpOnly");
   });
 
   it("returns 400 sso_not_configured for an email that resolves to password", async () => {
@@ -1286,7 +1335,7 @@ describe("POST /api/accounts/sso/start", () => {
   });
 
   it("is case-insensitive and trims the email before both the rate-limit key and the use-case call", async () => {
-    const resolveLoginMethod = { execute: vi.fn().mockResolvedValue({ method: "sso", startUrl: "https://idp.example.com/authorize" }) };
+    const resolveLoginMethod = { execute: vi.fn().mockResolvedValue({ method: "sso", startUrl: "https://idp.example.com/authorize", browserBinding: BINDING }) };
     const deps = fakeDeps({ resolveLoginMethod });
     const { server } = createAccountsServer(deps);
 
@@ -1303,7 +1352,7 @@ describe("POST /api/accounts/sso/start", () => {
   it("is bounded by BOTH the per-IP and per-email rate limiters, same buckets /login-method already shares", async () => {
     let now = 0;
     const consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const resolveLoginMethod = { execute: vi.fn().mockResolvedValue({ method: "sso", startUrl: "https://idp.example.com/authorize" }) };
+    const resolveLoginMethod = { execute: vi.fn().mockResolvedValue({ method: "sso", startUrl: "https://idp.example.com/authorize", browserBinding: BINDING }) };
     const deps = fakeDeps({ resolveLoginMethod, now: () => now });
     const { server } = createAccountsServer(deps);
 
@@ -1343,7 +1392,7 @@ describe("GET /api/accounts/sso/callback", () => {
   });
 
   it("returns 404 when completeOidcLogin is present but oidcRedirectUri is missing (the matched-pair invariant, half-configured)", async () => {
-    const completeOidcLogin = { execute: vi.fn() };
+    const completeOidcLogin = { abandon: vi.fn(), execute: vi.fn() };
     const deps = fakeDeps({ completeOidcLogin }); // no oidcRedirectUri override
     const { server } = createAccountsServer(deps);
 
@@ -1362,9 +1411,40 @@ describe("GET /api/accounts/sso/callback", () => {
     expect(res.status).toBe(404);
   });
 
+  it("counts an IdP error redirect as sso.login.failures{reason:idp_error}", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const meter = fakeMeter();
+    const completeOidcLogin = { execute: vi.fn(), abandon: vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false) };
+    const { server } = createAccountsServer(ssoCallbackDeps({ completeOidcLogin, meter }));
+
+    const res = await dispatch(server, { url: "/api/accounts/sso/callback?error=access_denied&state=state-1" });
+    // A second or forged callback matches no pending attempt and is not counted.
+    await dispatch(server, { url: "/api/accounts/sso/callback?error=access_denied&state=state-1" });
+    expect(meter.counters.get("knowhow.accounts.sso.login.failures")?.add).toHaveBeenCalledTimes(1);
+
+    expect(res.status).toBe(302);
+    expect(meter.counters.get("knowhow.accounts.sso.login.failures")?.add).toHaveBeenCalledWith(1, { reason: "idp_error" });
+    expect(completeOidcLogin.execute).not.toHaveBeenCalled();
+  });
+
+  it("still sends the browser back to the login page when the refused attempt cannot be ended", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const completeOidcLogin = { execute: vi.fn(), abandon: vi.fn().mockRejectedValue(new Error("connection terminated")) };
+    const meter = fakeMeter();
+    const { server } = createAccountsServer(ssoCallbackDeps({ completeOidcLogin, meter }));
+
+    const res = await dispatch(server, { url: "/api/accounts/sso/callback?error=access_denied&state=state-1" });
+
+    expect(res.status).toBe(302);
+    expect(res.headers?.location).toBe("/admin/login?ssoError=sign_in_failed");
+    expect(meter.counters.get("knowhow.accounts.sso.callback.errors")!.add).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
   it("on success: 302s to /admin with the session cookie set, calls CompleteOidcLogin with the fixed redirectUri, and logs the created session", async () => {
     const consoleInfoSpy = vi.spyOn(console, "info").mockImplementation(() => undefined);
     const completeOidcLogin = {
+      abandon: vi.fn(),
       execute: vi.fn().mockResolvedValue({ ok: true, token: "sess-token-xyz", session: { userId: "user-1", tenantId: "tenant-1" } }),
     };
     const deps = ssoCallbackDeps({ completeOidcLogin, sessionTtlMs: 3_600_000 });
@@ -1374,14 +1454,29 @@ describe("GET /api/accounts/sso/callback", () => {
 
     expect(res.status).toBe(302);
     expect(res.headers?.location).toBe("/admin");
-    expect(res.headers?.["set-cookie"]).toBe(serializeSessionCookie("sess-token-xyz", 3_600_000));
+    const stateHash = hashOpaqueToken("state-1").toString("hex");
+    expect(res.headers?.["set-cookie"]).toEqual([serializeSessionCookie("sess-token-xyz", 3_600_000), serializeClearedSsoBindingCookie(stateHash)]);
     expect(completeOidcLogin.execute).toHaveBeenCalledWith({
+      browserBinding: undefined,
       state: "state-1",
       authorizationCode: "auth-code-1",
       redirectUri: "https://knowhow.example.com/api/accounts/sso/callback",
     });
     expect(consoleInfoSpy).toHaveBeenCalledWith("accounts: sso session created", { userId: "user-1", tenantId: "tenant-1" });
     consoleInfoSpy.mockRestore();
+  });
+
+  it("passes this attempt's own binding cookie to CompleteOidcLogin", async () => {
+    const completeOidcLogin = { abandon: vi.fn(), execute: vi.fn().mockResolvedValue({ ok: false, reason: "invalid_or_expired_attempt" }) };
+    const { server } = createAccountsServer(ssoCallbackDeps({ completeOidcLogin }));
+    const name = ssoBindingCookieName(hashOpaqueToken("state-1").toString("hex"));
+
+    await dispatch(server, {
+      url: "/api/accounts/sso/callback?code=auth-code-1&state=state-1",
+      headers: { cookie: `knowhow_sso_other=nope; ${name}=binding-secret` },
+    });
+
+    expect(completeOidcLogin.execute).toHaveBeenCalledWith(expect.objectContaining({ browserBinding: "binding-secret" }));
   });
 
   it.each([
@@ -1391,7 +1486,7 @@ describe("GET /api/accounts/sso/callback", () => {
     ["invalid_or_expired_attempt", "sign_in_failed"],
     ["unauthenticated", "sign_in_failed"],
   ])("on a %s rejection, 302s to /admin/login?ssoError=%s with NO session cookie set", async (reason, expectedQueryValue) => {
-    const completeOidcLogin = { execute: vi.fn().mockResolvedValue({ ok: false, reason }) };
+    const completeOidcLogin = { abandon: vi.fn(), execute: vi.fn().mockResolvedValue({ ok: false, reason }) };
     const deps = ssoCallbackDeps({ completeOidcLogin });
     const { server } = createAccountsServer(deps);
 
@@ -1399,12 +1494,13 @@ describe("GET /api/accounts/sso/callback", () => {
 
     expect(res.status).toBe(302);
     expect(res.headers?.location).toBe(`/admin/login?ssoError=${expectedQueryValue}`);
-    expect(res.headers?.["set-cookie"]).toBeUndefined();
+    // Only the binding cookie, cleared: no session.
+    expect(res.headers?.["set-cookie"]).toBe(serializeClearedSsoBindingCookie(hashOpaqueToken("state-1").toString("hex")));
   });
 
   it("logs the rejection reason via console.warn on a failed exchange", async () => {
     const consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const completeOidcLogin = { execute: vi.fn().mockResolvedValue({ ok: false, reason: "domain_not_allowed" }) };
+    const completeOidcLogin = { abandon: vi.fn(), execute: vi.fn().mockResolvedValue({ ok: false, reason: "domain_not_allowed" }) };
     const deps = ssoCallbackDeps({ completeOidcLogin });
     const { server } = createAccountsServer(deps);
 
@@ -1415,7 +1511,7 @@ describe("GET /api/accounts/sso/callback", () => {
   });
 
   it("redirects to the generic sign_in_failed error without calling the use case when BOTH code and state are missing", async () => {
-    const completeOidcLogin = { execute: vi.fn() };
+    const completeOidcLogin = { abandon: vi.fn(), execute: vi.fn() };
     const deps = ssoCallbackDeps({ completeOidcLogin });
     const { server } = createAccountsServer(deps);
 
@@ -1427,7 +1523,7 @@ describe("GET /api/accounts/sso/callback", () => {
   });
 
   it("redirects to the generic sign_in_failed error without calling the use case when code is present but state is missing", async () => {
-    const completeOidcLogin = { execute: vi.fn() };
+    const completeOidcLogin = { abandon: vi.fn(), execute: vi.fn() };
     const deps = ssoCallbackDeps({ completeOidcLogin });
     const { server } = createAccountsServer(deps);
 
@@ -1439,7 +1535,7 @@ describe("GET /api/accounts/sso/callback", () => {
   });
 
   it("redirects to the generic sign_in_failed error without calling the use case when state is present but code is missing", async () => {
-    const completeOidcLogin = { execute: vi.fn() };
+    const completeOidcLogin = { abandon: vi.fn(), execute: vi.fn() };
     const deps = ssoCallbackDeps({ completeOidcLogin });
     const { server } = createAccountsServer(deps);
 
@@ -1452,14 +1548,16 @@ describe("GET /api/accounts/sso/callback", () => {
 
   it("redirects to the generic sign_in_failed error (rather than a raw 500) when CompleteOidcLogin itself rejects, logging the real cause", async () => {
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const completeOidcLogin = { execute: vi.fn().mockRejectedValue(new Error("connection terminated")) };
-    const deps = ssoCallbackDeps({ completeOidcLogin });
+    const completeOidcLogin = { abandon: vi.fn(), execute: vi.fn().mockRejectedValue(new Error("connection terminated")) };
+    const meter = fakeMeter();
+    const deps = ssoCallbackDeps({ completeOidcLogin, meter });
     const { server } = createAccountsServer(deps);
 
     const res = await dispatch(server, { url: "/api/accounts/sso/callback?code=auth-code-1&state=state-1" });
 
     expect(res.status).toBe(302);
     expect(res.headers?.location).toBe("/admin/login?ssoError=sign_in_failed");
+    expect(meter.counters.get("knowhow.accounts.sso.callback.errors")!.add).toHaveBeenCalledExactlyOnceWith(1);
     expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("sso callback failed"), expect.any(Error));
     consoleErrorSpy.mockRestore();
   });
@@ -1468,7 +1566,7 @@ describe("GET /api/accounts/sso/callback", () => {
     let now = 0;
     const consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const meter = fakeMeter();
-    const completeOidcLogin = { execute: vi.fn().mockResolvedValue({ ok: false, reason: "unauthenticated" }) };
+    const completeOidcLogin = { abandon: vi.fn(), execute: vi.fn().mockResolvedValue({ ok: false, reason: "unauthenticated" }) };
     const deps = ssoCallbackDeps({ completeOidcLogin, now: () => now, meter });
     const { server } = createAccountsServer(deps);
 
@@ -1484,7 +1582,7 @@ describe("GET /api/accounts/sso/callback", () => {
   });
 
   it("falls back to the root path (no crash) when req.url is undefined, redirecting to sign_in_failed (no code/state to read)", async () => {
-    const completeOidcLogin = { execute: vi.fn() };
+    const completeOidcLogin = { abandon: vi.fn(), execute: vi.fn() };
     const ctx = directCtx({ completeOidcLogin, oidcRedirectUri: "https://knowhow.example.com/api/accounts/sso/callback" });
     const res = new FakeResponse();
     const finished = new Promise<void>((resolve) => res.on("finish", resolve));

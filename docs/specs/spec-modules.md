@@ -112,53 +112,8 @@ accounts/         (speced: spec-accounts.md — accepted)
                   tables, pinned to the default pool like identity/'s store: every entry
                   path is a lookup that yields the tenant). Depends on tenancy/
                   (TenantResolver + TenantProvisioner), identity/ (ApiKeyIssuer,
-                  ApiKeyLister, ApiKeyRevoker), and — since spec-licensing.md — licensing/
-                  (LicenseStatusProvider for a read-only status display;
-                  TenantEntitlementWriter.grantTrial to grant a 14-day trial at
-                  RegisterAccount); depended on by nothing — a top-level entry point for
+                  ApiKeyLister, ApiKeyRevoker); depended on by nothing — a top-level entry point for
                   whatever management transport later calls it.
-
-licensing/        (speced: spec-licensing.md)
-                  Product entitlement enforcement, shared by self-hosted deployments and our
-                  own managed, multi-tenant SaaS hosting alike — one LicenseStatusProvider
-                  port and one valid/warning/disabled state machine, fed by one of two
-                  pluggable LicenseSource adapters selected by LICENSING_MODE:
-                  SelfHostedTokenSource (deployment-wide, an offline signed token + weekly
-                  phone-home) or ManagedTenantSource (tenant-scoped,
-                  licensing.tenant_state — pinned to the default pool like identity/'s
-                  credential store, so the module depends on nothing in either mode and
-                  never consumes TenantResolver). Also exposes
-                  TenantEntitlementWriter (grantTrial/setLapsed/clear) for accounts/'s
-                  RegisterAccount and a future billing/control-plane process. Consumed by
-                  mcp-server/ and wiki/adapters/http at their request edge (query-time
-                  enforcement) and by accounts/ (management-plane read plus the trial-grant
-                  write) — never by search/ or indexing/.
-
-billing/          (reserved 2026-08-18 — module boundary only, no PRD yet: see "Amendments
-                  (2026-08-18, reserving billing/ ahead of its own PRD)")
-                  Translates external billing-vendor events (Paddle in v1) into
-                  TenantEntitlementWriter calls, and owns the vendor-customer-id <-> tenant_id
-                  mapping that makes an inbound webhook resolvable to a tenant before any
-                  tenant context exists — the same bootstrapping constraint identity/'s and
-                  licensing/'s own stores already have. One domain port (name TBD in its own
-                  PRD), implemented per vendor (adapters/paddle/ in v1, selected by a
-                  BILLING_PROVIDER-shaped config value — mirrors licensing/'s own
-                  LICENSING_MODE-selects-a-LicenseSource shape) so a future second vendor or a
-                  vendor migration is a new adapter, not a rewrite. A true leaf like licensing/
-                  itself: depends only on licensing/'s TenantEntitlementWriter port
-                  (setLapsed/clear — the "future billing/control-plane process" caller
-                  licensing/'s own module-list entry already named) and nothing else — no
-                  tenancy/ dependency (its one table is pinned to the default pool, the same
-                  bootstrapping reasoning identity/'s and licensing/'s stores use), no
-                  identity/ dependency (Paddle authenticates via one deployment-wide HMAC
-                  webhook secret, not a per-tenant credential — there is exactly one merchant
-                  account for the whole deployment, unlike connectors/webhook/'s per-tenant
-                  token model). Full behavior (which Paddle events map to setLapsed vs. clear,
-                  how the initial customer_id<->tenant_id link is established at checkout
-                  time, retry/replay handling, its HTTP port) is NOT decided here — this entry
-                  fixes only the module's existence, data ownership, and dependency edge, so a
-                  future spec-billing-paddle.md implements within an already-settled boundary
-                  instead of re-litigating it.
 
 code-analysis/    (speced: spec-code-ast-analysis.md — see Amendments 2026-09-07)
                   Tree-sitter-backed source parsing: real AST-derived chunk boundaries plus
@@ -324,21 +279,6 @@ connectors/code       ─┘
                                         (spec-llm-observability.md's sole-ChatModel-caller
                                         guarantee; the LLM call stays inside enrichment/)
 
-licensing/'s consumers hang off it alone — drawn as its own flat block for the same reason
-(spec-licensing.md):
-
-mcp-server/         ──uses (request edge)──▶  licensing/  (port: LicenseStatusProvider)
-wiki/adapters/http  ──uses (request edge)──▶
-accounts/           ──uses──▶                 (also: TenantEntitlementWriter.grantTrial —
-                                                write, at RegisterAccount)
-billing/            ──uses──▶                 (TenantEntitlementWriter.setLapsed/.clear —
-                                                write, the future billing/control-plane
-                                                caller reserved but not yet implemented;
-                                                see "Amendments (2026-08-18, reserving
-                                                billing/ ahead of its own PRD)")
-licensing/          ──uses──▶  (nothing — a true leaf in either mode; both its tables are
-                                pinned to the default pool, spec-licensing.md)
-
 The LLM chain hangs off enrichment/ alone — drawn as its own flat block so it cannot be
 misread as belonging to any module above:
 
@@ -359,8 +299,7 @@ reconciliation/  ──uses──▶  indexing/  (port: ReconciliationSource —
                              tenancy/    (port: TenantResolver — per-tenant sweep connection
                                         routing)
 
-The management plane hangs off tenancy/, identity/, and — since spec-licensing.md —
-licensing/ alone; nothing depends on accounts/:
+The management plane hangs off tenancy/ and identity/; nothing depends on accounts/:
 
 accounts/  ──uses──▶  tenancy/   (ports: TenantResolver — usability check;
                                   TenantProvisioner — idempotent tenant creation)
@@ -368,11 +307,6 @@ accounts/  ──uses──▶  tenancy/   (ports: TenantResolver — usability 
                                   API-key management on behalf of an authorized admin;
                                   NEVER IdentityResolver — accounts/ is not in the
                                   query-time request path, spec-accounts.md)
-           ──uses──▶  licensing/ (ports: LicenseStatusProvider — read, GetLicenseStatus;
-                                  TenantEntitlementWriter.grantTrial — write, at
-                                  RegisterAccount; spec-licensing.md — see licensing/'s own
-                                  flat block above for its mcp-server/wiki/adapters/http
-                                  consumers)
            ──uses──▶  indexing/  (port: ConflictAdmin — list/dismiss/revert conflict
                                   resolutions; spec-reconciliation.md — a separate, narrower
                                   port from reconciliation/'s own ReconciliationSource, per
@@ -413,17 +347,11 @@ two transports, but builds no `query_context` and runs no query — the ingestio
 unused. This refines, not
 contradicts, "`mcp-server/` depends on nothing but `search/app`": retrieval still goes only
 through `search/app`; the added edge is the adapter-level auth resolution the MCP and wiki specs
-always located in the transport, now owned by a module. `licensing/` is a third shared leaf —
-and, unlike `llm-usage/`/`identity/`, one with no dependencies at all in either mode: even its
-managed-mode `licensing.tenant_state` reads are pinned to the default pool, so it never
-consumes `TenantResolver` (`spec-licensing.md`). `mcp-server/` and `wiki/adapters/http` each
-call its `LicenseStatusProvider` at the same request edge as their `identity/` call, for
-query-time enforcement; `accounts/` calls it too, but for a management-plane read and (via
-`TenantEntitlementWriter`) a write, never for enforcement. `connectors/<source>/` plugins depend on
+always located in the transport, now owned by a module. `connectors/<source>/` plugins depend on
 nothing but the Connector SPI they implement — they never call `indexing/app` or `tenancy/`
 directly, per `spec-connectors.md`'s "the runtime, not each connector" rule. `code-analysis/`
 is a fourth true leaf, since `spec-code-ast-analysis.md` (Amendments 2026-09-07): unlike
-`llm-usage/`/`identity/`/`licensing/` it has no `tenancy/` dependency at all — `CodeParser`/
+`llm-usage/`/`identity/` it has no `tenancy/` dependency at all — `CodeParser`/
 `CrossFileResolver` are pure per-file/per-container compute with no storage of their own — and
 it is consumed only by `indexing/app`, never by `search/`, `mcp-server/`, or any transport edge.
 
@@ -480,29 +408,14 @@ Physically one Postgres, logically one owner per table:
   logging in by email (or resolving an invite/session/reset token) is what *yields* the tenant,
   so the lookup cannot presuppose a routed connection (`spec-accounts.md`, "The bootstrapping
   exception"). API keys stay `identity/`-owned: `accounts/` manages them only through
-  `identity/`'s ports (rule 11); entitlement state stays `licensing/`-owned the same way.
-- **`licensing/`** owns two tables exclusively (`spec-licensing.md`) — no other module, and no
-  caller of `TenantEntitlementWriter`, ever touches either directly: `licensing.deployment_state`
-  (self-hosted mode — a deployment-wide singleton, no RLS, same non-tenant-data reasoning as
-  `tenancy.tenant`'s own table, pinned to the default pool) and `licensing.tenant_state`
-  (genuinely tenant-scoped, standard `tenant_id` + `FORCE ROW LEVEL SECURITY` per
-  `spec-tenancy.md` decision 1, but pinned to the default pool like `identity/`'s and
-  `accounts/`'s stores — which is what keeps its FK to `tenancy.tenant` valid; read in managed
-  mode only, written in either mode via `TenantEntitlementWriter`).
-- **`billing/`** (reserved, no PRD yet) will own exactly one table — the vendor-customer-id
-  ↔ `tenant_id` mapping (exact name/shape deferred to its own PRD) — no other module may ever
-  run DDL or issue raw reads/writes against it. Pinned to the default pool like `identity/`'s
-  and `licensing/`'s own stores, for the identical reason: resolving a `tenant_id` from an
-  inbound webhook's vendor customer id is what *yields* the tenant, so the lookup cannot
-  presuppose a `db_target`-routed connection already exists.
+  `identity/`'s ports (rule 11).
 
 ## Background work
 
-Four modules run periodic or batch work: `connectors/runtime/` (sync scheduling,
+Three modules run periodic or batch work: `connectors/runtime/` (sync scheduling,
 retry/backoff), `indexing/` (Layer 3/5 batch builds — RAPTOR trees, community detection),
-`reconciliation/` (the peer-conflict sweep), and — self-hosted mode only —
-`licensing/` (the weekly phone-home check, `spec-licensing.md`; managed mode has no polling of
-its own, it only reads billing-/`accounts/`-written rows). There is deliberately **no shared
+and
+`reconciliation/` (the peer-conflict sweep). There is deliberately **no shared
 scheduler/job module**: each module owns its own loop, configured under its own namespace
 (architecture rule 13) and wired at the composition root, so extracting any one of them carries
 its scheduling along instead of leaving half a scheduler behind. The trigger for revisiting is
@@ -545,28 +458,10 @@ One place — `main`/bootstrap, per architecture rule 5 — wires:
 - `accounts/`'s fixed default-pool connection (pinned, never pool-map-routed), its
   `TenantResolver`/`TenantProvisioner` dependencies into `tenancy/`, its
   `ApiKeyIssuer`/`ApiKeyLister`/`ApiKeyRevoker` dependencies into `identity/`, its
-  `LicenseStatusProvider`/`TenantEntitlementWriter` dependencies into `licensing/`
-  (`spec-licensing.md`), and its
+  and its
   `PasswordHasher` (argon2id), `SecureTokenGenerator`, and `EmailSender` (v1: structured-logging
   dev adapter) adapters, all under `accounts/`'s own `ACCOUNTS_*` config namespace
   (`spec-accounts.md`).
-- `licensing/`'s `LICENSING_MODE` (`'self_hosted' | 'managed'`) and everything it selects
-  (`spec-licensing.md`): in self-hosted mode, the embedded public key set and fixed phone-home
-  endpoint (build-time constants, constructor-injected into the `jwt/`/`http/` adapters here),
-  `LICENSING_LICENSE_TOKEN`/`LICENSING_LICENSE_FILE_PATH`, and
-  `LICENSING_PHONE_HOME_INTERVAL_MS`; in managed mode, `LICENSING_STATUS_CACHE_TTL_MS`. Either
-  mode: a fixed default-pool connection (both tables pinned — no `TenantResolver` dependency in
-  any mode), `TenantEntitlementWriter` exposed to `accounts/` (its `grantTrial` is
-  unconditional; our billing/control-plane process is its second, managed-mode caller), and
-  which `LicenseStatusProvider` implementation backs `mcp-server/`'s, `wiki/adapters/http`'s,
-  and `accounts/`'s consumption — the same instance for all three, wired once, under
-  `licensing/`'s own `LICENSING_*` namespace.
-- `billing/` (reserved, no PRD yet): its `TenantEntitlementWriter` dependency into `licensing/`
-  (the same instance `accounts/` already wires) is the one edge fixed today. Everything else —
-  provider-selection config, webhook secret(s), its own config namespace, whether it needs a
-  dedicated HTTP listener under the "HTTP surface topology" rule below and which port — is
-  deferred to `billing/`'s own future PRD; reserved here only as a namespace placeholder, not
-  specified.
 
 No module constructs its own dependencies; everything above is injected at this one edge.
 
@@ -574,7 +469,7 @@ No module constructs its own dependencies; everything above is injected at this 
 
 Every transport-owning module (`mcp-server/`, `wiki/adapters/http`,
 `accounts/adapters/http`, plus the two static-file surfaces
-`packages/marketing`/`packages/admin`) gets its **own dedicated `node:http`
+the agent-skill download/`packages/admin`) gets its **own dedicated `node:http`
 listener on its own port**, all started from this same `apps/server`
 process. This is a decision, not an accident (`docs/plans/plan-management-
 plane.md` decision D1, "Separate listener, not a path mount") — the
@@ -585,7 +480,7 @@ module's HTTP server:
 |---|---|---|
 | `mcp-server/` | 3600 | `MCP_SERVER_PORT` |
 | `wiki/adapters/http` | 3610 | `WIKI_HTTP_PORT` |
-| `packages/marketing` (static) | 3620 | `MARKETING_HTTP_PORT` |
+| agent-skill download (static; `/` redirects to `/admin/`) | 3620 | `SKILLS_HTTP_PORT` |
 | `accounts/adapters/http` | 3630 | `ACCOUNTS_HTTP_PORT` |
 | `packages/admin` (static) | 3640 | `ADMIN_HTTP_PORT` |
 
@@ -714,22 +609,6 @@ follow-on edits to other specs are applied.
    and creation-observable (`{ tenant, created }`),
    and `identity/` gains `ApiKeyLister`/`ApiKeyRevoker` beside the existing `ApiKeyIssuer`.
 
-## Amendments (2026-07-27, following `spec-licensing.md`)
-
-7. **`spec-licensing.md` decided** — `licensing/` added to the Module list (own entry, beside
-   `accounts/`), the dependency graph (its own flat block: `mcp-server/`/`wiki/adapters/http`/
-   `accounts/ → licensing/`; `licensing/` itself is a true leaf — both its tables are pinned to
-   the default pool, so no `licensing/ → tenancy/` edge exists in any mode; the
-   management-plane block's `accounts/` entry gains the `accounts/ → licensing/` edge), Data
-   ownership (sole owner of `licensing.deployment_state` — no RLS, self-hosted mode — and
-   `licensing.tenant_state` — `tenant_id` + RLS, pinned to the default pool, read in managed
-   mode, written in either), Background work (a fourth owned loop, self-hosted mode only), and
-   the Composition root list (`LICENSING_MODE` and everything it selects). `accounts/`'s own
-   module-list entry and Composition root bullet gain a third dependency
-   (`LicenseStatusProvider` read, `TenantEntitlementWriter.grantTrial` write) — recorded in
-   `spec-accounts.md` itself (that spec's own Decision log #16–17), since it's accepted but not
-   yet implemented and so has no spec/code reconciliation to manage.
-
 ## Amendments (2026-08-03, following `spec-webhook-connector.md`)
 
 8. **`spec-webhook-connector.md` decided** — `connectors/webhook/` added to the Module list
@@ -767,42 +646,6 @@ follow-on edits to other specs are applied.
    `fact_context`/`fact_supersessions`) and an explicit note that `reconciliation/` itself owns
    zero tables. Background work is unchanged — `reconciliation/` was already listed among the
    four periodic-work modules.
-
-## Amendments (2026-08-18, reserving `billing/` ahead of its own PRD)
-
-Deliberately not "following a decided spec" — the usual trigger for an amendment here (every
-prior amendment above followed a spec that had already worked out its own implementation
-details). This one is different in kind: `docs/specs/spec-licensing-billing-integration.md`
-(the internal-CLI PRD for `TenantEntitlementWriter`'s v1 caller) left "which billing provider"
-as an explicit, unresolved Open Question. The user has since decided on Paddle. Per
-`docs/rules/architecture.md` rule 6 ("before adding a method to an existing module, ask if it
-belongs to a new bounded context instead") and rule 11 (one module, one data owner), a real
-Paddle integration needs a home for two things nothing in this spec previously owned: a
-webhook receiver/signature verification, and a vendor-customer-id ↔ `tenant_id` mapping that
-must not be bolted onto `licensing.tenant_state` (that would conflate entitlement state with
-billing-vendor account linkage — two different bounded contexts, and would break
-`spec-licensing.md`'s "true leaf, depends on nothing" design for `licensing/`). Rather than let
-that get decided ad hoc whenever `billing/`'s own PRD is eventually written — and risk it either
-violating rule 11 by reusing `licensing/`'s schema, or violating rule 1 by growing a method onto
-an unrelated existing module — this amendment fixes the *boundary* now: a new module exists,
-named `billing/`, owns its own table, and has exactly one dependency edge (into `licensing/`'s
-already-built `TenantEntitlementWriter` port — no change to that port's signature). Every
-implementation-level decision (the exact Paddle event → `setLapsed`/`clear` mapping, how the
-initial `customer_id`↔`tenant_id` link is established at Paddle checkout time, retry/replay
-handling, its config namespace's exact env var names, whether/which dedicated HTTP port it
-needs under "HTTP surface topology" above) is explicitly deferred to that future
-`spec-billing-paddle.md` — this amendment does not pre-empt any of that, only the boundary a
-planning agent would otherwise have to guess or, worse, invent inconsistently with the rest of
-this spec.
-
-Applied: Module list (new `billing/` entry, positioned beside `licensing/`), Dependency graph
-(`billing/ → licensing/` added to the existing "licensing/'s consumers hang off it alone" flat
-block), Data ownership (new bullet, pinned-to-default-pool reasoning matching `identity/`'s and
-`licensing/`'s own stores), Composition root (new bullet, deferring specifics). No existing
-module's dependency edge, port signature, or data ownership changes — this is purely additive,
-the same "additive, not architectural" status other small amendments in this document already
-carry. `docs/specs/spec-licensing-billing-integration.md`'s Open Questions section is updated
-separately to point here rather than duplicate this reasoning.
 
 ## Amendments (2026-08-18, following `spec-knowhow-axi.md`)
 
@@ -867,33 +710,18 @@ as `reranking/`'s existing entry: a true leaf, one narrow port pair, one real co
 Applied: Module list (new `code-analysis/` entry; `indexing/`'s entry widened to name it),
 Dependency graph (new `indexing/app ──uses──▶ code-analysis/` edge), the "Nothing points upward
 or sideways..." leaf-module prose (new paragraph naming `code-analysis/` as a fourth true leaf
-alongside `llm-usage/`/`identity/`/`licensing/`, with no `tenancy/` dependency at all). No
+alongside `llm-usage/`/`identity/`, with no `tenancy/` dependency at all). No
 change to Data ownership — `code-analysis/` owns no tables. `spec-indexing.md`,
 `spec-connectors.md`, `spec-llm-observability.md`, and `spec-fact-context.md` carry the
 corresponding ports/chunking/Layer-4/scope amendments — see `spec-code-ast-analysis.md`'s own
 "Required amendments to other specs" checklist (marked APPLIED).
 
-## Amendments (2026-09-08/09, following `plan-knowhow-phase-3.md`)
+## Amendments (2026-09-08, `packages/timeouts/`)
 
-**`spec-tier1-sso-extraction-port.md` decided, extracted, implemented** — three new non-module
-leaves, same shape as `crypto/`/`net-guards/`/`lazy-load/`/`framing/`/`cursor-codec/` above (no
-`domain`/`app`/`adapters` split, no individual ADR of their own): `packages/tier1-ports/` (the
-`SsoProvider` port interface + DTOs — a contract with no plausible second backing technology,
-Phase 1 of `plan-knowhow-phase-3.md`), `packages/timeouts/` (the shared `withTimeout`/
-`TimeoutError` bounded-timeout primitive, promoted out of `search/`'s own HyDE timeout helper so
-`accounts/`'s `SsoProvider` call sites didn't reimplement it — the identical "second real
-consumer" extraction precedent `crypto`/`net-guards`/`lazy-load`/`framing`/`cursor-codec` already
-follow, Phase 2), and `packages/license-test-fixtures/` (TEST-ONLY, never wired at any
-composition root — shared license-token fixtures + a contract-test suite so `packages/
-licensing/`'s `JwtLicenseValidator` and `knowhow-enterprise`'s independent `Ed25519LicenseValidator`
-pass the same accept/reject contract without sharing implementation code, PL6 defense-in-depth,
-Phase 3). None of the three represent a first-class module-to-module port relationship, so — same
-convention as every other non-module leaf in this document — they earn no dependency-graph edge,
-only a Module list mention. `accounts/`'s dependency edge widens in prose to name `tier1-ports/`
-and `timeouts/` as consumed leaves (mirroring how `indexing/`'s entry already names `cursor-codec/`).
-No change to Data ownership — none of the three own any table. `docs/specs/
-spec-tier1-sso-extraction-port.md` is the normative spec for the port's own interface/DTOs; this
-amendment only records the module-boundary/leaf-package bookkeeping this spec owns.
+`packages/timeouts/` is a non-module leaf, same shape as `crypto/`/`net-guards/`/`lazy-load/`/
+`framing/`/`cursor-codec/` above: the shared `withTimeout`/`TimeoutError` bounded-timeout
+primitive, promoted out of `search/`'s HyDE timeout helper. It earns no dependency-graph edge and
+owns no table.
 
 ## Non-goals
 

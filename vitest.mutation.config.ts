@@ -8,8 +8,8 @@ import { defineConfig } from "vitest/config";
 // gate separation, not because a file's tests can only live in one of them.
 export default defineConfig({
   test: {
-    // Fail loudly before any suite starts if POSTGRES_DB resolves to the
-    // real dogfood/dev database (docs/rules/rule-testing.md rule 10,
+    // Fail loudly before any suite starts unless POSTGRES_DB names a test
+    // database (docs/rules/rule-testing.md rule 10,
     // 2026-09-07 incident) — see tools/assert-safe-test-postgres.ts's own
     // header comment for the full story. Mutation runs are the highest-risk
     // invocation of this config: many mutants, each running the full

@@ -23,14 +23,17 @@ export { hashOpaqueToken } from "./domain/hash-token.js";
 // see this file's own header comment.
 export type { OidcConfig } from "./domain/oidc-config.js";
 
+// spec-sso.md "Domain model" (plan-sso-delivery.md Phase 4) — R10's linking
+// value object and R8's short-lived PKCE/state store record.
+export type { OidcIdentity } from "./domain/oidc-identity.js";
+export type { NewOidcLoginAttempt, OidcLoginAttempt } from "./domain/oidc-login-attempt.js";
+
 // docs/plans/plan-sso-delivery.md Phase 1/Phase 4 — the pluggable
-// AuthenticationMethod seam. `PasswordAuthenticationMethod` is constructed
-// internally by `Login` (never needs to be wired directly at the
-// composition root); `OidcAuthenticationMethod` (the Phase 4 OIDC
-// implementation) was deleted in plan-knowhow-phase-3.md Phase 4 —
-// unreachable dead code once `InRepoSsoProvider`/`CompleteOidcLogin`'s own
-// refactor onto `SsoProvider` (Phase 2 of that same plan) stopped
-// constructing it.
+// AuthenticationMethod seam and its two implementations. `PasswordAuthenticationMethod`
+// is constructed internally by `Login` (never needs to be wired directly at
+// the composition root); `OidcAuthenticationMethod` DOES need direct
+// composition-root wiring (`CompleteOidcLogin`'s own dependency), so both —
+// and the shared union types every consumer dispatches on — are exported.
 export {
   PasswordAuthenticationMethod,
   type AuthCredential,
@@ -40,13 +43,7 @@ export {
   type MetricCounter,
   type PasswordAuthenticationMethodDeps,
 } from "./domain/authentication-method.js";
-
-// spec-tier1-sso-extraction-port.md's own "No-op default" — the fail-closed
-// `SsoProvider` implementation (EP8), activated at the composition root
-// (plan-knowhow-phase-3.md Phase 4, ADR 0009 Gate 1/Gate 2) whenever
-// `@knowhow/enterprise` is absent, `TIER1_PLUGIN_ENABLED=false`, or (self-
-// hosted only) no valid Tier 1 license is present.
-export { NoOpSsoProvider } from "./domain/sso-provider-noop.js";
+export { OidcAuthenticationMethod, type OidcAuthenticationMethodDeps } from "./domain/oidc-authentication-method.js";
 
 // --- domain/ — driven ports (architecture rule 3: owned by domain,
 // implemented by adapters/). ---
@@ -57,6 +54,24 @@ export type { PasswordResetRepository } from "./domain/password-reset-repository
 export type { PasswordHasher } from "./domain/password-hasher.js";
 export type { SecureTokenGenerator } from "./domain/secure-token-generator.js";
 export type { EmailSender } from "./domain/email-sender.js";
+export type { ClientSecretCipher } from "./domain/client-secret-cipher.js";
+export type {
+  AuthorizeUrlInput,
+  DiscoveryResult,
+  OidcClient,
+  OidcDiscoveryDocument,
+  OidcDiscoveryFailureReason,
+  TokenExchangeInput,
+  TokenExchangeResult,
+  VerifiedIdToken,
+} from "./domain/oidc-client.js";
+export type {
+  NewOidcConfigRecord,
+  OidcConfigRepository,
+  UpdateOidcConfigRecord,
+} from "./domain/oidc-config-repository.js";
+export type { JitProvisionResult, OidcIdentityRepository } from "./domain/oidc-identity-repository.js";
+export type { OidcLoginAttemptRepository } from "./domain/oidc-login-attempt-repository.js";
 
 // --- domain/ — typed errors (architecture rule 12: port/use-case failures
 // handled explicitly via instanceof/`.name`, never raw/opaque errors). ---
@@ -67,9 +82,9 @@ export {
   LastAdminError,
   OidcConfigAlreadyExistsError,
   OidcConfigNotFoundError,
+  OidcDomainTakenError,
   OidcDiscoveryError,
   SsoEnforcementNotAllowedError,
-  type OidcDiscoveryFailureReason,
   ValidationError,
 } from "./domain/errors.js";
 
@@ -111,11 +126,6 @@ export {
   type ResolveSessionInput,
   type ResolveSessionResult,
 } from "./app/resolve-session.js";
-export {
-  GetLicenseStatus,
-  type GetLicenseStatusDeps,
-  type GetLicenseStatusInput,
-} from "./app/get-license-status.js";
 
 // docs/specs/spec-llm-usage-dashboard.md Decision 2 — four thin wrappers
 // around llm-usage/app's GetUsageSummary/GetTotalCost/ListUsageEntries (plus
@@ -182,16 +192,19 @@ export { DisableOidc, type DisableOidcDeps, type DisableOidcInput } from "./app/
 export { GetOidcConfig, type GetOidcConfigDeps, type GetOidcConfigInput } from "./app/get-oidc-config.js";
 
 // spec-sso.md R7-R13 (plan-sso-delivery.md Phase 4) — the OIDC login flow's
-// use cases. `StartOidcLogin` was deleted in plan-knowhow-phase-3.md Phase 4
-// — flagged dead by that same plan's Phase 2 (its PKCE/state-attempt logic
-// is composed internally by the real `SsoProvider.resolveLoginMethod` now;
-// nothing in this repo has constructed it since).
+// three use cases.
 export {
   ResolveLoginMethod,
   type ResolveLoginMethodDeps,
   type ResolveLoginMethodInput,
   type ResolveLoginMethodResult,
 } from "./app/resolve-login-method.js";
+export {
+  StartOidcLogin,
+  type StartOidcLoginDeps,
+  type StartOidcLoginInput,
+  type StartOidcLoginResult,
+} from "./app/start-oidc-login.js";
 export {
   CompleteOidcLogin,
   type CompleteOidcLoginDeps,
@@ -416,6 +429,24 @@ export { CryptoSecureTokenGenerator } from "./adapters/crypto/crypto-secure-toke
 export { HashWasmPasswordHasher } from "./adapters/crypto/hash-wasm-password-hasher.js";
 export { LoggingEmailSender } from "./adapters/crypto/logging-email-sender.js";
 export { SYSTEM_CLOCK } from "./adapters/crypto/system-clock.js";
+export {
+  OidcClientSecretCipher,
+  OIDC_ENCRYPTION_KEY_BYTES,
+  type OidcClientSecretCipherDeps,
+} from "./adapters/crypto/oidc-client-secret-cipher.js";
+
+// docs/plans/plan-sso-delivery.md Phase 4 — the hand-rolled purge-sweep
+// scheduler for expired `accounts.oidc_login_attempt` rows (deliberately NOT
+// a reuse of connectors/runtime's or reconciliation's own scheduler classes
+// — see this file's own header comment for why).
+export {
+  OidcLoginAttemptPurgeScheduler,
+  nodeOidcLoginAttemptPurgeIntervalTick,
+  type OidcLoginAttemptPurgeSchedulerOptions,
+  type OidcLoginAttemptPurger,
+  type ScheduleOidcLoginAttemptPurgeTick,
+  type ScheduledOidcLoginAttemptPurgeTick,
+} from "./adapters/scheduler/oidc-login-attempt-purge-scheduler.js";
 
 // --- adapters/postgres/ — UserRepository/InvitationRepository/SessionStore/
 // PasswordResetRepository implementations, sole owners of the `accounts`
@@ -433,6 +464,9 @@ export { PgUserRepository } from "./adapters/postgres/pg-user-repository.js";
 export { PgInvitationRepository } from "./adapters/postgres/pg-invitation-repository.js";
 export { PgSessionStore } from "./adapters/postgres/pg-session-store.js";
 export { PgPasswordResetRepository } from "./adapters/postgres/pg-password-reset-repository.js";
+export { PgOidcConfigRepository } from "./adapters/postgres/pg-oidc-config-repository.js";
+export { PgOidcIdentityRepository } from "./adapters/postgres/pg-oidc-identity-repository.js";
+export { PgOidcLoginAttemptRepository } from "./adapters/postgres/pg-oidc-login-attempt-repository.js";
 
 // --- adapters/http/ — the accounts/ module's own HTTP transport
 // (docs/plans/plan-management-plane.md WP1: `createAccountsServer`, the
@@ -444,3 +478,11 @@ export { PgPasswordResetRepository } from "./adapters/postgres/pg-password-reset
 // for the browser bundle. ---
 export { createAccountsServer, type AccountsHttpServerOptions, type AccountsServerDeps } from "./adapters/http/accounts-http-server.js";
 export { AccountsAuthError } from "./adapters/http/accounts-auth-error.js";
+
+// spec-sso.md R4 (plan-sso-delivery.md Phase 2) — the one real `OidcClient`
+// adapter (discover() only in this phase — see that file's header comment)
+// plus its injectable SSRF host-allowance predicate, both exported so the
+// composition root can wire production instances and tests can construct a
+// permissive one for a local mock server.
+export { HttpOidcClient, type HttpOidcClientDeps } from "./adapters/http/oidc-client-http.js";
+export { isAllowedIssuerHostInProduction, type IsAllowedIssuerHost } from "./adapters/http/issuer-host-guard.js";

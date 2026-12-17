@@ -13,7 +13,7 @@ import { MAX_CONTAINER_KEY_LENGTH } from "../domain/indexing-policy-limits.js";
 import type { Role } from "../domain/role.js";
 
 /** Same set indexing/'s dedup.ts treats as known (`documents.source` itself is unconstrained). */
-export const INDEXING_POLICY_SOURCES: readonly string[] = ["confluence", "github", "slack", "code", "webhook"];
+export const INDEXING_POLICY_SOURCES: readonly string[] = ["confluence", "github", "slack", "code", "webhook", "notion"];
 export { MAX_CONTAINER_KEY_LENGTH };
 
 export type IndexingPolicyAuditLog = (entry: Record<string, unknown>) => void;

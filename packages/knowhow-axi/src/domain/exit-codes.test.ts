@@ -9,7 +9,6 @@ describe("exitCodeFor", () => {
     ["INVALID_ARGUMENT", 3],
     ["TRANSPORT_FAILURE", 10],
     ["AUTH_FAILURE", 11],
-    ["LICENSE_INVALID", 12],
     ["USAGE_ERROR", 64],
     ["INTERNAL_ERROR", 70],
     ["UNEXPECTED_RESPONSE_SHAPE", 71],

@@ -1060,8 +1060,7 @@ behind a narrow port, consumed by an existing use case" this PRD's module shape 
   the composition root; removed AC #9 and Unit 6's kill-switch scope with it. "Rollout & release
   safety" rewritten accordingly; every other decision from the prior revision stands.
 - 2026-09-24: Verified Units 1-6 as shipped and status moved Draft -> Decided, implemented.
-  Evidence: git commits `a8de954` (Add AST-based code analysis and open-core license gate
-  narrowing) and `a4ea7c5` (Add Kotlin and Swift support to code-analysis AST parsing) for Units
+  Evidence: git commits `a8de954` (Add AST-based code analysis) and `a4ea7c5` (Add Kotlin and Swift support to code-analysis AST parsing) for Units
   1-3/5; `packages/indexing/src/app/resolve-cross-file-edges.ts` and its companion test suite
   (`resolve-cross-file-edges.test.ts`, `resolve-cross-file-edges.integration.test.ts`, the
   per-language `-go`/`-php`/`-python.integration.test.ts` files, and

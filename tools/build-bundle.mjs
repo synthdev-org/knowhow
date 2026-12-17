@@ -18,7 +18,7 @@
 //
 // Path-depth note (apps/server-specific, but harmless for any other app):
 // a few of apps/server's own modules (bootstrap/migrate.ts,
-// bootstrap/migration-order.ts, config/marketing.config.ts) locate
+// bootstrap/migration-order.ts, config/skills.config.ts) locate
 // repo-relative runtime assets (migration *.sql files, tools/module-graph.json)
 // by walking up from their own `import.meta.url` — they were written
 // assuming tsc's per-file dist/ output, which mirrors src/'s nesting depth
@@ -32,73 +32,10 @@
 // or apps/<app>/src/config/). This is a build/packaging placement choice,
 // not a code change.
 //
-// Usage: node tools/build-bundle.mjs <appName> [variant]
-// (or APP_NAME=<appName> BUILD_VARIANT=<variant> node tools/build-bundle.mjs)
-// variant is "managed" (default) or "self-hosted".
-//
-// SELF-HOSTED BUILD VARIANT (spec-self-hosted.md Decision 1's 2026-08-04
-// amendment; spec-licensing.md Decision 4; plan-deliver-licensing.md §1/§2
-// Phase 0/§8.1): one bundling pipeline, two build-time-configured outputs —
-// never a second entry point or composition-root variant (apps/server/src/main.ts
-// stays the SAME single source for both). The mechanism is esbuild's own
-// `define` + dead-code elimination, already required by this file's
-// minification step:
-//   - `variant === "self-hosted"` sets `define["process.env.LICENSING_MODE"]`
-//     to the literal string `"self_hosted"`. main.ts computes
-//     `licensingConfig.mode` from `process.env.LICENSING_MODE === "managed"
-//     ? "managed" : "self_hosted"` (apps/server/src/config/licensing.config.ts)
-//     — once esbuild substitutes that env-var read with a compile-time
-//     constant, the ternary folds to the literal `"self_hosted"`, the
-//     `if (licensingConfig.mode === "self_hosted") {...} else {...}` branch
-//     in main.ts's composition root becomes provably always-true, and
-//     esbuild's minifier (already enabled) dead-code-eliminates the `else`
-//     branch — which is the ONLY place `ManagedTenantSource`/
-//     `PostgresTenantLicenseStore` are constructed (main.ts's own header
-//     comment on that import states this invariant explicitly). No customer
-//     env var can ever reach that branch in a self-hosted image, closing the
-//     2026-08-04 security-review finding.
-//   - The SAME `define` mechanism also bakes in the four other
-//     self-hosted-sensitive constants spec-licensing.md requires be "baked
-//     into the image at build time — never customer-configurable, never
-//     read from an env var or mounted file": `LICENSING_PUBLIC_KEYS`
-//     (Decision 1), `LICENSING_PHONE_HOME_ENDPOINT_URL` and
-//     `LICENSING_PHONE_HOME_RESPONSE_PUBLIC_KEY_PEM` (Decision 2), and
-//     `LICENSING_STATE_INTEGRITY_SECRET` (Decision 3). Each is read from
-//     THIS SCRIPT's own `process.env` — the Docker build stage's
-//     environment (populated by the build pipeline/CI secrets), never the
-//     running container's — and substituted via `define` for the matching
-//     `process.env.LICENSING_*` read in
-//     apps/server/src/config/licensing.config.ts, exactly like
-//     `LICENSING_MODE` above. Once substituted, that source expression is a
-//     compile-time string literal baked into the bundle; nothing an operator
-//     sets in the self-hosted container's own runtime environment (e.g. via
-//     docker-compose.yml or `docker run -e`) can reach it, because the code
-//     that would have read it no longer exists. `LICENSING_LICENSE_TOKEN`/
-//     `LICENSING_LICENSE_FILE_PATH` are deliberately NOT baked in here — the
-//     customer's own issued license token is meant to be customer-supplied
-//     (spec-licensing.md Decision 1) — nor are the plain numeric tuning
-//     knobs (`LICENSING_PHONE_HOME_INTERVAL_MS` etc.), which carry no
-//     forgery risk.
-//   - Output goes to a DISTINCT directory — `dist/runtime-root-self-hosted/`,
-//     never the managed variant's `dist/runtime-root/` — so the two are
-//     structurally unambiguous at the filesystem/publish-tag level too
-//     (plan-deliver-licensing.md §2 Phase 0's tag/channel-separation
-//     deliverable — this script's caller, e.g. the CI publish step, is
-//     expected to tag/push each directory's image under distinct
-//     identifiers, never a shared default tag).
-//   - VERIFICATION (plan-deliver-licensing.md §8.1's rewritten test — "not a
-//     minified-symbol grep"): esbuild's own build metafile (module-graph-level
-//     build metadata, requested via `metafile: true`) is inspected after the
-//     self-hosted build — if either `managed-tenant-source.ts` or
-//     `postgres-tenant-license-store.ts`'s source path appears anywhere in
-//     `metafile.inputs`, the module was pulled into the bundle despite the
-//     `define`, and this script fails loudly rather than shipping a
-//     regressed image. A minifier could rename an identifier and still pass
-//     a text grep; it cannot make a module vanish from the metafile's own
-//     module graph if that module is genuinely still reachable.
+// Usage: node tools/build-bundle.mjs <appName> (or APP_NAME=<appName>)
 //
 // Emits apps/<appName>/dist/runtime-root/ (managed) or
-// apps/<appName>/dist/runtime-root-self-hosted/ (self-hosted), a directory
+// 
 // tree ready to become
 // the runtime image's filesystem root as-is:
 //   apps/<appName>/dist/bundle/main.js   minified ESM bundle, no sourcemap
@@ -135,11 +72,11 @@
 //                                        that aren't discoverable from the
 //                                        @knowhow/* dependency walk — e.g.
 //                                        apps/server declares
-//                                        packages/marketing's Next.js
-//                                        static-export output (out/), which
-//                                        bootstrap/marketing-server.ts
-//                                        serves at runtime and refuses to
-//                                        boot without (docs/adr/0002, 0003).
+//                                        apps/server/public (the agent
+//                                        skill), which
+//                                        bootstrap/skills-server.ts
+//                                        serves and refuses to boot
+//                                        without.
 //                                        A `required: true` asset that is
 //                                        missing fails THIS step loudly
 //                                        (its `prebundle` build step was
@@ -552,128 +489,6 @@ export function resolveInstalledVersion(depName, fromDir) {
   return resolveViaEntryPointWalk(req, depName, fromDir);
 }
 
-/**
- * The self-hosted build's actual exclusion mechanism. NOT esbuild's
- * `define` + minifier dead-code-elimination alone — confirmed empirically
- * (during this feature's own delivery) that esbuild's tree-shaking decides
- * which modules are reachable BEFORE its minifier folds a
- * `process.env.LICENSING_MODE === "managed"` branch to a constant, so a
- * define-only approach still pulls the "managed"-branch modules into the
- * bundle even though the branch is provably dead — a real, observed failure
- * of the naive approach, not a hypothetical. This plugin instead intercepts
- * module RESOLUTION itself (an `onResolve`/`onLoad` pair, the standard
- * esbuild "virtual module" pattern) for the three specific relative-import
- * specifiers `packages/licensing/src/index.ts`'s own barrel uses to reach
- * the managed-mode-only classes, redirecting each to a tiny synthetic
- * throwing-stub module instead of ever reading the real file — so the real
- * file is provably never parsed, resolved, or included in the bundle's
- * module graph at all, independent of any minifier's ability to reason
- * about dead branches. Scoped narrowly to imports FROM
- * packages/licensing/src/index.ts specifically (the one place these three
- * specifiers are used in source), so nothing else in the graph is affected.
- */
-function selfHostedManagedModuleStubPlugin() {
-  const STUB_NAMESPACE = "licensing-self-hosted-stub";
-  const LICENSING_BARREL_SUFFIX = path.join("packages", "licensing", "src", "index.ts");
-  const STUBS = {
-    "./app/managed-tenant-source.js": { exportName: "ManagedTenantSource" },
-    "./adapters/postgres/postgres-tenant-license-store.js": { exportName: "PostgresTenantLicenseStore" },
-    "./adapters/postgres/postgres-tenant-state-auditor.js": { exportName: "PostgresTenantStateAuditor" },
-  };
-  const filter = new RegExp(
-    "^\\./(app/managed-tenant-source|adapters/postgres/postgres-tenant-license-store|adapters/postgres/postgres-tenant-state-auditor)\\.js$",
-  );
-
-  return {
-    name: "self-hosted-managed-module-stub",
-    setup(build) {
-      build.onResolve({ filter }, (args) => {
-        if (!args.importer.endsWith(LICENSING_BARREL_SUFFIX)) {
-          return undefined; // only intercept the barrel's own re-export lines
-        }
-        const stub = STUBS[args.path];
-        if (!stub) return undefined;
-        return { path: args.path, namespace: STUB_NAMESPACE, pluginData: stub };
-      });
-      build.onLoad({ filter: /.*/, namespace: STUB_NAMESPACE }, (args) => {
-        const { exportName } = args.pluginData;
-        const errorMessage = `${exportName} is excluded from the self-hosted build variant (spec-licensing.md Decision 4)`;
-        return {
-          contents:
-            `export class ${exportName} {\n` +
-            `  constructor() {\n` +
-            `    throw new Error(${JSON.stringify(errorMessage)});\n` +
-            `  }\n` +
-            `}\n`,
-          loader: "js",
-        };
-      });
-    },
-  };
-}
-
-/**
- * Source-path fragments that must be ABSENT from a self-hosted bundle's
- * module graph (spec-licensing.md Decision 4's security amendment — see this
- * file's header comment). Matched as a substring against each metafile input
- * path, so this doesn't care whether esbuild reports repo-relative or
- * absolute paths.
- */
-export const SELF_HOSTED_EXCLUDED_MODULE_FRAGMENTS = [
-  "packages/licensing/src/app/managed-tenant-source.ts",
-  "packages/licensing/src/adapters/postgres/postgres-tenant-license-store.ts",
-  "packages/licensing/src/adapters/postgres/postgres-tenant-state-auditor.ts",
-];
-
-/**
- * Module-graph-level check (plan-deliver-licensing.md §8.1/§9): given an
- * esbuild metafile's `inputs` object, returns the list of excluded-fragment
- * matches actually found in the self-hosted bundle's module graph — empty
- * when the build is clean. A non-empty result means dead-code elimination
- * failed to remove a managed-mode-only module, a real security regression,
- * not a cosmetic issue.
- */
-export function findExcludedModulesInMetafile(metafileInputs, excludedFragments = SELF_HOSTED_EXCLUDED_MODULE_FRAGMENTS) {
-  const inputPaths = Object.keys(metafileInputs ?? {});
-  const found = [];
-  for (const fragment of excludedFragments) {
-    const matches = inputPaths.filter((p) => p.replaceAll("\\", "/").includes(fragment));
-    if (matches.length > 0) found.push({ fragment, matches });
-  }
-  return found;
-}
-
-/**
- * Secondary check (plan-deliver-licensing.md §8.1/§9's "kept as a secondary
- * text-search check" — the module-graph check above is the primary defense
- * against a renamed-not-removed regression, and this SQL fragment is a
- * string literal, not an identifier, so minification can't hide it the way
- * it can hide a class name.
- *
- * Deliberately NOT the bare "licensing.tenant_state" substring: that table
- * name is legitimately referenced by `TenantEntitlementWriterImpl`
- * (`INSERT INTO licensing.tenant_state ...`) and `assertTenantContext`'s
- * error message, BOTH of which main.ts constructs unconditionally in every
- * mode (see main.ts's own comment at the `TenantEntitlementWriterImpl`
- * construction site — self-hosted's `grantTrial` calls still need to land
- * somewhere; `SelfHostedTokenSource` simply never reads that table back).
- * A bare substring match would false-positive on that legitimate, dual-mode
- * write path. The actual security property this guards
- * (spec-licensing.md Decision 4's 2026-08-04 amendment; the fail-open
- * "no forged token, no DB access" finding) is specifically about the
- * managed-mode READ path — `PostgresTenantLicenseStore.read`'s own
- * `FROM licensing.tenant_state` SELECT (`READ_TENANT_STATE_SQL`) — which
- * exists ONLY inside the module the graph check above already excludes.
- * This fragment does not appear in `TenantEntitlementWriterImpl`'s
- * `INSERT INTO ...` statement, so it's a precise probe for that read path
- * specifically leaking back in.
- */
-export const SELF_HOSTED_EXCLUDED_SCHEMA_STRING = "FROM licensing.tenant_state";
-
-export function bundleContainsExcludedSchemaString(bundleSource, needle = SELF_HOSTED_EXCLUDED_SCHEMA_STRING) {
-  return bundleSource.includes(needle);
-}
-
 // --- discover every workspace package.json (apps/* and packages/**) so we
 // can map a "@knowhow/<name>" dependency to the directory that provides it —
 // this can't be assumed 1:1 from the package name alone (e.g.
@@ -716,16 +531,9 @@ function findWorkspacePackageJsons(rootDirs) {
 export function resolveBuildTarget(argv, env) {
   const appName = argv[2] ?? env.APP_NAME;
   if (!appName) {
-    return { ok: false, message: "usage: node tools/build-bundle.mjs <appName> [variant]" };
+    return { ok: false, message: "usage: node tools/build-bundle.mjs <appName>" };
   }
-  const variant = argv[3] ?? env.BUILD_VARIANT ?? "managed";
-  if (variant !== "managed" && variant !== "self-hosted") {
-    return {
-      ok: false,
-      message: `usage: node tools/build-bundle.mjs <appName> [variant] — variant must be "managed" or "self-hosted", got "${variant}"`,
-    };
-  }
-  return { ok: true, appName, variant, isSelfHosted: variant === "self-hosted" };
+  return { ok: true, appName };
 }
 
 /** Reads every workspace `package.json` at `pkgPaths` into a `name -> {dir,
@@ -800,10 +608,8 @@ export function walkDependencyGraph(appPkgName, appDir, startDeps, byName) {
   return { visitedModules, thirdPartyOccurrences };
 }
 
-/** Builds the `esbuild.build()` options object for one variant — pure, no
- * I/O, so `main()`'s self-hosted-only `define`/`plugins` ternary (previously
- * inline in the `build({...})` call) is unit-testable on its own. */
-export function buildEsbuildOptions({ appDir, appName, outfile, external, isSelfHosted, env }) {
+/** The `esbuild.build()` options for the app's main bundle. Pure, no I/O. */
+export function buildEsbuildOptions({ appDir, appName, outfile, external }) {
   return {
     entryPoints: [path.join(appDir, "src", "main.ts")],
     outfile,
@@ -815,50 +621,12 @@ export function buildEsbuildOptions({ appDir, appName, outfile, external, isSelf
     sourcemap: false,
     logLevel: "info",
     external,
-    // Self-hosted only: bakes LICENSING_MODE in as a compile-time constant
-    // (belt-and-suspenders — ensures the managed branch's inert stub classes,
-    // see selfHostedManagedModuleStubPlugin, are never even reached at
-    // runtime, though the plugin below is what actually keeps the real
-    // managed-mode classes out of the bundle) plus the virtual-module plugin
-    // that is the real exclusion mechanism — see this file's header comment
-    // and selfHostedManagedModuleStubPlugin's own comment for why `define`
-    // alone was tried and found insufficient. Also bakes in the four other
-    // self-hosted-sensitive LICENSING_* constants (public keys, phone-home
-    // endpoint + response key, state-integrity secret) from THIS SCRIPT's
-    // own build-time process.env — see this file's header comment for why.
-    // Values default to "" when unset at build time, matching
-    // licensing.config.ts's own `?? ""` runtime fallback, so a build run
-    // without production key material (e.g. local/CI) behaves exactly as it
-    // does today rather than failing.
-    ...(isSelfHosted
-      ? {
-          define: {
-            "process.env.LICENSING_MODE": JSON.stringify("self_hosted"),
-            "process.env.LICENSING_PUBLIC_KEYS": JSON.stringify(env.LICENSING_PUBLIC_KEYS ?? ""),
-            "process.env.LICENSING_PHONE_HOME_ENDPOINT_URL": JSON.stringify(env.LICENSING_PHONE_HOME_ENDPOINT_URL ?? ""),
-            "process.env.LICENSING_PHONE_HOME_RESPONSE_PUBLIC_KEY_PEM": JSON.stringify(
-              env.LICENSING_PHONE_HOME_RESPONSE_PUBLIC_KEY_PEM ?? "",
-            ),
-            "process.env.LICENSING_STATE_INTEGRITY_SECRET": JSON.stringify(env.LICENSING_STATE_INTEGRITY_SECRET ?? ""),
-          },
-          plugins: [selfHostedManagedModuleStubPlugin()],
-        }
-      : {}),
-    // metafile is only needed for the self-hosted verification below, but
-    // requesting it unconditionally costs nothing at build time and keeps
-    // this one `build()` call identical in shape for both variants.
-    metafile: true,
   };
 }
 
 /** Builds the `esbuild.build()` options object for one `knowhow.workerBundles`
  * entry (see `selectWorkerBundleEntries`'s header comment) — pure, no I/O, so
- * `main()`'s per-entry `build()` call site stays a thin driver. Deliberately
- * simpler than {@link buildEsbuildOptions}: a worker script never touches
- * `licensing/`, so there is no managed/self-hosted `define`/plugin branch to
- * carry here, and no `metafile` is requested since nothing verifies a worker
- * bundle's module graph the way `verifySelfHostedBundle` does for the main
- * one. `external` is the SAME list `main()` already computed by walking the
+ * `main()`'s per-entry `build()` call site stays a thin driver. `external` is the SAME list `main()` already computed by walking the
  * app's own `@knowhow/*` dependency graph — a worker entry point declared in
  * `knowhow.workerBundles` is only reachable at all because the app already
  * depends (directly or transitively) on the `@knowhow/*` package that owns
@@ -877,45 +645,6 @@ export function buildWorkerBundleEsbuildOptions({ entryPoint, outfile, external 
     logLevel: "info",
     external,
   };
-}
-
-/** Runs both self-hosted-only bundle checks (module-graph + schema-string)
- * and logs each pass — `main()` only needs to know whether to `exit(1)` and
- * with which message, same "one exit point" shape `resolveBuildTarget`
- * above uses. Real `readFileSync` of the just-built bundle, same "fs isn't a
- * port" treatment as the other fs-touching helpers here. */
-export function verifySelfHostedBundle(buildResult, outfile) {
-  const excludedFound = findExcludedModulesInMetafile(buildResult.metafile?.inputs);
-  if (excludedFound.length > 0) {
-    return {
-      ok: false,
-      message:
-        "[build-bundle] SELF-HOSTED BUILD REJECTED: managed-mode-only module(s) were pulled into " +
-        "the bundle's module graph despite LICENSING_MODE being baked in as a compile-time " +
-        "constant — dead-code elimination failed. This is the security property " +
-        "spec-licensing.md Decision 4's 2026-08-04 amendment exists to guarantee; a minified-" +
-        "symbol-text grep would NOT have caught this (see this file's header comment). Found:\n" +
-        excludedFound.map(({ fragment, matches }) => `  ${fragment}:\n    ${matches.join("\n    ")}`).join("\n"),
-    };
-  }
-  console.log("[build-bundle] self-hosted module-graph check passed: no managed-mode-only module reachable in the bundle");
-
-  // Secondary check — a SQL string literal, unaffected by minification, so
-  // it's checked independently of the module-graph result above.
-  const bundleSource = readFileSync(outfile, "utf-8");
-  if (bundleContainsExcludedSchemaString(bundleSource)) {
-    return {
-      ok: false,
-      message:
-        `[build-bundle] SELF-HOSTED BUILD REJECTED: the managed-only schema string ` +
-        `"${SELF_HOSTED_EXCLUDED_SCHEMA_STRING}" was found in the self-hosted bundle text. ` +
-        "This is a SQL literal, not an identifier — minification cannot hide it, so its " +
-        "presence here means managed-mode-only code reached the bundle by some path the " +
-        "module-graph check above didn't catch.",
-    };
-  }
-  console.log(`[build-bundle] self-hosted schema-string check passed: "${SELF_HOSTED_EXCLUDED_SCHEMA_STRING}" absent from bundle text`);
-  return { ok: true };
 }
 
 /** `tools/module-graph.json` — the data file bootstrap/migration-order.ts
@@ -952,12 +681,10 @@ export function copyModuleMigrations(visitedModules, appPkgName, runtimeRoot, ro
 /** App-declared bundle assets (package.json `"knowhow.bundleAssets"`) — the
  * non-code runtime files this app reads off disk that can't be discovered
  * from the `@knowhow/*` dependency walk. E.g. apps/server declares
- * packages/marketing's static export (`next build` with output: "export",
- * producing packages/marketing/out): config/marketing.config.ts resolves it
- * at `<runtime root>/packages/marketing/out` (four levels up from the bundle
- * at apps/<app>/dist/bundle/main.js — same path arithmetic as the migrations
- * note above) and bootstrap/marketing-server.ts fails fast at boot if the
- * directory is missing, so the manifest's "to" must stay byte-identical to
+ * apps/server/public (the agent skill): config/skills.config.ts resolves it
+ * at `<runtime root>/apps/server/public` (four levels up from the bundle at
+ * apps/<app>/dist/bundle/main.js) and bootstrap/skills-server.ts fails fast
+ * at boot if the file is missing, so the manifest's "to" must stay byte-identical to
  * that path. A missing `required: true` asset means the build pipeline
  * skipped this app's `prebundle` script (the Dockerfile runs it before this
  * one) — returns `{ok:false, message}` so `main()` can fail the bundle
@@ -1064,7 +791,7 @@ async function main() {
     console.error(target.message);
     process.exit(1);
   }
-  const { appName, isSelfHosted } = target;
+  const { appName } = target;
 
   const appDir = path.join(repoRoot, "apps", appName);
   const appPkgPath = path.join(appDir, "package.json");
@@ -1096,22 +823,12 @@ async function main() {
       external.map((name) => `${name}@${pinnedDeps[name]}`).join(", "),
   );
 
-  // --- assemble the runtime-root staging directory. Distinct directory per
-  // variant (see this file's header comment) — never a shared default path
-  // a publish step could confuse.
-  const runtimeRoot = path.join(appDir, "dist", isSelfHosted ? "runtime-root-self-hosted" : "runtime-root");
+  // --- assemble the runtime-root staging directory.
+  const runtimeRoot = path.join(appDir, "dist", "runtime-root");
   mkdirSync(runtimeRoot, { recursive: true });
 
   const outfile = path.join(runtimeRoot, "apps", appName, "dist", "bundle", "main.js");
-  const buildResult = await build(buildEsbuildOptions({ appDir, appName, outfile, external, isSelfHosted, env: process.env }));
-
-  if (isSelfHosted) {
-    const verification = verifySelfHostedBundle(buildResult, outfile);
-    if (!verification.ok) {
-      console.error(verification.message);
-      process.exit(1);
-    }
-  }
+  await build(buildEsbuildOptions({ appDir, appName, outfile, external }));
 
   copyModuleGraphIfPresent(runtimeRoot);
   copyModuleMigrations(visitedModules, appPkg.name, runtimeRoot);

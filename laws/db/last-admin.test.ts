@@ -31,7 +31,7 @@ import { ensureSchemas, insertTenant, openTx, testDatabaseGate } from "./db-supp
 
 type Role = "admin" | "member";
 interface MUser { id: string; email: string; role: Role; status: "active" | "suspended" }
-interface MInv { token: string; email: string; role: Role; state: "pending" | "accepted" }
+interface MInv { token: string; email: string; role: Role; sender: MUser; state: "pending" | "accepted" | "revoked" }
 
 const ROLES: Role[] = ["admin", "member"];
 
@@ -61,7 +61,8 @@ class LastAdminLaw extends Law {
     this.repo = new PgUserRepository(pool, pool);
     const invitationRepository = new PgInvitationRepository(pool, pool);
     const sessionStore = new PgSessionStore(pool, pool);
-    const clock = { now: () => new Date("2026-07-27T00:00:00.000Z") };
+    const startedAt = Date.now(); // the invitation claim compares expires_at with the database's now()
+    const clock = { now: () => new Date(startedAt) };
     const secureTokenGenerator = { next: () => `tok-${this.tag}-${this.seq++}` };
     const passwordHasher = { hash: async (p: string) => `h:${p}`, verify: async (p: string, h: string) => h === `h:${p}` };
     const emailSender = { send: async () => {} };
@@ -69,7 +70,7 @@ class LastAdminLaw extends Law {
     this.changeRole = new ChangeRole({ userRepository: this.repo });
     this.removeMember = new RemoveMember({ userRepository: this.repo, sessionStore });
     this.inviteMember = new InviteMember({ invitationRepository, secureTokenGenerator, clock, invitationTtlMs: 86_400_000, emailSender });
-    this.acceptInvitation = new AcceptInvitation({ invitationRepository, userRepository: this.repo, sessionStore, passwordHasher, secureTokenGenerator, clock, sessionTtlMs: 3_600_000 });
+    this.acceptInvitation = new AcceptInvitation({ invitationRepository, sessionStore, passwordHasher, secureTokenGenerator, clock, sessionTtlMs: 3_600_000 });
 
     // The tenant starts with exactly one active admin (the law's precondition), created via the real repository.
     const seed = await this.repo.insert({ tenantId: this.tenantId, email: this.email(0), passwordHash: "h:seed-password", role: "admin" });
@@ -147,12 +148,16 @@ class LastAdminLaw extends Law {
         const ok = await this.attempt(`invite(${by.role})`, expected, () =>
           this.inviteMember.execute({ actingUserId: by.id, actingRole: by.role, tenantId: this.tenantId, email: emailAddr, role }),
         );
-        if (ok) this.invs.push({ token: `tok-${this.tag}-${tokenBefore}`, email: emailAddr, role, state: "pending" });
+        // A re-invite revokes the earlier pending invitation for that email.
+        if (ok) for (const i of this.invs) if (i.email === emailAddr && i.state === "pending") i.state = "revoked";
+        if (ok) this.invs.push({ token: `tok-${this.tag}-${tokenBefore}`, email: emailAddr, role, sender: by, state: "pending" });
       }),
       action("accept", { inv: Gen.int(0, 9), goodPassword: Gen.bool() }, async ({ inv, goodPassword }) => {
         const iv = this.invs[inv % this.invs.length]!;
         const emailTaken = this.users.some((u) => u.email === iv.email);
-        const expected = !goodPassword ? "ValidationError" : iv.state !== "pending" ? "invalid" : emailTaken ? "EmailAlreadyInUseError" : "ok";
+        // An invitation counts only while its sender is still an active admin.
+        const live = iv.state === "pending" && iv.sender.role === "admin" && iv.sender.status === "active";
+        const expected = !goodPassword ? "ValidationError" : !live ? "invalid" : emailTaken ? "EmailAlreadyInUseError" : "ok";
         const ok = await this.attempt(`accept(${iv.state}, taken=${emailTaken})`, expected, () =>
           this.acceptInvitation.execute({ token: iv.token, password: goodPassword ? "correct-horse" : "short" }),
         );

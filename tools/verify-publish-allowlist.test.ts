@@ -1,18 +1,12 @@
 // Phase 3 (plan-knowhow-phase-3.md, "Publish packages/crypto and packages/oidc-test-fixtures")
-// deliverable: a CI-executable check that a publishable package's declared `files` allowlist
-// actually restricts what `npm pack` ships — the plan's own "made executable, not left to manual
-// review" requirement, mirroring Phase 1's barrel-restriction test
-// (packages/tier1-ports/src/barrel-boundary.test.ts) and tools/boundary-lint-fixture's
+// deliverable: a CI-executable check that a publishable package's `files` allowlist restricts what
+// `npm pack` ships, like tools/boundary-lint-fixture's
 // check-tripwire.ts ("prove the enforcement mechanism itself catches what it claims to catch, not
 // just that today's real packages happen to look clean").
 //
 // Runs real `npm pack --dry-run --json` (a real subprocess + real filesystem read, not a mock —
-// there is nothing to fake at this boundary) against each of the three packages this repo
-// publishes outside its own workspace resolution: @knowhow/crypto, @knowhow/oidc-test-fixtures
-// (both given a `files` allowlist by this same change), and @knowhow/tier1-ports (published
-// since an earlier phase, included here for completeness per the plan's own instruction, but
-// deliberately NOT modified by this change — see the file's own comment below for why its check
-// is narrower).
+// there is nothing to fake at this boundary) against each of the two packages this repo
+// publishes outside its own workspace resolution: @knowhow/crypto and @knowhow/oidc-test-fixtures.
 //
 // Requires each package's `dist/` to already be built (gitignored build output) — this repo's
 // CI always runs `pnpm run typecheck` before `pnpm run test:unit` (.github/workflows/ci.yml), so
@@ -68,11 +62,9 @@ function findSecretShapedFile(files: string[]): string | undefined {
 
 const CRYPTO_DIR = path.join(REPO_ROOT, "packages/crypto");
 const OIDC_TEST_FIXTURES_DIR = path.join(REPO_ROOT, "packages/oidc-test-fixtures");
-const TIER1_PORTS_DIR = path.join(REPO_ROOT, "packages/tier1-ports");
 
 // The exact set every consumer of @knowhow/crypto should receive: built dist output, the
-// TS source main/types point at (packages/tier1-ports' own precedent — see spec-tier1-sso-
-// extraction-port.md), and package.json itself. No test file, no tsconfig.json/tsbuildinfo
+// TS source main/types point at , and package.json itself. No test file, no tsconfig.json/tsbuildinfo
 // build-cache artifact.
 const CRYPTO_EXPECTED_FILES = [
   "dist/aes-256-gcm-buffer-cipher.d.ts",
@@ -108,41 +100,6 @@ describe("published package `files` allowlists actually restrict npm pack conten
     expect(findSecretShapedFile(packedFiles(OIDC_TEST_FIXTURES_DIR))).toBeUndefined();
   });
 
-  // @knowhow/tier1-ports was published in an earlier phase and is explicitly out of scope for
-  // this change to modify (plan-knowhow-phase-3.md's own "do NOT touch tier1-ports' own code"
-  // instruction). It currently declares NO `files` allowlist at all, so — unlike the two
-  // packages above — it cannot be held to an exact-match check here; doing so would either be
-  // vacuously true (nothing to check) or require editing a package this change isn't scoped to
-  // touch. What CAN be checked without touching it: that it still isn't shipping anything
-  // secret-shaped. This is intentionally a weaker guarantee than the two exact-match checks
-  // above, and that asymmetry is itself the finding — tier1-ports ships its own test files
-  // (src/barrel-boundary.test.ts, dist/barrel-boundary.test.js) and a 60KB+
-  // tsconfig.tsbuildinfo build-cache file today, unrestricted, because nothing declares a
-  // `files` field for it. Giving it the same treatment as crypto/oidc-test-fixtures is real,
-  // valid follow-up work — just not this change's (see scope note above).
-  it("@knowhow/tier1-ports does not yet declare a files allowlist, and ships no secret-shaped artifact in the meantime (known gap — narrower guarantee than the exact-match checks above, tracked as follow-up, not fixed here)", () => {
-    const files = packedFiles(TIER1_PORTS_DIR);
-    expect(findSecretShapedFile(files)).toBeUndefined();
-    // Documents today's actual (unrestricted) shape so this test breaks loudly — not silently —
-    // the moment someone either adds a files allowlist (a fix, update this test) or lets an
-    // actually-new stray file slip in unnoticed (a regression, this test should catch it).
-    expect(files).toEqual(
-      [
-        "dist/barrel-boundary.test.d.ts",
-        "dist/barrel-boundary.test.js",
-        "dist/index.d.ts",
-        "dist/index.js",
-        "dist/sso-provider.d.ts",
-        "dist/sso-provider.js",
-        "package.json",
-        "src/barrel-boundary.test.ts",
-        "src/index.ts",
-        "src/sso-provider.ts",
-        "tsconfig.json",
-        "tsconfig.tsbuildinfo",
-      ].sort(),
-    );
-  });
 });
 
 describe("the allowlist-restriction check is not vacuous (proves it on a deliberately broken fixture package)", () => {

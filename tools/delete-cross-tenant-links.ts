@@ -91,7 +91,7 @@ import {
   logEvent,
   safeErrorMessage,
   withRoleScopedTenantTransaction,
-} from "./migrate-oidc-to-tier1-sso.js";
+} from "./tenant-scoped-db.js";
 
 // ---------------------------------------------------------------------------------------------
 // Role (this script's own — see this file's header comment, "New dedicated Postgres roles").

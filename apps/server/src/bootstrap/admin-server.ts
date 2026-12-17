@@ -1,13 +1,13 @@
 // Serves packages/admin's Vite build output (docs/adr/0005-admin-webapp-
 // package.md: the admin self-service SPA ships inside this single
 // deployable, mounted as its own dedicated server here — same
-// one-server-per-concern pattern bootstrap/marketing-server.ts already
-// establishes for packages/marketing, and mcp-server/'s and wiki/'s own
+// one-server-per-concern pattern the other transports already
+// establishes, as do mcp-server/'s and wiki/'s own
 // createXServer(deps, options) factories use elsewhere in this repo: a plain
 // node:http createServer(...), returned for the caller to .listen(port) on,
 // never mounted as a sub-route on a shared app).
 //
-// Mirrors bootstrap/marketing-server.ts's shape line for line — fail-fast on
+// fail-fast on
 // a missing staticDir, the same dot-segment/decode/within-root traversal
 // defense, streamed responses guarded by an on("error") listener, immutable
 // cache headers for content-hashed build output (Vite's `assets/` directory
@@ -22,7 +22,7 @@
 // `404.html` special-casing, neither of which apply to a single-document
 // SPA build.
 //
-// Like marketing-server.ts, this lives directly in apps/server rather than
+// This lives directly in apps/server rather than
 // its own package: packages/admin has no backend/NodeNext-compatible code
 // to import at all (docs/adr/0005's isolation, same as docs/adr/0003's for
 // packages/ui). This module only ever reads packages/admin's pre-built
@@ -60,20 +60,18 @@ export interface AdminServerOptions {
 
 /** Resolves a request path to an EXACT file under `staticDir`, rejecting any
  * path that would escape it — and any path containing a ".." segment at
- * all, even one that stays inside `staticDir` (defense in depth, same
- * reasoning as marketing-server.ts's own `resolveStaticFile`: a
+ * all, even one that stays inside `staticDir` (defense in depth: a
  * content-hashed Vite build never contains ".." segments, but a request
  * path could, and a dot-segment path that still resolves inside the root
  * would make the raw request string lie about which file is actually
- * served; see isImmutableAsset). Unlike marketing-server.ts's
- * `resolveStaticFile`, this performs NO extension-guessing fallback
+ * served; see isImmutableAsset). This performs NO extension-guessing fallback
  * (`<path>.html`/`<path>/index.html`) — a Vite SPA build has no per-route
  * files to guess at; the caller (`handleRequest`) applies the SPA fallback
  * itself for extensionless misses.
  *
  * `decodeURIComponent` throws a `URIError` on a malformed percent-encoded
  * path (e.g. "/%" or "/%zz") — deliberately left uncaught here, same as
- * marketing-server.ts's own `resolveStaticFile`, so the caller can answer
+ * the handler's other 400, so the caller can answer
  * 400 (bad request) rather than 404 (not found).
  *
  * `packages/admin/vite.config.ts` builds with `base: "/admin/"` (this
@@ -125,7 +123,7 @@ export async function resolveAdminStaticFile(staticDir: string, urlPath: string)
 /** True when a file resolved by resolveAdminStaticFile lives under
  * staticDir's `assets/` build-output directory. The immutable-cache
  * decision must be made from the RESOLVED file's location, never the raw
- * request string — same reasoning as marketing-server.ts's own
+ * request string — same reasoning as the path check above:
  * `isImmutableAsset`. */
 export function isImmutableAsset(staticDir: string, file: string): boolean {
   return file.startsWith(join(resolve(staticDir), "assets") + sep);
@@ -146,7 +144,7 @@ async function handleRequest(
     if (error instanceof URIError) {
       // Malformed percent-encoding (e.g. `GET /%`) — a client error, not a
       // missing file and not a reason to crash this shared process (which
-      // also runs mcp-server, wiki, marketing, and accounts).
+      // also runs mcp-server, wiki, and accounts).
       res.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
       res.end("Bad request");
       return;
@@ -158,7 +156,7 @@ async function handleRequest(
     return;
   }
 
-  // SPA fallback — the one deliberate difference from marketing-server.ts
+  // SPA fallback — deliberate: client-side routes have no files
   // (see this file's header comment): an unmatched EXTENSIONLESS path is a
   // client-side route (e.g. "/admin/members"), not a miss — served as
   // index.html with 200 so the SPA's own router can take over. An unmatched
@@ -188,7 +186,7 @@ async function handleRequest(
   // output, EACCES, EIO. By then handleRequest's promise has already
   // resolved, so createAdminServer's .catch can't see it; without a
   // listener the stream's 'error' event is an uncaught exception that kills
-  // this shared process (mcp-server, wiki, marketing, and accounts
+  // this shared process (mcp-server, wiki, and accounts
   // included). This handler must itself never throw.
   stream.on("error", (error) => {
     if (!res.headersSent) {
@@ -217,7 +215,7 @@ export function createAdminServer(options: AdminServerOptions): { server: Server
     throw new Error(`admin static directory not found at ${staticDir} — did you run \`pnpm --filter @knowhow/admin run build\`?`);
   }
 
-  // Resolved ONCE at startup, mirroring marketing-server.ts's own
+  // Resolved ONCE at startup, like the
   // resolve-404.html-once discipline — the SPA fallback needs a real
   // index.html to serve, and re-statting it on every single fallback
   // request would be wasted work against an immutable-for-the-life-of-the-

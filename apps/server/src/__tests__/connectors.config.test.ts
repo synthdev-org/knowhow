@@ -11,6 +11,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   loadConnectorsConfig,
+  requireSkipUnchangedForNotion,
+  toNotionInstanceConfigs,
   toCodeInstanceConfigs,
   toConfluenceInstanceConfigs,
   toGitHubInstanceConfigs,
@@ -1233,6 +1235,7 @@ describe("mapping helpers", () => {
         slack: { enabled: false, instances: [] },
         github: { enabled: false, instances: [] },
         code: { enabled: false, instances: [] },
+        notion: { enabled: false, instances: [] },
         runtime: { schedulerTickIntervalMs: 60_000 },
       };
       return { ...base, confluence: { ...base.confluence, ...overrides } };
@@ -1292,6 +1295,7 @@ describe("mapping helpers", () => {
         slack: { enabled: true, instances: [minimalInstance("acme-slack") as never] },
         github: { enabled: true, instances: [minimalInstance("acme-github") as never] },
         code: { enabled: true, instances: [minimalInstance("acme-code") as never] },
+        notion: { enabled: true, instances: [minimalInstance("acme-notion") as never] },
         runtime: { schedulerTickIntervalMs: 60_000 },
       };
 
@@ -1302,7 +1306,71 @@ describe("mapping helpers", () => {
         { connectorInstance: "acme-slack", source: "slack" },
         { connectorInstance: "acme-github", source: "github" },
         { connectorInstance: "acme-code", source: "code" },
+        { connectorInstance: "acme-notion", source: "notion" },
       ]);
     });
+  });
+});
+
+describe("notion instances", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const container = { key: "HANDBOOK", root_id: "0123-ABCD", root_type: "page", scopes: ["global"] };
+  function stub(containers: unknown[] = [container], extra: Record<string, unknown> = {}): void {
+    vi.stubEnv("NOTION_TOKEN", "secret");
+    vi.stubEnv("CONNECTORS_NOTION_ENABLED", "true");
+    vi.stubEnv(
+      "CONNECTORS_NOTION_INSTANCES",
+      JSON.stringify([{ key: "acme-notion", tenant_id: "t1", auth: { api_token_ref: "env:NOTION_TOKEN" }, containers, ...extra }]),
+    );
+  }
+
+  it("defaults trust tier 2 and sensitivity internal, and maps to the connector and runtime shapes", () => {
+    stub();
+    const config = loadConnectorsConfig();
+
+    expect(toNotionInstanceConfigs(config.notion.instances)).toEqual([
+      {
+        connectorInstance: "acme-notion",
+        tenantId: "t1",
+        apiToken: "secret",
+        containers: [{ containerKey: "HANDBOOK", rootId: "0123-ABCD", rootType: "page" }],
+      },
+    ]);
+    expect(toRuntimeInstanceConfigs(config)).toMatchObject([
+      { source: "notion", containers: [{ contextDefaultsOverride: { scopes: ["global"], trustTier: 2, sensitivity: "internal" } }] },
+    ]);
+  });
+
+  it.each([
+    ["root_id", { ...container, root_id: undefined }],
+    ["root_type", { ...container, root_type: undefined }],
+    ["root_type", { ...container, root_type: "database" }],
+    ["scopes", { ...container, scopes: undefined }],
+  ])("fails at load on a bad %s", (field, bad) => {
+    stub([bad]);
+    expect(() => loadConnectorsConfig()).toThrow(new RegExp(field));
+  });
+
+  it("rejects the same root under two containers, however the id is written", () => {
+    stub([container, { ...container, key: "OTHER", root_id: "0123abcd" }]);
+    expect(() => loadConnectorsConfig()).toThrow(/must not overlap/);
+  });
+
+  it("rejects a literal token", () => {
+    stub([container], { auth: { api_token_ref: "ntn_literal" } });
+    expect(() => loadConnectorsConfig()).toThrow(/env:VAR_NAME/);
+    expect(() => loadConnectorsConfig()).not.toThrow(/ntn_literal/);
+  });
+
+  it.each([undefined, "off", "shadow"])("refuses to run Notion with unchanged-document skipping %s", (mode) => {
+    expect(() => requireSkipUnchangedForNotion(true, mode)).toThrow(/INDEXING_SKIP_UNCHANGED/);
+  });
+
+  it("accepts enforce mode, and any mode while Notion is disabled", () => {
+    expect(() => requireSkipUnchangedForNotion(true, "enforce")).not.toThrow();
+    expect(() => requireSkipUnchangedForNotion(false, "off")).not.toThrow();
   });
 });

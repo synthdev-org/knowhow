@@ -34,7 +34,6 @@ import type {
   GetOidcConfigResponse,
   IndexingDefaultResponse,
   IndexingPoliciesResponse,
-  LicenseStatusResponse,
   ListConflictsResponse,
   ListConfluencePagesResponse,
   ListConnectorHealthResponse,
@@ -42,7 +41,6 @@ import type {
   ListWebhookHealthResponse,
   LlmUsageGroupByDto,
   LlmUsageStatusDto,
-  NotValidReasonDto,
   OidcConfigDto,
   OidcConfigResponse,
   RedeliverParkedEventsResponse,
@@ -64,7 +62,7 @@ import type {
 // contract file in this same change, so the shape below is imported, not
 // hand-duplicated.
 export type { IndexingPolicyDto, StampedContainerDto } from "@knowhow/accounts/http-contract";
-export type { ConfluenceExportConfigDto, EnrichmentLayerConfigDto, ErrorResponse, LicenseStatusResponse, NotValidReasonDto, OidcConfigDto };
+export type { ConfluenceExportConfigDto, EnrichmentLayerConfigDto, ErrorResponse, OidcConfigDto };
 
 export const API_BASE_PATH = "/api/accounts";
 export const REQUEST_TIMEOUT_MS = 10_000;
@@ -221,6 +219,12 @@ export function apiDelete<TResponse = void>(path: string, deps: ApiClientDeps = 
   return request<TResponse>("DELETE", path, undefined, deps);
 }
 
+/** `POST /api/accounts/logout` — revokes the session server-side and clears
+ * the HttpOnly session cookie (which script cannot do itself). */
+export function logout(deps: ApiClientDeps = {}): Promise<void> {
+  return apiPost<void, undefined>("/logout", undefined, deps);
+}
+
 /** Deduped across every component that calls it in the same page load — a
  *  single in-flight `GET /session` promise, shared. `AppShell` (nav-gating
  *  the admin-only "OAuth clients" link) and several wrapped screens
@@ -251,12 +255,6 @@ export function getSession(deps: ApiClientDeps = {}): Promise<SessionResponse> {
     });
   }
   return cachedSessionPromise;
-}
-
-/** `GET /api/accounts/license` — available to both admin and member roles
- * (unlike `/members`/`/api-keys`, this is not admin-only). */
-export function getLicenseStatus(deps: ApiClientDeps = {}): Promise<LicenseStatusResponse> {
-  return apiGet<LicenseStatusResponse>("/license", deps);
 }
 
 /** `GET /api/accounts/conflicts` params (spec-reconciliation.md decision 7's
@@ -439,8 +437,8 @@ export function configureOidc(input: ConfigureOidcRequest, deps: ApiClientDeps =
 }
 
 /** `PUT /api/accounts/oidc-config` — replaces the tenant's existing OIDC
- * configuration wholesale (every field required, including `clientSecret` —
- * no partial-patch semantics, per `contract.ts`'s own header comment on
+ * configuration wholesale (an omitted `clientSecret` keeps the stored one,
+ * per `contract.ts`'s own header comment on
  * `updateOidcConfigRequestSchema`). Admin-only; same discovery-validation
  * gate as `configureOidc` above. */
 export function updateOidcConfig(input: UpdateOidcConfigRequest, deps: ApiClientDeps = {}): Promise<OidcConfigResponse> {

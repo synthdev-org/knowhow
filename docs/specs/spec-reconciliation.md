@@ -67,8 +67,7 @@ than one silently picked and stated as fact. Both outcomes are strictly better t
 - **Per-fact trust re-evaluation.** `spec-fact-context.md` axis 4 defers this explicitly;
   `reconciliation/` reads `trust_tier` as an input signal, never writes it.
 - **A UI of its own.** `packages/admin`'s visibility screen (below) is `accounts/`'s management
-  plane wrapping `indexing/`'s port, the same shape `licensing/`'s `GetLicenseStatus` screen and
-  `connectors/webhook/`'s health screen already use — `reconciliation/` itself is transport-less.
+  plane wrapping `indexing/`'s port, the same shape `connectors/webhook/`'s health screen already uses — `reconciliation/` itself is transport-less.
 - **Real-time/query-time conflict detection.** Comparing every candidate result against every
   other candidate at query time is a different (and far more expensive) shape of the same
   problem; `spec-fact-context.md` axis 5 already fixed this as a background job, not a
@@ -219,8 +218,7 @@ An unresolved flag that nobody can ever act on just accumulates forever — and,
 an automated `supersede`/`split_scope` write that turns out to be *wrong* (Delivery phase 2's
 own "medium risk" call-out: "the first time an automated process... writes into
 `fact_supersessions`/mutates `fact_context.scopes`") needs a human undo path, not just
-visibility. Mirroring the exact shape `spec-licensing.md`'s `GetLicenseStatus` and
-`spec-webhook-connector.md`'s container health/admin wrappers already established —
+visibility. Mirroring the exact shape `spec-webhook-connector.md`'s container health/admin wrappers already established —
 `accounts/` exposes thin management-plane use cases wrapping another module's port, gated by
 CASL, surfaced in `packages/admin`:
 
@@ -228,7 +226,7 @@ CASL, surfaced in `packages/admin`:
   returning rows of **every** disposition (`supersede`/`split_scope`/`unresolved`), not only
   unresolved ones — an admin needs to see and potentially revert automated resolutions too, not
   only pending flags. Gated `can('read', 'FactConflict')`, open to any active member — same
-  openness as `GetLicenseStatus`, since this is visibility, not a management action.
+  openness as `ListMembers`, since this is visibility, not a management action.
 - `DismissConflict` (write) — wraps the new `indexing/app` write, `DismissConflict` — applies
   only to `disposition = 'unresolved'` rows still `status = 'active'`; marks the row
   `status = 'dismissed'` with an admin-supplied note (a human judgment call that the flagged
@@ -434,7 +432,7 @@ Following the shape every other periodic-loop module already uses (`spec-modules
   identical to how `indexing/`'s own RAPTOR/community-detection batch jobs already resolve a
   tenant's `db_target` before acquiring a connection; no new pattern.
 - `accounts/`'s new dependency on `indexing/`'s `ConflictAdmin` port, wired the same way its
-  existing `WebhookContainerAdmin`/`LicenseStatusProvider` dependencies are.
+  existing `WebhookContainerAdmin` dependency is.
 
 ## Delivery phases
 
@@ -494,9 +492,7 @@ being *callable* is what's must-have, not a shipped screen for them).
 - **Multi-tenancy.** Standard shape, no new pattern: `fact_conflicts` gets `tenant_id` +
   `FORCE ROW LEVEL SECURITY` per `spec-tenancy.md` decision 1; the sweep loop iterates tenants
   the same way `indexing/`'s existing RAPTOR/community-detection batch jobs already do (no
-  `spec-tenancy.md` amendment needed — this reuses an existing mechanism, unlike
-  `spec-licensing.md`'s reconciliation job, which needed a new `TenantLister` port because it
-  operates *before* a tenant has any indexed data to iterate from).
+  `spec-tenancy.md` amendment needed).
 - **Search-path latency.** `conflictFlag` (decision 6) is a stored column populated by a
   single indexed FK join (`idx_fact_conflicts_fact_a`/`_fact_b`) inside `indexing/`'s existing
   `IndexQuery` adapter query, not a separate request or a per-result computed check — the same
@@ -540,7 +536,7 @@ active-`unresolved` row's `detected_at` age exceeds **14 days**, whichever fires
 data" stance already applied to `RECONCILIATION_MAX_JUDGMENTS_PER_RUN` above, rather than a
 number this draft treats as settled. The mechanism itself (which alerting system, how the
 threshold is wired) stays deployment-specific and out of scope, the same way
-`spec-webhook-connector.md`'s and `spec-licensing.md`'s alerting mechanisms were — this fixes
+`spec-webhook-connector.md`'s alerting mechanism was — this fixes
 only that a default threshold exists to wire *something* to, closing the prior gap where no
 number was proposed at all.
 
@@ -548,8 +544,7 @@ number was proposed at all.
 
 N/A for `reconciliation/` itself — no user-facing surface, transport-less by design (Non-goals).
 One adjacent UX surface exists: `packages/admin`'s conflict list/dismiss screen (decision 7).
-Fixed here at the same altitude `spec-licensing.md`'s "UX requirements" section already
-established for its own admin screen — concrete, checkable requirements, not widget choices:
+Fixed here as concrete, checkable requirements, not widget choices:
 
 - **Design system reuse.** Built entirely from existing `KnowHow` components: `ds-table` for the
   conflict list, `ds-modal` + `ds-textarea` for the dismiss-with-note action, `ds-badge` for
@@ -564,8 +559,7 @@ established for its own admin screen — concrete, checkable requirements, not w
   7) → confirm calls `DismissConflict`/`RevertResolution` → row updates to `ds-badge`
   `dismissed`/`reverted` in place (no full reload) → `ds-toast` confirms success.
 - **States.**
-  - *Loading* — `ds-skeleton` rows while `ListConflicts` is in flight (same pattern as
-    `spec-licensing.md`'s `GetLicenseStatus` display).
+  - *Loading* — `ds-skeleton` rows while `ListConflicts` is in flight (same pattern as the other admin screens).
   - *Empty* — `ds-empty-state` ("No unresolved conflicts") when the list returns zero rows;
     distinct from the loading state, not a blank table.
   - *Error* — `ds-alert tone="danger"` if `ListConflicts`/`DismissConflict` fails (network error,

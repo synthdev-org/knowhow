@@ -17,9 +17,9 @@
 // plan-deliver-connector-health.md WP1: every route now renders inside
 // `AppShell`, the persistent nav/dashboard shell. This is the regression
 // check WP1's own unit acceptance criterion is built around — every one of
-// the four pre-existing screens (Members/API keys/License/Conflicts) below
+// the four pre-existing screens (Members/API keys/Conflicts) below
 // still renders its own unique heading unmodified when reached through the
-// shell, and the shell's nav (Home/Members/API keys/License/Conflicts/
+// shell, and the shell's nav (Home/Members/API keys/Conflicts/
 // Connectors) is present alongside it. `/admin` and `/admin/connectors`
 // are two new known routes (WP1), both originally stubbed with an inline
 // "Coming soon" `EmptyState`. WP2 replaced the `/admin/connectors` stub
@@ -54,7 +54,6 @@ const SCREEN_HEADINGS = {
   login: "Log in",
   members: "Members",
   apiKeys: "API keys",
-  license: "License",
   conflicts: "Conflicts",
 } as const;
 
@@ -63,7 +62,6 @@ function queryKnownScreenHeadings(): Record<keyof typeof SCREEN_HEADINGS, boolea
     login: screen.queryByRole("heading", { name: SCREEN_HEADINGS.login }) !== null,
     members: screen.queryByRole("heading", { name: SCREEN_HEADINGS.members }) !== null,
     apiKeys: screen.queryByRole("heading", { name: SCREEN_HEADINGS.apiKeys }) !== null,
-    license: screen.queryByRole("heading", { name: SCREEN_HEADINGS.license, level: 1 }) !== null,
     conflicts: screen.queryByRole("heading", { name: SCREEN_HEADINGS.conflicts, level: 1 }) !== null,
   };
 }
@@ -73,7 +71,7 @@ function queryKnownScreenHeadings(): Record<keyof typeof SCREEN_HEADINGS, boolea
  * export" added by plan-complete-wiki.md Phase 4), in the order they
  * render — present on every route, regardless of whether that route
  * matches a known screen. */
-const NAV_LABELS = ["Home", "Members", "License", "Conflicts", "Connectors", "Single Sign-On", "Confluence export"] as const;
+const NAV_LABELS = ["Home", "Members", "Conflicts", "Connectors", "Single Sign-On", "Confluence export"] as const;
 
 /** Asserts the shell's nav landmark is present with exactly the six known
  * items, and that `activeLabel` (if given) is the only one carrying
@@ -92,7 +90,7 @@ function expectShellNav(activeLabel: (typeof NAV_LABELS)[number] | undefined): v
 }
 
 describe("App", () => {
-  it("renders the login screen for /admin/login, with the shell's nav present but no item active", () => {
+  it("renders the login screen for /admin/login, with no menu", () => {
     render(<App pathname="/admin/login" />);
 
     expect(screen.getByRole("heading", { name: SCREEN_HEADINGS.login })).toBeInTheDocument();
@@ -100,10 +98,9 @@ describe("App", () => {
       login: true,
       members: false,
       apiKeys: false,
-      license: false,
       conflicts: false,
     });
-    expectShellNav(undefined);
+    expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
   });
 
   it("renders the members screen for /admin/members, with Members active in the shell's nav", () => {
@@ -114,7 +111,6 @@ describe("App", () => {
       login: false,
       members: true,
       apiKeys: false,
-      license: false,
       conflicts: false,
     });
     expectShellNav("Members");
@@ -132,24 +128,9 @@ describe("App", () => {
       login: false,
       members: false,
       apiKeys: true,
-      license: false,
       conflicts: false,
     });
     expect(screen.queryByRole("link", { name: "API keys" })).not.toBeInTheDocument();
-  });
-
-  it("renders the license screen for /admin/license, with License active in the shell's nav", () => {
-    render(<App pathname="/admin/license" />);
-
-    expect(screen.getByRole("heading", { name: SCREEN_HEADINGS.license, level: 1 })).toBeInTheDocument();
-    expect(queryKnownScreenHeadings()).toEqual({
-      login: false,
-      members: false,
-      apiKeys: false,
-      license: true,
-      conflicts: false,
-    });
-    expectShellNav("License");
   });
 
   it("renders the conflicts screen for /admin/conflicts, with Conflicts active in the shell's nav", () => {
@@ -160,7 +141,6 @@ describe("App", () => {
       login: false,
       members: false,
       apiKeys: false,
-      license: false,
       conflicts: true,
     });
     expectShellNav("Conflicts");
@@ -180,7 +160,6 @@ describe("App", () => {
       login: false,
       members: false,
       apiKeys: false,
-      license: false,
       conflicts: false,
     });
     expectShellNav("Home");
@@ -199,7 +178,6 @@ describe("App", () => {
       login: false,
       members: false,
       apiKeys: false,
-      license: false,
       conflicts: false,
     });
     expectShellNav("Connectors");
@@ -217,7 +195,6 @@ describe("App", () => {
       login: false,
       members: false,
       apiKeys: false,
-      license: false,
       conflicts: false,
     });
     expect(screen.getByRole("link", { name: "Confluence Pages" })).toHaveAttribute("aria-current", "page");
@@ -235,7 +212,6 @@ describe("App", () => {
       login: false,
       members: false,
       apiKeys: false,
-      license: false,
       conflicts: false,
     });
     expectShellNav("Single Sign-On");
@@ -254,7 +230,6 @@ describe("App", () => {
       login: false,
       members: false,
       apiKeys: false,
-      license: false,
       conflicts: false,
     });
     expect(screen.queryByRole("link", { name: "OAuth clients" })).not.toBeInTheDocument();
@@ -272,7 +247,6 @@ describe("App", () => {
       login: false,
       members: false,
       apiKeys: false,
-      license: false,
       conflicts: false,
     });
     expectShellNav("Confluence export");
@@ -291,7 +265,6 @@ describe("App", () => {
       login: false,
       members: false,
       apiKeys: false,
-      license: false,
       conflicts: false,
     });
     expectShellNav(undefined);
@@ -305,7 +278,6 @@ describe("App", () => {
       login: false,
       members: false,
       apiKeys: false,
-      license: false,
       conflicts: false,
     });
     // AppShell wraps every render unconditionally (Decision 4) — a path
