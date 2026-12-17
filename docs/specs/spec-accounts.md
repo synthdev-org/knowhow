@@ -966,6 +966,53 @@ this system. None of this is new authorization logic — the adapter maps typed 
 |---|---|---|
 | 31 | Does the management plane surface a per-page Confluence sync-status report, and does it need a new CASL subject? | Yes to the report, no to the subject. `GetConfluencePageReport` is `accounts/app`'s first use case to compose two cross-module ports (`ListDocumentStatus` over `connectors/runtime/`, `GetDocumentSummaries` over `indexing/`) rather than delegating to one — merged by `sourceId` in application code, never a live SQL join (rules 9/11). It reuses the existing `read('ConnectorHealth')` ability rather than adding `read('ConfluencePages')`: both subjects are already unconditional for both roles today, so behavior is identical either way, and splitting them is deferred until the two resources' visibility genuinely needs to diverge. A `GetDocumentSummaries` failure propagates as a rejection (mapped to the route's existing catch-all, `503`) rather than returning a partial page — an explicit, stated choice, not silent degradation |
 
+## Amendment (2026-12-17): first-run flow of a self-hosted install
+
+Approved by the user on 2026-12-17: decisions 1-5 and Q1-Q13 as written in
+`docs/plans/plan-first-run.md`, which sequences the build. Where this section and an earlier one
+(notably "Registration and the two-module write" and "Public signup gate") differ, this section is
+the decision. The plan decides nothing; this section does.
+
+**The five decisions.**
+
+1. One organisation per install.
+2. The first visitor to sign up on an unclaimed install becomes its admin. No setup token, no
+   configured email. The claim is atomic (a tenancy advisory lock, then an accounts advisory lock).
+3. After the claim, users join only by admin invitation link or by company OIDC SSO from the allowed
+   domain (created on first sign-in). Open registration is closed.
+4. The onboarding wizard configures OIDC SSO only. The admin keeps a password as fallback and may
+   skip the step. GitHub/Google OAuth2 is on hold.
+5. Install stays Docker Compose/Ansible. No Helm.
+
+**Claimed means** any `accounts.user` row exists. No new table, no backfill. Users are suspended,
+never deleted, so a claim cannot revert. `POST /register` keeps its body, now needs the double-submit
+CSRF token, and answers `409 install_claimed` once claimed (`404` stays for the disabled gate). A
+tenant that is not `active`, or several tenants, answer `409 install_unavailable`.
+
+| # | Question | Decision |
+|---|---|---|
+| Q1 | How do colleagues get an invitation? | One shareable link for anyone in the organisation, copied and sent by the admin; no SMTP. SSO configured: the invitee must sign in through it. SSO skipped: they set a password with an email on the organisation's domain (not verified). Expires after 7 days; joins as `member`, never admin; an admin can revoke or replace it |
+| Q2 | Existing installs with several orgs? | Keep them working; registration is closed; one-org applies to new installs only; no merge or delete |
+| Q3 | No users but a tenant already exists? | Exactly one tenant: the claim adopts it, including its indexed data. Several: refuse, ops fixes it |
+| Q4 | `ACCOUNTS_PUBLIC_SIGNUP_ENABLED`? | Kept. `false` still 404s the claim; `true` means "open until claimed" |
+| Q8 | "Require SSO" also blocks the admin's password | Left as it is: the wizard never sets enforcement; `ACCOUNTS_SSO_ENABLED=false` is the recovery |
+| Q9 | With SSO skipped, where does the organisation's domain come from? | The admin confirms it when creating the link, prefilled from the admin's email; public mail domains refused; stored on the link |
+| Q10 | Per-person invitations (`InviteMember`, with a role)? | The Members screen drops the invite form; routes, use cases, table and pending rows stay (SSO provisioning still honours an invited role). Admins are made by role change. Consequence: an admin with only a public-mail address, no company domain and no SSO cannot add anyone |
+| Q11 | A link signup's email is unverified, and first SSO sign-in links an account by email | When SSO first links an account that joined by the link, clear its password and revoke its sessions |
+| Q12 | Can an admin copy the link again later? | No: hashed at rest like every token, shown once; "replace" gives a new one and stops the old one |
+| Q13 | A squatter on a colleague's address, SSO skipped: removal only suspends | Accepted for now: the admin leaves the account active and the operator gives its real owner a password reset token from the server log. With SSO, leave the account and let Q11 hand it over. No new feature |
+
+Q5-Q7 (SSO variables on a new install, the compose same-origin proxy, password reset delivery) are
+operational or out of scope and are recorded in the plan only.
+
+**Accepted risk (the user's decision, not to be reopened).** Anyone who reaches a new install before
+its owner can claim it and become admin. The user chose this over a setup token. Limits: compose
+binds loopback only; the claim is logged with the client IP; the owner finds out at once because
+their own claim is refused; the guide says to claim immediately. Recovery is to reset the whole
+database (emptying only accounts data would leave the attacker's API keys, OAuth clients, webhook
+tokens and connector config). A related accepted risk is the shared link's unverified email
+(Q1/Q11/Q13): within 7 days anyone holding the link can create a member account on the domain.
+
 ## Open questions
 
 - ~~**Self-service signup vs. admin/ops-provisioned tenants.**~~ **Resolved:** Decision log #14 —

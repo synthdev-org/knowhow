@@ -7,7 +7,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DASHBOARD_ROUTE, LoginScreen, submitButtonLabel } from "./LoginScreen";
+import { DASHBOARD_ROUTE, LoginScreen, SignInScreen, submitButtonLabel } from "./LoginScreen";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -58,7 +58,7 @@ describe("LoginScreen — email step", () => {
   it("fetches a csrf token on mount and does not show the password field yet", async () => {
     const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }));
 
-    render(<LoginScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
 
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
     expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
@@ -68,7 +68,7 @@ describe("LoginScreen — email step", () => {
   it("does not submit before the csrf token has been fetched", async () => {
     const fetchImpl = vi.fn().mockImplementation(() => new Promise<Response>(() => {}));
 
-    render(<LoginScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
 
     const continueButton = screen.getByRole("button", { name: /continue/i });
     expect(continueButton).toBeDisabled();
@@ -81,7 +81,7 @@ describe("LoginScreen — email step", () => {
       .mockResolvedValueOnce(jsonResponse(200, { method: "password" }));
     const navigate = vi.fn();
 
-    render(<LoginScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
 
     await continueWithEmail("admin@example.com");
@@ -100,7 +100,7 @@ describe("LoginScreen — email step", () => {
       .mockResolvedValueOnce(jsonResponse(404, { error: "not_found" }));
     const navigate = vi.fn();
 
-    render(<LoginScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
 
     await continueWithEmail("admin@example.com");
@@ -117,7 +117,7 @@ describe("LoginScreen — email step", () => {
       .mockResolvedValueOnce(jsonResponse(200, { method: "sso", startUrl: "https://idp.example.com/authorize?x=1", passwordAllowed: false }));
     const navigate = vi.fn();
 
-    render(<LoginScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
 
     await continueWithEmail("employee@acme.com");
@@ -138,7 +138,7 @@ describe("LoginScreen — email step", () => {
       fetchImpl.mockResolvedValueOnce(response);
     }
     const navigate = vi.fn();
-    render(<LoginScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
     await continueWithEmail();
     return { navigate, sso: await screen.findByRole("button", { name: /continue with single sign-on/i }) };
@@ -282,7 +282,7 @@ describe("LoginScreen — email step", () => {
       .mockRejectedValueOnce(new TypeError("network failure"));
     const navigate = vi.fn();
 
-    render(<LoginScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
 
     await continueWithEmail();
@@ -304,7 +304,7 @@ describe("LoginScreen — email step", () => {
       .mockRejectedValueOnce(new TypeError("network failure"))
       .mockResolvedValueOnce(jsonResponse(200, { method: "password" }));
 
-    render(<LoginScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
     await continueWithEmail();
     await screen.findByRole("alert");
@@ -323,7 +323,7 @@ describe("LoginScreen — email step", () => {
       .mockRejectedValueOnce(new TypeError("network failure"))
       .mockResolvedValueOnce(jsonResponse(200, { method: "password" }));
 
-    render(<LoginScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
     await continueWithEmail();
     await screen.findByRole("alert");
@@ -344,7 +344,7 @@ describe("LoginScreen — email step", () => {
       .mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }))
       .mockResolvedValue(jsonResponse(503, { error: "idp_unavailable" }));
 
-    render(<LoginScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
     await continueWithEmail();
 
@@ -362,7 +362,7 @@ describe("LoginScreen — email step", () => {
       .mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }))
       .mockResolvedValueOnce(jsonResponse(status, { error: "does-not-matter" }));
 
-    render(<LoginScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
     await continueWithEmail();
 
@@ -372,7 +372,7 @@ describe("LoginScreen — email step", () => {
 
 describe("LoginScreen — password step", () => {
   async function renderAtPasswordStep(fetchImpl: typeof fetch, navigate = vi.fn()) {
-    render(<LoginScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
     await continueWithEmail();
     await screen.findByLabelText("Password");
@@ -446,7 +446,7 @@ describe("LoginScreen — ssoError query param (GET /sso/callback's own redirect
   it("renders the idp_unavailable copy on mount when ?ssoError=idp_unavailable is present", async () => {
     const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }));
 
-    render(<LoginScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} locationSearch="?ssoError=idp_unavailable" />);
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} locationSearch="?ssoError=idp_unavailable" />);
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveAttribute("data-error-kind", "idp_unavailable");
@@ -456,7 +456,7 @@ describe("LoginScreen — ssoError query param (GET /sso/callback's own redirect
   it.each(["domain_not_allowed", "email_not_verified"])("renders the shared 'not set up for your email' copy for ?ssoError=%s", async (reason) => {
     const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }));
 
-    render(<LoginScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} locationSearch={`?ssoError=${reason}`} />);
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} locationSearch={`?ssoError=${reason}`} />);
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveAttribute("data-error-kind", "sso_not_set_up");
@@ -474,7 +474,7 @@ describe("LoginScreen — keyboard-only completion", () => {
     const navigate = vi.fn();
     const user = userEvent.setup();
 
-    render(<LoginScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
 
     // Email step: Tab from nothing focused reaches the email field, type,
@@ -504,7 +504,7 @@ describe("LoginScreen — responsive (Acceptance scenario 7)", () => {
     stubMatchMedia(matches);
     const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }));
 
-    const { container } = render(<LoginScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
+    const { container } = render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
 
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
     expect(screen.getByLabelText("Email")).toBeInTheDocument();
@@ -525,7 +525,7 @@ describe("LoginScreen — responsive (Acceptance scenario 7)", () => {
 describe("LoginScreen — submit guard", () => {
   it("ignores a submit event fired while csrfToken is still undefined", async () => {
     const fetchImpl = vi.fn().mockImplementation(() => new Promise<Response>(() => {}));
-    render(<LoginScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
 
     const form = screen.getByRole("button", { name: /continue/i }).closest("form")!;
     fireEvent.submit(form);

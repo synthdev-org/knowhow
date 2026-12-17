@@ -67,6 +67,8 @@ export type { ConfluenceExportConfigDto, EnrichmentLayerConfigDto, ErrorResponse
 export const API_BASE_PATH = "/api/accounts";
 export const REQUEST_TIMEOUT_MS = 10_000;
 export const LOGIN_ROUTE = "/admin/login";
+/** The public join screen behind a shared invite link; shown like the login route. */
+export const JOIN_ROUTE = "/admin/join";
 
 type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 

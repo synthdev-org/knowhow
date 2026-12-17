@@ -39,7 +39,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Client } from "pg";
+import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { PgTenantProvisioner } from "./pg-tenant-provisioner.js";
@@ -90,5 +90,49 @@ describe("PgTenantProvisioner — real Postgres", () => {
     expect(second.tenant.key).toBe(first.tenant.key);
     expect(second.tenant.name).toBe("Original Name");
     expect(second.tenant.status).toBe(first.tenant.status);
+  });
+
+  describe("provisionSoleTenant", () => {
+    // Real Pool: the advisory lock only works if every statement of one call
+    // runs on the SAME checked-out connection.
+    const pool = new Pool({
+      host: process.env.POSTGRES_HOST ?? "localhost",
+      port: Number(process.env.POSTGRES_PORT ?? 5432),
+      database: process.env.POSTGRES_DB,
+      user: process.env.POSTGRES_USER,
+      password: process.env.POSTGRES_PASSWORD,
+    });
+    afterAll(async () => {
+      await pool.end();
+    });
+
+    it("creates the tenant when there is none, adopts the only one untouched, and refuses several", async () => {
+      const provisioner = new PgTenantProvisioner(pool, pool);
+      await client.query("DELETE FROM tenancy.tenant");
+
+      const created = await provisioner.provisionSoleTenant({ key: "first", name: "First" });
+      expect(created).toMatchObject({ key: "first", name: "First", status: "active" });
+
+      const adopted = await provisioner.provisionSoleTenant({ key: "other", name: "Other" });
+      expect(adopted).toEqual(created);
+
+      await client.query("INSERT INTO tenancy.tenant (key, name) VALUES ('second', 'Second')");
+      await expect(provisioner.provisionSoleTenant({ key: "third", name: "Third" })).resolves.toBeNull();
+      await client.query("DELETE FROM tenancy.tenant");
+    });
+
+    it("gives concurrent claimants with different keys one tenant and no orphan", async () => {
+      const provisioner = new PgTenantProvisioner(pool, pool);
+      await client.query("DELETE FROM tenancy.tenant");
+
+      const results = await Promise.all(
+        Array.from({ length: 8 }, (_, i) => provisioner.provisionSoleTenant({ key: `k-${i}`, name: `N ${i}` })),
+      );
+
+      expect(new Set(results.map((r) => r?.id)).size).toBe(1);
+      const { rows } = await client.query("SELECT count(*)::int AS n FROM tenancy.tenant");
+      expect(rows[0].n).toBe(1);
+      await client.query("DELETE FROM tenancy.tenant");
+    });
   });
 });

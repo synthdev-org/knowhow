@@ -5,7 +5,7 @@
 export type { TenantResolver, TenantResolution } from "./domain/tenant-resolver.js";
 
 export { PgTenantResolver } from "./adapters/postgres/pg-tenant-resolver.js";
-export type { PgClient } from "./adapters/postgres/pg-client.js";
+export type { PgClient, PgConnectable } from "./adapters/postgres/pg-client.js";
 
 export {
   TENANT_ISOLATION_POLICY_NAME,

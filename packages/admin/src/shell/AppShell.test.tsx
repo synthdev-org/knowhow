@@ -183,6 +183,22 @@ describe("AppShell", () => {
     });
   });
 
+  describe("join route", () => {
+    it("shows the join screen alone, with no menu, and never calls GET /session (a 401 there would lose the token)", async () => {
+      const fetchImpl = vi.fn();
+      render(
+        <AppShell pathname="/admin/join" apiDeps={{ fetchImpl }}>
+          <div>content</div>
+        </AppShell>,
+      );
+
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(screen.getByRole("main")).toHaveTextContent("content");
+      expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+      expect(fetchImpl).not.toHaveBeenCalled();
+    });
+  });
+
   describe("skip link", () => {
     it("is the first focusable element in the document", () => {
       const { container } = render(

@@ -126,6 +126,10 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
 
   let accountsServer: { server: import("node:http").Server; close: () => Promise<void> };
   let baseURL: URL;
+  // Describe scope: the second test seeds its organisation through these ports, since the first test spends the install's one HTTP claim.
+  let tenantProvisioner: PgTenantProvisioner;
+  let userRepository: PgUserRepository;
+  let passwordHasher: HashWasmPasswordHasher;
   let mockIdp: Awaited<ReturnType<typeof startMockOidcProvider>>;
   // A real IdP echoes the authorize request's nonce; the test copies it here.
   let idTokenNonce: string | undefined;
@@ -181,10 +185,10 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
     });
 
     // --- accounts/'s real adapters, all sharing one real pg.Pool. ---
-    const tenantProvisioner = new PgTenantProvisioner(pool);
-    const userRepository = new PgUserRepository(pool, pool);
+    tenantProvisioner = new PgTenantProvisioner(pool, pool);
+    userRepository = new PgUserRepository(pool, pool);
     const sessionStore = new PgSessionStore(pool, pool);
-    const passwordHasher = new HashWasmPasswordHasher();
+    passwordHasher = new HashWasmPasswordHasher();
     const secureTokenGenerator = new CryptoSecureTokenGenerator();
     const clock = ACCOUNTS_SYSTEM_CLOCK;
 
@@ -318,6 +322,7 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
       completeOidcLogin,
       oidcRedirectUri: OIDC_REDIRECT_URI,
       publicSignupEnabled: true,
+      getInstallStatus: { execute: async () => ({ claimed: false }) },
       sessionTtlMs: SESSION_TTL_MS,
       trustedProxyHops: 1,
     };
@@ -351,9 +356,11 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
     const companyKey = `m9-e2e-${randomUUID()}`;
     const adminPassword = "a-strong-test-password-1";
 
+    const claimCsrf = await fetch(new URL("/api/accounts/csrf", baseURL));
+    const { csrfToken: claimCsrfToken } = (await claimCsrf.json()) as { csrfToken: string };
     const registerResponse = await fetch(new URL("/api/accounts/register", baseURL), {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", cookie: extractCookiePair(claimCsrf, "knowhow_csrf")!, "x-csrf-token": claimCsrfToken },
       body: JSON.stringify({ companyKey, companyName: "M9 SSO E2E Co", adminEmail, adminPassword }),
     });
     expect(registerResponse.status).toBe(201);
@@ -536,10 +543,10 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
       return { path: `${back.pathname}${back.search}`, cookie: started.headers.get("set-cookie")!.split(";")[0]! };
     }
 
-    const registered = await call("/api/accounts/register", {
-      body: { companyKey: `m9-lifecycle-${randomUUID()}`, companyName: "M9 Lifecycle Co", adminEmail: owner, adminPassword: password },
-    });
-    const admin = extractCookiePair(registered, "knowhow_session")!;
+    // The first test spent the install's one claim; seed this organisation through the ports.
+    const { tenant } = await tenantProvisioner.provision({ key: `m9-lifecycle-${randomUUID()}`, name: "M9 Lifecycle Co" });
+    await userRepository.insert({ tenantId: tenant.id, email: owner, passwordHash: await passwordHasher.hash(password), role: "admin" });
+    const admin = extractCookiePair(await passwordLogin(owner), "knowhow_session")!;
     const config = { issuer: mockIdp.url, clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, allowedEmailDomain: companyDomain };
     expect((await call("/api/accounts/oidc-config", { body: config, headers: { cookie: admin } })).status).toBe(201);
     expect((await call("/api/accounts/members/invite", { body: { email: invitee, role: "member" }, headers: await csrfHeaders(admin) })).status).toBe(201);

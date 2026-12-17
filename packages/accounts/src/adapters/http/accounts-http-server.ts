@@ -39,6 +39,15 @@ import type { GetLlmUsageSummary } from "../../app/get-llm-usage-summary.js";
 import type { GetOidcConfig } from "../../app/get-oidc-config.js";
 import type { GetWebhookHealth } from "../../app/get-webhook-health.js";
 import type { ListLlmUsageEntries } from "../../app/list-llm-usage-entries.js";
+import {
+  handleCreateInviteLink,
+  handleGetInviteLink,
+  handleJoin,
+  handleJoinPreview,
+  handleRevokeInviteLink,
+  inviteLinkNotWired,
+  type InviteLinkUseCases,
+} from "./invite-link-handlers.js";
 import type { InviteMember } from "../../app/invite-member.js";
 import type { ListAccountOAuthClients } from "../../app/list-oauth-clients.js";
 import type { RedeliverAccountParkedEvents } from "../../app/redeliver-account-parked-events.js";
@@ -52,6 +61,7 @@ import type { ListMembers } from "../../app/list-members.js";
 import type { ListWebhookTokens } from "../../app/list-webhook-tokens.js";
 import type { Login } from "../../app/login.js";
 import type { Logout } from "../../app/logout.js";
+import type { GetInstallStatus } from "../../app/get-install-status.js";
 import type { RegisterAccount } from "../../app/register-account.js";
 import type { RemoveMember } from "../../app/remove-member.js";
 import type { RequestPasswordReset } from "../../app/request-password-reset.js";
@@ -74,6 +84,7 @@ import {
   handleLogin,
   handleLoginMethod,
   handleLogout,
+  handleInstall,
   handleRegister,
   handleSession,
   handleSsoCallback,
@@ -144,6 +155,7 @@ import {
   AUTH_IP_LIMIT,
   CONNECTOR_ACTION_TENANT_LIMIT,
   INVITE_TENANT_LIMIT,
+  JOIN_IP_LIMIT,
   LLM_USAGE_EXPORT_TENANT_LIMIT,
   OIDC_CONFIG_TENANT_LIMIT,
   TokenBucketRateLimiter,
@@ -227,6 +239,8 @@ export interface AccountsRateLimiters {
   authIp?: RateLimiter;
   authEmail?: RateLimiter;
   inviteTenant?: RateLimiter;
+  /** The invite-link join routes' per-IP bucket (`JOIN_IP_LIMIT`). */
+  joinIp?: RateLimiter;
   apiKeyIssueTenant?: RateLimiter;
   webhookTokenIssueTenant?: RateLimiter;
   /** docs/specs/spec-connector-health.md Decision 3 — shared by `POST
@@ -252,6 +266,7 @@ export interface AccountsRateLimiters {
  */
 export interface AccountsServerDeps {
   registerAccount: Pick<RegisterAccount, "execute">;
+  getInstallStatus: Pick<GetInstallStatus, "execute">;
   login: Pick<Login, "execute">;
   logout: Pick<Logout, "execute">;
   resolveSession: Pick<ResolveSession, "execute">;
@@ -261,6 +276,10 @@ export interface AccountsServerDeps {
   changeRole: Pick<ChangeRole, "execute">;
   removeMember: Pick<RemoveMember, "execute">;
   revokeInvitation: Pick<RevokeInvitation, "execute">;
+  /** plan-first-run.md Phase 3 — the shareable invite link and its two public
+   * join routes. Optional so existing fixtures stay valid; the routes answer
+   * `404` when absent. The composition root always wires it. */
+  inviteLink?: InviteLinkUseCases;
   requestPasswordReset: Pick<RequestPasswordReset, "execute">;
   resetPassword: Pick<ResetPassword, "execute">;
   issueAccountApiKey: Pick<IssueAccountApiKey, "execute">;
@@ -479,6 +498,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
   // this one is new here.
   const inviteTenantRateLimiter = deps.rateLimiters?.inviteTenant ?? new TokenBucketRateLimiter(INVITE_TENANT_LIMIT, clock);
   // WP5's own bucket — api-key-handlers.ts's `POST /api-keys` issuance limit.
+  const joinIpRateLimiter = deps.rateLimiters?.joinIp ?? new TokenBucketRateLimiter(JOIN_IP_LIMIT, clock);
   const apiKeyIssueTenantRateLimiter = deps.rateLimiters?.apiKeyIssueTenant ?? new TokenBucketRateLimiter(APIKEY_ISSUE_TENANT_LIMIT, clock);
   // webhook-handlers.ts's own bucket — `POST /webhook-tokens` issuance limit.
   const webhookTokenIssueTenantRateLimiter = deps.rateLimiters?.webhookTokenIssueTenant ?? new TokenBucketRateLimiter(WEBHOOK_TOKEN_ISSUE_TENANT_LIMIT, clock);
@@ -509,6 +529,8 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
     rateLimitRejections: deps.meter?.createCounter("knowhow.accounts.rate_limit.rejections"),
     ssoLoginFailures: deps.meter?.createCounter("knowhow.accounts.sso.login.failures"),
     ssoCallbackErrors: deps.meter?.createCounter("knowhow.accounts.sso.callback.errors"),
+    claimRefusals: deps.meter?.createCounter("knowhow.accounts.install.claim.refusals"),
+    joinOutcomes: deps.meter?.createCounter("knowhow.accounts.invite_link.join.outcomes"),
   };
 
   const authRouteContext: AuthRouteContext = { deps, rateLimiters: authRateLimiters, metrics: authMetrics };
@@ -518,8 +540,8 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
   // handlers-specific.
   const memberRouteContext: MemberRouteContext = {
     deps,
-    rateLimiters: { authIp: authRateLimiters.authIp, authEmail: authRateLimiters.authEmail, inviteTenant: inviteTenantRateLimiter },
-    metrics: { rateLimitRejections: authMetrics.rateLimitRejections },
+    rateLimiters: { authIp: authRateLimiters.authIp, authEmail: authRateLimiters.authEmail, inviteTenant: inviteTenantRateLimiter, joinIp: joinIpRateLimiter },
+    metrics: { rateLimitRejections: authMetrics.rateLimitRejections, joinOutcomes: authMetrics.joinOutcomes },
   };
   // The SAME rate-limit-rejections counter as the two contexts above (D13)
   // — only apiKeyIssueTenant is api-key-handlers-specific.
@@ -588,6 +610,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
             disableOidc: deps.disableOidc,
             getOidcConfig: deps.getOidcConfig,
             resolveSession: deps.resolveSession,
+            oidcRedirectUri: deps.oidcRedirectUri,
           },
           rateLimiters: { oidcConfigTenant: oidcConfigTenantRateLimiter },
           metrics: { rateLimitRejections: authMetrics.rateLimitRejections },
@@ -786,6 +809,10 @@ async function routeAuthCoreRoutes(
     await handleCsrf(req, res, authRouteContext);
     return true;
   }
+  if (url.pathname === "/api/accounts/install" && method === "GET") {
+    await handleInstall(req, res, authRouteContext);
+    return true;
+  }
   if (url.pathname === "/api/accounts/register" && method === "POST") {
     await handleRegister(req, res, authRouteContext);
     return true;
@@ -866,6 +893,9 @@ async function routeMemberCoreRoutes(
     await handleAcceptInvitation(req, res, memberRouteContext);
     return true;
   }
+  if (await routeInviteLinkRoutes(req, res, url, method, memberRouteContext)) {
+    return true;
+  }
   if (url.pathname === "/api/accounts/password-reset/request" && method === "POST") {
     await handleRequestPasswordReset(req, res, memberRouteContext);
     return true;
@@ -883,6 +913,32 @@ async function routeMemberCoreRoutes(
     return true;
   }
   return false;
+}
+
+/** plan-first-run.md Phase 3's invite-link routes. */
+async function routeInviteLinkRoutes(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  method: string,
+  memberRouteContext: MemberRouteContext,
+): Promise<boolean> {
+  const handlers: Record<string, Partial<Record<string, typeof handleJoin>>> = {
+    "/api/accounts/invite-link": { GET: handleGetInviteLink, POST: handleCreateInviteLink, DELETE: handleRevokeInviteLink },
+    "/api/accounts/join/preview": { POST: handleJoinPreview },
+    "/api/accounts/join": { POST: handleJoin },
+  };
+  const handler = handlers[url.pathname]?.[method];
+  if (!handler) {
+    return false;
+  }
+  const useCases = memberRouteContext.deps.inviteLink;
+  if (useCases === undefined) {
+    inviteLinkNotWired(res);
+  } else {
+    await handler(req, res, memberRouteContext, useCases);
+  }
+  return true;
 }
 
 /** The three parameterized member/invitation mutation routes — anchored

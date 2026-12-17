@@ -119,7 +119,7 @@ async function main(): Promise<void> {
   await setupClient.connect();
   await runMigrations(setupClient);
 
-  const tenantProvisioner = new PgTenantProvisioner(pool);
+  const tenantProvisioner = new PgTenantProvisioner(pool, pool);
   const userRepository = new PgUserRepository(pool, pool);
   const sessionStore = new PgSessionStore(pool, pool);
   const passwordHasher = new HashWasmPasswordHasher();
@@ -133,13 +133,11 @@ async function main(): Promise<void> {
 
   const adminEmail = `admin-${randomUUID()}@wp7-smoke.test`;
   const adminPassword = "a-strong-test-password-1";
-  const registered = await registerAccount.execute({
-    companyKey: `wp7-smoke-${randomUUID()}`,
-    companyName: "WP7 Smoke Fixture Co",
-    adminEmail,
-    adminPassword,
-  });
-  const tenantId = registered.tenantId;
+  // Seeded through the tenancy/accounts ports, never RegisterAccount: that is the install's
+  // one-time claim, and this fixture must neither claim nor adopt a tenant of a real database.
+  const { tenant } = await tenantProvisioner.provision({ key: `wp7-smoke-${randomUUID()}`, name: "WP7 Smoke Fixture Co" });
+  await userRepository.insert({ tenantId: tenant.id, email: adminEmail, passwordHash: await passwordHasher.hash(adminPassword), role: "admin" });
+  const tenantId = tenant.id;
 
   const loggedIn = await login.execute({ email: adminEmail, password: adminPassword });
   if (!loggedIn.ok) {
@@ -306,6 +304,7 @@ async function main(): Promise<void> {
       },
     },
     publicSignupEnabled: true,
+    getInstallStatus: { execute: async () => ({ claimed: false }) },
     sessionTtlMs: SESSION_TTL_MS,
     trustedProxyHops: 0,
   };

@@ -266,7 +266,7 @@ describe("M6 connector health — pull-connector remediation actions over real H
     // this test knows `tenantId` BEFORE the runtime `instances` config
     // (below) is built, which RetryConnectorSync needs to validate a
     // container is actually configured for the calling tenant. ---
-    const tenantProvisioner = new PgTenantProvisioner(pool);
+    const tenantProvisioner = new PgTenantProvisioner(pool, pool);
     const userRepository = new PgUserRepository(pool, pool);
     const sessionStore = new PgSessionStore(pool, pool);
     const passwordHasher = new HashWasmPasswordHasher();
@@ -431,6 +431,7 @@ describe("M6 connector health — pull-connector remediation actions over real H
       listLlmUsageEntries: unexercisedUseCase("listLlmUsageEntries"),
       exportLlmUsageCsv: { execute: async function* () { throw new Error("not exercised by this test: exportLlmUsageCsv"); } },
       publicSignupEnabled: true,
+      getInstallStatus: { execute: async () => ({ claimed: false }) },
       sessionTtlMs: SESSION_TTL_MS,
       trustedProxyHops: 0,
     };

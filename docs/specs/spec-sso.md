@@ -899,6 +899,12 @@ serialize on an advisory lock, so a concurrent revoke or accept either wins firs
 or finds it already accepted: `InvitationRepository.updateStatus` changes only pending rows. With no such invitation the role is `member`, as before.
 An invitation whose sender is no longer an active admin counts as no invitation (`spec-accounts.md`).
 
+**First-run flow note (2026-12-17, `spec-accounts.md`'s first-run amendment, Q8).** The onboarding
+wizard saves the OIDC config but never sets enforcement; "Require SSO" still blocks the admin's own
+password, as built, and `ACCOUNTS_SSO_ENABLED=false` stays the recovery. Also (Q11): the first SSO
+link of an account that joined by the shared invite link clears its password and revokes its sessions.
+
+
 ## Decision log
 
 | # | Question | Decision |

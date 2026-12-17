@@ -54,6 +54,11 @@ const RESOLVE_USER_BY_EMAIL_SQL = "SELECT * FROM accounts.resolve_user_by_email(
 
 const EMAIL_IN_USE_SQL = "SELECT accounts.email_in_use($1) AS in_use";
 
+const ANY_USER_EXISTS_SQL = "SELECT accounts.any_user_exists() AS any_exists";
+
+// Serializes claimants (plan-first-run.md Phase 1). Held to COMMIT/ROLLBACK.
+const CLAIM_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext('accounts.claim_install'))";
+
 export const INSERT_USER_SQL = `
   INSERT INTO accounts.user (tenant_id, email, password_hash, role)
   VALUES ($1, $2, $3, $4)
@@ -88,6 +93,8 @@ const UPDATE_STATUS_SQL = `UPDATE accounts.user SET status = $1, updated_at = no
 const REVOKE_SENT_INVITATIONS_SQL =
   "UPDATE accounts.invitation SET status = 'revoked' WHERE tenant_id = $1 AND invited_by_user_id = $2 AND status = 'pending'";
 
+const DELETE_CREATED_LINK_SQL = "DELETE FROM accounts.invite_link WHERE tenant_id = $1 AND created_by_user_id = $2";
+
 const UPDATE_PASSWORD_HASH_SQL =
   "UPDATE accounts.user SET password_hash = $1, updated_at = now() WHERE tenant_id = $2 AND id = $3";
 
@@ -98,8 +105,25 @@ export class PgUserRepository implements UserRepository {
   ) {}
 
   async insert(input: NewUser): Promise<User> {
+    return this.insertWithGuard(input, false);
+  }
+
+  async insertFirstAdmin(input: NewUser): Promise<User | null> {
+    return this.insertWithGuard(input, true);
+  }
+
+  private async insertWithGuard(input: NewUser, firstOnly: false): Promise<User>;
+  private async insertWithGuard(input: NewUser, firstOnly: boolean): Promise<User | null>;
+  private async insertWithGuard(input: NewUser, firstOnly: boolean): Promise<User | null> {
     try {
       return await withManagementConnection(this.pool, input.tenantId, async (client) => {
+        if (firstOnly) {
+          await client.query(CLAIM_LOCK_SQL);
+          const { rows: existing } = await client.query<{ any_exists: boolean }>(ANY_USER_EXISTS_SQL);
+          if (existing[0]?.any_exists === true) {
+            return null;
+          }
+        }
         const { rows } = await client.query<UserRow>(INSERT_USER_SQL, [
           input.tenantId,
           input.email,
@@ -118,6 +142,12 @@ export class PgUserRepository implements UserRepository {
       }
       throw error;
     }
+  }
+
+  async anyUserExists(): Promise<boolean> {
+    // Same resolution connection and reasoning as emailInUse (migration 0010).
+    const { rows } = await this.resolutionClient.query<{ any_exists: boolean }>(ANY_USER_EXISTS_SQL);
+    return rows[0]?.any_exists === true;
   }
 
   async findByEmail(email: string): Promise<User | null> {
@@ -201,10 +231,11 @@ async function assertNotLastActiveAdmin(
 
 /**
  * Runs a role/status write and revokes the pending invitations the user sent,
- * unless they were an active admin both before and after it. Revoking on the
+ * and deletes the invite link they created, unless they were an active admin
+ * both before and after it. Revoking on the
  * way back up too covers invitations left pending by a demotion that predates
- * this rule. The user row is locked before any invitation row, the order
- * `PgInvitationRepository` uses.
+ * this rule. The user row is locked before any invitation or link row, the
+ * order `PgInvitationRepository` and `PgInviteLinkRepository` use.
  */
 async function writeAdminStanding(
   client: PgPoolClient,
@@ -218,5 +249,6 @@ async function writeAdminStanding(
   const after = await client.query<Standing>(updateSql, [value, tenantID, id]);
   if (!(before.rows[0]?.active_admin && after.rows[0]?.active_admin)) {
     await client.query(REVOKE_SENT_INVITATIONS_SQL, [tenantID, id]);
+    await client.query(DELETE_CREATED_LINK_SQL, [tenantID, id]);
   }
 }

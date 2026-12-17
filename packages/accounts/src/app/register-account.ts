@@ -1,39 +1,31 @@
-// accounts/app's public-signup use case (spec-accounts.md "Registration and
-// the two-module write", as security-amended — see below). Spans two modules'
-// data (a tenancy.tenant row and an accounts.user row) with no shared
-// transaction (architecture rule 9).
+// accounts/app's first-run claim use case (spec-accounts.md "Amendment
+// (2026-12-17): first-run flow of a self-hosted install", docs/plans/
+// plan-first-run.md Phase 1). `POST /register` is a ONE-TIME CLAIM, never open
+// signup: the first caller on an unclaimed install creates the install's one
+// organisation and its admin; every later call is refused.
 //
-// SECURITY: registration only proceeds when THIS call's `provision` actually
-// created the tenant (`created: true` from tenancy/'s TenantProvisioner port).
-// A pre-existing tenant — however it came to exist (registered earlier,
-// ops-provisioned via tenancy/'s ProvisionTenant, provisioned before accounts/
-// existed, or orphaned by a crash mid-registration) — means the company key is
-// taken, and the call is rejected with AlreadyRegisteredError. Enforcing on
-// the `created` flag (not on a read-then-write "does the tenant have users
-// yet?" check) closes two holes at once:
-//   1. Dormant-tenant takeover — a tenant with zero active users could
-//      previously be claimed as admin by anyone who knew/guessed its
-//      companyKey, granting access to its already-indexed KB.
-//   2. Concurrent-registration race — two simultaneous registrations with the
-//      same companyKey both saw "no users yet" (the window spanned a bcrypt
-//      hash) and both inserted, making two strangers co-admins of one tenant.
-//      With the flag, Postgres's conflict resolution guarantees exactly one
-//      of the racing provisions observes `created: true`.
+// Spans two modules' data (a tenancy.tenant row and an accounts.user row) with
+// no shared transaction (architecture rule 9). The atomicity lives inside each
+// owner instead:
+//   - tenancy/'s `provisionSoleTenant` creates-or-adopts THE tenant under its
+//     own lock (concurrent claimants with different keys get the same tenant,
+//     no orphan);
+//   - accounts/'s `insertFirstAdmin` re-checks "no user yet" under its own
+//     lock in the same transaction as the insert (one admin, ever).
+// "Claimed" means any accounts.user row exists. Users are suspended, never
+// deleted, so a claim cannot revert. Do NOT reintroduce a "tenant has no
+// users, so allow it" shortcut anywhere else: this pair of locks is the guard.
 //
-// Known availability wart, accepted deliberately: a crash between step 1
-// (tenant created) and step 2 (user insert) leaves a user-less tenant whose
-// key can never be registered again through this use case — the retry that
-// the previous design self-healed now rejects. Recovery is an ops action
-// (delete the orphaned tenancy.tenant row). Do NOT reintroduce a "no active
-// users yet, so allow it" bypass to smooth that retry — it is exactly the
-// takeover/race hole above.
+// A user-less tenant that already exists (provisioned by ops, or left by a
+// crashed claim) is ADOPTED, indexed data included (plan Q3). Several tenants,
+// or a sole tenant that is not `active`, refuse the claim (InstallUnavailable).
 
 import type { TenantProvisioner } from "@knowhow/tenancy";
 import type { WikiIngressIssuer } from "@knowhow/identity";
 import type { StructureStore } from "@knowhow/wiki";
 
 import type { Clock } from "../domain/clock.js";
-import { AlreadyRegisteredError, EmailAlreadyInUseError, ValidationError } from "../domain/errors.js";
+import { InstallClaimedError, InstallUnavailableError, ValidationError } from "../domain/errors.js";
 import { assertAcceptablePassword } from "../domain/password-policy.js";
 import type { PasswordHasher } from "../domain/password-hasher.js";
 import type { UserRepository } from "../domain/user-repository.js";
@@ -44,7 +36,7 @@ export interface RegisterAccountDeps {
   passwordHasher: PasswordHasher;
   clock: Clock;
   wikiIngressIssuer: WikiIngressIssuer;
-  wikiTenantConfigWriter: Pick<StructureStore, "upsertTenantConfig">;
+  wikiTenantConfigWriter: Pick<StructureStore, "upsertTenantConfig" | "getTenantConfig">;
   onWikiProvisioningFailure?: (tenantId: string, step: "ingress" | "tenant-config", cause: unknown) => void;
 }
 
@@ -87,40 +79,36 @@ export class RegisterAccount {
   async execute(input: RegisterAccountInput): Promise<RegisterAccountResult> {
     validateInput(input);
 
-    // Duplicate-email pre-check BEFORE provisioning the tenant: without it, a
-    // taken adminEmail would create the tenant first, then fail on the user
-    // insert — permanently burning the companyKey via the `created: false`
-    // guard below (spec-accounts.md accepts that orphan for the CRASH window
-    // only, and rejects saga/compensation machinery; this closes the
-    // DETERMINISTIC path to it). The check-then-insert race window that
-    // remains collapses into exactly that accepted crash wart: the insert
-    // below still fails typed (unique violation -> EmailAlreadyInUseError).
-    if (await this.deps.userRepository.emailInUse(input.adminEmail)) {
-      throw new EmailAlreadyInUseError(input.adminEmail);
+    // Cheap early refusal; the authoritative check is insertFirstAdmin's.
+    // (Any taken email implies a claimed install, so no email pre-check.)
+    if (await this.deps.userRepository.anyUserExists()) {
+      throw new InstallClaimedError();
     }
 
-    const { tenant, created } = await this.deps.tenantProvisioner.provision({
+    const tenant = await this.deps.tenantProvisioner.provisionSoleTenant({
       key: input.companyKey,
       name: input.companyName,
     });
-
-    // The enforcement (see header): only the call that created the tenant may
-    // register its first admin. `created: false` — an established tenant,
-    // with or without users — is a conflict, never an adoption.
-    if (!created) {
-      throw new AlreadyRegisteredError(input.companyKey);
+    if (tenant === null || tenant.status !== "active") {
+      const reason = tenant === null ? "several_tenants" : "tenant_not_active";
+      // eslint-disable-next-line no-console
+      console.warn("accounts: claim refused, an operator must fix tenancy", { reason });
+      throw new InstallUnavailableError(reason);
     }
 
     const passwordHash = await this.deps.passwordHasher.hash(input.adminPassword);
 
-    // insert() throws EmailAlreadyInUseError on a unique-violation (adapter
-    // translation) — propagated untouched, never caught here.
-    const user = await this.deps.userRepository.insert({
+    // Throws EmailAlreadyInUseError on a unique-violation (adapter
+    // translation) — propagated untouched. null: another claimant won.
+    const user = await this.deps.userRepository.insertFirstAdmin({
       tenantId: tenant.id,
       email: input.adminEmail,
       passwordHash,
       role: "admin",
     });
+    if (user === null) {
+      throw new InstallClaimedError("race");
+    }
 
     // STEP 5 (docs/plans/plan-fix-wiki-ingress-provision.md; spec-accounts.md
     // Decision #28): provision the new tenant's wiki access. Two independent
@@ -130,6 +118,13 @@ export class RegisterAccount {
     // dependency between unrelated cross-module writes). Shared failure
     // handling lives in reportWikiProvisioningFailure below so the two calls
     // don't hand-copy the same log/callback shape (code-review finding).
+    // An adopted tenant may already be wiki-provisioned: ingress provisioning
+    // is NOT repeatable (identity.wiki_ingress.ingress_key is UNIQUE) and
+    // upsertTenantConfig would overwrite, so a present tenant config means
+    // "already onboarded, touch nothing".
+    if (await this.wikiAlreadyOnboarded(tenant.id)) {
+      return { tenantId: tenant.id, userId: user.id };
+    }
     void this.deps.wikiIngressIssuer
       .provision({ tenantId: tenant.id, ingressKey: tenant.key })
       .catch((cause: unknown) => this.reportWikiProvisioningFailure(tenant.id, "ingress", "provision wiki ingress", cause));
@@ -138,6 +133,18 @@ export class RegisterAccount {
       .catch((cause: unknown) => this.reportWikiProvisioningFailure(tenant.id, "tenant-config", "onboard wiki tenant config", cause));
 
     return { tenantId: tenant.id, userId: user.id };
+  }
+
+  /** Best-effort read; a failed read counts as "not onboarded" so a transient
+   * error cannot leave a fresh install without wiki access (a repeat provision
+   * then just fails on the unique key and is reported like any STEP 5 failure). */
+  private async wikiAlreadyOnboarded(tenantId: string): Promise<boolean> {
+    try {
+      return (await this.deps.wikiTenantConfigWriter.getTenantConfig(tenantId)) !== null;
+    } catch (cause) {
+      this.reportWikiProvisioningFailure(tenantId, "tenant-config", "read wiki tenant config", cause);
+      return false;
+    }
   }
 
   /** Shared STEP 5 failure path for both wiki-provisioning calls: logs once,

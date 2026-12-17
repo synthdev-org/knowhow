@@ -52,6 +52,13 @@ export const AUTH_EMAIL_LIMIT: TokenBucketConfig = { capacity: 5, refillPerSecon
  * token every 3 minutes. */
 export const INVITE_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 180 };
 
+/** Per client IP, on the invite-link join routes (`POST /join/preview`, `POST
+ * /join`; plan-first-run.md Phase 3): a join costs about three requests and
+ * colleagues share one office address, so `AUTH_IP_LIMIT` would block them: a
+ * burst of 60, refilling one token per second. Per-email `AUTH_EMAIL_LIMIT`
+ * still bounds guessing at one account. */
+export const JOIN_IP_LIMIT: TokenBucketConfig = { capacity: 60, refillPerSecond: 1 };
+
 /** Per tenant (keyed `tenant:<id>`), on `POST /api-keys` (WP5): a burst of
  * 20, refilling one token per hour. */
 export const APIKEY_ISSUE_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 3600 };

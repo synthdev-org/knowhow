@@ -12,6 +12,8 @@ export type { Role } from "./domain/role.js";
 export { toMemberSummary } from "./domain/user.js";
 export type { MemberSummary, NewUser, User } from "./domain/user.js";
 export type { Invitation, NewInvitation } from "./domain/invitation.js";
+export { INVITE_LINK_TTL_MS } from "./domain/invite-link.js";
+export type { InviteLink, InviteLinkJoin, NewInviteLink, ResolvedInviteLink } from "./domain/invite-link.js";
 export type { NewSession, Session, SessionUserSnapshot, SessionWithUser } from "./domain/session.js";
 export type { NewPasswordReset, PasswordReset } from "./domain/password-reset.js";
 
@@ -49,6 +51,7 @@ export { OidcAuthenticationMethod, type OidcAuthenticationMethodDeps } from "./d
 // implemented by adapters/). ---
 export type { UserRepository } from "./domain/user-repository.js";
 export type { InvitationRepository } from "./domain/invitation-repository.js";
+export type { InviteLinkRepository } from "./domain/invite-link-repository.js";
 export type { SessionStore } from "./domain/session-store.js";
 export type { PasswordResetRepository } from "./domain/password-reset-repository.js";
 export type { PasswordHasher } from "./domain/password-hasher.js";
@@ -79,6 +82,8 @@ export {
   AlreadyRegisteredError,
   EmailAlreadyInUseError,
   ForbiddenError,
+  InstallClaimedError,
+  InstallUnavailableError,
   LastAdminError,
   OidcConfigAlreadyExistsError,
   OidcConfigNotFoundError,
@@ -96,6 +101,7 @@ export { assertCan, defineAbilityFor, type AppAbility } from "./domain/authoriza
 // "Position and dependencies"). One class per use case, each paired with its
 // own `Deps`/`Input`/`Result` types where the use case declares them. ---
 export { RegisterAccount, type RegisterAccountDeps, type RegisterAccountInput, type RegisterAccountResult } from "./app/register-account.js";
+export { GetInstallStatus } from "./app/get-install-status.js";
 export { Login, type LoginDeps, type LoginInput, type LoginResult } from "./app/login.js";
 export { Logout, type LogoutDeps, type LogoutInput } from "./app/logout.js";
 export { InviteMember, type InviteMemberDeps, type InviteMemberInput, type InviteMemberResult } from "./app/invite-member.js";
@@ -105,6 +111,24 @@ export {
   type AcceptInvitationInput,
   type AcceptInvitationResult,
 } from "./app/accept-invitation.js";
+export {
+  CreateInviteLink,
+  GetInviteLinkStatus,
+  RevokeInviteLink,
+  type CreateInviteLinkDeps,
+  type CreateInviteLinkInput,
+  type CreateInviteLinkResult,
+  type InviteLinkStatus,
+  type RevokeInviteLinkInput,
+} from "./app/manage-invite-link.js";
+export {
+  JoinViaInviteLink,
+  PreviewInviteLink,
+  type JoinViaInviteLinkDeps,
+  type JoinViaInviteLinkResult,
+  type PreviewInviteLinkDeps,
+  type PreviewInviteLinkResult,
+} from "./app/join-via-invite-link.js";
 export { ListMembers, type ListMembersDeps, type ListMembersInput } from "./app/list-members.js";
 export { ChangeRole, type ChangeRoleDeps, type ChangeRoleInput } from "./app/change-role.js";
 export { RemoveMember, type RemoveMemberDeps, type RemoveMemberInput } from "./app/remove-member.js";
@@ -462,6 +486,7 @@ export type { PgClient } from "./adapters/postgres/pg-client.js";
 export type { PgConnection, PgPool, PgPoolClient } from "./adapters/postgres/pg-pool.js";
 export { PgUserRepository } from "./adapters/postgres/pg-user-repository.js";
 export { PgInvitationRepository } from "./adapters/postgres/pg-invitation-repository.js";
+export { PgInviteLinkRepository } from "./adapters/postgres/pg-invite-link-repository.js";
 export { PgSessionStore } from "./adapters/postgres/pg-session-store.js";
 export { PgPasswordResetRepository } from "./adapters/postgres/pg-password-reset-repository.js";
 export { PgOidcConfigRepository } from "./adapters/postgres/pg-oidc-config-repository.js";

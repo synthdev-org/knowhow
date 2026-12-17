@@ -23,6 +23,31 @@ export class AlreadyRegisteredError extends Error {
 }
 
 /**
+ * `RegisterAccount` when the install already has a user — "claimed"
+ * (docs/plans/plan-first-run.md Phase 1; spec-accounts.md first-run
+ * amendment). Registration is a one-time claim, never open signup.
+ */
+export class InstallClaimedError extends Error {
+  /** `race`: another claimant won under the lock, after the cheap pre-check passed. */
+  constructor(readonly stage: "precheck" | "race" = "precheck") {
+    super("This install has already been claimed");
+    this.name = "InstallClaimedError";
+  }
+}
+
+/**
+ * `RegisterAccount` when the claim cannot proceed because tenancy is in a
+ * state only an operator can fix: several tenants, or a sole tenant that is
+ * not `active` (plan-first-run.md Q3).
+ */
+export class InstallUnavailableError extends Error {
+  constructor(readonly reason: "several_tenants" | "tenant_not_active") {
+    super(`This install cannot be claimed: ${reason}`);
+    this.name = "InstallUnavailableError";
+  }
+}
+
+/**
  * `RegisterAccount` or `AcceptInvitation` when the email belongs to a
  * different tenant (spec-accounts.md "Invitations, login, password reset" —
  * `accounts.user.email` is globally unique across all tenants, one tenant

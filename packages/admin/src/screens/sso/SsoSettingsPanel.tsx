@@ -29,7 +29,7 @@
 // same "shown once, never re-served" convention `ApiKeysScreen`'s issued-key
 // modal and `WebhookTokenDto`'s read path already establish, applied here to
 // a value the caller supplies rather than one the server generates.
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { Alert, Badge, Button, Field, FieldLabel, Heading, Input, Skeleton, Stack, Switch, SwitchThumb, Text, Toast, ToastTitle, Tooltip } from "@knowhow/ui";
 
@@ -92,14 +92,22 @@ export interface SsoSettingsPanelProps {
   onSave: (input: SsoConfigFormInput) => void;
   /** A success message to show as a toast, or `null`. */
   toast: string | null;
+  /** The callback URL to register at the identity provider, when the server knows it. */
+  redirectUri?: string;
+  /** The wizard (plan-first-run.md Phase 4, Q8) never sets enforcement, so it hides the switch. */
+  hideEnforcement?: boolean;
+  /** Replaces the page heading (the wizard says "Secure sign-in"). */
+  title?: string;
+  /** Rendered below the form (the wizard's Skip action). */
+  children?: ReactNode;
 }
 
 /** Renders the full `/admin/sso` screen body from props alone. */
-export function SsoSettingsPanel({ loading, error, onRetry, oidcConfig, isAdmin, saving, saveError, onSave, toast }: SsoSettingsPanelProps) {
+export function SsoSettingsPanel({ loading, error, onRetry, oidcConfig, isAdmin, saving, saveError, onSave, toast, redirectUri, hideEnforcement, title, children }: SsoSettingsPanelProps) {
   return (
     <Stack gap="lg" className="max-w-3xl mx-auto py-lg px-sm" data-touch-targets>
       <Heading size="xl" as="h1">
-        Single Sign-On
+        {title ?? "Single Sign-On"}
       </Heading>
 
       {loading ? (
@@ -128,8 +136,12 @@ export function SsoSettingsPanel({ loading, error, onRetry, oidcConfig, isAdmin,
           saving={saving}
           saveError={saveError}
           onSave={onSave}
+          redirectUri={redirectUri}
+          hideEnforcement={hideEnforcement}
         />
       ) : null}
+
+      {children}
 
       {toast ? (
         <div aria-live="polite" className="fixed bottom-md right-md">
@@ -148,9 +160,11 @@ interface SsoSettingsBodyProps {
   saving: boolean;
   saveError: string | null;
   onSave: (input: SsoConfigFormInput) => void;
+  redirectUri?: string;
+  hideEnforcement?: boolean;
 }
 
-function SsoSettingsBody({ oidcConfig, isAdmin, saving, saveError, onSave }: SsoSettingsBodyProps) {
+function SsoSettingsBody({ oidcConfig, isAdmin, saving, saveError, onSave, redirectUri, hideEnforcement }: SsoSettingsBodyProps) {
   // The three non-secret fields re-sync from `oidcConfig` whenever it
   // changes (initial load, or a refresh after a successful save) — the
   // client secret NEVER does, per this file's header comment; it always
@@ -236,6 +250,12 @@ function SsoSettingsBody({ oidcConfig, isAdmin, saving, saveError, onSave }: Sso
         </Stack>
       )}
 
+      {redirectUri ? (
+        <Text size="sm">
+          Register this redirect URI at your identity provider: <code>{redirectUri}</code>
+        </Text>
+      ) : null}
+
       <form onSubmit={handleSubmit} noValidate>
         <Stack gap="md">
           <Field>
@@ -311,12 +331,14 @@ function SsoSettingsBody({ oidcConfig, isAdmin, saving, saveError, onSave }: Sso
         </Stack>
       </form>
 
-      <SsoEnforcementSwitch
-        checked={currentSsoEnforced}
-        disabled={switchDisabled}
-        unlocked={enforceUnlocked}
-        onToggle={handleToggleEnforce}
-      />
+      {hideEnforcement ? null : (
+        <SsoEnforcementSwitch
+          checked={currentSsoEnforced}
+          disabled={switchDisabled}
+          unlocked={enforceUnlocked}
+          onToggle={handleToggleEnforce}
+        />
+      )}
     </Stack>
   );
 }

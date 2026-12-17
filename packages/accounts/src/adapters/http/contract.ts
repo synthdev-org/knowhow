@@ -46,6 +46,15 @@ export interface RegisterResponse {
   role: "admin";
 }
 
+// --- GET /api/accounts/install ------------------------------------------------
+
+export interface InstallStatusResponse {
+  /** Any user exists: the install has been claimed (plan-first-run.md). */
+  claimed: boolean;
+  /** `ACCOUNTS_PUBLIC_SIGNUP_ENABLED`; `false` means the claim route answers 404. */
+  signupEnabled: boolean;
+}
+
 // --- POST /api/accounts/login ----------------------------------------------
 
 export const loginRequestSchema = z.object({
@@ -433,6 +442,48 @@ export interface ListLlmUsageEntriesResponse {
 // (Decision 3). See llm-usage-handlers.ts's own header comment for the
 // streaming shape (Assumption A4).
 
+// --- /api/accounts/invite-link (plan-first-run.md Phase 3) ---------------------
+
+export const createInviteLinkRequestSchema = z.object({
+  /** Required unless SSO is configured, where it is ignored. */
+  allowedEmailDomain: z.string().optional(),
+});
+export type CreateInviteLinkRequest = z.infer<typeof createInviteLinkRequestSchema>;
+
+/** The token is in this response only: it is shown once and never readable again (Q12). */
+export interface CreateInviteLinkResponse {
+  token: string;
+  allowedEmailDomain: string | null;
+  expiresAt: string;
+}
+
+/** `GET`: never the token. */
+export interface InviteLinkStatusResponse {
+  link: { allowedEmailDomain: string | null; expiresAt: string; expired: boolean } | null;
+  ssoConfigured: boolean;
+}
+
+// --- POST /api/accounts/join/preview, POST /api/accounts/join ------------------
+
+export const joinPreviewRequestSchema = z.object({
+  token: z.string().min(1),
+});
+
+export type JoinPreviewResponse = { method: "sso" } | { method: "password"; domain: string };
+
+export const joinRequestSchema = z.object({
+  token: z.string().min(1),
+  email: z.string().trim().min(1),
+  password: z.string().min(1),
+});
+export type JoinRequest = z.infer<typeof joinRequestSchema>;
+
+export interface JoinResponse {
+  userId: string;
+  tenantId: string;
+  role: "member";
+}
+
 // --- shared error shape ----------------------------------------------------------
 
 export interface ErrorResponse {
@@ -704,6 +755,10 @@ export interface OidcConfigResponse {
  * configured OIDC (not an error; spec-sso.md UX "Empty/first-use"). */
 export interface GetOidcConfigResponse {
   oidcConfig: OidcConfigDto | null;
+  /** The callback URL to register at the identity provider (`ACCOUNTS_OIDC_REDIRECT_BASE_URL`
+   * + the fixed path), from server config, so it is known before any config exists
+   * (plan-first-run.md Phase 4). Absent when the server has none. */
+  redirectUri?: string;
 }
 
 // --- SSO login flow (spec-sso.md R7-R14; plan-sso-delivery.md Phase 5) -----

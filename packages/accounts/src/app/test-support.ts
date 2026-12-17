@@ -13,7 +13,7 @@
 
 import type { ConflictAdmin, ConflictDisposition, ConflictStatus, ConflictSummary } from "@knowhow/indexing";
 import type { ProvisionWikiIngressInput, ProvisionedWikiIngress, WikiIngressIssuer } from "@knowhow/identity";
-import type { ProvisionTenantInput, ProvisionTenantResult, TenantProvisioner } from "@knowhow/tenancy";
+import type { ProvisionedTenant, ProvisionTenantInput, ProvisionTenantResult, TenantProvisioner } from "@knowhow/tenancy";
 import type { AccessLevel, StructureStore, TenantConfigRecord, TenantConfigStatus } from "@knowhow/wiki";
 import { vi } from "vitest";
 
@@ -22,6 +22,10 @@ import type { EmailSender } from "../domain/email-sender.js";
 import { LastAdminError } from "../domain/errors.js";
 import type { Invitation, NewInvitation } from "../domain/invitation.js";
 import type { InvitationRepository } from "../domain/invitation-repository.js";
+import type { InviteLink, InviteLinkJoin, NewInviteLink, ResolvedInviteLink } from "../domain/invite-link.js";
+import type { InviteLinkRepository } from "../domain/invite-link-repository.js";
+import type { OidcConfig } from "../domain/oidc-config.js";
+import type { OidcConfigRepository } from "../domain/oidc-config-repository.js";
 import type { PasswordHasher } from "../domain/password-hasher.js";
 import type { NewPasswordReset, PasswordReset } from "../domain/password-reset.js";
 import type { PasswordResetRepository } from "../domain/password-reset-repository.js";
@@ -105,6 +109,10 @@ export function fakeUserRepository(options?: {
    *  `emailInUse` derives from it (`byEmail !== null`). */
   byEmail?: User | null;
   emailInUse?: boolean;
+  /** `anyUserExists` answer (default `false`: an unclaimed install). */
+  anyUserExists?: boolean;
+  /** `insertFirstAdmin` answer when it is not `"echo"`-ed from the DTO: `null` = lost the claim race. */
+  insertFirstAdminResult?: User | null | "echo";
   /** `insert` behavior: a fixed `User` to return, `"echo"` to construct the
    *  created row from the inserted DTO (id `"user-1"`, active, stamped at
    *  `NOW`), or a function (e.g. one that throws EmailAlreadyInUseError).
@@ -131,6 +139,8 @@ export function fakeUserRepository(options?: {
       insert: fail,
       findByEmail: fail,
       emailInUse: fail,
+      anyUserExists: fail,
+      insertFirstAdmin: fail,
       findById: fail,
       findActiveByTenantId: fail,
       updateRole: fail,
@@ -186,6 +196,33 @@ export function fakeUserRepository(options?: {
     }),
     findByEmail: vi.fn(async () => byEmail),
     emailInUse: vi.fn(async () => options?.emailInUse ?? byEmail !== null),
+    anyUserExists: vi.fn(async () => options?.anyUserExists ?? false),
+    insertFirstAdmin: vi.fn(async (input: NewUser): Promise<User | null> => {
+      insertCalls.push(input);
+      const behavior = options !== undefined && "insertFirstAdminResult" in options ? options.insertFirstAdminResult : options?.insertResult;
+      if (behavior === null) {
+        return null;
+      }
+      if (behavior === undefined) {
+        throw new Error("fakeUserRepository: insertFirstAdmin not configured for this test");
+      }
+      if (behavior === "echo") {
+        return {
+          id: "user-1",
+          tenantId: input.tenantId,
+          email: input.email,
+          passwordHash: input.passwordHash,
+          role: input.role,
+          status: "active",
+          createdAt: NOW.toISOString(),
+          updatedAt: NOW.toISOString(),
+        };
+      }
+      if (typeof behavior === "function") {
+        return behavior(input);
+      }
+      return behavior;
+    }),
     findById: vi.fn(async (_tenantID: string, id: string) => active.find((u) => u.id === id) ?? null),
     findActiveByTenantId: vi.fn(async () => active),
     updateRole: vi.fn(async (tenantID: string, id: string, role: Role) => {
@@ -293,6 +330,79 @@ export function fakeInvitationRepository(options?: {
   };
 }
 
+export type FakeInviteLinkRepository = InviteLinkRepository & {
+  upserts: NewInviteLink[];
+  joins: InviteLinkJoin[];
+  deletedTenants: string[];
+};
+
+export function fakeInviteLinkRepository(options?: {
+  /** `findByTokenHash` result (default `null`). */
+  resolved?: ResolvedInviteLink | null;
+  /** `findByTenantId` result (default `null`). */
+  current?: InviteLink | null;
+  /** `join` result (default `null`: the link was revoked first). */
+  joined?: User | null;
+}): FakeInviteLinkRepository {
+  const upserts: NewInviteLink[] = [];
+  const joins: InviteLinkJoin[] = [];
+  const deletedTenants: string[] = [];
+  return {
+    upserts,
+    joins,
+    deletedTenants,
+    upsert: vi.fn(async (input: NewInviteLink): Promise<InviteLink> => {
+      upserts.push(input);
+      return {
+        tenantId: input.tenantId,
+        allowedEmailDomain: input.allowedEmailDomain,
+        createdByUserId: input.createdByUserId,
+        expiresAt: input.expiresAt,
+        createdAt: NOW.toISOString(),
+      };
+    }),
+    findByTenantId: vi.fn(async () => options?.current ?? null),
+    delete: vi.fn(async (tenantId: string) => {
+      deletedTenants.push(tenantId);
+    }),
+    findByTokenHash: vi.fn(async () => options?.resolved ?? null),
+    join: vi.fn(async (input: InviteLinkJoin) => {
+      joins.push(input);
+      return options?.joined ?? null;
+    }),
+  };
+}
+
+/** An SSO config for `TENANT_ID`; override per test. */
+export function makeOidcConfig(overrides: Partial<OidcConfig> = {}): OidcConfig {
+  return {
+    id: "oidc-1",
+    tenantId: TENANT_ID,
+    issuer: "https://idp.acme.test",
+    clientId: "client",
+    allowedEmailDomain: "acme.test",
+    ssoEnforced: false,
+    status: "active",
+    hasBeenUsedSuccessfully: false,
+    createdAt: NOW.toISOString(),
+    updatedAt: NOW.toISOString(),
+    ...overrides,
+  };
+}
+
+/** The slice of `OidcConfigRepository` the invite-link use cases read. */
+export function fakeOidcLookup(options?: {
+  /** This tenant's own config (default none). */
+  own?: OidcConfig | null;
+  /** The config that holds a domain claim (default none). */
+  byDomain?: OidcConfig | null;
+}): Pick<OidcConfigRepository, "findByTenantId" | "findByAllowedDomain"> {
+  return {
+    findByTenantId: vi.fn(async () => options?.own ?? null),
+    findByAllowedDomain: vi.fn(async () => options?.byDomain ?? null),
+  };
+}
+
 export type FakePasswordResetRepository = PasswordResetRepository & {
   insertCalls: NewPasswordReset[];
   markUsedCalls: Array<{ tenantId: string; id: string }>;
@@ -345,12 +455,19 @@ export function fakeEmailSender(): FakeEmailSender {
   };
 }
 
-export type FakeTenantProvisioner = TenantProvisioner & { calls: ProvisionTenantInput[] };
+export type FakeTenantProvisioner = TenantProvisioner & { calls: ProvisionTenantInput[]; soleCalls: ProvisionTenantInput[] };
 
-export function fakeTenantProvisioner(result: ProvisionTenantResult): FakeTenantProvisioner {
+/** `provisionSoleTenant` resolves `sole` (default: `result.tenant`; pass `null` for the "several tenants" refusal). */
+export function fakeTenantProvisioner(result: ProvisionTenantResult, sole?: ProvisionedTenant | null): FakeTenantProvisioner {
   const calls: ProvisionTenantInput[] = [];
+  const soleCalls: ProvisionTenantInput[] = [];
   return {
     calls,
+    soleCalls,
+    provisionSoleTenant: vi.fn(async (input: ProvisionTenantInput) => {
+      soleCalls.push(input);
+      return sole === undefined ? result.tenant : sole;
+    }),
     provision: vi.fn(async (input: ProvisionTenantInput) => {
       calls.push(input);
       return result;
@@ -381,17 +498,27 @@ export function fakeWikiIngressIssuer(options?: {
 }
 
 /** RegisterAccount's STEP 5 wiki-tenant-config port (@knowhow/wiki, narrowed to Pick<StructureStore, "upsertTenantConfig">). */
-export type FakeWikiTenantConfigWriter = Pick<StructureStore, "upsertTenantConfig"> & {
+export type FakeWikiTenantConfigWriter = Pick<StructureStore, "upsertTenantConfig" | "getTenantConfig"> & {
   upsertTenantConfigCalls: Array<{ tenantId: string; accessLevel: AccessLevel; status: TenantConfigStatus }>;
 };
 
 export function fakeWikiTenantConfigWriter(options?: {
   /** When set, upsertTenantConfig() rejects with this (default: resolves normally). */
   upsertTenantConfigRejects?: boolean;
+  /** What getTenantConfig() resolves (default `null`: the wiki is not onboarded yet). */
+  existingConfig?: TenantConfigRecord | null;
+  /** When set, getTenantConfig() rejects. */
+  getTenantConfigRejects?: boolean;
 }): FakeWikiTenantConfigWriter {
   const upsertTenantConfigCalls: Array<{ tenantId: string; accessLevel: AccessLevel; status: TenantConfigStatus }> = [];
   return {
     upsertTenantConfigCalls,
+    getTenantConfig: vi.fn(async (): Promise<TenantConfigRecord | null> => {
+      if (options?.getTenantConfigRejects) {
+        throw new Error("fakeWikiTenantConfigWriter: getTenantConfig rejected");
+      }
+      return options?.existingConfig ?? null;
+    }),
     upsertTenantConfig: vi.fn(async (tenantId: string, accessLevel: AccessLevel, status: TenantConfigStatus): Promise<TenantConfigRecord> => {
       upsertTenantConfigCalls.push({ tenantId, accessLevel, status });
       if (options?.upsertTenantConfigRejects) {

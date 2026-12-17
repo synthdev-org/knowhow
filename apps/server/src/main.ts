@@ -427,7 +427,12 @@ import {
   GetWebhookHealth,
   HashWasmPasswordHasher,
   HttpOidcClient,
+  CreateInviteLink,
+  GetInviteLinkStatus,
   InviteMember,
+  JoinViaInviteLink,
+  PreviewInviteLink,
+  RevokeInviteLink,
   IssueAccountApiKey,
   IssueWebhookToken,
   ListAccountApiKeys,
@@ -442,6 +447,7 @@ import {
   OidcClientSecretCipher,
   OidcLoginAttemptPurgeScheduler,
   PgInvitationRepository,
+  PgInviteLinkRepository,
   PgOidcConfigRepository,
   PgOidcIdentityRepository,
   PgOidcLoginAttemptRepository,
@@ -449,6 +455,7 @@ import {
   PgSessionStore,
   PgUserRepository,
   RedeliverAccountParkedEvents,
+  GetInstallStatus,
   RegisterAccount,
   // docs/plans/plan-oidc-machine-credentials.md Phase 3 — thin authorize-
   // then-delegate wrappers around identity/'s OAuthClientRegistrar/Lister/
@@ -690,9 +697,10 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     // identity-adjacent adapter in this file uses (architecture rule 5;
     // accounts/ resolution must work before a tenant context exists, same
     // reasoning as d.2's identity/ wiring above), never a per-tenant one.
-    const accountsTenantProvisioner: TenantProvisioner = new PgTenantProvisioner(deps.pools.default);
+    const accountsTenantProvisioner: TenantProvisioner = new PgTenantProvisioner(deps.pools.default, deps.pools.default);
     const accountsUserRepository = new PgUserRepository(deps.pools.default, deps.pools.default);
     const accountsInvitationRepository = new PgInvitationRepository(deps.pools.default, deps.pools.default);
+    const accountsInviteLinkRepository = new PgInviteLinkRepository(deps.pools.default, deps.pools.default);
     const accountsSessionStore = new PgSessionStore(deps.pools.default, deps.pools.default);
     const accountsPasswordResetRepository = new PgPasswordResetRepository(deps.pools.default, deps.pools.default);
 
@@ -926,7 +934,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     // Phase 2's four use cases share, so it's declared here (outside the
     // sub-gate below) and `login` is constructed AFTER that block, not
     // before it as in every earlier revision of this file.
-    let oidcConfigRepositoryForLogin: Pick<OidcConfigRepository, "findByTenantId"> | undefined;
+    let oidcConfigRepositoryForLogin: Pick<OidcConfigRepository, "findByTenantId" | "findByAllowedDomain"> | undefined;
     let ssoLoginFailuresCounter: Counter | undefined;
     // spec-sso.md R7-R14 (plan-sso-delivery.md Phase 5) — the three
     // login-flow HTTP handlers' own optional deps (auth-handlers.ts's
@@ -1070,8 +1078,40 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       oidcConfigRepository: oidcConfigRepositoryForLogin,
     });
 
+    // plan-first-run.md Phase 3. SSO off on the server: no config repository,
+    // so every link is a password link.
+    const inviteLink: AccountsServerDeps["inviteLink"] = {
+      getInviteLinkStatus: new GetInviteLinkStatus({
+        inviteLinkRepository: accountsInviteLinkRepository,
+        clock: ACCOUNTS_SYSTEM_CLOCK,
+        oidcConfigRepository: oidcConfigRepositoryForLogin,
+      }),
+      createInviteLink: new CreateInviteLink({
+        inviteLinkRepository: accountsInviteLinkRepository,
+        secureTokenGenerator: accountsSecureTokenGenerator,
+        clock: ACCOUNTS_SYSTEM_CLOCK,
+        oidcConfigRepository: oidcConfigRepositoryForLogin,
+      }),
+      revokeInviteLink: new RevokeInviteLink({ inviteLinkRepository: accountsInviteLinkRepository }),
+      previewInviteLink: new PreviewInviteLink({
+        inviteLinkRepository: accountsInviteLinkRepository,
+        clock: ACCOUNTS_SYSTEM_CLOCK,
+        oidcConfigRepository: oidcConfigRepositoryForLogin,
+      }),
+      joinViaInviteLink: new JoinViaInviteLink({
+        inviteLinkRepository: accountsInviteLinkRepository,
+        clock: ACCOUNTS_SYSTEM_CLOCK,
+        oidcConfigRepository: oidcConfigRepositoryForLogin,
+        sessionStore: accountsSessionStore,
+        passwordHasher: accountsPasswordHasher,
+        secureTokenGenerator: accountsSecureTokenGenerator,
+        sessionTtlMs: deps.accountsConfig.sessionTtlMs,
+      }),
+    };
+
     const accountsServerDeps: AccountsServerDeps = {
       registerAccount,
+      getInstallStatus: new GetInstallStatus({ userRepository: accountsUserRepository }),
       login,
       logout,
       resolveSession,
@@ -1081,6 +1121,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       changeRole,
       removeMember,
       revokeInvitation,
+      inviteLink,
       requestPasswordReset,
       resetPassword,
       issueAccountApiKey,

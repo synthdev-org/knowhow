@@ -44,7 +44,7 @@ import { IconButton, Kicker, Sheet, SheetOverlay, SheetPanel, Sidebar, SidebarIt
 
 import type { RoleDto } from "@knowhow/accounts/http-contract";
 
-import { ApiHttpError, getSession, logout, LOGIN_ROUTE, type ApiClientDeps } from "../api/client";
+import { ApiHttpError, getSession, JOIN_ROUTE, logout, LOGIN_ROUTE, type ApiClientDeps } from "../api/client";
 import { useModalFocusTrap } from "../lib/use-modal-focus-trap.js";
 
 /** UX & Design → Responsive's literal value: "at and below the 768px
@@ -223,7 +223,7 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
     // waste, and it would otherwise fire on every single page load before
     // a user has even signed in. The admin-only nav item stays correctly
     // hidden either way (`viewerRole` starts `null`).
-    if (pathname === LOGIN_ROUTE) {
+    if (pathname === LOGIN_ROUTE || pathname === JOIN_ROUTE) {
       return;
     }
     loadSessionRole();
@@ -356,7 +356,7 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
   );
 
   // Signed-out screens get no menu: there is nowhere for it to lead yet.
-  if (pathname === LOGIN_ROUTE) {
+  if (pathname === LOGIN_ROUTE || pathname === JOIN_ROUTE) {
     return <main className="min-h-screen bg-canvas">{children}</main>;
   }
 

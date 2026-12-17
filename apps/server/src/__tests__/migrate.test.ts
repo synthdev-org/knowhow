@@ -502,6 +502,16 @@ describe("discoverModuleMigrations", () => {
         filename: "0009_accounts_oidc_identity_issuer.sql",
         path: path.join(ACCOUNTS_MIGRATIONS_DIR, "0009_accounts_oidc_identity_issuer.sql"),
       },
+      {
+        module: "accounts",
+        filename: "0010_accounts_any_user_exists.sql",
+        path: path.join(ACCOUNTS_MIGRATIONS_DIR, "0010_accounts_any_user_exists.sql"),
+      },
+      {
+        module: "accounts",
+        filename: "0011_accounts_invite_link.sql",
+        path: path.join(ACCOUNTS_MIGRATIONS_DIR, "0011_accounts_invite_link.sql"),
+      },
     ]);
   });
 
@@ -708,8 +718,8 @@ describe("runMigrations", () => {
     // workstream-3.md Phase 3's chunk/proposition tsvector columns, +5
     // statements: 289 + 5 = 294; indexing: 20 files now —
     // 0020_add_document_ingest_fingerprint.sql, docs/plans/plan-workstream-7.md
-    // Phase 3's nullable documents.ingest_fingerprint, +5 statements: 294 + 5 = 299; indexing: 24 files now — 0021/0022/0023, docs/plans/plan-container-indexing-policy.md Phase 1, +15 statements: 299 + 15 = 314; 0024 entity_documents provenance, docs/plans/plan-container-indexing-policy.md Phase 3, +5 statements: 314 + 5 = 319; connectors-runtime: 9 files now — 0009_push_inbox_source_document_index.sql, the push-inbox supersede DELETE's expression index, +5 statements: 319 + 5 = 324; accounts: 7 files now — 0007_accounts_oidc_domain_claim.sql, docs/plans/plan-fix-tenant-sso.md Phase 1, +5 statements; 8 with 0008_accounts_oidc_login_binding.sql, Phase 2, +5 statements; 9 with 0009_accounts_oidc_identity_issuer.sql, Phase 4, +5 statements.)
-    expect(client.executedSql).toHaveLength(328);
+    // Phase 3's nullable documents.ingest_fingerprint, +5 statements: 294 + 5 = 299; indexing: 24 files now — 0021/0022/0023, docs/plans/plan-container-indexing-policy.md Phase 1, +15 statements: 299 + 15 = 314; 0024 entity_documents provenance, docs/plans/plan-container-indexing-policy.md Phase 3, +5 statements: 314 + 5 = 319; connectors-runtime: 9 files now — 0009_push_inbox_source_document_index.sql, the push-inbox supersede DELETE's expression index, +5 statements: 319 + 5 = 324; accounts: 7 files now — 0007_accounts_oidc_domain_claim.sql, docs/plans/plan-fix-tenant-sso.md Phase 1, +5 statements; 8 with 0008_accounts_oidc_login_binding.sql, Phase 2, +5 statements; 9 with 0009_accounts_oidc_identity_issuer.sql, Phase 4, +5 statements; 10 with 0010_accounts_any_user_exists.sql, docs/plans/plan-first-run.md Phase 1, +5 statements: 328 + 5 = 333; 11 with 0011_accounts_invite_link.sql, docs/plans/plan-first-run.md Phase 3, +5 statements: 333 + 5 = 338.)
+    expect(client.executedSql).toHaveLength(338);
   });
 
   it("0020 sets a lock_timeout (SET LOCAL) as its first non-comment statement", () => {

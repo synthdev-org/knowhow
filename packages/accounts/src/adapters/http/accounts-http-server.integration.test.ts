@@ -52,6 +52,7 @@ function defaultRateLimiters(): Required<AccountsRateLimiters> {
     authIp: permissiveRateLimiter(),
     authEmail: permissiveRateLimiter(),
     inviteTenant: permissiveRateLimiter(),
+    joinIp: permissiveRateLimiter(),
     apiKeyIssueTenant: permissiveRateLimiter(),
     webhookTokenIssueTenant: permissiveRateLimiter(),
     connectorActionTenant: permissiveRateLimiter(),
@@ -103,6 +104,7 @@ function buildDeps(overrides: Partial<AccountsServerDeps> = {}): AccountsServerD
     listLlmUsageEntries: unexercisedUseCase("listLlmUsageEntries"),
     exportLlmUsageCsv: { execute: async function* () { throw new Error("not exercised by this test: exportLlmUsageCsv"); } },
     publicSignupEnabled: true,
+    getInstallStatus: { execute: async () => ({ claimed: false }) },
     sessionTtlMs: 3_600_000,
     trustedProxyHops: 1,
     rateLimiters: defaultRateLimiters(),
@@ -130,6 +132,9 @@ function extractCookiePair(response: Response, name: string): string | undefined
   const pair = raw.split(";")[0]?.trim();
   return pair?.startsWith(`${name}=`) ? pair : undefined;
 }
+
+// The double-submit pair POST /register now requires (any matching cookie/header value).
+const CSRF_HEADERS = { cookie: "knowhow_csrf=t", "x-csrf-token": "t" };
 
 const REGISTER_BODY = { companyKey: "acme", companyName: "Acme", adminEmail: "admin@acme.com", adminPassword: "correct-horse-battery" };
 
@@ -171,7 +176,7 @@ describe("createAccountsServer — transport integration", () => {
 
       const response = await fetch(new URL("/api/accounts/register", server.baseURL), {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...CSRF_HEADERS },
         body: JSON.stringify(REGISTER_BODY),
       });
 
@@ -294,7 +299,7 @@ describe("createAccountsServer — transport integration", () => {
       const oversizedPassword = "x".repeat(MAX_BODY_BYTES + 1_000);
       const response = await fetch(new URL("/api/accounts/register", server.baseURL), {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...CSRF_HEADERS },
         body: JSON.stringify({ ...REGISTER_BODY, adminPassword: oversizedPassword }),
       });
 
@@ -311,7 +316,7 @@ describe("createAccountsServer — transport integration", () => {
 
       const response = await fetch(new URL("/api/accounts/register", server.baseURL), {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...CSRF_HEADERS },
         body: JSON.stringify(REGISTER_BODY),
       });
 

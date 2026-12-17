@@ -26,10 +26,11 @@ import { useEffect, useRef, useState, type FormEvent, type RefObject } from "rea
 
 import { Alert, Button, Field, FieldLabel, Heading, Input, Skeleton, Stack, Text } from "@knowhow/ui";
 
-import type { CsrfResponse, LoginMethodResponse, LoginRequest, LoginResponse } from "@knowhow/accounts/http-contract";
+import type { CsrfResponse, InstallStatusResponse, LoginMethodResponse, LoginRequest, LoginResponse } from "@knowhow/accounts/http-contract";
 import { SSO_ERROR_QUERY_PARAM } from "@knowhow/accounts/http-contract";
 
 import { ApiHttpError, ApiNetworkError, apiGet, apiPost, type ApiClientDeps } from "../../api/client";
+import { ClaimScreen } from "./ClaimScreen";
 
 /** docs/specs/spec-connector-health.md Decision 4 /
  * plan-deliver-connector-health.md WP1: the post-login landing page is now
@@ -172,7 +173,7 @@ type Step = "email" | "choose" | "password" | "redirecting";
 // The server expires a login attempt and its cookie after 10 minutes; leave time at the IdP.
 const SSO_START_MAX_AGE_MS = 5 * 60 * 1000;
 
-export function LoginScreen({ apiDeps = {}, navigate = defaultNavigate, locationSearch = window.location.search }: LoginScreenProps) {
+export function SignInScreen({ apiDeps = {}, navigate = defaultNavigate, locationSearch = window.location.search }: LoginScreenProps) {
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -535,5 +536,85 @@ function LoginErrorBanner({ error, regionRef }: LoginErrorBannerProps) {
         </Stack>
       </Alert>
     </div>
+  );
+}
+
+type InstallState = { kind: "loading" } | { kind: "failed" } | { kind: "status"; claimed: boolean; signupEnabled: boolean };
+
+/** plan-first-run.md Phase 2: reads `GET /install` first. Unclaimed with
+ * signup on shows the claim form; a failed read never shows it. */
+export function LoginScreen(props: LoginScreenProps) {
+  const navigate = props.navigate ?? defaultNavigate;
+  const [install, setInstall] = useState<InstallState>({ kind: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const [lostClaim, setLostClaim] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setInstall({ kind: "loading" });
+    apiGet<InstallStatusResponse>("/install", props.apiDeps)
+      .then((status) => {
+        if (!cancelled) {
+          setInstall({ kind: "status", claimed: status.claimed, signupEnabled: status.signupEnabled });
+        }
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) {
+          // eslint-disable-next-line no-console
+          console.error("admin: failed to read install status", cause);
+          setInstall({ kind: "failed" });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+    // apiDeps is a test-only seam, stable in real use.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt]);
+
+  if (install.kind === "loading") {
+    return (
+      <Stack gap="lg" className="max-w-sm mx-auto pt-3xl" role="status" aria-label="Loading">
+        <Heading size="xl" as="h1">
+          Log in
+        </Heading>
+        <Skeleton />
+      </Stack>
+    );
+  }
+  if (install.kind === "status" && !install.claimed) {
+    if (!install.signupEnabled) {
+      return (
+        <Stack gap="md" className="max-w-sm mx-auto pt-3xl">
+          <Heading size="xl" as="h1">
+            Sign-up is turned off
+          </Heading>
+          <Alert tone="danger" role="alert">
+            This install has no admin yet, and sign-up is turned off on this server. Ask the operator to enable it.
+          </Alert>
+        </Stack>
+      );
+    }
+    return <ClaimScreen apiDeps={props.apiDeps} navigate={navigate} onAlreadyClaimed={() => { setLostClaim(true); setInstall({ kind: "status", claimed: true, signupEnabled: true }); }} />;
+  }
+  return (
+    <>
+      {lostClaim ? (
+        <Alert tone="danger" role="alert" className="max-w-sm mx-auto mt-xl">
+          This install already has an admin.
+        </Alert>
+      ) : null}
+      {install.kind === "failed" ? (
+        <Stack gap="sm" className="max-w-sm mx-auto mt-xl">
+          <Alert tone="danger" role="alert">
+            Could not check whether this install is set up.
+          </Alert>
+          <Button type="button" intent="secondary" onClick={() => setAttempt((n) => n + 1)}>
+            Retry
+          </Button>
+        </Stack>
+      ) : null}
+      <SignInScreen {...props} />
+    </>
   );
 }

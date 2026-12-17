@@ -323,6 +323,39 @@ describe("PgOidcIdentityRepository.provisionUser", () => {
   });
 });
 
+describe("PgOidcIdentityRepository.linkUser hands over an invite-link account (Q11)", () => {
+  const linkWith = async (joinedByLink: boolean) => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const pool = fakePool((sql) => {
+      if (sql.includes("INSERT INTO accounts.oidc_identity")) return { rows: [IDENTITY_ROW] };
+      if (sql.includes("SELECT joined_by_link")) return { rows: [{ joined_by_link: joinedByLink }] };
+      return { rows: [] };
+    });
+    await new PgOidcIdentityRepository(fakeResolutionClient([]).client, pool).linkUser(
+      IDENTITY_ROW.tenant_id,
+      IDENTITY_ROW.user_id,
+      IDENTITY_ROW.issuer,
+      IDENTITY_ROW.subject,
+    );
+    info.mockRestore();
+    return pool.calls.map((c) => c.sql);
+  };
+
+  it("clears the password and the flag, and revokes the sessions, in the same transaction", async () => {
+    const sqls = await linkWith(true);
+
+    expect(sqls.some((q) => q.startsWith("UPDATE accounts.user SET password_hash = NULL, joined_by_link = false"))).toBe(true);
+    expect(sqls.some((q) => q.startsWith("UPDATE accounts.session SET revoked_at"))).toBe(true);
+    expect(sqls.indexOf("COMMIT")).toBeGreaterThan(sqls.findIndex((q) => q.startsWith("UPDATE accounts.session")));
+  });
+
+  it("leaves a normal account's password and sessions alone", async () => {
+    const sqls = await linkWith(false);
+
+    expect(sqls.some((q) => q.startsWith("UPDATE accounts."))).toBe(false);
+  });
+});
+
 describe("PgOidcIdentityRepository.linkUser", () => {
   const link = (pool: PgPool) =>
     new PgOidcIdentityRepository(fakeResolutionClient([]).client, pool).linkUser(

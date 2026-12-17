@@ -18,6 +18,9 @@
 // `ComingSoonPlaceholder` are now gone, so that component was removed with
 // this change (its own header comment said as much).
 //
+// `/admin/join` (plan-first-run.md Phase 3) is the public screen behind a shared
+// invite link; like `/admin/login`, `AppShell` gives it no nav and no session lookup.
+//
 // Login (WP8), Members (WP9a), API keys (WP9b), License (licensing
 // Phase 4), and Conflicts (reconciliation) are all real screens, unchanged
 // by this wrapping (Decision 4: "only wrapped").
@@ -62,21 +65,25 @@ import { DashboardScreen } from "./screens/dashboard/DashboardScreen";
 import { IndexingPolicyScreen } from "./screens/indexing-policy/IndexingPolicyScreen";
 import { EnrichmentSettingsScreen } from "./screens/enrichment/EnrichmentSettingsScreen";
 import { LlmUsageScreen } from "./screens/llm-usage/LlmUsageScreen";
+import { JoinScreen } from "./screens/join/JoinScreen";
 import { LoginScreen } from "./screens/login/LoginScreen";
 import { MembersScreen } from "./screens/members/MembersScreen";
 import { OAuthClientsScreen } from "./screens/oauth-clients/OAuthClientsScreen";
+import { SetupWizardScreen } from "./screens/setup/SetupWizardScreen";
 import { SsoSettingsScreen } from "./screens/sso/SsoSettingsScreen";
 import { WikiExportSettingsScreen } from "./screens/wiki-export/WikiExportSettingsScreen";
 
 const KNOWN_ROUTES = [
   "/admin",
   "/admin/login",
+  "/admin/join",
   "/admin/members",
   "/admin/api-keys",
   "/admin/conflicts",
   "/admin/connectors",
   "/admin/confluence-pages",
   "/admin/sso",
+  "/admin/setup",
   "/admin/wiki-export",
   "/admin/oauth-clients",
   "/admin/llm-usage",
@@ -108,6 +115,8 @@ export function App({ pathname = window.location.pathname }: AppProps) {
             return <DashboardScreen />;
           case "/admin/login":
             return <LoginScreen />;
+          case "/admin/join":
+            return <JoinScreen />;
           case "/admin/members":
             return <MembersScreen />;
           case "/admin/api-keys":
@@ -118,6 +127,8 @@ export function App({ pathname = window.location.pathname }: AppProps) {
             return <ConnectorsScreen />;
           case "/admin/confluence-pages":
             return <ConfluencePagesScreen />;
+          case "/admin/setup":
+            return <SetupWizardScreen />;
           case "/admin/sso":
             return <SsoSettingsScreen />;
           case "/admin/wiki-export":

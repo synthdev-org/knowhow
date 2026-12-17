@@ -52,6 +52,7 @@ import {
   type ListMembersResponse,
   type MemberDto,
 } from "./contract.js";
+import type { InviteLinkUseCases } from "./invite-link-handlers.js";
 import { serializeSessionCookie } from "./session-cookie.js";
 
 /** Only the use-case ports and config fields this file's handlers touch —
@@ -72,6 +73,8 @@ export interface MemberHandlerDeps {
   sessionTtlMs: number;
   /** D4 — `client-ip.ts`'s trust-boundary depth. */
   trustedProxyHops: number;
+  /** The invite-link routes (invite-link-handlers.ts); they answer 404 when absent. */
+  inviteLink?: InviteLinkUseCases;
 }
 
 export interface MemberMetrics {
@@ -81,6 +84,8 @@ export interface MemberMetrics {
    * 429 site across the whole transport increments it (D13), not a
    * per-file duplicate. */
   rateLimitRejections?: Counter;
+  /** `knowhow.accounts.invite_link.join.outcomes{route,outcome,cause?}`. */
+  joinOutcomes?: Counter;
 }
 
 export interface MemberRateLimiters {
@@ -94,6 +99,9 @@ export interface MemberRateLimiters {
   /** §3's `INVITE_TENANT_LIMIT`, keyed `tenant:<id>` — this WP's own
    * bucket, bounding email-bombing from a hijacked admin session. */
   inviteTenant: RateLimiter;
+  /** `JOIN_IP_LIMIT`, the invite-link join routes' own per-IP bucket
+   * (plan-first-run.md Phase 3). */
+  joinIp: RateLimiter;
 }
 
 export interface MemberRouteContext {
@@ -104,12 +112,12 @@ export interface MemberRouteContext {
 
 // --- shared helpers (mirrors auth-handlers.ts's own — see header comment) --
 
-type BodyParseResult = { raw: unknown } | { failure: { status: number; body: ErrorResponse } };
+export type BodyParseResult = { raw: unknown } | { failure: { status: number; body: ErrorResponse } };
 
 /** Reads and JSON-parses a request body, mapping `readBoundedJsonBody`'s two
  * failure modes to their §3.6 rows — identical shape to auth-handlers.ts's
  * own `readBodyOrFail`. */
-async function readBodyOrFail(req: IncomingMessage): Promise<BodyParseResult> {
+export async function readBodyOrFail(req: IncomingMessage): Promise<BodyParseResult> {
   try {
     const raw = await readBoundedJsonBody(req);
     return { raw };
@@ -137,7 +145,7 @@ function extractEmailCandidate(raw: unknown): string | undefined {
   return trimmed === "" ? undefined : trimmed.toLowerCase();
 }
 
-function rejectRateLimited(res: ServerResponse, ctx: MemberRouteContext, route: string, key: string): void {
+export function rejectRateLimited(res: ServerResponse, ctx: MemberRouteContext, route: string, key: string): void {
   ctx.metrics.rateLimitRejections?.add(1, { route });
   // eslint-disable-next-line no-console
   console.warn("accounts: rate limited", { route, key });
@@ -171,7 +179,7 @@ function mapUseCaseError(error: unknown): { status: number; body: ErrorResponse 
   return { status: 503, body: { error: "unavailable" } };
 }
 
-function respondForUseCaseError(res: ServerResponse, route: string, error: unknown): void {
+export function respondForUseCaseError(res: ServerResponse, route: string, error: unknown): void {
   const mapped = mapUseCaseError(error);
   if (mapped.status === 503) {
     // eslint-disable-next-line no-console
@@ -187,7 +195,7 @@ function respondForUseCaseError(res: ServerResponse, route: string, error: unkno
  * through this file's own `respondForUseCaseError` — the 503 row, not a 401
  * and not the transport's own 500 — since §3.6 draws no exception for
  * session-authenticated routes. */
-async function requireSession(req: IncomingMessage, res: ServerResponse, resolveSession: Pick<ResolveSession, "execute">, route: string): Promise<AuthenticatedSession | undefined> {
+export async function requireSession(req: IncomingMessage, res: ServerResponse, resolveSession: Pick<ResolveSession, "execute">, route: string): Promise<AuthenticatedSession | undefined> {
   try {
     return await resolveAuthenticatedSession(req, resolveSession);
   } catch (error) {

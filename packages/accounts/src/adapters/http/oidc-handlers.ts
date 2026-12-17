@@ -56,6 +56,8 @@ export interface OidcConfigHandlerDeps {
   disableOidc: Pick<DisableOidc, "execute">;
   getOidcConfig: Pick<GetOidcConfig, "execute">;
   resolveSession: Pick<ResolveSession, "execute">;
+  /** The SSO callback URL, echoed on `GET /oidc-config` for the setup wizard. */
+  oidcRedirectUri?: string;
 }
 
 export interface OidcConfigHandlerMetrics {
@@ -174,7 +176,7 @@ export async function handleGetOidcConfig(req: IncomingMessage, res: ServerRespo
 
   try {
     const config = await ctx.deps.getOidcConfig.execute({ actingRole: session.role, tenantId: session.tenantId });
-    const responseBody: GetOidcConfigResponse = { oidcConfig: config ? toOidcConfigDto(config) : null };
+    const responseBody: GetOidcConfigResponse = { oidcConfig: config ? toOidcConfigDto(config) : null, redirectUri: ctx.deps.oidcRedirectUri };
     sendJson(res, 200, responseBody);
   } catch (error) {
     respondForUseCaseError(res, "oidc-config", error);

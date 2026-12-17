@@ -200,6 +200,12 @@ describe("App", () => {
     expect(screen.getByRole("link", { name: "Confluence Pages" })).toHaveAttribute("aria-current", "page");
   });
 
+  it("renders the setup wizard for /admin/setup (plan-first-run.md Phase 4)", () => {
+    render(<App pathname="/admin/setup" />);
+
+    expect(screen.getByRole("heading", { name: "Secure sign-in", level: 1 })).toBeInTheDocument();
+  });
+
   it("renders the real SsoSettingsScreen for /admin/sso, with Single Sign-On active in the shell's nav (plan-sso-delivery.md Phase 3)", () => {
     render(<App pathname="/admin/sso" />);
 

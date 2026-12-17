@@ -38,6 +38,8 @@ function fakeUserRepository(user: User | null): UserRepository {
     findByEmail: vi.fn(async () => user),
     insert: unexercised,
     emailInUse: unexercised,
+    anyUserExists: unexercised,
+    insertFirstAdmin: unexercised,
     findById: unexercised,
     findActiveByTenantId: unexercised,
     updateRole: unexercised,
