@@ -183,7 +183,7 @@ describe("discoverModuleMigrations", () => {
     ]);
   });
 
-  it("discovers indexing/'s real twenty-four migrations on disk, sorted by filename (Phase 2: documents/chunks/embeddings/fact_context; Layer 2/plan-phase-5.md: propositions/fact_supersessions; Layer 3/plan-phase-5.md: summaries; Layer 4/plan-phase-5.md: entities/links/communities/graph_tenant_resolution; spec-reconciliation.md: fact_conflicts + its narrowed_fact_id column; Decision D1/docs/plans/plan-context-intelligence.md WP3: fact_context.recurrence; Decision D2/WP4: fact_context.components; docs/plans/plan-improve-code-indexing.md Phase 2: enrichment_layer_config; docs/plans/plan-code-ast-analysis.md Phase 4: code_resolution_cursor; docs/plans/plan-workstream-d.md Phase 2: cross_tenant_link_backup; 0024 entity_documents)", () => {
+  it("discovers indexing/'s real twenty-five migrations on disk, sorted by filename (Phase 2: documents/chunks/embeddings/fact_context; Layer 2/plan-phase-5.md: propositions/fact_supersessions; Layer 3/plan-phase-5.md: summaries; Layer 4/plan-phase-5.md: entities/links/communities/graph_tenant_resolution; spec-reconciliation.md: fact_conflicts + its narrowed_fact_id column; Decision D1/docs/plans/plan-context-intelligence.md WP3: fact_context.recurrence; Decision D2/WP4: fact_context.components; docs/plans/plan-improve-code-indexing.md Phase 2: enrichment_layer_config; docs/plans/plan-code-ast-analysis.md Phase 4: code_resolution_cursor; docs/plans/plan-workstream-d.md Phase 2: cross_tenant_link_backup; 0024 entity_documents; docs/specs/spec-activity.md: 0025 chunks (tenant_id, created_at) index)", () => {
     expect(discoverModuleMigrations("indexing")).toEqual([
       {
         module: "indexing",
@@ -304,6 +304,11 @@ describe("discoverModuleMigrations", () => {
         module: "indexing",
         filename: "0024_create_entity_document_provenance.sql",
         path: path.join(INDEXING_MIGRATIONS_DIR, "0024_create_entity_document_provenance.sql"),
+      },
+      {
+        module: "indexing",
+        filename: "0025_chunks_tenant_created_at_idx.sql",
+        path: path.join(INDEXING_MIGRATIONS_DIR, "0025_chunks_tenant_created_at_idx.sql"),
       },
     ]);
   });
@@ -607,7 +612,7 @@ describe("runMigrations", () => {
     expect(createTableIndex).toBe(2);
   });
 
-  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 4 files, indexing: 24 files, connectors-runtime: 9 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 9 files, licensing: 2 files)", async () => {
+  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 4 files, indexing: 25 files, connectors-runtime: 9 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 9 files, licensing: 2 files)", async () => {
     const client = createFakeClient();
 
     await expect(runMigrations(client)).resolves.toBeUndefined();
@@ -709,7 +714,7 @@ describe("runMigrations", () => {
     // statements: 289 + 5 = 294; indexing: 20 files now —
     // 0020_add_document_ingest_fingerprint.sql, docs/plans/plan-workstream-7.md
     // Phase 3's nullable documents.ingest_fingerprint, +5 statements: 294 + 5 = 299; indexing: 24 files now — 0021/0022/0023, docs/plans/plan-container-indexing-policy.md Phase 1, +15 statements: 299 + 15 = 314; 0024 entity_documents provenance, docs/plans/plan-container-indexing-policy.md Phase 3, +5 statements: 314 + 5 = 319; connectors-runtime: 9 files now — 0009_push_inbox_source_document_index.sql, the push-inbox supersede DELETE's expression index, +5 statements: 319 + 5 = 324; accounts: 7 files now — 0007_accounts_oidc_domain_claim.sql, docs/plans/plan-fix-tenant-sso.md Phase 1, +5 statements; 8 with 0008_accounts_oidc_login_binding.sql, Phase 2, +5 statements; 9 with 0009_accounts_oidc_identity_issuer.sql, Phase 4, +5 statements.)
-    expect(client.executedSql).toHaveLength(328);
+    expect(client.executedSql).toHaveLength(333);
   });
 
   it("0020 sets a lock_timeout (SET LOCAL) as its first non-comment statement", () => {

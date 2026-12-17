@@ -486,3 +486,6 @@ export { AccountsAuthError } from "./adapters/http/accounts-auth-error.js";
 // permissive one for a local mock server.
 export { HttpOidcClient, type HttpOidcClientDeps } from "./adapters/http/oidc-client-http.js";
 export { isAllowedIssuerHostInProduction, type IsAllowedIssuerHost } from "./adapters/http/issuer-host-guard.js";
+
+// docs/specs/spec-activity.md — admin Home "what is happening now" read model.
+export { GetActivity, type GetActivityDeps, type GetActivityInput, type GetActivityResult, type QueryActivitySource } from "./app/get-activity.js";
