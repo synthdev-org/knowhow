@@ -61,11 +61,10 @@ describe("indexing/adapters/postgres — PgIndexingActivityReader against real P
   const reader = new PgIndexingActivityReader(pools, resolver);
 
   async function drop(): Promise<void> {
-    for (const t of ["fact_supersessions", "propositions", "fact_context", "embeddings", "chunks"]) {
-      await setupClient.query(`DROP TABLE IF EXISTS ${t} CASCADE;`);
-    }
-    await setupClient.query("DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents CASCADE;");
-    await setupClient.query("DROP TABLE IF EXISTS documents CASCADE;");
+    // Every table the indexing migrations create: Gate 5 re-applies them on this DB, so leftovers fail it.
+    await setupClient.query(
+      "DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents, communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup CASCADE;",
+    );
   }
 
   beforeAll(async () => {
