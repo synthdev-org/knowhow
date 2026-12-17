@@ -5,23 +5,26 @@
 
 import type { ComponentPropsWithoutRef } from "react";
 
-const BASE = "text-foreground border border-border inline-flex py-3xs px-xs text-xs items-center [background:var(--ds-color-semantic-surface)] font-body font-medium rounded-full";
+// Colour classes live only in TONE: same-property arbitrary classes are emitted alphabetically, so a surface
+// background or text-foreground in BASE would sort after (and override) the success/danger/primary tones.
+const BASE = "border whitespace-nowrap inline-flex py-3xs px-xs text-xs items-center font-body font-medium rounded-full";
 const TONE: Record<string, string> = {
-  "danger": "text-canvas [background:var(--ds-color-semantic-danger)] [border-color:transparent]",
-  "neutral": "",
-  "primary": "text-canvas [background:var(--ds-color-semantic-primary)] [border-color:transparent]",
-  "success": "text-canvas [background:var(--ds-color-semantic-success)] [border-color:transparent]",
+  "danger": "text-canvas [background:var(--ds-color-semantic-danger)] border-transparent",
+  "neutral": "text-foreground [background:var(--ds-color-semantic-surface)] border-border",
+  "primary": "text-canvas [background:var(--ds-color-semantic-primary)] border-transparent",
+  "success": "text-canvas [background:var(--ds-color-semantic-success)] border-transparent",
+  "warning": "text-canvas [background:var(--ds-color-semantic-warning)] border-transparent",
 };
 
 type BadgeProps = ComponentPropsWithoutRef<"span"> & {
-  tone?: "danger" | "neutral" | "primary" | "success";
+  tone?: "danger" | "neutral" | "primary" | "success" | "warning";
 };
 
 /** Wears the "badge" recipe. Put your content inside: <Badge>…</Badge>. */
 export function Badge({ tone, className, ...props }: BadgeProps) {
   return (
     <span
-      className={[BASE, tone ? TONE[tone] : "", className].filter(Boolean).join(" ")}
+      className={[BASE, TONE[tone ?? "neutral"], className].filter(Boolean).join(" ")}
       {...props}
     />
   );

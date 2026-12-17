@@ -5,7 +5,7 @@
 
 import type { ComponentPropsWithoutRef } from "react";
 
-const BASE = "inline-flex items-center [width:44px] [height:24px] p-3xs rounded-full bg-overlay [border:none] cursor-pointer [transition:background-color_var(--ds-motion-durations-base)_var(--ds-motion-easings-standard)] focus-visible:[outline:2px_solid_var(--ds-color-semantic-primary)] focus-visible:[outline-offset:2px] disabled:[opacity:0.5] disabled:cursor-not-allowed";
+const BASE = "[appearance:none] inline-flex items-center [width:44px] [height:24px] p-3xs rounded-full bg-overlay [border:none] cursor-pointer [transition:background-color_var(--ds-motion-durations-base)_var(--ds-motion-easings-standard)] focus-visible:[outline:2px_solid_var(--ds-color-semantic-primary)] focus-visible:[outline-offset:2px] disabled:[opacity:0.5] disabled:cursor-not-allowed";
 const STATE: Record<string, string> = {
   "on": "bg-primary",
 };
