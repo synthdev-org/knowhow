@@ -410,7 +410,7 @@ connector's config lifts wholesale if it's ever extracted. An **instance** binds
 connector type to one tenant with one credential set; a tenant with two Slack workspaces
 runs two instances.
 
-**Amended (2026-12-17, `plan-project-onboarding.md` Phase 1):** the runtime no longer holds a
+**Amended (2026-12-17, `spec-projects.md` "Phasing" Phase 1):** the runtime no longer holds a
 boot-time instance array. Configuration reaches it through a `ConnectorInstanceSource` port
 (`connectors/runtime/domain`, `list(): Promise<readonly ConnectorInstanceConfig[]>`), read once per
 use-case call by `SyncContainer`, `RunDueSyncs`, `TriggerFullSync`, `RetryConnectorSync` and the
@@ -427,7 +427,7 @@ is gone or now belongs to another tenant, the run aborts with `ContainerRemovedM
 written and no sync state is persisted. `RunDueSyncs` logs it at info and does not count it as a failure streak. Reads still follow rule 12, so an
 instance-source outage with a last-good list keeps syncing.
 
-**Amended (2026-12-18, `plan-project-onboarding.md` Phase 2) — local repos named by admins.** Once an
+**Amended (2026-12-18, `spec-projects.md` "Phasing" Phase 2) — local repos named by admins.** Once an
 admin can name a repo (Projects UI), `connectors/code` runs git on repositories the app did not create:
 (1) *Git hardening (S2):* every real `git` call carries `-c core.fsmonitor=false -c core.hooksPath=/dev/null
 -c core.pager=cat -c core.gitProxy= -c protocol.allow=never` (command line outranks a repo's own config) and
@@ -440,7 +440,7 @@ wizard (depth, count and time capped, never follows symlinks); it structurally s
 `apps/server/src/config/code-roots.config.ts`) lists the roots a tenant may add local repos under; a tenant
 without an entry cannot, and roots identical or nested across different tenants fail boot (S3).
 
-**Amended (2026-12-18, `plan-project-onboarding.md` Phase 3) — DB-backed instances.** With `PROJECTS_ENABLED=true`
+**Amended (2026-12-18, `spec-projects.md` "Phasing" Phase 3) — DB-backed instances.** With `PROJECTS_ENABLED=true`
 the runtime's `ConnectorInstanceSource` is a composite of the env source and a `projects/` adapter. Each active
 project source becomes a `ConnectorInstanceConfig` keyed `project-<projectId>-<source>` (one instance per project and
 source type, one container per source, default schedule 15 min / 24 h / 60 pages per hour, per-container scopes, trust
@@ -454,7 +454,7 @@ runtime runs on env instances only. `CodeConnector` resolves containers through 
 revalidated against the tenant's current `CONNECTORS_CODE_ROOTS` on every resolve (TOCTOU, S1). With the flag off
 the runtime receives the env source and env resolver unchanged. The SPI is unchanged.
 
-**Amended (2026-12-18, `plan-project-onboarding.md` Phase 6) — forgetting a deleted container.** `SyncStateStore` gains
+**Amended (2026-12-18, `spec-projects.md` "Phasing" Phase 6) — forgetting a deleted container.** `SyncStateStore` gains
 `delete(tenantId, connectorInstance, containerKey)` (idempotent; tenant-scoped; one row), and a new narrow use case
 `ForgetContainerSyncState` wraps it, so a deleted project source does not linger as a stale or failing row in
 `ListConnectorHealth`. The composition root hands it to `projects/` as its `SyncStateForgetter` port.
@@ -735,7 +735,7 @@ document itself:
 | 1 | Does the Confluence connector gain a second container-selection mode, and does it touch the `Connector` SPI? | Yes to the first, no to the second. A Confluence container gains `mode: 'space' \| 'page_subtree'` (default `'space'`) plus, for `'page_subtree'`, a required `root_page_id` — see "The four v1 connectors" (updated) for the field shapes and CQL branch. The `Connector` SPI's `FetchRequest.containerKey` is unchanged; the mode/root-page association is resolved entirely inside `connectors/confluence`'s own instance config by `containerKey` at fetch time, preserving this spec's "the SPI is language/source-agnostic, plain data only" design and the extension test's "zero changes to `connectors/runtime/`" acceptance criterion. |
 | 2 | Does per-document sync-outcome tracking (`connector_document_status`, keyed `(tenant_id, source, source_id)`) apply to all four v1 connectors or just Confluence? | Confluence only, for now. The write is gated `if (config.source === "confluence")` at `sync-container.ts`'s existing per-document delivery loop (the same loop all four sources share) — the other three sources' Out of Scope status from `spec-manage-confluence-index.md` is preserved; generalizing this tracking to Slack/GitHub/Code is reserved for a future spec, not silently shipped as a side effect of where the extension point happens to live. |
 
-**Amended (2026-12-18, `plan-project-onboarding.md` Phase 7C) — GitHub repos through a mirror.** `connectors/code` gains
+**Amended (2026-12-18, `spec-projects.md` "Phasing" Phase 7C) — GitHub repos through a mirror.** `connectors/code` gains
 a `RepoMirror` port (`domain/repo-mirror.ts`: `ensureUpToDate(request) -> { path, fetchedAt, stale, staleReason? }` and
 `remove(tenantId, mirrorId)`), implemented by `GitRepoMirror`; the `CodeContainerResolver` calls it before each sync, so
 the `Connector` SPI stays unchanged and the connector reads a plain local path. (1) *Shape and location:* a bare,

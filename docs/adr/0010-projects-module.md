@@ -9,7 +9,7 @@ Number note: 0009 was used by a since-removed ADR (`0009-tier1-plugin-loading-me
 
 Connector sources exist today only as operator env JSON (`CONNECTORS_*_INSTANCES`), read once at boot
 by `connectors/runtime`; `connectors/webhook` is the one exception, with DB-backed, admin-managed
-container config. `docs/plans/plan-project-onboarding.md` adds named **projects** (a group of
+container config. `spec-projects.md` "Phasing" adds named **projects** (a group of
 connector sources plus a shared indexing policy) that an admin creates in the UI with no restart. Three
 architecture questions follow, each decided here.
 

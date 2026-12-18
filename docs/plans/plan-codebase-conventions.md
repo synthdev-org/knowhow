@@ -3,7 +3,7 @@
 **Status: Proposed — blocked on Phase 0 (ratify decisions).** Sequences
 `docs/specs/spec-codebase-conventions.md` (the PRD; Draft, owner Andy Beak) into 7 phases (0–6). Built against
 `docs/rules/architecture.md` (rules 1–14) and `docs/rules/rule-testing.md` (mandatory pyramid, rule 10 test-DB
-isolation). Plan format follows `docs/plans/plan-project-onboarding.md`: Scope → Assumptions → Laws → numbered
+isolation). Plan format: Scope → Assumptions → Laws → numbered
 Phases (Why first / deliverables / Tests / Observability & rollback / Laws / Acceptance) → Security review →
 Compatibility & rollout. **Revision 6 (2026-12-18):** folds in `plan-review` iterations 1–5 (the loop cap; iteration 5 found one blocking item, fixed here as noted in Phase 3). No UI is built by this plan (see Scope), so the UX dimension is N/A.
 
@@ -13,7 +13,7 @@ are **assumptions or open questions**; Phase 0 ratifies them in the PRD and an A
 later phase may treat one as fixed until Phase 0 records it. Where this revision adopted a reviewer-recommended
 option to close a finding, it is listed in Phase 0 as *adopted, pending owner sign-off*.
 
-**Hard prerequisite (in flight):** the project policy tier (`plan-project-onboarding.md` Phase 4,
+**Hard prerequisite (in flight):** the project policy tier (`spec-projects.md` "Phasing" Phase 4,
 `packages/indexing/src/app/project-aware-policy-resolver.ts`). PRD R17 is built on it. Phases 1–2 do not need
 it; Phase 3 does.
 

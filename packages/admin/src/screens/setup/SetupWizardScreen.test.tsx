@@ -103,4 +103,19 @@ describe("SetupWizardScreen", () => {
     expect(await screen.findByText(message)).toBeInTheDocument();
     expect(navigate).not.toHaveBeenCalled();
   });
+
+  it("shows an error and stays on the page when the save fails with a server error", async () => {
+    const navigate = vi.fn();
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(session())
+      .mockResolvedValueOnce(noConfig())
+      .mockResolvedValueOnce(jsonResponse(500, { error: "internal" }));
+    render(<SetupWizardScreen apiDeps={{ fetchImpl, navigate }} />);
+
+    await fillAndSave(userEvent.setup());
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(navigate).not.toHaveBeenCalled();
+  });
 });

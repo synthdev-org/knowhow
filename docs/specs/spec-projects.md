@@ -2,7 +2,7 @@
 
 Status: **Decided** (2026-12-18; owner ratified Appendix A by instructing implementation of the whole plan; D20's one-app-per-organisation half stays open) · Owner: Andy Beak · Last updated: 2026-12-18
 
-Converts Appendix A of `docs/plans/plan-project-onboarding.md` into a spec, following
+Converts Appendix A of the (since removed) project-onboarding plan into a spec, following
 `spec-manage-confluence-index.md`'s section layout. **A plan decides nothing:** only the rows
 marked **Decided** below are decided (rows ratified 2026-12-18 are marked as such); a row still
 **Open** is a gate for the phase named in "Phasing". Phases 1 (the runtime seam) and 2 (the `projects/` core, unwired) are built; nothing

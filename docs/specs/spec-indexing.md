@@ -1632,14 +1632,14 @@ value is the first defined value, highest priority first (pure function
    field is nullable; `NULL` inherits. Beats the tenant default in both directions (an admin may
    turn LLM on for one container when the tenant default is off).
 2. Project policy: the policy of the `projects/` project that owns the container (*amended 2026-12-18,
-   `docs/plans/plan-project-onboarding.md` Phase 4; see "Project policy tier" below). Absent when no
+   `spec-projects.md` "Phasing" Phase 4; see "Project policy tier" below). Absent when no
    project owns the container, in which case rows 1, 3 and 4 behave exactly as before.
 3. Tenant default: `tenant_indexing_default.llm_enrichment_default` for `llmEnrichment` (absent row =
    `true`); for Layers 2/4 the existing `enrichment_layer_config(tenant, source)` row, read through
    the existing `EnrichmentLayerConfigResolver` (not re-implemented).
 4. Source default: `defaultEnrichmentLayerConfig(source, language)`, with `llmEnrichment = true`.
 
-**Project policy tier** *(amended 2026-12-18, `docs/plans/plan-project-onboarding.md` Phase 4)*.
+**Project policy tier** *(amended 2026-12-18, `spec-projects.md` "Phasing" Phase 4)*.
 
 - **Port.** `indexing/` owns `ProjectPolicyLookup` (`lookup(tenantId, source, containerKey)` returns the
   owning project's `{llmEnrichment, layer2Enabled?, layer4Enabled?}` or `null`; `llmOffContainers(tenantId)`

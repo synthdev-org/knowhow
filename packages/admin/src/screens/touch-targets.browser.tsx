@@ -35,8 +35,13 @@ function json(status: number, body: unknown): Response {
 describe("login screen touch targets", () => {
   async function login(loginMethod: () => Response) {
     const user = userEvent.setup();
-    const fetchImpl = async (url: RequestInfo | URL) => (String(url).endsWith("/csrf") ? json(200, { csrfToken: "t" }) : loginMethod());
+    const fetchImpl = async (url: RequestInfo | URL) => {
+      if (String(url).endsWith("/csrf")) return json(200, { csrfToken: "t" });
+      if (String(url).endsWith("/install")) return json(200, { claimed: true, signupEnabled: true });
+      return loginMethod();
+    };
     show(<LoginScreen apiDeps={{ fetchImpl }} navigate={() => {}} locationSearch="" />);
+    await screen.findByLabelText("Email");
     expect(tooSmall()).toEqual([]);
     await user.type(screen.getByLabelText("Email"), "a@acme.com");
     await user.click(screen.getByRole("button", { name: "Continue" }));

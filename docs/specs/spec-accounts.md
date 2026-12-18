@@ -1015,7 +1015,7 @@ tokens and connector config). A related accepted risk is the shared link's unver
 
 ## Amendment (2026-12-18): Projects management plane
 
-`docs/plans/plan-project-onboarding.md` Phase 5; `spec-projects.md` is the product spec. `accounts/`
+`spec-projects.md` "Phasing" Phase 5; `spec-projects.md` is the product spec. `accounts/`
 gains a new module dependency, `projects/` (`tools/module-graph.json` amended additively), and the
 same thin authorize-then-delegate wrappers the webhook family already has, in one file,
 `app/projects.ts`:
@@ -1111,7 +1111,7 @@ non-deterministic values reachable from a unit test.
 
 ## Amendment (2026-12-18): GitHub connections (Phases 7B and 7D)
 
-`docs/plans/plan-project-onboarding.md` Phases 7B/7D; `spec-projects.md` "GitHub sources contract" is the product
+`spec-projects.md` "Phasing" Phases 7B/7D; `spec-projects.md` "GitHub sources contract" is the product
 contract. Six more thin wrappers in `app/github-connections.ts`, all `manage Project` (admin-only, same CASL subject as
 above) and all taking `tenantId`, the actor and the **session id** from the session, never from the caller. The session
 id is what GitHub's single-use `state` is bound to.

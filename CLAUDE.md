@@ -127,7 +127,7 @@ tested, and CI-gated. Current contents:
   module plus a `connectors/runtime` `ConnectorInstanceSource` port; the port (Phase 1), the module core (Phase 2) and the runtime wiring (Phase 3, behind `PROJECTS_ENABLED`) are built.
 - `docs/specs/spec-projects.md` *(decided 2026-12-18; D20 one-app-per-org open; Phases 1-7 built (Phase 7: `packages/admin` Projects screens): runtime seam, `projects/` core, runtime wiring behind `PROJECTS_ENABLED`, project policy tier in `indexing/` always wired, accounts management plane `/api/accounts/projects*` behind `PROJECTS_ENABLED`, lifecycle: delete keeps data, opt-in purge through `indexing/` ports, sync-state and container-policy cleanup; Phases 7A-7D GitHub sources, default off behind `PROJECTS_GITHUB_ENABLED` / `PROJECTS_GITHUB_PAT_ENABLED`: sealed secrets via `SecretProtector`/`AppJwtSigner` with `@knowhow/crypto` AAD, per-organisation GitHub App manifest flow, `RepoMirror` in `connectors/code`, pasted fine-grained token fallback)* — named projects
   of connector sources with a shared indexing policy, added in the admin UI; sequenced by
-  `docs/plans/plan-project-onboarding.md`.
+  the phases in `spec-projects.md` "Phasing".
 - `docs/synthesisui.md` — reference note (not normative) tracking the SynthesisUI CLI's effect
   on this repo: the `_synthesisui/` design-system assets, this file's component manifest, the
   and the `packages/ui` Storybook workshop.

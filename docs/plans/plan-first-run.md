@@ -1,8 +1,8 @@
 # Plan: First-run flow of a self-hosted install
 
-**Status: Proposed. All questions (Q1-Q13) are decided.** No PRD; the
+**Status: In progress. All questions (Q1-Q13) are decided. Phase 0 (spec amendments) is done; Phases 1-4 are not yet verified as built.** No PRD; the
 requirements are the five decisions the user confirmed. Sequences them on top of
-`spec-accounts.md`, `spec-sso.md` and `docs/plans/plan-fix-tenant-sso.md`. Follows
+`spec-accounts.md` and `spec-sso.md`. Follows
 `docs/rules/architecture.md` (rules 2-4, 9-14) and `docs/rules/rule-testing.md`.
 
 **Goal:** a person installs knowhow, opens the admin site, claims the install, sets up sign-in in a
@@ -54,7 +54,7 @@ screen, and a one-step onboarding wizard reusing the SSO form.
 **Out of scope:** OAuth2 social login; setup token or configured admin email; SMTP (Q1); password
 reset screens (Q7); Helm; merging or deleting orgs; changes to RLS or `identity/` (`tenancy/`
 gains one method, Phase 1); the SSO
-real-IdP gate (`plan-fix-tenant-sso.md` Phase 5, still to be run before customers rely on SSO).
+real-IdP gate (Phase 5 of the since-removed tenant-SSO fix plan, still to be run before customers rely on SSO).
 
 ## Assumptions this plan makes (flagged, not decided)
 

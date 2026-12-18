@@ -256,7 +256,7 @@ and `suggested_next` behaviour (R22-R24). The admin view (R25, R26) is a small s
   new module and ADR. Acceptance: a deterministic-only profile is published, replaced atomically and
   deleted with its container.
 - **Unit 3: LLM naming and discovery with verification (R5-R11, R17, R18).** Covers R5-R11, R17, R18. Depends on Units 1-2 and the
-  Phase 4 policy tier of `plan-project-onboarding.md`. Risk: **high**; quality depends on prompting, and
+  Phase 4 policy tier of `spec-projects.md` "Phasing". Risk: **high**; quality depends on prompting, and
   the open-ended discovery part is the least constrained. Acceptance: M1 on this repository, M2
   measured, R17 test.
 - **Unit 4: Triggering, budget, observability (R19-R21, NFRs).** Covers R19-R21 and the NFR counters. Depends on Unit 3. Risk: medium (shared

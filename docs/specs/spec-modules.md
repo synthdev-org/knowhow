@@ -112,7 +112,7 @@ accounts/         (speced: spec-accounts.md — accepted)
                   tables, pinned to the default pool like identity/'s store: every entry
                   path is a lookup that yields the tenant). Depends on tenancy/
                   (TenantResolver + TenantProvisioner), identity/ (ApiKeyIssuer,
-                  ApiKeyLister, ApiKeyRevoker), and since Phase 5 of plan-project-onboarding.md
+                  ApiKeyLister, ApiKeyRevoker), and since Phase 5 of spec-projects.md "Phasing"
                   projects/ (ProjectAdmin, wrapped by thin `manage`/`read Project` use cases);
                   depended on by nothing — a top-level entry point for
                   whatever management transport later calls it.
@@ -307,7 +307,7 @@ misread as belonging to any module above:
 enrichment/    ──uses──▶  llm-provider/  (port: ChatModel — sole implementer
                                           InstrumentedChatModel, spec-llm-observability.md)
 llm-provider/  ──uses──▶  llm-usage/     (port: UsageRecorder)
-accounts/      ──uses──▶  projects/      (port: ProjectAdmin — plan-project-onboarding.md Phase 5)
+accounts/      ──uses──▶  projects/      (port: ProjectAdmin — spec-projects.md "Phasing" Phase 5)
 accounts/      ──uses──▶  llm-usage/     (ports: GetUsageSummary/GetTotalCost/ListUsageEntries —
                                           spec-llm-usage-dashboard.md's read-only dashboard/CSV-
                                           export routes; see Amendments 2026-08-25)
@@ -787,7 +787,7 @@ owns no table.
 
 `spec-projects.md` (Decided 2026-12-18) and `docs/adr/0010-projects-module.md` add a
 `projects/` module and a `ConnectorInstanceSource` port on `connectors/runtime`. Text only is applied
-now (Phase 0 of `docs/plans/plan-project-onboarding.md`), because later phases' boundary lint reads
+now (Phase 0 of `spec-projects.md` "Phasing"), because later phases' boundary lint reads
 `tools/module-graph.json`; the module is **not built** and `tools/module-graph.json` /
 `.dependency-cruiser.cjs` are untouched until Phase 2 registers it. **Phase 2 (2026-12-18) registered it**
 (`"projects": ["tenancy"]`; the boundary lint reads that file, `.dependency-cruiser.cjs` needs no edit), which is
