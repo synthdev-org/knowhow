@@ -161,6 +161,17 @@ describe("invite link — real Postgres", () => {
     expect(rows[0]).toEqual({ joined_by_link: true });
   });
 
+  it("refuses a join once SSO has been switched on for the tenant", async () => {
+    await newLink(tenantA, adminA, "sso-flip");
+    await client.query(
+      "INSERT INTO accounts.oidc_config (tenant_id, issuer, client_id, client_secret_ciphertext, allowed_email_domain, status) VALUES ($1, 'https://idp.acme.test', 'cid', $2, 'acme.test', 'active')",
+      [tenantA, Buffer.from("x")],
+    );
+
+    expect(await join("sso-flip")).toBeNull();
+    await client.query("DELETE FROM accounts.oidc_config WHERE tenant_id = $1", [tenantA]);
+  });
+
   it("refuses a join once the link has expired", async () => {
     await links.upsert({ tenantId: tenantA, allowedEmailDomain: "acme.test", createdByUserId: adminA, tokenHash: hashOpaqueToken("stale"), expiresAt: new Date(Date.now() - 1000).toISOString() });
 

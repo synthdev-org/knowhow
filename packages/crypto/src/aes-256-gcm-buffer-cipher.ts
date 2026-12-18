@@ -30,9 +30,12 @@ const AUTH_TAG_BYTES = 16;
 /** `key` must be exactly {@link AES_256_GCM_KEY_BYTES} bytes — callers
  *  validate this themselves (with their own error message) before calling,
  *  same discipline the two original call sites already followed. */
-export function encryptAes256Gcm(key: Buffer, plaintext: string): Buffer {
+export function encryptAes256Gcm(key: Buffer, plaintext: string, aad?: Buffer): Buffer {
   const nonce = randomBytes(NONCE_BYTES);
   const cipher = createCipheriv(ALGORITHM, key, nonce);
+  // Optional additional authenticated data binds the ciphertext to a context (not stored; the opener must supply the same).
+  // Omitted = the original format byte for byte, so existing callers and stored rows are unaffected.
+  if (aad !== undefined) cipher.setAAD(aad);
   const ciphertext = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
   const authTag = cipher.getAuthTag();
   return Buffer.concat([nonce, ciphertext, authTag]);
@@ -41,7 +44,7 @@ export function encryptAes256Gcm(key: Buffer, plaintext: string): Buffer {
 /** Inverse of {@link encryptAes256Gcm}. Throws on a ciphertext too short to
  *  contain a nonce and auth tag, or on a tampered/corrupt ciphertext — GCM's
  *  authentication tag check fails closed, never returns garbage plaintext. */
-export function decryptAes256Gcm(key: Buffer, combined: Buffer): string {
+export function decryptAes256Gcm(key: Buffer, combined: Buffer, aad?: Buffer): string {
   if (combined.length < NONCE_BYTES + AUTH_TAG_BYTES) {
     throw new Error("decryptAes256Gcm: ciphertext too short to contain a nonce and auth tag");
   }
@@ -50,6 +53,7 @@ export function decryptAes256Gcm(key: Buffer, combined: Buffer): string {
   const ciphertext = combined.subarray(NONCE_BYTES, combined.length - AUTH_TAG_BYTES);
 
   const decipher = createDecipheriv(ALGORITHM, key, nonce);
+  if (aad !== undefined) decipher.setAAD(aad);
   decipher.setAuthTag(authTag);
   const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
   return plaintext.toString("utf8");

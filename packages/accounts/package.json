@@ -16,6 +16,7 @@
     "@knowhow/connectors-webhook": "workspace:*",
     "@knowhow/connectors-runtime": "workspace:*",
     "@knowhow/indexing": "workspace:*",
+    "@knowhow/projects": "workspace:*",
     "@knowhow/wiki": "workspace:*",
     "@knowhow/llm-usage": "workspace:*",
     "@knowhow/net-guards": "workspace:*",

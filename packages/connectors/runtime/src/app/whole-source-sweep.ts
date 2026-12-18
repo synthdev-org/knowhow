@@ -12,6 +12,7 @@ import { isExcludedFromScheduling } from "../domain/retry-policy.js";
 import { planSweepDeletes, type ContainerFetchOutcome } from "../domain/sweep-diff.js";
 import type { SweepResultLabel } from "./sync-metrics.js";
 import { listSourceContainers } from "./container-config.js";
+import { readInstances } from "./read-instances.js";
 import { SyncContainer, type SyncContainerDeps } from "./sync-container.js";
 import { readStatesByRef, refKey } from "./sync-state-scan.js";
 
@@ -84,7 +85,7 @@ async function sweepSource(
   preloadedGateStates: ReadonlyMap<string, SyncState> | undefined,
 ): Promise<WholeSourceSweepResult> {
   const syncContainer = new SyncContainer(deps);
-  const refs = listSourceContainers(deps.instances, tenantID, source);
+  const refs = listSourceContainers(await readInstances(deps), tenantID, source);
 
   // ONE batched read per (tenant, instance) for this sweep's gating pass
   // (sync-state-scan.ts) instead of a per-container `get` — unless the

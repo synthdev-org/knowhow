@@ -68,6 +68,7 @@ import { LlmUsageScreen } from "./screens/llm-usage/LlmUsageScreen";
 import { JoinScreen } from "./screens/join/JoinScreen";
 import { LoginScreen } from "./screens/login/LoginScreen";
 import { MembersScreen } from "./screens/members/MembersScreen";
+import { ProjectsScreen } from "./screens/projects/ProjectsScreen";
 import { OAuthClientsScreen } from "./screens/oauth-clients/OAuthClientsScreen";
 import { SetupWizardScreen } from "./screens/setup/SetupWizardScreen";
 import { SsoSettingsScreen } from "./screens/sso/SsoSettingsScreen";
@@ -81,6 +82,7 @@ const KNOWN_ROUTES = [
   "/admin/api-keys",
   "/admin/conflicts",
   "/admin/connectors",
+  "/admin/projects",
   "/admin/confluence-pages",
   "/admin/sso",
   "/admin/setup",
@@ -125,6 +127,8 @@ export function App({ pathname = window.location.pathname }: AppProps) {
             return <ConflictsScreen />;
           case "/admin/connectors":
             return <ConnectorsScreen />;
+          case "/admin/projects":
+            return <ProjectsScreen />;
           case "/admin/confluence-pages":
             return <ConfluencePagesScreen />;
           case "/admin/setup":

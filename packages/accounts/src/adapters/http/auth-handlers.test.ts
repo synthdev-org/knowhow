@@ -642,7 +642,7 @@ describe("POST /api/accounts/register", () => {
     expect(JSON.parse(res.body)).toEqual({ error: "invalid_argument" });
   });
 
-  it("logs the registration attempt with companyKey/adminEmail before calling the use cases", async () => {
+  it("logs the registration attempt with companyKey (never the email) before calling the use cases", async () => {
     const consoleInfoSpy = vi.spyOn(console, "info").mockImplementation(() => undefined);
     const registerAccount = { execute: vi.fn().mockResolvedValue({ tenantId: "tenant-1", userId: "user-1" }) };
     const login = { execute: vi.fn().mockResolvedValue({ ok: true, token: "sess-token", session: {} }) };
@@ -651,7 +651,7 @@ describe("POST /api/accounts/register", () => {
 
     await dispatch(server, { url: "/api/accounts/register", method: "POST", body: REGISTER_INPUT });
 
-    expect(consoleInfoSpy).toHaveBeenCalledWith("accounts: registration attempt", { companyKey: REGISTER_INPUT.companyKey, adminEmail: REGISTER_INPUT.adminEmail });
+    expect(consoleInfoSpy).toHaveBeenCalledWith("accounts: registration attempt", { companyKey: REGISTER_INPUT.companyKey });
     consoleInfoSpy.mockRestore();
   });
 
@@ -1161,7 +1161,7 @@ describe("GET /api/accounts/session", () => {
     const res = await dispatch(server, { url: "/api/accounts/session", headers: { cookie: `${SESSION_COOKIE_NAME}=tok` } });
 
     expect(res.status).toBe(200);
-    expect(JSON.parse(res.body)).toEqual({ userId: "user-1", tenantId: "tenant-1", role: "member" });
+    expect(JSON.parse(res.body)).toEqual({ userId: "user-1", tenantId: "tenant-1", role: "member", projectsEnabled: false });
   });
 
   it("returns 401 when no session cookie is present", async () => {
@@ -1184,7 +1184,7 @@ describe("GET /api/accounts/session", () => {
     });
 
     expect(res.status).toBe(200);
-    expect(JSON.parse(res.body)).toEqual({ userId: "user-1", tenantId: "real-tenant", role: "admin" });
+    expect(JSON.parse(res.body)).toEqual({ userId: "user-1", tenantId: "real-tenant", role: "admin", projectsEnabled: false });
   });
 
   it("returns 503 (not 500, not 401) when ResolveSession itself rejects (Postgres down/slow)", async () => {

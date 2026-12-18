@@ -141,6 +141,8 @@ export type {
   SyncMode,
 } from "./app/types.js";
 
+export { StaticConnectorInstanceSource, type ConnectorInstanceSource } from "./domain/connector-instance-source.js";
+
 export {
   resolveContainerConfig,
   listSourceContainers,
@@ -191,6 +193,8 @@ export {
   type ClearConnectorQuarantineDeps,
   type ClearConnectorQuarantineResult,
 } from "./app/clear-connector-quarantine.js";
+
+export { ForgetContainerSyncState, type ForgetContainerSyncStateDeps } from "./app/forget-container-sync-state.js";
 
 // -- Push-ingestion use cases (spec-webhook-connector.md; the kernel's
 // designed extension point for push producers — connectors/webhook, a later

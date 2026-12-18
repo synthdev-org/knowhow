@@ -1,6 +1,6 @@
 # Plan: Project onboarding — add a project in the admin UI, choose its connectors and indexing
 
-**Status: Proposed — blocked on Phase 0 (ratify decisions).** Sequences "Piece 2" of the
+**Status (2026-12-18): Phases 0-7D built; Phase 8 (credentialed Confluence/Slack/GitHub sources) deliberately not started. Gates: tsc -b, 8550 unit tests, dependency-cruiser and 27 DB-free laws pass; DB-backed integration, e2e and laws (including the `m28` e2e) are written but were not run in the final review because no dedicated test Postgres was configured. D20 one-app-per-organisation and the real-GitHub path remain unverified.** Sequences "Piece 2" of the
 2026-11-24 design conversation: an admin-UI flow where a tenant admin adds a **named project**
 that owns one or more connector sources (e.g. `chaptered` = a git repo + a Confluence space + a
 Slack channel) plus a shared **indexing policy** (does content go to an LLM, and which enrichment
@@ -480,6 +480,8 @@ Connectors health screen after its first sync, and the Review step states unambi
 will be sent to an LLM.
 
 ## Phase 7A — Secret protection with a key-vault seam
+
+> **Status (2026-12-18): 7A-7D built** behind `PROJECTS_GITHUB_ENABLED` / `PROJECTS_GITHUB_PAT_ENABLED`; contract in `spec-projects.md` "GitHub sources contract". Tested against fake HTTP servers and a local git server only; real GitHub unverified. Laws: `laws/projects-secrets-seal.test.ts` (7A), `laws/github-installation-binding.test.ts` (7B), `laws/projects-repo-mirror.test.ts` (7C), `laws/github-token-confidentiality.test.ts` (7D), each shown able to fail by breaking its guard. Deviation: `AppJwtSigner.sign` takes a `{tenantId, connectionId}` ref. The "connect, pick a repo, sync" e2e is `apps/server/src/__tests__/m28-github-connect-and-sync.e2e.test.ts` (two organisations, a forged installation id, a new commit, no token on disk), run against a throwaway test Postgres.
 
 **Why first:** nothing may store a GitHub secret before this exists. Depends on Phase 0 and 2.
 

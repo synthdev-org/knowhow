@@ -26,7 +26,8 @@
     "ops:managed-alert-check": "tsx tools/managed-alert-check.ts",
     "report:code-language-telemetry": "tsx tools/get-code-language-telemetry.ts",
     "audit:cross-tenant-links": "tsx tools/detect-cross-tenant-links.ts",
-    "delete:cross-tenant-links": "tsx tools/delete-cross-tenant-links.ts"
+    "delete:cross-tenant-links": "tsx tools/delete-cross-tenant-links.ts",
+    "rewrap:project-secrets": "tsx apps/server/src/tooling/rewrap-project-secrets-cli.ts"
   },
   "devDependencies": {
     "@knowhow/crypto": "workspace:*",

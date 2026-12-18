@@ -169,6 +169,8 @@ export function defineAbilityFor(role: Role): AppAbility {
   // docs/plans/plan-container-indexing-policy.md Phase 4: which containers are
   // kept away from LLMs is informational for members, same shape as above.
   can("read", "IndexingPolicy");
+  // docs/plans/plan-project-onboarding.md Phase 5: project visibility is informational for members.
+  can("read", "Project");
   if (role === "admin") {
     can("invite", "Member");
     can("changeRole", "Member");
@@ -196,6 +198,8 @@ export function defineAbilityFor(role: Role): AppAbility {
     // docs/plans/plan-container-indexing-policy.md Phase 4 — gates
     // Set/DeleteContainerIndexingPolicy and SetTenantIndexingDefault.
     can("manage", "IndexingPolicy");
+    // docs/plans/plan-project-onboarding.md Phase 5 — gates every project wrapper in app/projects.ts.
+    can("manage", "Project");
   }
   return build();
 }

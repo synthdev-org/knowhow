@@ -97,6 +97,9 @@ export function fakeSyncStateStore(
     listByTenant: vi.fn(async (tenantId) => {
       return [...rows.values()].filter((row) => row.tenantId === tenantId);
     }),
+    delete: vi.fn(async (tenantId, connectorInstance, containerKey) => {
+      rows.delete(rowKey(tenantId, connectorInstance, containerKey));
+    }),
   };
 
   return { store, rows, upsertCalls };

@@ -49,7 +49,16 @@ export function resolveEffectivePolicy(layers: {
   ];
 
   const pick = (field: keyof PolicyLayer): [boolean, PolicyLayerName] => {
-    for (const [name, layer] of ordered) {
+    // D15 narrow-only: when a project owns the container its override may only turn a field OFF; an "on" falls through
+    // to the project > tenant > source chain, so a stale container row can never re-enable what the project disabled.
+    if (layers.project !== undefined && layers.container?.[field] === true) {
+      return pickFrom(ordered.slice(1), field);
+    }
+    return pickFrom(ordered, field);
+  };
+
+  const pickFrom = (list: [PolicyLayerName, PolicyLayer | undefined][], field: keyof PolicyLayer): [boolean, PolicyLayerName] => {
+    for (const [name, layer] of list) {
       const value = layer?.[field];
       if (value !== undefined) {
         return [value, name];

@@ -55,6 +55,8 @@ const cases: Array<{ role: Role; action: string; subject: string; allowed: boole
   { role: "member", action: "manage", subject: "EnrichmentLayerConfig", allowed: false },
   { role: "member", action: "read", subject: "IndexingPolicy", allowed: true },
   { role: "member", action: "manage", subject: "IndexingPolicy", allowed: false },
+  { role: "member", action: "read", subject: "Project", allowed: true },
+  { role: "member", action: "manage", subject: "Project", allowed: false },
 
   { role: "admin", action: "read", subject: "Member", allowed: true },
   { role: "admin", action: "invite", subject: "Member", allowed: true },
@@ -78,6 +80,8 @@ const cases: Array<{ role: Role; action: string; subject: string; allowed: boole
   { role: "admin", action: "manage", subject: "EnrichmentLayerConfig", allowed: true },
   { role: "admin", action: "read", subject: "IndexingPolicy", allowed: true },
   { role: "admin", action: "manage", subject: "IndexingPolicy", allowed: true },
+  { role: "admin", action: "read", subject: "Project", allowed: true },
+  { role: "admin", action: "manage", subject: "Project", allowed: true },
 ];
 
 describe("defineAbilityFor", () => {

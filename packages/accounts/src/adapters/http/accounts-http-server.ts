@@ -75,6 +75,29 @@ import type { RevokeInvitation } from "../../app/revoke-invitation.js";
 import type { RevokeWebhookToken } from "../../app/revoke-webhook-token.js";
 import type { UpdateAccountWebhookContainer } from "../../app/update-webhook-container.js";
 import type { IndexingPolicyHandlerDeps } from "./indexing-policy-handlers.js";
+import {
+  handleAddProjectSource,
+  handleCreateProject,
+  handleDeleteProject,
+  handleDisableProject,
+  handleGetProject,
+  handleListProjects,
+  handleListRepoCandidates,
+  handlePurgeProject,
+  handleRemoveProjectSource,
+  handleSetProjectSourcePolicy,
+  handleUpdateProject,
+  handleUpdateProjectSource,
+} from "./project-handlers.js";
+import type { ProjectHandlerDeps, ProjectRouteContext } from "./project-handlers.js";
+import {
+  handleDisconnectGithub,
+  handleGithubManifestCallback,
+  handleGithubSetupCallback,
+  handleListGithubConnections,
+  handleListGithubRepositories,
+  handleStartGithubConnection,
+} from "./github-handlers.js";
 import type { UpdateEnrichmentLayerConfig } from "../../app/update-enrichment-layer-config.js";
 import type { UpdateOidcConfig } from "../../app/update-oidc-config.js";
 import type { UpdateWikiConfluenceExportConfig } from "../../app/update-wiki-confluence-export-config.js";
@@ -154,6 +177,7 @@ import {
   AUTH_EMAIL_LIMIT,
   AUTH_IP_LIMIT,
   CONNECTOR_ACTION_TENANT_LIMIT,
+  PROJECT_DISCOVERY_LIMIT,
   INVITE_TENANT_LIMIT,
   JOIN_IP_LIMIT,
   LLM_USAGE_EXPORT_TENANT_LIMIT,
@@ -248,6 +272,8 @@ export interface AccountsRateLimiters {
    * /webhook-containers/{id}/redeliver`; `clear-quarantine` never consumes
    * it. */
   connectorActionTenant?: RateLimiter;
+  /** plan-project-onboarding.md Phase 5 — `GET /project-repo-candidates` (filesystem walk). */
+  projectDiscovery?: RateLimiter;
   /** spec-sso.md R4 — `POST`/`PUT /oidc-config`'s discovery-triggering
    * issuance limit. */
   oidcConfigTenant?: RateLimiter;
@@ -339,6 +365,9 @@ export interface AccountsServerDeps {
    * and `/indexing-default`. One optional group: absent => those routes 404 (like the
    * OIDC-config/wiki-export groups below); the composition root always wires it. */
   indexingPolicy?: Omit<IndexingPolicyHandlerDeps, "resolveSession">;
+  /** docs/plans/plan-project-onboarding.md Phase 5 — `/api/accounts/projects*` and `/project-repo-candidates`.
+   * One optional group: the composition root wires it only when PROJECTS_ENABLED is on; absent => those routes 404. */
+  projects?: Omit<ProjectHandlerDeps, "resolveSession">;
   /** docs/specs/spec-manage-confluence-index.md Decision 3 (plan-manage-
    * confluence-index.md WP3) — `GET /api/accounts/confluence-pages`. */
   getConfluencePageReport: Pick<GetConfluencePageReport, "execute">;
@@ -505,6 +534,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
   // connector-action-handlers.ts's own bucket — shared by `POST .../retry`
   // (WP5) and (WP6) `POST /webhook-containers/{id}/redeliver`; Decision 3's
   // ONE shared tenant-scoped bucket, not two.
+  const projectDiscoveryRateLimiter = deps.rateLimiters?.projectDiscovery ?? new TokenBucketRateLimiter(PROJECT_DISCOVERY_LIMIT, clock);
   const connectorActionTenantRateLimiter = deps.rateLimiters?.connectorActionTenant ?? new TokenBucketRateLimiter(CONNECTOR_ACTION_TENANT_LIMIT, clock);
   // oidc-handlers.ts's own bucket — `POST`/`PUT /oidc-config`'s discovery-
   // triggering issuance limit (spec-sso.md R4). Constructed unconditionally
@@ -533,7 +563,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
     joinOutcomes: deps.meter?.createCounter("knowhow.accounts.invite_link.join.outcomes"),
   };
 
-  const authRouteContext: AuthRouteContext = { deps, rateLimiters: authRateLimiters, metrics: authMetrics };
+  const authRouteContext: AuthRouteContext = { deps: { ...deps, projectsEnabled: deps.projects !== undefined }, rateLimiters: authRateLimiters, metrics: authMetrics };
   // The SAME rate-limit-rejections counter as authRouteContext's own
   // metrics (D13 — one counter, every 429 site increments it) and the SAME
   // authIp/authEmail bucket instances — only inviteTenant is member-
@@ -568,6 +598,13 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
   const enrichmentConfigRouteContext: EnrichmentConfigRouteContext = { deps };
   const indexingPolicyRouteContext: IndexingPolicyRouteContext | undefined = deps.indexingPolicy
     ? { deps: { ...deps.indexingPolicy, resolveSession: deps.resolveSession } }
+    : undefined;
+  const projectRouteContext: ProjectRouteContext | undefined = deps.projects
+    ? {
+        deps: { ...deps.projects, resolveSession: deps.resolveSession },
+        rateLimiters: { projectDiscovery: projectDiscoveryRateLimiter },
+        metrics: { rateLimitRejections: authMetrics.rateLimitRejections },
+      }
     : undefined;
   // The SAME rate-limit-rejections counter as every other context above
   // (D13) — only webhookTokenIssueTenant is webhook-handlers-specific.
@@ -655,11 +692,17 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
       confluencePage: confluencePageRouteContext,
       enrichmentConfig: enrichmentConfigRouteContext,
       indexingPolicy: indexingPolicyRouteContext,
+      projects: projectRouteContext,
       connectorAction: connectorActionRouteContext,
       llmUsage: llmUsageRouteContext,
       oidcConfig: oidcConfigRouteContext,
       wikiExport: wikiExportRouteContext,
     }).catch((cause: unknown) => {
+      // A malformed %-escape in a path segment is the caller's mistake, not a server fault.
+      if (cause instanceof URIError && !res.headersSent) {
+        sendJson(res, 404, { error: "not_found" });
+        return;
+      }
       if (!res.headersSent) {
         sendJson(res, 500, { error: "internal_error" });
       }
@@ -692,6 +735,7 @@ interface RouteContexts {
   confluencePage: ConfluencePageRouteContext;
   enrichmentConfig: EnrichmentConfigRouteContext;
   indexingPolicy: IndexingPolicyRouteContext | undefined;
+  projects: ProjectRouteContext | undefined;
   connectorAction: ConnectorActionRouteContext;
   llmUsage: LlmUsageRouteContext;
   oidcConfig: OidcConfigRouteContext | undefined;
@@ -720,6 +764,7 @@ async function handleRequest(
     confluencePage: confluencePageRouteContext,
     enrichmentConfig: enrichmentConfigRouteContext,
     indexingPolicy: indexingPolicyRouteContext,
+    projects: projectRouteContext,
     connectorAction: connectorActionRouteContext,
     llmUsage: llmUsageRouteContext,
     oidcConfig: oidcConfigRouteContext,
@@ -771,6 +816,9 @@ async function handleRequest(
     return;
   }
   if (indexingPolicyRouteContext !== undefined && (await routeIndexingPolicyRoutes(req, res, url, method, indexingPolicyRouteContext))) {
+    return;
+  }
+  if (projectRouteContext !== undefined && (await routeProjectRoutes(req, res, url, method, projectRouteContext))) {
     return;
   }
   if (await routeOptionalConfigRoutes(req, res, url, method, oidcConfigRouteContext, wikiExportRouteContext)) {
@@ -1264,6 +1312,72 @@ async function routeEnrichmentConfigRoutes(
     return true;
   }
   return false;
+}
+
+/** docs/plans/plan-project-onboarding.md Phase 5's project routes (unmatched method/path falls through to 404). */
+async function routeProjectRoutes(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+  method: string,
+  ctx: ProjectRouteContext,
+): Promise<boolean> {
+  const path = url.pathname;
+  if (ctx.deps.github !== undefined && (await routeGithubRoutes(req, res, url, method, ctx))) return true;
+  if (path === "/api/accounts/project-repo-candidates" && method === "GET") {
+    await handleListRepoCandidates(req, res, ctx);
+    return true;
+  }
+  if (path === "/api/accounts/projects") {
+    if (method === "GET") await handleListProjects(req, res, ctx);
+    else if (method === "POST") await handleCreateProject(req, res, ctx);
+    else return false;
+    return true;
+  }
+  const m = /^\/api\/accounts\/projects\/([^/]+)(?:\/(disable|purge|sources)(?:\/([^/]+)(\/policy)?)?)?$/.exec(path);
+  if (!m) return false;
+  const [, rawId, tail, rawSid, policy] = m;
+  const id = decodeURIComponent(rawId!);
+  const sid = rawSid === undefined ? undefined : decodeURIComponent(rawSid);
+  if (tail === undefined) {
+    if (method === "GET") await handleGetProject(req, res, ctx, id);
+    else if (method === "PUT") await handleUpdateProject(req, res, ctx, id);
+    else if (method === "DELETE") await handleDeleteProject(req, res, ctx, id, url.searchParams.get("purge") === "true");
+    else return false;
+  } else if (tail === "disable" && sid === undefined && method === "POST") {
+    await handleDisableProject(req, res, ctx, id);
+  } else if (tail === "purge" && sid === undefined && method === "POST") {
+    await handlePurgeProject(req, res, ctx, id);
+  } else if (tail === "sources" && sid === undefined && method === "POST") {
+    await handleAddProjectSource(req, res, ctx, id);
+  } else if (tail === "sources" && sid !== undefined && policy === undefined && method === "PUT") {
+    await handleUpdateProjectSource(req, res, ctx, id, sid);
+  } else if (tail === "sources" && sid !== undefined && policy === undefined && method === "DELETE") {
+    await handleRemoveProjectSource(req, res, ctx, id, sid);
+  } else if (tail === "sources" && sid !== undefined && policy !== undefined && method === "PUT") {
+    await handleSetProjectSourcePolicy(req, res, ctx, id, sid);
+  } else {
+    return false;
+  }
+  return true;
+}
+
+/** Phases 7B/7D's GitHub routes; only reached when `projects.github` is wired. */
+async function routeGithubRoutes(req: IncomingMessage, res: ServerResponse, url: URL, method: string, ctx: ProjectRouteContext): Promise<boolean> {
+  const path = url.pathname;
+  if (path === "/api/accounts/github/connections" && method === "GET") await handleListGithubConnections(req, res, ctx);
+  else if (path === "/api/accounts/github/connections/start" && method === "POST") await handleStartGithubConnection(req, res, ctx);
+  else if (path === "/api/accounts/github/manifest-callback" && method === "GET") await handleGithubManifestCallback(req, res, ctx, url);
+  else if (path === "/api/accounts/github/setup-callback" && method === "GET") await handleGithubSetupCallback(req, res, ctx, url);
+  else {
+    const m = /^\/api\/accounts\/github\/connections\/([^/]+)(\/repositories)?$/.exec(path);
+    if (!m || m[1] === "start") return false;
+    const id = decodeURIComponent(m[1]!);
+    if (m[2] === undefined && method === "DELETE") await handleDisconnectGithub(req, res, ctx, id);
+    else if (m[2] !== undefined && method === "GET") await handleListGithubRepositories(req, res, ctx, id);
+    else return false;
+  }
+  return true;
 }
 
 /** docs/plans/plan-container-indexing-policy.md Phase 4's five indexing-policy routes. */

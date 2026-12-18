@@ -94,6 +94,11 @@ export const OIDC_CONFIG_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refil
  * token every 30 seconds. */
 export const CONNECTOR_ACTION_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 30 };
 
+/** Per acting user (keyed `project-discovery:<tenant>:<user>`), on `GET /project-repo-candidates`
+ * (plan-project-onboarding.md Phase 5, S7): the route walks a filesystem under the tenant's roots, so a
+ * burst of 5 refilling one token every 6 seconds. Per user, so a member's polling cannot starve an admin. */
+export const PROJECT_DISCOVERY_LIMIT: TokenBucketConfig = { capacity: 5, refillPerSecond: 1 / 6 };
+
 /** Per tenant (keyed `tenant:<id>`), on `GET /llm-usage/entries/export.csv`
  * (docs/specs/spec-llm-usage-dashboard.md Decision 3; Assumption A5) — a
  * DIFFERENT threat model than `CONNECTOR_ACTION_TENANT_LIMIT` above (a

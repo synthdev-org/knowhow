@@ -39,6 +39,7 @@ afterEach(() => {
 
 const NAV_LABELS = [
   "Home",
+  "Projects",
   "Connectors",
   "Confluence Pages",
   "Conflicts",
@@ -90,7 +91,7 @@ describe("AppShell", () => {
         within(screen.getByRole("group", { name: group }))
           .getAllByRole("link")
           .map((link) => link.textContent);
-      expect(names("Content")).toEqual(["Connectors", "Confluence Pages", "Conflicts", "Confluence export"]);
+      expect(names("Content")).toEqual(["Projects", "Connectors", "Confluence Pages", "Conflicts", "Confluence export"]);
       expect(names("Indexing")).toEqual(["Indexing", "Indexing policy", "LLM Usage"]);
       expect(names("Access")).toEqual(["Members", "Single Sign-On"]);
       expect(screen.getByRole("link", { name: "Home" }).closest('[role="group"]')).toBeNull();
@@ -277,6 +278,7 @@ describe("AppShell", () => {
         ["Home", "/admin"],
         ["Members", "/admin/members"],
         ["Conflicts", "/admin/conflicts"],
+        ["Projects", "/admin/projects"],
         ["Connectors", "/admin/connectors"],
         ["Confluence Pages", "/admin/confluence-pages"],
         ["Single Sign-On", "/admin/sso"],
@@ -566,6 +568,19 @@ describe("AppShell", () => {
   // once clicked, with no client-side gate to hide it. Now mirrors "OAuth
   // clients" exactly.
   describe("admin-only nav gating", () => {
+    it("hides the Projects nav item when the server reports projects are off", async () => {
+      const fetchImpl = vi.fn().mockResolvedValueOnce(
+        new Response(JSON.stringify({ userId: "u1", tenantId: "t1", role: "admin", projectsEnabled: false }), { status: 200 }),
+      );
+      render(
+        <AppShell pathname="/admin" apiDeps={{ fetchImpl }}>
+          <div>content</div>
+        </AppShell>,
+      );
+
+      await waitFor(() => expect(screen.queryByRole("link", { name: "Projects" })).not.toBeInTheDocument());
+    });
+
     it("never renders the API keys nav item for a member-role session", async () => {
       const fetchImpl = vi.fn().mockResolvedValueOnce(sessionResponse("member"));
       render(

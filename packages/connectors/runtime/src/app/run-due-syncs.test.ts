@@ -4,8 +4,10 @@
 // whole-source-sweep.test.ts's note on why FakeConnector alone can't
 // distinguish two containers both starting from `cursor: null`).
 
+import { StaticConnectorInstanceSource } from "../domain/connector-instance-source.js";
 import type { DocumentIngest } from "@knowhow/indexing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ContainerRemovedMidRunError } from "./sync-container.js";
 
 import { ConnectorError } from "../domain/connector-error.js";
 import type { Connector, ConnectorDescriptor, FetchRequest, FetchResponse } from "../domain/spi.js";
@@ -119,10 +121,10 @@ describe("RunDueSyncs — per-container fetch cadence", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
         { containerKey: "PRICING", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       // Same instant as both containers' lastIncrementalAt/lastSweepAt ->
       // elapsed 0 < either interval -> neither cadence is due except ARCH's
       // fetch cadence (first sync, cursor still null).
@@ -155,9 +157,9 @@ describe("RunDueSyncs — per-container fetch cadence", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -181,10 +183,10 @@ describe("RunDueSyncs — per-container fetch cadence", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
         { containerKey: "PRICING", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -238,7 +240,7 @@ describe("RunDueSyncs — per-container fetch cadence", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: [brokenInstance, healthyInstance],
+      instanceSource: new StaticConnectorInstanceSource([brokenInstance, healthyInstance]),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -275,9 +277,9 @@ describe("RunDueSyncs — per-container fetch cadence", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -308,9 +310,9 @@ describe("RunDueSyncs — per-container fetch cadence", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -335,9 +337,9 @@ describe("RunDueSyncs — per-container fetch cadence", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       clock: fixedClock("2026-07-24T00:01:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -373,7 +375,7 @@ describe("RunDueSyncs — per-container fetch cadence", () => {
         syncStateStore: store,
         documentIngest: fakeDocumentIngest(),
         tenantResolver: fakeTenantResolver(),
-        instances: instancesWith([container]),
+        instanceSource: new StaticConnectorInstanceSource(instancesWith([container])),
         clock: fixedClock(iso),
         randomSource: fixedRandomSource(),
       }).execute();
@@ -413,9 +415,9 @@ describe("RunDueSyncs — per-container fetch cadence", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest({ listDocumentRefsResult: [] }),
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         { containerKey: "ARCH", syncIntervalMs: 999_999_999_999, sweepIntervalMs: 3_600_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     }).execute();
@@ -443,9 +445,9 @@ describe("RunDueSyncs — per-container fetch cadence", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       // Exactly 900_000ms (the syncIntervalMs) after lastIncrementalAt ->
       // elapsed === syncIntervalMs, the >= boundary itself.
       clock: fixedClock("2026-07-24T00:15:00.000Z"),
@@ -484,9 +486,9 @@ describe("RunDueSyncs — per-container fetch cadence", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -516,9 +518,9 @@ describe("RunDueSyncs — per-container fetch cadence", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       // Exactly at nextAttemptAt -> no longer in the future -> due again.
       clock: fixedClock("2026-07-24T00:05:00.000Z"),
       randomSource: fixedRandomSource(),
@@ -588,12 +590,12 @@ describe("RunDueSyncs — per-container fetch cadence", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         // ARCH declared FIRST — the old sequential loop would await it
         // before ever reaching PRICING.
         { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
         { containerKey: "PRICING", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       // Both containers' sync_interval has elapsed -> both due.
       clock: fixedClock("2026-07-24T01:00:00.000Z"),
       randomSource: fixedRandomSource(),
@@ -649,10 +651,10 @@ describe("RunDueSyncs — batched sync-state reads (one listByInstance per pass,
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 3_600_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
         { containerKey: "PRICING", syncIntervalMs: 900_000, sweepIntervalMs: 3_600_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -697,9 +699,9 @@ describe("RunDueSyncs — batched sync-state reads (one listByInstance per pass,
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 3_600_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -739,11 +741,11 @@ describe("RunDueSyncs — per-source sweep cadence", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         // sync_interval is huge so the fetch cadence is NOT due; only the
         // sweep cadence should fire.
         { containerKey: "ARCH", syncIntervalMs: 999_999_999_999, sweepIntervalMs: 3_600_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -806,12 +808,12 @@ describe("RunDueSyncs — per-source sweep cadence", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: [
+      instanceSource: new StaticConnectorInstanceSource([
         brokenInstance,
         ...instancesWith([
           { containerKey: "ARCH", syncIntervalMs: 999_999_999_999, sweepIntervalMs: 3_600_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
         ]),
-      ],
+      ]),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -846,9 +848,9 @@ describe("RunDueSyncs — per-source sweep cadence", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         { containerKey: "ARCH", syncIntervalMs: 999_999_999_999, sweepIntervalMs: 999_999_999_999, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       clock: fixedClock("2026-07-24T00:00:01.000Z"), // 1 second after the last sweep
       randomSource: fixedRandomSource(),
     });
@@ -888,12 +890,12 @@ describe("RunDueSyncs — per-source sweep cadence", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         // Huge sync intervals -> the fetch cadence is never due; only the
         // sweep cadence (evaluated across BOTH containers) should fire.
         { containerKey: "ARCH", syncIntervalMs: 999_999_999_999, sweepIntervalMs: 3_600_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
         { containerKey: "PRICING", syncIntervalMs: 999_999_999_999, sweepIntervalMs: 3_600_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -923,11 +925,11 @@ describe("RunDueSyncs — per-source sweep cadence", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         // Huge sync interval -> fetch cadence never due, isolates this
         // assertion to the sweep cadence's own boundary.
         { containerKey: "ARCH", syncIntervalMs: 999_999_999_999, sweepIntervalMs: 3_600_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       // Exactly 3_600_000ms (the sweepIntervalMs) after lastSweepAt ->
       // elapsed === sweepIntervalMs, the >= boundary itself.
       clock: fixedClock("2026-07-24T01:00:00.000Z"),
@@ -977,12 +979,12 @@ describe("RunDueSyncs — per-source sweep cadence", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         // Huge sync intervals -> the fetch cadence is never due; this tick
         // exercises the sweep cadence predicate alone.
         { containerKey: "ARCH", syncIntervalMs: 999_999_999_999, sweepIntervalMs: 3_600_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
         { containerKey: "PRICING", syncIntervalMs: 999_999_999_999, sweepIntervalMs: 3_600_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       clock: fixedClock("2026-07-24T00:00:01.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -1025,10 +1027,10 @@ describe("RunDueSyncs — per-source sweep cadence", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         { containerKey: "ARCH", syncIntervalMs: 999_999_999_999, sweepIntervalMs: 3_600_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
         { containerKey: "PRICING", syncIntervalMs: 999_999_999_999, sweepIntervalMs: 3_600_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       // Exactly at ARCH's nextAttemptAt -> backoff no longer pending -> its
       // stale lastSweepAt drives the sweep immediately.
       clock: fixedClock("2026-07-24T00:30:00.000Z"),
@@ -1074,10 +1076,10 @@ describe("RunDueSyncs — per-source sweep cadence", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         { containerKey: "ARCH", syncIntervalMs: 999_999_999_999, sweepIntervalMs: 3_600_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
         { containerKey: "PRICING", syncIntervalMs: 999_999_999_999, sweepIntervalMs: 3_600_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       clock: fixedClock("2026-07-24T00:00:01.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -1100,6 +1102,31 @@ describe("RunDueSyncs — failure logging (architecture.md rule 12: cross-module
     consoleErrorSpy.mockRestore();
   });
 
+  it("treats a container removed mid-run as an expected stop: an info line, no failure log", async () => {
+    const connector = perContainerConnector({
+      ARCH: async () => {
+        throw new ContainerRemovedMidRunError(CONNECTOR_INSTANCE, "ARCH");
+      },
+    });
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const runDueSyncs = new RunDueSyncs({
+      connectorRegistry: new Map([[SOURCE, connector]]),
+      syncStateStore: fakeSyncStateStore().store,
+      documentIngest: fakeDocumentIngest(),
+      tenantResolver: fakeTenantResolver(),
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
+        { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
+      ])),
+      clock: fixedClock("2026-07-24T00:00:00.000Z"),
+      randomSource: fixedRandomSource(),
+    });
+
+    await runDueSyncs.execute();
+
+    expect(info).toHaveBeenCalledWith("connectors/runtime: container removed mid-run; sync stopped", expect.objectContaining({ containerKey: "ARCH" }));
+    expect(consoleErrorSpy).not.toHaveBeenCalledWith("connectors/runtime: per-container fetch failed", expect.anything());
+  });
+
   it("logs a due container's fetch failure — isolation must not mean invisibility", async () => {
     const fetchError = new Error("boom — ARCH's connector is broken");
     const connector = perContainerConnector({
@@ -1114,9 +1141,9 @@ describe("RunDueSyncs — failure logging (architecture.md rule 12: cross-module
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -1171,9 +1198,9 @@ describe("RunDueSyncs — failure logging (architecture.md rule 12: cross-module
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -1228,10 +1255,10 @@ describe("RunDueSyncs — failure logging (architecture.md rule 12: cross-module
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         // Huge sync interval -> only the sweep cadence is due this tick.
         { containerKey: "ARCH", syncIntervalMs: 999_999_999_999, sweepIntervalMs: 3_600_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -1271,9 +1298,9 @@ describe("RunDueSyncs — failure logging (architecture.md rule 12: cross-module
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -1335,9 +1362,9 @@ describe("RunDueSyncs — redundant per-container fetch launch guard", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -1398,9 +1425,9 @@ describe("RunDueSyncs — redundant per-container fetch launch guard", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith([
+      instanceSource: new StaticConnectorInstanceSource(instancesWith([
         { containerKey: "ARCH", syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
-      ]),
+      ])),
       clock: mutableClock,
       randomSource: fixedRandomSource(),
     });

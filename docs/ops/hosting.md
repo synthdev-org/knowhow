@@ -247,6 +247,24 @@ Verified end-to-end: the exact suites implicated (indexing's and wiki's full int
 tests, 345 tests) run clean against `knowhow_test`, and the real dev database's
 tenant/migration/table counts are provably unchanged before and after.
 
+## GitHub project sources (Phases 7A-7D, added 2026-12-18)
+
+Off by default. To let admins add GitHub repositories to a project, set (in Doppler, per environment):
+
+| Variable | Meaning |
+|---|---|
+| `PROJECTS_GITHUB_ENABLED` | `true` turns on the GitHub App connection flow. Needs `PROJECTS_ENABLED=true`. |
+| `PROJECTS_GITHUB_PAT_ENABLED` | `true` also accepts a pasted fine-grained token (the App is preferred). |
+| `PROJECTS_CREDENTIAL_ENCRYPTION_KEY` | 32 random bytes, base64. Seals app keys and pasted tokens at rest. Losing it makes every stored credential unreadable (sources fail with a plain reason; reconnect to recover). |
+| `PROJECTS_CREDENTIAL_PREVIOUS_KEYS` | Comma-separated old keys, still accepted for reading during a rotation. |
+| `PROJECTS_GITHUB_PUBLIC_BASE_URL` | The https URL GitHub redirects the admin's browser to (this host, as the admin reaches it). Required for the App flow. On a tailnet-only host GitHub itself never calls it, only the browser does; this is untested against real GitHub. |
+| `PROJECTS_MIRROR_ROOT` | Directory for the repository copies. Put it on a persistent volume sized for the quotas. |
+| `PROJECTS_MIRROR_*` | Limits: per-repository bytes, per-tenant bytes, fetch timeout, concurrency, minimum fetch interval (defaults in `projects-github.config.ts`). |
+
+**Rotating the key.** (1) Move the current key to `PROJECTS_CREDENTIAL_PREVIOUS_KEYS`, set a new `PROJECTS_CREDENTIAL_ENCRYPTION_KEY`, redeploy. (2) Run `pnpm rewrap:project-secrets` against that environment's database (idempotent; safe to re-run if interrupted; prints counts, never a secret). (3) When it reports zero failures, drop the old key. Never run it against a database you do not mean to change.
+
+**Turning Projects off again (`PROJECTS_ENABLED=false`).** Redeploy with the flag unset. All `/api/accounts/projects*` routes return 404 and the admin Projects screen shows a "not enabled" notice. Nothing is deleted: project rows, sealed credentials and repository copies stay, so turning the flag back on restores them. The project policy tier in `indexing/` stays active on purpose, so a container a project owned keeps its LLM-off policy and is never indexed with an LLM-on default. Clear `PROJECTS_MIRROR_ROOT` yourself if you want the disk back. Turning only GitHub off (`PROJECTS_GITHUB_ENABLED=false`, `PROJECTS_GITHUB_PAT_ENABLED=false`) leaves projects working and removes the GitHub routes; stored credentials are kept. (Not verified: what happens to sources already syncing from GitHub.)
+
 ## Local backup (dogfood stopgap, added 2026-09-07)
 
 Independent of the root-cause fix above (defense in depth, not redundant with it):

@@ -22,57 +22,11 @@ import { matchesDefaultExclude, matchesSecretExclude } from "../domain/default-e
 import { mapCodeFileToSourceDocument } from "../domain/map-file.js";
 import { shouldSkipPath } from "../domain/path-filter.js";
 import { isRegularFileMode, type DiffEntry } from "../domain/parse-git-output.js";
+import type { CodeContainerConfig, CodeContainerResolver, CodeInstanceConfig } from "../domain/container-resolver.js";
+import { StaticCodeContainerResolver } from "./static-container-resolver.js";
 import { GitCli, type GitExec } from "./git-cli.js";
 
-/**
- * One configured repository+branch container (spec-connectors.md's
- * "Container: repository+branch"). `key` is the config-declared identifier
- * the SPI's `FetchRequest.containerKey` carries; `repo` is the logical repo
- * name used to build the fixed `repo:branch:path` `sourceId` scheme (kept
- * distinct from `key` since a config key is free-form config-author
- * choice, while `repo` is what ends up embedded in every document's
- * identity — the two may coincide, but nothing requires it). `repoPath` is
- * a local filesystem path to an already-cloned/available git
- * working-tree — cloning/mirroring a remote repository onto disk is
- * ops/deployment tooling, out of this connector's scope (it only reads a
- * repository that's already there).
- */
-export interface CodeContainerConfig {
-  readonly key: string;
-  readonly repo: string;
-  readonly repoPath: string;
-  readonly branch: string;
-  /**
-   * Glob pattern arrays evaluated against each candidate file's
-   * repository-relative path (spec-connectors.md's Amended "Configuration"
-   * note; `path-filter.ts`'s `shouldSkipPath`) — both optional, no
-   * instance-level default. Omitted means no filtering at all, byte-for-byte
-   * today's behavior; when both are omitted this connector indexes exactly
-   * as it did before this field existed.
-   */
-  readonly include?: readonly string[];
-  readonly exclude?: readonly string[];
-  /** Set `false` to turn off the built-in never-index patterns (default-exclude.ts). */
-  readonly defaultExcludes?: boolean;
-}
-
-/**
- * One configured code instance (spec-connectors.md "Configuration": "An
- * instance binds one connector type to one tenant with one credential
- * set"). Unlike confluence/slack/github, a local git repository carries no
- * credential of its own to bake into a per-instance HTTP client — a single
- * shared `GitCli` (real by default, injectable for tests) serves every
- * configured container.
- */
-export interface CodeInstanceConfig {
-  readonly connectorInstance: string;
-  readonly tenantId: string;
-  readonly containers: readonly CodeContainerConfig[];
-}
-
-interface ResolvedContainer {
-  readonly config: CodeContainerConfig;
-}
+export type { CodeContainerConfig, CodeInstanceConfig } from "../domain/container-resolver.js";
 
 /**
  * JUDGMENT CALL (documented in this stage's final report): mirrors
@@ -100,37 +54,20 @@ export class CodeConnector implements Connector {
     containerNoun: "repository+branch",
   };
 
-  private readonly byTenantAndContainer: ReadonlyMap<string, ResolvedContainer>;
+  private readonly containers: CodeContainerResolver;
   private readonly git: GitCli;
   // Optional — created once, in the constructor, only when `meter` is
   // supplied. `undefined` in every unit test that doesn't pass one, so the
   // `.add()` call below is always guarded with `?.`.
   private readonly skippedDataFiles: Counter | undefined;
 
-  constructor(instances: readonly CodeInstanceConfig[], gitExec?: GitExec, meter?: Meter) {
+  constructor(instances: CodeContainerResolver | readonly CodeInstanceConfig[], gitExec?: GitExec, meter?: Meter) {
     this.skippedDataFiles = meter?.createCounter("knowhow.connectors_code.data_file_skipped_total", {
       description: "Files excluded from indexing by the data-file size/lockfile filter or the path include/exclude filter.",
       unit: "{file}",
     });
 
-    const index = new Map<string, ResolvedContainer>();
-
-    for (const instanceConfig of instances) {
-      for (const containerConfig of instanceConfig.containers) {
-        const key = indexKey(instanceConfig.tenantId, containerConfig.key);
-        const existing = index.get(key);
-        if (existing) {
-          throw new Error(
-            `CodeConnector: container "${containerConfig.key}" for tenant "${instanceConfig.tenantId}" is configured ` +
-              "more than once — a container key must be unique per tenant for this source (FetchRequest carries no " +
-              "connectorInstance to disambiguate further).",
-          );
-        }
-        index.set(key, { config: containerConfig });
-      }
-    }
-
-    this.byTenantAndContainer = index;
+    this.containers = Array.isArray(instances) ? new StaticCodeContainerResolver(instances) : (instances as CodeContainerResolver);
     this.git = new GitCli(gitExec);
   }
 
@@ -143,14 +80,19 @@ export class CodeConnector implements Connector {
   }
 
   private async fetch(req: FetchRequest, mode: "changes" | "all"): Promise<FetchResponse> {
-    const resolved = this.byTenantAndContainer.get(indexKey(req.tenantId, req.containerKey));
+    let resolved: CodeContainerConfig | undefined;
+    try {
+      resolved = await this.containers.resolve(req.tenantId, req.containerKey);
+    } catch (cause) {
+      throw new ConnectorError("transient", `CodeConnector: container lookup failed: ${String(cause)}`);
+    }
     if (!resolved) {
       throw new ConnectorError(
         "permanent",
         `CodeConnector: no configured container for tenant "${req.tenantId}" key "${req.containerKey}"`,
       );
     }
-    const { repo, repoPath, branch, include, exclude, defaultExcludes } = resolved.config;
+    const { repo, repoPath, branch, include, exclude, defaultExcludes } = resolved;
 
     const cursor = decodeCursor(req.cursor);
     // Resolved ONCE per run — see cursor.ts's module doc for why this must
@@ -319,8 +261,4 @@ function byPath(a: { path: string }, b: { path: string }): number {
     return 1;
   }
   return 0;
-}
-
-function indexKey(tenantId: string, containerKey: string): string {
-  return `${tenantId} ${containerKey}`;
 }

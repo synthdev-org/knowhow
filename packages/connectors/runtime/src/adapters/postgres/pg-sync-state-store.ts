@@ -106,6 +106,11 @@ const SELECT_SYNC_STATE_BY_TENANT_SQL = `
   ORDER BY connector_instance, container_key
 `;
 
+const DELETE_SYNC_STATE_SQL = `
+  DELETE FROM connector_sync_state
+  WHERE tenant_id = $1 AND connector_instance = $2 AND container_key = $3
+`;
+
 export class PgSyncStateStore implements SyncStateStore {
   constructor(
     private readonly pools: TenantPoolMap,
@@ -151,6 +156,12 @@ export class PgSyncStateStore implements SyncStateStore {
       ]);
 
       return rows.map(toSyncState);
+    });
+  }
+
+  async delete(tenantId: string, connectorInstance: string, containerKey: string): Promise<void> {
+    await withTenantScopedConnection(this.pools, this.tenantResolver, tenantId, async (client) => {
+      await client.query(DELETE_SYNC_STATE_SQL, [tenantId, connectorInstance, containerKey]);
     });
   }
 

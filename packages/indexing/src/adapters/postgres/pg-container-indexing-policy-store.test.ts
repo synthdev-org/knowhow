@@ -9,10 +9,11 @@ import { ContainerPolicyLimitError } from "../../domain/container-indexing-polic
 import { PgContainerIndexingPolicyStore, RESOLVE_STATEMENT_TIMEOUT_MS } from "./pg-container-indexing-policy-store.js";
 import type { TenantPoolMap } from "./pg-pool.js";
 
-function fakePool() {
+function fakePool(containerRow?: { llm_enrichment: boolean | null }) {
   const policies = new Set<string>();
   const seen: string[] = [];
   const upserts: unknown[][] = [];
+  const updates: Array<{ sql: string; params: unknown[] }> = [];
   let held = false;
   const waiters: Array<() => void> = [];
   const release = () => {
@@ -44,6 +45,10 @@ function fakePool() {
           locked = true;
           return { rows: [] };
         }
+        if (sql.includes("UPDATE documents")) {
+          updates.push({ sql, params });
+          return { rows: [{ n: 0 }] };
+        }
         if (sql.includes("SELECT 1 FROM container_indexing_policy")) {
           return { rows: policies.has(String(params[2])) ? [{}] : [] };
         }
@@ -55,13 +60,15 @@ function fakePool() {
           upserts.push(params);
           return { rows: [{ source: "code", container_key: params[2], llm_enrichment: false, layer2_enabled: null, layer4_enabled: null, updated_at: new Date(0) }] };
         }
+        if (containerRow && sql.includes("FROM container_indexing_policy") && sql.includes("SELECT source, container_key")) {
+          return { rows: [{ source: "code", container_key: params[2], layer2_enabled: null, layer4_enabled: null, updated_at: new Date(0), ...containerRow }] };
+        }
         if (sql.includes("SELECT llm_enrichment_default")) return { rows: [] };
-        if (sql.includes("UPDATE documents")) return { rows: [{ n: 0 }] };
         return { rows: [] };
       },
     };
   };
-  return { policies, upserts, seen, pools: { default: { connect } } as unknown as TenantPoolMap };
+  return { policies, upserts, updates, seen, pools: { default: { connect } } as unknown as TenantPoolMap };
 }
 
 const tenantResolver: TenantResolver = { resolve: async () => ({ ok: true, dbTarget: null }) };
@@ -116,5 +123,108 @@ describe("PgContainerIndexingPolicyStore.resolve statement_timeout (review pass 
     expect(timeoutAt).toBeGreaterThanOrEqual(0);
     expect(timeoutAt).toBeLessThan(resolveAt);
     expect(RESOLVE_STATEMENT_TIMEOUT_MS).toBeLessThan(5000);
+  });
+});
+
+describe("PgContainerIndexingPolicyStore re-stamping honours the project tier (plan-project-onboarding.md Phase 4)", () => {
+  const OFF = { llmEnrichment: false };
+  const lookupOf = (project: { llmEnrichment: boolean } | null, off: Array<{ source: string; containerKey: string }> = [], on: Array<{ source: string; containerKey: string }> = []) => ({
+    lookup: async () => project,
+    llmOnContainers: async () => on,
+    llmOffContainers: async () => off,
+  });
+  const flipsOn = (updates: Array<{ sql: string; params: unknown[] }>) =>
+    updates.filter((u) => u.sql.includes("SET llm_enrichment = $4") && u.params[3] === true);
+  const stampsOffContainer = (updates: Array<{ sql: string }>) => updates.filter((u) => /SET llm_enrichment = false\s+WHERE tenant_id = \$1 AND source/.test(u.sql));
+
+  it("set(container on) under a project that is off stamps the container OFF and never flips it ON", async () => {
+    const { pools, updates } = fakePool();
+    const store = new PgContainerIndexingPolicyStore(pools, tenantResolver, { projectPolicy: lookupOf(OFF) });
+    await store.set("t1", "code", "k", { llmEnrichment: true });
+    expect(stampsOffContainer(updates)).toHaveLength(1);
+    expect(flipsOn(updates)).toEqual([]);
+  });
+
+  it("delete() under a project that is off does not re-stamp ON although the tenant default is on", async () => {
+    const { pools, updates } = fakePool();
+    const store = new PgContainerIndexingPolicyStore(pools, tenantResolver, { projectPolicy: lookupOf(OFF) });
+    await store.delete("t1", "code", "k");
+    expect(flipsOn(updates)).toEqual([]);
+    expect(stampsOffContainer(updates)).toHaveLength(1);
+  });
+
+  it("control: without a project the same delete() re-stamps ON (tenant default on)", async () => {
+    const { pools, updates } = fakePool();
+    await new PgContainerIndexingPolicyStore(pools, tenantResolver, { projectPolicy: lookupOf(null) }).delete("t1", "code", "k");
+    expect(flipsOn(updates).length).toBeGreaterThan(0);
+  });
+
+  it("restamp() under a project that is off stamps OFF strictly in the tx and issues no ON batch", async () => {
+    const { pools, updates, seen } = fakePool();
+    await new PgContainerIndexingPolicyStore(pools, tenantResolver, { projectPolicy: lookupOf(OFF) }).restamp("t1", "code", "k");
+    expect(stampsOffContainer(updates)).toHaveLength(1);
+    expect(flipsOn(updates)).toEqual([]);
+    expect(seen.indexOf("COMMIT")).toBeGreaterThan(seen.findIndex((q) => q.includes("SET llm_enrichment = false")));
+  });
+
+  it("restamp() under a project that is on re-stamps ON in batches; a container row of false narrows it OFF (D15)", async () => {
+    const on = fakePool();
+    await new PgContainerIndexingPolicyStore(on.pools, tenantResolver, { projectPolicy: lookupOf({ llmEnrichment: true }) }).restamp("t1", "code", "k");
+    expect(flipsOn(on.updates).length).toBeGreaterThan(0);
+    const narrowed = fakePool({ llm_enrichment: false });
+    await new PgContainerIndexingPolicyStore(narrowed.pools, tenantResolver, { projectPolicy: lookupOf({ llmEnrichment: true }) }).restamp("t1", "code", "k");
+    expect(stampsOffContainer(narrowed.updates)).toHaveLength(1);
+    expect(flipsOn(narrowed.updates)).toEqual([]);
+  });
+
+  it("restamp() without a project falls back to the tenant default (on)", async () => {
+    const { pools, updates } = fakePool();
+    await new PgContainerIndexingPolicyStore(pools, tenantResolver, { projectPolicy: lookupOf(null) }).restamp("t1", "code", "k");
+    expect(flipsOn(updates).length).toBeGreaterThan(0);
+  });
+
+  it("delete({restamp:false}) deletes the row and touches no document", async () => {
+    const { pools, updates, seen } = fakePool();
+    const r = await new PgContainerIndexingPolicyStore(pools, tenantResolver, { projectPolicy: lookupOf(OFF) }).delete("t1", "code", "k", { restamp: false });
+    expect(r).toEqual({ stampsPending: false });
+    expect(updates).toEqual([]);
+    expect(seen.some((q) => q.includes("DELETE FROM container_indexing_policy"))).toBe(true);
+  });
+
+  it("a failing project lookup aborts restamp before any write", async () => {
+    const { pools, seen } = fakePool();
+    const failing = { lookup: async () => Promise.reject(new Error("projects down")), llmOnContainers: async () => [], llmOffContainers: async () => [] };
+    await expect(new PgContainerIndexingPolicyStore(pools, tenantResolver, { projectPolicy: failing }).restamp("t1", "code", "k")).rejects.toThrow("projects down");
+    expect(seen).toEqual([]);
+  });
+
+  it("a failing project lookup aborts set/delete/setTenantDefault(on) before any write", async () => {
+    const { pools, seen } = fakePool();
+    const failing = { lookup: async () => Promise.reject(new Error("projects down")), llmOnContainers: async () => [], llmOffContainers: async () => Promise.reject(new Error("projects down")) };
+    const store = new PgContainerIndexingPolicyStore(pools, tenantResolver, { projectPolicy: failing });
+    await expect(store.set("t1", "code", "k", { llmEnrichment: true })).rejects.toThrow("projects down");
+    await expect(store.delete("t1", "code", "k")).rejects.toThrow("projects down");
+    await expect(store.setTenantDefault("t1", true)).rejects.toThrow("projects down");
+    expect(seen).toEqual([]);
+  });
+
+  it("setTenantDefault(on) excludes the containers of LLM-off projects from the re-stamp", async () => {
+    const { pools, updates } = fakePool();
+    const store = new PgContainerIndexingPolicyStore(pools, tenantResolver, {
+      projectPolicy: lookupOf(null, [{ source: "code", containerKey: "a" }, { source: "code", containerKey: "b" }]),
+    });
+    await store.setTenantDefault("t1", true);
+    const batch = updates.find((u) => u.sql.includes("unnest($4::text[], $5::text[])"))!;
+    expect(batch.params.slice(3)).toEqual([["code", "code"], ["a", "b"]]);
+  });
+
+  it("setTenantDefault(off) leaves the containers of LLM-on projects stamped on (the project wins over the default)", async () => {
+    const { pools, updates } = fakePool();
+    const store = new PgContainerIndexingPolicyStore(pools, tenantResolver, {
+      projectPolicy: lookupOf(null, [], [{ source: "code", containerKey: "a" }]),
+    });
+    await store.setTenantDefault("t1", false);
+    const stamp = updates.find((u) => u.sql.includes("unnest($2::text[], $3::text[])"))!;
+    expect(stamp.params).toEqual(["t1", ["code"], ["a"]]);
   });
 });

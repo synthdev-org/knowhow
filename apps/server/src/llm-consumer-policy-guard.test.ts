@@ -30,6 +30,7 @@ import {
   DefaultChunker,
   DetectCommunities,
   IndexDocument,
+  ProjectAwarePolicyResolver,
   type ClusterEngine,
   type CommunityStore,
   type ContainerIndexingPolicyResolver,
@@ -364,5 +365,78 @@ describe("gated consumer ConflictJudge.judgeConflict (ReconciliationSweep)", () 
 
     expect(conflictJudge.judgeConflict).not.toHaveBeenCalled();
     expect(prompts.some((text) => text.includes(FLAGGED))).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// plan-project-onboarding.md Phase 4 — the project tier of the same guarantee.
+// ---------------------------------------------------------------------------
+
+describe("project policy tier (Phase 4)", () => {
+  async function ingestCode(lookup: () => Promise<{ llmEnrichment: boolean } | null>, containerRow?: { llmEnrichment: boolean }) {
+    const { enricher } = recordingEnricher();
+    const base: ContainerIndexingPolicyResolver = {
+      resolve: async (req) =>
+        resolveEffectivePolicy({
+          project: req.project,
+          container: containerRow,
+          tenant: { llmEnrichment: true, layer2Enabled: true, layer4Enabled: true },
+          sourceDefault: sourcePolicyDefault(req.source, req.language),
+        }),
+    };
+    const useCase = new IndexDocument({
+      chunker: new DefaultChunker({ countTokens: (t: string) => t.split(/\s+/).length }, {
+        plaintext: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 },
+      }),
+      enricher,
+      embedder,
+      tenantResolver: { resolve: async () => ({ ok: true as const, dbTarget: null }) },
+      documentStore: {
+        writeDocument: vi.fn(async (_t: string, doc: { chunks: unknown[] }) => ({ documentId: "doc-1", chunksIndexed: doc.chunks.length })),
+      } as unknown as DocumentStore,
+      graphStore: { upsertEntities: vi.fn(), detectCommunities: vi.fn(), traverse: vi.fn() } as unknown as GraphStore,
+      containerIndexingPolicyResolver: new ProjectAwarePolicyResolver({ base, lookup: { lookup, llmOnContainers: async () => [], llmOffContainers: async () => [] }, projectSources: new Set(["code"]) }),
+    });
+    await useCase.execute({
+      tenantId: TENANT,
+      source: "code",
+      sourceID: "file-1",
+      sourceUrl: null,
+      title: null,
+      content: `${FLAGGED} first paragraph\n\n${FLAGGED} second paragraph`,
+      format: "plaintext",
+      assertedAt: "2024-03-01T00:00:00Z",
+      metadata: {},
+      contextDefaults: { scopes: ["global"], trustTier: 2, sensitivity: "internal" },
+      containerKey: "repo-a",
+    });
+    return enricher;
+  }
+
+  it("a project with llm off yields zero Enricher calls, even over a stale container 'on' row", async () => {
+    expect(totalCalls(await ingestCode(async () => ({ llmEnrichment: false }), { llmEnrichment: true }))).toBe(0);
+  });
+
+  it("a failing project lookup yields zero Enricher calls for a project-capable source", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const enricher = await ingestCode(async () => Promise.reject(new Error("projects db down")));
+    error.mockRestore();
+    log.mockRestore();
+    expect(totalCalls(enricher)).toBe(0);
+  });
+
+  it("control: a project with llm on does reach the Enricher (the zero above is the policy, not a broken fixture)", async () => {
+    expect(totalCalls(await ingestCode(async () => ({ llmEnrichment: true })))).toBeGreaterThan(0);
+  });
+
+  it("main.ts always wires the project tier into ingest, never behind PROJECTS_ENABLED", () => {
+    const main = readFileSync(path.join(REPO_ROOT, "apps/server/src/main.ts"), "utf8");
+    const at = main.indexOf("containerIndexingPolicyResolver: new ProjectAwarePolicyResolver");
+    expect(at).toBeGreaterThan(-1);
+    const wiring = main.slice(at - 300, at + 600);
+    expect(wiring).not.toMatch(/projectsConfig\.enabled|PROJECTS_ENABLED\s*\?/);
+    // and no ingest service takes the bare container resolver
+    expect(main).not.toMatch(/containerIndexingPolicyResolver:\s*containerIndexingPolicyStore/);
   });
 });

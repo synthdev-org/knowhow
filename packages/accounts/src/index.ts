@@ -334,6 +334,36 @@ export {
   type SetContainerIndexingPolicyInput,
 } from "./app/indexing-policy.js";
 
+// Project wrappers over projects/'s ProjectAdmin port and indexing/'s container-policy admin
+// (docs/plans/plan-project-onboarding.md Phase 5).
+export {
+  AddAccountProjectSource,
+  CreateAccountProject,
+  DeleteAccountProject,
+  DisableAccountProject,
+  GetAccountProject,
+  GetAccountProjectSourceStatus,
+  ListAccountProjects,
+  ListAccountRepoCandidates,
+  MAX_REPO_CANDIDATES,
+  PurgeAccountProjectData,
+  RemoveAccountProjectSource,
+  SetAccountProjectSourcePolicy,
+  UpdateAccountProject,
+  UpdateAccountProjectSource,
+  type ProjectAuditLog,
+  type ProjectSourceStatusRow,
+  type RepoCandidate,
+} from "./app/projects.js";
+export {
+  CompleteAccountGithubInstall,
+  CompleteAccountGithubManifest,
+  DisconnectAccountGithub,
+  ListAccountGithubConnections,
+  ListAccountGithubRepositories,
+  StartAccountGithubConnection,
+} from "./app/github-connections.js";
+
 // `accounts/app`'s thin authorize-then-delegate wrappers around indexing/'s
 // ConflictAdmin port (spec-reconciliation.md decision 7). Unlike the
 // ApiKey/WebhookContainer trios above, indexing/ exports no same-named

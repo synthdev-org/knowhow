@@ -8,9 +8,6 @@
 // describe app-layer orchestration input, not the SPI or sync-state model
 // the domain stage already froze.
 
-import type { ContextDefaults } from "@knowhow/indexing";
-
-import type { ContextDefaultsOverride } from "../domain/fact-context-defaults.js";
 import type { Connector } from "../domain/spi.js";
 
 export type SyncMode = "incremental" | "full";
@@ -24,47 +21,7 @@ export type SyncMode = "incremental" | "full";
  */
 export type ConnectorRegistry = ReadonlyMap<string, Connector>;
 
-/**
- * One configured container's schedule + fact-context knobs. `contextDefaultsOverride`
- * is kept as a PARTIAL override here (not yet composed against the owning
- * instance's defaults) so `container-config.ts`'s `resolveContainerConfig`
- * is the one place composition happens (`resolveContextDefaults`,
- * domain-owned) — a config reload only ever changes the one field that
- * actually changed, per container.
- */
-export interface ContainerScheduleConfig {
-  readonly containerKey: string;
-  readonly syncIntervalMs: number;
-  readonly sweepIntervalMs: number;
-  /** Proactive backfill throttle (spec-connectors.md "Configuration";
-   *  default 60/hr) — pages-per-hour cap for `fetchAll` traffic ONLY
-   *  (first-sync + sweep healing), per `(tenant, connectorInstance,
-   *  containerKey)`; `fetchChanges` is never throttled by this (bounded by
-   *  `syncIntervalMs` instead). Enforced by `SyncContainer` via the injected
-   *  `BackfillThrottle` (`domain/backfill-throttle.ts`) — consulted once per
-   *  page immediately before every `fetchAll` call. The throttle's counter
-   *  is kept in-process memory (not persisted alongside `SyncStateStore`'s
-   *  frozen shape, which carries no rolling page-count counter and whose
-   *  schema is a domain-owned change out of this concern's scope) — see
-   *  `BackfillThrottle`'s own doc comment for why an in-memory sliding
-   *  window is sufficient here. */
-  readonly backfillMaxPagesPerHour: number;
-  readonly contextDefaultsOverride: ContextDefaultsOverride;
-}
-
-/**
- * One configured connector instance — binds one connector type to one
- * tenant with one credential set (spec-connectors.md "Configuration"). Only
- * what scheduling/delivery need; credentials themselves are already baked
- * into the `Connector` the registry holds, not this module's concern.
- */
-export interface ConnectorInstanceConfig {
-  readonly connectorInstance: string;
-  readonly tenantId: string;
-  readonly source: string;
-  readonly defaultContextDefaults: ContextDefaults;
-  readonly containers: readonly ContainerScheduleConfig[];
-}
+export type { ConnectorInstanceConfig, ContainerScheduleConfig } from "../domain/connector-instance-source.js";
 
 /**
  * Injectable clock (rule-testing rule 6 — no sleep-based waits;

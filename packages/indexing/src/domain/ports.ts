@@ -53,7 +53,7 @@ import type {
   SummaryWrite,
 } from "./dtos.js";
 import type { EnrichmentLayerDefaults } from "./enrichment-layer-defaults.js";
-import type { EffectiveIndexingPolicy } from "./container-indexing-policy.js";
+import type { EffectiveIndexingPolicy, PolicyLayer } from "./container-indexing-policy.js";
 
 // -----------------------------------------------------------------------
 // Connector-facing ingest port (freeze #2). One narrow door
@@ -882,10 +882,27 @@ export interface EnrichmentLayerConfigAdmin {
 // `containerKey` matching is exact, trimmed and case-sensitive (A10).
 // -----------------------------------------------------------------------
 export interface ContainerIndexingPolicyResolver {
-  resolve(req: { tenantId: string; source: string; containerKey?: string; language?: string | null }): Promise<EffectiveIndexingPolicy>;
+  /**
+   * `project`, when given, is the policy of the project that owns the container (plan-project-onboarding.md Phase 4):
+   * it sits between the container row and the tenant default, and the container row may then only narrow it (D15).
+   */
+  resolve(req: { tenantId: string; source: string; containerKey?: string; language?: string | null; project?: PolicyLayer }): Promise<EffectiveIndexingPolicy>;
 }
 
 /** A stored override; `null` field = inherit. */
+/**
+ * Driven port (plan-project-onboarding.md Phase 4): the policy of the project that owns `(source, containerKey)`, or
+ * null when no project does. Consumer-owned; the composition root adapts `projects/`'s reader to it (no indexing -> projects
+ * import). MUST throw on a read failure — the caller decides whether that fails closed.
+ */
+export interface ProjectPolicyLookup {
+  lookup(tenantId: string, source: string, containerKey: string): Promise<{ llmEnrichment: boolean; layer2Enabled?: boolean; layer4Enabled?: boolean } | null>;
+  /** Every container owned by a project whose LLM switch is off; the tenant-default re-stamp must never flip these ON. */
+  llmOffContainers(tenantId: string): Promise<readonly { source: string; containerKey: string }[]>;
+  /** Every container owned by a project whose LLM switch is on; the project wins over the tenant default, so a default flip to off must never stamp these off. */
+  llmOnContainers(tenantId: string): Promise<readonly { source: string; containerKey: string }[]>;
+}
+
 export interface ContainerIndexingPolicyView {
   source: string;
   containerKey: string;
@@ -921,7 +938,17 @@ export interface ContainerIndexingPolicyAdmin {
     containerKey: string,
     input: ContainerIndexingPolicyInput,
   ): Promise<{ policy: ContainerIndexingPolicyView | null; stampsPending: boolean }>;
-  delete(tenantId: string, source: string, containerKey: string): Promise<{ stampsPending: boolean }>;
+  /**
+   * Removes the row; the container inherits the project's choice, else the tenant default, and is re-stamped to it.
+   * `restamp: false` only deletes the row and leaves every stamp as it is (used when a project removal orphans the
+   * container: the stamps the project made must not widen to the tenant default).
+   */
+  delete(tenantId: string, source: string, containerKey: string, options?: { restamp?: boolean }): Promise<{ stampsPending: boolean }>;
+  /**
+   * Re-stamps a container's documents to its effective policy without writing a row (a project's policy edit).
+   * LLM-off is stamped strictly in one transaction; LLM-on in budgeted batches (`stampsPending`, re-run resumes).
+   */
+  restamp(tenantId: string, source: string, containerKey: string): Promise<{ stampsPending: boolean }>;
   getTenantDefault(tenantId: string): Promise<{ llmEnrichmentDefault: boolean }>;
   /** Writes the default first, then re-stamps (bounded batches) every document without a policy row of its own — including legacy container_key NULL rows. */
   setTenantDefault(tenantId: string, llmEnrichmentDefault: boolean): Promise<{ llmEnrichmentDefault: boolean; stampsPending: boolean }>;

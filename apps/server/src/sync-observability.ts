@@ -15,6 +15,9 @@ export function createSyncMetrics(meter: Meter): SyncMetrics {
   const deletes = meter.createCounter("connectors_sweep_deletes_total", {
     description: "Documents deleted by the whole-source sweep.",
   });
+  const instanceSourceErrors = meter.createCounter("connectors_runtime_instance_source_errors_total", {
+    description: "Instance-source reads that failed and fell back to the last good (or env) list.",
+  });
   const duration = meter.createHistogram("connectors_sweep_duration_ms", {
     unit: "ms",
     description: "How long a whole-source sweep took.",
@@ -27,5 +30,6 @@ export function createSyncMetrics(meter: Meter): SyncMetrics {
       duration.record(durationMs, { source, result });
     },
     sweepDeleted: (source) => deletes.add(1, { source }),
+    instanceSourceError: () => instanceSourceErrors.add(1),
   };
 }

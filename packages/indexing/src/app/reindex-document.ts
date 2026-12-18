@@ -12,7 +12,7 @@ import { DocumentNotFound } from "../domain/errors.js";
 import type { IndexDocumentResult } from "../domain/dtos.js";
 import type { CodeAnalysisConfig, Chunker, ContainerIndexingPolicyResolver, DocumentStore, GraphStore } from "../domain/ports.js";
 import { mapStoredDocumentToDomain } from "./document-mapper.js";
-import { buildDocumentWrite, buildEntityExtractionWrite, computeCodeAnalysis, emitLlmSkips, logCodeAnalysisBranch, shouldExtractEntities, type LlmSkippedLayer } from "./ingest-pipeline.js";
+import { buildDocumentWrite, buildEntityExtractionWrite, computeCodeAnalysis, emitLlmSkips, logCodeAnalysisBranch, shouldExtractEntities, type LlmSkippedEvent } from "./ingest-pipeline.js";
 import { failClosedPolicy, logPolicyDecision, resolveIndexingPolicy } from "./resolve-indexing-policy.js";
 import { assertTenantUsable } from "./tenant-usability.js";
 
@@ -27,7 +27,7 @@ export interface ReindexDocumentDeps {
   /** docs/plans/plan-container-indexing-policy.md Phase 2 — see IndexDocumentDeps; reindex re-resolves the CURRENT policy for `documents.container_key` (never the stored stamp) and re-stamps. Fails closed. */
   containerIndexingPolicyResolver: ContainerIndexingPolicyResolver;
   /** See IndexDocumentDeps.onLlmSkipped. */
-  onLlmSkipped?: (e: { layer: LlmSkippedLayer; reason: "policy" | "fail_closed" }) => void;
+  onLlmSkipped?: (e: LlmSkippedEvent) => void;
   /** docs/plans/plan-code-ast-analysis.md Phase 3 — see IndexDocumentDeps's own doc comment (index-document.ts) for the full reasoning; identical convention here (the "same call site, real read tooling" reasoning given there is why this v1-ops-tooling caller needs it too — without it, ReindexDocument would silently never move an already-indexed document onto AST-derived chunking/entities). */
   codeParser?: CodeParser;
   /** docs/plans/plan-code-ast-analysis.md Phase 3 — required whenever `codeParser` is present; see IndexDocumentDeps's own doc comment. */

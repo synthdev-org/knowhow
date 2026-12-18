@@ -61,12 +61,13 @@ const NARROW_VIEWPORT_QUERY = "(max-width: 768px)";
  * authorization boundary — this is a convenience, not the enforcement point. */
 const NAV_GROUPS: ReadonlyArray<{
   heading?: string;
-  items: ReadonlyArray<{ label: string; href: string; role?: RoleDto }>;
+  items: ReadonlyArray<{ label: string; href: string; role?: RoleDto; feature?: "projects" }>;
 }> = [
   { items: [{ label: "Home", href: "/admin" }] },
   {
     heading: "Content",
     items: [
+      { label: "Projects", href: "/admin/projects", feature: "projects" },
       { label: "Connectors", href: "/admin/connectors" },
       { label: "Confluence Pages", href: "/admin/confluence-pages" },
       { label: "Conflicts", href: "/admin/conflicts" },
@@ -204,11 +205,14 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
   // this is a convenience gate, not the enforcement point (see NAV_GROUPS's
   // own header comment), so there is nothing further to surface on failure.
   const [viewerRole, setViewerRole] = useState<RoleDto | null>(null);
+  // Shown until the server says the feature is off (an older server omits the field).
+  const [projectsEnabled, setProjectsEnabled] = useState(true);
 
   const loadSessionRole = useCallback(async () => {
     try {
       const session = await getSession(apiDeps);
       setViewerRole(session.role);
+      setProjectsEnabled(session.projectsEnabled !== false);
     } catch {
       setViewerRole(null);
     }
@@ -293,6 +297,7 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
     return NAV_GROUPS.map(({ heading, items }) => {
       const links = items
         .filter((item) => item.role === undefined || item.role === viewerRole)
+        .filter((item) => item.feature !== "projects" || projectsEnabled)
         .map((item) => {
           const active = pathname === item.href;
           return (

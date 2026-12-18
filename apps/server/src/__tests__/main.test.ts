@@ -2189,7 +2189,8 @@ describe("main", () => {
     // CodeConnector alone also takes an optional trailing `meter` (its own
     // data-file-skipped counter) — the third arg here is the real
     // `@opentelemetry/api` no-op Meter this test suite doesn't mock.
-    expect(codeConnectorCtorMock).toHaveBeenCalledWith([], undefined, expect.anything());
+    // First arg is the (env-only, here empty) CodeContainerResolver, not the instance array: projects/ Phase 3.
+    expect(codeConnectorCtorMock).toHaveBeenCalledWith(expect.objectContaining({ resolve: expect.any(Function) }), undefined, expect.anything());
 
     expect(runDueSyncsCtorMock).toHaveBeenCalledTimes(1);
     const [runDueSyncsDeps] = runDueSyncsCtorMock.mock.calls[0] as [
@@ -2210,16 +2211,17 @@ describe("main", () => {
     expect(runDueSyncsCtorMock).toHaveBeenCalledTimes(1);
     expect(triggerFullSyncCtorMock).toHaveBeenCalledTimes(1);
     const [runDueSyncsDeps] = runDueSyncsCtorMock.mock.calls[0] as [
-      { documentIngest: unknown; tenantResolver: unknown; instances: unknown[]; backfillThrottle: unknown },
+      { documentIngest: unknown; tenantResolver: unknown; instanceSource: { list(): Promise<unknown[]> }; fallbackInstances: unknown[]; backfillThrottle: unknown },
     ];
     const [triggerFullSyncDeps] = triggerFullSyncCtorMock.mock.calls[0] as [
-      { documentIngest: unknown; tenantResolver: unknown; instances: unknown[]; backfillThrottle: unknown },
+      { documentIngest: unknown; tenantResolver: unknown; instanceSource: { list(): Promise<unknown[]> }; fallbackInstances: unknown[]; backfillThrottle: unknown },
     ];
     // Every connectors config instance is disabled by default, so the
     // scheduler-facing instances list is empty — but it must still be the
     // real (mapped, not omitted) array, and BOTH use cases must share the
     // exact same deps object's collaborators (never re-constructed).
-    expect(runDueSyncsDeps.instances).toEqual([]);
+    expect(await runDueSyncsDeps.instanceSource.list()).toEqual([]);
+    expect(runDueSyncsDeps.fallbackInstances).toEqual([]);
     expect(runDueSyncsDeps.documentIngest).toBeDefined();
     expect(runDueSyncsDeps.tenantResolver).toBeDefined();
     expect(runDueSyncsDeps.backfillThrottle).toBeDefined();

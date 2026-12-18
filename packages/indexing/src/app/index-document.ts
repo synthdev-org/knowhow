@@ -12,7 +12,7 @@ import type { DedupOutcome, DedupOutcomeDecision, DedupStampOutcome, IndexDocume
 import type { EffectiveIndexingPolicy } from "../domain/container-indexing-policy.js";
 import type { CodeAnalysisConfig, Chunker, ContainerIndexingPolicyResolver, DocumentStore, GraphStore, IngestDedupStore } from "../domain/ports.js";
 import { mapInputToDocument } from "./document-mapper.js";
-import { buildDocumentWrite, buildEntityExtractionWrite, computeCodeAnalysis, emitLlmSkips, logCodeAnalysisBranch, shouldExtractEntities, stampBlockReason, type DegradeSignal, type LlmSkippedLayer } from "./ingest-pipeline.js";
+import { buildDocumentWrite, buildEntityExtractionWrite, computeCodeAnalysis, emitLlmSkips, logCodeAnalysisBranch, shouldExtractEntities, stampBlockReason, type DegradeSignal, type LlmSkippedEvent } from "./ingest-pipeline.js";
 import { logPolicyDecision, resolveIndexingPolicy } from "./resolve-indexing-policy.js";
 import { assertTenantUsable } from "./tenant-usability.js";
 
@@ -28,7 +28,7 @@ export interface IndexDocumentDeps {
   /** docs/plans/plan-container-indexing-policy.md Phase 2 — resolved ONCE per `execute()` call, right after `mapInputToDocument`, gating Layers 1, 2 and the Layer 4 LLM path. A resolver failure FAILS CLOSED (all LLM layers off, document stamped `llm_enrichment=false`, never dedup-stamped) — see `resolve-indexing-policy.ts`. */
   containerIndexingPolicyResolver: ContainerIndexingPolicyResolver;
   /** `indexing_llm_skipped_total{layer,reason}` hook, one call per skipped layer per document; a throw is swallowed. */
-  onLlmSkipped?: (e: { layer: LlmSkippedLayer; reason: "policy" | "fail_closed" }) => void;
+  onLlmSkipped?: (e: LlmSkippedEvent) => void;
   /** docs/plans/plan-code-ast-analysis.md Phase 3 — OPTIONAL: no kill switch
    * exists (this system has never been deployed), but the dep itself stays
    * optional so every existing/test construction of `IndexDocumentDeps`

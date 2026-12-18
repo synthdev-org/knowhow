@@ -281,7 +281,7 @@ describe("POST /api/accounts/join", () => {
     const res = await call(server(useCases({ joinViaInviteLink }), { rateLimiters: { authEmail } }), { url: "/api/accounts/join", method: "POST", headers: CSRF, body: JOIN_BODY });
 
     expect(res.status).toBe(429);
-    expect(authEmail.tryConsume).toHaveBeenCalledWith("email:ann@acme.test");
+    expect(authEmail.tryConsume).toHaveBeenCalledWith("join-email:ann@acme.test");
     expect(joinViaInviteLink.execute).not.toHaveBeenCalled();
   });
 
@@ -340,7 +340,7 @@ describe("join outcome counter", () => {
 });
 
 describe("error paths shared by the invite-link routes", () => {
-  const refusing = { execute: vi.fn().mockRejectedValue(new ForbiddenError("nope")) };
+  const refusing = { execute: vi.fn().mockRejectedValue(new ForbiddenError("manage", "InviteLink")) };
 
   it.each([
     ["create", "/api/accounts/invite-link", "POST"],

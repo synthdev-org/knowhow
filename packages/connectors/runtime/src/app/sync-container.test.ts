@@ -4,6 +4,7 @@
 // faked indexing/app ports, faked TenantResolver, faked SyncStateStore —
 // per rule-testing rule 4, fakes only at ports.
 
+import { StaticConnectorInstanceSource } from "../domain/connector-instance-source.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { InMemoryBackfillThrottle } from "../domain/backfill-throttle.js";
@@ -11,7 +12,7 @@ import { ConnectorError } from "../domain/connector-error.js";
 import { FakeConnector } from "../domain/fake-connector.js";
 import { TRANSIENT_FAILURE_QUARANTINE_CEILING } from "../domain/retry-policy.js";
 import type { ConnectorDescriptor } from "../domain/spi.js";
-import { SyncContainer } from "./sync-container.js";
+import { ContainerRemovedMidRunError, SyncContainer } from "./sync-container.js";
 import {
   fakeDocumentIngest,
   fakeDocumentStatusStore,
@@ -69,7 +70,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver,
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -97,7 +98,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -120,7 +121,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -141,7 +142,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -169,7 +170,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -203,7 +204,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
       pageLimit: 7,
@@ -240,7 +241,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -276,7 +277,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -299,7 +300,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -330,7 +331,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -376,7 +377,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -426,7 +427,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -472,7 +473,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances,
+      instanceSource: new StaticConnectorInstanceSource(instances),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -536,7 +537,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -577,7 +578,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -617,7 +618,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       // 0.5 -> applyJitter's "no jitter" midpoint -> exactly RETRY_BACKOFF_BASE_MS
       // for the first ('transient', consecutiveFailures: 1) failure.
@@ -650,7 +651,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -685,7 +686,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(), // 0.5 -> no jitter, exact base-delay multiples
     });
@@ -724,7 +725,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -754,7 +755,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -794,7 +795,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -840,7 +841,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -889,7 +890,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -944,7 +945,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -987,7 +988,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -1023,7 +1024,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -1062,7 +1063,7 @@ describe("SyncContainer", () => {
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver(),
-      instances: makeInstances(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -1117,7 +1118,7 @@ describe("SyncContainer", () => {
         syncStateStore: store,
         documentIngest: fakeDocumentIngest(),
         tenantResolver: fakeTenantResolver(),
-        instances: makeInstances({ backfillMaxPagesPerHour: 2 }),
+        instanceSource: new StaticConnectorInstanceSource(makeInstances({ backfillMaxPagesPerHour: 2 })),
         clock: fixedClock("2026-07-24T00:00:00.000Z"),
         randomSource: fixedRandomSource(),
         backfillThrottle,
@@ -1202,7 +1203,7 @@ describe("SyncContainer", () => {
         syncStateStore: store,
         documentIngest: fakeDocumentIngest(),
         tenantResolver: fakeTenantResolver(),
-        instances: makeInstances({ backfillMaxPagesPerHour: 1 }),
+        instanceSource: new StaticConnectorInstanceSource(makeInstances({ backfillMaxPagesPerHour: 1 })),
         clock: fixedClock("2026-07-24T00:00:00.000Z"),
         randomSource: fixedRandomSource(),
         backfillThrottle,
@@ -1243,7 +1244,7 @@ describe("SyncContainer", () => {
         syncStateStore: store,
         documentIngest: fakeDocumentIngest(),
         tenantResolver: fakeTenantResolver(),
-        instances: makeInstances({ backfillMaxPagesPerHour: 0 }),
+        instanceSource: new StaticConnectorInstanceSource(makeInstances({ backfillMaxPagesPerHour: 0 })),
         clock: fixedClock("2026-07-24T00:00:00.000Z"),
         randomSource: fixedRandomSource(),
         backfillThrottle,
@@ -1282,7 +1283,7 @@ describe("SyncContainer", () => {
         syncStateStore: store,
         documentIngest: fakeDocumentIngest(),
         tenantResolver: fakeTenantResolver(),
-        instances: makeInstances({ backfillMaxPagesPerHour: 1 }),
+        instanceSource: new StaticConnectorInstanceSource(makeInstances({ backfillMaxPagesPerHour: 1 })),
         clock: fixedClock("2026-07-24T00:00:00.000Z"),
         randomSource: fixedRandomSource(),
         backfillThrottle,
@@ -1337,7 +1338,7 @@ describe("SyncContainer", () => {
         syncStateStore,
         documentIngest: fakeDocumentIngest(),
         tenantResolver: fakeTenantResolver(),
-        instances: makeInstances(),
+        instanceSource: new StaticConnectorInstanceSource(makeInstances()),
         clock: fixedClock("2026-07-24T00:00:00.000Z"),
         randomSource: fixedRandomSource(),
       });
@@ -1379,7 +1380,7 @@ describe("SyncContainer", () => {
         syncStateStore,
         documentIngest,
         tenantResolver: fakeTenantResolver(),
-        instances: makeInstances(),
+        instanceSource: new StaticConnectorInstanceSource(makeInstances()),
         clock: fixedClock("2026-07-24T00:00:00.000Z"),
         randomSource: fixedRandomSource(),
       });
@@ -1438,7 +1439,7 @@ describe("SyncContainer", () => {
         syncStateStore,
         documentIngest: fakeDocumentIngest(),
         tenantResolver: fakeTenantResolver(),
-        instances,
+        instanceSource: new StaticConnectorInstanceSource(instances),
         clock: fixedClock("2026-07-24T00:00:00.000Z"),
         randomSource: fixedRandomSource(),
       });
@@ -1458,7 +1459,7 @@ describe("SyncContainer", () => {
         syncStateStore,
         documentIngest: fakeDocumentIngest(),
         tenantResolver: fakeTenantResolver(),
-        instances,
+        instanceSource: new StaticConnectorInstanceSource(instances),
         clock: fixedClock("2026-07-24T01:00:00.000Z"),
         randomSource: fixedRandomSource(),
       });
@@ -1510,7 +1511,7 @@ describe("SyncContainer", () => {
         syncStateStore,
         documentIngest: fakeDocumentIngest(),
         tenantResolver: fakeTenantResolver(),
-        instances,
+        instanceSource: new StaticConnectorInstanceSource(instances),
         clock: fixedClock("2026-07-24T00:00:00.000Z"),
         randomSource: fixedRandomSource(),
       });
@@ -1542,7 +1543,7 @@ describe("SyncContainer", () => {
         syncStateStore,
         documentIngest,
         tenantResolver: fakeTenantResolver(),
-        instances: makeInstances(),
+        instanceSource: new StaticConnectorInstanceSource(makeInstances()),
         clock: fixedClock("2026-07-24T00:00:00.000Z"),
         randomSource: fixedRandomSource(),
       });
@@ -1571,7 +1572,7 @@ describe("SyncContainer", () => {
         syncStateStore,
         documentIngest: fakeDocumentIngest(),
         tenantResolver: fakeTenantResolver(),
-        instances: makeInstances(),
+        instanceSource: new StaticConnectorInstanceSource(makeInstances()),
         clock: fixedClock("2026-07-24T00:00:00.000Z"),
         randomSource: fixedRandomSource(),
       });
@@ -1623,7 +1624,7 @@ describe("SyncContainer", () => {
         syncStateStore,
         documentIngest,
         tenantResolver: fakeTenantResolver(),
-        instances: makeInstances(),
+        instanceSource: new StaticConnectorInstanceSource(makeInstances()),
         clock: fixedClock("2026-07-24T00:00:00.000Z"),
         randomSource: fixedRandomSource(),
       });
@@ -1643,6 +1644,89 @@ describe("SyncContainer", () => {
       // page-1's real indexing failure is still recorded, unmasked by the
       // status-write failure.
       expect(upsertCalls.at(-1)?.lastError).toBe("indexing failed for page-1");
+    });
+  });
+
+  describe("write-time fence (spec-projects D11)", () => {
+    const upsert = (id: string) => ({
+      type: "upsert" as const,
+      document: {
+        sourceId: id,
+        sourceUrl: null,
+        title: null,
+        content: "x",
+        format: "html" as const,
+        assertedAt: "2026-07-01T00:00:00.000Z",
+        metadata: {},
+      },
+    });
+
+    /** Source whose list() yields the scripted steps in order, repeating the last. */
+    function scriptedSource(...steps: Array<ConnectorInstanceConfig[] | Error>) {
+      let i = 0;
+      return {
+        list: async () => {
+          const step = steps[Math.min(i++, steps.length - 1)]!;
+          if (step instanceof Error) throw step;
+          return step;
+        },
+      };
+    }
+
+    function run(events: ReturnType<typeof upsert>[] | Array<{ type: "delete"; sourceId: string }>, source: ReturnType<typeof scriptedSource>) {
+      const connector = new FakeConnector({
+        descriptor: DESCRIPTOR,
+        fetchChanges: [{ events: events as never, cursor: "c1", hasMore: false }],
+      });
+      const { store, upsertCalls } = fakeSyncStateStore();
+      const documentIngest = fakeDocumentIngest();
+      const useCase = new SyncContainer({
+        documentStatusStore: fakeDocumentStatusStore().store,
+        connectorRegistry: new Map([[SOURCE, connector]]),
+        syncStateStore: store,
+        documentIngest,
+        tenantResolver: fakeTenantResolver(),
+        instanceSource: source,
+        clock: fixedClock("2026-07-24T00:00:00.000Z"),
+        randomSource: fixedRandomSource(),
+      });
+      return { documentIngest, upsertCalls, execute: () => useCase.execute(TENANT_ID, CONNECTOR_INSTANCE, CONTAINER_KEY, "incremental") };
+    }
+
+    it("aborts without writing or persisting state when the container is removed after the run started", async () => {
+      const t = run([upsert("a"), upsert("b")], scriptedSource(makeInstances(), []));
+      await expect(t.execute()).rejects.toThrow("was removed mid-run; sync aborted");
+      expect(t.documentIngest.indexDocumentCalls).toEqual([]);
+      expect(t.upsertCalls).toEqual([]);
+    });
+
+    it("re-checks the fence every 50 events, not per document, and stops at the first check that finds the container gone", async () => {
+      // reads: execute head, event 0, then gone at event 50.
+      const events = Array.from({ length: 60 }, (_, n) => upsert(`d${n}`));
+      const t = run(events, scriptedSource(makeInstances(), makeInstances(), []));
+      await expect(t.execute()).rejects.toBeInstanceOf(ContainerRemovedMidRunError);
+      expect(t.documentIngest.indexDocumentCalls).toHaveLength(50);
+      expect(t.upsertCalls).toEqual([]);
+    });
+
+    it("fences deletes too", async () => {
+      const t = run([{ type: "delete", sourceId: "a" }], scriptedSource(makeInstances(), []));
+      await expect(t.execute()).rejects.toThrow("was removed mid-run");
+      expect(t.documentIngest.deleteDocument).not.toHaveBeenCalled();
+    });
+
+    it("aborts when the container is re-keyed to another tenant (tenant isolation)", async () => {
+      const other = makeInstances().map((i) => ({ ...i, tenantId: "22222222-2222-2222-2222-222222222222" }));
+      const t = run([upsert("a")], scriptedSource(makeInstances(), other));
+      await expect(t.execute()).rejects.toThrow("was removed mid-run");
+      expect(t.documentIngest.indexDocumentCalls).toEqual([]);
+    });
+
+    it("keeps syncing on a source outage once a last-good list exists (architecture rule 12)", async () => {
+      const t = run([upsert("a")], scriptedSource(makeInstances(), new Error("db down")));
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      await t.execute();
+      expect(t.documentIngest.indexDocumentCalls).toHaveLength(1);
     });
   });
 });

@@ -52,6 +52,10 @@ import { buildDedupDeps, dedupSaltId } from "./dedup-observability.js";
 import { createSyncMetrics } from "./sync-observability.js";
 import { buildChunkerOverrides, loadIndexingConfig } from "./config/indexing.config.js";
 import { loadCodeAnalysisConfig } from "./config/code-analysis.config.js";
+import { allowedRootsFor, loadCodeRootsConfig } from "./config/code-roots.config.js";
+import { loadProjectsConfig } from "./config/projects.config.js";
+import { loadProjectsGithubConfig } from "./config/projects-github.config.js";
+import { composeProjectsGithub } from "./projects-runtime/compose-projects-github.js";
 import { loadConnectorsConfig } from "./config/connectors.config.js";
 import { loadConnectorsWebhookConfig } from "./config/connectors-webhook.config.js";
 import { loadMcpServerConfig } from "./config/mcp-server.config.js";
@@ -229,7 +233,7 @@ import { PgConflictAdmin, PgReconciliationSource } from "@knowhow/indexing";
 // PgConflictAdmin/PgReconciliationSource just above — constructed on the SAME
 // (pools, tenantResolver) pair every other indexing/ Postgres adapter in this
 // file already uses.
-import { PgContainerIndexingPolicyStore, PgEnrichmentLayerConfigStore } from "@knowhow/indexing";
+import { PgContainerIndexingPolicyStore, PgEnrichmentLayerConfigStore, ProjectAwarePolicyResolver } from "@knowhow/indexing";
 import { ReconciliationScheduler, ReconciliationSweep } from "@knowhow/reconciliation";
 
 // --- Phase 3 real imports — connectors/runtime/ and the four connector
@@ -239,10 +243,19 @@ import { ReconciliationScheduler, ReconciliationSweep } from "@knowhow/reconcili
 import { ConfluenceConnector } from "@knowhow/connectors-confluence";
 import { SlackConnector } from "@knowhow/connectors-slack";
 import { GitHubConnector } from "@knowhow/connectors-github";
-import { CodeConnector } from "@knowhow/connectors-code";
+import { CodeConnector, CodeGitRepoDiscovery, isValidGlobPattern, StaticCodeContainerResolver } from "@knowhow/connectors-code";
+import { PgProjectStore, PgProjectTenantIds } from "@knowhow/projects";
+import { DeleteDocument } from "@knowhow/indexing";
+import { CodeDocumentPurger } from "./projects-runtime/code-document-purger.js";
+import { PROJECT_CAPABLE_SOURCES, toProjectPolicyLookup } from "./projects-runtime/project-policy-wiring.js";
+import { realpath } from "node:fs/promises";
+import { composeProjectsRuntime } from "./projects-runtime/compose-projects-runtime.js";
+import { createGithubMetrics, createProjectPolicyLookupFailureRecorder, createProjectsMetrics, createProjectsRuntimeMetrics } from "./projects-runtime/projects-runtime-metrics.js";
+import { composeProjectsManagement } from "./projects-runtime/compose-projects-management.js";
 import { NotionConnector } from "@knowhow/connectors-notion";
 import {
   ClearConnectorQuarantine,
+  ForgetContainerSyncState,
   DeliverManifestReconciliations,
   DeliverPushEvents,
   EnqueueManifestReconciliation,
@@ -263,6 +276,7 @@ import {
   RunDueSyncs,
   SYSTEM_CLOCK,
   SYSTEM_RANDOM_SOURCE,
+  StaticConnectorInstanceSource,
   TriggerFullSync,
   type BackfillThrottle,
   type Connector,
@@ -273,6 +287,7 @@ import {
 
 import {
   toCodeInstanceConfigs,
+  toEnvContainerClaims,
   toNotionInstanceConfigs,
   requireSkipUnchangedForNotion,
   toConfluenceInstanceConfigs,
@@ -669,6 +684,8 @@ interface AccountsHttpWiringDeps {
   webhookTokenLister: PgWebhookTokenLister;
   webhookTokenRevoker: PgWebhookTokenRevoker;
   wikiConfig: ReturnType<typeof loadWikiConfig>;
+  /** plan-project-onboarding.md Phase 5 — undefined (routes 404) unless PROJECTS_ENABLED. */
+  projectsManagement: AccountsServerDeps["projects"];
   wikiStructureStore: PgStructureStore;
 }
 
@@ -1145,6 +1162,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       getEnrichmentLayerConfig,
       updateEnrichmentLayerConfig,
       indexingPolicy,
+      projects: deps.projectsManagement,
       getConfluencePageReport,
       retryAccountConnectorSync,
       clearAccountConnectorQuarantine,
@@ -1315,6 +1333,12 @@ async function main(): Promise<void> {
   }
   const codeAnalysisConfig = loadCodeAnalysisConfig();
   const connectorsConfig = loadConnectorsConfig();
+  // projects/ Phase 2: fail fast on a bad or cross-tenant-overlapping CONNECTORS_CODE_ROOTS (S3). Wired into the code
+  // source descriptor by Phase 3's composition; validated here so a bad value stops boot rather than the first request.
+  const codeRootsConfig = loadCodeRootsConfig();
+  const projectsConfig = loadProjectsConfig();
+  // Phases 7A-7D: GitHub App connections, repo mirror and pasted tokens. Default off; a half-configured secret store stops boot.
+  const projectsGithubConfig = loadProjectsGithubConfig(projectsConfig);
   requireSkipUnchangedForNotion(connectorsConfig.notion.enabled, indexingConfig.skipUnchanged);
   const connectorsWebhookConfig = loadConnectorsWebhookConfig();
   const mcpServerConfig = loadMcpServerConfig();
@@ -1614,7 +1638,10 @@ async function main(): Promise<void> {
   // store, injected below as `DocumentIngestService`'s resolver (its tenant Layer 2/4
   // layer delegates to `enrichmentLayerConfigAdmin` above). Its
   // `ContainerIndexingPolicyAdmin` face also reaches accounts/ (Phase 4).
-  const containerIndexingPolicyStore = new PgContainerIndexingPolicyStore(pools, tenantResolver);
+  // Read-only project tier (plan-project-onboarding.md Phase 4), shared by the ingest resolver and the store's re-stamping
+  // paths so neither can widen what a project switched off. Always wired, whatever PROJECTS_ENABLED says.
+  const projectPolicyLookup = toProjectPolicyLookup(new PgProjectStore({ pools, tenantResolver }));
+  const containerIndexingPolicyStore = new PgContainerIndexingPolicyStore(pools, tenantResolver, { projectPolicy: projectPolicyLookup });
 
   // The single `DocumentIngest` implementation (freeze #2). Exposed via
   // indexing/'s barrel; consumed below at d.8 as connectors/runtime's
@@ -1690,7 +1717,14 @@ async function main(): Promise<void> {
     documentStore,
     graphStore,
     // Replaces the fail-open EnrichmentLayerConfigResolver: unresolvable policy fails CLOSED.
-    containerIndexingPolicyResolver: containerIndexingPolicyStore,
+    // plan-project-onboarding.md Phase 4: the project tier sits in front of the container resolver. ALWAYS wired
+    // (read-only), whatever PROJECTS_ENABLED says: the flag gates writes/UI/runtime composition, never the privacy tier.
+    containerIndexingPolicyResolver: new ProjectAwarePolicyResolver({
+      base: containerIndexingPolicyStore,
+      lookup: projectPolicyLookup,
+      projectSources: PROJECT_CAPABLE_SOURCES,
+      onLookupFailure: createProjectPolicyLookupFailureRecorder(metrics.getMeter("@knowhow/projects")),
+    }),
     onLlmSkipped: createLlmSkippedRecorder(metrics.getMeter("@knowhow/indexing")),
     codeParser,
     codeAnalysisConfig: { ingestTimeoutMicros: codeAnalysisConfig.ingestTimeoutMicros },
@@ -1790,6 +1824,39 @@ async function main(): Promise<void> {
   // runtime never imports a concrete connector; the composition root builds
   // the registry and hands it in.
 
+  // Only ENABLED sources' instances feed the automatic scheduler
+  // (toRuntimeInstanceConfigs filters on `enabled`; see connectors.config.ts).
+  const runtimeInstances = toRuntimeInstanceConfigs(connectorsConfig);
+
+  // projects/ Phase 3: DB-backed project sources composed with the env ones (env wins). PROJECTS_ENABLED off (the
+  // default) hands the runtime the env source and env code resolver untouched, so behaviour is byte-identical.
+  const envContainerClaims = toEnvContainerClaims(connectorsConfig);
+  const githubMetrics = createGithubMetrics(metrics.getMeter("@knowhow/projects"));
+  const projectsGithub = composeProjectsGithub({
+    config: projectsGithubConfig,
+    pools,
+    tenantResolver,
+    projectStore: new PgProjectStore({ pools, tenantResolver }),
+    isValidGlob: isValidGlobPattern,
+    githubMetrics: githubMetrics.github,
+    secretMetrics: githubMetrics.secrets,
+    mirrorMetrics: githubMetrics.mirror,
+  });
+  const projectsRuntime = composeProjectsRuntime({
+    github: projectsGithub && { mirror: projectsGithub.mirror, board: projectsGithub.board },
+    config: projectsConfig,
+    envSource: new StaticConnectorInstanceSource(runtimeInstances),
+    envCodeResolver: new StaticCodeContainerResolver(toCodeInstanceConfigs(connectorsConfig.code.instances)),
+    envClaims: () => envContainerClaims,
+    store: new PgProjectStore({ pools, tenantResolver }),
+    tenants: new PgProjectTenantIds(pools),
+    allowedRoots: allowedRootsFor(codeRootsConfig),
+    realpath,
+    now: () => Date.now(),
+    metrics: createProjectsRuntimeMetrics(metrics.getMeter("@knowhow/projects")),
+    // eslint-disable-next-line no-console
+    warn: (event, fields) => console.warn(`projects: ${event}`, fields),
+  });
   // The connector REGISTRY — source name -> Connector implementation
   // (spec-connectors.md's microkernel/plugin pattern; the "one registration
   // line" per connector the extension test refers to). Always constructed
@@ -1801,7 +1868,7 @@ async function main(): Promise<void> {
     ["confluence", new ConfluenceConnector(toConfluenceInstanceConfigs(connectorsConfig.confluence.instances))],
     ["slack", new SlackConnector(toSlackInstanceConfigs(connectorsConfig.slack.instances))],
     ["github", new GitHubConnector(toGitHubInstanceConfigs(connectorsConfig.github.instances))],
-    ["code", new CodeConnector(toCodeInstanceConfigs(connectorsConfig.code.instances), undefined, meter)],
+    ["code", new CodeConnector(projectsRuntime.codeResolver, undefined, meter)],
     ["notion", new NotionConnector(toNotionInstanceConfigs(connectorsConfig.notion.instances), undefined, undefined, metrics.getMeter("@knowhow/connectors-notion"))],
   ]);
 
@@ -1820,9 +1887,6 @@ async function main(): Promise<void> {
   // every SyncContainer call" convention below.
   const documentStatusStore: DocumentStatusStore = new PgDocumentStatusStore(pools, tenantResolver);
 
-  // Only ENABLED sources' instances feed the automatic scheduler
-  // (toRuntimeInstanceConfigs filters on `enabled`; see connectors.config.ts).
-  const runtimeInstances = toRuntimeInstanceConfigs(connectorsConfig);
 
   // The proactive backfill-page-rate throttle (docs/plans/plan-phase-3.md
   // "Scheduler as a swappable adapter" — "the budget stays per-container
@@ -1839,7 +1903,9 @@ async function main(): Promise<void> {
     documentIngest,
     documentStatusStore,
     tenantResolver,
-    instances: runtimeInstances,
+    // Env + DB-backed project sources (projects/ Phase 3); the env set alone when PROJECTS_ENABLED is off.
+    instanceSource: projectsRuntime.instanceSource,
+    fallbackInstances: runtimeInstances,
     clock: SYSTEM_CLOCK,
     randomSource: SYSTEM_RANDOM_SOURCE,
     backfillThrottle,
@@ -3150,7 +3216,37 @@ async function main(): Promise<void> {
   // (SonarQube S3776) — see that function's doc comment for the full
   // rationale. The function itself checks `accountsConfig.transportEnabled`
   // and no-ops when it's off, so this call is unconditional.
+  // projects/ Phase 5: the management plane, flag-gated (undefined when PROJECTS_ENABLED is off).
+  const projectsManagement = composeProjectsManagement({
+    config: projectsConfig,
+    store: projectsRuntime.store,
+    containerPolicyAdmin: containerIndexingPolicyStore,
+    syncState: { forget: (tenantId, instance, key) => new ForgetContainerSyncState({ syncStateStore }).execute(tenantId, instance, key) },
+    github: projectsGithub,
+    purgers: new Map([
+      [
+        "code",
+        new CodeDocumentPurger({
+          listFiles: (tenantId, repo, branch) => documentStore.listCodeContainerFiles(tenantId, repo, branch),
+          deleteDocument: (tenantId, source, sourceID) => new DeleteDocument({ tenantResolver, documentStore }).execute(tenantId, source, sourceID),
+          envShares: (tenantId, repo, branch) =>
+            toCodeInstanceConfigs(connectorsConfig.code.instances).some((i) => i.tenantId === tenantId && i.containers.some((c) => c.repo === repo && c.branch === branch)),
+        }),
+      ],
+    ]),
+    discovery: new CodeGitRepoDiscovery(),
+    allowedRoots: allowedRootsFor(codeRootsConfig),
+    realpath,
+    isValidGlob: isValidGlobPattern,
+    envClaims: () => envContainerClaims,
+    isShadowed: projectsRuntime.isShadowed,
+    health: (tenantId) => new ListConnectorHealth({ syncStateStore }).execute(tenantId),
+    metrics: createProjectsMetrics(metrics.getMeter("@knowhow/projects")),
+    // eslint-disable-next-line no-console
+    logger: { warn: (event, fields) => console.warn(`projects: ${event}`, fields) },
+  });
   await wireAccountsHttpTransport({
+    projectsManagement,
     accountsConfig,
     clearConnectorQuarantine,
     conflictAdmin,

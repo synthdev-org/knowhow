@@ -60,6 +60,7 @@
 // Requires the `postgres` compose service to be up:
 //   docker compose up -d --wait postgres
 
+import { StaticConnectorInstanceSource } from "@knowhow/connectors-runtime";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 
@@ -329,7 +330,7 @@ describe("M6 connector health — pull-connector remediation actions over real H
       syncStateStore,
       documentIngest,
       tenantResolver: { resolve: async () => ({ ok: true, dbTarget: null }) },
-      instances: runtimeInstances,
+      instanceSource: new StaticConnectorInstanceSource(runtimeInstances),
       clock: { now: () => new Date() },
       randomSource: { next: () => 0.5 },
     });

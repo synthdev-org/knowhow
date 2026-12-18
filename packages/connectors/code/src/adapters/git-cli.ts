@@ -19,6 +19,8 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { ConnectorError } from "@knowhow/connectors-runtime";
+
 import { classifyGitError } from "../domain/classify-error.js";
 import {
   parseDiffNameStatus,
@@ -34,8 +36,28 @@ const execFileAsync = promisify(execFile);
  *  The real implementation below is the only production caller. */
 export type GitExec = (args: readonly string[], cwd: string) => Promise<string>;
 
+/**
+ * S2: git runs on repositories the app did not create (DB-created sources can name any repo under an allowed root),
+ * and a repo's own `.git/config` can make git execute programs (`core.fsmonitor`, `core.hooksPath`, a pager, a proxy
+ * command). Command-line `-c` outranks repo config, so these pin every one of those off for every invocation; the
+ * env keeps git from prompting or taking optional locks. Operator-level (global/system) config is left alone:
+ * it may legitimately carry `safe.directory`.
+ */
+export const GIT_HARDENING_ARGS: readonly string[] = [
+  "-c", "core.fsmonitor=false",
+  "-c", "core.hooksPath=/dev/null",
+  "-c", "core.pager=cat",
+  "-c", "core.gitProxy=",
+  "-c", "protocol.allow=never",
+];
+export const GIT_HARDENING_ENV: Readonly<Record<string, string>> = { GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
+
 export const REAL_GIT_EXEC: GitExec = async (args, cwd) => {
-  const { stdout } = await execFileAsync("git", [...args], { cwd, maxBuffer: 64 * 1024 * 1024 });
+  const { stdout } = await execFileAsync("git", [...GIT_HARDENING_ARGS, ...args], {
+    cwd,
+    maxBuffer: 64 * 1024 * 1024,
+    env: { ...process.env, ...GIT_HARDENING_ENV },
+  });
   return stdout;
 };
 
@@ -46,6 +68,8 @@ export class GitCli {
    *  `--verify` makes an unknown ref a hard, classifiable failure rather
    *  than relying on git's own more lenient default behavior. */
   async resolveRef(repoPath: string, ref: string): Promise<string> {
+    // S10: a ref that starts with `-` would be read by git as an option (`--output=...`). Reject it before it reaches argv.
+    if (ref.startsWith("-")) throw new ConnectorError("permanent", "code connector: refusing a ref that starts with '-'");
     const out = await this.run(repoPath, ["rev-parse", "--verify", ref]);
     return out.trim();
   }

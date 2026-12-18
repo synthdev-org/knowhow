@@ -77,6 +77,8 @@ export interface AuthHandlerDeps {
    * `403`) when this is `false`; `true` means "open until claimed"
    * (plan-first-run.md Q4). */
   publicSignupEnabled: boolean;
+  /** Whether the Projects management plane is wired; reported on `GET /session`. */
+  projectsEnabled?: boolean;
   /** §3.4 — used to compute the session cookie's `Max-Age`. */
   sessionTtlMs: number;
   /** D4 — `client-ip.ts`'s trust-boundary depth. */
@@ -323,7 +325,7 @@ export async function handleRegister(req: IncomingMessage, res: ServerResponse, 
   const input = validation.data;
 
   // eslint-disable-next-line no-console
-  console.info("accounts: registration attempt", { companyKey: input.companyKey, adminEmail: input.adminEmail });
+  console.info("accounts: registration attempt", { companyKey: input.companyKey });
 
   try {
     // §3.4: "POST /register composes two use cases: RegisterAccount.execute
@@ -349,7 +351,6 @@ export async function handleRegister(req: IncomingMessage, res: ServerResponse, 
     sendJson(res, 201, responseBody, { "set-cookie": serializeSessionCookie(loginResult.token, ctx.deps.sessionTtlMs) });
   } catch (error) {
     if (error instanceof InstallClaimedError || error instanceof InstallUnavailableError) {
-      // eslint-disable-next-line no-console
       const reason = error instanceof InstallUnavailableError ? error.reason : error.stage === "race" ? "race_lost" : "claimed";
       ctx.metrics.claimRefusals?.add(1, { reason });
       // eslint-disable-next-line no-console
@@ -500,7 +501,12 @@ export async function handleSession(req: IncomingMessage, res: ServerResponse, c
     return;
   }
 
-  const responseBody: SessionResponse = { userId: session.userId, tenantId: session.tenantId, role: session.role };
+  const responseBody: SessionResponse = {
+    userId: session.userId,
+    tenantId: session.tenantId,
+    role: session.role,
+    projectsEnabled: ctx.deps.projectsEnabled === true,
+  };
   sendJson(res, 200, responseBody);
 }
 

@@ -62,4 +62,18 @@ describe("encryptAes256Gcm / decryptAes256Gcm", () => {
   it("throws on a ciphertext too short to contain a nonce and auth tag", () => {
     expect(() => decryptAes256Gcm(key(), Buffer.alloc(4))).toThrow(/too short/);
   });
+
+  it("opens with the same additional authenticated data and fails with different or missing data", () => {
+    const aad = Buffer.from("tenant\0record\0kind");
+    const ciphertext = encryptAes256Gcm(key(), "v", aad);
+
+    expect(decryptAes256Gcm(key(), ciphertext, aad)).toBe("v");
+    expect(() => decryptAes256Gcm(key(), ciphertext, Buffer.from("other"))).toThrow();
+    expect(() => decryptAes256Gcm(key(), ciphertext)).toThrow();
+  });
+
+  it("keeps the original format when no additional data is given (older rows still open)", () => {
+    expect(() => decryptAes256Gcm(key(), encryptAes256Gcm(key(), "v"), Buffer.from("x"))).toThrow();
+    expect(decryptAes256Gcm(key(), encryptAes256Gcm(key(), "v"))).toBe("v");
+  });
 });

@@ -24,6 +24,7 @@
     { "path": "../../packages/connectors/github" },
     { "path": "../../packages/connectors/code" },
     { "path": "../../packages/connectors/notion" },
+    { "path": "../../packages/projects" },
     { "path": "../../packages/search" },
     { "path": "../../packages/mcp-server" },
     { "path": "../../packages/reconciliation" },

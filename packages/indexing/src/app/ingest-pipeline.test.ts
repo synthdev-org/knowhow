@@ -919,9 +919,9 @@ describe("container indexing policy helpers (plan-container-indexing-policy.md P
     const calls: Array<{ layer: string; reason: string }> = [];
     emitLlmSkips((e) => calls.push(e), OFF, null, false);
     expect(calls).toEqual([
-      { layer: "enrich_chunk", reason: "policy" },
-      { layer: "propositions", reason: "policy" },
-      { layer: "entities", reason: "policy" },
+      { layer: "enrich_chunk", reason: "policy", tier: "source" },
+      { layer: "propositions", reason: "policy", tier: "source" },
+      { layer: "entities", reason: "policy", tier: "source" },
     ]);
     const closed: Array<{ reason: string }> = [];
     emitLlmSkips((e) => closed.push(e), OFF, AST, true);
@@ -931,6 +931,17 @@ describe("container indexing policy helpers (plan-container-indexing-policy.md P
     expect(none).toEqual([]);
     expect(() => emitLlmSkips(() => { throw new Error("boom"); }, OFF, null, false)).not.toThrow();
     expect(() => emitLlmSkips(undefined, OFF, null, false)).not.toThrow();
+  });
+
+  it.each([
+    ["container", "container"],
+    ["project", "project"],
+    ["tenant", "tenant"],
+    ["source-default", "source"],
+  ] as const)("emitLlmSkips reports the tier that switched the LLM off (%s -> %s)", (from, tier) => {
+    const calls: Array<{ tier: string }> = [];
+    emitLlmSkips((e) => calls.push(e), { ...OFF, resolvedFrom: { llmEnrichment: from } }, AST, false);
+    expect(calls.map((c) => c.tier)).toEqual([tier, tier]);
   });
 
   it("extracts entities via the LLM path only when layer4 is enabled, and via the AST path whenever layer 4 was requested", () => {

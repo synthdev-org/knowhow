@@ -6,6 +6,7 @@
 // meaningless to fetchChanges; the terminal page (and every fetchChanges page) returns a WATERMARK ("wm:seq").
 // LIMIT: the connector/index fakes are this file's own semantics (the Connector SPI doc is the contract);
 // the SyncStateStore fake merely restates the port doc (full-row upsert keyed by tenant/instance/container).
+import { StaticConnectorInstanceSource } from "../../packages/connectors/runtime/src/domain/connector-instance-source.ts";
 import { ConnectorError, type ConnectorErrorKind } from "../../packages/connectors/runtime/src/domain/connector-error.ts";
 import type { Connector, FetchRequest, FetchResponse, SyncEvent } from "../../packages/connectors/runtime/src/domain/spi.ts";
 import type { SyncState, SyncStateStore, SyncStateWrite } from "../../packages/connectors/runtime/src/domain/sync-state.ts";
@@ -153,6 +154,7 @@ export class SyncHarness {
     },
     listByInstance: async (_t, i) => [...this.rows.values()].filter((r) => r.connectorInstance === i),
     listByTenant: async () => [...this.rows.values()],
+    delete: async (_t, i, c) => { this.rows.delete(this.rowKey(i, c)); },
   };
 
   readonly ingest = {
@@ -181,7 +183,7 @@ export class SyncHarness {
     syncStateStore: this.store,
     documentIngest: this.ingest as never,
     tenantResolver: { resolve: async () => ({ ok: true, dbTarget: null }) },
-    instances: this.instances,
+    instanceSource: new StaticConnectorInstanceSource(this.instances),
     clock: { now: () => new Date(this.now) },
     randomSource: { next: () => 0.5 },
     pageLimit: PAGE_LIMIT,

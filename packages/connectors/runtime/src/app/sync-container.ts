@@ -10,12 +10,14 @@ import type { TenantResolver } from "@knowhow/tenancy";
 
 import type { BackfillThrottle } from "../domain/backfill-throttle.js";
 import { ConnectorError } from "../domain/connector-error.js";
+import type { ConnectorInstanceSource } from "../domain/connector-instance-source.js";
 import type { DocumentStatusStore } from "../domain/document-status.js";
 import { qualifySourceId } from "../domain/instance-identity.js";
 import type { Connector, FetchRequest, FetchResponse } from "../domain/spi.js";
 import type { SyncState, SyncStateStore } from "../domain/sync-state.js";
 import { nextSyncState, type SyncRunContext } from "../domain/sync-state-transition.js";
 import { resolveContainerConfig, type ResolvedContainerConfig } from "./container-config.js";
+import { readInstances } from "./read-instances.js";
 import { assertTenantUsable } from "./tenant-usability.js";
 import type { ConnectorInstanceConfig, ConnectorRegistry, RandomSource, RuntimeClock, SyncMode } from "./types.js";
 import type { SyncMetrics } from "./sync-metrics.js";
@@ -66,7 +68,10 @@ export interface SyncContainerDeps {
    *  root always supplies a real one. */
   readonly documentStatusStore?: DocumentStatusStore;
   readonly tenantResolver: TenantResolver;
-  readonly instances: readonly ConnectorInstanceConfig[];
+  /** Where the current instances come from, read per call (see read-instances.ts). */
+  readonly instanceSource: ConnectorInstanceSource;
+  /** Env instances used when `instanceSource` fails before its first success. */
+  readonly fallbackInstances?: readonly ConnectorInstanceConfig[];
   readonly clock: RuntimeClock;
   /** Injected jitter source for `computeNextAttemptDelayMs` (rule-testing
    *  rule 6 — no non-deterministic waits/values in tests). Required, not
@@ -124,6 +129,16 @@ export type SyncContainerOutcome =
  * retry/backoff policy and ends this run early with the resulting
  * quarantine/reschedule/retry state persisted.
  */
+const FENCE_EVERY = 50;
+
+/** The container was removed or re-keyed while its sync ran. An expected stop, not a sync failure. */
+export class ContainerRemovedMidRunError extends Error {
+  constructor(connectorInstance: string, containerKey: string) {
+    super(`SyncContainer: container "${containerKey}" of instance "${connectorInstance}" was removed mid-run; sync aborted`);
+    this.name = "ContainerRemovedMidRunError";
+  }
+}
+
 export class SyncContainer {
   constructor(private readonly deps: SyncContainerDeps) {}
 
@@ -229,9 +244,22 @@ export class SyncContainer {
     lastDocumentError: string | null,
   ): Promise<string | null> {
     let currentLastDocumentError = lastDocumentError;
-    for (const event of page.events) {
+    for (const [index, event] of page.events.entries()) {
       const bareSourceId = event.type === "upsert" ? event.document.sourceId : event.sourceId;
       const qualifiedSourceId = qualifySourceId(connectorInstance, bareSourceId);
+
+      // Write-time fence (spec-projects D11): a container removed or re-keyed
+      // mid-run (project disabled/purged) must stop writing at once, so a purge
+      // can't be followed by a stray document. Outside the try so it aborts the
+      // run instead of becoming a document error. Re-read at the page start and
+      // every FENCE_EVERY events: the list can span every project source, so a
+      // per-document read would make a big sync's cost scale with the project count.
+      if (index % FENCE_EVERY === 0) {
+        const current = resolveContainerConfig(await readInstances(this.deps), connectorInstance, containerKey);
+        if (!current || current.tenantId !== tenantID) {
+          throw new ContainerRemovedMidRunError(connectorInstance, containerKey);
+        }
+      }
 
       try {
         if (event.type === "upsert") {
@@ -369,7 +397,7 @@ export class SyncContainer {
     // TenantResolver before touching its own store).
     await assertTenantUsable(this.deps.tenantResolver, tenantID, `sync container "${containerKey}"`);
 
-    const config = resolveContainerConfig(this.deps.instances, connectorInstance, containerKey);
+    const config = resolveContainerConfig(await readInstances(this.deps), connectorInstance, containerKey);
     if (!config) {
       throw new Error(
         `SyncContainer: no configured container "${containerKey}" for connector instance "${connectorInstance}"`,

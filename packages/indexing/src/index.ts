@@ -105,6 +105,7 @@ export type {
   ContainerIndexingPolicyInput,
   ContainerIndexingPolicyResolver,
   ContainerIndexingPolicyView,
+  ProjectPolicyLookup,
   EnrichmentLayerConfigAdmin,
   EnrichmentLayerConfigResolver,
   EnrichmentLayerConfigView,
@@ -268,7 +269,8 @@ export {
   type PolicyLayer,
   type PolicyLayerName,
 } from "./domain/container-indexing-policy.js";
-export type { LlmSkippedLayer } from "./app/ingest-pipeline.js";
+export type { LlmSkippedEvent, LlmSkippedLayer } from "./app/ingest-pipeline.js";
+export { ProjectAwarePolicyResolver, type ProjectAwarePolicyResolverDeps } from "./app/project-aware-policy-resolver.js";
 export { PgContainerIndexingPolicyStore } from "./adapters/postgres/pg-container-indexing-policy-store.js";
 
 // PgRaptorStore (additive, Layer 3) — the RaptorStore port's Postgres

@@ -6,6 +6,7 @@
 // user row first, then the link row. `PgUserRepository.writeAdminStanding`
 // takes them in the same order.
 
+import { isPublicMailDomain } from "../../domain/email-domain.js";
 import { EmailAlreadyInUseError, ForbiddenError } from "../../domain/errors.js";
 import type { InviteLink, InviteLinkJoin, NewInviteLink, ResolvedInviteLink } from "../../domain/invite-link.js";
 import type { InviteLinkRepository } from "../../domain/invite-link-repository.js";
@@ -76,6 +77,11 @@ const LOCK_LINK_SQL = `
   FOR SHARE
 `;
 
+// FOR SHARE makes a concurrent SSO save wait for this join to commit, so the check below cannot go stale.
+const LOCK_OIDC_CONFIG_SQL = `
+  SELECT status, allowed_email_domain FROM accounts.oidc_config WHERE tenant_id = $1 FOR SHARE
+`;
+
 // The role is a literal: no input can carry one.
 const INSERT_MEMBER_SQL = `
   INSERT INTO accounts.user (tenant_id, email, password_hash, role, joined_by_link)
@@ -140,6 +146,11 @@ export class PgInviteLinkRepository implements InviteLinkRepository {
           return null;
         }
         if (!(await client.query(LOCK_LINK_SQL, [input.tenantId, input.tokenHash, creatorId])).rows[0]) {
+          return null;
+        }
+        // Same predicate as the app layer's isSsoConfigured: SSO switched on since the preview refuses the join.
+        const sso = (await client.query<{ status: string; allowed_email_domain: string }>(LOCK_OIDC_CONFIG_SQL, [input.tenantId])).rows[0];
+        if (sso && sso.status === "active" && !isPublicMailDomain(sso.allowed_email_domain)) {
           return null;
         }
         const { rows } = await client.query<UserRow>(INSERT_MEMBER_SQL, [input.tenantId, input.email, input.passwordHash]);

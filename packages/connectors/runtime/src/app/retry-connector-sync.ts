@@ -48,7 +48,7 @@
 // so an invalid/cross-tenant container key fails FAST (a typed
 // `ConnectorContainerNotFoundError`, mapped to 404 at the HTTP boundary)
 // instead of silently acknowledging a request that can never do anything.
-// This is pure config lookup (`resolveContainerConfig`, no I/O) — checking
+// This is a config lookup (`resolveContainerConfig` over `readInstances`) — checking
 // it before returning does not violate Decision 3's "ack without waiting for
 // the sync's actual outcome," since nothing about the sync itself is waited
 // on here.
@@ -57,6 +57,7 @@ import { ConnectorContainerNotFoundError } from "../domain/errors.js";
 import { runGuardedRemediation } from "../domain/guarded-remediation.js";
 import { SingleFlightGuard } from "../domain/single-flight-guard.js";
 import { resolveContainerConfig, type ResolvedContainerConfig } from "./container-config.js";
+import { readInstances } from "./read-instances.js";
 import { SyncContainer, type SyncContainerDeps } from "./sync-container.js";
 
 export type RetryConnectorSyncDeps = SyncContainerDeps;
@@ -82,8 +83,8 @@ export class RetryConnectorSync {
       now: this.deps.clock.now(),
       action: "retry",
       logFields: { tenantId, connectorInstance, containerKey },
-      checkExists: () => {
-        const config = resolveContainerConfig(this.deps.instances, connectorInstance, containerKey);
+      checkExists: async () => {
+        const config = resolveContainerConfig(await readInstances(this.deps), connectorInstance, containerKey);
         if (!config || config.tenantId !== tenantId) {
           throw new ConnectorContainerNotFoundError(connectorInstance, containerKey);
         }

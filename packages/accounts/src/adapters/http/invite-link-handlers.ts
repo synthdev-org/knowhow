@@ -201,7 +201,8 @@ export async function handleJoin(req: IncomingMessage, res: ServerResponse, ctx:
     sendJson(res, 400, { error: "invalid_argument" } satisfies ErrorResponse);
     return;
   }
-  const emailKey = `email:${validation.data.email.toLowerCase()}`;
+  // Own key prefix: a tokenless caller must not drain the bucket /login uses for the same address.
+  const emailKey = `join-email:${validation.data.email.toLowerCase()}`;
   if (!ctx.rateLimiters.authEmail.tryConsume(emailKey)) {
     rejectRateLimited(res, ctx, "join", emailKey);
     return;

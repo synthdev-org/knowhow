@@ -7,6 +7,7 @@
 // sleep-based waits; the test, not real I/O, controls exactly when the
 // "background" work settles).
 
+import { StaticConnectorInstanceSource } from "../domain/connector-instance-source.js";
 import { describe, expect, it, vi } from "vitest";
 
 import type { Connector, ConnectorDescriptor, FetchRequest, FetchResponse } from "../domain/spi.js";
@@ -105,7 +106,7 @@ describe("RetryConnectorSync.execute", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: instances(),
+      instanceSource: new StaticConnectorInstanceSource(instances()),
       clock: fixedClock("2026-08-08T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -135,7 +136,7 @@ describe("RetryConnectorSync.execute", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: instances(),
+      instanceSource: new StaticConnectorInstanceSource(instances()),
       clock: fixedClock("2026-08-08T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -172,7 +173,7 @@ describe("RetryConnectorSync.execute", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: instances(),
+      instanceSource: new StaticConnectorInstanceSource(instances()),
       clock: fixedClock("2026-08-08T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -212,7 +213,7 @@ describe("RetryConnectorSync.execute", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: instances(),
+      instanceSource: new StaticConnectorInstanceSource(instances()),
       clock: fixedClock("2026-08-08T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -245,7 +246,7 @@ describe("RetryConnectorSync.execute", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: instances(),
+      instanceSource: new StaticConnectorInstanceSource(instances()),
       clock: { now: () => now },
       randomSource: fixedRandomSource(),
     });
@@ -280,7 +281,7 @@ describe("RetryConnectorSync.execute", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: instances(), // configured only for TENANT_ID
+      instanceSource: new StaticConnectorInstanceSource(instances()), // configured only for TENANT_ID
       clock: fixedClock("2026-08-08T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -299,7 +300,7 @@ describe("RetryConnectorSync.execute", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: instances(),
+      instanceSource: new StaticConnectorInstanceSource(instances()),
       clock: fixedClock("2026-08-08T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });

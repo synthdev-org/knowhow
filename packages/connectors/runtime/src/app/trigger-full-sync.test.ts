@@ -2,6 +2,7 @@
 // and their entry-point status" — the public, ops/scheduler-triggered entry
 // point).
 
+import { StaticConnectorInstanceSource } from "../domain/connector-instance-source.js";
 import { describe, expect, it } from "vitest";
 
 import type { Connector, ConnectorDescriptor, FetchRequest, FetchResponse } from "../domain/spi.js";
@@ -84,7 +85,7 @@ describe("TriggerFullSync", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith(TWO_CONTAINERS),
+      instanceSource: new StaticConnectorInstanceSource(instancesWith(TWO_CONTAINERS)),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -122,7 +123,7 @@ describe("TriggerFullSync", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith(TWO_CONTAINERS),
+      instanceSource: new StaticConnectorInstanceSource(instancesWith(TWO_CONTAINERS)),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -147,7 +148,7 @@ describe("TriggerFullSync", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith(TWO_CONTAINERS), // configures "confluence", not "github"
+      instanceSource: new StaticConnectorInstanceSource(instancesWith(TWO_CONTAINERS)), // configures "confluence", not "github"
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -165,7 +166,7 @@ describe("TriggerFullSync", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: instancesWith(TWO_CONTAINERS),
+      instanceSource: new StaticConnectorInstanceSource(instancesWith(TWO_CONTAINERS)),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });

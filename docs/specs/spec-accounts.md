@@ -1013,6 +1013,51 @@ database (emptying only accounts data would leave the attacker's API keys, OAuth
 tokens and connector config). A related accepted risk is the shared link's unverified email
 (Q1/Q11/Q13): within 7 days anyone holding the link can create a member account on the domain.
 
+## Amendment (2026-12-18): Projects management plane
+
+`docs/plans/plan-project-onboarding.md` Phase 5; `spec-projects.md` is the product spec. `accounts/`
+gains a new module dependency, `projects/` (`tools/module-graph.json` amended additively), and the
+same thin authorize-then-delegate wrappers the webhook family already has, in one file,
+`app/projects.ts`:
+
+| Wrapper | Ability | Delegates to |
+|---|---|---|
+| `CreateAccountProject`, `UpdateAccountProject`, `DisableAccountProject` | `manage Project` | `ProjectAdmin.create/update/disable` |
+| `AddAccountProjectSource`, `UpdateAccountProjectSource`, `RemoveAccountProjectSource` | `manage Project` | `ProjectAdmin.addSource/updateSource/removeSource` |
+| `DeleteAccountProject`, `PurgeAccountProjectData` | `manage Project` | `ProjectAdmin.delete` (data retained unless `purge`) / `ProjectAdmin.purge` (Phase 6, `spec-projects.md` "Lifecycle contract") |
+| `ListAccountProjects`, `GetAccountProject`, `GetAccountProjectSourceStatus` | `read Project` | `ProjectAdmin.list/get`; Phase 3's per-source runtime status |
+| `ListAccountRepoCandidates` | `manage Project` (it walks a filesystem) | the composition root's discovery over the tenant's roots; result capped at 200 |
+| `SetAccountProjectSourcePolicy` | `manage Project` | `ContainerIndexingPolicyAdmin.set` (a source-level override; `projects/` does not own that table). The source is resolved through the tenant-scoped `ProjectAdmin.get`, so a foreign source id is "not found" |
+
+CASL: `read Project` for both roles, `manage Project` admin-only (same shape as `manage WebhookContainer`).
+Wrappers never take a caller-supplied tenant; `tenantId` and the actor come from the session.
+
+Routes (`adapters/http/project-handlers.ts`, all session-authenticated like every other management route; no
+route takes a tenant in the body or path):
+
+| Route | Wrapper |
+|---|---|
+| `GET /projects`, `GET /projects/{id}` | `ListAccountProjects`, `GetAccountProject` (each source carries `runtimeStatus`; a status read failure degrades to no status, never a failed read) |
+| `POST /projects`, `PUT /projects/{id}`, `POST /projects/{id}/disable` | `CreateAccountProject`, `UpdateAccountProject`, `DisableAccountProject` |
+| `DELETE /projects/{id}[?purge=true]`, `POST /projects/{id}/purge` | `DeleteAccountProject`, `PurgeAccountProjectData` (200 `{}` / 200 `{documentsDeleted, sourcesSkipped}`; only the literal `purge=true` purges; the UI puts a separate confirm in front of it) |
+| `POST /projects/{id}/sources`, `PUT` / `DELETE /projects/{id}/sources/{sid}` | the three source wrappers |
+| `PUT /projects/{id}/sources/{sid}/policy` | `SetAccountProjectSourcePolicy` (merge semantics as `PUT /indexing-policies`: omitted keeps, `null` clears) |
+| `GET /project-repo-candidates` | `ListAccountRepoCandidates`; rate limited per acting user by `PROJECT_DISCOVERY_LIMIT` (burst 5, one token per 6 s), capped at 200 results with a `truncated` flag |
+
+Errors reuse the shared taxonomy: Zod failure 400 `invalid_argument`; `projects/`'s `ValidationError` 400
+`validation_failed` with the **field name only** (never the candidate path or any filesystem detail); `ForbiddenError`
+403; `ProjectNotFoundError` / `ProjectSourceNotFoundError` 404 (also what another tenant's id answers); bodies are capped
+at `MAX_BODY_BYTES` (413). Mutations use the session cookie like the sibling mutating routes (`SameSite=Lax`; CSRF
+double-submit is login-only in this module).
+
+**Flag.** The whole route group is one optional `projects` dep on `AccountsServerDeps`; `apps/server` wires it only
+when `PROJECTS_ENABLED` is on (`compose-projects-management.ts`), so with the flag off every route above is a 404.
+The read-only policy tier is unaffected.
+
+**Record of changes.** The repo has no audit-log capability (`spec-licensing.md`, 2026-09-08). Each write emits one
+structured log line, the closest available record: `project_created`, `project_policy_changed` (project edit or
+source override; previous and new policy), `project_disabled`, each with the acting user id, tenant id and project id.
+
 ## Open questions
 
 - ~~**Self-service signup vs. admin/ops-provisioned tenants.**~~ **Resolved:** Decision log #14 —
@@ -1063,3 +1108,31 @@ instead of `identity.api_key` — including its pinned-to-the-default-pool conse
 `connectors/runtime`'s injected-randomness convention (`RandomSource`, from the backoff-jitter
 fix) — applied here as `SecureTokenGenerator`, for the same rule-testing reason: no
 non-deterministic values reachable from a unit test.
+
+## Amendment (2026-12-18): GitHub connections (Phases 7B and 7D)
+
+`docs/plans/plan-project-onboarding.md` Phases 7B/7D; `spec-projects.md` "GitHub sources contract" is the product
+contract. Six more thin wrappers in `app/github-connections.ts`, all `manage Project` (admin-only, same CASL subject as
+above) and all taking `tenantId`, the actor and the **session id** from the session, never from the caller. The session
+id is what GitHub's single-use `state` is bound to.
+
+| Wrapper | Delegates to (`GithubConnectionAdmin`) |
+|---|---|
+| `StartAccountGithubConnection` | `start`: mints the session-bound `state`, returns the manifest to post (or resumes at the install page) |
+| `CompleteAccountGithubManifest` | `completeManifest`: consumes `state`, exchanges the code, seals the app key, returns the install URL |
+| `CompleteAccountGithubInstall` | `completeInstall`: consumes `state`, proves the installing user can reach `installation_id`, records it |
+| `ListAccountGithubConnections`, `DisconnectAccountGithub` | `list`; `disconnect` (deletes that connection's sealed secrets only) |
+| `ListAccountGithubRepositories` | `listRepositories` (the repo picker, fed by a freshly minted installation token) |
+
+Routes (`adapters/http/github-handlers.ts`, only when `projects.github` is wired): `GET /github/connections`,
+`POST /github/connections/start`, `GET /github/manifest-callback`, `GET /github/setup-callback`,
+`DELETE /github/connections/{id}`, `GET /github/connections/{id}/repositories`. The two callbacks are browser
+navigations authenticated by the session cookie (a top-level GET sends it under `SameSite=Lax`) and by the single-use,
+session-bound `state`; they answer 302 to a fixed per-outcome location (`/admin/projects?github=connected|error|requested`)
+and never put a code, state or token in a redirect or a log. The repositories route shares the discovery route's
+per-user rate limit because each call reaches GitHub. Errors: `ValidationError` 400 with the field name only;
+`ForbiddenError` 403; a revoked installation 409 `github_connection_revoked`; a GitHub failure 502 `github_unavailable`;
+anything else 503 with the error name only. No response, DTO or log line carries a secret. **Flags:** the whole group is
+one optional `github` dep under `projects`, wired only when `PROJECTS_GITHUB_ENABLED` or `PROJECTS_GITHUB_PAT_ENABLED`
+is on (`compose-projects-github.ts`); with both off every route is a 404. Each write emits a structured log line
+(`github_connection_started`, `github_connection_installed`, `github_connection_removed`) as the other project writes do.

@@ -1631,12 +1631,45 @@ value is the first defined value, highest priority first (pure function
 1. Container override: a `container_indexing_policy` row for `(tenant, source, containerKey)`. Each
    field is nullable; `NULL` inherits. Beats the tenant default in both directions (an admin may
    turn LLM on for one container when the tenant default is off).
-2. Project policy: reserved for Piece 2 (named multi-connector projects). The pure resolver accepts
-   it as an optional layer; it is always absent today and the port has no argument for it.
+2. Project policy: the policy of the `projects/` project that owns the container (*amended 2026-12-18,
+   `docs/plans/plan-project-onboarding.md` Phase 4; see "Project policy tier" below). Absent when no
+   project owns the container, in which case rows 1, 3 and 4 behave exactly as before.
 3. Tenant default: `tenant_indexing_default.llm_enrichment_default` for `llmEnrichment` (absent row =
    `true`); for Layers 2/4 the existing `enrichment_layer_config(tenant, source)` row, read through
    the existing `EnrichmentLayerConfigResolver` (not re-implemented).
 4. Source default: `defaultEnrichmentLayerConfig(source, language)`, with `llmEnrichment = true`.
+
+**Project policy tier** *(amended 2026-12-18, `docs/plans/plan-project-onboarding.md` Phase 4)*.
+
+- **Port.** `indexing/` owns `ProjectPolicyLookup` (`lookup(tenantId, source, containerKey)` returns the
+  owning project's `{llmEnrichment, layer2Enabled?, layer4Enabled?}` or `null`; `llmOffContainers(tenantId)`
+  lists the containers of LLM-off projects). `projects/` exposes a matching `ProjectPolicyReader`; the
+  composition root maps one to the other (`apps/server/src/projects-runtime/project-policy-wiring.ts`), so
+  there is no `indexing` to `projects` import. `ContainerIndexingPolicyResolver.resolve` gains an optional
+  `project` layer (additive, like the 2026-09-07 `language` widening). `ProjectAwarePolicyResolver` is the
+  decorator ingest resolves through: it looks the container up and passes the result down.
+- **Narrow-only (D15).** When a project owns the container, the container row may only turn a field
+  *off*. A container `true` is ignored and the value comes from project > tenant > source default, so a
+  stale container row (Piece 1 use, or a previous project that owned the same key) can never re-enable
+  what the project disabled. A container `false` under a project `true` wins. Containers no project owns
+  keep the plain override semantics above.
+- **Fail closed.** If the lookup throws for a project-capable source (today `code`) the resolver rethrows
+  and `resolveIndexingPolicy` yields the all-LLM-off policy, exactly the "Fail closed" rule below; the
+  tier never falls back to the (possibly LLM-on) tenant or source default. Sources no project can own, and
+  key-less documents, are not looked up. Counter `projects_policy_lookup_failures_total`.
+- **Always wired.** The lookup is read-only and wired unconditionally, independent of `PROJECTS_ENABLED`
+  (the flag gates writes, UI and runtime composition only), so switching the flag off cannot drop the tier.
+- **Re-stamping honours it.** `PgContainerIndexingPolicyStore.set`/`delete` compute the stamp target
+  with the same rule, and `setTenantDefault(true)` excludes `llmOffContainers` from the flip-ON batch, so no
+  admin action re-stamps `documents.llm_enrichment` true for a project-off container. A failing lookup aborts
+  the admin call before any write.
+- **A new project source clears its container row.** `projects/`'s use cases call a `ContainerPolicyClearer`
+  (backed by `ContainerIndexingPolicyAdmin.delete`) for every source they create, after the commit.
+- **Telemetry.** `indexing_llm_skipped_by_policy_total{tier}` (tier = container, project, tenant or source:
+  the tier that switched the master switch off) next to `indexing_llm_skipped_total{layer,reason}`; fail-closed
+  skips are not counted by tier.
+- **Known gap.** Editing a project's own policy does not yet re-stamp documents it already indexed
+  (D12: applies to future ingests); the Phase 5 update wrapper must stamp OFF through the admin port.
 
 `containerKey` matching is exact, case-sensitive, whitespace-trimmed string equality. The key is
 the connector config's container `key`; for webhook containers it is the `webhook_container.id`
@@ -1683,10 +1716,10 @@ meanwhile by the ingest-time monotone write guards (below). **`set()` merges** (
 `undefined` keeps the stored override, `null` clears it to inherit, a boolean sets it, in one atomic
 upsert; a merge that leaves all three overrides NULL deletes the row (`policy: null`) and re-stamps to
 the inherited value, and an all-null creation never counts against the cap. `countStampedForContainer`
-gives the single-container match count without the grouped scan. `delete` re-stamps to the tenant default. `setTenantDefault` writes the default row first, then
+gives the single-container match count without the grouped scan. `delete` re-stamps to the inherited value (project, else tenant default) unless `{restamp:false}`; `restamp` re-stamps a container to its effective policy without a row write (spec-projects.md, verification gap 3). `setTenantDefault` writes the default row first, then
 re-stamps in the same bounded batches every document of the tenant with no policy row that sets
 `llm_enrichment` for its `(source, container_key)` (a policy row whose `llm_enrichment` is NULL inherits, so
-its documents are re-stamped too; `documents.llm_enrichment` itself is NOT NULL), returning `stampsPending` on a failed batch. **Deviation from plan A4:**
+its documents are re-stamped too; `documents.llm_enrichment` itself is NOT NULL), returning `stampsPending` on a failed batch. A default flipped OFF skips the containers of projects whose LLM is ON, as a default flipped ON skips those of LLM-off projects: the project tier wins over the tenant default in both directions (via `ProjectPolicyLookup.llmOnContainers` / `llmOffContainers`). **Deviation from plan A4:**
 legacy documents with `container_key IS NULL` are included — they can never match a policy, and
 with the default off the safe direction is off. Documents of containers that have a policy row are
 untouched. The fingerprint (below) also covers `containerKey`. **Review pass 2 (2026-11-24):** every

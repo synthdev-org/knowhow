@@ -152,4 +152,8 @@ export interface SyncStateStore {
    *  query, same caveat as this file's own header comment already states
    *  for the store as a whole. */
   listByTenant(tenantId: string): Promise<SyncState[]>;
+
+  /** Removes one container's row (a deleted project source, plan-project-onboarding.md Phase 6). Idempotent: an absent row
+   *  is a no-op, as is another tenant's. Touches no other container. */
+  delete(tenantId: string, connectorInstance: string, containerKey: string): Promise<void>;
 }

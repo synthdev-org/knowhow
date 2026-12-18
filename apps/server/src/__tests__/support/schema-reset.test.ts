@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { PgClient } from "../../bootstrap/platform-bootstrap.js";
-import { acquireSchemaResetLock, releaseSchemaResetLock, teardownStep } from "./schema-reset.js";
+import { acquireSchemaResetLock, dropModuleSchemas, releaseSchemaResetLock, teardownStep } from "./schema-reset.js";
 
 // Unit tests for `teardownStep` and the acquire/release advisory-lock pair.
 // `dropModuleSchemas` needs a real Postgres client and is exercised
@@ -89,5 +89,15 @@ describe("teardownStep", () => {
     await teardownStep("second", succeeding);
 
     expect(succeeding).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("dropModuleSchemas", () => {
+  it("drops projects/'s public tables and the bookkeeping table, so a later suite can re-run the migrations", async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [] });
+    await dropModuleSchemas({ query } as unknown as PgClient);
+    const sql = query.mock.calls.map(([q]) => String(q));
+    expect(sql).toContain("DROP TABLE IF EXISTS project_source_secret, github_connect_state, github_connection, project_source, project CASCADE;");
+    expect(sql.at(-1)).toContain("schema_migrations");
   });
 });

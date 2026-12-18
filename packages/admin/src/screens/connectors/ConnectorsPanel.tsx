@@ -472,7 +472,7 @@ export function ConnectorsPanel({
   onRedeliverParkedEvents,
 }: ConnectorsPanelProps) {
   return (
-    <Stack gap="lg" className="max-w-4xl mx-auto py-lg px-sm">
+    <Stack gap="lg" className="max-w-6xl mx-auto py-lg px-sm">
       <Heading size="xl" as="h1">
         Connectors
       </Heading>
@@ -621,7 +621,7 @@ function ConnectorRow({ row, isAdmin, retryState, onRetryConnectorSync, onOpenCl
       <TableCell>{row.lastIncrementalAt === null ? "—" : formatDateTime(row.lastIncrementalAt)}</TableCell>
       <TableCell>
         {row.lastError ? (
-          <span className="block max-w-xs truncate" title={row.lastError}>
+          <span className="block max-w-md truncate" title={row.lastError}>
             {row.lastError}
           </span>
         ) : (
@@ -690,7 +690,7 @@ function WebhookConnectorRow({ row, isAdmin, redeliverState, onRedeliverParkedEv
       <TableCell>{row.parkedCount}</TableCell>
       <TableCell>
         {row.lastError ? (
-          <span className="block max-w-xs truncate" title={row.lastError}>
+          <span className="block max-w-md truncate" title={row.lastError}>
             {row.lastError}
           </span>
         ) : (

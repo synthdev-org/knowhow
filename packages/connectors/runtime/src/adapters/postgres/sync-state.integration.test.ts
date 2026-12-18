@@ -304,6 +304,21 @@ describe("connectors/runtime adapters/postgres — real Postgres", () => {
       expect(tenantBRows.filter((r) => r.connectorInstance === instance).map((r) => r.cursor)).toEqual(["b-cursor"]);
     });
 
+    it("delete removes only the named container's row, is idempotent, and never touches another tenant's identical key", async () => {
+      const tenantA = randomUUID();
+      const tenantB = randomUUID();
+      const instance = `forget-${randomUUID()}`;
+      for (const [tenantId, containerKey] of [[tenantA, "keep"], [tenantA, "gone"], [tenantB, "gone"]] as const) {
+        await store.upsert(fixtureWrite({ tenantId, connectorInstance: instance, containerKey }));
+      }
+
+      await store.delete(tenantA, instance, "gone");
+      await store.delete(tenantA, instance, "gone");
+
+      expect((await store.listByInstance(tenantA, instance)).map((r) => r.containerKey)).toEqual(["keep"]);
+      expect((await store.listByInstance(tenantB, instance)).map((r) => r.containerKey)).toEqual(["gone"]);
+    });
+
     it("listByTenant returns an empty array (not an error) for a tenant with no rows at all", async () => {
       const rows = await store.listByTenant(randomUUID());
       expect(rows).toEqual([]);

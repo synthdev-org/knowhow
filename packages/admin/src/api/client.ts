@@ -54,6 +54,19 @@ import type {
   UpdateWikiConfluenceExportConfigRequest,
   WikiConfluenceExportConfigResponse,
 } from "@knowhow/accounts/http-contract";
+import type {
+  CreateProjectRequest,
+  GithubRepositoriesResponse,
+  ListGithubConnectionsResponse,
+  ListProjectsResponse,
+  ProjectResponse,
+  PurgeProjectResponse,
+  RepoCandidatesResponse,
+  SetProjectSourcePolicyResponse,
+  StartGithubConnectionRequest,
+  StartGithubConnectionResponse,
+  UpdateProjectRequest,
+} from "@knowhow/accounts/http-contract";
 
 // Re-exported so every admin screen keeps importing DTOs from this one
 // front door ("../../api/client") rather than reaching past it into
@@ -63,6 +76,8 @@ import type {
 // hand-duplicated.
 export type { IndexingPolicyDto, StampedContainerDto } from "@knowhow/accounts/http-contract";
 export type { ConfluenceExportConfigDto, EnrichmentLayerConfigDto, ErrorResponse, OidcConfigDto };
+
+export type { CreateProjectRequest, GithubConnectionDto, ListGithubConnectionsResponse, ProjectDto, ProjectSourceDto, RepoCandidatesResponse, StartGithubConnectionResponse } from "@knowhow/accounts/http-contract";
 
 export const API_BASE_PATH = "/api/accounts";
 export const REQUEST_TIMEOUT_MS = 10_000;
@@ -720,3 +735,33 @@ export function exportLlmUsageCsv(params: ExportLlmUsageCsvParams, deps: ExportL
   const trigger = deps.triggerDownload ?? defaultTriggerDownload;
   return trigger(url);
 }
+
+// --- projects (docs/plans/plan-project-onboarding.md Phase 7) --------------------------------
+
+export const listProjects = (deps: ApiClientDeps = {}) => apiGet<ListProjectsResponse>("/projects", deps);
+export const createProject = (input: CreateProjectRequest, deps: ApiClientDeps = {}) =>
+  apiPost<ProjectResponse, CreateProjectRequest>("/projects", input, deps);
+export const updateProject = (id: string, input: UpdateProjectRequest, deps: ApiClientDeps = {}) =>
+  apiPut<ProjectResponse, UpdateProjectRequest>(`/projects/${encodeURIComponent(id)}`, input, deps);
+export const disableProject = (id: string, deps: ApiClientDeps = {}) =>
+  apiPost<ProjectResponse, undefined>(`/projects/${encodeURIComponent(id)}/disable`, undefined, deps);
+export const deleteProject = (id: string, purge: boolean, deps: ApiClientDeps = {}) =>
+  apiDelete<unknown>(`/projects/${encodeURIComponent(id)}${purge ? "?purge=true" : ""}`, deps);
+export const purgeProject = (id: string, deps: ApiClientDeps = {}) =>
+  apiPost<PurgeProjectResponse, undefined>(`/projects/${encodeURIComponent(id)}/purge`, undefined, deps);
+export const setProjectSourcePolicy = (
+  projectId: string,
+  sourceId: string,
+  policy: { llmEnrichment?: boolean | null; layer2Enabled?: boolean | null; layer4Enabled?: boolean | null },
+  deps: ApiClientDeps = {},
+) => apiPut<SetProjectSourcePolicyResponse>(`/projects/${encodeURIComponent(projectId)}/sources/${encodeURIComponent(sourceId)}/policy`, policy, deps);
+export const getRepoCandidates = (deps: ApiClientDeps = {}) => apiGet<RepoCandidatesResponse>("/project-repo-candidates", deps);
+
+// --- GitHub connections (plan-project-onboarding.md Phases 7B/7D). A pasted token is only ever sent inside a create/update body. ---
+
+export const listGithubConnections = (deps: ApiClientDeps = {}) => apiGet<ListGithubConnectionsResponse>("/github/connections", deps);
+export const startGithubConnection = (input: StartGithubConnectionRequest, deps: ApiClientDeps = {}) =>
+  apiPost<StartGithubConnectionResponse, StartGithubConnectionRequest>("/github/connections/start", input, deps);
+export const disconnectGithub = (id: string, deps: ApiClientDeps = {}) => apiDelete<unknown>(`/github/connections/${encodeURIComponent(id)}`, deps);
+export const listGithubRepositories = (id: string, deps: ApiClientDeps = {}) =>
+  apiGet<GithubRepositoriesResponse>(`/github/connections/${encodeURIComponent(id)}/repositories`, deps);

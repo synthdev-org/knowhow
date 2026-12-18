@@ -29,6 +29,7 @@
 // post-deploy verification gate in CI, another engineer's checkout, or a git
 // worktree.
 
+import { StaticConnectorInstanceSource } from "@knowhow/connectors-runtime";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { spawn } from "node:child_process";
@@ -181,7 +182,7 @@ async function main(): Promise<void> {
     syncStateStore,
     documentIngest,
     tenantResolver: { resolve: async () => ({ ok: true, dbTarget: null }) },
-    instances: runtimeInstances,
+    instanceSource: new StaticConnectorInstanceSource(runtimeInstances),
     clock: { now: () => new Date() },
     randomSource: { next: () => 0.5 },
   });

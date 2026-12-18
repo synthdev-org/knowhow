@@ -123,6 +123,11 @@ tested, and CI-gated. Current contents:
   `infra/ansible/`'s configuration-management code for `docs/ops/hosting.md`'s dogfood + managed
   hosts — a different *kind* of carve-out than ADRs 0002/0003/0005, which are all still
   TypeScript packages inside `packages/`.
+- `docs/adr/0010-projects-module.md` *(accepted 2026-12-18)* — a new `projects/`
+  module plus a `connectors/runtime` `ConnectorInstanceSource` port; the port (Phase 1), the module core (Phase 2) and the runtime wiring (Phase 3, behind `PROJECTS_ENABLED`) are built.
+- `docs/specs/spec-projects.md` *(decided 2026-12-18; D20 one-app-per-org open; Phases 1-7 built (Phase 7: `packages/admin` Projects screens): runtime seam, `projects/` core, runtime wiring behind `PROJECTS_ENABLED`, project policy tier in `indexing/` always wired, accounts management plane `/api/accounts/projects*` behind `PROJECTS_ENABLED`, lifecycle: delete keeps data, opt-in purge through `indexing/` ports, sync-state and container-policy cleanup; Phases 7A-7D GitHub sources, default off behind `PROJECTS_GITHUB_ENABLED` / `PROJECTS_GITHUB_PAT_ENABLED`: sealed secrets via `SecretProtector`/`AppJwtSigner` with `@knowhow/crypto` AAD, per-organisation GitHub App manifest flow, `RepoMirror` in `connectors/code`, pasted fine-grained token fallback)* — named projects
+  of connector sources with a shared indexing policy, added in the admin UI; sequenced by
+  `docs/plans/plan-project-onboarding.md`.
 - `docs/synthesisui.md` — reference note (not normative) tracking the SynthesisUI CLI's effect
   on this repo: the `_synthesisui/` design-system assets, this file's component manifest, the
   and the `packages/ui` Storybook workshop.
@@ -279,6 +284,11 @@ knowhow/
                                 packages/admin (below) are its transport, built; also gains
                                 connectors/webhook/'s WebhookContainerAdmin + identity/'s
                                 webhook-token trio as six thin management-plane wrappers
+    projects/                  (Phases 2-6 built, wired into apps/server behind PROJECTS_ENABLED; accounts/ wraps its ProjectAdmin port — named projects of
+                                connector sources + shared indexing policy; owns project and
+                                project_source; depends on tenancy/ only, knows source types through
+                                an injected SourceTypeDescriptor registry, never a connector module;
+                                spec-projects.md, ADR 0010)
     wiki/                      live, human-facing browsable/searchable surface over the KB
     ui/                        (non-module exception, ADR 0003 — presentation-only React
                                 component library, outside the module graph and backend build)

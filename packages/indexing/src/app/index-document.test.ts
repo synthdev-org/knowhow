@@ -1413,7 +1413,7 @@ describe("IndexDocument — container indexing policy (plan-container-indexing-p
   });
 
   it("reports each skipped layer with reason=policy, only entities for non-AST documents, and swallows a throwing callback", async () => {
-    const skipped: Array<{ layer: string; reason: string }> = [];
+    const skipped: Array<{ layer: string; reason: string; tier: string }> = [];
     const direct = new IndexDocument({
       chunker: new DefaultChunker(wordCountTokenizer, { plaintext: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 } }),
       enricher: succeedingEnricher({ summary: "s", intent: "i", questions: [] }),
@@ -1426,9 +1426,9 @@ describe("IndexDocument — container indexing policy (plan-container-indexing-p
     });
     await direct.execute(makeInput());
     expect(skipped).toEqual([
-      { layer: "enrich_chunk", reason: "policy" },
-      { layer: "propositions", reason: "policy" },
-      { layer: "entities", reason: "policy" },
+      { layer: "enrich_chunk", reason: "policy", tier: "tenant" },
+      { layer: "propositions", reason: "policy", tier: "tenant" },
+      { layer: "entities", reason: "policy", tier: "tenant" },
     ]);
 
     const throwing = new IndexDocument({

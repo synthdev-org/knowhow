@@ -9,3 +9,28 @@ export { CodeConnector, type CodeContainerConfig, type CodeInstanceConfig } from
 // startup without itself taking a direct dependency on `picomatch` — the
 // dependency stays encapsulated in this module (architecture rule 14).
 export { isValidGlobPattern } from "./domain/path-filter.js";
+export type { CodeContainerResolver } from "./domain/container-resolver.js";
+export { StaticCodeContainerResolver } from "./adapters/static-container-resolver.js";
+// Repo discovery for projects/'s wizard (structurally satisfies projects/'s `GitRepoDiscovery` port; plain DTOs only).
+export {
+  CodeGitRepoDiscovery,
+  DEFAULT_DISCOVERY_LIMITS,
+  type CodeGitRepoDiscoveryDeps,
+  type DiscoveredRepo,
+  type DiscoveryFs,
+  type DiscoveryLimits,
+  type RepoInspection,
+} from "./adapters/git-repo-discovery.js";
+// RepoMirror for GitHub-backed project sources (plan-project-onboarding.md Phase 7C).
+export {
+  MirrorAuthRefusedError,
+  MirrorError,
+  githubRepoUrl,
+  type MirrorCredentials,
+  type MirrorFailureReason,
+  type MirrorMetrics,
+  type MirrorRequest,
+  type MirrorResult,
+  type RepoMirror,
+} from "./domain/repo-mirror.js";
+export { DEFAULT_MIRROR_LIMITS, GitRepoMirror, type GitRepoMirrorDeps, type GitRepoMirrorLimits, type RunGit } from "./adapters/git-repo-mirror.js";

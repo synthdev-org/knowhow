@@ -65,3 +65,52 @@ describe("sourcePolicyDefault", () => {
     expect(sourcePolicyDefault("confluence")).toEqual({ llmEnrichment: true, layer2Enabled: true, layer4Enabled: true });
   });
 });
+
+describe("resolveEffectivePolicy: narrow-only container override under a project (D15)", () => {
+  const base = { sourceDefault: ON, tenant: { llmEnrichment: true, layer2Enabled: true, layer4Enabled: true } };
+
+  // [project llm, container llm, expected llm, expected tier]
+  it.each([
+    [false, true, false, "project"], // a stale container "on" never beats the project's "off"
+    [false, false, false, "container"], // a container "off" is honoured
+    [true, false, false, "container"], // narrowing from on to off works
+    [true, true, true, "project"], // on under on stays on
+    [false, undefined, false, "project"], // no container row: the project decides
+    [true, undefined, true, "project"],
+  ] as const)("project llm=%s, container llm=%s -> llm=%s from %s", (project, container, expected, tier) => {
+    const result = resolveEffectivePolicy({ ...base, project: { llmEnrichment: project }, container: { llmEnrichment: container } });
+    expect(result.llmEnrichment).toBe(expected);
+    expect(result.resolvedFrom.llmEnrichment).toBe(tier);
+  });
+
+  it("applies the same rule per layer: a container layer 'on' cannot re-enable a layer the project turned off", () => {
+    const result = resolveEffectivePolicy({
+      ...base,
+      project: { llmEnrichment: true, layer2Enabled: false },
+      container: { layer2Enabled: true, layer4Enabled: false },
+    });
+    expect(result.layer2Enabled).toBe(false);
+    expect(result.layer4Enabled).toBe(false);
+  });
+
+  it("a project that inherits (undefined) falls through to the tenant, and a container 'on' still cannot widen past that chain", () => {
+    const result = resolveEffectivePolicy({
+      sourceDefault: ON,
+      tenant: { llmEnrichment: false },
+      project: { llmEnrichment: undefined as unknown as boolean },
+      container: { llmEnrichment: true },
+    });
+    expect(result.llmEnrichment).toBe(false);
+  });
+
+  it("keeps plain override semantics when no project owns the container (container on beats tenant off)", () => {
+    const result = resolveEffectivePolicy({ sourceDefault: ON, tenant: { llmEnrichment: false }, container: { llmEnrichment: true } });
+    expect(result.llmEnrichment).toBe(true);
+    expect(result.resolvedFrom.llmEnrichment).toBe("container");
+  });
+
+  it("never lets an on-layer through when the project master switch is off", () => {
+    const result = resolveEffectivePolicy({ ...base, project: { llmEnrichment: false }, container: { layer2Enabled: true, layer4Enabled: true } });
+    expect(result).toMatchObject({ llmEnrichment: false, layer2Enabled: false, layer4Enabled: false });
+  });
+});

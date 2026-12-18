@@ -138,7 +138,7 @@ export function ConflictsPanel({
   toast,
 }: ConflictsPanelProps) {
   return (
-    <Stack gap="lg" className="max-w-3xl mx-auto py-lg px-sm">
+    <Stack gap="lg" className="max-w-6xl mx-auto py-lg px-sm">
       <Heading size="xl" as="h1">
         Conflicts
       </Heading>

@@ -26,6 +26,7 @@
     { "path": "./packages/connectors/code" },
     { "path": "./packages/connectors/notion" },
     { "path": "./packages/connectors/webhook" },
+    { "path": "./packages/projects" },
     { "path": "./packages/search" },
     { "path": "./packages/timeouts" },
     { "path": "./packages/mcp-server" },

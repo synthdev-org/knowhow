@@ -196,7 +196,7 @@ export function ConfluencePagesPanel(props: ConfluencePagesPanelProps) {
     deriveConfluencePagesDisplayState(props);
 
   return (
-    <Stack gap="lg" className="max-w-4xl mx-auto py-lg px-sm">
+    <Stack gap="lg" className="max-w-6xl mx-auto py-lg px-sm">
       <Heading size="xl" as="h1">
         Confluence Pages
       </Heading>

@@ -41,6 +41,7 @@
 // Requires the `postgres` compose service to be up:
 //   docker compose up -d --wait postgres
 
+import { StaticConnectorInstanceSource } from "@knowhow/connectors-runtime";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 
@@ -305,7 +306,7 @@ describe("M13 Confluence page-subtree report — connector sync -> report over r
       documentIngest,
       documentStatusStore,
       tenantResolver: fakeTenantResolver,
-      instances: runtimeInstances,
+      instanceSource: new StaticConnectorInstanceSource(runtimeInstances),
       clock: { now: () => new Date() },
       randomSource: { next: () => 0.5 },
     });

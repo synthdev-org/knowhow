@@ -75,6 +75,8 @@ export interface SessionResponse {
   userId: string;
   tenantId: string;
   role: RoleDto;
+  /** `false` when the server runs with PROJECTS_ENABLED off, so the admin nav can hide Projects. Absent from older servers. */
+  projectsEnabled?: boolean;
 }
 
 // --- GET /api/accounts/csrf --------------------------------------------------
@@ -1052,4 +1054,127 @@ export interface IndexingDefaultResponse {
   llmEnrichmentDefault: boolean;
   /** True when re-stamping existing documents did not finish within the request's budget (re-saving resumes it). */
   stampsPending?: boolean;
+}
+
+// --- projects (docs/plans/plan-project-onboarding.md Phase 5) ---------------------------------
+
+const projectPolicySchema = z.object({
+  // D9: an explicit choice, never defaulted at the edge.
+  llmEnrichment: z.boolean(),
+  layer2Enabled: z.boolean().optional(),
+  layer4Enabled: z.boolean().optional(),
+});
+
+/** `config` is source-type specific and validated by projects/'s descriptor; here only its outer shape and size. */
+const projectSourceConfigSchema = z.record(z.string(), z.unknown());
+const projectSourceFieldsSchema = {
+  scopes: z.array(z.string().max(100)).max(20),
+  trustTier: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  sensitivity: z.enum(["public", "internal", "restricted", "confidential"]),
+};
+export const projectSourceInputSchema = z.object({ source: z.string().min(1).max(50), config: projectSourceConfigSchema, ...projectSourceFieldsSchema });
+
+export const createProjectRequestSchema = z.object({
+  name: z.string().min(1).max(200),
+  policy: projectPolicySchema,
+  sources: z.array(projectSourceInputSchema).min(1).max(50),
+});
+export type CreateProjectRequest = z.infer<typeof createProjectRequestSchema>;
+
+export const updateProjectRequestSchema = z
+  .object({ name: z.string().min(1).max(200).optional(), policy: projectPolicySchema.optional() })
+  .refine((b) => b.name !== undefined || b.policy !== undefined, { message: "name or policy is required" });
+export type UpdateProjectRequest = z.infer<typeof updateProjectRequestSchema>;
+
+export const addProjectSourceRequestSchema = projectSourceInputSchema;
+
+export const updateProjectSourceRequestSchema = z.object({
+  config: projectSourceConfigSchema.optional(),
+  scopes: projectSourceFieldsSchema.scopes.optional(),
+  trustTier: projectSourceFieldsSchema.trustTier.optional(),
+  sensitivity: projectSourceFieldsSchema.sensitivity.optional(),
+  status: z.enum(["active", "disabled"]).optional(),
+});
+
+const projectFlagSchema = z.boolean().nullable().optional();
+export const setProjectSourcePolicyRequestSchema = z.object({
+  llmEnrichment: projectFlagSchema,
+  layer2Enabled: projectFlagSchema,
+  layer4Enabled: projectFlagSchema,
+});
+
+export interface ProjectSourceDto {
+  id: string;
+  source: string;
+  containerKey: string;
+  config: Record<string, unknown>;
+  scopes: string[];
+  trustTier: 1 | 2 | 3;
+  sensitivity: "public" | "internal" | "restricted" | "confidential";
+  status: "active" | "disabled";
+  /** Phase 3's runtime status; absent when the status service is not wired. */
+  runtimeStatus?: string;
+  /** GitHub sources: how fresh the local copy is. `stale` = the last fetch failed and the last good copy is being read. */
+  mirror?: { fetchedAt?: string; stale: boolean; reason?: string };
+}
+
+export interface ProjectDto {
+  id: string;
+  name: string;
+  status: "active" | "disabled";
+  policy: { llmEnrichment: boolean; layer2Enabled?: boolean; layer4Enabled?: boolean };
+  createdAt: string;
+  updatedAt: string;
+  sources: ProjectSourceDto[];
+}
+
+export interface ProjectResponse {
+  project: ProjectDto;
+}
+export interface ListProjectsResponse {
+  projects: ProjectDto[];
+}
+export interface ProjectSourceResponse {
+  source: ProjectSourceDto;
+}
+// --- GitHub connections (plan-project-onboarding.md Phases 7B/7D). No secret appears in any of these shapes. ---
+
+export const startGithubConnectionRequestSchema = z.object({
+  accountLogin: z.string().min(1).max(39),
+  accountType: z.enum(["organization", "user"]),
+});
+export type StartGithubConnectionRequest = z.infer<typeof startGithubConnectionRequestSchema>;
+
+export type StartGithubConnectionResponse =
+  | { step: "register"; postUrl: string; manifest: string; state: string }
+  | { step: "install"; installUrl: string };
+
+export interface GithubConnectionDto {
+  id: string;
+  accountLogin: string;
+  accountType: "organization" | "user";
+  appSlug: string;
+  status: "pending" | "connected" | "revoked";
+  createdAt: string;
+}
+export interface ListGithubConnectionsResponse {
+  /** Whether the GitHub App path is on, and whether a pasted fine-grained token is accepted. */
+  appEnabled: boolean;
+  patEnabled: boolean;
+  connections: GithubConnectionDto[];
+}
+export interface GithubRepositoriesResponse {
+  repositories: Array<{ owner: string; name: string; defaultBranch: string; private: boolean }>;
+}
+
+export interface RepoCandidatesResponse {
+  repos: Array<{ path: string; name: string; currentBranch?: string }>;
+  truncated: boolean;
+}
+export interface PurgeProjectResponse {
+  documentsDeleted: number;
+  sourcesSkipped: number;
+}
+export interface SetProjectSourcePolicyResponse {
+  stampsPending: boolean;
 }
