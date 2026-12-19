@@ -19,6 +19,6 @@ describe("assembleProfileClaims over the frozen ARM-0 evidence", () => {
     const out = assembleProfileClaims(evidence);
     expect(out.claims).toHaveLength(claims);
     expect(out.suppressed).toHaveLength(suppressed);
-    expect(JSON.parse(JSON.stringify(out))).toEqual(fixture(`arm0-${repo}`));
+    expect(JSON.parse(JSON.stringify({ claims: out.claims, suppressed: out.suppressed }))).toEqual(fixture(`arm0-${repo}`));
   });
 });

@@ -69,7 +69,9 @@ export class PublishProfile {
 
     const now = this.now();
     // Default selection only: the document carries system-rendered claims and no model text (plan Phase 3, deferred LLM layer).
-    const rendered = renderProfile(scope.repo, scope.branch, input.evidence, assembleProfileClaims(input.evidence, this.deps.claimOptions).claims);
+    const assembled = assembleProfileClaims(input.evidence, this.deps.claimOptions);
+    for (const { pattern, disposition } of assembled.patternDispositions) this.metrics.count("conventions_pattern_labels_total", { pattern, disposition });
+    const rendered = renderProfile(scope.repo, scope.branch, input.evidence, assembled.claims, assembled.patternSection);
     if (Object.keys(rendered.redactions).length > 0) {
       log.event("conventions.redactions", { repo: scope.repo, branch: scope.branch, counts: rendered.redactions });
       for (const [kind, n] of Object.entries(rendered.redactions)) this.metrics.count("conventions_redactions_total", { kind }, n);

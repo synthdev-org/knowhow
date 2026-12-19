@@ -37,6 +37,12 @@ describe("conventions telemetry", () => {
     ]);
   });
 
+  it("counts pattern labels by pattern and disposition only", () => {
+    const { meter, adds } = fakeMeter();
+    createConventionsTelemetry(meter).metrics.count("conventions_pattern_labels_total", { pattern: "clean-onion", disposition: "subsumed", repo: "acme/app" });
+    expect(adds).toEqual([{ name: "conventions_pattern_labels_total", value: 1, attributes: { pattern: "clean-onion", disposition: "subsumed" } }]);
+  });
+
   it("ignores a counter name it does not know and adds the given value", () => {
     const { meter, adds } = fakeMeter();
     const t = createConventionsTelemetry(meter);

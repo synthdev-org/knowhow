@@ -46,6 +46,9 @@ export const CREATE_TABLE = /\bCREATE\s+(?:TEMP(?:ORARY)?\s+|UNLOGGED\s+)?TABLE\
 /** Comments are removed so a prose word in one ("cursor into page") is never read as SQL. Block comments first, then whole-line `//`, `*`, `--`, `#`. */
 export const stripComments = (text: string): string =>
   text
+    .split("\n")
+    .filter((l) => !/^\s*\/\//.test(l)) // whole-line `//` first, so a `/*` inside one (a glob in prose) never opens a block comment that swallows real code
+    .join("\n")
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .split("\n")
     .filter((l) => l.length <= MAX_LINE_CHARS && !/^\s*(\/\/|\*|#|--)/.test(l))

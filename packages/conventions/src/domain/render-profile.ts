@@ -36,13 +36,21 @@ export function safeText(value: string, max = MAX_RENDERED_STRING): string {
   return clean.length > max ? `${clean.slice(0, max)}...` : clean;
 }
 
-export function renderProfile(repo: string, branch: string, evidence: ProfileEvidence, claims: readonly ProfileClaimView[]): RenderedProfile {
+/** The architecture-pattern section (`assembleProfileClaims`' `patternSection`): its own header, its lines, one summary line. */
+export interface ProfilePatternSection {
+  claims: readonly ProfileClaimView[];
+  summaryLine: string;
+  header: string;
+}
+
+export function renderProfile(repo: string, branch: string, evidence: ProfileEvidence, claims: readonly ProfileClaimView[], patterns?: ProfilePatternSection): RenderedProfile {
   const title = `Conventions profile: ${safeText(repo)}@${safeText(branch)}`;
   const names = [...new Set(evidence.frameworks.map((f) => safeText(f.name, 60)))].slice(0, 8);
   const summary = [
     `${DERIVED_STATEMENT} Every number below is measured from the indexed code and every sentence is written by the system from those numbers; no language model wrote it.`,
     names.length > 0 ? `Languages and tools: ${names.join(", ")}.` : "Languages and tools: none detected.",
     ...(claims.length > 0 ? [`Measured conventions (${claims.length}, most informative first; evidence below):`, ...claims.slice(0, SUMMARY_CLAIMS).map((c) => `- ${c.text}`)] : ["Measured conventions: none were measurable for this repository (too few units)."]),
+    ...(patterns && patterns.claims.length > 0 && patterns.summaryLine !== "" ? [patterns.summaryLine] : []),
     `Files: ${evidence.stats.filesConsidered} considered, ${evidence.stats.filesParsed} parsed${evidence.stats.truncated ? " (file cap reached)" : ""}${evidence.stats.skipped.length > 0 ? `, ${evidence.stats.skipped.length} skipped as too large` : ""}.`,
   ];
 
@@ -60,6 +68,14 @@ export function renderProfile(repo: string, branch: string, evidence: ProfileEvi
     if (c.examples.length > 0) body.push(`  - ${c.exampleKind === "exceptions" ? "Not matching" : "Matching"}: ${c.examples.join(", ")}`);
   }
   if (claims.length === 0) body.push("- none");
+
+  if (patterns && patterns.claims.length > 0) {
+    body.push("", `### ${patterns.header}`);
+    for (const c of patterns.claims) {
+      body.push(`- ${c.text}`);
+      if (c.examples.length > 0) body.push(`  - Cited items: ${c.examples.join(", ")}`);
+    }
+  }
 
   const redacted = redact(body.join("\n"), "profile");
   if (redacted.status === "skipped_too_large") throw new Error(`conventions: rendered profile exceeds the ${redacted.reason} cap`);

@@ -66,8 +66,8 @@ export class GenerateProfile {
       try {
         const scope: CodeContainerScope = { tenantId, repo, branch, excludePathRegexes: input.excludePathRegexes ?? [] };
         const evidence = await deps.evidence.execute(scope);
-        const { claims } = assembleProfileClaims(evidence, deps.claimOptions);
-        done({ outcome: "dry_run", profile: renderProfile(repo, branch, evidence, claims), claims: claims.length });
+        const { claims, patternSection } = assembleProfileClaims(evidence, deps.claimOptions);
+        done({ outcome: "dry_run", profile: renderProfile(repo, branch, evidence, claims, patternSection), claims: claims.length });
       } catch (error) {
         // One container's failure never stops the rest; nothing was written either way.
         done({ outcome: "failed", error: error instanceof Error ? error.name : "unknown" });

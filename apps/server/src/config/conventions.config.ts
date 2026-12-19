@@ -16,7 +16,7 @@ export interface ConventionsConfig {
   readonly tokenBudget: number;
   /** CONVENTIONS_DISABLED_ITEMS: the per-item kill switch. Exact measured-item ids or `prefix*` (also `pattern:<id>` / `pattern:*`), removed at the next regeneration of each container. Default none. */
   readonly disabledItems: readonly string[];
-  /** CONVENTIONS_PATTERNS_ENABLED === "true": architecture-pattern lines may be published (plan Phase 5). Default off; carried now, read by nothing yet. */
+  /** CONVENTIONS_PATTERNS_ENABLED === "true": architecture-pattern lines may be published (plan Phase 5). Default off; only the literal "true" enables it (read by claim assembly, R68). */
   readonly patternsEnabled: boolean;
   /** Per-tenant daily token cap: a constant, not env (Phase 0 decision 7). Starting value, tune against measured spend. */
   readonly dailyTokenCap: number;

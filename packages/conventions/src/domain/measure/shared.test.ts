@@ -55,6 +55,7 @@ describe("textImportSpecifiers (what the parser's import list omits)", () => {
     ["a dynamic import with a literal", 'const m = await import("./lazy");', ["./lazy"]],
     ["a single-quoted specifier", "import x from 'single';", ["single"]],
     ["the same module twice (distinct)", 'import a from "x";\nimport b from "x";', ["x"]],
+    ["imports after a line comment that mentions a glob (a `/*` in a `//` line opens no block comment)", '// matches src/*.ts\nimport a from "after";', ["after"]],
   ])("finds %s", (_n, content, expected) => {
     expect(specs(content)).toEqual(expect.arrayContaining(expected));
     expect(new Set(specs(content))).toEqual(new Set(expected));
