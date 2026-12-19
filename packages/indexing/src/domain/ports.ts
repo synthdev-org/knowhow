@@ -11,8 +11,13 @@ import type {
   CandidateHit,
   Chunk,
   ChunkDetail,
+  CodeContainerContentBatch,
+  ContainerProfileLookupRequest,
+  ContainerProfilePointer,
   CodeContainerFile,
+  CodeContainerMetadata,
   CodeContainerRef,
+  CodeContainerScope,
   CodeLanguageDistributionEntry,
   CommunityAssignment,
   CommunitySummary,
@@ -37,6 +42,7 @@ import type {
   LinkSummary,
   ListReq,
   NeighborsRequest,
+  OffLoopParseResult,
   Page,
   PropositionDetail,
   RaptorMember,
@@ -89,8 +95,51 @@ export interface DocumentSummaryReader {
 }
 
 // -----------------------------------------------------------------------
+// CodeContainerReader - a public cross-module read port (docs/plans/plan-
+// codebase-conventions.md Phase 1; consumed by conventions/app). It exists so
+// no other module reads `DocumentStore.listCodeContainerFiles`, which loads a
+// whole container's content and is "not a cross-module contract". Metadata
+// first, content in bounded batches; every cap and the container's path
+// exclusions are enforced inside the SQL, never after materialising content.
+// Plain DTOs only (rule 10). Exclusion patterns arrive in the request (the
+// composition root builds them from connector config).
+// -----------------------------------------------------------------------
+export interface CodeContainerReader {
+  /** Every `(repo, branch)` container the tenant has code documents in; `[]` for none. */
+  listContainers(tenantId: string): Promise<CodeContainerRef[]>;
+  /** Per-file path/size/language/hash (at most `maxFiles`) plus the container's context defaults.
+   * Throws `ContainerSensitivityUnavailableError` when sensitivity is missing or unknown. */
+  readMetadata(scope: CodeContainerScope, maxFiles: number): Promise<CodeContainerMetadata>;
+  /** Content of the given files, capped at `maxBytes` total (UTF-8) inside the query; at most 500 ids. */
+  readContentBatch(scope: CodeContainerScope, sourceIDs: readonly string[], maxBytes: number): Promise<CodeContainerContentBatch>;
+}
+
+// -----------------------------------------------------------------------
+// ContainerProfileLookup - public read port (docs/plans/plan-codebase-conventions.md
+// Phase 5; consumed by search/app through its own thin port). Maps a page of
+// search-hit refs (chunk or proposition; summaries and communities span
+// documents and get none) to the stable document id of the profile of the
+// hit's code container, ONLY when the caller may retrieve that profile. Returns
+// nothing when profiles are switched off or the tenant is not allowlisted.
+// Plain DTOs only (rule 10); a failure is the caller's to degrade (rule 12).
+// -----------------------------------------------------------------------
+export interface ContainerProfileLookup {
+  lookup(request: ContainerProfileLookupRequest): Promise<ContainerProfilePointer[]>;
+}
+
+// -----------------------------------------------------------------------
+// OffLoopCodeParser - public port: parses files on the worker thread
+// (never the event loop that serves live MCP) and reports crashed or
+// unparsed files as data, with no callback. Wraps CodeAnalysisWorkerRunner.
+// -----------------------------------------------------------------------
+export interface OffLoopCodeParser {
+  parseFiles(files: readonly CodeAnalysisWorkerParseInput[], timeoutMicros: number): Promise<OffLoopParseResult>;
+}
+
+// -----------------------------------------------------------------------
 // DocumentStore - indexing-internal relational-persistence port (not a
-// cross-module contract; spec-indexing.md names it an unnamed "relational
+// cross-module contract; other modules read code containers through the public
+// CodeContainerReader above, ADR 0011; spec-indexing.md names it an unnamed "relational
 // persistence" adapter capability, plan-phase-2.md names it so the ingest use
 // cases depend on a port, not the adapter directly - rules 2/3/5). Distinct
 // from VectorStore: DocumentStore owns the documents/chunks/fact_context

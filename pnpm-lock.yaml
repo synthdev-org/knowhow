@@ -113,6 +113,9 @@ importers:
       '@knowhow/connectors-webhook':
         specifier: workspace:*
         version: link:../../packages/connectors/webhook
+      '@knowhow/conventions':
+        specifier: workspace:*
+        version: link:../../packages/conventions
       '@knowhow/embedding':
         specifier: workspace:*
         version: link:../../packages/embedding
@@ -426,6 +429,34 @@ importers:
         version: 8.22.0
 
   packages/content-preview: {}
+
+  packages/conventions:
+    dependencies:
+      '@knowhow/code-analysis':
+        specifier: workspace:*
+        version: link:../code-analysis
+      '@knowhow/enrichment':
+        specifier: workspace:*
+        version: link:../enrichment
+      '@knowhow/framing':
+        specifier: workspace:*
+        version: link:../framing
+      '@knowhow/indexing':
+        specifier: workspace:*
+        version: link:../indexing
+      '@knowhow/tenancy':
+        specifier: workspace:*
+        version: link:../tenancy
+      '@knowhow/timeouts':
+        specifier: workspace:*
+        version: link:../timeouts
+    devDependencies:
+      '@types/pg':
+        specifier: ^8.20.0
+        version: 8.20.0
+      pg:
+        specifier: ^8.22.0
+        version: 8.22.0
 
   packages/crypto: {}
 

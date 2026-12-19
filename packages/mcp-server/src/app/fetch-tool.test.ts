@@ -155,6 +155,11 @@ describe("handleFetchTool", () => {
     });
   });
 
+  it("a stale conventions-profile pointer (profile purged before the fetch) is a plain NOT_FOUND, never a leak or a crash (R23)", async () => {
+    const fake = fakeGetRef(async () => NOT_FOUND);
+    await expect(handleFetchTool({ ref: "doc:99999999-9999-9999-9999-999999999999" }, identity, { getRef: fake })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
   it("maps NOT_FOUND for a valid-prefix prop: ref that degrades to empty (propositions not yet populated)", async () => {
     // docs/plans/plan-phase-4.md item 2: a `prop:` ref is a VALID prefix and
     // must NOT be INVALID_ARGUMENT — it degrades to NOT_FOUND via

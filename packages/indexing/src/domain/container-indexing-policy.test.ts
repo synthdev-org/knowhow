@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { resolveEffectivePolicy, sourcePolicyDefault } from "./container-indexing-policy.js";
+import { applySourceLlmOverride, resolveEffectivePolicy, sourcePolicyDefault } from "./container-indexing-policy.js";
 
 const ON = { llmEnrichment: true, layer2Enabled: true, layer4Enabled: true };
 
@@ -112,5 +112,26 @@ describe("resolveEffectivePolicy: narrow-only container override under a project
   it("never lets an on-layer through when the project master switch is off", () => {
     const result = resolveEffectivePolicy({ ...base, project: { llmEnrichment: false }, container: { layer2Enabled: true, layer4Enabled: true } });
     expect(result).toMatchObject({ llmEnrichment: false, layer2Enabled: false, layer4Enabled: false });
+  });
+});
+
+describe("conventions hard LLM override (plan-codebase-conventions A4)", () => {
+  it("defaults every LLM path off for source conventions", () => {
+    expect(sourcePolicyDefault("conventions")).toEqual({ llmEnrichment: false, layer2Enabled: false, layer4Enabled: false });
+  });
+
+  it("forces LLM off even when container, project and tenant layers all say on", () => {
+    const resolved = resolveEffectivePolicy({
+      container: { llmEnrichment: true, layer2Enabled: true, layer4Enabled: true },
+      tenant: { llmEnrichment: true },
+      sourceDefault: ON,
+    });
+    const forced = applySourceLlmOverride("conventions", resolved);
+    expect(forced).toMatchObject({ llmEnrichment: false, layer2Enabled: false, layer4Enabled: false, layer2Requested: false, layer4Requested: false });
+  });
+
+  it("leaves every other source untouched", () => {
+    const resolved = resolveEffectivePolicy({ tenant: { llmEnrichment: true }, sourceDefault: ON });
+    expect(applySourceLlmOverride("code", resolved)).toBe(resolved);
   });
 });

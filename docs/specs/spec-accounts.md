@@ -969,7 +969,7 @@ this system. None of this is new authorization logic — the adapter maps typed 
 ## Amendment (2026-12-17): first-run flow of a self-hosted install
 
 Approved by the user on 2026-12-17: decisions 1-5 and Q1-Q13 as written in
-`docs/plans/plan-first-run.md`, which sequences the build. Where this section and an earlier one
+the first-run plan (since removed; see git history), which sequenced the build. Where this section and an earlier one
 (notably "Registration and the two-module write" and "Public signup gate") differ, this section is
 the decision. The plan decides nothing; this section does.
 

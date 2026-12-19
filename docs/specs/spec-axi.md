@@ -208,6 +208,12 @@ Field names follow this repo's existing `snake_case` wire convention.
   `content_truncated: true` on that result (ties to R3.3's escape hatch).
 - **R5.3** A `suggested_next` entry with `action: "related"` is present whenever a result carries at
   least one `related_entities` entry.
+- **R5.5** *(amended 2026-12-18, `plan-codebase-conventions.md` Phase 5)* When `CONVENTIONS_ENABLED` is on, a code result in a
+  profiled container also carries a `fetch` hint whose `ref` is the profile document (`doc:<uuid>`), only for a caller who can
+  retrieve that profile; see `spec-mcp-server.md`'s "Conventions profile pointer". **`knowhow-axi` is deliberately not
+  changed in v1:** it computes its hints client-side from the response and keeps working unchanged (it relays the server's
+  `suggested_next`; it does not add a profile hint of its own and its help text does not mention the instruction). Mirroring
+  the instruction in its help text is a follow-up if CLI users need it.
 - **R5.4** Suggestions are omitted entirely (not an empty array) on `knowhow_fetch`'s single-object
   detail views, which are already self-contained — AXI's "omit on self-contained outputs" guidance.
 

@@ -65,6 +65,7 @@ export {
   SEARCH_OVERFETCH_FLOOR,
 } from "./app/overfetch.js";
 export { TimeoutError, withTimeout } from "@knowhow/timeouts";
+export type { ProfilePointerFailure, ProfilePointerLookupPort } from "./app/profile-pointers.js";
 export { HYDE_TIMEOUT_MS } from "./app/hyde-timeout.js";
 export type {
   AnswerCitation,

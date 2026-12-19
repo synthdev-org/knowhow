@@ -45,6 +45,7 @@
     "@knowhow/code-analysis": "workspace:*",
     "@knowhow/indexing": "workspace:*",
     "@knowhow/reconciliation": "workspace:*",
+    "@knowhow/conventions": "workspace:*",
     "@knowhow/connectors-runtime": "workspace:*",
     "@knowhow/connectors-webhook": "workspace:*",
     "@knowhow/connectors-confluence": "workspace:*",

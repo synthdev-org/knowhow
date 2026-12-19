@@ -81,7 +81,10 @@ const CONSUMER_GATES: Record<LlmConsumer, ConsumerGate> = {
 
 // Guard 2 — one entry per llm-usage CallSite, naming the consumer behind it.
 // A new CallSite fails to compile here until it is mapped to a classified consumer.
-const CALL_SITE_CONSUMERS: Record<CallSite, LlmConsumer> = {
+// `conventions_*` are reserved by docs/plans/plan-codebase-conventions.md Phase 2 for the Phase 3 ConventionAnalyst arm; no
+// consumer exists yet, so they cannot be mapped. Phase 3 must classify the arm and delete this set.
+const RESERVED_CALL_SITES = ["conventions_naming", "conventions_discovery"] as const satisfies readonly CallSite[];
+const CALL_SITE_CONSUMERS: Record<Exclude<CallSite, (typeof RESERVED_CALL_SITES)[number]>, LlmConsumer> = {
   layer1_prefix_fusion: "Enricher.enrichChunk",
   layer2_propositions: "Enricher.extractPropositions",
   layer3_raptor_summary: "Enricher.summarizeCluster",
@@ -114,7 +117,7 @@ describe("LLM consumer classification guard", () => {
   });
 
   it("maps every llm-usage call site to exactly one classified consumer, and every consumer to a call site", () => {
-    expect(Object.keys(CALL_SITE_CONSUMERS).sort()).toEqual([...CALL_SITES].sort());
+    expect([...Object.keys(CALL_SITE_CONSUMERS), ...RESERVED_CALL_SITES].sort()).toEqual([...CALL_SITES].sort());
     expect(new Set(Object.values(CALL_SITE_CONSUMERS))).toEqual(new Set(Object.keys(CONSUMER_GATES)));
   });
 
@@ -132,7 +135,7 @@ describe("LLM consumer classification guard", () => {
 
     const enricherSource = readFileSync(path.join(REPO_ROOT, "packages/enrichment/src/adapters/llm/enricher.ts"), "utf8");
     const used = [...enricherSource.matchAll(/callContext\("([a-z0-9_]+)"/g)].map((m) => m[1]);
-    expect(new Set(used)).toEqual(new Set(CALL_SITES));
+    expect(new Set([...used, ...RESERVED_CALL_SITES])).toEqual(new Set(CALL_SITES));
   });
 });
 

@@ -47,6 +47,7 @@ import {
   SEARCH_OVERFETCH_FACTOR,
   SEARCH_OVERFETCH_FLOOR,
 } from "./overfetch.js";
+import { lookupProfilePointers, type ProfilePointerFailure, type ProfilePointerLookupPort } from "./profile-pointers.js";
 import { callWithOneRetry } from "./retry.js";
 
 /** Draft v1 default (docs/plans/plan-cross-encoder-reranking.md Phase 3). Configurable via `SearchDeps.rerankTopN`. */
@@ -197,6 +198,15 @@ export interface SearchDeps {
    * attributable. Best-effort: a throwing callback is swallowed.
    */
   onCursorRejected?: (reason: CursorRejectionReason) => void;
+  /**
+   * docs/plans/plan-codebase-conventions.md Phase 5 (R23): maps a page's code hits to their container's conventions profile
+   * document, for the caller's own access level. Undefined (CONVENTIONS_ENABLED off) = no lookup is ever made. Errors and
+   * slowness (`conventionsPointerTimeoutMs`, default 300) degrade to no pointer; `onConventionsPointerFailure` feeds
+   * `conventions_pointer_lookup_failures_total`.
+   */
+  conventionsPointers?: ProfilePointerLookupPort;
+  conventionsPointerTimeoutMs?: number;
+  onConventionsPointerFailure?: (reason: ProfilePointerFailure, error: unknown) => void;
 }
 
 /**
@@ -442,7 +452,17 @@ export class Search {
 
     // Stage 5 (Relate) — only if include_related; exactly ONE batched call,
     // never N per-hit calls (rule 12).
-    const resultsWithRelated = await this.attachRelatedEntities(page, queryContext, opts.includeRelated);
+    // Profile pointers run alongside it (same refs, independent), so a slow lookup adds at most its own timeout, not a stage.
+    const [resultsWithRelated, profilePointers] = await Promise.all([
+      this.attachRelatedEntities(page, queryContext, opts.includeRelated),
+      lookupProfilePointers(
+        this.deps.conventionsPointers,
+        queryContext.tenantId,
+        queryContext.accessLevel,
+        page.map((item) => item.ref),
+        { timeoutMs: this.deps.conventionsPointerTimeoutMs, onFailure: this.deps.onConventionsPointerFailure },
+      ),
+    ]);
 
     // Stage 6 (Assemble) — pure. Top `limit` results, nextCursor iff more remain.
     const nextCursor = this.buildNextCursor({
@@ -462,6 +482,7 @@ export class Search {
     const result: SearchResult = {
       results: resultsWithRelated,
       nextCursor,
+      ...(profilePointers !== undefined ? { profilePointers } : {}),
       plan: {
         strategy: lookupRoute ? "raw" : plan.strategy,
         // Present only with routing on, so the flag-off plan is byte-identical.

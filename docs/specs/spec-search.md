@@ -935,6 +935,24 @@ silently invalidate it" caveat, now also triggered by the hybrid flag. It remain
   prioritization heuristic — but the log starts capturing now, because it is expensive to
   reconstruct retroactively once a consumer wants historical data.
 
+## Conventions profile pointer (amended 2026-12-18, `plan-codebase-conventions.md` Phase 5, R23)
+
+`Search` gains one optional, search-owned port, `ProfilePointerLookupPort` (`search/app/profile-pointers.ts`), wired by the
+composition root only while `CONVENTIONS_ENABLED` is on (`SearchDeps.conventionsPointers`). After ranking, the final page's
+`chunk` and `proposition` refs (never `summary` or `community`, which span documents) are sent to it in **one** call with the
+caller's tenant and access level; it returns, per ref, the stable `documents.id` of that hit's container profile **only if
+the caller can retrieve that profile** (indexing's `ContainerProfileLookup`, applying the same document sensitivity gate
+`knowhow_fetch` uses). The result is an additive optional `SearchResult.profilePointers` (`"<type>:<id>"` to document id);
+`CandidateHit`, `ScoredResult` and every shared result DTO are unchanged, and the cursor is unaffected (the lookup runs on
+every page and is not part of the keyset).
+
+**Degradation (rule 12).** The call runs concurrently with the related-entities stage, inside `withTimeout`
+(`SearchDeps.conventionsPointerTimeoutMs`, default 300 ms; `withTimeout` cancels nothing, so the adapter also sets a
+Postgres-side `statement_timeout`). An error or a timeout yields **no pointer** and an `onConventionsPointerFailure`
+callback (counter `conventions_pointer_lookup_failures_total{reason=error|timeout}` and a warn log at the composition root);
+results, order, cursor and `plan` are byte-identical to a search without the feature. Added to the degradation table:
+profile pointer lookup failed -> results unchanged, no pointer.
+
 ## Required amendments to other specs — APPLIED
 
 Same convention as `spec-fact-context.md`/`spec-tenancy.md`: applied to the target docs,

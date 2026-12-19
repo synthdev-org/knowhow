@@ -66,6 +66,9 @@ import { loadSkillsConfig } from "./config/skills.config.js";
 import { loadAccountsConfig } from "./config/accounts.config.js";
 import { loadAdminConfig } from "./config/admin.config.js";
 import { loadReconciliationConfig } from "./config/reconciliation.config.js";
+import { loadConventionsConfig } from "./config/conventions.config.js";
+import { composeConventions } from "./conventions-runtime/compose-conventions.js";
+import { createConventionsTelemetry } from "./conventions-runtime/conventions-metrics.js";
 
 // --- Phase 1 real imports — the six shared-leaf modules now export real
 // ports/adapters, so these are real (non-type-only) imports of exactly the
@@ -233,7 +236,8 @@ import { PgConflictAdmin, PgReconciliationSource } from "@knowhow/indexing";
 // PgConflictAdmin/PgReconciliationSource just above — constructed on the SAME
 // (pools, tenantResolver) pair every other indexing/ Postgres adapter in this
 // file already uses.
-import { PgContainerIndexingPolicyStore, PgEnrichmentLayerConfigStore, ProjectAwarePolicyResolver } from "@knowhow/indexing";
+import { PgContainerIndexingPolicyStore, PgContainerProfileLookup, PgEnrichmentLayerConfigStore, ProjectAwarePolicyResolver } from "@knowhow/indexing";
+import { PROFILE_SOURCE } from "@knowhow/conventions";
 import { ReconciliationScheduler, ReconciliationSweep } from "@knowhow/reconciliation";
 
 // --- Phase 3 real imports — connectors/runtime/ and the four connector
@@ -246,6 +250,7 @@ import { GitHubConnector } from "@knowhow/connectors-github";
 import { CodeConnector, CodeGitRepoDiscovery, isValidGlobPattern, StaticCodeContainerResolver } from "@knowhow/connectors-code";
 import { PgProjectStore, PgProjectTenantIds } from "@knowhow/projects";
 import { DeleteDocument } from "@knowhow/indexing";
+import { ParseCodeFilesOffLoop } from "@knowhow/indexing";
 import { CodeDocumentPurger } from "./projects-runtime/code-document-purger.js";
 import { PROJECT_CAPABLE_SOURCES, toProjectPolicyLookup } from "./projects-runtime/project-policy-wiring.js";
 import { realpath } from "node:fs/promises";
@@ -2700,6 +2705,21 @@ async function main(): Promise<void> {
     reconciliationScheduler.start();
   }
 
+  // conventions/ (docs/plans/plan-codebase-conventions.md Phase 2): the protective reconcile loop (sensitivity re-check, orphan
+  // removal) ALWAYS starts, whatever CONVENTIONS_ENABLED / CONVENTIONS_TENANT_IDS say, so the rollback switches can never stop
+  // protection. Generation is deterministic (no LLM): the operator CLI (conventions-run-cli.ts) and, Phase 4, a generation scheduler that visits allowlisted tenants only and generates only while CONVENTIONS_ENABLED is on.
+  const conventionsConfig = loadConventionsConfig();
+  composeConventions({
+    config: conventionsConfig,
+    pools,
+    tenantResolver,
+    ingest: documentIngest,
+    // Scheduled deterministic generation (Phase 4): the SAME parser worker and resolver list indexing uses, so no second ONNX/worker pool.
+    evidenceDeps: { parser: new ParseCodeFilesOffLoop({ workerRunner: codeAnalysisWorkerRunner }), resolvers: crossFileResolvers },
+    tenants: new PgTenantLister(pools.default),
+    telemetry: createConventionsTelemetry(metrics.getMeter("@knowhow/conventions")),
+  }).start();
+
   // search/'s SEARCH_* config (ranking weights, HyDE timeout, overfetch
   // factor/floor/cap, default limit) — this phase's new config namespace
   // (search.config.ts did not exist before Phase 4). `buildRankingWeights`
@@ -2783,8 +2803,27 @@ async function main(): Promise<void> {
     // eslint-disable-next-line no-console
     console.warn(`server: ${multiQueryWarning}`);
   }
+  // docs/plans/plan-codebase-conventions.md Phase 5 (R23): the profile pointer. Wired only while CONVENTIONS_ENABLED (flag off =
+  // search never even calls it); the adapter additionally short-circuits for a tenant off the allowlist. Failures never fail a search.
+  const conventionsPointerFailureCounter = searchMeter.createCounter("conventions_pointer_lookup_failures_total", {
+    description:
+      "Conventions-profile pointer lookups that failed or timed out, by reason (error|timeout). The search still returned, without a pointer; sustained means the pointer path is silently broken",
+  });
+  const conventionsPointers = conventionsConfig.enabled
+    ? new PgContainerProfileLookup(pools, tenantResolver, { profileSource: PROFILE_SOURCE, enabled: true, tenantIds: conventionsConfig.tenantIds })
+    : undefined;
   const searchUseCase = new Search({
     embedder,
+    ...(conventionsPointers !== undefined
+      ? {
+          conventionsPointers,
+          onConventionsPointerFailure: (reason: "error" | "timeout", error: unknown) => {
+            conventionsPointerFailureCounter.add(1, { reason });
+            // eslint-disable-next-line no-console
+            console.warn("server: conventions pointer lookup degraded to no pointer", { reason, error: error instanceof Error ? error.name : "unknown" });
+          },
+        }
+      : {}),
     onCursorRejected: (reason) => searchCursorRejectedCounter.add(1, { reason }),
     queryRewriter: enricher,
     indexQuery,
@@ -2925,6 +2964,8 @@ async function main(): Promise<void> {
     // `SearchDeps.rerankEnabled`'s shape (ports.ts's own doc comment has
     // the full rationale).
     compactFactContextEnabled: mcpServerConfig.compactFactContextEnabled,
+    // docs/plans/plan-codebase-conventions.md Phase 5 (R23, R24): flag off = no pointer and no instruction.
+    conventionsEnabled: conventionsConfig.enabled,
     onFullContextRequested: () => mcpFullContextRequestsCounter.add(1),
     // docs/plans/plan-axi-mcp-adaptation.md Phase 3 Step 5 — TOON_ENCODING_ENABLED,
     // resolved once here at the composition root (architecture rule 13),

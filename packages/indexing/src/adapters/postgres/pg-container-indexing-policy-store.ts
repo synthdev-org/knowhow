@@ -16,7 +16,7 @@
 import type { TenantResolver } from "@knowhow/tenancy";
 
 import { defaultEnrichmentLayerConfig } from "../../domain/enrichment-layer-defaults.js";
-import { ContainerPolicyLimitError, normalizeContainerKey, MAX_POLICIES_PER_TENANT, resolveEffectivePolicy, sourcePolicyDefault, type EffectiveIndexingPolicy, type PolicyLayer } from "../../domain/container-indexing-policy.js";
+import { applySourceLlmOverride, ContainerPolicyLimitError, LLM_FORBIDDEN_SOURCE_LIST, normalizeContainerKey, MAX_POLICIES_PER_TENANT, resolveEffectivePolicy, sourcePolicyDefault, type EffectiveIndexingPolicy, type PolicyLayer } from "../../domain/container-indexing-policy.js";
 import { DEFAULT_STAMP_BATCH_SIZE, DEFAULT_STAMP_BUDGET_MS, runStampBatches, stampDocumentsInBatches, type DocumentStampStore } from "../../domain/container-policy-stamping.js";
 import type {
   ContainerIndexingPolicyAdmin,
@@ -134,6 +134,8 @@ const STAMP_TENANT_DEFAULT_BATCH_SQL = `
           WHERE p.tenant_id = d.tenant_id AND p.source = d.source AND p.container_key = d.container_key
             AND p.llm_enrichment IS NOT NULL
         )
+        -- Derived sources (conventions) are hard LLM-off: a tenant default flipping ON must not stamp them true ($6), RAPTOR and the graph read that stamp.
+        AND (NOT $2 OR NOT (d.source = ANY($6::text[])))
         -- plan-project-onboarding.md Phase 4: containers whose owning project has LLM off never flip ON by a tenant default ($4 sources, $5 keys, pairwise).
         AND NOT EXISTS (
           SELECT 1 FROM unnest($4::text[], $5::text[]) AS o(source, container_key)
@@ -300,13 +302,13 @@ export class PgContainerIndexingPolicyStore
     }, { statementTimeoutMs: this.options.resolveStatementTimeoutMs ?? RESOLVE_STATEMENT_TIMEOUT_MS });
     const layers = row?.cfg_exists ? { layer2Enabled: row.cfg_layer2!, layer4Enabled: row.cfg_layer4! } : defaultEnrichmentLayerConfig(req.source, req.language);
 
-    return resolveEffectivePolicy({
+    return applySourceLlmOverride(req.source, resolveEffectivePolicy({
       // No policy row yields all-NULL columns, which resolve identically to "no container layer".
       project: req.project,
       container: { llmEnrichment: row?.llm_enrichment ?? undefined, layer2Enabled: row?.layer2_enabled ?? undefined, layer4Enabled: row?.layer4_enabled ?? undefined },
       tenant: { llmEnrichment: row?.tenant_default ?? undefined, layer2Enabled: layers.layer2Enabled, layer4Enabled: layers.layer4Enabled },
       sourceDefault: sourcePolicyDefault(req.source, req.language),
-    });
+    }));
   }
 
   async get(tenantId: string, source: string, containerKey: string): Promise<ContainerIndexingPolicyView | null> {
@@ -426,7 +428,7 @@ export class PgContainerIndexingPolicyStore
     const { stampsPending } = await runStampBatches(
       (limit) =>
         this.scoped(tenantId, async (client) => {
-          const { rows } = await client.query<{ n: number }>(STAMP_TENANT_DEFAULT_BATCH_SQL, [tenantId, llmEnrichmentDefault, limit, projectOff.map((c) => c.source), projectOff.map((c) => c.containerKey)]);
+          const { rows } = await client.query<{ n: number }>(STAMP_TENANT_DEFAULT_BATCH_SQL, [tenantId, llmEnrichmentDefault, limit, projectOff.map((c) => c.source), projectOff.map((c) => c.containerKey), LLM_FORBIDDEN_SOURCE_LIST]);
           return rows[0]?.n ?? 0;
         }),
       this.options.stampBatchSize ?? DEFAULT_STAMP_BATCH_SIZE,

@@ -11,10 +11,18 @@
 export type {
   Chunk,
   ChunkWrite,
+  CodeContainerContentBatch,
   CodeContainerFile,
+  CodeContainerFileContent,
+  CodeContainerFileMetadata,
+  CodeContainerMetadata,
   CodeContainerRef,
+  CodeContainerScope,
   CodeLanguageDistributionEntry,
   CommunityAssignment,
+  ContainerProfileHitRef,
+  ContainerProfileLookupRequest,
+  ContainerProfilePointer,
   ContextDefaults,
   Document,
   DocumentFormat,
@@ -28,6 +36,9 @@ export type {
   GraphNode,
   IndexDocumentInput,
   IndexDocumentResult,
+  OffLoopParsedFile,
+  OffLoopParseFailure,
+  OffLoopParseResult,
   PropositionWrite,
   RaptorMember,
   StoredDocument,
@@ -96,7 +107,9 @@ export type {
   // root" convention `RaptorStore`/`ClusterEngine` already establish.
   CodeAnalysisWorkerParseInput,
   CodeAnalysisWorkerRunner,
+  CodeContainerReader,
   CodeResolutionCursorStore,
+  ContainerProfileLookup,
   ConflictAdmin,
   DocumentIngest,
   DocumentStore,
@@ -112,13 +125,20 @@ export type {
   GraphStore,
   IndexQuery,
   IngestDedupStore,
+  OffLoopCodeParser,
   ReconciliationSource,
   RaptorStore,
   Tokenizer,
   VectorStore,
 } from "./domain/ports.js";
 
-export { DocumentNotFound, InvalidAssertedAtError, NotImplementedUntilPhase4 } from "./domain/errors.js";
+export {
+  ContainerSensitivityUnavailableError,
+  DocumentNotFound,
+  InvalidAssertedAtError,
+  InvalidCodeContainerReadError,
+  NotImplementedUntilPhase4,
+} from "./domain/errors.js";
 
 // IndexQuery's pure hard-filter/scoring logic (additive) — exported per the
 // same convention as deriveFactContext/parseAssertedAt below: pure domain
@@ -235,6 +255,19 @@ export {
 // adapters (architecture rule 5 — wired at the composition root, never
 // self-constructed).
 export { PgDocumentStore } from "./adapters/postgres/pg-document-store.js";
+// PgCodeContainerReader (additive, docs/plans/plan-codebase-conventions.md Phase 1) — the
+// CodeContainerReader port's Postgres implementation, same (pool map, TenantResolver) constructor.
+export {
+  MAX_BATCH_SOURCE_IDS,
+  MAX_EXCLUDE_PATTERN_LENGTH,
+  MAX_EXCLUDE_PATTERNS,
+  MAX_READ_BYTES,
+  MAX_READ_FILES,
+  PgCodeContainerReader,
+} from "./adapters/postgres/pg-code-container-reader.js";
+// PgContainerProfileLookup (docs/plans/plan-codebase-conventions.md Phase 5) - the ContainerProfileLookup port's Postgres implementation.
+export { MAX_PROFILE_LOOKUP_REFS, PgContainerProfileLookup } from "./adapters/postgres/pg-container-profile-lookup.js";
+export type { PgContainerProfileLookupOptions } from "./adapters/postgres/pg-container-profile-lookup.js";
 export { PgVectorStore } from "./adapters/postgres/pg-vector-store.js";
 // PgIndexQuery (additive) — the IndexQuery port's Postgres implementation
 // (this phase), reusing the same PgPool/TenantPoolMap/tenant-scoped-connection
@@ -263,6 +296,7 @@ export { PgEnrichmentLayerConfigStore } from "./adapters/postgres/pg-enrichment-
 export {
   ContainerPolicyLimitError,
   MAX_POLICIES_PER_TENANT,
+  applySourceLlmOverride,
   resolveEffectivePolicy,
   sourcePolicyDefault,
   type EffectiveIndexingPolicy,
@@ -434,5 +468,8 @@ export {
   type ResolveCrossFileEdgesDeps,
   type ResolveCrossFileEdgesResult,
 } from "./app/resolve-cross-file-edges.js";
+// ParseCodeFilesOffLoop (additive, docs/plans/plan-codebase-conventions.md Phase 1) — the
+// OffLoopCodeParser port's implementation over CodeAnalysisWorkerRunner.
+export { ParseCodeFilesOffLoop, type ParseCodeFilesOffLoopDeps } from "./app/parse-code-files-off-loop.js";
 export { TenantUnusableError } from "./app/tenant-usability.js";
 export { MissingReindexMetadataError } from "./app/document-mapper.js";

@@ -74,6 +74,12 @@ export interface McpServerDeps {
    */
   compactFactContextEnabled: boolean;
   /**
+   * docs/plans/plan-codebase-conventions.md Phase 5 (R23, R24) - CONVENTIONS_ENABLED's resolved value, read once at the
+   * composition root. Off/undefined: `knowhow_search` neither emits the profile `suggested_next` pointer nor tells agents
+   * to fetch a conventions profile (an unmaintained profile must not be advertised).
+   */
+  conventionsEnabled?: boolean;
+  /**
    * Observability & rollback (Phase 2 "Observability & rollback"; spec-axi.md
    * Observability NFR) — increments `mcp_full_context_requests_total`
    * whenever a caller explicitly sets `full_context: true` on

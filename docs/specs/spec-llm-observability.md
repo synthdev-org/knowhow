@@ -211,6 +211,9 @@ type CallSite =
   | 'layer5_hyde'
   | 'wiki_page_synthesis'          // enrichment's PageSynthesizer arm — spec-wiki.md accepted
   | 'reconciliation_conflict_judgment'  // enrichment's ConflictJudge arm — spec-reconciliation.md
+  | 'search_answer_synthesis'      // enrichment's AnswerSynthesizer arm — plan-complete-wiki.md
+  | 'conventions_naming'           // enrichment's ConventionAnalyst arm — spec-codebase-conventions.md (amended 2026-12-18)
+  | 'conventions_discovery'        // same arm, open-ended idiom discovery
 
 // InstrumentedChatModel implements ChatModel by wrapping one RawChatModel:
 //   1. call raw.generateRaw(prompt, opts), timing start-to-finish
@@ -588,6 +591,12 @@ target docs, recorded here.
   If a future module besides `enrichment/` ever calls `ChatModel` directly (none does today — see
   `spec-modules.md`'s dependency graph, `ChatModel` has exactly one consumer), its call sites would
   need to extend this union, not invent a parallel free-form scheme.
+  **Amended (2026-12-18, `docs/plans/plan-codebase-conventions.md` Phase 2):** `conventions_naming` and
+  `conventions_discovery` are added (additive; `llm_usage_log.call_site` has no CHECK, so no migration). The
+  literals are reserved in `llm-usage/` and mirrored in `accounts/`'s `CallSiteDto` (parity test) in Phase 2; the
+  `enrichment/` arm that sets them (`ConventionAnalyst`) lands in Phase 3, so until then no row carries them.
+  `conventions/` budgets by a call-count cap plus a pre-call token estimate and does **not** read usage back
+  (`ChatModel` returns only data; widening it is rejected, ADR 0011); the ledger by `call_site` remains the audit record.
 - **Whether `cost_usd = NULL` rows should block a release.** Left unresolved here: an operational
   question (does an unpriced-model scan gate a deploy, the way `spec-indexing.md`'s
   model-mismatch scan does for embeddings) rather than an architecture one. Revisit once

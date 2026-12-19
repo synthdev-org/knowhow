@@ -20,5 +20,6 @@
   "search": ["embedding", "enrichment", "indexing", "reranking"],
   "mcp-server": ["search", "identity"],
   "reconciliation": ["tenancy", "indexing", "enrichment"],
+  "conventions": ["tenancy", "indexing", "enrichment", "code-analysis"],
   "wiki": ["search", "enrichment", "tenancy", "identity"]
 }

@@ -138,6 +138,8 @@ export async function dropModuleSchemas(client: PgClient): Promise<void> {
   // projects/ keeps its tables in `public` (not a schema of its own), so the loop above misses them; left behind they
   // make the next suite's re-run of migration 0001 fail with "relation already exists".
   await client.query("DROP TABLE IF EXISTS project_source_secret, github_connect_state, github_connection, project_source, project CASCADE;");
+  // conventions/ likewise keeps convention_run in `public`.
+  await client.query("DROP TABLE IF EXISTS convention_run CASCADE;");
   await client.query("DROP TABLE IF EXISTS schema_migrations;");
 }
 

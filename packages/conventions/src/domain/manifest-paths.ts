@@ -1,0 +1,2 @@
+/** Manifest and build-config paths: a change here changes the profile's frameworks and layering (also the manifest trigger of ShouldRegenerate). */
+export const MANIFEST_OR_CONFIG = /(^|\/)(package\.json|pnpm-workspace\.yaml|tsconfig[^/]*\.json|go\.mod|composer\.json|pyproject\.toml|requirements\.txt|pom\.xml|build\.gradle(\.kts)?|Dockerfile(\..*)?|[^/]*\.Dockerfile)$|^\.github\/workflows\/[^/]+\.ya?ml$|^\.gitlab-ci\.yml$|^Jenkinsfile$/;

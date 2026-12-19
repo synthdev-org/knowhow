@@ -1609,6 +1609,20 @@ When `CodeParser` is unsupported or `parseFile` fails, this whole path is skippe
 LLM-based Layer 4 (gated by the language-aware `layer4Enabled` default above) runs exactly as it
 does now.
 
+### Public read ports for `conventions/` (amended 2026-12-18, `plan-codebase-conventions.md` Phases 1-2, ADR 0011)
+
+`DocumentStore.listCodeContainerFiles` and `listCodeContainers` stay "not a cross-module contract". Two narrow,
+plain-DTO public ports replace them for the one outside consumer, `conventions/`: `CodeContainerReader`
+(`listContainers`; `readMetadata`, per-file path/size/language/content hash plus the container's most restrictive
+sensitivity and context defaults; `readContentBatch`, content in bounded batches) with every file-count and byte cap
+and the container's path exclusions enforced inside the SQL, never after materialising content, and `OffLoopCodeParser`
+(`CodeAnalysisWorkerRunner.parseFiles` on the worker thread, crashed or absent files returned as data, no callback).
+Their Postgres and worker implementations (`PgCodeContainerReader`, `ParseCodeFilesOffLoop`) are exported from
+`indexing/`'s barrel. A missing or unknown sensitivity throws `ContainerSensitivityUnavailableError`, which the consumer
+treats as "fail closed". `conventions/` publishes through the existing `DocumentIngest` (`source = 'conventions'`) and
+adds no other write path; the hard `llm_enrichment = false` override for that source is under "Container indexing
+policy" below.
+
 ### Container indexing policy
 
 *(Amended 2026-11-24/25, `docs/plans/plan-container-indexing-policy.md` Phases 1-5. Phase 5, query-time
@@ -1663,6 +1677,11 @@ value is the first defined value, highest priority first (pure function
   with the same rule, and `setTenantDefault(true)` excludes `llmOffContainers` from the flip-ON batch, so no
   admin action re-stamps `documents.llm_enrichment` true for a project-off container. A failing lookup aborts
   the admin call before any write.
+- **Hard override for derived sources (amended 2026-12-18, `plan-codebase-conventions.md` Phase 2, PRD D16).**
+  `sourcePolicyDefault('conventions')` is all-off, and `applySourceLlmOverride` is applied after layer
+  resolution in `resolveIndexingPolicy` and `PgContainerIndexingPolicyStore.resolve`, so for `source = 'conventions'`
+  no container, project or tenant layer (a tenant default of `true` included) can turn an LLM path on: generated
+  profile text is never re-enriched, never enters RAPTOR and never drives a reconciliation supersede.
 - **A new project source clears its container row.** `projects/`'s use cases call a `ContainerPolicyClearer`
   (backed by `ContainerIndexingPolicyAdmin.delete`) for every source they create, after the commit.
 - **Telemetry.** `indexing_llm_skipped_by_policy_total{tier}` (tier = container, project, tenant or source:

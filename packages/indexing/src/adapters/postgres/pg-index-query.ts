@@ -662,7 +662,7 @@ const AGGREGATE_MEMBER_REF_CAP = 200;
 // an unknown value counts as confidential (rank 3), and a document with no
 // chunks at all defaults to confidential. A denied row is simply not returned
 // (same null as an absent id: no existence oracle). $3 = accessLevel rank.
-const documentSensitivityGateSql = (rankParam: string): string => `
+export const documentSensitivityGateSql = (rankParam: string): string => `
     AND COALESCE((
       SELECT MAX(CASE fc.sensitivity
         WHEN 'public' THEN 0 WHEN 'internal' THEN 1

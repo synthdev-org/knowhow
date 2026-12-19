@@ -255,6 +255,21 @@ reconciliation/   (decided, implemented — spec-reconciliation.md, resolving
                   dismiss/revert), is consumed only by accounts/'s management-plane wrappers —
                   a distinct consumer relationship from reconciliation/'s own, per architecture
                   rule 14.
+
+conventions/      (decided: spec-codebase-conventions.md, docs/adr/0011; Phases 1-2 built 2026-12-18: package, deterministic
+                  evidence, convention_run, publication, protective reconcile, purge; LLM/scheduling not yet)
+                  Codebase conventions profile: reads an indexed code container, derives
+                  deterministic evidence (frameworks, layering, structural idioms), has an LLM
+                  name patterns and propose idioms, verifies every claim deterministically, and
+                  publishes ONE searchable document per container (source = 'conventions') through
+                  indexing/'s DocumentIngest. Owns one table, convention_run (run state, lease,
+                  budget tallies). Depends on tenancy/ (TenantResolver; TenantLister for the
+                  protective reconcile), indexing/ (DocumentIngest, plus new narrow public ports:
+                  a bounded container reader, the container list, an off-loop parse wrapper, and in
+                  Plan Phase 5 ContainerProfileLookup), enrichment/ (a new ConventionAnalyst arm —
+                  the only ChatModel caller for this feature; NO llm-provider edge) and
+                  code-analysis/. Shares the single ChatModel instance and gate with enrichment/
+                  (ADR 0011). Operator-only entry points (generate, purge); no HTTP surface in v1.
 ```
 
 ## Dependency graph
@@ -321,6 +336,17 @@ reconciliation/  ──uses──▶  indexing/  (port: ReconciliationSource —
                                         AnswerSynthesizer)
                              tenancy/    (port: TenantResolver — per-tenant sweep connection
                                         routing)
+
+Proposed (spec-codebase-conventions.md, ADR 0011 — Phases 1-2 built 2026-12-18; Phases 3-6 not):
+
+conventions/     ──uses──▶  tenancy/      (ports: TenantResolver; TenantLister — protective reconcile)
+                 ──uses──▶  indexing/     (ports: DocumentIngest; a bounded container reader, the
+                                           container list and an off-loop parse wrapper, all new and
+                                           indexing-owned; ContainerProfileLookup in Plan Phase 5)
+                 ──uses──▶  enrichment/   (port: ConventionAnalyst — the sixth per-consumer arm,
+                                           alongside Enricher/QueryRewriter/PageSynthesizer/
+                                           AnswerSynthesizer/ConflictJudge; NEVER llm-provider/)
+                 ──uses──▶  code-analysis/ (shared parsing/resolution types and manifest guards)
 
 The management plane hangs off tenancy/ and identity/; nothing depends on accounts/:
 
@@ -407,6 +433,11 @@ Physically one Postgres, logically one owner per table:
   preemptively: it costs an extra interface now, and is what makes "extract indexing into its
   own service later" a real option instead of a rewrite. `reconciliation/` itself ends
   `spec-reconciliation.md` owning zero tables — a pure compute/orchestration module.
+- **`conventions/`** (decided, ADR 0011; Phases 1-2 built) owns `convention_run` exclusively (RLS per
+  `spec-tenancy.md`). It never reads `documents`: it publishes its profile document, replaces it and
+  deletes it only through `indexing/`'s `DocumentIngest`, reads container content only through
+  `indexing/`'s new narrow read ports, and `indexing/` enforces `llm_enrichment = false` for
+  `source = 'conventions'`.
 - **`connectors/runtime/`** owns `connector_sync_state` (cursor/sync bookkeeping) exclusively
   — no other module runs DDL or issues raw writes against it. Individual `connectors/<source>/`
   plugins are stateless: they receive a cursor via the SPI's request and return one via its
@@ -800,6 +831,20 @@ Applied: Module list (new `projects/` entry; `connectors/runtime/`'s entry gains
 `project_source`), Composition root (projects store/config namespace, composite instance source,
 `CodeContainerResolver`, `ProjectPolicyLookup` adapter, and the rule that the lookup is not gated by
 the module flag). Outstanding for the phases that build it: `spec-indexing.md` (Phase 4), `spec-accounts.md` (Phase 5).
+
+## Amendments (2026-12-18, following `spec-codebase-conventions.md` and ADR 0011)
+
+`spec-codebase-conventions.md` (Decided 2026-12-18; the owner ratified D3-D18 by instructing implementation of
+`docs/plans/plan-codebase-conventions.md`) and `docs/adr/0011-conventions-module.md` add a `conventions/` module.
+Text only is applied now (Plan Phase 0); the module is **not built**, and `tools/module-graph.json` /
+`.dependency-cruiser.cjs` are untouched until Plan Phase 1 registers it
+(`"conventions": ["tenancy", "indexing", "enrichment", "code-analysis"]`). If the owner rejects ADR 0011 D1, revert
+this amendment.
+
+Applied: Module list (new `conventions/` entry), Dependency graph (a proposed `conventions/` block, including a
+sixth `enrichment/` arm, `ConventionAnalyst`, and the new narrow `indexing/` ports), Data ownership
+(`convention_run`). Outstanding for the phases that build it: `spec-llm-observability.md` and `spec-indexing.md`
+(Plan Phase 2), `spec-search.md`, `spec-mcp-server.md` and `spec-axi.md` (Plan Phase 5).
 
 ## Non-goals
 

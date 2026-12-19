@@ -1,0 +1,461 @@
+{
+ "calls": 12,
+ "retries": 0,
+ "retriesDetail": [],
+ "inputTokens": 32239,
+ "outputTokens": 4427,
+ "gatewayModel": "Qwen3.8-27B-Uncensored",
+ "gatewayHost": "https://api.feihoa.com/v1",
+ "repos": {
+  "knowhow": {
+   "candidates": 117,
+   "suppressedCount": 48,
+   "suppressedByReason": {
+    "min_population": 48
+   },
+   "suppressed": [
+    {
+     "id": "direction:layer:.<->adapters",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:layer:.<->jobs",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:layer:.<->shell",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:layer:api<->lib",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:layer:api<->shell",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:layer:bootstrap<->config",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:layer:lib<->shell",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:apps/server<->packages/code-analysis",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:apps/server<->packages/connectors/confluence",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:apps/server<->packages/connectors/github",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:apps/server<->packages/connectors/notion",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:apps/server<->packages/connectors/slack",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:apps/server<->packages/embedding",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:apps/server<->packages/identity",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:apps/server<->packages/llm-provider",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:apps/server<->packages/llm-usage",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:apps/server<->packages/mcp-server",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:apps/server<->packages/reconciliation",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/accounts<->packages/crypto",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/accounts<->packages/text-utils",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/code-analysis<->packages/lazy-load",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/connectors/runtime<->packages/cursor-codec",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/connectors/webhook<->packages/crypto",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/connectors/webhook<->packages/identity",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/content-preview<->packages/mcp-server",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/crypto<->packages/projects",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/crypto<->packages/wiki",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/cursor-codec<->packages/indexing",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/cursor-codec<->packages/llm-usage",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/embedding<->packages/lazy-load",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/embedding<->packages/search",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/enrichment<->packages/llm-provider",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/enrichment<->packages/reconciliation",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/enrichment<->packages/wiki",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/framing<->packages/reranking",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/framing<->packages/search",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/identity<->packages/net-guards",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/identity<->packages/text-utils",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/identity<->packages/wiki",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/indexing<->packages/reconciliation",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/indexing<->packages/timeouts",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/knowhow-axi<->packages/net-guards",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/lazy-load<->packages/reranking",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/net-guards<->packages/projects",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/net-guards<->packages/text-utils",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/net-guards<->packages/wiki",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/reconciliation<->packages/tenancy",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:package:packages/reranking<->packages/search",
+     "reason": "min_population"
+    }
+   ],
+   "claimsByRun": {
+    "ARM-0-run1": 12,
+    "ARM-1-A-run1": 12,
+    "ARM-1-A-run2": 12,
+    "ARM-1-B-run1": 11,
+    "ARM-1-B-run2": 7
+   },
+   "rejectedByReason": {
+    "over_limit": 6,
+    "quantifier_word": 4,
+    "too_long": 2
+   },
+   "rejected": [
+    {
+     "run": "ARM-1-A-run1",
+     "itemId": "layering:package",
+     "reason": "over_limit",
+     "message": "more than 12 items selected"
+    },
+    {
+     "run": "ARM-1-A-run1",
+     "itemId": "interface:implemented-only-outside-declaring-role",
+     "reason": "over_limit",
+     "message": "more than 12 items selected"
+    },
+    {
+     "run": "ARM-1-A-run1",
+     "itemId": "package-graph",
+     "reason": "over_limit",
+     "message": "more than 12 items selected"
+    },
+    {
+     "run": "ARM-1-A-run1",
+     "itemId": "package:has-colocated-test",
+     "reason": "over_limit",
+     "message": "more than 12 items selected"
+    },
+    {
+     "run": "ARM-1-A-run1",
+     "itemId": "test:file-pattern:.test",
+     "reason": "over_limit",
+     "message": "more than 12 items selected"
+    },
+    {
+     "run": "ARM-1-A-run1",
+     "itemId": "test:imports-module:vitest",
+     "reason": "over_limit",
+     "message": "more than 12 items selected"
+    },
+    {
+     "run": "ARM-1-B-run1",
+     "itemId": "env:vars-with-package-exclusive-prefix",
+     "reason": "quantifier_word",
+     "message": "'each' is a quantifier or absolute; the system states how many"
+    },
+    {
+     "run": "ARM-1-B-run2",
+     "itemId": "compose:cross-package-instantiations-in-top-package",
+     "reason": "quantifier_word",
+     "message": "'several' is a quantifier or absolute; the system states how many"
+    },
+    {
+     "run": "ARM-1-B-run2",
+     "itemId": "compose:instantiations-outside-own-package",
+     "reason": "too_long",
+     "message": "name exceeds 60 characters"
+    },
+    {
+     "run": "ARM-1-B-run2",
+     "itemId": "env:vars-read-by-one-package",
+     "reason": "quantifier_word",
+     "message": "'each' is a quantifier or absolute; the system states how many"
+    },
+    {
+     "run": "ARM-1-B-run2",
+     "itemId": "env:vars-with-package-exclusive-prefix",
+     "reason": "too_long",
+     "message": "name exceeds 60 characters"
+    },
+    {
+     "run": "ARM-1-B-run2",
+     "itemId": "package-graph",
+     "reason": "quantifier_word",
+     "message": "'no' is a quantifier or absolute; the system states how many"
+    }
+   ]
+  },
+  "holdout": {
+   "candidates": 26,
+   "suppressedCount": 12,
+   "suppressedByReason": {
+    "min_population": 4,
+    "few_packages": 8
+   },
+   "suppressed": [
+    {
+     "id": "direction:layer:.<->environments",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:layer:app<->assets",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:layer:data<->startup",
+     "reason": "min_population"
+    },
+    {
+     "id": "direction:layer:routes<->rsn",
+     "reason": "min_population"
+    },
+    {
+     "id": "env:vars-read-by-one-package",
+     "reason": "few_packages"
+    },
+    {
+     "id": "env:vars-with-package-exclusive-prefix",
+     "reason": "few_packages"
+    },
+    {
+     "id": "package-graph",
+     "reason": "few_packages"
+    },
+    {
+     "id": "package:has-barrel",
+     "reason": "few_packages"
+    },
+    {
+     "id": "package:has-colocated-test",
+     "reason": "few_packages"
+    },
+    {
+     "id": "package:has-errors-file",
+     "reason": "few_packages"
+    },
+    {
+     "id": "package:has-readme",
+     "reason": "few_packages"
+    },
+    {
+     "id": "package:has-tests",
+     "reason": "few_packages"
+    }
+   ],
+   "claimsByRun": {
+    "ARM-0-run1": 7,
+    "ARM-1-A-run1": 8,
+    "ARM-1-A-run2": 12,
+    "ARM-1-B-run1": 10,
+    "ARM-1-B-run2": 3
+   },
+   "rejectedByReason": {
+    "direction_word": 8
+   },
+   "rejected": [
+    {
+     "run": "ARM-1-A-run1",
+     "itemId": "test:imports-module:@angular/common",
+     "reason": "direction_word",
+     "message": "'import' states a direction; the system states every direction"
+    },
+    {
+     "run": "ARM-1-A-run1",
+     "itemId": "test:imports-module:@angular/core",
+     "reason": "direction_word",
+     "message": "'import' states a direction; the system states every direction"
+    },
+    {
+     "run": "ARM-1-A-run1",
+     "itemId": "test:imports-module:@ngx-translate/core",
+     "reason": "direction_word",
+     "message": "'import' states a direction; the system states every direction"
+    },
+    {
+     "run": "ARM-1-B-run2",
+     "itemId": "direction:layer:.<->app",
+     "reason": "direction_word",
+     "message": "'toward' states a direction; the system states every direction"
+    },
+    {
+     "run": "ARM-1-B-run2",
+     "itemId": "direction:layer:.<->routes",
+     "reason": "direction_word",
+     "message": "'toward' states a direction; the system states every direction"
+    },
+    {
+     "run": "ARM-1-B-run2",
+     "itemId": "direction:layer:data<->routes",
+     "reason": "direction_word",
+     "message": "'toward' states a direction; the system states every direction"
+    },
+    {
+     "run": "ARM-1-B-run2",
+     "itemId": "direction:layer:models<->routes",
+     "reason": "direction_word",
+     "message": "'toward' states a direction; the system states every direction"
+    },
+    {
+     "run": "ARM-1-B-run2",
+     "itemId": "direction:layer:app<->environments",
+     "reason": "direction_word",
+     "message": "'toward' states a direction; the system states every direction"
+    }
+   ]
+  }
+ },
+ "generations": [
+  {
+   "tag": "knowhow-A1",
+   "ok": true,
+   "entries": 18
+  },
+  {
+   "tag": "knowhow-A2",
+   "ok": true,
+   "entries": 12
+  },
+  {
+   "tag": "knowhow-B1",
+   "ok": true,
+   "entries": 12
+  },
+  {
+   "tag": "knowhow-B2",
+   "ok": true,
+   "entries": 12
+  },
+  {
+   "tag": "holdout-A1",
+   "ok": true,
+   "entries": 11
+  },
+  {
+   "tag": "holdout-A2",
+   "ok": true,
+   "entries": 12
+  },
+  {
+   "tag": "holdout-B1",
+   "ok": true,
+   "entries": 10
+  },
+  {
+   "tag": "holdout-B2",
+   "ok": true,
+   "entries": 8
+  }
+ ],
+ "failures": [],
+ "shuffleSeed": 20261218,
+ "totalBlindClaims": 94
+}

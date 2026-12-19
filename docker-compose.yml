@@ -159,6 +159,12 @@ services:
       - RECONCILIATION_TENANT_IDS
       - RECONCILIATION_FIND_CANDIDATES_LIMIT
       - RECONCILIATION_LIST_FACT_IDS_PAGE_SIZE
+      # conventions/'s own namespace (docs/plans/plan-codebase-conventions.md Phase 2, docs/ops/hosting.md "Codebase
+      # conventions profiles"). A flag set only in Doppler is silently ignored without these lines. All default off/empty.
+      - CONVENTIONS_ENABLED
+      - CONVENTIONS_LLM_ENABLED
+      - CONVENTIONS_TENANT_IDS
+      - CONVENTIONS_TOKEN_BUDGET
       - CONNECTORS_CONFLUENCE_ENABLED
       - CONNECTORS_CONFLUENCE_INSTANCES
       # Referenced by CONNECTORS_CONFLUENCE_INSTANCES as "env:CONFLUENCE_API_TOKEN"

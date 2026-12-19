@@ -40,3 +40,21 @@ export class NotImplementedUntilPhase4 extends Error {
   }
 }
 
+
+// Thrown by CodeContainerReader.readMetadata when a container HAS documents but a sensitivity is
+// missing or not a known level — the caller must fail closed (spec-codebase-conventions.md R29),
+// never default to `internal`.
+export class ContainerSensitivityUnavailableError extends Error {
+  constructor(readonly repo: string, readonly branch: string) {
+    super(`indexing/: container ${repo}@${branch} has a document with a missing or unknown sensitivity`);
+    this.name = "ContainerSensitivityUnavailableError";
+  }
+}
+
+// Thrown by CodeContainerReader before any query when a request breaks its bounds.
+export class InvalidCodeContainerReadError extends Error {
+  constructor(message: string) {
+    super(`indexing/: invalid code container read: ${message}`);
+    this.name = "InvalidCodeContainerReadError";
+  }
+}

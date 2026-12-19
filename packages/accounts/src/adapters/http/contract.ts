@@ -371,7 +371,7 @@ export interface RedeliverParkedEventsResponse {
 
 /** Copied from `packages/llm-usage/src/domain/call-site.ts`'s `CallSite` —
  * see that file's own header comment for why this is a closed union of
- * exactly nine literals. */
+ * exactly eleven literals. */
 export type CallSiteDto =
   | "layer1_prefix_fusion"
   | "layer2_propositions"
@@ -381,7 +381,9 @@ export type CallSiteDto =
   | "layer5_hyde"
   | "wiki_page_synthesis"
   | "reconciliation_conflict_judgment"
-  | "search_answer_synthesis";
+  | "search_answer_synthesis"
+  | "conventions_naming"
+  | "conventions_discovery";
 
 export type LlmUsageGroupByDto = "provider" | "model" | "call_site" | "day";
 export type LlmUsageStatusDto = "success" | "error";

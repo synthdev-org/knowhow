@@ -1,0 +1,752 @@
+[
+ {
+  "repo": "knowhow",
+  "variant": "A",
+  "run": 1,
+  "tag": "knowhow-A-1",
+  "parsed": {
+   "claims": [
+    {
+     "evidenceItemId": "packageLayering",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "packages/tenancy is never depended on by other packages, making it the lowest-level shared package in the dependency graph."
+    },
+    {
+     "evidenceItemId": "import-boundary:imported-packages-never-deep-imported",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "Every imported package is reached only through its public entry point, never through a deep internal path."
+    },
+    {
+     "evidenceItemId": "import-boundary:cross-package-via-entry",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "All 381 cross-package imports reach the target package through its public entry, never via a deep internal path."
+    },
+    {
+     "evidenceItemId": "interface:implemented-in-role:adapters",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Concrete classes that implement repo-declared interfaces are placed primarily in adapters directories across packages."
+    },
+    {
+     "evidenceItemId": "interface:declared-in-role:adapters",
+     "quantifier": "some",
+     "predicate": "holds",
+     "text": "Interface declarations in this repo are most commonly declared in adapters directories rather than app or domain directories."
+    },
+    {
+     "evidenceItemId": "interface:implemented-only-outside-declaring-role",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Interfaces are usually declared in one directory role but implemented in a different directory role, following the adapters pattern."
+    },
+    {
+     "evidenceItemId": "layerLayering",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "The app layer imports from domain but almost never the reverse, enforcing a strict inward dependency direction."
+    },
+    {
+     "evidenceItemId": "data:tables-written-only-by-creating-package",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Most SQL tables are written only by the package that created them; cross-package writes are rare exceptions."
+    },
+    {
+     "evidenceItemId": "compose:instantiations-outside-own-package",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Interface-implementing classes are typically instantiated from a package other than the one declaring the interface."
+    },
+    {
+     "evidenceItemId": "test:imports-module:vitest",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Most test files in the repository import vitest as the test framework."
+    },
+    {
+     "evidenceItemId": "test:file-pattern:.test",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Most test files are named with a .test extension suffix rather than other naming conventions."
+    },
+    {
+     "evidenceItemId": "package:has-colocated-test",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "Every package that has source files also has at least one test file colocated beside a source file."
+    }
+   ]
+  },
+  "retries": 0,
+  "usage": {
+   "prompt": null,
+   "completion": null,
+   "last": {
+    "inputTokens": 20450,
+    "outputTokens": 564
+   }
+  },
+  "ms": 157028
+ },
+ {
+  "repo": "knowhow",
+  "variant": "A",
+  "run": 2,
+  "tag": "knowhow-A-2",
+  "parsed": {
+   "claims": [
+    {
+     "evidenceItemId": "import-boundary:cross-package-via-entry",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "All cross-package imports reach the target through its public entry point, never through internal paths."
+    },
+    {
+     "evidenceItemId": "compose:instantiations-outside-own-package",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "Interface implementations are instantiated from outside their own package, not from within the package that defines them."
+    },
+    {
+     "evidenceItemId": "compose:cross-package-instantiations-in-top-package",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "The vast majority of cross-package instantiations happen from the top-level entry package (apps/server)."
+    },
+    {
+     "evidenceItemId": "packageLayering",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "The package dependency graph is strictly one-way with zero cycles and zero violations enforced by dependency-cruiser."
+    },
+    {
+     "evidenceItemId": "interface:implemented-only-outside-declaring-role",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "Almost all implemented interfaces have their implementations in a different directory role than where the interface is declared."
+    },
+    {
+     "evidenceItemId": "interface:implemented-in-role:adapters",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Most classes implementing a repo-declared interface are placed in an adapters directory."
+    },
+    {
+     "evidenceItemId": "test:file-pattern:.test",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "Almost all test files use the .test naming pattern (e.g. accounts.config.test.ts)."
+    },
+    {
+     "evidenceItemId": "test:imports-module:vitest",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Most test files import vitest as the test framework."
+    },
+    {
+     "evidenceItemId": "layerLayering",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "The app layer depends only on the domain layer; adapters depend on app and domain; the dependency direction is strictly enforced."
+    },
+    {
+     "evidenceItemId": "env:vars-with-package-exclusive-prefix",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "Nearly all environment variables use a package-exclusive prefix so that each package owns its own env vars."
+    },
+    {
+     "evidenceItemId": "data:tables-written-only-by-creating-package",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "Almost every SQL table is written to (INSERT/UPDATE/DELETE) only by the package that creates it."
+    },
+    {
+     "evidenceItemId": "package:has-colocated-test",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "Every source package has at least one test file colocated beside a source file of the same stem."
+    }
+   ]
+  },
+  "retries": 0,
+  "usage": {
+   "prompt": null,
+   "completion": null,
+   "last": {
+    "inputTokens": 20450,
+    "outputTokens": 547
+   }
+  },
+  "ms": 6843
+ },
+ {
+  "repo": "knowhow",
+  "variant": "B",
+  "run": 1,
+  "tag": "knowhow-B-1",
+  "step1": {
+   "parsed": {
+    "selected": [
+     "interface:declared-in-role:domain",
+     "interface:implemented-in-role:adapters",
+     "compose:instantiation-sites-in-role:.",
+     "import-boundary:cross-package-via-entry",
+     "package:has-barrel",
+     "env:vars-with-package-exclusive-prefix",
+     "data:tables-written-only-by-creating-package",
+     "interface:implemented-only-outside-declaring-role",
+     "test:imports-module:@knowhow/tenancy",
+     "test:file-pattern:.test"
+    ]
+   },
+   "retries": 0,
+   "usage": {
+    "prompt": null,
+    "completion": null,
+    "last": {
+     "inputTokens": 20160,
+     "outputTokens": 137
+    }
+   }
+  },
+  "parsed": {
+   "claims": [
+    {
+     "evidenceItemId": "import-boundary:cross-package-via-entry",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "All cross-package imports reach the imported package through its public entry (index or barrel) rather than internal paths."
+    },
+    {
+     "evidenceItemId": "interface:implemented-only-outside-declaring-role",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Most interfaces whose implementations are found are implemented in a different directory role than the one declaring them."
+    },
+    {
+     "evidenceItemId": "env:vars-with-package-exclusive-prefix",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "Almost all environment variables use a leading PREFIX_ segment that is read by exactly one package, ensuring package ownership."
+    },
+    {
+     "evidenceItemId": "data:tables-written-only-by-creating-package",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Most SQL tables are written to (INSERT, UPDATE, DELETE) only by the package that created them, enforcing single-writer ownership."
+    },
+    {
+     "evidenceItemId": "package:has-barrel",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Most packages expose a barrel file (index at root, src, or lib) that serves as the public entry point."
+    },
+    {
+     "evidenceItemId": "test:file-pattern:.test",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Most test files in the repository use the .test file naming pattern to identify test suites."
+    },
+    {
+     "evidenceItemId": "test:imports-module:@knowhow/tenancy",
+     "quantifier": "some",
+     "predicate": "holds",
+     "text": "Some test files import the @knowhow/tenancy module, likely to set up tenant context in test scenarios."
+    },
+    {
+     "evidenceItemId": "interface:declared-in-role:domain",
+     "quantifier": "some",
+     "predicate": "holds",
+     "text": "Some interfaces are declared in a domain directory, establishing them as domain-layer abstractions."
+    },
+    {
+     "evidenceItemId": "interface:implemented-in-role:adapters",
+     "quantifier": "some",
+     "predicate": "holds",
+     "text": "Some implementations of repository interfaces are located in an adapters directory, following hexagonal architecture."
+    },
+    {
+     "evidenceItemId": "compose:instantiation-sites-in-role:.",
+     "quantifier": "some",
+     "predicate": "holds",
+     "text": "Some instantiations of interface-implementing classes are made from a root-level composition file such as main.ts."
+    }
+   ]
+  },
+  "retries": 0,
+  "usage": {
+   "prompt": null,
+   "completion": null,
+   "last": {
+    "inputTokens": 1726,
+    "outputTokens": 467
+   }
+  },
+  "step2": {
+   "retries": 0,
+   "usage": {
+    "prompt": null,
+    "completion": null,
+    "last": {
+     "inputTokens": 1726,
+     "outputTokens": 467
+    }
+   }
+  },
+  "ms": 19815
+ },
+ {
+  "repo": "knowhow",
+  "variant": "B",
+  "run": 2,
+  "tag": "knowhow-B-2",
+  "step1": {
+   "parsed": {
+    "selected": [
+     "compose:instantiation-sites-in-role:.",
+     "compose:instantiations-outside-own-package",
+     "import-boundary:cross-package-via-entry",
+     "interface:implemented-only-outside-declaring-role",
+     "env:vars-with-package-exclusive-prefix",
+     "test:imports-module:@knowhow/tenancy",
+     "data:tables-referenced-by-other-packages",
+     "layerLayering",
+     "packageLayering",
+     "test:colocated-with-source"
+    ]
+   },
+   "retries": 0,
+   "usage": {
+    "prompt": null,
+    "completion": null,
+    "last": {
+     "inputTokens": 20160,
+     "outputTokens": 134
+    }
+   }
+  },
+  "parsed": {
+   "claims": [
+    {
+     "evidenceItemId": "import-boundary:cross-package-via-entry",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "All cross-package imports reach the imported package through its public entry."
+    },
+    {
+     "evidenceItemId": "compose:instantiations-outside-own-package",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Most interface implementations are instantiated from a package other than the class's own package."
+    },
+    {
+     "evidenceItemId": "interface:implemented-only-outside-declaring-role",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Most interface implementations reside in a different directory role than where the interface is declared."
+    },
+    {
+     "evidenceItemId": "env:vars-with-package-exclusive-prefix",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "Almost all environment variables use a PREFIX_ segment read by exactly one package."
+    },
+    {
+     "evidenceItemId": "compose:instantiation-sites-in-role:.",
+     "quantifier": "some",
+     "predicate": "holds",
+     "text": "Some instantiations of interface-implementing classes are made from a root directory."
+    },
+    {
+     "evidenceItemId": "packageLayering",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "Package-level dependencies are strictly one-way with no circular imports between packages."
+    },
+    {
+     "evidenceItemId": "layerLayering",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Layer dependencies are strictly enforced with almost no violations across all defined layer pairs."
+    },
+    {
+     "evidenceItemId": "test:colocated-with-source",
+     "quantifier": "some",
+     "predicate": "holds",
+     "text": "Some test files are colocated beside a source file of the same stem."
+    },
+    {
+     "evidenceItemId": "test:imports-module:@knowhow/tenancy",
+     "quantifier": "some",
+     "predicate": "holds",
+     "text": "Some test files import the @knowhow/tenancy module."
+    },
+    {
+     "evidenceItemId": "data:tables-referenced-by-other-packages",
+     "quantifier": "some",
+     "predicate": "holds",
+     "text": "Some SQL tables are referenced by packages other than their creator."
+    }
+   ]
+  },
+  "retries": 0,
+  "usage": {
+   "prompt": null,
+   "completion": null,
+   "last": {
+    "inputTokens": 10404,
+    "outputTokens": 396
+   }
+  },
+  "step2": {
+   "retries": 0,
+   "usage": {
+    "prompt": null,
+    "completion": null,
+    "last": {
+     "inputTokens": 10404,
+     "outputTokens": 396
+    }
+   }
+  },
+  "ms": 12144
+ },
+ {
+  "repo": "holdout",
+  "variant": "A",
+  "run": 1,
+  "tag": "holdout-A-1",
+  "parsed": {
+   "claims": [
+    {
+     "evidenceItemId": "packageLayering",
+     "quantifier": "none",
+     "predicate": "holds",
+     "text": "No cross-unit edges or violations exist between the packages (the repo root package and frontend), confirming they are fully isolated."
+    },
+    {
+     "evidenceItemId": "env:vars-read-by-one-package",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "Every environment variable read in the repo is read by exactly one package, with no env var shared across packages."
+    },
+    {
+     "evidenceItemId": "env:vars-with-package-exclusive-prefix",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Most environment variable names use a leading PREFIX_ segment that is read by only one package."
+    },
+    {
+     "evidenceItemId": "layerLayering",
+     "quantifier": "none",
+     "predicate": "holds",
+     "text": "Routes is one-way from data and models: neither data nor models ever imports from routes, keeping routes as a leaf layer."
+    },
+    {
+     "evidenceItemId": "layerLayering",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "The app layer never imports from the environments layer in the reverse direction; the dependency is strictly one-way app->environments."
+    },
+    {
+     "evidenceItemId": "test:colocated-with-source",
+     "quantifier": "most",
+     "predicate": "lacks",
+     "text": "Most test files in this repo are not colocated beside a source file of the same stem; they live in separate test directories."
+    },
+    {
+     "evidenceItemId": "test:file-pattern:.spec",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Most test files use the .spec naming pattern, predominantly in the frontend package for Angular unit tests."
+    },
+    {
+     "evidenceItemId": "package:has-barrel",
+     "quantifier": "none",
+     "predicate": "holds",
+     "text": "Neither the root package nor frontend has a barrel index file at root, src, or lib; imports reference files directly."
+    },
+    {
+     "evidenceItemId": "package:has-errors-file",
+     "quantifier": "none",
+     "predicate": "holds",
+     "text": "Neither package has a dedicated errors or exceptions file, suggesting error types are defined inline or in shared modules."
+    },
+    {
+     "evidenceItemId": "package:has-tests",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "Every package with source files has at least one test file, making tests a consistent expectation across the codebase."
+    }
+   ]
+  },
+  "retries": 0,
+  "usage": {
+   "prompt": null,
+   "completion": null,
+   "last": {
+    "inputTokens": 5113,
+    "outputTokens": 452
+   }
+  },
+  "ms": 11005
+ },
+ {
+  "repo": "holdout",
+  "variant": "A",
+  "run": 2,
+  "tag": "holdout-A-2",
+  "parsed": {
+   "claims": [
+    {
+     "evidenceItemId": "package:has-barrel",
+     "quantifier": "none",
+     "predicate": "holds",
+     "text": "Neither package has a barrel file (index file) at its root, src, or lib directory."
+    },
+    {
+     "evidenceItemId": "package:has-colocated-test",
+     "quantifier": "none",
+     "predicate": "lacks",
+     "text": "The frontend package does not colocate test files beside source files of the same stem."
+    },
+    {
+     "evidenceItemId": "test:colocated-with-source",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Most test files are colocated beside a source file of the same stem rather than in a separate test directory."
+    },
+    {
+     "evidenceItemId": "test:file-pattern:.spec",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Most test files use the .spec naming pattern."
+    },
+    {
+     "evidenceItemId": "test:imports-module:@angular/core",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Most test files import @angular/core."
+    },
+    {
+     "evidenceItemId": "env:vars-read-by-one-package",
+     "quantifier": "all",
+     "predicate": "holds",
+     "text": "All environment variable names are read by exactly one package."
+    },
+    {
+     "evidenceItemId": "layerLayering",
+     "quantifier": "none",
+     "predicate": "holds",
+     "text": "The routes package has no direct imports from the data package."
+    },
+    {
+     "evidenceItemId": "layerLayering",
+     "quantifier": "none",
+     "predicate": "holds",
+     "text": "The models package has no direct imports from the routes package."
+    },
+    {
+     "evidenceItemId": "package:has-errors-file",
+     "quantifier": "none",
+     "predicate": "holds",
+     "text": "Neither package has a dedicated errors or exceptions file."
+    },
+    {
+     "evidenceItemId": "interface:declared-in-role:app",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Most interface declarations are located in the app directory."
+    },
+    {
+     "evidenceItemId": "env:vars-with-package-exclusive-prefix",
+     "quantifier": "some",
+     "predicate": "holds",
+     "text": "Some environment variable names use a leading PREFIX_ segment that is read by one package only."
+    }
+   ]
+  },
+  "retries": 0,
+  "usage": {
+   "prompt": null,
+   "completion": null,
+   "last": {
+    "inputTokens": 5113,
+    "outputTokens": 408
+   }
+  },
+  "ms": 10108
+ },
+ {
+  "repo": "holdout",
+  "variant": "B",
+  "run": 1,
+  "tag": "holdout-B-1",
+  "step1": {
+   "parsed": {
+    "selected": [
+     "test:colocated-with-source",
+     "test:file-pattern:.spec",
+     "test:file-pattern:.test",
+     "test:file-pattern:other",
+     "interface:declared-in-role:.",
+     "interface:declared-in-role:app",
+     "interface:declared-in-role:routes",
+     "layerLayering"
+    ]
+   },
+   "retries": 0,
+   "usage": {
+    "prompt": null,
+    "completion": null,
+    "last": {
+     "inputTokens": 4823,
+     "outputTokens": 101
+    }
+   }
+  },
+  "parsed": {
+   "claims": [
+    {
+     "evidenceItemId": "layerLayering",
+     "quantifier": "some",
+     "predicate": "holds",
+     "text": "The routes layer imports from data and models but neither data nor models ever import back from routes."
+    },
+    {
+     "evidenceItemId": "test:file-pattern:.spec",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Most test files use the .spec suffix rather than .test or other naming patterns."
+    },
+    {
+     "evidenceItemId": "interface:declared-in-role:app",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Most interfaces are declared under app directories in the frontend rather than in other layers."
+    },
+    {
+     "evidenceItemId": "test:colocated-with-source",
+     "quantifier": "some",
+     "predicate": "holds",
+     "text": "Some test files are co-located beside their source file rather than grouped in a separate test directory."
+    }
+   ]
+  },
+  "retries": 0,
+  "usage": {
+   "prompt": null,
+   "completion": null,
+   "last": {
+    "inputTokens": 2631,
+    "outputTokens": 187
+   }
+  },
+  "step2": {
+   "retries": 0,
+   "usage": {
+    "prompt": null,
+    "completion": null,
+    "last": {
+     "inputTokens": 2631,
+     "outputTokens": 187
+    }
+   }
+  },
+  "ms": 6808
+ },
+ {
+  "repo": "holdout",
+  "variant": "B",
+  "run": 2,
+  "tag": "holdout-B-2",
+  "step1": {
+   "parsed": {
+    "selected": [
+     "layerLayering",
+     "test:file-pattern:.spec",
+     "test:file-pattern:.test",
+     "interface:declared-in-role:app",
+     "interface:declared-in-role:routes",
+     "env:vars-with-package-exclusive-prefix",
+     "idioms:0",
+     "idioms:1"
+    ]
+   },
+   "retries": 0,
+   "usage": {
+    "prompt": null,
+    "completion": null,
+    "last": {
+     "inputTokens": 4823,
+     "outputTokens": 63
+    }
+   }
+  },
+  "parsed": {
+   "claims": [
+    {
+     "evidenceItemId": "test:file-pattern:.spec",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Most frontend service and model tests are named with the .spec suffix."
+    },
+    {
+     "evidenceItemId": "test:file-pattern:.test",
+     "quantifier": "some",
+     "predicate": "holds",
+     "text": "Some test files in the top-level test directory are named with the .test suffix."
+    },
+    {
+     "evidenceItemId": "interface:declared-in-role:app",
+     "quantifier": "most",
+     "predicate": "holds",
+     "text": "Most interface declarations reside under frontend/src/app, including model interfaces."
+    },
+    {
+     "evidenceItemId": "interface:declared-in-role:routes",
+     "quantifier": "some",
+     "predicate": "holds",
+     "text": "Some interface and type declarations are defined in the top-level routes directory alongside route handlers."
+    },
+    {
+     "evidenceItemId": "env:vars-with-package-exclusive-prefix",
+     "quantifier": "most",
+     "predicate": "lacks",
+     "text": "Most environment variables do not use a single-package-exclusive prefix and are shared across packages."
+    },
+    {
+     "evidenceItemId": "layerLayering",
+     "quantifier": "none",
+     "predicate": "holds",
+     "text": "Routes never import from models directly; models imports are routed through data instead."
+    }
+   ]
+  },
+  "retries": 0,
+  "usage": {
+   "prompt": null,
+   "completion": null,
+   "last": {
+    "inputTokens": 2345,
+    "outputTokens": 244
+   }
+  },
+  "step2": {
+   "retries": 0,
+   "usage": {
+    "prompt": null,
+    "completion": null,
+    "last": {
+     "inputTokens": 2345,
+     "outputTokens": 244
+    }
+   }
+  },
+  "ms": 5382
+ }
+]

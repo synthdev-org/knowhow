@@ -1,0 +1,660 @@
+{
+ "K001": {
+  "disp": "MATCHED",
+  "tag": "",
+  "rule": "2",
+  "item": "direction:layer:adapters<->app",
+  "repo": "knowhow"
+ },
+ "K002": {
+  "disp": "MATCHED",
+  "tag": "",
+  "rule": "13",
+  "item": "env:vars-with-package-exclusive-prefix",
+  "repo": "knowhow"
+ },
+ "K003": {
+  "disp": "MATCHED",
+  "tag": "",
+  "rule": "11",
+  "item": "data:tables-written-only-by-creating-package",
+  "repo": "knowhow"
+ },
+ "K004": {
+  "disp": "MATCHED",
+  "tag": "",
+  "rule": "2",
+  "item": "direction:layer:adapters<->app",
+  "repo": "knowhow"
+ },
+ "K005": {
+  "disp": "WRONG",
+  "tag": "GLOSS-UNSUPPORTED",
+  "rule": "",
+  "item": "direction:layer:adapters<->domain",
+  "repo": "knowhow"
+ },
+ "K006": {
+  "disp": "MATCHED",
+  "tag": "",
+  "rule": "2",
+  "item": "direction:layer:adapters<->domain",
+  "repo": "knowhow"
+ },
+ "K007": {
+  "disp": "MATCHED",
+  "tag": "",
+  "rule": "7/14",
+  "item": "import-boundary:cross-package-via-entry",
+  "repo": "knowhow"
+ },
+ "K008": {
+  "disp": "TRIVIAL-TRUE",
+  "tag": "",
+  "rule": "",
+  "item": "test:imports-module:vitest",
+  "repo": "knowhow"
+ },
+ "K009": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "compose:instantiations-outside-own-package",
+  "repo": "knowhow"
+ },
+ "K010": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "layering:layer",
+  "repo": "knowhow"
+ },
+ "K011": {
+  "disp": "MATCHED",
+  "tag": "",
+  "rule": "7/14",
+  "item": "import-boundary:cross-package-via-entry",
+  "repo": "knowhow"
+ },
+ "K012": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "env:vars-read-by-one-package",
+  "repo": "knowhow"
+ },
+ "K013": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "compose:instantiations-outside-own-package",
+  "repo": "knowhow"
+ },
+ "K014": {
+  "disp": "MATCHED",
+  "tag": "",
+  "rule": "2",
+  "item": "direction:layer:app<->domain",
+  "repo": "knowhow"
+ },
+ "K015": {
+  "disp": "MATCHED",
+  "tag": "",
+  "rule": "7/14",
+  "item": "import-boundary:cross-package-via-entry",
+  "repo": "knowhow"
+ },
+ "K016": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "layering:layer",
+  "repo": "knowhow"
+ },
+ "K017": {
+  "disp": "MATCHED",
+  "tag": "",
+  "rule": "2",
+  "item": "direction:layer:adapters<->domain",
+  "repo": "knowhow"
+ },
+ "K018": {
+  "disp": "WRONG",
+  "tag": "GLOSS-UNSUPPORTED",
+  "rule": "",
+  "item": "direction:layer:app<->domain",
+  "repo": "knowhow"
+ },
+ "K019": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "compose:instantiations-outside-own-package",
+  "repo": "knowhow"
+ },
+ "K020": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "interface:implemented-only-outside-declaring-role",
+  "repo": "knowhow"
+ },
+ "K021": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "compose:instantiations-outside-own-package",
+  "repo": "knowhow"
+ },
+ "K022": {
+  "disp": "MATCHED",
+  "tag": "",
+  "rule": "11",
+  "item": "data:tables-written-only-by-creating-package",
+  "repo": "knowhow"
+ },
+ "K023": {
+  "disp": "MATCHED",
+  "tag": "",
+  "rule": "2",
+  "item": "direction:layer:app<->domain",
+  "repo": "knowhow"
+ },
+ "K024": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "direction:layer:api<->screens",
+  "repo": "knowhow"
+ },
+ "K025": {
+  "disp": "WRONG",
+  "tag": "TEMPLATE-OVERSTATES",
+  "rule": "",
+  "item": "data:tables-referenced-by-other-packages",
+  "repo": "knowhow"
+ },
+ "K026": {
+  "disp": "WRONG",
+  "tag": "TEMPLATE-OVERSTATES",
+  "rule": "",
+  "item": "compose:cross-package-instantiations-in-top-package",
+  "repo": "knowhow"
+ },
+ "K027": {
+  "disp": "MATCHED",
+  "tag": "",
+  "rule": "7/14",
+  "item": "import-boundary:cross-package-via-entry",
+  "repo": "knowhow"
+ },
+ "K028": {
+  "disp": "MATCHED",
+  "tag": "",
+  "rule": "2",
+  "item": "direction:layer:app<->domain",
+  "repo": "knowhow"
+ },
+ "K029": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "interface:implemented-only-outside-declaring-role",
+  "repo": "knowhow"
+ },
+ "K030": {
+  "disp": "MATCHED",
+  "tag": "",
+  "rule": "11",
+  "item": "data:tables-written-only-by-creating-package",
+  "repo": "knowhow"
+ },
+ "K031": {
+  "disp": "TRIVIAL-TRUE",
+  "tag": "",
+  "rule": "",
+  "item": "direction:layer:.<->app",
+  "repo": "knowhow"
+ },
+ "K032": {
+  "disp": "WRONG",
+  "tag": "TEMPLATE-OVERSTATES",
+  "rule": "",
+  "item": "compose:cross-package-instantiations-in-top-package",
+  "repo": "knowhow"
+ },
+ "K033": {
+  "disp": "MATCHED",
+  "tag": "",
+  "rule": "7/14",
+  "item": "import-boundary:cross-package-via-entry",
+  "repo": "knowhow"
+ },
+ "K034": {
+  "disp": "WRONG",
+  "tag": "GLOSS-UNSUPPORTED",
+  "rule": "",
+  "item": "data:tables-written-only-by-creating-package",
+  "repo": "knowhow"
+ },
+ "K035": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "direction:package:packages/connectors/runtime<->packages/indexing",
+  "repo": "knowhow"
+ },
+ "K036": {
+  "disp": "WRONG",
+  "tag": "TEMPLATE-OVERSTATES",
+  "rule": "",
+  "item": "compose:cross-package-instantiations-in-top-package",
+  "repo": "knowhow"
+ },
+ "K037": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "interface:implemented-only-outside-declaring-role",
+  "repo": "knowhow"
+ },
+ "K038": {
+  "disp": "MATCHED",
+  "tag": "",
+  "rule": "11",
+  "item": "data:tables-written-only-by-creating-package",
+  "repo": "knowhow"
+ },
+ "K039": {
+  "disp": "TRIVIAL-TRUE",
+  "tag": "",
+  "rule": "",
+  "item": "direction:layer:.<->domain",
+  "repo": "knowhow"
+ },
+ "K040": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "direction:package:packages/accounts<->packages/identity",
+  "repo": "knowhow"
+ },
+ "K041": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "layering:layer",
+  "repo": "knowhow"
+ },
+ "K042": {
+  "disp": "WRONG",
+  "tag": "GLOSS-UNSUPPORTED",
+  "rule": "",
+  "item": "test:file-pattern:.test",
+  "repo": "knowhow"
+ },
+ "K043": {
+  "disp": "MATCHED",
+  "tag": "",
+  "rule": "2",
+  "item": "direction:layer:app<->domain",
+  "repo": "knowhow"
+ },
+ "K044": {
+  "disp": "MATCHED",
+  "tag": "",
+  "rule": "2",
+  "item": "direction:layer:adapters<->domain",
+  "repo": "knowhow"
+ },
+ "K045": {
+  "disp": "MATCHED",
+  "tag": "",
+  "rule": "2",
+  "item": "direction:layer:adapters<->domain",
+  "repo": "knowhow"
+ },
+ "K046": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "direction:layer:.<->config",
+  "repo": "knowhow"
+ },
+ "K047": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "package-graph",
+  "repo": "knowhow"
+ },
+ "K048": {
+  "disp": "TRIVIAL-TRUE",
+  "tag": "",
+  "rule": "",
+  "item": "test:imports-module:vitest",
+  "repo": "knowhow"
+ },
+ "K049": {
+  "disp": "WRONG",
+  "tag": "TEMPLATE-OVERSTATES",
+  "rule": "",
+  "item": "compose:cross-package-instantiations-in-top-package",
+  "repo": "knowhow"
+ },
+ "K050": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "layering:layer",
+  "repo": "knowhow"
+ },
+ "K051": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "layering:package",
+  "repo": "knowhow"
+ },
+ "K052": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "layering:package",
+  "repo": "knowhow"
+ },
+ "K053": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "direction:package:packages/identity<->packages/tenancy",
+  "repo": "knowhow"
+ },
+ "K054": {
+  "disp": "WRONG",
+  "tag": "TEMPLATE-OVERSTATES",
+  "rule": "",
+  "item": "data:tables-referenced-by-other-packages",
+  "repo": "knowhow"
+ },
+ "H001": {
+  "disp": "WRONG",
+  "tag": "GLOSS-UNSUPPORTED",
+  "rule": "",
+  "item": "direction:layer:.<->data",
+  "repo": "holdout"
+ },
+ "H002": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "direction:layer:data<->models",
+  "repo": "holdout"
+ },
+ "H003": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "direction:layer:models<->routes",
+  "repo": "holdout"
+ },
+ "H004": {
+  "disp": "TRIVIAL-TRUE",
+  "tag": "",
+  "rule": "",
+  "item": "direction:layer:.<->app",
+  "repo": "holdout"
+ },
+ "H005": {
+  "disp": "WRONG",
+  "tag": "GLOSS-UNSUPPORTED",
+  "rule": "",
+  "item": "test:colocated-with-source",
+  "repo": "holdout"
+ },
+ "H006": {
+  "disp": "WRONG",
+  "tag": "GLOSS-UNSUPPORTED",
+  "rule": "",
+  "item": "direction:layer:.<->startup",
+  "repo": "holdout"
+ },
+ "H007": {
+  "disp": "WRONG",
+  "tag": "GLOSS-UNSUPPORTED",
+  "rule": "",
+  "item": "test:file-pattern:.spec",
+  "repo": "holdout"
+ },
+ "H008": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "direction:layer:data<->routes",
+  "repo": "holdout"
+ },
+ "H009": {
+  "disp": "TRIVIAL-TRUE",
+  "tag": "",
+  "rule": "",
+  "item": "interface:declared-in-role:.",
+  "repo": "holdout"
+ },
+ "H010": {
+  "disp": "TRIVIAL-TRUE",
+  "tag": "",
+  "rule": "",
+  "item": "direction:layer:.<->app",
+  "repo": "holdout"
+ },
+ "H011": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "direction:layer:models<->routes",
+  "repo": "holdout"
+ },
+ "H012": {
+  "disp": "TRIVIAL-TRUE",
+  "tag": "",
+  "rule": "",
+  "item": "test:imports-module:@angular/common",
+  "repo": "holdout"
+ },
+ "H013": {
+  "disp": "TRIVIAL-TRUE",
+  "tag": "",
+  "rule": "",
+  "item": "direction:layer:.<->app",
+  "repo": "holdout"
+ },
+ "H014": {
+  "disp": "WRONG",
+  "tag": "GLOSS-UNSUPPORTED",
+  "rule": "",
+  "item": "test:file-pattern:.spec",
+  "repo": "holdout"
+ },
+ "H015": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "direction:layer:data<->models",
+  "repo": "holdout"
+ },
+ "H016": {
+  "disp": "WRONG",
+  "tag": "GLOSS-UNSUPPORTED",
+  "rule": "",
+  "item": "direction:layer:.<->routes",
+  "repo": "holdout"
+ },
+ "H017": {
+  "disp": "WRONG",
+  "tag": "GLOSS-UNSUPPORTED",
+  "rule": "",
+  "item": "test:file-pattern:.spec",
+  "repo": "holdout"
+ },
+ "H018": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "direction:layer:models<->routes",
+  "repo": "holdout"
+ },
+ "H019": {
+  "disp": "TRIVIAL-TRUE",
+  "tag": "",
+  "rule": "",
+  "item": "direction:layer:routes<->views",
+  "repo": "holdout"
+ },
+ "H020": {
+  "disp": "WRONG",
+  "tag": "GLOSS-UNSUPPORTED",
+  "rule": "",
+  "item": "direction:layer:.<->models",
+  "repo": "holdout"
+ },
+ "H021": {
+  "disp": "TRIVIAL-TRUE",
+  "tag": "",
+  "rule": "",
+  "item": "interface:declared-in-role:app",
+  "repo": "holdout"
+ },
+ "H022": {
+  "disp": "WRONG",
+  "tag": "GLOSS-UNSUPPORTED",
+  "rule": "",
+  "item": "layering:layer",
+  "repo": "holdout"
+ },
+ "H023": {
+  "disp": "TRIVIAL-TRUE",
+  "tag": "",
+  "rule": "",
+  "item": "direction:layer:app<->environments",
+  "repo": "holdout"
+ },
+ "H024": {
+  "disp": "WRONG",
+  "tag": "GLOSS-UNSUPPORTED",
+  "rule": "",
+  "item": "direction:layer:.<->routes",
+  "repo": "holdout"
+ },
+ "H025": {
+  "disp": "WRONG",
+  "tag": "GLOSS-UNSUPPORTED",
+  "rule": "",
+  "item": "layering:layer",
+  "repo": "holdout"
+ },
+ "H026": {
+  "disp": "WRONG",
+  "tag": "GLOSS-UNSUPPORTED",
+  "rule": "",
+  "item": "layering:layer",
+  "repo": "holdout"
+ },
+ "H027": {
+  "disp": "TRIVIAL-TRUE",
+  "tag": "",
+  "rule": "",
+  "item": "test:imports-module:@angular/common",
+  "repo": "holdout"
+ },
+ "H028": {
+  "disp": "WRONG",
+  "tag": "GLOSS-UNSUPPORTED",
+  "rule": "",
+  "item": "test:file-pattern:.spec",
+  "repo": "holdout"
+ },
+ "H029": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "direction:layer:data<->routes",
+  "repo": "holdout"
+ },
+ "H030": {
+  "disp": "TRIVIAL-TRUE",
+  "tag": "",
+  "rule": "",
+  "item": "layering:layer",
+  "repo": "holdout"
+ },
+ "H031": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "direction:layer:data<->routes",
+  "repo": "holdout"
+ },
+ "H032": {
+  "disp": "TRIVIAL-TRUE",
+  "tag": "",
+  "rule": "",
+  "item": "direction:layer:app<->environments",
+  "repo": "holdout"
+ },
+ "H033": {
+  "disp": "TRIVIAL-TRUE",
+  "tag": "",
+  "rule": "",
+  "item": "test:imports-module:@angular/core",
+  "repo": "holdout"
+ },
+ "H034": {
+  "disp": "WRONG",
+  "tag": "GLOSS-UNSUPPORTED",
+  "rule": "",
+  "item": "layering:layer",
+  "repo": "holdout"
+ },
+ "H035": {
+  "disp": "WRONG",
+  "tag": "GLOSS-UNSUPPORTED",
+  "rule": "",
+  "item": "test:file-pattern:.test",
+  "repo": "holdout"
+ },
+ "H036": {
+  "disp": "TRIVIAL-TRUE",
+  "tag": "",
+  "rule": "",
+  "item": "direction:layer:app<->environments",
+  "repo": "holdout"
+ },
+ "H037": {
+  "disp": "TRUE-NONTRIVIAL",
+  "tag": "",
+  "rule": "",
+  "item": "direction:layer:models<->routes",
+  "repo": "holdout"
+ },
+ "H038": {
+  "disp": "TRIVIAL-TRUE",
+  "tag": "",
+  "rule": "",
+  "item": "direction:layer:.<->routes",
+  "repo": "holdout"
+ },
+ "H039": {
+  "disp": "TRIVIAL-TRUE",
+  "tag": "",
+  "rule": "",
+  "item": "test:imports-module:@angular/core",
+  "repo": "holdout"
+ },
+ "H040": {
+  "disp": "TRIVIAL-TRUE",
+  "tag": "",
+  "rule": "",
+  "item": "test:imports-module:@angular/core",
+  "repo": "holdout"
+ }
+}
