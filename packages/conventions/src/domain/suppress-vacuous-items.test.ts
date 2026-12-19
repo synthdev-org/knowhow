@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { MeasuredItem } from "./dtos.js";
+import type { ClaimTemplate } from "./measure/module.js";
 import type { ClaimSubject } from "./render-claim.js";
 import { suppressVacuousItems } from "./suppress-vacuous-items.js";
 
@@ -76,5 +77,31 @@ describe("suppressVacuousItems", () => {
     const b = run([...subjects].reverse(), 35);
     expect(new Set(b.kept.map((s) => (s as { item: MeasuredItem }).item.id))).toEqual(new Set(a.kept.map((s) => (s as { item: MeasuredItem }).item.id)));
     expect(b.suppressed.map((s) => s.id).sort()).toEqual(a.suppressed.map((s) => s.id).sort());
+  });
+});
+
+describe("template-driven vacuity (registered measure modules)", () => {
+  const tpl = (match: string, over: Partial<ClaimTemplate> = {}): ClaimTemplate => ({ match, kind: "k", title: "K", subject: "s", rest: "r", exampleKind: "satisfying", nonDiscoverable: true, ...over });
+  const withTemplates = (subjects: ClaimSubject[], templates: ClaimTemplate[], packages = 10) => Object.fromEntries(suppressVacuousItems(subjects, { packages, templates }).suppressed.map((s) => [s.id, s.reason]));
+
+  it.each<[string, number, number, number | undefined, string | undefined]>([
+    ["N under the floor", 0, 12, 1, "below_presence_floor"],
+    ["N under a floor of 3", 2, 12, 3, "below_presence_floor"],
+    ["N at the floor", 3, 12, 3, undefined],
+    ["no floor is no change (0 of 12 is not unanimous-small at M=12)", 0, 12, undefined, undefined],
+    ["a tiny population is still reported as such, before the floor", 0, 2, 1, "min_population"],
+  ])("%s", (_n, n, d, floor, reason) => {
+    const out = withTemplates([m("x:item", n, d)], [tpl("x:item", { ...(floor !== undefined ? { presenceFloor: floor } : {}) })]);
+    expect(out["x:item"]).toBe(reason);
+  });
+
+  it("package-scopes from the template, not from the legacy id regex, when a template exists", () => {
+    const subjects = [m("x:scoped", 5, 9), m("x:free", 5, 9), m("package:has-barrel", 5, 9)];
+    const out = withTemplates(subjects, [tpl("x:scoped", { packageScoped: true }), tpl("x:free")], 2);
+    expect(out).toEqual({ "x:scoped": "few_packages", "package:has-barrel": "few_packages" }); // a template-less legacy id still uses the legacy regex
+  });
+
+  it("a template can un-scope an id the legacy regex would have scoped", () => {
+    expect(withTemplates([m("package:has-barrel", 5, 9)], [tpl("package:has-barrel")], 2)).toEqual({});
   });
 });

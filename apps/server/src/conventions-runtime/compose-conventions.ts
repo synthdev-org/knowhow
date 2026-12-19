@@ -99,8 +99,8 @@ export function composeConventions(deps: ConventionsRuntimeDeps): ConventionsRun
   let generation: ConventionsRuntime["generation"] = null;
   if (deps.evidenceDeps && config.tenantIds.length > 0) {
     const runner = new RunConventions({
-      evidence: new BuildDeterministicEvidence({ reader, ...deps.evidenceDeps, log }),
-      publish: new PublishProfile({ ingest: deps.ingest, reader, store, log, metrics: telemetry.metrics, now }),
+      evidence: new BuildDeterministicEvidence({ reader, ...deps.evidenceDeps, log, disabledItems: config.disabledItems, metrics: telemetry.metrics }),
+      publish: new PublishProfile({ ingest: deps.ingest, reader, store, log, metrics: telemetry.metrics, now, claimOptions: { disabledItems: config.disabledItems, patternsEnabled: config.patternsEnabled } }),
       reader,
       store,
       log,

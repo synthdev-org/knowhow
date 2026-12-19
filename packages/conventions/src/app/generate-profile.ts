@@ -10,7 +10,7 @@ import type { CodeContainerReader, CodeContainerScope } from "@knowhow/indexing"
 
 import type { StructuredLog } from "../domain/ports.js";
 import { renderProfile, type RenderedProfile } from "../domain/render-profile.js";
-import { assembleProfileClaims } from "./assemble-profile-claims.js";
+import { assembleProfileClaims, type AssembleOptions } from "./assemble-profile-claims.js";
 import type { EvidenceBundle } from "./build-deterministic-evidence.js";
 
 export interface GenerateProfileDeps {
@@ -21,6 +21,8 @@ export interface GenerateProfileDeps {
   enabled: boolean;
   /** CONVENTIONS_TENANT_IDS */
   tenantIds: readonly string[];
+  /** CONVENTIONS_DISABLED_ITEMS / CONVENTIONS_PATTERNS_ENABLED, handed to claim assembly. */
+  claimOptions?: Pick<AssembleOptions, "disabledItems" | "patternsEnabled">;
 }
 
 export interface GenerateProfileInput {
@@ -64,7 +66,7 @@ export class GenerateProfile {
       try {
         const scope: CodeContainerScope = { tenantId, repo, branch, excludePathRegexes: input.excludePathRegexes ?? [] };
         const evidence = await deps.evidence.execute(scope);
-        const { claims } = assembleProfileClaims(evidence);
+        const { claims } = assembleProfileClaims(evidence, deps.claimOptions);
         done({ outcome: "dry_run", profile: renderProfile(repo, branch, evidence, claims), claims: claims.length });
       } catch (error) {
         // One container's failure never stops the rest; nothing was written either way.

@@ -195,6 +195,33 @@ describe("BuildDeterministicEvidence", () => {
     expect(out.measured.every((m) => m.denominator > 0)).toBe(true);
   });
 
+  it("keeps a late-sorting family (test:*, package:*) when an early one overflows: the cut is per module, not one id-sorted slice", async () => {
+    // 350 distinct directory roles each declaring an interface = 350 `interface:declared-in-role:*` items, which sort before
+    // `package:*` and `test:*`. The old global `sort by id, slice(0, 300)` dropped every late id.
+    const roles = Array.from({ length: 350 }, (_, i) => `r${String(i).padStart(3, "0")}`);
+    const ws: FileSpec[] = [
+      { path: "packages/a/package.json", language: "json", content: JSON.stringify({ name: "@acme/a" }) },
+      ...roles.map((r) => ({ path: `packages/a/src/${r}/i.ts`, language: "typescript", content: "i" })),
+      { path: "packages/a/src/x.ts", language: "typescript", content: "x" },
+      { path: "packages/a/src/x.test.ts", language: "typescript", content: "t" },
+    ];
+    const parser = {
+      parseFiles: async (inputs: readonly { sourceID: string; path: string }[]): Promise<OffLoopParseResult> => ({
+        parsed: inputs.map((f) => ({
+          sourceID: f.sourceID,
+          analysis: { units: f.path.endsWith("/i.ts") ? [{ content: "interface I {}", symbol: { kind: "interface", name: "I", qualifiedName: `r:main:${f.path}#I`, localCalls: [] } }] : [], imports: [] },
+        })),
+        failed: [],
+      }),
+    } as unknown as BuildDeterministicEvidenceDeps["parser"];
+    const out = await setup(ws, { parser }).stage.execute(SCOPE);
+    const ids = out.measured.map((m) => m.id);
+    expect(ids).toContain("package:has-tests");
+    expect(ids.some((id) => id.startsWith("test:"))).toBe(true);
+    expect(ids.filter((id) => id.startsWith("interface:declared-in-role:")).length).toBeLessThan(350); // the overflowing module is still bounded
+    expect(ids).toEqual([...ids].sort());
+  });
+
   it("redacts measured examples like any other content-derived evidence", async () => {
     const secret = "ghp_abcdefghij1234567890";
     const ws: FileSpec[] = [

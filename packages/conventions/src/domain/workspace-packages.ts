@@ -16,6 +16,10 @@ export interface WorkspacePackage {
   entryStems: string[];
   /** Public subpath exports from the manifest `exports` map: exact subpaths or `prefix*` patterns, e.g. `./sub`. */
   exportedSubpaths: string[];
+  /** Dependency names from `dependencies`, `devDependencies`, `peerDependencies` and `optionalDependencies`, distinct, sorted. */
+  dependencies: string[];
+  /** True when any dependency uses the `workspace:` protocol. */
+  hasWorkspaceProtocol: boolean;
 }
 
 const EXT = /\.(d\.ts|d\.mts|tsx?|mts|cts|jsx?|mjs|cjs)$/;
@@ -68,7 +72,17 @@ export function workspacePackagesFrom(files: readonly RepoFile[]): WorkspacePack
       exportsField && typeof exportsField === "object" && !Array.isArray(exportsField)
         ? Object.keys(exportsField).filter((k) => k.startsWith("./") && k !== "./package.json")
         : [];
-    out.push({ name: pkg.name, root, entryStems: [...stems].sort(byString), exportedSubpaths: subpaths.sort(byString) });
+    const dependencies = new Set<string>();
+    let hasWorkspaceProtocol = false;
+    for (const field of ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]) {
+      const block = pkg[field];
+      if (!block || typeof block !== "object" || Array.isArray(block)) continue;
+      for (const [dep, range] of Object.entries(block as Record<string, unknown>)) {
+        dependencies.add(dep);
+        if (typeof range === "string" && range.startsWith("workspace:")) hasWorkspaceProtocol = true;
+      }
+    }
+    out.push({ name: pkg.name, root, entryStems: [...stems].sort(byString), exportedSubpaths: subpaths.sort(byString), dependencies: [...dependencies].sort(byString), hasWorkspaceProtocol });
   }
   return out;
 }

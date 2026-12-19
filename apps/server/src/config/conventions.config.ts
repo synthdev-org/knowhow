@@ -1,6 +1,6 @@
 // Config namespace: CONVENTIONS_* only (architecture rule 13). docs/plans/plan-codebase-conventions.md A7/Phase 0 decision 7.
 //
-// Both switches are default-OFF (`=== "true"`): a typo must never turn code-to-LLM generation on. `tenantIds` is the rollout
+// The generation switches are default-OFF (`=== "true"`): a typo must never turn code-to-LLM generation on. `tenantIds` is the rollout
 // allowlist (the INDEXING_RAPTOR_TENANT_IDS pattern; empty = no tenant). None of these gate the protective reconcile
 // (sensitivity re-check, orphan removal) or `PurgeProfiles`: emptying the allowlist is the rollback and must never stop protection.
 // The numeric thresholds (5% trigger, 24 h window, N=3, 10% violation share) are named constants in the module, not env.
@@ -14,6 +14,10 @@ export interface ConventionsConfig {
   readonly tenantIds: readonly string[];
   /** CONVENTIONS_TOKEN_BUDGET: per-run estimated-token budget (a global default, a recorded narrowing of M4's "tenant-configured"). */
   readonly tokenBudget: number;
+  /** CONVENTIONS_DISABLED_ITEMS: the per-item kill switch. Exact measured-item ids or `prefix*` (also `pattern:<id>` / `pattern:*`), removed at the next regeneration of each container. Default none. */
+  readonly disabledItems: readonly string[];
+  /** CONVENTIONS_PATTERNS_ENABLED === "true": architecture-pattern lines may be published (plan Phase 5). Default off; carried now, read by nothing yet. */
+  readonly patternsEnabled: boolean;
   /** Per-tenant daily token cap: a constant, not env (Phase 0 decision 7). Starting value, tune against measured spend. */
   readonly dailyTokenCap: number;
 }
@@ -26,6 +30,24 @@ function parseTenantIds(raw: string | undefined): string[] {
     .split(",")
     .map((id) => id.trim())
     .filter((id) => id.length > 0);
+}
+
+const MAX_DISABLED_ITEMS = 200;
+const MAX_DISABLED_ITEM_CHARS = 200;
+
+/**
+ * A comma-separated kill-switch list. A typo in a KILL SWITCH that silently does nothing is the worst failure, so a malformed entry fails
+ * boot (like a bad token budget): a `*` anywhere but the end, or an entry that is only `*`, or one over the length/count caps. An id the run never
+ * produces is not an error (items depend on the repo), so unknown ids are simply inert.
+ */
+export function parseDisabledItems(raw: string | undefined): string[] {
+  const entries = [...new Set((raw ?? "").split(",").map((e) => e.trim()).filter((e) => e.length > 0))];
+  if (entries.length > MAX_DISABLED_ITEMS) throw new Error(`CONVENTIONS_DISABLED_ITEMS has more than ${MAX_DISABLED_ITEMS} entries`);
+  for (const e of entries) {
+    if (e.length > MAX_DISABLED_ITEM_CHARS) throw new Error(`CONVENTIONS_DISABLED_ITEMS entry is longer than ${MAX_DISABLED_ITEM_CHARS} characters`);
+    if (e === "*" || e.slice(0, -1).includes("*")) throw new Error(`CONVENTIONS_DISABLED_ITEMS entries are an exact id or "prefix*" (got "${e}")`);
+  }
+  return entries.sort();
 }
 
 function parseBudget(raw: string | undefined): number {
@@ -41,6 +63,8 @@ export function loadConventionsConfig(env: NodeJS.ProcessEnv = process.env): Con
     llmEnabled: env.CONVENTIONS_LLM_ENABLED === "true",
     tenantIds: parseTenantIds(env.CONVENTIONS_TENANT_IDS),
     tokenBudget: parseBudget(env.CONVENTIONS_TOKEN_BUDGET),
+    disabledItems: parseDisabledItems(env.CONVENTIONS_DISABLED_ITEMS),
+    patternsEnabled: env.CONVENTIONS_PATTERNS_ENABLED === "true",
     dailyTokenCap: DAILY_TOKEN_CAP,
   };
 }
@@ -52,5 +76,5 @@ export function loadConventionsConfig(env: NodeJS.ProcessEnv = process.env): Con
  * deliberately not printed as if they did something.
  */
 export function describeConventionsConfig(config: ConventionsConfig): Record<string, unknown> {
-  return { enabled: config.enabled, llm: "not-implemented", allowlistedTenants: config.tenantIds.length };
+  return { enabled: config.enabled, llm: "not-implemented", allowlistedTenants: config.tenantIds.length, patternsEnabled: config.patternsEnabled, disabledItems: config.disabledItems };
 }

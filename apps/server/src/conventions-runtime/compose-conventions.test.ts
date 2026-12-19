@@ -20,7 +20,7 @@ vi.mock("@knowhow/conventions", async (importOriginal) => ({
 
 import { composeConventions } from "./compose-conventions.js";
 
-const base: ConventionsConfig = { enabled: false, llmEnabled: false, tenantIds: [], tokenBudget: 400_000, dailyTokenCap: 2_000_000 };
+const base: ConventionsConfig = { enabled: false, llmEnabled: false, tenantIds: [], tokenBudget: 400_000, dailyTokenCap: 2_000_000, disabledItems: [], patternsEnabled: false };
 
 function build(config: Partial<ConventionsConfig>, extra: { tenants?: { listCreatedBefore: () => Promise<{ id: string }[]> }; evidenceDeps?: boolean } = {}) {
   const events: { name: string; fields: Record<string, unknown> }[] = [];
@@ -76,7 +76,7 @@ describe("composeConventions", () => {
     const { runtime, events } = build({ enabled: true, llmEnabled: true, tenantIds: ["tenant-secret"] });
     runtime.start();
     const line = events.find((e) => e.name === "conventions.startup")!;
-    expect(line.fields).toEqual({ enabled: true, llm: "not-implemented", allowlistedTenants: 1, generationActive: true, protectiveReconcile: true });
+    expect(line.fields).toEqual({ enabled: true, llm: "not-implemented", allowlistedTenants: 1, patternsEnabled: false, disabledItems: [], generationActive: true, protectiveReconcile: true });
     expect(JSON.stringify(events)).not.toContain("tenant-secret");
     runtime.stop();
   });

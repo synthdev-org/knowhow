@@ -11,9 +11,10 @@ const COUNTERS: Readonly<Record<string, string>> = {
   conventions_reconcile_skipped_total: "Reconcile cycles skipped by the incomplete-live-set guard, by reason. Sustained means containers are not being listed.",
   conventions_redactions_total: "Secret-like strings redacted from profile content, by pattern kind (never the value).",
   conventions_scheduler_tick_failures_total: "Scheduler ticks that failed outright (tenant enumeration failed); kind=generation for the generation scheduler, no label for the reconcile.",
+  conventions_items_total: "Measured convention items per measure module (family) and disposition (kept, disabled, over_quota, invalid, duplicate, module_failed, no_input). Families are the registry's bounded set.",
   conventions_runs_reclaimed_total: "Runs left `running` past their lease (a crash or kill) and marked failed. A slow but heartbeating run is never reclaimed.",
 };
-const LABEL_KEYS = new Set(["outcome", "reason", "kind"]);
+const LABEL_KEYS = new Set(["outcome", "reason", "kind", "family", "disposition"]);
 const LABEL_VALUE = /^[a-z0-9_.-]{1,40}$/i;
 
 export interface ConventionsTelemetry {

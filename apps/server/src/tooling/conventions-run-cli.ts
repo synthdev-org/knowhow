@@ -113,11 +113,12 @@ async function main(): Promise<number> {
     await Promise.all(resolvers.map((r) => r.preload()));
 
     const reader = new PgCodeContainerReader(pools as never, tenantResolver);
-    const evidence = new BuildDeterministicEvidence({ reader, parser: new ParseCodeFilesOffLoop({ workerRunner }), resolvers, log });
+    const evidence = new BuildDeterministicEvidence({ reader, parser: new ParseCodeFilesOffLoop({ workerRunner }), resolvers, log, disabledItems: config.disabledItems, includeExperimental: args.includeExperimental });
     const store = new PgConventionRunStore({ pools, tenantResolver });
     const gates = { enabled: config.enabled, tenantIds: config.tenantIds };
-    const preview = new GenerateProfile({ evidence, reader, log, ...gates });
-    const runner = new RunConventions({ evidence, publish: new PublishProfile({ ingest, reader, store, log }), reader, store, log, ...gates });
+    const claimOptions = { disabledItems: config.disabledItems, patternsEnabled: config.patternsEnabled };
+    const preview = new GenerateProfile({ evidence, reader, log, ...gates, claimOptions });
+    const runner = new RunConventions({ evidence, publish: new PublishProfile({ ingest, reader, store, log, claimOptions }), reader, store, log, ...gates });
 
     const tenantIds = args.all ? config.tenantIds : args.tenantIds;
     const all: Line[] = [];

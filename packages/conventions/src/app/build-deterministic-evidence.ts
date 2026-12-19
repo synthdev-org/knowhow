@@ -10,6 +10,8 @@ import {
   BATCH_BYTES,
   BATCH_FILES,
   MAX_FILES,
+  MAX_ITEMS_PER_LEGACY_MODULE,
+  MAX_MEASURED_ITEMS,
   MAX_TOTAL_BYTES,
   PARSE_TIMEOUT_MICROS,
   STAGE_TIMEOUT_MS,
@@ -27,14 +29,16 @@ import {
 import { extractFrameworks } from "../domain/extract-frameworks.js";
 import { groupStructuralIdioms, type AnalyzedFile } from "../domain/group-structural-idioms.js";
 import { computeLayering, isTestPath, layerOf, packageRootsFrom } from "../domain/layering.js";
-import type { StructuredLog } from "../domain/ports.js";
+import { MEASURE_MODULES } from "../domain/measure/registry.js";
+import type { MeasureModule } from "../domain/measure/module.js";
+import { buildRepoView } from "../domain/measure/repo-view.js";
+import { NOOP_METRICS, type ConventionsMetrics, type StructuredLog } from "../domain/ports.js";
 import { mergeRedactionCounts, redact, type RedactionCounts } from "../domain/redaction.js";
 import { MANIFEST_OR_CONFIG } from "../domain/manifest-paths.js";
 import { isSensitivePath } from "../domain/sensitive-names.js";
 import { classifyPackageImports, computePackageGraph, measureImportBoundary, packageEdgesFrom, unitOf, unitRootsFrom, workspacePackagesFrom, type WorkspacePackage } from "../domain/workspace-packages.js";
 
-/** Measured items kept per bundle (sorted by id first, so the cut is deterministic). */
-const MAX_MEASURED_ITEMS = 300;
+import { combineGroups, ItemTally, runMeasureModules, toGroup, type MeasureGroup } from "./run-measure-modules.js";
 
 export interface EvidenceBundle {
   frameworks: FrameworkEvidence[];
@@ -72,6 +76,14 @@ export interface BuildDeterministicEvidenceDeps {
   /** One per language family the deployment resolves; a language with none yields no edges. */
   resolvers: readonly CrossFileResolver[];
   log: StructuredLog;
+  /** CONVENTIONS_DISABLED_ITEMS: exact item ids or `prefix*`, removed at this stage (legacy and registered items alike). Default none. */
+  disabledItems?: readonly string[];
+  /** Run modules whose status is `experimental` too (the operator CLI's `--include-experimental`, used by evaluation). Default false. */
+  includeExperimental?: boolean;
+  /** The registered measure modules; default the registry's. A test injects its own. */
+  modules?: readonly MeasureModule[];
+  /** `conventions_items_total{family,disposition}`. Default no-op. */
+  metrics?: ConventionsMetrics;
 }
 
 const PARSEABLE_LANGUAGES = new Set(["typescript", "javascript", "php", "go", "python", "java", "kotlin"]);
@@ -92,13 +104,20 @@ export class BuildDeterministicEvidence {
   private async run(scope: CodeContainerScope): Promise<EvidenceCollection> {
     const { reader, parser, log } = this.deps;
     const skipped: SkippedTooLarge[] = [];
+    const disabledItems = this.deps.disabledItems ?? [];
+    // Modules that run this time: released ones, plus experimental ones when evaluation asks. Their `readPaths` are the only read-set seam
+    // (MANIFEST_OR_CONFIG and ShouldRegenerate's manifest trigger are untouched).
+    const allModules = this.deps.modules ?? MEASURE_MODULES;
+    const active = allModules.filter((m) => m.status === "released" || this.deps.includeExperimental === true);
+    const extraReads = active.flatMap((m) => (m.readPaths ? [m.readPaths] : []));
+    const isExtraRead = (path: string): boolean => extraReads.some((re) => new RegExp(re.source, re.flags.replace(/[gy]/g, "")).test(path));
 
     const metadata = await reader.readMetadata(scope, MAX_FILES);
     // Defence in depth over the reader's SQL exclusions: a secret-bearing name is never read at all (R18).
     const files = metadata.files.filter((f) => !isSensitivePath(f.path)).sort(byPath);
     if (metadata.truncated) skipped.push({ outcome: "skipped_too_large", subject: "container", reason: "files" });
 
-    const wanted = files.filter((f) => MANIFEST_OR_CONFIG.test(f.path) || PARSEABLE_LANGUAGES.has(f.language) || f.path.endsWith(".sql"));
+    const wanted = files.filter((f) => MANIFEST_OR_CONFIG.test(f.path) || PARSEABLE_LANGUAGES.has(f.language) || f.path.endsWith(".sql") || isExtraRead(f.path));
     const contentByID = new Map<string, string>();
     let totalBytes = 0;
     for (const batch of batches(wanted)) {
@@ -115,10 +134,10 @@ export class BuildDeterministicEvidence {
     }
 
     const evidenceFiles: EvidenceFile[] = files.map((f) => {
-      const content = MANIFEST_OR_CONFIG.test(f.path) ? contentByID.get(f.sourceID) : undefined;
+      const content = MANIFEST_OR_CONFIG.test(f.path) || isExtraRead(f.path) ? contentByID.get(f.sourceID) : undefined;
       return content === undefined ? { path: f.path, language: f.language } : { path: f.path, language: f.language, content };
     });
-    const framework = extractFrameworks(evidenceFiles);
+    const framework = extractFrameworks(evidenceFiles, active.flatMap((m) => m.frameworkProbes ?? []));
     skipped.push(...framework.skipped);
 
     const sources = files.filter((f) => PARSEABLE_LANGUAGES.has(f.language) && contentByID.has(f.sourceID));
@@ -160,25 +179,40 @@ export class BuildDeterministicEvidence {
       if (pkgFrom === pkgTo) layerEdges.push({ ...edge, from: layerOf(edge.fromPath, pkgFrom), to: layerOf(edge.toPath, pkgTo) });
     }
     const redactions: RedactionCounts = { ...framework.redactions };
-    const measured = [
-      ...measureImportBoundary(workspaceImports),
-      ...measureDataOwnership(repoFiles, units),
-      ...measureConfigNamespacing(repoFiles, units),
-      ...measureInterfacePlacement(repoFiles, units, workspacePackages),
-      ...measureCompositionRoot(repoFiles, units, workspacePackages),
-      ...measureFileConventions(repoFiles, units),
-      ...measureTestConventions(repoFiles),
-    ]
-      .filter((m) => m.denominator > 0) // "0 of 0" supports no claim at all
-      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-      .slice(0, MAX_MEASURED_ITEMS)
-      .map((m) => redactExamples(m, redactions, skipped));
+    const packageLayering = computeLayering(packageEdges);
+    const layerLayering = computeLayering(layerEdges);
+    const packageGraph = computePackageGraph(packageEdges, units.size);
+    // One group per built-in extractor (each cut to its own quota) and one per registered module; see run-measure-modules.ts.
+    const tally = new ItemTally();
+    const legacy: [string, MeasuredItem[]][] = [
+      ["legacy-import-boundary", measureImportBoundary(workspaceImports)],
+      ["legacy-data", measureDataOwnership(repoFiles, units)],
+      ["legacy-config", measureConfigNamespacing(repoFiles, units)],
+      ["legacy-interface", measureInterfacePlacement(repoFiles, units, workspacePackages)],
+      ["legacy-compose", measureCompositionRoot(repoFiles, units, workspacePackages)],
+      ["legacy-file-conventions", measureFileConventions(repoFiles, units)],
+      ["legacy-test", measureTestConventions(repoFiles)],
+    ];
+    const groups: MeasureGroup[] = legacy.map(([id, items]) => toGroup(id, items, MAX_ITEMS_PER_LEGACY_MODULE, disabledItems, tally));
+    groups.push(
+      ...runMeasureModules({
+        modules: allModules,
+        ctx: { view: buildRepoView(repoFiles, units), units, workspacePackages, workspaceImports, packageEdges, packageLayering, layerLayering, packageGraph },
+        includeExperimental: this.deps.includeExperimental === true,
+        disabledItems,
+        log,
+        scope: { repo: scope.repo, branch: scope.branch },
+        tally,
+      }),
+    );
+    const measured = combineGroups(groups, MAX_MEASURED_ITEMS, tally).map((m) => redactExamples(m, redactions, skipped));
+    tally.flush(this.deps.metrics ?? NOOP_METRICS);
 
     const bundle: EvidenceBundle = {
       frameworks: framework.frameworks,
-      packageLayering: computeLayering(packageEdges),
-      layerLayering: computeLayering(layerEdges),
-      packageGraph: computePackageGraph(packageEdges, units.size),
+      packageLayering,
+      layerLayering,
+      packageGraph,
       measured,
       idioms: groupStructuralIdioms(analyzed, roots),
       contextDefaults: metadata.contextDefaults,

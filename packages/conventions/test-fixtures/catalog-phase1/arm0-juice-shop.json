@@ -1,0 +1,176 @@
+{
+ "claims": [
+  {
+   "id": "claim:layering:layer",
+   "evidenceItemId": "layering:layer",
+   "kind": "layering",
+   "text": "Most cross-layer import edges inside packages do not go against the dominant direction of their layer pair (356 of 443).",
+   "quantifier": "most",
+   "numerator": 356,
+   "denominator": 443,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Layering"
+  },
+  {
+   "id": "claim:direction:layer:.<->routes",
+   "evidenceItemId": "direction:layer:.<->routes",
+   "kind": "dependency-direction",
+   "text": "Layer 'routes' imports the package-root layer in 115 edges and the package-root layer imports layer 'routes' in 63 edges; layer 'routes' to the package-root layer is the dominant direction.",
+   "quantifier": "direction",
+   "numerator": 115,
+   "denominator": 178,
+   "examples": [
+    "lib/antiCheat.ts",
+    "server.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Dependency direction"
+  },
+  {
+   "id": "claim:direction:layer:models<->routes",
+   "evidenceItemId": "direction:layer:models<->routes",
+   "kind": "dependency-direction",
+   "text": "Layer 'routes' imports layer 'models' in 59 edges; layer 'models' has 0 import edges back to layer 'routes'.",
+   "quantifier": "direction",
+   "numerator": 59,
+   "denominator": 59,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Dependency direction"
+  },
+  {
+   "id": "claim:test:imports-module:@angular/common",
+   "evidenceItemId": "test:imports-module:@angular/common",
+   "kind": "test-conventions",
+   "text": "Some test files import '@angular/common' (83 of 235).",
+   "quantifier": "some",
+   "numerator": 83,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/conversation-storage.service.spec.ts",
+    "frontend/src/app/Services/local-backup.service.spec.ts",
+    "frontend/src/app/Services/snack-bar-helper.service.spec.ts",
+    "frontend/src/app/Services/socket-io.service.spec.ts",
+    "frontend/src/app/Services/window-ref.service.spec.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Test conventions"
+  },
+  {
+   "id": "claim:test:imports-module:@angular/core",
+   "evidenceItemId": "test:imports-module:@angular/core",
+   "kind": "test-conventions",
+   "text": "Some test files import '@angular/core' (113 of 235).",
+   "quantifier": "some",
+   "numerator": 113,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/conversation-storage.service.spec.ts",
+    "frontend/src/app/coding-challenge-page/components/coding-challenge-find-it/format-selected-lines.spec.ts",
+    "frontend/src/app/coding-challenge-page/helpers/handle-verdict.spec.ts",
+    "frontend/src/app/score-board/components/filter-settings/pipes/difficulty-selection-summary.pipe.spec.ts",
+    "frontend/src/app/score-board/filter-settings/query-params-coverter.spec.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Test conventions"
+  },
+  {
+   "id": "claim:interface:declared-in-role:app",
+   "evidenceItemId": "interface:declared-in-role:app",
+   "kind": "interface-placement",
+   "text": "Some interface declarations are located in a 'app' directory (42 of 82).",
+   "quantifier": "some",
+   "numerator": 42,
+   "denominator": 82,
+   "examples": [
+    "frontend/src/app/Models/backup.model.ts#Backup",
+    "frontend/src/app/Models/challenge.model.ts#Challenge",
+    "frontend/src/app/Models/deliveryMethod.model.ts#DeliveryMethod",
+    "frontend/src/app/Models/hint.model.ts#Hint",
+    "frontend/src/app/Models/product.model.ts#Product"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": false,
+   "name": "Interface placement"
+  },
+  {
+   "id": "claim:interface:declared-in-role:.",
+   "evidenceItemId": "interface:declared-in-role:.",
+   "kind": "interface-placement",
+   "text": "15 of 82 interface declarations are located in a package-root directory.",
+   "quantifier": "exact",
+   "numerator": 15,
+   "denominator": 82,
+   "examples": [
+    "lib/codingChallenges.ts#CachedCodeChallenge",
+    "lib/codingChallenges.ts#FileMatch",
+    "lib/config.types.ts#AppConfig",
+    "lib/config.types.ts#ApplicationConfig",
+    "lib/config.types.ts#ChallengesConfig"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": false,
+   "name": "Interface placement"
+  }
+ ],
+ "suppressed": [
+  {
+   "id": "direction:layer:.<->environments",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:layer:app<->assets",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:layer:data<->startup",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:layer:routes<->rsn",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:layer:routes<->views",
+   "reason": "small_direction"
+  },
+  {
+   "id": "env:vars-read-by-one-package",
+   "reason": "few_packages"
+  },
+  {
+   "id": "env:vars-with-package-exclusive-prefix",
+   "reason": "few_packages"
+  },
+  {
+   "id": "package-graph",
+   "reason": "few_packages"
+  },
+  {
+   "id": "package:has-barrel",
+   "reason": "few_packages"
+  },
+  {
+   "id": "package:has-colocated-test",
+   "reason": "few_packages"
+  },
+  {
+   "id": "package:has-errors-file",
+   "reason": "few_packages"
+  },
+  {
+   "id": "package:has-readme",
+   "reason": "few_packages"
+  },
+  {
+   "id": "package:has-tests",
+   "reason": "few_packages"
+  }
+ ]
+}

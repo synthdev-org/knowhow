@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { MAX_LINE_CHARS } from "./caps.js";
 import type { EvidenceFile } from "./dtos.js";
-import { extractFrameworks } from "./extract-frameworks.js";
+import { extractFrameworks, type FrameworkProbe } from "./extract-frameworks.js";
 
 const pkg = (deps: Record<string, string>, extra: Record<string, unknown> = {}): string =>
   JSON.stringify({ devDependencies: deps, ...extra });
@@ -74,5 +74,33 @@ describe("extractFrameworks", () => {
     const result = extractFrameworks([{ path: ".github/workflows/ci.yml", language: "yaml", content: ci }]);
     expect(result.skipped).toEqual([{ outcome: "skipped_too_large", subject: ".github/workflows/ci.yml", reason: "line" }]);
     expect(result.frameworks.find((f) => f.kind === "ci")).toEqual({ kind: "ci", name: "github-actions", proofPath: ".github/workflows/ci.yml" });
+  });
+});
+
+describe("extractFrameworks probe seam", () => {
+  it("runs a module's probe on every file, content or not, with the proof path the probe names", () => {
+    const probe: FrameworkProbe = ({ file, add }) => { if (file.path === "pnpm-workspace.yaml") add("workspace", "pnpm-workspace", file.path); };
+    expect(extractFrameworks(FILES, [probe]).frameworks.find((f) => f.kind === "workspace")).toEqual({ kind: "workspace", name: "pnpm-workspace", proofPath: "pnpm-workspace.yaml" });
+  });
+
+  it("adds nothing and changes nothing when no probe is given, and a throwing probe is ignored", () => {
+    const base = extractFrameworks(FILES);
+    expect(extractFrameworks(FILES, [])).toEqual(base);
+    expect(extractFrameworks(FILES, [() => { throw new Error("hostile"); }])).toEqual(base);
+  });
+
+  it("gives the same output for any file order with a probe installed", () => {
+    const probe: FrameworkProbe = ({ file, add }) => add("docs", "any", file.path);
+    expect(extractFrameworks([...FILES].reverse(), [probe])).toEqual(extractFrameworks(FILES, [probe]));
+    expect(extractFrameworks(FILES, [probe]).frameworks.find((f) => f.name === "any")!.proofPath).toBe("go.mod"); // the smallest proof path wins
+  });
+
+  it("keeps the built-in CI and container probes: a Dockerfile's FROM lines and CI commands still become details", () => {
+    const f = extractFrameworks([
+      { path: "Dockerfile", language: "", content: "FROM node:22 AS build\nFROM gcr.io/distroless/nodejs" },
+      { path: ".github/workflows/ci.yml", language: "yaml", content: "jobs:\n  t:\n    steps:\n      - run: pnpm test" },
+    ]).frameworks;
+    expect(f.find((x) => x.kind === "container")).toMatchObject({ name: "docker", proofPath: "Dockerfile", detail: "FROM node:22 AS build\nFROM gcr.io/distroless/nodejs" });
+    expect(f.find((x) => x.kind === "ci")).toMatchObject({ name: "github-actions", detail: "pnpm test" });
   });
 });

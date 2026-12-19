@@ -16,6 +16,18 @@ export const MAX_FILES = 5_000;
 export const MAX_TOTAL_BYTES = 96 * 1024 * 1024;
 /** Whole deterministic stage, via `withTimeout`. The documented 60 s target is a measured run, not this bound. */
 export const STAGE_TIMEOUT_MS = 180_000;
+/** Measured items one measure module may contribute (plan-conventions-pattern-catalog.md Phase 1); a module's own `maxItems` may only lower it. */
+export const MAX_ITEMS_PER_MODULE = 50;
+/** Items each legacy extractor group may keep; replaces the old single id-sorted cut of 300 over all of them. */
+export const MAX_ITEMS_PER_LEGACY_MODULE = 100;
+/** Measured items kept per bundle after the per-module quotas (a fair trim: the largest module gives up its last ids first). */
+export const MAX_MEASURED_ITEMS = 600;
+/** Characters read from one infrastructure file (Dockerfile, compose, Terraform, workflow); longer files are skipped whole (reserved for the Phase 4 modules). */
+export const MAX_INFRA_FILE_CHARS = 200_000;
+/** ADR markdown files read for content (reserved for the Phase 4 `adr-content` module). */
+export const MAX_ADR_FILES = 200;
+/** Signals one pattern may cite (reserved for the Phase 5 pattern engine). */
+export const MAX_PATTERN_SIGNALS = 12;
 /** Per-file parse budget handed to the off-loop parser, in microseconds. */
 export const PARSE_TIMEOUT_MICROS = 5_000_000;
 

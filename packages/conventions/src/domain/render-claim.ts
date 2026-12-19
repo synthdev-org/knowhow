@@ -5,9 +5,12 @@
 // Pure and order-independent; no model, no I/O.
 import { strongestQuantifier, type Quantifier } from "./claim-scope.js";
 import type { LayeringPair, LayeringResult, MeasuredItem, PackageGraph } from "./dtos.js";
+import { findTemplate, type ClaimTemplate } from "./measure/module.js";
+import { registryTemplates } from "./measure/registry.js";
 import { safeText } from "./render-profile.js";
 
-export type ClaimKind =
+/** The kinds the built-in renderer knows (each has a fixed title in `DEFAULT_NAMES`). A registered measure module adds its own kind string through its templates. */
+export type LegacyClaimKind =
   | "import-boundary"
   | "data-ownership"
   | "config-namespacing"
@@ -19,8 +22,10 @@ export type ClaimKind =
   | "package-graph"
   | "layering"
   | "dependency-direction";
+export type ClaimKind = LegacyClaimKind | (string & {});
 
-export type ClaimQuantifier = Quantifier | "exact" | "direction";
+/** `pattern`: a published architecture-pattern line (a compression of listed signals, never a share sentence). */
+export type ClaimQuantifier = Quantifier | "exact" | "direction" | "pattern";
 /** `satisfying`: the examples are units that satisfy the sentence; `exceptions`: units that do not. */
 export type ExampleKind = "satisfying" | "exceptions";
 export type LayeringScope = "package" | "layer";
@@ -52,6 +57,8 @@ export interface RenderedClaim {
   exampleKind: ExampleKind;
   /** Cannot be derived from the file tree or file names alone (see `NON_DISCOVERABLE_RULES`). */
   nonDiscoverable: boolean;
+  /** The amount of evidence behind the claim, when it is not `denominator` (a pattern line: the median M of its met signals). Ranking only. */
+  mass?: number;
 }
 
 const byString = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -88,7 +95,16 @@ const PACKAGE_FILE_RESTS: Record<string, string> = {
  * the tree and file names already show (README/barrel/errors/test files per package or role, test naming and
  * colocation, which directory role holds interfaces or instantiation sites) are discoverable.
  */
-function measuredSpec(id: string): MeasuredSpec | undefined {
+function measuredSpec(id: string, templates: readonly ClaimTemplate[]): MeasuredSpec | undefined {
+  // Registered templates first (exact id, then patterns), then the built-in switch unchanged. A repo-derived tail is escaped here, once,
+  // so a template can never put an unescaped role or module name into a sentence.
+  const hit = findTemplate(templates, id);
+  if (hit) {
+    const tail = safeText(hit.tail, 80);
+    const text = (v: string | ((t: string) => string)): string => (typeof v === "string" ? v : v(tail));
+    const { template: t } = hit;
+    return { kind: t.kind, subject: text(t.subject), rest: text(t.rest), exampleKind: t.exampleKind, nonDiscoverable: t.nonDiscoverable };
+  }
   const s = (kind: ClaimKind, subject: string, rest: string, exampleKind: ExampleKind, nonDiscoverable: boolean): MeasuredSpec => ({ kind, subject, rest, exampleKind, nonDiscoverable });
   switch (id) {
     case "import-boundary:cross-package-via-entry":
@@ -191,13 +207,16 @@ export function renderDirectionClaim(scope: LayeringScope, x: string, y: string,
   return renderClaim({ kind: "direction", scope, pair })!;
 }
 
-export function renderClaim(subject: ClaimSubject): RenderedClaim | undefined {
+const REGISTRY_TEMPLATES: readonly ClaimTemplate[] = registryTemplates();
+
+/** `templates` defaults to the registry's; a test passes its own to prove the seam without registering a module. */
+export function renderClaim(subject: ClaimSubject, templates: readonly ClaimTemplate[] = REGISTRY_TEMPLATES): RenderedClaim | undefined {
   const id = subjectId(subject);
   const base = { id: `claim:${id}`, evidenceItemId: id };
   switch (subject.kind) {
     case "measured": {
       const { item } = subject;
-      const spec = measuredSpec(item.id);
+      const spec = measuredSpec(item.id, templates);
       if (!spec || !(item.denominator > 0) || item.numerator < 0 || item.numerator > item.denominator) return undefined;
       const { text, quantifier } = shareSentence(item.numerator, item.denominator, spec.subject, spec.rest);
       return { ...base, kind: spec.kind, text, quantifier, numerator: item.numerator, denominator: item.denominator, examples: examplesOf(item.examples), exampleKind: spec.exampleKind, nonDiscoverable: spec.nonDiscoverable };

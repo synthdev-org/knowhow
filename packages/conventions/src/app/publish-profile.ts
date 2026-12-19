@@ -3,13 +3,15 @@
 import type { CodeContainerReader, CodeContainerScope, DocumentIngest } from "@knowhow/indexing";
 
 import { renderProfile, type ProfileEvidence } from "../domain/render-profile.js";
-import { assembleProfileClaims } from "./assemble-profile-claims.js";
+import { assembleProfileClaims, type AssembleOptions } from "./assemble-profile-claims.js";
 import { profileSourceId, PROFILE_SOURCE } from "../domain/profile-identity.js";
 import { NOOP_METRICS, type ConventionRunStore, type ConventionsMetrics, type StructuredLog } from "../domain/ports.js";
 import { isLooserThan, readContainerSensitivity } from "../domain/sensitivity.js";
 import { buildProfileWrite, recordPendingLooserStamp, recordPublished, unpublish } from "./profile-io.js";
 
 export interface PublishProfileDeps {
+  /** CONVENTIONS_DISABLED_ITEMS / CONVENTIONS_PATTERNS_ENABLED, handed to claim assembly (plan-conventions-pattern-catalog.md Phase 1; read by the pattern engine from Phase 5). */
+  claimOptions?: Pick<AssembleOptions, "disabledItems" | "patternsEnabled">;
   ingest: Pick<DocumentIngest, "indexDocument" | "deleteDocument">;
   reader: Pick<CodeContainerReader, "readMetadata">;
   store: ConventionRunStore;
@@ -67,7 +69,7 @@ export class PublishProfile {
 
     const now = this.now();
     // Default selection only: the document carries system-rendered claims and no model text (plan Phase 3, deferred LLM layer).
-    const rendered = renderProfile(scope.repo, scope.branch, input.evidence, assembleProfileClaims(input.evidence).claims);
+    const rendered = renderProfile(scope.repo, scope.branch, input.evidence, assembleProfileClaims(input.evidence, this.deps.claimOptions).claims);
     if (Object.keys(rendered.redactions).length > 0) {
       log.event("conventions.redactions", { repo: scope.repo, branch: scope.branch, counts: rendered.redactions });
       for (const [kind, n] of Object.entries(rendered.redactions)) this.metrics.count("conventions_redactions_total", { kind }, n);

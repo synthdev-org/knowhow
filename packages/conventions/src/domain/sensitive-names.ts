@@ -7,6 +7,13 @@ const SENSITIVE_BASENAME = [
   /\.pem$/,
   /^id_(rsa|dsa|ecdsa|ed25519)(\..*)?$/, // id_rsa, id_rsa.pub
   /^credentials\.json$/,
+  // Infrastructure secrets (plan-conventions-pattern-catalog.md Phase 1, defence in depth over the connector's own excludes).
+  /\.tfvars$/, // *.tfvars and *.auto.tfvars
+  /^terraform\.tfstate/,
+  /\.vault$/,
+  /^secrets\.ya?ml$/,
+  /^values-secret/,
+  /\.kubeconfig$/,
 ];
 
 export function isSensitivePath(path: string): boolean {

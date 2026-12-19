@@ -165,6 +165,9 @@ services:
       - CONVENTIONS_LLM_ENABLED
       - CONVENTIONS_TENANT_IDS
       - CONVENTIONS_TOKEN_BUDGET
+      # Per-item kill switch (exact ids or prefix*) and the architecture-pattern line switch (plan-conventions-pattern-catalog.md Phase 1).
+      - CONVENTIONS_DISABLED_ITEMS
+      - CONVENTIONS_PATTERNS_ENABLED
       - CONNECTORS_CONFLUENCE_ENABLED
       - CONNECTORS_CONFLUENCE_INSTANCES
       # Referenced by CONNECTORS_CONFLUENCE_INSTANCES as "env:CONFLUENCE_API_TOKEN"

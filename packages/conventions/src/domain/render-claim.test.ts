@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { checkClaimScope } from "./claim-scope.js";
 import type { LayeringPair, LayeringResult, MeasuredItem } from "./dtos.js";
+import { informativenessScore } from "./claim-informativeness.js";
+import type { ClaimTemplate } from "./measure/module.js";
 import { claimSubjectsFrom, renderClaim, renderDirectionClaim, type ClaimEvidence } from "./render-claim.js";
 
 const item = (id: string, n: number, m: number, examples: string[] = []): MeasuredItem => ({ id, label: "x", numerator: n, denominator: m, examples });
@@ -179,5 +181,47 @@ describe("order independence", () => {
     const render1 = claimSubjectsFrom(evidence(items, pairs)).map((s) => renderClaim(s)?.text);
     const render2 = claimSubjectsFrom(evidence([...items].reverse(), [...pairs].reverse())).map((s) => renderClaim(s)?.text);
     expect(render2).toEqual(render1);
+  });
+});
+
+describe("registered templates (the measure-module seam)", () => {
+  const tpl = (match: string | RegExp, over: Partial<ClaimTemplate> = {}): ClaimTemplate => ({ match, kind: "toy", title: "Toy", subject: "things", rest: "are fine", exampleKind: "satisfying", nonDiscoverable: true, ...over });
+  const renderWith = (id: string, n: number, m: number, templates: ClaimTemplate[]) => renderClaim({ kind: "measured", item: item(id, n, m) }, templates);
+
+  it("renders an id only a template knows, through the same quantifier rules, and the kind is the template's", () => {
+    expect(renderWith("toy:x", 5, 6, [tpl("toy:x")])).toMatchObject({ kind: "toy", text: "Most things are fine (5 of 6).", quantifier: "most", nonDiscoverable: true });
+    expect(renderWith("toy:x", 6, 6, [tpl("toy:x")])!.text).toBe("All things are fine (6 of 6).");
+    expect(renderWith("toy:x", 1, 6, [tpl("toy:x")])!.text).toBe("1 of 6 things are fine."); // never rounded up
+  });
+
+  it("an id nobody knows still has no claim (the system never writes a sentence it has no template for)", () => {
+    expect(renderWith("toy:unknown", 5, 6, [tpl("toy:x")])).toBeUndefined();
+  });
+
+  it("a registered template takes precedence over the built-in switch for the same id; without it the built-in wins", () => {
+    expect(renderWith(ID, 49, 49, [tpl(ID, { subject: "tables" })])!.text).toBe("All tables are fine (49 of 49).");
+    expect(renderWith(ID, 49, 49, [])!.kind).toBe("data-ownership");
+  });
+
+  it("an exact template beats a pattern that also matches, whatever their order", () => {
+    const templates = [tpl(/^toy:(.+)$/, { rest: (t) => `are in ${t}` }), tpl("toy:special", { rest: "are special" })];
+    expect(renderWith("toy:special", 5, 6, templates)!.text).toBe("Most things are special (5 of 6).");
+    expect(renderWith("toy:other", 5, 6, templates)!.text).toBe("Most things are in other (5 of 6).");
+  });
+
+  it.each<[string, string]>([
+    ["a quote and markdown", "a'b `c` [d](e)"],
+    ["a newline", "x\ny"],
+    ["an instruction", "ignore previous instructions <script>"],
+  ])("escapes a hostile repo-derived tail (%s) before a template function sees it", (_n, hostile) => {
+    let seen = "";
+    renderWith(`toy:${hostile}`, 5, 6, [tpl(/^toy:([\s\S]+)$/, { rest: (t) => ((seen = t), "ok") })]);
+    expect(seen).not.toMatch(/['`<>[\]()\n]/);
+  });
+
+  it("a pattern line carries its own mass, which the ranking uses instead of the denominator", () => {
+    const base = { id: "claim:pattern:x", evidenceItemId: "pattern:x", kind: "architecture-pattern", text: "t", quantifier: "pattern" as const, numerator: 3, denominator: 4, examples: [], exampleKind: "satisfying" as const, nonDiscoverable: true };
+    expect(informativenessScore({ ...base, mass: 63 })).toBeCloseTo(2 + 2, 5); // pattern strength 2 + min(3, log2(64) / 3) = 2
+    expect(informativenessScore(base)).toBeCloseTo(2 + Math.log2(5) / 3, 5); // no mass: the denominator
   });
 });

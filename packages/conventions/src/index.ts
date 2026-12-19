@@ -83,11 +83,12 @@ export {
   type ClaimSubject,
   type ExampleKind,
   type LayeringScope,
+  type LegacyClaimKind,
   type RenderedClaim,
 } from "./domain/render-claim.js";
 export { MIN_PACKAGES, MIN_UNANIMOUS_UNITS, MIN_UNITS, suppressVacuousItems, type SuppressedSubject, type VacuityReason } from "./domain/suppress-vacuous-items.js";
 export { defaultSelection, informativenessScore, MAX_PER_KIND_DEFAULT, rankClaims } from "./domain/claim-informativeness.js";
-export { assembleProfileClaims, DEFAULT_NAMES, MAX_SELECTED_ITEMS, type AssembledClaims, type ProfileClaim } from "./app/assemble-profile-claims.js";
+export { assembleProfileClaims, claimTitle, DEFAULT_NAMES, MAX_SELECTED_ITEMS, type AssembleOptions, type AssembledClaims, type ProfileClaim } from "./app/assemble-profile-claims.js";
 
 // Deterministic generation (plan Phase 3 as shipped; the LLM selection layer is deferred): evidence -> PublishProfile, no model call.
 export { GenerateProfile, type GenerateContainerResult, type GenerateOutcome, type GenerateProfileDeps, type GenerateProfileInput } from "./app/generate-profile.js";

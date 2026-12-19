@@ -5,7 +5,7 @@ import type { CodeFileAnalysis } from "@knowhow/code-analysis";
 import type { SkippedTooLarge } from "./caps.js";
 import type { RedactionCounts } from "./redaction.js";
 
-export type FrameworkKind = "language" | "framework" | "package-manager" | "build-tool" | "test-tool" | "lint-tool" | "ci" | "container";
+export type FrameworkKind = "language" | "framework" | "package-manager" | "build-tool" | "test-tool" | "lint-tool" | "ci" | "container" | "workspace" | "iac" | "orchestrator" | "serverless" | "docs";
 
 export interface FrameworkEvidence {
   kind: FrameworkKind;

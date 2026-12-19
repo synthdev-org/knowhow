@@ -87,7 +87,42 @@ function isDockerfile(path: string): boolean {
   return /^(Dockerfile|.*\.Dockerfile|Dockerfile\..*)$/.test(basename(path));
 }
 
-export function extractFrameworks(files: readonly EvidenceFile[]): ExtractFrameworksResult {
+/** What a probe may record: the same two writers `extractFrameworks` uses (first, smallest proof path wins; detail is redacted). */
+export interface FrameworkProbeContext {
+  file: EvidenceFile;
+  base: string;
+  /** Present only for files whose content was read. A path-only probe ignores it. */
+  content: string | undefined;
+  add(kind: FrameworkKind, name: string, proofPath: string): void;
+  addDetail(kind: FrameworkKind, name: string, path: string, raw: string): void;
+}
+/** A per-file presence probe. Pure; it must tolerate any content and never throw. */
+export type FrameworkProbe = (ctx: FrameworkProbeContext) => void;
+
+const textMarkerProbe: FrameworkProbe = ({ file, base, content, add }) => {
+  if (content === undefined) return;
+  for (const [markerBase, re, rule] of TEXT_MARKERS) {
+    if (base === markerBase && re.test(content)) add(rule[0], rule[1], file.path);
+  }
+};
+
+const ciProbe: FrameworkProbe = ({ file, base, content, addDetail }) => {
+  if (content === undefined || !isCiFile(file.path)) return;
+  const name = file.path.startsWith(".github/") ? "github-actions" : base === "Jenkinsfile" ? "jenkins" : "gitlab-ci";
+  const commands = content.split("\n").map((l) => l.replace(/^\s*(-\s*)?(run:\s*)?/, "").trim()).filter((l) => CI_COMMAND.test(l));
+  addDetail("ci", name, file.path, commands.slice(0, 5).join("\n"));
+};
+
+const dockerProbe: FrameworkProbe = ({ file, content, addDetail }) => {
+  if (content === undefined || !isDockerfile(file.path)) return;
+  const images = content.split("\n").filter((l) => /^\s*FROM\s/i.test(l)).map((l) => l.trim());
+  addDetail("container", "docker", file.path, images.slice(0, 5).join("\n"));
+};
+
+/** The built-in probes, in the order they ran before the seam existed. Module probes (`MeasureModule.frameworkProbes`) run after these. */
+export const FRAMEWORK_PROBES: readonly FrameworkProbe[] = [textMarkerProbe, ciProbe, dockerProbe];
+
+export function extractFrameworks(files: readonly EvidenceFile[], extraProbes: readonly FrameworkProbe[] = []): ExtractFrameworksResult {
   const sorted = [...files].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   const found = new Map<string, FrameworkEvidence>();
   const skipped: SkippedTooLarge[] = [];
@@ -113,6 +148,30 @@ export function extractFrameworks(files: readonly EvidenceFile[]): ExtractFramew
     add(kind, name, path, result.text);
   };
 
+  const addPackageJson = (path: string, content: string): void => {
+    if (!checkManifestSizeCap(content, DEFAULT_MAX_MANIFEST_BYTES).withinCap) {
+      skipped.push({ outcome: "skipped_too_large", subject: path, reason: "bytes" });
+      return;
+    }
+    let pkg: Record<string, unknown>;
+    try {
+      pkg = JSON.parse(content) as Record<string, unknown>;
+    } catch {
+      return; // malformed manifest: no evidence, not an error
+    }
+    for (const field of ["dependencies", "devDependencies", "peerDependencies"]) {
+      const deps = pkg[field];
+      if (deps && typeof deps === "object") {
+        for (const dep of Object.keys(deps)) {
+          const rule = NPM_DEPS[dep];
+          if (rule) add(rule[0], rule[1], path);
+        }
+      }
+    }
+    const pm = typeof pkg.packageManager === "string" ? pkg.packageManager.split("@")[0] : undefined;
+    if (pm === "pnpm" || pm === "yarn" || pm === "npm") add("package-manager", pm, path);
+  };
+
   // Languages: from file metadata, no content needed. Data/markup formats are not languages of the codebase.
   for (const file of sorted) {
     if (file.language && !NON_LANGUAGES.has(file.language)) add("language", file.language, file.path);
@@ -124,46 +183,15 @@ export function extractFrameworks(files: readonly EvidenceFile[]): ExtractFramew
     if (marker) add(marker[0], marker[1], file.path);
 
     const content = file.content;
-    if (content === undefined) continue;
-
-    if (base === "package.json") {
-      if (!checkManifestSizeCap(content, DEFAULT_MAX_MANIFEST_BYTES).withinCap) {
-        skipped.push({ outcome: "skipped_too_large", subject: file.path, reason: "bytes" });
-        continue;
-      }
-      let pkg: Record<string, unknown>;
+    if (base === "package.json" && content !== undefined) addPackageJson(file.path, content);
+    const probeContext: FrameworkProbeContext = { file, base, content, add, addDetail };
+    for (const probe of FRAMEWORK_PROBES) probe(probeContext);
+    for (const probe of extraProbes) {
       try {
-        pkg = JSON.parse(content) as Record<string, unknown>;
+        probe(probeContext);
       } catch {
-        continue; // malformed manifest: no evidence, not an error
+        // a module's probe is third-party to this stage: a failing one gives no evidence, never a failed profile
       }
-      for (const field of ["dependencies", "devDependencies", "peerDependencies"]) {
-        const deps = pkg[field];
-        if (deps && typeof deps === "object") {
-          for (const dep of Object.keys(deps)) {
-            const rule = NPM_DEPS[dep];
-            if (rule) add(rule[0], rule[1], file.path);
-          }
-        }
-      }
-      const pm = typeof pkg.packageManager === "string" ? pkg.packageManager.split("@")[0] : undefined;
-      if (pm === "pnpm" || pm === "yarn" || pm === "npm") add("package-manager", pm, file.path);
-      continue;
-    }
-
-    for (const [markerBase, re, rule] of TEXT_MARKERS) {
-      if (base === markerBase && re.test(content)) add(rule[0], rule[1], file.path);
-    }
-
-    if (isCiFile(file.path)) {
-      const name = file.path.startsWith(".github/") ? "github-actions" : base === "Jenkinsfile" ? "jenkins" : "gitlab-ci";
-      const commands = content.split("\n").map((l) => l.replace(/^\s*(-\s*)?(run:\s*)?/, "").trim()).filter((l) => CI_COMMAND.test(l));
-      addDetail("ci", name, file.path, commands.slice(0, 5).join("\n"));
-    }
-
-    if (isDockerfile(file.path)) {
-      const images = content.split("\n").filter((l) => /^\s*FROM\s/i.test(l)).map((l) => l.trim());
-      addDetail("container", "docker", file.path, images.slice(0, 5).join("\n"));
     }
   }
 

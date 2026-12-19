@@ -26,6 +26,17 @@ describe("conventions telemetry", () => {
     ]);
   });
 
+  it("counts measured items by module family and disposition, with the same bounded label shape", () => {
+    const { meter, adds } = fakeMeter();
+    const t = createConventionsTelemetry(meter);
+    t.metrics.count("conventions_items_total", { family: "legacy-data", disposition: "kept", repo: "acme/app" }, 4);
+    t.metrics.count("conventions_items_total", { family: "roles", disposition: "https://evil.example/ x" });
+    expect(adds).toEqual([
+      { name: "conventions_items_total", value: 4, attributes: { family: "legacy-data", disposition: "kept" } },
+      { name: "conventions_items_total", value: 1, attributes: { family: "roles", disposition: "other" } },
+    ]);
+  });
+
   it("ignores a counter name it does not know and adds the given value", () => {
     const { meter, adds } = fakeMeter();
     const t = createConventionsTelemetry(meter);

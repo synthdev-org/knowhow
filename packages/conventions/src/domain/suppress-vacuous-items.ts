@@ -10,8 +10,13 @@
 //   5. small_direction a direction pair with 3 or 4 edges in total (fewer than MIN_UNANIMOUS_UNITS), whatever its shape: a one-way
 //                     3-of-3 or 4-of-4 is the direction-pair twin of rule 3 (judge defect 3, v2 run: K031 4, K039 3, H019 3 were
 //                     scored TRIVIAL-TRUE), and a 3:1 or 2:2 split over 4 edges is no better evidence. Pairs under 3 edges are rule 2.
+//   (new) below_presence_floor  a template with `presenceFloor: n` (an "at least one X" item, e.g. leaf packages with high fan-in) whose numerator is
+//                     under n; it only suppresses and never changes a word. Checked after rules 1-2 and before rule 3, so a tiny population is still
+//                     reported as such. Items with no template are unaffected, so every pre-registry claim is judged exactly as before.
 // Everything else is kept; discoverable-but-large facts (35 of 35 packages have tests) are NOT vacuous, they are
 // ranked last by `rankClaims` instead.
+import { findTemplate, type ClaimTemplate } from "./measure/module.js";
+import { registryTemplates } from "./measure/registry.js";
 import type { ClaimSubject } from "./render-claim.js";
 import { subjectId } from "./render-claim.js";
 
@@ -19,7 +24,7 @@ export const MIN_PACKAGES = 3;
 export const MIN_UNITS = 3;
 export const MIN_UNANIMOUS_UNITS = 5;
 
-export type VacuityReason = "few_packages" | "min_population" | "small_unanimous" | "no_edges" | "small_direction";
+export type VacuityReason = "few_packages" | "min_population" | "below_presence_floor" | "small_unanimous" | "no_edges" | "small_direction";
 export interface SuppressedSubject {
   id: string;
   reason: VacuityReason;
@@ -28,10 +33,12 @@ export interface SuppressedSubject {
 /** Items whose unit is a package (or a cross-package relation), so a repo with fewer than 3 packages cannot support them. */
 const PACKAGE_SCOPED = /^(import-boundary:|data:|env:vars-|package:|compose:cross-package-instantiations-in-top-package$|compose:instantiations-outside-own-package$)/;
 
-function packageScoped(s: ClaimSubject): boolean {
+function packageScoped(s: ClaimSubject, templates: readonly ClaimTemplate[]): boolean {
   switch (s.kind) {
-    case "measured":
-      return PACKAGE_SCOPED.test(s.item.id);
+    case "measured": {
+      const hit = findTemplate(templates, s.item.id);
+      return hit ? hit.template.packageScoped === true : PACKAGE_SCOPED.test(s.item.id);
+    }
     case "package-graph":
       return true;
     case "layering":
@@ -40,12 +47,14 @@ function packageScoped(s: ClaimSubject): boolean {
   }
 }
 
-function reasonFor(s: ClaimSubject, packages: number): VacuityReason | undefined {
-  if (packageScoped(s) && packages < MIN_PACKAGES) return "few_packages";
+function reasonFor(s: ClaimSubject, packages: number, templates: readonly ClaimTemplate[]): VacuityReason | undefined {
+  if (packageScoped(s, templates) && packages < MIN_PACKAGES) return "few_packages";
   switch (s.kind) {
     case "measured": {
       const { numerator: n, denominator: m } = s.item;
       if (m < MIN_UNITS) return "min_population";
+      const floor = findTemplate(templates, s.item.id)?.template.presenceFloor;
+      if (floor !== undefined && n < floor) return "below_presence_floor";
       if ((n === 0 || n === m) && m < MIN_UNANIMOUS_UNITS) return "small_unanimous";
       return undefined;
     }
@@ -60,11 +69,14 @@ function reasonFor(s: ClaimSubject, packages: number): VacuityReason | undefined
   }
 }
 
-export function suppressVacuousItems(subjects: readonly ClaimSubject[], ctx: { packages: number }): { kept: ClaimSubject[]; suppressed: SuppressedSubject[] } {
+const REGISTRY_TEMPLATES: readonly ClaimTemplate[] = registryTemplates();
+
+export function suppressVacuousItems(subjects: readonly ClaimSubject[], ctx: { packages: number; templates?: readonly ClaimTemplate[] }): { kept: ClaimSubject[]; suppressed: SuppressedSubject[] } {
+  const templates = ctx.templates ?? REGISTRY_TEMPLATES;
   const kept: ClaimSubject[] = [];
   const suppressed: SuppressedSubject[] = [];
   for (const s of subjects) {
-    const reason = reasonFor(s, ctx.packages);
+    const reason = reasonFor(s, ctx.packages, templates);
     if (reason) suppressed.push({ id: subjectId(s), reason });
     else kept.push(s);
   }

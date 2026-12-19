@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { defaultSelection, informativenessScore, MAX_PER_KIND_DEFAULT, rankClaims } from "../domain/claim-informativeness.js";
 import type { LayeringPair, LayeringResult, MeasuredItem } from "../domain/dtos.js";
 import { claimSubjectsFrom, renderClaim, type ClaimEvidence } from "../domain/render-claim.js";
-import { assembleProfileClaims, DEFAULT_NAMES } from "./assemble-profile-claims.js";
+import { assembleProfileClaims, claimTitle } from "./assemble-profile-claims.js";
 
 const it_ = (id: string, n: number, m: number, examples: string[] = []): MeasuredItem => ({ id, label: "x", numerator: n, denominator: m, examples });
 const pair = (a: string, b: string, aToB: number, bToA: number): LayeringPair => ({ a, b, aToB, bToA, relation: aToB > 0 && bToA > 0 ? (aToB === bToA ? "mutual" : "dominant") : "one-way", violations: 0, examples: [] });
@@ -54,7 +54,7 @@ describe("default selection", () => {
 
   it("uses fixed per-kind names, and no model text", () => {
     for (const c of r.claims) {
-      expect(c.name).toBe(DEFAULT_NAMES[c.kind]);
+      expect(c.name).toBe(claimTitle(c.kind));
     }
   });
 

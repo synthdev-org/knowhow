@@ -32,6 +32,22 @@ describe("workspacePackagesFrom", () => {
     expect(pkgs.find((p) => p.name === "@acme/b")).toMatchObject({ root: "packages/b", exportedSubpaths: ["./sub"] });
     expect(pkgs.find((p) => p.name === "@acme/a")!.entryStems).toContain("packages/a/src/index");
   });
+
+  it("collects declared dependency names from all four blocks (distinct, sorted) and notes the workspace protocol", () => {
+    const [p] = workspacePackagesFrom([manifest("packages/x", "@acme/x", { dependencies: { zod: "^3", "@acme/a": "workspace:*" }, devDependencies: { vitest: "1", zod: "^3" }, peerDependencies: { react: "18" }, optionalDependencies: { fsevents: "2" } })]);
+    expect(p).toMatchObject({ dependencies: ["@acme/a", "fsevents", "react", "vitest", "zod"], hasWorkspaceProtocol: true });
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["no blocks", {}],
+    ["blocks that are not objects", { dependencies: ["zod"], devDependencies: "x", peerDependencies: null }],
+  ])("reads no dependencies and no workspace protocol from %s", (_n, extra) => {
+    expect(workspacePackagesFrom([manifest("packages/x", "@acme/x", extra)])[0]).toMatchObject({ dependencies: [], hasWorkspaceProtocol: false });
+  });
+
+  it("does not take a plain range for the workspace protocol", () => {
+    expect(workspacePackagesFrom([manifest("packages/x", "@acme/x", { dependencies: { a: "^1", b: "file:../b" } })])[0]!.hasWorkspaceProtocol).toBe(false);
+  });
 });
 
 describe("classifyPackageImports (A3: bare workspace specifiers resolve through manifest names)", () => {
