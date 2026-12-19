@@ -1,0 +1,388 @@
+{
+ "repo": "juice-shop",
+ "stats": {
+  "filesConsidered": 889,
+  "filesRead": 659,
+  "filesParsed": 595,
+  "filesFailed": 40,
+  "truncated": false,
+  "skipped": [],
+  "redactions": {}
+ },
+ "packages": 2,
+ "claims": [
+  {
+   "id": "claim:layering:layer",
+   "evidenceItemId": "layering:layer",
+   "kind": "layering",
+   "text": "Most cross-layer import edges inside packages do not go against the dominant direction of their layer pair (356 of 443).",
+   "quantifier": "most",
+   "numerator": 356,
+   "denominator": 443,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Layering",
+   "textSource": "default"
+  },
+  {
+   "id": "claim:direction:layer:.<->routes",
+   "evidenceItemId": "direction:layer:.<->routes",
+   "kind": "dependency-direction",
+   "text": "Layer 'routes' imports the package-root layer in 115 edges and the package-root layer imports layer 'routes' in 63 edges; layer 'routes' to the package-root layer is the dominant direction.",
+   "quantifier": "direction",
+   "numerator": 115,
+   "denominator": 178,
+   "examples": [
+    "lib/antiCheat.ts",
+    "server.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Dependency direction",
+   "textSource": "default"
+  },
+  {
+   "id": "claim:direction:layer:models<->routes",
+   "evidenceItemId": "direction:layer:models<->routes",
+   "kind": "dependency-direction",
+   "text": "Layer 'routes' imports layer 'models' in 59 edges; layer 'models' has 0 import edges back to layer 'routes'.",
+   "quantifier": "direction",
+   "numerator": 59,
+   "denominator": 59,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Dependency direction",
+   "textSource": "default"
+  },
+  {
+   "id": "claim:test:imports-module:@angular/common",
+   "evidenceItemId": "test:imports-module:@angular/common",
+   "kind": "test-conventions",
+   "text": "Some test files import '@angular/common' (83 of 235).",
+   "quantifier": "some",
+   "numerator": 83,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/conversation-storage.service.spec.ts",
+    "frontend/src/app/Services/local-backup.service.spec.ts",
+    "frontend/src/app/Services/snack-bar-helper.service.spec.ts",
+    "frontend/src/app/Services/socket-io.service.spec.ts",
+    "frontend/src/app/Services/window-ref.service.spec.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Test conventions",
+   "textSource": "default"
+  },
+  {
+   "id": "claim:test:imports-module:@angular/core",
+   "evidenceItemId": "test:imports-module:@angular/core",
+   "kind": "test-conventions",
+   "text": "Some test files import '@angular/core' (113 of 235).",
+   "quantifier": "some",
+   "numerator": 113,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/conversation-storage.service.spec.ts",
+    "frontend/src/app/coding-challenge-page/components/coding-challenge-find-it/format-selected-lines.spec.ts",
+    "frontend/src/app/coding-challenge-page/helpers/handle-verdict.spec.ts",
+    "frontend/src/app/score-board/components/filter-settings/pipes/difficulty-selection-summary.pipe.spec.ts",
+    "frontend/src/app/score-board/filter-settings/query-params-coverter.spec.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Test conventions",
+   "textSource": "default"
+  },
+  {
+   "id": "claim:interface:declared-in-role:app",
+   "evidenceItemId": "interface:declared-in-role:app",
+   "kind": "interface-placement",
+   "text": "Some interface declarations are located in a 'app' directory (42 of 82).",
+   "quantifier": "some",
+   "numerator": 42,
+   "denominator": 82,
+   "examples": [
+    "frontend/src/app/Models/backup.model.ts#Backup",
+    "frontend/src/app/Models/challenge.model.ts#Challenge",
+    "frontend/src/app/Models/deliveryMethod.model.ts#DeliveryMethod",
+    "frontend/src/app/Models/hint.model.ts#Hint",
+    "frontend/src/app/Models/product.model.ts#Product"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": false,
+   "name": "Interface placement",
+   "textSource": "default"
+  },
+  {
+   "id": "claim:interface:declared-in-role:.",
+   "evidenceItemId": "interface:declared-in-role:.",
+   "kind": "interface-placement",
+   "text": "15 of 82 interface declarations are located in a package-root directory.",
+   "quantifier": "exact",
+   "numerator": 15,
+   "denominator": 82,
+   "examples": [
+    "lib/codingChallenges.ts#CachedCodeChallenge",
+    "lib/codingChallenges.ts#FileMatch",
+    "lib/config.types.ts#AppConfig",
+    "lib/config.types.ts#ApplicationConfig",
+    "lib/config.types.ts#ChallengesConfig"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": false,
+   "name": "Interface placement",
+   "textSource": "default"
+  }
+ ],
+ "measured": [
+  {
+   "id": "env:unresolved-dynamic-reads",
+   "label": "environment reads whose variable name is not a literal (invisible to the other env:* items, which undercount by this many)",
+   "numerator": 3,
+   "denominator": 56,
+   "examples": [
+    "lib/is-heroku.ts",
+    "lib/startup/validatePreconditions.ts"
+   ]
+  },
+  {
+   "id": "env:vars-read-by-one-package",
+   "label": "environment variable names read by exactly one package",
+   "numerator": 14,
+   "denominator": 14,
+   "examples": []
+  },
+  {
+   "id": "env:vars-with-package-exclusive-prefix",
+   "label": "environment variable names whose leading PREFIX_ segment is read by one package only",
+   "numerator": 11,
+   "denominator": 14,
+   "examples": [
+    "HOME",
+    "OSTYPE",
+    "PORT"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:.",
+   "label": "interface declarations located in a '.' directory",
+   "numerator": 15,
+   "denominator": 82,
+   "examples": [
+    "lib/codingChallenges.ts#CachedCodeChallenge",
+    "lib/codingChallenges.ts#FileMatch",
+    "lib/config.types.ts#AppConfig",
+    "lib/config.types.ts#ApplicationConfig",
+    "lib/config.types.ts#ChallengesConfig"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:app",
+   "label": "interface declarations located in a 'app' directory",
+   "numerator": 42,
+   "denominator": 82,
+   "examples": [
+    "frontend/src/app/Models/backup.model.ts#Backup",
+    "frontend/src/app/Models/challenge.model.ts#Challenge",
+    "frontend/src/app/Models/deliveryMethod.model.ts#DeliveryMethod",
+    "frontend/src/app/Models/hint.model.ts#Hint",
+    "frontend/src/app/Models/product.model.ts#Product"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:data",
+   "label": "interface declarations located in a 'data' directory",
+   "numerator": 10,
+   "denominator": 82,
+   "examples": [
+    "data/datacache.ts#Notification",
+    "data/staticData.ts#StaticChallenge",
+    "data/staticData.ts#StaticDelivery",
+    "data/staticData.ts#StaticSecurityQuestions",
+    "data/staticData.ts#StaticUser"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:hacking-instructor",
+   "label": "interface declarations located in a 'hacking-instructor' directory",
+   "numerator": 2,
+   "denominator": 82,
+   "examples": [
+    "frontend/src/hacking-instructor/index.ts#ChallengeHint",
+    "frontend/src/hacking-instructor/index.ts#ChallengeInstruction"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:routes",
+   "label": "interface declarations located in a 'routes' directory",
+   "numerator": 9,
+   "denominator": 82,
+   "examples": [
+    "routes/basketItems.ts#RequestWithRawBody",
+    "routes/dataErasure.ts#DataErasureRequestParams",
+    "routes/order.ts#Product",
+    "routes/payment.ts#displayCard",
+    "routes/vulnCodeFixes.ts#FixesRequestParams"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:rsn",
+   "label": "interface declarations located in a 'rsn' directory",
+   "numerator": 3,
+   "denominator": 82,
+   "examples": [
+    "rsn/rsnUtil.ts#ChallengeDiff",
+    "rsn/rsnUtil.ts#ChallengeInfo",
+    "rsn/rsnUtil.ts#DiffLine"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:startup",
+   "label": "interface declarations located in a 'startup' directory",
+   "numerator": 1,
+   "denominator": 82,
+   "examples": [
+    "lib/startup/validatePreconditions.ts#Dependency"
+   ]
+  },
+  {
+   "id": "package:has-barrel",
+   "label": "packages (with source files) that have an index file at their root, src or lib",
+   "numerator": 0,
+   "denominator": 2,
+   "examples": [
+    ".",
+    "frontend"
+   ]
+  },
+  {
+   "id": "package:has-colocated-test",
+   "label": "packages (with source files) with a test file beside a source file of the same stem",
+   "numerator": 1,
+   "denominator": 2,
+   "examples": [
+    "."
+   ]
+  },
+  {
+   "id": "package:has-errors-file",
+   "label": "packages (with source files) that have an errors/exceptions file",
+   "numerator": 0,
+   "denominator": 2,
+   "examples": [
+    ".",
+    "frontend"
+   ]
+  },
+  {
+   "id": "package:has-readme",
+   "label": "packages (with source files) that have a README at their root",
+   "numerator": 1,
+   "denominator": 2,
+   "examples": [
+    "frontend"
+   ]
+  },
+  {
+   "id": "package:has-tests",
+   "label": "packages (with source files) that have any test file",
+   "numerator": 2,
+   "denominator": 2,
+   "examples": []
+  },
+  {
+   "id": "test:colocated-with-source",
+   "label": "test files beside a source file of the same stem",
+   "numerator": 118,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/hints.service.spec.ts",
+    "frontend/src/app/score-board/filter-settings/query-params-coverter.spec.ts",
+    "test/api/2fa.test.ts",
+    "test/api/address.test.ts",
+    "test/api/administration.test.ts"
+   ]
+  },
+  {
+   "id": "test:file-pattern:.spec",
+   "label": "test files named with the '.spec' pattern",
+   "numerator": 148,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/address.service.spec.ts",
+    "frontend/src/app/Services/administration.service.spec.ts",
+    "frontend/src/app/Services/basket.service.spec.ts",
+    "frontend/src/app/Services/captcha.service.spec.ts",
+    "frontend/src/app/Services/challenge.service.spec.ts"
+   ]
+  },
+  {
+   "id": "test:file-pattern:.test",
+   "label": "test files named with the '.test' pattern",
+   "numerator": 50,
+   "denominator": 235,
+   "examples": [
+    "test/api/2fa.test.ts",
+    "test/api/address.test.ts",
+    "test/api/administration.test.ts",
+    "test/api/angular-dist.test.ts",
+    "test/api/api.test.ts"
+   ]
+  },
+  {
+   "id": "test:file-pattern:other",
+   "label": "test files named with the 'other' pattern",
+   "numerator": 37,
+   "denominator": 235,
+   "examples": [
+    "test/api/helpers/auth.ts",
+    "test/api/helpers/setup.ts",
+    "test/api/helpers/test-env.mjs",
+    "test/cypress/support/commands.ts",
+    "test/cypress/support/e2e.ts"
+   ]
+  },
+  {
+   "id": "test:imports-module:@angular/common",
+   "label": "test files that import '@angular/common'",
+   "numerator": 83,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/conversation-storage.service.spec.ts",
+    "frontend/src/app/Services/local-backup.service.spec.ts",
+    "frontend/src/app/Services/snack-bar-helper.service.spec.ts",
+    "frontend/src/app/Services/socket-io.service.spec.ts",
+    "frontend/src/app/Services/window-ref.service.spec.ts"
+   ]
+  },
+  {
+   "id": "test:imports-module:@angular/core",
+   "label": "test files that import '@angular/core'",
+   "numerator": 113,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/conversation-storage.service.spec.ts",
+    "frontend/src/app/coding-challenge-page/components/coding-challenge-find-it/format-selected-lines.spec.ts",
+    "frontend/src/app/coding-challenge-page/helpers/handle-verdict.spec.ts",
+    "frontend/src/app/score-board/components/filter-settings/pipes/difficulty-selection-summary.pipe.spec.ts",
+    "frontend/src/app/score-board/filter-settings/query-params-coverter.spec.ts"
+   ]
+  },
+  {
+   "id": "test:imports-module:@ngx-translate/core",
+   "label": "test files that import '@ngx-translate/core'",
+   "numerator": 70,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/address.service.spec.ts",
+    "frontend/src/app/Services/administration.service.spec.ts",
+    "frontend/src/app/Services/basket.service.spec.ts",
+    "frontend/src/app/Services/captcha.service.spec.ts",
+    "frontend/src/app/Services/challenge.service.spec.ts"
+   ]
+  }
+ ]
+}
