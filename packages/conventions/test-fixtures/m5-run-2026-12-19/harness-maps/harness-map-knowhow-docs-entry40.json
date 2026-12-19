@@ -1,0 +1,20 @@
+{
+  "B15bdb400": {
+    "itemId": "docs:packages-with-agent-file",
+    "type": "sentence",
+    "module": "docs-conventions",
+    "nonDiscoverable": false,
+    "stratum": "docs-conventions",
+    "numerator": 0,
+    "denominator": 36
+  },
+  "Bdfd314a7": {
+    "itemId": "docs:adr-files-with-numeric-prefix",
+    "type": "sentence",
+    "module": "docs-conventions",
+    "nonDiscoverable": false,
+    "stratum": "docs-conventions",
+    "numerator": 10,
+    "denominator": 10
+  }
+}

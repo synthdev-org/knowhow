@@ -23,6 +23,7 @@
     "eval:golden-set": "tsx tools/golden-set-search-eval.ts",
     "eval:mcp-payload": "tsx tools/golden-set-mcp-payload-eval.ts",
     "eval:provider-check": "tsx tools/provider-contract-check.ts",
+    "eval:conventions-catalog": "tsx tools/conventions-catalog-eval.ts",
     "ops:managed-alert-check": "tsx tools/managed-alert-check.ts",
     "report:code-language-telemetry": "tsx tools/get-code-language-telemetry.ts",
     "audit:cross-tenant-links": "tsx tools/detect-cross-tenant-links.ts",

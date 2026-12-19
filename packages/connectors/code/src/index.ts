@@ -34,3 +34,7 @@ export {
   type RepoMirror,
 } from "./domain/repo-mirror.js";
 export { DEFAULT_MIRROR_LIMITS, GitRepoMirror, type GitRepoMirrorDeps, type GitRepoMirrorLimits, type RunGit } from "./adapters/git-repo-mirror.js";
+// The code connector's own file filters, read-only, so an offline evaluation sees exactly the files the connector would index (conventions Phase 7 tool).
+export { matchesDefaultExclude, matchesSecretExclude } from "./domain/default-exclude.js";
+export { dataFileSkipReason } from "./domain/data-file-filter.js";
+export { inferLanguage } from "./domain/map-file.js";

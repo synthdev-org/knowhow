@@ -100,3 +100,13 @@ export { GenerationScheduler, type GenerationSchedulerOptions } from "./adapters
 export { FAILED_RETRY_BACKOFF_MS, HEARTBEAT_MS, LEASE_MS, MIN_REGENERATE_INTERVAL_MS, REGENERATE_CHANGE_SHARE, RUN_TIMEOUT_MS } from "./domain/caps.js";
 
 export { unitRootsFrom } from "./domain/workspace-packages.js";
+
+// Phase 7 evaluation surface (tools/conventions-catalog-eval.ts): the registry, the pattern catalog and the caps, read-only. No wiring change.
+export { MEASURE_MODULES, registryTemplates } from "./domain/measure/registry.js";
+export { findTemplate, type ClaimTemplate, type MeasureModule, type MeasureStatus } from "./domain/measure/module.js";
+export { CATALOGUE_VOCABULARIES } from "./domain/measure/catalogues/index.js";
+export { PATTERN_CATALOG } from "./domain/patterns/catalog/index.js";
+export { evaluatePatterns, type PatternContext, type PatternOutcome, type PatternSignature } from "./domain/patterns/engine.js";
+export { MAX_PATTERN_LABELS, PATTERN_SECTION_HEADER, renderPatternClaim, renderPatternText, selectPatternClaims } from "./domain/patterns/render.js";
+export type { Resolution, Signal } from "./domain/patterns/signal.js";
+export { MAX_FILES, MAX_ITEMS_PER_LEGACY_MODULE, MAX_ITEMS_PER_MODULE, MAX_MEASURED_ITEMS, MAX_PATTERN_SIGNALS } from "./domain/caps.js";
