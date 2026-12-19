@@ -292,7 +292,7 @@ requests were sent; used for a redaction failure or a poisoned claim.
 **Laws:** the Phase 3 law; mutation proven.
 **Acceptance:** the v2 re-gate passed first; the e2e passes; a failing lookup yields zero LLM calls including for a project-owned container; M1 holds on the fixture (the M1 check is `assembleProfileClaims` plus a Phase 3 unit test; Phase 6 reuses it); a planted secret never leaves; the go/no-go record exists.
 
-## Phase 3b — Propose-and-Measure, offline (PRD R49–R56, D20; BUILT 2026-12-19, agent-assessed; owner may overrule)
+## Phase 3b — Propose-and-Measure, offline (PRD R49–R56, D20; BUILT 2026-12-19, gated NO-GO and DELETED 2026-12-19, agent-assessed; owner may overrule; recover from git `6739e77`)
 
 **Why.** Phase 3's LLM selection layer failed twice because the model wrote text. The 2026-12-19 design removes the text channel: the model returns integer references to a vocabulary sheet; the system measures and renders. This phase builds that design as pure code so a go/no-go run can happen, and wires nothing.
 

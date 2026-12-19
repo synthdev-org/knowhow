@@ -18,8 +18,7 @@ export type ClaimKind =
   | "test-conventions"
   | "package-graph"
   | "layering"
-  | "dependency-direction"
-  | "hypothesis"; // a model-proposed relation measured and rendered by the system (hypothesis-claims.ts); never produced by renderClaim
+  | "dependency-direction";
 
 export type ClaimQuantifier = Quantifier | "exact" | "direction";
 /** `satisfying`: the examples are units that satisfy the sentence; `exceptions`: units that do not. */

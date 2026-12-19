@@ -3,65 +3,31 @@
 // Generic by construction: they know directory roles, file-name stems, SQL and `new X(` / env-read syntax,
 // never this repo's vocabulary. Pure, order-independent (input sorted, output sorted by id), size-capped:
 // a string over MAX_STRING_CHARS is never scanned and a line over MAX_LINE_CHARS is skipped.
-import type { SymbolKind } from "@knowhow/code-analysis";
-
-import { MAX_LINE_CHARS, MAX_STRING_CHARS } from "./caps.js";
+import { MAX_STRING_CHARS } from "./caps.js";
 import type { MeasuredItem, RepoFile } from "./dtos.js";
-import { classHierarchy } from "./group-structural-idioms.js";
 import { isTestPath, layerOf } from "./layering.js";
-import { resolveSpecifier, specifierContext, unitOf, type SpecifierContext, type WorkspacePackage } from "./workspace-packages.js";
+import {
+  byString,
+  creatorsOf,
+  declarations,
+  declaringPackage,
+  envReadSites,
+  isSource,
+  item,
+  key,
+  MAX_TABLES,
+  scanLines,
+  sorted,
+  SOURCE_EXT,
+  sqlTexts,
+  stem,
+} from "./measure/shared.js";
+import { unitOf, type WorkspacePackage } from "./workspace-packages.js";
 
-const MAX_EXAMPLES = 5;
-const MAX_TABLES = 500;
 /** A directory role is only reported as a convention when at least this many directories have it. */
 export const MIN_ROLE_UNITS = 3;
 
-const SOURCE_EXT = /\.(tsx?|jsx?|mjs|cjs|go|php|py|java|kt)$/;
-const byString = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-const stem = (path: string): string => (path.split("/").pop() ?? path).replace(/\.[^.]+$/, "");
-const sorted = <T extends { path: string }>(files: readonly T[]): T[] => [...files].sort((a, b) => byString(a.path, b.path));
-const examples = (xs: Iterable<string>): string[] => [...new Set(xs)].sort(byString).slice(0, MAX_EXAMPLES);
-const item = (id: string, label: string, numerator: number, denominator: number, ex: Iterable<string> = []): MeasuredItem => ({
-  id,
-  label,
-  numerator,
-  denominator,
-  examples: examples(ex),
-});
-
-const isSource = (f: RepoFile): boolean => SOURCE_EXT.test(f.path) && !isTestPath(f.path);
-
-/** Content lines safe to scan: the file is size-capped, over-long lines and comment lines are skipped. */
-function* scanLines(file: RepoFile, allowSql = false): Generator<string> {
-  const content = file.content;
-  if (content === undefined || content.length > MAX_STRING_CHARS) return;
-  if (!allowSql && !SOURCE_EXT.test(file.path)) return;
-  for (const line of content.split("\n")) {
-    if (line.length > MAX_LINE_CHARS || /^\s*(\/\/|\*|\/\*|#|--)/.test(line)) continue;
-    yield line;
-  }
-}
-
 // ---- (b) data ownership ----------------------------------------------------------------------------------
-
-const CREATE_TABLE = /\bCREATE\s+(?:TEMP(?:ORARY)?\s+|UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:"?[\w]+"?\.)?"?([A-Za-z_]\w*)"?/gi;
-
-/** Comments are removed so a prose word in one ("cursor into page") is never read as SQL. Block comments first, then whole-line `//`, `*`, `--`, `#`. */
-const stripComments = (text: string): string =>
-  text
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .split("\n")
-    .filter((l) => l.length <= MAX_LINE_CHARS && !/^\s*(\/\/|\*|#|--)/.test(l))
-    .join("\n");
-
-/** `.sql` files are SQL throughout; in source files only the text of string/template literals can be SQL. */
-const LITERAL = /`(?:[^`\\]|\\[\s\S])*`|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g;
-function sqlTexts(file: RepoFile): string[] {
-  const content = file.content;
-  if (content === undefined || content.length > MAX_STRING_CHARS) return [];
-  const text = stripComments(content);
-  return file.path.endsWith(".sql") ? [text] : text.match(LITERAL) ?? [];
-}
 
 /**
  * For SQL migrations: which package creates which table, and which other packages mention it in SQL STATEMENTS: text
@@ -71,18 +37,7 @@ function sqlTexts(file: RepoFile): string[] {
  * table name are one table; ORM calls and SQL built by concatenation are invisible.
  */
 export function measureDataOwnership(files: readonly RepoFile[], roots: ReadonlySet<string>): MeasuredItem[] {
-  const creators = new Map<string, Set<string>>();
-  for (const f of sorted(files)) {
-    if (!f.path.endsWith(".sql") || isTestPath(f.path) || f.content === undefined || f.content.length > MAX_STRING_CHARS) continue;
-    const pkg = unitOf(f.path, roots);
-    if (pkg === null) continue;
-    for (const line of scanLines(f, true)) {
-      for (const m of line.matchAll(CREATE_TABLE)) {
-        const t = m[1]!.toLowerCase();
-        (creators.get(t) ?? creators.set(t, new Set()).get(t)!).add(pkg);
-      }
-    }
-  }
+  const creators = creatorsOf(files, roots);
   const tables = [...creators.keys()].sort(byString).slice(0, MAX_TABLES);
   if (tables.length === 0) return [];
   const names = tables.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
@@ -132,26 +87,6 @@ export function measureDataOwnership(files: readonly RepoFile[], roots: Readonly
 
 // ---- (c) config namespacing ------------------------------------------------------------------------------
 
-const ENV_READS = [
-  /\bprocess\.env\.([A-Za-z_][A-Za-z0-9_]*)/g,
-  /\bprocess\.env\[\s*["']([A-Za-z_][A-Za-z0-9_]*)["']\s*\]/g,
-  /\bos\.Getenv\(\s*"([A-Za-z_][A-Za-z0-9_]*)"/g,
-  /(?<![.\w])getenv\(\s*["']([A-Za-z_][A-Za-z0-9_]*)["']/g,
-  /\bos\.environ(?:\.get)?\s*[[(]\s*["']([A-Za-z_][A-Za-z0-9_]*)["']/g,
-  /\bSystem\.getenv\(\s*"([A-Za-z_][A-Za-z0-9_]*)"/g,
-];
-/** Reads whose variable name is not a literal: the extractor cannot see which variable is read. */
-const ENV_DYNAMIC_READS = [
-  /\bprocess\.env\[\s*(?!["'][A-Za-z_][A-Za-z0-9_]*["']\s*\])/g,
-  /\bprocess\.env\b(?!\s*[.[])/g, // whole-object use: spread, multi-line destructuring, passed on
-  /\bos\.Getenv\(\s*(?!"[A-Za-z_][A-Za-z0-9_]*")/g,
-  /(?<![.\w])getenv\(\s*(?!["'][A-Za-z_][A-Za-z0-9_]*["'])/g,
-  /\bos\.environ(?:\.get)?\s*[[(]\s*(?!["'][A-Za-z_][A-Za-z0-9_]*["'])/g,
-  /\bSystem\.getenv\(\s*(?!"[A-Za-z_][A-Za-z0-9_]*")/g,
-];
-/** `const { A, B: b } = process.env` on one line: literal reads of A and B. */
-const ENV_DESTRUCTURE = /\{([^{}]*)\}\s*=\s*process\.env\b(?!\s*[.[])/g;
-
 /**
  * Environment-variable reads per package: how many names are read by one package only, and how many share a
  * `PREFIX_` that only one package uses; plus how many reads are dynamic (name not a literal), which none of the
@@ -161,24 +96,11 @@ export function measureConfigNamespacing(files: readonly RepoFile[], roots: Read
   const readers = new Map<string, Set<string>>();
   let literalSites = 0;
   const dynamic: string[] = [];
-  const add = (name: string, pkg: string): void => {
-    (readers.get(name) ?? readers.set(name, new Set()).get(name)!).add(pkg);
-    literalSites++;
-  };
-  for (const f of sorted(files)) {
-    if (!isSource(f)) continue;
-    const pkg = unitOf(f.path, roots);
-    if (pkg === null) continue;
-    for (let line of scanLines(f)) {
-      for (const m of line.matchAll(ENV_DESTRUCTURE)) {
-        for (const part of m[1]!.split(",")) {
-          const name = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?::|=|$)/.exec(part)?.[1];
-          if (name) add(name, pkg);
-        }
-      }
-      line = line.replace(ENV_DESTRUCTURE, "");
-      for (const re of ENV_READS) for (const m of line.matchAll(re)) add(m[1]!, pkg);
-      for (const re of ENV_DYNAMIC_READS) for (const _m of line.matchAll(re)) dynamic.push(f.path);
+  for (const site of envReadSites(files, roots)) {
+    if (site.name === null) dynamic.push(site.path);
+    else {
+      (readers.get(site.name) ?? readers.set(site.name, new Set()).get(site.name)!).add(site.pkg);
+      literalSites++;
     }
   }
   const out: MeasuredItem[] = [];
@@ -204,72 +126,6 @@ export function measureConfigNamespacing(files: readonly RepoFile[], roots: Read
 }
 
 // ---- (d) interface placement, (e) composition root -------------------------------------------------------
-
-interface InterfaceDecl {
-  name: string;
-  path: string;
-  pkg: string;
-  role: string;
-}
-interface ClassDecl {
-  name: string;
-  path: string;
-  pkg: string;
-  role: string;
-  implementsNames: string[];
-  /** Package-qualified keys of the repo-declared interfaces this class implements (`pkg\0name`). */
-  implementsKeys: string[];
-}
-
-const key = (pkg: string, name: string): string => `${pkg}\0${name}`;
-
-/**
- * Which package declares `name` as seen from `file`: the file's own package, else the package its import of `name`
- * points at, else the only package declaring it. Null when the name is external, imported from a package that does
- * not declare it, or ambiguous (two packages declare it and nothing says which) - unresolved names are never
- * guessed, so same-named symbols in different packages do not collide.
- */
-function declaringPackage(file: RepoFile, pkg: string, name: string, declaring: ReadonlyMap<string, ReadonlySet<string>>, ctx: SpecifierContext): string | null {
-  const pkgs = declaring.get(name);
-  if (!pkgs) return null;
-  if (pkgs.has(pkg)) return pkg;
-  const imp = file.analysis?.imports.find((i) => i.importedName === name);
-  if (imp) {
-    const r = resolveSpecifier(file.path, imp.fromModule, ctx);
-    return r && pkgs.has(r.toUnit) ? r.toUnit : null;
-  }
-  return pkgs.size === 1 ? [...pkgs][0]! : null;
-}
-
-function declarations(files: readonly RepoFile[], roots: ReadonlySet<string>, packages: readonly WorkspacePackage[]): { interfaces: InterfaceDecl[]; classes: ClassDecl[]; ctx: SpecifierContext; ifaceDeclaring: Map<string, Set<string>> } {
-  const interfaces: InterfaceDecl[] = [];
-  const raw: Omit<ClassDecl, "implementsKeys">[] = [];
-  const ctx = specifierContext(files, roots, packages);
-  for (const f of sorted(files)) {
-    const pkg = unitOf(f.path, roots);
-    if (pkg === null || !f.analysis || !isSource(f)) continue;
-    const role = layerOf(f.path, pkg);
-    for (const u of f.analysis.units) {
-      const kind: SymbolKind | undefined = u.symbol?.kind;
-      if (kind === "interface") interfaces.push({ name: u.symbol!.name, path: f.path, pkg, role });
-      else if (kind === "class") {
-        const implementsNames = classHierarchy(f.path, u.content).filter((h) => h.type === "implements").map((h) => h.value);
-        raw.push({ name: u.symbol!.name, path: f.path, pkg, role, implementsNames });
-      }
-    }
-  }
-  const ifaceDeclaring = new Map<string, Set<string>>();
-  for (const i of interfaces) (ifaceDeclaring.get(i.name) ?? ifaceDeclaring.set(i.name, new Set()).get(i.name)!).add(i.pkg);
-  const byPath = new Map(files.map((f) => [f.path, f] as const));
-  const classes = raw.map((c) => ({
-    ...c,
-    implementsKeys: c.implementsNames.flatMap((n) => {
-      const owner = declaringPackage(byPath.get(c.path)!, c.pkg, n, ifaceDeclaring, ctx);
-      return owner === null ? [] : [key(owner, n)];
-    }),
-  }));
-  return { interfaces, classes, ctx, ifaceDeclaring };
-}
 
 /**
  * Where interfaces are declared and which classes implement them, by directory role. Matching is package-qualified:

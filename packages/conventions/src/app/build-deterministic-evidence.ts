@@ -58,7 +58,7 @@ export interface EvidenceBundle {
   };
 }
 
-/** The bundle plus the in-memory inputs it was built from (content included): for the offline hypothesis experiment, never stored or published. */
+/** The bundle plus the in-memory inputs it was built from (content included): for offline analysis and the pattern catalog, never stored or published. */
 export interface EvidenceCollection {
   bundle: EvidenceBundle;
   files: RepoFile[];

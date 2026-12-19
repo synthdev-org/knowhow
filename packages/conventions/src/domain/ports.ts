@@ -77,21 +77,3 @@ export interface ConventionRunStore {
   /** Creates the row when absent (status `purged`); returns the new epoch. */
   bumpEpoch(tenantId: string, profileId: string, repo: string, branch: string): Promise<number>;
 }
-
-/** One model call's input. The prompt is built by `conventions/domain` (`buildPrompt`) from the vocabulary sheet only. Plain data (rule 10). */
-export interface HypothesisProposalRequest {
-  tenantId: string;
-  prompt: string;
-}
-/** The model's answer, unparsed (JSON text or an already-parsed value): `parseProposal` validates it, nothing here is trusted. */
-export interface HypothesisProposalResponse {
-  raw: unknown;
-}
-/**
- * Port to the language-model arm of Propose-and-Measure (docs/specs/spec-codebase-conventions.md, decision log
- * 2026-12-19). Owned here (rule 3); a future `enrichment/` arm over `ChatModel` under `InstrumentedChatModel` implements it, wired only
- * at the composition root behind `CONVENTIONS_LLM_ENABLED`. Callers handle failure and slowness like a remote call (rule 12).
- */
-export interface ConventionHypothesisProposer {
-  propose(request: HypothesisProposalRequest): Promise<HypothesisProposalResponse>;
-}

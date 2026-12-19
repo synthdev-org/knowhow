@@ -54,9 +54,7 @@ describe("default selection", () => {
 
   it("uses fixed per-kind names, and no model text", () => {
     for (const c of r.claims) {
-      expect(c.textSource).toBe("default");
       expect(c.name).toBe(DEFAULT_NAMES[c.kind]);
-      expect(c.howToFollow).toBeUndefined();
     }
   });
 
@@ -66,7 +64,7 @@ describe("default selection", () => {
   });
 
   it("honours maxItems", () => {
-    expect(assembleProfileClaims(big, undefined, { maxItems: 3 }).claims).toHaveLength(3);
+    expect(assembleProfileClaims(big, { maxItems: 3 }).claims).toHaveLength(3);
   });
 });
 
@@ -84,46 +82,6 @@ describe("a 2-package repo like the holdout", () => {
   it("states 63% test naming as 'some' with its exact count, never 'most'", () => {
     const c = r.claims.find((x) => x.evidenceItemId === "test:file-pattern:.spec")!;
     expect(c.text).toBe("Some test files are named with the '.spec' pattern (148 of 235).");
-  });
-});
-
-describe("a model selection", () => {
-  const id = "interface:implemented-only-outside-declaring-role";
-  const good = { itemId: id, name: "Ports live apart from their adapters", howToFollow: "Declare a new port where its consumer lives and implement it elsewhere." };
-
-  it("keeps the system-rendered fact and attaches the guarded name and gloss", () => {
-    const r = assembleProfileClaims(big, { items: [good] });
-    expect(r.rejected).toEqual([]);
-    expect(r.claims).toHaveLength(1);
-    expect(r.claims[0]).toMatchObject({ evidenceItemId: id, name: good.name, howToFollow: good.howToFollow, textSource: "model", numerator: 93, denominator: 99 });
-    expect(r.claims[0]!.text).toBe("Most repo-declared interfaces that have an implementing class have all implementations in a different directory role than the declaration (93 of 99).");
-  });
-
-  it("refuses a name that smuggles a number or a quantifier, and reports why", () => {
-    const r = assembleProfileClaims(big, { items: [{ ...good, name: "Almost all ports are separate" }, { ...good, itemId: "import-boundary:cross-package-via-entry", howToFollow: "Packages import through the entry." }] });
-    expect(r.claims).toEqual([]);
-    expect(r.rejected.map((x) => x.reason)).toEqual(["quantifier_word", "direction_word"]);
-  });
-
-  it("rejects unknown, suppressed and duplicate items and any beyond the limit", () => {
-    const r = assembleProfileClaims(tiny, { items: [{ ...good, itemId: "nope" }, { ...good, itemId: "package:has-tests" }, { ...good, itemId: "test:colocated-with-source" }, { ...good, itemId: "test:colocated-with-source" }, { ...good, itemId: "test:file-pattern:.spec" }] }, { maxItems: 1 });
-    expect(r.rejected.map((x) => x.reason)).toEqual(["unknown_item", "suppressed_item", "duplicate_item", "over_limit"]);
-    expect(r.claims.map((c) => c.evidenceItemId)).toEqual(["test:colocated-with-source"]);
-  });
-
-  it("rejects an identifier the cited item does not contain and accepts one it does", () => {
-    const withId = { ...good, howToFollow: "Add the port next to pkg like the others." };
-    expect(assembleProfileClaims(big, { items: [{ ...good, howToFollow: "Add it to billing_ledger." }] }).rejected[0]!.reason).toBe("unknown_identifier");
-    expect(assembleProfileClaims(big, { items: [withId] }).rejected).toEqual([]);
-  });
-
-  it("publishes in the system's ranking, not the model's selection order", () => {
-    const a = { ...good, itemId: "test:colocated-with-source" };
-    const b = { ...good, itemId: id };
-    const r1 = assembleProfileClaims(big, { items: [a, b] }).claims.map((c) => c.evidenceItemId);
-    const r2 = assembleProfileClaims(big, { items: [b, a] }).claims.map((c) => c.evidenceItemId);
-    expect(r1).toEqual(r2);
-    expect(r1[0]).toBe(id);
   });
 });
 

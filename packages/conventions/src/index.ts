@@ -87,20 +87,7 @@ export {
 } from "./domain/render-claim.js";
 export { MIN_PACKAGES, MIN_UNANIMOUS_UNITS, MIN_UNITS, suppressVacuousItems, type SuppressedSubject, type VacuityReason } from "./domain/suppress-vacuous-items.js";
 export { defaultSelection, informativenessScore, MAX_PER_KIND_DEFAULT, rankClaims } from "./domain/claim-informativeness.js";
-export {
-  citedIdentifiers,
-  FORBIDDEN_DIRECTION_WORDS,
-  FORBIDDEN_QUANTIFIER_WORDS,
-  guardModelText,
-  MAX_HOW_TO_FOLLOW_CHARS,
-  MAX_NAME_CHARS,
-  MAX_SELECTED_ITEMS,
-  type ConventionSelection,
-  type ConventionSelectionEntry,
-  type GuardReason,
-  type GuardResult,
-} from "./domain/convention-selection.js";
-export { assembleProfileClaims, DEFAULT_NAMES, type AssembledClaims, type ProfileClaim, type RejectedSelection } from "./app/assemble-profile-claims.js";
+export { assembleProfileClaims, DEFAULT_NAMES, MAX_SELECTED_ITEMS, type AssembledClaims, type ProfileClaim } from "./app/assemble-profile-claims.js";
 
 // Deterministic generation (plan Phase 3 as shipped; the LLM selection layer is deferred): evidence -> PublishProfile, no model call.
 export { GenerateProfile, type GenerateContainerResult, type GenerateOutcome, type GenerateProfileDeps, type GenerateProfileInput } from "./app/generate-profile.js";
@@ -111,48 +98,4 @@ export { RunConventions, type HeartbeatTimer, type ManualRunOptions, type RunCon
 export { GenerationScheduler, type GenerationSchedulerOptions } from "./adapters/scheduler/generation-scheduler.js";
 export { FAILED_RETRY_BACKOFF_MS, HEARTBEAT_MS, LEASE_MS, MIN_REGENERATE_INTERVAL_MS, REGENERATE_CHANGE_SHARE, RUN_TIMEOUT_MS } from "./domain/caps.js";
 
-// Propose-and-Measure (decision log 2026-12-19; offline experiment only, nothing here is wired into apps/server): a model proposes
-// integer-indexed hypotheses over a vocabulary sheet, the system measures, gates and renders them; no model text reaches a claim.
-export { buildHypothesisCorpus, externalName, nameSuffix, type CorpusClass, type CorpusFile, type HypothesisCorpus, type ImportTarget } from "./domain/hypothesis-corpus.js";
-export { buildHypothesisSheet, isSheetName, MAX_SHEET_NAME_CHARS, MIN_SHEET_FILES, type HypothesisSheet, type SheetEntry, type SheetRole } from "./domain/hypothesis-sheet.js";
-export {
-  canonicalHypothesis,
-  hypothesisHash,
-  hypothesisItemId,
-  POLARITIES,
-  PREDICATE_OPS,
-  PROVENANCES,
-  REF_TYPES,
-  SCOPE_KINDS,
-  SYMBOL_KINDS,
-  type Hypothesis,
-  type HypothesisPredicate,
-  type HypothesisScope,
-  type Polarity,
-  type PredicateOp,
-  type Provenance,
-  type ScopeKind,
-  type SymbolKindName,
-  type TargetRef,
-} from "./domain/hypothesis.js";
-export { MAX_HYPOTHESES_PER_RESPONSE, parseProposal, type EnvelopeReason, type ParsedProposal, type ParseReason } from "./domain/hypothesis-parse.js";
-export { evaluateHypothesis, type Evaluation } from "./domain/evaluate-hypothesis.js";
-export {
-  describeHypothesis,
-  describeScope,
-  isDiscoverable,
-  MAX_HYPOTHESIS_CLAIMS,
-  measureHypothesis,
-  MIN_HYPOTHESIS_UNITS,
-  MIN_LIFT,
-  MIN_TARGET_OCCURRENCES,
-  renderHypothesisClaim,
-  selectHypothesisClaims,
-  type HypothesisRejection,
-  type MeasuredHypothesis,
-} from "./domain/hypothesis-claims.js";
-export { buildPrompt, promptTemplate, promptTemplateHash, PROMPT_VARIANTS, renderSheet, roundResults, type PromptVariant, type RoundResult } from "./domain/hypothesis-prompt.js";
-export type { ConventionHypothesisProposer, HypothesisProposalRequest, HypothesisProposalResponse } from "./domain/ports.js";
-export { DEFAULT_CALL_TIMEOUT_MS, MineHypotheses, type MineFailure, type MineHypothesesDeps, type MineHypothesesInput, type MineHypothesesResult } from "./app/mine-hypotheses.js";
-export { composeArm1Claims, type Arm1Composition } from "./app/compose-arm1.js";
 export { unitRootsFrom } from "./domain/workspace-packages.js";
