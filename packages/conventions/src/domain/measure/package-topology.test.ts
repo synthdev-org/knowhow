@@ -123,3 +123,12 @@ describe("package-topology templates and probe", () => {
     expect(found([{ path: "package.json", content: '{"name":"x"}' }, { path: "Cargo.toml", content: "[package]" }])).toEqual([]);
   });
 });
+
+describe("declared-entry template discoverability (FLAG-7)", () => {
+  it.each<[string, boolean]>([
+    ["monorepo:packages-with-declared-entry", false], // read only from package.json fields, which are tree files
+    ["monorepo:imports-declared-in-manifest", true], // imports against manifests is content aggregation
+    ["barrel:entry-files-with-only-reexports", true],
+    ["kernel:leaf-packages-with-high-fan-in", true],
+  ])("%s has nonDiscoverable=%s", (id, want) => expect(findTemplate(packageTopologyModule.templates, id)!.template.nonDiscoverable).toBe(want));
+});

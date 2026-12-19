@@ -103,3 +103,17 @@ describe("informativeness", () => {
     expect(claimSubjectsFrom(big).map((s) => renderClaim(s)?.id)).toEqual(once);
   });
 });
+
+// T5 (agent-assessed 2026-12-19; owner may overrule): one fact must not be printed twice with two populations. The built-in family wins.
+describe("same-fact dedupe", () => {
+  const ev = (items: MeasuredItem[]): ClaimEvidence => ({ ...big, measured: items });
+  it.each<[string, MeasuredItem[], string[]]>([
+    ["legacy and module item for one framework", [it_("test:imports-module:vitest", 862, 934), it_("test:files-using-framework:vitest", 859, 896)], ["test:imports-module:vitest"]],
+    ["order of the items does not matter", [it_("test:files-using-framework:vitest", 859, 896), it_("test:imports-module:vitest", 862, 934)], ["test:imports-module:vitest"]],
+    ["different frameworks are different facts", [it_("test:imports-module:vitest", 862, 934), it_("test:files-using-framework:jest", 10, 896)], ["test:files-using-framework:jest", "test:imports-module:vitest"]],
+    ["a module item alone is kept", [it_("test:files-using-framework:vitest", 859, 896)], ["test:files-using-framework:vitest"]],
+  ])("%s", (_n, items, expected) => {
+    const ids = assembleProfileClaims(ev(items)).claims.map((c) => c.evidenceItemId).filter((id) => id.startsWith("test:")).sort();
+    expect(ids).toEqual(expected);
+  });
+});

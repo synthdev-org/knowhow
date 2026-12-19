@@ -8,27 +8,26 @@ import { MAX_STRING_CHARS } from "../caps.js";
 import type { MeasuredItem, RepoFile } from "../dtos.js";
 import { resolveSpecifier, specifierContext } from "../workspace-packages.js";
 import type { MeasureContext, MeasureModule } from "./module.js";
-import { byString, isTestSupportPath, item } from "./shared.js";
+import { byString, discoverable, isArchitecturalRole, isTestSupportPath, item, roleCountsFor, rolesByPackage } from "./shared.js";
 
 const WITHOUT = "deps:role-files-without-external-imports:";
 const OTHER_PACKAGES = "deps:role-files-importing-other-packages:";
 const CONFINED = "deps:external-modules-confined-to-one-role";
 
-/** Generic architecture-literature role names (C5), not any repository's own vocabulary. */
-const ROLE_VOCABULARY: ReadonlySet<string> = new Set([
-  "domain", "core", "entities", "entity", "model", "models", "app", "application", "usecases", "use-cases", "interactors", "services", "ports",
-  "adapters", "infrastructure", "infra", "persistence", "web", "http", "api", "rest", "controllers", "handlers", "routes", "presentation", "ui",
-  "views", "viewmodels", "presenters",
-]);
-
 const MIN_ROLE_FILES = 5;
-const MIN_ROLE_PACKAGES = 3;
 const MIN_MODULE_IMPORTERS = 3;
 const MAX_ROLES = 24; // 2 items per role + 1 global stays under maxItems
 const MAX_ROLE_CHARS = 60;
 const MAX_SPECIFIER_CHARS = 120;
 const MAX_NAMES = 3;
 const JS_TS = /\.(tsx?|jsx?|mjs|cjs|mts|cts)$/;
+
+// Node core modules by bare name (`node:`-prefixed names are always built-in). A fixed list: the domain layer does not import `node:module`.
+const NODE_CORE = new Set(
+  "assert async_hooks buffer child_process cluster console constants crypto dgram diagnostics_channel dns domain events fs http http2 https inspector module net os path perf_hooks process punycode querystring readline repl stream string_decoder sys timers tls trace_events tty url util v8 vm wasi worker_threads zlib".split(" "),
+);
+/** True for a built-in module, unless the repo's manifests declare a package of that name (`events`, `buffer` and `punycode` are also npm packages). */
+const isBuiltin = (m: string, declared: ReadonlySet<string>): boolean => m.startsWith("node:") || (NODE_CORE.has(m) && !declared.has(m));
 
 /** The npm package (or built-in) a specifier names, or null when it is a path, an internal alias or a workspace/aliased module. */
 function externalModule(file: RepoFile, spec: string, ctx: ReturnType<typeof specifierContext>): string | null {
@@ -63,16 +62,18 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
     rows.push({ file, role, pkg, externals: [...externals].sort(byString) });
   }
 
+  const byPackage = rolesByPackage(rows.map((r) => r.file), view);
   const byRole = new Map<string, Analysed[]>();
-  for (const r of rows) if (r.role !== "." && r.role.length <= MAX_ROLE_CHARS) (byRole.get(r.role) ?? byRole.set(r.role, []).get(r.role)!).push(r);
+  for (const r of rows) if (r.role !== "." && r.role.length <= MAX_ROLE_CHARS && roleCountsFor(r.role, r.pkg, byPackage)) (byRole.get(r.role) ?? byRole.set(r.role, []).get(r.role)!).push(r);
   const roles = [...byRole]
-    .filter(([role, rs]) => rs.length >= MIN_ROLE_FILES && (ROLE_VOCABULARY.has(role) || new Set(rs.map((r) => r.pkg)).size >= MIN_ROLE_PACKAGES))
+    .filter(([role, rs]) => rs.length >= MIN_ROLE_FILES && isArchitecturalRole(role, new Set(rs.map((r) => r.pkg)).size))
     .sort((a, b) => b[1].length - a[1].length || byString(a[0], b[0]))
     .slice(0, MAX_ROLES);
 
   const crossing = new Set(ctx.workspaceImports.map((i) => i.fromPath));
   const crossTarget = new Map<string, string>();
   for (const i of ctx.workspaceImports) if (!crossTarget.has(i.fromPath)) crossTarget.set(i.fromPath, i.toPackage);
+  const workspaceNames = new Set(ctx.workspacePackages.map((w) => w.name));
   const names = (xs: readonly string[]): string => xs.slice(0, MAX_NAMES).join(", ");
 
   const out: MeasuredItem[] = [];
@@ -80,7 +81,14 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
     const impure = rs.filter((r) => r.externals.length > 0);
     out.push(item(`${WITHOUT}${role}`, `source files in '${role}' directories that import no third-party or built-in module`, rs.length - impure.length, rs.length, impure.map((r) => `${r.file.path} -> ${names(r.externals)}`)));
     const cross = rs.filter((r) => crossing.has(r.file.path));
-    out.push(item(`${OTHER_PACKAGES}${role}`, `source files in '${role}' directories that import another workspace package`, cross.length, rs.length, cross.map((r) => `${r.file.path} -> ${crossTarget.get(r.file.path)}`)));
+    const crossItem = item(`${OTHER_PACKAGES}${role}`, `source files in '${role}' directories that import another workspace package`, cross.length, rs.length, cross.map((r) => `${r.file.path} -> ${crossTarget.get(r.file.path)}`));
+    // FLAG-6: a package's manifest lists the workspace packages it may import, so when every owning package imports another one exactly when it declares one, the manifest predicts the item.
+    const owners = new Set(rs.map((r) => r.pkg));
+    const predicted = [...owners].every((p) => {
+      const manifest = ctx.workspacePackages.find((w) => w.root === p);
+      return manifest !== undefined && manifest.dependencies.some((d) => workspaceNames.has(d) && d !== manifest.name) === rs.some((r) => r.pkg === p && crossing.has(r.file.path));
+    });
+    out.push(predicted ? discoverable(crossItem) : crossItem);
   }
 
   const roleSets = new Map<string, Set<string>>();
@@ -91,7 +99,9 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
       (files.get(m) ?? files.set(m, new Set()).get(m)!).add(r.file.path);
     }
   }
-  const popular = [...files].filter(([, f]) => f.size >= MIN_MODULE_IMPORTERS).map(([m]) => m).sort(byString);
+  const declared = new Set(ctx.workspacePackages.flatMap((p) => p.dependencies));
+  // P6: the sentence says "third-party modules", so a built-in is not in the population (the purity items above name both and keep them).
+  const popular = [...files].filter(([m, f]) => f.size >= MIN_MODULE_IMPORTERS && !isBuiltin(m, declared)).map(([m]) => m).sort(byString);
   const confined = popular.filter((m) => roleSets.get(m)!.size === 1);
   const spread = popular.filter((m) => roleSets.get(m)!.size > 1);
   out.push(item(CONFINED, "third-party modules imported by at least 3 source files that are imported from a single directory role", confined.length, popular.length, spread.map((m) => `${m} -> ${names([...roleSets.get(m)!].sort(byString))}`)));

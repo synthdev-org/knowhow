@@ -43,6 +43,7 @@ export { extractFrameworks } from "./domain/extract-frameworks.js";
 export { computeLayering, isTestPath, layerOf, packageOf, packageRootsFrom } from "./domain/layering.js";
 export { groupStructuralIdioms, MIN_IDIOM_MEMBERS, type AnalyzedFile } from "./domain/group-structural-idioms.js";
 export { isSensitivePath } from "./domain/sensitive-names.js";
+export { skippedWhole } from "./domain/skip-whole.js";
 export {
   ENTROPY_MIN_BITS,
   KNOWN_SECRET_PATTERNS,

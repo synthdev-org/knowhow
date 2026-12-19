@@ -8,6 +8,8 @@ export interface Resolution {
   readonly n: number;
   readonly m?: number;
   readonly itemIds: readonly string[];
+  /** The resolved item was flagged `discoverable` by its module (FLAG-8): a line's flag is the OR over met signals that are not discoverable. */
+  readonly discoverable?: true;
 }
 
 /** Everything a signal may look at. Built by the engine from the USABLE items only (kept by vacuity, released module, not disabled). */
@@ -78,7 +80,7 @@ export function itemSignal(s: ItemSignalSpec): Signal {
     nonDiscoverable: s.nonDiscoverable ?? true,
     resolve: (l) => {
       const it = l.item(s.item);
-      return it ? { n: it.numerator, m: it.denominator, itemIds: [it.id] } : undefined;
+      return it ? { n: it.numerator, m: it.denominator, itemIds: [it.id], ...(it.discoverable ? { discoverable: true as const } : {}) } : undefined;
     },
     test: s.test,
   };

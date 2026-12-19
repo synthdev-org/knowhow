@@ -7,7 +7,7 @@ import { MEASURE_MODULES, registryTemplates } from "../domain/measure/registry.j
 import { PATTERN_CATALOG } from "../domain/patterns/catalog/index.js";
 import { evaluatePatterns, patternDispositions, type PatternOutcome, type PatternSignature } from "../domain/patterns/engine.js";
 import { PATTERN_SECTION_HEADER, PATTERN_TITLE, patternSummaryLine, selectPatternClaims } from "../domain/patterns/render.js";
-import { claimSubjectsFrom, renderClaim, type ClaimEvidence, type LegacyClaimKind, type RenderedClaim } from "../domain/render-claim.js";
+import { claimSubjectsFrom, renderClaim, sameFactOf, subjectId, type ClaimEvidence, type LegacyClaimKind, type RenderedClaim } from "../domain/render-claim.js";
 import { suppressVacuousItems, type SuppressedSubject } from "../domain/suppress-vacuous-items.js";
 import { isDisabledItem } from "./run-measure-modules.js";
 
@@ -84,13 +84,26 @@ export function claimTitle(kind: string, templates: readonly ClaimTemplate[] = R
 export function assembleProfileClaims(evidence: ClaimEvidence & { frameworks?: readonly Pick<FrameworkEvidence, "kind">[] }, options: AssembleOptions = {}): AssembledClaims {
   const max = options.maxItems ?? MAX_SELECTED_ITEMS;
   const templates = options.templates ?? REGISTRY_TEMPLATES;
-  const { kept, suppressed } = suppressVacuousItems(claimSubjectsFrom(evidence), { packages: evidence.packageGraph.packages, templates });
+  const { kept, suppressed, sentenceSuppressed } = suppressVacuousItems(claimSubjectsFrom(evidence), { packages: evidence.packageGraph.packages, templates });
+  const noSentence = new Set(sentenceSuppressed.map((x) => x.id));
+  suppressed.push(...sentenceSuppressed);
   const rendered: RenderedClaim[] = [];
   for (const s of kept) {
+    if (noSentence.has(subjectId(s))) continue; // evidence only: the pattern engine below still reads it
     const c = renderClaim(s, templates);
     if (c) rendered.push(c);
   }
-  const claims = defaultSelection(rendered, max).map((c): ProfileClaim => ({ ...c, name: claimTitle(c.kind, templates) }));
+  // One fact, one claim (T5): of claims sharing a `sameFact` key the built-in family's (no registered template) wins, else the first.
+  const registered = (c: RenderedClaim): boolean => findTemplate(templates, c.evidenceItemId) !== undefined;
+  const winner = new Map<string, RenderedClaim>();
+  const factOf = (c: RenderedClaim): string | undefined => sameFactOf(c.evidenceItemId, templates);
+  for (const c of rendered) {
+    const k = factOf(c);
+    if (k !== undefined && (!winner.has(k) || (registered(winner.get(k)!) && !registered(c)))) winner.set(k, c);
+  }
+  const unique = rendered.filter((c) => factOf(c) === undefined || winner.get(factOf(c)!) === c);
+  for (const c of rendered) if (!unique.includes(c)) suppressed.push({ id: c.evidenceItemId, reason: "duplicate_fact" });
+  const claims = defaultSelection(unique, max).map((c): ProfileClaim => ({ ...c, name: claimTitle(c.kind, templates) }));
 
   const disabled = options.disabledItems ?? [];
   const outcomes: PatternOutcome[] = evaluatePatterns(

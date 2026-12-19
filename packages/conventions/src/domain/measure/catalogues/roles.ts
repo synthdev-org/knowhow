@@ -13,4 +13,6 @@ export const OUTER_ROLES: readonly string[] = ["adapters", "infrastructure", "in
 /** MVC-family roles whose file counts the MVC / MVP / MVVM signals read. */
 export const MVC_ROLES: readonly string[] = ["models", "views", "controllers", "viewmodels", "presenters"];
 /** Every role a package item may name. */
-export const ROLE_VOCABULARY: ReadonlySet<string> = new Set([...Object.keys(LAYER_RANK), ...MVC_ROLES, "ports"]);
+export const ROLE_VOCABULARY: ReadonlySet<string> = new Set([...Object.keys(LAYER_RANK), ...MVC_ROLES, "ports", "entity"]);
+/** Vocabulary names that are also framework routing directories (Next.js, Angular, app routers): alone they are not a layer (T7). */
+export const FRAMEWORK_ROUTE_ROLES: ReadonlySet<string> = new Set(["app", "pages", "routes", "api"]);

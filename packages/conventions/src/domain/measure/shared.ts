@@ -7,7 +7,9 @@ import type { SymbolKind } from "@knowhow/code-analysis";
 import { MAX_LINE_CHARS, MAX_STRING_CHARS } from "../caps.js";
 import type { MeasuredItem, RepoFile } from "../dtos.js";
 import { classHierarchy } from "../group-structural-idioms.js";
+import { FRAMEWORK_ROUTE_ROLES, ROLE_VOCABULARY } from "./catalogues/roles.js";
 import { isTestPath, layerOf } from "../layering.js";
+import type { MeasureContext } from "./module.js";
 import { resolveSpecifier, specifierContext, unitOf, type SpecifierContext, type WorkspacePackage } from "../workspace-packages.js";
 
 export const MAX_EXAMPLES = 5;
@@ -24,6 +26,71 @@ export const item = (id: string, label: string, numerator: number, denominator: 
   denominator,
   examples: examples(ex),
 });
+
+// ---- roles (T1, T7; agent-assessed 2026-12-19, owner may overrule) -----------------------------------------------------------------
+
+export const MIN_ROLE_PACKAGES = 3;
+/** The distinct directory roles of every package (`view.roleOf` over the given files). */
+export function rolesByPackage(files: readonly RepoFile[], view: { unitOf(path: string): string | null; roleOf(path: string): string | null }): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const f of files) {
+    const pkg = view.unitOf(f.path);
+    const role = view.roleOf(f.path);
+    if (pkg !== null && role !== null && role !== ".") (out.get(pkg) ?? out.set(pkg, new Set()).get(pkg)!).add(role);
+  }
+  return out;
+}
+/** A package shows layering when it has at least two distinct vocabulary roles, one of them not a framework routing directory. A lone `app/` is a route directory, not a layer. */
+export const hasLayeringEvidence = (roles: ReadonlySet<string> | undefined): boolean => {
+  const vocab = [...(roles ?? [])].filter((r) => ROLE_VOCABULARY.has(r));
+  return vocab.length >= 2 && vocab.some((r) => !FRAMEWORK_ROUTE_ROLES.has(r));
+};
+/** True when `role` counts as a role FOR `pkg`: a vocabulary name needs the package's layering evidence; any other name is decided at the role level. */
+export const roleCountsFor = (role: string, pkg: string, byPackage: ReadonlyMap<string, ReadonlySet<string>>): boolean => !ROLE_VOCABULARY.has(role) || hasLayeringEvidence(byPackage.get(pkg));
+/** True when a directory name is an architectural role: in the catalogue vocabulary, or shared by at least MIN_ROLE_PACKAGES packages. A one-package folder name is not. */
+export const isArchitecturalRole = (role: string, packagesWithRole: number): boolean => ROLE_VOCABULARY.has(role) || packagesWithRole >= MIN_ROLE_PACKAGES;
+
+/** True when `suffix` is the singular or a stem of the role directory name: a case-insensitive common prefix of 4+ characters, or equal to the singularised role. */
+export function restatesDirectoryName(role: string, suffix: string): boolean {
+  const r = role.toLowerCase();
+  const x = suffix.toLowerCase();
+  if (r === "" || x === "") return false;
+  const singular = r.endsWith("ies") ? `${r.slice(0, -3)}y` : r.endsWith("s") ? r.slice(0, -1) : r;
+  if (x === r || x === singular) return true;
+  let i = 0;
+  while (i < r.length && i < x.length && r[i] === x[i]) i++;
+  return i >= 4;
+}
+
+/** For a categorical partition the modal cell is the claim; the complement of a cell restates it (T3). Ties go to the lexicographically first key. */
+export function modalCell(counts: ReadonlyMap<string, number>, minShare = 0.5): { key: string; n: number; total: number } | undefined {
+  const total = [...counts.values()].reduce((a, b) => a + b, 0);
+  const best = [...counts].sort((a, b) => b[1] - a[1] || byString(a[0], b[0]))[0];
+  return best && total > 0 && best[1] * 2 >= total * (minShare * 2) ? { key: best[0], n: best[1], total } : undefined;
+}
+
+/** Marks an item whose fact a manifest, the tree or file names already predict (see module.ts, "nonDiscoverable derivation"). */
+export const discoverable = (i: MeasuredItem): MeasuredItem => ({ ...i, discoverable: true });
+
+/**
+ * added (FLAG-1): true when, for every package owning a file of `bucket`, "the manifest declares one of `libNames`" equals "a bucket file of
+ * that package imports one of them" (exact name or a subpath). Then the manifest alone predicts the item and it is discoverable. A file no
+ * package owns, or an owner with no readable manifest entry, is not predicted (false).
+ */
+export function manifestPredictsImports(ctx: MeasureContext, bucket: readonly RepoFile[], libNames: readonly string[]): boolean {
+  const isLib = (spec: string): boolean => libNames.some((l) => spec === l || spec.startsWith(`${l}/`));
+  const owners = new Map<string, boolean>();
+  for (const f of bucket) {
+    const owner = ctx.view.unitOf(f.path);
+    if (owner === null) return false;
+    owners.set(owner, (owners.get(owner) ?? false) || ctx.view.specifiersOf(f).some(isLib));
+  }
+  for (const [owner, imports] of owners) {
+    const pkg = ctx.workspacePackages.find((p) => p.root === owner);
+    if (!pkg || pkg.dependencies.some(isLib) !== imports) return false;
+  }
+  return true;
+}
 
 export const isSource = (f: RepoFile): boolean => SOURCE_EXT.test(f.path) && !isTestPath(f.path);
 

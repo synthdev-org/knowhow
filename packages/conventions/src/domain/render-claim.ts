@@ -78,6 +78,7 @@ interface MeasuredSpec {
   rest: string;
   exampleKind: ExampleKind;
   nonDiscoverable: boolean;
+  sameFact?: string;
 }
 
 const PACKAGE_FILE_RESTS: Record<string, string> = {
@@ -103,7 +104,7 @@ function measuredSpec(id: string, templates: readonly ClaimTemplate[]): Measured
     const tail = safeText(hit.tail, 80);
     const text = (v: string | ((t: string) => string)): string => (typeof v === "string" ? v : v(tail));
     const { template: t } = hit;
-    return { kind: t.kind, subject: text(t.subject), rest: text(t.rest), exampleKind: t.exampleKind, nonDiscoverable: t.nonDiscoverable };
+    return { kind: t.kind, subject: text(t.subject), rest: text(t.rest), exampleKind: t.exampleKind, nonDiscoverable: t.nonDiscoverable, ...(t.sameFact ? { sameFact: t.sameFact(tail) } : {}) };
   }
   const s = (kind: ClaimKind, subject: string, rest: string, exampleKind: ExampleKind, nonDiscoverable: boolean): MeasuredSpec => ({ kind, subject, rest, exampleKind, nonDiscoverable });
   switch (id) {
@@ -151,7 +152,7 @@ function measuredSpec(id: string, templates: readonly ClaimTemplate[]): Measured
     case "test:file-pattern":
       return s("test-conventions", "test files", tail === "__tests__-dir" ? "are located in a '__tests__' directory" : tail === "other" ? "match none of the .test, .spec or __tests__ patterns" : `are named with the '${safeText(tail, 60)}' pattern`, "satisfying", false);
     default:
-      return s("test-conventions", "test files", `import '${safeText(tail, 80)}'`, "exceptions", true);
+      return { ...s("test-conventions", "test files", `import '${safeText(tail, 80)}'`, "exceptions", true), sameFact: `test-imports\0${safeText(tail, 80)}` };
   }
 }
 
@@ -209,6 +210,9 @@ export function renderDirectionClaim(scope: LayeringScope, x: string, y: string,
 
 const REGISTRY_TEMPLATES: readonly ClaimTemplate[] = registryTemplates();
 
+/** Same-fact key (T5) of a measured item id: items sharing it state one fact over two populations. Kept off the claim so a claim's shape is unchanged. */
+export const sameFactOf = (itemId: string, templates: readonly ClaimTemplate[] = REGISTRY_TEMPLATES): string | undefined => measuredSpec(itemId, templates)?.sameFact;
+
 /** `templates` defaults to the registry's; a test passes its own to prove the seam without registering a module. */
 export function renderClaim(subject: ClaimSubject, templates: readonly ClaimTemplate[] = REGISTRY_TEMPLATES): RenderedClaim | undefined {
   const id = subjectId(subject);
@@ -219,7 +223,7 @@ export function renderClaim(subject: ClaimSubject, templates: readonly ClaimTemp
       const spec = measuredSpec(item.id, templates);
       if (!spec || !(item.denominator > 0) || item.numerator < 0 || item.numerator > item.denominator) return undefined;
       const { text, quantifier } = shareSentence(item.numerator, item.denominator, spec.subject, spec.rest);
-      return { ...base, kind: spec.kind, text, quantifier, numerator: item.numerator, denominator: item.denominator, examples: examplesOf(item.examples), exampleKind: spec.exampleKind, nonDiscoverable: spec.nonDiscoverable };
+      return { ...base, kind: spec.kind, text, quantifier, numerator: item.numerator, denominator: item.denominator, examples: examplesOf(item.examples), exampleKind: spec.exampleKind, nonDiscoverable: spec.nonDiscoverable && item.discoverable !== true };
     }
     case "package-graph": {
       const { graph } = subject;

@@ -81,10 +81,15 @@ describe("infra module: deployable dirs", () => {
     expect(m.examples).toEqual(["a", "c"]);
   });
 
-  it("adds the repository root to M only when a Dockerfile sits outside every package", () => {
+  it.each([
+    ["root owns no source: neither root nor its Dockerfile counts", [] as RepoFile[], "0/2"],
+    ["root owns source, no Dockerfile: root is in M", [ts("scripts/x.ts")], "0/3"],
+    ["root owns source and a starting Dockerfile", [ts("scripts/x.ts"), f("Dockerfile", "FROM n:1\nCMD x")], "1/3"],
+    ["a Dockerfile at a source-less root adds nothing", [f("Dockerfile", "FROM n:1\nCMD x")], "0/2"],
+    ["a test file at the root is not source", [ts("test/x.test.ts")], "0/2"],
+  ])("the repository root joins M when it owns non-test source, whatever Dockerfiles exist: %s", (_n, extra, expected) => {
     const base = [pkg("a"), pkg("b"), ts("a/src/x.ts"), ts("b/src/x.ts"), f("pnpm-workspace.yaml", "packages:\n  - a\n  - b")];
-    expect(only("infra:deployable-dirs", base)).toBe("0/2");
-    expect(only("infra:deployable-dirs", [...base, f("Dockerfile", "FROM n:1\nCMD x")])).toBe("1/3");
+    expect(only("infra:deployable-dirs", [...base, ...extra])).toBe(expected);
   });
 
   // reviewer A 2026-12-19: a SOURCE module named serverless.ts is not a serverless configuration (it flagged this repo's own measure module).
@@ -172,6 +177,21 @@ describe("infra module: robustness and secrets", () => {
     expect(JSON.stringify(full([f("a/Dockerfile", planted), f("Dockerfile", "FROM n:1")]))).not.toContain("ghp_");
   });
 
+  // P1: a value that is a pure reference is not a secret; only a literal may make a file unsafe (agent-assessed 2026-12-19).
+  it.each([
+    ["$VAR reference", "ENV UPSTASH_REDIS_REST_TOKEN=$UPSTASH_REDIS_REST_TOKEN", true],
+    ["${VAR} reference", "ENV API_TOKEN=${API_TOKEN}", true],
+    ["quoted reference", 'ENV API_TOKEN="$API_TOKEN"', true],
+    ["command reference", "RUN SITE_TOKEN=$(cat /run/secrets/x) build", true],
+    ["literal value", "ENV X_TOKEN=abc123def456", false],
+    ["literal after a reference prefix", "ENV X_TOKEN=$A-abc123def456", false],
+    ["a literal beside a reference", "ENV A_TOKEN=$A\nENV B_TOKEN=abc123def456", false],
+  ])("a Dockerfile with a %s: read=%s", (_n, line, read) => {
+    const docker = `FROM node:20\n${line}\nCMD ["x"]`;
+    expect(safeInfraContent("Dockerfile", docker) !== undefined).toBe(read);
+    expect(only("infra:dockerfile-base-images-pinned", [f("Dockerfile", docker)])).toBe(read ? "1/1" : undefined);
+  });
+
   it("skips a file over MAX_INFRA_FILE_CHARS", () => {
     expect(run([f("Dockerfile", "FROM n:1\n" + "# x\n".repeat(60_000))])).toEqual({});
   });
@@ -214,6 +234,16 @@ describe("infra module: probes and templates", () => {
     [[{ path: ".github/workflows/ci.yml", content: "apiVersion: x\nkind: y\n" }], []],
   ])("presence probes %#", (files, expected) => {
     expect(probe(files).sort()).toEqual([...expected].sort());
+  });
+
+  it.each([
+    ["infra:deployable-dirs", false],
+    ["infra:dockerfiles-run-as-non-root", true],
+    ["infra:dockerfiles-multistage", true],
+    ["infra:dockerfile-base-images-pinned", true],
+    ["ci:workflows-running-tests", true],
+  ])("template %s nonDiscoverable=%s (a path and a CMD check are names; the rest read content)", (id, want) => {
+    expect(findTemplate(infraModule.templates, id)!.template.nonDiscoverable).toBe(want);
   });
 
   it("every emitted item id has a template", () => {

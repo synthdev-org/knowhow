@@ -20,7 +20,7 @@ import { LOGGING, LOGGING_LABEL } from "./catalogues/logging.js";
 import { METRICS, METRICS_LABEL } from "./catalogues/metrics.js";
 import { SCHEMA_VALIDATION } from "./catalogues/schema-validation.js";
 import type { ClaimTemplate, MeasureContext, MeasureModule } from "./module.js";
-import { byString, isTestSupportPath, item, stripComments } from "./shared.js";
+import { byString, discoverable, isTestSupportPath, item, stripComments } from "./shared.js";
 
 const MAX_LIBS_PER_CATEGORY = 8;
 const MAX_VALIDATION_ROLES = 8;
@@ -38,6 +38,53 @@ const CATEGORIES = [
   { id: "authn-authz", entries: AUTHN_AUTHZ, label: AUTHN_AUTHZ_LABEL, title: "Authentication and authorization libraries" },
   { id: "di-container", entries: DI_CONTAINER, label: DI_CONTAINER_LABEL, title: "Dependency-injection containers" },
 ] as const;
+
+// ---- manifest prediction (FLAG-2; agent-assessed 2026-12-19, owner may overrule) ------------------------------------------------------
+/** One library as a manifest sees it: the language family of its manifest, a specifier matcher (a declared dependency name is tried as a specifier) and the names to look for in text manifests. */
+export interface ManifestProbe {
+  readonly family: string;
+  readonly matches: (specifier: string) => boolean;
+  readonly names: readonly string[];
+}
+export const probeOfEntry = (e: LibraryEntry): ManifestProbe => ({ family: e.family, matches: (s) => matchesEntry(e, s), names: e.specs });
+
+const MANIFEST_BASENAME: Readonly<Record<string, RegExp>> = { go: /^go\.mod$/, py: /^(pyproject\.toml|requirements[^/]*\.txt)$/ };
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** True/false when the package's own manifest(s) were read, null when none could be (never guessed). */
+export function manifestDeclares(ctx: MeasureContext, owner: string, probe: ManifestProbe): boolean | null {
+  if (probe.family === "js") {
+    const pkg = ctx.workspacePackages.find((p) => p.root === owner);
+    return pkg ? pkg.dependencies.some((d) => probe.matches(d) || probe.names.some((n) => n.startsWith(`${d}/`))) : null;
+  }
+  const base = MANIFEST_BASENAME[probe.family];
+  if (base === undefined) return null;
+  // A Go standard-library path (no dot in its first segment) is never in go.mod: no text can show it.
+  const names = probe.names.map((n) => n.replace(/[./\\]+$/, "")).filter((n) => n !== "" && (probe.family !== "go" || n.split("/")[0]!.includes(".")));
+  const dir = owner === "." ? "" : `${owner}/`;
+  const texts = ctx.view.files.filter((f) => f.path.startsWith(dir) && !f.path.slice(dir.length).includes("/") && base.test(f.path.slice(dir.length)) && f.content !== undefined && f.content.length <= MAX_STRING_CHARS);
+  if (texts.length === 0 || names.length === 0) return null;
+  return names.some((n) => { const re = new RegExp(`(?<![\\w.-])${escapeRe(n)}(?![\\w-])`, "i"); return texts.some((t) => re.test(t.content!)); });
+}
+
+/**
+ * True when every package that USES the library (`uses`) declares it in its own manifest: the importers are a subset of the declarers,
+ * so the manifests name every candidate and an undeclared import is the only thing they cannot show. A user whose manifest cannot be
+ * read for its languages is not predicted (never guessed); a package that does not use the library is not examined.
+ * `exact` (a bucket count, e.g. files per directory role) also requires every examined package to declare the library only when it uses it.
+ */
+export function manifestsPredict(ctx: MeasureContext, owners: ReadonlyMap<string, { uses: boolean; families: ReadonlySet<string> }>, probes: readonly ManifestProbe[], opts: { exact?: boolean } = {}): boolean {
+  let users = 0;
+  for (const [owner, o] of owners) {
+    const results = probes.filter((p) => o.families.has(p.family)).map((p) => manifestDeclares(ctx, owner, p));
+    const declared = results.some((r) => r === true);
+    if (o.uses) {
+      users++;
+      if (!declared) return false;
+    } else if (opts.exact && (declared || results.every((r) => r === null))) return false;
+  }
+  return opts.exact ? owners.size > 0 : users > 0;
+}
 
 const familyOf = (path: string): LibraryFamily | null => (/\.([mc]?[jt]sx?)$/.test(path) ? "js" : path.endsWith(".go") ? "go" : path.endsWith(".py") ? "py" : null);
 
@@ -77,6 +124,11 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   }
   const packages = new Set(rows.flatMap((r) => (r.pkg === null ? [] : [r.pkg])));
   const pkgRows = rows.filter((r) => r.pkg !== null);
+  const families = new Map<string, Set<string>>(); // package -> language families of its rows
+  for (const r of pkgRows) (families.get(r.pkg!) ?? families.set(r.pkg!, new Set()).get(r.pkg!)!).add(r.fam);
+  /** Discoverable when the manifests alone predict which packages hit (`uses`): see `manifestsPredict`. */
+  const predicted = (i: MeasuredItem, uses: ReadonlySet<string>, entries: readonly LibraryEntry[]): MeasuredItem =>
+    manifestsPredict(ctx, new Map([...packages].map((p) => [p, { uses: uses.has(p), families: families.get(p)! }] as const)), entries.map(probeOfEntry)) ? discoverable(i) : i;
 
   // ---- API style (entry 37): packages implementing a style by catalogue import or a definition file in the package.
   const api: MeasuredItem[] = [];
@@ -85,7 +137,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
     const def = API_DEFINITION_FILES[style];
     if (def !== null) for (const f of view.files) if (def.test(f.path) && !isTestSupportPath(f.path)) { const p = view.unitOf(f.path); if (p !== null) by.add(p); }
     const n = [...by].filter((p) => packages.has(p));
-    if (n.length > 0) api.push(item(`api:style:${style}`, `packages implementing a ${style} API`, n.length, packages.size, n));
+    if (n.length > 0) api.push(predicted(item(`api:style:${style}`, `packages implementing a ${style} API`, n.length, packages.size, n), new Set(n), API_STYLE_LIBRARIES[style]));
   }
 
   // ---- Observability (entry 35): console calls, metric names.
@@ -114,13 +166,18 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
     obs.push(item("obs:metric-names-with-package-prefix", "metric names that start with a prefix only one package uses", all.length - shared.length, all.length, shared));
   }
 
-  // ---- Validation by role (entry 34): only when the repository uses a schema-validation library at all.
+  // ---- Validation by role (entry 34): per language the catalogue has entries for (a Go file can never match, so it is no part of M), and only for a
+  // language in which some file imports a schema-validation library (a library imported only by Python files says nothing about a JavaScript bucket).
   const validation: MeasuredItem[] = [];
-  if (rows.some((r) => importsAny(SCHEMA_VALIDATION, r))) {
-    for (const [role, rs] of bigRoles(rows).slice(0, MAX_VALIDATION_ROLES)) {
-      const yes = rs.filter((r) => importsAny(SCHEMA_VALIDATION, r));
-      validation.push(item(`validation:schema-import-files-in-role:${role}`, `source files in '${role}' directories that import a schema-validation library`, yes.length, rs.length, yes.map((r) => r.file.path)));
-    }
+  const catalogued = new Set(SCHEMA_VALIDATION.map((e) => e.family));
+  const active = new Set(rows.filter((r) => catalogued.has(r.fam) && importsAny(SCHEMA_VALIDATION, r)).map((r) => r.fam));
+  for (const [role, rs] of bigRoles(rows.filter((r) => active.has(r.fam))).slice(0, MAX_VALIDATION_ROLES)) {
+    const yes = rs.filter((r) => importsAny(SCHEMA_VALIDATION, r));
+    const i = item(`validation:schema-import-files-in-role:${role}`, `source files in '${role}' directories that import a schema-validation library`, yes.length, rs.length, yes.map((r) => r.file.path));
+    // FLAG-3: the manifests predict the bucket when every owning package declares a schema library exactly when its bucket files import one.
+    const owners = new Map<string, { uses: boolean; families: Set<string> }>();
+    for (const r of rs) if (r.pkg !== null) { const o = owners.get(r.pkg) ?? owners.set(r.pkg, { uses: false, families: new Set() }).get(r.pkg)!; o.uses ||= importsAny(SCHEMA_VALIDATION, r); o.families.add(r.fam); }
+    validation.push(rs.every((r) => r.pkg !== null) && manifestsPredict(ctx, owners, SCHEMA_VALIDATION.map(probeOfEntry), { exact: true }) ? discoverable(i) : i);
   }
 
   // ---- Permission checks by role (entry 38): among files that import an authorization library and call a permission check.
@@ -136,15 +193,17 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   // ---- Library use (entries 34, 35, 38, DI): packages importing each catalogued library.
   const libs: MeasuredItem[] = [];
   for (const cat of CATEGORIES) {
-    const found: { name: string; pkgs: Set<string> }[] = [];
+    const found: { name: string; pkgs: Set<string>; entries: LibraryEntry[] }[] = [];
     for (const e of cat.entries) {
       const pkgs = new Set(pkgRows.filter((r) => hits(e, r)).map((r) => r.pkg!));
       const prior = found.find((f) => f.name === e.name);
-      if (prior) for (const p of pkgs) prior.pkgs.add(p);
-      else if (pkgs.size > 0) found.push({ name: e.name, pkgs });
+      if (prior) {
+        for (const p of pkgs) prior.pkgs.add(p);
+        prior.entries.push(e);
+      } else if (pkgs.size > 0) found.push({ name: e.name, pkgs, entries: [e] });
     }
     for (const f of found.sort((a, b) => b.pkgs.size - a.pkgs.size || byString(a.name, b.name)).slice(0, MAX_LIBS_PER_CATEGORY)) {
-      libs.push(item(`lib:${cat.id}:${f.name}`, `packages importing '${f.name}' (${cat.label})`, f.pkgs.size, packages.size, f.pkgs));
+      libs.push(predicted(item(`lib:${cat.id}:${f.name}`, `packages importing '${f.name}' (${cat.label})`, f.pkgs.size, packages.size, f.pkgs), f.pkgs, f.entries));
     }
   }
 

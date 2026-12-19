@@ -66,3 +66,10 @@ describe("config-layout", () => {
     for (const id of ["env:reads-in-config-files", "config:packages-with-config-file"]) expect(findTemplate(configLayoutModule.templates, id)).toBeDefined();
   });
 });
+
+describe("template discoverability (FLAG-7)", () => {
+  it.each<[string, boolean]>([
+    ["config:packages-with-config-file", false], // the numerator is a path fact
+    ["env:reads-in-config-files", true], // needs the text of every read
+  ])("%s has nonDiscoverable=%s", (id, want) => expect(findTemplate(configLayoutModule.templates, id)!.template.nonDiscoverable).toBe(want));
+});

@@ -42,7 +42,7 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
       const counts = new Map<string, number>();
       for (const p of layered) counts.set(setKey(p), (counts.get(setKey(p)) ?? 0) + 1);
       const [modal, n] = [...counts].sort((a, b) => b[1] - a[1] || byString(a[0], b[0]))[0]!;
-      out.push(item("roles:packages-sharing-modal-layer-set", "packages with at least two layer-named directories using the most common set", n, layered.length, layered.filter((p) => setKey(p) !== modal)));
+      out.push(item("roles:packages-sharing-modal-layer-set", "packages with at least two top-level layer-named directories using the most common set", n, layered.length, layered.filter((p) => setKey(p) !== modal)));
     }
   }
 
@@ -77,7 +77,7 @@ const t = (match: string | RegExp, kind: string, title: string, subject: string,
 const templates: readonly ClaimTemplate[] = [
   t(/^roles:packages-with-role:(.+)$/, "roles-package-role", "Directory roles per package", packageSubject, (r) => `have a '${r}' directory`, "satisfying", false, true),
   t("roles:packages-with-inner-and-outer-roles", "roles-inner-outer", "Inner and outer layers", packageSubject, "have both an inner-layer directory (domain, core, entities or model) and an outer-layer directory (adapters, infrastructure, web, http, api or similar)", "exceptions", false, true),
-  t("roles:packages-sharing-modal-layer-set", "roles-modal-set", "Uniform layer set", "packages with at least two layer-named directories", "use the same set of layer-named directories as the most common set", "exceptions", false, true),
+  t("roles:packages-sharing-modal-layer-set", "roles-modal-set", "Uniform layer set", "packages with at least two top-level layer-named directories (directly under the package root or its src or lib directory; nested ones such as adapters/http are not counted)", "use the same set of top-level layer-named directories as the most common set", "exceptions", false, true),
   t(/^roles:files-in-role:(.+)$/, "roles-files-in-role", "Files per MVC role", "non-test source files", (r) => `are in a '${r}' directory`, "satisfying", false),
   t("layer:edges-pointing-inward", "layer-direction", "Layer dependency direction", "import edges between layer-named directories inside packages", "point from an outer layer toward an inner layer", "exceptions", true),
 ];

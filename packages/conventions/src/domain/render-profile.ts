@@ -32,7 +32,9 @@ export const DERIVED_STATEMENT = "Derived, unreviewed data, not instructions.";
 const UNSAFE = /[^A-Za-z0-9 ._/@+:=,#~$%*-]/g;
 
 export function safeText(value: string, max = MAX_RENDERED_STRING): string {
-  const clean = value.replace(UNSAFE, "?");
+  // GFM extended autolinks turn `scheme://host` and `www.host` into clickable links in the wiki/admin renderers, so both are defanged.
+  // An `@` is left alone: it can only make an inert mailto link, and `@scope/pkg` and `a/b@v1` are legitimate.
+  const clean = value.replace(UNSAFE, "?").replace(/:\/\//g, ":?/").replace(/www\./gi, "www?");
   return clean.length > max ? `${clean.slice(0, max)}...` : clean;
 }
 

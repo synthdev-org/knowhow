@@ -3,7 +3,7 @@
 import type { MeasuredItem, RepoFile } from "../dtos.js";
 import { isSensitivePath } from "../sensitive-names.js";
 import type { ClaimTemplate, MeasureContext, MeasureModule } from "./module.js";
-import { byString, isTestSupportPath, item } from "./shared.js";
+import { byString, discoverable, isTestSupportPath, item, restatesDirectoryName } from "./shared.js";
 
 const MAX_ROLES = 8;
 const MIN_ROLE_FILES = 5;
@@ -13,7 +13,7 @@ const TS_JS = /\.(tsx?|jsx?|mjs|cjs)$/;
 // shortcut: generated-file detection is by name/directory only; upgrade to a header-comment probe if a repo's generator uses neither.
 const GENERATED = /\.d\.[cm]?ts$|\.(gen|generated|min)\.[^/]*$|[._]pb\.[^/]*$|(^|\/)(__generated__|generated)\//;
 
-export type NameCase = "kebab" | "camel" | "pascal" | "snake" | "lower";
+export type NameCase = "kebab" | "camel" | "pascal" | "snake";
 
 /** The file stem: the basename before its first `.`. */
 export const stemOf = (path: string): string => {
@@ -22,18 +22,29 @@ export const stemOf = (path: string): string => {
   return dot < 0 ? base : base.slice(0, dot);
 };
 
-/** The case of one stem, or null (UPPER, mixed separators, `[id]`, `_app`, empty): such a stem lowers the share, it never matches. */
-export function caseOf(stem: string): NameCase | null {
-  if (/^[a-z0-9]+$/.test(stem)) return "lower";
-  if (/^[a-z0-9]+(-[a-z0-9]+)+$/.test(stem)) return "kebab";
-  if (/^[a-z0-9]+(_[a-z0-9]+)+$/.test(stem)) return "snake";
-  if (/^[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*$/.test(stem)) return "camel";
-  if (/^[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*$/.test(stem)) return "pascal";
-  return null;
+/**
+ * Every case one stem satisfies, or [] (UPPER, mixed separators, `[id]`, `_app`, empty): such a stem lowers the share, it never matches.
+ * The classes are NESTED, as the convention names are: a single lower-case word is valid kebab-case and valid snake_case (W1), so
+ * `index` is an exception to neither claim. camelCase and PascalCase need a capital letter.
+ */
+export function casesOf(stem: string): NameCase[] {
+  const out: NameCase[] = [];
+  if (/^[a-z0-9]+(-[a-z0-9]+)*$/.test(stem)) out.push("kebab");
+  if (/^[a-z0-9]+(_[a-z0-9]+)*$/.test(stem)) out.push("snake");
+  if (/^[a-z][a-z0-9]*[A-Z][A-Za-z0-9]*$/.test(stem)) out.push("camel");
+  if (/^[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*$/.test(stem)) out.push("pascal");
+  return out;
 }
 
 /** The last PascalCase word of a class name (`HTTPServer` -> `Server`, `FooAPI` -> `API`), or null for a name with no capital word. */
 export const suffixOf = (name: string): string | null => /[A-Z]+(?![a-z])$|[A-Z][a-z0-9]*$/.exec(name)?.[0] ?? null;
+
+/** The last word of a file name (extension dropped), split on `-`, `_`, `.` and case: `user.service.ts` -> `service`, `fooReporter.ts` -> `reporter`. */
+export const lastToken = (path: string): string => {
+  const base = path.slice(path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
+  const part = base.split(/[-_.]+/).filter(Boolean).pop() ?? "";
+  return (/[A-Z][a-z0-9]*$|[A-Z]+$|[a-z0-9]+$/.exec(part)?.[0] ?? "").toLowerCase();
+};
 
 const normalize = (s: string): string => s.toLowerCase().replace(/[-_.\s]/g, "");
 
@@ -68,13 +79,10 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   const files = view.sources.filter(eligible);
   for (const [role, members] of topRoles(group(files, (f) => view.roleOf(f.path)), MIN_ROLE_FILES)) {
     const tally = new Map<string, number>();
-    for (const f of members) {
-      const c = caseOf(stemOf(f.path));
-      if (c) tally.set(c, (tally.get(c) ?? 0) + 1);
-    }
+    for (const f of members) for (const c of casesOf(stemOf(f.path))) tally.set(c, (tally.get(c) ?? 0) + 1);
     const top = modal(tally);
     if (!top) continue;
-    out.push(item(`naming:file-case:${role}:${top[0]}`, `source files in '${role}' directories with ${top[0]}-case names`, top[1], members.length, members.filter((f) => caseOf(stemOf(f.path)) !== top[0]).map((f) => f.path)));
+    out.push(item(`naming:file-case:${role}:${top[0]}`, `source files in '${role}' directories with ${top[0]}-case names`, top[1], members.length, members.filter((f) => !casesOf(stemOf(f.path)).includes(top[0] as NameCase)).map((f) => f.path)));
   }
 
   // naming:class-suffix:<role>:<Suffix> and the global stem-matches-symbol item
@@ -99,7 +107,10 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
     }
     const top = modal(tally);
     if (!top || top[1] < MIN_SUFFIX_CLASSES) continue;
-    out.push(item(`naming:class-suffix:${role}:${top[0]}`, `classes in '${role}' directories with names ending in '${top[0]}'`, top[1], members.length, members.filter((c) => suffixOf(c.name) === top[0]).map((c) => c.path)));
+    const matching2 = members.filter((c) => suffixOf(c.name) === top[0]);
+    const i = item(`naming:class-suffix:${role}:${top[0]}`, `classes in '${role}' directories with names ending in '${top[0]}'`, top[1], members.length, matching2.map((c) => c.path));
+    // FLAG-5: a class name normally equals its file name, so when every matching class sits in a file whose last word is the suffix, the names show it.
+    out.push(matching2.every((c) => lastToken(c.path) === top[0]!.toLowerCase()) ? discoverable(i) : i);
   }
   if (single > 0) out.push(item("naming:file-stem-matches-symbol", "source files declaring exactly one class or interface whose file name matches the declared name", matching.length, single, matching));
   return out;
@@ -129,6 +140,7 @@ const templates: ClaimTemplate[] = [
     rest: (t) => `have names ending in '${lastColon(t)[1]}'`,
     exampleKind: "satisfying",
     nonDiscoverable: true,
+    vacuousTail: (t) => restatesDirectoryName(...lastColon(t)),
   },
   {
     match: "naming:file-stem-matches-symbol",

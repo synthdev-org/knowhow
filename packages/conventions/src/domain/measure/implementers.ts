@@ -251,7 +251,7 @@ const templates: readonly ClaimTemplate[] = [
   t("inherit:classes-extending-base-from-other-package", "inherit-cross-package", "Cross-package inheritance", "classes", "extend a base class declared in another package", true, { packageScoped: true }),
   t("di:classes-with-interface-typed-constructor-param", "di-interface-param", "Constructor injection of interfaces", "classes with a constructor parameter", "take at least one repo-declared interface as a constructor parameter"),
   t("plugin:interfaces-implemented-in-three-or-more-packages", "plugin-spi", "Shared extension interfaces", "implemented repo-declared interfaces", "are implemented by classes in three or more other packages", true, { presenceFloor: 1 }),
-  t("plugin:implementing-packages-sharing-parent-dir", "plugin-parent-dir", "Shared extension interfaces", "packages that implement a repo-declared interface that three or more packages implement", "sit in a directory with at least 3 sibling packages", true, { packageScoped: true }),
+  t("plugin:implementing-packages-sharing-parent-dir", "plugin-parent-dir", "Shared extension interfaces", "packages that implement a repo-declared interface that three or more packages implement", "sit in a directory with at least 3 sibling packages", false, { packageScoped: true }),
 ];
 
 export const implementersModule: MeasureModule = {

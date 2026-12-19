@@ -36,6 +36,7 @@ import { NOOP_METRICS, type ConventionsMetrics, type StructuredLog } from "../do
 import { mergeRedactionCounts, redact, type RedactionCounts } from "../domain/redaction.js";
 import { MANIFEST_OR_CONFIG } from "../domain/manifest-paths.js";
 import { isSensitivePath } from "../domain/sensitive-names.js";
+import { skippedWhole, unverifiableUnread } from "../domain/skip-whole.js";
 import { classifyPackageImports, computePackageGraph, measureImportBoundary, packageEdgesFrom, unitOf, unitRootsFrom, workspacePackagesFrom, type WorkspacePackage } from "../domain/workspace-packages.js";
 
 import { combineGroups, ItemTally, runMeasureModules, toGroup, type MeasureGroup } from "./run-measure-modules.js";
@@ -114,7 +115,7 @@ export class BuildDeterministicEvidence {
 
     const metadata = await reader.readMetadata(scope, MAX_FILES);
     // Defence in depth over the reader's SQL exclusions: a secret-bearing name is never read at all (R18).
-    const files = metadata.files.filter((f) => !isSensitivePath(f.path)).sort(byPath);
+    let files = metadata.files.filter((f) => !isSensitivePath(f.path)).sort(byPath);
     if (metadata.truncated) skipped.push({ outcome: "skipped_too_large", subject: "container", reason: "files" });
 
     const wanted = files.filter((f) => MANIFEST_OR_CONFIG.test(f.path) || PARSEABLE_LANGUAGES.has(f.language) || f.path.endsWith(".sql") || isExtraRead(f.path));
@@ -131,6 +132,18 @@ export class BuildDeterministicEvidence {
         totalBytes += Buffer.byteLength(file.content, "utf8");
       }
       if (result.omittedSourceIDs.length > 0) skipped.push({ outcome: "skipped_too_large", subject: "container", reason: "batch" });
+    }
+
+    // One skip verdict for every stage (skip-whole.ts): a flagged file is removed from the list AND its content dropped before any
+    // extractor, probe, resolver or view sees it, so not even its path can surface.
+    const wantedIDs = new Set(wanted.map((f) => f.sourceID));
+    const flagged = new Set(
+      files.filter((f) => skippedWhole(f.path, contentByID.get(f.sourceID)) || (wantedIDs.has(f.sourceID) && !contentByID.has(f.sourceID) && unverifiableUnread(f.path))).map((f) => f.sourceID),
+    );
+    if (flagged.size > 0) {
+      files = files.filter((f) => !flagged.has(f.sourceID));
+      for (const id of flagged) contentByID.delete(id);
+      log.event("conventions.skipped_whole", { repo: scope.repo, branch: scope.branch, count: flagged.size });
     }
 
     const evidenceFiles: EvidenceFile[] = files.map((f) => {

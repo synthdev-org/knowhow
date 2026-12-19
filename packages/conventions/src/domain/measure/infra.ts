@@ -7,12 +7,10 @@
 // LIMITS: CI in a non-yaml system is invisible; Jenkinsfile and GitLab script extraction is line-based (shortcut: a Jenkins `sh` block is
 // recognised only for `'''`/`"""`/single-line forms, upgrade if it shows up as noise); `FROM $ARG`, `USER $UID` are unresolvable and
 // excluded from M; the `test` token is word-bounded (`latest`, `test-fixtures` do not match) but `echo test` does (shortcut). Dockerfiles under test paths are ignored (agent-assessed). `.github/workflows` is read at the repository root only.
-import { MAX_INFRA_FILE_CHARS } from "../caps.js";
 import type { MeasuredItem, RepoFile } from "../dtos.js";
 import type { FrameworkProbe } from "../extract-frameworks.js";
 import { isTestPath } from "../layering.js";
-import { redact } from "../redaction.js";
-import { isSensitivePath } from "../sensitive-names.js";
+import { contentUnsafe, neutraliseReferences, SECRET_MARKERS, skippedWhole } from "../skip-whole.js";
 import type { ClaimTemplate, MeasureContext, MeasureModule } from "./module.js";
 import { item } from "./shared.js";
 
@@ -20,13 +18,15 @@ const DOCKERFILE = /^(Dockerfile|.*\.Dockerfile|Dockerfile\..*)$/;
 const baseOf = (path: string): string => path.split("/").pop() ?? path;
 const GITHUB_WORKFLOW = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 const SERVERLESS_CONFIG = /^(serverless\.(ya?ml|json|ts|js)|wrangler\.(toml|jsonc?))$/;
-const SECRET_MARKERS = /kind:\s*Secret\b|\$ANSIBLE_VAULT/;
+
+export { neutraliseReferences };
 
 /** Content that may be read for structural facts: size-capped, not sensitive, no secret marker, nothing the redactor flags. */
 export function safeInfraContent(path: string, content: string | undefined): string | undefined {
-  if (content === undefined || content.length > MAX_INFRA_FILE_CHARS || isSensitivePath(path) || SECRET_MARKERS.test(content)) return undefined;
-  const r = redact(content, path);
-  return r.status === "ok" && Object.keys(r.redactions).length === 0 ? content : undefined;
+  // Redundant guard: BuildDeterministicEvidence already removed skipped-whole files; this also covers non-infra-class paths a probe passes.
+  if (content === undefined) return undefined;
+  const text = neutraliseReferences(content);
+  return skippedWhole(path, text) || SECRET_MARKERS.test(content) || contentUnsafe(path, text) ? undefined : content;
 }
 
 // ---- Dockerfiles ---------------------------------------------------------------------------------------
@@ -138,13 +138,9 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   const dockers = view.files.filter((f) => DOCKERFILE.test(baseOf(f.path)) && !isTestPath(f.path) && safe(f)).map((f) => parseDockerfile(f.path, view.linesOf(f)));
   const staged = dockers.filter((d) => d.stages.length > 0);
 
-  // deployable dirs: packages with source (+ the root when a Dockerfile sits outside every package)
+  // deployable dirs: units owning non-test source, the root included when it owns source (P2: independent of any Dockerfile)
   const dirs = new Set<string>();
-  for (const f of view.sources) {
-    const u = view.unitOf(f.path);
-    if (u !== null) dirs.add(u);
-  }
-  if (dockers.some((d) => view.unitOf(d.path) === null)) dirs.add(".");
+  for (const f of view.sources) dirs.add(view.unitOf(f.path) ?? ".");
   const deployable = new Set<string>();
   for (const d of dockers) if (d.starts) deployable.add(view.unitOf(d.path) ?? ".");
   // A `serverless.ts`/`.js` is a config only at its package root; deeper it is an ordinary source module (reviewer A 2026-12-19).
@@ -234,9 +230,10 @@ const infraProbe: FrameworkProbe = ({ file, base, content, add }) => {
   }
 };
 
-const T = (match: string, kind: string, title: string, subject: string, rest: string, exampleKind: ClaimTemplate["exampleKind"]): ClaimTemplate => ({ match, kind, title, subject, rest, exampleKind, nonDiscoverable: true });
+const T = (match: string, kind: string, title: string, subject: string, rest: string, exampleKind: ClaimTemplate["exampleKind"], nonDiscoverable = true): ClaimTemplate => ({ match, kind, title, subject, rest, exampleKind, nonDiscoverable });
 const templates: readonly ClaimTemplate[] = [
-  { ...T("infra:deployable-dirs", "infra-deployable-dirs", "Deployable units", "packages (and the repository root) with source files", "contain a Dockerfile that starts a process (CMD or ENTRYPOINT) or a serverless configuration", "satisfying"), packageScoped: true },
+  // Dockerfile/config presence is a path fact and CMD/ENTRYPOINT is a one-token check: names show it (T4/FLAG-7).
+  { ...T("infra:deployable-dirs", "infra-deployable-dirs", "Deployable units", "packages (and the repository root) with source files", "contain a Dockerfile that starts a process (CMD or ENTRYPOINT) or a serverless configuration", "satisfying", false), packageScoped: true },
   T("infra:dockerfiles-run-as-non-root", "infra-non-root", "Container hardening", "Dockerfiles", "end with a USER instruction other than root", "exceptions"),
   T("infra:dockerfiles-multistage", "infra-multistage", "Container builds", "Dockerfiles", "use more than one build stage", "exceptions"),
   T("infra:dockerfile-base-images-pinned", "infra-pinned-images", "Container base images", "base-image references in Dockerfiles", "use an explicit version tag or digest", "exceptions"),

@@ -96,3 +96,14 @@ describe("roles module: templates", () => {
     expect([hit.tail, typeof hit.template.rest === "function" ? hit.template.rest(hit.tail) : ""]).toEqual(["use-cases", "have a 'use-cases' directory"]);
   });
 });
+
+describe("roles:packages-sharing-modal-layer-set states its depth (W10)", () => {
+  it("counts only top-level layer directories, and the unit text says so", () => {
+    // A nested adapters/http directory is not a second layer: p1 has the top-level set {adapters} plus {domain}, p2 the same.
+    const nested = [...pkg(1, ["domain", "adapters"]), file("packages/p1/src/adapters/http/h.ts"), ...pkg(2, ["domain", "adapters"]), ...pkg(3, ["domain", "web"])];
+    expect(get(run(nested), "roles:packages-sharing-modal-layer-set")).toMatchObject({ numerator: 2, denominator: 3 });
+    const tpl = findTemplate(rolesModule.templates, "roles:packages-sharing-modal-layer-set")!.template;
+    expect([String(tpl.subject), String(tpl.rest)]).toEqual([expect.stringContaining("top-level layer-named directories"), expect.stringContaining("top-level layer-named directories")]);
+    expect(String(tpl.subject)).toContain("nested ones such as adapters/http are not counted");
+  });
+});

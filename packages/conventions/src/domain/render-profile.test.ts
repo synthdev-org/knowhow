@@ -24,6 +24,38 @@ const MANY: MeasuredItem[] = [
 ];
 const WITH_CLAIMS: ProfileEvidence = { ...EMPTY_EVIDENCE, measured: MANY, packageGraph: { packages: 35, edges: 120, cycles: [] } };
 
+describe("safeText link defanging", () => {
+  it.each([
+    ["http://x.y/z", "http:?/x.y/z"],
+    ["HTTPS://a.b", "HTTPS:?/a.b"],
+    ["ftp://h", "ftp:?/h"],
+    ["www.a.b", "www?a.b"],
+    ["see WWW.A.B now", "see www?A.B now"],
+    ["packages/a/src/x.ts", "packages/a/src/x.ts"],
+    ["uses: a/b@v1", "uses: a/b@v1"],
+    ["@scope/pkg", "@scope/pkg"],
+  ])("%s", (input, expected) => {
+    const out = safeText(input);
+    expect(out).toBe(expected);
+    expect(out).not.toMatch(/:\/\/|www\./i);
+  });
+});
+
+// Hostile corpus (reviewer 2026-12-19): whatever a repository names a thing, the escaped text is inside the fixed character set and carries no autolinkable token.
+describe("safeText hostile corpus", () => {
+  const CORPUS = [
+    "[x](javascript:alert(1))", "<http://a.example>", "&#60;script&#62; &lt;b&gt;", "x\u2028y\u0085z\r\n# H", "\u202e gpj.exe",
+    "\uff57\uff57\uff57\uff0eevil.example", "hxxp:///x", "http:///x", ":://x", "www.www.a", "wWw.x", "ftp://u:p@h/", "data:text/html;base64,AAAA",
+    "a|b\n|-|-|", "![i](x \"t\")", "\\[x\\]", "x\n===\ny", "mailto:a@b.c", "\u0000http://\u0000/x", "http:/\u0000/x",
+  ];
+  it.each(CORPUS)("%j", (input) => {
+    const out = safeText(input);
+    expect(out).toMatch(/^[A-Za-z0-9 ._/@+:=,#~$%*?-]*$/);
+    expect(out).not.toMatch(/:\/\/|www\./i);
+    expect(safeText(out)).toBe(out);
+  });
+});
+
 describe("renderProfile", () => {
   it("puts a summary of at most 12 lines before the evidence, with many claims and with none", () => {
     for (const evidence of [EMPTY_EVIDENCE, WITH_CLAIMS]) {

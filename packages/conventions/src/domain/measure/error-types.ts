@@ -17,11 +17,13 @@ const bare = (name: string): RegExp => new RegExp(String.raw`(?<![.\w$])(?<!^\s*
 const NETWORK = [bare("fetch"), /\baxios\b/, /\bhttps?\.(?:request|get)\(/, bare("got")];
 const DB_QUERY = /\.query\(/;
 const TIMEOUT = /timeout|AbortSignal|withTimeout|\bsignal:/i;
+// Cross-package callers: a proxy for rule 12 (what a caller of a port does), so retry and backoff count alongside timeouts.
+const GUARD = /timeout|AbortSignal|withTimeout|\bsignal:|retry|retries|backoff/i;
 const errorLike = (base: string): boolean => BUILTIN_ERRORS.has(base) || /(?:Error|Exception)$/.test(base);
 const errorsFile = (path: string): boolean => /^(?:errors?|exceptions?)$/i.test((path.slice(path.lastIndexOf("/") + 1).split(".")[0]) ?? "");
 const isDbLib = (spec: string): boolean => DATABASE_LIBRARIES.some((l) => spec === l || spec.startsWith(`${l}/`));
 // shortcut: a call inside a string literal, or `x.fetch(` on a custom object, is not told apart from a real call; upgrade if a repo shows it.
-const hasTimeout = (lines: readonly string[]): boolean => lines.some((l) => TIMEOUT.test(l.replace(/\b(?:set|clear)Timeout\b/g, "")));
+const hasTimeout = (lines: readonly string[], re: RegExp = TIMEOUT): boolean => lines.some((l) => re.test(l.replace(/\b(?:set|clear)Timeout\b/g, "")));
 
 interface ErrorClass {
   name: string;
@@ -65,7 +67,8 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
 
   const net: RepoFile[] = [];
   const io: RepoFile[] = [];
-  for (const f of files) {
+  // C12: external I/O in package-owned source; a root tool or law script (owned by no package) is not a module calling a port.
+  for (const f of files.filter((f) => view.unitOf(f.path) !== null)) {
     const lines = view.linesOf(f);
     const isNet = lines.some((l) => NETWORK.some((re) => re.test(l)));
     if (isNet) net.push(f);
@@ -74,6 +77,10 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   const timed = (xs: RepoFile[]): RepoFile[] => xs.filter((f) => hasTimeout(view.linesOf(f)));
   if (io.length >= MIN_IO_FILES) out.push(item("resilience:io-files-referencing-timeout", "network or database call files referencing a timeout or abort signal", timed(io).length, io.length, timed(io).map((f) => f.path)));
   if (net.length >= MIN_IO_FILES) out.push(item("resilience:network-files-referencing-timeout", "network call files referencing a timeout or abort signal", timed(net).length, net.length, timed(net).map((f) => f.path)));
+  const importing = new Set(ctx.workspaceImports.map((i) => i.fromPath));
+  const callers = files.filter((f) => view.unitOf(f.path) !== null && importing.has(f.path));
+  const guarded = callers.filter((f) => hasTimeout(view.linesOf(f), GUARD));
+  if (callers.length >= MIN_IO_FILES) out.push(item("resilience:cross-package-callers-referencing-timeout", "source files importing another workspace package that reference a timeout, abort signal, retry or backoff", guarded.length, callers.length, guarded.map((f) => f.path)));
   return out;
 }
 
@@ -110,7 +117,7 @@ const templates: ClaimTemplate[] = [
     match: "resilience:io-files-referencing-timeout",
     kind: "resilience-io-timeout",
     title: "Timeouts on network and database-library calls",
-    subject: "non-test source files that call fetch or an HTTP client, or import a database library and call .query",
+    subject: "non-test source files in packages that call fetch or an HTTP client, or import a database library and call .query",
     rest: "reference a timeout or an abort signal",
     exampleKind: "satisfying",
     nonDiscoverable: true,
@@ -119,11 +126,20 @@ const templates: ClaimTemplate[] = [
     match: "resilience:network-files-referencing-timeout",
     kind: "resilience-network-timeout",
     title: "Timeouts on network calls",
-    subject: "non-test source files that make network calls",
+    subject: "non-test source files in packages that make network calls",
     rest: "reference a timeout or an abort signal",
+    exampleKind: "satisfying",
+    nonDiscoverable: true,
+  },
+  {
+    match: "resilience:cross-package-callers-referencing-timeout",
+    kind: "resilience-cross-package",
+    title: "Timeouts and retries in files that import another package",
+    subject: "non-test source files in packages that import another workspace package",
+    rest: "reference a timeout, an abort signal, a retry or a backoff",
     exampleKind: "satisfying",
     nonDiscoverable: true,
   },
 ];
 
-export const errorTypesModule: MeasureModule = { id: "error-types", family: "errors", languages: ["typescript", "javascript"], status: "experimental", maxItems: 5, templates, measure };
+export const errorTypesModule: MeasureModule = { id: "error-types", family: "errors", languages: ["typescript", "javascript"], status: "experimental", maxItems: 6, templates, measure };

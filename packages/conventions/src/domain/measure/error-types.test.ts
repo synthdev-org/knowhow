@@ -65,6 +65,42 @@ describe("resilience", () => {
   });
 });
 
+// C12 (agent-assessed 2026-12-19; owner may overrule): the I/O population is package-owned source (a root tool or law script is not a module that calls
+// a port), and a sibling item measures the closest deterministic proxy for rule 12: files that import another workspace package.
+describe("resilience scope (C12)", () => {
+  const io = (dir: string, n: number, timed: number): RepoFile[] => Array.from({ length: n }, (_, i) => src(`${dir}/io${i}.ts`, i < timed ? "await fetch(u);\nconst s = AbortSignal.timeout(5);" : "await fetch(u);"));
+  it.each<[string, RepoFile[], [number, number] | undefined]>([
+    ["files owned by a package are the population", io("packages/a/src", 6, 2), [2, 6]],
+    ["root tool and law files owned by no package are left out", [...io("packages/a/src", 5, 1), ...io("tools", 6, 6), ...io("laws", 3, 3)], [1, 5]],
+    ["only unowned files give no item", io("tools", 8, 8), undefined],
+  ])("%s", (_n, files, expected) => {
+    expect(nd(get(files, "resilience:io-files-referencing-timeout"))).toEqual(expected);
+    expect(nd(get(files, "resilience:network-files-referencing-timeout"))).toEqual(expected);
+  });
+  it("says the population is in packages", () => {
+    for (const id of ["resilience:io-files-referencing-timeout", "resilience:network-files-referencing-timeout"]) expect(String(findTemplate(errorTypesModule.templates, id)!.template.subject)).toContain("in packages");
+  });
+});
+
+describe("cross-package callers (C12)", () => {
+  const withImports = (path: string, content: string, specs: string[]): RepoFile => ({ path, language: "typescript", content, analysis: { units: [], imports: specs.map((s) => ({ importedName: "x", fromModule: s, usedBy: [] })) } });
+  const callers = (n: number, safe: number, spec = "@x/b"): RepoFile[] =>
+    Array.from({ length: n }, (_, i) => withImports(`packages/a/src/c${i}.ts`, i < safe ? `import { x } from "${spec}";\nawait retry(() => x());` : `import { x } from "${spec}";\nx();`, [spec]));
+  const pkgs = [{ ...pkg("a") }, { path: "packages/b/package.json", language: "json", content: '{"name":"@x/b"}' } as RepoFile];
+  const cross = (files: RepoFile[]) => errorTypesModule.measure(testContext([pkg("c"), ...pkgs, ...files])).find((i) => i.id === "resilience:cross-package-callers-referencing-timeout");
+  it.each<[string, RepoFile[], [number, number] | undefined]>([
+    ["counts retry, timeout, backoff and abort references among callers of another package", callers(6, 3), [3, 6]],
+    ["a file importing only a third-party module is not a cross-package caller", callers(6, 3, "lodash"), undefined],
+    ["under 5 callers gives no item", callers(4, 2), undefined],
+    ["a test file is not counted", [...callers(5, 0), withImports("packages/a/src/x.test.ts", 'import { x } from "@x/b"; retry(x)', ["@x/b"])], [0, 5]],
+  ])("%s", (_n, files, expected) => expect(nd(cross(files))).toEqual(expected));
+  it("its sentence claims a reference, not error handling", () => {
+    const t = findTemplate(errorTypesModule.templates, "resilience:cross-package-callers-referencing-timeout")!.template;
+    expect(`${String(t.subject)} ${String(t.rest)}`).toMatch(/import another workspace package.*reference/);
+    expect(`${String(t.subject)} ${String(t.rest)}`).not.toMatch(/handle/i);
+  });
+});
+
 describe("templates", () => {
   it("every emitted item id has a template", () => {
     const files = [cls("packages/a/src/errors.ts", [["AError", "Error"]]), ...Array.from({ length: 5 }, (_, i) => src(`packages/a/src/i${i}.ts`, "fetch(u)"))];

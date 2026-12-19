@@ -55,7 +55,7 @@ export function renderPatternClaim(o: PatternOutcome): RenderedClaim {
     denominator: measured,
     examples: cited.slice(0, MAX_PATTERN_SIGNALS).map((x) => safeText(x, 200)),
     exampleKind: "satisfying",
-    nonDiscoverable: met.some((s) => s.signal.nonDiscoverable),
+    nonDiscoverable: met.some((s) => s.signal.nonDiscoverable && s.resolution?.discoverable !== true),
     mass: ms.length > 0 ? ms[Math.floor((ms.length - 1) / 2)]! : 1,
   };
 }

@@ -132,7 +132,8 @@ export const packageTopologyModule: MeasureModule = {
   frameworkProbes: [workspaceProbe],
   templates: [
     { match: "monorepo:imports-declared-in-manifest", kind: "monorepo-declared-deps", title: "Declared package dependencies", subject: "package-to-package import pairs", rest: "are declared as a dependency in the importing package's manifest", exampleKind: "satisfying", nonDiscoverable: true, packageScoped: true },
-    { match: "monorepo:packages-with-declared-entry", kind: "monorepo-declared-entry", title: "Declared package entries", subject: "workspace packages", rest: "declare a public entry in their manifest (main, module, types or exports)", exampleKind: "satisfying", nonDiscoverable: true, packageScoped: true },
+    { match: "monorepo:packages-with-declared-entry", kind: "monorepo-declared-entry", title: "Declared package entries", subject: "workspace packages", rest: "declare a public entry in their manifest (main, module, types or exports)", exampleKind: "satisfying", nonDiscoverable: false, // read only from package.json fields, which are tree files (FLAG-7)
+      packageScoped: true },
     { match: "barrel:entry-files-with-only-reexports", kind: "package-barrel", title: "Package entry barrels", subject: "package entry files", rest: "contain only re-export statements", exampleKind: "satisfying", nonDiscoverable: true, packageScoped: true },
     { match: "kernel:leaf-packages-with-high-fan-in", kind: "shared-leaf-packages", title: "Shared leaf packages", subject: "packages", rest: `are imported by at least ${KERNEL_MIN_FAN_IN} other packages while importing at most ${KERNEL_MAX_FAN_OUT} package themselves`, exampleKind: "satisfying", nonDiscoverable: true, packageScoped: true, presenceFloor: 1 },
   ],

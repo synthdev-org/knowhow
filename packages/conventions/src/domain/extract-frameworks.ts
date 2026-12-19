@@ -4,6 +4,7 @@
 import { checkManifestSizeCap, DEFAULT_MAX_MANIFEST_BYTES } from "@knowhow/code-analysis";
 
 import type { SkippedTooLarge } from "./caps.js";
+import { isTestPath } from "./layering.js";
 import type { EvidenceFile, ExtractFrameworksResult, FrameworkEvidence, FrameworkKind } from "./dtos.js";
 import { mergeRedactionCounts, redact, type RedactionCounts } from "./redaction.js";
 
@@ -114,7 +115,7 @@ const ciProbe: FrameworkProbe = ({ file, base, content, addDetail }) => {
 };
 
 const dockerProbe: FrameworkProbe = ({ file, content, addDetail }) => {
-  if (content === undefined || !isDockerfile(file.path)) return;
+  if (content === undefined || !isDockerfile(file.path) || isTestPath(file.path)) return;
   const images = content.split("\n").filter((l) => /^\s*FROM\s/i.test(l)).map((l) => l.trim());
   addDetail("container", "docker", file.path, images.slice(0, 5).join("\n"));
 };

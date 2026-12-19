@@ -103,4 +103,9 @@ describe("extractFrameworks probe seam", () => {
     expect(f.find((x) => x.kind === "container")).toMatchObject({ name: "docker", proofPath: "Dockerfile", detail: "FROM node:22 AS build\nFROM gcr.io/distroless/nodejs" });
     expect(f.find((x) => x.kind === "ci")).toMatchObject({ name: "github-actions", detail: "pnpm test" });
   });
+
+  it("ignores a Dockerfile under a test path, as infra.ts does", () => {
+    const f = extractFrameworks([{ path: "test/fixtures/Dockerfile", language: "", content: "FROM node:22" }]).frameworks;
+    expect(f.find((x) => x.kind === "container")).toBeUndefined();
+  });
 });

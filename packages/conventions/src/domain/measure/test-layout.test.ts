@@ -228,3 +228,26 @@ describe("comment-stripper robustness", () => {
     expect(nm(get([file], "test:files-using-framework:vitest"))).toEqual([1, 1]);
   });
 });
+
+describe("discoverable: the manifests of the importing packages declare the framework (FLAG-2)", () => {
+  const pkg = (dir: string, dev: string[] = []): RepoFile => ({ path: `${dir}/package.json`, language: "json", content: JSON.stringify({ name: dir, devDependencies: Object.fromEntries(dev.map((d) => [d, "1"])) }) });
+  const flag = (files: RepoFile[], name = "vitest"): boolean | undefined => get(files, `test:files-using-framework:${name}`)?.discoverable;
+
+  it.each<[string, RepoFile[], boolean | undefined]>([
+    ["every importing package declares it", [pkg("packages/a", ["vitest"]), pkg("packages/b"), f("packages/a/x.test.ts", ["vitest"]), f("packages/a/y.test.ts", ["vitest/config"]), f("packages/b/z.test.ts", ["./z"])], true],
+    ["a declaring package with a test file that does not import it still counts", [pkg("packages/a", ["vitest"]), f("packages/a/x.test.ts", ["vitest"]), f("packages/a/y.test.ts", ["./y"])], true],
+    ["an importing package that does not declare it", [pkg("packages/a"), f("packages/a/x.test.ts", ["vitest"])], undefined],
+    ["one importer undeclared among declared ones", [pkg("packages/a", ["vitest"]), pkg("packages/b"), f("packages/a/x.test.ts", ["vitest"]), f("packages/b/y.test.ts", ["vitest"])], undefined],
+    ["an importing test file no package owns", [pkg("packages/a", ["vitest"]), f("packages/a/x.test.ts", ["vitest"]), f("tools/t.test.ts", ["vitest"])], undefined],
+  ])("%s", (_n, files, want) => {
+    expect(flag(files)).toBe(want);
+  });
+
+  it("matches a scope prefix and reads a Python manifest; a Go standard-library `testing` import is never predicted", () => {
+    expect(flag([pkg("packages/a", ["@testing-library/react"]), f("packages/a/x.test.tsx", ["@testing-library/react"])], "@testing-library/*")).toBe(true);
+    const py = (toml: string): RepoFile[] => [{ path: "svc/pyproject.toml", language: "toml", content: toml }, f("svc/tests/test_a.py", ["pytest"])];
+    expect(flag(py('dependencies = ["pytest>=8"]'), "pytest")).toBe(true);
+    expect(flag(py("dependencies = []"), "pytest")).toBeUndefined();
+    expect(flag([{ path: "go.mod", language: "go", content: "module x\ntesting" }, f("a_test.go", ["testing"])], "testing")).toBeUndefined();
+  });
+});

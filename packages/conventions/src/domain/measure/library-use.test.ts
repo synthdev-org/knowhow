@@ -4,7 +4,8 @@ import { MAX_STRING_CHARS } from "../caps.js";
 import type { MeasuredItem, RepoFile } from "../dtos.js";
 import { renderClaim } from "../render-claim.js";
 import { suppressVacuousItems } from "../suppress-vacuous-items.js";
-import { libraryUseModule as mod } from "./library-use.js";
+import { libraryUseModule as mod, manifestDeclares, probeOfEntry } from "./library-use.js";
+import { API_STYLE_LIBRARIES } from "./catalogues/api-style.js";
 import { testContext } from "./test-context.js";
 
 const parsed = (imports: string[] = []) => ({ units: [], imports: imports.map((s) => ({ importedName: "x", fromModule: s, usedBy: [] })) });
@@ -245,5 +246,102 @@ describe("module contract", () => {
     const brute = (lib: string): number => PKGS.filter((p) => files.some((f) => f.path.startsWith(`packages/${p}/`) && new RegExp(`from "${lib}"|import "${lib}"`).test(f.content ?? ""))).length;
     expect(get(files, "lib:schema-validation:zod")!.numerator).toBe(brute("zod"));
     expect(get(files, "lib:logging:pino")!.numerator).toBe(brute("pino"));
+  });
+});
+
+describe("discoverable: manifests alone predict which packages use a library (FLAG-2)", () => {
+  const withDeps = (dir: string, deps: string[]): RepoFile => ({ path: `${dir}/package.json`, language: "json", content: JSON.stringify({ name: dir, devDependencies: Object.fromEntries(deps.map((d) => [d, "1"])) }) });
+  const m = (declared: Record<string, string[]>): RepoFile[] => PKGS.map((p) => withDeps(`packages/${p}`, declared[p] ?? []));
+  const flagged = (files: RepoFile[], id: string): boolean | undefined => mod.measure(testContext(files)).find((i) => i.id === id)?.discoverable;
+  const zod = (pkg: string): RepoFile => imp(pkg, `import { z } from "zod";`);
+
+  it.each<[string, Record<string, string[]>, RepoFile[], string, boolean | undefined]>([
+    ["every importer declares it", { a: ["zod"] }, [zod("a")], "lib:schema-validation:zod", true],
+    ["an import its package does not declare stays non-discoverable", {}, [zod("a")], "lib:schema-validation:zod", undefined],
+    ["a package declaring it without importing it does not break it (importers are a subset of declarers)", { a: ["zod"], b: ["zod"] }, [zod("a")], "lib:schema-validation:zod", true],
+    ["one importer that does not declare it breaks it, whoever else does", { a: ["zod"], b: [] }, [zod("a"), zod("b")], "lib:schema-validation:zod", undefined],
+    ["a subpath-only entry is matched through its package name (mcp sdk)", { a: ["@modelcontextprotocol/sdk"] }, [imp("a", `import { S } from "@modelcontextprotocol/sdk/server/index.js";`)], "api:style:mcp", true],
+    ["a package under a definition-file style is not predicted by a manifest", { a: ["@grpc/grpc-js"] }, [imp("a", `import "@grpc/grpc-js";`), src("packages/b/x.proto", "x", false)], "api:style:grpc", undefined],
+    ["a library family with no probes (openapi) is never discoverable", {}, [src("packages/d/openapi.yaml", "openapi: 3", false)], "api:style:openapi", undefined],
+  ])("%s", (_n, declared, files, id, want) => {
+    expect(flagged([...m(declared), ...plain, ...files], id)).toBe(want);
+  });
+
+  it("reads a Python package's pyproject.toml and a Go package's go.mod, and leaves the flag when no manifest of the language is readable", () => {
+    const py = (pkg: string, toml: string): RepoFile[] => [{ path: `packages/${pkg}/pyproject.toml`, language: "toml", content: toml }, src(`packages/${pkg}/m.py`, "import pydantic", true, ["pydantic"])];
+    const go = (pkg: string, mod2: string): RepoFile[] => [{ path: `packages/${pkg}/go.mod`, language: "go", content: mod2 }, src(`packages/${pkg}/main.go`, "package x", true, ["go.uber.org/zap"])];
+    expect(flagged([...py("a", 'dependencies = ["pydantic>=2"]'), ...py("b", "dependencies = []")], "lib:schema-validation:pydantic")).toBeUndefined();
+    expect(flagged(py("a", 'dependencies = ["pydantic>=2"]'), "lib:schema-validation:pydantic")).toBe(true);
+    expect(flagged(py("a", 'dependencies = ["pydantic-settings"]'), "lib:schema-validation:pydantic")).toBeUndefined();
+    expect(flagged(go("a", "require go.uber.org/zap v1.27"), "lib:logging:go.uber.org/zap")).toBe(true);
+    expect(flagged(go("a", "module x"), "lib:logging:go.uber.org/zap")).toBeUndefined();
+    expect(flagged([src("packages/a/main.go", "package x", true, ["go.uber.org/zap"]), manifest("packages/a")], "lib:logging:go.uber.org/zap")).toBeUndefined();
+  });
+
+  it("manifestDeclares is null when no manifest of the family exists and never reads a Go standard-library path from go.mod", () => {
+    const ctx = testContext([manifest("packages/a"), src("packages/a/main.go", "package x", true, [])]);
+    const goLib = { name: "testing", family: "go", specs: ["testing"] } as const;
+    expect(manifestDeclares(ctx, "packages/a", probeOfEntry(goLib))).toBeNull();
+    expect(manifestDeclares(ctx, "packages/a", probeOfEntry(API_STYLE_LIBRARIES.rest[0]!))).toBe(false);
+  });
+});
+
+// FLAG-2 / FLAG-3 (agent-assessed 2026-12-19; owner may overrule): a library-presence item is discoverable when the importing packages' own manifests
+// declare the library (the manifest alone predicts it); an undeclared import, a mixed repo or an unreadable manifest stays non-discoverable.
+describe("manifest-predicted items are discoverable", () => {
+  const pk = (p: string, deps: string[] = []): RepoFile => ({ path: `packages/${p}/package.json`, language: "json", content: JSON.stringify({ name: p, dependencies: Object.fromEntries(deps.map((d) => [d, "1"])) }) });
+  const text = (path: string, content: string): RepoFile => ({ path, language: "text", content });
+  const find = (files: RepoFile[], id: string): MeasuredItem | undefined => mod.measure(testContext(files)).find((i) => i.id === id);
+  const disc = (files: RepoFile[], id: string): boolean | undefined => { const i = find(files, id); return i ? i.discoverable === true : undefined; };
+  const none = (...except: string[]) => PKGS.filter((p) => !except.includes(p)).map((p) => pk(p));
+
+  it.each<[string, RepoFile[], string, boolean | undefined]>([
+    ["importer declares the library", [pk("a", ["zod"]), ...none("a"), imp("a", `import "zod";`)], "lib:schema-validation:zod", true],
+    ["importer declares only a subpath-bearing library name", [pk("a", ["@casl/ability"]), ...none("a"), imp("a", `import { Ability } from "@casl/ability";`)], "lib:authn-authz:@casl/ability", true],
+    ["importer does not declare the library", [...none(), imp("a", `import "zod";`)], "lib:schema-validation:zod", false],
+    ["one of two importers does not declare it", [pk("a", ["pino"]), ...none("a"), imp("a", `import "pino";`), imp("b", `import "pino";`)], "lib:logging:pino", false],
+    ["both importers declare it", [pk("a", ["pino"]), pk("b", ["pino"]), ...none("a", "b"), imp("a", `import "pino";`), imp("b", `import "pino";`)], "lib:logging:pino", true],
+    ["a package that declares it without importing does not break the prediction", [pk("a", ["pino"]), pk("b", ["pino"]), ...none("a", "b"), imp("a", `import "pino";`)], "lib:logging:pino", true],
+    ["a lookalike dependency is not the library", [pk("a", ["pino-pretty"]), ...none("a"), imp("a", `import "pino";`)], "lib:logging:pino", false],
+    ["a python importer whose requirements.txt names the library", [...none(), text("packages/a/requirements.txt", "Pydantic>=2\nrequests\n"), src("packages/a/m.py", "import pydantic", true, ["pydantic"])], "lib:schema-validation:pydantic", true],
+    ["a python importer that does not declare it", [...none(), text("packages/a/requirements.txt", "requests\n"), src("packages/a/m.py", "import pydantic", true, ["pydantic"])], "lib:schema-validation:pydantic", false],
+    ["a python importer with no readable manifest is never guessed discoverable", [...none(), src("packages/a/m.py", "import pydantic", true, ["pydantic"])], "lib:schema-validation:pydantic", false],
+    ["a go importer whose go.mod names the module", [...none(), text("packages/a/go.mod", "module x\n\nrequire go.uber.org/zap v1.27.0\n"), src("packages/a/main.go", "package a", true, ["go.uber.org/zap"])], "lib:logging:go.uber.org/zap", true],
+    ["a go importer with no go.mod", [...none(), src("packages/a/main.go", "package a", true, ["go.uber.org/zap"])], "lib:logging:go.uber.org/zap", false],
+    ["the mcp server import with a declared sdk", [pk("a", ["@modelcontextprotocol/sdk"]), ...none("a"), imp("a", `import { Server } from "@modelcontextprotocol/sdk/server/index.js";`)], "api:style:mcp", true],
+    ["the mcp server import without a declaration", [...none(), imp("a", `import { Server } from "@modelcontextprotocol/sdk/server/index.js";`)], "api:style:mcp", false],
+  ])("%s", (_n, files, id, expected) => expect(disc(files, id)).toBe(expected));
+});
+
+describe("validation by role: scope and discoverability (FLAG-3)", () => {
+  const pk = (p: string, deps: string[] = []): RepoFile => ({ path: `packages/${p}/package.json`, language: "json", content: JSON.stringify({ name: p, dependencies: Object.fromEntries(deps.map((d) => [d, "1"])) }) });
+  const bucket = (pkg: string, role: string, n: number, withZod: number): RepoFile[] => Array.from({ length: n }, (_, i) => imp(pkg, i < withZod ? `import "zod";` : "export {}", `${role}/f${i}.ts`));
+  const val = (files: RepoFile[], role: string): MeasuredItem | undefined => mod.measure(testContext(files)).find((i) => i.id === `validation:schema-import-files-in-role:${role}`);
+
+  it.each<[string, RepoFile[], boolean]>([
+    ["a package declaring zod whose bucket imports it", [pk("a", ["zod"]), ...bucket("a", "http", 5, 3)], true],
+    ["a package declaring no library and a bucket importing none", [pk("a"), ...bucket("a", "http", 5, 0), ...bucket("a", "x", 5, 5).slice(0, 0), imp("b", `import "zod";`)], true],
+    ["a package declaring zod whose bucket imports none of it (the mixed case)", [pk("a", ["zod"]), ...bucket("a", "http", 5, 0), imp("b", `import "zod";`)], false],
+    ["a bucket importing zod with no declaration", [pk("a"), ...bucket("a", "http", 5, 3)], false],
+    ["two owners, one declares and imports, one neither", [pk("a", ["zod"]), pk("b"), ...bucket("a", "http", 3, 3), ...bucket("b", "http", 3, 0)], true],
+    ["two owners, one declares without importing", [pk("a", ["zod"]), pk("b", ["zod"]), ...bucket("a", "http", 3, 3), ...bucket("b", "http", 3, 0)], false],
+  ])("%s", (_n, files, expected) => expect(val(files, "http")?.discoverable === true).toBe(expected));
+
+  it("leaves Go and Python files out of M: the catalogue has no Go entry, so Go files could never match", () => {
+    const go = Array.from({ length: 6 }, (_, i) => src(`packages/a/cmd/g${i}.go`, "package a", true, []));
+    const i = val([pk("a", ["zod"]), ...bucket("a", "cmd", 5, 2), ...go], "cmd")!;
+    expect([i.numerator, i.denominator]).toEqual([2, 5]);
+    expect(val([pk("a", ["zod"]), ...bucket("a", "http", 5, 2), ...go], "cmd")).toBeUndefined();
+  });
+
+  it("is gated per language: a library imported only by Python files gives no JS bucket", () => {
+    const py = src("packages/b/m.py", "import pydantic", true, ["pydantic"]);
+    expect(val([pk("a"), pk("b"), py, ...bucket("a", "http", 6, 0)], "http")).toBeUndefined();
+  });
+
+  it("a Python bucket is measured when a Python file imports a catalogued library", () => {
+    const py = (n: number, lib: boolean) => src(`packages/a/api/p${n}.py`, "x", true, lib ? ["pydantic"] : []);
+    const i = val([pk("a"), ...Array.from({ length: 5 }, (_, n) => py(n, n < 2))], "api")!;
+    expect([i.numerator, i.denominator]).toEqual([2, 5]);
   });
 });

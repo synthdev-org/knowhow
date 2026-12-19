@@ -58,6 +58,11 @@ describe("toGroup", () => {
     expect(toGroup("m", [{ ...it1("ok:1"), ...patch }], 5, [], new ItemTally()).items).toEqual([]);
   });
 
+  it("keeps the module's discoverable mark, and drops any other value of it (only `true` is a mark)", () => {
+    const g = toGroup("m", [{ ...it1("m:a"), discoverable: true }, { ...it1("m:b"), discoverable: false as never }, it1("m:c")], 10, [], new ItemTally());
+    expect(g.items.map((i) => [i.id, i.discoverable])).toEqual([["m:a", true], ["m:b", undefined], ["m:c", undefined]]);
+  });
+
   it("caps examples at five strings", () => {
     const g = toGroup("m", [{ ...it1("a:1"), examples: ["1", "2", "3", "4", "5", "6", 7 as never] }], 5, [], new ItemTally());
     expect(g.items[0]!.examples).toEqual(["1", "2", "3", "4", "5"]);

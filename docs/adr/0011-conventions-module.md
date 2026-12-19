@@ -118,3 +118,7 @@ Sequenced by `docs/plans/plan-conventions-pattern-catalog.md` Phases 1-6; requir
 ## Addendum 8 (2026-12-19, agent-assessed; owner may overrule): gate M5 returned NO-GO
 
 The pre-registered evaluation of the deterministic catalog (plan Phase 7, rubric v4) ran on five scored repositories (a sixth, chaptered, truncated and was not scored). No entry reached 90 percent precision with at least 8 sentences, pattern faithfulness was 2 of 8, the `nonDiscoverable` flag agreed with the judge on 66.9 percent, and the quack planted-secret path check failed. No module `status` and no flag default changed; this ADR's structure (no new edge, table, port or flag) is unaffected. Full numbers: the decision-log entry "GATE M5 RESULT" in `docs/specs/spec-codebase-conventions.md`.
+
+## Addendum 9 (2026-12-19, agent-assessed; owner may overrule): the M5 re-gate also returned NO-GO
+
+After the shared-code fixes the same pre-registered criteria were re-run on a fresh draw (rubric v5, seed prefix `catalog-gate-v2`). Still no entry reached 90 percent precision with at least 8 sentences (best: `naming` 0.800 and `library-use` 0.778 on 45 each), pattern faithfulness was 4 of 8 (truth precision 8 of 8), the `nonDiscoverable` flag agreed on 74.0 percent, and safety (60 of 60 checks, 42 of 42 laws) and performance passed. No module `status` and no flag default changed; this ADR's structure is unaffected. Full numbers: the decision-log entry "M5 RE-GATE RESULT" in `docs/specs/spec-codebase-conventions.md`; evidence in `packages/conventions/test-fixtures/m5-regate-2026-12-19/`.

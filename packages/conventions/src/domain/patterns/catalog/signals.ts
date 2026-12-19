@@ -29,7 +29,7 @@ export const PORTS_INNER = customSignal({
 export const PURITY_INNER = itemSignal({ id: "purity.inner-role-files", family: "purity", weight: 2, required: true, phrase: "inner-layer source files that import no third-party or built-in module", item: INNER_ROLE_ITEM, test: sharePct(MOST) });
 export const PURITY_CONFINED = itemSignal({ id: "purity.modules-confined", family: "purity", phrase: "third-party modules imported from a single directory role", item: "deps:external-modules-confined-to-one-role", test: sharePct(MOST) });
 export const PURITY_LOW = itemSignal({ id: "purity.inner-role-files-low", family: "purity", anti: true, phrase: "inner-layer source files that import no third-party or built-in module", note: "below 30 percent would contradict", item: INNER_ROLE_ITEM, test: shareBelowPct(30) });
-export const COMPOSE_TOP = itemSignal({ id: "compose.cross-package-top", family: "compose", phrase: "cross-package instantiations made from a single package", item: "compose:cross-package-instantiations-in-top-package", test: sharePct(MOST) });
+export const COMPOSE_TOP = itemSignal({ id: "compose.cross-package-top", family: "compose", phrase: "cross-package instantiations made from a single package, counted over source files inside workspace packages", item: "compose:cross-package-instantiations-in-top-package", test: sharePct(MOST) });
 // Either arm: application-layer single-method classes, or packages with an entities/usecases/interactors directory (the better share is cited).
 export const USECASE_ROLES = /^roles:packages-with-role:(?:entities|usecases|use-cases|interactors)$/;
 export const USECASE_EITHER = customSignal({
@@ -49,7 +49,7 @@ export const MM_PACKAGES = customSignal({
   test: atLeast(3),
 });
 export const MM_ENTRY = itemSignal({ id: "boundary.via-entry", family: "boundary", weight: 2, required: true, phrase: "cross-package imports that reach the package through its public entry", item: "import-boundary:cross-package-via-entry", test: sharePct(MOST) });
-export const MM_NO_DEEP = itemSignal({ id: "boundary.never-deep", family: "boundary", phrase: "imported packages never reached through a deep path", item: "import-boundary:imported-packages-never-deep-imported", test: sharePct(MOST) });
+export const MM_NO_DEEP = itemSignal({ id: "boundary.never-deep", family: "boundary", phrase: "imported packages never reached through a deep path, counted over source files inside workspace packages", item: "import-boundary:imported-packages-never-deep-imported", test: sharePct(MOST) });
 export const MM_ACYCLIC = customSignal({
   id: "graph.outside-cycles",
   family: "graph",
@@ -61,7 +61,7 @@ export const MM_ACYCLIC = customSignal({
   },
   test: sharePct(90),
 });
-export const MM_DATA = itemSignal({ id: "data.written-by-creator", family: "data", weight: 2, phrase: "SQL tables written only by the package that creates them", item: "data:tables-written-only-by-creating-package", test: sharePct(MOST) });
-export const MM_CONFIG = itemSignal({ id: "config.vars-one-package", family: "config", phrase: "environment variables read by exactly one package", item: "env:vars-read-by-one-package", test: sharePct(MOST) });
+export const MM_DATA = itemSignal({ id: "data.written-by-creator", family: "data", weight: 2, phrase: "SQL tables written only by the package that creates them, counted over source files inside workspace packages", item: "data:tables-written-only-by-creating-package", test: sharePct(MOST) });
+export const MM_CONFIG = itemSignal({ id: "config.vars-one-package", family: "config", phrase: "environment variables read by exactly one package, counted over source files inside workspace packages", item: "env:vars-read-by-one-package", test: sharePct(MOST) });
 export const FEW_DEPLOYABLES = itemSignal({ id: "deploy.few", family: "deploy", phrase: "packages and the repository root containing a deployable unit, at most 2", item: "infra:deployable-dirs", test: atMost(2) });
 export const MANY_DEPLOYABLES_ANTI = itemSignal({ id: "deploy.many-anti", family: "deploy", anti: true, phrase: "packages and the repository root containing a deployable unit", note: "4 or more would contradict", item: "infra:deployable-dirs", test: atLeast(4) });

@@ -59,6 +59,30 @@ describe("transactions module items", () => {
     expect(b).toEqual(a);
   });
 
+  // FLAG-4: slices of at most half the boundary files restate examples (discoverable); a majority slice is not.
+  it.each([
+    ["1 of 10", 1, 9, true],
+    ["1 of 2 (the half boundary)", 1, 1, true],
+    ["6 of 10", 6, 4, false],
+    ["2 of 3", 2, 1, false],
+  ])("role slice %s sets discoverable=%s", (_n, inA, inB, want) => {
+    const mk = (dir: string, k: number) => Array.from({ length: k }, (_, i) => f(`a/${dir}/t${i}.ts`, "db.transaction(x)"));
+    const items = transactionsModule.measure(testContext([...base, ...mk("adapters", inA), ...mk("app", inB)]));
+    expect(items.find((i) => i.id === "tx:boundary-files-in-role:adapters")!.discoverable === true).toBe(want);
+    expect(items.find((i) => i.id === "tx:packages-with-transaction-boundaries")!.discoverable).toBeUndefined();
+  });
+
+  // C9: counted only over parsed in-package boundary files; examples are the exceptions.
+  it("counts boundary files importing no other workspace package, excluding unparsed files from M", () => {
+    const parsed = (path: string, from: string[]): RepoFile => ({ ...f(path, "db.transaction(x)"), analysis: { units: [], imports: from.map((m) => ({ importedName: "x", fromModule: m, usedBy: [] })) } });
+    const files = [...base, parsed("a/src/one.ts", ["zod"]), parsed("a/src/two.ts", ["../../b/src/y.js"]), parsed("b/src/three.ts", []), f("c/src/t.go", "tx, _ := db.Begin()")];
+    const i = transactionsModule.measure(testContext(files)).find((x) => x.id === "tx:boundary-files-importing-no-other-package")!;
+    expect([i.numerator, i.denominator, i.examples]).toEqual([2, 3, ["a/src/two.ts"]]);
+    const t = findTemplate(transactionsModule.templates, i.id)!.template;
+    expect(String(t.rest)).toContain("does not span modules");
+    expect(t.exampleKind).toBe("exceptions");
+  });
+
   it("gives no item when nothing is a boundary", () => expect(run(base)).toEqual({}));
   it("skips sensitive and over-long inputs without throwing", () => {
     const long = `db.transaction(${"x".repeat(5000)})`;

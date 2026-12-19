@@ -10,9 +10,10 @@
 import { MAX_STRING_CHARS } from "../caps.js";
 import type { MeasuredItem, RepoFile } from "../dtos.js";
 import { isTestPath } from "../layering.js";
-import { matchesFramework, TEST_FRAMEWORKS, type TestFamily } from "./catalogues/test-frameworks.js";
+import { matchesFramework, TEST_FRAMEWORKS, type TestFamily, type TestFramework } from "./catalogues/test-frameworks.js";
+import { manifestsPredict } from "./library-use.js";
 import type { ClaimTemplate, MeasureContext, MeasureModule } from "./module.js";
-import { byString, isTestSupportPath, item, SOURCE_EXT } from "./shared.js";
+import { byString, discoverable, isTestSupportPath, item, SOURCE_EXT } from "./shared.js";
 
 const TEST_NAME = /\.(test|spec)\.[mc]?[jt]sx?$|_test\.go$|(^|\/)test_[^/]*\.py$|_test\.py$|Tests?\.(java|kt|php)$|(^|\/)__tests__\//;
 const NOT_A_TEST_DIR = /(^|\/)(__fixtures__|__mocks__|__snapshots__|test-fixtures?|fixtures|testing)\//;
@@ -67,6 +68,21 @@ function importsOf(ctx: MeasureContext, f: RepoFile): readonly string[] {
   return familyOf(f.path) === "js" ? [...parsed, ...ctx.view.specifiersOf(f)] : parsed;
 }
 
+/**
+ * FLAG-2: the item is discoverable when every package with a test file importing the framework declares it in its own manifest (importers
+ * are a subset of declarers). A test file no package owns, or an importing package whose manifest cannot be read, leaves the flag on.
+ */
+function manifestPredictsFramework(ctx: MeasureContext, fw: TestFramework, scanned: readonly RepoFile[], users: ReadonlySet<string>): boolean {
+  const owners = new Map<string, { uses: boolean; families: ReadonlySet<string> }>();
+  for (const f of scanned) {
+    if (familyOf(f.path) !== fw.family || !users.has(f.path)) continue;
+    const owner = ctx.view.unitOf(f.path);
+    if (owner === null) return false;
+    owners.set(owner, { uses: true, families: new Set([fw.family]) });
+  }
+  return manifestsPredict(ctx, owners, [{ family: fw.family, matches: (s) => matchesFramework(fw, s), names: [...fw.exact, ...fw.prefixes] }]);
+}
+
 function measure(ctx: MeasureContext): MeasuredItem[] {
   const tests = ctx.view.files.filter(isTestFile);
   if (tests.length === 0) return [];
@@ -77,7 +93,10 @@ function measure(ctx: MeasureContext): MeasuredItem[] {
   if (scanned.length > 0) {
     for (const fw of TEST_FRAMEWORKS) {
       const users = scanned.filter((f) => familyOf(f.path) === fw.family && importsOf(ctx, f).some((s) => matchesFramework(fw, s)));
-      if (users.length > 0) out.push(item(`test:files-using-framework:${fw.name}`, `test files importing '${fw.name}'`, users.length, scanned.length, users.map((f) => f.path)));
+      if (users.length > 0) {
+        const i = item(`test:files-using-framework:${fw.name}`, `test files importing '${fw.name}'`, users.length, scanned.length, users.map((f) => f.path));
+        out.push(manifestPredictsFramework(ctx, fw, scanned, new Set(users.map((f) => f.path))) ? discoverable(i) : i);
+      }
     }
   }
 
@@ -100,7 +119,7 @@ const KIND_REST = (tail: string): string =>
   tail === "unit" ? "have no integration, e2e, contract or property marker in their file name or directory (so they are unit tests by default)" : `are named or placed as ${tail} tests (by a marker in the file name or directory)`;
 
 const templates: readonly ClaimTemplate[] = [
-  { match: /^test:files-using-framework:(.+)$/, kind: "test-framework", title: "Test frameworks", subject: "test files", rest: (t) => `import '${t}' (a test framework)`, exampleKind: "satisfying", nonDiscoverable: true },
+  { match: /^test:files-using-framework:(.+)$/, kind: "test-framework", title: "Test frameworks", subject: "test files", rest: (t) => `import '${t}' (a test framework)`, exampleKind: "satisfying", nonDiscoverable: true, sameFact: (t) => `test-imports\0${t}` },
   { match: /^test:kind-by-name:(.+)$/, kind: "test-kind", title: "Test kinds", subject: "test files", rest: KIND_REST, exampleKind: "satisfying", nonDiscoverable: false },
   { match: "test:sources-with-colocated-test", kind: "test-colocation", title: "Test colocation", subject: "source files other than index files", rest: "have a test file of the same name beside them", exampleKind: "exceptions", nonDiscoverable: false },
 ];

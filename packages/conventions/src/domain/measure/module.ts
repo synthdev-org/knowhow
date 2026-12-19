@@ -43,6 +43,11 @@
 //   kind / title  the claim kind (a new string) and the fixed profile title for it.
 //   exampleKind   "satisfying" (examples are units that satisfy the sentence) or "exceptions" (units that do not).
 //   nonDiscoverable  true when the fact needs file CONTENT (imports, symbols, SQL, call text); false when names alone show it.
+//   (nonDiscoverable derivation, FLAG-1) the template flag is the DEFAULT for the family; the rendered flag is
+//                 `template.nonDiscoverable && !item.discoverable`. A module sets `discoverable: true` on an item (`discoverable(item)` in
+//                 `shared.ts`) when its derivation is predicted by (1) a manifest: use `manifestPredictsImports(ctx, bucketFiles, libNames)`;
+//                 (2) the tree: the item restates a directory or package layout; or (3) file names: the item counts a naming pattern.
+//                 Pattern lines inherit it through the item they cite (an OR over met signals that are not discoverable).
 //   packageScoped true when the unit is a package (a repo with under 3 packages then suppresses it as `few_packages`).
 //   presenceFloor suppress the claim unless `numerator >= presenceFloor` (reason `below_presence_floor`): for "at least one X" items.
 //
@@ -92,6 +97,10 @@ export interface ClaimTemplate {
   readonly nonDiscoverable: boolean;
   readonly packageScoped?: boolean;
   readonly presenceFloor?: number;
+  /** Same-fact key: two claims with the same key state one fact over two populations, so assembly keeps only the built-in family's (T5). */
+  readonly sameFact?: (tail: string) => string;
+  /** True when the captured tail restates the directory or file name it was measured in (`shared.ts` `restatesDirectoryName`): the sentence is dropped (`restates_directory_name`), the item stays evidence for the pattern engine. Generic; never names a suffix. */
+  readonly vacuousTail?: (tail: string) => boolean;
 }
 
 export interface MeasureModule {

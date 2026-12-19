@@ -260,12 +260,38 @@ describe("BuildDeterministicEvidence", () => {
     expect(base.events).toContainEqual({ name: "conventions.skipped_too_large", fields: { repo: "r", branch: "main", subject: "container", reason: "files" } });
   });
 
-  it("logs redaction counts and kinds, never the value", async () => {
+  it("skips a redactor-flagged CI file whole: logs only a count, never the value or the path", async () => {
     const ci = { path: ".github/workflows/ci.yml", language: "yaml", content: "      - run: pnpm test --access_token=s3cr3tvalue" };
     const { stage, events } = setup([...files, ci]);
     const out = await stage.execute(SCOPE);
-    expect(events.find((e) => e.name === "conventions.redactions")?.fields.counts).toEqual({ "token-param": 1 });
+    expect(events.find((e) => e.name === "conventions.skipped_whole")?.fields).toEqual({ repo: "r", branch: "main", count: 1 });
     expect(JSON.stringify([events, out])).not.toContain("s3cr3tvalue");
+    expect(JSON.stringify([events, out])).not.toContain(ci.path);
+  });
+
+  // Fail closed (reviewer 2026-12-19; agent-assessed, owner may overrule): a read-class file whose content the reader omitted (batch cap) or
+  // the byte cap left unread (same code path: no content) cannot be verified, so it is skipped whole like a flagged one; its path must not surface either.
+  it.each([
+    ["workflow", ".github/workflows/zz-unread.yml"],
+    ["Dockerfile", "svc/Dockerfile"],
+    ["compose", "deploy/zz-unread/docker-compose.yml"],
+    ["k8s manifest", "deploy/zz-unread/k8s/secret.yaml"],
+    ["serverless", "zz-unread/serverless.yml"],
+    ["jenkins", "zz-unread/Jenkinsfile"],
+  ])("skips an infra-class file whole when its content was never read: %s", async (_n, path) => {
+    const ci = { path, language: "yaml", content: "jobs: {}" };
+    const base = setup([...files, ci]);
+    const reader = base.deps.reader;
+    const ciID = `id${files.length}`;
+    const unread: BuildDeterministicEvidenceDeps["reader"] = {
+      readMetadata: reader.readMetadata,
+      readContentBatch: async (s, ids, cap) => {
+        const r = await reader.readContentBatch(s, ids, cap);
+        return { files: r.files.filter((f) => f.sourceID !== ciID), omittedSourceIDs: ids.includes(ciID) ? [ciID] : [] };
+      },
+    };
+    const out = await new BuildDeterministicEvidence({ ...base.deps, reader: unread, includeExperimental: true }).execute(SCOPE);
+    expect(JSON.stringify(out)).not.toContain(path);
   });
 
   it("fails with TimeoutError when the stage exceeds its bound (fake clock)", async () => {

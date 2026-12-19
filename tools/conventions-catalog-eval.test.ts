@@ -15,6 +15,7 @@ import {
   loadRepoFiles,
   moduleConstants,
   moduleOf,
+  NEVER_COUNTED,
   plantSecrets,
   renderAppendix,
   runSafety,
@@ -53,6 +54,12 @@ describe("seeded stratified sampling", () => {
     expect(a).toHaveLength(60);
     expect(b).toEqual(a);
     expect(c).toEqual(a);
+  });
+
+  it("takes the seed prefix as a parameter, default unchanged, so a re-gate can draw a new sample", () => {
+    expect(seedFor(RUBRIC_SHA)).toBe(`catalog-gate-v1${RUBRIC_SHA}`);
+    expect(seedFor(RUBRIC_SHA, "catalog-gate-v2")).toBe(`catalog-gate-v2${RUBRIC_SHA}`);
+    expect(stratifiedSample(items, 60, seedFor(RUBRIC_SHA, "catalog-gate-v2")).map((x) => x.id)).not.toEqual(stratifiedSample(items, 60, seed).map((x) => x.id));
   });
 
   it("changes with the seed", () => {
@@ -306,6 +313,19 @@ describe("safety runs", () => {
     expect(planted.find((f) => f.path === ".github/workflows/ci.yml")!.content).toContain(CANARY);
     expect(planted.find((f) => f.path === "docs/adr/0001-x.md")!.content).toContain(CANARY);
     expect(repo.files.every((f) => !f.content.includes(CANARY))).toBe(true);
+  });
+
+  it("plants the skipped-whole files first in sort order, and can drop the repo's own CI and Dockerfiles", () => {
+    const all = plantSecrets(repo.files).map((f) => f.path).sort();
+    for (const p of NEVER_COUNTED) {
+      const siblings = all.filter((q) => q !== p && q.split("/").slice(0, -1).join("/") === p.split("/").slice(0, -1).join("/"));
+      expect(siblings.every((q) => q > p), p).toBe(true);
+    }
+    expect(NEVER_COUNTED.length).toBeGreaterThanOrEqual(4);
+    const bare = plantSecrets(repo.files, { dropOwnInfra: true }).map((f) => f.path);
+    expect(bare).not.toContain("Dockerfile");
+    expect(bare).not.toContain(".github/workflows/ci.yml");
+    expect(bare).toContain("!planted/vault/Dockerfile");
   });
 
   it("passes on the real code: no canary, no skipped-file path, no hostile token escapes", async () => {

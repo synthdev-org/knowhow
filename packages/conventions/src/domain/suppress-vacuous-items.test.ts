@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { MeasuredItem } from "./dtos.js";
 import type { ClaimTemplate } from "./measure/module.js";
 import type { ClaimSubject } from "./render-claim.js";
+import { restatesDirectoryName } from "./measure/shared.js";
 import { suppressVacuousItems } from "./suppress-vacuous-items.js";
 
 const m = (id: string, n: number, d: number): ClaimSubject => ({ kind: "measured", item: { id, label: "x", numerator: n, denominator: d, examples: [] } as MeasuredItem });
@@ -103,5 +104,24 @@ describe("template-driven vacuity (registered measure modules)", () => {
 
   it("a template can un-scope an id the legacy regex would have scoped", () => {
     expect(withTemplates([m("package:has-barrel", 5, 9)], [tpl("package:has-barrel")], 2)).toEqual({});
+  });
+});
+
+// T6 (agent-assessed 2026-12-19; owner may overrule): a template may say its tail restates the directory it sits in. The sentence is
+// dropped, the item stays in `kept` so the pattern engine still reads it.
+describe("restates_directory_name", () => {
+  const tpl = { match: /^x:suffix:(.+)$/, kind: "k", title: "T", subject: "classes", rest: "end in X", exampleKind: "satisfying", nonDiscoverable: true, vacuousTail: (tail: string) => restatesDirectoryName(...(tail.split(":") as [string, string])) } as const;
+  const subject = (tail: string): ClaimSubject => ({ kind: "measured", item: { id: `x:suffix:${tail}`, label: "x", numerator: 6, denominator: 9, examples: [] } });
+  it.each<[string, boolean]>([
+    ["providers:Provider", true],
+    ["reporting:Reporter", true],
+    ["controllers:Controller", true],
+    ["api:Api", true],
+    ["domain:Entity", false],
+    ["services:Handler", false],
+  ])("%s -> restates %s", (tail, restates) => {
+    const out = suppressVacuousItems([subject(tail)], { packages: 5, templates: [tpl] });
+    expect(out.kept).toHaveLength(1);
+    expect(out.sentenceSuppressed.map((s) => s.reason)).toEqual(restates ? ["restates_directory_name"] : []);
   });
 });

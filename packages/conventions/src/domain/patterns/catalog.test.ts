@@ -120,3 +120,13 @@ describe("vacuity and kill switches reach the label through the items", () => {
     expect(byId("hexagonal").signals.length).toBeGreaterThan(0);
   });
 });
+
+// P5 (agent-assessed 2026-12-19; owner may overrule): the five cross-package relation items drop files no package owns, so the fixed
+// phrase states the measured scope instead of reading as repo-wide.
+describe("cross-package signal phrases state their scope", () => {
+  const ids = ["data.written-by-creator", "config.vars-one-package", "boundary.never-deep", "compose.cross-package-top", "shape.three-implementers", "breadth.multiple-implementers", "wiring.outside-own-package"];
+  const signals = new Map(PATTERN_CATALOG.flatMap((p) => p.signals.map((s) => [s.id, s] as const)));
+  it.each(ids)("%s", (id) => {
+    expect(signals.get(id)?.phrase).toContain("counted over source files inside workspace packages");
+  });
+});

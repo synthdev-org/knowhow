@@ -6,6 +6,7 @@ import type { CodeContainerScope, OffLoopParseResult } from "@knowhow/indexing";
 import { describe, expect, it } from "vitest";
 
 import type { MeasureModule } from "../domain/measure/module.js";
+import { MEASURE_MODULES } from "../domain/measure/registry.js";
 import { item } from "../domain/measure/shared.js";
 import type { StructuredLog } from "../domain/ports.js";
 import { assembleProfileClaims } from "./assemble-profile-claims.js";
@@ -139,5 +140,28 @@ describe("the per-item kill switch (CONVENTIONS_DISABLED_ITEMS)", () => {
     await build.execute(SCOPE);
     expect(counts).toContain("conventions_items_total legacy-file-conventions/disabled 1");
     expect(counts.some((c) => c.startsWith("conventions_items_total legacy-file-conventions/kept"))).toBe(true);
+  });
+});
+
+// S4 last safety net (agent-assessed 2026-12-19; owner may overrule): skipped-whole files are removed before any module runs, so no registered
+// module may emit an item that names a marker-bearing file of ANY non-source class it reads. Each module runs alone (plus the modules it needs).
+describe("every registered measure module", () => {
+  const MARKED = ["docs/adr/0000-marked.md", "0svc/Dockerfile", ".github/workflows/0-marked.yml", "0svc/serverless.yml", "db/migrations/0000_marked.sql", "config/0-marked.yaml", "docs/0-marked.md", "0k8s/marked.yaml"];
+  const withMarked = (): FileSpec[] => [
+    ...ws,
+    ...MARKED.map((path) => ({ path, language: "", content: path.endsWith(".sql") ? "-- $ANSIBLE_VAULT;1.1\nCREATE TABLE t (id int);" : "kind: Secret\n$ANSIBLE_VAULT;1.1;AES256\nStatus: accepted\nFROM node\nCMD x\n" })),
+  ];
+  const closure = (m: MeasureModule): MeasureModule[] => [m, ...(m.needs ?? []).flatMap((id) => closure(MEASURE_MODULES.find((x) => x.id === id)!))];
+  it.each(MEASURE_MODULES.map((m) => [m.id, m] as const))("%s never names a skipped-whole file in its items", async (_id, m) => {
+    const saved = ws.splice(0, ws.length, ...withMarked());
+    try {
+      // Inert readers give every registered read-set to the stage, so a path-only probe cannot hide behind an unread file class.
+      const readers: MeasureModule[] = MEASURE_MODULES.flatMap((o) => (o.readPaths ? [{ id: `read-${o.id}`, family: "read", languages: [], status: "experimental" as const, maxItems: 1, readPaths: o.readPaths, measure: () => [], templates: [] }] : []));
+      const out = await stage([...closure(m), ...readers], { includeExperimental: true }).build.execute(SCOPE);
+      const everything = JSON.stringify(out);
+      for (const path of MARKED) { const i = everything.indexOf(path); expect(i < 0 ? "" : everything.slice(Math.max(0, i - 150), i + 60), path).toBe(""); }
+    } finally {
+      ws.splice(0, ws.length, ...saved);
+    }
   });
 });

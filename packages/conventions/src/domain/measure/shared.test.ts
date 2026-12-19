@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { RepoFile } from "../dtos.js";
-import { creatorsOf, envReadSites, isExportedUnit, isTestSupportPath, textImportSpecifiers } from "./shared.js";
+import { testContext } from "./test-context.js";
+import { creatorsOf, hasLayeringEvidence, isArchitecturalRole, manifestPredictsImports, modalCell, roleCountsFor, envReadSites, isExportedUnit, isTestSupportPath, textImportSpecifiers } from "./shared.js";
 
 const file = (path: string, content?: string): RepoFile => ({ path, language: path.endsWith(".sql") ? "sql" : "typescript", ...(content !== undefined ? { content } : {}) });
 
@@ -114,5 +115,65 @@ describe("creatorsOf", () => {
       file("packages/b/tests/fixture.sql", "create table fixture (id int);"),
     ];
     expect([...creatorsOf(files, roots)].map(([t, p]) => `${t}<-${[...p].sort().join(",")}`).sort()).toEqual(["orders<-packages/b", "users<-packages/a,packages/b"]);
+  });
+});
+
+describe("manifestPredictsImports", () => {
+  const pkg = (name: string, deps: string[]): RepoFile => ({ path: `packages/${name}/package.json`, language: "json", content: JSON.stringify({ name, dependencies: Object.fromEntries(deps.map((d) => [d, "1"])) }) });
+  const ws: RepoFile = { path: "package.json", language: "json", content: JSON.stringify({ name: "root", workspaces: ["packages/*"] }) };
+  const src = (n: string, body: string): RepoFile => ({ path: `packages/${n}/src/x.ts`, language: "typescript", content: body });
+  it.each<[string, RepoFile[], boolean]>([
+    ["every owner declares it and imports it", [pkg("a", ["zod"]), src("a", 'import z from "zod";')], true],
+    ["no owner declares or imports it", [pkg("a", []), src("a", "export {};")], true],
+    ["a subpath import counts as an import", [pkg("a", ["zod"]), src("a", 'import z from "zod/v4";')], true],
+    ["declared but not imported in the bucket", [pkg("a", ["zod"]), src("a", "export {};")], false],
+    ["imported but not declared", [pkg("a", []), src("a", 'import z from "zod";')], false],
+    ["one owner agrees, another does not", [pkg("a", ["zod"]), src("a", 'import z from "zod";'), pkg("b", ["zod"]), src("b", "export {};")], false],
+  ])("%s", (_n, files, expected) => {
+    const ctx = testContext([ws, ...files]);
+    const bucket = ctx.view.sources;
+    expect(manifestPredictsImports(ctx, bucket, ["zod"])).toBe(expected);
+  });
+  it("is false for a file no package owns (a manifest cannot predict it)", () => {
+    const ctx = testContext([ws, pkg("a", ["zod"]), { path: "tools/x.ts", language: "typescript", content: 'import z from "zod";' }]);
+    expect(manifestPredictsImports(ctx, ctx.view.sources.filter((f) => f.path.startsWith("tools/")), ["zod"])).toBe(false);
+  });
+});
+
+describe("role helpers", () => {
+  it.each<[string, string[], boolean]>([
+    ["two vocabulary layers", ["domain", "adapters"], true],
+    ["a lone framework route dir", ["app"], false],
+    ["a lone vocabulary dir", ["domain"], false],
+    ["route dirs only", ["app", "pages"], false],
+    ["a route dir plus a layer", ["app", "domain"], true],
+    ["non-vocabulary folders never count", ["landing", "inputs", "assets"], false],
+  ])("hasLayeringEvidence: %s", (_n, roles, expected) => {
+    expect(hasLayeringEvidence(new Set(roles))).toBe(expected);
+  });
+
+  it.each<[string, number, boolean]>([
+    ["domain", 1, true],
+    ["landing", 1, false],
+    ["landing", 2, false],
+    ["landing", 3, true],
+  ])("isArchitecturalRole(%s, %i packages) = %s", (role, n, expected) => {
+    expect(isArchitecturalRole(role, n)).toBe(expected);
+  });
+
+  it("roleCountsFor: a vocabulary name needs the package's layering, another name is decided at the role level", () => {
+    const by = new Map([["p", new Set(["app"])], ["q", new Set(["domain", "adapters"])]]);
+    expect(roleCountsFor("app", "p", by)).toBe(false);
+    expect(roleCountsFor("domain", "q", by)).toBe(true);
+    expect(roleCountsFor("landing", "p", by)).toBe(true);
+  });
+
+  it.each<[Record<string, number>, string | undefined]>([
+    [{ domain: 10, bootstrap: 1 }, "domain"],
+    [{ a: 5, b: 5 }, "a"],
+    [{ a: 4, b: 3, c: 3 }, undefined],
+    [{}, undefined],
+  ])("modalCell %j -> %s (at least half, ties by key)", (counts, expected) => {
+    expect(modalCell(new Map(Object.entries(counts)))?.key).toBe(expected);
   });
 });

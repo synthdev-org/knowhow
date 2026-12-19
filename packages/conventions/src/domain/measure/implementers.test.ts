@@ -240,3 +240,11 @@ describe("plugin sentence stands alone", () => {
     for (const t of implementersModule.templates) expect(String(t.subject)).not.toMatch(/such an/);
   });
 });
+
+// FLAG-7 (agent-assessed 2026-12-19; owner may overrule): the sibling-directory count restates the packages' directory layout; the other plugin item needs imports.
+describe("plugin items' discoverability", () => {
+  it.each<[string, boolean]>([
+    ["plugin:implementing-packages-sharing-parent-dir", false],
+    ["plugin:interfaces-implemented-in-three-or-more-packages", true],
+  ])("%s has nonDiscoverable=%s", (id, expected) => expect(findTemplate(implementersModule.templates, id)!.template.nonDiscoverable).toBe(expected));
+});

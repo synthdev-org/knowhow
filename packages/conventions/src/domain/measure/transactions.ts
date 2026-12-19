@@ -1,7 +1,8 @@
 // Entry 33: transaction boundaries (plan-conventions-pattern-catalog.md). Deterministic text scan; no parser, no model.
 // Decisions marked agent-assessed 2026-12-19; owner may overrule. Kill switch: `tx:*` in CONVENTIONS_DISABLED_ITEMS.
 // LIMIT (entry 33, rule 9): this measures where boundaries sit and whether they stay inside the data-owning package. It cannot show
-// that no cross-module call happens inside the transaction callback, so no sentence says so. ORM-managed transactions without the
+// that no cross-module call happens inside the transaction callback, so no sentence says so; `tx:boundary-files-importing-no-other-package`
+// is only a necessary-condition proxy (the file imports no other workspace package) and its wording says exactly that. ORM-managed transactions without the
 // markers below are invisible.
 //  - SQL markers (BEGIN [TRANSACTION|WORK], START TRANSACTION, COMMIT, ROLLBACK, SAVEPOINT x) count only as a whole statement: in a
 //    `.sql` file a statement at a line start ending in `;` (a bare plpgsql `BEGIN` has no `;`), in source only a string literal that IS the statement.
@@ -13,7 +14,7 @@ import type { MeasuredItem, RepoFile } from "../dtos.js";
 import { isTestPath } from "../layering.js";
 import { isSensitivePath } from "../sensitive-names.js";
 import type { ClaimTemplate, MeasureModule } from "./module.js";
-import { byString, creatorsOf, item, sqlTexts } from "./shared.js";
+import { byString, creatorsOf, discoverable, item, sqlTexts } from "./shared.js";
 
 const STATEMENT = "(?:BEGIN(?:\\s+(?:TRANSACTION|WORK))?|START\\s+TRANSACTION|COMMIT|ROLLBACK|SAVEPOINT\\s+\\w+)";
 const SQL_FILE_MARKER = new RegExp(`^[ \\t]*${STATEMENT}[ \\t]*;`, "im");
@@ -53,7 +54,18 @@ function measure(ctx: Parameters<MeasureModule["measure"]>[0]): MeasuredItem[] {
     const role = ctx.view.roleOf(f.path);
     if (role !== null) (byRole.get(role) ?? byRole.set(role, []).get(role)!).push(f.path);
   }
-  for (const role of [...byRole.keys()].sort(byString)) out.push(item(`tx:boundary-files-in-role:${role}`, `transaction boundary files in a '${role}' directory`, byRole.get(role)!.length, boundary.length, byRole.get(role)));
+  for (const role of [...byRole.keys()].sort(byString)) {
+    const n = byRole.get(role)!.length;
+    const it = item(`tx:boundary-files-in-role:${role}`, `transaction boundary files in a '${role}' directory`, n, boundary.length, byRole.get(role));
+    // FLAG-4: a slice of at most half is an enumeration of examples that names already show; only a majority concentration says more.
+    out.push(n * 2 <= boundary.length ? discoverable(it) : it);
+  }
+
+  // C9: the closest honest proxy for "no cross-module call inside a transaction" (necessary condition only, never callee behaviour).
+  // Parsed files only: `workspaceImports` knows nothing of a file without an import list (go, py, sql), which must not count as "imports none".
+  const crossing = new Set(ctx.workspaceImports.map((i) => i.fromPath));
+  const inPackage = boundary.filter((f) => ctx.view.unitOf(f.path) !== null && f.analysis !== undefined);
+  if (inPackage.length > 0) out.push(item("tx:boundary-files-importing-no-other-package", "transaction boundary files in a package that import no other workspace package", inPackage.filter((f) => !crossing.has(f.path)).length, inPackage.length, inPackage.filter((f) => crossing.has(f.path)).map((f) => f.path)));
 
   const creators = creatorsOf(ctx.view.files, ctx.units);
   const naming: { path: string; own: boolean }[] = [];
@@ -75,6 +87,7 @@ const subject = "files containing a database transaction boundary";
 const templates: readonly ClaimTemplate[] = [
   { match: "tx:packages-with-transaction-boundaries", kind: "tx-packages", title: "Transaction boundaries", subject: "packages with non-test source files", rest: "contain a database transaction boundary (BEGIN or COMMIT text, or a transaction API call)", exampleKind: "satisfying", nonDiscoverable: true, packageScoped: true },
   { match: /^tx:boundary-files-in-role:(.+)$/, kind: "tx-role", title: "Transaction boundaries", subject, rest: (r) => `are located in a '${r}' directory`, exampleKind: "satisfying", nonDiscoverable: true },
+  { match: "tx:boundary-files-importing-no-other-package", kind: "tx-no-cross-package-import", title: "Transaction boundaries", subject: `${subject} inside a package`, rest: "import no other workspace package (so the boundary does not span modules)", exampleKind: "exceptions", nonDiscoverable: true },
   { match: "tx:boundary-files-touching-only-own-tables", kind: "tx-own-tables", title: "Transaction boundaries", subject: `${subject} and naming a repo-created SQL table`, rest: "reference only tables created by their own package", exampleKind: "exceptions", nonDiscoverable: true },
 ];
 

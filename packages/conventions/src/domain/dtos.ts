@@ -89,6 +89,11 @@ export interface MeasuredItem {
   denominator: number;
   /** Up to 5 sorted, redacted examples (paths or names), never content. */
   examples: string[];
+  /**
+   * Set by the module at measure time when THIS item's fact is predicted by a manifest, the tree or file names (see module.ts,
+   * "nonDiscoverable derivation"). Render computes `nonDiscoverable = template.nonDiscoverable && !discoverable`.
+   */
+  discoverable?: true;
 }
 
 /** A source or manifest file as the measured extractors see it. */

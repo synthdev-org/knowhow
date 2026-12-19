@@ -13,7 +13,24 @@ const manifests = PKGS.map((p) => manifest(`packages/${p}`, `@x/${p}`));
 const run = (files: RepoFile[]) => externalDepsModule.measure(testContext([...manifests, ...files]));
 const byId = (files: RepoFile[]) => new Map(run(files).map((i) => [i.id, i] as const));
 /** Five domain files in package a, with the given contents for the first ones. */
-const domain = (contents: string[], pkg = "a"): RepoFile[] => Array.from({ length: Math.max(5, contents.length) }, (_, i) => src(`packages/${pkg}/src/domain/f${i}.ts`, contents[i] ?? "export const x = 1;"));
+// Plus one adapters file: a package with a single vocabulary directory shows no layering (T7), so it would give no role item.
+const domain = (contents: string[], pkg = "a"): RepoFile[] => [
+  ...Array.from({ length: Math.max(5, contents.length) }, (_, i) => src(`packages/${pkg}/src/domain/f${i}.ts`, contents[i] ?? "export const x = 1;")),
+  src(`packages/${pkg}/src/adapters/only.ts`, "export const y = 1;"),
+];
+
+describe("external-deps role eligibility (T1, T7)", () => {
+  const five = (pkg: string, dir: string): RepoFile[] => Array.from({ length: 5 }, (_, i) => src(`packages/${pkg}/src/${dir}/f${i}.ts`, "export const x = 1;"));
+  it.each<[string, RepoFile[], boolean]>([
+    ["a lone vocabulary directory (a framework route dir) is not a layer", five("a", "app"), false],
+    ["a vocabulary directory in a package with layering is a role", [...five("a", "domain"), src("packages/a/src/adapters/x.ts", "export const y = 1;")], true],
+    ["a one-package folder name is not a role", five("a", "landing"), false],
+    ["a folder name shared by three packages is a role", ["a", "b", "c"].flatMap((p) => five(p, "landing")).flatMap((f) => [f]), true],
+  ])("%s", (_n, files, expected) => {
+    const ids = run(files).map((i) => i.id);
+    expect(ids.some((id) => id.startsWith("deps:role-files-without-external-imports:"))).toBe(expected);
+  });
+});
 
 describe("external-deps", () => {
   it("counts role files with no third-party or built-in import (type imports, side effects, re-exports and requires count as imports)", () => {
@@ -88,6 +105,27 @@ describe("external-deps", () => {
     expect(i.examples).toEqual(["zod -> adapters, app, domain"]);
   });
 
+  // P6: the sentence says "third-party modules"; a built-in is not one (the purity items name both and keep them).
+  it.each<[string, string, boolean]>([
+    ["node: scheme built-in", "node:fs", false],
+    ["bare built-in", "path", false],
+    ["built-in subpath", "fs/promises", false],
+    ["scheme built-in subpath", "node:fs/promises", false],
+    ["scoped package", "@scope/pkg", true],
+    ["package subpath", "lodash/fp", true],
+    ["plain package", "pg", true],
+  ])("confinement population: %s", (_n, spec, counted) => {
+    const importers = Array.from({ length: 3 }, (_, i) => src(`packages/a/src/adapters/p${i}.ts`, `import x from "${spec}";`));
+    const filler = [...importers, ...Array.from({ length: 3 }, (_, i) => src(`packages/a/src/domain/q${i}.ts`, 'import y from "keep";'))];
+    const i = byId(filler).get("deps:external-modules-confined-to-one-role")!;
+    expect(i.denominator).toBe(counted ? 2 : 1);
+  });
+  it("a package the manifest declares is third-party even when its name is a core module", () => {
+    const m = { path: "packages/a/package.json", language: "json", content: JSON.stringify({ name: "@x/a", dependencies: { events: "^3" } }) };
+    const files = [m, ...Array.from({ length: 3 }, (_, i) => src(`packages/a/src/adapters/p${i}.ts`, 'import e from "events";'))];
+    expect(externalDepsModule.measure(testContext([...manifests.slice(1), ...files])).find((i) => i.id === "deps:external-modules-confined-to-one-role")?.denominator).toBe(1);
+  });
+
   it("gives no global item when no module is imported by 3 files (0 of 0 is not an item)", () => {
     expect(byId(domain(['import z from "zod";'])).has("deps:external-modules-confined-to-one-role")).toBe(false);
   });
@@ -115,11 +153,11 @@ describe("external-deps", () => {
 
   it("matches a brute-force recount on a small fixture", () => {
     const contents = ['import a from "zod";', "", 'import b from "@x/b";', 'export * from "pg";', 'import "./y.js";', 'import c from "node:path";', "const q = 1;"];
-    const files = domain(contents);
+    const files = domain(contents).filter((f) => f.path.includes("/domain/"));
     const spec = /(?:from|import)\s*["']([^"']+)["']/g;
     const external = (c: string): boolean => [...c.matchAll(spec)].some((m) => !m[1]!.startsWith(".") && !m[1]!.startsWith("@x/"));
     const pure = files.filter((f) => !external(f.content!)).length;
-    const i = byId(files).get("deps:role-files-without-external-imports:domain")!;
+    const i = byId([...files, src("packages/a/src/adapters/only.ts", "export const y = 1;")]).get("deps:role-files-without-external-imports:domain")!;
     expect([i.numerator, i.denominator]).toEqual([pure, files.length]);
   });
 });
@@ -134,5 +172,23 @@ describe("cross-package templates are vacuous on a 2-package repo (R40)", () => 
     const item = { id, label: "x", numerator: 0, denominator: 148, examples: [] };
     const { suppressed } = suppressVacuousItems([{ kind: "measured", item }], { packages, templates: externalDepsModule.templates });
     expect(suppressed.find((s) => s.id === id)?.reason).toBe(reason);
+  });
+});
+
+// FLAG-6: whether a package may import another workspace package is declared in its manifest; undeclared imports stay non-discoverable.
+describe("cross-package import items are discoverable only when the manifest predicts them", () => {
+  const dep = (name: string, deps: string[]): RepoFile => ({ path: `packages/${name}/package.json`, language: "json", content: JSON.stringify({ name: `@x/${name}`, dependencies: Object.fromEntries(deps.map((d) => [d, "workspace:*"])) }) });
+  const withImports = (f: RepoFile): RepoFile => ({ ...f, analysis: { units: [], imports: [...f.content!.matchAll(/from "([^"]+)"/g)].map((m) => ({ importedName: "x", fromModule: m[1]!, usedBy: [] })) } });
+  const cross = (pkgs: RepoFile[], contents: string[]) => externalDepsModule.measure(testContext([...pkgs, ...domain(contents).map(withImports)])).find((i) => i.id === "deps:role-files-importing-other-packages:domain")!;
+  it.each<[string, RepoFile[], string[], boolean]>([
+    ["imports with a declared workspace dependency", [dep("a", ["@x/b"]), dep("b", [])], ['import { x } from "@x/b";'], true],
+    ["no imports and no declared workspace dependency", [dep("a", []), dep("b", [])], [], true],
+    ["imports without a declaration", [dep("a", []), dep("b", [])], ['import { x } from "@x/b";'], false],
+    ["a declaration the files never use", [dep("a", ["@x/b"]), dep("b", [])], [], false],
+    ["a declared third-party dependency is not a workspace declaration", [dep("a", ["zod"]), dep("b", [])], ['import { x } from "@x/b";'], false],
+  ])("%s", (_n, pkgs, contents, expected) => expect(cross(pkgs, contents).discoverable === true).toBe(expected));
+  it("leaves the purity item alone", () => {
+    const i = externalDepsModule.measure(testContext([dep("a", ["@x/b"]), dep("b", []), ...domain([])])).find((x) => x.id === "deps:role-files-without-external-imports:domain")!;
+    expect(i.discoverable).toBeUndefined();
   });
 });

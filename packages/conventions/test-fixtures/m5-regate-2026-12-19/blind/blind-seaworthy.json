@@ -1,0 +1,554 @@
+[
+  {
+    "blindId": "B02186d49",
+    "type": "sentence",
+    "text": "Some non-test source files in packages that import another workspace package reference a timeout, an abort signal, a retry or a backoff (7 of 24).",
+    "examples": [
+      "packages/cli/src/cli-action.ts",
+      "packages/cli/src/commands/bugreport.ts",
+      "packages/cli/src/commands/scan.ts",
+      "packages/cli/src/copy/index.ts",
+      "packages/cli/src/mcp/session.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B050bfebc",
+    "type": "sentence",
+    "text": "All source files in 'checks' directories have kebab-case names (133 of 133).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B0520b0e8",
+    "type": "sentence",
+    "text": "No source files in 'reporting' directories import a schema-validation library (0 of 11).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B067fb5c2",
+    "type": "sentence",
+    "text": "2 of 15 third-party modules imported by at least 3 source files are imported from a single directory role.",
+    "examples": [
+      "@libsql/client -? auto-publish, db, lib",
+      "@paddle/paddle-node-sdk -? ., db, routes",
+      "@sentry/nextjs -? ., app, lib",
+      "@sentry/node -? ., auto-publish, db",
+      "fastify -? ., observability, routes"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B071b369d",
+    "type": "sentence",
+    "text": "All classes in 'providers' directories have names ending in 'Provider' (6 of 6).",
+    "examples": [
+      "packages/core/src/providers/anthropic-provider.ts",
+      "packages/core/src/providers/budgeted-provider.ts",
+      "packages/core/src/providers/circuit-breaker.ts",
+      "packages/core/src/providers/llm-provider.ts",
+      "packages/core/src/providers/mock-llm.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B074b7423",
+    "type": "sentence",
+    "text": "Some source files other than index files have a test file of the same name beside them (217 of 498).",
+    "examples": [
+      "apps/site/eslint.config.mjs",
+      "apps/site/i18n/request.ts",
+      "apps/site/i18n/routing.ts",
+      "apps/site/next.config.ts",
+      "apps/site/playwright.config.ts"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B08a4b3e0",
+    "type": "sentence",
+    "text": "6 of 303 test files are named or placed as e2e tests (by a marker in the file name or directory).",
+    "examples": [
+      "apps/site/tests/e2e/accessibility.spec.ts",
+      "apps/site/tests/e2e/integration.spec.ts",
+      "apps/site/tests/e2e/metrics.spec.ts",
+      "apps/site/tests/e2e/outages.spec.ts",
+      "apps/site/tests/e2e/pagination.spec.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B11e20fd2",
+    "type": "sentence",
+    "text": "No classes extend a base class declared in another package (0 of 30).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B1f64e56a",
+    "type": "sentence",
+    "text": "23 of 294 test files import '@testing-library/*' (a test framework).",
+    "examples": [
+      "apps/site/src/app/help/HelpContent.test.tsx",
+      "apps/site/src/components/Button.test.tsx",
+      "apps/site/src/components/CheckReferencePage.test.tsx",
+      "apps/site/src/components/CookieConsent.test.tsx",
+      "apps/site/src/components/CopySnippet.test.tsx"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B2f5a94f2",
+    "type": "sentence",
+    "text": "Some packages with non-test source files declare at least one error class (2 of 6).",
+    "examples": [
+      "packages/core",
+      "server"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B32cac934",
+    "type": "sentence",
+    "text": "14 of 89 source files declaring exactly one class or interface have a file name that matches the declared name (ignoring case and separators).",
+    "examples": [
+      "packages/cli/src/auth/fs-credential-provider.ts",
+      "packages/core/src/auth/credential-provider.ts",
+      "packages/core/src/cache/ast-cache.ts",
+      "packages/core/src/cache/dep-cache.ts",
+      "packages/core/src/providers/anthropic-provider.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B33b39ec5",
+    "type": "sentence",
+    "text": "No error classes (classes extending Error or a base whose name ends in Error or Exception) extend a base error class declared in this repository (0 of 5).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B34f01000",
+    "type": "sentence",
+    "text": "Most test files have no integration, e2e, contract or property marker in their file name or directory (so they are unit tests by default) (297 of 303).",
+    "examples": [
+      "apps/site/src/app/?locale?/route-config.test.ts",
+      "apps/site/src/app/api/help/resend-key/resend-key.test.ts",
+      "apps/site/src/app/api/help/resend-key/validation.test.ts",
+      "apps/site/src/app/api/metrics/route.test.ts",
+      "apps/site/src/app/api/og/?slug?/route.test.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B38b477ab",
+    "type": "sentence",
+    "text": "All source files in 'prompts' directories have kebab-case names (47 of 47).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B3e640f02",
+    "type": "sentence",
+    "text": "All source files in package-root directories have kebab-case names (57 of 57).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B43525890",
+    "type": "sentence",
+    "text": "Some packages with non-test source files import 'zod' (a schema-validation library) (3 of 6).",
+    "examples": [
+      "apps/site",
+      "packages/core",
+      "server"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B4acc9a4e",
+    "type": "sentence",
+    "text": "Some source files in 'auth' directories import another workspace package (2 of 8).",
+    "examples": [
+      "packages/cli/src/auth/fs-credential-provider.ts -? packages/core",
+      "packages/vscode/src/auth/secret-credential-provider.ts -? packages/core"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B4c97b4b2",
+    "type": "sentence",
+    "text": "Most packages that read environment variables have a config or settings file or directory (4 of 5).",
+    "examples": [
+      "apps/site"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B537ec035",
+    "type": "sentence",
+    "text": "No source files in 'benchmarks' directories import a schema-validation library (0 of 10).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B59135060",
+    "type": "sentence",
+    "text": "All source files in 'reporting' directories have kebab-case names (11 of 11).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B6229207f",
+    "type": "sentence",
+    "text": "All metric names passed to a counter, gauge or histogram call start with a prefix that only one package uses (32 of 32).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B6596adf9",
+    "type": "sentence",
+    "text": "All source files in 'components' directories have pascal-case names (56 of 56).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B6831c5be",
+    "type": "sentence",
+    "text": "No source files in 'components' directories import a schema-validation library (0 of 56).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B68e37e49",
+    "type": "sentence",
+    "text": "Most source files in 'auth' directories import no third-party or built-in module (7 of 8).",
+    "examples": [
+      "packages/vscode/src/auth/secret-credential-provider.ts -? vscode"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B6d841bf1",
+    "type": "sentence",
+    "text": "Some non-test source files in packages that call fetch or an HTTP client, or import a database library and call .query reference a timeout or an abort signal (7 of 11).",
+    "examples": [
+      "apps/site/src/app/api/help/resend-key/route.ts",
+      "packages/cli/src/commands/bugreport.ts",
+      "packages/cli/src/update-notifier.ts",
+      "packages/core/src/copy/index.ts",
+      "packages/core/src/license/client.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B8488df56",
+    "type": "sentence",
+    "text": "No source files in 'scripts' directories import another workspace package (0 of 8).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B900d6a6a",
+    "type": "sentence",
+    "text": "Some classes with a constructor parameter take at least one repo-declared interface as a constructor parameter (6 of 20).",
+    "examples": [
+      "packages/auto-publish/src/llm-client.ts#AutoPublishLLMClient",
+      "packages/core/src/license/client.ts#LicenseClient",
+      "packages/core/src/providers/budgeted-provider.ts#BudgetedProvider",
+      "packages/core/src/providers/circuit-breaker.ts#CircuitBreakerProvider",
+      "packages/core/src/providers/llm-provider.ts#RateLimitedProvider"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B90d4cd30",
+    "type": "sentence",
+    "text": "Some classes implementing a repo-declared interface take an instance of an interface they implement as a constructor parameter (3 of 8).",
+    "examples": [
+      "BudgetedProvider implements LLMProvider",
+      "CircuitBreakerProvider implements LLMProvider",
+      "RateLimitedProvider implements LLMProvider"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B9250643e",
+    "type": "sentence",
+    "text": "Some packages with non-test source files import 'prom-client' (a metrics library) (2 of 6).",
+    "examples": [
+      "apps/site",
+      "server"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B9366cb0b",
+    "type": "sentence",
+    "text": "Some packages with non-test source files import 'jose' (an authentication or authorization library) (3 of 6).",
+    "examples": [
+      "packages/cli",
+      "packages/core",
+      "server"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B947b02d3",
+    "type": "sentence",
+    "text": "No GitHub Actions references are pinned to a full commit SHA (0 of 20).",
+    "examples": [
+      ".github/workflows/ci.yml"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B9bd82d64",
+    "type": "sentence",
+    "text": "Some packages (and the repository root) with source files contain a Dockerfile that starts a process (CMD or ENTRYPOINT) or a serverless configuration (3 of 7).",
+    "examples": [
+      ".",
+      "apps/site",
+      "server"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B9c2a123f",
+    "type": "sentence",
+    "text": "Some workspace packages declare a public entry in their manifest (main, module, types or exports) (4 of 6).",
+    "examples": [
+      "packages/auto-publish",
+      "packages/cli",
+      "packages/core",
+      "packages/vscode"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Ba0b5fce9",
+    "type": "sentence",
+    "text": "Most metric names passed to a counter, gauge or histogram call end in a unit suffix (_total, _seconds, _bytes, _count, _ratio or _info) (28 of 32).",
+    "examples": [
+      "auto_publish_last_outcome",
+      "node_cpu_usage_percent",
+      "pending_deliveries_gauge",
+      "webhook_cleanup_rows_deleted"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "Ba0dceea1",
+    "type": "sentence",
+    "text": "All source files in 'app' directories have kebab-case names (34 of 34).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "Ba11e2491",
+    "type": "sentence",
+    "text": "Some source files in 'lib' directories import a schema-validation library (2 of 10).",
+    "examples": [
+      "apps/site/src/lib/news.ts",
+      "apps/site/src/lib/turso.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Ba4acd733",
+    "type": "sentence",
+    "text": "No source files in 'prompts' directories import a schema-validation library (0 of 47).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Ba4d39384",
+    "type": "sentence",
+    "text": "Some packages with non-test source files implement a rest API (by a library import or a definition file) (2 of 6).",
+    "examples": [
+      "packages/vscode",
+      "server"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Ba655f650",
+    "type": "sentence",
+    "text": "6 of 294 test files import 'playwright' (a test framework).",
+    "examples": [
+      "apps/site/tests/e2e/accessibility.spec.ts",
+      "apps/site/tests/e2e/integration.spec.ts",
+      "apps/site/tests/e2e/metrics.spec.ts",
+      "apps/site/tests/e2e/outages.spec.ts",
+      "apps/site/tests/e2e/pagination.spec.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Ba8077742",
+    "type": "sentence",
+    "text": "All classes in 'reporting' directories have names ending in 'Reporter' (5 of 5).",
+    "examples": [
+      "packages/core/src/reporting/agent-reporter.ts",
+      "packages/core/src/reporting/html-reporter.ts",
+      "packages/core/src/reporting/json-reporter.ts",
+      "packages/core/src/reporting/sarif-reporter.ts",
+      "packages/core/src/reporting/terminal-reporter.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Ba80b60db",
+    "type": "sentence",
+    "text": "25 of 136 literal environment-variable reads in non-test source are located in a config, settings or env file.",
+    "examples": [
+      "apps/site/next.config.ts",
+      "apps/site/playwright.config.ts",
+      "apps/site/sentry.client.config.ts",
+      "apps/site/src/app/api/help/resend-key/route.ts",
+      "apps/site/src/app/api/metrics/route.ts"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "Bae29818a",
+    "type": "sentence",
+    "text": "1 of 8 source files in 'scripts' directories import no third-party or built-in module.",
+    "examples": [
+      "packages/core/scripts/gen-tsx-vuln-golden.ts -? fs, path, url",
+      "packages/vscode/scripts/create-icon.cjs -? fs, path, zlib",
+      "packages/vscode/scripts/run-e2e.mjs -? child_process, fs, path",
+      "server/src/scripts/build-cover-image-pool.ts -? @libsql/client, node:fs, node:path",
+      "server/src/scripts/create-key.ts -? crypto"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "Bb3bab132",
+    "type": "sentence",
+    "text": "55 of 515 non-test source files call console.log, console.warn, console.error, console.info or console.debug.",
+    "examples": [
+      "apps/site/src/lib/paddle.ts",
+      "apps/site/src/lib/turso.ts",
+      "debug-scan.ts",
+      "packages/cli/src/cli-action.ts",
+      "packages/cli/src/commands/scan.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bc81b6412",
+    "type": "sentence",
+    "text": "No packages with non-test source files have both an inner-layer directory (domain, core, entities or model) and an outer-layer directory (adapters, infrastructure, web, http, api or similar) (0 of 6).",
+    "examples": [
+      "apps/site",
+      "packages/auto-publish",
+      "packages/cli",
+      "packages/core",
+      "packages/vscode"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "Bca0a734e",
+    "type": "pattern",
+    "text": "Signals consistent with Multiple deployable services: 3 of 3 measured signals met. Met: packages and the repository root containing a deployable unit, 3 or more (3 of 7; needs at least 3); kinds of container image tooling detected (1; needs at least 1); kinds of orchestration tooling detected (1; needs at least 1). Contradiction checks passed: packages and the repository root containing a deployable unit (3 of 7; at most 1 would contradict).",
+    "examples": [],
+    "exampleKind": "none"
+  },
+  {
+    "blindId": "Bca98066f",
+    "type": "sentence",
+    "text": "Some source files in 'db' directories have kebab-case names (9 of 14).",
+    "examples": [
+      "server/src/db/migrations/001_initial_schema.ts",
+      "server/src/db/migrations/002_news_schema.ts",
+      "server/src/db/news-migrations/001_news_schema.ts",
+      "server/src/db/news-migrations/002_auto_publish_runs.ts",
+      "server/src/db/news-migrations/003_publication_batch_unique_index.ts"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "Bcae664f3",
+    "type": "sentence",
+    "text": "No error classes (classes extending Error or a base whose name ends in Error or Exception) are declared in an errors or exceptions file (0 of 5).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bd0da0991",
+    "type": "sentence",
+    "text": "No source files in 'checks' directories import a schema-validation library (0 of 133).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bd2efc753",
+    "type": "sentence",
+    "text": "Some non-test source files in packages that make network calls reference a timeout or an abort signal (7 of 11).",
+    "examples": [
+      "apps/site/src/app/api/help/resend-key/route.ts",
+      "packages/cli/src/commands/bugreport.ts",
+      "packages/cli/src/update-notifier.ts",
+      "packages/core/src/copy/index.ts",
+      "packages/core/src/license/client.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bde20a025",
+    "type": "sentence",
+    "text": "1 of 6 packages with non-test source files implement a mcp API (by a library import or a definition file).",
+    "examples": [
+      "packages/cli"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Be5015cbe",
+    "type": "sentence",
+    "text": "No source files in 'db' directories import a schema-validation library (0 of 14).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Be887c79e",
+    "type": "sentence",
+    "text": "All source files in 'benchmarks' directories have kebab-case names (10 of 10).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "Bf3b9ba18",
+    "type": "sentence",
+    "text": "1 of 6 packages with non-test source files have a CLAUDE.md or AGENTS.md at their root.",
+    "examples": [
+      "apps/site"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bf9a97a7a",
+    "type": "sentence",
+    "text": "1 of 34 source files in 'app' directories import a schema-validation library.",
+    "examples": [
+      "apps/site/src/app/api/help/resend-key/validation.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bff00d13e",
+    "type": "sentence",
+    "text": "Most test files import 'vitest' (a test framework) (282 of 294).",
+    "examples": [
+      "apps/site/src/app/?locale?/route-config.test.ts",
+      "apps/site/src/app/api/help/resend-key/resend-key.test.ts",
+      "apps/site/src/app/api/help/resend-key/validation.test.ts",
+      "apps/site/src/app/api/metrics/route.test.ts",
+      "apps/site/src/app/api/og/?slug?/route.test.ts"
+    ],
+    "exampleKind": "satisfying"
+  }
+]

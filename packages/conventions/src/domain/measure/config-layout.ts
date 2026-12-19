@@ -61,7 +61,7 @@ export const configLayoutModule: MeasureModule = {
       subject: "packages that read environment variables",
       rest: "have a config or settings file or directory",
       exampleKind: "exceptions",
-      nonDiscoverable: true,
+      nonDiscoverable: false, // the numerator is a path fact (a config file or directory exists); only the denominator reads content (FLAG-7)
       packageScoped: true,
     },
   ],

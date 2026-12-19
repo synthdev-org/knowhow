@@ -53,7 +53,7 @@ function sanitize(raw: unknown): MeasuredItem | "empty" | "invalid" {
   if (d === 0 && n === 0) return "empty"; // "0 of 0" supports no claim at all (the same rule the legacy extractors always had)
   if (d < 1 || n < 0 || n > d) return "invalid";
   const examples = Array.isArray(m.examples) ? m.examples.filter((e): e is string => typeof e === "string").slice(0, MAX_EXAMPLES) : [];
-  return { id: m.id, label: m.label, numerator: n, denominator: d, examples };
+  return { id: m.id, label: m.label, numerator: n, denominator: d, examples, ...(m.discoverable === true ? { discoverable: true as const } : {}) };
 }
 
 /** Sanitize, drop disabled, sort by id, cut to the quota. The one place an item list becomes a group. */

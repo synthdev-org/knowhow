@@ -19,8 +19,32 @@ describe("migrations module", () => {
     expect(run([pkgJson("a"), ...dir("a", names)])["migrations:files-with-ordered-prefix"]).toBe(want);
   });
 
-  it("gives no item for a directory under the 3-file floor", () => {
-    expect(run([pkgJson("a"), ...dir("a", ["001.sql", "002.sql"])])).toEqual({ "data:tables-with-row-level-security": "0/1" });
+  it("has no per-directory file floor: a directory of two migrations is counted like any other (W7)", () => {
+    const got = run([pkgJson("a"), ...dir("a", ["001.sql", "002.sql"]), pkgJson("b"), ...dir("b", ["001.sql", "x.sql", "003.sql"])]);
+    expect(got["migrations:files-with-ordered-prefix"]).toBe("4/5");
+  });
+
+  it.each([
+    ["a year sub-directory below migrations", "a/migrations/2024/001.sql"],
+    ["a migrations directory nested in a service directory", "a/signal/api/migrations/001.sql"],
+    ["a db/migrate directory", "a/db/migrate/001.sql"],
+  ])("counts a migration file in %s and keeps its CREATE TABLE as owned (W7)", (_n, path) => {
+    const got = run([pkgJson("a"), sql(path, "CREATE TABLE t (id int);")]);
+    expect([got["migrations:files-with-ordered-prefix"], got["migrations:packages-keeping-create-table-in-own-migrations"]]).toEqual(["1/1", "1/1"]);
+  });
+
+  it.each([
+    ["DROP NOT NULL", "ALTER TABLE a ALTER COLUMN b DROP NOT NULL;", true],
+    ["DROP DEFAULT", "ALTER TABLE a ALTER COLUMN b DROP DEFAULT;", true],
+    ["DROP in a trailing comment", "ALTER TABLE a ADD c int; -- DROP TABLE a later", true],
+    ["a column named drop_reason", "ALTER TABLE a ADD drop_reason text;", true],
+    ["DROP TABLE", "DROP TABLE IF EXISTS a;", false],
+    ["DROP COLUMN", "ALTER TABLE a DROP COLUMN b;", false],
+    ["DROP INDEX", "DROP INDEX i;", false],
+    ["DROP SCHEMA", "DROP SCHEMA s CASCADE;", false],
+    ["TRUNCATE", "TRUNCATE a;", false],
+  ])("destructive means DROP TABLE, COLUMN, INDEX or SCHEMA or TRUNCATE: %s", (_n, body, clean) => {
+    expect(run([pkgJson("a"), sql("a/migrations/001.sql", body)])["migrations:files-without-destructive-statements"]).toBe(clean ? "1/1" : "0/1");
   });
 
   it("ignores .sql files outside a migration-named directory and test paths", () => {
@@ -79,7 +103,7 @@ describe("migrations module", () => {
     const bodies = ["CREATE TABLE t1 (a int);", "DROP TABLE t1;", "SELECT 1;", "TRUNCATE t1;", "-- drop\nSELECT 2;"];
     const files = [pkgJson("a"), ...names.map((n, i) => sql(`a/migrations/${n}.sql`, bodies[i]!))];
     const ordered = names.filter((n) => /^(\d|[vV]\d)/.test(n)).length;
-    const clean = bodies.filter((b) => !/drop|truncate/i.test(b.replace(/^--.*$/gm, ""))).length;
+    const clean = bodies.filter((b) => !/drop\s+table|truncate/i.test(b.replace(/^--.*$/gm, ""))).length;
     const got = run(files);
     expect(got["migrations:files-with-ordered-prefix"]).toBe(`${ordered}/5`);
     expect(got["migrations:files-without-destructive-statements"]).toBe(`${clean}/5`);

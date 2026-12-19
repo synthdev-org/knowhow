@@ -13,6 +13,9 @@
 //   (new) below_presence_floor  a template with `presenceFloor: n` (an "at least one X" item, e.g. leaf packages with high fan-in) whose numerator is
 //                     under n; it only suppresses and never changes a word. Checked after rules 1-2 and before rule 3, so a tiny population is still
 //                     reported as such. Items with no template are unaffected, so every pre-registry claim is judged exactly as before.
+//   (T6) restates_directory_name  a template's `vacuousTail(tail)` says the tail (a class suffix) restates the directory it sits in. Unlike the rules
+//                     above it drops only the SENTENCE: the item stays in `kept` (the pattern engine reads it) and is listed in `sentenceSuppressed`.
+//   (T5) duplicate_fact  set by assembly (not here): of two claims stating one fact over two populations, the built-in family's is kept.
 // Everything else is kept; discoverable-but-large facts (35 of 35 packages have tests) are NOT vacuous, they are
 // ranked last by `rankClaims` instead.
 import { findTemplate, type ClaimTemplate } from "./measure/module.js";
@@ -24,7 +27,7 @@ export const MIN_PACKAGES = 3;
 export const MIN_UNITS = 3;
 export const MIN_UNANIMOUS_UNITS = 5;
 
-export type VacuityReason = "few_packages" | "min_population" | "below_presence_floor" | "small_unanimous" | "no_edges" | "small_direction";
+export type VacuityReason = "few_packages" | "min_population" | "below_presence_floor" | "small_unanimous" | "no_edges" | "small_direction" | "restates_directory_name" | "duplicate_fact";
 export interface SuppressedSubject {
   id: string;
   reason: VacuityReason;
@@ -71,14 +74,21 @@ function reasonFor(s: ClaimSubject, packages: number, templates: readonly ClaimT
 
 const REGISTRY_TEMPLATES: readonly ClaimTemplate[] = registryTemplates();
 
-export function suppressVacuousItems(subjects: readonly ClaimSubject[], ctx: { packages: number; templates?: readonly ClaimTemplate[] }): { kept: ClaimSubject[]; suppressed: SuppressedSubject[] } {
+export function suppressVacuousItems(subjects: readonly ClaimSubject[], ctx: { packages: number; templates?: readonly ClaimTemplate[] }): { kept: ClaimSubject[]; suppressed: SuppressedSubject[]; sentenceSuppressed: SuppressedSubject[] } {
   const templates = ctx.templates ?? REGISTRY_TEMPLATES;
   const kept: ClaimSubject[] = [];
   const suppressed: SuppressedSubject[] = [];
+  const sentenceSuppressed: SuppressedSubject[] = [];
   for (const s of subjects) {
     const reason = reasonFor(s, ctx.packages, templates);
     if (reason) suppressed.push({ id: subjectId(s), reason });
-    else kept.push(s);
+    else {
+      kept.push(s);
+      if (s.kind === "measured") {
+        const hit = findTemplate(templates, s.item.id);
+        if (hit?.template.vacuousTail?.(hit.tail)) sentenceSuppressed.push({ id: subjectId(s), reason: "restates_directory_name" });
+      }
+    }
   }
-  return { kept, suppressed };
+  return { kept, suppressed, sentenceSuppressed };
 }

@@ -4,6 +4,7 @@ import { checkClaimScope } from "./claim-scope.js";
 import type { LayeringPair, LayeringResult, MeasuredItem } from "./dtos.js";
 import { informativenessScore } from "./claim-informativeness.js";
 import type { ClaimTemplate } from "./measure/module.js";
+import { registryTemplates } from "./measure/registry.js";
 import { claimSubjectsFrom, renderClaim, renderDirectionClaim, type ClaimEvidence } from "./render-claim.js";
 
 const item = (id: string, n: number, m: number, examples: string[] = []): MeasuredItem => ({ id, label: "x", numerator: n, denominator: m, examples });
@@ -223,5 +224,31 @@ describe("registered templates (the measure-module seam)", () => {
     const base = { id: "claim:pattern:x", evidenceItemId: "pattern:x", kind: "architecture-pattern", text: "t", quantifier: "pattern" as const, numerator: 3, denominator: 4, examples: [], exampleKind: "satisfying" as const, nonDiscoverable: true };
     expect(informativenessScore({ ...base, mass: 63 })).toBeCloseTo(2 + 2, 5); // pattern strength 2 + min(3, log2(64) / 3) = 2
     expect(informativenessScore(base)).toBeCloseTo(2 + Math.log2(5) / 3, 5); // no mass: the denominator
+  });
+});
+
+// FLAG-1: the flag is a per-item derivation, AND-ed with the template's static flag. Table-checked for every registered template.
+describe("nonDiscoverable derivation (template flag AND NOT item.discoverable)", () => {
+  const sampleId = (t: ClaimTemplate): string => (typeof t.match === "string" ? t.match : "x:y:sample");
+  const all = registryTemplates().filter((t) => typeof t.match === "string");
+
+  it.each([
+    [true, undefined, true],
+    [true, true, false],
+    [false, undefined, false],
+    [false, true, false],
+  ])("template %s, item.discoverable %s -> nonDiscoverable %s", (tpl, disc, expected) => {
+    const template: ClaimTemplate = { match: "t:x", kind: "k", title: "T", subject: "things", rest: "are fine", exampleKind: "satisfying", nonDiscoverable: tpl };
+    const it0: MeasuredItem = { ...item("t:x", 3, 4), ...(disc ? { discoverable: true as const } : {}) };
+    expect(renderClaim({ kind: "measured", item: it0 }, [template])!.nonDiscoverable).toBe(expected);
+  });
+
+  it("holds for every registered module template: a discoverable item is never flagged, an undeclared one keeps the template flag", () => {
+    expect(all.length).toBeGreaterThan(10);
+    for (const t of all) {
+      const base = item(sampleId(t), 3, 4);
+      expect(renderClaim({ kind: "measured", item: { ...base, discoverable: true } })?.nonDiscoverable, sampleId(t)).not.toBe(true);
+      expect(renderClaim({ kind: "measured", item: base })?.nonDiscoverable, sampleId(t)).toBe(t.nonDiscoverable);
+    }
   });
 });
