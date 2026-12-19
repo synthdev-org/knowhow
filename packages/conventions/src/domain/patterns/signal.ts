@@ -42,11 +42,15 @@ export interface Signal {
   test(r: Resolution): boolean;
 }
 
+/** A predicate that also carries the fixed text of its threshold, so the renderer can print the bar beside the count. */
+export type Rule = ((r: Resolution) => boolean) & { readonly rule?: string };
+const withRule = (rule: string, f: (r: Resolution) => boolean): Rule => Object.assign(f, { rule });
+
 /** `n / m >= pct %` over an integer comparison (no float rounding), with a minimum population. */
-export const sharePct = (pct: number, minM = 1) => (r: Resolution): boolean => r.m !== undefined && r.m >= minM && r.m > 0 && r.n * 100 >= pct * r.m;
+export const sharePct = (pct: number, minM = 1): Rule => withRule(`at least ${pct} percent`, (r) => r.m !== undefined && r.m >= minM && r.m > 0 && r.n * 100 >= pct * r.m);
 export const shareBelowPct = (pct: number, minM = 1) => (r: Resolution): boolean => r.m !== undefined && r.m >= minM && r.m > 0 && r.n * 100 < pct * r.m;
-export const atLeast = (k: number) => (r: Resolution): boolean => r.n >= k;
-export const atMost = (k: number) => (r: Resolution): boolean => r.n <= k;
+export const atLeast = (k: number): Rule => withRule(`at least ${k}`, (r) => r.n >= k);
+export const atMost = (k: number): Rule => withRule(`at most ${k}`, (r) => r.n <= k);
 
 interface ItemSignalSpec {
   id: string;

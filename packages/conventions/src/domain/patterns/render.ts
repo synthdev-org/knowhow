@@ -1,5 +1,5 @@
 // Renders a published pattern as ONE fixed-template sentence (plan Phase 5, "Anti-overclaim rule"). The only text is the catalogue label,
-// the fixed signal phrases and numbers copied from the cited items: no model, no repository string, no quantifier word, so nothing can round up.
+// the fixed signal phrases, the fixed threshold text (`needs at least 70 percent`) printed beside each count so a met or unmet line is never read as contradictory, and numbers copied from the cited items: no model, no repository string, no quantifier word, so nothing can round up.
 //   Signals consistent with <Label>: <k> of <n> measured signals met. Met: <phrase> (<N> of <M>); .... Not met: .... Not measured: <phrase>; ....
 // A met anti-signal never reaches here (the label is withheld); an anti-signal that was checked and not triggered is listed under "Contradiction checks passed".
 import { MAX_PATTERN_SIGNALS } from "../caps.js";
@@ -16,7 +16,9 @@ export const MAX_PATTERN_LABELS = 3;
 
 const token = (s: SignalOutcome): string => {
   const r = s.resolution!;
-  return `${s.signal.phrase} (${r.m === undefined ? r.n : `${r.n} of ${r.m}`}${s.signal.anti && s.signal.note ? `; ${s.signal.note}` : ""})`;
+  const bar = (s.signal.test as { rule?: string }).rule;
+  const tail = s.signal.anti ? (s.signal.note ? `; ${s.signal.note}` : "") : bar ? `; needs ${bar}` : "";
+  return `${s.signal.phrase} (${r.m === undefined ? r.n : `${r.n} of ${r.m}`}${tail})`;
 };
 
 /** The sentence for a published outcome; throws on a suppressed one (a bare or unjustified label must be impossible to render). */

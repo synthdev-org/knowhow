@@ -228,7 +228,7 @@ Entries 14, 16, 17, 18, 19, 28, 30-35, 37-40 are item claims, not labels; they a
 **Evaluation of the mechanism on known repos (to be run in Phase 7, stated now as the expected shape, not a result):** knowhow should satisfy Layered, Hexagonal, Modular monolith, Strategy and probably Clean/onion (the use-case family is the uncertain signal); juice-shop should satisfy none of the architecture-style labels (flat Express app) and perhaps MVC (models, routes; no views) only if the roles exist; a label published on juice-shop that is not defensible is a precision miss.
 
 **Tests (Phase 5; about 18 unit, 0 integration):** engine table: each publish-rule branch and every suppression reason; required-unmet with the other signals perfect; vacuity: an item suppressed as `small_direction` makes its signal unmeasured and the label disappears; subsumption (Clean hides Hexagonal and Layered only when it cites a superset); class-reference resolution picks max M with ties by id; sentence template golden per pattern with injected items; hostile role names and module names never appear unescaped; token N and M equal the item (the Phase 6 law's property); ranking: a pattern with all-discoverable signals sorts after non-discoverable claims; deterministic under input order permutation; kill switch per pattern id and `CONVENTIONS_PATTERNS_ENABLED=false` publish nothing.
-**Observability and rollback:** `conventions_pattern_labels_total{pattern,disposition}` (bounded: 15 patterns times 6 dispositions) and the run-summary log lists suppressed reasons with counts; rollback = `CONVENTIONS_PATTERNS_ENABLED=false` (default) or a pattern id in `CONVENTIONS_DISABLED_ITEMS` (`pattern:*`).
+**Observability and rollback:** `conventions_pattern_labels_total{pattern,disposition}` (bounded: 14 patterns times 6 dispositions) and the run-summary log lists suppressed reasons with counts; rollback = `CONVENTIONS_PATTERNS_ENABLED=false` (default) or a pattern id in `CONVENTIONS_DISABLED_ITEMS` (`pattern:*`).
 **Laws:** the Phase 6 law (anti-overclaim), mutations proven. **Acceptance:** golden sentences pinned; the law passes with both mutations failing it.
 
 ## Phase 6 — Integration, amendments, observability docs (sequential, one agent)
@@ -340,7 +340,7 @@ Honest caveat: seaworthy, chaptered, quack and fabulator are the owner's; they d
 5. Holdout independence: are seaworthy, chaptered and quack acceptable as "different style" holdouts although they are the owner's own, with juice-shop and VoiceStudio as the third-party checks?
 6. Should an infra, ADR or config-file change trigger regeneration (widen the trigger to the new read set), or is the 5 percent / 24 h drift rule enough?
 7. The thresholds (70 percent `most`, 90 percent inward-edge share, presence floors, `minFamilies`, the 90 percent precision bar, 9 of 14 rules, the +15 beyond-ARM-0 target): confirm or change before the Phase 7 freeze.
-8. Ground-truth table: will the owner write the pattern truth table (15 patterns x 6 repos) before the run? The pattern gate cannot be scored without it.
+8. Ground-truth table: will the owner write the pattern truth table (14 patterns x 6 repos) before the run? The pattern gate cannot be scored without it.
 9. Entry 33 limit: accept that rule 9 is evidenced only through boundary location and own-table scope (never "no cross-module calls inside a transaction")?
 
 ## Orchestrator answers to the plan's open questions (agent-assessed 2026-12-19; owner may overrule)
@@ -352,7 +352,7 @@ Honest caveat: seaworthy, chaptered, quack and fabulator are the owner's; they d
 5. **seaworthy, chaptered and quack as style holdouts:** accept, and report them as non-independent (the owner's own repos). juice-shop and VoiceStudio are the independent ones.
 6. **Regeneration triggers for infra, ADR or config changes:** leave the trigger unchanged.
 7. **Thresholds (70%, 90%, presence floors, minFamilies, 9 of 14 rules, 15 conventions beyond ARM-0):** accept as the pre-registration, to be frozen with a hash before the first scored run.
-8. **Pattern ground-truth table (15 patterns by 6 repos):** an agent drafts it from reading the repos and marks it "agent-drafted"; the owner reviews it before the freeze. This is the one item that genuinely needs the owner.
+8. **Pattern ground-truth table (14 patterns by 6 repos):** an agent drafts it from reading the repos and marks it "agent-drafted"; the owner reviews it before the freeze. This is the one item that genuinely needs the owner.
 9. **Entry 33 limit (rule 9):** accept. No sentence will claim there are no cross-module calls inside a transaction; the profile only states where transaction boundaries sit and whether they stay inside the data-owning package.
 
 ## Phase 0 results (2026-12-19)

@@ -13,8 +13,8 @@ const evalOne = (f: (typeof FIXTURES)[number], id = f.id) => evaluatePatterns(PA
 describe("the pattern sentence", () => {
   it("pins the fixed template, with every met signal listed with its exact N of M", () => {
     expect(renderPatternText(evalOne(layered))).toBe(
-      "Signals consistent with Layered: 3 of 3 measured signals met. Met: packages with both an inner-layer directory and an outer-layer directory (8 of 10); " +
-        "packages with layer-named directories that use the most common set of them (8 of 10); import edges between layer-named directories that point inward (95 of 100).",
+      "Signals consistent with Layered: 3 of 3 measured signals met. Met: packages with both an inner-layer directory and an outer-layer directory (8 of 10; needs at least 70 percent); " +
+        "packages with layer-named directories that use the most common set of them (8 of 10; needs at least 70 percent); import edges between layer-named directories that point inward (95 of 100; needs at least 90 percent).",
     );
   });
   it("lists unmet and unmeasured signals too, unmeasured ones by phrase only (no numbers)", () => {
@@ -23,7 +23,7 @@ describe("the pattern sentence", () => {
     const o = evaluatePatterns(PATTERN_CATALOG, withReleased({ items }), { enabled: true }).find((x) => x.pattern.id === "hexagonal")!;
     expect(o.status).toBe("published");
     const text = renderPatternText(o);
-    expect(text).toContain("Not met: interface declarations located in an inner-layer or ports directory (1 of 10).");
+    expect(text).toContain("Not met: interface declarations located in an inner-layer or ports directory (1 of 10; needs at least 30 percent).");
     expect(text).toContain("Not measured: third-party modules imported from a single directory role.");
     expect(text).toContain("Contradiction checks passed: inner-layer source files that import no third-party or built-in module (20 of 24; below 30 percent would contradict).");
   });

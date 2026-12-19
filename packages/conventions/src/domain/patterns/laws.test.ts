@@ -57,7 +57,9 @@ describe("anti-overclaim law", () => {
         const text = renderPatternText(o);
         for (const s of o.signals) {
           const r = s.resolution;
-          const tok = r ? `${s.signal.phrase} (${r.m === undefined ? r.n : `${r.n} of ${r.m}`}${s.signal.note ? `; ${s.signal.note}` : ""})` : s.signal.phrase;
+          const bar = (s.signal.test as { rule?: string }).rule;
+          const tail = s.signal.anti ? (s.signal.note ? `; ${s.signal.note}` : "") : bar ? `; needs ${bar}` : "";
+          const tok = r ? `${s.signal.phrase} (${r.m === undefined ? r.n : `${r.n} of ${r.m}`}${tail})` : s.signal.phrase;
           expect(text.split(tok).length - 1, `${where} token ${s.signal.id}`).toBeGreaterThanOrEqual(1);
           if (r && r.itemIds.length === 1) {
             const it = usable.get(r.itemIds[0]!)!;
