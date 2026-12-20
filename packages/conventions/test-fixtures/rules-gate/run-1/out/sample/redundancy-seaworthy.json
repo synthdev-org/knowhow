@@ -1,0 +1,162 @@
+[
+  {
+    "blindId": "009846ca1f50",
+    "quote": "**Reuse → extend → new:** Prefer existing components; extend with props/variants; create new only when nothing similar exists.",
+    "location": "docs/rules/react.md:L14-14",
+    "nearestText": "Do not mirror props into local state with `useEffect(() => setState(prop))` in `\"use client\"` components.",
+    "nearestLocation": "docs/rules/react.md",
+    "jaccard": 0.111
+  },
+  {
+    "blindId": "00d35878380b",
+    "quote": "Every colour must come from the design token system.",
+    "location": "docs/rules/colour.md:L5-5",
+    "nearestText": "Use the token system in `packages/core/src/reporting/tokens/text.ts`.",
+    "nearestLocation": "docs/rules/typography.md",
+    "jaccard": 0.167
+  },
+  {
+    "blindId": "0495120de20f",
+    "quote": "Never import `packages/core/src/checks/` into `vscode/` or `cli/` directly.",
+    "location": "docs/rules/react.md:L32-32",
+    "nearestText": "Add one import to `packages/core/src/registry/index.ts`",
+    "nearestLocation": "docs/rules/architecture.md",
+    "jaccard": 0.235
+  },
+  {
+    "blindId": "07cf8db9ba45",
+    "quote": "Run `tsc --noEmit` in CI.",
+    "location": "docs/rules/playwright.md:L136-136",
+    "nearestText": "\"test\": \"tsc --noEmit && vitest run\"",
+    "nearestLocation": "packages/auto-publish/package.json",
+    "jaccard": 0.429
+  },
+  {
+    "blindId": "0dc9d4451768",
+    "quote": "\"lint\": \"eslint\"",
+    "location": "apps/site/package.json:L13-13",
+    "nearestText": "\"lint\": \"eslint src/\"",
+    "nearestLocation": "packages/cli/package.json",
+    "jaccard": 0.667
+  },
+  {
+    "blindId": "16de52e873e0",
+    "quote": "\"test\": \"vitest run\"",
+    "location": "packages/vscode/package.json:L78-78",
+    "nearestText": "\"test\": \"vitest run\"",
+    "nearestLocation": "apps/site/package.json",
+    "jaccard": 1
+  },
+  {
+    "blindId": "30ee511c5730",
+    "quote": "\"test:e2e\": \"playwright test\"",
+    "location": "apps/site/package.json:L17-17",
+    "nearestText": "\"test:e2e:ui\": \"playwright test --ui\"",
+    "nearestLocation": "apps/site/package.json",
+    "jaccard": 0.75
+  },
+  {
+    "blindId": "384409906281",
+    "quote": "Check no command file exceeds ~50 lines",
+    "location": "docs/rules/route_handlers.md:L85-85",
+    "nearestText": "No `.env` file exists on the server.",
+    "nearestLocation": "AGENTS.md",
+    "jaccard": 0.167
+  },
+  {
+    "blindId": "38e31400e436",
+    "quote": "Read API key **once** in the provider adapter; pass plain objects into core — never pass SDK client handles into domain code.",
+    "location": "docs/rules/api_portability.md:L17-17",
+    "nearestText": "Pro checks send code context to your LLM provider via **your own API key**.",
+    "nearestLocation": "README.md",
+    "jaccard": 0.143
+  },
+  {
+    "blindId": "4e2d083966c0",
+    "quote": "\"strict\": true",
+    "location": "apps/site/tsconfig.json:L11-11",
+    "nearestText": "\"strict\": true",
+    "nearestLocation": "tsconfig.base.json",
+    "jaccard": 1
+  },
+  {
+    "blindId": "6704fbf5a276",
+    "quote": "Never import a provider directly.",
+    "location": "docs/rules/api_portability.md:L11-11",
+    "nearestText": "Never import a provider directly inside a check.",
+    "nearestLocation": "docs/rules/architecture.md",
+    "jaccard": 0.714
+  },
+  {
+    "blindId": "74cbae16f455",
+    "quote": "**DON'T** test third-party sites/services you don't control.",
+    "location": "docs/rules/playwright.md:L86-86",
+    "nearestText": "If you run only one browser, don't install three.",
+    "nearestLocation": "docs/rules/playwright.md",
+    "jaccard": 0.188
+  },
+  {
+    "blindId": "7f7223d6d83b",
+    "quote": "Original prose is always safe.",
+    "location": "docs/rules/licensing.md:L99-99",
+    "nearestText": "Pro is £2.99/mo.",
+    "nearestLocation": "AGENTS.md",
+    "jaccard": 0.111
+  },
+  {
+    "blindId": "8090e2595f08",
+    "quote": "**DON'T** hand-roll retry loops (`while (retries--) { … waitForTimeout }`).",
+    "location": "docs/rules/playwright.md:L64-64",
+    "nearestText": "**DON'T** pin tests to DOM structure.",
+    "nearestLocation": "docs/rules/playwright.md",
+    "jaccard": 0.143
+  },
+  {
+    "blindId": "9e15d9b884f0",
+    "quote": "Keep page-object action methods simple — don't return a new page object from every action (creates tight coupling); let the test decide the next page object.",
+    "location": "docs/rules/playwright.md:L96-96",
+    "nearestText": "Don't set the test timeout to 0 or absurdly high.",
+    "nearestLocation": "docs/rules/playwright.md",
+    "jaccard": 0.143
+  },
+  {
+    "blindId": "a24de98f545e",
+    "quote": "\"test:benchmark\": \"vitest run --config vitest.benchmark.config.ts\"",
+    "location": "packages/core/package.json:L19-19",
+    "nearestText": "\"test:recall\": \"vitest run --config vitest.recall.config.ts\"",
+    "nearestLocation": "packages/core/package.json",
+    "jaccard": 0.714
+  },
+  {
+    "blindId": "a2dee5aac56f",
+    "quote": "pnpm --filter seaworthy-vscode test:e2e",
+    "location": ".github/workflows/ci.yml:L69-69",
+    "nearestText": "pnpm --filter seaworthy-vscode test",
+    "nearestLocation": ".github/workflows/ci.yml",
+    "jaccard": 0.833
+  },
+  {
+    "blindId": "bc4d36face53",
+    "quote": "\"lint:tokens\": \"bash scripts/check-tokens.sh\"",
+    "location": "apps/site/package.json:L14-14",
+    "nearestText": "\"lint:copy\": \"bash scripts/check-copy.sh\"",
+    "nearestLocation": "apps/site/package.json",
+    "jaccard": 0.714
+  },
+  {
+    "blindId": "d80932f8e3a7",
+    "quote": "pnpm --filter site test",
+    "location": ".github/workflows/ci.yml:L84-84",
+    "nearestText": "pnpm --filter seaworthycode test",
+    "nearestLocation": ".github/workflows/ci.yml",
+    "jaccard": 0.6
+  },
+  {
+    "blindId": "f7c284d97d29",
+    "quote": "Use size tokens — never hardcode `px` or `rem`.",
+    "location": "docs/rules/typography.md:L36-36",
+    "nearestText": "Never hardcode or assume a specific provider outside the provider abstraction layer.",
+    "nearestLocation": "AGENTS.md",
+    "jaccard": 0.188
+  }
+]

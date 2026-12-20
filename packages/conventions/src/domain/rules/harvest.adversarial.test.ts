@@ -153,7 +153,7 @@ describe("the rendered section cannot be steered by a hostile quote, path, gate 
         path: hostile,
         enforcement: "enforced",
         gateLinks: [{ path: hostile, line: 7 }],
-        evidence: [{ kind: "count", label: `label\n- injected "x" ${hostile}`, numerator: 1, denominator: 3, examples: [hostile, "<b>e</b>\n- x"], measuredBy: "m" }],
+        evidence: [{ kind: "token-occurrence", label: `label\n- injected "x" ${hostile}`, numerator: 1, denominator: 3, examples: [hostile, "<b>e</b>\n- x"], measuredBy: "m" }],
       }),
     );
     expect(lines).toHaveLength(2);

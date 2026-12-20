@@ -122,3 +122,8 @@ The pre-registered evaluation of the deterministic catalog (plan Phase 7, rubric
 ## Addendum 9 (2026-12-19, agent-assessed; owner may overrule): the M5 re-gate also returned NO-GO
 
 After the shared-code fixes the same pre-registered criteria were re-run on a fresh draw (rubric v5, seed prefix `catalog-gate-v2`). Still no entry reached 90 percent precision with at least 8 sentences (best: `naming` 0.800 and `library-use` 0.778 on 45 each), pattern faithfulness was 4 of 8 (truth precision 8 of 8), the `nonDiscoverable` flag agreed on 74.0 percent, and safety (60 of 60 checks, 42 of 42 laws) and performance passed. No module `status` and no flag default changed; this ADR's structure is unaffected. Full numbers: the decision-log entry "M5 RE-GATE RESULT" in `docs/specs/spec-codebase-conventions.md`; evidence in `packages/conventions/test-fixtures/m5-regate-2026-12-19/`.
+
+## Addendum 10 (2026-12-20, agent-assessed; owner may overrule): sourced rules gate G1 returned NO-GO
+
+The sourced-rules layer (`domain/rules/`, `convention_rule`, flag `CONVENTIONS_RULES_ENABLED`, default off) stays inside `conventions/` and is built as a candidate generator only. Gate G1 was decided on 2026-12-20: fidelity, canary safety and performance passed mechanically, but no judge scored any sample (blind inputs and the controls file were never produced), so precision, evidence, non-redundancy and judge calibration are unscored for every class and three classes (dep-cruiser, eslint, biome) harvested nothing. No class is `released`; all remain `experimental`. Result and hashes: spec decision log "G1 RESULT"; artefacts `packages/conventions/test-fixtures/rules-gate/run-1/`. A new attempt needs G2 and seed `rules-gate-v2`.
+

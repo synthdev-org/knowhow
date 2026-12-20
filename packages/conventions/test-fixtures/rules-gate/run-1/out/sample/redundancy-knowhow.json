@@ -1,0 +1,162 @@
+[
+  {
+    "blindId": "03f89c97811f",
+    "quote": "Integration/E2E/mutation tests must run against a dedicated test database, never one also used by a running dev/dogfood/production stack.",
+    "location": "docs/rules/rule-testing.md:L56-58",
+    "nearestText": "Test suite runtime dominated by E2E/integration when the pyramid says it should be dominated by unit tests.",
+    "nearestLocation": "docs/rules/rule-testing.md",
+    "jaccard": 0.156
+  },
+  {
+    "blindId": "0a80f4c72de3",
+    "quote": "Should the FOSS-authorization landscape shift again (as it did with Oso), this decision should be revisited via a new ADR rather than silently amended in place.",
+    "location": "docs/adr/0004-rbac-library-casl.md:L60-61",
+    "nearestText": "the same primitive rather than duplicating it",
+    "nearestLocation": "CLAUDE.md",
+    "jaccard": 0.138
+  },
+  {
+    "blindId": "161b85500fd1",
+    "quote": "pnpm run test:unit",
+    "location": ".github/workflows/publish-knowhow-axi.yml:L117-117",
+    "nearestText": "pnpm run test:unit --passWithNoTests",
+    "nearestLocation": ".github/workflows/ci.yml",
+    "jaccard": 0.8
+  },
+  {
+    "blindId": "238c1a4882f0",
+    "quote": "Test suite runtime dominated by E2E/integration when the pyramid says it should be dominated by unit tests.",
+    "location": "docs/rules/rule-testing.md:L74-75",
+    "nearestText": "Integration/E2E/mutation tests must run against a dedicated test database, never one also used by a running dev/dogfood/production stack.",
+    "nearestLocation": "docs/rules/rule-testing.md",
+    "jaccard": 0.156
+  },
+  {
+    "blindId": "2e2f1b661c1c",
+    "quote": "**Cross-module calls go through public ports**, never through reaching into another module's internals or shared mutable state.",
+    "location": "docs/rules/architecture.md:L42-43",
+    "nearestText": "**E2E tests only exercise public entry points** (API, CLI, UI) — never reach into internals to set up state.",
+    "nearestLocation": "docs/rules/rule-testing.md",
+    "jaccard": 0.167
+  },
+  {
+    "blindId": "4354adea73da",
+    "quote": "Do not re-test business logic here — that's already covered by unit tests.",
+    "location": "docs/rules/rule-testing.md:L24-25",
+    "nearestText": "**Integration tests must use real dependencies** (real DB/broker via container, not a mock) — that's what distinguishes them from unit tests.",
+    "nearestLocation": "docs/rules/rule-testing.md",
+    "jaccard": 0.172
+  },
+  {
+    "blindId": "65653356d9a3",
+    "quote": "pnpm run test:integration",
+    "location": ".github/workflows/ci.yml:L134-134",
+    "nearestText": "pnpm run test:integration --",
+    "nearestLocation": ".github/workflows/llm-provider-live.yml",
+    "jaccard": 1
+  },
+  {
+    "blindId": "7bc59c1e4c44",
+    "quote": "Pass IDs and DTOs across the boundary; each module resolves its own internal representation from what it's given.",
+    "location": "docs/rules/architecture.md:L104-105",
+    "nearestText": "A module's adapters, credentials, and feature flags are wired under that module's own config namespace at the composition root, never commingled with another module's config — so its configuration can be lifted wholesale if it's extracted.",
+    "nearestLocation": "docs/rules/architecture.md",
+    "jaccard": 0.156
+  },
+  {
+    "blindId": "872466780a9d",
+    "quote": "Never use E2E to compensate for missing unit coverage.",
+    "location": "docs/rules/rule-testing.md:L27-27",
+    "nearestText": "Use docs/documentation_index.md to discover what documentation exists and decide which files to load for your task.",
+    "nearestLocation": ".claude/rules/knowhow.md",
+    "jaccard": 0.13
+  },
+  {
+    "blindId": "89a136d7b72f",
+    "quote": "A module's adapters, credentials, and feature flags are wired under that module's own config namespace at the composition root, never commingled with another module's config — so its configuration can be lifted wholesale if it's extracted.",
+    "location": "docs/rules/architecture.md:L66-69",
+    "nearestText": "Every module must be written so that pulling it out into its own service is a matter of changing wiring, not rewriting the module or the code that calls it.",
+    "nearestLocation": "docs/rules/architecture.md",
+    "jaccard": 0.18
+  },
+  {
+    "blindId": "8f428434944a",
+    "quote": "Test domain logic, use cases, and pure functions in isolation, with ports faked/mocked at the boundary (see [[architecture]]).",
+    "location": "docs/rules/rule-testing.md:L19-21",
+    "nearestText": "Use TypeScript, in a single pnpm-workspace monorepo with one package per module, as the implementation language for knowhow.",
+    "nearestLocation": "docs/adr/0001-implementation-language-typescript-over-go.md",
+    "jaccard": 0.118
+  },
+  {
+    "blindId": "96074846d094",
+    "quote": "\"test:integration\": \"vitest run --config vitest.integration.config.ts\"",
+    "location": "package.json:L15-15",
+    "nearestText": "\"test:unit\": \"vitest run --config vitest.config.ts\"",
+    "nearestLocation": "package.json",
+    "jaccard": 0.714
+  },
+  {
+    "blindId": "add36e1d88b5",
+    "quote": "Wire dependencies at the edge.",
+    "location": "docs/rules/architecture.md:L36-36",
+    "nearestText": "at the transport request edge.",
+    "nearestLocation": "CLAUDE.md",
+    "jaccard": 0.429
+  },
+  {
+    "blindId": "ae441c331167",
+    "quote": "\"strict\": true",
+    "location": "tsconfig.base.json:L6-6",
+    "nearestText": "\"strict\": true",
+    "nearestLocation": "packages/admin/tsconfig.json",
+    "jaccard": 1
+  },
+  {
+    "blindId": "ce5d812fb0dd",
+    "quote": "\"lint:boundary:tripwire\": \"tsx tools/boundary-lint-fixture/check-tripwire.ts\"",
+    "location": "package.json:L18-18",
+    "nearestText": "pnpm run lint:boundary:tripwire",
+    "nearestLocation": ".github/workflows/ci.yml",
+    "jaccard": 0.3
+  },
+  {
+    "blindId": "d34cffa95dae",
+    "quote": "The one-time-script exception above is scoped explicitly to a *single invocation*: \"acceptable for a one-time, least-privilege operational script, never for code that runs as part of normal request handling.\"",
+    "location": "docs/rules/architecture.md:L198-200",
+    "nearestText": "`knowhow/tools/delete-cross-tenant-links.ts`) is explicitly invoked per use, not scheduled recurring, and falls under the one-time-script exception above instead — this category never covers a write.",
+    "nearestLocation": "docs/rules/architecture.md",
+    "jaccard": 0.204
+  },
+  {
+    "blindId": "dca1a0ae3a88",
+    "quote": "\"strict\": true",
+    "location": "packages/ui/tsconfig.json:L8-8",
+    "nearestText": "\"strict\": true",
+    "nearestLocation": "packages/admin/tsconfig.json",
+    "jaccard": 1
+  },
+  {
+    "blindId": "ddd79bec171a",
+    "quote": "If module B needs more than an ID from module A, that's a signal A's port is missing a method, not that B should reach past it.",
+    "location": "docs/rules/architecture.md:L105-107",
+    "nearestText": "a new `llm-usage/` module plus an `InstrumentedChatModel` decorator that is the sole",
+    "nearestLocation": "CLAUDE.md",
+    "jaccard": 0.167
+  },
+  {
+    "blindId": "e584b6665aa4",
+    "quote": "pnpm run typecheck",
+    "location": ".github/workflows/publish-knowhow-axi.yml:L113-113",
+    "nearestText": "pnpm run typecheck",
+    "nearestLocation": ".github/workflows/ci.yml",
+    "jaccard": 1
+  },
+  {
+    "blindId": "f543490cb3f5",
+    "quote": "Checking for cross-tenant leaks is never itself a reason to grant a cross-tenant, `BYPASSRLS` shortcut — the audit loops per-tenant, one RLS-scoped read at a time, exactly like every other tenant-scoped caller.",
+    "location": "docs/rules/architecture.md:L221-223",
+    "nearestText": "The one-time-script exception above is scoped explicitly to a *single invocation*: \"acceptable for a one-time, least-privilege operational script, never for code that runs as part of normal request handling.\"",
+    "nearestLocation": "docs/rules/architecture.md",
+    "jaccard": 0.188
+  }
+]
