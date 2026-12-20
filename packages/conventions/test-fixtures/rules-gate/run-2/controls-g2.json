@@ -1,0 +1,642 @@
+[
+  {
+    "class": "adr",
+    "kind": "negative",
+    "repo": "VoiceStudio",
+    "path": "docs/adr/SPIKE-01-gguf-research.md",
+    "startLine": 574,
+    "endLine": 574
+  },
+  {
+    "class": "adr",
+    "kind": "negative",
+    "repo": "VoiceStudio",
+    "path": "docs/adr/SPIKE-01-gguf-research.md",
+    "startLine": 719,
+    "endLine": 719
+  },
+  {
+    "class": "adr",
+    "kind": "negative",
+    "repo": "VoiceStudio",
+    "path": "docs/adr/SPIKE-01-gguf-research.md",
+    "startLine": 739,
+    "endLine": 739
+  },
+  {
+    "class": "adr",
+    "kind": "negative",
+    "repo": "knowhow",
+    "path": "docs/adr/0002-marketing-site-separate-from-wiki.md",
+    "startLine": 12,
+    "endLine": 13
+  },
+  {
+    "class": "adr",
+    "kind": "negative",
+    "repo": "seaworthy",
+    "path": "docs/adr/0001-mcp-server-distribution.md",
+    "startLine": 24,
+    "endLine": 25
+  },
+  {
+    "class": "adr",
+    "kind": "positive",
+    "repo": "knowhow",
+    "path": "docs/adr/0002-marketing-site-separate-from-wiki.md",
+    "startLine": 42,
+    "endLine": 44
+  },
+  {
+    "class": "adr",
+    "kind": "positive",
+    "repo": "knowhow",
+    "path": "docs/adr/0003-ui-component-library-package.md",
+    "startLine": 76,
+    "endLine": 79
+  },
+  {
+    "class": "adr",
+    "kind": "positive",
+    "repo": "knowhow",
+    "path": "docs/adr/0006-infra-ansible-directory.md",
+    "startLine": 60,
+    "endLine": 62
+  },
+  {
+    "class": "adr",
+    "kind": "positive",
+    "repo": "knowhow",
+    "path": "docs/adr/0006-infra-ansible-directory.md",
+    "startLine": 78,
+    "endLine": 82
+  },
+  {
+    "class": "adr",
+    "kind": "positive",
+    "repo": "knowhow",
+    "path": "docs/adr/0008-indexing-scoped-llm-provider.md",
+    "startLine": 84,
+    "endLine": 88
+  },
+  {
+    "class": "agent-doc",
+    "kind": "negative",
+    "repo": "VoiceStudio",
+    "path": "CLAUDE.md",
+    "startLine": 26,
+    "endLine": 26
+  },
+  {
+    "class": "agent-doc",
+    "kind": "negative",
+    "repo": "chaptered",
+    "path": ".cursor/rules/always-read-docs.mdc",
+    "startLine": 9,
+    "endLine": 9
+  },
+  {
+    "class": "agent-doc",
+    "kind": "negative",
+    "repo": "juice-shop",
+    "path": "AGENTS.md",
+    "startLine": 102,
+    "endLine": 102
+  },
+  {
+    "class": "agent-doc",
+    "kind": "negative",
+    "repo": "juice-shop",
+    "path": "AGENTS.md",
+    "startLine": 184,
+    "endLine": 184
+  },
+  {
+    "class": "agent-doc",
+    "kind": "negative",
+    "repo": "juice-shop",
+    "path": "AGENTS.md",
+    "startLine": 78,
+    "endLine": 78
+  },
+  {
+    "class": "agent-doc",
+    "kind": "positive",
+    "repo": "VoiceStudio",
+    "path": "AGENTS.md",
+    "startLine": 31,
+    "endLine": 31
+  },
+  {
+    "class": "agent-doc",
+    "kind": "positive",
+    "repo": "VoiceStudio",
+    "path": "CLAUDE.md",
+    "startLine": 65,
+    "endLine": 65
+  },
+  {
+    "class": "agent-doc",
+    "kind": "positive",
+    "repo": "chaptered",
+    "path": "AGENTS.md",
+    "startLine": 135,
+    "endLine": 135
+  },
+  {
+    "class": "agent-doc",
+    "kind": "positive",
+    "repo": "chaptered",
+    "path": "AGENTS.md",
+    "startLine": 75,
+    "endLine": 75
+  },
+  {
+    "class": "agent-doc",
+    "kind": "positive",
+    "repo": "quack",
+    "path": "publish/AGENTS.md",
+    "startLine": 54,
+    "endLine": 54
+  },
+  {
+    "class": "ci",
+    "kind": "negative",
+    "repo": "knowhow",
+    "path": ".github/workflows/ci.yml",
+    "startLine": 1,
+    "endLine": 1
+  },
+  {
+    "class": "ci",
+    "kind": "negative",
+    "repo": "knowhow",
+    "path": ".github/workflows/ci.yml",
+    "startLine": 3,
+    "endLine": 3
+  },
+  {
+    "class": "ci",
+    "kind": "negative",
+    "repo": "knowhow",
+    "path": ".github/workflows/ci.yml",
+    "startLine": 52,
+    "endLine": 52
+  },
+  {
+    "class": "ci",
+    "kind": "negative",
+    "repo": "knowhow",
+    "path": ".github/workflows/ci.yml",
+    "startLine": 57,
+    "endLine": 57
+  },
+  {
+    "class": "ci",
+    "kind": "negative",
+    "repo": "knowhow",
+    "path": ".github/workflows/ci.yml",
+    "startLine": 60,
+    "endLine": 60
+  },
+  {
+    "class": "ci",
+    "kind": "positive",
+    "repo": "knowhow",
+    "path": ".github/workflows/ci.yml",
+    "startLine": 134,
+    "endLine": 134
+  },
+  {
+    "class": "ci",
+    "kind": "positive",
+    "repo": "knowhow",
+    "path": ".github/workflows/ci.yml",
+    "startLine": 144,
+    "endLine": 144
+  },
+  {
+    "class": "ci",
+    "kind": "positive",
+    "repo": "knowhow",
+    "path": ".github/workflows/ci.yml",
+    "startLine": 66,
+    "endLine": 66
+  },
+  {
+    "class": "ci",
+    "kind": "positive",
+    "repo": "knowhow",
+    "path": ".github/workflows/ci.yml",
+    "startLine": 93,
+    "endLine": 93
+  },
+  {
+    "class": "ci",
+    "kind": "positive",
+    "repo": "knowhow",
+    "path": ".github/workflows/ci.yml",
+    "startLine": 97,
+    "endLine": 97
+  },
+  {
+    "class": "contributor-doc",
+    "kind": "negative",
+    "repo": "chaptered",
+    "path": "docs/rules/error_handling.md",
+    "startLine": 75,
+    "endLine": 75
+  },
+  {
+    "class": "contributor-doc",
+    "kind": "negative",
+    "repo": "knowhow",
+    "path": "docs/rules/rule-testing.md",
+    "startLine": 7,
+    "endLine": 7
+  },
+  {
+    "class": "contributor-doc",
+    "kind": "negative",
+    "repo": "seaworthy",
+    "path": "docs/rules/route_handlers.md",
+    "startLine": 11,
+    "endLine": 11
+  },
+  {
+    "class": "contributor-doc",
+    "kind": "negative",
+    "repo": "seaworthy",
+    "path": "docs/rules/route_handlers.md",
+    "startLine": 50,
+    "endLine": 50
+  },
+  {
+    "class": "contributor-doc",
+    "kind": "negative",
+    "repo": "seaworthy",
+    "path": "docs/rules/typography.md",
+    "startLine": 58,
+    "endLine": 58
+  },
+  {
+    "class": "contributor-doc",
+    "kind": "positive",
+    "repo": "chaptered",
+    "path": "docs/rules/i18n.md",
+    "startLine": 12,
+    "endLine": 12
+  },
+  {
+    "class": "contributor-doc",
+    "kind": "positive",
+    "repo": "chaptered",
+    "path": "docs/rules/react.md",
+    "startLine": 112,
+    "endLine": 112
+  },
+  {
+    "class": "contributor-doc",
+    "kind": "positive",
+    "repo": "seaworthy",
+    "path": "docs/rules/policies.md",
+    "startLine": 9,
+    "endLine": 9
+  },
+  {
+    "class": "contributor-doc",
+    "kind": "positive",
+    "repo": "seaworthy",
+    "path": "docs/rules/sessions.md",
+    "startLine": 25,
+    "endLine": 25
+  },
+  {
+    "class": "contributor-doc",
+    "kind": "positive",
+    "repo": "seaworthy",
+    "path": "docs/rules/sessions.md",
+    "startLine": 27,
+    "endLine": 27
+  },
+  {
+    "class": "eslint",
+    "kind": "negative",
+    "repo": "chaptered",
+    "path": "eslint.config.mjs",
+    "startLine": 113,
+    "endLine": 113
+  },
+  {
+    "class": "eslint",
+    "kind": "negative",
+    "repo": "chaptered",
+    "path": "eslint.config.mjs",
+    "startLine": 121,
+    "endLine": 121
+  },
+  {
+    "class": "eslint",
+    "kind": "negative",
+    "repo": "chaptered",
+    "path": "eslint.config.mjs",
+    "startLine": 140,
+    "endLine": 140
+  },
+  {
+    "class": "eslint",
+    "kind": "negative",
+    "repo": "chaptered",
+    "path": "eslint.config.mjs",
+    "startLine": 39,
+    "endLine": 39
+  },
+  {
+    "class": "eslint",
+    "kind": "negative",
+    "repo": "chaptered",
+    "path": "eslint.config.mjs",
+    "startLine": 52,
+    "endLine": 52
+  },
+  {
+    "class": "eslint",
+    "kind": "positive",
+    "repo": "chaptered",
+    "path": "eslint.config.mjs",
+    "startLine": 158,
+    "endLine": 158
+  },
+  {
+    "class": "eslint",
+    "kind": "positive",
+    "repo": "chaptered",
+    "path": "eslint.config.mjs",
+    "startLine": 159,
+    "endLine": 159
+  },
+  {
+    "class": "eslint",
+    "kind": "positive",
+    "repo": "chaptered",
+    "path": "eslint.config.mjs",
+    "startLine": 164,
+    "endLine": 164
+  },
+  {
+    "class": "eslint",
+    "kind": "positive",
+    "repo": "chaptered",
+    "path": "eslint.config.mjs",
+    "startLine": 79,
+    "endLine": 79
+  },
+  {
+    "class": "eslint",
+    "kind": "positive",
+    "repo": "chaptered",
+    "path": "eslint.config.mjs",
+    "startLine": 88,
+    "endLine": 88
+  },
+  {
+    "class": "hooks",
+    "kind": "negative",
+    "repo": "chaptered",
+    "path": ".pre-commit-config.yaml",
+    "startLine": 1,
+    "endLine": 1
+  },
+  {
+    "class": "hooks",
+    "kind": "negative",
+    "repo": "chaptered",
+    "path": ".pre-commit-config.yaml",
+    "startLine": 11,
+    "endLine": 11
+  },
+  {
+    "class": "hooks",
+    "kind": "negative",
+    "repo": "chaptered",
+    "path": ".pre-commit-config.yaml",
+    "startLine": 2,
+    "endLine": 2
+  },
+  {
+    "class": "hooks",
+    "kind": "negative",
+    "repo": "chaptered",
+    "path": ".pre-commit-config.yaml",
+    "startLine": 4,
+    "endLine": 4
+  },
+  {
+    "class": "hooks",
+    "kind": "negative",
+    "repo": "chaptered",
+    "path": ".pre-commit-config.yaml",
+    "startLine": 6,
+    "endLine": 6
+  },
+  {
+    "class": "hooks",
+    "kind": "positive",
+    "repo": "chaptered",
+    "path": ".husky/pre-commit",
+    "startLine": 1,
+    "endLine": 1
+  },
+  {
+    "class": "hooks",
+    "kind": "positive",
+    "repo": "chaptered",
+    "path": ".husky/pre-commit",
+    "startLine": 2,
+    "endLine": 2
+  },
+  {
+    "class": "hooks",
+    "kind": "positive",
+    "repo": "chaptered",
+    "path": ".pre-commit-config.yaml",
+    "startLine": 10,
+    "endLine": 10
+  },
+  {
+    "class": "hooks",
+    "kind": "positive",
+    "repo": "chaptered",
+    "path": ".pre-commit-config.yaml",
+    "startLine": 18,
+    "endLine": 18
+  },
+  {
+    "class": "hooks",
+    "kind": "positive",
+    "repo": "chaptered",
+    "path": ".pre-commit-config.yaml",
+    "startLine": 26,
+    "endLine": 26
+  },
+  {
+    "class": "scripts",
+    "kind": "negative",
+    "repo": "chaptered",
+    "path": "package.json",
+    "startLine": 28,
+    "endLine": 28
+  },
+  {
+    "class": "scripts",
+    "kind": "negative",
+    "repo": "chaptered",
+    "path": "package.json",
+    "startLine": 33,
+    "endLine": 33
+  },
+  {
+    "class": "scripts",
+    "kind": "negative",
+    "repo": "chaptered",
+    "path": "package.json",
+    "startLine": 36,
+    "endLine": 36
+  },
+  {
+    "class": "scripts",
+    "kind": "negative",
+    "repo": "chaptered",
+    "path": "package.json",
+    "startLine": 6,
+    "endLine": 6
+  },
+  {
+    "class": "scripts",
+    "kind": "negative",
+    "repo": "chaptered",
+    "path": "package.json",
+    "startLine": 7,
+    "endLine": 7
+  },
+  {
+    "class": "scripts",
+    "kind": "positive",
+    "repo": "chaptered",
+    "path": "package.json",
+    "startLine": 10,
+    "endLine": 10
+  },
+  {
+    "class": "scripts",
+    "kind": "positive",
+    "repo": "chaptered",
+    "path": "package.json",
+    "startLine": 11,
+    "endLine": 11
+  },
+  {
+    "class": "scripts",
+    "kind": "positive",
+    "repo": "chaptered",
+    "path": "package.json",
+    "startLine": 13,
+    "endLine": 13
+  },
+  {
+    "class": "scripts",
+    "kind": "positive",
+    "repo": "chaptered",
+    "path": "package.json",
+    "startLine": 17,
+    "endLine": 17
+  },
+  {
+    "class": "scripts",
+    "kind": "positive",
+    "repo": "chaptered",
+    "path": "package.json",
+    "startLine": 18,
+    "endLine": 18
+  },
+  {
+    "class": "tsconfig",
+    "kind": "negative",
+    "repo": "knowhow",
+    "path": "packages/admin/tsconfig.json",
+    "startLine": 1,
+    "endLine": 1
+  },
+  {
+    "class": "tsconfig",
+    "kind": "negative",
+    "repo": "knowhow",
+    "path": "tsconfig.base.json",
+    "startLine": 1,
+    "endLine": 1
+  },
+  {
+    "class": "tsconfig",
+    "kind": "negative",
+    "repo": "knowhow",
+    "path": "tsconfig.base.json",
+    "startLine": 12,
+    "endLine": 12
+  },
+  {
+    "class": "tsconfig",
+    "kind": "negative",
+    "repo": "knowhow",
+    "path": "tsconfig.base.json",
+    "startLine": 13,
+    "endLine": 13
+  },
+  {
+    "class": "tsconfig",
+    "kind": "negative",
+    "repo": "knowhow",
+    "path": "tsconfig.base.json",
+    "startLine": 2,
+    "endLine": 2
+  },
+  {
+    "class": "tsconfig",
+    "kind": "positive",
+    "repo": "knowhow",
+    "path": "tsconfig.base.json",
+    "startLine": 11,
+    "endLine": 11
+  },
+  {
+    "class": "tsconfig",
+    "kind": "positive",
+    "repo": "knowhow",
+    "path": "tsconfig.base.json",
+    "startLine": 4,
+    "endLine": 4
+  },
+  {
+    "class": "tsconfig",
+    "kind": "positive",
+    "repo": "knowhow",
+    "path": "tsconfig.base.json",
+    "startLine": 5,
+    "endLine": 5
+  },
+  {
+    "class": "tsconfig",
+    "kind": "positive",
+    "repo": "knowhow",
+    "path": "tsconfig.base.json",
+    "startLine": 6,
+    "endLine": 6
+  },
+  {
+    "class": "tsconfig",
+    "kind": "positive",
+    "repo": "knowhow",
+    "path": "tsconfig.base.json",
+    "startLine": 8,
+    "endLine": 8
+  }
+]

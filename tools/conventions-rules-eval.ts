@@ -43,7 +43,8 @@ import { loadRepoFiles, parseArgs, sha256 } from "./conventions-catalog-eval.js"
 // Frozen constants (the rubric quotes these; changing one after the freeze needs gate G2)
 // ---------------------------------------------------------------------------------------------------------------------------------
 
-export const GATE_SEED = "rules-gate-v1";
+// Defaults are gate G1; `main` overrides them from --gate and --seed-prefix (G2: --gate G2 --seed-prefix rules-gate-v2). Single-process CLI, so module state is fine.
+export const gateConfig = { gate: "G1", seed: "rules-gate-v1" };
 export const MAX_SAMPLE_PER_CLASS = 40;
 export const EV_TARGET = 8;
 export const CONTEXT_LINES = 10;
@@ -97,8 +98,8 @@ export interface Cand {
   unit: RuleUnit;
 }
 /** sha256 of the plain concatenation `rules-gate-v1` + rubricSha256 + ruleId + repoName (rubric "Sampling": the two middle parts have fixed length). */
-export const rankKey = (rubricSha: string, c: Cand): string => sha256(`${GATE_SEED}${rubricSha}${c.unit.ruleId}${c.repo}`);
-export const blindIdOf = (rubricSha: string, tag: string, repo: string, id: string): string => sha256(`${GATE_SEED}${rubricSha}blind\0${tag}\0${repo}\0${id}`).slice(0, 12);
+export const rankKey = (rubricSha: string, c: Cand): string => sha256(`${gateConfig.seed}${rubricSha}${c.unit.ruleId}${c.repo}`);
+export const blindIdOf = (rubricSha: string, tag: string, repo: string, id: string): string => sha256(`${gateConfig.seed}${rubricSha}blind\0${tag}\0${repo}\0${id}`).slice(0, 12);
 const byKey = (rubricSha: string) => (a: Cand, b: Cand): number => cmp(rankKey(rubricSha, a), rankKey(rubricSha, b));
 
 /** First min(pop, 40) by key, with at least one from every repo that has any (that repo's lowest key), the rest in key order. */
@@ -678,6 +679,8 @@ export async function main(argv: readonly string[]): Promise<number> {
   const [command, ...rest] = argv;
   const { positional, flags } = parseArgs(rest);
   const one = (k: string): string | undefined => flags.get(k)?.[0];
+  gateConfig.gate = one("gate") ?? gateConfig.gate;
+  gateConfig.seed = one("seed-prefix") ?? gateConfig.seed;
   switch (command) {
     case "cp": {
       const [k, n] = positional.map(Number);
@@ -725,7 +728,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       const reposFile = one("repos");
       const rubric = one("rubric");
       const out = one("out");
-      if (!reposFile || !rubric || !out || !one("controls")) return (console.error("usage: run --repos <repos.json> --rubric <rubric-g1.md> --out <dir> --controls <controls.json> [--allow-dirty yes]  (--controls is required: freeze them first with freeze-controls)"), 1);
+      if (!reposFile || !rubric || !out || !one("controls")) return (console.error("usage: run --repos <repos.json> --rubric <rubric-g1.md> --out <dir> --controls <controls.json> [--allow-dirty yes] [--gate G2 --seed-prefix rules-gate-v2]  (--controls is required: freeze them first with freeze-controls)"), 1);
       if (existsSync(out) && readdirSync(out).length > 0) return (console.error(`refusing to write into ${out}: it is not empty (a second run would mix judge inputs)`), 1);
       const rubricSha = sha256File(rubric);
       const specs = JSON.parse(readFileSync(reposFile, "utf8")) as RepoSpec[];
@@ -829,7 +832,7 @@ export async function main(argv: readonly string[]): Promise<number> {
         });
       }
       stage("controls-frozen.json", controls);
-      stage("run-summary.json", { gate: "G1", seed: GATE_SEED, rubricSha256: rubricSha, repos: summaries, controls: controlsState, fidelityChecked: fidelity.checked, fidelityFailures: fidelity.failures.length, scorable: !notScorable });
+      stage("run-summary.json", { gate: gateConfig.gate, seed: gateConfig.seed, rubricSha256: rubricSha, repos: summaries, controls: controlsState, fidelityChecked: fidelity.checked, fidelityFailures: fidelity.failures.length, scorable: !notScorable });
       stage("populations.json", popByClass);
       stage("abstention.json", table);
       stage("fidelity.json", fidelity);
@@ -844,7 +847,7 @@ export async function main(argv: readonly string[]): Promise<number> {
           const blind = /^sample\/blind-/.test(rel);
           return { path: rel, sha256: sha256(jsonText(value)), items: countItems(value), expectNonEmpty: rel === "controls-frozen.json" || (cls !== undefined && rel.startsWith("sample/score-") && populated.has(cls as RuleSourceClass)) || (blind && countItems(value) > 0) };
         });
-      const manifest: JudgeManifest = { gate: "G1", rubricSha256: rubricSha, scorable: !notScorable, scorableRepos, controlledClasses, controlsSha256: sha256(controlsRaw), files: judgeFiles };
+      const manifest: JudgeManifest = { gate: gateConfig.gate, rubricSha256: rubricSha, scorable: !notScorable, scorableRepos, controlledClasses, controlsSha256: sha256(controlsRaw), files: judgeFiles };
       for (const [rel, value] of staged) writeJson(join(out, rel), value);
       writeJson(join(out, "judge-manifest.json"), manifest);
       console.log(JSON.stringify({ rubricSha256: rubricSha, repos: specs.length, candidates: cands.length, fidelityChecked: fidelity.checked, fidelityFailures: fidelity.failures.length, scorable: !notScorable, controlsComplete: true, judgeInputs: judgeFiles.length, out }));

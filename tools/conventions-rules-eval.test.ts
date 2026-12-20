@@ -123,6 +123,14 @@ describe("sampling", () => {
     const c = cand("r", 1);
     expect(rankKey(RUBRIC, c)).toBe(sha256(`rules-gate-v1${RUBRIC}${c.unit.ruleId}r`));
   });
+  it("--seed-prefix and --gate override the seed and gate id (G2), and the run is not left changed", async () => {
+    const c = cand("r", 1);
+    const g1 = rankKey(RUBRIC, c);
+    await main(["canary", "--gate", "G2", "--seed-prefix", "rules-gate-v2"]);
+    expect(rankKey(RUBRIC, c)).toBe(sha256(`rules-gate-v2${RUBRIC}${c.unit.ruleId}r`));
+    expect(rankKey(RUBRIC, c)).not.toBe(g1);
+    await main(["canary", "--gate", "G1", "--seed-prefix", "rules-gate-v1"]);
+  });
   const withEv = (n: number): Cand[] => Array.from({ length: n }, (_, i) => cand("r", i, { enforcement: "enforced", gateLinks: [{ path: "ci.yml", line: 1 }] }));
   it.each([[3, 8, 3 + 8], [8, 0, 8]])("evidence draw: %i evidence-bearing in the sample -> %i extra", (inSample, extra) => {
     const all = [...withEv(inSample), ...Array.from({ length: 12 }, (_, i) => cand("r", 100 + i, { evidence: [{ kind: "token-occurrence", label: "l", numerator: 1, denominator: 3, examples: [], measuredBy: "m" }] }))];
