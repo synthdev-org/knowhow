@@ -15,3 +15,10 @@ describe("convention_run RLS DDL", () => {
     expect(readFileSync(MIGRATION, "utf-8")).toContain(tenantIsolationRlsDdl("convention_run"));
   });
 });
+
+describe("convention_rule RLS DDL", () => {
+  it("matches tenancy/'s canonical tenantIsolationRlsDdl() template verbatim", () => {
+    const migration = path.join(path.dirname(fileURLToPath(import.meta.url)), "migrations/0003_create_convention_rule.sql");
+    expect(readFileSync(migration, "utf-8")).toContain(tenantIsolationRlsDdl("convention_rule"));
+  });
+});

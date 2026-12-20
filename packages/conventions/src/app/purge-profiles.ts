@@ -5,12 +5,14 @@
 import type { TenantLister } from "@knowhow/tenancy";
 import type { DocumentIngest } from "@knowhow/indexing";
 
-import type { ConventionRunStore, StructuredLog } from "../domain/ports.js";
+import type { ConventionRuleStore, ConventionRunStore, StructuredLog } from "../domain/ports.js";
 import { parseProfileId, PROFILE_SOURCE, profileSourceId } from "../domain/profile-identity.js";
 
 export interface PurgeProfilesDeps {
   ingest: Pick<DocumentIngest, "deleteDocument" | "listDocumentRefs">;
   store: ConventionRunStore;
+  /** Sourced rules: a purge removes the quotes too (retention: they are user-repo content). Absent = no rule table in play. */
+  rules?: Pick<ConventionRuleStore, "deleteProfile">;
   tenants: Pick<TenantLister, "listCreatedBefore">;
   log: StructuredLog;
   now?: () => Date;
@@ -50,6 +52,7 @@ export class PurgeProfiles {
           try {
             await this.deps.store.bumpEpoch(tenantId, t.profileId, t.repo, t.branch);
             await this.deps.ingest.deleteDocument(tenantId, PROFILE_SOURCE, t.profileId);
+            await this.deps.rules?.deleteProfile(tenantId, t.profileId);
             await this.deps.store.upsert(tenantId, { profileId: t.profileId, repo: t.repo, branch: t.branch, status: "purged", contentFingerprint: null, sensitivity: null, sensitivityFingerprint: null, title: null, content: null, publishedAt: null, outcome: "purged", finishedAt: now().toISOString() });
             result.deleted++;
           } catch (error) {

@@ -323,6 +323,8 @@ enrichment/    ──uses──▶  llm-provider/  (port: ChatModel — sole imp
                                           InstrumentedChatModel, spec-llm-observability.md)
 llm-provider/  ──uses──▶  llm-usage/     (port: UsageRecorder)
 accounts/      ──uses──▶  projects/      (port: ProjectAdmin — spec-projects.md "Phasing" Phase 5)
+accounts/      ──uses──▶  conventions/   (port: ConventionRuleAdmin — plan-conventions-sourced-rules.md Phase 3; admin-only
+                                          `read`/`manage ConventionRule`; conventions/ never imports accounts/)
 accounts/      ──uses──▶  llm-usage/     (ports: GetUsageSummary/GetTotalCost/ListUsageEntries —
                                           spec-llm-usage-dashboard.md's read-only dashboard/CSV-
                                           export routes; see Amendments 2026-08-25)

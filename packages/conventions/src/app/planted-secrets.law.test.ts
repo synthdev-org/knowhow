@@ -41,7 +41,7 @@ const FILES: Spec[] = [
 const NEVER_COUNTED = FILES.filter((s) => skippedWhole(s.path, s.content)).map((s) => s.path);
 const NEVER_READ = ["infra/prod.tfvars", "infra/terraform.tfstate", ".env.production"];
 
-async function runLaw(files: readonly Spec[] = FILES) {
+async function runLaw(files: readonly Spec[] = FILES, withRules = false) {
   const byID = new Map(files.map((s, i) => [`id${i}`, s]));
   const reads: string[] = [];
   const events: unknown[] = [];
@@ -62,12 +62,41 @@ async function runLaw(files: readonly Spec[] = FILES) {
     resolvers: [],
     log: { event: (name, fields) => events.push({ name, fields }) },
     includeExperimental: true,
+    ...(withRules ? { rules: { enabled: true, includeExperimental: true } } : {}),
   });
   const bundle = await stage.execute(SCOPE);
   const claims = assembleProfileClaims(bundle, { patternsEnabled: true });
   const profile = renderProfile("r", "main", bundle, claims.claims, claims.patternSection);
   return { bundle, claims, profile, events, reads };
 }
+
+// The sourced-rules harvest (review 2026-12-20): quotes are repository prose, so the same two laws apply to it - a skipped-whole file contributes nothing (not
+// even its path), and a secret-shaped quote is abstained whole. Mutation proven: dropping `secretShaped` from harvest.ts or the skip filter makes it fail.
+const LEAKY = [
+  "AKIAIOSFODNN7EXAMPLE",
+  "ghs_abcdefghijklmnopqrstuvwxyz0123456789",
+  "password=hunter2hunter2",
+  "npm_abcdefghijklmnopqrstuvwxyz0123456789",
+];
+const RULE_FILES: Spec[] = [
+  spec("docs/rules/ok.md", "# Rules\n\n- Never mutate shared state from a request handler please.\n"),
+  ...LEAKY.map((v, i) => spec(`docs/rules/leaky${i}.md`, `# Rules\n\n- Never commit ${v} into the domain layer please.\n`)),
+  spec("docs/rules/vault.md", "$ANSIBLE_VAULT;1.1;AES256\n\n- Never import adapters from the domain layer please.\n"),
+  spec("docs/rules/marked.md", "kind: Secret\n\n- Always run the full test suite before opening a pull request.\n"),
+  spec("docs/adr/0003-marked.md", `# 3. Marked\n\nStatus: accepted\n\n## Decision\n\n$ANSIBLE_VAULT;1.1;AES256\nWe must never log ${CANARY}adr3.\n`),
+  spec(".github/workflows/ci.yml", "on: push\njobs:\n  t:\n    steps:\n      - run: eslint --password hunter2xyz .\n      - run: pnpm test\n"),
+];
+
+describe("planted-secrets law on the sourced-rules harvest", () => {
+  it("publishes the clean quote and nothing secret-shaped or from a skipped-whole file reaches the bundle, claims, log events or the profile", async () => {
+    const { bundle, claims, profile, events } = await runLaw(RULE_FILES, true);
+    const everything = JSON.stringify({ bundle, claims, profile, events });
+    expect(bundle.ruleCandidates?.map((u) => u.text)).toEqual(expect.arrayContaining(["Never mutate shared state from a request handler please.", "pnpm test"]));
+    for (const v of [...LEAKY, "hunter2", CANARY]) expect(everything, v).not.toContain(v);
+    for (const p of ["docs/rules/vault.md", "docs/rules/marked.md", "docs/adr/0003-marked.md"]) expect(everything, p).not.toContain(p);
+    expect(bundle.ruleCandidates?.every((u) => !/password|AKIA|ghs_|npm_/.test(u.text))).toBe(true);
+  });
+});
 
 describe("planted-secrets law (infra, CI, ADR, config files)", () => {
   it("never lets a planted value or a skipped file's path reach evidence, claims, log events or the rendered profile", async () => {

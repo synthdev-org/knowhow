@@ -4,7 +4,7 @@
   "llm-usage": ["tenancy"],
   "llm-provider": ["llm-usage"],
   "identity": ["tenancy"],
-  "accounts": ["tenancy", "identity", "connectors-webhook", "connectors-runtime", "indexing", "projects", "wiki", "llm-usage"],
+  "accounts": ["tenancy", "identity", "connectors-webhook", "connectors-runtime", "indexing", "projects", "conventions", "wiki", "llm-usage"],
   "embedding": [],
   "reranking": [],
   "enrichment": ["llm-provider"],

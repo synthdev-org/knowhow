@@ -2,6 +2,9 @@
 // (`CodeContainerReader`, `OffLoopCodeParser`) are consumed straight from indexing's barrel - one
 // implementation each, so no wrapper port (plan Phase 1).
 
+import type { ConventionRuleRecord, RuleDecision, RuleSourceClass, RuleStatus, RuleUnit } from "./dtos.js";
+import type { SyncContext } from "./rules/transitions.js";
+
 /** Structured, content-free log sink. Fields never carry file content or a redacted value. */
 export interface StructuredLog {
   event(name: string, fields: Record<string, unknown>): void;
@@ -35,6 +38,10 @@ export interface ConventionRunRecord {
   /** The last rendered document, kept so a sensitivity re-stamp needs no re-analysis. */
   title: string | null;
   content: string | null;
+  /** The rendered document WITHOUT the "Stated rules" section (sourced rules, R23): a rule decision recomposes from it, so no re-analysis is needed. Null when rules are off. */
+  baseContent: string | null;
+  /** A rule decision was saved but the republish did not happen (lease held, failure, sensitivity unreadable): the next reconcile tick republishes. */
+  rulesDirty: boolean;
   /** Source timestamp handed to `indexDocument`; only moves when content or stamp changes, so an unchanged republish dedups. */
   publishedAt: string | null;
   /** Consecutive reconcile cycles the container was absent from a trusted listing (R16). */
@@ -76,4 +83,38 @@ export interface ConventionRunStore {
   claimLease(tenantId: string, patch: ConventionRunPatch, nowIso: string): Promise<boolean>;
   /** Creates the row when absent (status `purged`); returns the new epoch. */
   bumpEpoch(tenantId: string, profileId: string, repo: string, branch: string): Promise<number>;
+}
+
+// --- Sourced rules (docs/plans/plan-conventions-sourced-rules.md "Persistence"). `convention_rule` is owned by conventions/ alone (rule 11).
+
+export type DecisionResult =
+  | { kind: "ok"; rule: ConventionRuleRecord; changed: boolean; previous: RuleStatus }
+  | { kind: "not_found" }
+  /** `expectedStatus` is stale. `current` lets the caller refresh. */
+  | { kind: "conflict"; current: RuleStatus }
+  | { kind: "refused"; current: RuleStatus };
+
+export interface RuleListFilter {
+  profileId?: string;
+  status?: RuleStatus;
+}
+export interface RuleListPage {
+  items: ConventionRuleRecord[];
+  nextCursor: string | null;
+}
+
+export interface ConventionRuleStore {
+  /** Keyset-paginated by (profileId, ruleId); `limit` is clamped by the adapter. */
+  list(tenantId: string, filter: RuleListFilter, cursor: string | null, limit: number): Promise<RuleListPage>;
+  get(tenantId: string, profileId: string, ruleId: string): Promise<ConventionRuleRecord | null>;
+  /** Merge one harvest into the profile's rows (`planSync`), atomically. */
+  sync(tenantId: string, profileId: string, candidates: readonly RuleUnit[], ctx: SyncContext): Promise<{ inserted: number; refreshed: number; restored: number; staled: number; deleted: number }>;
+  /** Atomic read-check-write under a row lock (`planDecision`). */
+  decide(tenantId: string, profileId: string, ruleId: string, decision: RuleDecision, expectedStatus: RuleStatus, userId: string, nowIso: string): Promise<DecisionResult>;
+  /** pending -> approved for every pending rule of one source class in a profile; returns the approved ids. */
+  approvePendingOfClass(tenantId: string, profileId: string, sourceClass: RuleSourceClass, userId: string, nowIso: string): Promise<string[]>;
+  /** Status `approved` only (stale rows are `stale`, so they never appear here). Ranking and caps are the renderer's. */
+  approved(tenantId: string, profileId: string): Promise<ConventionRuleRecord[]>;
+  /** Retention: a purge removes the quotes (user-repo content). */
+  deleteProfile(tenantId: string, profileId: string): Promise<number>;
 }

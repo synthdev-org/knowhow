@@ -20,7 +20,7 @@ vi.mock("@knowhow/conventions", async (importOriginal) => ({
 
 import { composeConventions } from "./compose-conventions.js";
 
-const base: ConventionsConfig = { enabled: false, llmEnabled: false, tenantIds: [], tokenBudget: 400_000, dailyTokenCap: 2_000_000, disabledItems: [], patternsEnabled: false };
+const base: ConventionsConfig = { enabled: false, llmEnabled: false, tenantIds: [], tokenBudget: 400_000, dailyTokenCap: 2_000_000, disabledItems: [], patternsEnabled: false, rulesEnabled: false, rulesMax: 30, rulesDisabledClasses: [] };
 
 function build(config: Partial<ConventionsConfig>, extra: { tenants?: { listCreatedBefore: () => Promise<{ id: string }[]> }; evidenceDeps?: boolean } = {}) {
   const events: { name: string; fields: Record<string, unknown> }[] = [];
@@ -76,7 +76,7 @@ describe("composeConventions", () => {
     const { runtime, events } = build({ enabled: true, llmEnabled: true, tenantIds: ["tenant-secret"] });
     runtime.start();
     const line = events.find((e) => e.name === "conventions.startup")!;
-    expect(line.fields).toEqual({ enabled: true, llm: "not-implemented", allowlistedTenants: 1, patternsEnabled: false, disabledItems: [], generationActive: true, protectiveReconcile: true });
+    expect(line.fields).toEqual({ enabled: true, llm: "not-implemented", allowlistedTenants: 1, patternsEnabled: false, disabledItems: [], rulesEnabled: false, rulesMax: 30, rulesDisabledClasses: [], generationActive: true, protectiveReconcile: true });
     expect(JSON.stringify(events)).not.toContain("tenant-secret");
     runtime.stop();
   });
@@ -124,5 +124,14 @@ describe("composeConventions", () => {
     const b = build({ enabled: true, tenantIds: ["t"] }, { evidenceDeps: true, tenants: { listCreatedBefore: async () => Promise.reject(new Error("db")) } });
     await b.runtime.generation!.scheduler.tick();
     expect(b.telemetry.metrics.count).toHaveBeenCalledWith("conventions_scheduler_tick_failures_total", { kind: "generation" });
+  });
+
+  it("the rule-approval port exists only with CONVENTIONS_RULES_ENABLED (flag off = no routes to wire), and the purge always owns the rule store", () => {
+    expect(build({ enabled: true, tenantIds: ["t"] }).runtime.ruleAdmin).toBeNull();
+    const on = build({ enabled: true, tenantIds: ["t"], rulesEnabled: true }).runtime.ruleAdmin;
+    expect(on).not.toBeNull();
+    expect(typeof on!.decide).toBe("function");
+    expect(typeof on!.list).toBe("function");
+    expect(typeof on!.bulkApprove).toBe("function");
   });
 });

@@ -28,9 +28,11 @@ import {
   BuildDeterministicEvidence,
   ConsoleStructuredLog,
   GenerateProfile,
+  PgConventionRuleStore,
   PgConventionRunStore,
   PublishProfile,
   RunConventions,
+  SyncRules,
   type TenantPoolMap,
 } from "@knowhow/conventions";
 import {
@@ -113,12 +115,21 @@ async function main(): Promise<number> {
     await Promise.all(resolvers.map((r) => r.preload()));
 
     const reader = new PgCodeContainerReader(pools as never, tenantResolver);
-    const evidence = new BuildDeterministicEvidence({ reader, parser: new ParseCodeFilesOffLoop({ workerRunner }), resolvers, log, disabledItems: config.disabledItems, includeExperimental: args.includeExperimental });
+    const evidence = new BuildDeterministicEvidence({ reader, parser: new ParseCodeFilesOffLoop({ workerRunner }), resolvers, log, disabledItems: config.disabledItems, includeExperimental: args.includeExperimental, rules: { enabled: config.rulesEnabled, includeExperimental: args.includeExperimental, disabledClasses: config.rulesDisabledClasses } });
     const store = new PgConventionRunStore({ pools, tenantResolver });
     const gates = { enabled: config.enabled, tenantIds: config.tenantIds };
     const claimOptions = { disabledItems: config.disabledItems, patternsEnabled: config.patternsEnabled };
     const preview = new GenerateProfile({ evidence, reader, log, ...gates, claimOptions });
-    const runner = new RunConventions({ evidence, publish: new PublishProfile({ ingest, reader, store, log, claimOptions }), reader, store, log, ...gates });
+    // Sourced rules: a manual run must publish the approved rules too (else it would drop the section), but an evaluation run with
+    // --include-experimental never syncs: experimental classes are never stored or rendered (plan R27).
+    const rules = config.rulesEnabled ? new PgConventionRuleStore({ pools, tenantResolver }) : undefined;
+    const syncRules = rules && !args.includeExperimental ? new SyncRules({ rules, runs: store, log }) : undefined;
+    const runner = new RunConventions({
+      evidence,
+      publish: new PublishProfile({ ingest, reader, store, log, claimOptions, ...(rules && { rules: { store: rules, max: config.rulesMax } }) }),
+      ...(syncRules && { syncRules }),
+      reader, store, log, ...gates, rulesEnabled: config.rulesEnabled,
+    });
 
     const tenantIds = args.all ? config.tenantIds : args.tenantIds;
     const all: Line[] = [];

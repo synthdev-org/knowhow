@@ -189,6 +189,9 @@ importers:
       '@knowhow/connectors-webhook':
         specifier: workspace:*
         version: link:../connectors/webhook
+      '@knowhow/conventions':
+        specifier: workspace:*
+        version: link:../conventions
       '@knowhow/crypto':
         specifier: workspace:*
         version: link:../crypto

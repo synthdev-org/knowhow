@@ -423,6 +423,11 @@ describe("discoverModuleMigrations", () => {
         filename: "0002_convention_run_generation_state.sql",
         path: path.join(CONVENTIONS_MIGRATIONS_DIR, "0002_convention_run_generation_state.sql"),
       },
+      {
+        module: "conventions",
+        filename: "0003_create_convention_rule.sql",
+        path: path.join(CONVENTIONS_MIGRATIONS_DIR, "0003_create_convention_rule.sql"),
+      },
     ]);
     const order = getOrderedModules();
     expect(order.indexOf("conventions")).toBeGreaterThan(order.indexOf("tenancy"));
@@ -660,7 +665,7 @@ describe("runMigrations", () => {
     expect(createTableIndex).toBe(2);
   });
 
-  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 4 files, indexing: 24 files, connectors-runtime: 9 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 9 files, licensing: 2 files, projects: 3 files, conventions: 2 files)", async () => {
+  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 4 files, indexing: 24 files, connectors-runtime: 9 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 9 files, licensing: 2 files, projects: 3 files, conventions: 3 files)", async () => {
     const client = createFakeClient();
 
     await expect(runMigrations(client)).resolves.toBeUndefined();
@@ -761,8 +766,8 @@ describe("runMigrations", () => {
     // workstream-3.md Phase 3's chunk/proposition tsvector columns, +5
     // statements: 289 + 5 = 294; indexing: 20 files now —
     // 0020_add_document_ingest_fingerprint.sql, docs/plans/plan-workstream-7.md
-    // Phase 3's nullable documents.ingest_fingerprint, +5 statements: 294 + 5 = 299; indexing: 24 files now — 0021/0022/0023, docs/plans/plan-container-indexing-policy.md Phase 1, +15 statements: 299 + 15 = 314; 0024 entity_documents provenance, docs/plans/plan-container-indexing-policy.md Phase 3, +5 statements: 314 + 5 = 319; connectors-runtime: 9 files now — 0009_push_inbox_source_document_index.sql, the push-inbox supersede DELETE's expression index, +5 statements: 319 + 5 = 324; accounts: 7 files now — 0007_accounts_oidc_domain_claim.sql, docs/plans/plan-fix-tenant-sso.md Phase 1, +5 statements; 8 with 0008_accounts_oidc_login_binding.sql, Phase 2, +5 statements; 9 with 0009_accounts_oidc_identity_issuer.sql, Phase 4, +5 statements; 10 with 0010_accounts_any_user_exists.sql, docs/plans/plan-first-run.md Phase 1, +5 statements: 328 + 5 = 333; 11 with 0011_accounts_invite_link.sql, docs/plans/plan-first-run.md Phase 3, +5 statements: 333 + 5 = 338; projects: 1 file — 0001_create_project.sql, docs/plans/plan-project-onboarding.md Phase 2, +5 statements: 338 + 5 = 343; projects: 2 files now — 0002_create_project_source_active_tenant_ids_fn.sql, docs/plans/plan-project-onboarding.md Phase 3, +5 statements: 343 + 5 = 348; projects: 3 files now — 0003_create_github_and_source_secrets.sql, docs/plans/plan-project-onboarding.md Phases 7A-7D, +5 statements: 348 + 5 = 353; conventions: 1 file — 0001_create_convention_run.sql, docs/plans/plan-codebase-conventions.md Phase 2, +5 statements: 353 + 5 = 358; conventions: 2 files now — 0002_convention_run_generation_state.sql, docs/plans/plan-codebase-conventions.md Phase 4, +5 statements: 358 + 5 = 363.)
-    expect(client.executedSql).toHaveLength(363);
+    // Phase 3's nullable documents.ingest_fingerprint, +5 statements: 294 + 5 = 299; indexing: 24 files now — 0021/0022/0023, docs/plans/plan-container-indexing-policy.md Phase 1, +15 statements: 299 + 15 = 314; 0024 entity_documents provenance, docs/plans/plan-container-indexing-policy.md Phase 3, +5 statements: 314 + 5 = 319; connectors-runtime: 9 files now — 0009_push_inbox_source_document_index.sql, the push-inbox supersede DELETE's expression index, +5 statements: 319 + 5 = 324; accounts: 7 files now — 0007_accounts_oidc_domain_claim.sql, docs/plans/plan-fix-tenant-sso.md Phase 1, +5 statements; 8 with 0008_accounts_oidc_login_binding.sql, Phase 2, +5 statements; 9 with 0009_accounts_oidc_identity_issuer.sql, Phase 4, +5 statements; 10 with 0010_accounts_any_user_exists.sql, docs/plans/plan-first-run.md Phase 1, +5 statements: 328 + 5 = 333; 11 with 0011_accounts_invite_link.sql, docs/plans/plan-first-run.md Phase 3, +5 statements: 333 + 5 = 338; projects: 1 file — 0001_create_project.sql, docs/plans/plan-project-onboarding.md Phase 2, +5 statements: 338 + 5 = 343; projects: 2 files now — 0002_create_project_source_active_tenant_ids_fn.sql, docs/plans/plan-project-onboarding.md Phase 3, +5 statements: 343 + 5 = 348; projects: 3 files now — 0003_create_github_and_source_secrets.sql, docs/plans/plan-project-onboarding.md Phases 7A-7D, +5 statements: 348 + 5 = 353; conventions: 1 file — 0001_create_convention_run.sql, docs/plans/plan-codebase-conventions.md Phase 2, +5 statements: 353 + 5 = 358; conventions: 2 files now — 0002_convention_run_generation_state.sql, docs/plans/plan-codebase-conventions.md Phase 4, +5 statements: 358 + 5 = 363; conventions: 3 files now — 0003_create_convention_rule.sql, docs/plans/plan-conventions-sourced-rules.md Phase 3, +5 statements: 363 + 5 = 368.)
+    expect(client.executedSql).toHaveLength(368);
   });
 
   it("0020 sets a lock_timeout (SET LOCAL) as its first non-comment statement", () => {

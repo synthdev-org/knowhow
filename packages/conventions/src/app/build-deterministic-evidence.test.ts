@@ -307,3 +307,54 @@ describe("BuildDeterministicEvidence", () => {
     expect(await result).toBeInstanceOf(TimeoutError);
   });
 });
+
+describe("BuildDeterministicEvidence: sourced-rule harvest (plan-conventions-sourced-rules.md Phase 1)", () => {
+  const RULE_FILES: FileSpec[] = [
+    { path: "package.json", language: "json", content: "{}" },
+    { path: "docs/rules/arch.md", language: "", content: "# Rules\n\n- Never import adapters from the domain layer.\n" },
+    { path: "docs/adr/0001-a.md", language: "", content: "# 1. A\n\nStatus: Accepted\n\n## Decision\n\nAlways validate input at the edge of every service.\n$ANSIBLE_VAULT;1.1;AES256\n" },
+    { path: ".env.production", language: "", content: "Never print this secret line in logs please." },
+  ];
+  it("flag off or absent: no read-set widening, no harvest, no new bundle fields", async () => {
+    const off = setup(RULE_FILES);
+    const bundle = await off.stage.execute(SCOPE);
+    expect(off.reads).not.toContain("docs/rules/arch.md");
+    expect("ruleCandidates" in bundle).toBe(false);
+    expect("rulesHarvest" in bundle).toBe(false);
+    const explicitOff = setup(RULE_FILES, { rules: { enabled: false } });
+    expect(JSON.stringify(await explicitOff.stage.execute(SCOPE))).toBe(JSON.stringify(bundle));
+  });
+  it("flag on: reads rule sources, harvests, and a skipped-whole file contributes nothing", async () => {
+    const on = setup(RULE_FILES, { rules: { enabled: true, includeExperimental: true } });
+    const bundle = await on.stage.execute(SCOPE);
+    expect(on.reads).toContain("docs/rules/arch.md");
+    expect(on.reads).not.toContain(".env.production");
+    expect(bundle.ruleCandidates?.map((u) => u.path)).toEqual(["docs/rules/arch.md"]);
+    expect(JSON.stringify(bundle.rulesHarvest)).not.toContain("0001-a");
+    expect(on.events.find((e) => e.name === "conventions.rules_harvest")?.fields).toMatchObject({ units: 1 });
+  });
+  it("flag on with every class still experimental: nothing is harvested", async () => {
+    const on = setup(RULE_FILES, { rules: { enabled: true } });
+    expect((await on.stage.execute(SCOPE)).ruleCandidates).toEqual([]);
+  });
+});
+
+describe("BuildDeterministicEvidence: sourced-rule verification (Phase 2)", () => {
+  const PKG = (n: string): FileSpec => ({ path: `packages/${n}/package.json`, language: "json", content: JSON.stringify({ name: `@x/${n}` }) });
+  const SRC = (n: string, i: number, body: string): FileSpec => ({ path: `packages/${n}/src/f${i}.ts`, language: "typescript", content: body });
+  const FILES: FileSpec[] = [
+    PKG("a"),
+    PKG("b"),
+    ...[0, 1, 2, 3].map((i) => SRC("a", i, i === 0 ? 'import { b } from "@x/b";\nexport const v = 1;\n' : "export const v = 1;\n")),
+    SRC("b", 0, "export const b = 1;\n"),
+    { path: "docs/rules/arch.md", language: "", content: "# Rules\n\n- `@x/a` must not import `@x/b`.\n- `@x/ghost` must not import `@x/b`.\n- Keep every module small and focused here.\n" },
+  ];
+  it("attaches evidence to a mappable rule, leaves an unmappable one documented-only, and abstains an inapplicable one (counted by class and reason)", async () => {
+    const bundle = await setup(FILES, { rules: { enabled: true, includeExperimental: true } }).stage.execute(SCOPE);
+    const byText = new Map((bundle.ruleCandidates ?? []).map((u) => [u.text, u] as const));
+    expect(byText.get("`@x/a` must not import `@x/b`.")?.evidence).toMatchObject([{ kind: "import-edges", numerator: 1, denominator: 4 }]);
+    expect(byText.get("Keep every module small and focused here.")?.evidence).toEqual([]);
+    expect(byText.has("`@x/ghost` must not import `@x/b`.")).toBe(false);
+    expect(bundle.rulesHarvest?.abstained["contributor-doc"]).toMatchObject({ referent_missing: 1 });
+  });
+});

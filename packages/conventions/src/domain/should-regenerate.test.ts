@@ -83,3 +83,16 @@ describe("shouldRegenerate", () => {
     expect(decide({ current: {}, prior: prior({ sourceHashes: {} }) })).toEqual({ regenerate: false, reason: "unchanged" });
   });
 });
+
+describe("shouldRegenerate: rule-source trigger (plan A4)", () => {
+  const edited = (): Record<string, string> => ({ ...files(), "docs/adr/0001-x.md": "new-hash" });
+  const base = { ...files(), "docs/adr/0001-x.md": "old-hash" };
+  const run = (rulesEnabled?: boolean) => decide({ current: edited(), prior: prior({ sourceHashes: base }), ...(rulesEnabled === undefined ? {} : { rulesEnabled }) });
+  it("an edited ADR is below threshold with the flag off or absent", () => {
+    expect(run()).toMatchObject({ regenerate: false, reason: "below_threshold" });
+    expect(run(false)).toMatchObject({ regenerate: false, reason: "below_threshold" });
+  });
+  it("with the flag on it counts like a manifest change", () => expect(run(true)).toEqual({ regenerate: true, reason: "manifest_changed" }));
+  it("an edited non-rule file still does not", () =>
+    expect(decide({ current: { ...files(), "src/f0.ts": "x" }, rulesEnabled: true })).toMatchObject({ regenerate: false, reason: "below_threshold" }));
+});

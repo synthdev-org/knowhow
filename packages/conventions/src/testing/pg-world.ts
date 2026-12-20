@@ -17,13 +17,13 @@ import { PgConventionRunStore, type TenantPoolMap } from "../index.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const INDEXING_MIGRATIONS = path.join(HERE, "../../../indexing/src/adapters/postgres/migrations");
-const CONVENTIONS_MIGRATIONS = ["0001_create_convention_run.sql", "0002_convention_run_generation_state.sql"].map((f) => path.join(HERE, "../adapters/postgres/migrations", f));
+const CONVENTIONS_MIGRATIONS = ["0001_create_convention_run.sql", "0002_convention_run_generation_state.sql", "0003_create_convention_rule.sql"].map((f) => path.join(HERE, "../adapters/postgres/migrations", f));
 const INDEXING_FILES = [
   "0001_create_documents", "0002_create_chunks", "0003_create_embeddings", "0004_create_fact_context", "0005_create_propositions",
   "0006_create_fact_supersessions", "0014_add_fact_context_recurrence", "0015_add_fact_context_components", "0016_create_enrichment_layer_config",
   "0020_add_document_ingest_fingerprint", "0021_create_container_indexing_policy", "0022_create_tenant_indexing_default", "0023_add_document_container_policy_stamp",
 ];
-const TABLES = "convention_run, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, container_indexing_policy, tenant_indexing_default, enrichment_layer_config";
+const TABLES = "convention_rule, convention_run, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, container_indexing_policy, tenant_indexing_default, enrichment_layer_config";
 
 export const PG = {
   host: process.env.POSTGRES_HOST ?? "localhost",

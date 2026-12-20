@@ -61,7 +61,7 @@ export function buildProfileWrite(args: {
   };
 }
 
-export async function recordPublished(deps: ProfileIoDeps, w: ProfileWrite, args: { tenantId: string; repo: string; branch: string; title: string; content: string; now: Date; outcome: string }): Promise<void> {
+export async function recordPublished(deps: ProfileIoDeps, w: ProfileWrite, args: { tenantId: string; repo: string; branch: string; title: string; content: string; now: Date; outcome: string; baseContent?: string }): Promise<void> {
   await deps.store.upsert(args.tenantId, {
     profileId: w.input.sourceID,
     repo: args.repo,
@@ -72,6 +72,8 @@ export async function recordPublished(deps: ProfileIoDeps, w: ProfileWrite, args
     sensitivityFingerprint: w.sensitivityFingerprint,
     title: args.title,
     content: args.content,
+    // Sourced rules only: the document without the rules section, and the republish marker cleared. Absent (rules off) = columns untouched.
+    ...(args.baseContent === undefined ? {} : { baseContent: args.baseContent, rulesDirty: false }),
     publishedAt: w.publishedAt,
     missingCycles: 0,
     emptyListingCycles: 0,

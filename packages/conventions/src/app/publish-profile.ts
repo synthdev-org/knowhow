@@ -2,16 +2,19 @@
 // closed), `indexDocument` (an upsert, so a crash before the run is recorded is retry-safe, plan A10), then record the run.
 import type { CodeContainerReader, CodeContainerScope, DocumentIngest } from "@knowhow/indexing";
 
-import { renderProfile, type ProfileEvidence } from "../domain/render-profile.js";
+import { applyRulesSection, renderProfile, type ProfileEvidence } from "../domain/render-profile.js";
+import { renderRulesSection } from "../domain/rules/section.js";
 import { assembleProfileClaims, type AssembleOptions } from "./assemble-profile-claims.js";
 import { profileSourceId, PROFILE_SOURCE } from "../domain/profile-identity.js";
-import { NOOP_METRICS, type ConventionRunStore, type ConventionsMetrics, type StructuredLog } from "../domain/ports.js";
+import { NOOP_METRICS, type ConventionRuleStore, type ConventionRunStore, type ConventionsMetrics, type StructuredLog } from "../domain/ports.js";
 import { isLooserThan, readContainerSensitivity } from "../domain/sensitivity.js";
 import { buildProfileWrite, recordPendingLooserStamp, recordPublished, unpublish } from "./profile-io.js";
 
 export interface PublishProfileDeps {
   /** CONVENTIONS_DISABLED_ITEMS / CONVENTIONS_PATTERNS_ENABLED, handed to claim assembly (plan-conventions-pattern-catalog.md Phase 1; read by the pattern engine from Phase 5). */
   claimOptions?: Pick<AssembleOptions, "disabledItems" | "patternsEnabled">;
+  /** CONVENTIONS_RULES_ENABLED (docs/plans/plan-conventions-sourced-rules.md): the approved-rules store and CONVENTIONS_RULES_MAX. Absent = the document is exactly the deterministic profile. */
+  rules?: { store: Pick<ConventionRuleStore, "approved">; max?: number };
   ingest: Pick<DocumentIngest, "indexDocument" | "deleteDocument">;
   reader: Pick<CodeContainerReader, "readMetadata">;
   store: ConventionRunStore;
@@ -76,7 +79,17 @@ export class PublishProfile {
       log.event("conventions.redactions", { repo: scope.repo, branch: scope.branch, counts: rendered.redactions });
       for (const [kind, n] of Object.entries(rendered.redactions)) this.metrics.count("conventions_redactions_total", { kind }, n);
     }
-    const write = buildProfileWrite({ tenantId, repo: scope.repo, branch: scope.branch, title: rendered.title, content: rendered.content, container: read.defaults, prior, now });
+    // Sourced rules: ONLY approved, fresh rows (status 'approved'; sync moves a vanished quote to 'stale') reach the document. A failed read publishes
+    // the deterministic profile without the section, never a stale or unapproved rule.
+    let content = rendered.content;
+    if (this.deps.rules) {
+      try {
+        content = applyRulesSection(rendered.content, renderRulesSection(await this.deps.rules.store.approved(tenantId, profileId), { max: this.deps.rules.max }).text);
+      } catch (error) {
+        log.event("conventions.rules_read_failed", { tenantId, repo: scope.repo, branch: scope.branch, error: error instanceof Error ? error.name : "unknown" });
+      }
+    }
+    const write = buildProfileWrite({ tenantId, repo: scope.repo, branch: scope.branch, title: rendered.title, content, container: read.defaults, prior, now });
 
     if (input.isCancelled?.() || ((await store.get(tenantId, profileId))?.epoch ?? 0) !== startEpoch) return done("cancelled");
     try {
@@ -107,7 +120,7 @@ export class PublishProfile {
       await unpublish(io, { tenantId, repo: scope.repo, branch: scope.branch, outcome: "publish_unavailable", now: this.now() });
       return done("publish_unavailable");
     }
-    await recordPublished(io, write, { tenantId, repo: scope.repo, branch: scope.branch, title: rendered.title, content: rendered.content, now: this.now(), outcome: "published" });
+    await recordPublished(io, write, { tenantId, repo: scope.repo, branch: scope.branch, title: rendered.title, content, now: this.now(), outcome: "published", ...(this.deps.rules ? { baseContent: rendered.content } : {}) });
     return done("published");
   }
 }

@@ -90,6 +90,8 @@ import {
   handleUpdateProjectSource,
 } from "./project-handlers.js";
 import type { ProjectHandlerDeps, ProjectRouteContext } from "./project-handlers.js";
+import { handleBulkApproveConventionRules, handleDecideConventionRule, handleListConventionRules } from "./convention-rule-handlers.js";
+import type { ConventionRuleHandlerDeps, ConventionRuleRouteContext } from "./convention-rule-handlers.js";
 import {
   handleDisconnectGithub,
   handleGithubManifestCallback,
@@ -368,6 +370,9 @@ export interface AccountsServerDeps {
   /** docs/plans/plan-project-onboarding.md Phase 5 — `/api/accounts/projects*` and `/project-repo-candidates`.
    * One optional group: the composition root wires it only when PROJECTS_ENABLED is on; absent => those routes 404. */
   projects?: Omit<ProjectHandlerDeps, "resolveSession">;
+  /** docs/plans/plan-conventions-sourced-rules.md Phase 3 - `/api/accounts/convention-rules*`. One optional group: the composition root wires it only when
+   * CONVENTIONS_RULES_ENABLED is on; absent => those routes 404. */
+  conventionRules?: Omit<ConventionRuleHandlerDeps, "resolveSession">;
   /** docs/specs/spec-manage-confluence-index.md Decision 3 (plan-manage-
    * confluence-index.md WP3) — `GET /api/accounts/confluence-pages`. */
   getConfluencePageReport: Pick<GetConfluencePageReport, "execute">;
@@ -563,7 +568,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
     joinOutcomes: deps.meter?.createCounter("knowhow.accounts.invite_link.join.outcomes"),
   };
 
-  const authRouteContext: AuthRouteContext = { deps: { ...deps, projectsEnabled: deps.projects !== undefined }, rateLimiters: authRateLimiters, metrics: authMetrics };
+  const authRouteContext: AuthRouteContext = { deps: { ...deps, projectsEnabled: deps.projects !== undefined, conventionRulesEnabled: deps.conventionRules !== undefined }, rateLimiters: authRateLimiters, metrics: authMetrics };
   // The SAME rate-limit-rejections counter as authRouteContext's own
   // metrics (D13 — one counter, every 429 site increments it) and the SAME
   // authIp/authEmail bucket instances — only inviteTenant is member-
@@ -599,6 +604,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
   const indexingPolicyRouteContext: IndexingPolicyRouteContext | undefined = deps.indexingPolicy
     ? { deps: { ...deps.indexingPolicy, resolveSession: deps.resolveSession } }
     : undefined;
+  const conventionRuleRouteContext: ConventionRuleRouteContext | undefined = deps.conventionRules ? { deps: { ...deps.conventionRules, resolveSession: deps.resolveSession } } : undefined;
   const projectRouteContext: ProjectRouteContext | undefined = deps.projects
     ? {
         deps: { ...deps.projects, resolveSession: deps.resolveSession },
@@ -693,6 +699,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
       enrichmentConfig: enrichmentConfigRouteContext,
       indexingPolicy: indexingPolicyRouteContext,
       projects: projectRouteContext,
+      conventionRules: conventionRuleRouteContext,
       connectorAction: connectorActionRouteContext,
       llmUsage: llmUsageRouteContext,
       oidcConfig: oidcConfigRouteContext,
@@ -736,6 +743,7 @@ interface RouteContexts {
   enrichmentConfig: EnrichmentConfigRouteContext;
   indexingPolicy: IndexingPolicyRouteContext | undefined;
   projects: ProjectRouteContext | undefined;
+  conventionRules: ConventionRuleRouteContext | undefined;
   connectorAction: ConnectorActionRouteContext;
   llmUsage: LlmUsageRouteContext;
   oidcConfig: OidcConfigRouteContext | undefined;
@@ -765,6 +773,7 @@ async function handleRequest(
     enrichmentConfig: enrichmentConfigRouteContext,
     indexingPolicy: indexingPolicyRouteContext,
     projects: projectRouteContext,
+    conventionRules: conventionRuleRouteContext,
     connectorAction: connectorActionRouteContext,
     llmUsage: llmUsageRouteContext,
     oidcConfig: oidcConfigRouteContext,
@@ -819,6 +828,9 @@ async function handleRequest(
     return;
   }
   if (projectRouteContext !== undefined && (await routeProjectRoutes(req, res, url, method, projectRouteContext))) {
+    return;
+  }
+  if (conventionRuleRouteContext !== undefined && (await routeConventionRuleRoutes(req, res, url, method, conventionRuleRouteContext))) {
     return;
   }
   if (await routeOptionalConfigRoutes(req, res, url, method, oidcConfigRouteContext, wikiExportRouteContext)) {
@@ -1360,6 +1372,25 @@ async function routeProjectRoutes(
     return false;
   }
   return true;
+}
+
+/** docs/plans/plan-conventions-sourced-rules.md Phase 3's routes (unmatched method/path falls through to 404). */
+async function routeConventionRuleRoutes(req: IncomingMessage, res: ServerResponse, url: URL, method: string, ctx: ConventionRuleRouteContext): Promise<boolean> {
+  const path = url.pathname;
+  if (path === "/api/accounts/convention-rules" && method === "GET") {
+    await handleListConventionRules(req, res, ctx, url);
+    return true;
+  }
+  if (path === "/api/accounts/convention-rules/bulk-approve" && method === "POST") {
+    await handleBulkApproveConventionRules(req, res, ctx);
+    return true;
+  }
+  const m = /^\/api\/accounts\/convention-rules\/([^/]+)\/decision$/.exec(path);
+  if (m && method === "POST") {
+    await handleDecideConventionRule(req, res, ctx, decodeURIComponent(m[1]!));
+    return true;
+  }
+  return false;
 }
 
 /** Phases 7B/7D's GitHub routes; only reached when `projects.github` is wired. */

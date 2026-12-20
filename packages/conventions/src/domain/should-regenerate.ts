@@ -10,12 +10,15 @@
 // A failed or timed-out attempt backs off FAILED_RETRY_BACKOFF_MS so a broken container is not rebuilt every tick.
 import { FAILED_RETRY_BACKOFF_MS, MIN_REGENERATE_INTERVAL_MS, REGENERATE_CHANGE_SHARE } from "./caps.js";
 import { MANIFEST_OR_CONFIG } from "./manifest-paths.js";
+import { RULE_SOURCE_PATHS } from "./rules/classes.js";
 
 export type RegenerateReason = "manual" | "no_profile" | "sensitivity_changed" | "manifest_changed" | "content_changed";
 export type SkipReason = "unchanged" | "below_threshold" | "min_interval" | "backoff";
 export type RegenerateDecision = { regenerate: true; reason: RegenerateReason } | { regenerate: false; reason: SkipReason };
 
 export interface RegenerateInput {
+  /** CONVENTIONS_RULES_ENABLED: an edited rule-source file (AGENTS.md, an ADR, a gate config) counts like a manifest change (plan A4). Absent or false: unchanged behaviour. */
+  rulesEnabled?: boolean;
   now: Date;
   manual?: boolean;
   /** Current `path -> content hash` (truncated) over the container's included files. */
@@ -50,7 +53,7 @@ export function shouldRegenerate(input: RegenerateInput): RegenerateDecision {
   for (const path of paths) {
     if (before[path] === current[path]) continue;
     changed++;
-    if (MANIFEST_OR_CONFIG.test(path)) manifestChanged = true;
+    if (MANIFEST_OR_CONFIG.test(path) || (input.rulesEnabled === true && RULE_SOURCE_PATHS.test(path))) manifestChanged = true;
   }
   if (changed === 0) return { regenerate: false, reason: "unchanged" };
   if (!manifestChanged && changed / paths.size < REGENERATE_CHANGE_SHARE) return { regenerate: false, reason: "below_threshold" };

@@ -22,6 +22,8 @@ interface Row {
   sensitivity_fingerprint: string | null;
   title: string | null;
   content: string | null;
+  base_content: string | null;
+  rules_dirty: boolean;
   published_at: Date | string | null;
   missing_cycles: number;
   empty_listing_cycles: number;
@@ -53,6 +55,8 @@ function toRecord(r: Row): ConventionRunRecord {
     sensitivityFingerprint: r.sensitivity_fingerprint,
     title: r.title,
     content: r.content,
+    baseContent: r.base_content,
+    rulesDirty: r.rules_dirty,
     publishedAt: isoOrNull(r.published_at),
     missingCycles: r.missing_cycles,
     emptyListingCycles: r.empty_listing_cycles,
@@ -78,6 +82,8 @@ const COLUMNS: Readonly<Record<string, string>> = {
   sensitivityFingerprint: "sensitivity_fingerprint",
   title: "title",
   content: "content",
+  baseContent: "base_content",
+  rulesDirty: "rules_dirty",
   publishedAt: "published_at",
   missingCycles: "missing_cycles",
   emptyListingCycles: "empty_listing_cycles",
