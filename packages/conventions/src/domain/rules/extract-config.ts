@@ -12,20 +12,24 @@ export interface RawUnit {
   modal: "must" | "should" | null;
   headingPath: string;
 }
-export interface ExtractResult { units: RawUnit[]; tooBroad: boolean; tooLong: number }
+/** `scoped`: entries abstained because their enclosing config object is limited to some files (`files:`), so the rule is not repository-wide. */
+export interface ExtractResult { units: RawUnit[]; tooBroad: boolean; tooLong: number; scoped?: number }
 
 const STRING = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
 const clean = (line: string): string => line.replace(STRING, '""').replace(/\/\/.*$/, "");
+// Like `clean`, but a string that is an object KEY (followed by `:`) survives, so `files:` / `"files":` can still be seen in a structural scan.
+const clean2 = (line: string): string =>
+  line.replace(STRING, (m, off: number) => (/^\s*:/.test(line.slice(off + m.length)) ? m : '""')).replace(/\/\/.*$/, "");
 const MAX_REGION_LINES = 3000;
 const MAX_RUN_LINES = 1000;
 const MAX_STEP_LINES = 150;
 
 /** [start, end] line indexes of the bracket region opened on or after `from`: until depth returns to zero. */
-function region(lines: readonly string[], from: number): [number, number] | null {
+function region(lines: readonly string[], from: number, col = 0): [number, number] | null {
   let depth = 0;
   let seen = false;
   for (let i = from; i < lines.length && i < from + MAX_REGION_LINES; i++) {
-    for (const ch of clean(lines[i]!)) {
+    for (const ch of clean(i === from ? lines[i]!.slice(col) : lines[i]!)) {
       if (ch === "{" || ch === "[") { depth++; seen = true; } else if (ch === "}" || ch === "]") depth--;
     }
     if (seen && depth <= 0) return [from, i];
@@ -46,13 +50,22 @@ const wordsOk = (t: string): boolean => t.split(" ").length >= 3 && t.split(" ")
 function sentenceUnits(lines: readonly string[], from: number, to: number, key: string, skip?: (idx: number) => boolean): ExtractResult {
   const units: RawUnit[] = [];
   let tooLong = 0;
+  const keyOnly = new RegExp(`(?:^|[\\s{,])["']?${key}["']?\\s*:\\s*$`);
   for (let i = from; i <= to; i++) {
-    const v = quotedValue(lines[i]!, key);
+    // Prettier puts a long value on the NEXT line (`message:\n  'text',`): then the value is that one line, and the unit points at it.
+    let at = i;
+    let v = quotedValue(lines[i]!, key);
+    if (v === null && keyOnly.test(clean2(lines[i]!))) {
+      let k = i + 1;
+      while (k <= to && k < i + 4 && (lines[k]!.trim() === "" || /^\s*\/\//.test(lines[k]!))) k++;
+      const m = k <= to ? /^\s*(["'])((?:(?!\1)[^\\])+)\1\s*,?\s*(?:\/\/.*)?$/.exec(lines[k]!) : null;
+      if (m) { v = m[2]!; at = k; }
+    }
     if (v === null || (skip && skip(i))) continue;
     const text = normaliseRuleSpan(v);
     if (!wordsOk(text)) continue;
     if (text.length > MAX_RULE_CHARS) { tooLong++; continue; }
-    units.push({ text, startLine: i + 1, endLine: i + 1, unitKind: "sentence", modal: null, headingPath: "" });
+    units.push({ text, startLine: at + 1, endLine: at + 1, unitKind: "sentence", modal: null, headingPath: "" });
   }
   return finish(units, { tooLong });
 }
@@ -93,14 +106,79 @@ export function extractDepCruiser(lines: readonly string[]): ExtractResult {
   });
 }
 
-/** E2: `message:` literals inside no-restricted-* entries. */
+const MAX_ESLINT_KEYS = 200;
+const MAX_SCOPE_LINES = 400;
+
+/** The nearest bracket opened before (line, col) and not yet closed, searching back at most MAX_SCOPE_LINES lines; null when none within the bound. */
+function openerBefore(cl: (k: number) => string, line: number, col: number): { line: number; col: number; ch: string } | null {
+  let d = 0;
+  for (let k = line; k >= Math.max(0, line - MAX_SCOPE_LINES); k--) {
+    const c = k === line ? cl(k).slice(0, col) : cl(k);
+    for (let x = c.length - 1; x >= 0; x--) {
+      const ch = c[x]!;
+      if (ch === "}" || ch === "]") d++;
+      else if (ch === "{" || ch === "[") { if (d === 0) return { line: k, col: x, ch }; d--; }
+    }
+  }
+  return null;
+}
+
+/** Text of the object opened at `at` that sits at its own top level (nested brackets and their content dropped); null if it does not close within the bound. */
+function topLevelText(cl: (k: number) => string, at: { line: number; col: number }): string | null {
+  let depth = 0;
+  let out = "";
+  for (let k = at.line; k < at.line + MAX_SCOPE_LINES; k++) {
+    const c = cl(k);
+    for (let x = k === at.line ? at.col : 0; x < c.length; x++) {
+      const ch = c[x]!;
+      if (ch === "{" || ch === "[") { depth++; if (depth === 1) continue; }
+      else if (ch === "}" || ch === "]") { depth--; if (depth === 0) return out; }
+      if (depth === 1) out += ch;
+    }
+    out += "\n";
+  }
+  return null;
+}
+
+/** The severity word right after `key:` on this line or (Prettier) the next non-blank one: `active` only for "error" / 2, `array` when it is `[`-wrapped. */
+function ruleLevel(lines: readonly string[], i: number, col: number): { active: boolean; array: boolean; col: number } {
+  let rest = lines[i]!.slice(col).replace(/^[^:]*:/, "");
+  let k = i;
+  while (rest.trim() === "" && k + 1 < lines.length && k < i + 3) rest = lines[++k]!;
+  const m = /^\s*(\[)?\s*(?:(["'])(error|warn|off)\2|([012])\b)/.exec(rest);
+  const arrayOnly = /^\s*\[\s*$/.test(rest);
+  if (m === null && arrayOnly && k + 1 < lines.length) { const n = /^\s*(?:(["'])(error|warn|off)\1|([012])\b)/.exec(lines[k + 1]!); return { active: n?.[2] === "error" || n?.[3] === "2", array: true, col }; }
+  return { active: m !== null && (m[3] === "error" || m[4] === "2"), array: m?.[1] === "[", col };
+}
+
+/**
+ * E2: `message:` literals inside ACTIVE `no-restricted-*` entries of an eslint config (flat `eslint.config.*` or legacy `.eslintrc.*`, JS/CJS/MJS/TS/JSON).
+ * Text scan only. An entry is read only when its level is "error"/2 (a "warn", "off", 0 or 1 entry does not block a merge, so it is not an enforced rule) and
+ * its enclosing config object has no `files:` key (a rule scoped to some files is not repository-wide, so it abstains and is counted in `scoped`).
+ */
 export function extractEslint(lines: readonly string[]): ExtractResult {
   const out: RawUnit[] = [];
   let tooLong = 0;
+  let scoped = 0;
+  const cache = new Map<number, string>();
+  const cl = (k: number): string => cache.get(k) ?? (k < lines.length ? (cache.set(k, clean2(lines[k]!)), cache.get(k)!) : "");
+  let keys = 0;
   for (let i = 0; i < lines.length; i++) {
-    if (!/no-restricted-(?:imports|syntax|properties|globals|exports)/.test(lines[i]!)) continue;
-    const r = region(lines, i);
+    const m = /(?:^|[\s{,])["']?no-restricted-(?:imports|syntax|properties|globals|exports)["']?\s*:/.exec(lines[i]!);
+    if (m === null || /^\s*(?:\/\/|\*|\/\*)/.test(lines[i]!) || ++keys > MAX_ESLINT_KEYS) continue;
+    const col = m.index + m[0].search(/\S/);
+    const lvl = ruleLevel(lines, i, col);
+    if (!lvl.active || !lvl.array) continue;
+    const r = region(lines, i, col);
     if (r === null) continue;
+    const rulesObj = openerBefore(cl, i, col);
+    const config = rulesObj === null ? null : openerBefore(cl, rulesObj.line, rulesObj.col);
+    const top = config !== null && config.ch === "{" ? topLevelText(cl, config) : null;
+    if (config !== null && config.ch === "{" && (top === null || /(?:^|[\s,{])["']?files["']?\s*:/.test(top))) {
+      scoped++;
+      i = r[1];
+      continue;
+    }
     const got = sentenceUnits(lines, r[0], r[1], "message");
     out.push(...got.units);
     tooLong += got.tooLong;
@@ -108,19 +186,31 @@ export function extractEslint(lines: readonly string[]): ExtractResult {
   }
   const seen = new Set<number>();
   const units = out.filter((u) => !seen.has(u.startLine) && seen.add(u.startLine));
-  return finish(units, { tooLong });
+  return finish(units, { tooLong, scoped });
 }
 
-/** E3: `"<rule>": "error"` lines under linter.rules; more than 40 means a rule-set, not a curated list. */
+/**
+ * E3: rules at level "error" under linter.rules, in either biome form (`"rule": "error"` or `"rule": { "level": "error", ... }`, on one line or over a few
+ * lines, several to a line, trailing `//` comments allowed); more than `maxUnits` means a rule-set, not a curated list.
+ */
 export function extractBiome(lines: readonly string[], maxUnits: number): ExtractResult {
   const linter = lines.findIndex((l) => /["']linter["']\s*:/.test(l));
   const rulesAt = linter < 0 ? -1 : lines.findIndex((l, i) => i >= linter && /["']rules["']\s*:/.test(l));
   const r = rulesAt < 0 ? null : region(lines, rulesAt);
   if (r === null) return finish([]);
   const units: RawUnit[] = [];
+  const ONE_LINE = /"([A-Za-z0-9_]{1,80})"\s*:\s*(?:"error"|\{[^{}]{0,200}?"level"\s*:\s*"error"[^{}]{0,200}\})/g;
+  const unit = (text: string, start: number, end: number): RawUnit => ({ text: normaliseRuleSpan(text), startLine: start, endLine: end, unitKind: "setting", modal: null, headingPath: "" });
   for (let i = r[0]; i <= r[1]; i++) {
-    const m = /^\s*"([A-Za-z0-9_]{1,80})"\s*:\s*"error"\s*,?\s*$/.exec(lines[i]!);
-    if (m) units.push({ text: `"${m[1]}": "error"`, startLine: i + 1, endLine: i + 1, unitKind: "setting", modal: null, headingPath: "" });
+    const line = lines[i]!.replace(/\s\/\/.*$/, "");
+    for (const m of line.matchAll(ONE_LINE)) if (m[1] !== "level") units.push(unit(m[0], i + 1, i + 1));
+    // The same object spread over lines: `"rule": {` ... `"level": "error"` ... `}`, no nested object and no comment inside.
+    if (/^\s*"[A-Za-z0-9_]{1,80}"\s*:\s*\{\s*$/.test(line)) {
+      let k = i + 1;
+      const body = [line.trim()];
+      while (k <= r[1] && k < i + 8 && !/[{}]|\/\//.test(lines[k]!)) body.push(lines[k]!), k++;
+      if (k <= r[1] && /^\s*\}\s*,?\s*$/.test(lines[k]!) && /"level"\s*:\s*"error"/.test(body.join("\n"))) units.push(unit(`${body.join("\n")}\n}`, i + 1, k + 1));
+    }
   }
   return units.length > maxUnits ? finish([], { tooBroad: true }) : finish(units);
 }

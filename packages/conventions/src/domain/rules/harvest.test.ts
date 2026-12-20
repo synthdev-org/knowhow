@@ -158,6 +158,7 @@ describe("bounds and hostile inputs (R8, S3)", () => {
     expect(Date.now() - t0).toBeLessThan(5000);
     expect(r.units.length).toBe(40);
     expect(r.abstained["contributor-doc"]?.file_too_broad).toBe(1);
+    expect(r.unfinishedPaths).toEqual(["CONTRIBUTING.md"]);
   });
   it("a rule-set config over the cap contributes none", () => {
     const eslint = `export default [{ rules: { 'no-restricted-imports': ['error', { paths: [\n${Array.from({ length: 60 }, (_v, i) => `{ name: 'p${i}', message: 'Do not import package number ${i} here.' },`).join("\n")}\n] }] } }];`;
@@ -170,6 +171,7 @@ describe("bounds and hostile inputs (R8, S3)", () => {
     const r = harvest(many);
     expect(r.units).toHaveLength(MAX_RULE_SOURCE_FILES);
     expect(r.abstained["contributor-doc"]?.cap).toBe(5);
+    expect(r.unfinishedPaths).toHaveLength(5);
     const dense = Array.from({ length: 20 }, (_v, n) => f(`docs/rules/d${n}.md`, Array.from({ length: 40 }, (_w, i) => `- ${uniq(1000 + n * 40 + i)}`).join("\n")));
     expect(MAX_RULE_CANDIDATES).toBe(500);
     expect(harvest(dense).units.length).toBeLessThanOrEqual(500);

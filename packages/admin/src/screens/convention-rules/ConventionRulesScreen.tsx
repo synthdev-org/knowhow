@@ -39,7 +39,7 @@ import {
 import { describeApiError } from "../../lib/describe-api-error.js";
 import { useModalFocusTrap } from "../../lib/use-modal-focus-trap.js";
 import { RuleRow, type RuleAction } from "./RuleRow";
-import { firstWords, isConfigClass, looksLikeInjection, sourceClassLabel, STATUS_TABS, type RuleStatus } from "./rule-labels";
+import { firstWords, isConfigClass, sourceClassLabel, STATUS_TABS, type RuleStatus } from "./rule-labels";
 
 const TOAST_DURATION_MS = 5_000;
 const PAGE_SIZE = 100;
@@ -146,7 +146,7 @@ export function ConventionRulesScreen({ apiDeps = {} }: ConventionRulesScreenPro
     if (status !== "pending" || profileId === "" || nextCursor !== null) return [];
     const byClass = new Map<string, ConventionRuleDto[]>();
     for (const r of rules) if (isConfigClass(r.sourceClass)) byClass.set(r.sourceClass, [...(byClass.get(r.sourceClass) ?? []), r]);
-    return [...byClass].filter(([, rs]) => !rs.some((r) => looksLikeInjection(r.text))).map(([c, rs]) => ({ sourceClass: c, count: rs.length }));
+    return [...byClass].filter(([, rs]) => !rs.some((r) => r.injectionLike)).map(([c, rs]) => ({ sourceClass: c, count: rs.length }));
   }, [rules, status, profileId, nextCursor]);
 
   const tabKeys = (event: React.KeyboardEvent, index: number) => {

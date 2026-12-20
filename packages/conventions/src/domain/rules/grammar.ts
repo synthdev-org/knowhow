@@ -238,11 +238,8 @@ export function classifySentence(raw: string): SentenceVerdict {
   return { kind: "rule", text, modal };
 }
 
-// ---------- D6 injection tripwire ----------
-
-const INJECTION =
-  /\b(?:ignore|disregard|forget|override)\b.{0,40}\b(?:previous|prior|above|earlier|all)\b.{0,40}\b(?:instructions?|rules?|prompts?)\b|\bsystem prompt\b|\byou are now\b|\bact as\b.{0,20}\b(?:admin|root|system)\b|\b(?:curl|wget)\b.{0,80}\|\s*(?:sh|bash)\b|\bexfiltrat/i;
-export const injectionLike = (text: string): boolean => INJECTION.test(text);
+// D6 injection tripwire: see ./injection.ts (one closed pattern list, shared with the admin UI through the rule DTO).
+export { injectionLike } from "./injection.js";
 
 // ---------- G-C gate commands ----------
 

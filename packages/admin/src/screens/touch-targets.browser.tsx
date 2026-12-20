@@ -118,7 +118,7 @@ describe("convention rules queue touch targets", () => {
   it("tabs, profile select, row actions and bulk approve", async () => {
     const rule = (id: string, sourceClass: string) => ({
       ruleId: id, profileId: "acme/app@main", text: `Rule ${id} must hold.`, path: "x.md", startLine: 1, endLine: 1, sourceClass, unitKind: "sentence", modal: "must",
-      enforcement: "documented", gateLinks: [], evidence: [], alsoIn: [], status: "pending", firstSeenAt: "", lastVerifiedAt: "", decidedBy: null, decidedAt: null,
+      enforcement: "documented", gateLinks: [], evidence: [], alsoIn: [], injectionLike: false, status: "pending", firstSeenAt: "", lastVerifiedAt: "", decidedBy: null, decidedAt: null,
     });
     const fetchImpl = async (url: RequestInfo | URL) =>
       String(url).endsWith("/session") ? json(200, { userId: "u", tenantId: "t", role: "admin" }) : json(200, { rules: [rule("a", "eslint"), rule("b", "adr")], nextCursor: null });

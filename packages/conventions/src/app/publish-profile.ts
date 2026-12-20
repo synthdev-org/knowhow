@@ -120,7 +120,7 @@ export class PublishProfile {
       await unpublish(io, { tenantId, repo: scope.repo, branch: scope.branch, outcome: "publish_unavailable", now: this.now() });
       return done("publish_unavailable");
     }
-    await recordPublished(io, write, { tenantId, repo: scope.repo, branch: scope.branch, title: rendered.title, content, now: this.now(), outcome: "published", ...(this.deps.rules ? { baseContent: rendered.content } : {}) });
+    await recordPublished(io, write, { tenantId, repo: scope.repo, branch: scope.branch, title: rendered.title, content, now: this.now(), outcome: "published", baseContent: this.deps.rules ? rendered.content : null });
     return done("published");
   }
 }

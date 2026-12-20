@@ -7,7 +7,7 @@
 // CSRF/CORS posture is the siblings' (session cookie SameSite=Lax, JSON bodies only, same-origin reverse proxy: plan-management-plane.md 3.5), unchanged.
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import type { ConventionRuleRecord } from "@knowhow/conventions";
+import { injectionLike, type ConventionRuleRecord } from "@knowhow/conventions";
 
 import type { BulkApproveAccountConventionRules, DecideAccountConventionRule, ListAccountConventionRules } from "../../app/convention-rules.js";
 import type { ResolveSession } from "../../app/resolve-session.js";
@@ -42,7 +42,7 @@ export function toRuleDto(r: ConventionRuleRecord): ConventionRuleDto {
     ruleId: r.ruleId, profileId: r.profileId, text: r.text, path: r.path, startLine: r.startLine, endLine: r.endLine, sourceClass: r.sourceClass, unitKind: r.unitKind,
     modal: r.modal, enforcement: r.enforcement, gateLinks: r.gateLinks.map((g) => ({ path: g.path, line: g.line })),
     evidence: r.evidence.map((e) => ({ kind: e.kind, label: e.label, numerator: e.numerator, denominator: e.denominator, examples: [...e.examples] })),
-    alsoIn: r.alsoIn.map((a) => ({ path: a.path, startLine: a.startLine })), status: r.status, firstSeenAt: r.firstSeenAt, lastVerifiedAt: r.lastVerifiedAt,
+    alsoIn: r.alsoIn.map((a) => ({ path: a.path, startLine: a.startLine })), injectionLike: injectionLike(r.text), status: r.status, firstSeenAt: r.firstSeenAt, lastVerifiedAt: r.lastVerifiedAt,
     decidedBy: r.decidedBy, decidedAt: r.decidedAt,
   };
 }

@@ -134,5 +134,7 @@ export { BULK_APPROVABLE_CLASSES } from "./domain/rule-admin.js";
 export type { BulkApproveInput, BulkApproveResult, ConventionRuleAdmin, DecideRuleInput, DecideRuleResult, ListRulesInput, ListRulesResult } from "./domain/rule-admin.js";
 export type { ConventionRuleRecord, RuleDecision, RuleStatus } from "./domain/dtos.js";
 export type { ConventionRuleStore, DecisionResult, RuleListFilter, RuleListPage } from "./domain/ports.js";
+export { pathKeyOf } from "./domain/rules/normalise.js";
+export { injectionLike } from "./domain/rules/injection.js";
 export { planDecision, planSync, RULE_DECISIONS, STALE_RETENTION_DAYS } from "./domain/rules/transitions.js";
 export { applyRulesSection } from "./domain/render-profile.js";

@@ -1219,6 +1219,8 @@ export interface ConventionRuleDto {
   gateLinks: Array<{ path: string; line: number }>;
   evidence: Array<{ kind: string; label: string; numerator: number; denominator: number; examples: string[] }>;
   alsoIn: Array<{ path: string; startLine: number }>;
+  /** The conventions tripwire verdict (one pattern list, computed server-side): the UI WARNS on it and never hides the rule. */
+  injectionLike: boolean;
   status: "pending" | "approved" | "rejected" | "suspended" | "stale";
   firstSeenAt: string;
   lastVerifiedAt: string;

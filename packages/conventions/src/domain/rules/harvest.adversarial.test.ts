@@ -180,20 +180,24 @@ describe("the rendered section cannot be steered by a hostile quote, path, gate 
 describe("harvest work is bounded on hostile files (no file may stall the main loop)", () => {
   const time = (fn: () => unknown): number => { const t = performance.now(); fn(); return performance.now() - t; };
   const FILE = 199_000;
+  // Wall-clock bounds flake under the parallel suite (a linear 0.5 s run reads 1.0 s under load); a scaling ratio does not. Quadratic work gives ~16x for 4x input, linear ~4x.
+  const scalesLinearly = (make: (n: number) => HarvestFile, n: number): void => {
+    const best = (m: number): number => Math.min(time(() => harvest([make(m)])), time(() => harvest([make(m)])));
+    best(n / 4);
+    const small = Math.max(best(n / 4), 1);
+    expect(best(n) / small).toBeLessThan(9);
+  };
 
   it("a workflow of thousands of steps is linear, not quadratic (was ~3 s per file)", () => {
-    const ci = ("on: push\njobs:\n  a:\n    steps:\n" + "      - run: echo hi\n".repeat(9000)).slice(0, FILE);
-    expect(time(() => harvest([f(".github/workflows/ci.yml", ci)]))).toBeLessThan(1000);
+    scalesLinearly((n) => f(".github/workflows/ci.yml", ("on: push\njobs:\n  a:\n    steps:\n" + "      - run: echo hi\n".repeat(n)).slice(0, FILE)), 9000);
   });
 
   it("a workflow of mapping-style run lines with no step dash is bounded too", () => {
-    const ci = ("on: push\njobs:\n  a:\n    steps:\n      - name: x\n" + "        run: echo hi\n".repeat(9000)).slice(0, FILE);
-    expect(time(() => harvest([f(".github/workflows/ci.yml", ci)]))).toBeLessThan(1000);
+    scalesLinearly((n) => f(".github/workflows/ci.yml", ("on: push\njobs:\n  a:\n    steps:\n      - name: x\n" + "        run: echo hi\n".repeat(n)).slice(0, FILE)), 9000);
   });
 
   it("a dependency-cruiser file of thousands of one-line rules is linear (was ~4 s per file)", () => {
-    const body = '{ "name": "r", "comment": "Never import a b c d", "severity": "error" },\n'.repeat(2800);
-    expect(time(() => harvest([f(".dependency-cruiser.json", `{ "forbidden": [\n${body}] }`.slice(0, FILE))]))).toBeLessThan(1000);
+    scalesLinearly((n) => f(".dependency-cruiser.json", `{ "forbidden": [\n${'{ "name": "r", "comment": "Never import a b c d", "severity": "error" },\n'.repeat(n)}] }`.slice(0, FILE)), 2800);
   });
 
   it("an open quotation over a whole block does not make sentence splitting quadratic (was ~0.6 s per file)", () => {

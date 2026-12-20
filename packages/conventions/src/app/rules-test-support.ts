@@ -31,8 +31,8 @@ export function rulesWorld(opts: { tenantIds?: string[]; sensitivity?: "public" 
   const republish = new RepublishWithRules({ ingest, reader, runs, rules, log, now });
   const admin = new ConventionRuleAdminService({ rules, republish, tenantIds: opts.tenantIds ?? [T], log, now });
   const content = (): string => ingest.get(T, "conventions", ID)!.content;
-  const harvest = async (candidates: RuleUnit[], complete = true) => {
-    await syncRules.execute({ tenantId: T, profileId: ID, candidates, complete, sourceHashes: {}, epoch: (await runs.get(T, ID))?.epoch ?? 0 });
+  const harvest = async (candidates: RuleUnit[], complete = true, paths: { skippedPathKeys?: string[]; unfinishedPaths?: string[] } = {}) => {
+    await syncRules.execute({ tenantId: T, profileId: ID, candidates, complete, ...paths, sourceHashes: {}, epoch: (await runs.get(T, ID))?.epoch ?? 0 });
   };
   const publishNow = () => publish.execute({ tenantId: T, scope, evidence: EMPTY_EVIDENCE });
   const decide = (ruleId: string, decision: "approve" | "reject" | "suspend" | "reinstate" | "reopen", expectedStatus: RuleStatus) =>

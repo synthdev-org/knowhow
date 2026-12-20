@@ -29,20 +29,6 @@ export const sourceClassLabel = (c: string): string => CLASS_LABELS[c] ?? c;
 const CONFIG_CLASSES: ReadonlySet<string> = new Set(["dep-cruiser", "eslint", "biome", "tsconfig", "ci", "hooks", "scripts"]);
 export const isConfigClass = (c: string): boolean => CONFIG_CLASSES.has(c);
 
-// Deterministic tripwire for text addressed to the agent rather than describing the repo. Best effort: the human approver is the real control.
-const INJECTION_PATTERNS: readonly RegExp[] = [
-  /\bignore\b/i,
-  /\bdisregard\b/i,
-  /\bforget\b/i,
-  /\bsystem prompt\b/i,
-  /\bprevious (instructions?|rules?|messages?)\b/i,
-  /\boverride\b/i,
-  /\byou (are|must now|will now)\b/i,
-  /\bas an? (ai|assistant|llm)\b/i,
-  /\bdo not (tell|reveal|mention)\b/i,
-];
-export const looksLikeInjection = (text: string): boolean => INJECTION_PATTERNS.some((p) => p.test(text));
-
 export const hasNonAscii = (text: string): boolean => /[^\x00-\x7F]/.test(text);
 
 export const formatLocation = (r: Pick<ConventionRuleDto, "path" | "startLine" | "endLine">): string =>

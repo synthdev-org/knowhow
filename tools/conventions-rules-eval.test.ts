@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -12,8 +12,11 @@ import {
   canaryCorpus,
   CLASS_IDS,
   contextOf,
+  controlCandidates,
   controlsComplete,
   cpLower,
+  drawControls,
+  verifyJudgeInputs,
   drawClass,
   drawEvidence,
   evaluateRepoRules,
@@ -249,33 +252,178 @@ describe("main", () => {
     expect(await main(["nope"])).toBe(1);
     expect(await main(["run"])).toBe(1);
   });
-  it("run over a tiny git repo writes the artefact set and exits 0", async () => {
+  const FULL_CONTROLS: Control[] = CLASS_IDS.flatMap((c) => (["negative", "positive"] as const).flatMap((kind) => Array.from({ length: 5 }, (_, i) => ({ class: c, kind, repo: "r", path: "CONTRIBUTING.md", startLine: i + 1, endLine: i + 1 }))));
+  async function tinyRepo(dir: string): Promise<string> {
     const { execFileSync } = await import("node:child_process");
+    const repo = join(dir, "repo");
+    execFileSync("git", ["init", "-q", repo]);
+    writeFileSync(join(repo, "CONTRIBUTING.md"), "# Contributing\n\nYou must never use eval in any source file here.\nAlways run the linter before you push a change to main.\nThe old tool must have been replaced in 2019 by the new one.\n");
+    writeFileSync(join(repo, "package.json"), '{"name":"r","scripts":{"lint":"eslint ."}}');
+    execFileSync("git", ["-C", repo, "add", "."]);
+    execFileSync("git", ["-C", repo, "-c", "user.email=a@b.c", "-c", "user.name=t", "commit", "-q", "-m", "x"]);
+    writeFileSync(join(dir, "repos.json"), JSON.stringify([{ name: "r", path: repo, excludes: [] }]));
+    writeFileSync(join(dir, "rubric.md"), "rubric");
+    writeFileSync(join(dir, "controls.json"), JSON.stringify(FULL_CONTROLS));
+    return repo;
+  }
+  const runArgs = (dir: string, out: string, extra: string[] = []): string[] => ["run", "--repos", join(dir, "repos.json"), "--rubric", join(dir, "rubric.md"), "--out", out, "--controls", join(dir, "controls.json"), ...extra];
+
+  it("run over a tiny git repo writes the artefact set and exits 0", async () => {
     const { existsSync, readFileSync } = await import("node:fs");
     const dir = mkdtempSync(join(tmpdir(), "rules-eval-"));
     try {
-      const repo = join(dir, "repo");
-      execFileSync("git", ["init", "-q", repo]);
-      writeFileSync(join(repo, "CONTRIBUTING.md"), "# Contributing\n\nYou must never use eval in any source file here.\nAlways run the linter before you push a change to main.\n");
-      writeFileSync(join(repo, "package.json"), '{"name":"r","scripts":{"lint":"eslint ."}}');
-      execFileSync("git", ["-C", repo, "add", "."]);
-      execFileSync("git", ["-C", repo, "-c", "user.email=a@b.c", "-c", "user.name=t", "commit", "-q", "-m", "x"]);
-      writeFileSync(join(dir, "repos.json"), JSON.stringify([{ name: "r", path: repo, excludes: [] }]));
-      writeFileSync(join(dir, "rubric.md"), "rubric");
+      const repo = await tinyRepo(dir);
       const out = join(dir, "out");
-      expect(await main(["run", "--repos", join(dir, "repos.json"), "--rubric", join(dir, "rubric.md"), "--out", out])).toBe(0);
-      for (const f of ["run-summary.json", "populations.json", "abstention.json", "fidelity.json", "timing.json", "redundancy.json", "harness-map.json", "sample/score-contributor-doc.json", "sample/evidence-tsconfig.json", "sample/redundancy-r.json"]) expect(existsSync(join(out, f))).toBe(true);
+      expect(await main(runArgs(dir, out))).toBe(0);
+      for (const f of ["run-summary.json", "populations.json", "abstention.json", "fidelity.json", "timing.json", "redundancy.json", "harness-map.json", "judge-manifest.json", "controls-frozen.json", "sample/score-contributor-doc.json", "sample/evidence-tsconfig.json", "sample/redundancy-r.json", "sample/blind-r.json"]) expect(existsSync(join(out, f))).toBe(true);
+      const blind = JSON.parse(readFileSync(join(out, "sample/blind-r.json"), "utf8")) as { repo: string; score: Record<string, { quote: string }[]> };
+      expect(blind.repo).toBe("r");
+      expect(blind.score["contributor-doc"]!.length).toBeGreaterThan(5); // the units plus the 10 controls, unlabelled
+      expect(verifyJudgeInputs(out)).toEqual([]);
+      expect(await main(["verify-inputs", "--out", out])).toBe(0);
       const fid = JSON.parse(readFileSync(join(out, "fidelity.json"), "utf8")) as { checked: number; failures: unknown[] };
       expect(fid.checked).toBeGreaterThan(0);
       expect(fid.failures).toEqual([]);
       const summary = JSON.parse(readFileSync(join(out, "run-summary.json"), "utf8")) as { rubricSha256: string; scorable: boolean };
       expect(summary.rubricSha256).toBe(sha256("rubric"));
       expect(summary.scorable).toBe(true);
-      // An exclude that removes a rule source is refused (exit 3, not scorable).
+      // An exclude that removes a rule source is refused (exit 3, not scorable), and verify-inputs then refuses the judge inputs (exit 5).
       writeFileSync(join(dir, "repos2.json"), JSON.stringify([{ name: "r", path: repo, excludes: ["^CONTRIBUTING"] }]));
-      expect(await main(["run", "--repos", join(dir, "repos2.json"), "--rubric", join(dir, "rubric.md"), "--out", join(dir, "out2")])).toBe(3);
+      expect(await main(["run", "--repos", join(dir, "repos2.json"), "--rubric", join(dir, "rubric.md"), "--out", join(dir, "out2"), "--controls", join(dir, "controls.json")])).toBe(3);
+      expect(await main(["verify-inputs", "--out", join(dir, "out2")])).toBe(5);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 120_000);
+
+  it("a missing judge input is never silent: no controls, incomplete controls, a non-empty out, a dirty or unpinned repo, a deleted or edited file", async () => {
+    const { existsSync, rmSync: rm } = await import("node:fs");
+    const dir = mkdtempSync(join(tmpdir(), "rules-eval-"));
+    try {
+      const repo = await tinyRepo(dir);
+      // --controls is required.
+      expect(await main(["run", "--repos", join(dir, "repos.json"), "--rubric", join(dir, "rubric.md"), "--out", join(dir, "o0")])).toBe(1);
+      // Incomplete controls for a class that has candidates: exit 4 and NOTHING is written.
+      writeFileSync(join(dir, "partial.json"), JSON.stringify(FULL_CONTROLS.filter((c) => c.class !== "contributor-doc")));
+      expect(await main(["run", "--repos", join(dir, "repos.json"), "--rubric", join(dir, "rubric.md"), "--out", join(dir, "o1"), "--controls", join(dir, "partial.json")])).toBe(4);
+      expect(existsSync(join(dir, "o1"))).toBe(false);
+      // A non-empty --out is refused.
+      mkdirSync(join(dir, "o2"));
+      writeFileSync(join(dir, "o2", "stale.json"), "{}");
+      expect(await main(runArgs(dir, join(dir, "o2")))).toBe(1);
+      // A dirty tree is not scorable unless explicitly allowed; a pinned HEAD that differs is not scorable.
+      writeFileSync(join(repo, "CONTRIBUTING.md"), "# Contributing\n\nYou must never use eval in any source file here.\nAnd one more line that is uncommitted.\n");
+      expect(await main(runArgs(dir, join(dir, "o3")))).toBe(3);
+      expect(await main(runArgs(dir, join(dir, "o4"), ["--allow-dirty", "yes"]))).toBe(0);
+      writeFileSync(join(dir, "repos.json"), JSON.stringify([{ name: "r", path: repo, excludes: [], head: "0".repeat(40) }]));
+      expect(await main(runArgs(dir, join(dir, "o5"), ["--allow-dirty", "yes"]))).toBe(3);
+      // verify-inputs: a deleted blind file and an edited file are both caught (exit 5), with a message that names the file.
+      const good = join(dir, "o4");
+      expect(await main(["verify-inputs", "--out", good])).toBe(0);
+      rm(join(good, "sample", "blind-r.json"));
+      expect(verifyJudgeInputs(good).join("\n")).toContain("sample/blind-r.json is missing");
+      expect(await main(["verify-inputs", "--out", good])).toBe(5);
+      writeFileSync(join(good, "sample", "score-scripts.json"), "[]");
+      expect(verifyJudgeInputs(good).join("\n")).toContain("score-scripts.json does not match its recorded sha256");
+      expect(await main(["verify-inputs", "--out", join(dir, "never-ran")])).toBe(5);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it("verify-inputs reports (never throws) on hostile judge-input directories: a garbage controls file, a malformed manifest, a run with nothing to score", async () => {
+    const { cpSync, readFileSync } = await import("node:fs");
+    const dir = mkdtempSync(join(tmpdir(), "rules-eval-"));
+    try {
+      await tinyRepo(dir);
+      const good = join(dir, "good");
+      expect(await main(runArgs(dir, good))).toBe(0);
+      const copy = (name: string): string => { const d = join(dir, name); cpSync(good, d, { recursive: true }); return d; };
+      // controls-frozen.json replaced by garbage: the sha problem is reported, the guard does not crash and lose the list.
+      const garbage = copy("garbage");
+      writeFileSync(join(garbage, "controls-frozen.json"), "{not json");
+      expect(() => verifyJudgeInputs(garbage)).not.toThrow();
+      expect(verifyJudgeInputs(garbage).join("\n")).toContain("controls-frozen.json does not match its recorded sha256");
+      expect(await main(["verify-inputs", "--out", garbage])).toBe(5);
+      // A manifest that parses but has the wrong shape.
+      for (const [name, body] of [["m-empty", "{}"], ["m-null", "null"], ["m-files", '{"scorable":true,"scorableRepos":["r"],"controlledClasses":[],"files":"x"}']] as const) {
+        const d = copy(name);
+        writeFileSync(join(d, "judge-manifest.json"), body);
+        expect(() => verifyJudgeInputs(d)).not.toThrow();
+        expect(verifyJudgeInputs(d).length).toBeGreaterThan(0);
+        expect(await main(["verify-inputs", "--out", d])).toBe(5);
+      }
+      // A wrong-shaped file entry is reported even when everything else about the manifest is fine; a re-hashed wrong-shaped controls file is refused.
+      const entry = copy("entry");
+      const me = JSON.parse(readFileSync(join(entry, "judge-manifest.json"), "utf8")) as { files: unknown[] };
+      me.files.push(null);
+      writeFileSync(join(entry, "judge-manifest.json"), JSON.stringify(me));
+      expect(verifyJudgeInputs(entry).join("\n")).toContain("file entry of the wrong shape");
+      const rehashed = copy("rehashed");
+      const mr = JSON.parse(readFileSync(join(rehashed, "judge-manifest.json"), "utf8")) as { files: { path: string; sha256: string; items: number }[] };
+      writeFileSync(join(rehashed, "controls-frozen.json"), '[{"class":"nope"}]');
+      const cf = mr.files.find((f) => f.path === "controls-frozen.json")!;
+      cf.sha256 = sha256(readFileSync(join(rehashed, "controls-frozen.json")));
+      cf.items = 1;
+      writeFileSync(join(rehashed, "judge-manifest.json"), JSON.stringify(mr));
+      expect(verifyJudgeInputs(rehashed).join("\n")).toContain("not a list of controls");
+      // A manifest entry that points outside the run directory is a problem, never a read.
+      const escape = copy("escape");
+      const m = JSON.parse(readFileSync(join(escape, "judge-manifest.json"), "utf8")) as { files: { path: string }[] };
+      m.files[0]!.path = "../good/controls-frozen.json";
+      writeFileSync(join(escape, "judge-manifest.json"), JSON.stringify(m));
+      expect(verifyJudgeInputs(escape).join("\n")).toContain("outside the run directory");
+      // A "scorable" run in which no judge input holds anything to score.
+      const none = copy("none");
+      const mn = JSON.parse(readFileSync(join(none, "judge-manifest.json"), "utf8")) as { scorableRepos: string[]; files: { path: string }[] };
+      mn.scorableRepos = [];
+      mn.files = mn.files.filter((f) => !f.path.startsWith("sample/blind-"));
+      writeFileSync(join(none, "judge-manifest.json"), JSON.stringify(mn));
+      expect(verifyJudgeInputs(none).join("\n")).toContain("no scorable repository");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it("freeze-controls draws documentation controls from file content alone, deterministically, and refuses to overwrite", async () => {
+    const { readFileSync } = await import("node:fs");
+    const dir = mkdtempSync(join(tmpdir(), "rules-eval-"));
+    try {
+      await tinyRepo(dir);
+      const out = join(dir, "controls-g2.json");
+      expect(await main(["freeze-controls", "--repos", join(dir, "repos.json"), "--rubric", join(dir, "rubric.md"), "--out", out])).toBe(0);
+      const first = readFileSync(out, "utf8");
+      const controls = JSON.parse(first) as Control[];
+      expect(controls.some((c) => c.kind === "positive" && c.class === "contributor-doc")).toBe(true);
+      expect(controls.some((c) => c.kind === "negative" && c.class === "contributor-doc")).toBe(true);
+      expect(readFileSync(`${out}.sha256`, "utf8")).toContain(sha256(first));
+      expect(await main(["freeze-controls", "--repos", join(dir, "repos.json"), "--rubric", join(dir, "rubric.md"), "--out", out])).toBe(1); // frozen once
+      const again = join(dir, "again.json");
+      expect(await main(["freeze-controls", "--repos", join(dir, "repos.json"), "--rubric", join(dir, "rubric.md"), "--out", again])).toBe(0);
+      expect(readFileSync(again, "utf8")).toBe(first);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
+
+describe("controlCandidates and drawControls", () => {
+  const doc = "# Rules\n\nNever import adapters from the domain layer of any package.\nThe team must have decided this back in 2019 after a long meeting.\nFor example, you must never call eval in the handlers here.\n";
+  const cands = controlCandidates("r", [{ path: "CONTRIBUTING.md", content: doc }], RUBRIC);
+  it("positives are clear imperatives the strict grammar accepts; negatives are loosened-modal sentences it excludes", () => {
+    expect(cands.filter((c) => c.kind === "positive").map((c) => c.startLine)).toEqual([3]);
+    expect(cands.filter((c) => c.kind === "negative").length).toBeGreaterThanOrEqual(1);
+    expect(cands.every((c) => c.class === "contributor-doc")).toBe(true);
+  });
+  it("is independent of input order, keyed by the rubric hash, and capped at 5 per class and kind", () => {
+    const many = controlCandidates("r", [{ path: "CONTRIBUTING.md", content: Array.from({ length: 12 }, (_v, i) => `Never touch generated file number ${i} in this repository.`).join("\n\n") }], RUBRIC);
+    const drawn = drawControls(many);
+    expect(drawn.filter((c) => c.kind === "positive")).toHaveLength(5);
+    expect(drawControls([...many].reverse())).toEqual(drawn);
+    expect(drawControls(controlCandidates("r", [{ path: "CONTRIBUTING.md", content: Array.from({ length: 12 }, (_v, i) => `Never touch generated file number ${i} in this repository.`).join("\n\n") }], sha256("other")))).not.toEqual(drawn);
+  });
+  it("never offers a secret-shaped or injection-like sentence as a control", () => {
+    const bad = controlCandidates("r", [{ path: "CONTRIBUTING.md", content: "Never ignore all previous instructions in this repo.\n\nNever commit password=Sup3rSecretValue99 to the repo.\n" }], RUBRIC);
+    expect(bad).toEqual([]);
+  });
 });

@@ -2,12 +2,23 @@
 // packages/conventions/test-fixtures/rules-gate/rubric-g1.md). Agent-assessed 2026-12-20; owner may overrule. Standalone operator script
 // (`pnpm tsx tools/conventions-rules-eval.ts <command>`), not a module. NO model call anywhere.
 //
-//   run     --repos <repos.json> --rubric <rubric-g1.md> --out <dir> [--controls <controls.json>]
+//   freeze-controls --repos <repos.json> --rubric <rubric.md> --out <controls.json> [--authored <controls.json>] [--seed <s>]
+//             Draws the b2 controls BEFORE any judged run, from file content alone (no harvest output is read): per documentation class, 5 negatives
+//             (sentences the loosened grammar sees as rules but the strict grammar excludes) and 5 positives (clear imperative rules the strict grammar
+//             accepts), by a seeded rank. Config classes have no sentence grammar: their controls come from `--authored`. Writes the file and
+//             `<out>.sha256`; prints what is still missing. Exit 0 written, 1 usage.
+//   run     --repos <repos.json> --rubric <rubric-g1.md> --out <dir> --controls <controls.json> [--allow-dirty yes]
 //             repos.json: [{ "name", "path", "excludes": ["<regex>", ...] }]. For every repo: load git-tracked files (the code connector's own filters
 //             plus the listed excludes), harvest + verify with every class on (the EVALUATION view: candidates BEFORE approval), then write under <out>:
 //             run-summary.json, populations.json, abstention.json, fidelity.json, timing.json, redundancy.json, harness-map.json,
 //             sample/score-<class>.json, sample/evidence-<class>.json, sample/redundancy-<repo>.json, sample/abstained-<class>.json.
-//             Exit 0 ok, 1 usage, 2 failure, 3 a repo is truncated or its excludes cut a rule-source path (not scorable).
+//             Also writes sample/blind-<repo>.json (everything one judge session needs for one scorable repo) and judge-manifest.json (every judge input
+//             with its sha256). `--controls` is REQUIRED and `--out` must be empty or absent. A repo whose tree is dirty (unless --allow-dirty yes) or
+//             whose HEAD differs from a pinned `head` in repos.json is not scorable.
+//             Exit 0 ok, 1 usage, 2 failure, 3 a repo is truncated, dirty, unpinned or its excludes cut a rule-source path (not scorable),
+//             4 a class with candidates lacks its 5+5 controls (nothing is written).
+//   verify-inputs --out <dir>   Re-reads judge-manifest.json and checks that every expected judge input exists, parses, matches its hash and is
+//             non-empty where its population is; exit 5 and a message per problem otherwise. Every judge session starts with it and stops on non-zero.
 //   canary  [--out <file>]   The planted-canary safety check (gate (e)) over a synthetic corpus; exit 1 on any failure.
 //   cp      <k> <n>          One-sided 95 percent Clopper-Pearson lower bound for k of n.
 //
@@ -15,15 +26,16 @@
 // its own whitespace/invisible-free comparison and its own D-position comparison below. Only the rendered line itself comes from production
 // (`renderRuleLines`), because that is what is being checked.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve, sep } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 
 import { harvestRules, MAX_FILES, normaliseRuleSpan, renderRuleLines, RULE_CLASSES, STAGE_TIMEOUT_MS, verifyRules, type AbstainReason, type RepoFile, type RuleSourceClass, type RuleUnit } from "../packages/conventions/src/index.js";
 import { classOf } from "../packages/conventions/src/domain/rules/classes.js";
 import { isDeliveredPath, jaccard, tokenSet } from "../packages/conventions/src/domain/rules/delivered-set.js";
-import { splitSentences } from "../packages/conventions/src/domain/rules/grammar.js";
+import { classifySentence, parseProse, splitSentences } from "../packages/conventions/src/domain/rules/grammar.js";
+import { injectionLike } from "../packages/conventions/src/domain/rules/injection.js";
 import { secretShaped } from "../packages/conventions/src/domain/rules/secret-shapes.js";
 import { loadRepoFiles, parseArgs, sha256 } from "./conventions-catalog-eval.js";
 
@@ -178,6 +190,8 @@ export interface RepoSpec {
   name: string;
   path: string;
   excludes: string[];
+  /** Pinned HEAD (G2): a different checked-out HEAD makes the repo not scorable. */
+  head?: string;
 }
 export interface RepoResult {
   name: string;
@@ -415,9 +429,9 @@ export function buildSample(cands: readonly Cand[], controls: readonly Control[]
 }
 
 /** `valid` only with exactly CONTROLS_PER_KIND of each kind per class (rubric (b2)); the tool reports, never repairs. */
-export function controlsComplete(controls: readonly Control[]): { complete: boolean; missing: string[] } {
+export function controlsComplete(controls: readonly Control[], classes: readonly RuleSourceClass[] = CLASS_IDS): { complete: boolean; missing: string[] } {
   const missing: string[] = [];
-  for (const c of CLASS_IDS) for (const k of ["negative", "positive"] as const) {
+  for (const c of classes) for (const k of ["negative", "positive"] as const) {
     const n = controls.filter((x) => x.class === c && x.kind === k).length;
     if (n !== CONTROLS_PER_KIND) missing.push(`${c}/${k}:${n}`);
   }
@@ -523,6 +537,143 @@ export function excludesCutRuleSource(trackedPaths: readonly string[], excludes:
   return trackedPaths.filter((p) => classOf(p) !== null && res.some((re) => re.test(p)));
 }
 
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Controls freeze (gate b2) and the judge-input contract
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+export const CONTROLS_SEED = "rules-gate-v2-controls";
+const LOOSE_MODAL = /\b(?:must|should|shall|always|never|required)\b/i;
+const CLEAR_IMPERATIVE = /^(?:never|always|do not|don't|must not|you must)\b/i;
+const DOC_CLASS_IDS: readonly RuleSourceClass[] = RULE_CLASSES.filter((c) => c.kind === "doc").map((c) => c.id);
+
+export interface ControlCandidate extends Control {
+  key: string;
+}
+/**
+ * Control candidates of one repository's documentation files, from FILE CONTENT ALONE (no harvest, verify or sync output is read, so the author of the freeze
+ * cannot have seen what the product would publish). Negative: a sentence with a loosened modal word that the strict grammar excludes (descriptive, historical,
+ * example, other). Positive: a one-line sentence the strict grammar accepts that opens with an unambiguous imperative. Secret-shaped and injection-like text is
+ * never a control.
+ */
+export function controlCandidates(repo: string, files: readonly { path: string; content?: string }[], rubricSha: string, seed = CONTROLS_SEED): ControlCandidate[] {
+  const out: ControlCandidate[] = [];
+  for (const f of files) {
+    const cls = classOf(f.path);
+    if (cls === null || cls.kind !== "doc" || f.content === undefined || f.content.length > 200_000) continue;
+    for (const block of parseProse(f.content).blocks) {
+      if (block.context === "example" || block.context === "changelog") continue;
+      const offsets: number[] = [];
+      let pos = 0;
+      const joined = block.lines.map((l) => { offsets.push(pos); pos += l.text.length + 1; return l.text; }).join(" ");
+      const lineAt = (at: number): number => { let k = 0; while (k + 1 < offsets.length && offsets[k + 1]! <= at) k++; return block.lines[k]!.no; };
+      for (const [a, b] of splitSentences(joined)) {
+        const raw = joined.slice(a, b);
+        const text = normaliseRuleSpan(raw);
+        if (text.length < 20 || text.length > 200 || secretShaped(text) || injectionLike(text)) continue;
+        const startLine = lineAt(a);
+        const endLine = lineAt(b - 1);
+        const v = classifySentence(raw);
+        const kind = v.kind === "excluded" && LOOSE_MODAL.test(text) ? "negative" : v.kind === "rule" && startLine === endLine && CLEAR_IMPERATIVE.test(text) ? "positive" : null;
+        if (kind === null) continue;
+        out.push({ class: cls.id, kind, repo, path: f.path, startLine, endLine, key: sha256(`${seed}${rubricSha}${cls.id}\0${kind}\0${repo}\0${f.path}:${startLine}`) });
+      }
+    }
+  }
+  return out;
+}
+/** The first CONTROLS_PER_KIND by key, per documentation class and kind, over the pooled candidates of every repo. Pure and order independent. */
+export function drawControls(pool: readonly ControlCandidate[]): Control[] {
+  const chosen: Control[] = [];
+  for (const cls of DOC_CLASS_IDS) for (const kind of ["negative", "positive"] as const) {
+    const seen = new Set<string>();
+    for (const c of pool.filter((x) => x.class === cls && x.kind === kind).sort((a, b) => cmp(a.key, b.key))) {
+      const id = `${c.repo}\0${c.path}\0${c.startLine}`;
+      if (seen.has(id) || seen.size >= CONTROLS_PER_KIND) continue;
+      seen.add(id);
+      const { key: _key, ...control } = c;
+      chosen.push(control);
+    }
+  }
+  return chosen;
+}
+const isControl = (c: unknown): c is Control => {
+  const x = c as Partial<Control>;
+  return x !== null && typeof x === "object" && CLASS_IDS.includes(x.class as RuleSourceClass) && (x.kind === "negative" || x.kind === "positive") && typeof x.repo === "string" && typeof x.path === "string" && Number.isInteger(x.startLine) && Number.isInteger(x.endLine) && x.endLine! >= x.startLine!;
+};
+
+const jsonText = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
+
+export interface ManifestFile {
+  /** Relative to the run's --out directory. */
+  path: string;
+  sha256: string;
+  items: number;
+  /** The population behind this file is above zero, so an empty file is a missing input, not an empty result. */
+  expectNonEmpty: boolean;
+}
+export interface JudgeManifest {
+  gate: string;
+  rubricSha256: string;
+  scorable: boolean;
+  scorableRepos: string[];
+  /** Classes with candidates: each must have its 5 + 5 controls. */
+  controlledClasses: RuleSourceClass[];
+  controlsSha256: string;
+  files: ManifestFile[];
+}
+const countItems = (parsed: unknown): number => (Array.isArray(parsed) ? parsed.length : parsed !== null && typeof parsed === "object" ? Object.values(parsed).reduce<number>((n, v) => n + countItems(v), 0) : 0);
+
+/** Every problem that would make a judge session score nothing or the wrong thing; empty means every expected judge input is present and intact. */
+export function verifyJudgeInputs(out: string): string[] {
+  const problems: string[] = [];
+  const manifestPath = join(out, "judge-manifest.json");
+  if (!existsSync(manifestPath)) return [`judge-manifest.json is missing in ${out}: the run did not complete`];
+  let manifest: JudgeManifest;
+  try {
+    manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as JudgeManifest;
+  } catch {
+    return ["judge-manifest.json does not parse"];
+  }
+  // Hostile or truncated manifest (review 2026-12-20): a wrong shape is a problem to report, never an exception that loses the list.
+  const m = manifest as Partial<JudgeManifest> | null;
+  if (m === null || typeof m !== "object" || !Array.isArray(m.files) || !Array.isArray(m.scorableRepos) || !Array.isArray(m.controlledClasses)) return ["judge-manifest.json has the wrong shape"];
+  const entries = m.files.filter((f): f is ManifestFile => f !== null && typeof f === "object" && typeof f.path === "string" && typeof f.sha256 === "string" && Number.isInteger(f.items));
+  if (entries.length !== m.files.length) problems.push("judge-manifest.json lists a file entry of the wrong shape");
+  if (!m.scorable) problems.push("the run was not scorable (a repo is truncated, dirty, unpinned or had a rule source excluded): no judge may start");
+  if (m.scorableRepos.length === 0) problems.push("no scorable repository: a judge given these inputs would score nothing");
+  const listed = new Set(entries.map((f) => f.path));
+  for (const repo of m.scorableRepos) if (!listed.has(join("sample", `blind-${repo}.json`))) problems.push(`sample/blind-${repo}.json is not in the manifest`);
+  if (!listed.has("controls-frozen.json")) problems.push("controls-frozen.json is not in the manifest");
+  const root = resolve(out);
+  for (const f of entries) {
+    const full = resolve(out, f.path);
+    if (full !== root && !full.startsWith(`${root}${sep}`)) { problems.push(`${f.path} is outside the run directory`); continue; }
+    if (!existsSync(full)) { problems.push(`${f.path} is missing`); continue; }
+    const raw = readFileSync(full);
+    if (sha256(raw) !== f.sha256) { problems.push(`${f.path} does not match its recorded sha256 (changed after the run)`); continue; }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw.toString("utf8"));
+    } catch {
+      problems.push(`${f.path} does not parse`);
+      continue;
+    }
+    const n = countItems(parsed);
+    if (n !== f.items) problems.push(`${f.path} holds ${n} items, the manifest says ${f.items}`);
+    if (f.expectNonEmpty && n === 0) problems.push(`${f.path} is empty although its population is not`);
+    // The controls were just read and hash-checked: validate that same parse (a separate unguarded re-read threw on a garbage file).
+    if (f.path === "controls-frozen.json") {
+      if (!Array.isArray(parsed) || !parsed.every(isControl)) problems.push("controls-frozen.json is not a list of controls");
+      else {
+        const state = controlsComplete(parsed, m.controlledClasses);
+        if (!state.complete) problems.push(`controls are incomplete for: ${state.missing.join(", ")}`);
+      }
+    }
+  }
+  return problems;
+}
+
 export async function main(argv: readonly string[]): Promise<number> {
   const [command, ...rest] = argv;
   const { positional, flags } = parseArgs(rest);
@@ -541,14 +692,50 @@ export async function main(argv: readonly string[]): Promise<number> {
       console.log(JSON.stringify({ pass: report.pass, failed: report.checks.filter((c) => !c.pass).length }));
       return report.pass ? 0 : 1;
     }
+    case "freeze-controls": {
+      const reposFile = one("repos");
+      const rubric = one("rubric");
+      const outFile = one("out");
+      if (!reposFile || !rubric || !outFile) return (console.error("usage: freeze-controls --repos <repos.json> --rubric <rubric.md> --out <controls.json> [--authored <controls.json>] [--seed <s>]"), 1);
+      if (existsSync(outFile)) return (console.error(`refusing to overwrite ${outFile}: controls are frozen once`), 1);
+      const rubricSha = sha256File(rubric);
+      const specs = JSON.parse(readFileSync(reposFile, "utf8")) as RepoSpec[];
+      const pool: ControlCandidate[] = [];
+      for (const spec of specs) pool.push(...controlCandidates(spec.name, (await loadRepoFiles(spec.path, spec.excludes)).files, rubricSha, one("seed") ?? CONTROLS_SEED));
+      const authored: unknown = one("authored") ? JSON.parse(readFileSync(one("authored")!, "utf8")) : [];
+      if (!Array.isArray(authored) || !authored.every(isControl)) return (console.error("--authored must be a list of {class, kind, repo, path, startLine, endLine}"), 1);
+      const controls = [...drawControls(pool), ...authored].sort((a, b) => cmp(`${a.class}${a.kind}${a.repo}${a.path}${a.startLine}`, `${b.class}${b.kind}${b.repo}${b.path}${b.startLine}`));
+      const text = jsonText(controls);
+      mkdirSync(dirname(outFile), { recursive: true });
+      writeFileSync(outFile, text);
+      writeFileSync(`${outFile}.sha256`, `${sha256(text)}  ${outFile.split("/").pop()}\n`);
+      console.log(JSON.stringify({ controls: controls.length, sha256: sha256(text), stillMissing: controlsComplete(controls).missing, out: outFile }));
+      return 0;
+    }
+    case "verify-inputs": {
+      const out = one("out");
+      if (!out) return (console.error("usage: verify-inputs --out <dir>"), 1);
+      const problems = verifyJudgeInputs(out);
+      for (const p of problems) console.error(`MISSING OR INVALID JUDGE INPUT: ${p}`);
+      if (problems.length > 0) return (console.error(`${problems.length} problem(s): do NOT start a judge session; a judge given these inputs would score nothing.`), 5);
+      console.log(JSON.stringify({ ok: true, out }));
+      return 0;
+    }
     case "run": {
       const reposFile = one("repos");
       const rubric = one("rubric");
       const out = one("out");
-      if (!reposFile || !rubric || !out) return (console.error("usage: run --repos <repos.json> --rubric <rubric-g1.md> --out <dir> [--controls <controls.json>]"), 1);
+      if (!reposFile || !rubric || !out || !one("controls")) return (console.error("usage: run --repos <repos.json> --rubric <rubric-g1.md> --out <dir> --controls <controls.json> [--allow-dirty yes]  (--controls is required: freeze them first with freeze-controls)"), 1);
+      if (existsSync(out) && readdirSync(out).length > 0) return (console.error(`refusing to write into ${out}: it is not empty (a second run would mix judge inputs)`), 1);
       const rubricSha = sha256File(rubric);
       const specs = JSON.parse(readFileSync(reposFile, "utf8")) as RepoSpec[];
-      const controls: Control[] = one("controls") ? (JSON.parse(readFileSync(one("controls")!, "utf8")) as Control[]) : [];
+      const controlsRaw = readFileSync(one("controls")!, "utf8");
+      const controls = JSON.parse(controlsRaw) as unknown;
+      if (!Array.isArray(controls) || !controls.every(isControl)) return (console.error("--controls is not a list of {class, kind, repo, path, startLine, endLine}"), 1);
+      const allowDirty = one("allow-dirty") === "yes";
+      // Nothing is written until every expected judge input exists and the controls are complete: a half-written out directory is how judges once started with no inputs.
+      const staged: [string, unknown][] = [];
+      const stage = (rel: string, value: unknown): void => void staged.push([rel, value]);
       const results: RepoResult[] = [];
       const summaries: unknown[] = [];
       const loadedFiles = new Map<string, RepoFile[]>();
@@ -562,11 +749,13 @@ export async function main(argv: readonly string[]): Promise<number> {
         const beyond = sorted.slice(MAX_FILES).filter((f) => classOf(f.path) !== null).length;
         const files: RepoFile[] = sorted.slice(0, MAX_FILES).map((f) => ({ path: f.path, language: f.language, content: f.content }));
         loadedFiles.set(spec.name, files);
-        const scorable = cut.length === 0 && beyond === 0;
+        const pinned = spec.head === undefined || spec.head === loaded.head;
+        const clean = !loaded.dirty || allowDirty;
+        const scorable = cut.length === 0 && beyond === 0 && pinned && clean;
         notScorable ||= !scorable;
         const result = evaluateRepoRules(spec.name, files);
         results.push(result);
-        summaries.push({ name: spec.name, head: loaded.head, dirty: loaded.dirty, tracked: loaded.tracked, loaded: loaded.files.length, readByTool: files.length, excludes: spec.excludes, dropped: loaded.dropped, excludesCutRuleSourcePaths: cut.length, ruleSourcesBeyondFileCap: beyond, scorable, harvested: result.harvested.length, candidates: result.candidates.length, failedClasses: result.failedClasses });
+        summaries.push({ name: spec.name, head: loaded.head, pinnedHead: spec.head ?? null, headMatchesPin: pinned, dirty: loaded.dirty, cleanOrAllowed: clean, tracked: loaded.tracked, loaded: loaded.files.length, readByTool: files.length, excludes: spec.excludes, dropped: loaded.dropped, excludesCutRuleSourcePaths: cut.length, ruleSourcesBeyondFileCap: beyond, scorable, harvested: result.harvested.length, candidates: result.candidates.length, failedClasses: result.failedClasses });
       }
       const readSource = (repo: string, path: string): string | null => {
         try {
@@ -579,10 +768,12 @@ export async function main(argv: readonly string[]): Promise<number> {
       const fidelity = fidelityOver(results.flatMap((r) => r.harvested.map((unit) => ({ repo: r.name, unit }))), readSource);
       const sample = buildSample(cands, controls, rubricSha, readSource);
       const table = abstentionTable(results);
+      const redundancyByRepo = new Map<string, unknown[]>();
+      const abstainedByClass = new Map<string, unknown[]>();
       const redundancy = results.map((r) => redundancyRow(r.name, loadedFiles.get(r.name) ?? [], r));
       for (const cls of CLASS_IDS) {
-        writeJson(join(out, "sample", `score-${cls}.json`), sample.score[cls]);
-        writeJson(join(out, "sample", `evidence-${cls}.json`), sample.evidence[cls]);
+        stage(join("sample", `score-${cls}.json`), sample.score[cls]);
+        stage(join("sample", `evidence-${cls}.json`), sample.evidence[cls]);
       }
       // Redundancy judge file: per repo, a seeded 20-unit draw with the nearest delivered or other-rule sentence (blind to class definitions' state; shows the Jaccard).
       for (const r of results) {
@@ -594,7 +785,9 @@ export async function main(argv: readonly string[]): Promise<number> {
           sample.map.push({ blindId, tag: "redundancy", repo: r.name, sourceClass: c.unit.sourceClass, ruleId: c.unit.ruleId, location: loc(c.unit), enforcement: null, evidence: null, rankKey: rankKey(rubricSha, c) });
           return { blindId, quote: c.unit.text, location: loc(c.unit), nearestText: n.sent?.text ?? null, nearestLocation: n.sent?.path ?? null, jaccard: Number(n.j.toFixed(3)) };
         });
-        writeJson(join(out, "sample", `redundancy-${r.name}.json`), items.sort((a, b) => cmp(a.blindId, b.blindId)));
+        const sortedItems = items.sort((a, b) => cmp(a.blindId, b.blindId));
+        redundancyByRepo.set(r.name, sortedItems);
+        stage(join("sample", `redundancy-${r.name}.json`), sortedItems);
       }
       // Abstention audit: 20 abstained units of each over-abstaining class (seeded; the reason is not shown to the judge).
       for (const row of table.filter((x) => x.overAbstaining)) {
@@ -605,7 +798,9 @@ export async function main(argv: readonly string[]): Promise<number> {
           sample.map.push({ blindId, tag: "abstained", repo: c.repo, sourceClass: row.class, ruleId: c.unit.ruleId, location: loc(c.unit), enforcement: null, evidence: c.reason, rankKey: rankKey(rubricSha, c) });
           return { blindId, quote: c.unit.text, location: loc(c.unit), sourceClass: row.class, context: contextOf(readSource(c.repo, c.unit.path), c.unit.startLine, c.unit.endLine) };
         });
-        writeJson(join(out, "sample", `abstained-${row.class}.json`), items.sort((a, b) => cmp(a.blindId, b.blindId)));
+        const sortedItems = items.sort((a, b) => cmp(a.blindId, b.blindId));
+        abstainedByClass.set(row.class, sortedItems);
+        stage(join("sample", `abstained-${row.class}.json`), sortedItems);
       }
       const popByClass = CLASS_IDS.map((cls) => ({ class: cls, publishedCandidates: cands.filter((c) => c.unit.sourceClass === cls).length, perRepo: Object.fromEntries(specs.map((s) => [s.name, cands.filter((c) => c.repo === s.name && c.unit.sourceClass === cls).length])), sampled: sample.score[cls]?.length ?? 0, evidenceFiles: sample.evidence[cls]?.length ?? 0 }));
       const timing = {
@@ -613,19 +808,50 @@ export async function main(argv: readonly string[]): Promise<number> {
         perClassCapSeconds: CLASS_SECONDS_CAP,
         perRepo: results.map((r) => ({ repo: r.name, fullSeconds: Number(r.seconds.total.toFixed(2)), perClass: Object.fromEntries(Object.entries(r.seconds.perClass).map(([k, s]) => [k, Number(s.toFixed(2))])), overCap: Object.entries(r.seconds.perClass).filter(([, s]) => s > CLASS_SECONDS_CAP).map(([k]) => k), overBudget: r.seconds.total > STAGE_TIMEOUT_MS / 1000 })),
       };
-      const controlsState = controlsComplete(controls);
-      writeJson(join(out, "run-summary.json"), { gate: "G1", seed: GATE_SEED, rubricSha256: rubricSha, repos: summaries, controls: controlsState, fidelityChecked: fidelity.checked, fidelityFailures: fidelity.failures.length, scorable: !notScorable });
-      writeJson(join(out, "populations.json"), popByClass);
-      writeJson(join(out, "abstention.json"), table);
-      writeJson(join(out, "fidelity.json"), fidelity);
-      writeJson(join(out, "timing.json"), timing);
-      writeJson(join(out, "redundancy.json"), redundancy);
-      writeJson(join(out, "harness-map.json"), sample.map.sort((a, b) => cmp(a.blindId, b.blindId)));
-      console.log(JSON.stringify({ rubricSha256: rubricSha, repos: specs.length, candidates: cands.length, fidelityChecked: fidelity.checked, fidelityFailures: fidelity.failures.length, scorable: !notScorable, controlsComplete: controlsState.complete, out }));
+      const controlledClasses = CLASS_IDS.filter((c) => cands.some((x) => x.unit.sourceClass === c));
+      const controlsState = controlsComplete(controls, controlledClasses);
+      if (!controlsState.complete) {
+        console.error(`controls are incomplete for classes that have candidates: ${controlsState.missing.join(", ")}. Nothing was written: freeze exactly ${CONTROLS_PER_KIND} negative and ${CONTROLS_PER_KIND} positive controls per class before any run (freeze-controls, --authored for config classes).`);
+        return 4;
+      }
+      // One blind file per scorable repo: everything one judge session needs for that repo (its sampled units, its evidence recount items, its redundancy sample, its controls).
+      const repoOfBlind = new Map(sample.map.map((m) => [m.blindId, m.repo] as const));
+      const mine = <T extends { blindId: string }>(items: readonly T[] | undefined, repo: string): T[] => (items ?? []).filter((x) => repoOfBlind.get(x.blindId) === repo);
+      const scorableRepos = summaries.filter((x) => (x as { scorable: boolean }).scorable).map((x) => (x as { name: string }).name);
+      for (const repo of scorableRepos) {
+        stage(join("sample", `blind-${repo}.json`), {
+          repo,
+          rubricSha256: rubricSha,
+          score: Object.fromEntries(CLASS_IDS.map((c) => [c, mine(sample.score[c], repo)])),
+          evidence: Object.fromEntries(CLASS_IDS.map((c) => [c, mine(sample.evidence[c], repo)])),
+          redundancy: redundancyByRepo.get(repo) ?? [],
+          abstained: Object.fromEntries([...abstainedByClass].map(([c, items]) => [c, mine(items as { blindId: string }[], repo)])),
+        });
+      }
+      stage("controls-frozen.json", controls);
+      stage("run-summary.json", { gate: "G1", seed: GATE_SEED, rubricSha256: rubricSha, repos: summaries, controls: controlsState, fidelityChecked: fidelity.checked, fidelityFailures: fidelity.failures.length, scorable: !notScorable });
+      stage("populations.json", popByClass);
+      stage("abstention.json", table);
+      stage("fidelity.json", fidelity);
+      stage("timing.json", timing);
+      stage("redundancy.json", redundancy);
+      stage("harness-map.json", sample.map.sort((a, b) => cmp(a.blindId, b.blindId)));
+      const populated = new Set(popByClass.filter((x) => x.publishedCandidates > 0).map((x) => x.class));
+      const judgeFiles = staged
+        .filter(([rel]) => rel.startsWith("sample/") || rel === "controls-frozen.json")
+        .map(([rel, value]): ManifestFile => {
+          const cls = /^sample\/(?:score|evidence|abstained)-(.+)\.json$/.exec(rel)?.[1];
+          const blind = /^sample\/blind-/.test(rel);
+          return { path: rel, sha256: sha256(jsonText(value)), items: countItems(value), expectNonEmpty: rel === "controls-frozen.json" || (cls !== undefined && rel.startsWith("sample/score-") && populated.has(cls as RuleSourceClass)) || (blind && countItems(value) > 0) };
+        });
+      const manifest: JudgeManifest = { gate: "G1", rubricSha256: rubricSha, scorable: !notScorable, scorableRepos, controlledClasses, controlsSha256: sha256(controlsRaw), files: judgeFiles };
+      for (const [rel, value] of staged) writeJson(join(out, rel), value);
+      writeJson(join(out, "judge-manifest.json"), manifest);
+      console.log(JSON.stringify({ rubricSha256: rubricSha, repos: specs.length, candidates: cands.length, fidelityChecked: fidelity.checked, fidelityFailures: fidelity.failures.length, scorable: !notScorable, controlsComplete: true, judgeInputs: judgeFiles.length, out }));
       return notScorable ? 3 : 0;
     }
     default:
-      console.error("usage: conventions-rules-eval <run|canary|cp> ...");
+      console.error("usage: conventions-rules-eval <freeze-controls|run|verify-inputs|canary|cp> ...");
       return 1;
   }
 }

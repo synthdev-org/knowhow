@@ -136,9 +136,12 @@ export class ReconcileProfiles {
           continue;
         }
         // Still dirty (lease held, failure): never re-stamp the stored document, whose rules section may predate a decision. The base has no rules.
-        const restampContent = row.rulesDirty && row.baseContent !== null ? row.baseContent : row.content;
+        // Flag off (no `republish`): a rules section left by an earlier flag-on publish must not outlive the flag (the kill switch). The base is the same document
+        // without the section; it is published once and then forgotten (`baseContent: null`), so the strip never repeats.
+        const flagOffWithBase = this.deps.republish === undefined && row.baseContent !== null;
+        const restampContent = (row.rulesDirty || flagOffWithBase) && row.baseContent !== null ? row.baseContent : row.content;
         const current = read.defaults.sensitivity;
-        if (row.sensitivity === current) {
+        if (row.sensitivity === current && !flagOffWithBase) {
           await store.upsert(tenantId, { profileId, repo, branch, missingCycles: 0, emptyListingCycles: 0, lastCheckedAt: now.toISOString() });
           continue;
         }
@@ -160,7 +163,7 @@ export class ReconcileProfiles {
           await unpublishNow("restamp_failed");
           continue;
         }
-        await recordPublished({ ingest, store }, write, { tenantId, repo, branch, title: row.title ?? "", content: restampContent, now, outcome: "restamped" });
+        await recordPublished({ ingest, store }, write, { tenantId, repo, branch, title: row.title ?? "", content: restampContent, now, outcome: "restamped", ...(flagOffWithBase ? { baseContent: null } : {}) });
         summary.restamped++;
       } catch (error) {
         // One profile's failure (a failed delete included) never stops the rest; the next tick retries it.

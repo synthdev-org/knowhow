@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { STAGE_TIMEOUT_MS } from "../domain/caps.js";
 import type { StructuredLog } from "../domain/ports.js";
+import { pathKeyOf } from "../domain/rules/normalise.js";
 import { BuildDeterministicEvidence, type BuildDeterministicEvidenceDeps } from "./build-deterministic-evidence.js";
 
 const SCOPE: CodeContainerScope = { tenantId: "t1", repo: "r", branch: "main", excludePathRegexes: [] };
@@ -331,6 +332,8 @@ describe("BuildDeterministicEvidence: sourced-rule harvest (plan-conventions-sou
     expect(on.reads).not.toContain(".env.production");
     expect(bundle.ruleCandidates?.map((u) => u.path)).toEqual(["docs/rules/arch.md"]);
     expect(JSON.stringify(bundle.rulesHarvest)).not.toContain("0001-a");
+    // The per-path state for SyncRules names the skipped rule source (a stored rule from it must leave the published set), and nothing else.
+    expect(bundle.ruleSources).toEqual({ skippedPathKeys: [pathKeyOf("docs/adr/0001-a.md")], unfinishedPaths: [] });
     expect(on.events.find((e) => e.name === "conventions.rules_harvest")?.fields).toMatchObject({ units: 1 });
   });
   it("flag on with every class still experimental: nothing is harvested", async () => {

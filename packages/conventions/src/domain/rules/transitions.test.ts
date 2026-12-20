@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ConventionRuleRecord, RuleDecision, RuleStatus } from "../dtos.js";
+import { pathKeyOf } from "./normalise.js";
 import { unit } from "./rule-fixtures.js";
 import { planDecision, planSync, RULE_DECISIONS, STALE_RETENTION_DAYS } from "./transitions.js";
 
@@ -93,5 +94,28 @@ describe("planSync", () => {
 
   it("a duplicate candidate is merged once", () => {
     expect(sync([], ["Never import the adapters package.", "Never import the adapters package."]).upserts).toHaveLength(1);
+  });
+});
+
+describe("planSync per path (Gap 2 and 4)", () => {
+  const at = (path: string, text: string, status: RuleStatus): ConventionRuleRecord => record(text, status, { path });
+  const run = (existing: ConventionRuleRecord[], c: { complete: boolean; skippedPathKeys?: string[]; unfinishedPaths?: string[] }) =>
+    planSync("t", "conventions:r:main", existing, [], { nowIso: NOW, sourceHashes: {}, ...c });
+
+  it("a rule whose file is now skipped whole goes stale even when the container read was incomplete", () => {
+    const plan = run([at("docs/a.md", "Never import the adapters package.", "approved"), at("docs/b.md", "Never import the domain package.", "approved")], { complete: false, skippedPathKeys: [pathKeyOf("docs/a.md")] });
+    expect(plan.upserts.map((r) => [r.path, r.status])).toEqual([["docs/a.md", "stale"]]);
+    expect(plan.upserts[0]!.statusBeforeStale).toBe("approved");
+  });
+  it("a skipped file's rejected and suspended rows stay as they are", () => {
+    const plan = run([at("docs/a.md", "Never import the adapters package.", "rejected"), at("docs/a.md", "Never import the domain package.", "suspended")], { complete: true, skippedPathKeys: [pathKeyOf("docs/a.md")] });
+    expect(plan.upserts).toEqual([]);
+  });
+  it("on a complete read, a file not harvested in full keeps its rules while every other file's vanished rules go stale", () => {
+    const plan = run([at("docs/a.md", "Never import the adapters package.", "approved"), at("docs/b.md", "Never import the domain package.", "approved")], { complete: true, unfinishedPaths: ["docs/a.md"] });
+    expect(plan.upserts.map((r) => [r.path, r.status])).toEqual([["docs/b.md", "stale"]]);
+  });
+  it("an incomplete read stales nothing but skipped files", () => {
+    expect(run([at("docs/b.md", "Never import the domain package.", "approved")], { complete: false }).upserts).toEqual([]);
   });
 });

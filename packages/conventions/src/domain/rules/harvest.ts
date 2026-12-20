@@ -26,7 +26,9 @@ export type AbstainReason =
   | "skipped_whole" | "secret_like" | "injection_like" | "too_long" | "duplicate_of_delivered" | "already_delivered" | "restates_other_rule"
   | "historical_or_nonnormative" | "class_unreleased" | "file_too_broad" | "cap" | "verbatim_failed"
   // Phase 2 (verify): the shape's referent does not exist in the container, or its population is under MIN_RULE_POPULATION.
-  | "referent_missing" | "vacuous";
+  | "referent_missing" | "vacuous"
+  // Config entries limited to some files (`files:` in the enclosing eslint object): not a repository-wide rule.
+  | "scoped_config";
 
 export interface HarvestFile { path: string; content?: string }
 export interface HarvestOptions {
@@ -46,6 +48,12 @@ export interface HarvestResult {
   /** Rule-source files found per class (`rule_sources_found`, A1). */
   sources: ByClass<number>;
   failedClasses: RuleSourceClass[];
+  /**
+   * Paths of the NON-skipped rule-source files that were not harvested in full (extractor failed, file too broad, over the file cap, or one of its units cut
+   * by the candidate cap). A stored rule from such a path cannot be judged gone, so sync never stales it (R12, per path). A file skipped whole is never here:
+   * its path appears nowhere in this result; the caller that removed it passes it to sync itself.
+   */
+  unfinishedPaths: string[];
   explained?: { reason: AbstainReason; unit: RuleUnit }[];
 }
 
@@ -54,6 +62,9 @@ function safeHeading(h: string): string {
   const red = redact(h, "heading");
   return secretShaped(h) || red.status !== "ok" || Object.keys(red.redactions).length > 0 ? "" : h.slice(0, 300);
 }
+
+/** The one skip verdict of the harvest (sensitive name, size cap, secret content). Exported so the caller that removes such a file before the harvest uses the same one. */
+export const isSkippedFile = (path: string, content: string): boolean => isSensitivePath(path) || content.length > MAX_INFRA_FILE_CHARS || skippedWhole(path, content);
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const CONFIG_RULE_SET: ReadonlySet<RuleSourceClass> = new Set(["dep-cruiser", "eslint", "biome", "tsconfig"]);
@@ -81,6 +92,7 @@ export function harvestRules(input: readonly HarvestFile[], opts: HarvestOptions
   const grammarExcluded: ByClass<number> = {};
   const sources: ByClass<number> = {};
   const failed = new Set<RuleSourceClass>();
+  const unfinished = new Set<string>();
   const explained: NonNullable<HarvestResult["explained"]> = [];
   const bump = (c: RuleSourceClass, r: AbstainReason, n = 1): void => {
     const m = (abstained[c] ??= {});
@@ -96,7 +108,7 @@ export function harvestRules(input: readonly HarvestFile[], opts: HarvestOptions
   const safe: { path: string; content: string }[] = [];
   for (const f of files) {
     const cls = classOf(f.path);
-    if (isSensitivePath(f.path) || f.content.length > MAX_INFRA_FILE_CHARS || skippedWhole(f.path, f.content)) {
+    if (isSkippedFile(f.path, f.content)) {
       if (cls) bump(cls.id, "skipped_whole");
       continue;
     }
@@ -109,7 +121,7 @@ export function harvestRules(input: readonly HarvestFile[], opts: HarvestOptions
   for (const { c } of matched) sources[c.id] = (sources[c.id] ?? 0) + 1;
   const eligible = matched.filter(({ c }) => enabled(c)).sort((a, b) => a.c.prio - b.c.prio || cmp(a.f.path, b.f.path));
   for (const { c } of matched) if (!enabled(c)) bump(c.id, "class_unreleased");
-  for (const { c } of eligible.slice(MAX_RULE_SOURCE_FILES)) bump(c.id, "cap");
+  for (const { f, c } of eligible.slice(MAX_RULE_SOURCE_FILES)) { bump(c.id, "cap"); unfinished.add(f.path); }
 
   const all: RuleUnit[] = [];
   for (const { f, c } of eligible.slice(0, MAX_RULE_SOURCE_FILES)) {
@@ -118,14 +130,16 @@ export function harvestRules(input: readonly HarvestFile[], opts: HarvestOptions
       r = extract(c, f.path, f.content);
     } catch {
       failed.add(c.id); // R26: isolated; the class name only, never content
+      unfinished.add(f.path);
       continue;
     }
     if (r.grammarExcluded > 0) grammarExcluded[c.id] = (grammarExcluded[c.id] ?? 0) + r.grammarExcluded;
     if (r.nonNormative > 0) bump(c.id, "historical_or_nonnormative", r.nonNormative);
     if (r.tooLong > 0) bump(c.id, "too_long", r.tooLong);
+    if ((r.scoped ?? 0) > 0) bump(c.id, "scoped_config", r.scoped!);
     let raws: RawUnit[] = r.units;
-    if (r.tooBroad || (CONFIG_RULE_SET.has(c.id) && raws.length > MAX_UNITS_PER_FILE)) { bump(c.id, "file_too_broad"); continue; }
-    if (raws.length > MAX_UNITS_PER_FILE) { bump(c.id, "file_too_broad"); raws = raws.slice(0, MAX_UNITS_PER_FILE); }
+    if (r.tooBroad || (CONFIG_RULE_SET.has(c.id) && raws.length > MAX_UNITS_PER_FILE)) { bump(c.id, "file_too_broad"); unfinished.add(f.path); continue; }
+    if (raws.length > MAX_UNITS_PER_FILE) { bump(c.id, "file_too_broad"); unfinished.add(f.path); raws = raws.slice(0, MAX_UNITS_PER_FILE); }
     const seen = new Set<string>();
     for (const raw of raws) {
       if (typeof raw.text !== "string" || raw.text === "" || !(raw.startLine >= 1) || raw.endLine < raw.startLine) { failed.add(c.id); continue; }
@@ -148,7 +162,7 @@ export function harvestRules(input: readonly HarvestFile[], opts: HarvestOptions
   resolveEnforcement(all);
   // Cap before the quadratic passes (delivered and cluster comparison): at most MAX_RULE_CANDIDATES per container, strongest sources first (R8).
   all.sort((a, b) => rankOf(a) - rankOf(b) || cmp(a.path, b.path) || a.startLine - b.startLine || cmp(a.ruleId, b.ruleId));
-  for (const u of all.splice(MAX_RULE_CANDIDATES)) drop(u, "cap");
+  for (const u of all.splice(MAX_RULE_CANDIDATES)) { drop(u, "cap"); unfinished.add(u.path); }
   const kept: RuleUnit[] = [];
   for (const u of all) {
     if (c_isDelivered(u)) { drop(u, "already_delivered"); continue; }
@@ -165,7 +179,7 @@ export function harvestRules(input: readonly HarvestFile[], opts: HarvestOptions
     for (const u of kept) if (!heads.has(u)) drop(u, "restates_other_rule");
   }
   const units = clustered.sort((a, b) => cmp(a.path, b.path) || a.startLine - b.startLine || cmp(a.ruleId, b.ruleId));
-  return { units, abstained, grammarExcluded, sources, failedClasses: [...failed].sort(), ...(opts.explain ? { explained } : {}) };
+  return { units, abstained, grammarExcluded, sources, failedClasses: [...failed].sort(), unfinishedPaths: [...unfinished].sort(), ...(opts.explain ? { explained } : {}) };
 }
 
 /** Cluster and cut priority (R17 text: enforced config, then docs/rules and ADRs, then agent files, then other contributor docs). The class table's `prio`

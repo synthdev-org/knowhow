@@ -216,7 +216,7 @@ export class RunConventions {
         if (token.cancelled) return "cancelled";
         if (this.deps.syncRules && evidence.ruleCandidates !== undefined) {
           try {
-            await this.deps.syncRules.execute({ tenantId, profileId, candidates: evidence.ruleCandidates, complete: isHarvestComplete(evidence), sourceHashes: hashes, epoch });
+            await this.deps.syncRules.execute({ tenantId, profileId, candidates: evidence.ruleCandidates, complete: isHarvestComplete(evidence), skippedPathKeys: evidence.ruleSources?.skippedPathKeys, unfinishedPaths: evidence.ruleSources?.unfinishedPaths, sourceHashes: hashes, epoch });
           } catch (error) {
             log.event("conventions.rules_sync_failed", { tenantId, repo, branch, error: error instanceof Error ? error.name : "unknown" });
           }

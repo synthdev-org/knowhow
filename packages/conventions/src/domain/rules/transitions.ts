@@ -1,6 +1,7 @@
 // The approval state machine (docs/plans/plan-conventions-sourced-rules.md R11) and the regeneration merge (R12). Pure: the Postgres store and the
 // in-memory fake both call these, so there is ONE statement of the rules. `stale` rows take no decision (they are restored by regeneration only).
 import type { ConventionRuleRecord, RuleDecision, RuleStatus, RuleUnit } from "../dtos.js";
+import { pathKeyOf } from "./normalise.js";
 import { fingerprint } from "../profile-identity.js";
 
 export const RULE_DECISIONS: readonly RuleDecision[] = ["approve", "reject", "suspend", "reinstate", "reopen"];
@@ -36,8 +37,12 @@ export const STALE_RETENTION_DAYS = 90;
 
 export interface SyncContext {
   nowIso: string;
-  /** True only when every rule source class and file was harvested fully in this run (R12): otherwise nothing goes stale. */
+  /** True only when every file of the container was read (no file-count, byte or batch truncation, R12): otherwise a vanished rule may just be an unread file. */
   complete: boolean;
+  /** Opaque keys (`pathKeyOf`) of rule-source files removed by the skip verdict (a secret now): their stored rules go stale even on an incomplete run, so they leave the published set. */
+  skippedPathKeys?: readonly string[];
+  /** Files not harvested in full (too broad, over a cap, extractor failure, unread): their stored rules are never staled by this run. */
+  unfinishedPaths?: readonly string[];
   /** path -> the file's truncated content hash. */
   sourceHashes: Readonly<Record<string, string>>;
 }
@@ -69,12 +74,14 @@ export function planSync(tenantId: string, profileId: string, existing: readonly
       plan.counts.refreshed++;
     }
   }
+  const skipped = new Set(ctx.skippedPathKeys ?? []);
+  const unfinished = new Set(ctx.unfinishedPaths ?? []);
   const cutoff = Date.parse(ctx.nowIso) - STALE_RETENTION_DAYS * 86_400_000;
   for (const r of existing) {
     if (seen.has(r.ruleId)) continue;
     if (r.status === "stale") {
       if (Date.parse(r.lastVerifiedAt) < cutoff) { plan.deletes.push(r.ruleId); plan.counts.deleted++; }
-    } else if (ctx.complete && (r.status === "pending" || r.status === "approved")) {
+    } else if ((skipped.has(pathKeyOf(r.path)) || (ctx.complete && !unfinished.has(r.path))) && (r.status === "pending" || r.status === "approved")) {
       plan.upserts.push({ ...r, status: "stale", statusBeforeStale: r.status });
       plan.counts.staled++;
     }

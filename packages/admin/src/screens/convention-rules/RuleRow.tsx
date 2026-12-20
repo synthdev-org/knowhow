@@ -2,7 +2,7 @@
 import { Alert, Badge, Button, Card, Stack, Text } from "@knowhow/ui";
 
 import type { ConventionRuleDto } from "../../api/client";
-import { evidenceSentence, firstWords, formatLocation, hasNonAscii, looksLikeInjection, sourceClassLabel } from "./rule-labels";
+import { evidenceSentence, firstWords, formatLocation, hasNonAscii, sourceClassLabel } from "./rule-labels";
 
 export type RuleAction = "approve" | "reject" | "suspend" | "reinstate" | "reopen";
 
@@ -23,7 +23,7 @@ export interface RuleRowProps {
 }
 
 export function RuleRow({ rule, busy, onAction }: RuleRowProps) {
-  const flagged = looksLikeInjection(rule.text);
+  const flagged = rule.injectionLike;
   const words = firstWords(rule.text);
   return (
     <Card data-testid="rule-row" data-flagged={flagged ? "true" : undefined}>

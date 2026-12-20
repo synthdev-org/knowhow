@@ -45,6 +45,10 @@ export function ruleIdOf(path: string, headingPath: string, text: string): strin
   return createHash("sha256").update(`rules-v1\0${path}\0${headingPath}\0${text}`).digest("hex").slice(0, 32);
 }
 
+/** Opaque key of a path: the bundle carries this (never the path) for a file removed by the skip verdict, so its path can surface nowhere (S-N2) while sync can
+ *  still find the rules stored from it. `sha256("rules-path-v1\0" + path)`, first 32 hex. */
+export const pathKeyOf = (path: string): string => createHash("sha256").update(`rules-path-v1\0${path}`).digest("hex").slice(0, 32);
+
 /** The verbatim check (Law "Verbatim"): the lines `startLine..endLine` of `content`, normalised, must contain `text` (equal for a whole list item or
  *  setting; a sentence inside a paragraph is a substring of its span). Both sides use `normaliseRuleSpan`. */
 export function verifyVerbatim(content: string, unit: { text: string; startLine: number; endLine: number }): boolean {

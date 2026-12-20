@@ -53,6 +53,61 @@ describe("E2 eslint", () => {
     expect(texts(extractEslint(L(cfg)))).toEqual(["3:Use the native array helpers instead.", "7:Do not use for-in loops here."]));
 });
 
+describe("E1/E2 Prettier next-line values (real flat-config shape)", () => {
+  const flat = `export default [
+  {
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'JSXElement > Literal',
+          message:
+            'Raw string literals in JSX are not allowed. Use next-intl useTranslations().',
+        },
+        {
+          selector: 'Identifier',
+          message: identifierMessage,
+        },
+        {
+          selector: 'ForInStatement',
+          message:
+            \`Template values are not read ${"$"}{x}\`,
+        },
+      ],
+    },
+  },
+];`;
+  it("reads a plain string literal on the line after `message:`, pointing at that line", () =>
+    expect(texts(extractEslint(L(flat)))).toEqual(["9:Raw string literals in JSX are not allowed. Use next-intl useTranslations()."]));
+  it("dep-cruiser `comment:` on the next line, double quotes, trailing comma optional", () =>
+    expect(texts(extractDepCruiser(L('module.exports = {\n  forbidden: [\n    {\n      name: "a",\n      comment:\n        "The domain layer must never import adapters"\n    },\n  ],\n};')))).toEqual(["6:The domain layer must never import adapters"]));
+});
+
+describe("E2 eslint: severity, scope, shapes", () => {
+  const rule = (level: string, extra = ""): string[] =>
+    L(`module.exports = {\n  ${extra}rules: {\n    'no-restricted-imports': ${level}{ paths: [{ name: 'a', message: 'Use the shared client instead of axios.' }] }],\n  },\n};`);
+  it("reads error / 2 and skips warn / off / 0 / 1", () => {
+    expect(extractEslint(rule("['error', ")).units).toHaveLength(1);
+    expect(extractEslint(rule("[2, ")).units).toHaveLength(0 + 1);
+    for (const lv of ["['warn', ", "['off', ", "[0, ", "[1, "]) expect(extractEslint(rule(lv)).units).toEqual([]);
+  });
+  it("level on its own line (Prettier) is read", () =>
+    expect(extractEslint(L("export default [{ rules: {\n  'no-restricted-syntax': [\n    'warn',\n    { selector: 'X', message: 'This is only a warning here.' },\n  ],\n}}];")).units).toEqual([]));
+  it("a config object limited by files: abstains and is counted", () => {
+    const r = extractEslint(L("export default [{\n  files: ['**/*.test.ts'],\n  rules: {\n    'no-restricted-globals': ['error', { name: 'x', message: 'Do not use globals in tests.' }],\n  },\n}];"));
+    expect(r.units).toEqual([]);
+    expect(r.scoped).toBe(1);
+  });
+  it("a sibling object's files: does not scope this one; quoted JSON keys and legacy .eslintrc.json work", () => {
+    const json = `{\n  "rules": {\n    "no-restricted-syntax": ["error", { "selector": "X", "message": "Do not use this construct here." }]\n  },\n  "overrides": [{ "files": ["*.ts"], "rules": { "no-restricted-globals": ["error", { "name": "y", "message": "Scoped globals are skipped." }] } }]\n}`;
+    expect(texts(extractEslint(L(json)))).toEqual(["3:Do not use this construct here."]);
+  });
+  it("an off rule does not swallow a following bracket", () =>
+    expect(extractEslint(L("module.exports = { rules: {\n  'no-restricted-syntax': 'off',\n  'other': ['error', { message: 'Not inside a restricted rule at all.' }],\n}};")).units).toEqual([]));
+  it("a commented-out rule is not read", () =>
+    expect(extractEslint(L("module.exports = { rules: {\n  // 'no-restricted-syntax': ['error', { message: 'Commented out rule here for now.' }],\n}};")).units).toEqual([]));
+});
+
 describe("E3 biome", () => {
   const cfg = `{
   "linter": {
@@ -66,7 +121,11 @@ describe("E3 biome", () => {
     }
   }
 }`;
-  it("reads one-line error settings under linter.rules", () => expect(texts(extractBiome(L(cfg), 40))).toEqual(['7:"noExplicitAny": "error"', '8:"noDebugger": "error"']));
+  it("reads one-line error settings under linter.rules", () => expect(texts(extractBiome(L(cfg), 40))).toEqual(['5:"noVar": "error"', '7:"noExplicitAny": "error"', '8:"noDebugger": "error"']));
+  it("object-form levels (one line and several lines), several to a line, trailing comments", () => {
+    const cfg = `{\n  "linter": {\n    "rules": {\n      "suspicious": {\n        "noVar": { "level": "error", "fix": "none" },\n        "noDebugger": {\n          "level": "error"\n        },\n        "noConsole": { "level": "warn" },\n        "noEmptyBlock": "error", // keep\n        "a": {\n          "level": "warn"\n        }\n      }\n    }\n  }\n}`;
+    expect(texts(extractBiome(L(cfg), 40))).toEqual(['5:"noVar": { "level": "error", "fix": "none" }', '6:"noDebugger": { "level": "error" }', '10:"noEmptyBlock": "error"']);
+  });
   it("a file with more than the cap is a rule set, not a curated list", () => {
     const many = `{"linter":{\n"rules":{\n${Array.from({ length: 50 }, (_v, i) => `"r${i}": "error",`).join("\n")}\n}}}`;
     expect(extractBiome(L(many), 40)).toMatchObject({ units: [], tooBroad: true });
