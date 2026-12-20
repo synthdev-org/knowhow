@@ -1,0 +1,162 @@
+[
+  {
+    "blindId": "31d8735e1e92",
+    "quote": "Never include PII in logs (no file contents, no repo names, no user data).",
+    "location": "docs/rules/error_handling.md:L32-32",
+    "nearestText": "**Never** include secrets in `Finding` objects, report output, or debug dumps.",
+    "nearestLocation": "docs/rules/db.md",
+    "jaccard": 0.15
+  },
+  {
+    "blindId": "38a7ef33c49a",
+    "quote": "**Severity badges in HTML:** always uppercase, `--text-xs`, bold.",
+    "location": "docs/rules/typography.md:L52-52",
+    "nearestText": "**Line numbers in code blocks:** always muted, `--text-xs`, right-aligned.",
+    "nearestLocation": "docs/rules/typography.md",
+    "jaccard": 0.25
+  },
+  {
+    "blindId": "3ce85e96cfee",
+    "quote": "pnpm --filter seaworthy-vscode test:e2e",
+    "location": ".github/workflows/ci.yml:L69-69",
+    "nearestText": "pnpm --filter seaworthy-vscode test",
+    "nearestLocation": ".github/workflows/ci.yml",
+    "jaccard": 0.833
+  },
+  {
+    "blindId": "4036edfca7fd",
+    "quote": "\"test\": \"vitest run\"",
+    "location": "package.json:L11-11",
+    "nearestText": "\"test\": \"vitest run\"",
+    "nearestLocation": "apps/site/package.json",
+    "jaccard": 1
+  },
+  {
+    "blindId": "4a167d42afd0",
+    "quote": "Use size tokens — never hardcode `px` or `rem`.",
+    "location": "docs/rules/typography.md:L36-36",
+    "nearestText": "Never hardcode or assume a specific provider outside the provider abstraction layer.",
+    "nearestLocation": "AGENTS.md",
+    "jaccard": 0.188
+  },
+  {
+    "blindId": "52c6ddbbb8c6",
+    "quote": "validate the license before serving tool calls (fail loudly; no silent degradation to a lower tier);",
+    "location": "docs/rules/route_handlers.md:L66-67",
+    "nearestText": "Each run calls the license server before executing.",
+    "nearestLocation": "AGENTS.md",
+    "jaccard": 0.2
+  },
+  {
+    "blindId": "5e3d21baf964",
+    "quote": "Don't set the test timeout to 0 or absurdly high.",
+    "location": "docs/rules/playwright.md:L110-110",
+    "nearestText": "**DON'T** pin tests to DOM structure.",
+    "nearestLocation": "docs/rules/playwright.md",
+    "jaccard": 0.2
+  },
+  {
+    "blindId": "685e1eab9501",
+    "quote": "\"lint\": \"eslint src/\"",
+    "location": "packages/cli/package.json:L22-22",
+    "nearestText": "\"lint\": \"eslint src/\"",
+    "nearestLocation": "packages/core/package.json",
+    "jaccard": 1
+  },
+  {
+    "blindId": "85ea55a57cd9",
+    "quote": "**DON'T** use `{ force: true }` to fix failures.",
+    "location": "docs/rules/playwright.md:L52-52",
+    "nearestText": "**DON'T** pin tests to DOM structure.",
+    "nearestLocation": "docs/rules/playwright.md",
+    "jaccard": 0.25
+  },
+  {
+    "blindId": "94e35a746f89",
+    "quote": "The official docs state: \"Never wait for timeout in production. Tests that wait for time are inherently flaky. Use Locator actions and web assertions that wait automatically.\" *(Lint: `playwright/no-wait-for-timeout`.)*",
+    "location": "docs/rules/playwright.md:L46-46",
+    "nearestText": "See `docs/runbooks/deploy-to-production.md` for the full deploy, rollback, and verification steps.",
+    "nearestLocation": "README.md",
+    "jaccard": 0.143
+  },
+  {
+    "blindId": "adeec624c799",
+    "quote": "**DON'T** test third-party sites/services you don't control.",
+    "location": "docs/rules/playwright.md:L86-86",
+    "nearestText": "If you run only one browser, don't install three.",
+    "nearestLocation": "docs/rules/playwright.md",
+    "jaccard": 0.188
+  },
+  {
+    "blindId": "cea35581d3f7",
+    "quote": "\"test:e2e:update-snapshots\": \"playwright test --update-snapshots\"",
+    "location": "apps/site/package.json:L19-19",
+    "nearestText": "\"test:e2e\": \"playwright test\"",
+    "nearestLocation": "apps/site/package.json",
+    "jaccard": 0.6
+  },
+  {
+    "blindId": "cf9187bac9c3",
+    "quote": "\"lint:copy\": \"bash scripts/check-copy.sh\"",
+    "location": "apps/site/package.json:L15-15",
+    "nearestText": "\"lint:tokens\": \"bash scripts/check-tokens.sh\"",
+    "nearestLocation": "apps/site/package.json",
+    "jaccard": 0.714
+  },
+  {
+    "blindId": "d594860e5d1c",
+    "quote": "Never use `BEGIN` / `COMMIT` / `ROLLBACK` via `db.execute()`.",
+    "location": "docs/rules/db.md:L52-52",
+    "nearestText": "Never use a cached key.",
+    "nearestLocation": "docs/rules/sessions.md",
+    "jaccard": 0.182
+  },
+  {
+    "blindId": "db361e03cf37",
+    "quote": "\"test:watch\": \"vitest\"",
+    "location": "server/package.json:L12-12",
+    "nearestText": "\"test:watch\": \"vitest\"",
+    "nearestLocation": "package.json",
+    "jaccard": 1
+  },
+  {
+    "blindId": "e10b77eec190",
+    "quote": "No test should depend on state left by another.",
+    "location": "docs/rules/playwright.md:L76-76",
+    "nearestText": "No `.env` file exists on the server.",
+    "nearestLocation": "AGENTS.md",
+    "jaccard": 0.143
+  },
+  {
+    "blindId": "e231adcc24c6",
+    "quote": "Import this file in every HTML report, webview, or dashboard entry point.",
+    "location": "docs/rules/colour.md:L22-22",
+    "nearestText": "| `--output <path>` | Write HTML report to file |",
+    "nearestLocation": "README.md",
+    "jaccard": 0.188
+  },
+  {
+    "blindId": "ea09bbfe2054",
+    "quote": "\"test:e2e\": \"pnpm build && node scripts/run-e2e.mjs\"",
+    "location": "packages/vscode/package.json:L79-79",
+    "nearestText": "pnpm --filter seaworthy-vscode test:e2e",
+    "nearestLocation": ".github/workflows/ci.yml",
+    "jaccard": 0.273
+  },
+  {
+    "blindId": "f7b9d38fe0d1",
+    "quote": "Prefer `getByRole`/`getByLabel`/`getByText`, fall back to `getByTestId`, and treat CSS/XPath as a last resort — this removes more flake than any other single change.",
+    "location": "docs/rules/playwright.md:L6-6",
+    "nearestText": "Add `--repeat-each` flake hunting to CI; quarantine (with owner+ticket+deadline), don't mute; treat unexplained red as a P2 defect. *Benchmark:* flake rate tracked over time and trending below the single digits (Slack's remediation took theirs from 56.76% → 3.85% of CI failures).",
+    "nearestLocation": "docs/rules/playwright.md",
+    "jaccard": 0.111
+  },
+  {
+    "blindId": "fc7087afd28f",
+    "quote": "Extend `base.test` to inject page objects/helpers so tests don't repeat `new LoginPage(page)` — instantiate POMs in fixtures, not inside tests.",
+    "location": "docs/rules/playwright.md:L94-94",
+    "nearestText": "**DON'T** pin tests to DOM structure.",
+    "nearestLocation": "docs/rules/playwright.md",
+    "jaccard": 0.167
+  }
+]

@@ -16,7 +16,7 @@ export const RULE_CLASSES: readonly RuleClass[] = [
   { id: "eslint", status: "experimental", prio: 1, kind: "config", detect: [/(^|\/)(?:eslint\.config\.[cm]?[jt]s|\.eslintrc(?:\.[a-z]+)?)$/] },
   { id: "biome", status: "experimental", prio: 1, kind: "config", detect: [/(^|\/)biome\.jsonc?$/] },
   { id: "tsconfig", status: "experimental", prio: 1, kind: "config", detect: [/(^|\/)tsconfig[^/]*\.json$/] },
-  { id: "ci", status: "experimental", prio: 1, kind: "config", detect: [/^\.github\/workflows\/[^/]+\.ya?ml$/, /^\.gitlab-ci\.yml$/] },
+  { id: "ci", status: "released", prio: 1, kind: "config", detect: [/^\.github\/workflows\/[^/]+\.ya?ml$/, /^\.gitlab-ci\.yml$/] },
   { id: "hooks", status: "experimental", prio: 1, kind: "config", detect: [/(^|\/)lefthook\.ya?ml$/, /(^|\/)\.pre-commit-config\.ya?ml$/, /(^|\/)\.husky\/[^/.][^/]*$/] },
   { id: "scripts", status: "experimental", prio: 2, kind: "config", detect: [/(^|\/)package\.json$/] },
   {

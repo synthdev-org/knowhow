@@ -1,0 +1,100 @@
+[
+  {
+    "blindId": "0173ba59307e",
+    "quote": "npm run lint:style",
+    "location": ".pre-commit-config.yaml:L10-10",
+    "sourceClass": "hooks",
+    "context": "1: # prek/pre-commit configuration\n2: # See https://github.com/j178/prek for more information\n3: \n4: repos:\n5:   # Local hooks for project-specific checks\n6:   - repo: local\n7:     hooks:\n8:       - id: lint-style\n9:         name: Style Lint (ESLint)\n10:         entry: npm run lint:style\n11:         language: system\n12:         pass_filenames: false\n13:         files: \\.(ts|tsx|js|jsx)$\n14:         description: Block commits when style guide lint is not clean\n15: \n16:       - id: complexity\n17:         name: Complexity (Lizard limits)\n18:         entry: npm run lint:complexity\n19:         language: system\n20:         pass_filenames: false"
+  },
+  {
+    "blindId": "1591c92e9423",
+    "quote": "repos:",
+    "location": ".pre-commit-config.yaml:L4-4",
+    "sourceClass": "hooks",
+    "context": "1: # prek/pre-commit configuration\n2: # See https://github.com/j178/prek for more information\n3: \n4: repos:\n5:   # Local hooks for project-specific checks\n6:   - repo: local\n7:     hooks:\n8:       - id: lint-style\n9:         name: Style Lint (ESLint)\n10:         entry: npm run lint:style\n11:         language: system\n12:         pass_filenames: false\n13:         files: \\.(ts|tsx|js|jsx)$\n14:         description: Block commits when style guide lint is not clean"
+  },
+  {
+    "blindId": "20406845fbc6",
+    "quote": "npm run type-check",
+    "location": ".husky/pre-commit:L1-1",
+    "sourceClass": "hooks",
+    "context": "1: npm run type-check\n2: npx fallow audit --base HEAD --quiet\n3: "
+  },
+  {
+    "blindId": "244b0407c662",
+    "quote": "npm run type-check",
+    "location": ".husky/pre-commit:L1-1",
+    "sourceClass": "hooks",
+    "context": "1: npm run type-check\n2: npx fallow audit --base HEAD --quiet\n3: "
+  },
+  {
+    "blindId": "52487e56e811",
+    "quote": "entry: npm run lint:complexity",
+    "location": ".pre-commit-config.yaml:L18-18",
+    "sourceClass": "hooks",
+    "context": "8:       - id: lint-style\n9:         name: Style Lint (ESLint)\n10:         entry: npm run lint:style\n11:         language: system\n12:         pass_filenames: false\n13:         files: \\.(ts|tsx|js|jsx)$\n14:         description: Block commits when style guide lint is not clean\n15: \n16:       - id: complexity\n17:         name: Complexity (Lizard limits)\n18:         entry: npm run lint:complexity\n19:         language: system\n20:         pass_filenames: false\n21:         files: \\.(ts|tsx|js|jsx|go)$\n22:         description: Block commits that add functions over 50 NLOC / 8 params or files over 500 NLOC\n23: \n24:       - id: unit-tests\n25:         name: Unit Tests\n26:         entry: npm run test:run\n27:         language: system\n28:         pass_filenames: false"
+  },
+  {
+    "blindId": "56d6beb8a43c",
+    "quote": "# See https://github.com/j178/prek for more information",
+    "location": ".pre-commit-config.yaml:L2-2",
+    "sourceClass": "hooks",
+    "context": "1: # prek/pre-commit configuration\n2: # See https://github.com/j178/prek for more information\n3: \n4: repos:\n5:   # Local hooks for project-specific checks\n6:   - repo: local\n7:     hooks:\n8:       - id: lint-style\n9:         name: Style Lint (ESLint)\n10:         entry: npm run lint:style\n11:         language: system\n12:         pass_filenames: false"
+  },
+  {
+    "blindId": "5f78a7ce7b9f",
+    "quote": "entry: npm run test:run",
+    "location": ".pre-commit-config.yaml:L26-26",
+    "sourceClass": "hooks",
+    "context": "16:       - id: complexity\n17:         name: Complexity (Lizard limits)\n18:         entry: npm run lint:complexity\n19:         language: system\n20:         pass_filenames: false\n21:         files: \\.(ts|tsx|js|jsx|go)$\n22:         description: Block commits that add functions over 50 NLOC / 8 params or files over 500 NLOC\n23: \n24:       - id: unit-tests\n25:         name: Unit Tests\n26:         entry: npm run test:run\n27:         language: system\n28:         pass_filenames: false\n29:         description: Run Vitest unit tests\n30: "
+  },
+  {
+    "blindId": "7140571913b6",
+    "quote": "npm run lint:complexity",
+    "location": ".pre-commit-config.yaml:L18-18",
+    "sourceClass": "hooks",
+    "context": "8:       - id: lint-style\n9:         name: Style Lint (ESLint)\n10:         entry: npm run lint:style\n11:         language: system\n12:         pass_filenames: false\n13:         files: \\.(ts|tsx|js|jsx)$\n14:         description: Block commits when style guide lint is not clean\n15: \n16:       - id: complexity\n17:         name: Complexity (Lizard limits)\n18:         entry: npm run lint:complexity\n19:         language: system\n20:         pass_filenames: false\n21:         files: \\.(ts|tsx|js|jsx|go)$\n22:         description: Block commits that add functions over 50 NLOC / 8 params or files over 500 NLOC\n23: \n24:       - id: unit-tests\n25:         name: Unit Tests\n26:         entry: npm run test:run\n27:         language: system\n28:         pass_filenames: false"
+  },
+  {
+    "blindId": "99b85d906a45",
+    "quote": "# prek/pre-commit configuration",
+    "location": ".pre-commit-config.yaml:L1-1",
+    "sourceClass": "hooks",
+    "context": "1: # prek/pre-commit configuration\n2: # See https://github.com/j178/prek for more information\n3: \n4: repos:\n5:   # Local hooks for project-specific checks\n6:   - repo: local\n7:     hooks:\n8:       - id: lint-style\n9:         name: Style Lint (ESLint)\n10:         entry: npm run lint:style\n11:         language: system"
+  },
+  {
+    "blindId": "a5300940237f",
+    "quote": "entry: npm run lint:style",
+    "location": ".pre-commit-config.yaml:L10-10",
+    "sourceClass": "hooks",
+    "context": "1: # prek/pre-commit configuration\n2: # See https://github.com/j178/prek for more information\n3: \n4: repos:\n5:   # Local hooks for project-specific checks\n6:   - repo: local\n7:     hooks:\n8:       - id: lint-style\n9:         name: Style Lint (ESLint)\n10:         entry: npm run lint:style\n11:         language: system\n12:         pass_filenames: false\n13:         files: \\.(ts|tsx|js|jsx)$\n14:         description: Block commits when style guide lint is not clean\n15: \n16:       - id: complexity\n17:         name: Complexity (Lizard limits)\n18:         entry: npm run lint:complexity\n19:         language: system\n20:         pass_filenames: false"
+  },
+  {
+    "blindId": "aae9f66bfff6",
+    "quote": "language: system",
+    "location": ".pre-commit-config.yaml:L11-11",
+    "sourceClass": "hooks",
+    "context": "1: # prek/pre-commit configuration\n2: # See https://github.com/j178/prek for more information\n3: \n4: repos:\n5:   # Local hooks for project-specific checks\n6:   - repo: local\n7:     hooks:\n8:       - id: lint-style\n9:         name: Style Lint (ESLint)\n10:         entry: npm run lint:style\n11:         language: system\n12:         pass_filenames: false\n13:         files: \\.(ts|tsx|js|jsx)$\n14:         description: Block commits when style guide lint is not clean\n15: \n16:       - id: complexity\n17:         name: Complexity (Lizard limits)\n18:         entry: npm run lint:complexity\n19:         language: system\n20:         pass_filenames: false\n21:         files: \\.(ts|tsx|js|jsx|go)$"
+  },
+  {
+    "blindId": "c5a6f7e6e3b8",
+    "quote": "npx fallow audit --base HEAD --quiet",
+    "location": ".husky/pre-commit:L2-2",
+    "sourceClass": "hooks",
+    "context": "1: npm run type-check\n2: npx fallow audit --base HEAD --quiet\n3: "
+  },
+  {
+    "blindId": "d5b72e675635",
+    "quote": "npm run test:run",
+    "location": ".pre-commit-config.yaml:L26-26",
+    "sourceClass": "hooks",
+    "context": "16:       - id: complexity\n17:         name: Complexity (Lizard limits)\n18:         entry: npm run lint:complexity\n19:         language: system\n20:         pass_filenames: false\n21:         files: \\.(ts|tsx|js|jsx|go)$\n22:         description: Block commits that add functions over 50 NLOC / 8 params or files over 500 NLOC\n23: \n24:       - id: unit-tests\n25:         name: Unit Tests\n26:         entry: npm run test:run\n27:         language: system\n28:         pass_filenames: false\n29:         description: Run Vitest unit tests\n30: "
+  },
+  {
+    "blindId": "fa52c95dc210",
+    "quote": "repo: local",
+    "location": ".pre-commit-config.yaml:L6-6",
+    "sourceClass": "hooks",
+    "context": "1: # prek/pre-commit configuration\n2: # See https://github.com/j178/prek for more information\n3: \n4: repos:\n5:   # Local hooks for project-specific checks\n6:   - repo: local\n7:     hooks:\n8:       - id: lint-style\n9:         name: Style Lint (ESLint)\n10:         entry: npm run lint:style\n11:         language: system\n12:         pass_filenames: false\n13:         files: \\.(ts|tsx|js|jsx)$\n14:         description: Block commits when style guide lint is not clean\n15: \n16:       - id: complexity"
+  }
+]

@@ -18,6 +18,7 @@ import { MAX_INFRA_FILE_CHARS, MAX_RULE_CANDIDATES, MAX_RULE_CHARS, MAX_RULE_SOU
 import { isSensitivePath } from "../packages/conventions/src/domain/sensitive-names.ts";
 import { skippedWhole } from "../packages/conventions/src/domain/skip-whole.ts";
 import { harvestRules, type HarvestFile } from "../packages/conventions/src/domain/rules/harvest.ts";
+import { RULE_CLASSES } from "../packages/conventions/src/domain/rules/classes.ts";
 import { verifyVerbatim } from "../packages/conventions/src/domain/rules/normalise.ts";
 
 class Rng {
@@ -174,7 +175,7 @@ class ConventionsRulesHarvestLaw extends Law {
     const shuffled = [...files];
     for (let i = shuffled.length - 1; i > 0; i--) { const j = r.next(i + 1); [shuffled[i], shuffled[j]] = [shuffled[j]!, shuffled[i]!]; }
     if (JSON.stringify(harvestRules(shuffled, OPTS)) !== ja) p.push("order-dependent: a permutation of the file list changes the result");
-    if (harvestRules(files).units.length !== 0) p.push("default options (no experimental class) harvested units");
+    if (harvestRules(files).units.some((u) => !RULE_CLASSES.some((c) => c.id === u.sourceClass && c.status === "released"))) p.push("default options harvested a unit of an experimental class");
 
     const perFile = new Map<string, number>();
     const ids = new Set<string>();

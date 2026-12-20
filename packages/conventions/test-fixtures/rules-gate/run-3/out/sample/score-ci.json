@@ -1,0 +1,352 @@
+[
+  {
+    "blindId": "00ca99885808",
+    "quote": "npm run lint:config -- -f ./config/default.yml",
+    "location": ".github/workflows/ci.yml:L47-47",
+    "sourceClass": "ci",
+    "context": "37:           cd frontend\n38:           npm install --ignore-scripts\n39:       - name: \"Lint source code\"\n40:         run: npm run lint\n41:       - name: \"Lint customization configs\"\n42:         run: >\n43:           npm run lint:config -- -f ./config/7ms.yml &&\n44:           npm run lint:config -- -f ./config/addo.yml &&\n45:           npm run lint:config -- -f ./config/bodgeit.yml &&\n46:           npm run lint:config -- -f ./config/ctf.yml &&\n47:           npm run lint:config -- -f ./config/default.yml &&\n48:           npm run lint:config -- -f ./config/fbctf.yml &&\n49:           npm run lint:config -- -f ./config/juicebox.yml &&\n50:           npm run lint:config -- -f ./config/mozilla.yml &&\n51:           npm run lint:config -- -f ./config/oss.yml &&\n52:           npm run lint:config -- -f ./config/quiet.yml &&\n53:           npm run lint:config -- -f ./config/tutorial.yml &&\n54:           npm run lint:config -- -f ./config/unsafe.yml\n55:   coding-challenge-rsn:\n56:     runs-on: windows-latest\n57:     steps:"
+  },
+  {
+    "blindId": "08955a6cf76a",
+    "quote": "npm run test:laws",
+    "location": ".github/workflows/laws.yml:L48-48",
+    "sourceClass": "ci",
+    "context": "38:         working-directory: services/collab-shared\n39:         run: npm ci && npm run build\n40: \n41:       - name: Install collab-server dependencies\n42:         working-directory: services/collab-server\n43:         run: npm ci\n44: \n45:       # Must run through the lexlegis command, not `vitest run`: only the command exits 2 when a\n46:       # law did not run, detects duplicate law names and writes the JSON report.\n47:       - name: Run laws\n48:         run: npm run test:laws\n49: \n50:       - name: Keep the laws report\n51:         if: always()\n52:         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n53:         with:\n54:           name: laws-report\n55:           path: lawsuite/laws-report.json\n56:           if-no-files-found: ignore\n57:           retention-days: 7\n58: "
+  },
+  {
+    "blindId": "1641b14506ce",
+    "quote": "npm run lint:fix",
+    "location": ".github/workflows/lint-fixer.yml:L21-21",
+    "sourceClass": "ci",
+    "context": "11:     - name: \"Use Node.js 22\"\n12:       uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af #v4.1.0\n13:       with:\n14:         node-version: 22\n15:     - name: \"Install application\"\n16:       run: |\n17:         npm install --ignore-scripts\n18:         cd frontend\n19:         npm install --ignore-scripts --legacy-peer-deps\n20:     - name: \"Fix everything which can be fixed\"\n21:       run: 'npm run lint:fix'\n22:     - uses: stefanzweifel/git-auto-commit-action@8621497c8c39c72f3e2a999a26b4ca1b5058a842 #v5.0.1\n23:       with:\n24:         commit_message: \"Auto-fix linting issues\"\n25:         branch: ${{ github.head_ref }}\n26:         commit_options: '--signoff'\n27:         commit_user_name: JuiceShopBot\n28:         commit_user_email: 61591748+JuiceShopBot@users.noreply.github.com\n29:         commit_author: JuiceShopBot <61591748+JuiceShopBot@users.noreply.github.com>\n30: "
+  },
+  {
+    "blindId": "169fb01e2593",
+    "quote": "pnpm run test:integration",
+    "location": ".github/workflows/publish-knowhow-axi.yml:L124-124",
+    "sourceClass": "ci",
+    "context": "114: \n115:       # --- Gate 2: Unit tests ------------------------------------------------\n116:       - name: \"Gate 2: Unit tests\"\n117:         run: pnpm run test:unit\n118: \n119:       # --- Gate 3: Integration tests -----------------------------------------\n120:       - name: Start Postgres (docker compose)\n121:         run: docker compose up -d --wait postgres\n122: \n123:       - name: \"Gate 3: Integration tests\"\n124:         run: pnpm run test:integration\n125: \n126:       # --- Gate 4: Boundary lint ----------------------------------------------\n127:       - name: \"Gate 4: Boundary lint\"\n128:         run: pnpm run lint:boundary\n129: \n130:       # --- Build the actual artifact the E2E test (and publish) need ----------\n131:       # Phase 5 step 2 (a separate task): produces the single-file linux-x64\n132:       # binary from packages/knowhow-axi/dist/cli.js. Must run before Gate 5\n133:       # below — the E2E test proves the BUILT BINARY works, not the source.\n134:       - name: Build knowhow-axi binary"
+  },
+  {
+    "blindId": "2004baf31e5a",
+    "quote": "uses: actions/checkout@v4",
+    "location": ".github/workflows/ci.yml:L57-57",
+    "sourceClass": "ci",
+    "context": "47:   # is fixed by plan-phase-0.md §D9 and must not be reshuffled) — infra/\n48:   # carries no TypeScript and needs none of that chain's setup, so it runs\n49:   # as its own job rather than an inserted/renumbered gate. Mirrors `just\n50:   # infra-check` (docs/ops/hosting.md audit, 2026-08-07): syntax-check only,\n51:   # not a full --check dry run against a real host.\n52:   infra-ansible-check:\n53:     name: Infra (Ansible) syntax check\n54:     runs-on: ubuntu-latest\n55:     steps:\n56:       - name: Checkout\n57:         uses: actions/checkout@v4\n58: \n59:       - name: Install Ansible\n60:         run: pip install --quiet ansible-core\n61: \n62:       - name: Install Galaxy collections\n63:         run: ansible-galaxy collection install -r infra/ansible/requirements.yml\n64: \n65:       - name: Syntax check\n66:         run: ansible-playbook infra/ansible/playbook.yml -i infra/ansible/inventory.yml --syntax-check\n67: "
+  },
+  {
+    "blindId": "2065df263363",
+    "quote": "pnpm run test:unit",
+    "location": ".github/workflows/publish-knowhow-axi.yml:L117-117",
+    "sourceClass": "ci",
+    "context": "107: \n108:       - name: Install dependencies (frozen lockfile)\n109:         run: pnpm install --frozen-lockfile\n110: \n111:       # --- Gate 1: Typecheck -----------------------------------------------\n112:       - name: \"Gate 1: Typecheck\"\n113:         run: pnpm run typecheck\n114: \n115:       # --- Gate 2: Unit tests ------------------------------------------------\n116:       - name: \"Gate 2: Unit tests\"\n117:         run: pnpm run test:unit\n118: \n119:       # --- Gate 3: Integration tests -----------------------------------------\n120:       - name: Start Postgres (docker compose)\n121:         run: docker compose up -d --wait postgres\n122: \n123:       - name: \"Gate 3: Integration tests\"\n124:         run: pnpm run test:integration\n125: \n126:       # --- Gate 4: Boundary lint ----------------------------------------------\n127:       - name: \"Gate 4: Boundary lint\""
+  },
+  {
+    "blindId": "26777266191f",
+    "quote": "run: pnpm run test:laws",
+    "location": ".github/workflows/ci.yml:L144-144",
+    "sourceClass": "ci",
+    "context": "134:         run: pnpm run test:integration\n135: \n136:       # Laws (lexlegis stateful property tests, laws/). The DB-backed laws refuse any\n137:       # POSTGRES_DB that is not a dedicated test database (name containing \"test\");\n138:       # docker/postgres-initdb/002-test-database.sql creates knowhow_test in this same\n139:       # compose Postgres. A skipped law makes lexlegis exit non-zero, so a\n140:       # misconfigured database fails this gate instead of silently passing.\n141:       - name: \"Gate 3b: Laws (stateful property tests)\"\n142:         env:\n143:           POSTGRES_DB: knowhow_test\n144:         run: pnpm run test:laws\n145: \n146:       # --- Gate 4: Boundary lint -------------------------------------------\n147:       - name: \"Gate 4a: Boundary lint (real graph)\"\n148:         run: pnpm run lint:boundary\n149: \n150:       - name: \"Gate 4b: Boundary lint tripwire (enforcement mechanism itself)\"\n151:         run: pnpm run lint:boundary:tripwire\n152: \n153:       # --- Gate 5: Apply migrations (real schema for Gate 6) ----------------\n154:       # Reuses the same `postgres` service Gate 3 already brought up. Runs the"
+  },
+  {
+    "blindId": "28bfd8e7f2b3",
+    "quote": "pnpm --filter seaworthy-vscode test:e2e",
+    "location": ".github/workflows/ci.yml:L69-69",
+    "sourceClass": "ci",
+    "context": "59:       - run: pnpm --filter seaworthy-vscode test\n60:       - name: Cache VS Code test install\n61:         uses: actions/cache@v4\n62:         with:\n63:           path: .vscode-test\n64:           key: vscode-test-${{ runner.os }}-${{ hashFiles('packages/vscode/package.json') }}\n65:           restore-keys: |\n66:             vscode-test-${{ runner.os }}-\n67:       - name: Install Xvfb for headless VS Code E2E\n68:         run: sudo apt-get update && sudo apt-get install -y xvfb\n69:       - run: pnpm --filter seaworthy-vscode test:e2e\n70: \n71:   site:\n72:     needs: core\n73:     runs-on: ubuntu-latest\n74:     steps:\n75:       - uses: actions/checkout@v4\n76:       - uses: pnpm/action-setup@v4\n77:       - uses: actions/setup-node@v4\n78:         with:\n79:           node-version: 22"
+  },
+  {
+    "blindId": "2954a838c419",
+    "quote": "pnpm --filter @knowhow/admin run test",
+    "location": ".github/workflows/ci.yml:L116-116",
+    "sourceClass": "ci",
+    "context": "106:       - name: \"Gate 2: Unit tests\"\n107:         run: pnpm run test:unit --passWithNoTests\n108: \n109:       # Gate 2 collects `*.test.ts` only. packages/admin (jsdom, then Chromium) and\n110:       # the packages/ui stories (real Chromium) have their own configs; these\n111:       # mirror `just test-admin` and `just test-storybook`.\n112:       - name: Install Chromium (Gates 2b and 2c prerequisite)\n113:         run: pnpm --filter @knowhow/ui exec playwright install --with-deps chromium\n114: \n115:       - name: \"Gate 2b: Admin tests\"\n116:         run: pnpm --filter @knowhow/admin run test\n117: \n118:       - name: \"Gate 2c: UI story tests\"\n119:         run: |\n120:           pnpm --filter @knowhow/ui run build-storybook\n121:           pnpm --filter @knowhow/ui run test\n122: \n123:       # --- Gate 3: Integration tests ---------------------------------------\n124:       # knowhow-axi's bundled-binary e2e suite (cli.e2e.test.ts) needs the SEA\n125:       # binary built first; actions/setup-node's official nodejs.org build has\n126:       # the single-executable-application support build-binary.ts requires."
+  },
+  {
+    "blindId": "2d4c704275de",
+    "quote": "go test ./... -race",
+    "location": ".github/workflows/status-service.yml:L41-41",
+    "sourceClass": "ci",
+    "context": "31: \n32:       - name: Set up Go\n33:         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5\n34:         with:\n35:           go-version: '1.26'\n36: \n37:       - name: Vet\n38:         run: go vet ./...\n39: \n40:       - name: Run tests with race detection\n41:         run: go test ./... -race\n42: \n43:       - name: Build binary\n44:         run: go build -o /dev/null .\n45: "
+  },
+  {
+    "blindId": "2d9a0da214d1",
+    "quote": "pnpm run lint:schema",
+    "location": ".github/workflows/ci.yml:L170-170",
+    "sourceClass": "ci",
+    "context": "160:       # suite left behind after its own afterAll teardown (empty, by design).\n161:       - name: \"Gate 5: Apply migrations\"\n162:         run: pnpm run migrate:apply\n163: \n164:       # --- Gate 6: Schema lint (RLS) ---------------------------------------\n165:       # Reuses the same `postgres` service Gate 3 already brought up — no\n166:       # second container, no second wait-for-healthy. Runs against the schema\n167:       # Gate 5 just applied, so a real regression (e.g. a future migration\n168:       # that forgets FORCE ROW LEVEL SECURITY) is actually catchable here.\n169:       - name: \"Gate 6: Schema lint (RLS)\"\n170:         run: pnpm run lint:schema\n171: \n172:       - name: Stop Postgres (docker compose)\n173:         if: always()\n174:         run: docker compose down\n175: \n176:   # Non-gating retrieval-quality eval (docs/plans/plan-workstream-2.md Phase 4;\n177:   # docs/specs/spec-search.md \"Success metrics\", amended 2026-10-11). Its own\n178:   # job, NOT a gate inside `ci`: the D9 gate order above is frozen and the\n179:   # gates deliberately share one job and one running compose Postgres — a\n180:   # multi-minute eval inserted into that chain would tax every PR on the"
+  },
+  {
+    "blindId": "313864463490",
+    "quote": "npm run lint:config -- -f ./config/bodgeit.yml",
+    "location": ".github/workflows/ci.yml:L45-45",
+    "sourceClass": "ci",
+    "context": "35:         run: |\n36:           npm install --ignore-scripts\n37:           cd frontend\n38:           npm install --ignore-scripts\n39:       - name: \"Lint source code\"\n40:         run: npm run lint\n41:       - name: \"Lint customization configs\"\n42:         run: >\n43:           npm run lint:config -- -f ./config/7ms.yml &&\n44:           npm run lint:config -- -f ./config/addo.yml &&\n45:           npm run lint:config -- -f ./config/bodgeit.yml &&\n46:           npm run lint:config -- -f ./config/ctf.yml &&\n47:           npm run lint:config -- -f ./config/default.yml &&\n48:           npm run lint:config -- -f ./config/fbctf.yml &&\n49:           npm run lint:config -- -f ./config/juicebox.yml &&\n50:           npm run lint:config -- -f ./config/mozilla.yml &&\n51:           npm run lint:config -- -f ./config/oss.yml &&\n52:           npm run lint:config -- -f ./config/quiet.yml &&\n53:           npm run lint:config -- -f ./config/tutorial.yml &&\n54:           npm run lint:config -- -f ./config/unsafe.yml\n55:   coding-challenge-rsn:"
+  },
+  {
+    "blindId": "31a04c4ac07c",
+    "quote": "run: ansible-playbook infra/ansible/playbook.yml -i infra/ansible/inventory.yml --syntax-check",
+    "location": ".github/workflows/ci.yml:L66-66",
+    "sourceClass": "ci",
+    "context": "56:       - name: Checkout\n57:         uses: actions/checkout@v4\n58: \n59:       - name: Install Ansible\n60:         run: pip install --quiet ansible-core\n61: \n62:       - name: Install Galaxy collections\n63:         run: ansible-galaxy collection install -r infra/ansible/requirements.yml\n64: \n65:       - name: Syntax check\n66:         run: ansible-playbook infra/ansible/playbook.yml -i infra/ansible/inventory.yml --syntax-check\n67: \n68:   ci:\n69:     name: CI\n70:     runs-on: ubuntu-latest\n71:     steps:\n72:       - name: Checkout\n73:         uses: actions/checkout@v4\n74: \n75:       - name: Set up pnpm\n76:         uses: pnpm/action-setup@v4"
+  },
+  {
+    "blindId": "3fbe0e41831d",
+    "quote": "pnpm run lint:boundary",
+    "location": ".github/workflows/ci.yml:L148-148",
+    "sourceClass": "ci",
+    "context": "138:       # docker/postgres-initdb/002-test-database.sql creates knowhow_test in this same\n139:       # compose Postgres. A skipped law makes lexlegis exit non-zero, so a\n140:       # misconfigured database fails this gate instead of silently passing.\n141:       - name: \"Gate 3b: Laws (stateful property tests)\"\n142:         env:\n143:           POSTGRES_DB: knowhow_test\n144:         run: pnpm run test:laws\n145: \n146:       # --- Gate 4: Boundary lint -------------------------------------------\n147:       - name: \"Gate 4a: Boundary lint (real graph)\"\n148:         run: pnpm run lint:boundary\n149: \n150:       - name: \"Gate 4b: Boundary lint tripwire (enforcement mechanism itself)\"\n151:         run: pnpm run lint:boundary:tripwire\n152: \n153:       # --- Gate 5: Apply migrations (real schema for Gate 6) ----------------\n154:       # Reuses the same `postgres` service Gate 3 already brought up. Runs the\n155:       # composition root's real `runMigrations` (apps/server/src/bootstrap/\n156:       # migrate.ts) — the same function apps/server/src/main.ts calls — so the\n157:       # database carries the actual shipped Phase 1 schema (tenancy.tenant,\n158:       # llm_usage_log, llm_pricing, identity.api_key, identity.wiki_ingress)"
+  },
+  {
+    "blindId": "4a9a66881116",
+    "quote": "npm run lint:config -- -f ./config/7ms.yml",
+    "location": ".github/workflows/ci.yml:L43-43",
+    "sourceClass": "ci",
+    "context": "33:           node-version: ${{ env.NODE_DEFAULT_VERSION }}\n34:       - name: \"Install application minimalistically\"\n35:         run: |\n36:           npm install --ignore-scripts\n37:           cd frontend\n38:           npm install --ignore-scripts\n39:       - name: \"Lint source code\"\n40:         run: npm run lint\n41:       - name: \"Lint customization configs\"\n42:         run: >\n43:           npm run lint:config -- -f ./config/7ms.yml &&\n44:           npm run lint:config -- -f ./config/addo.yml &&\n45:           npm run lint:config -- -f ./config/bodgeit.yml &&\n46:           npm run lint:config -- -f ./config/ctf.yml &&\n47:           npm run lint:config -- -f ./config/default.yml &&\n48:           npm run lint:config -- -f ./config/fbctf.yml &&\n49:           npm run lint:config -- -f ./config/juicebox.yml &&\n50:           npm run lint:config -- -f ./config/mozilla.yml &&\n51:           npm run lint:config -- -f ./config/oss.yml &&\n52:           npm run lint:config -- -f ./config/quiet.yml &&\n53:           npm run lint:config -- -f ./config/tutorial.yml &&"
+  },
+  {
+    "blindId": "4d7d75b622c3",
+    "quote": "npm run typecheck",
+    "location": ".github/workflows/collab-service.yml:L56-56",
+    "sourceClass": "ci",
+    "context": "46:       # collab-server consumes collab-shared via \"file:../collab-shared\" — no npm\n47:       # workspaces exist (plan-phase3.md fact 2), so collab-shared must be\n48:       # installed, typechecked, tested, and built (dist/) BEFORE collab-server's\n49:       # own `npm ci`, or the file: dependency has nothing to resolve/typecheck against.\n50:       - name: Install collab-shared dependencies\n51:         working-directory: services/collab-shared\n52:         run: npm ci\n53: \n54:       - name: Type check collab-shared\n55:         working-directory: services/collab-shared\n56:         run: npm run typecheck\n57: \n58:       - name: Test collab-shared\n59:         working-directory: services/collab-shared\n60:         run: npm test\n61: \n62:       - name: Build collab-shared\n63:         working-directory: services/collab-shared\n64:         run: npm run build\n65: \n66:       - name: Install dependencies"
+  },
+  {
+    "blindId": "4ec397ad670b",
+    "quote": "pnpm --filter site lint:copy",
+    "location": ".github/workflows/ci.yml:L83-83",
+    "sourceClass": "ci",
+    "context": "73:     runs-on: ubuntu-latest\n74:     steps:\n75:       - uses: actions/checkout@v4\n76:       - uses: pnpm/action-setup@v4\n77:       - uses: actions/setup-node@v4\n78:         with:\n79:           node-version: 22\n80:           cache: 'pnpm'\n81:       - run: pnpm install --frozen-lockfile\n82:       - run: pnpm --filter site lint:tokens\n83:       - run: pnpm --filter site lint:copy\n84:       - run: pnpm --filter site test\n85:       - run: pnpm --filter site build\n86: \n87:   e2e:\n88:     needs: site\n89:     runs-on: ubuntu-latest\n90:     steps:\n91:       - uses: actions/checkout@v4\n92:       - uses: pnpm/action-setup@v4\n93:       - uses: actions/setup-node@v4"
+  },
+  {
+    "blindId": "501988526b3a",
+    "quote": "pnpm --filter seaworthy-vscode test",
+    "location": ".github/workflows/ci.yml:L59-59",
+    "sourceClass": "ci",
+    "context": "49:       - uses: actions/checkout@v4\n50:       - uses: pnpm/action-setup@v4\n51:       - uses: actions/setup-node@v4\n52:         with:\n53:           node-version: 22\n54:           cache: 'pnpm'\n55:       - run: pnpm install --frozen-lockfile\n56:       - run: pnpm --filter @seaworthy/core build\n57:       - run: pnpm --filter @seaworthy/auto-publish build\n58:       - run: pnpm --filter seaworthy-vscode build\n59:       - run: pnpm --filter seaworthy-vscode test\n60:       - name: Cache VS Code test install\n61:         uses: actions/cache@v4\n62:         with:\n63:           path: .vscode-test\n64:           key: vscode-test-${{ runner.os }}-${{ hashFiles('packages/vscode/package.json') }}\n65:           restore-keys: |\n66:             vscode-test-${{ runner.os }}-\n67:       - name: Install Xvfb for headless VS Code E2E\n68:         run: sudo apt-get update && sudo apt-get install -y xvfb\n69:       - run: pnpm --filter seaworthy-vscode test:e2e"
+  },
+  {
+    "blindId": "5070b78dff7b",
+    "quote": "run: pip install --quiet ansible-core",
+    "location": ".github/workflows/ci.yml:L60-60",
+    "sourceClass": "ci",
+    "context": "50:   # infra-check` (docs/ops/hosting.md audit, 2026-08-07): syntax-check only,\n51:   # not a full --check dry run against a real host.\n52:   infra-ansible-check:\n53:     name: Infra (Ansible) syntax check\n54:     runs-on: ubuntu-latest\n55:     steps:\n56:       - name: Checkout\n57:         uses: actions/checkout@v4\n58: \n59:       - name: Install Ansible\n60:         run: pip install --quiet ansible-core\n61: \n62:       - name: Install Galaxy collections\n63:         run: ansible-galaxy collection install -r infra/ansible/requirements.yml\n64: \n65:       - name: Syntax check\n66:         run: ansible-playbook infra/ansible/playbook.yml -i infra/ansible/inventory.yml --syntax-check\n67: \n68:   ci:\n69:     name: CI\n70:     runs-on: ubuntu-latest"
+  },
+  {
+    "blindId": "51a0d0bf6561",
+    "quote": "pnpm --filter site test",
+    "location": ".github/workflows/ci.yml:L84-84",
+    "sourceClass": "ci",
+    "context": "74:     steps:\n75:       - uses: actions/checkout@v4\n76:       - uses: pnpm/action-setup@v4\n77:       - uses: actions/setup-node@v4\n78:         with:\n79:           node-version: 22\n80:           cache: 'pnpm'\n81:       - run: pnpm install --frozen-lockfile\n82:       - run: pnpm --filter site lint:tokens\n83:       - run: pnpm --filter site lint:copy\n84:       - run: pnpm --filter site test\n85:       - run: pnpm --filter site build\n86: \n87:   e2e:\n88:     needs: site\n89:     runs-on: ubuntu-latest\n90:     steps:\n91:       - uses: actions/checkout@v4\n92:       - uses: pnpm/action-setup@v4\n93:       - uses: actions/setup-node@v4\n94:         with:"
+  },
+  {
+    "blindId": "532e9f071f9d",
+    "quote": "pnpm run typecheck",
+    "location": ".github/workflows/publish-knowhow-axi.yml:L113-113",
+    "sourceClass": "ci",
+    "context": "103:         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0\n104:         with:\n105:           node-version: \"20.18.1\"\n106:           cache: \"pnpm\"\n107: \n108:       - name: Install dependencies (frozen lockfile)\n109:         run: pnpm install --frozen-lockfile\n110: \n111:       # --- Gate 1: Typecheck -----------------------------------------------\n112:       - name: \"Gate 1: Typecheck\"\n113:         run: pnpm run typecheck\n114: \n115:       # --- Gate 2: Unit tests ------------------------------------------------\n116:       - name: \"Gate 2: Unit tests\"\n117:         run: pnpm run test:unit\n118: \n119:       # --- Gate 3: Integration tests -----------------------------------------\n120:       - name: Start Postgres (docker compose)\n121:         run: docker compose up -d --wait postgres\n122: \n123:       - name: \"Gate 3: Integration tests\""
+  },
+  {
+    "blindId": "617b25cbbcb4",
+    "quote": "# Phase 0 D9 (docs/plans/plan-phase-0.md §D9): ordered gates. Order is",
+    "location": ".github/workflows/ci.yml:L3-3",
+    "sourceClass": "ci",
+    "context": "1: name: CI\n2: \n3: # Phase 0 D9 (docs/plans/plan-phase-0.md §D9): ordered gates. Order is\n4: # fixed by plan-high-level.md/plan-phase-0.md and must not be reshuffled —\n5: # typecheck, unit, integration, boundary lint (+tripwire), apply migrations,\n6: # schema lint. Gate 5 (apply migrations) was added during Phase 1's\n7: # plan-compliance fix-up: it applies the composition root's real\n8: # `runMigrations` against the compose Postgres so Gate 6's schema-lint\n9: # inspects the real, fully-migrated schema instead of an empty database (each\n10: # integration suite creates and drops its own schema/tables in its own\n11: # beforeAll/afterAll, so without this step the database is empty again by the\n12: # time Gate 6 runs).\n13: # All gates run as steps of one job (not separate jobs) because gates 5 and 6"
+  },
+  {
+    "blindId": "6abc7c43adf3",
+    "quote": "bun run check:electron",
+    "location": ".github/workflows/electron-release.yml:L144-144",
+    "sourceClass": "ci",
+    "context": "134:           const source = execFileSync(process.platform === 'win32' ? 'where.exe' : 'which', ['uv'], { encoding: 'utf8' }).trim().split(/\\r?\\n/)[0];\n135:           const dir = 'electron/build/uv';\n136:           mkdirSync(dir, { recursive: true });\n137:           const destination = join(dir, `uv-${expected}${process.platform === 'win32' ? '.exe' : ''}`);\n138:           copyFileSync(source, destination);\n139:           if (process.platform !== 'win32') chmodSync(destination, 0o755);\n140:           NODE\n141:       - name: Install locked dependencies\n142:         run: bun install --frozen-lockfile\n143:       - name: Validate and build Electron\n144:         run: bun run check:electron\n145:       - name: Package without publishing\n146:         env:\n147:           CSC_LINK: ${{ matrix.platform == 'darwin' && secrets.ELECTRON_MACOS_CSC_LINK || matrix.platform == 'win32' && secrets.ELECTRON_WINDOWS_CSC_LINK || '' }}\n148:           CSC_KEY_PASSWORD: ${{ matrix.platform == 'darwin' && secrets.ELECTRON_MACOS_CSC_KEY_PASSWORD || matrix.platform == 'win32' && secrets.ELECTRON_WINDOWS_CSC_KEY_PASSWORD || '' }}\n149:           APPLE_ID: ${{ matrix.platform == 'darwin' && secrets.APPLE_ID || '' }}\n150:           APPLE_APP_SPECIFIC_PASSWORD: ${{ matrix.platform == 'darwin' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}\n151:           APPLE_TEAM_ID: ${{ matrix.platform == 'darwin' && secrets.APPLE_TEAM_ID || '' }}\n152:           PUBLISH: ${{ inputs.publish }}\n153:           ALLOW_UNSIGNED: ${{ inputs.allow_unsigned }}\n154:         working-directory: electron"
+  },
+  {
+    "blindId": "727a8ba14dc6",
+    "quote": "pnpm run test:laws",
+    "location": ".github/workflows/ci.yml:L144-144",
+    "sourceClass": "ci",
+    "context": "134:         run: pnpm run test:integration\n135: \n136:       # Laws (lexlegis stateful property tests, laws/). The DB-backed laws refuse any\n137:       # POSTGRES_DB that is not a dedicated test database (name containing \"test\");\n138:       # docker/postgres-initdb/002-test-database.sql creates knowhow_test in this same\n139:       # compose Postgres. A skipped law makes lexlegis exit non-zero, so a\n140:       # misconfigured database fails this gate instead of silently passing.\n141:       - name: \"Gate 3b: Laws (stateful property tests)\"\n142:         env:\n143:           POSTGRES_DB: knowhow_test\n144:         run: pnpm run test:laws\n145: \n146:       # --- Gate 4: Boundary lint -------------------------------------------\n147:       - name: \"Gate 4a: Boundary lint (real graph)\"\n148:         run: pnpm run lint:boundary\n149: \n150:       - name: \"Gate 4b: Boundary lint tripwire (enforcement mechanism itself)\"\n151:         run: pnpm run lint:boundary:tripwire\n152: \n153:       # --- Gate 5: Apply migrations (real schema for Gate 6) ----------------\n154:       # Reuses the same `postgres` service Gate 3 already brought up. Runs the"
+  },
+  {
+    "blindId": "75376ca6d566",
+    "quote": "run: pnpm --filter @knowhow/admin run typecheck",
+    "location": ".github/workflows/ci.yml:L97-97",
+    "sourceClass": "ci",
+    "context": "87: \n88:       - name: Install dependencies (frozen lockfile)\n89:         run: pnpm install --frozen-lockfile\n90: \n91:       # --- Gate 1: Typecheck ---------------------------------------------\n92:       - name: \"Gate 1: Typecheck\"\n93:         run: pnpm run typecheck\n94: \n95:       # packages/admin is outside `tsc -b`, and its `build` fails on a type error.\n96:       - name: \"Gate 1b: Admin typecheck\"\n97:         run: pnpm --filter @knowhow/admin run typecheck\n98: \n99:       # --- Gate 2: Unit tests ---------------------------------------------\n100:       # `--passWithNoTests` is required today: Phase 0 has zero new logic\n101:       # (rule-testing rule 1 only binds from Phase 1), so vitest's default\n102:       # \"no test files found -> exit 1\" would otherwise fail CI on an empty\n103:       # suite. This flag is what makes an empty suite green — it is not a\n104:       # \"fail if no tests\" flag, it is the opposite, and no extra\n105:       # fail-on-empty check is added on top of it.\n106:       - name: \"Gate 2: Unit tests\"\n107:         run: pnpm run test:unit --passWithNoTests"
+  },
+  {
+    "blindId": "7724bd4376d8",
+    "quote": "pnpm exec vitest run --config vitest.integration.config.ts",
+    "location": ".github/workflows/publish-knowhow-axi.yml:L143-143",
+    "sourceClass": "ci",
+    "context": "133:       # below — the E2E test proves the BUILT BINARY works, not the source.\n134:       - name: Build knowhow-axi binary\n135:         run: pnpm exec tsx packages/knowhow-axi/scripts/build-binary.ts\n136: \n137:       # --- Gate 5: knowhow-axi E2E test (this phase's own, G3's proof) --------\n138:       # Explicitly named and run on its own so it is an individually\n139:       # attributable, unmissable required check — not just a file that\n140:       # happens to be swept up by Gate 3's repo-wide run above.\n141:       - name: \"Gate 5: knowhow-axi E2E test (bundled binary, no Node on PATH)\"\n142:         run: >\n143:           pnpm exec vitest run --config vitest.integration.config.ts\n144:           packages/knowhow-axi/src/*.e2e.test.ts\n145: \n146:       - name: Stop Postgres (docker compose)\n147:         if: always()\n148:         run: docker compose down\n149: \n150:       - name: Upload knowhow-axi dist (built binary + package output)\n151:         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1\n152:         with:\n153:           name: knowhow-axi-dist"
+  },
+  {
+    "blindId": "8018b14275ae",
+    "quote": "npm run test:coverage",
+    "location": ".github/workflows/coverage.yml:L32-32",
+    "sourceClass": "ci",
+    "context": "22:       - name: Set up Node.js\n23:         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4\n24:         with:\n25:           node-version: '24'\n26:           cache: 'npm'\n27: \n28:       - name: Install dependencies\n29:         run: npm ci\n30: \n31:       - name: Run tests with coverage\n32:         run: npm run test:coverage\n33: \n34:       - name: Keep the coverage report for the SonarQube job\n35:         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n36:         with:\n37:           name: coverage-lcov\n38:           path: coverage/lcov.info\n39:           retention-days: 1\n40: \n41:   sonarqube:\n42:     name: SonarQube Analysis"
+  },
+  {
+    "blindId": "80c4368b9a99",
+    "quote": "pnpm --filter seaworthycode test",
+    "location": ".github/workflows/ci.yml:L42-42",
+    "sourceClass": "ci",
+    "context": "32:     steps:\n33:       - uses: actions/checkout@v4\n34:       - uses: pnpm/action-setup@v4\n35:       - uses: actions/setup-node@v4\n36:         with:\n37:           node-version: 22\n38:           cache: 'pnpm'\n39:       - run: pnpm install --frozen-lockfile\n40:       - run: pnpm --filter @seaworthy/core build\n41:       - run: pnpm --filter seaworthycode build\n42:       - run: pnpm --filter seaworthycode test\n43:       - run: bash scripts/e2e-smoke.sh\n44: \n45:   vscode:\n46:     needs: core\n47:     runs-on: ubuntu-latest\n48:     steps:\n49:       - uses: actions/checkout@v4\n50:       - uses: pnpm/action-setup@v4\n51:       - uses: actions/setup-node@v4\n52:         with:"
+  },
+  {
+    "blindId": "829b166b88ee",
+    "quote": "pnpm run test:integration",
+    "location": ".github/workflows/ci.yml:L134-134",
+    "sourceClass": "ci",
+    "context": "124:       # knowhow-axi's bundled-binary e2e suite (cli.e2e.test.ts) needs the SEA\n125:       # binary built first; actions/setup-node's official nodejs.org build has\n126:       # the single-executable-application support build-binary.ts requires.\n127:       - name: Build knowhow-axi SEA binary (Gate 3 prerequisite)\n128:         run: pnpm --filter knowhow-axi run build && pnpm --filter knowhow-axi run build:binary\n129: \n130:       - name: Start Postgres (docker compose)\n131:         run: docker compose up -d --wait postgres\n132: \n133:       - name: \"Gate 3: Integration tests\"\n134:         run: pnpm run test:integration\n135: \n136:       # Laws (lexlegis stateful property tests, laws/). The DB-backed laws refuse any\n137:       # POSTGRES_DB that is not a dedicated test database (name containing \"test\");\n138:       # docker/postgres-initdb/002-test-database.sql creates knowhow_test in this same\n139:       # compose Postgres. A skipped law makes lexlegis exit non-zero, so a\n140:       # misconfigured database fails this gate instead of silently passing.\n141:       - name: \"Gate 3b: Laws (stateful property tests)\"\n142:         env:\n143:           POSTGRES_DB: knowhow_test\n144:         run: pnpm run test:laws"
+  },
+  {
+    "blindId": "8b5385ab00c8",
+    "quote": "pnpm --filter @seaworthy/core test",
+    "location": ".github/workflows/ci.yml:L27-27",
+    "sourceClass": "ci",
+    "context": "17:         node-version: [22]\n18:     steps:\n19:       - uses: actions/checkout@v4\n20:       - uses: pnpm/action-setup@v4\n21:       - uses: actions/setup-node@v4\n22:         with:\n23:           node-version: ${{ matrix.node-version }}\n24:           cache: 'pnpm'\n25:       - run: pnpm install --frozen-lockfile\n26:       - run: pnpm --filter @seaworthy/core build\n27:       - run: pnpm --filter @seaworthy/core test\n28: \n29:   cli:\n30:     needs: core\n31:     runs-on: ubuntu-latest\n32:     steps:\n33:       - uses: actions/checkout@v4\n34:       - uses: pnpm/action-setup@v4\n35:       - uses: actions/setup-node@v4\n36:         with:\n37:           node-version: 22"
+  },
+  {
+    "blindId": "9ccac601a041",
+    "quote": "pnpm run lint:boundary:tripwire",
+    "location": ".github/workflows/ci.yml:L151-151",
+    "sourceClass": "ci",
+    "context": "141:       - name: \"Gate 3b: Laws (stateful property tests)\"\n142:         env:\n143:           POSTGRES_DB: knowhow_test\n144:         run: pnpm run test:laws\n145: \n146:       # --- Gate 4: Boundary lint -------------------------------------------\n147:       - name: \"Gate 4a: Boundary lint (real graph)\"\n148:         run: pnpm run lint:boundary\n149: \n150:       - name: \"Gate 4b: Boundary lint tripwire (enforcement mechanism itself)\"\n151:         run: pnpm run lint:boundary:tripwire\n152: \n153:       # --- Gate 5: Apply migrations (real schema for Gate 6) ----------------\n154:       # Reuses the same `postgres` service Gate 3 already brought up. Runs the\n155:       # composition root's real `runMigrations` (apps/server/src/bootstrap/\n156:       # migrate.ts) — the same function apps/server/src/main.ts calls — so the\n157:       # database carries the actual shipped Phase 1 schema (tenancy.tenant,\n158:       # llm_usage_log, llm_pricing, identity.api_key, identity.wiki_ingress)\n159:       # by the time Gate 6 inspects it, rather than whatever each integration\n160:       # suite left behind after its own afterAll teardown (empty, by design).\n161:       - name: \"Gate 5: Apply migrations\""
+  },
+  {
+    "blindId": "a1c5b679ca9a",
+    "quote": "pnpm run lint:boundary",
+    "location": ".github/workflows/publish-knowhow-axi.yml:L128-128",
+    "sourceClass": "ci",
+    "context": "118: \n119:       # --- Gate 3: Integration tests -----------------------------------------\n120:       - name: Start Postgres (docker compose)\n121:         run: docker compose up -d --wait postgres\n122: \n123:       - name: \"Gate 3: Integration tests\"\n124:         run: pnpm run test:integration\n125: \n126:       # --- Gate 4: Boundary lint ----------------------------------------------\n127:       - name: \"Gate 4: Boundary lint\"\n128:         run: pnpm run lint:boundary\n129: \n130:       # --- Build the actual artifact the E2E test (and publish) need ----------\n131:       # Phase 5 step 2 (a separate task): produces the single-file linux-x64\n132:       # binary from packages/knowhow-axi/dist/cli.js. Must run before Gate 5\n133:       # below — the E2E test proves the BUILT BINARY works, not the source.\n134:       - name: Build knowhow-axi binary\n135:         run: pnpm exec tsx packages/knowhow-axi/scripts/build-binary.ts\n136: \n137:       # --- Gate 5: knowhow-axi E2E test (this phase's own, G3's proof) --------\n138:       # Explicitly named and run on its own so it is an individually"
+  },
+  {
+    "blindId": "a606ecb51361",
+    "quote": "pnpm run test:integration --",
+    "location": ".github/workflows/llm-provider-live.yml:L90-90",
+    "sourceClass": "ci",
+    "context": "80:         with:\n81:           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}\n82:           aws-region: ${{ secrets.BEDROCK_REGION }}\n83: \n84:       - name: \"Run the shared RawChatModel contract suite against Bedrock (live)\"\n85:         env:\n86:           BEDROCK_LIVE_TEST: \"1\"\n87:           BEDROCK_REGION: ${{ secrets.BEDROCK_REGION }}\n88:           BEDROCK_MODEL_ID: ${{ secrets.BEDROCK_MODEL_ID }}\n89:         run: >\n90:           pnpm run test:integration --\n91:           packages/llm-provider/src/chat-model/raw-chat-model.integration.test.ts\n92: \n93:   vertex-live:\n94:     name: Vertex live contract suite\n95:     runs-on: ubuntu-latest\n96:     steps:\n97:       - name: Checkout\n98:         uses: actions/checkout@v4\n99: \n100:       - name: Set up pnpm"
+  },
+  {
+    "blindId": "a67f22179ceb",
+    "quote": "npm run lint",
+    "location": ".github/workflows/ci.yml:L40-40",
+    "sourceClass": "ci",
+    "context": "30:       - name: \"Use Node.js 24\"\n31:         uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af #v4.1.0\n32:         with:\n33:           node-version: ${{ env.NODE_DEFAULT_VERSION }}\n34:       - name: \"Install application minimalistically\"\n35:         run: |\n36:           npm install --ignore-scripts\n37:           cd frontend\n38:           npm install --ignore-scripts\n39:       - name: \"Lint source code\"\n40:         run: npm run lint\n41:       - name: \"Lint customization configs\"\n42:         run: >\n43:           npm run lint:config -- -f ./config/7ms.yml &&\n44:           npm run lint:config -- -f ./config/addo.yml &&\n45:           npm run lint:config -- -f ./config/bodgeit.yml &&\n46:           npm run lint:config -- -f ./config/ctf.yml &&\n47:           npm run lint:config -- -f ./config/default.yml &&\n48:           npm run lint:config -- -f ./config/fbctf.yml &&\n49:           npm run lint:config -- -f ./config/juicebox.yml &&\n50:           npm run lint:config -- -f ./config/mozilla.yml &&"
+  },
+  {
+    "blindId": "ac60a6b14cd0",
+    "quote": "pnpm --filter @knowhow/ui run test",
+    "location": ".github/workflows/ci.yml:L121-121",
+    "sourceClass": "ci",
+    "context": "111:       # mirror `just test-admin` and `just test-storybook`.\n112:       - name: Install Chromium (Gates 2b and 2c prerequisite)\n113:         run: pnpm --filter @knowhow/ui exec playwright install --with-deps chromium\n114: \n115:       - name: \"Gate 2b: Admin tests\"\n116:         run: pnpm --filter @knowhow/admin run test\n117: \n118:       - name: \"Gate 2c: UI story tests\"\n119:         run: |\n120:           pnpm --filter @knowhow/ui run build-storybook\n121:           pnpm --filter @knowhow/ui run test\n122: \n123:       # --- Gate 3: Integration tests ---------------------------------------\n124:       # knowhow-axi's bundled-binary e2e suite (cli.e2e.test.ts) needs the SEA\n125:       # binary built first; actions/setup-node's official nodejs.org build has\n126:       # the single-executable-application support build-binary.ts requires.\n127:       - name: Build knowhow-axi SEA binary (Gate 3 prerequisite)\n128:         run: pnpm --filter knowhow-axi run build && pnpm --filter knowhow-axi run build:binary\n129: \n130:       - name: Start Postgres (docker compose)\n131:         run: docker compose up -d --wait postgres"
+  },
+  {
+    "blindId": "ac637f62e663",
+    "quote": "run: pnpm run typecheck",
+    "location": ".github/workflows/ci.yml:L93-93",
+    "sourceClass": "ci",
+    "context": "83:         uses: actions/setup-node@v4\n84:         with:\n85:           node-version: \"22\"\n86:           cache: \"pnpm\"\n87: \n88:       - name: Install dependencies (frozen lockfile)\n89:         run: pnpm install --frozen-lockfile\n90: \n91:       # --- Gate 1: Typecheck ---------------------------------------------\n92:       - name: \"Gate 1: Typecheck\"\n93:         run: pnpm run typecheck\n94: \n95:       # packages/admin is outside `tsc -b`, and its `build` fails on a type error.\n96:       - name: \"Gate 1b: Admin typecheck\"\n97:         run: pnpm --filter @knowhow/admin run typecheck\n98: \n99:       # --- Gate 2: Unit tests ---------------------------------------------\n100:       # `--passWithNoTests` is required today: Phase 0 has zero new logic\n101:       # (rule-testing rule 1 only binds from Phase 1), so vitest's default\n102:       # \"no test files found -> exit 1\" would otherwise fail CI on an empty\n103:       # suite. This flag is what makes an empty suite green — it is not a"
+  },
+  {
+    "blindId": "b1419937a67e",
+    "quote": "npm run lint:config -- -f ./config/ctf.yml",
+    "location": ".github/workflows/ci.yml:L46-46",
+    "sourceClass": "ci",
+    "context": "36:           npm install --ignore-scripts\n37:           cd frontend\n38:           npm install --ignore-scripts\n39:       - name: \"Lint source code\"\n40:         run: npm run lint\n41:       - name: \"Lint customization configs\"\n42:         run: >\n43:           npm run lint:config -- -f ./config/7ms.yml &&\n44:           npm run lint:config -- -f ./config/addo.yml &&\n45:           npm run lint:config -- -f ./config/bodgeit.yml &&\n46:           npm run lint:config -- -f ./config/ctf.yml &&\n47:           npm run lint:config -- -f ./config/default.yml &&\n48:           npm run lint:config -- -f ./config/fbctf.yml &&\n49:           npm run lint:config -- -f ./config/juicebox.yml &&\n50:           npm run lint:config -- -f ./config/mozilla.yml &&\n51:           npm run lint:config -- -f ./config/oss.yml &&\n52:           npm run lint:config -- -f ./config/quiet.yml &&\n53:           npm run lint:config -- -f ./config/tutorial.yml &&\n54:           npm run lint:config -- -f ./config/unsafe.yml\n55:   coding-challenge-rsn:\n56:     runs-on: windows-latest"
+  },
+  {
+    "blindId": "bf7219eee7fd",
+    "quote": "go test ./... -race -v",
+    "location": ".github/workflows/moderation-service.yml:L38-38",
+    "sourceClass": "ci",
+    "context": "28: \n29:       - name: Set up Go\n30:         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5\n31:         with:\n32:           go-version: '1.26'\n33: \n34:       - name: Download dependencies\n35:         run: go mod download\n36: \n37:       - name: Run tests with race detection\n38:         run: go test ./... -race -v\n39: \n40:       - name: Build binary\n41:         run: go build -o moderation-service ./main.go\n42: \n43:   build-and-push:\n44:     name: Build and Push Docker Image\n45:     runs-on: self-hosted\n46:     needs: test\n47:     if: github.ref == 'refs/heads/main'\n48:     permissions:"
+  },
+  {
+    "blindId": "c12a30f4ca6b",
+    "quote": "bun run check:electron",
+    "location": ".github/workflows/ci.yml:L135-135",
+    "sourceClass": "ci",
+    "context": "125:       - name: Install Electron deps\n126:         # --frozen-lockfile so an Electron workspace change that forgets to\n127:         # regenerate the root bun.lock fails HERE (fast) instead of only in the\n128:         # Docker build (deploy/Dockerfile), which is what reddened main on #485.\n129:         run: bun install --frozen-lockfile\n130: \n131:       # Electron used to be built only after a release started, so renderer,\n132:       # preload and packaging regressions could pass the required PR gate.\n133:       # Keep this command shared with electron-release.yml through the root script.\n134:       - name: Electron typecheck, tests and production contract\n135:         run: bun run check:electron\n136: \n137:       # Browser workflow smokes exercise the maintained Electron renderer after\n138:       # the production build/typecheck/test contract above succeeds.\n139:       - name: Install Playwright chromium\n140:         run: bunx playwright install --with-deps chromium\n141:       - name: Electron renderer workflow smokes\n142:         shell: bash\n143:         run: |\n144:           set -euo pipefail\n145:           export OMNIVOICE_PORT=3999"
+  },
+  {
+    "blindId": "c1b83c9aac07",
+    "quote": "run: pnpm run test:integration",
+    "location": ".github/workflows/ci.yml:L134-134",
+    "sourceClass": "ci",
+    "context": "124:       # knowhow-axi's bundled-binary e2e suite (cli.e2e.test.ts) needs the SEA\n125:       # binary built first; actions/setup-node's official nodejs.org build has\n126:       # the single-executable-application support build-binary.ts requires.\n127:       - name: Build knowhow-axi SEA binary (Gate 3 prerequisite)\n128:         run: pnpm --filter knowhow-axi run build && pnpm --filter knowhow-axi run build:binary\n129: \n130:       - name: Start Postgres (docker compose)\n131:         run: docker compose up -d --wait postgres\n132: \n133:       - name: \"Gate 3: Integration tests\"\n134:         run: pnpm run test:integration\n135: \n136:       # Laws (lexlegis stateful property tests, laws/). The DB-backed laws refuse any\n137:       # POSTGRES_DB that is not a dedicated test database (name containing \"test\");\n138:       # docker/postgres-initdb/002-test-database.sql creates knowhow_test in this same\n139:       # compose Postgres. A skipped law makes lexlegis exit non-zero, so a\n140:       # misconfigured database fails this gate instead of silently passing.\n141:       - name: \"Gate 3b: Laws (stateful property tests)\"\n142:         env:\n143:           POSTGRES_DB: knowhow_test\n144:         run: pnpm run test:laws"
+  },
+  {
+    "blindId": "c2fe855a119f",
+    "quote": "infra-ansible-check:",
+    "location": ".github/workflows/ci.yml:L52-52",
+    "sourceClass": "ci",
+    "context": "42:   ACCOUNTS_HTTP_PORT: \"3004\"\n43:   CONNECTORS_WEBHOOK_HTTP_PORT: \"3005\"\n44: \n45: jobs:\n46:   # Independent of the `ci` job's fixed pnpm/postgres gate chain (that order\n47:   # is fixed by plan-phase-0.md §D9 and must not be reshuffled) — infra/\n48:   # carries no TypeScript and needs none of that chain's setup, so it runs\n49:   # as its own job rather than an inserted/renumbered gate. Mirrors `just\n50:   # infra-check` (docs/ops/hosting.md audit, 2026-08-07): syntax-check only,\n51:   # not a full --check dry run against a real host.\n52:   infra-ansible-check:\n53:     name: Infra (Ansible) syntax check\n54:     runs-on: ubuntu-latest\n55:     steps:\n56:       - name: Checkout\n57:         uses: actions/checkout@v4\n58: \n59:       - name: Install Ansible\n60:         run: pip install --quiet ansible-core\n61: \n62:       - name: Install Galaxy collections"
+  },
+  {
+    "blindId": "cc658aa24d2e",
+    "quote": "pnpm run typecheck",
+    "location": ".github/workflows/ci.yml:L93-93",
+    "sourceClass": "ci",
+    "context": "83:         uses: actions/setup-node@v4\n84:         with:\n85:           node-version: \"22\"\n86:           cache: \"pnpm\"\n87: \n88:       - name: Install dependencies (frozen lockfile)\n89:         run: pnpm install --frozen-lockfile\n90: \n91:       # --- Gate 1: Typecheck ---------------------------------------------\n92:       - name: \"Gate 1: Typecheck\"\n93:         run: pnpm run typecheck\n94: \n95:       # packages/admin is outside `tsc -b`, and its `build` fails on a type error.\n96:       - name: \"Gate 1b: Admin typecheck\"\n97:         run: pnpm --filter @knowhow/admin run typecheck\n98: \n99:       # --- Gate 2: Unit tests ---------------------------------------------\n100:       # `--passWithNoTests` is required today: Phase 0 has zero new logic\n101:       # (rule-testing rule 1 only binds from Phase 1), so vitest's default\n102:       # \"no test files found -> exit 1\" would otherwise fail CI on an empty\n103:       # suite. This flag is what makes an empty suite green — it is not a"
+  },
+  {
+    "blindId": "d3087a1cc078",
+    "quote": "pnpm --filter site test:e2e --project=chromium",
+    "location": ".github/workflows/ci.yml:L104-104",
+    "sourceClass": "ci",
+    "context": "94:         with:\n95:           node-version: 22\n96:           cache: 'pnpm'\n97:       - run: pnpm install --frozen-lockfile\n98:       - run: pnpm --filter site build\n99:       # These tests run against a locally-built server (see playwright.config.ts /\n100:       # scripts/e2e-server.sh), not production — Cloudflare's bot protection was\n101:       # 403ing GitHub Actions traffic against the live site. CI runs chromium only\n102:       # for speed; run `pnpm test:e2e` locally for full cross-browser coverage.\n103:       - run: pnpm --filter site exec playwright install --with-deps chromium\n104:       - run: pnpm --filter site test:e2e --project=chromium\n105:       - uses: actions/upload-artifact@v4\n106:         if: failure()\n107:         with:\n108:           name: e2e-report\n109:           path: apps/site/playwright-report/\n110:           retention-days: 7\n111: \n112:   lint-vendored-rules:\n113:     runs-on: ubuntu-latest\n114:     steps:"
+  },
+  {
+    "blindId": "dd172644473c",
+    "quote": "npm run lint:config -- -f ./config/addo.yml",
+    "location": ".github/workflows/ci.yml:L44-44",
+    "sourceClass": "ci",
+    "context": "34:       - name: \"Install application minimalistically\"\n35:         run: |\n36:           npm install --ignore-scripts\n37:           cd frontend\n38:           npm install --ignore-scripts\n39:       - name: \"Lint source code\"\n40:         run: npm run lint\n41:       - name: \"Lint customization configs\"\n42:         run: >\n43:           npm run lint:config -- -f ./config/7ms.yml &&\n44:           npm run lint:config -- -f ./config/addo.yml &&\n45:           npm run lint:config -- -f ./config/bodgeit.yml &&\n46:           npm run lint:config -- -f ./config/ctf.yml &&\n47:           npm run lint:config -- -f ./config/default.yml &&\n48:           npm run lint:config -- -f ./config/fbctf.yml &&\n49:           npm run lint:config -- -f ./config/juicebox.yml &&\n50:           npm run lint:config -- -f ./config/mozilla.yml &&\n51:           npm run lint:config -- -f ./config/oss.yml &&\n52:           npm run lint:config -- -f ./config/quiet.yml &&\n53:           npm run lint:config -- -f ./config/tutorial.yml &&\n54:           npm run lint:config -- -f ./config/unsafe.yml"
+  },
+  {
+    "blindId": "e4dc7448b3c4",
+    "quote": "npm test",
+    "location": ".github/workflows/collab-service.yml:L60-60",
+    "sourceClass": "ci",
+    "context": "50:       - name: Install collab-shared dependencies\n51:         working-directory: services/collab-shared\n52:         run: npm ci\n53: \n54:       - name: Type check collab-shared\n55:         working-directory: services/collab-shared\n56:         run: npm run typecheck\n57: \n58:       - name: Test collab-shared\n59:         working-directory: services/collab-shared\n60:         run: npm test\n61: \n62:       - name: Build collab-shared\n63:         working-directory: services/collab-shared\n64:         run: npm run build\n65: \n66:       - name: Install dependencies\n67:         run: npm ci\n68: \n69:       - name: Type check\n70:         run: npm run typecheck"
+  },
+  {
+    "blindId": "e82121c030d0",
+    "quote": "pnpm run test:unit --passWithNoTests",
+    "location": ".github/workflows/ci.yml:L107-107",
+    "sourceClass": "ci",
+    "context": "97:         run: pnpm --filter @knowhow/admin run typecheck\n98: \n99:       # --- Gate 2: Unit tests ---------------------------------------------\n100:       # `--passWithNoTests` is required today: Phase 0 has zero new logic\n101:       # (rule-testing rule 1 only binds from Phase 1), so vitest's default\n102:       # \"no test files found -> exit 1\" would otherwise fail CI on an empty\n103:       # suite. This flag is what makes an empty suite green — it is not a\n104:       # \"fail if no tests\" flag, it is the opposite, and no extra\n105:       # fail-on-empty check is added on top of it.\n106:       - name: \"Gate 2: Unit tests\"\n107:         run: pnpm run test:unit --passWithNoTests\n108: \n109:       # Gate 2 collects `*.test.ts` only. packages/admin (jsdom, then Chromium) and\n110:       # the packages/ui stories (real Chromium) have their own configs; these\n111:       # mirror `just test-admin` and `just test-storybook`.\n112:       - name: Install Chromium (Gates 2b and 2c prerequisite)\n113:         run: pnpm --filter @knowhow/ui exec playwright install --with-deps chromium\n114: \n115:       - name: \"Gate 2b: Admin tests\"\n116:         run: pnpm --filter @knowhow/admin run test\n117: "
+  },
+  {
+    "blindId": "eed3d0c9e30a",
+    "quote": "pnpm --filter @knowhow/admin run typecheck",
+    "location": ".github/workflows/ci.yml:L97-97",
+    "sourceClass": "ci",
+    "context": "87: \n88:       - name: Install dependencies (frozen lockfile)\n89:         run: pnpm install --frozen-lockfile\n90: \n91:       # --- Gate 1: Typecheck ---------------------------------------------\n92:       - name: \"Gate 1: Typecheck\"\n93:         run: pnpm run typecheck\n94: \n95:       # packages/admin is outside `tsc -b`, and its `build` fails on a type error.\n96:       - name: \"Gate 1b: Admin typecheck\"\n97:         run: pnpm --filter @knowhow/admin run typecheck\n98: \n99:       # --- Gate 2: Unit tests ---------------------------------------------\n100:       # `--passWithNoTests` is required today: Phase 0 has zero new logic\n101:       # (rule-testing rule 1 only binds from Phase 1), so vitest's default\n102:       # \"no test files found -> exit 1\" would otherwise fail CI on an empty\n103:       # suite. This flag is what makes an empty suite green — it is not a\n104:       # \"fail if no tests\" flag, it is the opposite, and no extra\n105:       # fail-on-empty check is added on top of it.\n106:       - name: \"Gate 2: Unit tests\"\n107:         run: pnpm run test:unit --passWithNoTests"
+  },
+  {
+    "blindId": "f5a49a324d6b",
+    "quote": "pnpm --filter site lint:tokens",
+    "location": ".github/workflows/ci.yml:L82-82",
+    "sourceClass": "ci",
+    "context": "72:     needs: core\n73:     runs-on: ubuntu-latest\n74:     steps:\n75:       - uses: actions/checkout@v4\n76:       - uses: pnpm/action-setup@v4\n77:       - uses: actions/setup-node@v4\n78:         with:\n79:           node-version: 22\n80:           cache: 'pnpm'\n81:       - run: pnpm install --frozen-lockfile\n82:       - run: pnpm --filter site lint:tokens\n83:       - run: pnpm --filter site lint:copy\n84:       - run: pnpm --filter site test\n85:       - run: pnpm --filter site build\n86: \n87:   e2e:\n88:     needs: site\n89:     runs-on: ubuntu-latest\n90:     steps:\n91:       - uses: actions/checkout@v4\n92:       - uses: pnpm/action-setup@v4"
+  },
+  {
+    "blindId": "fce63edcc60f",
+    "quote": "name: CI",
+    "location": ".github/workflows/ci.yml:L1-1",
+    "sourceClass": "ci",
+    "context": "1: name: CI\n2: \n3: # Phase 0 D9 (docs/plans/plan-phase-0.md §D9): ordered gates. Order is\n4: # fixed by plan-high-level.md/plan-phase-0.md and must not be reshuffled —\n5: # typecheck, unit, integration, boundary lint (+tripwire), apply migrations,\n6: # schema lint. Gate 5 (apply migrations) was added during Phase 1's\n7: # plan-compliance fix-up: it applies the composition root's real\n8: # `runMigrations` against the compose Postgres so Gate 6's schema-lint\n9: # inspects the real, fully-migrated schema instead of an empty database (each\n10: # integration suite creates and drops its own schema/tables in its own\n11: # beforeAll/afterAll, so without this step the database is empty again by the"
+  },
+  {
+    "blindId": "fe3f839cbcbf",
+    "quote": "go vet ./...",
+    "location": ".github/workflows/status-service.yml:L38-38",
+    "sourceClass": "ci",
+    "context": "28:         uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4\n29:         with:\n30:           persist-credentials: false\n31: \n32:       - name: Set up Go\n33:         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5\n34:         with:\n35:           go-version: '1.26'\n36: \n37:       - name: Vet\n38:         run: go vet ./...\n39: \n40:       - name: Run tests with race detection\n41:         run: go test ./... -race\n42: \n43:       - name: Build binary\n44:         run: go build -o /dev/null .\n45: "
+  }
+]
