@@ -133,7 +133,7 @@ export function IndexingPolicyScreen({ apiDeps = {} }: IndexingPolicyScreenProps
       setPolicies((prev) => prev.filter((p) => !(p.source === source && p.containerKey === containerKey)));
       setStampsIncomplete(response.stampsPending);
       await refresh();
-      return response.stampsPending ? "Policy removed. Re-stamping is incomplete: remove or save again to continue." : "Policy removed.";
+      return response.stampsPending ? "Reset to default. Re-stamping is incomplete: reset or save again to continue." : "Reset to default.";
     });
 
   const handleDefault = (checked: boolean) =>

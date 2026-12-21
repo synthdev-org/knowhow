@@ -96,6 +96,8 @@ describe("IndexingPolicyScreen", () => {
     const fetchImpl = makeFetch({ policies: [policy(), policy({ containerKey: "open", llmEnrichment: true })] });
     render(<IndexingPolicyScreen apiDeps={{ fetchImpl }} />);
     await screen.findByText("code / open");
+    expect(screen.queryByRole("combobox", { name: "Propositions for code / chaptered" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Show advanced overrides" }));
 
     expect(screen.getByRole("combobox", { name: "Propositions for code / chaptered" })).toBeDisabled();
     expect(screen.getByRole("combobox", { name: "Entity graph for code / chaptered" })).toBeDisabled();
@@ -168,9 +170,9 @@ describe("IndexingPolicyScreen", () => {
     });
     const user = userEvent.setup();
     render(<IndexingPolicyScreen apiDeps={{ fetchImpl }} />);
-    await user.click(await screen.findByRole("button", { name: "Remove policy for code / a b" }));
+    await user.click(await screen.findByRole("button", { name: "Reset code / a b to default" }));
     expect(calls(fetchImpl, "DELETE")).toHaveLength(0);
-    await user.click(screen.getByRole("button", { name: "Confirm remove" }));
+    await user.click(screen.getByRole("button", { name: "Confirm reset" }));
 
     await waitFor(() => expect(screen.queryByText("code / a b")).not.toBeInTheDocument());
     expect(calls(fetchImpl, "DELETE")[0]![0]).toBe("/api/accounts/indexing-policies?source=code&containerKey=a+b");
@@ -194,6 +196,7 @@ describe("IndexingPolicyScreen", () => {
     );
     const user = userEvent.setup();
     render(<IndexingPolicyScreen apiDeps={{ fetchImpl }} />);
+    await user.click(await screen.findByRole("button", { name: "Show advanced overrides" }));
     await user.selectOptions(await screen.findByRole("combobox", { name: "Propositions for code / chaptered" }), "on");
     await waitFor(() => expect(calls(fetchImpl, "PUT")).toHaveLength(1));
     expect(JSON.parse(calls(fetchImpl, "PUT")[0]![1]!.body as string)).toEqual({ source: "code", containerKey: "chaptered", layer2Enabled: true });
@@ -283,6 +286,6 @@ describe("IndexingPolicyScreen", () => {
     await screen.findByText("code / chaptered");
 
     for (const sw of screen.getAllByRole("switch")) expect(sw).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Remove policy for code / chaptered" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reset code / chaptered to default" })).toBeDisabled();
   });
 });

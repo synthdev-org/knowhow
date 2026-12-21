@@ -84,6 +84,8 @@ export function IndexingPolicyPanel(props: IndexingPolicyPanelProps) {
 
 function PolicyBody({ isAdmin, policies, stampedContainers, unstampedDocumentCounts, tenantDefaultOn, saving, saveError, stampsIncomplete, onSave, onRemove, onToggleDefault }: IndexingPolicyPanelProps) {
   const disabled = !isAdmin || saving;
+  // Layer 2/4 overrides are rare: hidden unless one is already set or the admin asks for them.
+  const [showAdvanced, setShowAdvanced] = useState(() => policies.some((p) => p.layer2Enabled !== null || p.layer4Enabled !== null));
   const stampedBySource = new Map<string, number>();
   for (const c of stampedContainers) stampedBySource.set(c.source, (stampedBySource.get(c.source) ?? 0) + c.documentCount);
   const policyKeys = new Set(policies.map((p) => `${p.source}\u0000${p.containerKey}`));
@@ -151,6 +153,13 @@ function PolicyBody({ isAdmin, policies, stampedContainers, unstampedDocumentCou
         <Text tone="muted">
           A container is one place content is pulled from: a code repository, a Confluence space, a Slack channel, a webhook and so on. Use a container policy to override the default above for one container, for example to keep a private repository away from the model.
         </Text>
+        {policies.length > 0 ? (
+          <div>
+            <Button intent="ghost" aria-pressed={showAdvanced} onClick={() => setShowAdvanced((v) => !v)}>
+              {showAdvanced ? "Hide advanced overrides" : "Show advanced overrides"}
+            </Button>
+          </div>
+        ) : null}
         {policies.length === 0 && unpolicied.length === 0 ? (
           <Text tone="muted">No container policies yet. Every container follows the default above.</Text>
         ) : (
@@ -159,8 +168,8 @@ function PolicyBody({ isAdmin, policies, stampedContainers, unstampedDocumentCou
               <TableRow>
                 <TableCellHead>Container</TableCellHead>
                 <TableCellHead>LLM enrichment</TableCellHead>
-                <TableCellHead>Propositions (layer 2)</TableCellHead>
-                <TableCellHead>Entity graph (layer 4)</TableCellHead>
+                {showAdvanced ? <TableCellHead>Propositions (layer 2)</TableCellHead> : null}
+                {showAdvanced ? <TableCellHead>Entity graph (layer 4)</TableCellHead> : null}
                 <TableCellHead align="end">Actions</TableCellHead>
               </TableRow>
             </TableHead>
@@ -169,6 +178,7 @@ function PolicyBody({ isAdmin, policies, stampedContainers, unstampedDocumentCou
                 key={`${p.source}\u0000${p.containerKey}`}
                 policy={p}
                 tenantDefaultOn={tenantDefaultOn}
+                showAdvanced={showAdvanced}
                 warnNoMatch={p.matchedDocumentCount === 0 && (stampedBySource.get(p.source) ?? 0) > 0}
                 disabled={disabled}
                 onSave={onSave}
@@ -176,7 +186,7 @@ function PolicyBody({ isAdmin, policies, stampedContainers, unstampedDocumentCou
               />
             ))}
             {unpolicied.map((c) => (
-              <DefaultRow key={`${c.source}\u0000${c.containerKey}`} container={c} tenantDefaultOn={tenantDefaultOn} disabled={disabled} onSave={onSave} />
+              <DefaultRow showAdvanced={showAdvanced} key={`${c.source}\u0000${c.containerKey}`} container={c} tenantDefaultOn={tenantDefaultOn} disabled={disabled} onSave={onSave} />
             ))}
           </Table>
         )}
@@ -187,7 +197,7 @@ function PolicyBody({ isAdmin, policies, stampedContainers, unstampedDocumentCou
 }
 
 /** A known container that follows the default. Flipping its switch creates a policy row for it. */
-function DefaultRow({ container, tenantDefaultOn, disabled, onSave }: { container: StampedContainerDto; tenantDefaultOn: boolean; disabled: boolean; onSave: IndexingPolicyPanelProps["onSave"] }) {
+function DefaultRow({ container, tenantDefaultOn, showAdvanced, disabled, onSave }: { showAdvanced: boolean; container: StampedContainerDto; tenantDefaultOn: boolean; disabled: boolean; onSave: IndexingPolicyPanelProps["onSave"] }) {
   const name = `${container.source} / ${container.containerKey}`;
   const id = `default-row-${container.source}-${container.containerKey}`.replace(/[^A-Za-z0-9_-]/g, "_");
   return (
@@ -206,14 +216,14 @@ function DefaultRow({ container, tenantDefaultOn, disabled, onSave }: { containe
           <FieldHint className="whitespace-nowrap">Follows the default</FieldHint>
         </Stack>
       </TableCell>
-      <TableCell>{null}</TableCell>
-      <TableCell>{null}</TableCell>
+      {showAdvanced ? <TableCell>{null}</TableCell> : null}
+      {showAdvanced ? <TableCell>{null}</TableCell> : null}
       <TableCell align="end">{null}</TableCell>
     </TableRow>
   );
 }
 
-function PolicyRow({ policy, tenantDefaultOn, warnNoMatch, disabled, onSave, onRemove }: { policy: IndexingPolicyDto; tenantDefaultOn: boolean; warnNoMatch: boolean; disabled: boolean; onSave: IndexingPolicyPanelProps["onSave"]; onRemove: IndexingPolicyPanelProps["onRemove"] }) {
+function PolicyRow({ policy, tenantDefaultOn, showAdvanced, warnNoMatch, disabled, onSave, onRemove }: { policy: IndexingPolicyDto; tenantDefaultOn: boolean; showAdvanced: boolean; warnNoMatch: boolean; disabled: boolean; onSave: IndexingPolicyPanelProps["onSave"]; onRemove: IndexingPolicyPanelProps["onRemove"] }) {
   const [confirming, setConfirming] = useState(false);
   const name = `${policy.source} / ${policy.containerKey}`;
   const llmOn = policy.llmEnrichment ?? tenantDefaultOn;
@@ -239,25 +249,25 @@ function PolicyRow({ policy, tenantDefaultOn, warnNoMatch, disabled, onSave, onR
           {policy.llmEnrichment === null ? <FieldHint className="whitespace-nowrap">Inherits the default</FieldHint> : null}
         </Stack>
       </TableCell>
-      <TableCell>
+      {showAdvanced ? <TableCell>
         <TriStateSelect id={`${id}-l2`} label={`Propositions for ${name}`} value={policy.layer2Enabled} disabled={disabled || !llmOn} onChange={(v) => save({ layer2Enabled: v })} />
-      </TableCell>
-      <TableCell>
+      </TableCell> : null}
+      {showAdvanced ? <TableCell>
         <TriStateSelect id={`${id}-l4`} label={`Entity graph for ${name}`} value={policy.layer4Enabled} disabled={disabled || !llmOn} onChange={(v) => save({ layer4Enabled: v })} />
-      </TableCell>
+      </TableCell> : null}
       <TableCell align="end">
         {confirming ? (
           <div className="flex gap-xs justify-end">
             <Button intent="secondary" disabled={disabled} onClick={() => { setConfirming(false); onRemove(policy.source, policy.containerKey); }}>
-              Confirm remove
+              Confirm reset
             </Button>
             <Button intent="ghost" onClick={() => setConfirming(false)}>
               Cancel
             </Button>
           </div>
         ) : (
-          <Button intent="secondary" disabled={disabled} aria-label={`Remove policy for ${name}`} onClick={() => setConfirming(true)}>
-            Remove
+          <Button intent="secondary" disabled={disabled} aria-label={`Reset ${name} to default`} onClick={() => setConfirming(true)}>
+            Reset to default
           </Button>
         )}
       </TableCell>
