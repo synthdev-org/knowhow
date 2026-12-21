@@ -102,6 +102,13 @@ describe("classifyNetworkError", () => {
     expect(error.message).toContain("ECONNRESET");
   });
 
+  it("drops URL userinfo from the message", () => {
+    const error = classifyNetworkError(new TypeError("Request cannot be constructed from a URL that includes credentials: https://user:pw@host/x"));
+
+    expect(error.message).not.toContain("pw");
+    expect(error.message).toContain("https://host/x");
+  });
+
   it("handles a non-Error thrown value", () => {
     const error = classifyNetworkError("socket hang up");
 

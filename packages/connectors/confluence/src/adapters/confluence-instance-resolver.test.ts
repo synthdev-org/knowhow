@@ -97,6 +97,17 @@ describe("restricted (project-built) instances", () => {
     expect(guarded.urls).toEqual([]);
   });
 
+  it.each(["https://user:pw@wiki.example.test", "https://wiki.example.test/?x=1", "https://wiki.example.test/#frag", "not a url"])(
+    "refuse a stored base URL with userinfo, query or fragment, without a request or its text in the error: %s",
+    async (baseUrl) => {
+      const guarded = recording();
+      const err = await new ConfluenceConnector(restricted({ baseUrl }), undefined, guarded.fetchImpl).fetchAll(REQ).catch((e: Error) => e);
+      expect(err).toMatchObject({ kind: "permanent" });
+      expect(String((err as Error).message)).not.toContain("pw@");
+      expect(guarded.urls).toEqual([]);
+    },
+  );
+
   it("do not re-validate env instances (a personal space key stays valid there)", async () => {
     const { fetchImpl, urls } = recording();
     await new ConfluenceConnector({ resolve: async () => resolved({ container: { containerKey: "~me", mode: "space" } }) }, fetchImpl).fetchAll(REQ);

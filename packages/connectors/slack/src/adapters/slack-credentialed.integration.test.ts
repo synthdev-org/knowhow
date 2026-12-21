@@ -168,6 +168,14 @@ describe("probeSlackChannel over HTTP", () => {
     expect(elsewhere.hits).toHaveLength(0);
   });
 
+  it("answers unreachable for a body over the byte cap, even when it ends", async () => {
+    const big = await fake((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: true, pad: "x".repeat(200_000) }));
+    });
+    expect(await probeSlackChannel("C0123456789", T1, toFake(big.origin).fetchImpl)).toBe("unreachable");
+  });
+
   it("is bounded by its timeout for a server that never answers and for one that streams forever", async () => {
     const hang = await fake(() => undefined);
     let timer: NodeJS.Timeout | undefined;

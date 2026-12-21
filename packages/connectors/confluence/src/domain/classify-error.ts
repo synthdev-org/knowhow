@@ -44,6 +44,7 @@ export function classifyNetworkError(error: unknown): ConnectorError {
   if (error instanceof Error && (error.name === "RedirectBlockedError" || error.name === "HostNotAllowedError")) {
     return new ConnectorError("permanent", `Confluence API request blocked (${error.name})`);
   }
-  const message = error instanceof Error ? error.message : String(error);
+  // Drop any URL userinfo ("//user:pw@") before the text can reach a status row or a log.
+  const message = (error instanceof Error ? error.message : String(error)).replace(/\/\/[^/\s@]*@/g, "//");
   return new ConnectorError("transient", `Confluence API network error: ${message}`, { cause: error });
 }

@@ -118,6 +118,10 @@ export class ConfluenceConnector implements Connector {
     if (resolved.restricted && !isSafeRestrictedContainer(container)) {
       throw new ConnectorError("permanent", "ConfluenceConnector: the stored container id is not valid");
     }
+    if (resolved.restricted && !isPlainOrigin(resolved.baseUrl)) {
+      // Fixed text: the stored URL may carry userinfo, which must never reach an error or a log.
+      throw new ConnectorError("permanent", "ConfluenceConnector: the stored base URL is not valid");
+    }
     if (resolved.restricted && !this.restrictedFetch) {
       throw new ConnectorError("permanent", "ConfluenceConnector: restricted fetch is not configured");
     }
@@ -275,4 +279,14 @@ export function staticConfluenceInstanceResolver(instances: readonly ConfluenceI
 
 function indexKey(tenantId: string, containerKey: string): string {
   return `${tenantId}\0${containerKey}`;
+}
+
+/** Project-built instances only: a stored base URL with userinfo, query or fragment is refused at fetch, as it is at write. */
+function isPlainOrigin(baseUrl: string): boolean {
+  try {
+    const u = new URL(baseUrl);
+    return u.username === "" && u.password === "" && u.search === "" && u.hash === "";
+  } catch {
+    return false;
+  }
 }
