@@ -239,7 +239,7 @@ import { PgConflictAdmin, PgReconciliationSource } from "@knowhow/indexing";
 // (pools, tenantResolver) pair every other indexing/ Postgres adapter in this
 // file already uses.
 import { PgContainerIndexingPolicyStore, PgContainerProfileLookup, PgEnrichmentLayerConfigStore, ProjectAwarePolicyResolver } from "@knowhow/indexing";
-import { PROFILE_SOURCE } from "@knowhow/conventions";
+import { PROFILE_SOURCE, type ConventionRuleAdmin } from "@knowhow/conventions";
 import { ReconciliationScheduler, ReconciliationSweep } from "@knowhow/reconciliation";
 
 // --- Phase 3 real imports — connectors/runtime/ and the four connector
@@ -445,6 +445,9 @@ import {
   GetIndexingPolicies,
   GetTenantIndexingDefault,
   SetContainerIndexingPolicy,
+  ListAccountConventionRules,
+  DecideAccountConventionRule,
+  BulkApproveAccountConventionRules,
   SetTenantIndexingDefault,
   DeleteContainerIndexingPolicy,
   GetLlmTotalCost,
@@ -697,6 +700,8 @@ interface AccountsHttpWiringDeps {
   wikiConfig: ReturnType<typeof loadWikiConfig>;
   /** plan-project-onboarding.md Phase 5 — undefined (routes 404) unless PROJECTS_ENABLED. */
   projectsManagement: AccountsServerDeps["projects"];
+  /** docs/plans/plan-conventions-sourced-rules.md Phase 3 - null (routes 404) unless CONVENTIONS_RULES_ENABLED. */
+  conventionRuleAdmin: ConventionRuleAdmin | null;
   wikiStructureStore: PgStructureStore;
 }
 
@@ -1174,6 +1179,13 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       updateEnrichmentLayerConfig,
       indexingPolicy,
       projects: deps.projectsManagement,
+      ...(deps.conventionRuleAdmin && {
+        conventionRules: {
+          listAccountConventionRules: new ListAccountConventionRules({ admin: deps.conventionRuleAdmin }),
+          decideAccountConventionRule: new DecideAccountConventionRule({ admin: deps.conventionRuleAdmin }),
+          bulkApproveAccountConventionRules: new BulkApproveAccountConventionRules({ admin: deps.conventionRuleAdmin }),
+        },
+      }),
       getConfluencePageReport,
       retryAccountConnectorSync,
       clearAccountConnectorQuarantine,
@@ -2750,7 +2762,7 @@ async function main(): Promise<void> {
   // removal) ALWAYS starts, whatever CONVENTIONS_ENABLED / CONVENTIONS_TENANT_IDS say, so the rollback switches can never stop
   // protection. Generation is deterministic (no LLM): the operator CLI (conventions-run-cli.ts) and, Phase 4, a generation scheduler that visits allowlisted tenants only and generates only while CONVENTIONS_ENABLED is on.
   const conventionsConfig = loadConventionsConfig();
-  composeConventions({
+  const conventionsRuntime = composeConventions({
     config: conventionsConfig,
     pools,
     tenantResolver,
@@ -2759,7 +2771,8 @@ async function main(): Promise<void> {
     evidenceDeps: { parser: new ParseCodeFilesOffLoop({ workerRunner: codeAnalysisWorkerRunner }), resolvers: crossFileResolvers },
     tenants: new PgTenantLister(pools.default),
     telemetry: createConventionsTelemetry(metrics.getMeter("@knowhow/conventions")),
-  }).start();
+  });
+  conventionsRuntime.start();
 
   // search/'s SEARCH_* config (ranking weights, HyDE timeout, overfetch
   // factor/floor/cap, default limit) — this phase's new config namespace
@@ -3354,6 +3367,7 @@ async function main(): Promise<void> {
   });
   await wireAccountsHttpTransport({
     projectsManagement,
+    conventionRuleAdmin: conventionsRuntime.ruleAdmin,
     accountsConfig,
     clearConnectorQuarantine,
     conflictAdmin,

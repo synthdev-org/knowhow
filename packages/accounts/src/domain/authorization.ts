@@ -200,6 +200,10 @@ export function defineAbilityFor(role: Role): AppAbility {
     can("manage", "IndexingPolicy");
     // docs/plans/plan-project-onboarding.md Phase 5 — gates every project wrapper in app/projects.ts.
     can("manage", "Project");
+    // docs/plans/plan-conventions-sourced-rules.md R18/R19 - ConventionRule is admin-only for BOTH `read` and `manage`: a pending quote is
+    // untrusted repository text awaiting a human decision, and members have no business with it (no unconditional `read` grant above).
+    can("read", "ConventionRule");
+    can("manage", "ConventionRule");
   }
   return build();
 }

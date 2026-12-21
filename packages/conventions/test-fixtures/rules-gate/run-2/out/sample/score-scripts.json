@@ -1,0 +1,352 @@
+[
+  {
+    "blindId": "046aa328c20b",
+    "quote": "\"test:run\": \"vitest run\",",
+    "location": "package.json:L18-18",
+    "sourceClass": "scripts",
+    "context": "8:     \"start\": \"next start\",\n9:     \"prepare\": \"husky\",\n10:     \"type-check\": \"tsc --noEmit -p tsconfig.lint.json\",\n11:     \"lint\": \"eslint . --max-warnings 2778 && npm run type-check\",\n12:     \"lint:style\": \"eslint -c eslint.style.config.mjs src && npm run lint:collab-css\",\n13:     \"lint:complexity\": \"node scripts/lint-complexity.mjs\",\n14:     \"lint:collab-css\": \"node scripts/lint-collaboration-css.mjs\",\n15:     \"test\": \"vitest\",\n16:     \"test:watch\": \"vitest --watch\",\n17:     \"test:laws\": \"cd lawsuite && npx --no -- lexlegis --runner=vitest --json=laws-report.json\",\n18:     \"test:run\": \"vitest run\",\n19:     \"test:coverage\": \"vitest run --coverage\",\n20:     \"test:integration\": \"vitest --config vitest.integration.config.ts\",\n21:     \"test:integration:watch\": \"vitest --config vitest.integration.config.ts --watch\",\n22:     \"test:integration:run\": \"vitest run --config vitest.integration.config.ts\",\n23:     \"test:mutation\": \"stryker run\",\n24:     \"test:e2e:collab\": \"playwright test --project=collab\",\n25:     \"stop-all\": \"./stop-all.sh\",\n26:     \"storybook\": \"storybook dev -p 6006\",\n27:     \"build-storybook\": \"storybook build\",\n28:     \"remotion:studio\": \"remotion studio remotion/index.ts\","
+  },
+  {
+    "blindId": "11d014000809",
+    "quote": "\"test\": \"tsc --noEmit && vitest run\"",
+    "location": "packages/auto-publish/package.json:L17-17",
+    "sourceClass": "scripts",
+    "context": "7:     \".\": {\n8:       \"types\": \"./dist/index.d.ts\",\n9:       \"import\": \"./dist/index.js\",\n10:       \"require\": \"./dist/index.cjs\"\n11:     }\n12:   },\n13:   \"scripts\": {\n14:     \"build\": \"tsup\",\n15:     \"dev\": \"tsup --watch\",\n16:     \"check-types\": \"tsc --noEmit\",\n17:     \"test\": \"tsc --noEmit && vitest run\"\n18:   },\n19:   \"dependencies\": {\n20:     \"openai\": \"^6.37.0\"\n21:   },\n22:   \"devDependencies\": {\n23:     \"@types/node\": \"^22.10.5\",\n24:     \"tsup\": \"^8.3.6\",\n25:     \"typescript\": \"^5.7.3\",\n26:     \"vitest\": \"^4.1.0\"\n27:   }"
+  },
+  {
+    "blindId": "1e6b751e120b",
+    "quote": "\"lint\": \"eslint . --max-warnings 2778 && npm run type-check\"",
+    "location": "package.json:L11-11",
+    "sourceClass": "scripts",
+    "context": "1: {\n2:   \"name\": \"chaptered\",\n3:   \"version\": \"1.0.0\",\n4:   \"private\": true,\n5:   \"scripts\": {\n6:     \"dev\": \"next dev --webpack -H 0.0.0.0\",\n7:     \"build\": \"next build --webpack\",\n8:     \"start\": \"next start\",\n9:     \"prepare\": \"husky\",\n10:     \"type-check\": \"tsc --noEmit -p tsconfig.lint.json\",\n11:     \"lint\": \"eslint . --max-warnings 2778 && npm run type-check\",\n12:     \"lint:style\": \"eslint -c eslint.style.config.mjs src && npm run lint:collab-css\",\n13:     \"lint:complexity\": \"node scripts/lint-complexity.mjs\",\n14:     \"lint:collab-css\": \"node scripts/lint-collaboration-css.mjs\",\n15:     \"test\": \"vitest\",\n16:     \"test:watch\": \"vitest --watch\",\n17:     \"test:laws\": \"cd lawsuite && npx --no -- lexlegis --runner=vitest --json=laws-report.json\",\n18:     \"test:run\": \"vitest run\",\n19:     \"test:coverage\": \"vitest run --coverage\",\n20:     \"test:integration\": \"vitest --config vitest.integration.config.ts\",\n21:     \"test:integration:watch\": \"vitest --config vitest.integration.config.ts --watch\","
+  },
+  {
+    "blindId": "27b26a9dc358",
+    "quote": "\"test:e2e:update-snapshots\": \"playwright test --update-snapshots\"",
+    "location": "apps/site/package.json:L19-19",
+    "sourceClass": "scripts",
+    "context": "9:     \"start:lan\": \"next start --port 3300 --hostname 0.0.0.0\",\n10:     \"preview\": \"npx serve out -p 3300\",\n11:     \"generate-favicon\": \"python3 scripts/generate-favicon.py\",\n12:     \"generate-check-manifest\": \"npx tsx ../../scripts/build-check-manifest.mts > src/data/checks-manifest.json\",\n13:     \"lint\": \"eslint\",\n14:     \"lint:tokens\": \"bash scripts/check-tokens.sh\",\n15:     \"lint:copy\": \"bash scripts/check-copy.sh\",\n16:     \"test\": \"vitest run\",\n17:     \"test:e2e\": \"playwright test\",\n18:     \"test:e2e:ui\": \"playwright test --ui\",\n19:     \"test:e2e:update-snapshots\": \"playwright test --update-snapshots\"\n20:   },\n21:   \"dependencies\": {\n22:     \"@libsql/client\": \"^0.17.3\",\n23:     \"@marsidev/react-turnstile\": \"^1.5.2\",\n24:     \"@sentry/nextjs\": \"^10.53.1\",\n25:     \"@upstash/ratelimit\": \"^2.0.5\",\n26:     \"@upstash/redis\": \"^1.34.5\",\n27:     \"next\": \"16.3.8\",\n28:     \"next-intl\": \"^4.12.0\",\n29:     \"prom-client\": \"^15.1.3\","
+  },
+  {
+    "blindId": "2acbcaa7d653",
+    "quote": "\"test:coverage\": \"npm run test:frontend:coverage && npm run test:server:coverage && npm run test:api:coverage\"",
+    "location": "package.json:L66-66",
+    "sourceClass": "scripts",
+    "context": "56:     \"postinstall\": \"cd frontend && npm install && cd .. && npm run build:frontend && (npm run --silent build:server || cd .)\",\n57:     \"lint\": \"eslint *.ts data lib models routes test/**/*.ts views && cd frontend && npm run lint && npm run lint:scss && cd ..\",\n58:     \"lint:config\": \"schema validate -s config.schema.yml\",\n59:     \"lint:fix\": \"eslint *.ts data lib models routes test/**/*.ts views rsn --fix && cd frontend && npm run lint:fix && cd ..\",\n60:     \"package\": \"grunt package\",\n61:     \"package:ci\": \"npm prune --production && npm dedupe && cd frontend && npm prune --production && cd .. && npm run --silent sbom && grunt package\",\n62:     \"serve\": \"concurrently --kill-others \\\"tsx app.ts\\\" \\\"cd frontend && npm run start\\\"\",\n63:     \"serve:dev\": \"concurrently --kill-others \\\"tsx watch app.ts\\\" \\\"cd frontend && npm run start\\\"\",\n64:     \"start\": \"node build/app\",\n65:     \"test\": \"npm run test:frontend && npm run test:server && npm run test:api\",\n66:     \"test:coverage\": \"npm run test:frontend:coverage && npm run test:server:coverage && npm run test:api:coverage\",\n67:     \"test:frontend\": \"cd frontend && npm run test\",\n68:     \"test:frontend:coverage\": \"cd frontend && npm run test:coverage\",\n69:     \"test:server\": \"mocha -r tsx --recursive test/server/**/*.ts\",\n70:     \"test:server:coverage\": \"nyc --report-dir=./coverage/server-tests npm run test:server\",\n71:     \"test:api\": \"node --import ./test/api/helpers/test-env.mjs --import tsx --test --test-force-exit \\\"test/api/**/*.test.ts\\\"\",\n72:     \"test:api:coverage\": \"nyc --report-dir=./coverage/api-tests npm run test:api\",\n73:     \"test:e2e\": \"npm run cypress:run\",\n74:     \"rsn\": \"tsx rsn/rsn.ts\",\n75:     \"rsn:update\": \"tsx rsn/rsn-update.ts\",\n76:     \"vagrant\": \"cd vagrant && vagrant up\","
+  },
+  {
+    "blindId": "2e90322eef9e",
+    "quote": "\"test:unit\": \"vitest run --config vitest.config.ts\"",
+    "location": "package.json:L13-13",
+    "sourceClass": "scripts",
+    "context": "3:   \"version\": \"0.0.0\",\n4:   \"private\": true,\n5:   \"type\": \"module\",\n6:   \"engines\": {\n7:     \"node\": \">=20\"\n8:   },\n9:   \"packageManager\": \"pnpm@11.16.0\",\n10:   \"scripts\": {\n11:     \"typecheck\": \"tsc -b\",\n12:     \"bundle\": \"node tools/build-bundle.mjs\",\n13:     \"test:unit\": \"vitest run --config vitest.config.ts\",\n14:     \"test:coverage\": \"vitest run --config vitest.config.ts --coverage\",\n15:     \"test:integration\": \"vitest run --config vitest.integration.config.ts\",\n16:     \"test:laws\": \"lexlegis\",\n17:     \"lint:boundary\": \"depcruise --config .dependency-cruiser.cjs --output-type err packages apps\",\n18:     \"lint:boundary:tripwire\": \"tsx tools/boundary-lint-fixture/check-tripwire.ts\",\n19:     \"migrate:apply\": \"tsx apps/server/src/tooling/run-migrations-cli.ts\",\n20:     \"lint:schema\": \"tsx apps/server/src/tooling/lint-schema-rls.ts\",\n21:     \"wiki:admin\": \"tsx apps/server/src/tooling/wiki-admin-cli.ts\",\n22:     \"scale:dense-arm\": \"tsx tools/dense-arm-scale-check.ts\",\n23:     \"eval:golden-set\": \"tsx tools/golden-set-search-eval.ts\","
+  },
+  {
+    "blindId": "30c34c414805",
+    "quote": "\"test:frontend\": \"cd frontend && npm run test\"",
+    "location": "package.json:L67-67",
+    "sourceClass": "scripts",
+    "context": "57:     \"lint\": \"eslint *.ts data lib models routes test/**/*.ts views && cd frontend && npm run lint && npm run lint:scss && cd ..\",\n58:     \"lint:config\": \"schema validate -s config.schema.yml\",\n59:     \"lint:fix\": \"eslint *.ts data lib models routes test/**/*.ts views rsn --fix && cd frontend && npm run lint:fix && cd ..\",\n60:     \"package\": \"grunt package\",\n61:     \"package:ci\": \"npm prune --production && npm dedupe && cd frontend && npm prune --production && cd .. && npm run --silent sbom && grunt package\",\n62:     \"serve\": \"concurrently --kill-others \\\"tsx app.ts\\\" \\\"cd frontend && npm run start\\\"\",\n63:     \"serve:dev\": \"concurrently --kill-others \\\"tsx watch app.ts\\\" \\\"cd frontend && npm run start\\\"\",\n64:     \"start\": \"node build/app\",\n65:     \"test\": \"npm run test:frontend && npm run test:server && npm run test:api\",\n66:     \"test:coverage\": \"npm run test:frontend:coverage && npm run test:server:coverage && npm run test:api:coverage\",\n67:     \"test:frontend\": \"cd frontend && npm run test\",\n68:     \"test:frontend:coverage\": \"cd frontend && npm run test:coverage\",\n69:     \"test:server\": \"mocha -r tsx --recursive test/server/**/*.ts\",\n70:     \"test:server:coverage\": \"nyc --report-dir=./coverage/server-tests npm run test:server\",\n71:     \"test:api\": \"node --import ./test/api/helpers/test-env.mjs --import tsx --test --test-force-exit \\\"test/api/**/*.test.ts\\\"\",\n72:     \"test:api:coverage\": \"nyc --report-dir=./coverage/api-tests npm run test:api\",\n73:     \"test:e2e\": \"npm run cypress:run\",\n74:     \"rsn\": \"tsx rsn/rsn.ts\",\n75:     \"rsn:update\": \"tsx rsn/rsn-update.ts\",\n76:     \"vagrant\": \"cd vagrant && vagrant up\",\n77:     \"sbom\": \"cyclonedx-npm --omit=dev --output-format=JSON --output-file=bom.json\""
+  },
+  {
+    "blindId": "312ad2abe391",
+    "quote": "\"typecheck\": \"tsc --noEmit\"",
+    "location": "packages/knowhow-axi/package.json:L17-17",
+    "sourceClass": "scripts",
+    "context": "7:   },\n8:   \"files\": [\n9:     \"dist/bin/knowhow-axi\"\n10:   ],\n11:   \"engines\": {\n12:     \"node\": \">=20\"\n13:   },\n14:   \"os\": [\"linux\"],\n15:   \"cpu\": [\"x64\"],\n16:   \"scripts\": {\n17:     \"typecheck\": \"tsc --noEmit\",\n18:     \"build\": \"tsc\",\n19:     \"build:binary\": \"tsx scripts/build-binary.ts\"\n20:   },\n21:   \"dependencies\": {\n22:     \"@modelcontextprotocol/sdk\": \"1.29.0\",\n23:     \"@toon-format/toon\": \"4.1.1\"\n24:   },\n25:   \"devDependencies\": {\n26:     \"@knowhow/content-preview\": \"workspace:*\",\n27:     \"@knowhow/identity\": \"workspace:*\","
+  },
+  {
+    "blindId": "34db1ec8ee2a",
+    "quote": "\"test:run\": \"vitest run\"",
+    "location": "package.json:L18-18",
+    "sourceClass": "scripts",
+    "context": "8:     \"start\": \"next start\",\n9:     \"prepare\": \"husky\",\n10:     \"type-check\": \"tsc --noEmit -p tsconfig.lint.json\",\n11:     \"lint\": \"eslint . --max-warnings 2778 && npm run type-check\",\n12:     \"lint:style\": \"eslint -c eslint.style.config.mjs src && npm run lint:collab-css\",\n13:     \"lint:complexity\": \"node scripts/lint-complexity.mjs\",\n14:     \"lint:collab-css\": \"node scripts/lint-collaboration-css.mjs\",\n15:     \"test\": \"vitest\",\n16:     \"test:watch\": \"vitest --watch\",\n17:     \"test:laws\": \"cd lawsuite && npx --no -- lexlegis --runner=vitest --json=laws-report.json\",\n18:     \"test:run\": \"vitest run\",\n19:     \"test:coverage\": \"vitest run --coverage\",\n20:     \"test:integration\": \"vitest --config vitest.integration.config.ts\",\n21:     \"test:integration:watch\": \"vitest --config vitest.integration.config.ts --watch\",\n22:     \"test:integration:run\": \"vitest run --config vitest.integration.config.ts\",\n23:     \"test:mutation\": \"stryker run\",\n24:     \"test:e2e:collab\": \"playwright test --project=collab\",\n25:     \"stop-all\": \"./stop-all.sh\",\n26:     \"storybook\": \"storybook dev -p 6006\",\n27:     \"build-storybook\": \"storybook build\",\n28:     \"remotion:studio\": \"remotion studio remotion/index.ts\","
+  },
+  {
+    "blindId": "36e51fa14b4a",
+    "quote": "\"remotion:studio\": \"remotion studio remotion/index.ts\",",
+    "location": "package.json:L28-28",
+    "sourceClass": "scripts",
+    "context": "18:     \"test:run\": \"vitest run\",\n19:     \"test:coverage\": \"vitest run --coverage\",\n20:     \"test:integration\": \"vitest --config vitest.integration.config.ts\",\n21:     \"test:integration:watch\": \"vitest --config vitest.integration.config.ts --watch\",\n22:     \"test:integration:run\": \"vitest run --config vitest.integration.config.ts\",\n23:     \"test:mutation\": \"stryker run\",\n24:     \"test:e2e:collab\": \"playwright test --project=collab\",\n25:     \"stop-all\": \"./stop-all.sh\",\n26:     \"storybook\": \"storybook dev -p 6006\",\n27:     \"build-storybook\": \"storybook build\",\n28:     \"remotion:studio\": \"remotion studio remotion/index.ts\",\n29:     \"remotion:render\": \"remotion render remotion/index.ts PromoVideo out/promo.mp4\",\n30:     \"remotion:render:square\": \"remotion render remotion/index.ts PromoVideoSquare out/promo-square.mp4\",\n31:     \"remotion:render:tutorial\": \"remotion render remotion/index.ts TutorialVideo out/onboarding.mp4\",\n32:     \"remotion:render:tutorial-square\": \"remotion render remotion/index.ts TutorialVideoSquare out/onboarding-square.mp4\",\n33:     \"remotion:render:tutorial-square-tight\": \"remotion render remotion/index.ts TutorialVideoSquareTight out/onboarding-square-tight.mp4\",\n34:     \"remotion:render:hero-bg\": \"remotion render remotion/index.ts HeroBackground out/hero-background.mp4 --crf 32\",\n35:     \"video:record\": \"RECORD_VIDEO=1 PLAYWRIGHT_SKIP_WEBSERVER=1 doppler run -- npx playwright test --project=video\",\n36:     \"remotion:narrate\": \"doppler run -- npx tsx scripts/generate-narration.ts\",\n37:     \"remotion:render:slides\": \"./scripts/render-promo-slides.sh\",\n38:     \"fallow\": \"fallow --fail-on-issues --health-baseline fallow-baselines/health.json --dupes-baseline fallow-baselines/dupes.json\","
+  },
+  {
+    "blindId": "37e427bd88a3",
+    "quote": "\"test\": \"bun run locale:check && vp test --run && vp test --run --config vite.shared.config.ts\"",
+    "location": "electron/package.json:L28-28",
+    "sourceClass": "scripts",
+    "context": "18:     \"build\": \"bun run locale:check && electron-vite build\",\n19:     \"build:web\": \"bun run locale:check && vite build --config vite.web.config.ts\",\n20:     \"dev:web\": \"vite --config vite.web.config.ts\",\n21:     \"preview\": \"electron-vite preview\",\n22:     \"start\": \"electron-vite preview\",\n23:     \"typecheck\": \"tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json\",\n24:     \"lint\": \"vp lint\",\n25:     \"lint:fix\": \"vp lint --fix\",\n26:     \"format\": \"vp fmt\",\n27:     \"format:check\": \"vp fmt --check\",\n28:     \"test\": \"bun run locale:check && vp test --run && vp test --run --config vite.shared.config.ts\",\n29:     \"test:watch\": \"vp test\",\n30:     \"smoke:server\": \"vite --config tests/renderer-smoke.vite.config.mjs\",\n31:     \"smoke:live-routes\": \"node tests/live-route-health.mjs\",\n32:     \"check\": \"vp check\",\n33:     \"dist\": \"bun run build:web && electron-vite build && node tests/packaging-contract.mjs && electron-builder --config electron-builder.config.mjs && node --input-type=module -e \\\"if (process.platform === 'linux') await import('./scripts/embed-appimage-update.mjs')\\\" && node tests/update-package-contract.mjs\",\n34:     \"dist:dir\": \"bun run build:web && electron-vite build && node tests/packaging-contract.mjs && electron-builder --config electron-builder.config.mjs --dir\",\n35:     \"ui:add\": \"shadcn add\"\n36:   },\n37:   \"dependencies\": {\n38:     \"@base-ui/react\": \"^1.8.0\","
+  },
+  {
+    "blindId": "3a02651522a2",
+    "quote": "\"test:integration\": \"vitest run --config vitest.integration.config.ts\"",
+    "location": "package.json:L15-15",
+    "sourceClass": "scripts",
+    "context": "5:   \"type\": \"module\",\n6:   \"engines\": {\n7:     \"node\": \">=20\"\n8:   },\n9:   \"packageManager\": \"pnpm@11.16.0\",\n10:   \"scripts\": {\n11:     \"typecheck\": \"tsc -b\",\n12:     \"bundle\": \"node tools/build-bundle.mjs\",\n13:     \"test:unit\": \"vitest run --config vitest.config.ts\",\n14:     \"test:coverage\": \"vitest run --config vitest.config.ts --coverage\",\n15:     \"test:integration\": \"vitest run --config vitest.integration.config.ts\",\n16:     \"test:laws\": \"lexlegis\",\n17:     \"lint:boundary\": \"depcruise --config .dependency-cruiser.cjs --output-type err packages apps\",\n18:     \"lint:boundary:tripwire\": \"tsx tools/boundary-lint-fixture/check-tripwire.ts\",\n19:     \"migrate:apply\": \"tsx apps/server/src/tooling/run-migrations-cli.ts\",\n20:     \"lint:schema\": \"tsx apps/server/src/tooling/lint-schema-rls.ts\",\n21:     \"wiki:admin\": \"tsx apps/server/src/tooling/wiki-admin-cli.ts\",\n22:     \"scale:dense-arm\": \"tsx tools/dense-arm-scale-check.ts\",\n23:     \"eval:golden-set\": \"tsx tools/golden-set-search-eval.ts\",\n24:     \"eval:mcp-payload\": \"tsx tools/golden-set-mcp-payload-eval.ts\",\n25:     \"eval:provider-check\": \"tsx tools/provider-contract-check.ts\","
+  },
+  {
+    "blindId": "3aa7811b8463",
+    "quote": "\"test:watch\": \"vitest\"",
+    "location": "services/collab-server/package.json:L12-12",
+    "sourceClass": "scripts",
+    "context": "2:   \"name\": \"chaptered-collab-server\",\n3:   \"version\": \"1.0.0\",\n4:   \"private\": true,\n5:   \"type\": \"module\",\n6:   \"scripts\": {\n7:     \"build\": \"tsc --outDir dist\",\n8:     \"typecheck\": \"tsc --noEmit\",\n9:     \"start\": \"node dist/src/server.js\",\n10:     \"dev\": \"tsx src/server.ts\",\n11:     \"test\": \"vitest run\",\n12:     \"test:watch\": \"vitest\"\n13:   },\n14:   \"dependencies\": {\n15:     \"@chaptered/collab-shared\": \"file:../collab-shared\",\n16:     \"@hocuspocus/server\": \"^2.15.3\",\n17:     \"@tiptap/y-tiptap\": \"^3.0.5\",\n18:     \"jose\": \"^5.10.0\",\n19:     \"pg\": \"^8.13.3\",\n20:     \"pino\": \"^9.7.0\",\n21:     \"prom-client\": \"^15.1.3\",\n22:     \"y-protocols\": \"^1.0.6\","
+  },
+  {
+    "blindId": "3cdf5e1e4629",
+    "quote": "\"test:recall\": \"vitest run --config vitest.recall.config.ts\"",
+    "location": "packages/core/package.json:L20-20",
+    "sourceClass": "scripts",
+    "context": "10:       \"require\": \"./dist/index.cjs\"\n11:     }\n12:   },\n13:   \"scripts\": {\n14:     \"build\": \"tsup\",\n15:     \"dev\": \"tsup --watch\",\n16:     \"lint\": \"eslint src/\",\n17:     \"check-types\": \"tsc --noEmit\",\n18:     \"test\": \"tsc --noEmit && vitest run\",\n19:     \"test:benchmark\": \"vitest run --config vitest.benchmark.config.ts\",\n20:     \"test:recall\": \"vitest run --config vitest.recall.config.ts\",\n21:     \"test:mutation\": \"stryker run\",\n22:     \"gen:tsx-golden\": \"tsx scripts/gen-tsx-vuln-golden.ts\"\n23:   },\n24:   \"dependencies\": {\n25:     \"@anthropic-ai/sdk\": \"^0.91.1\",\n26:     \"acorn\": \"^8.16.0\",\n27:     \"acorn-walk\": \"^8.3.5\",\n28:     \"chalk\": \"^5.6.2\",\n29:     \"ignore\": \"^7.0.5\",\n30:     \"jose\": \"^6.0.12\","
+  },
+  {
+    "blindId": "43c5e6c89419",
+    "quote": "\"lint\": \"tsc --noEmit\"",
+    "location": "dashboard/package.json:L12-12",
+    "sourceClass": "scripts",
+    "context": "2:   \"name\": \"dashboard\",\n3:   \"private\": true,\n4:   \"version\": \"1.0.0\",\n5:   \"type\": \"module\",\n6:   \"scripts\": {\n7:     \"dev\": \"vite\",\n8:     \"build\": \"tsc -b && vite build\",\n9:     \"preview\": \"vite preview\",\n10:     \"test\": \"vitest run\",\n11:     \"test:watch\": \"vitest\",\n12:     \"lint\": \"tsc --noEmit\"\n13:   },\n14:   \"dependencies\": {\n15:     \"react\": \"^18.3.1\",\n16:     \"react-dom\": \"^18.3.1\"\n17:   },\n18:   \"devDependencies\": {\n19:     \"@testing-library/jest-dom\": \"^6.6.3\",\n20:     \"@testing-library/react\": \"^16.1.0\",\n21:     \"@types/react\": \"^18.3.12\",\n22:     \"@types/react-dom\": \"^18.3.1\","
+  },
+  {
+    "blindId": "4852a95f7979",
+    "quote": "\"lint:scss\": \"npx stylelint \\\"**/*.scss\\\"\"",
+    "location": "frontend/package.json:L16-16",
+    "sourceClass": "scripts",
+    "context": "6:     \"start\": \"ng serve\",\n7:     \"build\": \"ng build --configuration production && npm run sbom\",\n8:     \"sbom\": \"cyclonedx-esbuild --output-reproducible --output-file dist/bom/bom.json dist/frontend/stats.json\",\n9:     \"bundle-visualizer\": \"node --experimental-strip-types filter-bundle-stats-for-diagram.mts && npx esbuild-visualizer --metadata dist/frontend/stats-filtered.json --filename dist/frontend/bundle-report.html\",\n10:     \"bundle-visualizer:full\": \"npx esbuild-visualizer --metadata dist/frontend/stats.json --filename dist/frontend/bundle-report.html\",\n11:     \"test\": \"ng test\",\n12:     \"test:coverage\": \"ng test --configuration=coverage --watch=false\",\n13:     \"test:watch\": \"ng test --watch --reporters=default\",\n14:     \"test:verbose\": \"ng test --reporters=verbose\",\n15:     \"lint\": \"ng lint\",\n16:     \"lint:scss\": \"npx stylelint \\\"**/*.scss\\\"\",\n17:     \"lint:fix\": \"ng lint --fix && npx stylelint \\\"**/*.scss\\\" --fix\"\n18:   },\n19:   \"private\": true,\n20:   \"dependencies\": {\n21:     \"@angular/animations\": \"^21.2.1\",\n22:     \"@angular/build\": \"^21.2.1\",\n23:     \"@angular/cdk\": \"^21.2.1\",\n24:     \"@angular/cli\": \"^21.2.1\",\n25:     \"@angular/common\": \"^21.2.1\",\n26:     \"@angular/compiler\": \"^21.2.1\","
+  },
+  {
+    "blindId": "63d4ed98436f",
+    "quote": "\"test:integration\": \"vitest --config vitest.integration.config.ts\"",
+    "location": "package.json:L20-20",
+    "sourceClass": "scripts",
+    "context": "10:     \"type-check\": \"tsc --noEmit -p tsconfig.lint.json\",\n11:     \"lint\": \"eslint . --max-warnings 2778 && npm run type-check\",\n12:     \"lint:style\": \"eslint -c eslint.style.config.mjs src && npm run lint:collab-css\",\n13:     \"lint:complexity\": \"node scripts/lint-complexity.mjs\",\n14:     \"lint:collab-css\": \"node scripts/lint-collaboration-css.mjs\",\n15:     \"test\": \"vitest\",\n16:     \"test:watch\": \"vitest --watch\",\n17:     \"test:laws\": \"cd lawsuite && npx --no -- lexlegis --runner=vitest --json=laws-report.json\",\n18:     \"test:run\": \"vitest run\",\n19:     \"test:coverage\": \"vitest run --coverage\",\n20:     \"test:integration\": \"vitest --config vitest.integration.config.ts\",\n21:     \"test:integration:watch\": \"vitest --config vitest.integration.config.ts --watch\",\n22:     \"test:integration:run\": \"vitest run --config vitest.integration.config.ts\",\n23:     \"test:mutation\": \"stryker run\",\n24:     \"test:e2e:collab\": \"playwright test --project=collab\",\n25:     \"stop-all\": \"./stop-all.sh\",\n26:     \"storybook\": \"storybook dev -p 6006\",\n27:     \"build-storybook\": \"storybook build\",\n28:     \"remotion:studio\": \"remotion studio remotion/index.ts\",\n29:     \"remotion:render\": \"remotion render remotion/index.ts PromoVideo out/promo.mp4\",\n30:     \"remotion:render:square\": \"remotion render remotion/index.ts PromoVideoSquare out/promo-square.mp4\","
+  },
+  {
+    "blindId": "684a6a4faa99",
+    "quote": "\"test:watch\": \"vitest\"",
+    "location": "dashboard/package.json:L11-11",
+    "sourceClass": "scripts",
+    "context": "1: {\n2:   \"name\": \"dashboard\",\n3:   \"private\": true,\n4:   \"version\": \"1.0.0\",\n5:   \"type\": \"module\",\n6:   \"scripts\": {\n7:     \"dev\": \"vite\",\n8:     \"build\": \"tsc -b && vite build\",\n9:     \"preview\": \"vite preview\",\n10:     \"test\": \"vitest run\",\n11:     \"test:watch\": \"vitest\",\n12:     \"lint\": \"tsc --noEmit\"\n13:   },\n14:   \"dependencies\": {\n15:     \"react\": \"^18.3.1\",\n16:     \"react-dom\": \"^18.3.1\"\n17:   },\n18:   \"devDependencies\": {\n19:     \"@testing-library/jest-dom\": \"^6.6.3\",\n20:     \"@testing-library/react\": \"^16.1.0\",\n21:     \"@types/react\": \"^18.3.12\","
+  },
+  {
+    "blindId": "687218fc22df",
+    "quote": "\"typecheck\": \"tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json\"",
+    "location": "electron/package.json:L23-23",
+    "sourceClass": "scripts",
+    "context": "13:   \"main\": \"./out/main/index.js\",\n14:   \"scripts\": {\n15:     \"dev\": \"node scripts/dev.mjs\",\n16:     \"dev:software-compositing\": \"node scripts/dev.mjs -- --disable-gpu-compositing\",\n17:     \"locale:check\": \"node tests/locale-encoding.mjs && node tests/locale-source-keys.mjs && node tests/locale-coverage.mjs\",\n18:     \"build\": \"bun run locale:check && electron-vite build\",\n19:     \"build:web\": \"bun run locale:check && vite build --config vite.web.config.ts\",\n20:     \"dev:web\": \"vite --config vite.web.config.ts\",\n21:     \"preview\": \"electron-vite preview\",\n22:     \"start\": \"electron-vite preview\",\n23:     \"typecheck\": \"tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json\",\n24:     \"lint\": \"vp lint\",\n25:     \"lint:fix\": \"vp lint --fix\",\n26:     \"format\": \"vp fmt\",\n27:     \"format:check\": \"vp fmt --check\",\n28:     \"test\": \"bun run locale:check && vp test --run && vp test --run --config vite.shared.config.ts\",\n29:     \"test:watch\": \"vp test\",\n30:     \"smoke:server\": \"vite --config tests/renderer-smoke.vite.config.mjs\",\n31:     \"smoke:live-routes\": \"node tests/live-route-health.mjs\",\n32:     \"check\": \"vp check\",\n33:     \"dist\": \"bun run build:web && electron-vite build && node tests/packaging-contract.mjs && electron-builder --config electron-builder.config.mjs && node --input-type=module -e \\\"if (process.platform === 'linux') await import('./scripts/embed-appimage-update.mjs')\\\" && node tests/update-package-contract.mjs\","
+  },
+  {
+    "blindId": "6a4110e23492",
+    "quote": "\"test:watch\": \"vitest\"",
+    "location": "package.json:L12-12",
+    "sourceClass": "scripts",
+    "context": "2:   \"name\": \"seaworthy\",\n3:   \"private\": true,\n4:   \"version\": \"0.0.0\",\n5:   \"packageManager\": \"pnpm@9.15.0\",\n6:   \"scripts\": {\n7:     \"dev\": \"turbo dev\",\n8:     \"build\": \"turbo build\",\n9:     \"lint\": \"turbo lint\",\n10:     \"check-types\": \"turbo check-types\",\n11:     \"test\": \"vitest run\",\n12:     \"test:watch\": \"vitest\",\n13:     \"bench\": \"pnpm --filter @seaworthy/core test:benchmark\",\n14:     \"changeset\": \"changeset\"\n15:   },\n16:   \"devDependencies\": {\n17:     \"@changesets/cli\": \"^2.28.1\",\n18:     \"@eslint/js\": \"^9.39.4\",\n19:     \"eslint\": \"^9.39.4\",\n20:     \"html-validate\": \"^11.1.0\",\n21:     \"turbo\": \"^2.9.14\",\n22:     \"tsx\": \"^4.19.0\","
+  },
+  {
+    "blindId": "763ebab6240f",
+    "quote": "\"remotion:narrate\": \"doppler run -- npx tsx scripts/generate-narration.ts\",",
+    "location": "package.json:L36-36",
+    "sourceClass": "scripts",
+    "context": "26:     \"storybook\": \"storybook dev -p 6006\",\n27:     \"build-storybook\": \"storybook build\",\n28:     \"remotion:studio\": \"remotion studio remotion/index.ts\",\n29:     \"remotion:render\": \"remotion render remotion/index.ts PromoVideo out/promo.mp4\",\n30:     \"remotion:render:square\": \"remotion render remotion/index.ts PromoVideoSquare out/promo-square.mp4\",\n31:     \"remotion:render:tutorial\": \"remotion render remotion/index.ts TutorialVideo out/onboarding.mp4\",\n32:     \"remotion:render:tutorial-square\": \"remotion render remotion/index.ts TutorialVideoSquare out/onboarding-square.mp4\",\n33:     \"remotion:render:tutorial-square-tight\": \"remotion render remotion/index.ts TutorialVideoSquareTight out/onboarding-square-tight.mp4\",\n34:     \"remotion:render:hero-bg\": \"remotion render remotion/index.ts HeroBackground out/hero-background.mp4 --crf 32\",\n35:     \"video:record\": \"RECORD_VIDEO=1 PLAYWRIGHT_SKIP_WEBSERVER=1 doppler run -- npx playwright test --project=video\",\n36:     \"remotion:narrate\": \"doppler run -- npx tsx scripts/generate-narration.ts\",\n37:     \"remotion:render:slides\": \"./scripts/render-promo-slides.sh\",\n38:     \"fallow\": \"fallow --fail-on-issues --health-baseline fallow-baselines/health.json --dupes-baseline fallow-baselines/dupes.json\",\n39:     \"fallow:baseline\": \"fallow health --save-baseline fallow-baselines/health.json && fallow dupes --save-baseline fallow-baselines/dupes.json\"\n40:   },\n41:   \"dependencies\": {\n42:     \"@aws-sdk/client-s3\": \"^3.1136.0\",\n43:     \"@aws-sdk/s3-request-presigner\": \"^3.1136.0\",\n44:     \"@dnd-kit/core\": \"^6.3.1\",\n45:     \"@dnd-kit/sortable\": \"^10.0.0\",\n46:     \"@dnd-kit/utilities\": \"^3.2.2\","
+  },
+  {
+    "blindId": "76a1786bb6d4",
+    "quote": "\"remotion:render:tutorial-square-tight\": \"remotion render remotion/index.ts TutorialVideoSquareTight out/onboarding-square-tight.mp4\",",
+    "location": "package.json:L33-33",
+    "sourceClass": "scripts",
+    "context": "23:     \"test:mutation\": \"stryker run\",\n24:     \"test:e2e:collab\": \"playwright test --project=collab\",\n25:     \"stop-all\": \"./stop-all.sh\",\n26:     \"storybook\": \"storybook dev -p 6006\",\n27:     \"build-storybook\": \"storybook build\",\n28:     \"remotion:studio\": \"remotion studio remotion/index.ts\",\n29:     \"remotion:render\": \"remotion render remotion/index.ts PromoVideo out/promo.mp4\",\n30:     \"remotion:render:square\": \"remotion render remotion/index.ts PromoVideoSquare out/promo-square.mp4\",\n31:     \"remotion:render:tutorial\": \"remotion render remotion/index.ts TutorialVideo out/onboarding.mp4\",\n32:     \"remotion:render:tutorial-square\": \"remotion render remotion/index.ts TutorialVideoSquare out/onboarding-square.mp4\",\n33:     \"remotion:render:tutorial-square-tight\": \"remotion render remotion/index.ts TutorialVideoSquareTight out/onboarding-square-tight.mp4\",\n34:     \"remotion:render:hero-bg\": \"remotion render remotion/index.ts HeroBackground out/hero-background.mp4 --crf 32\",\n35:     \"video:record\": \"RECORD_VIDEO=1 PLAYWRIGHT_SKIP_WEBSERVER=1 doppler run -- npx playwright test --project=video\",\n36:     \"remotion:narrate\": \"doppler run -- npx tsx scripts/generate-narration.ts\",\n37:     \"remotion:render:slides\": \"./scripts/render-promo-slides.sh\",\n38:     \"fallow\": \"fallow --fail-on-issues --health-baseline fallow-baselines/health.json --dupes-baseline fallow-baselines/dupes.json\",\n39:     \"fallow:baseline\": \"fallow health --save-baseline fallow-baselines/health.json && fallow dupes --save-baseline fallow-baselines/dupes.json\"\n40:   },\n41:   \"dependencies\": {\n42:     \"@aws-sdk/client-s3\": \"^3.1136.0\",\n43:     \"@aws-sdk/s3-request-presigner\": \"^3.1136.0\","
+  },
+  {
+    "blindId": "7fe7f1b9ecbf",
+    "quote": "\"typecheck\": \"bun run --cwd electron typecheck\"",
+    "location": "package.json:L33-33",
+    "sourceClass": "scripts",
+    "context": "23:     \"deps:check\": \"taze -r --maturity-period 7\",\n24:     \"dev:web\": \"bun run setup:api && concurrently -n api,fe -c green,cyan --kill-others-on-fail \\\"bun run dev:api\\\" \\\"bun run dev:frontend\\\"\",\n25:     \"predev:web\": \"bun install && bun scripts/clear-dev-ports.mjs 3900 3901\",\n26:     \"build:all\": \"turbo run build\",\n27:     \"build:web\": \"bun run --cwd electron build:web\",\n28:     \"dist\": \"bun run --cwd electron dist --publish never\",\n29:     \"desktop-prod\": \"bun run build && bun run start\",\n30:     \"desktop-prod:run\": \"bun run start\",\n31:     \"desktop-prod:upgrade\": \"bun run desktop-prod\",\n32:     \"test\": \"bun run --cwd electron test\",\n33:     \"typecheck\": \"bun run --cwd electron typecheck\",\n34:     \"lint\": \"bun run --cwd electron lint\",\n35:     \"format\": \"bun run --cwd electron format\",\n36:     \"dist:dir\": \"bun run --cwd electron dist:dir --publish never\"\n37:   },\n38:   \"workspaces\": [\"electron\"],\n39:   \"devDependencies\": {\n40:     \"concurrently\": \"^10\",\n41:     \"playwright\": \"^1.63.0\",\n42:     \"taze\": \"^21\",\n43:     \"turbo\": \"^2.10.12\","
+  },
+  {
+    "blindId": "827f4b35f779",
+    "quote": "\"lint:schema\": \"tsx apps/server/src/tooling/lint-schema-rls.ts\"",
+    "location": "package.json:L20-20",
+    "sourceClass": "scripts",
+    "context": "10:   \"scripts\": {\n11:     \"typecheck\": \"tsc -b\",\n12:     \"bundle\": \"node tools/build-bundle.mjs\",\n13:     \"test:unit\": \"vitest run --config vitest.config.ts\",\n14:     \"test:coverage\": \"vitest run --config vitest.config.ts --coverage\",\n15:     \"test:integration\": \"vitest run --config vitest.integration.config.ts\",\n16:     \"test:laws\": \"lexlegis\",\n17:     \"lint:boundary\": \"depcruise --config .dependency-cruiser.cjs --output-type err packages apps\",\n18:     \"lint:boundary:tripwire\": \"tsx tools/boundary-lint-fixture/check-tripwire.ts\",\n19:     \"migrate:apply\": \"tsx apps/server/src/tooling/run-migrations-cli.ts\",\n20:     \"lint:schema\": \"tsx apps/server/src/tooling/lint-schema-rls.ts\",\n21:     \"wiki:admin\": \"tsx apps/server/src/tooling/wiki-admin-cli.ts\",\n22:     \"scale:dense-arm\": \"tsx tools/dense-arm-scale-check.ts\",\n23:     \"eval:golden-set\": \"tsx tools/golden-set-search-eval.ts\",\n24:     \"eval:mcp-payload\": \"tsx tools/golden-set-mcp-payload-eval.ts\",\n25:     \"eval:provider-check\": \"tsx tools/provider-contract-check.ts\",\n26:     \"eval:conventions-catalog\": \"tsx tools/conventions-catalog-eval.ts\",\n27:     \"ops:managed-alert-check\": \"tsx tools/managed-alert-check.ts\",\n28:     \"report:code-language-telemetry\": \"tsx tools/get-code-language-telemetry.ts\",\n29:     \"audit:cross-tenant-links\": \"tsx tools/detect-cross-tenant-links.ts\",\n30:     \"delete:cross-tenant-links\": \"tsx tools/delete-cross-tenant-links.ts\","
+  },
+  {
+    "blindId": "844cbda077aa",
+    "quote": "\"test\": \"vitest run\"",
+    "location": "services/collab-shared/package.json:L11-11",
+    "sourceClass": "scripts",
+    "context": "1: {\n2:   \"name\": \"@chaptered/collab-shared\",\n3:   \"version\": \"1.0.0\",\n4:   \"private\": true,\n5:   \"type\": \"module\",\n6:   \"main\": \"./dist/src/index.js\",\n7:   \"types\": \"./dist/src/index.d.ts\",\n8:   \"scripts\": {\n9:     \"build\": \"tsc --outDir dist\",\n10:     \"typecheck\": \"tsc --noEmit\",\n11:     \"test\": \"vitest run\",\n12:     \"test:watch\": \"vitest\"\n13:   },\n14:   \"peerDependencies\": {\n15:     \"pg\": \"^8.13.3\",\n16:     \"yjs\": \"^13.6.24\",\n17:     \"@tiptap/y-tiptap\": \"^3.0.5\"\n18:   },\n19:   \"devDependencies\": {\n20:     \"@types/node\": \"^22.0.0\",\n21:     \"@types/pg\": \"^8.11.11\","
+  },
+  {
+    "blindId": "86a069b63d9c",
+    "quote": "\"test:frontend:coverage\": \"cd frontend && npm run test:coverage\"",
+    "location": "package.json:L68-68",
+    "sourceClass": "scripts",
+    "context": "58:     \"lint:config\": \"schema validate -s config.schema.yml\",\n59:     \"lint:fix\": \"eslint *.ts data lib models routes test/**/*.ts views rsn --fix && cd frontend && npm run lint:fix && cd ..\",\n60:     \"package\": \"grunt package\",\n61:     \"package:ci\": \"npm prune --production && npm dedupe && cd frontend && npm prune --production && cd .. && npm run --silent sbom && grunt package\",\n62:     \"serve\": \"concurrently --kill-others \\\"tsx app.ts\\\" \\\"cd frontend && npm run start\\\"\",\n63:     \"serve:dev\": \"concurrently --kill-others \\\"tsx watch app.ts\\\" \\\"cd frontend && npm run start\\\"\",\n64:     \"start\": \"node build/app\",\n65:     \"test\": \"npm run test:frontend && npm run test:server && npm run test:api\",\n66:     \"test:coverage\": \"npm run test:frontend:coverage && npm run test:server:coverage && npm run test:api:coverage\",\n67:     \"test:frontend\": \"cd frontend && npm run test\",\n68:     \"test:frontend:coverage\": \"cd frontend && npm run test:coverage\",\n69:     \"test:server\": \"mocha -r tsx --recursive test/server/**/*.ts\",\n70:     \"test:server:coverage\": \"nyc --report-dir=./coverage/server-tests npm run test:server\",\n71:     \"test:api\": \"node --import ./test/api/helpers/test-env.mjs --import tsx --test --test-force-exit \\\"test/api/**/*.test.ts\\\"\",\n72:     \"test:api:coverage\": \"nyc --report-dir=./coverage/api-tests npm run test:api\",\n73:     \"test:e2e\": \"npm run cypress:run\",\n74:     \"rsn\": \"tsx rsn/rsn.ts\",\n75:     \"rsn:update\": \"tsx rsn/rsn-update.ts\",\n76:     \"vagrant\": \"cd vagrant && vagrant up\",\n77:     \"sbom\": \"cyclonedx-npm --omit=dev --output-format=JSON --output-file=bom.json\"\n78:   },"
+  },
+  {
+    "blindId": "88187fcc3dee",
+    "quote": "\"typecheck\": \"tsc -p . --noEmit\"",
+    "location": "packages/ui/package.json:L16-16",
+    "sourceClass": "scripts",
+    "context": "6:   \"main\": \"src/index.ts\",\n7:   \"types\": \"src/index.ts\",\n8:   \"exports\": {\n9:     \".\": \"./src/index.ts\",\n10:     \"./styles.css\": \"./src/styles.css\"\n11:   },\n12:   \"scripts\": {\n13:     \"storybook\": \"storybook dev -p 6006\",\n14:     \"build-storybook\": \"storybook build\",\n15:     \"test\": \"vitest run\",\n16:     \"typecheck\": \"tsc -p . --noEmit\"\n17:   },\n18:   \"dependencies\": {\n19:     \"lucide-react\": \"^1.27.0\",\n20:     \"react\": \"^19.2.8\",\n21:     \"react-dom\": \"^19.2.8\"\n22:   },\n23:   \"devDependencies\": {\n24:     \"@storybook/addon-a11y\": \"^10.5.4\",\n25:     \"@storybook/addon-vitest\": \"^10.5.5\",\n26:     \"@storybook/react-vite\": \"^10.5.4\","
+  },
+  {
+    "blindId": "8e8df9e5e255",
+    "quote": "\"lint:fix\": \"eslint *.ts data lib models routes test/**/*.ts views rsn --fix && cd frontend && npm run lint:fix && cd ..\"",
+    "location": "package.json:L59-59",
+    "sourceClass": "scripts",
+    "context": "49:   ],\n50:   \"scripts\": {\n51:     \"build\": \"npm run build:frontend && npm run build:server\",\n52:     \"build:frontend\": \"cd frontend && npm run build\",\n53:     \"build:server\": \"tsc\",\n54:     \"cypress:open\": \"cypress open\",\n55:     \"cypress:run\": \"cypress run\",\n56:     \"postinstall\": \"cd frontend && npm install && cd .. && npm run build:frontend && (npm run --silent build:server || cd .)\",\n57:     \"lint\": \"eslint *.ts data lib models routes test/**/*.ts views && cd frontend && npm run lint && npm run lint:scss && cd ..\",\n58:     \"lint:config\": \"schema validate -s config.schema.yml\",\n59:     \"lint:fix\": \"eslint *.ts data lib models routes test/**/*.ts views rsn --fix && cd frontend && npm run lint:fix && cd ..\",\n60:     \"package\": \"grunt package\",\n61:     \"package:ci\": \"npm prune --production && npm dedupe && cd frontend && npm prune --production && cd .. && npm run --silent sbom && grunt package\",\n62:     \"serve\": \"concurrently --kill-others \\\"tsx app.ts\\\" \\\"cd frontend && npm run start\\\"\",\n63:     \"serve:dev\": \"concurrently --kill-others \\\"tsx watch app.ts\\\" \\\"cd frontend && npm run start\\\"\",\n64:     \"start\": \"node build/app\",\n65:     \"test\": \"npm run test:frontend && npm run test:server && npm run test:api\",\n66:     \"test:coverage\": \"npm run test:frontend:coverage && npm run test:server:coverage && npm run test:api:coverage\",\n67:     \"test:frontend\": \"cd frontend && npm run test\",\n68:     \"test:frontend:coverage\": \"cd frontend && npm run test:coverage\",\n69:     \"test:server\": \"mocha -r tsx --recursive test/server/**/*.ts\","
+  },
+  {
+    "blindId": "967775ff3fd3",
+    "quote": "\"lint\": \"eslint\"",
+    "location": "apps/site/package.json:L13-13",
+    "sourceClass": "scripts",
+    "context": "3:   \"version\": \"0.1.0\",\n4:   \"private\": true,\n5:   \"scripts\": {\n6:     \"dev\": \"next dev --port 3300 --hostname 0.0.0.0\",\n7:     \"build\": \"pnpm run generate-check-manifest && python3 scripts/generate-favicon.py && next build\",\n8:     \"start\": \"next start --port 3300 --hostname 127.0.0.1\",\n9:     \"start:lan\": \"next start --port 3300 --hostname 0.0.0.0\",\n10:     \"preview\": \"npx serve out -p 3300\",\n11:     \"generate-favicon\": \"python3 scripts/generate-favicon.py\",\n12:     \"generate-check-manifest\": \"npx tsx ../../scripts/build-check-manifest.mts > src/data/checks-manifest.json\",\n13:     \"lint\": \"eslint\",\n14:     \"lint:tokens\": \"bash scripts/check-tokens.sh\",\n15:     \"lint:copy\": \"bash scripts/check-copy.sh\",\n16:     \"test\": \"vitest run\",\n17:     \"test:e2e\": \"playwright test\",\n18:     \"test:e2e:ui\": \"playwright test --ui\",\n19:     \"test:e2e:update-snapshots\": \"playwright test --update-snapshots\"\n20:   },\n21:   \"dependencies\": {\n22:     \"@libsql/client\": \"^0.17.3\",\n23:     \"@marsidev/react-turnstile\": \"^1.5.2\","
+  },
+  {
+    "blindId": "9d4f1ca2f91c",
+    "quote": "\"lint\": \"eslint *.ts data lib models routes test/**/*.ts views && cd frontend && npm run lint && npm run lint:scss && cd ..\"",
+    "location": "package.json:L57-57",
+    "sourceClass": "scripts",
+    "context": "47:     \"Ziyang Li\",\n48:     \"...\"\n49:   ],\n50:   \"scripts\": {\n51:     \"build\": \"npm run build:frontend && npm run build:server\",\n52:     \"build:frontend\": \"cd frontend && npm run build\",\n53:     \"build:server\": \"tsc\",\n54:     \"cypress:open\": \"cypress open\",\n55:     \"cypress:run\": \"cypress run\",\n56:     \"postinstall\": \"cd frontend && npm install && cd .. && npm run build:frontend && (npm run --silent build:server || cd .)\",\n57:     \"lint\": \"eslint *.ts data lib models routes test/**/*.ts views && cd frontend && npm run lint && npm run lint:scss && cd ..\",\n58:     \"lint:config\": \"schema validate -s config.schema.yml\",\n59:     \"lint:fix\": \"eslint *.ts data lib models routes test/**/*.ts views rsn --fix && cd frontend && npm run lint:fix && cd ..\",\n60:     \"package\": \"grunt package\",\n61:     \"package:ci\": \"npm prune --production && npm dedupe && cd frontend && npm prune --production && cd .. && npm run --silent sbom && grunt package\",\n62:     \"serve\": \"concurrently --kill-others \\\"tsx app.ts\\\" \\\"cd frontend && npm run start\\\"\",\n63:     \"serve:dev\": \"concurrently --kill-others \\\"tsx watch app.ts\\\" \\\"cd frontend && npm run start\\\"\",\n64:     \"start\": \"node build/app\",\n65:     \"test\": \"npm run test:frontend && npm run test:server && npm run test:api\",\n66:     \"test:coverage\": \"npm run test:frontend:coverage && npm run test:server:coverage && npm run test:api:coverage\",\n67:     \"test:frontend\": \"cd frontend && npm run test\","
+  },
+  {
+    "blindId": "9ea300391950",
+    "quote": "\"test:laws\": \"cd lawsuite && npx --no -- lexlegis --runner=vitest --json=laws-report.json\",",
+    "location": "package.json:L17-17",
+    "sourceClass": "scripts",
+    "context": "7:     \"build\": \"next build --webpack\",\n8:     \"start\": \"next start\",\n9:     \"prepare\": \"husky\",\n10:     \"type-check\": \"tsc --noEmit -p tsconfig.lint.json\",\n11:     \"lint\": \"eslint . --max-warnings 2778 && npm run type-check\",\n12:     \"lint:style\": \"eslint -c eslint.style.config.mjs src && npm run lint:collab-css\",\n13:     \"lint:complexity\": \"node scripts/lint-complexity.mjs\",\n14:     \"lint:collab-css\": \"node scripts/lint-collaboration-css.mjs\",\n15:     \"test\": \"vitest\",\n16:     \"test:watch\": \"vitest --watch\",\n17:     \"test:laws\": \"cd lawsuite && npx --no -- lexlegis --runner=vitest --json=laws-report.json\",\n18:     \"test:run\": \"vitest run\",\n19:     \"test:coverage\": \"vitest run --coverage\",\n20:     \"test:integration\": \"vitest --config vitest.integration.config.ts\",\n21:     \"test:integration:watch\": \"vitest --config vitest.integration.config.ts --watch\",\n22:     \"test:integration:run\": \"vitest run --config vitest.integration.config.ts\",\n23:     \"test:mutation\": \"stryker run\",\n24:     \"test:e2e:collab\": \"playwright test --project=collab\",\n25:     \"stop-all\": \"./stop-all.sh\",\n26:     \"storybook\": \"storybook dev -p 6006\",\n27:     \"build-storybook\": \"storybook build\","
+  },
+  {
+    "blindId": "a3b1381a0a7f",
+    "quote": "\"test:watch\": \"vitest\"",
+    "location": "server/package.json:L12-12",
+    "sourceClass": "scripts",
+    "context": "2:   \"name\": \"@seaworthy/server\",\n3:   \"version\": \"0.0.0\",\n4:   \"private\": true,\n5:   \"type\": \"module\",\n6:   \"scripts\": {\n7:     \"dev\": \"tsx watch --import ./src/instrument.ts src/index.ts\",\n8:     \"start\": \"tsx --import ./src/instrument.ts src/index.ts\",\n9:     \"build\": \"tsc\",\n10:     \"check-types\": \"tsc --noEmit\",\n11:     \"test\": \"vitest run\",\n12:     \"test:watch\": \"vitest\",\n13:     \"migrate\": \"tsx src/db/migrate.ts\"\n14:   },\n15:   \"dependencies\": {\n16:     \"@fastify/rate-limit\": \"^10.3.0\",\n17:     \"@libsql/client\": \"^0.17.3\",\n18:     \"@paddle/paddle-node-sdk\": \"^3.8.0\",\n19:     \"@seaworthy/auto-publish\": \"workspace:*\",\n20:     \"@sentry/node\": \"^10.53.1\",\n21:     \"fastify\": \"^5.3.1\",\n22:     \"jose\": \"^6.0.12\","
+  },
+  {
+    "blindId": "b5046bc06bed",
+    "quote": "\"test:mutation\": \"stryker run\"",
+    "location": "packages/core/package.json:L21-21",
+    "sourceClass": "scripts",
+    "context": "11:     }\n12:   },\n13:   \"scripts\": {\n14:     \"build\": \"tsup\",\n15:     \"dev\": \"tsup --watch\",\n16:     \"lint\": \"eslint src/\",\n17:     \"check-types\": \"tsc --noEmit\",\n18:     \"test\": \"tsc --noEmit && vitest run\",\n19:     \"test:benchmark\": \"vitest run --config vitest.benchmark.config.ts\",\n20:     \"test:recall\": \"vitest run --config vitest.recall.config.ts\",\n21:     \"test:mutation\": \"stryker run\",\n22:     \"gen:tsx-golden\": \"tsx scripts/gen-tsx-vuln-golden.ts\"\n23:   },\n24:   \"dependencies\": {\n25:     \"@anthropic-ai/sdk\": \"^0.91.1\",\n26:     \"acorn\": \"^8.16.0\",\n27:     \"acorn-walk\": \"^8.3.5\",\n28:     \"chalk\": \"^5.6.2\",\n29:     \"ignore\": \"^7.0.5\",\n30:     \"jose\": \"^6.0.12\",\n31:     \"openai\": \"^6.37.0\","
+  },
+  {
+    "blindId": "b866ccbb25a6",
+    "quote": "\"lint\": \"eslint . --max-warnings 2778 && npm run type-check\",",
+    "location": "package.json:L11-11",
+    "sourceClass": "scripts",
+    "context": "1: {\n2:   \"name\": \"chaptered\",\n3:   \"version\": \"1.0.0\",\n4:   \"private\": true,\n5:   \"scripts\": {\n6:     \"dev\": \"next dev --webpack -H 0.0.0.0\",\n7:     \"build\": \"next build --webpack\",\n8:     \"start\": \"next start\",\n9:     \"prepare\": \"husky\",\n10:     \"type-check\": \"tsc --noEmit -p tsconfig.lint.json\",\n11:     \"lint\": \"eslint . --max-warnings 2778 && npm run type-check\",\n12:     \"lint:style\": \"eslint -c eslint.style.config.mjs src && npm run lint:collab-css\",\n13:     \"lint:complexity\": \"node scripts/lint-complexity.mjs\",\n14:     \"lint:collab-css\": \"node scripts/lint-collaboration-css.mjs\",\n15:     \"test\": \"vitest\",\n16:     \"test:watch\": \"vitest --watch\",\n17:     \"test:laws\": \"cd lawsuite && npx --no -- lexlegis --runner=vitest --json=laws-report.json\",\n18:     \"test:run\": \"vitest run\",\n19:     \"test:coverage\": \"vitest run --coverage\",\n20:     \"test:integration\": \"vitest --config vitest.integration.config.ts\",\n21:     \"test:integration:watch\": \"vitest --config vitest.integration.config.ts --watch\","
+  },
+  {
+    "blindId": "bab60c00f3b0",
+    "quote": "\"build\": \"next build --webpack\",",
+    "location": "package.json:L7-7",
+    "sourceClass": "scripts",
+    "context": "1: {\n2:   \"name\": \"chaptered\",\n3:   \"version\": \"1.0.0\",\n4:   \"private\": true,\n5:   \"scripts\": {\n6:     \"dev\": \"next dev --webpack -H 0.0.0.0\",\n7:     \"build\": \"next build --webpack\",\n8:     \"start\": \"next start\",\n9:     \"prepare\": \"husky\",\n10:     \"type-check\": \"tsc --noEmit -p tsconfig.lint.json\",\n11:     \"lint\": \"eslint . --max-warnings 2778 && npm run type-check\",\n12:     \"lint:style\": \"eslint -c eslint.style.config.mjs src && npm run lint:collab-css\",\n13:     \"lint:complexity\": \"node scripts/lint-complexity.mjs\",\n14:     \"lint:collab-css\": \"node scripts/lint-collaboration-css.mjs\",\n15:     \"test\": \"vitest\",\n16:     \"test:watch\": \"vitest --watch\",\n17:     \"test:laws\": \"cd lawsuite && npx --no -- lexlegis --runner=vitest --json=laws-report.json\","
+  },
+  {
+    "blindId": "bc57b351e38f",
+    "quote": "\"test:api\": \"node --import ./test/api/helpers/test-env.mjs --import tsx --test --test-force-exit \\\"test/api/**/*.test.ts\\\"\"",
+    "location": "package.json:L71-71",
+    "sourceClass": "scripts",
+    "context": "61:     \"package:ci\": \"npm prune --production && npm dedupe && cd frontend && npm prune --production && cd .. && npm run --silent sbom && grunt package\",\n62:     \"serve\": \"concurrently --kill-others \\\"tsx app.ts\\\" \\\"cd frontend && npm run start\\\"\",\n63:     \"serve:dev\": \"concurrently --kill-others \\\"tsx watch app.ts\\\" \\\"cd frontend && npm run start\\\"\",\n64:     \"start\": \"node build/app\",\n65:     \"test\": \"npm run test:frontend && npm run test:server && npm run test:api\",\n66:     \"test:coverage\": \"npm run test:frontend:coverage && npm run test:server:coverage && npm run test:api:coverage\",\n67:     \"test:frontend\": \"cd frontend && npm run test\",\n68:     \"test:frontend:coverage\": \"cd frontend && npm run test:coverage\",\n69:     \"test:server\": \"mocha -r tsx --recursive test/server/**/*.ts\",\n70:     \"test:server:coverage\": \"nyc --report-dir=./coverage/server-tests npm run test:server\",\n71:     \"test:api\": \"node --import ./test/api/helpers/test-env.mjs --import tsx --test --test-force-exit \\\"test/api/**/*.test.ts\\\"\",\n72:     \"test:api:coverage\": \"nyc --report-dir=./coverage/api-tests npm run test:api\",\n73:     \"test:e2e\": \"npm run cypress:run\",\n74:     \"rsn\": \"tsx rsn/rsn.ts\",\n75:     \"rsn:update\": \"tsx rsn/rsn-update.ts\",\n76:     \"vagrant\": \"cd vagrant && vagrant up\",\n77:     \"sbom\": \"cyclonedx-npm --omit=dev --output-format=JSON --output-file=bom.json\"\n78:   },\n79:   \"nyc\": {\n80:     \"extends\": \"@istanbuljs/nyc-config-typescript\",\n81:     \"all\": true,"
+  },
+  {
+    "blindId": "c157507a7dc6",
+    "quote": "\"test:coverage\": \"vitest run --coverage\"",
+    "location": "package.json:L19-19",
+    "sourceClass": "scripts",
+    "context": "9:     \"prepare\": \"husky\",\n10:     \"type-check\": \"tsc --noEmit -p tsconfig.lint.json\",\n11:     \"lint\": \"eslint . --max-warnings 2778 && npm run type-check\",\n12:     \"lint:style\": \"eslint -c eslint.style.config.mjs src && npm run lint:collab-css\",\n13:     \"lint:complexity\": \"node scripts/lint-complexity.mjs\",\n14:     \"lint:collab-css\": \"node scripts/lint-collaboration-css.mjs\",\n15:     \"test\": \"vitest\",\n16:     \"test:watch\": \"vitest --watch\",\n17:     \"test:laws\": \"cd lawsuite && npx --no -- lexlegis --runner=vitest --json=laws-report.json\",\n18:     \"test:run\": \"vitest run\",\n19:     \"test:coverage\": \"vitest run --coverage\",\n20:     \"test:integration\": \"vitest --config vitest.integration.config.ts\",\n21:     \"test:integration:watch\": \"vitest --config vitest.integration.config.ts --watch\",\n22:     \"test:integration:run\": \"vitest run --config vitest.integration.config.ts\",\n23:     \"test:mutation\": \"stryker run\",\n24:     \"test:e2e:collab\": \"playwright test --project=collab\",\n25:     \"stop-all\": \"./stop-all.sh\",\n26:     \"storybook\": \"storybook dev -p 6006\",\n27:     \"build-storybook\": \"storybook build\",\n28:     \"remotion:studio\": \"remotion studio remotion/index.ts\",\n29:     \"remotion:render\": \"remotion render remotion/index.ts PromoVideo out/promo.mp4\","
+  },
+  {
+    "blindId": "c424f7c6ea83",
+    "quote": "\"test:server\": \"mocha -r tsx --recursive test/server/**/*.ts\"",
+    "location": "package.json:L69-69",
+    "sourceClass": "scripts",
+    "context": "59:     \"lint:fix\": \"eslint *.ts data lib models routes test/**/*.ts views rsn --fix && cd frontend && npm run lint:fix && cd ..\",\n60:     \"package\": \"grunt package\",\n61:     \"package:ci\": \"npm prune --production && npm dedupe && cd frontend && npm prune --production && cd .. && npm run --silent sbom && grunt package\",\n62:     \"serve\": \"concurrently --kill-others \\\"tsx app.ts\\\" \\\"cd frontend && npm run start\\\"\",\n63:     \"serve:dev\": \"concurrently --kill-others \\\"tsx watch app.ts\\\" \\\"cd frontend && npm run start\\\"\",\n64:     \"start\": \"node build/app\",\n65:     \"test\": \"npm run test:frontend && npm run test:server && npm run test:api\",\n66:     \"test:coverage\": \"npm run test:frontend:coverage && npm run test:server:coverage && npm run test:api:coverage\",\n67:     \"test:frontend\": \"cd frontend && npm run test\",\n68:     \"test:frontend:coverage\": \"cd frontend && npm run test:coverage\",\n69:     \"test:server\": \"mocha -r tsx --recursive test/server/**/*.ts\",\n70:     \"test:server:coverage\": \"nyc --report-dir=./coverage/server-tests npm run test:server\",\n71:     \"test:api\": \"node --import ./test/api/helpers/test-env.mjs --import tsx --test --test-force-exit \\\"test/api/**/*.test.ts\\\"\",\n72:     \"test:api:coverage\": \"nyc --report-dir=./coverage/api-tests npm run test:api\",\n73:     \"test:e2e\": \"npm run cypress:run\",\n74:     \"rsn\": \"tsx rsn/rsn.ts\",\n75:     \"rsn:update\": \"tsx rsn/rsn-update.ts\",\n76:     \"vagrant\": \"cd vagrant && vagrant up\",\n77:     \"sbom\": \"cyclonedx-npm --omit=dev --output-format=JSON --output-file=bom.json\"\n78:   },\n79:   \"nyc\": {"
+  },
+  {
+    "blindId": "c819b0aa6835",
+    "quote": "\"test:e2e:ui\": \"playwright test --ui\"",
+    "location": "apps/site/package.json:L18-18",
+    "sourceClass": "scripts",
+    "context": "8:     \"start\": \"next start --port 3300 --hostname 127.0.0.1\",\n9:     \"start:lan\": \"next start --port 3300 --hostname 0.0.0.0\",\n10:     \"preview\": \"npx serve out -p 3300\",\n11:     \"generate-favicon\": \"python3 scripts/generate-favicon.py\",\n12:     \"generate-check-manifest\": \"npx tsx ../../scripts/build-check-manifest.mts > src/data/checks-manifest.json\",\n13:     \"lint\": \"eslint\",\n14:     \"lint:tokens\": \"bash scripts/check-tokens.sh\",\n15:     \"lint:copy\": \"bash scripts/check-copy.sh\",\n16:     \"test\": \"vitest run\",\n17:     \"test:e2e\": \"playwright test\",\n18:     \"test:e2e:ui\": \"playwright test --ui\",\n19:     \"test:e2e:update-snapshots\": \"playwright test --update-snapshots\"\n20:   },\n21:   \"dependencies\": {\n22:     \"@libsql/client\": \"^0.17.3\",\n23:     \"@marsidev/react-turnstile\": \"^1.5.2\",\n24:     \"@sentry/nextjs\": \"^10.53.1\",\n25:     \"@upstash/ratelimit\": \"^2.0.5\",\n26:     \"@upstash/redis\": \"^1.34.5\",\n27:     \"next\": \"16.3.8\",\n28:     \"next-intl\": \"^4.12.0\","
+  },
+  {
+    "blindId": "d57d3e9c94e7",
+    "quote": "\"lint:boundary:tripwire\": \"tsx tools/boundary-lint-fixture/check-tripwire.ts\"",
+    "location": "package.json:L18-18",
+    "sourceClass": "scripts",
+    "context": "8:   },\n9:   \"packageManager\": \"pnpm@11.16.0\",\n10:   \"scripts\": {\n11:     \"typecheck\": \"tsc -b\",\n12:     \"bundle\": \"node tools/build-bundle.mjs\",\n13:     \"test:unit\": \"vitest run --config vitest.config.ts\",\n14:     \"test:coverage\": \"vitest run --config vitest.config.ts --coverage\",\n15:     \"test:integration\": \"vitest run --config vitest.integration.config.ts\",\n16:     \"test:laws\": \"lexlegis\",\n17:     \"lint:boundary\": \"depcruise --config .dependency-cruiser.cjs --output-type err packages apps\",\n18:     \"lint:boundary:tripwire\": \"tsx tools/boundary-lint-fixture/check-tripwire.ts\",\n19:     \"migrate:apply\": \"tsx apps/server/src/tooling/run-migrations-cli.ts\",\n20:     \"lint:schema\": \"tsx apps/server/src/tooling/lint-schema-rls.ts\",\n21:     \"wiki:admin\": \"tsx apps/server/src/tooling/wiki-admin-cli.ts\",\n22:     \"scale:dense-arm\": \"tsx tools/dense-arm-scale-check.ts\",\n23:     \"eval:golden-set\": \"tsx tools/golden-set-search-eval.ts\",\n24:     \"eval:mcp-payload\": \"tsx tools/golden-set-mcp-payload-eval.ts\",\n25:     \"eval:provider-check\": \"tsx tools/provider-contract-check.ts\",\n26:     \"eval:conventions-catalog\": \"tsx tools/conventions-catalog-eval.ts\",\n27:     \"ops:managed-alert-check\": \"tsx tools/managed-alert-check.ts\",\n28:     \"report:code-language-telemetry\": \"tsx tools/get-code-language-telemetry.ts\","
+  },
+  {
+    "blindId": "d5bf59197101",
+    "quote": "\"dev\": \"next dev --webpack -H 0.0.0.0\",",
+    "location": "package.json:L6-6",
+    "sourceClass": "scripts",
+    "context": "1: {\n2:   \"name\": \"chaptered\",\n3:   \"version\": \"1.0.0\",\n4:   \"private\": true,\n5:   \"scripts\": {\n6:     \"dev\": \"next dev --webpack -H 0.0.0.0\",\n7:     \"build\": \"next build --webpack\",\n8:     \"start\": \"next start\",\n9:     \"prepare\": \"husky\",\n10:     \"type-check\": \"tsc --noEmit -p tsconfig.lint.json\",\n11:     \"lint\": \"eslint . --max-warnings 2778 && npm run type-check\",\n12:     \"lint:style\": \"eslint -c eslint.style.config.mjs src && npm run lint:collab-css\",\n13:     \"lint:complexity\": \"node scripts/lint-complexity.mjs\",\n14:     \"lint:collab-css\": \"node scripts/lint-collaboration-css.mjs\",\n15:     \"test\": \"vitest\",\n16:     \"test:watch\": \"vitest --watch\","
+  },
+  {
+    "blindId": "d7c9ef429479",
+    "quote": "\"lint:complexity\": \"node scripts/lint-complexity.mjs\",",
+    "location": "package.json:L13-13",
+    "sourceClass": "scripts",
+    "context": "3:   \"version\": \"1.0.0\",\n4:   \"private\": true,\n5:   \"scripts\": {\n6:     \"dev\": \"next dev --webpack -H 0.0.0.0\",\n7:     \"build\": \"next build --webpack\",\n8:     \"start\": \"next start\",\n9:     \"prepare\": \"husky\",\n10:     \"type-check\": \"tsc --noEmit -p tsconfig.lint.json\",\n11:     \"lint\": \"eslint . --max-warnings 2778 && npm run type-check\",\n12:     \"lint:style\": \"eslint -c eslint.style.config.mjs src && npm run lint:collab-css\",\n13:     \"lint:complexity\": \"node scripts/lint-complexity.mjs\",\n14:     \"lint:collab-css\": \"node scripts/lint-collaboration-css.mjs\",\n15:     \"test\": \"vitest\",\n16:     \"test:watch\": \"vitest --watch\",\n17:     \"test:laws\": \"cd lawsuite && npx --no -- lexlegis --runner=vitest --json=laws-report.json\",\n18:     \"test:run\": \"vitest run\",\n19:     \"test:coverage\": \"vitest run --coverage\",\n20:     \"test:integration\": \"vitest --config vitest.integration.config.ts\",\n21:     \"test:integration:watch\": \"vitest --config vitest.integration.config.ts --watch\",\n22:     \"test:integration:run\": \"vitest run --config vitest.integration.config.ts\",\n23:     \"test:mutation\": \"stryker run\","
+  },
+  {
+    "blindId": "d90a0c77360b",
+    "quote": "\"test:frontend\": \"node --test tests/frontend/*.test.mjs\"",
+    "location": "package.json:L21-21",
+    "sourceClass": "scripts",
+    "context": "11:     \"dev:desktop\": \"bun run --cwd electron dev\",\n12:     \"wait:api\": \"wait-on -t 300000 http-get://localhost:3900/system/info\",\n13:     \"wait:frontend\": \"wait-on -t 120000 http://localhost:3901\",\n14:     \"predev\": \"bun install\",\n15:     \"dev\": \"bun run --cwd electron dev\",\n16:     \"predesktop\": \"bun install\",\n17:     \"desktop\": \"bun run --cwd electron dev\",\n18:     \"build\": \"bun run --cwd electron build\",\n19:     \"check:electron\": \"bun run --cwd electron typecheck && bun run --cwd electron test && bun run --cwd electron build && bun run --cwd electron build:web && node electron/tests/packaging-contract.mjs\",\n20:     \"start\": \"bun run --cwd electron start\",\n21:     \"test:frontend\": \"node --test tests/frontend/*.test.mjs\",\n22:     \"smoke-test\": \"node scripts/electron-smoke-test.mjs\",\n23:     \"deps:check\": \"taze -r --maturity-period 7\",\n24:     \"dev:web\": \"bun run setup:api && concurrently -n api,fe -c green,cyan --kill-others-on-fail \\\"bun run dev:api\\\" \\\"bun run dev:frontend\\\"\",\n25:     \"predev:web\": \"bun install && bun scripts/clear-dev-ports.mjs 3900 3901\",\n26:     \"build:all\": \"turbo run build\",\n27:     \"build:web\": \"bun run --cwd electron build:web\",\n28:     \"dist\": \"bun run --cwd electron dist --publish never\",\n29:     \"desktop-prod\": \"bun run build && bun run start\",\n30:     \"desktop-prod:run\": \"bun run start\",\n31:     \"desktop-prod:upgrade\": \"bun run desktop-prod\","
+  },
+  {
+    "blindId": "df46f1923c3c",
+    "quote": "\"lint:tokens\": \"bash scripts/check-tokens.sh\"",
+    "location": "apps/site/package.json:L14-14",
+    "sourceClass": "scripts",
+    "context": "4:   \"private\": true,\n5:   \"scripts\": {\n6:     \"dev\": \"next dev --port 3300 --hostname 0.0.0.0\",\n7:     \"build\": \"pnpm run generate-check-manifest && python3 scripts/generate-favicon.py && next build\",\n8:     \"start\": \"next start --port 3300 --hostname 127.0.0.1\",\n9:     \"start:lan\": \"next start --port 3300 --hostname 0.0.0.0\",\n10:     \"preview\": \"npx serve out -p 3300\",\n11:     \"generate-favicon\": \"python3 scripts/generate-favicon.py\",\n12:     \"generate-check-manifest\": \"npx tsx ../../scripts/build-check-manifest.mts > src/data/checks-manifest.json\",\n13:     \"lint\": \"eslint\",\n14:     \"lint:tokens\": \"bash scripts/check-tokens.sh\",\n15:     \"lint:copy\": \"bash scripts/check-copy.sh\",\n16:     \"test\": \"vitest run\",\n17:     \"test:e2e\": \"playwright test\",\n18:     \"test:e2e:ui\": \"playwright test --ui\",\n19:     \"test:e2e:update-snapshots\": \"playwright test --update-snapshots\"\n20:   },\n21:   \"dependencies\": {\n22:     \"@libsql/client\": \"^0.17.3\",\n23:     \"@marsidev/react-turnstile\": \"^1.5.2\",\n24:     \"@sentry/nextjs\": \"^10.53.1\","
+  },
+  {
+    "blindId": "e18462b950e3",
+    "quote": "\"check:electron\": \"bun run --cwd electron typecheck && bun run --cwd electron test && bun run --cwd electron build && bun run --cwd electron build:web && node electron/tests/packaging-contract.mjs\"",
+    "location": "package.json:L19-19",
+    "sourceClass": "scripts",
+    "context": "9:     \"dev:api\": \"bun scripts/dev-backend.mjs\",\n10:     \"dev:frontend\": \"bun run --cwd electron dev:web\",\n11:     \"dev:desktop\": \"bun run --cwd electron dev\",\n12:     \"wait:api\": \"wait-on -t 300000 http-get://localhost:3900/system/info\",\n13:     \"wait:frontend\": \"wait-on -t 120000 http://localhost:3901\",\n14:     \"predev\": \"bun install\",\n15:     \"dev\": \"bun run --cwd electron dev\",\n16:     \"predesktop\": \"bun install\",\n17:     \"desktop\": \"bun run --cwd electron dev\",\n18:     \"build\": \"bun run --cwd electron build\",\n19:     \"check:electron\": \"bun run --cwd electron typecheck && bun run --cwd electron test && bun run --cwd electron build && bun run --cwd electron build:web && node electron/tests/packaging-contract.mjs\",\n20:     \"start\": \"bun run --cwd electron start\",\n21:     \"test:frontend\": \"node --test tests/frontend/*.test.mjs\",\n22:     \"smoke-test\": \"node scripts/electron-smoke-test.mjs\",\n23:     \"deps:check\": \"taze -r --maturity-period 7\",\n24:     \"dev:web\": \"bun run setup:api && concurrently -n api,fe -c green,cyan --kill-others-on-fail \\\"bun run dev:api\\\" \\\"bun run dev:frontend\\\"\",\n25:     \"predev:web\": \"bun install && bun scripts/clear-dev-ports.mjs 3900 3901\",\n26:     \"build:all\": \"turbo run build\",\n27:     \"build:web\": \"bun run --cwd electron build:web\",\n28:     \"dist\": \"bun run --cwd electron dist --publish never\",\n29:     \"desktop-prod\": \"bun run build && bun run start\","
+  },
+  {
+    "blindId": "eab10da1bf98",
+    "quote": "\"test\": \"vitest run\"",
+    "location": "packages/ui/package.json:L15-15",
+    "sourceClass": "scripts",
+    "context": "5:   \"type\": \"module\",\n6:   \"main\": \"src/index.ts\",\n7:   \"types\": \"src/index.ts\",\n8:   \"exports\": {\n9:     \".\": \"./src/index.ts\",\n10:     \"./styles.css\": \"./src/styles.css\"\n11:   },\n12:   \"scripts\": {\n13:     \"storybook\": \"storybook dev -p 6006\",\n14:     \"build-storybook\": \"storybook build\",\n15:     \"test\": \"vitest run\",\n16:     \"typecheck\": \"tsc -p . --noEmit\"\n17:   },\n18:   \"dependencies\": {\n19:     \"lucide-react\": \"^1.27.0\",\n20:     \"react\": \"^19.2.8\",\n21:     \"react-dom\": \"^19.2.8\"\n22:   },\n23:   \"devDependencies\": {\n24:     \"@storybook/addon-a11y\": \"^10.5.4\",\n25:     \"@storybook/addon-vitest\": \"^10.5.5\","
+  },
+  {
+    "blindId": "ed4cfdba040c",
+    "quote": "\"type-check\": \"tsc --noEmit -p tsconfig.lint.json\",",
+    "location": "package.json:L10-10",
+    "sourceClass": "scripts",
+    "context": "1: {\n2:   \"name\": \"chaptered\",\n3:   \"version\": \"1.0.0\",\n4:   \"private\": true,\n5:   \"scripts\": {\n6:     \"dev\": \"next dev --webpack -H 0.0.0.0\",\n7:     \"build\": \"next build --webpack\",\n8:     \"start\": \"next start\",\n9:     \"prepare\": \"husky\",\n10:     \"type-check\": \"tsc --noEmit -p tsconfig.lint.json\",\n11:     \"lint\": \"eslint . --max-warnings 2778 && npm run type-check\",\n12:     \"lint:style\": \"eslint -c eslint.style.config.mjs src && npm run lint:collab-css\",\n13:     \"lint:complexity\": \"node scripts/lint-complexity.mjs\",\n14:     \"lint:collab-css\": \"node scripts/lint-collaboration-css.mjs\",\n15:     \"test\": \"vitest\",\n16:     \"test:watch\": \"vitest --watch\",\n17:     \"test:laws\": \"cd lawsuite && npx --no -- lexlegis --runner=vitest --json=laws-report.json\",\n18:     \"test:run\": \"vitest run\",\n19:     \"test:coverage\": \"vitest run --coverage\",\n20:     \"test:integration\": \"vitest --config vitest.integration.config.ts\","
+  },
+  {
+    "blindId": "f44434aae580",
+    "quote": "\"typecheck\": \"tsc --noEmit\"",
+    "location": "services/collab-server/package.json:L8-8",
+    "sourceClass": "scripts",
+    "context": "1: {\n2:   \"name\": \"chaptered-collab-server\",\n3:   \"version\": \"1.0.0\",\n4:   \"private\": true,\n5:   \"type\": \"module\",\n6:   \"scripts\": {\n7:     \"build\": \"tsc --outDir dist\",\n8:     \"typecheck\": \"tsc --noEmit\",\n9:     \"start\": \"node dist/src/server.js\",\n10:     \"dev\": \"tsx src/server.ts\",\n11:     \"test\": \"vitest run\",\n12:     \"test:watch\": \"vitest\"\n13:   },\n14:   \"dependencies\": {\n15:     \"@chaptered/collab-shared\": \"file:../collab-shared\",\n16:     \"@hocuspocus/server\": \"^2.15.3\",\n17:     \"@tiptap/y-tiptap\": \"^3.0.5\",\n18:     \"jose\": \"^5.10.0\","
+  },
+  {
+    "blindId": "f7b7be9a299e",
+    "quote": "\"test\": \"vitest run\"",
+    "location": "packages/vscode/package.json:L78-78",
+    "sourceClass": "scripts",
+    "context": "68:           \"description\": \"Custom API base URL (e.g. https://api.moonshot.cn/v1)\"\n69:         }\n70:       }\n71:     }\n72:   },\n73:   \"scripts\": {\n74:     \"build\": \"tsup\",\n75:     \"dev\": \"tsup --watch\",\n76:     \"lint\": \"eslint src/\",\n77:     \"check-types\": \"tsc --noEmit\",\n78:     \"test\": \"vitest run\",\n79:     \"test:e2e\": \"pnpm build && node scripts/run-e2e.mjs\",\n80:     \"package:vsix\": \"vsce package --no-dependencies --allow-missing-repository --skip-license\",\n81:     \"publish:vsix\": \"vsce publish --no-dependencies --allow-missing-repository --skip-license\"\n82:   },\n83:   \"dependencies\": {\n84:     \"@seaworthy/core\": \"workspace:*\"\n85:   },\n86:   \"devDependencies\": {\n87:     \"@seaworthy/server\": \"workspace:*\",\n88:     \"@types/mocha\": \"^10.0.10\","
+  },
+  {
+    "blindId": "f8bf60aa2714",
+    "quote": "\"test\": \"vitest run\"",
+    "location": "packages/cli/package.json:L24-24",
+    "sourceClass": "scripts",
+    "context": "14:     \".\": {\n15:       \"types\": \"./dist/index.d.ts\",\n16:       \"import\": \"./dist/index.js\"\n17:     }\n18:   },\n19:   \"scripts\": {\n20:     \"build\": \"tsup\",\n21:     \"dev\": \"tsup --watch\",\n22:     \"lint\": \"eslint src/\",\n23:     \"check-types\": \"tsc --noEmit\",\n24:     \"test\": \"vitest run\"\n25:   },\n26:   \"dependencies\": {\n27:     \"@anthropic-ai/sdk\": \"^0.91.1\",\n28:     \"@clack/prompts\": \"1.5.1\",\n29:     \"@modelcontextprotocol/sdk\": \"~1.32.0\",\n30:     \"acorn\": \"^8.16.0\",\n31:     \"acorn-walk\": \"^8.3.5\",\n32:     \"cac\": \"^7.0.0\",\n33:     \"chalk\": \"^5.6.2\",\n34:     \"dotenv\": \"^16.6.1\","
+  }
+]

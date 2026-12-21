@@ -168,6 +168,9 @@ services:
       # Per-item kill switch (exact ids or prefix*) and the architecture-pattern line switch (plan-conventions-pattern-catalog.md Phase 1).
       - CONVENTIONS_DISABLED_ITEMS
       - CONVENTIONS_PATTERNS_ENABLED
+      - CONVENTIONS_RULES_ENABLED
+      - CONVENTIONS_RULES_MAX
+      - CONVENTIONS_RULES_DISABLED_CLASSES
       - CONNECTORS_CONFLUENCE_ENABLED
       - CONNECTORS_CONFLUENCE_INSTANCES
       # Referenced by CONNECTORS_CONFLUENCE_INSTANCES as "env:CONFLUENCE_API_TOKEN"

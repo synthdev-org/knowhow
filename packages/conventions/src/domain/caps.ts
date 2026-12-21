@@ -67,3 +67,30 @@ export const LEASE_MS = 2 * 60 * 1000;
 export const HEARTBEAT_MS = 30 * 1000;
 /** Per-file content hashes are stored truncated: enough to detect change, small enough for a 5,000-file row. */
 export const SOURCE_HASH_CHARS = 16;
+
+// --- Sourced rules (docs/plans/plan-conventions-sourced-rules.md R8). Assumptions the owner may change before the Phase 5 freeze.
+/** Rule-source files read per container. */
+export const MAX_RULE_SOURCE_FILES = 300;
+/** Units one file may contribute (a rule-set config over it contributes none). */
+export const MAX_UNITS_PER_FILE = 40;
+/** Candidates per container before ordering. */
+export const MAX_RULE_CANDIDATES = 500;
+/** A quote longer than this after N1 is abstained, never truncated (R2). */
+export const MAX_RULE_CHARS = 300;
+/** Lines one quote may span. */
+export const MAX_RULE_SPAN_LINES = 5;
+/** A markdown block (paragraph or list item) longer than this is not scanned: bounds the sentence splitter. */
+export const MAX_RULE_BLOCK_CHARS = 20_000;
+
+// --- Sourced rules, Phase 2 (verify, rank, render). Assumptions the owner may change before the Phase 5 freeze.
+/** Fewest units a shape's population needs: below it the predicate cannot meaningfully fail and the rule is abstained `vacuous` (R15). */
+export const MIN_RULE_POPULATION = 3;
+/** Distinct backticked tokens the token-scan shapes (S2/S3) will scan per container; later rules stay documented-only. */
+export const MAX_SHAPE_TOKENS = 40;
+/** Evidence examples (exceptions) kept per item (R14). */
+export const MAX_RULE_EVIDENCE_EXAMPLES = 5;
+/** Default and ceiling for CONVENTIONS_RULES_MAX (R21). */
+export const DEFAULT_RULES_MAX = 30;
+export const MAX_RULES_CEILING = 50;
+/** The rendered rules section never exceeds this many characters (R21: "one short section" is a size property). */
+export const MAX_RULES_SECTION_CHARS = 6000;

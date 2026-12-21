@@ -542,3 +542,6 @@ export { AccountsAuthError } from "./adapters/http/accounts-auth-error.js";
 // permissive one for a local mock server.
 export { HttpOidcClient, type HttpOidcClientDeps } from "./adapters/http/oidc-client-http.js";
 export { isAllowedIssuerHostInProduction, type IsAllowedIssuerHost } from "./adapters/http/issuer-host-guard.js";
+
+// docs/plans/plan-conventions-sourced-rules.md Phase 3: thin wrappers over conventions/'s ConventionRuleAdmin port (admin-only `read`/`manage` ConventionRule).
+export { BulkApproveAccountConventionRules, DecideAccountConventionRule, ListAccountConventionRules, type ConventionRuleAuditLog } from "./app/convention-rules.js";

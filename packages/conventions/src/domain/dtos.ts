@@ -112,3 +112,64 @@ export interface PackageGraph {
   /** Strongly connected components of two or more packages (members sorted), sorted. */
   cycles: string[][];
 }
+
+// --- Sourced rules (plan-conventions-sourced-rules.md "Quoted-unit data model"). Plain data (architecture rule 10).
+export type RuleSourceClass = "dep-cruiser" | "eslint" | "biome" | "tsconfig" | "ci" | "hooks" | "scripts" | "agent-doc" | "contributor-doc" | "adr";
+export type RuleUnitKind = "sentence" | "setting" | "command";
+export type RuleEnforcement = "enforced" | "documented";
+export type RuleEvidenceKind = "import-edges" | "token-occurrence" | "setting-coverage" | "framework-usage" | "script-gated";
+
+export interface RuleEvidenceItem {
+  kind: RuleEvidenceKind;
+  label: string;
+  numerator: number;
+  denominator: number;
+  examples: string[];
+  measuredBy: string;
+}
+
+export interface RuleUnit {
+  /** 32 hex; binds path, enclosing heading chain and the N1 text, never line numbers (R9). */
+  ruleId: string;
+  /** The N1-normalised span: the thing that is quoted. */
+  text: string;
+  /** Repo-relative. */
+  path: string;
+  /** 1-based inclusive. */
+  startLine: number;
+  endLine: number;
+  sourceClass: RuleSourceClass;
+  unitKind: RuleUnitKind;
+  modal: "must" | "should" | null;
+  enforcement: RuleEnforcement;
+  /** R13 proof for `enforced` (max 3); empty when documented. */
+  gateLinks: { path: string; line: number }[];
+  /** Filled by the Phase 2 verifier; the harvest leaves it empty. */
+  evidence: RuleEvidenceItem[];
+  /** Other sources stating the same rule (R17, max 3). */
+  alsoIn: { path: string; startLine: number }[];
+  /** N1-normalised enclosing heading chain joined by " > "; empty for E-class units. Part of the ruleId. */
+  headingPath: string;
+}
+
+// --- Sourced rules, Phase 3 (approval). A stored rule is a RuleUnit plus its approval state.
+export type RuleStatus = "pending" | "approved" | "rejected" | "suspended" | "stale";
+export type RuleDecision = "approve" | "reject" | "suspend" | "reinstate" | "reopen";
+
+export interface ConventionRuleRecord extends RuleUnit {
+  tenantId: string;
+  /** `conventions:<repo>:<branch>` */
+  profileId: string;
+  status: RuleStatus;
+  /** Set while `stale`: the status to restore when the quote is verified again (R11). */
+  statusBeforeStale: "pending" | "approved" | null;
+  /** ISO timestamps of the generation that saw / last verified the rule (limit L2: not commits). */
+  firstSeenAt: string;
+  lastVerifiedAt: string;
+  /** The file's truncated content hash and sha256 of the N1 span (R25). */
+  sourceHash: string;
+  lineHash: string;
+  /** User id of the deciding admin, never a name or email. */
+  decidedBy: string | null;
+  decidedAt: string | null;
+}

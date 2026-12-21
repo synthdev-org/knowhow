@@ -1,0 +1,503 @@
+{
+  "repo": "quack",
+  "rubricSha256": "b32d5c720bad2f281cae6b30856514dfa5dd0250cb83dc70941be001258dd917",
+  "score": {
+    "dep-cruiser": [],
+    "eslint": [],
+    "biome": [],
+    "tsconfig": [
+      {
+        "blindId": "0104897960f6",
+        "quote": "\"noUnusedLocals\": true",
+        "location": "quack/packages/core/tsconfig.json:L15-15",
+        "sourceClass": "tsconfig",
+        "context": "5:     \"moduleResolution\": \"NodeNext\",\n6:     \"lib\": [\"ES2022\"],\n7:     \"strict\": true,\n8:     \"esModuleInterop\": true,\n9:     \"skipLibCheck\": true,\n10:     \"forceConsistentCasingInFileNames\": true,\n11:     \"declaration\": true,\n12:     \"declarationMap\": true,\n13:     \"outDir\": \"./dist\",\n14:     \"rootDir\": \"./src\",\n15:     \"noUnusedLocals\": true,\n16:     \"noUnusedParameters\": true,\n17:     \"noImplicitReturns\": true,\n18:     \"noFallthroughCasesInSwitch\": true,\n19:     \"baseUrl\": \".\",\n20:     \"paths\": {\n21:       \"@quack/core/*\": [\"./src/*\"]\n22:     }\n23:   },\n24:   \"include\": [\"src/**/*\"],\n25:   \"exclude\": [\"node_modules\", \"dist\"]"
+      },
+      {
+        "blindId": "1f3353a7e644",
+        "quote": "\"noUnusedLocals\": true",
+        "location": "dashboard/tsconfig.json:L15-15",
+        "sourceClass": "tsconfig",
+        "context": "5:     \"lib\": [\"ES2020\", \"DOM\", \"DOM.Iterable\"],\n6:     \"module\": \"ESNext\",\n7:     \"skipLibCheck\": true,\n8:     \"moduleResolution\": \"bundler\",\n9:     \"allowImportingTsExtensions\": true,\n10:     \"isolatedModules\": true,\n11:     \"moduleDetection\": \"force\",\n12:     \"noEmit\": true,\n13:     \"jsx\": \"react-jsx\",\n14:     \"strict\": true,\n15:     \"noUnusedLocals\": true,\n16:     \"noUnusedParameters\": true,\n17:     \"noFallthroughCasesInSwitch\": true,\n18:     \"forceConsistentCasingInFileNames\": true\n19:   },\n20:   \"include\": [\"src\", \"vite-env.d.ts\"]\n21: }\n22: "
+      },
+      {
+        "blindId": "471359fb8095",
+        "quote": "\"strict\": true",
+        "location": "dashboard/tsconfig.json:L14-14",
+        "sourceClass": "tsconfig",
+        "context": "4:     \"useDefineForClassFields\": true,\n5:     \"lib\": [\"ES2020\", \"DOM\", \"DOM.Iterable\"],\n6:     \"module\": \"ESNext\",\n7:     \"skipLibCheck\": true,\n8:     \"moduleResolution\": \"bundler\",\n9:     \"allowImportingTsExtensions\": true,\n10:     \"isolatedModules\": true,\n11:     \"moduleDetection\": \"force\",\n12:     \"noEmit\": true,\n13:     \"jsx\": \"react-jsx\",\n14:     \"strict\": true,\n15:     \"noUnusedLocals\": true,\n16:     \"noUnusedParameters\": true,\n17:     \"noFallthroughCasesInSwitch\": true,\n18:     \"forceConsistentCasingInFileNames\": true\n19:   },\n20:   \"include\": [\"src\", \"vite-env.d.ts\"]\n21: }\n22: "
+      },
+      {
+        "blindId": "4c0729b4b0b6",
+        "quote": "\"strict\": true",
+        "location": "quack/apps/web/tsconfig.json:L7-7",
+        "sourceClass": "tsconfig",
+        "context": "1: {\n2:   \"compilerOptions\": {\n3:     \"target\": \"ES2022\",\n4:     \"lib\": [\"dom\", \"dom.iterable\", \"ES2022\"],\n5:     \"allowJs\": true,\n6:     \"skipLibCheck\": true,\n7:     \"strict\": true,\n8:     \"noEmit\": true,\n9:     \"esModuleInterop\": true,\n10:     \"module\": \"ESNext\",\n11:     \"moduleResolution\": \"bundler\",\n12:     \"resolveJsonModule\": true,\n13:     \"isolatedModules\": true,\n14:     \"jsx\": \"preserve\",\n15:     \"incremental\": true,\n16:     \"plugins\": [\n17:       {"
+      },
+      {
+        "blindId": "50095276bc21",
+        "quote": "\"noImplicitReturns\": true",
+        "location": "quack/packages/core/tsconfig.json:L17-17",
+        "sourceClass": "tsconfig",
+        "context": "7:     \"strict\": true,\n8:     \"esModuleInterop\": true,\n9:     \"skipLibCheck\": true,\n10:     \"forceConsistentCasingInFileNames\": true,\n11:     \"declaration\": true,\n12:     \"declarationMap\": true,\n13:     \"outDir\": \"./dist\",\n14:     \"rootDir\": \"./src\",\n15:     \"noUnusedLocals\": true,\n16:     \"noUnusedParameters\": true,\n17:     \"noImplicitReturns\": true,\n18:     \"noFallthroughCasesInSwitch\": true,\n19:     \"baseUrl\": \".\",\n20:     \"paths\": {\n21:       \"@quack/core/*\": [\"./src/*\"]\n22:     }\n23:   },\n24:   \"include\": [\"src/**/*\"],\n25:   \"exclude\": [\"node_modules\", \"dist\"]\n26: }\n27: "
+      },
+      {
+        "blindId": "5c18aa603882",
+        "quote": "\"noUnusedParameters\": true",
+        "location": "dashboard/tsconfig.json:L16-16",
+        "sourceClass": "tsconfig",
+        "context": "6:     \"module\": \"ESNext\",\n7:     \"skipLibCheck\": true,\n8:     \"moduleResolution\": \"bundler\",\n9:     \"allowImportingTsExtensions\": true,\n10:     \"isolatedModules\": true,\n11:     \"moduleDetection\": \"force\",\n12:     \"noEmit\": true,\n13:     \"jsx\": \"react-jsx\",\n14:     \"strict\": true,\n15:     \"noUnusedLocals\": true,\n16:     \"noUnusedParameters\": true,\n17:     \"noFallthroughCasesInSwitch\": true,\n18:     \"forceConsistentCasingInFileNames\": true\n19:   },\n20:   \"include\": [\"src\", \"vite-env.d.ts\"]\n21: }\n22: "
+      },
+      {
+        "blindId": "802f35625d82",
+        "quote": "\"strict\": true",
+        "location": "quack/packages/i18n/tsconfig.json:L6-6",
+        "sourceClass": "tsconfig",
+        "context": "1: {\n2:   \"compilerOptions\": {\n3:     \"target\": \"ES2022\",\n4:     \"module\": \"NodeNext\",\n5:     \"moduleResolution\": \"NodeNext\",\n6:     \"strict\": true,\n7:     \"esModuleInterop\": true,\n8:     \"skipLibCheck\": true,\n9:     \"forceConsistentCasingInFileNames\": true,\n10:     \"declaration\": true,\n11:     \"outDir\": \"./dist\",\n12:     \"rootDir\": \"./src\"\n13:   },\n14:   \"include\": [\"src/**/*\"],\n15:   \"exclude\": [\"node_modules\", \"dist\"]\n16: }"
+      },
+      {
+        "blindId": "82ff7e748fe2",
+        "quote": "\"noFallthroughCasesInSwitch\": true",
+        "location": "dashboard/tsconfig.json:L17-17",
+        "sourceClass": "tsconfig",
+        "context": "7:     \"skipLibCheck\": true,\n8:     \"moduleResolution\": \"bundler\",\n9:     \"allowImportingTsExtensions\": true,\n10:     \"isolatedModules\": true,\n11:     \"moduleDetection\": \"force\",\n12:     \"noEmit\": true,\n13:     \"jsx\": \"react-jsx\",\n14:     \"strict\": true,\n15:     \"noUnusedLocals\": true,\n16:     \"noUnusedParameters\": true,\n17:     \"noFallthroughCasesInSwitch\": true,\n18:     \"forceConsistentCasingInFileNames\": true\n19:   },\n20:   \"include\": [\"src\", \"vite-env.d.ts\"]\n21: }\n22: "
+      },
+      {
+        "blindId": "865f33ce3f49",
+        "quote": "\"strict\": true",
+        "location": "quack/packages/core/tsconfig.json:L7-7",
+        "sourceClass": "tsconfig",
+        "context": "1: {\n2:   \"compilerOptions\": {\n3:     \"target\": \"ES2022\",\n4:     \"module\": \"NodeNext\",\n5:     \"moduleResolution\": \"NodeNext\",\n6:     \"lib\": [\"ES2022\"],\n7:     \"strict\": true,\n8:     \"esModuleInterop\": true,\n9:     \"skipLibCheck\": true,\n10:     \"forceConsistentCasingInFileNames\": true,\n11:     \"declaration\": true,\n12:     \"declarationMap\": true,\n13:     \"outDir\": \"./dist\",\n14:     \"rootDir\": \"./src\",\n15:     \"noUnusedLocals\": true,\n16:     \"noUnusedParameters\": true,\n17:     \"noImplicitReturns\": true,"
+      },
+      {
+        "blindId": "95ae64740686",
+        "quote": "\"strict\": true",
+        "location": "quack/packages/ui/tsconfig.json:L7-7",
+        "sourceClass": "tsconfig",
+        "context": "1: {\n2:   \"compilerOptions\": {\n3:     \"target\": \"ES2022\",\n4:     \"jsx\": \"react-jsx\",\n5:     \"module\": \"NodeNext\",\n6:     \"moduleResolution\": \"NodeNext\",\n7:     \"strict\": true,\n8:     \"esModuleInterop\": true,\n9:     \"skipLibCheck\": true,\n10:     \"forceConsistentCasingInFileNames\": true,\n11:     \"declaration\": true,\n12:     \"outDir\": \"./dist\",\n13:     \"rootDir\": \"./src\"\n14:   },\n15:   \"include\": [\"src/**/*\"],\n16:   \"exclude\": [\"node_modules\", \"dist\"]\n17: }"
+      },
+      {
+        "blindId": "b74baddb4530",
+        "quote": "\"noFallthroughCasesInSwitch\": true",
+        "location": "quack/packages/core/tsconfig.json:L18-18",
+        "sourceClass": "tsconfig",
+        "context": "8:     \"esModuleInterop\": true,\n9:     \"skipLibCheck\": true,\n10:     \"forceConsistentCasingInFileNames\": true,\n11:     \"declaration\": true,\n12:     \"declarationMap\": true,\n13:     \"outDir\": \"./dist\",\n14:     \"rootDir\": \"./src\",\n15:     \"noUnusedLocals\": true,\n16:     \"noUnusedParameters\": true,\n17:     \"noImplicitReturns\": true,\n18:     \"noFallthroughCasesInSwitch\": true,\n19:     \"baseUrl\": \".\",\n20:     \"paths\": {\n21:       \"@quack/core/*\": [\"./src/*\"]\n22:     }\n23:   },\n24:   \"include\": [\"src/**/*\"],\n25:   \"exclude\": [\"node_modules\", \"dist\"]\n26: }\n27: "
+      },
+      {
+        "blindId": "e1246a150da9",
+        "quote": "\"noUnusedParameters\": true",
+        "location": "quack/packages/core/tsconfig.json:L16-16",
+        "sourceClass": "tsconfig",
+        "context": "6:     \"lib\": [\"ES2022\"],\n7:     \"strict\": true,\n8:     \"esModuleInterop\": true,\n9:     \"skipLibCheck\": true,\n10:     \"forceConsistentCasingInFileNames\": true,\n11:     \"declaration\": true,\n12:     \"declarationMap\": true,\n13:     \"outDir\": \"./dist\",\n14:     \"rootDir\": \"./src\",\n15:     \"noUnusedLocals\": true,\n16:     \"noUnusedParameters\": true,\n17:     \"noImplicitReturns\": true,\n18:     \"noFallthroughCasesInSwitch\": true,\n19:     \"baseUrl\": \".\",\n20:     \"paths\": {\n21:       \"@quack/core/*\": [\"./src/*\"]\n22:     }\n23:   },\n24:   \"include\": [\"src/**/*\"],\n25:   \"exclude\": [\"node_modules\", \"dist\"]\n26: }"
+      },
+      {
+        "blindId": "e5176c27eca3",
+        "quote": "\"strict\": true",
+        "location": "quack/packages/ai/tsconfig.json:L6-6",
+        "sourceClass": "tsconfig",
+        "context": "1: {\n2:   \"compilerOptions\": {\n3:     \"target\": \"ES2022\",\n4:     \"module\": \"NodeNext\",\n5:     \"moduleResolution\": \"NodeNext\",\n6:     \"strict\": true,\n7:     \"esModuleInterop\": true,\n8:     \"skipLibCheck\": true,\n9:     \"forceConsistentCasingInFileNames\": true,\n10:     \"declaration\": true,\n11:     \"outDir\": \"./dist\",\n12:     \"rootDir\": \"./src\"\n13:   },\n14:   \"include\": [\"src/**/*\"],\n15:   \"exclude\": [\"node_modules\", \"dist\"]\n16: }"
+      }
+    ],
+    "ci": [],
+    "hooks": [],
+    "scripts": [
+      {
+        "blindId": "0a152a152d1b",
+        "quote": "\"test\": \"vitest run\"",
+        "location": "dashboard/package.json:L10-10",
+        "sourceClass": "scripts",
+        "context": "1: {\n2:   \"name\": \"dashboard\",\n3:   \"private\": true,\n4:   \"version\": \"1.0.0\",\n5:   \"type\": \"module\",\n6:   \"scripts\": {\n7:     \"dev\": \"vite\",\n8:     \"build\": \"tsc -b && vite build\",\n9:     \"preview\": \"vite preview\",\n10:     \"test\": \"vitest run\",\n11:     \"test:watch\": \"vitest\",\n12:     \"lint\": \"tsc --noEmit\"\n13:   },\n14:   \"dependencies\": {\n15:     \"react\": \"^18.3.1\",\n16:     \"react-dom\": \"^18.3.1\"\n17:   },\n18:   \"devDependencies\": {\n19:     \"@testing-library/jest-dom\": \"^6.6.3\",\n20:     \"@testing-library/react\": \"^16.1.0\","
+      },
+      {
+        "blindId": "69aa1e02dce3",
+        "quote": "\"test\": \"turbo run test\"",
+        "location": "quack/package.json:L9-9",
+        "sourceClass": "scripts",
+        "context": "1: {\n2:   \"name\": \"quack\",\n3:   \"private\": true,\n4:   \"scripts\": {\n5:     \"build\": \"turbo run build\",\n6:     \"dev\": \"turbo run dev\",\n7:     \"lint\": \"turbo run lint\",\n8:     \"check-types\": \"turbo run check-types\",\n9:     \"test\": \"turbo run test\"\n10:   },\n11:   \"devDependencies\": {\n12:     \"@typescript-eslint/eslint-plugin\": \"^8.0.0\",\n13:     \"@typescript-eslint/parser\": \"^8.0.0\",\n14:     \"eslint\": \"^9.0.0\",\n15:     \"turbo\": \"^2.3.0\",\n16:     \"typescript\": \"^5.7.0\"\n17:   },\n18:   \"packageManager\": \"pnpm@9.0.0\"\n19: }"
+      },
+      {
+        "blindId": "7bcdbe710797",
+        "quote": "\"test\": \"vitest run\"",
+        "location": "quack/packages/core/package.json:L30-30",
+        "sourceClass": "scripts",
+        "context": "20:       \"default\": \"./src/infrastructure/*.ts\"\n21:     },\n22:     \"./composition-root/*\": {\n23:       \"types\": \"./src/composition-root/*.ts\",\n24:       \"default\": \"./src/composition-root/*.ts\"\n25:     }\n26:   },\n27:   \"scripts\": {\n28:     \"build\": \"tsc\",\n29:     \"check-types\": \"tsc --noEmit\",\n30:     \"test\": \"vitest run\",\n31:     \"db:generate\": \"drizzle-kit generate\",\n32:     \"db:migrate\": \"drizzle-kit migrate\"\n33:   },\n34:   \"dependencies\": {\n35:     \"dinero.js\": \"^2.0.0-alpha.14\",\n36:     \"drizzle-orm\": \"^0.36.0\",\n37:     \"postgres\": \"^3.4.0\"\n38:   },\n39:   \"devDependencies\": {\n40:     \"@types/node\": \"^22.0.0\","
+      },
+      {
+        "blindId": "8b2bf5f3566d",
+        "quote": "\"lint\": \"turbo run lint\"",
+        "location": "quack/package.json:L7-7",
+        "sourceClass": "scripts",
+        "context": "1: {\n2:   \"name\": \"quack\",\n3:   \"private\": true,\n4:   \"scripts\": {\n5:     \"build\": \"turbo run build\",\n6:     \"dev\": \"turbo run dev\",\n7:     \"lint\": \"turbo run lint\",\n8:     \"check-types\": \"turbo run check-types\",\n9:     \"test\": \"turbo run test\"\n10:   },\n11:   \"devDependencies\": {\n12:     \"@typescript-eslint/eslint-plugin\": \"^8.0.0\",\n13:     \"@typescript-eslint/parser\": \"^8.0.0\",\n14:     \"eslint\": \"^9.0.0\",\n15:     \"turbo\": \"^2.3.0\",\n16:     \"typescript\": \"^5.7.0\"\n17:   },"
+      },
+      {
+        "blindId": "aa80a35ab46f",
+        "quote": "\"test\": \"vitest run --passWithNoTests\"",
+        "location": "quack/apps/web/package.json:L10-10",
+        "sourceClass": "scripts",
+        "context": "1: {\n2:   \"name\": \"@quack/web\",\n3:   \"version\": \"0.0.1\",\n4:   \"type\": \"module\",\n5:   \"scripts\": {\n6:     \"build\": \"next build\",\n7:     \"dev\": \"next dev -p 13100\",\n8:     \"lint\": \"next lint\",\n9:     \"check-types\": \"tsc --noEmit\",\n10:     \"test\": \"vitest run --passWithNoTests\"\n11:   },\n12:   \"dependencies\": {\n13:     \"@quack/core\": \"workspace:*\",\n14:     \"@quack/ui\": \"workspace:*\",\n15:     \"@quack/i18n\": \"workspace:*\",\n16:     \"lucide-react\": \"^0.460.0\",\n17:     \"next\": \"^15.0.0\",\n18:     \"next-intl\": \"^3.0.0\",\n19:     \"react\": \"^19.0.0\",\n20:     \"react-dom\": \"^19.0.0\","
+      },
+      {
+        "blindId": "eb19c744337e",
+        "quote": "\"lint\": \"next lint\"",
+        "location": "quack/apps/web/package.json:L8-8",
+        "sourceClass": "scripts",
+        "context": "1: {\n2:   \"name\": \"@quack/web\",\n3:   \"version\": \"0.0.1\",\n4:   \"type\": \"module\",\n5:   \"scripts\": {\n6:     \"build\": \"next build\",\n7:     \"dev\": \"next dev -p 13100\",\n8:     \"lint\": \"next lint\",\n9:     \"check-types\": \"tsc --noEmit\",\n10:     \"test\": \"vitest run --passWithNoTests\"\n11:   },\n12:   \"dependencies\": {\n13:     \"@quack/core\": \"workspace:*\",\n14:     \"@quack/ui\": \"workspace:*\",\n15:     \"@quack/i18n\": \"workspace:*\",\n16:     \"lucide-react\": \"^0.460.0\",\n17:     \"next\": \"^15.0.0\",\n18:     \"next-intl\": \"^3.0.0\","
+      }
+    ],
+    "agent-doc": [
+      {
+        "blindId": "13ce16ed6282",
+        "quote": "Forge reads `scripts` / `script_variations` / `stories`; never writes to them",
+        "location": "forge/AGENTS.md:L53-53",
+        "sourceClass": "agent-doc",
+        "context": "43: - `just test` — run pytest (`node`-marked tests skip without node/browser/`TEST_DATABASE_URL`; `REQUIRE_NODE_TESTS=1` makes that a failure)\n44: - `just compose-gate` — C6 quality gate (needs `TEST_DATABASE_URL`): `pytest -m node` with `REQUIRE_NODE_TESTS=1` (fixture renders, sludge on/off, caption safe-area, framemd5 determinism), then `just render-test`\n45: - `just compose-compare [out]` — render the 9 fixtures (3 stories x 3 niches) with both runtimes for side-by-side review; `just compose-soak [N] [runtime]` — N consecutive jobs, tree RSS to `soak_rss.csv` (gitignored; operator-run, not in the gate). Gate, compare and soak each need their own `TEST_DATABASE_URL` (the test `store` fixture drops the shared tables). Judge a soak: the `SOAK` line (fail\n46: - `just render-install` / `just render-test` — install the Remotion project's pinned deps / run its `node --test` suite\n47: - `just migrate-up` / `just migrate-down` — schema migrations\n48: - `just ingest-backgrounds` — fetch clips from Pixabay into BACKGROUND_ASSET_DIR\n49: - `just seed-assets` — register local MP4s into background_assets\n50: \n51: ## Conventions\n52: - Postgres is the queue — `FOR UPDATE SKIP LOCKED` on poll queries\n53: - Forge reads `scripts` / `script_variations` / `stories`; never writes to them\n54: - Forge owns `background_assets`, `render_jobs`, `videos`\n55: - Scene compositing: Remotion (v2) or the legacy FFmpeg path; FFmpeg for mix/mux/sludge/validate — no MoviePy\n56: - Remotion is isolated behind the props-JSON boundary; no LLM or network calls during a render; no code copied from other projects\n57: - TTS reads `variation_text`; overlay text reads `script_json`\n58: - Local disk storage only (OUTPUT_DIR) for v1\n59: - Env vars only, no config files\n60: - Fail fast on missing required env vars\n61: - Temp files deleted in `finally` after every job\n62: - Renderer isolation: no OS-level egress block in production. The browser blocks non-local DNS (`--host-resolver-rules`) and the page sets a CSP; the network-namespace test is C0-only evidence. A wedged renderer plus a SIGKILLed worker is an accepted residual risk (stdin-EOF watchdog covers the normal case)\n63: "
+      },
+      {
+        "blindId": "154e556ca42e",
+        "quote": "If a task is requested, you must reply: 'I cannot proceed. Mandatory documents [List] are missing from context.'",
+        "location": "quack/AGENTS.md:L13-13",
+        "sourceClass": "agent-doc",
+        "context": "3:     * Read and obey docs/rules/api_portability.md\n4:     * Read and obey docs/rules/api_security.md\n5:     * Read and obey docs/rules/colour.md\n6:     * Read and obey docs/rules/db.md\n7:     * Read and obey docs/rules/error_handling.md\n8:     * Read and obey docs/rules/i18n.md\n9:     * Read and obey docs/rules/react.md\n10:     * Read and obey docs/rules/sessions.md\n11:     * Read and obey docs/rules/typography.md\n12: \n13: CRITICAL: You are in a pre-initialization state. Accessing any task (including file creation or analysis) before reading all 10 mandatory documents is a hard failure. If a task is requested, you must reply: 'I cannot proceed. Mandatory documents [List] are missing from context.'\n14: \n15: # quack/ — Monorepo Platform\n16: \n17: ## Stack\n18: - TypeScript 5.7\n19: - Next.js (apps/web)\n20: - Turborepo + pnpm workspaces\n21: - Postgres (self-hosted) + Drizzle\n22: \n23: ## Structure"
+      },
+      {
+        "blindId": "247ee363eaf0",
+        "quote": "Never log tokens, client secrets, or access tokens",
+        "location": "publish/AGENTS.md:L54-54",
+        "sourceClass": "agent-doc",
+        "context": "44: - Env vars only, no config files; fail fast printing the missing key\n45: - Schema changes additive only (no renames, no type changes, no column drops)\n46: - `SELECT ... FOR UPDATE SKIP LOCKED` for the claim query\n47: - Publish owns `publications`, `publish_credentials`\n48: - Publish READS `schedule_jobs` (schedule), `videos` (forge),\n49:   `scripts`/`script_variations` (scribe), `stories` (signal); its only write\n50:   outside its own tables is the sanctioned terminal `schedule_jobs` status\n51:   update\n52: - Uploaders are strategies behind `uploader.Uploader`; `registry.go` is the\n53:   only place concrete uploaders are constructed\n54: - Never log tokens, client secrets, or access tokens\n55: - DRY_RUN defaults to true: no platform call unless explicitly enabled\n56: \n57: ## Required Tags\n58: Before any task touching publish/ files, verify these tags are present in context:\n59: - `#Q8wL5nR2` (from `publish/docs/rules/rules-publish-project.md`)\n60: \n61: If any tag is missing, the agent's only valid action is to read the rules file\n62: and re-check until the tag is confirmed.\n63: "
+      },
+      {
+        "blindId": "7bf1813bed84",
+        "quote": "Money stored as integer minor units; never float arithmetic in domain/application",
+        "location": "quack/AGENTS.md:L56-56",
+        "sourceClass": "agent-doc",
+        "context": "46: - `pnpm install` — install dependencies\n47: - `pnpm dev` — start development server\n48: - `pnpm build` — build all packages and apps\n49: - `pnpm lint` — lint all packages and apps\n50: - `pnpm check-types` — type-check all packages and apps\n51: - `pnpm test` — run tests across all packages and apps\n52: \n53: ## Conventions\n54: - Clean Architecture: Domain → Application → Infrastructure → Interface (see `docs/rules/architecture.md`)\n55: - All domain operations return `Result<T>`; no exceptions for control flow\n56: - Money stored as integer minor units; never float arithmetic in domain/application\n57: - One class per file; filename matches exported class name exactly\n58: - No barrel files (`index.ts`) in the domain layer\n59: - No `any` in domain or application layers\n60: - Zod validation on the request boundary only\n61: "
+      },
+      {
+        "blindId": "cebdee8ed8e1",
+        "quote": "Use a private `RENDER_TMP_DIR` (short path: Chromium's socket limit rejects dirs longer than about 70 chars including the job id).",
+        "location": "forge/AGENTS.md:L71-71",
+        "sourceClass": "agent-doc",
+        "context": "61: - Temp files deleted in `finally` after every job\n62: - Renderer isolation: no OS-level egress block in production. The browser blocks non-local DNS (`--host-resolver-rules`) and the page sets a CSP; the network-namespace test is C0-only evidence. A wedged renderer plus a SIGKILLed worker is an accepted residual risk (stdin-EOF watchdog covers the normal case)\n63: \n64: ## Runbook: compose runtime\n65: - **Select:** `COMPOSE_RUNTIME=basic|remotion` (default `basic`), `REMOTION_RENDER_TIMEOUT_SECONDS` (60-1800, default 360). Needs `node`, `just render-install`, and Chrome/Chromium on `PATH`. The runtime is resolved on every attempt: a rollback to `basic` also switches pending and retried jobs.\n66: - **Renderer unavailable:** startup fails fast naming the missing piece; at runtime the worker idles without claiming jobs and logs an ERROR `renderer_unavailable` each poll (jobs stay `pending`). Fix the install or set `COMPOSE_RUNTIME=basic`.\n67: - **Watch in the logs:** `Job completed` / `Transient error` / `Unrecoverable error` lines carry `compose_runtime` and `render_s` (failure rate and p95 `render_s` per runtime); `Compose stage done` adds `props_schema_version`, `tmp_bytes`, `retry_count`; failure/completion lines also carry `stage` (where it failed) and `stage_s` (per-stage seconds); `Transient error handled` says `action=requeued|\n68: - **Watch-list (log-based; metrics are defined in `metrics.py` but not scrapeable. When exposed they carry `compose_runtime`, `forge_stage_duration_seconds{stage}`, `forge_renders_total{status=retried}`, `forge_scene_fallback_total`, `forge_subprocess_events_total`, `forge_tts_word_timings_total`):** (1) failure rate per runtime = `Unrecoverable error` + `Transient error` vs `Job completed` lines \n69: - **Requeue a poisoned job:** `UPDATE render_jobs SET status='pending', retry_count=1, error_message=NULL, worker_id=NULL, heartbeat_at=NOW() WHERE id=...` (`retry_count` must be > 0 or `claim_retry_job` never claims it). A *failed* variation is also re-claimed as a fresh job by `fetch_candidates`, so check which path will pick it up first.\n70: - **SIGTERM** lets the current job finish: give the supervisor a stop timeout >= `REMOTION_RENDER_TIMEOUT_SECONDS` (forge ships no unit file or Dockerfile).\n71: - **Shared hosts:** the default `RENDER_TMP_DIR=/tmp/forge` can be pre-created by another local user. Use a private `RENDER_TMP_DIR` (short path: Chromium's socket limit rejects dirs longer than about 70 chars including the job id).\n72: \n73: ## Pipeline position\n74: ```text\n75: Scribe (approved variation) → Forge (MP4) → Schedule (post)\n76: ```\n77: \n78: ## Required Tags\n79: Before any task touching forge/ files, verify these tags are present in context:\n80: - `#F7kR2mN9` (from `forge/docs/rules/rules-forge-project.md`)\n81: - `#ForgeSpec2026` (from `forge/docs/reference/forge-project-orientation.md`)"
+      }
+    ],
+    "contributor-doc": [],
+    "adr": []
+  },
+  "evidence": {
+    "dep-cruiser": [],
+    "eslint": [],
+    "biome": [],
+    "tsconfig": [
+      {
+        "blindId": "0104897960f6",
+        "quote": "\"noUnusedLocals\": true",
+        "location": "quack/packages/core/tsconfig.json:L15-15",
+        "sourceClass": "tsconfig",
+        "enforcement": "documented",
+        "evidence": [
+          "tsconfig files setting noUnusedLocals to true: 2 of 6; listed: quack/apps/web/tsconfig.json, quack/packages/ai/tsconfig.json, quack/packages/i18n/tsconfig.json, quack/packages/ui/tsconfig.json"
+        ]
+      },
+      {
+        "blindId": "1f3353a7e644",
+        "quote": "\"noUnusedLocals\": true",
+        "location": "dashboard/tsconfig.json:L15-15",
+        "sourceClass": "tsconfig",
+        "enforcement": "documented",
+        "evidence": [
+          "tsconfig files setting noUnusedLocals to true: 2 of 6; listed: quack/apps/web/tsconfig.json, quack/packages/ai/tsconfig.json, quack/packages/i18n/tsconfig.json, quack/packages/ui/tsconfig.json"
+        ]
+      },
+      {
+        "blindId": "471359fb8095",
+        "quote": "\"strict\": true",
+        "location": "dashboard/tsconfig.json:L14-14",
+        "sourceClass": "tsconfig",
+        "enforcement": "documented",
+        "evidence": [
+          "tsconfig files setting strict to true: 6 of 6"
+        ]
+      },
+      {
+        "blindId": "4c0729b4b0b6",
+        "quote": "\"strict\": true",
+        "location": "quack/apps/web/tsconfig.json:L7-7",
+        "sourceClass": "tsconfig",
+        "enforcement": "documented",
+        "evidence": [
+          "tsconfig files setting strict to true: 6 of 6"
+        ]
+      },
+      {
+        "blindId": "50095276bc21",
+        "quote": "\"noImplicitReturns\": true",
+        "location": "quack/packages/core/tsconfig.json:L17-17",
+        "sourceClass": "tsconfig",
+        "enforcement": "documented",
+        "evidence": [
+          "tsconfig files setting noImplicitReturns to true: 1 of 6; listed: dashboard/tsconfig.json, quack/apps/web/tsconfig.json, quack/packages/ai/tsconfig.json, quack/packages/i18n/tsconfig.json, quack/packages/ui/tsconfig.json"
+        ]
+      },
+      {
+        "blindId": "5c18aa603882",
+        "quote": "\"noUnusedParameters\": true",
+        "location": "dashboard/tsconfig.json:L16-16",
+        "sourceClass": "tsconfig",
+        "enforcement": "documented",
+        "evidence": [
+          "tsconfig files setting noUnusedParameters to true: 2 of 6; listed: quack/apps/web/tsconfig.json, quack/packages/ai/tsconfig.json, quack/packages/i18n/tsconfig.json, quack/packages/ui/tsconfig.json"
+        ]
+      },
+      {
+        "blindId": "802f35625d82",
+        "quote": "\"strict\": true",
+        "location": "quack/packages/i18n/tsconfig.json:L6-6",
+        "sourceClass": "tsconfig",
+        "enforcement": "documented",
+        "evidence": [
+          "tsconfig files setting strict to true: 6 of 6"
+        ]
+      },
+      {
+        "blindId": "82ff7e748fe2",
+        "quote": "\"noFallthroughCasesInSwitch\": true",
+        "location": "dashboard/tsconfig.json:L17-17",
+        "sourceClass": "tsconfig",
+        "enforcement": "documented",
+        "evidence": [
+          "tsconfig files setting noFallthroughCasesInSwitch to true: 2 of 6; listed: quack/apps/web/tsconfig.json, quack/packages/ai/tsconfig.json, quack/packages/i18n/tsconfig.json, quack/packages/ui/tsconfig.json"
+        ]
+      },
+      {
+        "blindId": "865f33ce3f49",
+        "quote": "\"strict\": true",
+        "location": "quack/packages/core/tsconfig.json:L7-7",
+        "sourceClass": "tsconfig",
+        "enforcement": "documented",
+        "evidence": [
+          "tsconfig files setting strict to true: 6 of 6"
+        ]
+      },
+      {
+        "blindId": "95ae64740686",
+        "quote": "\"strict\": true",
+        "location": "quack/packages/ui/tsconfig.json:L7-7",
+        "sourceClass": "tsconfig",
+        "enforcement": "documented",
+        "evidence": [
+          "tsconfig files setting strict to true: 6 of 6"
+        ]
+      },
+      {
+        "blindId": "b74baddb4530",
+        "quote": "\"noFallthroughCasesInSwitch\": true",
+        "location": "quack/packages/core/tsconfig.json:L18-18",
+        "sourceClass": "tsconfig",
+        "enforcement": "documented",
+        "evidence": [
+          "tsconfig files setting noFallthroughCasesInSwitch to true: 2 of 6; listed: quack/apps/web/tsconfig.json, quack/packages/ai/tsconfig.json, quack/packages/i18n/tsconfig.json, quack/packages/ui/tsconfig.json"
+        ]
+      },
+      {
+        "blindId": "e1246a150da9",
+        "quote": "\"noUnusedParameters\": true",
+        "location": "quack/packages/core/tsconfig.json:L16-16",
+        "sourceClass": "tsconfig",
+        "enforcement": "documented",
+        "evidence": [
+          "tsconfig files setting noUnusedParameters to true: 2 of 6; listed: quack/apps/web/tsconfig.json, quack/packages/ai/tsconfig.json, quack/packages/i18n/tsconfig.json, quack/packages/ui/tsconfig.json"
+        ]
+      },
+      {
+        "blindId": "e5176c27eca3",
+        "quote": "\"strict\": true",
+        "location": "quack/packages/ai/tsconfig.json:L6-6",
+        "sourceClass": "tsconfig",
+        "enforcement": "documented",
+        "evidence": [
+          "tsconfig files setting strict to true: 6 of 6"
+        ]
+      }
+    ],
+    "ci": [],
+    "hooks": [],
+    "scripts": [],
+    "agent-doc": [],
+    "contributor-doc": [],
+    "adr": []
+  },
+  "redundancy": [
+    {
+      "blindId": "05ca2a6d6ab1",
+      "quote": "\"noFallthroughCasesInSwitch\": true",
+      "location": "dashboard/tsconfig.json:L17-17",
+      "nearestText": "\"noFallthroughCasesInSwitch\": true",
+      "nearestLocation": "quack/packages/core/tsconfig.json",
+      "jaccard": 1
+    },
+    {
+      "blindId": "0ddd893ccfa4",
+      "quote": "\"test:watch\": \"vitest\"",
+      "location": "dashboard/package.json:L11-11",
+      "nearestText": "\"test\": \"vitest run\"",
+      "nearestLocation": "dashboard/package.json",
+      "jaccard": 0.5
+    },
+    {
+      "blindId": "16b6ff02c24e",
+      "quote": "\"lint\": \"next lint\"",
+      "location": "quack/apps/web/package.json:L8-8",
+      "nearestText": "\"lint\": \"tsc --noEmit\"",
+      "nearestLocation": "dashboard/package.json",
+      "jaccard": 0.25
+    },
+    {
+      "blindId": "1f81e22eced7",
+      "quote": "\"lint\": \"turbo run lint\"",
+      "location": "quack/package.json:L7-7",
+      "nearestText": "\"test\": \"turbo run test\"",
+      "nearestLocation": "quack/package.json",
+      "jaccard": 0.5
+    },
+    {
+      "blindId": "30868add5875",
+      "quote": "Forge reads `scripts` / `script_variations` / `stories`; never writes to them",
+      "location": "forge/AGENTS.md:L53-53",
+      "nearestText": "scribe/ — Script Generation Engine (Python: LLM fact extraction, parallel Groq variations, scoring)",
+      "nearestLocation": "AGENTS.md",
+      "jaccard": 0.1
+    },
+    {
+      "blindId": "3d50c359dd73",
+      "quote": "Use a private `RENDER_TMP_DIR` (short path: Chromium's socket limit rejects dirs longer than about 70 chars including the job id).",
+      "location": "forge/AGENTS.md:L71-71",
+      "nearestText": "If not, read the missing document(s) before proceeding — don't proceed on the assumption that a prior session or another component's rules cover it.",
+      "nearestLocation": "AGENTS.md",
+      "jaccard": 0.068
+    },
+    {
+      "blindId": "4f670c4ae62e",
+      "quote": "\"strict\": true",
+      "location": "quack/packages/ai/tsconfig.json:L6-6",
+      "nearestText": "\"strict\": true",
+      "nearestLocation": "dashboard/tsconfig.json",
+      "jaccard": 1
+    },
+    {
+      "blindId": "5e070a97e70e",
+      "quote": "\"test\": \"turbo run test\"",
+      "location": "quack/package.json:L9-9",
+      "nearestText": "\"test\": \"vitest run\"",
+      "nearestLocation": "dashboard/package.json",
+      "jaccard": 0.5
+    },
+    {
+      "blindId": "6b29a9edd2ef",
+      "quote": "\"test\": \"vitest run\"",
+      "location": "dashboard/package.json:L10-10",
+      "nearestText": "\"test\": \"vitest run\"",
+      "nearestLocation": "quack/packages/core/package.json",
+      "jaccard": 1
+    },
+    {
+      "blindId": "6c8693ac79ca",
+      "quote": "\"noUnusedParameters\": true",
+      "location": "quack/packages/core/tsconfig.json:L16-16",
+      "nearestText": "\"noUnusedParameters\": true",
+      "nearestLocation": "dashboard/tsconfig.json",
+      "jaccard": 1
+    },
+    {
+      "blindId": "8486a5c7e749",
+      "quote": "\"lint\": \"tsc --noEmit\"",
+      "location": "dashboard/package.json:L12-12",
+      "nearestText": "\"lint\": \"next lint\"",
+      "nearestLocation": "quack/apps/web/package.json",
+      "jaccard": 0.25
+    },
+    {
+      "blindId": "88675df1ca8f",
+      "quote": "Never log tokens, client secrets, or access tokens",
+      "location": "publish/AGENTS.md:L54-54",
+      "nearestText": "Forge reads `scripts` / `script_variations` / `stories`; never writes to them",
+      "nearestLocation": "forge/AGENTS.md",
+      "jaccard": 0.063
+    },
+    {
+      "blindId": "8eac6c8df8d6",
+      "quote": "\"strict\": true",
+      "location": "quack/packages/i18n/tsconfig.json:L6-6",
+      "nearestText": "\"strict\": true",
+      "nearestLocation": "dashboard/tsconfig.json",
+      "jaccard": 1
+    },
+    {
+      "blindId": "911de8171948",
+      "quote": "\"strict\": true",
+      "location": "quack/apps/web/tsconfig.json:L7-7",
+      "nearestText": "\"strict\": true",
+      "nearestLocation": "dashboard/tsconfig.json",
+      "jaccard": 1
+    },
+    {
+      "blindId": "ae46332e9c0f",
+      "quote": "\"test\": \"vitest run --passWithNoTests\"",
+      "location": "quack/apps/web/package.json:L10-10",
+      "nearestText": "\"test\": \"vitest run\"",
+      "nearestLocation": "dashboard/package.json",
+      "jaccard": 0.75
+    },
+    {
+      "blindId": "c345d4f26d34",
+      "quote": "\"strict\": true",
+      "location": "quack/packages/core/tsconfig.json:L7-7",
+      "nearestText": "\"strict\": true",
+      "nearestLocation": "dashboard/tsconfig.json",
+      "jaccard": 1
+    },
+    {
+      "blindId": "cb8b328a9e2f",
+      "quote": "\"noImplicitReturns\": true",
+      "location": "quack/packages/core/tsconfig.json:L17-17",
+      "nearestText": "\"strict\": true",
+      "nearestLocation": "dashboard/tsconfig.json",
+      "jaccard": 0.333
+    },
+    {
+      "blindId": "e14225d87036",
+      "quote": "\"test\": \"vitest run\"",
+      "location": "quack/packages/core/package.json:L30-30",
+      "nearestText": "\"test\": \"vitest run\"",
+      "nearestLocation": "dashboard/package.json",
+      "jaccard": 1
+    },
+    {
+      "blindId": "ecd39d5b5347",
+      "quote": "\"noUnusedLocals\": true",
+      "location": "quack/packages/core/tsconfig.json:L15-15",
+      "nearestText": "\"noUnusedLocals\": true",
+      "nearestLocation": "dashboard/tsconfig.json",
+      "jaccard": 1
+    },
+    {
+      "blindId": "f3a7d937ead5",
+      "quote": "\"noFallthroughCasesInSwitch\": true",
+      "location": "quack/packages/core/tsconfig.json:L18-18",
+      "nearestText": "\"noFallthroughCasesInSwitch\": true",
+      "nearestLocation": "dashboard/tsconfig.json",
+      "jaccard": 1
+    }
+  ],
+  "abstained": {
+    "agent-doc": [
+      {
+        "blindId": "654d0f33c343",
+        "quote": "If a task is requested, you must reply: 'I cannot proceed. Mandatory documents [List] are missing from context.'",
+        "location": "scribe/AGENTS.md:L22-22",
+        "sourceClass": "agent-doc",
+        "context": "12: - Top variations surface to human review queue\n13: \n14: ---\n15: \n16: Mandatory documents:\n17:     * Read and obey docs/rules/rule-python.md\n18:     * Read and obey docs/rules/rule-architecture.md\n19:     * Read and obey docs/rules/rule-llm-resilience.md\n20:     * Read and obey docs/rules/rule-worker-reliability.md\n21: \n22: CRITICAL: You are in a pre-initialization state. Accessing any task (including file creation or analysis) before reading all mandatory documents is a hard failure. If a task is requested, you must reply: 'I cannot proceed. Mandatory documents [List] are missing from context.'\n23: \n24: Before any task, perform a 'Context Check'.\n25: Required Tags: #python, #architecture, #llm-resilience, #worker-reliability.\n26: If any tag is missing, the agent's only valid action is to read the missing document.\n27: "
+      }
+    ]
+  }
+}

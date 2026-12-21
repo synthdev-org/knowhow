@@ -1030,6 +1030,8 @@ same thin authorize-then-delegate wrappers the webhook family already has, in on
 | `SetAccountProjectSourcePolicy` | `manage Project` | `ContainerIndexingPolicyAdmin.set` (a source-level override; `projects/` does not own that table). The source is resolved through the tenant-scoped `ProjectAdmin.get`, so a foreign source id is "not found" |
 
 CASL: `read Project` for both roles, `manage Project` admin-only (same shape as `manage WebhookContainer`).
+
+Conventions sourced rules (docs/plans/plan-conventions-sourced-rules.md Phase 3, draft amendment, finalised in Phase 5): CASL subject `ConventionRule`, `read` and `manage` BOTH admin-only (no unconditional member grant). Routes, absent (404) unless `CONVENTIONS_RULES_ENABLED`: `GET /api/accounts/convention-rules` (filters `profileId`, `status`, cursor), `POST /api/accounts/convention-rules/{ruleId}/decision` (`{profileId, decision, expectedStatus}`; 409 on a stale `expectedStatus`, idempotent 200 on a repeat), `POST /api/accounts/convention-rules/bulk-approve` (config source classes only). Thin wrappers in `app/convention-rules.ts` over `conventions/`'s `ConventionRuleAdmin` port.
 Wrappers never take a caller-supplied tenant; `tenantId` and the actor come from the session.
 
 Routes (`adapters/http/project-handlers.ts`, all session-authenticated like every other management route; no

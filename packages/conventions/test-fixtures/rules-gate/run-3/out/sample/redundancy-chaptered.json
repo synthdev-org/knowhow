@@ -1,0 +1,162 @@
+[
+  {
+    "blindId": "03290bfa4def",
+    "quote": "\"lint:complexity\": \"node scripts/lint-complexity.mjs\"",
+    "location": "package.json:L13-13",
+    "nearestText": "\"lint:collab-css\": \"node scripts/lint-collaboration-css.mjs\"",
+    "nearestLocation": "package.json",
+    "jaccard": 0.5
+  },
+  {
+    "blindId": "09ea846b96f4",
+    "quote": "npm run test:coverage",
+    "location": ".github/workflows/coverage.yml:L32-32",
+    "nearestText": "npm run test:run",
+    "nearestLocation": ".pre-commit-config.yaml",
+    "jaccard": 0.75
+  },
+  {
+    "blindId": "29b16db4cd3d",
+    "quote": "npm run lint:complexity",
+    "location": ".pre-commit-config.yaml:L18-18",
+    "nearestText": "npm run lint:style",
+    "nearestLocation": ".pre-commit-config.yaml",
+    "jaccard": 0.6
+  },
+  {
+    "blindId": "2e07bee5e32c",
+    "quote": "Do not download and re-host images",
+    "location": "docs/rules/rules-article-writing.md:L121-121",
+    "nearestText": "Do not use Unsplash Plus images (requires paid licence)",
+    "nearestLocation": "docs/rules/rules-article-writing.md",
+    "jaccard": 0.231
+  },
+  {
+    "blindId": "2e70f95cd15d",
+    "quote": "Tests that mutate auth state (logout, role swap) must create their own context and, if saving, write to a per-test path (`test.info().outputPath()`).",
+    "location": "docs/rules/playwright.md:L132-132",
+    "nearestText": "A novelist sitting down to write 2,000 words should feel almost nothing from the interface — only the blank page and their own imagination.",
+    "nearestLocation": "docs/rules/design_document.md",
+    "jaccard": 0.146
+  },
+  {
+    "blindId": "3cbf67c659c2",
+    "quote": "Application code (`useEffectiveProjectRole`) is for UX hints only — it is **never** a security boundary.",
+    "location": "docs/rules/architecture.md:L133-133",
+    "nearestText": "No client code writes `document_content` for manuscripts — it is a materialized read model only, updated by the collab-server materializer.",
+    "nearestLocation": "AGENTS.md",
+    "jaccard": 0.214
+  },
+  {
+    "blindId": "472dbf0616c8",
+    "quote": "Memory (the last-seen user id, the \"ended\" flag) lives in that instance only and is never persisted.",
+    "location": "docs/rules/error_handling.md:L72-72",
+    "nearestText": "The banner is persistent and never redirects automatically, because the editor may hold text typed since the last sync.",
+    "nearestLocation": "docs/rules/error_handling.md",
+    "jaccard": 0.172
+  },
+  {
+    "blindId": "49ceb64904f7",
+    "quote": "Declare `background` only for data that merely decorates or advises (word-count badges, mention suggestions, onboarding guidance, attribution parameters on share links), and write why a failure is harmless.",
+    "location": "docs/rules/error_handling.md:L103-103",
+    "nearestText": "The next write is never derived from a read that has no data.",
+    "nearestLocation": "docs/rules/error_handling.md",
+    "jaccard": 0.135
+  },
+  {
+    "blindId": "566236d3935f",
+    "quote": "\"lint:style\": \"eslint -c eslint.style.config.mjs src && npm run lint:collab-css\"",
+    "location": "package.json:L12-12",
+    "nearestText": "npm run lint:style",
+    "nearestLocation": ".pre-commit-config.yaml",
+    "jaccard": 0.364
+  },
+  {
+    "blindId": "5ea9c8d46c29",
+    "quote": "**i18n:** All UI strings via `useTranslations()`; `messages/en.json` canonical; ICU plurals; `useFormatter()` for dates/numbers — never `toLocaleString()` in UI.",
+    "location": "docs/rules/architecture.md:L164-164",
+    "nearestText": "Dates/numbers via `useFormatter()`.",
+    "nearestLocation": "AGENTS.md",
+    "jaccard": 0.211
+  },
+  {
+    "blindId": "75bc799602a9",
+    "quote": "Never pass a domain entity as a prop.",
+    "location": "docs/rules/react.md:L95-95",
+    "nearestText": "Never a write from a default.",
+    "nearestLocation": "docs/rules/error_handling.md",
+    "jaccard": 0.2
+  },
+  {
+    "blindId": "b364ce5883d3",
+    "quote": "Content is never persisted by client code.",
+    "location": "docs/rules/architecture.md:L89-89",
+    "nearestText": "No client code writes `document_content` for manuscripts — it is a materialized read model only, updated by the collab-server materializer.",
+    "nearestLocation": "AGENTS.md",
+    "jaccard": 0.217
+  },
+  {
+    "blindId": "b50965581234",
+    "quote": "Do not assert database state immediately after a keystroke — wait for the sync indicator first.",
+    "location": "docs/rules/playwright.md:L274-274",
+    "nearestText": "Do not write for a general \"content\" audience.",
+    "nearestLocation": "docs/rules/rules-article-writing.md",
+    "jaccard": 0.211
+  },
+  {
+    "blindId": "bfdedcd83798",
+    "quote": "Tests should read like user stories.",
+    "location": "docs/rules/playwright.md:L233-233",
+    "nearestText": "e2e/ # Playwright tests",
+    "nearestLocation": "AGENTS.md",
+    "jaccard": 0.125
+  },
+  {
+    "blindId": "da07fd6dea4b",
+    "quote": "The instinct to add more things to a surface should always be resisted.",
+    "location": "docs/rules/design_document.md:L153-153",
+    "nearestText": "It should be the most empty.",
+    "nearestLocation": "docs/rules/design_document.md",
+    "jaccard": 0.2
+  },
+  {
+    "blindId": "dba89059a205",
+    "quote": "\"noUncheckedIndexedAccess\": true",
+    "location": "tsconfig.json:L12-12",
+    "nearestText": "\"strict\": true",
+    "nearestLocation": "services/collab-materializer/tsconfig.json",
+    "jaccard": 0.333
+  },
+  {
+    "blindId": "dccd6e105e05",
+    "quote": "`error.message` is never rendered and never passed to a toast.",
+    "location": "docs/rules/error_handling.md:L31-31",
+    "nearestText": "Do not pass error.message to a toast: it is untranslated and may carry server text. Map the error to a translated string (see docs/rules/error_handling.md).",
+    "nearestLocation": "eslint.config.mjs",
+    "jaccard": 0.25
+  },
+  {
+    "blindId": "dd1b3590685f",
+    "quote": "It fires after 500ms of zero network requests, which never happens in SPAs with analytics/polling/websockets.",
+    "location": "docs/rules/playwright.md:L78-78",
+    "nearestText": "Never shown in planning views",
+    "nearestLocation": "docs/rules/design_document.md",
+    "jaccard": 0.1
+  },
+  {
+    "blindId": "e14a24db49ed",
+    "quote": "**Avoid `.first()`, `.last()`, `.nth()`** — they couple the test to ordering and silently point at the wrong element when the page changes.",
+    "location": "docs/rules/playwright.md:L32-32",
+    "nearestText": "They point at a fixed DOM node, do not auto-wait, and go stale on re-render.",
+    "nearestLocation": "docs/rules/playwright.md",
+    "jaccard": 0.125
+  },
+  {
+    "blindId": "e3d3a26cf0ef",
+    "quote": "Do not write for writers of non-fiction, academic prose, or business copy unless the brief explicitly says so.",
+    "location": "docs/rules/rules-article-writing.md:L15-15",
+    "nearestText": "Do not write marketing copy.",
+    "nearestLocation": "docs/rules/rules-article-writing.md",
+    "jaccard": 0.2
+  }
+]

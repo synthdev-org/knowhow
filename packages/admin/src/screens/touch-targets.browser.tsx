@@ -6,6 +6,7 @@ import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 
+import { ConventionRulesScreen } from "./convention-rules/ConventionRulesScreen";
 import { LoginScreen } from "./login/LoginScreen";
 import { SsoSettingsPanel } from "./sso/SsoSettingsPanel";
 import "../styles.css";
@@ -19,7 +20,7 @@ function show(ui: ReactElement) {
 
 /** Every control that is too small. A control inside a `<label>` is hit through the label. */
 function tooSmall(): string[] {
-  const controls = [...document.querySelectorAll<HTMLElement>("button, input, select, textarea, a[href], [role=button]")];
+  const controls = [...document.querySelectorAll<HTMLElement>("button, input, select, textarea, a[href], [role=button], [role=tab]")];
   expect(controls.length).toBeGreaterThan(0);
   return controls.flatMap((control) => {
     const { width, height } = (control.closest("label") ?? control).getBoundingClientRect();
@@ -108,6 +109,24 @@ describe("SSO panel touch targets", () => {
 
   it("load error", () => {
     show(<SsoSettingsPanel {...props} error="Could not load." />);
+
+    expect(tooSmall()).toEqual([]);
+  });
+});
+
+describe("convention rules queue touch targets", () => {
+  it("tabs, profile select, row actions and bulk approve", async () => {
+    const rule = (id: string, sourceClass: string) => ({
+      ruleId: id, profileId: "acme/app@main", text: `Rule ${id} must hold.`, path: "x.md", startLine: 1, endLine: 1, sourceClass, unitKind: "sentence", modal: "must",
+      enforcement: "documented", gateLinks: [], evidence: [], alsoIn: [], injectionLike: false, status: "pending", firstSeenAt: "", lastVerifiedAt: "", decidedBy: null, decidedAt: null,
+    });
+    const fetchImpl = async (url: RequestInfo | URL) =>
+      String(url).endsWith("/session") ? json(200, { userId: "u", tenantId: "t", role: "admin" }) : json(200, { rules: [rule("a", "eslint"), rule("b", "adr")], nextCursor: null });
+    const user = userEvent.setup();
+    show(<ConventionRulesScreen apiDeps={{ fetchImpl }} />);
+    await screen.findAllByTestId("rule-row");
+    await user.selectOptions(screen.getByLabelText("Profile"), "acme/app@main");
+    await screen.findByRole("button", { name: /Approve all/ });
 
     expect(tooSmall()).toEqual([]);
   });

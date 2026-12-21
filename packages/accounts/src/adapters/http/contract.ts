@@ -79,6 +79,8 @@ export interface SessionResponse {
   projectsEnabled?: boolean;
   /** Phase 8: which credentialed source types this server offers (a registered descriptor each). Absent = none. */
   credentialedSources?: { confluence: boolean; slack: boolean; github: boolean };
+  /** `false` unless the conventions sourced-rules routes are wired (CONVENTIONS_RULES_ENABLED), so the admin nav can hide the rules queue. Absent from older servers. */
+  conventionRulesEnabled?: boolean;
 }
 
 // --- GET /api/accounts/csrf --------------------------------------------------
@@ -1186,4 +1188,65 @@ export interface PurgeProjectResponse {
 }
 export interface SetProjectSourcePolicyResponse {
   stampsPending: boolean;
+}
+
+// --- Conventions sourced rules (docs/plans/plan-conventions-sourced-rules.md R20; Phase 3). Admin-only routes, absent unless CONVENTIONS_RULES_ENABLED. ---
+export const conventionRuleStatusSchema = z.enum(["pending", "approved", "rejected", "suspended", "stale"]);
+export const conventionRuleDecisionSchema = z.enum(["approve", "reject", "suspend", "reinstate", "reopen"]);
+const conventionRuleSourceClassSchema = z.enum(["dep-cruiser", "eslint", "biome", "tsconfig", "ci", "hooks", "scripts", "agent-doc", "contributor-doc", "adr"]);
+
+export const conventionRuleDecisionRequestSchema = z.object({
+  profileId: z.string().min(1).max(500),
+  decision: conventionRuleDecisionSchema,
+  expectedStatus: conventionRuleStatusSchema,
+});
+export type ConventionRuleDecisionRequest = z.infer<typeof conventionRuleDecisionRequestSchema>;
+
+export const conventionRuleBulkApproveRequestSchema = z.object({ profileId: z.string().min(1).max(500), sourceClass: conventionRuleSourceClassSchema });
+
+export const listConventionRulesQuerySchema = z.object({
+  profileId: z.string().min(1).max(500).optional(),
+  status: conventionRuleStatusSchema.optional(),
+  cursor: z.string().min(1).max(1000).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+});
+
+export interface ConventionRuleDto {
+  ruleId: string;
+  profileId: string;
+  /** The RAW stored quote, exactly as harvested (all characters). The UI shows it as a text node; only the published document is defanged. */
+  text: string;
+  path: string;
+  startLine: number;
+  endLine: number;
+  sourceClass: string;
+  unitKind: string;
+  modal: "must" | "should" | null;
+  enforcement: "enforced" | "documented";
+  gateLinks: Array<{ path: string; line: number }>;
+  evidence: Array<{ kind: string; label: string; numerator: number; denominator: number; examples: string[] }>;
+  alsoIn: Array<{ path: string; startLine: number }>;
+  /** The conventions tripwire verdict (one pattern list, computed server-side): the UI WARNS on it and never hides the rule. */
+  injectionLike: boolean;
+  status: "pending" | "approved" | "rejected" | "suspended" | "stale";
+  firstSeenAt: string;
+  lastVerifiedAt: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+}
+export interface ListConventionRulesResponse {
+  rules: ConventionRuleDto[];
+  nextCursor: string | null;
+}
+export interface DecideConventionRuleResponse {
+  rule: ConventionRuleDto;
+  changed: boolean;
+  republish: "published" | "deferred" | "none";
+}
+export interface BulkApproveConventionRulesResponse {
+  approved: number;
+}
+export interface ConventionRuleConflictResponse extends ErrorResponse {
+  /** Why the decision did not apply: the status the rule actually has now (the UI reloads and shows it). */
+  currentStatus: "pending" | "approved" | "rejected" | "suspended" | "stale";
 }

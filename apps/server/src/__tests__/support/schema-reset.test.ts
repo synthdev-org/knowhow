@@ -98,7 +98,7 @@ describe("dropModuleSchemas", () => {
     await dropModuleSchemas({ query } as unknown as PgClient);
     const sql = query.mock.calls.map(([q]) => String(q));
     expect(sql).toContain("DROP TABLE IF EXISTS project_source_secret, github_connect_state, github_connection, project_source, project CASCADE;");
-    expect(sql).toContain("DROP TABLE IF EXISTS convention_run CASCADE;");
+    expect(sql).toContain("DROP TABLE IF EXISTS convention_run, convention_rule CASCADE;");
     expect(sql.at(-1)).toContain("schema_migrations");
   });
 });

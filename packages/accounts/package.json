@@ -17,6 +17,7 @@
     "@knowhow/connectors-runtime": "workspace:*",
     "@knowhow/indexing": "workspace:*",
     "@knowhow/projects": "workspace:*",
+    "@knowhow/conventions": "workspace:*",
     "@knowhow/wiki": "workspace:*",
     "@knowhow/llm-usage": "workspace:*",
     "@knowhow/net-guards": "workspace:*",

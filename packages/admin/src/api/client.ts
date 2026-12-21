@@ -55,6 +55,12 @@ import type {
   WikiConfluenceExportConfigResponse,
 } from "@knowhow/accounts/http-contract";
 import type {
+  BulkApproveConventionRulesResponse,
+  ConventionRuleDecisionRequest,
+  DecideConventionRuleResponse,
+  ListConventionRulesResponse,
+} from "@knowhow/accounts/http-contract";
+import type {
   CreateProjectRequest,
   GithubRepositoriesResponse,
   ListGithubConnectionsResponse,
@@ -78,6 +84,7 @@ import type {
 export type { IndexingPolicyDto, StampedContainerDto } from "@knowhow/accounts/http-contract";
 export type { ConfluenceExportConfigDto, EnrichmentLayerConfigDto, ErrorResponse, OidcConfigDto };
 
+export type { ConventionRuleDto, ConventionRuleConflictResponse } from "@knowhow/accounts/http-contract";
 export type { CreateProjectRequest, GithubConnectionDto, ListGithubConnectionsResponse, ProjectDto, ProjectSourceDto, RepoCandidatesResponse, StartGithubConnectionResponse } from "@knowhow/accounts/http-contract";
 
 export const API_BASE_PATH = "/api/accounts";
@@ -769,3 +776,21 @@ export const startGithubConnection = (input: StartGithubConnectionRequest, deps:
 export const disconnectGithub = (id: string, deps: ApiClientDeps = {}) => apiDelete<unknown>(`/github/connections/${encodeURIComponent(id)}`, deps);
 export const listGithubRepositories = (id: string, deps: ApiClientDeps = {}) =>
   apiGet<GithubRepositoriesResponse>(`/github/connections/${encodeURIComponent(id)}/repositories`, deps);
+
+// --- conventions sourced rules (docs/plans/plan-conventions-sourced-rules.md Phase 4). Admin-only; the routes 404 unless CONVENTIONS_RULES_ENABLED. ---
+export interface ListConventionRulesParams {
+  profileId?: string;
+  status?: "pending" | "approved" | "rejected" | "suspended" | "stale";
+  cursor?: string;
+  limit?: number;
+}
+export function listConventionRules(params: ListConventionRulesParams = {}, deps: ApiClientDeps = {}): Promise<ListConventionRulesResponse> {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== "") search.set(key, String(value));
+  const query = search.toString();
+  return apiGet<ListConventionRulesResponse>(`/convention-rules${query ? `?${query}` : ""}`, deps);
+}
+export const decideConventionRule = (ruleId: string, input: ConventionRuleDecisionRequest, deps: ApiClientDeps = {}) =>
+  apiPost<DecideConventionRuleResponse, ConventionRuleDecisionRequest>(`/convention-rules/${encodeURIComponent(ruleId)}/decision`, input, deps);
+export const bulkApproveConventionRules = (profileId: string, sourceClass: string, deps: ApiClientDeps = {}) =>
+  apiPost<BulkApproveConventionRulesResponse>("/convention-rules/bulk-approve", { profileId, sourceClass }, deps);

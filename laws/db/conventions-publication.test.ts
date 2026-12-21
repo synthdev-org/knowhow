@@ -19,7 +19,7 @@ import { PgTenantResolver } from "../../packages/tenancy/src/adapters/postgres/p
 import { CONTAINERS, ConventionsLaw, type ConventionsWorld } from "../support/conventions-law.ts";
 import { ensureManagementSchemas, insertTenant, openTx, testDatabaseGate } from "./db-support.ts";
 
-const MIGRATIONS = ["0001_create_convention_run.sql", "0002_convention_run_generation_state.sql"].map((f) => path.join(path.dirname(fileURLToPath(import.meta.url)), "../../packages/conventions/src/adapters/postgres/migrations", f));
+const MIGRATIONS = ["0001_create_convention_run.sql", "0002_convention_run_generation_state.sql", "0003_create_convention_rule.sql"].map((f) => path.join(path.dirname(fileURLToPath(import.meta.url)), "../../packages/conventions/src/adapters/postgres/migrations", f));
 
 class PgConventionsLaw extends ConventionsLaw {
   tx?: Tx;
@@ -30,6 +30,8 @@ class PgConventionsLaw extends ConventionsLaw {
     await ensureManagementSchemas(pool);
     const { rows } = await pool.query("SELECT to_regclass('public.convention_run') IS NULL AS missing");
     if (rows[0].missing) await pool.query(readFileSync(MIGRATIONS[0]!, "utf-8"));
+    const rule = await pool.query("SELECT to_regclass('public.convention_rule') IS NULL AS missing");
+    if (rule.rows[0].missing) await pool.query(readFileSync(MIGRATIONS[2]!, "utf-8"));
     await pool.query(readFileSync(MIGRATIONS[1]!, "utf-8")); // idempotent (ADD COLUMN IF NOT EXISTS): an older leftover table gains the columns
     const tenantId = randomUUID();
     await insertTenant(pool, tenantId, "conventions-law");

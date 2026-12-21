@@ -20,6 +20,7 @@ import { NOOP_METRICS, type ConventionRunStore, type ConventionsMetrics, type St
 import { profileSourceId } from "../domain/profile-identity.js";
 import { shouldRegenerate, type RegenerateReason, type SkipReason } from "../domain/should-regenerate.js";
 import type { EvidenceBundle } from "./build-deterministic-evidence.js";
+import { isHarvestComplete, type SyncRulesInput } from "./sync-rules.js";
 import type { PublishOutcome, PublishProfileInput } from "./publish-profile.js";
 
 export type RunOutcome = "unchanged" | "timed_out" | "published" | "failed" | "skipped";
@@ -50,6 +51,8 @@ const nodeHeartbeat: HeartbeatTimer = (callback, intervalMs) => {
 export interface RunConventionsDeps {
   evidence: { execute(scope: CodeContainerScope): Promise<EvidenceBundle> };
   publish: { execute(input: PublishProfileInput): Promise<{ outcome: PublishOutcome }> };
+  /** Sourced rules (CONVENTIONS_RULES_ENABLED): merges this run's candidates into `convention_rule` before PublishProfile composes the document. A failure never fails the profile (R26). */
+  syncRules?: { execute(input: SyncRulesInput): Promise<"synced" | "cancelled"> };
   reader: Pick<CodeContainerReader, "listContainers" | "readMetadata">;
   store: ConventionRunStore;
   log: StructuredLog;
@@ -59,6 +62,8 @@ export interface RunConventionsDeps {
   enabled: boolean;
   /** CONVENTIONS_TENANT_IDS */
   tenantIds: readonly string[];
+  /** CONVENTIONS_RULES_ENABLED: an edited rule-source file then counts as a manifest change for ShouldRegenerate. Absent: unchanged behaviour. */
+  rulesEnabled?: boolean;
   runTimeoutMs?: number;
   leaseMs?: number;
   heartbeatMs?: number;
@@ -150,7 +155,7 @@ export class RunConventions {
       const meta = await reader.readMetadata(scope, MAX_FILES);
       if (meta.contextDefaults === null) return finish("skipped", "no_container");
       hashes = Object.fromEntries(meta.files.map((f) => [f.path, f.contentHash.slice(0, SOURCE_HASH_CHARS)]));
-      const decision = shouldRegenerate({ now: this.now(), manual: options.manual, current: hashes, sensitivity: meta.contextDefaults.sensitivity, prior });
+      const decision = shouldRegenerate({ now: this.now(), manual: options.manual, rulesEnabled: this.deps.rulesEnabled === true, current: hashes, sensitivity: meta.contextDefaults.sensitivity, prior });
       if (!decision.regenerate) {
         // The age gauge measures checks, not publishes: an unchanged container was still checked.
         if (prior?.status === "published") await store.upsert(tenantId, { profileId, repo, branch, lastCheckedAt: this.now().toISOString() });
@@ -209,6 +214,14 @@ export class RunConventions {
       const work = async (): Promise<PublishOutcome> => {
         const evidence = await this.deps.evidence.execute(scope);
         if (token.cancelled) return "cancelled";
+        if (this.deps.syncRules && evidence.ruleCandidates !== undefined) {
+          try {
+            await this.deps.syncRules.execute({ tenantId, profileId, candidates: evidence.ruleCandidates, complete: isHarvestComplete(evidence), skippedPathKeys: evidence.ruleSources?.skippedPathKeys, unfinishedPaths: evidence.ruleSources?.unfinishedPaths, sourceHashes: hashes, epoch });
+          } catch (error) {
+            log.event("conventions.rules_sync_failed", { tenantId, repo, branch, error: error instanceof Error ? error.name : "unknown" });
+          }
+          if (token.cancelled) return "cancelled";
+        }
         publishReached = true;
         return (await this.deps.publish.execute({ tenantId, scope, evidence, epoch, isCancelled: () => token.cancelled })).outcome;
       };

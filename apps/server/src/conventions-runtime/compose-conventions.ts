@@ -12,14 +12,19 @@ import {
   BuildDeterministicEvidence,
   type BuildDeterministicEvidenceDeps,
   ConsoleStructuredLog,
+  ConventionRuleAdminService,
+  type ConventionRuleAdmin,
   GenerationScheduler,
   measureProfileHealth,
+  PgConventionRuleStore,
   PgConventionRunStore,
   PublishProfile,
   PurgeProfiles,
   ReconcileProfiles,
   ReconcileScheduler,
+  RepublishWithRules,
   RunConventions,
+  SyncRules,
   type ScheduleTick,
   type StructuredLog,
   type TenantPoolMap,
@@ -58,6 +63,8 @@ export interface ConventionsRuntime {
   scheduler: ReconcileScheduler;
   /** The generation scheduler and its use case; null when no evidence dependencies were supplied or nobody is allowlisted. */
   generation: { scheduler: GenerationScheduler; runner: RunConventions } | null;
+  /** The port accounts/ consumes for the rule-approval routes; null unless CONVENTIONS_RULES_ENABLED (the routes then do not exist). */
+  ruleAdmin: ConventionRuleAdmin | null;
   /** Logs the effective switches, then starts the protective loop with one immediate tick. */
   start(): void;
   stop(): void;
@@ -69,8 +76,14 @@ export function composeConventions(deps: ConventionsRuntimeDeps): ConventionsRun
   const now = deps.now ?? (() => new Date());
   const store = new PgConventionRunStore({ pools: deps.pools, tenantResolver: deps.tenantResolver });
   const reader = new PgCodeContainerReader(deps.pools, deps.tenantResolver);
-  const reconcile = new ReconcileProfiles({ ingest: deps.ingest, reader, store, tenants: deps.tenants, log, metrics: telemetry.metrics, now });
-  const purge = new PurgeProfiles({ ingest: deps.ingest, store, tenants: deps.tenants, log, now });
+  // Sourced rules (docs/plans/plan-conventions-sourced-rules.md). The store is always built: a purge must remove stored quotes (retention) even after the flag was
+  // switched off. Everything that reads or writes rules in the product path (publish, sync, republish, the admin port) is built ONLY with CONVENTIONS_RULES_ENABLED.
+  const allRuleStore = new PgConventionRuleStore({ pools: deps.pools, tenantResolver: deps.tenantResolver });
+  const ruleStore = config.rulesEnabled ? allRuleStore : undefined;
+  const republish = ruleStore ? new RepublishWithRules({ ingest: deps.ingest, reader, runs: store, rules: ruleStore, log, metrics: telemetry.metrics, now, rulesMax: config.rulesMax }) : undefined;
+  const ruleAdmin = ruleStore && republish ? new ConventionRuleAdminService({ rules: ruleStore, republish, tenantIds: config.tenantIds, log, metrics: telemetry.metrics, now }) : null;
+  const reconcile = new ReconcileProfiles({ ingest: deps.ingest, reader, store, tenants: deps.tenants, log, metrics: telemetry.metrics, now, ...(republish && { republish }) });
+  const purge = new PurgeProfiles({ ingest: deps.ingest, store, tenants: deps.tenants, log, now, rules: allRuleStore });
 
   const run = async (): Promise<void> => {
     await reconcile.execute();
@@ -99,8 +112,9 @@ export function composeConventions(deps: ConventionsRuntimeDeps): ConventionsRun
   let generation: ConventionsRuntime["generation"] = null;
   if (deps.evidenceDeps && config.tenantIds.length > 0) {
     const runner = new RunConventions({
-      evidence: new BuildDeterministicEvidence({ reader, ...deps.evidenceDeps, log, disabledItems: config.disabledItems, metrics: telemetry.metrics }),
-      publish: new PublishProfile({ ingest: deps.ingest, reader, store, log, metrics: telemetry.metrics, now, claimOptions: { disabledItems: config.disabledItems, patternsEnabled: config.patternsEnabled } }),
+      evidence: new BuildDeterministicEvidence({ reader, ...deps.evidenceDeps, log, disabledItems: config.disabledItems, metrics: telemetry.metrics, rules: { enabled: config.rulesEnabled, disabledClasses: config.rulesDisabledClasses } }),
+      publish: new PublishProfile({ ingest: deps.ingest, reader, store, log, metrics: telemetry.metrics, now, claimOptions: { disabledItems: config.disabledItems, patternsEnabled: config.patternsEnabled }, ...(ruleStore && { rules: { store: ruleStore, max: config.rulesMax } }) }),
+      ...(ruleStore && { syncRules: new SyncRules({ rules: ruleStore, runs: store, log, metrics: telemetry.metrics, now }) }),
       reader,
       store,
       log,
@@ -108,6 +122,7 @@ export function composeConventions(deps: ConventionsRuntimeDeps): ConventionsRun
       now,
       enabled: config.enabled,
       tenantIds: config.tenantIds,
+      rulesEnabled: config.rulesEnabled,
     });
     const genScheduler = new GenerationScheduler({
       intervalMs: deps.generationIntervalMs ?? GENERATION_INTERVAL_MS,
@@ -128,6 +143,7 @@ export function composeConventions(deps: ConventionsRuntimeDeps): ConventionsRun
   return {
     generationActive,
     generation,
+    ruleAdmin,
     reconcile,
     purge,
     scheduler,

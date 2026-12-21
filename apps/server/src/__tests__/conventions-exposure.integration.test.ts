@@ -150,7 +150,7 @@ afterAll(async () => {
   await client.query(`DROP OWNED BY ${ROLE}`);
   await client.query(`DROP ROLE IF EXISTS ${ROLE}`);
   await dropModuleSchemas(client);
-  await client.query("DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents, communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup, convention_run, llm_usage_log, llm_pricing, connector_sync_state, connector_push_inbox, connector_manifest_reconciliation, connector_document_status, webhook_container CASCADE;");
+  await client.query("DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents, communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup, convention_run, convention_rule, llm_usage_log, llm_pricing, connector_sync_state, connector_push_inbox, connector_manifest_reconciliation, connector_document_status, webhook_container CASCADE;");
   await teardownStep("release schema-reset lock", () => releaseSchemaResetLock(client));
   client.release();
   await setup.end();

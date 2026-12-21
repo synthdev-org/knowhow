@@ -16,7 +16,7 @@ import { PgConventionRunStore } from "./pg-convention-run-store.js";
 import type { PgPool, TenantPoolMap } from "./pg-pool.js";
 
 const MIGRATIONS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "migrations");
-const MIGRATION = ["0001_create_convention_run.sql", "0002_convention_run_generation_state.sql"].map((f) => readFileSync(path.join(MIGRATIONS_DIR, f), "utf-8")).join("\n");
+const MIGRATION = ["0001_create_convention_run.sql", "0002_convention_run_generation_state.sql", "0003_create_convention_rule.sql"].map((f) => readFileSync(path.join(MIGRATIONS_DIR, f), "utf-8")).join("\n");
 const ROLE = "conventions_rls_test_role";
 const PG = {
   host: process.env.POSTGRES_HOST ?? "localhost",
@@ -36,14 +36,14 @@ describe("conventions adapters/postgres - real Postgres", () => {
 
   beforeAll(async () => {
     await setup.connect();
-    await setup.query("DROP TABLE IF EXISTS convention_run CASCADE;");
+    await setup.query("DROP TABLE IF EXISTS convention_run, convention_rule CASCADE;");
     await setup.query(MIGRATION);
     await setup.query(`DROP ROLE IF EXISTS ${ROLE}; CREATE ROLE ${ROLE} NOLOGIN; GRANT SELECT, INSERT, UPDATE, DELETE ON convention_run TO ${ROLE};`);
   });
 
   afterAll(async () => {
     await pool.end();
-    await setup.query("DROP TABLE IF EXISTS convention_run CASCADE;");
+    await setup.query("DROP TABLE IF EXISTS convention_run, convention_rule CASCADE;");
     await setup.query(`DROP ROLE IF EXISTS ${ROLE};`);
     await setup.end();
   });
@@ -54,7 +54,7 @@ describe("conventions adapters/postgres - real Postgres", () => {
   });
 
   it("the migration is re-runnable after a clean drop", async () => {
-    await setup.query("DROP TABLE IF EXISTS convention_run CASCADE;");
+    await setup.query("DROP TABLE IF EXISTS convention_run, convention_rule CASCADE;");
     await setup.query(MIGRATION);
     await setup.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON convention_run TO ${ROLE};`);
   });

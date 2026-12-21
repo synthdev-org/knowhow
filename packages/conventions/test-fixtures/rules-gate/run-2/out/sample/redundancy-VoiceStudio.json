@@ -1,0 +1,162 @@
+[
+  {
+    "blindId": "0d1ce0ff15c7",
+    "quote": "bun run check:electron",
+    "location": ".github/workflows/ci.yml:L135-135",
+    "nearestText": "bun run check:electron",
+    "nearestLocation": ".github/workflows/electron-release.yml",
+    "jaccard": 1
+  },
+  {
+    "blindId": "2dd9935c65c0",
+    "quote": "\"test\": \"bun run locale:check && vp test --run && vp test --run --config vite.shared.config.ts\"",
+    "location": "electron/package.json:L28-28",
+    "nearestText": "bun run check:electron",
+    "nearestLocation": ".github/workflows/ci.yml",
+    "jaccard": 0.273
+  },
+  {
+    "blindId": "3bcd8ce985d3",
+    "quote": "\"noFallthroughCasesInSwitch\": true",
+    "location": "electron/tsconfig.web.json:L15-15",
+    "nearestText": "\"noFallthroughCasesInSwitch\": true",
+    "nearestLocation": "electron/tsconfig.node.json",
+    "jaccard": 1
+  },
+  {
+    "blindId": "3ea763cfefaa",
+    "quote": "\"test:frontend\": \"node --test tests/frontend/*.test.mjs\"",
+    "location": "package.json:L21-21",
+    "nearestText": "\"check:electron\": \"bun run --cwd electron typecheck && bun run --cwd electron test && bun run --cwd electron build && bun run --cwd electron build:web && node electron/tests/packaging-contract.mjs\"",
+    "nearestLocation": "package.json",
+    "jaccard": 0.267
+  },
+  {
+    "blindId": "46147123103f",
+    "quote": "Never log or persist secrets or absolute home paths.",
+    "location": ".github/CONTRIBUTING.md:L321-322",
+    "nearestText": "Issues: absorb or decline — never defer to a future version.",
+    "nearestLocation": "AGENTS.md",
+    "jaccard": 0.125
+  },
+  {
+    "blindId": "4c1becba039c",
+    "quote": "Run source dependency setup explicitly before launching; the supervisor manages backend startup; do not launch a second backend.",
+    "location": ".github/CONTRIBUTING.md:L57-58",
+    "nearestText": "Do not use the archived Tauri build as a gate.",
+    "nearestLocation": "CLAUDE.md",
+    "jaccard": 0.174
+  },
+  {
+    "blindId": "5e2e4f9693b9",
+    "quote": "Translate; don't copy English into non-English locales.",
+    "location": ".github/CONTRIBUTING.md:L312-313",
+    "nearestText": "**Don't include** local machine stats, file paths, or private system info in PR descriptions",
+    "nearestLocation": ".github/CONTRIBUTING.md",
+    "jaccard": 0.095
+  },
+  {
+    "blindId": "7c2bdbaf1dc5",
+    "quote": "\"check:electron\": \"bun run --cwd electron typecheck && bun run --cwd electron test && bun run --cwd electron build && bun run --cwd electron build:web && node electron/tests/packaging-contract.mjs\"",
+    "location": "package.json:L19-19",
+    "nearestText": "\"test\": \"bun run --cwd electron test\"",
+    "nearestLocation": "package.json",
+    "jaccard": 0.357
+  },
+  {
+    "blindId": "7cfa0df6a397",
+    "quote": "**Write a clear PR title** — it becomes the squash-merge commit message",
+    "location": ".github/CONTRIBUTING.md:L141-141",
+    "nearestText": "If a doc impact is discovered after merge, the docs fix is the immediate next commit, not backlog.",
+    "nearestLocation": "CLAUDE.md",
+    "jaccard": 0.167
+  },
+  {
+    "blindId": "8b3bb85c4b7b",
+    "quote": "**Scope**: `native/desktop-bridge` and modules it imports; do not revive the archived Tauri shell.",
+    "location": ".github/CONTRIBUTING.md:L201-201",
+    "nearestText": "The Tauri shell and legacy",
+    "nearestLocation": "AGENTS.md",
+    "jaccard": 0.25
+  },
+  {
+    "blindId": "ab21881ae23f",
+    "quote": "Native-call timeout tests should synchronize with confirmed worker entry before starting their short test deadline, and join released workers during cleanup.",
+    "location": ".github/CONTRIBUTING.md:L247-248",
+    "nearestText": "data, asking before model downloads, and a test generation.",
+    "nearestLocation": "README.md",
+    "jaccard": 0.107
+  },
+  {
+    "blindId": "b0957cf507f4",
+    "quote": "\"noUnusedLocals\": true",
+    "location": "electron/tsconfig.node.json:L13-13",
+    "nearestText": "\"noUnusedLocals\": true",
+    "nearestLocation": "electron/tsconfig.web.json",
+    "jaccard": 1
+  },
+  {
+    "blindId": "b93334e1609b",
+    "quote": "\"typecheck\": \"tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json\"",
+    "location": "electron/package.json:L23-23",
+    "nearestText": "\"check:electron\": \"bun run --cwd electron typecheck && bun run --cwd electron test && bun run --cwd electron build && bun run --cwd electron build:web && node electron/tests/packaging-contract.mjs\"",
+    "nearestLocation": "package.json",
+    "jaccard": 0.158
+  },
+  {
+    "blindId": "c66a85548f71",
+    "quote": "**Enforced by ESLint `max-lines`** (`max: 500`) — **warn-only for now** so it never breaks CI, with the goal of upgrading to `error` once the backlog of oversized files clears.",
+    "location": ".github/CONTRIBUTING.md:L223-225",
+    "nearestText": "Anything over 500 lines must be split. (The cap does **not** apply to `src/index.css` — it is the single, intentional styling foundation and the only app stylesheet; see the CSS rule above.)",
+    "nearestLocation": ".github/CONTRIBUTING.md",
+    "jaccard": 0.12
+  },
+  {
+    "blindId": "cc99953c75a5",
+    "quote": "Anything over 500 lines must be split. (The cap does **not** apply to `src/index.css` — it is the single, intentional styling foundation and the only app stylesheet; see the CSS rule above.)",
+    "location": ".github/CONTRIBUTING.md:L211-213",
+    "nearestText": "> **Electron is the only desktop app and web UI.**",
+    "nearestLocation": "README.md",
+    "jaccard": 0.152
+  },
+  {
+    "blindId": "ddedcd402aa3",
+    "quote": "\"typecheck\": \"bun run --cwd electron typecheck\"",
+    "location": "package.json:L33-33",
+    "nearestText": "\"test\": \"bun run --cwd electron test\"",
+    "nearestLocation": "package.json",
+    "jaccard": 0.667
+  },
+  {
+    "blindId": "eea93fda03d6",
+    "quote": "**Formatter**: We don't enforce one globally — match the style of the file you're editing",
+    "location": ".github/CONTRIBUTING.md:L185-185",
+    "nearestText": "Register it in `_REGISTRY` at the bottom of the file",
+    "nearestLocation": ".github/CONTRIBUTING.md",
+    "jaccard": 0.143
+  },
+  {
+    "blindId": "ef4eb4d621be",
+    "quote": "\"strict\": true",
+    "location": "electron/tsconfig.web.json:L12-12",
+    "nearestText": "\"strict\": true",
+    "nearestLocation": "electron/tsconfig.node.json",
+    "jaccard": 1
+  },
+  {
+    "blindId": "f699d30ec304",
+    "quote": "Existing users should follow the [migration guide](../docs/electron-migration.md).",
+    "location": ".github/CONTRIBUTING.md:L88-88",
+    "nearestText": "Existing Tauri users must [install Electron separately](docs/electron-migration.md).",
+    "nearestLocation": "README.md",
+    "jaccard": 0.429
+  },
+  {
+    "blindId": "f93f5ab7beab",
+    "quote": "**Cross-platform parity (hard rule):** anything that ships in default mode must behave identically on macOS, Windows, and Linux.",
+    "location": ".github/CONTRIBUTING.md:L305-306",
+    "nearestText": "**Default features must work on every platform (strict rule, 2026-05-20):** A feature that ships in default mode — out-of-the-box, no user customization, no opt-in toggle — must behave identically on macOS, Windows, and Linux.",
+    "nearestLocation": "CLAUDE.md",
+    "jaccard": 0.405
+  }
+]

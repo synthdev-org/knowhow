@@ -61,13 +61,14 @@ const NARROW_VIEWPORT_QUERY = "(max-width: 768px)";
  * authorization boundary — this is a convenience, not the enforcement point. */
 const NAV_GROUPS: ReadonlyArray<{
   heading?: string;
-  items: ReadonlyArray<{ label: string; href: string; role?: RoleDto; feature?: "projects" }>;
+  items: ReadonlyArray<{ label: string; href: string; role?: RoleDto; feature?: "projects" | "conventionRules" }>;
 }> = [
   { items: [{ label: "Home", href: "/admin" }] },
   {
     heading: "Content",
     items: [
       { label: "Projects", href: "/admin/projects", feature: "projects" },
+      { label: "Convention rules", href: "/admin/convention-rules", role: "admin", feature: "conventionRules" },
       { label: "Connectors", href: "/admin/connectors" },
       { label: "Confluence Pages", href: "/admin/confluence-pages" },
       { label: "Conflicts", href: "/admin/conflicts" },
@@ -207,12 +208,15 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
   const [viewerRole, setViewerRole] = useState<RoleDto | null>(null);
   // Shown until the server says the feature is off (an older server omits the field).
   const [projectsEnabled, setProjectsEnabled] = useState(true);
+  // Unlike projects, shown only once the server says it is on (the flag defaults off; an older server omits the field).
+  const [conventionRulesEnabled, setConventionRulesEnabled] = useState(false);
 
   const loadSessionRole = useCallback(async () => {
     try {
       const session = await getSession(apiDeps);
       setViewerRole(session.role);
       setProjectsEnabled(session.projectsEnabled !== false);
+      setConventionRulesEnabled(session.conventionRulesEnabled === true);
     } catch {
       setViewerRole(null);
     }
@@ -298,6 +302,7 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
       const links = items
         .filter((item) => item.role === undefined || item.role === viewerRole)
         .filter((item) => item.feature !== "projects" || projectsEnabled)
+        .filter((item) => item.feature !== "conventionRules" || conventionRulesEnabled)
         .map((item) => {
           const active = pathname === item.href;
           return (

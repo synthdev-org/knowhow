@@ -111,3 +111,30 @@ export { evaluatePatterns, type PatternContext, type PatternOutcome, type Patter
 export { MAX_PATTERN_LABELS, PATTERN_SECTION_HEADER, renderPatternClaim, renderPatternText, selectPatternClaims } from "./domain/patterns/render.js";
 export type { Resolution, Signal } from "./domain/patterns/signal.js";
 export { MAX_FILES, MAX_ITEMS_PER_LEGACY_MODULE, MAX_ITEMS_PER_MODULE, MAX_MEASURED_ITEMS, MAX_PATTERN_SIGNALS } from "./domain/caps.js";
+
+// Sourced rules, Phase 1 (docs/plans/plan-conventions-sourced-rules.md): the pure harvest and its DTOs. Nothing is wired into apps/server yet.
+export { harvestRules, rankOf, type AbstainReason, type HarvestFile, type HarvestOptions, type HarvestResult } from "./domain/rules/harvest.js";
+export { defangRuleText, normaliseRuleSpan, ruleIdOf, verifyVerbatim } from "./domain/rules/normalise.js";
+export { RULE_CLASSES, RULE_SOURCE_PATHS } from "./domain/rules/classes.js";
+export type { RuleEnforcement, RuleEvidenceItem, RuleSourceClass, RuleUnit, RuleUnitKind } from "./domain/dtos.js";
+
+// Sourced rules, Phase 2 (verify, rank, render, freshness): pure. Nothing publishes a rule yet (approval is Phase 3).
+export { verifyRules, type VerifyResult } from "./domain/rules/verify.js";
+export { matchShape, type ShapeMatch } from "./domain/rules/shapes.js";
+export { RULES_SECTION_HEADER, RULES_SECTION_STATEMENT, rankRules, renderRuleLines, renderRulesSection, type RulesSection } from "./domain/rules/section.js";
+export { reverifyRule, reverifyRules, type CitedRule, type Freshness } from "./domain/rules/freshness.js";
+export { DEFAULT_RULES_MAX, MAX_RULES_CEILING, MAX_RULES_SECTION_CHARS } from "./domain/caps.js";
+
+// Sourced rules, Phase 3 (approval; docs/plans/plan-conventions-sourced-rules.md): persistence, use cases and the port accounts/ consumes.
+export { PgConventionRuleStore, type PgConventionRuleStoreDeps } from "./adapters/postgres/pg-convention-rule-store.js";
+export { ConventionRuleAdminService, type ConventionRuleAdminDeps } from "./app/convention-rule-admin.js";
+export { RepublishWithRules, type RepublishOutcome, type RepublishWithRulesDeps } from "./app/republish-with-rules.js";
+export { isHarvestComplete, SyncRules, type SyncRulesDeps, type SyncRulesInput } from "./app/sync-rules.js";
+export { BULK_APPROVABLE_CLASSES } from "./domain/rule-admin.js";
+export type { BulkApproveInput, BulkApproveResult, ConventionRuleAdmin, DecideRuleInput, DecideRuleResult, ListRulesInput, ListRulesResult } from "./domain/rule-admin.js";
+export type { ConventionRuleRecord, RuleDecision, RuleStatus } from "./domain/dtos.js";
+export type { ConventionRuleStore, DecisionResult, RuleListFilter, RuleListPage } from "./domain/ports.js";
+export { pathKeyOf } from "./domain/rules/normalise.js";
+export { injectionLike } from "./domain/rules/injection.js";
+export { planDecision, planSync, RULE_DECISIONS, STALE_RETENTION_DAYS } from "./domain/rules/transitions.js";
+export { applyRulesSection } from "./domain/render-profile.js";

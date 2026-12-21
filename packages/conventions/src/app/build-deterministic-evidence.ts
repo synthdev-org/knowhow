@@ -29,6 +29,11 @@ import {
 import { extractFrameworks } from "../domain/extract-frameworks.js";
 import { groupStructuralIdioms, type AnalyzedFile } from "../domain/group-structural-idioms.js";
 import { computeLayering, isTestPath, layerOf, packageRootsFrom } from "../domain/layering.js";
+import type { RuleSourceClass, RuleUnit } from "../domain/dtos.js";
+import { classOf, RULE_SOURCE_PATHS } from "../domain/rules/classes.js";
+import { pathKeyOf } from "../domain/rules/normalise.js";
+import { harvestRules, type HarvestResult } from "../domain/rules/harvest.js";
+import { verifyRules } from "../domain/rules/verify.js";
 import { MEASURE_MODULES } from "../domain/measure/registry.js";
 import type { MeasureModule } from "../domain/measure/module.js";
 import { buildRepoView } from "../domain/measure/repo-view.js";
@@ -50,6 +55,16 @@ export interface EvidenceBundle {
   /** Generic measured conventions, each "N of M units" (see `MeasuredItem`). */
   measured: MeasuredItem[];
   idioms: CandidateIdiom[];
+  /** Sourced-rule candidates (plan-conventions-sourced-rules.md). Present ONLY when `rules.enabled`; absent otherwise, so a flag-off bundle is unchanged. */
+  ruleCandidates?: RuleUnit[];
+  /** Content-free harvest counts, present with `ruleCandidates`. */
+  rulesHarvest?: Pick<HarvestResult, "abstained" | "grammarExcluded" | "sources" | "failedClasses">;
+  /**
+   * Per-path state for `SyncRules` (R12), present with `ruleCandidates`. `skippedPathKeys`: opaque keys (`pathKeyOf`, never a path) of rule-source files removed before the harvest by the one skip verdict
+   * (a secret now, or a sensitive name), whose stored rules must leave the published set. `unfinishedPaths`: files not read or not harvested in full, whose
+   * stored rules must be kept as they are. Used only to compare against stored rows; never logged, stored or published.
+   */
+  ruleSources?: { skippedPathKeys: string[]; unfinishedPaths: string[] };
   contextDefaults: ContextDefaults | null;
   stats: {
     filesConsidered: number;
@@ -83,6 +98,8 @@ export interface BuildDeterministicEvidenceDeps {
   includeExperimental?: boolean;
   /** The registered measure modules; default the registry's. A test injects its own. */
   modules?: readonly MeasureModule[];
+  /** CONVENTIONS_RULES_ENABLED. Off or absent: no read-set widening, no harvest, no new bundle fields. `includeExperimental` is harvest's (classes start experimental). */
+  rules?: { enabled: boolean; includeExperimental?: boolean; disabledClasses?: readonly RuleSourceClass[] };
   /** `conventions_items_total{family,disposition}`. Default no-op. */
   metrics?: ConventionsMetrics;
 }
@@ -111,11 +128,13 @@ export class BuildDeterministicEvidence {
     const allModules = this.deps.modules ?? MEASURE_MODULES;
     const active = allModules.filter((m) => m.status === "released" || this.deps.includeExperimental === true);
     const extraReads = active.flatMap((m) => (m.readPaths ? [m.readPaths] : []));
-    const isExtraRead = (path: string): boolean => extraReads.some((re) => new RegExp(re.source, re.flags.replace(/[gy]/g, "")).test(path));
+    const rulesOn = this.deps.rules?.enabled === true;
+    const isExtraRead = (path: string): boolean => (rulesOn && RULE_SOURCE_PATHS.test(path)) || extraReads.some((re) => new RegExp(re.source, re.flags.replace(/[gy]/g, "")).test(path));
 
     const metadata = await reader.readMetadata(scope, MAX_FILES);
     // Defence in depth over the reader's SQL exclusions: a secret-bearing name is never read at all (R18).
     let files = metadata.files.filter((f) => !isSensitivePath(f.path)).sort(byPath);
+    const skippedRulePaths = new Set(metadata.files.filter((f) => isSensitivePath(f.path) && classOf(f.path) !== null).map((f) => f.path));
     if (metadata.truncated) skipped.push({ outcome: "skipped_too_large", subject: "container", reason: "files" });
 
     const wanted = files.filter((f) => MANIFEST_OR_CONFIG.test(f.path) || PARSEABLE_LANGUAGES.has(f.language) || f.path.endsWith(".sql") || isExtraRead(f.path));
@@ -141,6 +160,7 @@ export class BuildDeterministicEvidence {
       files.filter((f) => skippedWhole(f.path, contentByID.get(f.sourceID)) || (wantedIDs.has(f.sourceID) && !contentByID.has(f.sourceID) && unverifiableUnread(f.path))).map((f) => f.sourceID),
     );
     if (flagged.size > 0) {
+      for (const f of files) if (flagged.has(f.sourceID) && classOf(f.path) !== null) skippedRulePaths.add(f.path);
       files = files.filter((f) => !flagged.has(f.sourceID));
       for (const id of flagged) contentByID.delete(id);
       log.event("conventions.skipped_whole", { repo: scope.repo, branch: scope.branch, count: flagged.size });
@@ -221,7 +241,32 @@ export class BuildDeterministicEvidence {
     const measured = combineGroups(groups, MAX_MEASURED_ITEMS, tally).map((m) => redactExamples(m, redactions, skipped));
     tally.flush(this.deps.metrics ?? NOOP_METRICS);
 
+    // Rules harvest runs on the files that survived the one skip verdict above; a failure never fails the profile (R26).
+    let rules: Pick<EvidenceBundle, "ruleCandidates" | "rulesHarvest" | "ruleSources"> = {};
+    if (rulesOn) {
+      try {
+        const h = harvestRules(repoFiles, { includeExperimental: this.deps.rules?.includeExperimental === true, disabledClasses: this.deps.rules?.disabledClasses ?? [] });
+        // Phase 2: evidence and applicability. A verifier failure falls to the catch below, so a rule is never published unverified.
+        const v = verifyRules(h.units, repoFiles);
+        const abstained: HarvestResult["abstained"] = {};
+        for (const [cls, reasons] of [...Object.entries(h.abstained), ...Object.entries(v.abstained)] as [RuleSourceClass, Record<string, number>][]) {
+          const into = (abstained[cls] ??= {}) as Record<string, number>;
+          for (const [reason, n] of Object.entries(reasons)) into[reason] = (into[reason] ?? 0) + n;
+        }
+        const unread = files.filter((f) => classOf(f.path) !== null && !contentByID.has(f.sourceID)).map((f) => f.path);
+        rules = {
+          ruleCandidates: v.rules,
+          rulesHarvest: { abstained, grammarExcluded: h.grammarExcluded, sources: h.sources, failedClasses: h.failedClasses },
+          ruleSources: { skippedPathKeys: [...skippedRulePaths].map(pathKeyOf).sort(), unfinishedPaths: [...new Set([...h.unfinishedPaths, ...unread])].sort() },
+        };
+        log.event("conventions.rules_harvest", { repo: scope.repo, branch: scope.branch, units: v.rules.length, failedClasses: h.failedClasses.length });
+      } catch (error) {
+        log.event("conventions.rules_class_failed", { repo: scope.repo, branch: scope.branch, error: error instanceof Error ? error.name : "unknown" });
+      }
+    }
+
     const bundle: EvidenceBundle = {
+      ...rules,
       frameworks: framework.frameworks,
       packageLayering,
       layerLayering,

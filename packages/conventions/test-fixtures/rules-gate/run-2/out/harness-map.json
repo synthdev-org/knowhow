@@ -1,0 +1,5491 @@
+[
+  {
+    "blindId": "00120c983a16",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": "b704bac242f57805321b71fd5a6f2b37",
+    "location": ".github/workflows/ci.yml:L107-107",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L107",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "4903c577b5a43455928edeca30f6f332c6afc2fb0ff08f705a23eabd5cf07881"
+  },
+  {
+    "blindId": "0058237c1a9b",
+    "tag": "control-positive",
+    "repo": "knowhow",
+    "sourceClass": "adr",
+    "ruleId": null,
+    "location": "docs/adr/0008-indexing-scoped-llm-provider.md:L84-88",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "042202b58e3d",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "8d73dbc50e950511820fe906307121b0",
+    "location": "docs/rules/design_document.md:L153-153",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "0d748c6135b74483263653be11f2ca7f6cc61a3d724554073081783e10c5657a"
+  },
+  {
+    "blindId": "042f90ef66c2",
+    "tag": "abstained",
+    "repo": "VoiceStudio",
+    "sourceClass": "agent-doc",
+    "ruleId": "7a52bda23d22a45649e50c5625d8e5f6",
+    "location": "AGENTS.md:L49-49",
+    "enforcement": null,
+    "evidence": "already_delivered",
+    "rankKey": "427ad5b59fed221b487b1c28197842baf56f069386f166aa4dd00face7ff7836"
+  },
+  {
+    "blindId": "046aa328c20b",
+    "tag": "control-positive",
+    "repo": "chaptered",
+    "sourceClass": "scripts",
+    "ruleId": null,
+    "location": "package.json:L18-18",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "06073ac24191",
+    "tag": "control-negative",
+    "repo": "knowhow",
+    "sourceClass": "tsconfig",
+    "ruleId": null,
+    "location": "tsconfig.base.json:L2-2",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "086fb1c3d2f8",
+    "tag": "redundancy",
+    "repo": "seaworthy",
+    "sourceClass": "scripts",
+    "ruleId": "5813bb3be0d9fdeef152f30724b4212c",
+    "location": "packages/vscode/package.json:L78-78",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "0e851826263e91134a5797e37bad6c232c7aa8ca5e41f48c9991b31e3c904f07"
+  },
+  {
+    "blindId": "090d542d688b",
+    "tag": "redundancy",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "607246cfc7d5aa3cef079ea94f18a91d",
+    "location": "docs/rules/react.md:L92-92",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "0658582d053ced22c622fd51b8089b82d74e5e3f1c8f1a8d4b212d85a6eb32ab"
+  },
+  {
+    "blindId": "0ac4ac7bedec",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "1e425704336c031e9e848ba186f7e8d4",
+    "location": "docs/rules/playwright.md:L78-78",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "104bd9a68cc9bbd57376c36a41f9fd94d5e1260d31752a5769db2ecd749c5c31"
+  },
+  {
+    "blindId": "0b468e447a7a",
+    "tag": "control-negative",
+    "repo": "knowhow",
+    "sourceClass": "adr",
+    "ruleId": null,
+    "location": "docs/adr/0002-marketing-site-separate-from-wiki.md:L12-13",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "0d1ce0ff15c7",
+    "tag": "redundancy",
+    "repo": "VoiceStudio",
+    "sourceClass": "ci",
+    "ruleId": "ccdb151a73eced517cef43951fc278a5",
+    "location": ".github/workflows/ci.yml:L135-135",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "83889d5816b63f43edd07be7b9b3cd63bd640e1d9033909b5551d53e577f33dd"
+  },
+  {
+    "blindId": "0d6dc14eee22",
+    "tag": "control-negative",
+    "repo": "knowhow",
+    "sourceClass": "tsconfig",
+    "ruleId": null,
+    "location": "tsconfig.base.json:L13-13",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "0f0b118e37ce",
+    "tag": "redundancy",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": "2a308495c9647c7db786b4bcde83adc1",
+    "location": ".github/workflows/publish-knowhow-axi.yml:L124-124",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "470cb8f4280682bc88e4541e227fd848f5539080496c1c42cb4b6571d2aaf4c1"
+  },
+  {
+    "blindId": "0fdf1526053d",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "fae18ecd37209a007567df4c1c240b73",
+    "location": "docs/rules/playwright.md:L76-76",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "12616e236f2a8e4795effef372b289104d3ca9b83cced5f3587ad50787330de7"
+  },
+  {
+    "blindId": "112f5d261766",
+    "tag": "control-negative",
+    "repo": "knowhow",
+    "sourceClass": "contributor-doc",
+    "ruleId": null,
+    "location": "docs/rules/rule-testing.md:L7-7",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "11966cfd0f85",
+    "tag": "redundancy",
+    "repo": "knowhow",
+    "sourceClass": "agent-doc",
+    "ruleId": "958230354f0db6ef7a6f4d67de177e18",
+    "location": ".claude/rules/knowhow.md:L14-14",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "133c013e47b8e6b9c0aa5d0d11eb6cdb3dfcbecf3117b72d5886a538c0b8a0a4"
+  },
+  {
+    "blindId": "11c1ba358a21",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "ci",
+    "ruleId": "d7d5daca4ec40b0526ff8f03b7dc15c8",
+    "location": ".github/workflows/status-service.yml:L41-41",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/status-service.yml:L41",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "d384f52a1c73af9d053cb2628a379a11f533b1a7b50729e9ad9551eed20ac7a7"
+  },
+  {
+    "blindId": "11d014000809",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "scripts",
+    "ruleId": "d87683a4cb24bb26a50a0257939f37c9",
+    "location": "packages/auto-publish/package.json:L17-17",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "5cf71a1f52cb6a3234f06aa14ef7542056023849ddf4c3167aba624915fe60b7"
+  },
+  {
+    "blindId": "1209a9b186a8",
+    "tag": "control-positive",
+    "repo": "knowhow",
+    "sourceClass": "adr",
+    "ruleId": null,
+    "location": "docs/adr/0006-infra-ansible-directory.md:L78-82",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "127626b1c3ab",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "hooks",
+    "ruleId": "d1dc884ff8fc1528f85c01ba0e134955",
+    "location": ".pre-commit-config.yaml:L18-18",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by hook at .pre-commit-config.yaml:L18",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "13e0e1013bf85e81e03c71953c92fa5e2a766646827e559577f910c50f1c0d16"
+  },
+  {
+    "blindId": "12bf13d8e88a",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": "01be45ad518979612dfdf6ddf4c91746",
+    "location": ".github/workflows/ci.yml:L170-170",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L170",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "ef6fd1b295a906aff1039cea90158941804131a8358b0d16243322758d554f1e"
+  },
+  {
+    "blindId": "1342e039a018",
+    "tag": "control-negative",
+    "repo": "knowhow",
+    "sourceClass": "tsconfig",
+    "ruleId": null,
+    "location": "packages/admin/tsconfig.json:L1-1",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "1400ca22d199",
+    "tag": "abstained",
+    "repo": "juice-shop",
+    "sourceClass": "agent-doc",
+    "ruleId": "82bb39854d8783c69d2b1b39822225d6",
+    "location": "AGENTS.md:L87-87",
+    "enforcement": null,
+    "evidence": "already_delivered",
+    "rankKey": "17621be46aa43d76173a866b59060c9d8f47db7778aa537c2a1f9660f13bfc48"
+  },
+  {
+    "blindId": "1453a4aeafd8",
+    "tag": "sample",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "c90707b689658809dbda0fbf07f4aa7d",
+    "location": "quack/packages/core/tsconfig.json:L15-15",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting noUnusedLocals to true",
+        "numerator": 2,
+        "denominator": 6,
+        "examples": [
+          "quack/apps/web/tsconfig.json",
+          "quack/packages/ai/tsconfig.json",
+          "quack/packages/i18n/tsconfig.json",
+          "quack/packages/ui/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "f9500841550460d0b530dc2de1622071d934e86a23738082c4e70a45c292129e"
+  },
+  {
+    "blindId": "14a6f9f53eb2",
+    "tag": "abstained",
+    "repo": "VoiceStudio",
+    "sourceClass": "agent-doc",
+    "ruleId": "5aa0b30fedac625bffdbcfbb6b2c5aa4",
+    "location": "CLAUDE.md:L40-40",
+    "enforcement": null,
+    "evidence": "already_delivered",
+    "rankKey": "414a7d8d624b89f23141d53469c0949d8e768e0603cf4cdf7abbce8ff8109326"
+  },
+  {
+    "blindId": "14c3230ac770",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "eslint",
+    "ruleId": "3b91d04f28d536611c1200a4e2423246",
+    "location": "eslint.config.mjs:L76-76",
+    "enforcement": "enforced",
+    "evidence": [],
+    "rankKey": "0bdf7c087e0ab4335a70f0e1eab39272dc203a7391f986898c6f7a9b5f993296"
+  },
+  {
+    "blindId": "152e63285fc5",
+    "tag": "redundancy",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "773e708c3769b7c23c0e01c281569212",
+    "location": "docs/rules/rules-article-writing.md:L100-100",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "02bfdc975fb76ef913d462bc8f8d859d0da3404e7837904e574dcdaaf99d652e"
+  },
+  {
+    "blindId": "1542b3f9aed1",
+    "tag": "redundancy",
+    "repo": "knowhow",
+    "sourceClass": "tsconfig",
+    "ruleId": "7766f71daf3673809170a9f98e6a574c",
+    "location": "packages/knowhow-axi/tsconfig.json:L7-7",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "2ce1f077e4953b7fcdf0c076d413065a2207b8f2a4e70127938004645665a6f1"
+  },
+  {
+    "blindId": "15bf7b9855a6",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "adr",
+    "ruleId": "58c44e6afb3f0d0ad8faeaf6ac1fb83e",
+    "location": "docs/adr/0010-projects-module.md:L45-47",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "82f46a4e430efe459c155c04c3e62d35af6839d3fa941e8dbb1e54f942c5addf"
+  },
+  {
+    "blindId": "15d6df345c41",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "f47d49b324b65b30f247964311822e86",
+    "location": "docs/rules/playwright.md:L163-163",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "12b6950224dfb535b2b70c2a1990adbee306594a31877367ab2fe809d1f25d12"
+  },
+  {
+    "blindId": "1887eeb90792",
+    "tag": "sample",
+    "repo": "VoiceStudio",
+    "sourceClass": "tsconfig",
+    "ruleId": "76038a855d80a9f4b2b618652ca9a5c7",
+    "location": "electron/tsconfig.web.json:L16-16",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting verbatimModuleSyntax to true",
+        "numerator": 2,
+        "denominator": 3,
+        "examples": [
+          "electron/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "df9a308e3061c1a59228da326c8fdae4635064d6d44479938a69fde15fe9406a"
+  },
+  {
+    "blindId": "197da70cccbc",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "ace5ed858ca4b1018f7078a7860ce65d",
+    "location": "docs/rules/design_document.md:L9-9",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "166417b7b4e92666e4f608e0d890f1036f7d5ad6482dbc93c7fba0849dd3f5e6"
+  },
+  {
+    "blindId": "1986f4696857",
+    "tag": "control-negative",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": null,
+    "location": ".github/workflows/ci.yml:L1-1",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "19af6530dba5",
+    "tag": "control-positive",
+    "repo": "chaptered",
+    "sourceClass": "eslint",
+    "ruleId": null,
+    "location": "eslint.config.mjs:L164-164",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "1a4b1b48e97a",
+    "tag": "sample",
+    "repo": "juice-shop",
+    "sourceClass": "ci",
+    "ruleId": "d6765be6cbd0fbfec210e5568000122b",
+    "location": ".github/workflows/ci.yml:L47-47",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L47",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "7c2d8b19a76aa77d76d8f65f8967429bd0182e5578a84a3c5debaa3a14f305f6"
+  },
+  {
+    "blindId": "1a80a5c5dccd",
+    "tag": "abstained",
+    "repo": "juice-shop",
+    "sourceClass": "agent-doc",
+    "ruleId": "336385ebf6bb42044cde264493087afc",
+    "location": "AGENTS.md:L217-217",
+    "enforcement": null,
+    "evidence": "already_delivered",
+    "rankKey": "1b6ed21557600790b96f1a3408b6a978bd4aa12572932dfd70fbfa9846505ac9"
+  },
+  {
+    "blindId": "1b793e75b0b0",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "7878a1f6dc724d5e0b8c6a85da0ec16a",
+    "location": "docs/rules/db.md:L52-52",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "15aaaabccaf22357eb701738cbc02e1d802e278afa0c76ee70cefa902bd2abc2"
+  },
+  {
+    "blindId": "1b82ab73e7b4",
+    "tag": "control-positive",
+    "repo": "chaptered",
+    "sourceClass": "eslint",
+    "ruleId": null,
+    "location": "eslint.config.mjs:L158-158",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "1c09d28cf463",
+    "tag": "redundancy",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "4eda1b5f9561ef3bee7d96d355421bfc",
+    "location": "docs/rules/error_handling.md:L94-94",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "0367113d2d7ad1e6a361ea60039abbb6c945aa2124fdd53116bc977c62fd931c"
+  },
+  {
+    "blindId": "1ca23447cfc4",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "agent-doc",
+    "ruleId": "8e35f8c92f30fd58dfc36d860971c6c1",
+    "location": ".cursor/rules/always-read-docs.mdc:L27-27",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "8e4f3d2e27384cbe1371dd1b7fb614eae847a21388348475d977f7f28a7011d9"
+  },
+  {
+    "blindId": "1db0124aaa69",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "adr",
+    "ruleId": "ce6b7e206093d5820cc5440513c8fe0e",
+    "location": "docs/adr/0006-infra-ansible-directory.md:L60-62",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "34fd9227af29affe28b45f2ba6ed06dcb1eadd46e7f67185968cc47c3e433b25"
+  },
+  {
+    "blindId": "1dfde65615a3",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "ci",
+    "ruleId": "3a96fe3853db5d7aa53fcae87b74acfc",
+    "location": ".github/workflows/ci.yml:L83-83",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L83",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "f57b067e0d47b4e63b7acebad7a0c4d77d1c01ab7c9f59b908ddd35d49596eb0"
+  },
+  {
+    "blindId": "1e2442347797",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "tsconfig",
+    "ruleId": "3bbf74da0c6f8c0847ad50b650a78e3d",
+    "location": "services/collab-materializer/tsconfig.json:L8-8",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting strict to true",
+        "numerator": 4,
+        "denominator": 6,
+        "examples": [
+          "tsconfig.lint.json",
+          "tsconfig.worker.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "ed0fa5801805b206579dba0d1b7574096ccfc4dbd412867d9308509f863ddbfa"
+  },
+  {
+    "blindId": "1e40c25d09a9",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "ba409271e29a9c7cd902904e9923d699",
+    "location": "docs/rules/licensing.md:L38-38",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "1632fd1c4c016a52c321df9c22da268d866c7b843661ec35683820947215bf28"
+  },
+  {
+    "blindId": "1e6b751e120b",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "scripts",
+    "ruleId": "a7bedb97d1be2062ec1b40c6d7b14cf5",
+    "location": "package.json:L11-11",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "41772344acf7032dd6d1ce8f44f51ebff1913d12c5a6e5dc9af3271aadf77674"
+  },
+  {
+    "blindId": "1ee932d79f58",
+    "tag": "control-negative",
+    "repo": "juice-shop",
+    "sourceClass": "agent-doc",
+    "ruleId": null,
+    "location": "AGENTS.md:L78-78",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "1f6d659e8529",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "tsconfig",
+    "ruleId": "45abbe39d229f16fc45f715c9cbae94d",
+    "location": "services/collab-shared/tsconfig.json:L8-8",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting strict to true",
+        "numerator": 4,
+        "denominator": 6,
+        "examples": [
+          "tsconfig.lint.json",
+          "tsconfig.worker.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "a1e6fbc91d7ae2bc370f934f838f8559cea3f9dc1b999ee6fca2e507b78d1b6d"
+  },
+  {
+    "blindId": "1f9610420b68",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "contributor-doc",
+    "ruleId": "dcfe77a1cb32b64e8cbef5ed626bf0c5",
+    "location": "docs/rules/architecture.md:L62-64",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "13b16b04c843744d96dfa3b3214ec844507a8f6efb5baac382d354defcb6a4a8"
+  },
+  {
+    "blindId": "22475611663b",
+    "tag": "control-negative",
+    "repo": "chaptered",
+    "sourceClass": "hooks",
+    "ruleId": null,
+    "location": ".pre-commit-config.yaml:L4-4",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "227d672c3208",
+    "tag": "sample",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "248123b81306ad8ea3f18140fa21bc97",
+    "location": "quack/apps/web/tsconfig.json:L7-7",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting strict to true",
+        "numerator": 6,
+        "denominator": 6,
+        "examples": [],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "1ec536ff738a75a3771521939cf8c735482c8ec5ec5d7483075dc36fcef11fa5"
+  },
+  {
+    "blindId": "233b695ec986",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "agent-doc",
+    "ruleId": "958230354f0db6ef7a6f4d67de177e18",
+    "location": ".claude/rules/knowhow.md:L14-14",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "133c013e47b8e6b9c0aa5d0d11eb6cdb3dfcbecf3117b72d5886a538c0b8a0a4"
+  },
+  {
+    "blindId": "239831c13e16",
+    "tag": "redundancy",
+    "repo": "quack",
+    "sourceClass": "scripts",
+    "ruleId": "2426d2dded0cb3f1df49456ab9f92537",
+    "location": "quack/package.json:L9-9",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "c72ed30bd6ea3061b6418f8cdfeb2d7a3e2d845fc00e8e434c1d9212a1b124ee"
+  },
+  {
+    "blindId": "23a17e734f6f",
+    "tag": "redundancy",
+    "repo": "juice-shop",
+    "sourceClass": "scripts",
+    "ruleId": "e3089b55acc389f18ae74018e8a59442",
+    "location": "package.json:L59-59",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "5a5a57bc45c90ce45df24195df26520123024276170c2491c73c39e0d10a7add"
+  },
+  {
+    "blindId": "24406be65b0d",
+    "tag": "redundancy",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "46b5254bdb13f9093c8e2a8a428095a1",
+    "location": "quack/packages/ai/tsconfig.json:L6-6",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "a8ff53a6295592e23baa11b18089b404340fa516e8669467793f19517de155e3"
+  },
+  {
+    "blindId": "24a55b27c04e",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "adr",
+    "ruleId": "3d3c31205454e786426c7d231666dcf3",
+    "location": "docs/adr/0007-knowhow-axi-non-module-package.md:L63-65",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "9b7e0b8a5d19190693e0be0b8b9d46816529eb77f6008ba5159fd965bda2ff93"
+  },
+  {
+    "blindId": "250dc0985cd4",
+    "tag": "control-positive",
+    "repo": "knowhow",
+    "sourceClass": "tsconfig",
+    "ruleId": null,
+    "location": "tsconfig.base.json:L6-6",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "2525d222f239",
+    "tag": "redundancy",
+    "repo": "juice-shop",
+    "sourceClass": "tsconfig",
+    "ruleId": "31bdc77e844492111c685a3c4783a107",
+    "location": "tsconfig.json:L10-10",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "3d4ea5265cf43fc87a65442034b682c69f8309f7e1e5030370c38cd9486cc768"
+  },
+  {
+    "blindId": "25d9d0400c25",
+    "tag": "control-negative",
+    "repo": "juice-shop",
+    "sourceClass": "agent-doc",
+    "ruleId": null,
+    "location": "AGENTS.md:L102-102",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "269273b63389",
+    "tag": "redundancy",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": "98e32bfe496c5fa23acf1063aeb185ef",
+    "location": ".github/workflows/ci.yml:L121-121",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "46077f74c900761c88b23e4f8b10da6579e02b350f0d1463943ec560649cbf3b"
+  },
+  {
+    "blindId": "27b26a9dc358",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "scripts",
+    "ruleId": "c38f18b44f1b9da1fdeae5b88e2d4439",
+    "location": "apps/site/package.json:L19-19",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "83ddcaedb4b588d262fff798c24dd8afc10fa12ac662a9131435386adab6d0c3"
+  },
+  {
+    "blindId": "2acbcaa7d653",
+    "tag": "sample",
+    "repo": "juice-shop",
+    "sourceClass": "scripts",
+    "ruleId": "12238e949204423f43468b3c439b391e",
+    "location": "package.json:L66-66",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "18a13da0d9f535c68a9a4ef7f801a147de6168f95388763c7f6191a4278fd432"
+  },
+  {
+    "blindId": "2b041b51da8f",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "tsconfig",
+    "ruleId": "bbedeb5e51a2bc49def0c3920b4606ea",
+    "location": "tsconfig.json:L14-14",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting noFallthroughCasesInSwitch to true",
+        "numerator": 1,
+        "denominator": 6,
+        "examples": [
+          "services/collab-materializer/tsconfig.json",
+          "services/collab-server/tsconfig.json",
+          "services/collab-shared/tsconfig.json",
+          "tsconfig.lint.json",
+          "tsconfig.worker.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "3e0cea00cc6dd9ac37ffc7cb141c70ef8b322cad9770845bfab8570de6010a76"
+  },
+  {
+    "blindId": "2c5a7ae0a73f",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "ci",
+    "ruleId": "cdff23fd06d2317d5207823277705ff4",
+    "location": ".github/workflows/ci.yml:L104-104",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L104",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "5ae4910b081dad626655910ad9900c2bea42a55ec70ab8808677e3dcd1b0b9dd"
+  },
+  {
+    "blindId": "2c5d2c31913f",
+    "tag": "redundancy",
+    "repo": "knowhow",
+    "sourceClass": "contributor-doc",
+    "ruleId": "ca6c0ff47d667fa48ecd2b74cce241b2",
+    "location": "docs/rules/rule-testing.md:L42-43",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "2fc7f73d13d6809386c06141c0c559600879bd28e0f7ea2d326c52a3cb910b71"
+  },
+  {
+    "blindId": "2d2bc9766505",
+    "tag": "redundancy",
+    "repo": "quack",
+    "sourceClass": "agent-doc",
+    "ruleId": "33bd0af87f15fb715ca180fa08ae3980",
+    "location": "quack/AGENTS.md:L56-56",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "175ba3c8e2d15fcfa68146de475c388df6ff19dfce6b9d43b0c896d7f6d4442e"
+  },
+  {
+    "blindId": "2dc2001b57ed",
+    "tag": "control-negative",
+    "repo": "juice-shop",
+    "sourceClass": "agent-doc",
+    "ruleId": null,
+    "location": "AGENTS.md:L184-184",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "2dd9935c65c0",
+    "tag": "redundancy",
+    "repo": "VoiceStudio",
+    "sourceClass": "scripts",
+    "ruleId": "ec05380e0e98fc0ec546bc1b526058fe",
+    "location": "electron/package.json:L28-28",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "6f6cab7b669b8c1548641721150ad32e70f516231476ab61f4be5aaf9a032077"
+  },
+  {
+    "blindId": "2e90322eef9e",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "scripts",
+    "ruleId": "8b3e5a3cebdcabe13fb9a2c0354a26a5",
+    "location": "package.json:L13-13",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L107",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "73e2c85b0c059410b94970a548285585d046acafa2b31e5483a9587531f22603"
+  },
+  {
+    "blindId": "2ef613537465",
+    "tag": "sample",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "95f9d35c0fd790a6ae74b3dcc8123631",
+    "location": "quack/packages/core/tsconfig.json:L18-18",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting noFallthroughCasesInSwitch to true",
+        "numerator": 2,
+        "denominator": 6,
+        "examples": [
+          "quack/apps/web/tsconfig.json",
+          "quack/packages/ai/tsconfig.json",
+          "quack/packages/i18n/tsconfig.json",
+          "quack/packages/ui/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "30997de516f340cc9c47d1eabec5c2aaa75bae48100b01d6a074412aeca219f8"
+  },
+  {
+    "blindId": "2fbb523af9cc",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "063487b7679662a191bf9a4538c88441",
+    "location": "docs/rules/playwright.md:L132-132",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "0b01b72d8be79522fdd20cf956b5bd2f278e267111793a4f8cbf8871637d87e6"
+  },
+  {
+    "blindId": "300273cecea8",
+    "tag": "redundancy",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "094d11b265d4839c1feea0e11ae9db9f",
+    "location": "docs/rules/colour.md:L150-150",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "003c7ab62f3913ddd71fa7ffb76dc91e5229b83d89a56eb8070d6b0157e83595"
+  },
+  {
+    "blindId": "30512a8fc1f8",
+    "tag": "redundancy",
+    "repo": "juice-shop",
+    "sourceClass": "scripts",
+    "ruleId": "cc082ba9bbd0c28a0cd13f9565530439",
+    "location": "package.json:L68-68",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "4238045b831db223779c77aaf041f0d941a77520c537b30f199a6df68ce474c2"
+  },
+  {
+    "blindId": "30bd44a27687",
+    "tag": "abstained",
+    "repo": "VoiceStudio",
+    "sourceClass": "agent-doc",
+    "ruleId": "642024cf3dd79da0971461240d7b6c35",
+    "location": "CLAUDE.md:L65-65",
+    "enforcement": null,
+    "evidence": "already_delivered",
+    "rankKey": "2956d1550dcc230285288ca922bfd2d256bdc44e32462e4185d116e536fdc6fb"
+  },
+  {
+    "blindId": "30c34c414805",
+    "tag": "sample",
+    "repo": "juice-shop",
+    "sourceClass": "scripts",
+    "ruleId": "f248ac04b1f08f04d5679e855c4f8eb2",
+    "location": "package.json:L67-67",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "6992da3b59bbfddc8c8128d8496f5e0dfad012db501fdbedd2544070c155933b"
+  },
+  {
+    "blindId": "31135e267aac",
+    "tag": "control-positive",
+    "repo": "VoiceStudio",
+    "sourceClass": "agent-doc",
+    "ruleId": null,
+    "location": "CLAUDE.md:L65-65",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "312ad2abe391",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "scripts",
+    "ruleId": "a5819fc54897aeaf9c84caa36fe6d0d9",
+    "location": "packages/knowhow-axi/package.json:L17-17",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "8aa399c964c338149cd69c61a1abb6f89cba48b6901e6173ce49f6205b912829"
+  },
+  {
+    "blindId": "323b6fbeb104",
+    "tag": "abstained",
+    "repo": "juice-shop",
+    "sourceClass": "agent-doc",
+    "ruleId": "2fdedbe5989908914b9c524c59d13e3f",
+    "location": "AGENTS.md:L36-36",
+    "enforcement": null,
+    "evidence": "already_delivered",
+    "rankKey": "00ab82fac215e25b2dfc22aee4745d2589685a8947ee72dc420ca696e93237c3"
+  },
+  {
+    "blindId": "3248377cac92",
+    "tag": "sample",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "26c6f31c0c5c7b33d0128cee9b86d2a0",
+    "location": "dashboard/tsconfig.json:L15-15",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting noUnusedLocals to true",
+        "numerator": 2,
+        "denominator": 6,
+        "examples": [
+          "quack/apps/web/tsconfig.json",
+          "quack/packages/ai/tsconfig.json",
+          "quack/packages/i18n/tsconfig.json",
+          "quack/packages/ui/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "514b8b9b0e5a1293d3699eaff0877c64908ee5c056b663251c5166385e0f3c9f"
+  },
+  {
+    "blindId": "335499f4c0f9",
+    "tag": "sample",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "f1dfb41e7bbf82ef3cbc1df564eec9ed",
+    "location": "dashboard/tsconfig.json:L17-17",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting noFallthroughCasesInSwitch to true",
+        "numerator": 2,
+        "denominator": 6,
+        "examples": [
+          "quack/apps/web/tsconfig.json",
+          "quack/packages/ai/tsconfig.json",
+          "quack/packages/i18n/tsconfig.json",
+          "quack/packages/ui/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "e93a3419c08c22f2fe5b5bff55e542caf8039ad373e4c85e84a627597df2099a"
+  },
+  {
+    "blindId": "33ca3d59f7a4",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": "cd57b1d51c51703c41bcb99e612496c0",
+    "location": ".github/workflows/ci.yml:L97-97",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L97",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "ff2f2a259c2e9cd48f9b626a63377b418f91e14d7718d94f2b9ff8864443bb8d"
+  },
+  {
+    "blindId": "33f4fbab924d",
+    "tag": "redundancy",
+    "repo": "quack",
+    "sourceClass": "agent-doc",
+    "ruleId": "29c0b63353d143f44992b68d221c6581",
+    "location": "forge/AGENTS.md:L53-53",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "930e76f495255bd32e8a17443404d2dca599c0b9d32ffc70d95e03cd91d86eea"
+  },
+  {
+    "blindId": "3437d7058a64",
+    "tag": "redundancy",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "8d73dbc50e950511820fe906307121b0",
+    "location": "docs/rules/design_document.md:L153-153",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "0d748c6135b74483263653be11f2ca7f6cc61a3d724554073081783e10c5657a"
+  },
+  {
+    "blindId": "34733d97fe30",
+    "tag": "abstained",
+    "repo": "VoiceStudio",
+    "sourceClass": "agent-doc",
+    "ruleId": "0e31742bf0e9580ba777b667bf71eb42",
+    "location": "CLAUDE.md:L67-67",
+    "enforcement": null,
+    "evidence": "already_delivered",
+    "rankKey": "27365638388c045c0cad1a1c81dc29715179cdb18773cb6b959edf3b812db1b3"
+  },
+  {
+    "blindId": "3493f74b1bf2",
+    "tag": "redundancy",
+    "repo": "knowhow",
+    "sourceClass": "adr",
+    "ruleId": "2d462c622982953e09d9336a72b897b8",
+    "location": "docs/adr/0004-rbac-library-casl.md:L60-61",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "1512ee8c1fcb7562eeadb91312f65688798fb611ec9030822f1369aa4f3f24d9"
+  },
+  {
+    "blindId": "34db1ec8ee2a",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "scripts",
+    "ruleId": "4dc0d97ebdbbc47e47ad93ef19f79cee",
+    "location": "package.json:L18-18",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by hook at .pre-commit-config.yaml:L26",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "71b433c77f6f85994e9d6c0a5e2ab703d7f1a7c83e8aea71c3f3d7eed1492e96"
+  },
+  {
+    "blindId": "3522543f366b",
+    "tag": "control-negative",
+    "repo": "VoiceStudio",
+    "sourceClass": "adr",
+    "ruleId": null,
+    "location": "docs/adr/SPIKE-01-gguf-research.md:L574-574",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "355b675d6eea",
+    "tag": "redundancy",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "e3725eb8f0db24566b945c52ba9efb69",
+    "location": "dashboard/tsconfig.json:L14-14",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "3b06493be90ec23284b6d0bf3bfa69981425ea8897141d7e3b61f4d22239fb70"
+  },
+  {
+    "blindId": "3594f560e8b9",
+    "tag": "redundancy",
+    "repo": "knowhow",
+    "sourceClass": "contributor-doc",
+    "ruleId": "dcfe77a1cb32b64e8cbef5ed626bf0c5",
+    "location": "docs/rules/architecture.md:L62-64",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "13b16b04c843744d96dfa3b3214ec844507a8f6efb5baac382d354defcb6a4a8"
+  },
+  {
+    "blindId": "36e51fa14b4a",
+    "tag": "control-negative",
+    "repo": "chaptered",
+    "sourceClass": "scripts",
+    "ruleId": null,
+    "location": "package.json:L28-28",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "3713b2527720",
+    "tag": "sample",
+    "repo": "quack",
+    "sourceClass": "agent-doc",
+    "ruleId": "33bd0af87f15fb715ca180fa08ae3980",
+    "location": "quack/AGENTS.md:L56-56",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "175ba3c8e2d15fcfa68146de475c388df6ff19dfce6b9d43b0c896d7f6d4442e"
+  },
+  {
+    "blindId": "37e427bd88a3",
+    "tag": "sample",
+    "repo": "VoiceStudio",
+    "sourceClass": "scripts",
+    "ruleId": "ec05380e0e98fc0ec546bc1b526058fe",
+    "location": "electron/package.json:L28-28",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "6f6cab7b669b8c1548641721150ad32e70f516231476ab61f4be5aaf9a032077"
+  },
+  {
+    "blindId": "380a0f9db3f0",
+    "tag": "abstained",
+    "repo": "juice-shop",
+    "sourceClass": "agent-doc",
+    "ruleId": "28efb26a78cef6dd78129f5b616d3219",
+    "location": "AGENTS.md:L219-219",
+    "enforcement": null,
+    "evidence": "already_delivered",
+    "rankKey": "07ef95725c03b246b39d111b0aa1d8e061a57bcf86bbd2e21c9fac13560f9d41"
+  },
+  {
+    "blindId": "3a02651522a2",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "scripts",
+    "ruleId": "533507e6a603d758be841e18e7314561",
+    "location": "package.json:L15-15",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L134",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "750e77b4933240c63c8fff5bbc38b99fba73fdbfbb47b787068d261f20ed5e8d"
+  },
+  {
+    "blindId": "3a23ceb6e01f",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "607246cfc7d5aa3cef079ea94f18a91d",
+    "location": "docs/rules/react.md:L92-92",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "0658582d053ced22c622fd51b8089b82d74e5e3f1c8f1a8d4b212d85a6eb32ab"
+  },
+  {
+    "blindId": "3aa7811b8463",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "scripts",
+    "ruleId": "fa69c6db299dd4f6f722d7c5edcd5091",
+    "location": "services/collab-server/package.json:L12-12",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "6f922fd7fd8be91dc83e387a2981e88f7713180cfc9817eb54ceda75529adf42"
+  },
+  {
+    "blindId": "3aae0684f596",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "7d8a929762d02504c99a59ea089eefe5",
+    "location": "docs/rules/react.md:L129-129",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "13ff12b4d77db0d482d388e3b75500f92939914dd59a00f924ad4d1d64abebd6"
+  },
+  {
+    "blindId": "3aeef92bdd95",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "3d2d8483bd8aa74db54eb620274e4b23",
+    "location": "docs/rules/error_handling.md:L103-103",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "1666ec4ec5eadf11b0e9e48a7667eec1f8a88c506142abf9397e4368185e381a"
+  },
+  {
+    "blindId": "3b0be58495fc",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "8337a1f21d5a5fe27e98e5705ea2fa3c",
+    "location": "docs/rules/route_handlers.md:L66-67",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "06c399bd7bd459fba6defaea22d430d44551457ea0733cd63d4ac0e9e58c9215"
+  },
+  {
+    "blindId": "3b7aa56db91b",
+    "tag": "control-positive",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": null,
+    "location": "docs/rules/policies.md:L9-9",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "3bcd8ce985d3",
+    "tag": "redundancy",
+    "repo": "VoiceStudio",
+    "sourceClass": "tsconfig",
+    "ruleId": "74752fece22053070bb95861774b266b",
+    "location": "electron/tsconfig.web.json:L15-15",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "45929e7cc19fa360c0e2dd4b5f3f1441aac770057ec344c5c87b234067853c7d"
+  },
+  {
+    "blindId": "3cdeb48b93c4",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": "b0fc440ff7eed438049d6b71b7b510bc",
+    "location": ".github/workflows/publish-knowhow-axi.yml:L128-128",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/publish-knowhow-axi.yml:L128",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "87ea852a5b739ad6071d0227e63858cb7d2e1652af2cba224825409e20e8dde4"
+  },
+  {
+    "blindId": "3cdf5e1e4629",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "scripts",
+    "ruleId": "c0bba694a0a6cd579a99283fabfbfd06",
+    "location": "packages/core/package.json:L20-20",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "147aa2130e30e5483ed14830ac8caf5dab5e21959efcf3ebf2065bafa68a34a3"
+  },
+  {
+    "blindId": "3cf72197a5f0",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "eslint",
+    "ruleId": "138684c0514134408b7245b03c94701a",
+    "location": "eslint.config.mjs:L97-97",
+    "enforcement": "enforced",
+    "evidence": [],
+    "rankKey": "1019452f53c6b6d3f3b5fbcb69f8f770848fde46024ec4eb72f3685666abb1a9"
+  },
+  {
+    "blindId": "3d3ace6d65dc",
+    "tag": "sample",
+    "repo": "VoiceStudio",
+    "sourceClass": "tsconfig",
+    "ruleId": "b84c0d6c773ce91fd60fed29fad9af3b",
+    "location": "electron/tsconfig.node.json:L14-14",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting noUnusedParameters to true",
+        "numerator": 2,
+        "denominator": 3,
+        "examples": [
+          "electron/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "913cb410bd32d6c925f1f9b3d5707033937df6eb5a0cb69ccd44c1ce451cd6b4"
+  },
+  {
+    "blindId": "3d993efcd7cb",
+    "tag": "control-negative",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": null,
+    "location": "docs/rules/route_handlers.md:L11-11",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "3dfa20389c3a",
+    "tag": "control-negative",
+    "repo": "chaptered",
+    "sourceClass": "agent-doc",
+    "ruleId": null,
+    "location": ".cursor/rules/always-read-docs.mdc:L9-9",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "3ea763cfefaa",
+    "tag": "redundancy",
+    "repo": "VoiceStudio",
+    "sourceClass": "scripts",
+    "ruleId": "f007b70023494fb10b5580a11483f0dc",
+    "location": "package.json:L21-21",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "46198dcba8a221b04bc2b13985bc67a4c91433709f37878954b897e404a5ec7a"
+  },
+  {
+    "blindId": "3f70198d5688",
+    "tag": "control-positive",
+    "repo": "chaptered",
+    "sourceClass": "agent-doc",
+    "ruleId": null,
+    "location": "AGENTS.md:L75-75",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "403d12d874d0",
+    "tag": "control-positive",
+    "repo": "knowhow",
+    "sourceClass": "adr",
+    "ruleId": null,
+    "location": "docs/adr/0002-marketing-site-separate-from-wiki.md:L42-44",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "406a2347322a",
+    "tag": "control-positive",
+    "repo": "chaptered",
+    "sourceClass": "agent-doc",
+    "ruleId": null,
+    "location": "AGENTS.md:L135-135",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "406c84fee94c",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "12fc99ee049e262a1a9680d6b503dc19",
+    "location": "docs/rules/design_document.md:L438-438",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "168aaf19c126610a3e8e6ed487a8d6d228ce271026ebb19d204b3aa68b9ce08b"
+  },
+  {
+    "blindId": "4079be1b9c10",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "agent-doc",
+    "ruleId": "0f4a74be6e27fbfdb80eaac5008ad4a5",
+    "location": ".cursor/rules/always-read-docs.mdc:L32-32",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "0cd7493098f51f62d5f05737186ca8ee4394075fffdd90406a501dbd29e0342a"
+  },
+  {
+    "blindId": "408cf469f957",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "adr",
+    "ruleId": "7b6ba13e7d82ae125ef9a290f0034699",
+    "location": "docs/adr/0006-infra-ansible-directory.md:L70-72",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "53de843dba2b775c2b01036f33740a56d338b5e4926e5a67b09968b5cecdf925"
+  },
+  {
+    "blindId": "41c40cdc142a",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": "f9c8d048ffb19033cb2e64732939a2a4",
+    "location": ".github/workflows/publish-knowhow-axi.yml:L113-113",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/publish-knowhow-axi.yml:L113",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "1828b8c04edafd0dff42b92fa203ecac4bf305cf9517ae4e8cce0fcc4da68cad"
+  },
+  {
+    "blindId": "41cefd9f2721",
+    "tag": "redundancy",
+    "repo": "knowhow",
+    "sourceClass": "contributor-doc",
+    "ruleId": "112f8548dfb38adc48830df6fc8ec39c",
+    "location": "docs/rules/architecture.md:L87-88",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "25e681ea3700e31b79cd488dd717afdbb33cfe86bce8064aefcb4efe130c200a"
+  },
+  {
+    "blindId": "4249738867b3",
+    "tag": "redundancy",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "fae18ecd37209a007567df4c1c240b73",
+    "location": "docs/rules/playwright.md:L76-76",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "12616e236f2a8e4795effef372b289104d3ca9b83cced5f3587ad50787330de7"
+  },
+  {
+    "blindId": "43c23ebae3b2",
+    "tag": "redundancy",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "26c6f31c0c5c7b33d0128cee9b86d2a0",
+    "location": "dashboard/tsconfig.json:L15-15",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "514b8b9b0e5a1293d3699eaff0877c64908ee5c056b663251c5166385e0f3c9f"
+  },
+  {
+    "blindId": "43c5e6c89419",
+    "tag": "sample",
+    "repo": "quack",
+    "sourceClass": "scripts",
+    "ruleId": "1f8655da99ac3d276a61c4de38fad79e",
+    "location": "dashboard/package.json:L12-12",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "4b2016c4ea8ace8716818f8859c6bd1c737300b217592edddd1c7e3f0af5bcb8"
+  },
+  {
+    "blindId": "445f931a2d15",
+    "tag": "sample",
+    "repo": "juice-shop",
+    "sourceClass": "tsconfig",
+    "ruleId": "31bdc77e844492111c685a3c4783a107",
+    "location": "tsconfig.json:L10-10",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting strict to true",
+        "numerator": 1,
+        "denominator": 6,
+        "examples": [
+          "frontend/src/tsconfig.app.json",
+          "frontend/src/tsconfig.spec.json",
+          "frontend/tsconfig.base.json",
+          "frontend/tsconfig.json",
+          "test/cypress/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "3d4ea5265cf43fc87a65442034b682c69f8309f7e1e5030370c38cd9486cc768"
+  },
+  {
+    "blindId": "452d42884284",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "ci",
+    "ruleId": "c985be2a45ea43d73537335f8fca5981",
+    "location": ".github/workflows/moderation-service.yml:L38-38",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/moderation-service.yml:L38",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "fd28f39ee097e730c79ddd0f12cbb4b5e98d9bc255f358bf13b066ea40082447"
+  },
+  {
+    "blindId": "456e6af9a0a4",
+    "tag": "redundancy",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": "f9c8d048ffb19033cb2e64732939a2a4",
+    "location": ".github/workflows/publish-knowhow-axi.yml:L113-113",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "1828b8c04edafd0dff42b92fa203ecac4bf305cf9517ae4e8cce0fcc4da68cad"
+  },
+  {
+    "blindId": "45ae91b528ef",
+    "tag": "sample",
+    "repo": "VoiceStudio",
+    "sourceClass": "contributor-doc",
+    "ruleId": "a7a87f67f4ad241dca76f2270674d06b",
+    "location": ".github/CONTRIBUTING.md:L247-248",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "151a253d868a619785ebfefa819709d0462188d31145c7380f75467d894450ab"
+  },
+  {
+    "blindId": "46147123103f",
+    "tag": "redundancy",
+    "repo": "VoiceStudio",
+    "sourceClass": "contributor-doc",
+    "ruleId": "533a32d0baf9cfdce65001525315d0f9",
+    "location": ".github/CONTRIBUTING.md:L321-322",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "3beac40033ee2b5f7d057ea233cf23bac328db795a68f43492252d9d92bbc69b"
+  },
+  {
+    "blindId": "46aa57d5de6e",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "f176694765b994fae3db036a3fa47d88",
+    "location": "docs/rules/design_document.md:L358-358",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "04fe12a7522514470488323874ff0448808b4b728f5ccef7da5acacbff190a7f"
+  },
+  {
+    "blindId": "47df13bb8f9e",
+    "tag": "redundancy",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "5aa65135f273b9b5599f7562cfbf2820",
+    "location": "docs/rules/sessions.md:L27-27",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "0604c6b138b5e45f09bcc88e58149203ca4654efd012789e9f343804edb6b495"
+  },
+  {
+    "blindId": "4852a95f7979",
+    "tag": "sample",
+    "repo": "juice-shop",
+    "sourceClass": "scripts",
+    "ruleId": "0553885124bb8716330f4a181a7e7263",
+    "location": "frontend/package.json:L16-16",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "4b4b0b19bdcab59ab410a77436764c9c5fa42caab939cf922d20b77b743e168f"
+  },
+  {
+    "blindId": "4882fb75e375",
+    "tag": "sample",
+    "repo": "quack",
+    "sourceClass": "agent-doc",
+    "ruleId": "045e5be92c97d5b1c6526bd385c9a783",
+    "location": "forge/AGENTS.md:L71-71",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "d12dd88d7459138299bab7c1be499e1bc73f9c48f8644cf1c4919f2a154c7770"
+  },
+  {
+    "blindId": "48a5dfdf2d0c",
+    "tag": "redundancy",
+    "repo": "knowhow",
+    "sourceClass": "contributor-doc",
+    "ruleId": "740fb05bc82d42948e69845ad0ae02f1",
+    "location": "docs/rules/rule-testing.md:L44-45",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "0e068349ba442d2803fbac1285a8c6cb43236ce1eaee21f729ea76ca69bc6c9e"
+  },
+  {
+    "blindId": "49d726e75a05",
+    "tag": "sample",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "fea10e7371af54422b977ad2a0aaab70",
+    "location": "quack/packages/core/tsconfig.json:L16-16",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting noUnusedParameters to true",
+        "numerator": 2,
+        "denominator": 6,
+        "examples": [
+          "quack/apps/web/tsconfig.json",
+          "quack/packages/ai/tsconfig.json",
+          "quack/packages/i18n/tsconfig.json",
+          "quack/packages/ui/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "ed8bd9ec35798be03c17914b3bfdcc4ebd145da1db94ddf44a646b64ede4f1fb"
+  },
+  {
+    "blindId": "4a39b3056711",
+    "tag": "control-negative",
+    "repo": "VoiceStudio",
+    "sourceClass": "agent-doc",
+    "ruleId": null,
+    "location": "CLAUDE.md:L26-26",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "4c1becba039c",
+    "tag": "redundancy",
+    "repo": "VoiceStudio",
+    "sourceClass": "contributor-doc",
+    "ruleId": "05503813c66c8dc06c6ecf53e47282c7",
+    "location": ".github/CONTRIBUTING.md:L57-58",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "4ce2c6db8b8f0a0ed1d22995580d6455eb4e231e47fca0cf2dc82154918db3ad"
+  },
+  {
+    "blindId": "4c2250c9809c",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "tsconfig",
+    "ruleId": "3c118b73cb2ca1176d8e46372645de86",
+    "location": "apps/site/tsconfig.json:L11-11",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting strict to true",
+        "numerator": 2,
+        "denominator": 7,
+        "examples": [
+          "packages/auto-publish/tsconfig.json",
+          "packages/cli/tsconfig.json",
+          "packages/core/tsconfig.json",
+          "packages/vscode/tsconfig.json",
+          "server/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "41e54dd9318e709e92f6fc9ec1e802baa62db8409f38720b27882f78b7085a1c"
+  },
+  {
+    "blindId": "4cc563a7ece4",
+    "tag": "redundancy",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "248123b81306ad8ea3f18140fa21bc97",
+    "location": "quack/apps/web/tsconfig.json:L7-7",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "1ec536ff738a75a3771521939cf8c735482c8ec5ec5d7483075dc36fcef11fa5"
+  },
+  {
+    "blindId": "50a4a9da3572",
+    "tag": "control-negative",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": null,
+    "location": ".github/workflows/ci.yml:L60-60",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "50a60539ebdf",
+    "tag": "control-positive",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": null,
+    "location": ".github/workflows/ci.yml:L66-66",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "52f7ae9292d3",
+    "tag": "control-negative",
+    "repo": "knowhow",
+    "sourceClass": "tsconfig",
+    "ruleId": null,
+    "location": "tsconfig.base.json:L1-1",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "534a84109194",
+    "tag": "redundancy",
+    "repo": "knowhow",
+    "sourceClass": "contributor-doc",
+    "ruleId": "c3be2e5a4f195bfe541df019c44e1d39",
+    "location": "docs/rules/architecture.md:L84-86",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "457a8eff7b82eef571ec4bf6733af0d659feb2dce739cecf6168023176d92e70"
+  },
+  {
+    "blindId": "53d7f4efa639",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "ci",
+    "ruleId": "1f925199ca2e5ab700cd1736c7828021",
+    "location": ".github/workflows/ci.yml:L84-84",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L84",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "aa75feac4f7db3eae6c7f5b09c4c4229feb109ba73a672f9b459ca7434836cc8"
+  },
+  {
+    "blindId": "553e7c591ec1",
+    "tag": "control-positive",
+    "repo": "chaptered",
+    "sourceClass": "hooks",
+    "ruleId": null,
+    "location": ".pre-commit-config.yaml:L10-10",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "55c4985be315",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "hooks",
+    "ruleId": "5ddc39fc9e2c9403b0ce38424193d846",
+    "location": ".pre-commit-config.yaml:L26-26",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by hook at .pre-commit-config.yaml:L26",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "638e29322447b1155f2e26b9b86b04b42a5ba8389c375f22fac085b79d54393b"
+  },
+  {
+    "blindId": "5845f89a0ebf",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "agent-doc",
+    "ruleId": "101492bf4a2a8337f6090d2784e0be91",
+    "location": ".claude/rules/knowhow.md:L18-18",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "8ae5cbb1a77b3344dfe904ee7989f83459d96add075d8ae8fdf5acf2e8bce06c"
+  },
+  {
+    "blindId": "58fb442deb2d",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "adr",
+    "ruleId": "cf8deb25be588f38fc07fc4d269be9ea",
+    "location": "docs/adr/0003-ui-component-library-package.md:L76-79",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "8378518c030ccc671dc95972c008278dab7210209148594098004b591931f999"
+  },
+  {
+    "blindId": "5a41644b66d0",
+    "tag": "control-negative",
+    "repo": "VoiceStudio",
+    "sourceClass": "adr",
+    "ruleId": null,
+    "location": "docs/adr/SPIKE-01-gguf-research.md:L719-719",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "5a45ea0da265",
+    "tag": "redundancy",
+    "repo": "quack",
+    "sourceClass": "scripts",
+    "ruleId": "1f8655da99ac3d276a61c4de38fad79e",
+    "location": "dashboard/package.json:L12-12",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "4b2016c4ea8ace8716818f8859c6bd1c737300b217592edddd1c7e3f0af5bcb8"
+  },
+  {
+    "blindId": "5a546e2b3620",
+    "tag": "sample",
+    "repo": "quack",
+    "sourceClass": "agent-doc",
+    "ruleId": "785bce13819b9725fa461f2953494e78",
+    "location": "publish/AGENTS.md:L54-54",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "a43bd21545bd13bb071476599446b16de2264ebdbdb9b28585cfa367a29abbd7"
+  },
+  {
+    "blindId": "5ba0e1d0e35f",
+    "tag": "sample",
+    "repo": "VoiceStudio",
+    "sourceClass": "tsconfig",
+    "ruleId": "892339175e66a78f02176ef68461d931",
+    "location": "electron/tsconfig.node.json:L13-13",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting noUnusedLocals to true",
+        "numerator": 2,
+        "denominator": 3,
+        "examples": [
+          "electron/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "381ec41084d710fc015b178f9432bbe315cb3c5fe636be5557850405871ac33e"
+  },
+  {
+    "blindId": "5ce2ee63ec16",
+    "tag": "redundancy",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "7878a1f6dc724d5e0b8c6a85da0ec16a",
+    "location": "docs/rules/db.md:L52-52",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "15aaaabccaf22357eb701738cbc02e1d802e278afa0c76ee70cefa902bd2abc2"
+  },
+  {
+    "blindId": "5d169043fbca",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "tsconfig",
+    "ruleId": "222c54bc70b6dcfb39d4523412cff2aa",
+    "location": "tsconfig.json:L13-13",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting noImplicitReturns to true",
+        "numerator": 1,
+        "denominator": 6,
+        "examples": [
+          "services/collab-materializer/tsconfig.json",
+          "services/collab-server/tsconfig.json",
+          "services/collab-shared/tsconfig.json",
+          "tsconfig.lint.json",
+          "tsconfig.worker.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "aef04cd674ca6bd4d6a04696292c2c8c1bf54538965ff0b04263ec0eadcb73d2"
+  },
+  {
+    "blindId": "5d5bfb46f373",
+    "tag": "redundancy",
+    "repo": "knowhow",
+    "sourceClass": "adr",
+    "ruleId": "ce6b7e206093d5820cc5440513c8fe0e",
+    "location": "docs/adr/0006-infra-ansible-directory.md:L60-62",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "34fd9227af29affe28b45f2ba6ed06dcb1eadd46e7f67185968cc47c3e433b25"
+  },
+  {
+    "blindId": "5e2e4f9693b9",
+    "tag": "redundancy",
+    "repo": "VoiceStudio",
+    "sourceClass": "contributor-doc",
+    "ruleId": "e7f6438240bce2f4b4e6d0567d6cea21",
+    "location": ".github/CONTRIBUTING.md:L312-313",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "31f59b7f2b0ff717d0e5e25bbf4dc8b1886be481460a5eacef5b2e5b903c58bf"
+  },
+  {
+    "blindId": "5e976afe8276",
+    "tag": "redundancy",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "c528fcc0d4cc93e28e333b6e2f877155",
+    "location": "docs/rules/playwright.md:L136-136",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "10d062b033da15520f04654a508dbb0cd92a2bd8323bfd921b853174c29b6a0b"
+  },
+  {
+    "blindId": "600c2f8392dd",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "adr",
+    "ruleId": "235582121996da537316d5bed0a6859b",
+    "location": "docs/adr/0011-conventions-module.md:L34-36",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "25f2aa4b4ef1515fee5142436d9df565ea737fb90dd61a85d40598bd94813180"
+  },
+  {
+    "blindId": "615ebed1eda1",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "tsconfig",
+    "ruleId": "d7b30a3d884e7f8741c006e47afb1cfb",
+    "location": "tsconfig.base.json:L9-9",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting strict to true",
+        "numerator": 2,
+        "denominator": 7,
+        "examples": [
+          "packages/auto-publish/tsconfig.json",
+          "packages/cli/tsconfig.json",
+          "packages/core/tsconfig.json",
+          "packages/vscode/tsconfig.json",
+          "server/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "befa98a03c7467b69e40d738d9fc81b4aa6bfe5813ec036f2463ed53521558e3"
+  },
+  {
+    "blindId": "619646b4ef6e",
+    "tag": "control-negative",
+    "repo": "chaptered",
+    "sourceClass": "eslint",
+    "ruleId": null,
+    "location": "eslint.config.mjs:L121-121",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "61b1a52610ed",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "tsconfig",
+    "ruleId": "7d5e59386f4a88da930ea2ab24bd8215",
+    "location": "tsconfig.json:L12-12",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting noUncheckedIndexedAccess to true",
+        "numerator": 1,
+        "denominator": 6,
+        "examples": [
+          "services/collab-materializer/tsconfig.json",
+          "services/collab-server/tsconfig.json",
+          "services/collab-shared/tsconfig.json",
+          "tsconfig.lint.json",
+          "tsconfig.worker.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "98d062b2a7d66a369f7573bdd5bf8f495ee8a99e75560614b608c9af3553b81a"
+  },
+  {
+    "blindId": "63a0af309628",
+    "tag": "abstained",
+    "repo": "quack",
+    "sourceClass": "agent-doc",
+    "ruleId": "5523049678572eed8a1efbe8d2f29fd7",
+    "location": "AGENTS.md:L17-17",
+    "enforcement": null,
+    "evidence": "already_delivered",
+    "rankKey": "42d94e64189a61f12b19c6c3df1db997bba50a7bdd2e899cf32ccab092ead8ec"
+  },
+  {
+    "blindId": "63d4ed98436f",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "scripts",
+    "ruleId": "b9ef6e9a4b5b5e5636da760a674eb313",
+    "location": "package.json:L20-20",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "271e47f621314272703e10db47eca03a6ff1c1f3152af606859f1e86feb97472"
+  },
+  {
+    "blindId": "64f5ee60e8e6",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "eslint",
+    "ruleId": "705b3fac1f9ab7473a468e18cb2f9f8a",
+    "location": "eslint.config.mjs:L71-71",
+    "enforcement": "enforced",
+    "evidence": [],
+    "rankKey": "2e7feb9312d23d64152f8ea0720c7cbae8a1f3816046b98f747dece6623755b8"
+  },
+  {
+    "blindId": "6516d8bf0330",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": "b2a9afab294ae3630eb9dba98fa8b2c2",
+    "location": ".github/workflows/ci.yml:L134-134",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L134",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "d19e0a59533d909afa9e5bf7384fa109cd0352e91d12658df164025a22bc08c5"
+  },
+  {
+    "blindId": "653bb8134b7f",
+    "tag": "redundancy",
+    "repo": "juice-shop",
+    "sourceClass": "scripts",
+    "ruleId": "0553885124bb8716330f4a181a7e7263",
+    "location": "frontend/package.json:L16-16",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "4b4b0b19bdcab59ab410a77436764c9c5fa42caab939cf922d20b77b743e168f"
+  },
+  {
+    "blindId": "66ebaea1ccc3",
+    "tag": "sample",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "03b958bac8f9a05079171c6de17f2355",
+    "location": "quack/packages/core/tsconfig.json:L17-17",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting noImplicitReturns to true",
+        "numerator": 1,
+        "denominator": 6,
+        "examples": [
+          "dashboard/tsconfig.json",
+          "quack/apps/web/tsconfig.json",
+          "quack/packages/ai/tsconfig.json",
+          "quack/packages/i18n/tsconfig.json",
+          "quack/packages/ui/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "48f3d6dcdaa064bb3a1414743898b9706416b11bbe99b42aed84057eae7255d5"
+  },
+  {
+    "blindId": "68242f6a5064",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "c528fcc0d4cc93e28e333b6e2f877155",
+    "location": "docs/rules/playwright.md:L136-136",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "10d062b033da15520f04654a508dbb0cd92a2bd8323bfd921b853174c29b6a0b"
+  },
+  {
+    "blindId": "684a6a4faa99",
+    "tag": "sample",
+    "repo": "quack",
+    "sourceClass": "scripts",
+    "ruleId": "7f462137142ff246d5b4e9237c55ba8f",
+    "location": "dashboard/package.json:L11-11",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "41908c1b435faa1a84663ae010625a793dce5f00b6aa4383d82b346f76003c99"
+  },
+  {
+    "blindId": "687218fc22df",
+    "tag": "sample",
+    "repo": "VoiceStudio",
+    "sourceClass": "scripts",
+    "ruleId": "b4ddbf443f0522045f1c38fd563e3b49",
+    "location": "electron/package.json:L23-23",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "81b3da45b68f773feaf6c6a622ad1a3540d6cecf3b5e5a1cacc879e707d4bf75"
+  },
+  {
+    "blindId": "69ed838f7783",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "tsconfig",
+    "ruleId": "8ca4d2c0b571c5908a6d226471cba4a3",
+    "location": "packages/ui/tsconfig.json:L8-8",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting strict to true",
+        "numerator": 4,
+        "denominator": 39,
+        "examples": [
+          "apps/server/tsconfig.json",
+          "packages/accounts/tsconfig.json",
+          "packages/admin/tsconfig.browser.json",
+          "packages/code-analysis/tsconfig.json",
+          "packages/connectors/code/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "8827ffbd7924ac84d238d8e497c0c24f7e65ca871149ec46200dbe9bebd65bb7"
+  },
+  {
+    "blindId": "6a4110e23492",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "scripts",
+    "ruleId": "c822e22448cc027bad9ba0d6171a5481",
+    "location": "package.json:L12-12",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "02a4ed02b15358ea67ec674e0f722c659fc7c2498ba534905c39e40031319ecd"
+  },
+  {
+    "blindId": "6a6cd1614981",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "191f648e6463a9657590ad43a254bc9f",
+    "location": "docs/rules/error_handling.md:L72-72",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "004607332295767ca2f1194b1f0d951c2501071792aca323194da91e12c8d9e0"
+  },
+  {
+    "blindId": "6b166fe3be4a",
+    "tag": "control-negative",
+    "repo": "chaptered",
+    "sourceClass": "eslint",
+    "ruleId": null,
+    "location": "eslint.config.mjs:L39-39",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "6b53373aac9d",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "5aa65135f273b9b5599f7562cfbf2820",
+    "location": "docs/rules/sessions.md:L27-27",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "0604c6b138b5e45f09bcc88e58149203ca4654efd012789e9f343804edb6b495"
+  },
+  {
+    "blindId": "6c597e92ed95",
+    "tag": "control-negative",
+    "repo": "seaworthy",
+    "sourceClass": "adr",
+    "ruleId": null,
+    "location": "docs/adr/0001-mcp-server-distribution.md:L24-25",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "6d19502b8454",
+    "tag": "redundancy",
+    "repo": "juice-shop",
+    "sourceClass": "contributor-doc",
+    "ruleId": "36153497692f8c0769c1c71fec3cf356",
+    "location": ".github/PULL_REQUEST_TEMPLATE.md:L26-26",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "4a585c314e1aee938b22b3c7023657678c08549cc392b1cb692b86aab8962081"
+  },
+  {
+    "blindId": "6e419d333378",
+    "tag": "sample",
+    "repo": "juice-shop",
+    "sourceClass": "contributor-doc",
+    "ruleId": "36153497692f8c0769c1c71fec3cf356",
+    "location": ".github/PULL_REQUEST_TEMPLATE.md:L26-26",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "4a585c314e1aee938b22b3c7023657678c08549cc392b1cb692b86aab8962081"
+  },
+  {
+    "blindId": "6ec9526d2086",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "830e52c70d77eebe3b0f7aabe46b947e",
+    "location": "docs/rules/rules-article-writing.md:L19-19",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "07c9ab827c978e2af89cf2ef1c6b290f19d477f7d48465e72c8cfbb28a270177"
+  },
+  {
+    "blindId": "6ef4a0c66f29",
+    "tag": "redundancy",
+    "repo": "chaptered",
+    "sourceClass": "eslint",
+    "ruleId": "138684c0514134408b7245b03c94701a",
+    "location": "eslint.config.mjs:L97-97",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "1019452f53c6b6d3f3b5fbcb69f8f770848fde46024ec4eb72f3685666abb1a9"
+  },
+  {
+    "blindId": "710aa37cb175",
+    "tag": "control-negative",
+    "repo": "chaptered",
+    "sourceClass": "eslint",
+    "ruleId": null,
+    "location": "eslint.config.mjs:L140-140",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "716a1284f02f",
+    "tag": "control-negative",
+    "repo": "chaptered",
+    "sourceClass": "hooks",
+    "ruleId": null,
+    "location": ".pre-commit-config.yaml:L11-11",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "720886111d89",
+    "tag": "redundancy",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "6c690b6a2cff6eaf1ddea426caa8190b",
+    "location": "docs/rules/db.md:L27-27",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "1c6ff31fcfd8b18fd2c64a72148efee0414d06f192e1c891355d1b76eae322a5"
+  },
+  {
+    "blindId": "72bb147cb9d9",
+    "tag": "sample",
+    "repo": "quack",
+    "sourceClass": "agent-doc",
+    "ruleId": "7b9fd2924709f6b21c246ef0d74e9447",
+    "location": "quack/AGENTS.md:L13-13",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "89e95d0eefef4bfa268848ae790476c316d3e7e9a90f866d184d6fca71c9fa26"
+  },
+  {
+    "blindId": "731dadfdea53",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": "f041ca2df2c0b50f2556c0153eb973cd",
+    "location": ".github/workflows/ci.yml:L151-151",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L151",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "e3239660097a41de5137c441c66e68791a46843e78bff38afe1a80b939a8ec98"
+  },
+  {
+    "blindId": "73d5d2e5c263",
+    "tag": "redundancy",
+    "repo": "knowhow",
+    "sourceClass": "contributor-doc",
+    "ruleId": "7f4b92626aee76dfe69ed51b6600a879",
+    "location": "docs/rules/architecture.md:L38-38",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "37e825a8183df1bbd18308ce84f37b066717bbc8440d03c93e4aba2dc86af81e"
+  },
+  {
+    "blindId": "74d810c4ac84",
+    "tag": "redundancy",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "191f648e6463a9657590ad43a254bc9f",
+    "location": "docs/rules/error_handling.md:L72-72",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "004607332295767ca2f1194b1f0d951c2501071792aca323194da91e12c8d9e0"
+  },
+  {
+    "blindId": "753b381e38cc",
+    "tag": "redundancy",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "48ded8ee135218685856695ce60061ef",
+    "location": "quack/packages/i18n/tsconfig.json:L6-6",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "464a30bceb07ac5968d40fd1ed604c5fd75217a4dd93cf345117ae60dd8afeab"
+  },
+  {
+    "blindId": "75e19586e776",
+    "tag": "abstained",
+    "repo": "VoiceStudio",
+    "sourceClass": "agent-doc",
+    "ruleId": "c6f23851cb507700c44103ceb601a061",
+    "location": "CLAUDE.md:L94-94",
+    "enforcement": null,
+    "evidence": "already_delivered",
+    "rankKey": "04d78a7bfdbe5b41d1bb24e0c26ebc3dd0e95e15530d21c5be7e17ba85a72727"
+  },
+  {
+    "blindId": "760377eaeb1d",
+    "tag": "redundancy",
+    "repo": "juice-shop",
+    "sourceClass": "scripts",
+    "ruleId": "ad8c117b6681cb38c8ac57a77195ed8e",
+    "location": "frontend/package.json:L11-11",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "aebf27d7c2a378171aa090abab5f63d9ca49217b402c2451dc8ff91e62173a13"
+  },
+  {
+    "blindId": "763ebab6240f",
+    "tag": "control-negative",
+    "repo": "chaptered",
+    "sourceClass": "scripts",
+    "ruleId": null,
+    "location": "package.json:L36-36",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "76611ed123aa",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "ci",
+    "ruleId": "ec0b7f0f501a6ef708b3ab6311043194",
+    "location": ".github/workflows/status-service.yml:L38-38",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/status-service.yml:L38",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "6aa41e91be4414f2a8c13772218b22cf59da5d538c60a53dff10074ab16afd50"
+  },
+  {
+    "blindId": "76a1786bb6d4",
+    "tag": "control-negative",
+    "repo": "chaptered",
+    "sourceClass": "scripts",
+    "ruleId": null,
+    "location": "package.json:L33-33",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "76db1875ad42",
+    "tag": "abstained",
+    "repo": "VoiceStudio",
+    "sourceClass": "agent-doc",
+    "ruleId": "3540a41c7c8f1d71429775a9fe74e14d",
+    "location": "CLAUDE.md:L75-75",
+    "enforcement": null,
+    "evidence": "already_delivered",
+    "rankKey": "0534ce53a41232a73dfa65e5842e7ce61c866894fd772d04b36821c010661a84"
+  },
+  {
+    "blindId": "7753b6851dc2",
+    "tag": "abstained",
+    "repo": "seaworthy",
+    "sourceClass": "agent-doc",
+    "ruleId": "8672b6d45c6dbd1e8964be826cccd21b",
+    "location": "AGENTS.md:L138-138",
+    "enforcement": null,
+    "evidence": "already_delivered",
+    "rankKey": "37f2c08a22403047cfbf99eaacba99bcbb67c5740d34c6549c96b674e54a605e"
+  },
+  {
+    "blindId": "79c7e6a00e5a",
+    "tag": "control-negative",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": null,
+    "location": ".github/workflows/ci.yml:L57-57",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "7acbb408371f",
+    "tag": "sample",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "22df3d04a908c1a568e3826d4c4e5a2a",
+    "location": "quack/packages/core/tsconfig.json:L7-7",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting strict to true",
+        "numerator": 6,
+        "denominator": 6,
+        "examples": [],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "253c8f3410d9a4d6d4c804618f3ac3c55584cff32ed091738ac691af73748bc0"
+  },
+  {
+    "blindId": "7bf8e1aaa345",
+    "tag": "redundancy",
+    "repo": "quack",
+    "sourceClass": "agent-doc",
+    "ruleId": "7b9fd2924709f6b21c246ef0d74e9447",
+    "location": "quack/AGENTS.md:L13-13",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "89e95d0eefef4bfa268848ae790476c316d3e7e9a90f866d184d6fca71c9fa26"
+  },
+  {
+    "blindId": "7c2bdbaf1dc5",
+    "tag": "redundancy",
+    "repo": "VoiceStudio",
+    "sourceClass": "scripts",
+    "ruleId": "50115fe235a9342ff0ad2888a2d92055",
+    "location": "package.json:L19-19",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "81e343ad26953f0654dd0bf2fbec1cbe9627400ca146b7cc1dba17fdd02b0a22"
+  },
+  {
+    "blindId": "7c3d013a6790",
+    "tag": "control-negative",
+    "repo": "VoiceStudio",
+    "sourceClass": "adr",
+    "ruleId": null,
+    "location": "docs/adr/SPIKE-01-gguf-research.md:L739-739",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "7cfa0df6a397",
+    "tag": "redundancy",
+    "repo": "VoiceStudio",
+    "sourceClass": "contributor-doc",
+    "ruleId": "639b603b0b3c92d9712dcdf430700272",
+    "location": ".github/CONTRIBUTING.md:L141-141",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "69aaeadcbc15648c3e385d4f50fcf71d86a73cb8e48897f23e9f6636b28576b8"
+  },
+  {
+    "blindId": "7d4d041d106d",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "ci",
+    "ruleId": "080df171580777a358754e155c03567f",
+    "location": ".github/workflows/ci.yml:L69-69",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L69",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "a395f4d58395504f15841294721c56d8d6345a69c2451034ff5b7839412df29f"
+  },
+  {
+    "blindId": "7d72b1b90cb1",
+    "tag": "redundancy",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "f47d49b324b65b30f247964311822e86",
+    "location": "docs/rules/playwright.md:L163-163",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "12b6950224dfb535b2b70c2a1990adbee306594a31877367ab2fe809d1f25d12"
+  },
+  {
+    "blindId": "7dd07c0f5838",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": "3e4c848f39eb2b66e43f30265b42a92b",
+    "location": ".github/workflows/ci.yml:L116-116",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L116",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "e97f0fe0f2f8d7a4c4ade940c512d8abf79d4260b0ec5228e475e2030ccf5fe6"
+  },
+  {
+    "blindId": "7eeebdbd4ad1",
+    "tag": "redundancy",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "084e823fd242a34a59edeacfa087e0e3",
+    "location": "docs/rules/playwright.md:L225-225",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "082eeb5103be65754d6d2d2030964684f7088c28f5974dcf976291c0e77f29f3"
+  },
+  {
+    "blindId": "7fe7f1b9ecbf",
+    "tag": "sample",
+    "repo": "VoiceStudio",
+    "sourceClass": "scripts",
+    "ruleId": "9ab4f1bc6cf20d5b9e8b0848f3be5bde",
+    "location": "package.json:L33-33",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "4094f0e736160f86483f68e4b9f82fd15d7dbdcb398ebf8f7ca5c324dd8c8f92"
+  },
+  {
+    "blindId": "80a446216818",
+    "tag": "redundancy",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "95f9d35c0fd790a6ae74b3dcc8123631",
+    "location": "quack/packages/core/tsconfig.json:L18-18",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "30997de516f340cc9c47d1eabec5c2aaa75bae48100b01d6a074412aeca219f8"
+  },
+  {
+    "blindId": "8166f12db7d2",
+    "tag": "redundancy",
+    "repo": "knowhow",
+    "sourceClass": "scripts",
+    "ruleId": "b247aceae408a8714627e205605baef8",
+    "location": "packages/ui/package.json:L16-16",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "4190c2ba18e18a57540d903ea6c887c5bf6c4dbbac512c8ad607c9d3bfceda64"
+  },
+  {
+    "blindId": "81958e79e311",
+    "tag": "sample",
+    "repo": "juice-shop",
+    "sourceClass": "ci",
+    "ruleId": "274903242a18ea6e455b91eb71a1daf1",
+    "location": ".github/workflows/ci.yml:L40-40",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L40",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "06a37779ceb62dc22463fbe03df5e8aec7f99e08df8ea0ca63d025d1cfa48d23"
+  },
+  {
+    "blindId": "81a052a721ac",
+    "tag": "redundancy",
+    "repo": "chaptered",
+    "sourceClass": "eslint",
+    "ruleId": "3b91d04f28d536611c1200a4e2423246",
+    "location": "eslint.config.mjs:L76-76",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "0bdf7c087e0ab4335a70f0e1eab39272dc203a7391f986898c6f7a9b5f993296"
+  },
+  {
+    "blindId": "826f558fa32b",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "835eb35520e1c95fb29493eb9b24db08",
+    "location": "docs/rules/i18n.md:L45-45",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "141adc8113c698f79149fbbeb09cf3e2d2b1a7d232dc0c984ac289ad61fcf103"
+  },
+  {
+    "blindId": "827f4b35f779",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "scripts",
+    "ruleId": "a23cf3d5d329d98370861a952ff243f8",
+    "location": "package.json:L20-20",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L170",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "5dea3351f5123643f2a9cbd679a358afb2d2fe82ea92e151a4a8e0914393ee72"
+  },
+  {
+    "blindId": "83031a763001",
+    "tag": "redundancy",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "85a25573361bc3165e57367d33cf301e",
+    "location": "docs/rules/i18n.md:L42-42",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "0d25f797746e722e4d3473a3431b8a5aaaa7b0fe4a48e474315b0b952d7a2805"
+  },
+  {
+    "blindId": "844014c7e8e2",
+    "tag": "redundancy",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "e2decb13d318d0826de1194d350a3c4c",
+    "location": "docs/rules/colour.md:L22-22",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "00e5ba2dc67b224b153d72262767527d1beb2fb987098d46b9c86247795823c1"
+  },
+  {
+    "blindId": "844cbda077aa",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "scripts",
+    "ruleId": "4dc3bb42226c2a65c1a5fd571332a990",
+    "location": "services/collab-shared/package.json:L11-11",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "6bf12a252c0c73fee1ec1b4530a25dad05276a46431055dd2944e8d282cb2949"
+  },
+  {
+    "blindId": "84e9fa4cc6f0",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": "98e32bfe496c5fa23acf1063aeb185ef",
+    "location": ".github/workflows/ci.yml:L121-121",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L121",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "46077f74c900761c88b23e4f8b10da6579e02b350f0d1463943ec560649cbf3b"
+  },
+  {
+    "blindId": "85352ff023cf",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "ci",
+    "ruleId": "59a460bf13e3578e3e3c8e8cbffb0790",
+    "location": ".github/workflows/collab-service.yml:L56-56",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/collab-service.yml:L56",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "4e3f0cf78acd242a054b942b9a4843fa3f37204a9e70899c57a053fdbc042783"
+  },
+  {
+    "blindId": "85adcbaf070f",
+    "tag": "redundancy",
+    "repo": "juice-shop",
+    "sourceClass": "scripts",
+    "ruleId": "8ea5e63eb6913ba40ac1b3cd12ae229f",
+    "location": "package.json:L69-69",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "336ce322a3819988352dcd6c7685274bf7471007c88378f2cc44fd49a4e8a423"
+  },
+  {
+    "blindId": "86a069b63d9c",
+    "tag": "sample",
+    "repo": "juice-shop",
+    "sourceClass": "scripts",
+    "ruleId": "cc082ba9bbd0c28a0cd13f9565530439",
+    "location": "package.json:L68-68",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "4238045b831db223779c77aaf041f0d941a77520c537b30f199a6df68ce474c2"
+  },
+  {
+    "blindId": "86eabf4ca818",
+    "tag": "redundancy",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "ecce771e37be6846c590b160d5bf6b9f",
+    "location": "dashboard/tsconfig.json:L16-16",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "7cd0cb34a8e763864268bdea42b7a85aa5ae7d68e420a040f2bc9b2a72202325"
+  },
+  {
+    "blindId": "86f1b15e3f7d",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "ci",
+    "ruleId": "11a89245f3f1afb06669e1836e039cde",
+    "location": ".github/workflows/ci.yml:L42-42",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L42",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "e002133c69a77076d8cc96f716a03567d107c315956779c0053d9a7f86a7b1f3"
+  },
+  {
+    "blindId": "878ffb6b79ba",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "tsconfig",
+    "ruleId": "f745fcb84db1c0b7245be4a62996f266",
+    "location": "services/collab-server/tsconfig.json:L8-8",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting strict to true",
+        "numerator": 4,
+        "denominator": 6,
+        "examples": [
+          "tsconfig.lint.json",
+          "tsconfig.worker.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "048aa887f8d8da71bdeff6e7e6c6da72ff08de7c71c008ba7b5da2e601557449"
+  },
+  {
+    "blindId": "88187fcc3dee",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "scripts",
+    "ruleId": "b247aceae408a8714627e205605baef8",
+    "location": "packages/ui/package.json:L16-16",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "4190c2ba18e18a57540d903ea6c887c5bf6c4dbbac512c8ad607c9d3bfceda64"
+  },
+  {
+    "blindId": "89c6a9319c4c",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": "e61ae9d292eae835e9d6062a5fffaa63",
+    "location": ".github/workflows/publish-knowhow-axi.yml:L117-117",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/publish-knowhow-axi.yml:L117",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "eb436c4b1e297c2dc3c9988f1ac3bc5a9219130f53fd92602ff43a1ba11e55f1"
+  },
+  {
+    "blindId": "8a336d6a19eb",
+    "tag": "control-negative",
+    "repo": "chaptered",
+    "sourceClass": "hooks",
+    "ruleId": null,
+    "location": ".pre-commit-config.yaml:L2-2",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "8aefa3f81708",
+    "tag": "control-negative",
+    "repo": "chaptered",
+    "sourceClass": "hooks",
+    "ruleId": null,
+    "location": ".pre-commit-config.yaml:L1-1",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "8b3bb85c4b7b",
+    "tag": "redundancy",
+    "repo": "VoiceStudio",
+    "sourceClass": "contributor-doc",
+    "ruleId": "bdaa8c9267295bcd2a19182a61112b8a",
+    "location": ".github/CONTRIBUTING.md:L201-201",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "5726ca4e24d023cac1567d0aa1be17dd3d7bae19ca208578e23fcbfdc4c91ef7"
+  },
+  {
+    "blindId": "8baaf57aad24",
+    "tag": "control-positive",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": null,
+    "location": "docs/rules/sessions.md:L27-27",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "8bd066dada29",
+    "tag": "control-positive",
+    "repo": "knowhow",
+    "sourceClass": "tsconfig",
+    "ruleId": null,
+    "location": "tsconfig.base.json:L8-8",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "8c0b75797f38",
+    "tag": "sample",
+    "repo": "VoiceStudio",
+    "sourceClass": "tsconfig",
+    "ruleId": "1eb5d6f3edc53a1980f61b0de5be8b3e",
+    "location": "electron/tsconfig.node.json:L12-12",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting strict to true",
+        "numerator": 2,
+        "denominator": 3,
+        "examples": [
+          "electron/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "ab11e229cfc96a1d0484bf1be968aabdc59830755c3160f072162e20642439d1"
+  },
+  {
+    "blindId": "8cf8a037b431",
+    "tag": "control-negative",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": null,
+    "location": "docs/rules/typography.md:L58-58",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "8da7f81918c9",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "tsconfig",
+    "ruleId": "d7b30a3d884e7f8741c006e47afb1cfb",
+    "location": "tsconfig.base.json:L6-6",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting strict to true",
+        "numerator": 4,
+        "denominator": 39,
+        "examples": [
+          "apps/server/tsconfig.json",
+          "packages/accounts/tsconfig.json",
+          "packages/admin/tsconfig.browser.json",
+          "packages/code-analysis/tsconfig.json",
+          "packages/connectors/code/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "4cef9666fb24ffc766c24e0ef21f5331c850c51833171c4e764991c4de5f2faa"
+  },
+  {
+    "blindId": "8dc582e66001",
+    "tag": "redundancy",
+    "repo": "quack",
+    "sourceClass": "scripts",
+    "ruleId": "a5a855d1b68e7291cfd57b3999687e74",
+    "location": "quack/apps/web/package.json:L8-8",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "cf0e9a37ae4234338cc1fa68fb1d991b10011bf363c6c2aeba6b5257884a8256"
+  },
+  {
+    "blindId": "8e8df9e5e255",
+    "tag": "sample",
+    "repo": "juice-shop",
+    "sourceClass": "scripts",
+    "ruleId": "e3089b55acc389f18ae74018e8a59442",
+    "location": "package.json:L59-59",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/lint-fixer.yml:L21",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "5a5a57bc45c90ce45df24195df26520123024276170c2491c73c39e0d10a7add"
+  },
+  {
+    "blindId": "8f0fdbbd05a0",
+    "tag": "control-positive",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": null,
+    "location": "docs/rules/sessions.md:L25-25",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "8f3d301afe26",
+    "tag": "sample",
+    "repo": "VoiceStudio",
+    "sourceClass": "contributor-doc",
+    "ruleId": "f23da2c9b62ff8c2b9cbf8a6a9c1bea9",
+    "location": ".github/CONTRIBUTING.md:L223-225",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "145f8b199d3bea6e5d838e61283881bed20b8506b388703082ad7c09e7be3e66"
+  },
+  {
+    "blindId": "8fccf8640f9c",
+    "tag": "redundancy",
+    "repo": "quack",
+    "sourceClass": "scripts",
+    "ruleId": "9fcdb75ddc283e6f333e69fd7aec52b5",
+    "location": "quack/package.json:L7-7",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "b4e8e3545fb51d199d5fe0634d037b15be47c087f64d15ad706d1027417de358"
+  },
+  {
+    "blindId": "90237ae49f52",
+    "tag": "sample",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "48ded8ee135218685856695ce60061ef",
+    "location": "quack/packages/i18n/tsconfig.json:L6-6",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting strict to true",
+        "numerator": 6,
+        "denominator": 6,
+        "examples": [],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "464a30bceb07ac5968d40fd1ed604c5fd75217a4dd93cf345117ae60dd8afeab"
+  },
+  {
+    "blindId": "90296b89061a",
+    "tag": "redundancy",
+    "repo": "juice-shop",
+    "sourceClass": "scripts",
+    "ruleId": "779d39456fc8740bbe0b4be01ed7819b",
+    "location": "frontend/package.json:L12-12",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "b2ddc332d110bd9e47eb62b3b21706e769f84d5ce7943d9dbdcc8bd75d172b38"
+  },
+  {
+    "blindId": "92d41d83ab95",
+    "tag": "redundancy",
+    "repo": "juice-shop",
+    "sourceClass": "scripts",
+    "ruleId": "ad64231b67959dc4d63c90ce176e6800",
+    "location": "frontend/package.json:L15-15",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "cbb51d623eb18228f8ef8d8107ac6880dba912c97de95edb2036c3a4675b74d0"
+  },
+  {
+    "blindId": "933557aaf70b",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "084e823fd242a34a59edeacfa087e0e3",
+    "location": "docs/rules/playwright.md:L225-225",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "082eeb5103be65754d6d2d2030964684f7088c28f5974dcf976291c0e77f29f3"
+  },
+  {
+    "blindId": "967775ff3fd3",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "scripts",
+    "ruleId": "5dfc678689ee0364d4249248dcf50ee5",
+    "location": "apps/site/package.json:L13-13",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "83e81dfca4ae2f9510d72941c70479cce4a10d2376994f83e43236f500fe43a9"
+  },
+  {
+    "blindId": "96a3105e19a7",
+    "tag": "control-negative",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": null,
+    "location": "docs/rules/route_handlers.md:L50-50",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "979b6bf37258",
+    "tag": "redundancy",
+    "repo": "juice-shop",
+    "sourceClass": "scripts",
+    "ruleId": "12238e949204423f43468b3c439b391e",
+    "location": "package.json:L66-66",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "18a13da0d9f535c68a9a4ef7f801a147de6168f95388763c7f6191a4278fd432"
+  },
+  {
+    "blindId": "979ced32801c",
+    "tag": "sample",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "fc58ca208702c4bf5d246ebae80dc395",
+    "location": "quack/packages/ui/tsconfig.json:L7-7",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting strict to true",
+        "numerator": 6,
+        "denominator": 6,
+        "examples": [],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "ca5592a9a17524f61719f5b0216a72edf5f9a5a590f21d57d6bfaf38624ce409"
+  },
+  {
+    "blindId": "987b85050b81",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "agent-doc",
+    "ruleId": "2992daa0256dc5a101da2c8dee62204f",
+    "location": "apps/site/AGENTS.md:L4-4",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "03ebf6c0d1150351811ad2ec8e2b8c9f449d7021c703fabd4c7f6baf8fcd829f"
+  },
+  {
+    "blindId": "99141d808c77",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "adr",
+    "ruleId": "f4b2b968984f2825d492fbb7bb3cf608",
+    "location": "docs/adr/0010-projects-module.md:L34-36",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "be0036d581025f3d98da166546d753c2edb6e0df7cc4f33bea8eccf8d5949d11"
+  },
+  {
+    "blindId": "99fa05009542",
+    "tag": "redundancy",
+    "repo": "seaworthy",
+    "sourceClass": "scripts",
+    "ruleId": "c0bba694a0a6cd579a99283fabfbfd06",
+    "location": "packages/core/package.json:L20-20",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "147aa2130e30e5483ed14830ac8caf5dab5e21959efcf3ebf2065bafa68a34a3"
+  },
+  {
+    "blindId": "9a8b646236c2",
+    "tag": "redundancy",
+    "repo": "knowhow",
+    "sourceClass": "agent-doc",
+    "ruleId": "82403e4cf1987c3ee7188d1964b894c0",
+    "location": ".claude/rules/knowhow.md:L17-17",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "31b82f633042a72e3e00ff5d80f4107cbb269b6f8b6c3cb439c4daa4886f6a0a"
+  },
+  {
+    "blindId": "9a8b8d659733",
+    "tag": "control-positive",
+    "repo": "chaptered",
+    "sourceClass": "hooks",
+    "ruleId": null,
+    "location": ".pre-commit-config.yaml:L26-26",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "9acd68bd4fc8",
+    "tag": "redundancy",
+    "repo": "juice-shop",
+    "sourceClass": "ci",
+    "ruleId": "a925e540672372c99a5a6b4c325aa805",
+    "location": ".github/workflows/lint-fixer.yml:L21-21",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "a9158fcb970412c622379a4a469b58d6f24a282b3b4b479bb8d0c00f37489944"
+  },
+  {
+    "blindId": "9b80d34e7bcf",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "agent-doc",
+    "ruleId": "82403e4cf1987c3ee7188d1964b894c0",
+    "location": ".claude/rules/knowhow.md:L17-17",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "31b82f633042a72e3e00ff5d80f4107cbb269b6f8b6c3cb439c4daa4886f6a0a"
+  },
+  {
+    "blindId": "9c10ba0d41fe",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "1725c75bcbeaccfa8ab8f37680e5e98c",
+    "location": "docs/rules/architecture.md:L164-164",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "134bffa9f54205a6e1147a4c737b1578861266b296c9c37975ec08ad6ab37f69"
+  },
+  {
+    "blindId": "9d4f1ca2f91c",
+    "tag": "sample",
+    "repo": "juice-shop",
+    "sourceClass": "scripts",
+    "ruleId": "f042d7a30991df453899267871e2863d",
+    "location": "package.json:L57-57",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L40",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "2b476a3596bc3b840576024fce73a68f97ee605131282473f233e1987695a034"
+  },
+  {
+    "blindId": "9e3b918e7188",
+    "tag": "control-negative",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": null,
+    "location": "docs/rules/error_handling.md:L75-75",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "9ea300391950",
+    "tag": "control-positive",
+    "repo": "chaptered",
+    "sourceClass": "scripts",
+    "ruleId": null,
+    "location": "package.json:L17-17",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "9ec9714db14c",
+    "tag": "redundancy",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "70045920bfa85ace3040dd256bad93f6",
+    "location": "docs/rules/design_document.md:L211-211",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "073c072f2d0ad137765f18a77838d33aa13282f6f556a5ab84695edb215bba7d"
+  },
+  {
+    "blindId": "9f6a01ab2658",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "cd720d900db2b1dbace724546f8d4d36",
+    "location": "docs/rules/design_document.md:L387-387",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "0e28acab41972ba29eac7563211af70a340b0d736087a1d2e55caae2f38bb1aa"
+  },
+  {
+    "blindId": "9f89d7ef1ad5",
+    "tag": "redundancy",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "460a9faa5febc5f434c2c727de8edadb",
+    "location": "docs/rules/policies.md:L9-9",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "0ca8b2eaab67a790c64d97480f7b5d3e5c74d6cd20039b09a25d187c5d6100bd"
+  },
+  {
+    "blindId": "a013c592d991",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "agent-doc",
+    "ruleId": "dd251cdb2cbc68a3bfa50d4e19c0f79a",
+    "location": ".claude/rules/knowhow.md:L9-9",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "cd227ec73df8e8cebafdc121323b78220fc6b002b34e512f9b38ece99d8bc29e"
+  },
+  {
+    "blindId": "a0dd6ee691c9",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "adr",
+    "ruleId": "cb4192aa29b88570b1f007b2e724fe42",
+    "location": "docs/adr/0007-knowhow-axi-non-module-package.md:L113-115",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "64aadebfc2f38842ea45b2a50c84aa48c39efe1a34c06b95b46997f0d186a185"
+  },
+  {
+    "blindId": "a165660f7033",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "ci",
+    "ruleId": "da1ab2aadef59fcd346918fac17aa0a8",
+    "location": ".github/workflows/ci.yml:L59-59",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L59",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "5249e58ce607f27c283fd50b57be465232d51c1b7f92660e96c49ebf5571fd43"
+  },
+  {
+    "blindId": "a2d60691f60d",
+    "tag": "redundancy",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "37d9209bfe6a9e99ac599620d030434f",
+    "location": "docs/rules/playwright.md:L46-46",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "1d9989fd0ca5a3d0b33a2c15499c2569577ed3cb86523d65233cd4bfaaa771fd"
+  },
+  {
+    "blindId": "a3b1381a0a7f",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "scripts",
+    "ruleId": "a6abc07cc22e8a130eb85b7f1a713457",
+    "location": "server/package.json:L12-12",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "21dbcfeb56ee19209deef69c08004286a6e68e5fb8aed5209a8b8f56402d1901"
+  },
+  {
+    "blindId": "a42234703694",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": "c34d9a73e404847ccbeeda15b9203386",
+    "location": ".github/workflows/ci.yml:L93-93",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L93",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "75993120f839c08b9d9667c4f50f35e2afa27ec9d315e1e1d18342b211222103"
+  },
+  {
+    "blindId": "a5a496e900a3",
+    "tag": "sample",
+    "repo": "quack",
+    "sourceClass": "agent-doc",
+    "ruleId": "29c0b63353d143f44992b68d221c6581",
+    "location": "forge/AGENTS.md:L53-53",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "930e76f495255bd32e8a17443404d2dca599c0b9d32ffc70d95e03cd91d86eea"
+  },
+  {
+    "blindId": "a75a75b410fc",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "tsconfig",
+    "ruleId": "31bdc77e844492111c685a3c4783a107",
+    "location": "tsconfig.json:L11-11",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting strict to true",
+        "numerator": 4,
+        "denominator": 6,
+        "examples": [
+          "tsconfig.lint.json",
+          "tsconfig.worker.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "7a3c13aea8007dbd3956435044536a4810f88d69c7380625173553e16b825380"
+  },
+  {
+    "blindId": "a7b4b8da452a",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "ci",
+    "ruleId": "0e6ecd577781612180427f0c3b351b02",
+    "location": ".github/workflows/laws.yml:L48-48",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/laws.yml:L48",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "e6a4886d9646a36eb991822eeb6c0d71316db59fecdf4061664fcc44097403cb"
+  },
+  {
+    "blindId": "a808a894a719",
+    "tag": "abstained",
+    "repo": "seaworthy",
+    "sourceClass": "agent-doc",
+    "ruleId": "03cfe0a7c13863fe469f1dd7a5e1a069",
+    "location": "AGENTS.md:L141-141",
+    "enforcement": null,
+    "evidence": "already_delivered",
+    "rankKey": "2fec48276ac99dbd8dbfdf0e190d45d878e595f3b5bdafe8ac0b3b2476e935c1"
+  },
+  {
+    "blindId": "a80f10536f73",
+    "tag": "redundancy",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "f176694765b994fae3db036a3fa47d88",
+    "location": "docs/rules/design_document.md:L358-358",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "04fe12a7522514470488323874ff0448808b4b728f5ccef7da5acacbff190a7f"
+  },
+  {
+    "blindId": "a8f9d2123509",
+    "tag": "control-positive",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": null,
+    "location": "docs/rules/i18n.md:L12-12",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "a9658bdbae03",
+    "tag": "control-negative",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": null,
+    "location": ".github/workflows/ci.yml:L3-3",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "ab21881ae23f",
+    "tag": "redundancy",
+    "repo": "VoiceStudio",
+    "sourceClass": "contributor-doc",
+    "ruleId": "a7a87f67f4ad241dca76f2270674d06b",
+    "location": ".github/CONTRIBUTING.md:L247-248",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "151a253d868a619785ebfefa819709d0462188d31145c7380f75467d894450ab"
+  },
+  {
+    "blindId": "ac61c891de26",
+    "tag": "redundancy",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "063487b7679662a191bf9a4538c88441",
+    "location": "docs/rules/playwright.md:L132-132",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "0b01b72d8be79522fdd20cf956b5bd2f278e267111793a4f8cbf8871637d87e6"
+  },
+  {
+    "blindId": "ac6cba248f6c",
+    "tag": "sample",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "e3725eb8f0db24566b945c52ba9efb69",
+    "location": "dashboard/tsconfig.json:L14-14",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting strict to true",
+        "numerator": 6,
+        "denominator": 6,
+        "examples": [],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "3b06493be90ec23284b6d0bf3bfa69981425ea8897141d7e3b61f4d22239fb70"
+  },
+  {
+    "blindId": "ac9f9b94b688",
+    "tag": "sample",
+    "repo": "juice-shop",
+    "sourceClass": "ci",
+    "ruleId": "2d1e47f5c5b2fe1911d6c74dc7a5b400",
+    "location": ".github/workflows/ci.yml:L43-43",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L43",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "d11fcd142b9aa9c199a29aa029c44549193d7cf7e0afab3fadfa9667f05d2609"
+  },
+  {
+    "blindId": "ad06258bd5d1",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "contributor-doc",
+    "ruleId": "740fb05bc82d42948e69845ad0ae02f1",
+    "location": "docs/rules/rule-testing.md:L44-45",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "0e068349ba442d2803fbac1285a8c6cb43236ce1eaee21f729ea76ca69bc6c9e"
+  },
+  {
+    "blindId": "ae3b003728d0",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "70045920bfa85ace3040dd256bad93f6",
+    "location": "docs/rules/design_document.md:L211-211",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "073c072f2d0ad137765f18a77838d33aa13282f6f556a5ab84695edb215bba7d"
+  },
+  {
+    "blindId": "ae494fbfce8d",
+    "tag": "control-positive",
+    "repo": "chaptered",
+    "sourceClass": "hooks",
+    "ruleId": null,
+    "location": ".husky/pre-commit:L1-1",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "ae5dcb889126",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "ci",
+    "ruleId": "d86062a9a065669ca75a8195a2abed2a",
+    "location": ".github/workflows/ci.yml:L82-82",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L82",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "f6530d98e452054f8f832501a9d8dd451cc0545b0883528fa6413401ce65359d"
+  },
+  {
+    "blindId": "b0957cf507f4",
+    "tag": "redundancy",
+    "repo": "VoiceStudio",
+    "sourceClass": "tsconfig",
+    "ruleId": "892339175e66a78f02176ef68461d931",
+    "location": "electron/tsconfig.node.json:L13-13",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "381ec41084d710fc015b178f9432bbe315cb3c5fe636be5557850405871ac33e"
+  },
+  {
+    "blindId": "b264fbf96b87",
+    "tag": "control-positive",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": null,
+    "location": "docs/rules/react.md:L112-112",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "b2eb430ed7f6",
+    "tag": "abstained",
+    "repo": "chaptered",
+    "sourceClass": "agent-doc",
+    "ruleId": "b9a9dfd4c1ca1f9c3b570a0cd90149b8",
+    "location": "AGENTS.md:L201-201",
+    "enforcement": null,
+    "evidence": "already_delivered",
+    "rankKey": "04751f57019754a6a033d8bf4f62236faa3fe340603a194862a71e3a69ba9779"
+  },
+  {
+    "blindId": "b31cd3160366",
+    "tag": "control-positive",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": null,
+    "location": ".github/workflows/ci.yml:L134-134",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "b3fd9f6e397d",
+    "tag": "redundancy",
+    "repo": "quack",
+    "sourceClass": "scripts",
+    "ruleId": "3a5b5e71e51aa70002c97c3609f450ba",
+    "location": "quack/apps/web/package.json:L10-10",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "bb01e3e4b88444af3d6fbcab1d67ccbc31cf305b6b2fc39eb87ceaf15c9eb7cc"
+  },
+  {
+    "blindId": "b43d549f313f",
+    "tag": "sample",
+    "repo": "juice-shop",
+    "sourceClass": "ci",
+    "ruleId": "89604ec8659128ffd26bff0844b427bf",
+    "location": ".github/workflows/ci.yml:L44-44",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L44",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "eab1a98e1241d1dafcbbca3aafe88f08d9ca499cb0a1efbc095d1e9ba36e08ef"
+  },
+  {
+    "blindId": "b4bb4a5d9aa8",
+    "tag": "redundancy",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "cd720d900db2b1dbace724546f8d4d36",
+    "location": "docs/rules/design_document.md:L387-387",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "0e28acab41972ba29eac7563211af70a340b0d736087a1d2e55caae2f38bb1aa"
+  },
+  {
+    "blindId": "b5046bc06bed",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "scripts",
+    "ruleId": "c623211b1289496e6f85f888076daa4f",
+    "location": "packages/core/package.json:L21-21",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "04c0e891aeadba451c7708704d53655b37ca26b1f805249340ff8dfa98e2bfb9"
+  },
+  {
+    "blindId": "b5bfcefaf738",
+    "tag": "sample",
+    "repo": "juice-shop",
+    "sourceClass": "ci",
+    "ruleId": "a925e540672372c99a5a6b4c325aa805",
+    "location": ".github/workflows/lint-fixer.yml:L21-21",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/lint-fixer.yml:L21",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "a9158fcb970412c622379a4a469b58d6f24a282b3b4b479bb8d0c00f37489944"
+  },
+  {
+    "blindId": "b5f31c8dde87",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": "2a308495c9647c7db786b4bcde83adc1",
+    "location": ".github/workflows/publish-knowhow-axi.yml:L124-124",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/publish-knowhow-axi.yml:L124",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "470cb8f4280682bc88e4541e227fd848f5539080496c1c42cb4b6571d2aaf4c1"
+  },
+  {
+    "blindId": "b6dc7ead54aa",
+    "tag": "control-positive",
+    "repo": "chaptered",
+    "sourceClass": "eslint",
+    "ruleId": null,
+    "location": "eslint.config.mjs:L79-79",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "b6f87775e420",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "61141028198ad57e4c0e6e4fe8d696be",
+    "location": "docs/rules/error_handling.md:L83-83",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "18a36944e2126913c468417a9a3d90be7ffe8f5432ac61448d8b1c2e4857e431"
+  },
+  {
+    "blindId": "b73b5ceb5ae2",
+    "tag": "redundancy",
+    "repo": "knowhow",
+    "sourceClass": "scripts",
+    "ruleId": "5cc39ae1ab19e3b961662075dfaced3f",
+    "location": "packages/ui/package.json:L15-15",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "126651cc559e9f652b9cc072170ab3d0c47844a9b274faf3545cfddaa2ffa3ac"
+  },
+  {
+    "blindId": "b866ccbb25a6",
+    "tag": "control-positive",
+    "repo": "chaptered",
+    "sourceClass": "scripts",
+    "ruleId": null,
+    "location": "package.json:L11-11",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "b8680f49da15",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "hooks",
+    "ruleId": "de5ee632e0a475fae8a24a5e413fa690",
+    "location": ".husky/pre-commit:L1-1",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by hook at .husky/pre-commit:L1",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "21b806af7177ce95118cad608b8517ae97c4681f0f7c3bad852d5d64d41143c5"
+  },
+  {
+    "blindId": "b93334e1609b",
+    "tag": "redundancy",
+    "repo": "VoiceStudio",
+    "sourceClass": "scripts",
+    "ruleId": "b4ddbf443f0522045f1c38fd563e3b49",
+    "location": "electron/package.json:L23-23",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "81b3da45b68f773feaf6c6a622ad1a3540d6cecf3b5e5a1cacc879e707d4bf75"
+  },
+  {
+    "blindId": "b98ca97d280d",
+    "tag": "redundancy",
+    "repo": "quack",
+    "sourceClass": "agent-doc",
+    "ruleId": "785bce13819b9725fa461f2953494e78",
+    "location": "publish/AGENTS.md:L54-54",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "a43bd21545bd13bb071476599446b16de2264ebdbdb9b28585cfa367a29abbd7"
+  },
+  {
+    "blindId": "b9eb5a574940",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": "067caf8540bb3c5cdf0bd2465d0a2752",
+    "location": ".github/workflows/publish-knowhow-axi.yml:L143-143",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/publish-knowhow-axi.yml:L143",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "55957d5b8fcd59b7c5ee4d2f1dc3fda2204ba87554a26efee4b6366f09ebbcc7"
+  },
+  {
+    "blindId": "bab60c00f3b0",
+    "tag": "control-negative",
+    "repo": "chaptered",
+    "sourceClass": "scripts",
+    "ruleId": null,
+    "location": "package.json:L7-7",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "bba284959120",
+    "tag": "control-negative",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": null,
+    "location": ".github/workflows/ci.yml:L52-52",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "bc57b351e38f",
+    "tag": "sample",
+    "repo": "juice-shop",
+    "sourceClass": "scripts",
+    "ruleId": "145a19c6cf8eae49ec38bfe15c680409",
+    "location": "package.json:L71-71",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "0d19f26e8ff9014f4eeb63848107e9902ef4b7ab87bea48c127b56c91c1fca7d"
+  },
+  {
+    "blindId": "bc685c3bbcef",
+    "tag": "control-negative",
+    "repo": "chaptered",
+    "sourceClass": "hooks",
+    "ruleId": null,
+    "location": ".pre-commit-config.yaml:L6-6",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "bcf12294b6fc",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "agent-doc",
+    "ruleId": "ede78428b39c8d96eb971f82f2b10949",
+    "location": ".cursor/rules/always-read-docs.mdc:L33-33",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "e903be7b57860fc5e4988a513cd29a9e2f752cb4d0fda9c503b7ccdae8c4cd98"
+  },
+  {
+    "blindId": "be37c4eb44fa",
+    "tag": "redundancy",
+    "repo": "juice-shop",
+    "sourceClass": "ci",
+    "ruleId": "cd45d0ad5a87cb5eb690dc6dfe8a0b6e",
+    "location": ".github/workflows/ci.yml:L45-45",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "3ea58daab5dd8e84f5313ec16862a91fdd10651502e81e1a7801fad1c4365fd2"
+  },
+  {
+    "blindId": "bea9d4bef66c",
+    "tag": "control-negative",
+    "repo": "knowhow",
+    "sourceClass": "tsconfig",
+    "ruleId": null,
+    "location": "tsconfig.base.json:L12-12",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "c0cb986e3663",
+    "tag": "redundancy",
+    "repo": "juice-shop",
+    "sourceClass": "scripts",
+    "ruleId": "81f48e6548bba21604fa20a9ba06a0f7",
+    "location": "frontend/package.json:L14-14",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "bd920be24443f1cb4c5af1e12e5dfe98ee8851cd90783a3f3b34924cb624af91"
+  },
+  {
+    "blindId": "c157507a7dc6",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "scripts",
+    "ruleId": "b92528d81acbf73a08bacfb5efb65147",
+    "location": "package.json:L19-19",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/coverage.yml:L32",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "239f4921db85b6c103a7cfb89496356dbcfea985001293b6fe74f2c58ac40f1d"
+  },
+  {
+    "blindId": "c314584e6527",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "57a1c56b34067fe07e3ac2ac67746da4",
+    "location": "docs/rules/playwright.md:L152-152",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "011afcb445541022d33750aaa15b4746c24e2e35309db3cf35984e34384e2096"
+  },
+  {
+    "blindId": "c3aa45a5d228",
+    "tag": "abstained",
+    "repo": "VoiceStudio",
+    "sourceClass": "agent-doc",
+    "ruleId": "34b3f48bfbea74bca175c19423c2a232",
+    "location": "CLAUDE.md:L63-63",
+    "enforcement": null,
+    "evidence": "already_delivered",
+    "rankKey": "28e06c0e69a454ce13ad8b0f4b5721a55f1647d7fbf71cfc7f2ab22ca1cb51ee"
+  },
+  {
+    "blindId": "c424f7c6ea83",
+    "tag": "sample",
+    "repo": "juice-shop",
+    "sourceClass": "scripts",
+    "ruleId": "8ea5e63eb6913ba40ac1b3cd12ae229f",
+    "location": "package.json:L69-69",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "336ce322a3819988352dcd6c7685274bf7471007c88378f2cc44fd49a4e8a423"
+  },
+  {
+    "blindId": "c4ce5c161e1c",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "ci",
+    "ruleId": "c38d4a87c4ebb968c18f4af6ae69377b",
+    "location": ".github/workflows/collab-service.yml:L60-60",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/collab-service.yml:L60",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "596429bf388f3de0642fa643cf2055b0090535389b189cb06b6c02e95dd48960"
+  },
+  {
+    "blindId": "c4e1ef88d57f",
+    "tag": "control-positive",
+    "repo": "quack",
+    "sourceClass": "agent-doc",
+    "ruleId": null,
+    "location": "publish/AGENTS.md:L54-54",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "c4ee08558665",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "hooks",
+    "ruleId": "213bb5b91060693c58945a01a2b258f1",
+    "location": ".pre-commit-config.yaml:L10-10",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by hook at .pre-commit-config.yaml:L10",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "c35bf99a89497e7d4058fd3ae213ffba971f3ca016efc0959bcb0044bd42aca7"
+  },
+  {
+    "blindId": "c640e804f43a",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "2d4098a74d752f7e02802ef447c5aaa2",
+    "location": "docs/rules/design_document.md:L209-209",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "0b87d32e8edbae18224bad4b38bd6ecb0f4daefd893586c568d5e53c0b843692"
+  },
+  {
+    "blindId": "c66a85548f71",
+    "tag": "redundancy",
+    "repo": "VoiceStudio",
+    "sourceClass": "contributor-doc",
+    "ruleId": "f23da2c9b62ff8c2b9cbf8a6a9c1bea9",
+    "location": ".github/CONTRIBUTING.md:L223-225",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "145f8b199d3bea6e5d838e61283881bed20b8506b388703082ad7c09e7be3e66"
+  },
+  {
+    "blindId": "c6fe1bc0b501",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "tsconfig",
+    "ruleId": "bda2345c0d49d1bc9193c2f127ed1d5c",
+    "location": "packages/admin/tsconfig.json:L8-8",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting strict to true",
+        "numerator": 4,
+        "denominator": 39,
+        "examples": [
+          "apps/server/tsconfig.json",
+          "packages/accounts/tsconfig.json",
+          "packages/admin/tsconfig.browser.json",
+          "packages/code-analysis/tsconfig.json",
+          "packages/connectors/code/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "e3b3e13b180f46e942e03359464abcb027e80527b552c06f3f406f98d593466d"
+  },
+  {
+    "blindId": "c79a69cc27a6",
+    "tag": "redundancy",
+    "repo": "seaworthy",
+    "sourceClass": "scripts",
+    "ruleId": "c822e22448cc027bad9ba0d6171a5481",
+    "location": "package.json:L12-12",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "02a4ed02b15358ea67ec674e0f722c659fc7c2498ba534905c39e40031319ecd"
+  },
+  {
+    "blindId": "c7be2f63e9cb",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "tsconfig",
+    "ruleId": "7766f71daf3673809170a9f98e6a574c",
+    "location": "packages/knowhow-axi/tsconfig.json:L7-7",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting strict to true",
+        "numerator": 4,
+        "denominator": 39,
+        "examples": [
+          "apps/server/tsconfig.json",
+          "packages/accounts/tsconfig.json",
+          "packages/admin/tsconfig.browser.json",
+          "packages/code-analysis/tsconfig.json",
+          "packages/connectors/code/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "2ce1f077e4953b7fcdf0c076d413065a2207b8f2a4e70127938004645665a6f1"
+  },
+  {
+    "blindId": "c7e659d2a22f",
+    "tag": "sample",
+    "repo": "VoiceStudio",
+    "sourceClass": "tsconfig",
+    "ruleId": "74752fece22053070bb95861774b266b",
+    "location": "electron/tsconfig.web.json:L15-15",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting noFallthroughCasesInSwitch to true",
+        "numerator": 2,
+        "denominator": 3,
+        "examples": [
+          "electron/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "45929e7cc19fa360c0e2dd4b5f3f1441aac770057ec344c5c87b234067853c7d"
+  },
+  {
+    "blindId": "c819b0aa6835",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "scripts",
+    "ruleId": "551a405ed5791adb7889706a3d5d5b04",
+    "location": "apps/site/package.json:L18-18",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "78466d2169d4015619439944bff0b9390407db8306a0b00d14f5e10af52935ee"
+  },
+  {
+    "blindId": "c8f2c2fc17a5",
+    "tag": "control-positive",
+    "repo": "chaptered",
+    "sourceClass": "hooks",
+    "ruleId": null,
+    "location": ".pre-commit-config.yaml:L18-18",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "c8f42902da2b",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "adr",
+    "ruleId": "9e485ed74af2a14a5bc0885cc3733384",
+    "location": "docs/adr/0003-ui-component-library-package.md:L60-61",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "4ddaaa4b8aff017942846507055baa6e460866add9659d8bbda2ae3d6d672a07"
+  },
+  {
+    "blindId": "c91ade36e344",
+    "tag": "redundancy",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "830e52c70d77eebe3b0f7aabe46b947e",
+    "location": "docs/rules/rules-article-writing.md:L19-19",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "07c9ab827c978e2af89cf2ef1c6b290f19d477f7d48465e72c8cfbb28a270177"
+  },
+  {
+    "blindId": "cae25f3763bb",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "e2decb13d318d0826de1194d350a3c4c",
+    "location": "docs/rules/colour.md:L22-22",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "00e5ba2dc67b224b153d72262767527d1beb2fb987098d46b9c86247795823c1"
+  },
+  {
+    "blindId": "cbfe7e4818d2",
+    "tag": "redundancy",
+    "repo": "juice-shop",
+    "sourceClass": "scripts",
+    "ruleId": "145a19c6cf8eae49ec38bfe15c680409",
+    "location": "package.json:L71-71",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "0d19f26e8ff9014f4eeb63848107e9902ef4b7ab87bea48c127b56c91c1fca7d"
+  },
+  {
+    "blindId": "cc99953c75a5",
+    "tag": "redundancy",
+    "repo": "VoiceStudio",
+    "sourceClass": "contributor-doc",
+    "ruleId": "3baa4c623b89f051a017a8eaae29619e",
+    "location": ".github/CONTRIBUTING.md:L211-213",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "86eda2de5494935ab4918f57f62c1e35bf6d494dc7c1f6458897e0c6a42f0580"
+  },
+  {
+    "blindId": "cc9f895bac9f",
+    "tag": "redundancy",
+    "repo": "seaworthy",
+    "sourceClass": "agent-doc",
+    "ruleId": "2992daa0256dc5a101da2c8dee62204f",
+    "location": "apps/site/AGENTS.md:L4-4",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "03ebf6c0d1150351811ad2ec8e2b8c9f449d7021c703fabd4c7f6baf8fcd829f"
+  },
+  {
+    "blindId": "ce3b8cd8c1d2",
+    "tag": "redundancy",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "9471c0fcfcf73372e1e9abf708ec0b6e",
+    "location": "docs/rules/sessions.md:L33-33",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "1a21ca01f83a7bf74bf7a76c90c1726b516208f02175ab172dc40fd38c140dde"
+  },
+  {
+    "blindId": "ceab020a2795",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "094d11b265d4839c1feea0e11ae9db9f",
+    "location": "docs/rules/colour.md:L150-150",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "003c7ab62f3913ddd71fa7ffb76dc91e5229b83d89a56eb8070d6b0157e83595"
+  },
+  {
+    "blindId": "d03a44f8b86a",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "tsconfig",
+    "ruleId": "617ba630c6dac2b1fd554608302fb340",
+    "location": "tsconfig.base.json:L14-14",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting verbatimModuleSyntax to true",
+        "numerator": 1,
+        "denominator": 7,
+        "examples": [
+          "apps/site/tsconfig.json",
+          "packages/auto-publish/tsconfig.json",
+          "packages/cli/tsconfig.json",
+          "packages/core/tsconfig.json",
+          "packages/vscode/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "ef90855b4522bb1a2bb4049918c51e2468f163bea638908845e15af4f3735197"
+  },
+  {
+    "blindId": "d1377f18f5ed",
+    "tag": "control-positive",
+    "repo": "knowhow",
+    "sourceClass": "tsconfig",
+    "ruleId": null,
+    "location": "tsconfig.base.json:L5-5",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "d372ad94929d",
+    "tag": "control-positive",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": null,
+    "location": ".github/workflows/ci.yml:L97-97",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "d4a40cc743de",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "4eda1b5f9561ef3bee7d96d355421bfc",
+    "location": "docs/rules/error_handling.md:L94-94",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "0367113d2d7ad1e6a361ea60039abbb6c945aa2124fdd53116bc977c62fd931c"
+  },
+  {
+    "blindId": "d57d3e9c94e7",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "scripts",
+    "ruleId": "77940ac386eb26037eb9540c6210c75a",
+    "location": "package.json:L18-18",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L151",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "701a5683797b200272f2c4091f82ebbd24b48e525c6817a1c72b81e033a1bcf1"
+  },
+  {
+    "blindId": "d5bf59197101",
+    "tag": "control-negative",
+    "repo": "chaptered",
+    "sourceClass": "scripts",
+    "ruleId": null,
+    "location": "package.json:L6-6",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "d6976bc1b14e",
+    "tag": "sample",
+    "repo": "VoiceStudio",
+    "sourceClass": "ci",
+    "ruleId": "ccdb151a73eced517cef43951fc278a5",
+    "location": ".github/workflows/ci.yml:L135-135",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L135",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "83889d5816b63f43edd07be7b9b3cd63bd640e1d9033909b5551d53e577f33dd"
+  },
+  {
+    "blindId": "d7b0dfea39d1",
+    "tag": "redundancy",
+    "repo": "knowhow",
+    "sourceClass": "contributor-doc",
+    "ruleId": "3bae0e97903336eb20ffdfdfa2e98f49",
+    "location": "docs/rules/architecture.md:L221-223",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "257431a7167f66939f33bb270f830061a9f594f1b452df90a99b19db8318a631"
+  },
+  {
+    "blindId": "d7c9ef429479",
+    "tag": "control-positive",
+    "repo": "chaptered",
+    "sourceClass": "scripts",
+    "ruleId": null,
+    "location": "package.json:L13-13",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "d7cb8c63ef51",
+    "tag": "redundancy",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "2d4098a74d752f7e02802ef447c5aaa2",
+    "location": "docs/rules/design_document.md:L209-209",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "0b87d32e8edbae18224bad4b38bd6ecb0f4daefd893586c568d5e53c0b843692"
+  },
+  {
+    "blindId": "d855e7921118",
+    "tag": "sample",
+    "repo": "juice-shop",
+    "sourceClass": "ci",
+    "ruleId": "cd45d0ad5a87cb5eb690dc6dfe8a0b6e",
+    "location": ".github/workflows/ci.yml:L45-45",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L45",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "3ea58daab5dd8e84f5313ec16862a91fdd10651502e81e1a7801fad1c4365fd2"
+  },
+  {
+    "blindId": "d86bdeb70982",
+    "tag": "redundancy",
+    "repo": "quack",
+    "sourceClass": "scripts",
+    "ruleId": "7f462137142ff246d5b4e9237c55ba8f",
+    "location": "dashboard/package.json:L11-11",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "41908c1b435faa1a84663ae010625a793dce5f00b6aa4383d82b346f76003c99"
+  },
+  {
+    "blindId": "d8958456cccc",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "ci",
+    "ruleId": "4ed7f8c5d4b252034152fc504d0cc457",
+    "location": ".github/workflows/coverage.yml:L32-32",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/coverage.yml:L32",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "7a59897e1fdb344e710119133886c3b74ec0890edbf435af11095096470e42c3"
+  },
+  {
+    "blindId": "d90a0c77360b",
+    "tag": "sample",
+    "repo": "VoiceStudio",
+    "sourceClass": "scripts",
+    "ruleId": "f007b70023494fb10b5580a11483f0dc",
+    "location": "package.json:L21-21",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "46198dcba8a221b04bc2b13985bc67a4c91433709f37878954b897e404a5ec7a"
+  },
+  {
+    "blindId": "d9f5e5614b71",
+    "tag": "control-positive",
+    "repo": "knowhow",
+    "sourceClass": "adr",
+    "ruleId": null,
+    "location": "docs/adr/0006-infra-ansible-directory.md:L60-62",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "da3b3c0bd0d1",
+    "tag": "redundancy",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "fc58ca208702c4bf5d246ebae80dc395",
+    "location": "quack/packages/ui/tsconfig.json:L7-7",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "ca5592a9a17524f61719f5b0216a72edf5f9a5a590f21d57d6bfaf38624ce409"
+  },
+  {
+    "blindId": "da48c3e53034",
+    "tag": "redundancy",
+    "repo": "knowhow",
+    "sourceClass": "contributor-doc",
+    "ruleId": "9c1a55b883bcf7b6c26f8cda6ad3f5d0",
+    "location": "docs/rules/architecture.md:L198-200",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "48ad8adfcd17d67ab2407b342630701ed12b5af8212fd6db4e323e8b27800667"
+  },
+  {
+    "blindId": "da59c3638ac9",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "f2011f4a853faf04be13fac63adcf16d",
+    "location": "docs/rules/design_document.md:L311-311",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "167889778a6c6fbbe99daabe8f0fe50ffcdfca6e8f8a49d0db76fa9509740335"
+  },
+  {
+    "blindId": "da8b86bf8044",
+    "tag": "redundancy",
+    "repo": "juice-shop",
+    "sourceClass": "ci",
+    "ruleId": "d6765be6cbd0fbfec210e5568000122b",
+    "location": ".github/workflows/ci.yml:L47-47",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "7c2d8b19a76aa77d76d8f65f8967429bd0182e5578a84a3c5debaa3a14f305f6"
+  },
+  {
+    "blindId": "dad3d9572f66",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": "0c74f8b6988b27de6194c922d33ee0df",
+    "location": ".github/workflows/llm-provider-live.yml:L90-90",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/llm-provider-live.yml:L90",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "4c2f1d7902a0c455efaf647608ae674598b06e1db2f1d1f73b80106db662fd1d"
+  },
+  {
+    "blindId": "daf896a3b470",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": "8a5c508bc8c17278c7061708a58f5f91",
+    "location": ".github/workflows/ci.yml:L144-144",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L144",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "52b636c24715f5bb33a81463943c3931dba47e9556cf731332fc50ca9e69d811"
+  },
+  {
+    "blindId": "dafd33f91aa3",
+    "tag": "sample",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "46b5254bdb13f9093c8e2a8a428095a1",
+    "location": "quack/packages/ai/tsconfig.json:L6-6",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting strict to true",
+        "numerator": 6,
+        "denominator": 6,
+        "examples": [],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "a8ff53a6295592e23baa11b18089b404340fa516e8669467793f19517de155e3"
+  },
+  {
+    "blindId": "db08919c240b",
+    "tag": "control-positive",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": null,
+    "location": ".github/workflows/ci.yml:L144-144",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "db1b6e323c39",
+    "tag": "sample",
+    "repo": "VoiceStudio",
+    "sourceClass": "tsconfig",
+    "ruleId": "4b0609a7ac8fd7c92a2c28aa67c49bb2",
+    "location": "electron/tsconfig.node.json:L16-16",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting verbatimModuleSyntax to true",
+        "numerator": 2,
+        "denominator": 3,
+        "examples": [
+          "electron/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "a063c5ef6ebc65bad7d6fb10d6c8e8dc4d81096d3b49b305f50e284e9040f42d"
+  },
+  {
+    "blindId": "dc03366b5322",
+    "tag": "sample",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "ecce771e37be6846c590b160d5bf6b9f",
+    "location": "dashboard/tsconfig.json:L16-16",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting noUnusedParameters to true",
+        "numerator": 2,
+        "denominator": 6,
+        "examples": [
+          "quack/apps/web/tsconfig.json",
+          "quack/packages/ai/tsconfig.json",
+          "quack/packages/i18n/tsconfig.json",
+          "quack/packages/ui/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "7cd0cb34a8e763864268bdea42b7a85aa5ae7d68e420a040f2bc9b2a72202325"
+  },
+  {
+    "blindId": "dca89ff6fad0",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": "13685fd2835e82db1fecf027f3dbe98c",
+    "location": ".github/workflows/ci.yml:L148-148",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L148",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "a37f6c4681e3fb4f0096094a632d9674ab974e63121b371177b38062204aa9e9"
+  },
+  {
+    "blindId": "dd466254d266",
+    "tag": "control-positive",
+    "repo": "chaptered",
+    "sourceClass": "eslint",
+    "ruleId": null,
+    "location": "eslint.config.mjs:L88-88",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "dde53179ec03",
+    "tag": "control-negative",
+    "repo": "chaptered",
+    "sourceClass": "eslint",
+    "ruleId": null,
+    "location": "eslint.config.mjs:L52-52",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "ddedcd402aa3",
+    "tag": "redundancy",
+    "repo": "VoiceStudio",
+    "sourceClass": "scripts",
+    "ruleId": "9ab4f1bc6cf20d5b9e8b0848f3be5bde",
+    "location": "package.json:L33-33",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "4094f0e736160f86483f68e4b9f82fd15d7dbdcb398ebf8f7ca5c324dd8c8f92"
+  },
+  {
+    "blindId": "de2099eb461a",
+    "tag": "redundancy",
+    "repo": "seaworthy",
+    "sourceClass": "scripts",
+    "ruleId": "9c3237ef2a76457d074b0b2008211d21",
+    "location": "apps/site/package.json:L14-14",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "169d8cfc354d8574326ab3060002d98454d6d5d801420df37f5ea875f5e08539"
+  },
+  {
+    "blindId": "df46f1923c3c",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "scripts",
+    "ruleId": "9c3237ef2a76457d074b0b2008211d21",
+    "location": "apps/site/package.json:L14-14",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "169d8cfc354d8574326ab3060002d98454d6d5d801420df37f5ea875f5e08539"
+  },
+  {
+    "blindId": "e09bbb3163a1",
+    "tag": "abstained",
+    "repo": "VoiceStudio",
+    "sourceClass": "agent-doc",
+    "ruleId": "461042578197fb320f69c34c188cd7ed",
+    "location": "CLAUDE.md:L65-65",
+    "enforcement": null,
+    "evidence": "already_delivered",
+    "rankKey": "42c907118808db540889441d44acd4e70b4e1d873f5a8c0e5bfb4d29f011e1a2"
+  },
+  {
+    "blindId": "e0a846da7de9",
+    "tag": "sample",
+    "repo": "VoiceStudio",
+    "sourceClass": "tsconfig",
+    "ruleId": "2ade072f65f950ba5aa102b04dbe1249",
+    "location": "electron/tsconfig.web.json:L12-12",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting strict to true",
+        "numerator": 2,
+        "denominator": 3,
+        "examples": [
+          "electron/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "84f2aafd4892a175798eb6926881035c158e1aa559a3f49cf2b4d0f6e1fdef4f"
+  },
+  {
+    "blindId": "e1347a73964c",
+    "tag": "redundancy",
+    "repo": "chaptered",
+    "sourceClass": "agent-doc",
+    "ruleId": "0f4a74be6e27fbfdb80eaac5008ad4a5",
+    "location": ".cursor/rules/always-read-docs.mdc:L32-32",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "0cd7493098f51f62d5f05737186ca8ee4394075fffdd90406a501dbd29e0342a"
+  },
+  {
+    "blindId": "e15123149737",
+    "tag": "sample",
+    "repo": "VoiceStudio",
+    "sourceClass": "tsconfig",
+    "ruleId": "d2fed7c82bb26f7fcfb39ec82f7d5d7b",
+    "location": "electron/tsconfig.web.json:L13-13",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting noUnusedLocals to true",
+        "numerator": 2,
+        "denominator": 3,
+        "examples": [
+          "electron/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "92a781c01e1cb5c7882514d062c414263120164b8e9fb8b5b7f86188f5ed12ee"
+  },
+  {
+    "blindId": "e18462b950e3",
+    "tag": "sample",
+    "repo": "VoiceStudio",
+    "sourceClass": "scripts",
+    "ruleId": "50115fe235a9342ff0ad2888a2d92055",
+    "location": "package.json:L19-19",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L135",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "81e343ad26953f0654dd0bf2fbec1cbe9627400ca146b7cc1dba17fdd02b0a22"
+  },
+  {
+    "blindId": "e1f606da4498",
+    "tag": "control-positive",
+    "repo": "knowhow",
+    "sourceClass": "tsconfig",
+    "ruleId": null,
+    "location": "tsconfig.base.json:L4-4",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "e28c00bf0d1d",
+    "tag": "control-negative",
+    "repo": "chaptered",
+    "sourceClass": "eslint",
+    "ruleId": null,
+    "location": "eslint.config.mjs:L113-113",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "e2e79fe49b7e",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "773e708c3769b7c23c0e01c281569212",
+    "location": "docs/rules/rules-article-writing.md:L100-100",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "02bfdc975fb76ef913d462bc8f8d859d0da3404e7837904e574dcdaaf99d652e"
+  },
+  {
+    "blindId": "e34a77ba45a6",
+    "tag": "sample",
+    "repo": "VoiceStudio",
+    "sourceClass": "tsconfig",
+    "ruleId": "1c16c863db9dace02f099f9f08ade1c2",
+    "location": "electron/tsconfig.web.json:L14-14",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting noUnusedParameters to true",
+        "numerator": 2,
+        "denominator": 3,
+        "examples": [
+          "electron/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "b750a13c02f9d9b99714e18c029331a619b8ef47f859091a9a3288d756130d30"
+  },
+  {
+    "blindId": "e34fe20a88d4",
+    "tag": "redundancy",
+    "repo": "juice-shop",
+    "sourceClass": "ci",
+    "ruleId": "274903242a18ea6e455b91eb71a1daf1",
+    "location": ".github/workflows/ci.yml:L40-40",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "06a37779ceb62dc22463fbe03df5e8aec7f99e08df8ea0ca63d025d1cfa48d23"
+  },
+  {
+    "blindId": "e3654f2408be",
+    "tag": "redundancy",
+    "repo": "knowhow",
+    "sourceClass": "contributor-doc",
+    "ruleId": "5d0113378b7eff47413c1913fadf2bc0",
+    "location": "docs/rules/rule-testing.md:L24-25",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "2bb2a411eb6c900aa42d58bffdecfd20c027482bd3de67ce958d2eb136d7b4a1"
+  },
+  {
+    "blindId": "e41c66ce8609",
+    "tag": "abstained",
+    "repo": "chaptered",
+    "sourceClass": "agent-doc",
+    "ruleId": "1aee512f49fdf51eea5c153a0ea64685",
+    "location": "AGENTS.md:L137-137",
+    "enforcement": null,
+    "evidence": "already_delivered",
+    "rankKey": "1741e0ceebd078dd8b095880b417a9b3418e34eea748e9f0ae43fdf33deefa1c"
+  },
+  {
+    "blindId": "e43c8a196b4d",
+    "tag": "control-positive",
+    "repo": "knowhow",
+    "sourceClass": "ci",
+    "ruleId": null,
+    "location": ".github/workflows/ci.yml:L93-93",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "e5233898d47d",
+    "tag": "redundancy",
+    "repo": "seaworthy",
+    "sourceClass": "scripts",
+    "ruleId": "c623211b1289496e6f85f888076daa4f",
+    "location": "packages/core/package.json:L21-21",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "04c0e891aeadba451c7708704d53655b37ca26b1f805249340ff8dfa98e2bfb9"
+  },
+  {
+    "blindId": "e6bc7c43fd3a",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "85a25573361bc3165e57367d33cf301e",
+    "location": "docs/rules/i18n.md:L42-42",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "0d25f797746e722e4d3473a3431b8a5aaaa7b0fe4a48e474315b0b952d7a2805"
+  },
+  {
+    "blindId": "e71c0620bfcd",
+    "tag": "abstained",
+    "repo": "chaptered",
+    "sourceClass": "agent-doc",
+    "ruleId": "fd8defe2431873d76cae9f2be0557208",
+    "location": "AGENTS.md:L34-34",
+    "enforcement": null,
+    "evidence": "already_delivered",
+    "rankKey": "264d42ce51c43f2e5f0ac95019656574207f9926ff7b46919314903efa9d0b25"
+  },
+  {
+    "blindId": "e7ad9b100eaa",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "adr",
+    "ruleId": "f2c67e0aa6601af837411cd4d8e90384",
+    "location": "docs/adr/0001-implementation-language-typescript-over-go.md:L40-41",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "9bd27ee5facd8d21feb97bddec749b90f28a007a49c63115c1fbf5c7f94227c4"
+  },
+  {
+    "blindId": "e7cc7f45e860",
+    "tag": "abstained",
+    "repo": "VoiceStudio",
+    "sourceClass": "agent-doc",
+    "ruleId": "fcd13272f030933b30a2a932ba4981ed",
+    "location": "CLAUDE.md:L24-24",
+    "enforcement": null,
+    "evidence": "already_delivered",
+    "rankKey": "3b3787f03d0647f40c6e81787131cd77d591ecd7a43d2536f1132eddbe04e759"
+  },
+  {
+    "blindId": "e7cd955082c6",
+    "tag": "redundancy",
+    "repo": "chaptered",
+    "sourceClass": "tsconfig",
+    "ruleId": "f745fcb84db1c0b7245be4a62996f266",
+    "location": "services/collab-server/tsconfig.json:L8-8",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "048aa887f8d8da71bdeff6e7e6c6da72ff08de7c71c008ba7b5da2e601557449"
+  },
+  {
+    "blindId": "e891dc866523",
+    "tag": "control-positive",
+    "repo": "knowhow",
+    "sourceClass": "adr",
+    "ruleId": null,
+    "location": "docs/adr/0003-ui-component-library-package.md:L76-79",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "e8a4f7ac605e",
+    "tag": "redundancy",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "1e425704336c031e9e848ba186f7e8d4",
+    "location": "docs/rules/playwright.md:L78-78",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "104bd9a68cc9bbd57376c36a41f9fd94d5e1260d31752a5769db2ecd749c5c31"
+  },
+  {
+    "blindId": "e9e4227e4ed6",
+    "tag": "redundancy",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "8337a1f21d5a5fe27e98e5705ea2fa3c",
+    "location": "docs/rules/route_handlers.md:L66-67",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "06c399bd7bd459fba6defaea22d430d44551457ea0733cd63d4ac0e9e58c9215"
+  },
+  {
+    "blindId": "eab10da1bf98",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "scripts",
+    "ruleId": "5cc39ae1ab19e3b961662075dfaced3f",
+    "location": "packages/ui/package.json:L15-15",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "126651cc559e9f652b9cc072170ab3d0c47844a9b274faf3545cfddaa2ffa3ac"
+  },
+  {
+    "blindId": "ead72544e7c8",
+    "tag": "control-positive",
+    "repo": "VoiceStudio",
+    "sourceClass": "agent-doc",
+    "ruleId": null,
+    "location": "AGENTS.md:L31-31",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "ec0d317e4b87",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "6976e08ec756dd2e86da7a63c3436c8e",
+    "location": "docs/rules/design_document.md:L355-355",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "0ca088c750bee2ad995cdca06f4caf22a788f1333eac3cd28adcc929cae65210"
+  },
+  {
+    "blindId": "ece1bdb27944",
+    "tag": "sample",
+    "repo": "juice-shop",
+    "sourceClass": "ci",
+    "ruleId": "7ee25510f15113419671582d070c5d96",
+    "location": ".github/workflows/ci.yml:L46-46",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L46",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "3d22d1504f1196315a2ac2051dc83497392fa32d0e5d16ecd10d2bd6d97f2e52"
+  },
+  {
+    "blindId": "ed3c210eebc9",
+    "tag": "control-positive",
+    "repo": "chaptered",
+    "sourceClass": "hooks",
+    "ruleId": null,
+    "location": ".husky/pre-commit:L2-2",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "ed4cfdba040c",
+    "tag": "control-positive",
+    "repo": "chaptered",
+    "sourceClass": "scripts",
+    "ruleId": null,
+    "location": "package.json:L10-10",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "edd5f5e7f15f",
+    "tag": "redundancy",
+    "repo": "juice-shop",
+    "sourceClass": "scripts",
+    "ruleId": "3ee54a6ec68ef50ef1995eccfd7f5fed",
+    "location": "frontend/package.json:L17-17",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "a76faaa05c46b6f771845a7146620cdf04fa670bc5af41ffa3207bb250bcbf3c"
+  },
+  {
+    "blindId": "eea93fda03d6",
+    "tag": "redundancy",
+    "repo": "VoiceStudio",
+    "sourceClass": "contributor-doc",
+    "ruleId": "0c36d64ac25831707974dfeee2eb62fe",
+    "location": ".github/CONTRIBUTING.md:L185-185",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "3a1b2ec27f27aa4f9b22c7bec1d40f045a29933caec7172a7e4b2d92f45777e8"
+  },
+  {
+    "blindId": "ef4eb4d621be",
+    "tag": "redundancy",
+    "repo": "VoiceStudio",
+    "sourceClass": "tsconfig",
+    "ruleId": "2ade072f65f950ba5aa102b04dbe1249",
+    "location": "electron/tsconfig.web.json:L12-12",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "84f2aafd4892a175798eb6926881035c158e1aa559a3f49cf2b4d0f6e1fdef4f"
+  },
+  {
+    "blindId": "f0ada5707ae4",
+    "tag": "sample",
+    "repo": "VoiceStudio",
+    "sourceClass": "tsconfig",
+    "ruleId": "e29c69809d69acf924d70c39618a1f06",
+    "location": "electron/tsconfig.node.json:L15-15",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting noFallthroughCasesInSwitch to true",
+        "numerator": 2,
+        "denominator": 3,
+        "examples": [
+          "electron/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "cadd36408ba7261e8b1da41273dd4c66bc9b13d497134bd9374f24a616a98fd3"
+  },
+  {
+    "blindId": "f2046350023c",
+    "tag": "control-positive",
+    "repo": "chaptered",
+    "sourceClass": "eslint",
+    "ruleId": null,
+    "location": "eslint.config.mjs:L159-159",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "f270631640e5",
+    "tag": "redundancy",
+    "repo": "seaworthy",
+    "sourceClass": "scripts",
+    "ruleId": "aa7aeacb3d454a1f85ce98abf7a30511",
+    "location": "packages/cli/package.json:L24-24",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "1f4aad6481b42bd8523c6bc2043191449c672ddf8b0783195a3bace82d8f65ae"
+  },
+  {
+    "blindId": "f34d3b075ec1",
+    "tag": "sample",
+    "repo": "VoiceStudio",
+    "sourceClass": "ci",
+    "ruleId": "ee7a529395f61532d3d1326ee27f41e4",
+    "location": ".github/workflows/electron-release.yml:L144-144",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/electron-release.yml:L144",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "c6b1fa3e548959f0547d5a915379141e14aa8cda4d520a2adc8f080286a6d267"
+  },
+  {
+    "blindId": "f44434aae580",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "scripts",
+    "ruleId": "901f834fddbde408ad432eaaecd36b5e",
+    "location": "services/collab-server/package.json:L8-8",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "461e88dc47ed7c43e2b54bfb40932894e9f8a86c55387df55f3feb39cc643c7b"
+  },
+  {
+    "blindId": "f4c6c4654f7d",
+    "tag": "redundancy",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "22df3d04a908c1a568e3826d4c4e5a2a",
+    "location": "quack/packages/core/tsconfig.json:L7-7",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "253c8f3410d9a4d6d4c804618f3ac3c55584cff32ed091738ac691af73748bc0"
+  },
+  {
+    "blindId": "f699d30ec304",
+    "tag": "redundancy",
+    "repo": "VoiceStudio",
+    "sourceClass": "contributor-doc",
+    "ruleId": "161f06d408f16090f85ec762d9c697c0",
+    "location": ".github/CONTRIBUTING.md:L88-88",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "6f40fd65e38df3e23e534479dc1f1ed60db418b119be604918e007cd43062e92"
+  },
+  {
+    "blindId": "f742033ee221",
+    "tag": "redundancy",
+    "repo": "quack",
+    "sourceClass": "tsconfig",
+    "ruleId": "03b958bac8f9a05079171c6de17f2355",
+    "location": "quack/packages/core/tsconfig.json:L17-17",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "48f3d6dcdaa064bb3a1414743898b9706416b11bbe99b42aed84057eae7255d5"
+  },
+  {
+    "blindId": "f747a8fff941",
+    "tag": "redundancy",
+    "repo": "juice-shop",
+    "sourceClass": "ci",
+    "ruleId": "7ee25510f15113419671582d070c5d96",
+    "location": ".github/workflows/ci.yml:L46-46",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "3d22d1504f1196315a2ac2051dc83497392fa32d0e5d16ecd10d2bd6d97f2e52"
+  },
+  {
+    "blindId": "f7b7be9a299e",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "scripts",
+    "ruleId": "5813bb3be0d9fdeef152f30724b4212c",
+    "location": "packages/vscode/package.json:L78-78",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "0e851826263e91134a5797e37bad6c232c7aa8ca5e41f48c9991b31e3c904f07"
+  },
+  {
+    "blindId": "f8bf60aa2714",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "scripts",
+    "ruleId": "aa7aeacb3d454a1f85ce98abf7a30511",
+    "location": "packages/cli/package.json:L24-24",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "1f4aad6481b42bd8523c6bc2043191449c672ddf8b0783195a3bace82d8f65ae"
+  },
+  {
+    "blindId": "f92c69854ab8",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "adr",
+    "ruleId": "46a4d9a608a030498c036a958c127636",
+    "location": "docs/adr/0011-conventions-module.md:L66-68",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "8204208c74162388bc9fb48c01522862e349f8761b60f27a254205436498b966"
+  },
+  {
+    "blindId": "f93f5ab7beab",
+    "tag": "redundancy",
+    "repo": "VoiceStudio",
+    "sourceClass": "contributor-doc",
+    "ruleId": "851e3c809b179ebe7db397f85b6936dc",
+    "location": ".github/CONTRIBUTING.md:L305-306",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "2da54c8447d38918f18ff0bc01e63dcd10a0d76b6f3d713f9cce0fba4d93e315"
+  },
+  {
+    "blindId": "f9a11a86920c",
+    "tag": "redundancy",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "ba409271e29a9c7cd902904e9923d699",
+    "location": "docs/rules/licensing.md:L38-38",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "1632fd1c4c016a52c321df9c22da268d866c7b843661ec35683820947215bf28"
+  },
+  {
+    "blindId": "fabf2760f5c0",
+    "tag": "redundancy",
+    "repo": "juice-shop",
+    "sourceClass": "scripts",
+    "ruleId": "f248ac04b1f08f04d5679e855c4f8eb2",
+    "location": "package.json:L67-67",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "6992da3b59bbfddc8c8128d8496f5e0dfad012db501fdbedd2544070c155933b"
+  },
+  {
+    "blindId": "fb65d370db24",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "ci",
+    "ruleId": "6d3b6b1ef65d18a7fe4f6564b9204efb",
+    "location": ".github/workflows/ci.yml:L27-27",
+    "enforcement": "enforced",
+    "evidence": [
+      {
+        "kind": "script-gated",
+        "label": "run by ci at .github/workflows/ci.yml:L27",
+        "numerator": 1,
+        "denominator": 1,
+        "examples": [],
+        "measuredBy": "S5:gate-link"
+      }
+    ],
+    "rankKey": "46bb1caf5d84495b07f6722e7c2e8e73745bbe28015b7885c9c2cfc580995b6b"
+  },
+  {
+    "blindId": "fbb302f0fefe",
+    "tag": "abstained",
+    "repo": "chaptered",
+    "sourceClass": "agent-doc",
+    "ruleId": "6c2a186299959727dba539ff49ec3073",
+    "location": "AGENTS.md:L75-75",
+    "enforcement": null,
+    "evidence": "already_delivered",
+    "rankKey": "3e15b061e00f9be8dd0bf01fd67995050451e73111c7ae8b5f6ced1526bfae09"
+  },
+  {
+    "blindId": "fcdfce8a9389",
+    "tag": "redundancy",
+    "repo": "juice-shop",
+    "sourceClass": "scripts",
+    "ruleId": "f042d7a30991df453899267871e2863d",
+    "location": "package.json:L57-57",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "2b476a3596bc3b840576024fce73a68f97ee605131282473f233e1987695a034"
+  },
+  {
+    "blindId": "fd006c2765ba",
+    "tag": "control-positive",
+    "repo": "knowhow",
+    "sourceClass": "tsconfig",
+    "ruleId": null,
+    "location": "tsconfig.base.json:L11-11",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": null
+  },
+  {
+    "blindId": "fd90e7efbf9d",
+    "tag": "redundancy",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "57a1c56b34067fe07e3ac2ac67746da4",
+    "location": "docs/rules/playwright.md:L152-152",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "011afcb445541022d33750aaa15b4746c24e2e35309db3cf35984e34384e2096"
+  },
+  {
+    "blindId": "fdefb8d62283",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "tsconfig",
+    "ruleId": "bfbe988b156853fdd7098ed3b505318f",
+    "location": "tsconfig.base.json:L15-15",
+    "enforcement": "documented",
+    "evidence": [
+      {
+        "kind": "setting-coverage",
+        "label": "tsconfig files setting noUncheckedIndexedAccess to true",
+        "numerator": 1,
+        "denominator": 7,
+        "examples": [
+          "apps/site/tsconfig.json",
+          "packages/auto-publish/tsconfig.json",
+          "packages/cli/tsconfig.json",
+          "packages/core/tsconfig.json",
+          "packages/vscode/tsconfig.json"
+        ],
+        "measuredBy": "S4:tsconfig-setting"
+      }
+    ],
+    "rankKey": "4372b89fef97f214a10965df08721e6104f988adab47c0f7f9f98f5548dcdfec"
+  },
+  {
+    "blindId": "fe3860f880be",
+    "tag": "sample",
+    "repo": "seaworthy",
+    "sourceClass": "contributor-doc",
+    "ruleId": "460a9faa5febc5f434c2c727de8edadb",
+    "location": "docs/rules/policies.md:L9-9",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "0ca8b2eaab67a790c64d97480f7b5d3e5c74d6cd20039b09a25d187c5d6100bd"
+  },
+  {
+    "blindId": "fee663d94c80",
+    "tag": "sample",
+    "repo": "knowhow",
+    "sourceClass": "adr",
+    "ruleId": "2d462c622982953e09d9336a72b897b8",
+    "location": "docs/adr/0004-rbac-library-casl.md:L60-61",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "1512ee8c1fcb7562eeadb91312f65688798fb611ec9030822f1369aa4f3f24d9"
+  },
+  {
+    "blindId": "ff5f8b868693",
+    "tag": "sample",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "be6edf9dfb091fce109a6699a1f12b66",
+    "location": "docs/rules/react.md:L116-116",
+    "enforcement": "documented",
+    "evidence": [],
+    "rankKey": "15a9aa027c0e3359955cc588f91a8004dceb8d8667b7d0234d81eb467ab9b4c7"
+  },
+  {
+    "blindId": "ffdb42686600",
+    "tag": "redundancy",
+    "repo": "knowhow",
+    "sourceClass": "adr",
+    "ruleId": "235582121996da537316d5bed0a6859b",
+    "location": "docs/adr/0011-conventions-module.md:L34-36",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "25f2aa4b4ef1515fee5142436d9df565ea737fb90dd61a85d40598bd94813180"
+  },
+  {
+    "blindId": "fff678c05927",
+    "tag": "redundancy",
+    "repo": "chaptered",
+    "sourceClass": "contributor-doc",
+    "ruleId": "6976e08ec756dd2e86da7a63c3436c8e",
+    "location": "docs/rules/design_document.md:L355-355",
+    "enforcement": null,
+    "evidence": null,
+    "rankKey": "0ca088c750bee2ad995cdca06f4caf22a788f1333eac3cd28adcc929cae65210"
+  }
+]

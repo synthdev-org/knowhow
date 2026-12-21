@@ -17,6 +17,8 @@ export interface ReconcileProfilesDeps {
   ingest: Pick<DocumentIngest, "indexDocument" | "deleteDocument" | "listDocumentRefs">;
   reader: Pick<CodeContainerReader, "listContainers" | "readMetadata">;
   store: ConventionRunStore;
+  /** Sourced rules: picks up `rules_dirty` (a decision saved but not yet republished). Absent = unchanged behaviour. */
+  republish?: { execute(tenantId: string, profileId: string): Promise<"published" | "deferred" | "none"> };
   tenants: Pick<TenantLister, "listCreatedBefore">;
   log: StructuredLog;
   metrics?: ConventionsMetrics;
@@ -128,8 +130,18 @@ export class ReconcileProfiles {
           await unpublishNow("publish_unavailable");
           continue;
         }
+        // An owed rule republish goes first: it recomposes from base + the CURRENT approved set and stamps the current sensitivity itself.
+        if (row.rulesDirty && this.deps.republish && (await this.deps.republish.execute(tenantId, profileId)) === "published") {
+          log.event("conventions.rules_republished", { tenantId, repo, branch });
+          continue;
+        }
+        // Still dirty (lease held, failure): never re-stamp the stored document, whose rules section may predate a decision. The base has no rules.
+        // Flag off (no `republish`): a rules section left by an earlier flag-on publish must not outlive the flag (the kill switch). The base is the same document
+        // without the section; it is published once and then forgotten (`baseContent: null`), so the strip never repeats.
+        const flagOffWithBase = this.deps.republish === undefined && row.baseContent !== null;
+        const restampContent = (row.rulesDirty || flagOffWithBase) && row.baseContent !== null ? row.baseContent : row.content;
         const current = read.defaults.sensitivity;
-        if (row.sensitivity === current) {
+        if (row.sensitivity === current && !flagOffWithBase) {
           await store.upsert(tenantId, { profileId, repo, branch, missingCycles: 0, emptyListingCycles: 0, lastCheckedAt: now.toISOString() });
           continue;
         }
@@ -141,7 +153,7 @@ export class ReconcileProfiles {
           continue;
         }
         restampsTried++;
-        const write = buildProfileWrite({ tenantId, repo, branch, title: row.title ?? "", content: row.content, container: read.defaults, prior: row, now });
+        const write = buildProfileWrite({ tenantId, repo, branch, title: row.title ?? "", content: restampContent, container: read.defaults, prior: row, now });
         try {
           await recordPendingLooserStamp({ ingest, store }, { tenantId, repo, branch, prior: row, next: write.sensitivity });
           await withTimeout(ingest.indexDocument(write.input), this.deps.restampTimeoutMs ?? RESTAMP_TIMEOUT_MS, "conventions re-stamp");
@@ -151,7 +163,7 @@ export class ReconcileProfiles {
           await unpublishNow("restamp_failed");
           continue;
         }
-        await recordPublished({ ingest, store }, write, { tenantId, repo, branch, title: row.title ?? "", content: row.content, now, outcome: "restamped" });
+        await recordPublished({ ingest, store }, write, { tenantId, repo, branch, title: row.title ?? "", content: restampContent, now, outcome: "restamped", ...(flagOffWithBase ? { baseContent: null } : {}) });
         summary.restamped++;
       } catch (error) {
         // One profile's failure (a failed delete included) never stops the rest; the next tick retries it.

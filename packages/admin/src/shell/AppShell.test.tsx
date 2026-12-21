@@ -581,6 +581,26 @@ describe("AppShell", () => {
       await waitFor(() => expect(screen.queryByRole("link", { name: "Projects" })).not.toBeInTheDocument());
     });
 
+    it.each([
+      ["admin", true, true],
+      ["admin", false, false],
+      ["admin", undefined, false],
+      ["member", true, false],
+    ] as const)("Convention rules nav item: role %s, server flag %s -> shown %s", async (role, flag, shown) => {
+      const fetchImpl = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ userId: "u1", tenantId: "t1", role, conventionRulesEnabled: flag }), { status: 200 }));
+      render(
+        <AppShell pathname="/admin" apiDeps={{ fetchImpl }}>
+          <div>content</div>
+        </AppShell>,
+      );
+      if (shown) expect(await screen.findByRole("link", { name: "Convention rules" })).toHaveAttribute("href", "/admin/convention-rules");
+      else {
+        await waitFor(() => expect(fetchImpl).toHaveBeenCalled());
+        await new Promise((r) => setTimeout(r, 0));
+        expect(screen.queryByRole("link", { name: "Convention rules" })).not.toBeInTheDocument();
+      }
+    });
+
     it("never renders the API keys nav item for a member-role session", async () => {
       const fetchImpl = vi.fn().mockResolvedValueOnce(sessionResponse("member"));
       render(

@@ -16,7 +16,7 @@ const files = (n = 0): Record<string, string> => ({ "package.json": "m", ...Obje
 let clock = new Date("2026-12-18T00:00:00Z").getTime();
 const advance = (ms: number) => void (clock += ms);
 
-function world(over: { enabled?: boolean; tenantIds?: string[]; evidence?: (repo: string) => Promise<EvidenceBundle>; timeoutMs?: number; leaseMs?: number } = {}) {
+function world(over: { enabled?: boolean; tenantIds?: string[]; evidence?: (repo: string) => Promise<EvidenceBundle>; timeoutMs?: number; leaseMs?: number; rulesEnabled?: boolean } = {}) {
   const store = new InMemoryRunStore();
   const ingest = new FakeIngest();
   const reader = new FakeReader();
@@ -38,6 +38,7 @@ function world(over: { enabled?: boolean; tenantIds?: string[]; evidence?: (repo
     now: () => new Date(clock),
     enabled: over.enabled ?? true,
     tenantIds: over.tenantIds ?? [T],
+    ...(over.rulesEnabled !== undefined && { rulesEnabled: over.rulesEnabled }),
     runTimeoutMs: over.timeoutMs ?? 1000,
     leaseMs: over.leaseMs ?? 120_000,
     heartbeatMs: 30_000,
@@ -358,5 +359,22 @@ describe("RunConventions.runTenant / reclaimStuck", () => {
     const results = await w.run.runTenant(T);
     expect(results.map((r) => [r.repo, r.outcome])).toEqual([[A.repo, "failed"], [B.repo, "published"]]);
     expect(peak).toBe(1);
+  });
+});
+
+describe("RunConventions with CONVENTIONS_RULES_ENABLED (plan A4)", () => {
+  // One changed rule-source file out of 100 is below the 5 percent threshold: only the rules flag turns it into a regeneration.
+  const edited = (): Record<string, string> => ({ ...files(), "docs/rules/arch.md": "edited" });
+  it.each<[boolean | undefined, string]>([
+    [true, "manifest_changed"],
+    [false, "below_threshold"],
+    [undefined, "below_threshold"],
+  ])("rulesEnabled=%s: an edited rule source gives %s", async (rulesEnabled, detail) => {
+    const w = world({ ...(rulesEnabled !== undefined && { rulesEnabled }) });
+    w.reader.setFiles(A.repo, A.branch, { ...files(), "docs/rules/arch.md": "original" });
+    await w.run.runContainer(T, A);
+    advance(MIN_REGENERATE_INTERVAL_MS);
+    w.reader.setFiles(A.repo, A.branch, edited());
+    expect((await w.run.runContainer(T, A)).detail).toBe(detail);
   });
 });

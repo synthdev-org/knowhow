@@ -1,0 +1,403 @@
+[
+  {
+    "blindId": "043d12d3dc30",
+    "quote": "\"strict\": true",
+    "location": "tsconfig.base.json:L6-6",
+    "sourceClass": "tsconfig",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L93",
+      "tsconfig files setting strict to true: 4 of 39; listed: apps/server/tsconfig.json, packages/accounts/tsconfig.json, packages/admin/tsconfig.browser.json, packages/code-analysis/tsconfig.json, packages/connectors/code/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "0a2811fb5e93",
+    "quote": "\"noFallthroughCasesInSwitch\": true",
+    "location": "dashboard/tsconfig.json:L17-17",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting noFallthroughCasesInSwitch to true: 2 of 6; listed: quack/apps/web/tsconfig.json, quack/packages/ai/tsconfig.json, quack/packages/i18n/tsconfig.json, quack/packages/ui/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "0d4458e9d745",
+    "quote": "\"strict\": true",
+    "location": "apps/site/tsconfig.json:L11-11",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting strict to true: 2 of 7; listed: packages/auto-publish/tsconfig.json, packages/cli/tsconfig.json, packages/core/tsconfig.json, packages/vscode/tsconfig.json, server/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "113df60e60a7",
+    "quote": "\"noUnusedLocals\": true",
+    "location": "dashboard/tsconfig.json:L15-15",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting noUnusedLocals to true: 2 of 6; listed: quack/apps/web/tsconfig.json, quack/packages/ai/tsconfig.json, quack/packages/i18n/tsconfig.json, quack/packages/ui/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "1d5ad3184961",
+    "quote": "\"strict\": true",
+    "location": "services/collab-shared/tsconfig.json:L8-8",
+    "sourceClass": "tsconfig",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .husky/pre-commit:L1",
+      "tsconfig files setting strict to true: 4 of 6; listed: tsconfig.lint.json, tsconfig.worker.json"
+    ]
+  },
+  {
+    "blindId": "1e088991bdfb",
+    "quote": "\"strict\": true",
+    "location": "packages/ui/tsconfig.json:L8-8",
+    "sourceClass": "tsconfig",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L93",
+      "tsconfig files setting strict to true: 4 of 39; listed: apps/server/tsconfig.json, packages/accounts/tsconfig.json, packages/admin/tsconfig.browser.json, packages/code-analysis/tsconfig.json, packages/connectors/code/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "20d9919bf898",
+    "quote": "\"verbatimModuleSyntax\": true",
+    "location": "tsconfig.base.json:L14-14",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting verbatimModuleSyntax to true: 1 of 7; listed: apps/site/tsconfig.json, packages/auto-publish/tsconfig.json, packages/cli/tsconfig.json, packages/core/tsconfig.json, packages/vscode/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "24c20c957c0a",
+    "quote": "\"noUncheckedIndexedAccess\": true",
+    "location": "tsconfig.base.json:L15-15",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting noUncheckedIndexedAccess to true: 1 of 7; listed: apps/site/tsconfig.json, packages/auto-publish/tsconfig.json, packages/cli/tsconfig.json, packages/core/tsconfig.json, packages/vscode/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "283f9aa11103",
+    "quote": "\"strict\": true",
+    "location": "quack/packages/core/tsconfig.json:L7-7",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting strict to true: 6 of 6"
+    ]
+  },
+  {
+    "blindId": "3b50d797584c",
+    "quote": "\"strict\": true",
+    "location": "services/collab-materializer/tsconfig.json:L8-8",
+    "sourceClass": "tsconfig",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .husky/pre-commit:L1",
+      "tsconfig files setting strict to true: 4 of 6; listed: tsconfig.lint.json, tsconfig.worker.json"
+    ]
+  },
+  {
+    "blindId": "440ffa491978",
+    "quote": "\"strict\": true",
+    "location": "dashboard/tsconfig.json:L14-14",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting strict to true: 6 of 6"
+    ]
+  },
+  {
+    "blindId": "4c68fce0f14f",
+    "quote": "\"strict\": true",
+    "location": "quack/packages/ai/tsconfig.json:L6-6",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting strict to true: 6 of 6"
+    ]
+  },
+  {
+    "blindId": "545170ed305b",
+    "quote": "\"noImplicitReturns\": true",
+    "location": "tsconfig.json:L13-13",
+    "sourceClass": "tsconfig",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .husky/pre-commit:L1",
+      "tsconfig files setting noImplicitReturns to true: 1 of 6; listed: services/collab-materializer/tsconfig.json, services/collab-server/tsconfig.json, services/collab-shared/tsconfig.json, tsconfig.lint.json, tsconfig.worker.json"
+    ]
+  },
+  {
+    "blindId": "5a107ad15812",
+    "quote": "\"strict\": true",
+    "location": "electron/tsconfig.web.json:L12-12",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting strict to true: 2 of 3; listed: electron/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "5c1932d196a5",
+    "quote": "\"noUnusedParameters\": true",
+    "location": "dashboard/tsconfig.json:L16-16",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting noUnusedParameters to true: 2 of 6; listed: quack/apps/web/tsconfig.json, quack/packages/ai/tsconfig.json, quack/packages/i18n/tsconfig.json, quack/packages/ui/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "6e224a1673a9",
+    "quote": "\"strict\": true",
+    "location": "quack/apps/web/tsconfig.json:L7-7",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting strict to true: 6 of 6"
+    ]
+  },
+  {
+    "blindId": "6e9a11ad3121",
+    "quote": "\"verbatimModuleSyntax\": true",
+    "location": "electron/tsconfig.node.json:L16-16",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting verbatimModuleSyntax to true: 2 of 3; listed: electron/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "712024a072d8",
+    "quote": "\"noUnusedParameters\": true",
+    "location": "quack/packages/core/tsconfig.json:L16-16",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting noUnusedParameters to true: 2 of 6; listed: quack/apps/web/tsconfig.json, quack/packages/ai/tsconfig.json, quack/packages/i18n/tsconfig.json, quack/packages/ui/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "7255cc8f677f",
+    "quote": "\"verbatimModuleSyntax\": true",
+    "location": "electron/tsconfig.web.json:L16-16",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting verbatimModuleSyntax to true: 2 of 3; listed: electron/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "74a7767683c6",
+    "quote": "\"noUnusedParameters\": true",
+    "location": "electron/tsconfig.web.json:L14-14",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting noUnusedParameters to true: 2 of 3; listed: electron/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "7d06d8f1fab0",
+    "quote": "\"strict\": true",
+    "location": "packages/knowhow-axi/tsconfig.json:L7-7",
+    "sourceClass": "tsconfig",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L93",
+      "tsconfig files setting strict to true: 4 of 39; listed: apps/server/tsconfig.json, packages/accounts/tsconfig.json, packages/admin/tsconfig.browser.json, packages/code-analysis/tsconfig.json, packages/connectors/code/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "80578ba7b784",
+    "quote": "\"noUnusedParameters\": true",
+    "location": "electron/tsconfig.node.json:L14-14",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting noUnusedParameters to true: 2 of 3; listed: electron/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "813bb098b68f",
+    "quote": "\"noFallthroughCasesInSwitch\": true",
+    "location": "quack/packages/core/tsconfig.json:L18-18",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting noFallthroughCasesInSwitch to true: 2 of 6; listed: quack/apps/web/tsconfig.json, quack/packages/ai/tsconfig.json, quack/packages/i18n/tsconfig.json, quack/packages/ui/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "8c0c0464da94",
+    "quote": "\"noUnusedLocals\": true",
+    "location": "electron/tsconfig.node.json:L13-13",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting noUnusedLocals to true: 2 of 3; listed: electron/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "985a021924e1",
+    "quote": "\"strict\": true",
+    "location": "packages/admin/tsconfig.json:L8-8",
+    "sourceClass": "tsconfig",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L93",
+      "tsconfig files setting strict to true: 4 of 39; listed: apps/server/tsconfig.json, packages/accounts/tsconfig.json, packages/admin/tsconfig.browser.json, packages/code-analysis/tsconfig.json, packages/connectors/code/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "997f4d41834c",
+    "quote": "\"noFallthroughCasesInSwitch\": true",
+    "location": "electron/tsconfig.web.json:L15-15",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting noFallthroughCasesInSwitch to true: 2 of 3; listed: electron/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "9a9baf0b7aba",
+    "quote": "\"strict\": true",
+    "location": "quack/packages/ui/tsconfig.json:L7-7",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting strict to true: 6 of 6"
+    ]
+  },
+  {
+    "blindId": "a4b4ddc1a1f9",
+    "quote": "\"strict\": true",
+    "location": "electron/tsconfig.node.json:L12-12",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting strict to true: 2 of 3; listed: electron/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "ac887708c4c6",
+    "quote": "\"noUnusedLocals\": true",
+    "location": "electron/tsconfig.web.json:L13-13",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting noUnusedLocals to true: 2 of 3; listed: electron/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "b09851360a32",
+    "quote": "\"strict\": true",
+    "location": "quack/packages/i18n/tsconfig.json:L6-6",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting strict to true: 6 of 6"
+    ]
+  },
+  {
+    "blindId": "b3349d250259",
+    "quote": "\"strict\": true",
+    "location": "tsconfig.base.json:L9-9",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting strict to true: 2 of 7; listed: packages/auto-publish/tsconfig.json, packages/cli/tsconfig.json, packages/core/tsconfig.json, packages/vscode/tsconfig.json, server/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "b36095289c75",
+    "quote": "\"noFallthroughCasesInSwitch\": true",
+    "location": "electron/tsconfig.node.json:L15-15",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting noFallthroughCasesInSwitch to true: 2 of 3; listed: electron/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "c2efade0ab41",
+    "quote": "\"noUnusedLocals\": true",
+    "location": "quack/packages/core/tsconfig.json:L15-15",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting noUnusedLocals to true: 2 of 6; listed: quack/apps/web/tsconfig.json, quack/packages/ai/tsconfig.json, quack/packages/i18n/tsconfig.json, quack/packages/ui/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "df132e332653",
+    "quote": "\"noFallthroughCasesInSwitch\": true",
+    "location": "tsconfig.json:L14-14",
+    "sourceClass": "tsconfig",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .husky/pre-commit:L1",
+      "tsconfig files setting noFallthroughCasesInSwitch to true: 1 of 6; listed: services/collab-materializer/tsconfig.json, services/collab-server/tsconfig.json, services/collab-shared/tsconfig.json, tsconfig.lint.json, tsconfig.worker.json"
+    ]
+  },
+  {
+    "blindId": "e9f90343cde6",
+    "quote": "\"noUncheckedIndexedAccess\": true",
+    "location": "tsconfig.json:L12-12",
+    "sourceClass": "tsconfig",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .husky/pre-commit:L1",
+      "tsconfig files setting noUncheckedIndexedAccess to true: 1 of 6; listed: services/collab-materializer/tsconfig.json, services/collab-server/tsconfig.json, services/collab-shared/tsconfig.json, tsconfig.lint.json, tsconfig.worker.json"
+    ]
+  },
+  {
+    "blindId": "ed29f3ac7c52",
+    "quote": "\"noImplicitReturns\": true",
+    "location": "quack/packages/core/tsconfig.json:L17-17",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting noImplicitReturns to true: 1 of 6; listed: dashboard/tsconfig.json, quack/apps/web/tsconfig.json, quack/packages/ai/tsconfig.json, quack/packages/i18n/tsconfig.json, quack/packages/ui/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "efbcc93da945",
+    "quote": "\"strict\": true",
+    "location": "services/collab-server/tsconfig.json:L8-8",
+    "sourceClass": "tsconfig",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .husky/pre-commit:L1",
+      "tsconfig files setting strict to true: 4 of 6; listed: tsconfig.lint.json, tsconfig.worker.json"
+    ]
+  },
+  {
+    "blindId": "f3fe404b43ad",
+    "quote": "\"strict\": true",
+    "location": "tsconfig.json:L10-10",
+    "sourceClass": "tsconfig",
+    "enforcement": "documented",
+    "evidence": [
+      "tsconfig files setting strict to true: 1 of 6; listed: frontend/src/tsconfig.app.json, frontend/src/tsconfig.spec.json, frontend/tsconfig.base.json, frontend/tsconfig.json, test/cypress/tsconfig.json"
+    ]
+  },
+  {
+    "blindId": "faa42bcb934c",
+    "quote": "\"strict\": true",
+    "location": "tsconfig.json:L11-11",
+    "sourceClass": "tsconfig",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .husky/pre-commit:L1",
+      "tsconfig files setting strict to true: 4 of 6; listed: tsconfig.lint.json, tsconfig.worker.json"
+    ]
+  }
+]

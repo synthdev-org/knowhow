@@ -1,0 +1,162 @@
+[
+  {
+    "blindId": "09d8ea161890",
+    "quote": "\"test\": \"bun run --cwd electron test\"",
+    "location": "package.json:L32-32",
+    "nearestText": "\"typecheck\": \"bun run --cwd electron typecheck\"",
+    "nearestLocation": "package.json",
+    "jaccard": 0.667
+  },
+  {
+    "blindId": "143849d007c2",
+    "quote": "Never log or persist secrets or absolute home paths.",
+    "location": ".github/CONTRIBUTING.md:L321-322",
+    "nearestText": "Issues: absorb or decline — never defer to a future version.",
+    "nearestLocation": "AGENTS.md",
+    "jaccard": 0.125
+  },
+  {
+    "blindId": "162cf1974fa8",
+    "quote": "\"verbatimModuleSyntax\": true",
+    "location": "electron/tsconfig.web.json:L16-16",
+    "nearestText": "\"verbatimModuleSyntax\": true",
+    "nearestLocation": "electron/tsconfig.node.json",
+    "jaccard": 1
+  },
+  {
+    "blindId": "2a0e05c5c4e5",
+    "quote": "**Write a clear PR title** — it becomes the squash-merge commit message",
+    "location": ".github/CONTRIBUTING.md:L141-141",
+    "nearestText": "If a doc impact is discovered after merge, the docs fix is the immediate next commit, not backlog.",
+    "nearestLocation": "CLAUDE.md",
+    "jaccard": 0.167
+  },
+  {
+    "blindId": "4280b287fcc1",
+    "quote": "Native-call timeout tests should synchronize with confirmed worker entry before starting their short test deadline, and join released workers during cleanup.",
+    "location": ".github/CONTRIBUTING.md:L247-248",
+    "nearestText": "data, asking before model downloads, and a test generation.",
+    "nearestLocation": "README.md",
+    "jaccard": 0.107
+  },
+  {
+    "blindId": "49a074d4cf3b",
+    "quote": "Register it in `_REGISTRY` at the bottom of the file",
+    "location": ".github/CONTRIBUTING.md:L176-176",
+    "nearestText": "Read it before opening a proposal; the licence check in particular ends most of them.",
+    "nearestLocation": ".github/CONTRIBUTING.md",
+    "jaccard": 0.2
+  },
+  {
+    "blindId": "55406ff6fca7",
+    "quote": "\"noUnusedParameters\": true",
+    "location": "electron/tsconfig.node.json:L14-14",
+    "nearestText": "\"noUnusedParameters\": true",
+    "nearestLocation": "electron/tsconfig.web.json",
+    "jaccard": 1
+  },
+  {
+    "blindId": "58607498887d",
+    "quote": "Anything over 500 lines must be split. (The cap does **not** apply to `src/index.css` — it is the single, intentional styling foundation and the only app stylesheet; see the CSS rule above.)",
+    "location": ".github/CONTRIBUTING.md:L211-213",
+    "nearestText": "> **Electron is the only desktop app and web UI.**",
+    "nearestLocation": "README.md",
+    "jaccard": 0.152
+  },
+  {
+    "blindId": "5de34b24753c",
+    "quote": "\"strict\": true",
+    "location": "electron/tsconfig.node.json:L12-12",
+    "nearestText": "\"strict\": true",
+    "nearestLocation": "electron/tsconfig.web.json",
+    "jaccard": 1
+  },
+  {
+    "blindId": "64f1e82b39c5",
+    "quote": "**Brand assets**: Reuse the canonical mark, palette, naming, and compatibility rules in [`docs/branding.md`](../docs/branding.md); do not redraw or rename runtime identifiers ad hoc",
+    "location": ".github/CONTRIBUTING.md:L194-194",
+    "nearestText": "Do not bump minor/major or invent RCs/codenames without the owner asking.",
+    "nearestLocation": "CLAUDE.md",
+    "jaccard": 0.121
+  },
+  {
+    "blindId": "7701b60541dd",
+    "quote": "**Keep PRs focused** — one feature or fix per PR",
+    "location": ".github/CONTRIBUTING.md:L132-132",
+    "nearestText": "**Commit & PR conventions:** conventional-commit style with a scope (`fix(dub): …`, `feat(setup): …`) and link the issue (`Closes #N` / `Refs #N`) in the title or body.",
+    "nearestLocation": ".github/CONTRIBUTING.md",
+    "jaccard": 0.103
+  },
+  {
+    "blindId": "78055d63b7d2",
+    "quote": "Existing users should follow the [migration guide](../docs/electron-migration.md).",
+    "location": ".github/CONTRIBUTING.md:L88-88",
+    "nearestText": "Existing Tauri users must [install Electron separately](docs/electron-migration.md).",
+    "nearestLocation": "README.md",
+    "jaccard": 0.429
+  },
+  {
+    "blindId": "7dc354b3ffdf",
+    "quote": "\"test:frontend\": \"node --test tests/frontend/*.test.mjs\"",
+    "location": "package.json:L21-21",
+    "nearestText": "\"check:electron\": \"bun run --cwd electron typecheck && bun run --cwd electron test && bun run --cwd electron build && bun run --cwd electron build:web && node electron/tests/packaging-contract.mjs\"",
+    "nearestLocation": "package.json",
+    "jaccard": 0.267
+  },
+  {
+    "blindId": "85dedb281607",
+    "quote": "\"typecheck\": \"tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json\"",
+    "location": "electron/package.json:L23-23",
+    "nearestText": "\"check:electron\": \"bun run --cwd electron typecheck && bun run --cwd electron test && bun run --cwd electron build && bun run --cwd electron build:web && node electron/tests/packaging-contract.mjs\"",
+    "nearestLocation": "package.json",
+    "jaccard": 0.158
+  },
+  {
+    "blindId": "9c1188886542",
+    "quote": "Read it before opening a proposal; the licence check in particular ends most of them.",
+    "location": ".github/CONTRIBUTING.md:L20-20",
+    "nearestText": "Register it in `_REGISTRY` at the bottom of the file",
+    "nearestLocation": ".github/CONTRIBUTING.md",
+    "jaccard": 0.2
+  },
+  {
+    "blindId": "a70cf89b9349",
+    "quote": "\"test:watch\": \"vp test\"",
+    "location": "electron/package.json:L29-29",
+    "nearestText": "\"lint\": \"vp lint\"",
+    "nearestLocation": "electron/package.json",
+    "jaccard": 0.25
+  },
+  {
+    "blindId": "aa32a584df58",
+    "quote": "\"typecheck\": \"bun run --cwd electron typecheck\"",
+    "location": "package.json:L33-33",
+    "nearestText": "\"test\": \"bun run --cwd electron test\"",
+    "nearestLocation": "package.json",
+    "jaccard": 0.667
+  },
+  {
+    "blindId": "b5f887d74d6e",
+    "quote": "\"noUnusedLocals\": true",
+    "location": "electron/tsconfig.web.json:L13-13",
+    "nearestText": "\"noUnusedLocals\": true",
+    "nearestLocation": "electron/tsconfig.node.json",
+    "jaccard": 1
+  },
+  {
+    "blindId": "b7719865961c",
+    "quote": "\"verbatimModuleSyntax\": true",
+    "location": "electron/tsconfig.node.json:L16-16",
+    "nearestText": "\"verbatimModuleSyntax\": true",
+    "nearestLocation": "electron/tsconfig.web.json",
+    "jaccard": 1
+  },
+  {
+    "blindId": "b77f034b19fe",
+    "quote": "**Enforced by ESLint `max-lines`** (`max: 500`) — **warn-only for now** so it never breaks CI, with the goal of upgrading to `error` once the backlog of oversized files clears.",
+    "location": ".github/CONTRIBUTING.md:L223-225",
+    "nearestText": "Anything over 500 lines must be split. (The cap does **not** apply to `src/index.css` — it is the single, intentional styling foundation and the only app stylesheet; see the CSS rule above.)",
+    "nearestLocation": ".github/CONTRIBUTING.md",
+    "jaccard": 0.12
+  }
+]

@@ -85,3 +85,17 @@ export function renderProfile(repo: string, branch: string, evidence: ProfileEvi
   mergeRedactionCounts(redactions, redacted.redactions);
   return { title, content: redacted.text, redactions };
 }
+
+const SYSTEM_SENTENCE = "every sentence is written by the system from those numbers";
+const SYSTEM_SENTENCE_WITH_RULES = "every sentence outside the Stated rules section is written by the system from those numbers";
+
+/**
+ * Compose the base document with the approved-rules section (docs/plans/plan-conventions-sourced-rules.md R22). The ONE composer: PublishProfile and
+ * RepublishWithRules both call it, so they cannot drift. An empty section returns `base` byte-for-byte (flag on with nothing approved == flag off).
+ * The summary's "every sentence is written by the system" claim is narrowed, because the section is quoted repository text. A base without that
+ * sentence is returned unchanged rather than published with a claim that is false for the section.
+ */
+export function applyRulesSection(base: string, sectionText: string): string {
+  if (sectionText === "" || !base.includes(SYSTEM_SENTENCE)) return base;
+  return `${base.replace(SYSTEM_SENTENCE, SYSTEM_SENTENCE_WITH_RULES).replace(/\n+$/, "")}\n\n${sectionText}`;
+}

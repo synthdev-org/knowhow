@@ -259,7 +259,7 @@ describe("createAccountsServer — transport integration", () => {
       });
 
       expect(sessionResponse.status).toBe(200);
-      expect(await sessionResponse.json()).toEqual({ userId: "user-1", tenantId: "tenant-1", role: "admin", projectsEnabled: false });
+      expect(await sessionResponse.json()).toEqual({ userId: "user-1", tenantId: "tenant-1", role: "admin", projectsEnabled: false, conventionRulesEnabled: false });
       expect(resolveSession.execute).toHaveBeenCalledWith({ token: "sess-token-abc" });
     });
   });

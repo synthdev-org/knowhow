@@ -1,0 +1,186 @@
+{
+  "gate": "G1",
+  "seed": "rules-gate-v1",
+  "rubricSha256": "c7293892602a3df90fa0f883dcf2eeca68ed6e48a0026bfb793739b7c3a7053b",
+  "repos": [
+    {
+      "name": "knowhow",
+      "head": "0a6b859f94defbe5316cdddc734b8a72b7aa299d",
+      "dirty": true,
+      "tracked": 2748,
+      "loaded": 2685,
+      "readByTool": 2685,
+      "excludes": [],
+      "dropped": {
+        "not-a-regular-file": 1,
+        "connector-default-exclude": 47,
+        "connector-secret-exclude": 0,
+        "repo-exclude": 0,
+        "data-file-filter": 12,
+        "unreadable-or-oversize": 1,
+        "binary": 2
+      },
+      "excludesCutRuleSourcePaths": 0,
+      "ruleSourcesBeyondFileCap": 0,
+      "scorable": true,
+      "harvested": 96,
+      "candidates": 96,
+      "failedClasses": []
+    },
+    {
+      "name": "juice-shop",
+      "head": "6244c59a47ba4436cb00e9ad9c565bb2056582ec",
+      "dirty": true,
+      "tracked": 1257,
+      "loaded": 1110,
+      "readByTool": 1110,
+      "excludes": [],
+      "dropped": {
+        "not-a-regular-file": 0,
+        "connector-default-exclude": 142,
+        "connector-secret-exclude": 4,
+        "repo-exclude": 0,
+        "data-file-filter": 0,
+        "unreadable-or-oversize": 0,
+        "binary": 1
+      },
+      "excludesCutRuleSourcePaths": 0,
+      "ruleSourcesBeyondFileCap": 0,
+      "scorable": true,
+      "harvested": 28,
+      "candidates": 28,
+      "failedClasses": []
+    },
+    {
+      "name": "seaworthy",
+      "head": "d44dee21402ddb6f59a0e9605475d14c62dff082",
+      "dirty": true,
+      "tracked": 11409,
+      "loaded": 1362,
+      "readByTool": 1362,
+      "excludes": [
+        "^fixtures/large-repo/"
+      ],
+      "dropped": {
+        "not-a-regular-file": 2,
+        "connector-default-exclude": 15,
+        "connector-secret-exclude": 1,
+        "repo-exclude": 10023,
+        "data-file-filter": 4,
+        "unreadable-or-oversize": 0,
+        "binary": 2
+      },
+      "excludesCutRuleSourcePaths": 0,
+      "ruleSourcesBeyondFileCap": 0,
+      "scorable": true,
+      "harvested": 146,
+      "candidates": 146,
+      "failedClasses": []
+    },
+    {
+      "name": "quack",
+      "head": "ff4a2cdbf2c24796b7f6ec25a7880b6e4aee14b0",
+      "dirty": false,
+      "tracked": 677,
+      "loaded": 666,
+      "readByTool": 666,
+      "excludes": [],
+      "dropped": {
+        "not-a-regular-file": 0,
+        "connector-default-exclude": 3,
+        "connector-secret-exclude": 2,
+        "repo-exclude": 0,
+        "data-file-filter": 5,
+        "unreadable-or-oversize": 0,
+        "binary": 1
+      },
+      "excludesCutRuleSourcePaths": 0,
+      "ruleSourcesBeyondFileCap": 0,
+      "scorable": true,
+      "harvested": 27,
+      "candidates": 27,
+      "failedClasses": []
+    },
+    {
+      "name": "VoiceStudio",
+      "head": "08a1592e3cb9b4c36beef5fa3185ec2313bb1fea",
+      "dirty": false,
+      "tracked": 3078,
+      "loaded": 2921,
+      "readByTool": 2921,
+      "excludes": [],
+      "dropped": {
+        "not-a-regular-file": 1,
+        "connector-default-exclude": 153,
+        "connector-secret-exclude": 0,
+        "repo-exclude": 0,
+        "data-file-filter": 0,
+        "unreadable-or-oversize": 0,
+        "binary": 3
+      },
+      "excludesCutRuleSourcePaths": 0,
+      "ruleSourcesBeyondFileCap": 0,
+      "scorable": true,
+      "harvested": 48,
+      "candidates": 48,
+      "failedClasses": []
+    },
+    {
+      "name": "chaptered",
+      "head": "41e6201e38037c2c1b45216c13f4a65753b6b1e3",
+      "dirty": true,
+      "tracked": 10619,
+      "loaded": 4894,
+      "readByTool": 4894,
+      "excludes": [
+        "^services/collab-materializer/node_modules/",
+        "^services/collab-materializer/dist/",
+        "^src/presentation/",
+        "^supabase/migrations/"
+      ],
+      "dropped": {
+        "not-a-regular-file": 9,
+        "connector-default-exclude": 3374,
+        "connector-secret-exclude": 0,
+        "repo-exclude": 2329,
+        "data-file-filter": 8,
+        "unreadable-or-oversize": 4,
+        "binary": 1
+      },
+      "excludesCutRuleSourcePaths": 0,
+      "ruleSourcesBeyondFileCap": 0,
+      "scorable": true,
+      "harvested": 219,
+      "candidates": 219,
+      "failedClasses": []
+    }
+  ],
+  "controls": {
+    "complete": false,
+    "missing": [
+      "dep-cruiser/negative:0",
+      "dep-cruiser/positive:0",
+      "eslint/negative:0",
+      "eslint/positive:0",
+      "biome/negative:0",
+      "biome/positive:0",
+      "tsconfig/negative:0",
+      "tsconfig/positive:0",
+      "ci/negative:0",
+      "ci/positive:0",
+      "hooks/negative:0",
+      "hooks/positive:0",
+      "scripts/negative:0",
+      "scripts/positive:0",
+      "agent-doc/negative:0",
+      "agent-doc/positive:0",
+      "contributor-doc/negative:0",
+      "contributor-doc/positive:0",
+      "adr/negative:0",
+      "adr/positive:0"
+    ]
+  },
+  "fidelityChecked": 564,
+  "fidelityFailures": 0,
+  "scorable": true
+}

@@ -1,0 +1,162 @@
+[
+  {
+    "blindId": "090d542d688b",
+    "quote": "Export the props type as `ComponentNameProps` so callers and Storybook can reuse it.",
+    "location": "docs/rules/react.md:L92-92",
+    "nearestText": "Components receive props and render.",
+    "nearestLocation": "AGENTS.md",
+    "jaccard": 0.125
+  },
+  {
+    "blindId": "152e63285fc5",
+    "quote": "Write the article as prose following the voice rules above, then convert its structure (headings, paragraphs, lists, blockquotes, the code block) into the JSON node shape documented in `docs/operations/blog-articles.md` before inserting.",
+    "location": "docs/rules/rules-article-writing.md:L100-100",
+    "nearestText": "| Inserting or publishing a chaptered.blog article to the database | `docs/operations/blog-articles.md` | #blog-publishing |",
+    "nearestLocation": "AGENTS.md",
+    "jaccard": 0.211
+  },
+  {
+    "blindId": "1c09d28cf463",
+    "quote": "Terminal collaboration failures carry a cause (`CollaborationErrorCause`); the overlay and the mobile error state show a cause-specific message from `editor.collaboration.error*`, never \"check your connection\" for an auth, access or schema failure.",
+    "location": "docs/rules/error_handling.md:L94-94",
+    "nearestText": "See `docs/operations/blog-articles.md` for the exact schema and a working insert script — never hand-roll the connection logic from scratch.",
+    "nearestLocation": "docs/rules/rules-article-writing.md",
+    "jaccard": 0.186
+  },
+  {
+    "blindId": "3437d7058a64",
+    "quote": "The instinct to add more things to a surface should always be resisted.",
+    "location": "docs/rules/design_document.md:L153-153",
+    "nearestText": "It should be the most empty.",
+    "nearestLocation": "docs/rules/design_document.md",
+    "jaccard": 0.2
+  },
+  {
+    "blindId": "6ef4a0c66f29",
+    "quote": "resolveEntitlements and resolveClientEntitlements may only be imported by useEntitlements.ts, getServerEntitlements.ts, and entitlements.ts itself.",
+    "location": "eslint.config.mjs:L97-97",
+    "nearestText": "`database.types.ts` (generated) **only** here — never imported above this layer.",
+    "nearestLocation": "docs/rules/architecture.md",
+    "jaccard": 0.143
+  },
+  {
+    "blindId": "74d810c4ac84",
+    "quote": "Memory (the last-seen user id, the \"ended\" flag) lives in that instance only and is never persisted.",
+    "location": "docs/rules/error_handling.md:L72-72",
+    "nearestText": "The banner is persistent and never redirects automatically, because the editor may hold text typed since the last sync.",
+    "nearestLocation": "docs/rules/error_handling.md",
+    "jaccard": 0.172
+  },
+  {
+    "blindId": "7d72b1b90cb1",
+    "quote": "Prefer **worker-scoped fixtures** for expensive setup.",
+    "location": "docs/rules/playwright.md:L163-163",
+    "nearestText": "Infrastructure: MSW for HTTP interception",
+    "nearestLocation": "AGENTS.md",
+    "jaccard": 0.091
+  },
+  {
+    "blindId": "7eeebdbd4ad1",
+    "quote": "Use `toBeVisible()` not `toBeAttached()` — an attached element may be hidden.",
+    "location": "docs/rules/playwright.md:L225-225",
+    "nearestText": "An article that serves neither should not be written.",
+    "nearestLocation": "docs/rules/rules-article-writing.md",
+    "jaccard": 0.188
+  },
+  {
+    "blindId": "81a052a721ac",
+    "quote": "Do not pass error.message to a toast: it is untranslated and may carry server text. Map the error to a translated string (see docs/rules/error_handling.md).",
+    "location": "eslint.config.mjs:L76-76",
+    "nearestText": "`error.message` is never rendered and never passed to a toast.",
+    "nearestLocation": "docs/rules/error_handling.md",
+    "jaccard": 0.25
+  },
+  {
+    "blindId": "83031a763001",
+    "quote": "Never use `left` / `right` for horizontal layout — use `inline-start` / `inline-end`",
+    "location": "docs/rules/i18n.md:L42-42",
+    "nearestText": "Never `left`/`right` for horizontal layout.",
+    "nearestLocation": "docs/rules/react.md",
+    "jaccard": 0.6
+  },
+  {
+    "blindId": "9ec9714db14c",
+    "quote": "Never more than one primary button per view.",
+    "location": "docs/rules/design_document.md:L211-211",
+    "nearestText": "Never shown alongside a primary button — always in its own confirmation context",
+    "nearestLocation": "docs/rules/design_document.md",
+    "jaccard": 0.176
+  },
+  {
+    "blindId": "a80f10536f73",
+    "quote": "Never shown in planning views",
+    "location": "docs/rules/design_document.md:L358-358",
+    "nearestText": "Never appears in planning views — manuscript prose only",
+    "nearestLocation": "docs/rules/design_document.md",
+    "jaccard": 0.444
+  },
+  {
+    "blindId": "ac61c891de26",
+    "quote": "Tests that mutate auth state (logout, role swap) must create their own context and, if saving, write to a per-test path (`test.info().outputPath()`).",
+    "location": "docs/rules/playwright.md:L132-132",
+    "nearestText": "A novelist sitting down to write 2,000 words should feel almost nothing from the interface — only the blank page and their own imagination.",
+    "nearestLocation": "docs/rules/design_document.md",
+    "jaccard": 0.146
+  },
+  {
+    "blindId": "b4bb4a5d9aa8",
+    "quote": "All text `12px`, `var(--gray-10)` — never accent, never bold, except the session word count which uses `var(--gray-12)` `font-weight: 600`",
+    "location": "docs/rules/design_document.md:L387-387",
+    "nearestText": "All colours via Radix Themes CSS variables only (`var(--accent-9)`, `var(--gray-12)`).",
+    "nearestLocation": "AGENTS.md",
+    "jaccard": 0.179
+  },
+  {
+    "blindId": "c91ade36e344",
+    "quote": "Every article must be assigned one of these three types in its brief.",
+    "location": "docs/rules/rules-article-writing.md:L19-19",
+    "nearestText": "Every test must be fully independent.",
+    "nearestLocation": "docs/rules/playwright.md",
+    "jaccard": 0.188
+  },
+  {
+    "blindId": "d7cb8c63ef51",
+    "quote": "Configure via `variant` and `color` props — do not override button colours with custom CSS.",
+    "location": "docs/rules/design_document.md:L209-209",
+    "nearestText": "Do not override Radix Themes component colours with custom CSS when a prop exists.",
+    "nearestLocation": "docs/rules/react.md",
+    "jaccard": 0.333
+  },
+  {
+    "blindId": "e1347a73964c",
+    "quote": "Always use semantic tokens (`bg-background`, `text-primary`, `bg-accent`).",
+    "location": ".cursor/rules/always-read-docs.mdc:L32-32",
+    "nearestText": "Use `{ exact: true }` when text is a substring risk.",
+    "nearestLocation": "docs/rules/playwright.md",
+    "jaccard": 0.125
+  },
+  {
+    "blindId": "e7cd955082c6",
+    "quote": "\"strict\": true",
+    "location": "services/collab-server/tsconfig.json:L8-8",
+    "nearestText": "\"strict\": true",
+    "nearestLocation": "services/collab-materializer/tsconfig.json",
+    "jaccard": 1
+  },
+  {
+    "blindId": "e8a4f7ac605e",
+    "quote": "It fires after 500ms of zero network requests, which never happens in SPAs with analytics/polling/websockets.",
+    "location": "docs/rules/playwright.md:L78-78",
+    "nearestText": "Never shown in planning views",
+    "nearestLocation": "docs/rules/design_document.md",
+    "jaccard": 0.1
+  },
+  {
+    "blindId": "fff678c05927",
+    "quote": "A small bookmark icon (`16×16`, `var(--gray-8)` stroke, `1.6px` weight) appears `30px` to the left of the paragraph, vertically centred on the first line — accent tokens must not be used for decorative/editorial markers",
+    "location": "docs/rules/design_document.md:L355-355",
+    "nearestText": "Do not reuse the Card component's own `var(--gray-2)`/`var(--gray-6)` recipe here — it's tuned for a card floating directly on the page background, not for nesting inside a dialog that is already `var(--gray-2)`.",
+    "nearestLocation": "docs/rules/design_document.md",
+    "jaccard": 0.125
+  }
+]

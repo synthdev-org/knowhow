@@ -33,7 +33,7 @@
  * the target.
  */
 @media (width <= 768px) {
-  [data-touch-targets] :is(button, input:not([role="switch"]), label:has([role="switch"])) {
+  [data-touch-targets] :is(button, select, [role="tab"], input:not([role="switch"]), label:has([role="switch"])) {
     min-width: 44px;
     min-height: 44px;
   }

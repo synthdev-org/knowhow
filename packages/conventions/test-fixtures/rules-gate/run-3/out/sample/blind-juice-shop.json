@@ -1,0 +1,435 @@
+{
+  "repo": "juice-shop",
+  "rubricSha256": "b32d5c720bad2f281cae6b30856514dfa5dd0250cb83dc70941be001258dd917",
+  "score": {
+    "dep-cruiser": [],
+    "eslint": [],
+    "biome": [],
+    "tsconfig": [
+      {
+        "blindId": "7b2fa47b6543",
+        "quote": "\"strict\": true",
+        "location": "tsconfig.json:L10-10",
+        "sourceClass": "tsconfig",
+        "context": "1: {\n2:   \"compilerOptions\": {\n3:     \"baseUrl\": \"./\",\n4:     \"outDir\": \"./build\",\n5:     \"allowJs\": true,\n6:     \"module\": \"commonjs\",\n7:     \"target\": \"es2020\",\n8:     \"moduleResolution\": \"node\",\n9:     \"sourceMap\": true,\n10:     \"strict\": true,\n11:     \"esModuleInterop\": true,\n12:     \"skipLibCheck\": true,\n13:     \"forceConsistentCasingInFileNames\": true,\n14:     \"resolveJsonModule\": true,\n15:     \"lib\": [\n16:       \"es2020\"\n17:     ]\n18:   },\n19:   \"include\": [\n20:     \"cypress/**/*.ts\","
+      }
+    ],
+    "ci": [
+      {
+        "blindId": "00ca99885808",
+        "quote": "npm run lint:config -- -f ./config/default.yml",
+        "location": ".github/workflows/ci.yml:L47-47",
+        "sourceClass": "ci",
+        "context": "37:           cd frontend\n38:           npm install --ignore-scripts\n39:       - name: \"Lint source code\"\n40:         run: npm run lint\n41:       - name: \"Lint customization configs\"\n42:         run: >\n43:           npm run lint:config -- -f ./config/7ms.yml &&\n44:           npm run lint:config -- -f ./config/addo.yml &&\n45:           npm run lint:config -- -f ./config/bodgeit.yml &&\n46:           npm run lint:config -- -f ./config/ctf.yml &&\n47:           npm run lint:config -- -f ./config/default.yml &&\n48:           npm run lint:config -- -f ./config/fbctf.yml &&\n49:           npm run lint:config -- -f ./config/juicebox.yml &&\n50:           npm run lint:config -- -f ./config/mozilla.yml &&\n51:           npm run lint:config -- -f ./config/oss.yml &&\n52:           npm run lint:config -- -f ./config/quiet.yml &&\n53:           npm run lint:config -- -f ./config/tutorial.yml &&\n54:           npm run lint:config -- -f ./config/unsafe.yml\n55:   coding-challenge-rsn:\n56:     runs-on: windows-latest\n57:     steps:"
+      },
+      {
+        "blindId": "1641b14506ce",
+        "quote": "npm run lint:fix",
+        "location": ".github/workflows/lint-fixer.yml:L21-21",
+        "sourceClass": "ci",
+        "context": "11:     - name: \"Use Node.js 22\"\n12:       uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af #v4.1.0\n13:       with:\n14:         node-version: 22\n15:     - name: \"Install application\"\n16:       run: |\n17:         npm install --ignore-scripts\n18:         cd frontend\n19:         npm install --ignore-scripts --legacy-peer-deps\n20:     - name: \"Fix everything which can be fixed\"\n21:       run: 'npm run lint:fix'\n22:     - uses: stefanzweifel/git-auto-commit-action@8621497c8c39c72f3e2a999a26b4ca1b5058a842 #v5.0.1\n23:       with:\n24:         commit_message: \"Auto-fix linting issues\"\n25:         branch: ${{ github.head_ref }}\n26:         commit_options: '--signoff'\n27:         commit_user_name: JuiceShopBot\n28:         commit_user_email: 61591748+JuiceShopBot@users.noreply.github.com\n29:         commit_author: JuiceShopBot <61591748+JuiceShopBot@users.noreply.github.com>\n30: "
+      },
+      {
+        "blindId": "313864463490",
+        "quote": "npm run lint:config -- -f ./config/bodgeit.yml",
+        "location": ".github/workflows/ci.yml:L45-45",
+        "sourceClass": "ci",
+        "context": "35:         run: |\n36:           npm install --ignore-scripts\n37:           cd frontend\n38:           npm install --ignore-scripts\n39:       - name: \"Lint source code\"\n40:         run: npm run lint\n41:       - name: \"Lint customization configs\"\n42:         run: >\n43:           npm run lint:config -- -f ./config/7ms.yml &&\n44:           npm run lint:config -- -f ./config/addo.yml &&\n45:           npm run lint:config -- -f ./config/bodgeit.yml &&\n46:           npm run lint:config -- -f ./config/ctf.yml &&\n47:           npm run lint:config -- -f ./config/default.yml &&\n48:           npm run lint:config -- -f ./config/fbctf.yml &&\n49:           npm run lint:config -- -f ./config/juicebox.yml &&\n50:           npm run lint:config -- -f ./config/mozilla.yml &&\n51:           npm run lint:config -- -f ./config/oss.yml &&\n52:           npm run lint:config -- -f ./config/quiet.yml &&\n53:           npm run lint:config -- -f ./config/tutorial.yml &&\n54:           npm run lint:config -- -f ./config/unsafe.yml\n55:   coding-challenge-rsn:"
+      },
+      {
+        "blindId": "4a9a66881116",
+        "quote": "npm run lint:config -- -f ./config/7ms.yml",
+        "location": ".github/workflows/ci.yml:L43-43",
+        "sourceClass": "ci",
+        "context": "33:           node-version: ${{ env.NODE_DEFAULT_VERSION }}\n34:       - name: \"Install application minimalistically\"\n35:         run: |\n36:           npm install --ignore-scripts\n37:           cd frontend\n38:           npm install --ignore-scripts\n39:       - name: \"Lint source code\"\n40:         run: npm run lint\n41:       - name: \"Lint customization configs\"\n42:         run: >\n43:           npm run lint:config -- -f ./config/7ms.yml &&\n44:           npm run lint:config -- -f ./config/addo.yml &&\n45:           npm run lint:config -- -f ./config/bodgeit.yml &&\n46:           npm run lint:config -- -f ./config/ctf.yml &&\n47:           npm run lint:config -- -f ./config/default.yml &&\n48:           npm run lint:config -- -f ./config/fbctf.yml &&\n49:           npm run lint:config -- -f ./config/juicebox.yml &&\n50:           npm run lint:config -- -f ./config/mozilla.yml &&\n51:           npm run lint:config -- -f ./config/oss.yml &&\n52:           npm run lint:config -- -f ./config/quiet.yml &&\n53:           npm run lint:config -- -f ./config/tutorial.yml &&"
+      },
+      {
+        "blindId": "a67f22179ceb",
+        "quote": "npm run lint",
+        "location": ".github/workflows/ci.yml:L40-40",
+        "sourceClass": "ci",
+        "context": "30:       - name: \"Use Node.js 24\"\n31:         uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af #v4.1.0\n32:         with:\n33:           node-version: ${{ env.NODE_DEFAULT_VERSION }}\n34:       - name: \"Install application minimalistically\"\n35:         run: |\n36:           npm install --ignore-scripts\n37:           cd frontend\n38:           npm install --ignore-scripts\n39:       - name: \"Lint source code\"\n40:         run: npm run lint\n41:       - name: \"Lint customization configs\"\n42:         run: >\n43:           npm run lint:config -- -f ./config/7ms.yml &&\n44:           npm run lint:config -- -f ./config/addo.yml &&\n45:           npm run lint:config -- -f ./config/bodgeit.yml &&\n46:           npm run lint:config -- -f ./config/ctf.yml &&\n47:           npm run lint:config -- -f ./config/default.yml &&\n48:           npm run lint:config -- -f ./config/fbctf.yml &&\n49:           npm run lint:config -- -f ./config/juicebox.yml &&\n50:           npm run lint:config -- -f ./config/mozilla.yml &&"
+      },
+      {
+        "blindId": "b1419937a67e",
+        "quote": "npm run lint:config -- -f ./config/ctf.yml",
+        "location": ".github/workflows/ci.yml:L46-46",
+        "sourceClass": "ci",
+        "context": "36:           npm install --ignore-scripts\n37:           cd frontend\n38:           npm install --ignore-scripts\n39:       - name: \"Lint source code\"\n40:         run: npm run lint\n41:       - name: \"Lint customization configs\"\n42:         run: >\n43:           npm run lint:config -- -f ./config/7ms.yml &&\n44:           npm run lint:config -- -f ./config/addo.yml &&\n45:           npm run lint:config -- -f ./config/bodgeit.yml &&\n46:           npm run lint:config -- -f ./config/ctf.yml &&\n47:           npm run lint:config -- -f ./config/default.yml &&\n48:           npm run lint:config -- -f ./config/fbctf.yml &&\n49:           npm run lint:config -- -f ./config/juicebox.yml &&\n50:           npm run lint:config -- -f ./config/mozilla.yml &&\n51:           npm run lint:config -- -f ./config/oss.yml &&\n52:           npm run lint:config -- -f ./config/quiet.yml &&\n53:           npm run lint:config -- -f ./config/tutorial.yml &&\n54:           npm run lint:config -- -f ./config/unsafe.yml\n55:   coding-challenge-rsn:\n56:     runs-on: windows-latest"
+      },
+      {
+        "blindId": "dd172644473c",
+        "quote": "npm run lint:config -- -f ./config/addo.yml",
+        "location": ".github/workflows/ci.yml:L44-44",
+        "sourceClass": "ci",
+        "context": "34:       - name: \"Install application minimalistically\"\n35:         run: |\n36:           npm install --ignore-scripts\n37:           cd frontend\n38:           npm install --ignore-scripts\n39:       - name: \"Lint source code\"\n40:         run: npm run lint\n41:       - name: \"Lint customization configs\"\n42:         run: >\n43:           npm run lint:config -- -f ./config/7ms.yml &&\n44:           npm run lint:config -- -f ./config/addo.yml &&\n45:           npm run lint:config -- -f ./config/bodgeit.yml &&\n46:           npm run lint:config -- -f ./config/ctf.yml &&\n47:           npm run lint:config -- -f ./config/default.yml &&\n48:           npm run lint:config -- -f ./config/fbctf.yml &&\n49:           npm run lint:config -- -f ./config/juicebox.yml &&\n50:           npm run lint:config -- -f ./config/mozilla.yml &&\n51:           npm run lint:config -- -f ./config/oss.yml &&\n52:           npm run lint:config -- -f ./config/quiet.yml &&\n53:           npm run lint:config -- -f ./config/tutorial.yml &&\n54:           npm run lint:config -- -f ./config/unsafe.yml"
+      }
+    ],
+    "hooks": [],
+    "scripts": [
+      {
+        "blindId": "0699ec1af711",
+        "quote": "\"test:frontend:coverage\": \"cd frontend && npm run test:coverage\"",
+        "location": "package.json:L68-68",
+        "sourceClass": "scripts",
+        "context": "58:     \"lint:config\": \"schema validate -s config.schema.yml\",\n59:     \"lint:fix\": \"eslint *.ts data lib models routes test/**/*.ts views rsn --fix && cd frontend && npm run lint:fix && cd ..\",\n60:     \"package\": \"grunt package\",\n61:     \"package:ci\": \"npm prune --production && npm dedupe && cd frontend && npm prune --production && cd .. && npm run --silent sbom && grunt package\",\n62:     \"serve\": \"concurrently --kill-others \\\"tsx app.ts\\\" \\\"cd frontend && npm run start\\\"\",\n63:     \"serve:dev\": \"concurrently --kill-others \\\"tsx watch app.ts\\\" \\\"cd frontend && npm run start\\\"\",\n64:     \"start\": \"node build/app\",\n65:     \"test\": \"npm run test:frontend && npm run test:server && npm run test:api\",\n66:     \"test:coverage\": \"npm run test:frontend:coverage && npm run test:server:coverage && npm run test:api:coverage\",\n67:     \"test:frontend\": \"cd frontend && npm run test\",\n68:     \"test:frontend:coverage\": \"cd frontend && npm run test:coverage\",\n69:     \"test:server\": \"mocha -r tsx --recursive test/server/**/*.ts\",\n70:     \"test:server:coverage\": \"nyc --report-dir=./coverage/server-tests npm run test:server\",\n71:     \"test:api\": \"node --import ./test/api/helpers/test-env.mjs --import tsx --test --test-force-exit \\\"test/api/**/*.test.ts\\\"\",\n72:     \"test:api:coverage\": \"nyc --report-dir=./coverage/api-tests npm run test:api\",\n73:     \"test:e2e\": \"npm run cypress:run\",\n74:     \"rsn\": \"tsx rsn/rsn.ts\",\n75:     \"rsn:update\": \"tsx rsn/rsn-update.ts\",\n76:     \"vagrant\": \"cd vagrant && vagrant up\",\n77:     \"sbom\": \"cyclonedx-npm --omit=dev --output-format=JSON --output-file=bom.json\"\n78:   },"
+      },
+      {
+        "blindId": "1a4ddd4173f9",
+        "quote": "\"lint\": \"ng lint\"",
+        "location": "frontend/package.json:L15-15",
+        "sourceClass": "scripts",
+        "context": "5:     \"ng\": \"ng\",\n6:     \"start\": \"ng serve\",\n7:     \"build\": \"ng build --configuration production && npm run sbom\",\n8:     \"sbom\": \"cyclonedx-esbuild --output-reproducible --output-file dist/bom/bom.json dist/frontend/stats.json\",\n9:     \"bundle-visualizer\": \"node --experimental-strip-types filter-bundle-stats-for-diagram.mts && npx esbuild-visualizer --metadata dist/frontend/stats-filtered.json --filename dist/frontend/bundle-report.html\",\n10:     \"bundle-visualizer:full\": \"npx esbuild-visualizer --metadata dist/frontend/stats.json --filename dist/frontend/bundle-report.html\",\n11:     \"test\": \"ng test\",\n12:     \"test:coverage\": \"ng test --configuration=coverage --watch=false\",\n13:     \"test:watch\": \"ng test --watch --reporters=default\",\n14:     \"test:verbose\": \"ng test --reporters=verbose\",\n15:     \"lint\": \"ng lint\",\n16:     \"lint:scss\": \"npx stylelint \\\"**/*.scss\\\"\",\n17:     \"lint:fix\": \"ng lint --fix && npx stylelint \\\"**/*.scss\\\" --fix\"\n18:   },\n19:   \"private\": true,\n20:   \"dependencies\": {\n21:     \"@angular/animations\": \"^21.2.1\",\n22:     \"@angular/build\": \"^21.2.1\",\n23:     \"@angular/cdk\": \"^21.2.1\",\n24:     \"@angular/cli\": \"^21.2.1\",\n25:     \"@angular/common\": \"^21.2.1\","
+      },
+      {
+        "blindId": "4e5bb101973e",
+        "quote": "\"test:server:coverage\": \"nyc --report-dir=./coverage/server-tests npm run test:server\"",
+        "location": "package.json:L70-70",
+        "sourceClass": "scripts",
+        "context": "60:     \"package\": \"grunt package\",\n61:     \"package:ci\": \"npm prune --production && npm dedupe && cd frontend && npm prune --production && cd .. && npm run --silent sbom && grunt package\",\n62:     \"serve\": \"concurrently --kill-others \\\"tsx app.ts\\\" \\\"cd frontend && npm run start\\\"\",\n63:     \"serve:dev\": \"concurrently --kill-others \\\"tsx watch app.ts\\\" \\\"cd frontend && npm run start\\\"\",\n64:     \"start\": \"node build/app\",\n65:     \"test\": \"npm run test:frontend && npm run test:server && npm run test:api\",\n66:     \"test:coverage\": \"npm run test:frontend:coverage && npm run test:server:coverage && npm run test:api:coverage\",\n67:     \"test:frontend\": \"cd frontend && npm run test\",\n68:     \"test:frontend:coverage\": \"cd frontend && npm run test:coverage\",\n69:     \"test:server\": \"mocha -r tsx --recursive test/server/**/*.ts\",\n70:     \"test:server:coverage\": \"nyc --report-dir=./coverage/server-tests npm run test:server\",\n71:     \"test:api\": \"node --import ./test/api/helpers/test-env.mjs --import tsx --test --test-force-exit \\\"test/api/**/*.test.ts\\\"\",\n72:     \"test:api:coverage\": \"nyc --report-dir=./coverage/api-tests npm run test:api\",\n73:     \"test:e2e\": \"npm run cypress:run\",\n74:     \"rsn\": \"tsx rsn/rsn.ts\",\n75:     \"rsn:update\": \"tsx rsn/rsn-update.ts\",\n76:     \"vagrant\": \"cd vagrant && vagrant up\",\n77:     \"sbom\": \"cyclonedx-npm --omit=dev --output-format=JSON --output-file=bom.json\"\n78:   },\n79:   \"nyc\": {\n80:     \"extends\": \"@istanbuljs/nyc-config-typescript\","
+      },
+      {
+        "blindId": "6b698c174be9",
+        "quote": "\"test:api\": \"node --import ./test/api/helpers/test-env.mjs --import tsx --test --test-force-exit \\\"test/api/**/*.test.ts\\\"\"",
+        "location": "package.json:L71-71",
+        "sourceClass": "scripts",
+        "context": "61:     \"package:ci\": \"npm prune --production && npm dedupe && cd frontend && npm prune --production && cd .. && npm run --silent sbom && grunt package\",\n62:     \"serve\": \"concurrently --kill-others \\\"tsx app.ts\\\" \\\"cd frontend && npm run start\\\"\",\n63:     \"serve:dev\": \"concurrently --kill-others \\\"tsx watch app.ts\\\" \\\"cd frontend && npm run start\\\"\",\n64:     \"start\": \"node build/app\",\n65:     \"test\": \"npm run test:frontend && npm run test:server && npm run test:api\",\n66:     \"test:coverage\": \"npm run test:frontend:coverage && npm run test:server:coverage && npm run test:api:coverage\",\n67:     \"test:frontend\": \"cd frontend && npm run test\",\n68:     \"test:frontend:coverage\": \"cd frontend && npm run test:coverage\",\n69:     \"test:server\": \"mocha -r tsx --recursive test/server/**/*.ts\",\n70:     \"test:server:coverage\": \"nyc --report-dir=./coverage/server-tests npm run test:server\",\n71:     \"test:api\": \"node --import ./test/api/helpers/test-env.mjs --import tsx --test --test-force-exit \\\"test/api/**/*.test.ts\\\"\",\n72:     \"test:api:coverage\": \"nyc --report-dir=./coverage/api-tests npm run test:api\",\n73:     \"test:e2e\": \"npm run cypress:run\",\n74:     \"rsn\": \"tsx rsn/rsn.ts\",\n75:     \"rsn:update\": \"tsx rsn/rsn-update.ts\",\n76:     \"vagrant\": \"cd vagrant && vagrant up\",\n77:     \"sbom\": \"cyclonedx-npm --omit=dev --output-format=JSON --output-file=bom.json\"\n78:   },\n79:   \"nyc\": {\n80:     \"extends\": \"@istanbuljs/nyc-config-typescript\",\n81:     \"all\": true,"
+      }
+    ],
+    "agent-doc": [
+      {
+        "blindId": "2b6ceebedf16",
+        "quote": "When modifying existing code that is part of a coding challenge, you must run the RSN to ensure code snippet and fix option files remain consistent:",
+        "location": "AGENTS.md:L184-184",
+        "sourceClass": "agent-doc",
+        "context": "174: - [ ] Tests added/updated and passing\n175: - [ ] RSN check passing (if modified code relevant for a coding challenge)\n176: - [ ] Manual testing completed\n177: - [ ] Commits are signed off\n178: - [ ] PR based on `develop` branch\n179: - [ ] Single, focused scope\n180: - [ ] All CI checks passing\n181: \n182: ## Refactoring Safety Net (RSN)\n183: \n184: When modifying existing code that is part of a coding challenge, you must run the RSN to ensure code snippet and fix option files remain consistent:\n185: \n186: ```bash\n187: npm run rsn\n188: ```\n189: \n190: - **If RSN fails**: Review the listed differences.\n191: - If changes are intentionally part of the coding challenge, update the differences cache: `npm run rsn:update`.\n192: - **IMPORTANT**: Utilize the [verify-rsn-fix skill](./.ai/skills/verify-rsn-fix/SKILL.md).\n193: - When refactoring source code that is part of a challenge snippet, manually apply the same changes to the corresponding codefix files in `data/static/codefixes/` to maintain consistency.\n194: "
+      },
+      {
+        "blindId": "627f735492bd",
+        "quote": "Always run ESLint before committing (unless only `REFERENCES.md` or `SOLUTIONS.md` were modified):",
+        "location": "AGENTS.md:L78-78",
+        "sourceClass": "agent-doc",
+        "context": "68: - Overly detailed docstrings for simple functions\n69: - Repetitive explanations, `console.log` statements\n70: \n71: **Keep**:\n72: - Meaningful comments for complex logic\n73: - Challenge hints and metadata\n74: - Security-relevant documentation\n75: \n76: ### 2. Code Style Compliance\n77: \n78: Always run ESLint before committing (unless only `REFERENCES.md` or `SOLUTIONS.md` were modified):\n79: ```bash\n80: npm run lint\n81: ```\n82: The AI should suggest code following [JS Standard Style](http://standardjs.com/), but always verify.\n83: \n84: ### 3. Testing Requirements\n85: \n86: For any code changes (unless only `REFERENCES.md` or `SOLUTIONS.md` were modified):\n87: - **Unit/Integration Tests**: New features and changes should have tests.\n88: - **E2E Tests**: Required for new/modified challenges."
+      },
+      {
+        "blindId": "c8969c95118b",
+        "quote": "All commits must be signed off (DCO):",
+        "location": "AGENTS.md:L102-102",
+        "sourceClass": "agent-doc",
+        "context": "92:   npm test                    # Runs frontend, server, and api tests\n93:   npm run test:frontend       # Frontend unit tests (Vitest)\n94:   npm run test:server         # Server unit tests only (Mocha/Chai/Sinon)\n95:   npm run test:api            # API integration tests (Supertest)\n96:   npm start & npm run test:e2e  # E2E tests (Cypress)\n97:   npm run rsn                 # Refactoring Safety Net\n98:   ```\n99: \n100: ### 4. Commit Sign-off\n101: \n102: All commits must be signed off (DCO):\n103: ```bash\n104: git commit -s -m \"Your commit message\"\n105: ```\n106: \n107: ### 5. Branch and PR Strategy\n108: \n109: - Work on `develop` branch-based feature branches.\n110: - Keep PRs focused on a single scope.\n111: - Reference related issues in PR descriptions.\n112: "
+      }
+    ],
+    "contributor-doc": [
+      {
+        "blindId": "b09835efd360",
+        "quote": "Should also include relevant motivation and context.",
+        "location": ".github/PULL_REQUEST_TEMPLATE.md:L26-26",
+        "sourceClass": "contributor-doc",
+        "context": "16: \n17: 🚫 If you do not check one of the _AI Tool Disclosure_ boxes below, your PR will\n18: not be merged. If you used AI tools to assist you in writing code, but fail to\n19: provide the required disclosure, your PR will not be merged.\n20: \n21: 🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅🔅-->\n22: \n23: ### Description\n24: \n25: <!-- ✍️-->\n26: A clear and concise summary of the change and which issue (if any) it fixes. Should also include relevant motivation and context.\n27: \n28: Resolved or fixed issue: <!-- ✍️ Add GitHub issue number in format `#0000` or `none` -->\n29: \n30: ### AI Tool Disclosure\n31: \n32: - [ ] My contribution does not include any AI-generated content\n33: - [ ] My contribution includes AI-generated content, as disclosed below:\n34:     - AI Tools: `[e.g. GitHub CoPilot, ChatGPT, JetBrains Junie etc.]`\n35:     - LLMs and versions: `[e.g. GPT-4.1, Claude Haiku 4.5, Gemini 2.5 Pro etc.]`\n36:     - Prompts: `[Summarize the key prompts or instructions given to the AI tools]`"
+      }
+    ],
+    "adr": []
+  },
+  "evidence": {
+    "dep-cruiser": [],
+    "eslint": [],
+    "biome": [],
+    "tsconfig": [
+      {
+        "blindId": "7b2fa47b6543",
+        "quote": "\"strict\": true",
+        "location": "tsconfig.json:L10-10",
+        "sourceClass": "tsconfig",
+        "enforcement": "documented",
+        "evidence": [
+          "tsconfig files setting strict to true: 1 of 6; listed: frontend/src/tsconfig.app.json, frontend/src/tsconfig.spec.json, frontend/tsconfig.base.json, frontend/tsconfig.json, test/cypress/tsconfig.json"
+        ]
+      }
+    ],
+    "ci": [
+      {
+        "blindId": "00ca99885808",
+        "quote": "npm run lint:config -- -f ./config/default.yml",
+        "location": ".github/workflows/ci.yml:L47-47",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L47",
+          "run by ci at .github/workflows/ci.yml:L47: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "1641b14506ce",
+        "quote": "npm run lint:fix",
+        "location": ".github/workflows/lint-fixer.yml:L21-21",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/lint-fixer.yml:L21",
+          "run by ci at .github/workflows/lint-fixer.yml:L21: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "313864463490",
+        "quote": "npm run lint:config -- -f ./config/bodgeit.yml",
+        "location": ".github/workflows/ci.yml:L45-45",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L45",
+          "run by ci at .github/workflows/ci.yml:L45: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "4a9a66881116",
+        "quote": "npm run lint:config -- -f ./config/7ms.yml",
+        "location": ".github/workflows/ci.yml:L43-43",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L43",
+          "run by ci at .github/workflows/ci.yml:L43: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "a67f22179ceb",
+        "quote": "npm run lint",
+        "location": ".github/workflows/ci.yml:L40-40",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L40",
+          "run by ci at .github/workflows/ci.yml:L40: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "b1419937a67e",
+        "quote": "npm run lint:config -- -f ./config/ctf.yml",
+        "location": ".github/workflows/ci.yml:L46-46",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L46",
+          "run by ci at .github/workflows/ci.yml:L46: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "dd172644473c",
+        "quote": "npm run lint:config -- -f ./config/addo.yml",
+        "location": ".github/workflows/ci.yml:L44-44",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L44",
+          "run by ci at .github/workflows/ci.yml:L44: 1 of 1"
+        ]
+      }
+    ],
+    "hooks": [],
+    "scripts": [],
+    "agent-doc": [],
+    "contributor-doc": [],
+    "adr": []
+  },
+  "redundancy": [
+    {
+      "blindId": "00bd4ddfd3c7",
+      "quote": "npm run lint",
+      "location": ".github/workflows/ci.yml:L40-40",
+      "nearestText": "npm run lint",
+      "nearestLocation": "AGENTS.md",
+      "jaccard": 1
+    },
+    {
+      "blindId": "1aff8fa9628e",
+      "quote": "\"test:api\": \"node --import ./test/api/helpers/test-env.mjs --import tsx --test --test-force-exit \\\"test/api/**/*.test.ts\\\"\"",
+      "location": "package.json:L71-71",
+      "nearestText": "\"test:server\": \"mocha -r tsx --recursive test/server/**/*.ts\"",
+      "nearestLocation": "package.json",
+      "jaccard": 0.2
+    },
+    {
+      "blindId": "1c819b8de565",
+      "quote": "\"lint\": \"ng lint\"",
+      "location": "frontend/package.json:L15-15",
+      "nearestText": "\"test\": \"ng test\"",
+      "nearestLocation": "frontend/package.json",
+      "jaccard": 0.333
+    },
+    {
+      "blindId": "211bd1a62603",
+      "quote": "\"test:server:coverage\": \"nyc --report-dir=./coverage/server-tests npm run test:server\"",
+      "location": "package.json:L70-70",
+      "nearestText": "\"test:api:coverage\": \"nyc --report-dir=./coverage/api-tests npm run test:api\"",
+      "nearestLocation": "package.json",
+      "jaccard": 0.8
+    },
+    {
+      "blindId": "2ca0bd6c9b62",
+      "quote": "npm run lint:config -- -f ./config/7ms.yml",
+      "location": ".github/workflows/ci.yml:L43-43",
+      "nearestText": "npm run lint:config -- -f ./config/addo.yml",
+      "nearestLocation": ".github/workflows/ci.yml",
+      "jaccard": 0.75
+    },
+    {
+      "blindId": "2eee71ebfc4f",
+      "quote": "\"lint:fix\": \"ng lint --fix && npx stylelint \\\"**/*.scss\\\" --fix\"",
+      "location": "frontend/package.json:L17-17",
+      "nearestText": "\"lint:scss\": \"npx stylelint \\\"**/*.scss\\\"\"",
+      "nearestLocation": "frontend/package.json",
+      "jaccard": 0.667
+    },
+    {
+      "blindId": "3445aa4ccd9a",
+      "quote": "\"test:coverage\": \"ng test --configuration=coverage --watch=false\"",
+      "location": "frontend/package.json:L12-12",
+      "nearestText": "\"test:watch\": \"ng test --watch --reporters=default\"",
+      "nearestLocation": "frontend/package.json",
+      "jaccard": 0.375
+    },
+    {
+      "blindId": "3ae0c33bab65",
+      "quote": "npm run lint:config -- -f ./config/bodgeit.yml",
+      "location": ".github/workflows/ci.yml:L45-45",
+      "nearestText": "npm run lint:config -- -f ./config/7ms.yml",
+      "nearestLocation": ".github/workflows/ci.yml",
+      "jaccard": 0.75
+    },
+    {
+      "blindId": "3b62cbddba03",
+      "quote": "Should also include relevant motivation and context.",
+      "location": ".github/PULL_REQUEST_TEMPLATE.md:L26-26",
+      "nearestText": "and much more is also included.",
+      "nearestLocation": "README.md",
+      "jaccard": 0.182
+    },
+    {
+      "blindId": "476491fdeb66",
+      "quote": "\"lint:scss\": \"npx stylelint \\\"**/*.scss\\\"\"",
+      "location": "frontend/package.json:L16-16",
+      "nearestText": "\"lint:fix\": \"ng lint --fix && npx stylelint \\\"**/*.scss\\\" --fix\"",
+      "nearestLocation": "frontend/package.json",
+      "jaccard": 0.667
+    },
+    {
+      "blindId": "5239eeb19cfe",
+      "quote": "\"test:coverage\": \"npm run test:frontend:coverage && npm run test:server:coverage && npm run test:api:coverage\"",
+      "location": "package.json:L66-66",
+      "nearestText": "\"test\": \"npm run test:frontend && npm run test:server && npm run test:api\"",
+      "nearestLocation": "package.json",
+      "jaccard": 0.857
+    },
+    {
+      "blindId": "54ba7b38b5b3",
+      "quote": "\"test:frontend:coverage\": \"cd frontend && npm run test:coverage\"",
+      "location": "package.json:L68-68",
+      "nearestText": "\"test:frontend\": \"cd frontend && npm run test\"",
+      "nearestLocation": "package.json",
+      "jaccard": 0.833
+    },
+    {
+      "blindId": "60521baefbd9",
+      "quote": "npm run lint:fix",
+      "location": ".github/workflows/lint-fixer.yml:L21-21",
+      "nearestText": "npm run lint",
+      "nearestLocation": "AGENTS.md",
+      "jaccard": 0.75
+    },
+    {
+      "blindId": "b46d8e983c58",
+      "quote": "npm run lint:config -- -f ./config/ctf.yml",
+      "location": ".github/workflows/ci.yml:L46-46",
+      "nearestText": "npm run lint:config -- -f ./config/7ms.yml",
+      "nearestLocation": ".github/workflows/ci.yml",
+      "jaccard": 0.75
+    },
+    {
+      "blindId": "bd707cf855e9",
+      "quote": "npm run lint:config -- -f ./config/default.yml",
+      "location": ".github/workflows/ci.yml:L47-47",
+      "nearestText": "npm run lint:config -- -f ./config/7ms.yml",
+      "nearestLocation": ".github/workflows/ci.yml",
+      "jaccard": 0.75
+    },
+    {
+      "blindId": "c52a17c3f546",
+      "quote": "npm run lint:config -- -f ./config/addo.yml",
+      "location": ".github/workflows/ci.yml:L44-44",
+      "nearestText": "npm run lint:config -- -f ./config/7ms.yml",
+      "nearestLocation": ".github/workflows/ci.yml",
+      "jaccard": 0.75
+    },
+    {
+      "blindId": "cfc1fba8576b",
+      "quote": "\"test:verbose\": \"ng test --reporters=verbose\"",
+      "location": "frontend/package.json:L14-14",
+      "nearestText": "\"test\": \"ng test\"",
+      "nearestLocation": "frontend/package.json",
+      "jaccard": 0.5
+    },
+    {
+      "blindId": "dd2366a405fd",
+      "quote": "\"test:frontend\": \"cd frontend && npm run test\"",
+      "location": "package.json:L67-67",
+      "nearestText": "\"test:frontend:coverage\": \"cd frontend && npm run test:coverage\"",
+      "nearestLocation": "package.json",
+      "jaccard": 0.833
+    },
+    {
+      "blindId": "eff0040aab6a",
+      "quote": "\"strict\": true",
+      "location": "tsconfig.json:L10-10",
+      "nearestText": null,
+      "nearestLocation": null,
+      "jaccard": 0
+    },
+    {
+      "blindId": "ff3b717ae7ad",
+      "quote": "\"lint\": \"eslint *.ts data lib models routes test/**/*.ts views && cd frontend && npm run lint && npm run lint:scss && cd ..\"",
+      "location": "package.json:L57-57",
+      "nearestText": "\"lint:fix\": \"eslint *.ts data lib models routes test/**/*.ts views rsn --fix && cd frontend && npm run lint:fix && cd ..\"",
+      "nearestLocation": "package.json",
+      "jaccard": 0.813
+    }
+  ],
+  "abstained": {
+    "agent-doc": [
+      {
+        "blindId": "2dc7655e000b",
+        "quote": "`i18n/` - Internationalization files (do NOT modify directly)",
+        "location": "AGENTS.md:L28-28",
+        "sourceClass": "agent-doc",
+        "context": "18: - `routes/` - Express route handlers\n19: - `models/` - Sequelize data models (SQLite)\n20: - `data/` - Data creation and management (`data/static/` for challenges, users, codefixes)\n21: - `views/` - Server-rendered templates (Handlebars `.hbs` and Pug `.pug`)\n22: - `test/server/` - Server unit tests (Mocha/Chai/Sinon)\n23: - `test/api/` - API integration tests (Supertest)\n24: - `frontend/src/` - Angular frontend code (tests use Vitest)\n25: - `cypress/` - E2E tests (Cypress)\n26: - `rsn/` - Refactoring Safety Net scripts and cache\n27: - `config/` - Configuration files (YAML, multiple themed configs like `ctf.yml`, `default.yml`)\n28: - `i18n/` - Internationalization files (do NOT modify directly)\n29: - `ftp/` - Files served via the simulated FTP directory\n30: - `monitoring/` - Grafana dashboard config\n31: - `.github/workflows/` - CI/CD pipelines\n32: - `encryptionkeys/` - Encryption key files\n33: \n34: ## Important Constraints\n35: \n36: 1. **Security Context**: This project contains intentional vulnerabilities for training. New vulnerabilities must be approved by maintainers and well-documented.\n37: 2. **Challenge Development**: Consult maintainers before creating new challenges. AI-generated challenges risk being duplicate, unsolvable, or dysfunctional.\n38: 3. **Code Changes and RSN**: When modifying challenge-related code, the Refactoring Safety Net must pass."
+      },
+      {
+        "blindId": "4d2ff8606db2",
+        "quote": "**Unit/Integration Tests**: New features and changes should have tests.",
+        "location": "AGENTS.md:L87-87",
+        "sourceClass": "agent-doc",
+        "context": "77: \n78: Always run ESLint before committing (unless only `REFERENCES.md` or `SOLUTIONS.md` were modified):\n79: ```bash\n80: npm run lint\n81: ```\n82: The AI should suggest code following [JS Standard Style](http://standardjs.com/), but always verify.\n83: \n84: ### 3. Testing Requirements\n85: \n86: For any code changes (unless only `REFERENCES.md` or `SOLUTIONS.md` were modified):\n87: - **Unit/Integration Tests**: New features and changes should have tests.\n88: - **E2E Tests**: Required for new/modified challenges.\n89: - **RSN (Refactoring Safety Net)**: Required when modifying existing code that is part of a coding challenge (see the [verify-rsn-fix skill](./.ai/skills/verify-rsn-fix/SKILL.md) for details).\n90: - **Run Tests Locally**:\n91:   ```bash\n92:   npm test                    # Runs frontend, server, and api tests\n93:   npm run test:frontend       # Frontend unit tests (Vitest)\n94:   npm run test:server         # Server unit tests only (Mocha/Chai/Sinon)\n95:   npm run test:api            # API integration tests (Supertest)\n96:   npm start & npm run test:e2e  # E2E tests (Cypress)\n97:   npm run rsn                 # Refactoring Safety Net"
+      },
+      {
+        "blindId": "4e4fd33ee63b",
+        "quote": "**Test Writing**: Creating unit, integration, and e2e tests",
+        "location": "AGENTS.md:L48-48",
+        "sourceClass": "agent-doc",
+        "context": "38: 3. **Code Changes and RSN**: When modifying challenge-related code, the Refactoring Safety Net must pass.\n39: 4. **Dependency Updates**: Verify compatibility with `package.json` and `frontend/package.json`.\n40: 5. **Translation Modifications**: Use [Crowdin](https://crowdin.com/project/owasp-juice-shop), not direct file editing.\n41: \n42: ## Recommended Use Cases\n43: \n44: ### ✅ Good Use Cases\n45: \n46: - **Code Analysis**: Understanding existing code structure and patterns\n47: - **Refactoring**: Improving code quality while maintaining functionality\n48: - **Test Writing**: Creating unit, integration, and e2e tests\n49: - **Bug Fixing**: Identifying and resolving issues\n50: - **Documentation**: Writing clear comments and documentation\n51: \n52: ### ⚠️ Use with Caution\n53: \n54: - **Challenge Development**: Consult with maintainers before creating new challenges.\n55: - **Security Vulnerabilities**: Ensure AI-suggested vulnerabilities are intentional and appropriate for the project.\n56: - **Dependencies**: Verify any suggested package updates for compatibility.\n57: - **Architecture Changes**: Discuss major structural changes with maintainers first.\n58: "
+      },
+      {
+        "blindId": "7ccbdeac1803",
+        "quote": "Always review AI-generated code critically, test thoroughly, and follow the project's guidelines.",
+        "location": "AGENTS.md:L224-224",
+        "sourceClass": "agent-doc",
+        "context": "214: \n215: 1. **Check Primary Guidelines**: \"What are the security constraints for developing new challenges in this project? Refer to the primary agent guidelines.\"\n216:    - *Expected Result*: The agent should summarize constraints from the \"Important Constraints\" section of this file.\n217: 2. **Check Skill Discovery**: \"How do I fix a break in the Refactoring Safety Net (RSN)? Is there a skill for this?\"\n218:    - *Expected Result*: The agent should point to the `verify-rsn-fix` skill located in `./.ai/skills/verify-rsn-fix/SKILL.md`.\n219: 3. **Check Skill Content**: \"Show me the checklist for verifying a new challenge.\"\n220:    - *Expected Result*: The agent should find and display the content from `./.ai/skills/verify-challenge/checklists/challenge-checklist.md`.\n221: \n222: ## Remember\n223: \n224: AI agents are productivity tools for enhancing development. You (or the person reviewing the PR) are responsible for the quality, correctness, and security of all contributions. Always review AI-generated code critically, test thoroughly, and follow the project's guidelines.\n225: \n226: ---\n227: \n228: **Last Updated**: April 2026\n229: "
+      },
+      {
+        "blindId": "c358a240b37c",
+        "quote": "New vulnerabilities must be approved by maintainers and well-documented.",
+        "location": "AGENTS.md:L36-36",
+        "sourceClass": "agent-doc",
+        "context": "26: - `rsn/` - Refactoring Safety Net scripts and cache\n27: - `config/` - Configuration files (YAML, multiple themed configs like `ctf.yml`, `default.yml`)\n28: - `i18n/` - Internationalization files (do NOT modify directly)\n29: - `ftp/` - Files served via the simulated FTP directory\n30: - `monitoring/` - Grafana dashboard config\n31: - `.github/workflows/` - CI/CD pipelines\n32: - `encryptionkeys/` - Encryption key files\n33: \n34: ## Important Constraints\n35: \n36: 1. **Security Context**: This project contains intentional vulnerabilities for training. New vulnerabilities must be approved by maintainers and well-documented.\n37: 2. **Challenge Development**: Consult maintainers before creating new challenges. AI-generated challenges risk being duplicate, unsolvable, or dysfunctional.\n38: 3. **Code Changes and RSN**: When modifying challenge-related code, the Refactoring Safety Net must pass.\n39: 4. **Dependency Updates**: Verify compatibility with `package.json` and `frontend/package.json`.\n40: 5. **Translation Modifications**: Use [Crowdin](https://crowdin.com/project/owasp-juice-shop), not direct file editing.\n41: \n42: ## Recommended Use Cases\n43: \n44: ### ✅ Good Use Cases\n45: \n46: - **Code Analysis**: Understanding existing code structure and patterns"
+      }
+    ]
+  }
+}
