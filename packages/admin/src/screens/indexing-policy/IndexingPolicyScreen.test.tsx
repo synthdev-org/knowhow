@@ -175,6 +175,20 @@ describe("IndexingPolicyScreen", () => {
     expect(screen.getByLabelText("Container key")).toHaveValue("");
   });
 
+  it("lists an already-indexed container with no policy and creates its policy from the switch", async () => {
+    const created = policy({ containerKey: "seen", llmEnrichment: false });
+    const fetchImpl = makeFetch({ stamped: [{ source: "code", containerKey: "seen", documentCount: 7 }], defaultOn: true }, (url, init) => (url === "/api/accounts/indexing-policies" && init.method === "PUT" ? json(200, { policy: created, stampsPending: false }) : undefined));
+    const user = userEvent.setup();
+    render(<IndexingPolicyScreen apiDeps={{ fetchImpl }} />);
+
+    expect(await screen.findByText("code / seen")).toBeInTheDocument();
+    expect(screen.getByText("Follows the default")).toBeInTheDocument();
+    await user.click(screen.getByRole("switch", { name: "LLM enrichment for code / seen" }));
+
+    await waitFor(() => expect(calls(fetchImpl, "PUT")).toHaveLength(1));
+    expect(JSON.parse(calls(fetchImpl, "PUT")[0]![1]!.body as string)).toEqual({ source: "code", containerKey: "seen", llmEnrichment: false });
+  });
+
   it("adding a policy for an existing key sends ONLY llmEnrichment (the server merges, so layer 2/4 overrides are kept)", async () => {
     const existing = policy({ layer2Enabled: true, layer4Enabled: false, llmEnrichment: true });
     const fetchImpl = makeFetch({ policies: [existing] }, (url, init) => (url === "/api/accounts/indexing-policies" && init.method === "PUT" ? json(200, { policy: existing, stampsPending: false }) : undefined));

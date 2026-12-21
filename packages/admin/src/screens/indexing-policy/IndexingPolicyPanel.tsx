@@ -47,7 +47,7 @@ export function IndexingPolicyPanel(props: IndexingPolicyPanelProps) {
   return (
     <Stack gap="lg" className="max-w-4xl mx-auto py-lg px-sm">
       <Heading size="xl" as="h1">
-        Indexing policy
+        LLM enrichment policy
       </Heading>
 
       {loading ? (
@@ -87,6 +87,9 @@ function PolicyBody({ isAdmin, policies, stampedContainers, stampedTruncated, un
   const disabled = !isAdmin || saving;
   const stampedBySource = new Map<string, number>();
   for (const c of stampedContainers) stampedBySource.set(c.source, (stampedBySource.get(c.source) ?? 0) + c.documentCount);
+  const policyKeys = new Set(policies.map((p) => `${p.source}\u0000${p.containerKey}`));
+  // Containers the system has already seen, with no policy of their own yet: listed so they can be switched without typing a key.
+  const unpolicied = stampedContainers.filter((c) => !policyKeys.has(`${c.source}\u0000${c.containerKey}`));
   const unstampedSources = Object.entries(unstampedDocumentCounts).filter(([, n]) => n > 0);
 
   return (
@@ -146,7 +149,10 @@ function PolicyBody({ isAdmin, policies, stampedContainers, stampedTruncated, un
         <Heading size="lg" as="h2">
           Container policies
         </Heading>
-        {policies.length === 0 ? (
+        <Text tone="muted">
+          A container is one place content is pulled from: a code repository, a Confluence space, a Slack channel, a webhook and so on. Use a container policy to override the default above for one container, for example to keep a private repository away from the model.
+        </Text>
+        {policies.length === 0 && unpolicied.length === 0 ? (
           <Text tone="muted">No container policies yet. Every container follows the default above.</Text>
         ) : (
           <Table>
@@ -170,12 +176,43 @@ function PolicyBody({ isAdmin, policies, stampedContainers, stampedTruncated, un
                 onRemove={onRemove}
               />
             ))}
+            {unpolicied.map((c) => (
+              <DefaultRow key={`${c.source}\u0000${c.containerKey}`} container={c} tenantDefaultOn={tenantDefaultOn} disabled={disabled} onSave={onSave} />
+            ))}
           </Table>
         )}
       </Stack>
 
       <AddPolicyForm disabled={disabled} saving={saving} saveError={saveError} stampedContainers={stampedContainers} truncated={stampedTruncated === true} healthContainerKeys={healthContainerKeys} onSave={onSave} />
     </Stack>
+  );
+}
+
+/** A known container that follows the default. Flipping its switch creates a policy row for it. */
+function DefaultRow({ container, tenantDefaultOn, disabled, onSave }: { container: StampedContainerDto; tenantDefaultOn: boolean; disabled: boolean; onSave: IndexingPolicyPanelProps["onSave"] }) {
+  const name = `${container.source} / ${container.containerKey}`;
+  const id = `default-row-${container.source}-${container.containerKey}`.replace(/[^A-Za-z0-9_-]/g, "_");
+  return (
+    <TableRow>
+      <TableCell>
+        <Stack gap="2xs" align="start">
+          <Text>{name}</Text>
+          <Text size="xs" tone="muted">
+            {container.documentCount} {container.documentCount === 1 ? "document" : "documents"}
+          </Text>
+        </Stack>
+      </TableCell>
+      <TableCell>
+        <Stack gap="2xs" align="start">
+          <Badge tone={tenantDefaultOn ? "neutral" : "success"}>{tenantDefaultOn ? "LLM on" : "LLM off"}</Badge>
+          <SwitchRow id={`${id}-llm`} label={`LLM enrichment for ${name}`} checked={tenantDefaultOn} disabled={disabled} onChange={(c) => onSave(container.source, container.containerKey, { llmEnrichment: c })} />
+          <Text size="xs" tone="muted">Follows the default</Text>
+        </Stack>
+      </TableCell>
+      <TableCell>{null}</TableCell>
+      <TableCell>{null}</TableCell>
+      <TableCell align="end">{null}</TableCell>
+    </TableRow>
   );
 }
 
@@ -262,7 +299,7 @@ function AddPolicyForm({ disabled, truncated, saving, saveError, stampedContaine
         <Heading size="lg" as="h2">
           Add a container policy
         </Heading>
-        <Text tone="muted">You can add a policy before the container is first synced.</Text>
+        <Text tone="muted">Containers already indexed appear in the list above. Only use this form for one that has not been synced yet: pick the source type, then type its name, such as a repository name or a Confluence space key.</Text>
         <Field>
           <FieldLabel id="add-source-label">Source</FieldLabel>
           <div className="relative inline-block">
@@ -285,7 +322,7 @@ function AddPolicyForm({ disabled, truncated, saving, saveError, stampedContaine
             ))}
           </datalist>
           <FieldHint id="add-key-hint">
-            Matching is exact: case-sensitive, with leading and trailing spaces ignored, and no partial or prefix matching. Use the container key exactly as it is configured on the connector (for webhooks, the container ID). A key that matches nothing silently falls back to the default above.
+            The name of the repository, space or channel exactly as it is set on its connector (for webhooks, the container ID). Matching is case-sensitive, with no partial or prefix matching. A name that matches nothing silently falls back to the default above.
             {truncated ? " Suggestions list only the first 200 containers; type the key if yours is not shown." : ""}
           </FieldHint>
         </Field>
