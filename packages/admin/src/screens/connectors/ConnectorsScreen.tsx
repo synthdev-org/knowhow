@@ -411,6 +411,7 @@ export function ConnectorsScreen({ apiDeps = {} }: ConnectorsScreenProps) {
       webhookError={webhookLoadError}
       onWebhookRetry={() => loadWebhook()}
       allWebhookContainersCount={allWebhookContainers.length}
+      webhookFirst={allWebhookContainers.some(webhookNeedsAttention) && !allConnectors.some(connectorNeedsAttention)}
       visibleWebhookContainers={visibleWebhookContainers}
       webhookSortColumn={webhookSortColumn}
       webhookSortDirection={webhookSortDirection}

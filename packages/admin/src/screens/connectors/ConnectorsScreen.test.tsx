@@ -443,7 +443,7 @@ describe("ConnectorsScreen — Webhook connectors (WP3)", () => {
 
     render(<ConnectorsScreen apiDeps={{ fetchImpl }} />);
 
-    expect(await screen.findByText("No webhook connectors configured")).toBeInTheDocument();
+    expect(await screen.findByText(/No webhook connectors configured\./)).toBeInTheDocument();
   });
 
   it("the webhook section's 'needs attention only' filter hides healthy rows and keeps parked/errored ones", async () => {

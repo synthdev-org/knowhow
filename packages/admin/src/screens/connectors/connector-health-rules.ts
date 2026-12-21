@@ -59,7 +59,15 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** One plain sentence: does it retry on its own, or does it need the admin. */
 export function connectorNextStep(row: ConnectorHealthSummaryDto): ConnectorNextStep {
-  if (row.status === "never_synced") return { needsPerson: false, sentence: "Waiting for its first sync." };
+  if (row.status === "never_synced") {
+    return {
+      needsPerson: false,
+      sentence:
+        row.consecutiveFailures > 0
+          ? `First sync has not completed (${plural(row.consecutiveFailures, "earlier attempt")} failed).`
+          : "Waiting for its first sync.",
+    };
+  }
   const kind = connectorAttentionKind(row);
   if (kind === null) return { needsPerson: false, sentence: "" };
   if (kind === "quarantined") {

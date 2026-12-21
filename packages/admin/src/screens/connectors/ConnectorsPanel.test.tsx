@@ -403,4 +403,19 @@ describe("ConnectorsPanel — remediation actions are admin-only", () => {
 
     expect(screen.getByRole("button", { name: "Redeliver parked events for Zapier feed" })).toBeDisabled();
   });
+
+  it("renders the zero-configured webhook state as one quiet line, not a full empty state", () => {
+    render(<ConnectorsPanel {...baseProps({ allWebhookContainersCount: 0, visibleWebhookContainers: [] })} />);
+    expect(screen.getByText(/No webhook connectors configured\./)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "No webhook connectors configured" })).toBeNull();
+  });
+
+  it("puts Webhook connectors above Data sources only when webhookFirst is set", () => {
+    const order = () => screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    const { unmount } = render(<ConnectorsPanel {...baseProps()} />);
+    expect(order().slice(0, 2)).toEqual(["Data sources", "Webhook connectors"]);
+    unmount();
+    render(<ConnectorsPanel {...baseProps({ webhookFirst: true })} />);
+    expect(order().slice(0, 2)).toEqual(["Webhook connectors", "Data sources"]);
+  });
 });

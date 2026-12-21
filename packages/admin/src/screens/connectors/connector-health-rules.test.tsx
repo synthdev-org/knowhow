@@ -125,6 +125,15 @@ describe("connectorNextStep", () => {
     expect(connectorNextStep(connector({ status: "never_synced" })).sentence).toBe("Waiting for its first sync.");
     expect(connectorNextStep(connector({ status: "healthy" })).sentence).toBe("");
   });
+
+  it("says earlier attempts failed on a never-synced row that has failures", () => {
+    expect(connectorNextStep(connector({ status: "never_synced", consecutiveFailures: 3 })).sentence).toBe(
+      "First sync has not completed (3 earlier attempts failed).",
+    );
+    expect(connectorNextStep(connector({ status: "never_synced", consecutiveFailures: 1 })).sentence).toBe(
+      "First sync has not completed (1 earlier attempt failed).",
+    );
+  });
 });
 
 describe("sync stall detection (server clock, fake times)", () => {

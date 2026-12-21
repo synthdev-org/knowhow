@@ -147,7 +147,7 @@ describe("ConnectorDetailSheet", () => {
   });
 
   it("says never synced with no run as waiting for the first sync, with Retry enabled", async () => {
-    mount({ row: row({ status: "never_synced", lastError: null, errorClass: null, lastRunOutcome: null }) });
+    mount({ row: row({ status: "never_synced", lastError: null, errorClass: null, lastRunOutcome: null, consecutiveFailures: 0 }) });
     expect(screen.getByText("Waiting for its first sync.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry sync now" })).toBeEnabled();
   });

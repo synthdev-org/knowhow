@@ -258,6 +258,8 @@ export interface ConnectorsPanelProps {
   onToggleWebhookNeedsAttentionOnly: () => void;
   hasWebhookNextPage: boolean;
   onWebhookNextPage: () => void;
+  /** Show "Webhook connectors" above "Data sources" (only when webhooks need attention and data sources do not). */
+  webhookFirst?: boolean;
 
   // --- WP6's own props — the webhook remediation action (Decision 3).
   // Admin-only, same isAdmin gate as the pull-connector actions above. ---
@@ -287,6 +289,8 @@ interface ConnectorHealthSectionProps {
   allCount: number;
   zeroConfiguredTitle: string;
   zeroConfiguredDescription: ReactNode;
+  /** Render the zero-configured state as one quiet line instead of a full EmptyState. */
+  compactWhenEmpty?: boolean;
   needsAttentionOnly: boolean;
   onToggleNeedsAttentionOnly: () => void;
   filteredToZeroDescription: string;
@@ -368,6 +372,7 @@ function ConnectorHealthSection(props: ConnectorHealthSectionProps) {
     onRetry,
     zeroConfiguredTitle,
     zeroConfiguredDescription,
+    compactWhenEmpty,
     allCount,
     needsAttentionOnly,
     onToggleNeedsAttentionOnly,
@@ -403,7 +408,13 @@ function ConnectorHealthSection(props: ConnectorHealthSectionProps) {
         </Alert>
       ) : null}
 
-      {zeroConfigured ? (
+      {zeroConfigured && compactWhenEmpty ? (
+        <span className="text-sm text-muted">
+          {zeroConfiguredTitle}. {zeroConfiguredDescription}
+        </span>
+      ) : null}
+
+      {zeroConfigured && !compactWhenEmpty ? (
         <EmptyState>
           <EmptyStateTitle>{zeroConfiguredTitle}</EmptyStateTitle>
           <EmptyStateDescription>{zeroConfiguredDescription}</EmptyStateDescription>
@@ -483,116 +494,133 @@ export function ConnectorsPanel({
   onOpenDetails,
   onCloseDetails,
   apiDeps,
+  webhookFirst = false,
 }: ConnectorsPanelProps) {
+  const dataSection = (
+    <ConnectorHealthSection
+          heading="Data sources"
+          loading={loading}
+          loadingLabel="Loading connector health"
+          error={error}
+          onRetry={onRetry}
+          allCount={allConnectorsCount}
+          zeroConfiguredTitle="No data-source connectors configured"
+          zeroConfiguredDescription={
+            <>
+              Confluence, Slack, GitHub, and code connectors are configured at deployment time. Once one is set up for
+              this tenant, its sync health appears here.
+            </>
+          }
+          needsAttentionOnly={needsAttentionOnly}
+          onToggleNeedsAttentionOnly={onToggleNeedsAttentionOnly}
+          filteredToZeroDescription="Every configured data source is healthy or has never synced."
+          visibleCount={visibleConnectors.length}
+          hasNextPage={hasNextPage}
+          onNextPage={onNextPage}
+        >
+          <Table>
+            <TableHead>
+              <TableRow>
+                <SortableHeader label="Instance" column="connectorInstance" activeColumn={sortColumn} direction={sortDirection} onSort={onSort} />
+                <SortableHeader label="Container" column="containerKey" activeColumn={sortColumn} direction={sortDirection} onSort={onSort} />
+                <SortableHeader label="Status" column="status" activeColumn={sortColumn} direction={sortDirection} onSort={onSort} />
+                <SortableHeader label="Last synced" column="lastIncrementalAt" activeColumn={sortColumn} direction={sortDirection} onSort={onSort} />
+                <TableCellHead>Last error</TableCellHead>
+                <TableCellHead>Details</TableCellHead>
+                {isAdmin ? <TableCellHead align="end">Actions</TableCellHead> : null}
+              </TableRow>
+            </TableHead>
+            {visibleConnectors.map((row) => (
+              <ConnectorRow
+                key={connectorRowKey(row.connectorInstance, row.containerKey)}
+                row={row}
+                isAdmin={isAdmin}
+                retryState={retryRowState[connectorRowKey(row.connectorInstance, row.containerKey)]}
+                onRetryConnectorSync={onRetryConnectorSync}
+                onOpenClearQuarantine={onOpenClearQuarantine}
+                onOpenDetails={onOpenDetails}
+              />
+            ))}
+          </Table>
+        </ConnectorHealthSection>
+  );
+  const webhookSection = (
+    <ConnectorHealthSection
+          heading="Webhook connectors"
+          loading={webhookLoading}
+          loadingLabel="Loading webhook connector health"
+          error={webhookError}
+          onRetry={onWebhookRetry}
+          allCount={allWebhookContainersCount}
+          compactWhenEmpty
+          zeroConfiguredTitle="No webhook connectors configured"
+          zeroConfiguredDescription={
+            <>
+              Create one through the management plane (Zapier, Make, or a custom script) and its delivery health appears here.
+            </>
+          }
+          needsAttentionOnly={webhookNeedsAttentionOnly}
+          onToggleNeedsAttentionOnly={onToggleWebhookNeedsAttentionOnly}
+          filteredToZeroDescription="Every configured webhook connector is healthy."
+          visibleCount={visibleWebhookContainers.length}
+          hasNextPage={hasWebhookNextPage}
+          onNextPage={onWebhookNextPage}
+        >
+          <Table>
+            <TableHead>
+              <TableRow>
+                <SortableHeader label="Name" column="name" activeColumn={webhookSortColumn} direction={webhookSortDirection} onSort={onWebhookSort} />
+                <SortableHeader label="Status" column="status" activeColumn={webhookSortColumn} direction={webhookSortDirection} onSort={onWebhookSort} />
+                <SortableHeader
+                  label="Last received"
+                  column="lastReceivedAt"
+                  activeColumn={webhookSortColumn}
+                  direction={webhookSortDirection}
+                  onSort={onWebhookSort}
+                />
+                <TableCellHead>Last delivered</TableCellHead>
+                <SortableHeader
+                  label="Parked events"
+                  column="parkedCount"
+                  activeColumn={webhookSortColumn}
+                  direction={webhookSortDirection}
+                  onSort={onWebhookSort}
+                />
+                <TableCellHead>Last error</TableCellHead>
+                {isAdmin ? <TableCellHead align="end">Actions</TableCellHead> : null}
+              </TableRow>
+            </TableHead>
+            {visibleWebhookContainers.map((row) => (
+              <WebhookConnectorRow
+                key={row.containerId}
+                row={row}
+                isAdmin={isAdmin}
+                redeliverState={webhookRedeliverRowState[row.containerId]}
+                onRedeliverParkedEvents={onRedeliverParkedEvents}
+              />
+            ))}
+          </Table>
+        </ConnectorHealthSection>
+  );
   return (
     <Stack gap="lg" className="max-w-6xl mx-auto py-lg px-sm">
       <Heading size="xl" as="h1">
         Connectors
       </Heading>
 
-      <ConnectorHealthSection
-        heading="Data sources"
-        loading={loading}
-        loadingLabel="Loading connector health"
-        error={error}
-        onRetry={onRetry}
-        allCount={allConnectorsCount}
-        zeroConfiguredTitle="No data-source connectors configured"
-        zeroConfiguredDescription={
-          <>
-            Confluence, Slack, GitHub, and code connectors are configured at deployment time. Once one is set up for
-            this tenant, its sync health appears here.
-          </>
-        }
-        needsAttentionOnly={needsAttentionOnly}
-        onToggleNeedsAttentionOnly={onToggleNeedsAttentionOnly}
-        filteredToZeroDescription="Every configured data source is healthy or has never synced."
-        visibleCount={visibleConnectors.length}
-        hasNextPage={hasNextPage}
-        onNextPage={onNextPage}
-      >
-        <Table>
-          <TableHead>
-            <TableRow>
-              <SortableHeader label="Instance" column="connectorInstance" activeColumn={sortColumn} direction={sortDirection} onSort={onSort} />
-              <SortableHeader label="Container" column="containerKey" activeColumn={sortColumn} direction={sortDirection} onSort={onSort} />
-              <SortableHeader label="Status" column="status" activeColumn={sortColumn} direction={sortDirection} onSort={onSort} />
-              <SortableHeader label="Last synced" column="lastIncrementalAt" activeColumn={sortColumn} direction={sortDirection} onSort={onSort} />
-              <TableCellHead>Last error</TableCellHead>
-              <TableCellHead>Details</TableCellHead>
-              {isAdmin ? <TableCellHead align="end">Actions</TableCellHead> : null}
-            </TableRow>
-          </TableHead>
-          {visibleConnectors.map((row) => (
-            <ConnectorRow
-              key={connectorRowKey(row.connectorInstance, row.containerKey)}
-              row={row}
-              isAdmin={isAdmin}
-              retryState={retryRowState[connectorRowKey(row.connectorInstance, row.containerKey)]}
-              onRetryConnectorSync={onRetryConnectorSync}
-              onOpenClearQuarantine={onOpenClearQuarantine}
-              onOpenDetails={onOpenDetails}
-            />
-          ))}
-        </Table>
-      </ConnectorHealthSection>
+      
 
-      <ConnectorHealthSection
-        heading="Webhook connectors"
-        loading={webhookLoading}
-        loadingLabel="Loading webhook connector health"
-        error={webhookError}
-        onRetry={onWebhookRetry}
-        allCount={allWebhookContainersCount}
-        zeroConfiguredTitle="No webhook connectors configured"
-        zeroConfiguredDescription={
-          <>
-            Webhook containers are created via the management plane (Zapier, Make, or a custom script). Once one is
-            set up for this tenant, its delivery health appears here.
-          </>
-        }
-        needsAttentionOnly={webhookNeedsAttentionOnly}
-        onToggleNeedsAttentionOnly={onToggleWebhookNeedsAttentionOnly}
-        filteredToZeroDescription="Every configured webhook connector is healthy."
-        visibleCount={visibleWebhookContainers.length}
-        hasNextPage={hasWebhookNextPage}
-        onNextPage={onWebhookNextPage}
-      >
-        <Table>
-          <TableHead>
-            <TableRow>
-              <SortableHeader label="Name" column="name" activeColumn={webhookSortColumn} direction={webhookSortDirection} onSort={onWebhookSort} />
-              <SortableHeader label="Status" column="status" activeColumn={webhookSortColumn} direction={webhookSortDirection} onSort={onWebhookSort} />
-              <SortableHeader
-                label="Last received"
-                column="lastReceivedAt"
-                activeColumn={webhookSortColumn}
-                direction={webhookSortDirection}
-                onSort={onWebhookSort}
-              />
-              <TableCellHead>Last delivered</TableCellHead>
-              <SortableHeader
-                label="Parked events"
-                column="parkedCount"
-                activeColumn={webhookSortColumn}
-                direction={webhookSortDirection}
-                onSort={onWebhookSort}
-              />
-              <TableCellHead>Last error</TableCellHead>
-              {isAdmin ? <TableCellHead align="end">Actions</TableCellHead> : null}
-            </TableRow>
-          </TableHead>
-          {visibleWebhookContainers.map((row) => (
-            <WebhookConnectorRow
-              key={row.containerId}
-              row={row}
-              isAdmin={isAdmin}
-              redeliverState={webhookRedeliverRowState[row.containerId]}
-              onRedeliverParkedEvents={onRedeliverParkedEvents}
-            />
-          ))}
-        </Table>
-      </ConnectorHealthSection>
+      {webhookFirst ? (
+        <>
+          {webhookSection}
+          {dataSection}
+        </>
+      ) : (
+        <>
+          {dataSection}
+          {webhookSection}
+        </>
+      )}
 
       {detailRow ? (
         <ConnectorDetailSheet
@@ -658,9 +686,7 @@ function ConnectorRow({ row, isAdmin, retryState, onRetryConnectorSync, onOpenCl
             {badge.label}
           </Badge>
           {sentence ? (
-            <Text size="xs" tone="muted" className="max-w-xs">
-              {sentence}
-            </Text>
+            <span className="block max-w-xs text-xs text-muted">{sentence}</span>
           ) : null}
         </Stack>
       </TableCell>
