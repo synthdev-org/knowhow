@@ -9,6 +9,9 @@ import { Alert, Badge, Button, Field, FieldHint, FieldLabel, Heading, Input, Sel
 
 import type { IndexingPolicyDto, StampedContainerDto } from "../../api/client";
 
+/** The server counts a container's documents only up to this many (a lower bound, to keep the query cheap); must match indexing's MAX_COUNTED_DOCUMENTS. */
+const MAX_COUNTED_DOCUMENTS = 1000;
+
 /** Must match accounts/app's INDEXING_POLICY_SOURCES. */
 const SOURCES = ["code", "confluence", "github", "notion", "slack", "webhook"] as const;
 
@@ -192,16 +195,15 @@ function DefaultRow({ container, tenantDefaultOn, disabled, onSave }: { containe
       <TableCell>
         <Stack gap="2xs" align="start">
           <Text>{name}</Text>
-          <Text size="xs" tone="muted">
-            {container.documentCount} {container.documentCount === 1 ? "document" : "documents"}
-          </Text>
+          <FieldHint className="whitespace-nowrap">
+            {container.documentCount >= MAX_COUNTED_DOCUMENTS ? `${MAX_COUNTED_DOCUMENTS.toLocaleString("en-US")}+` : container.documentCount} {container.documentCount === 1 ? "document" : "documents"}
+          </FieldHint>
         </Stack>
       </TableCell>
       <TableCell>
         <Stack gap="2xs" align="start">
-          <Badge tone={tenantDefaultOn ? "neutral" : "success"}>{tenantDefaultOn ? "LLM on" : "LLM off"}</Badge>
           <SwitchRow id={`${id}-llm`} label={`LLM enrichment for ${name}`} checked={tenantDefaultOn} disabled={disabled} onChange={(c) => onSave(container.source, container.containerKey, { llmEnrichment: c })} />
-          <Text size="xs" tone="muted">Follows the default</Text>
+          <FieldHint className="whitespace-nowrap">Follows the default</FieldHint>
         </Stack>
       </TableCell>
       <TableCell>{null}</TableCell>
@@ -233,9 +235,8 @@ function PolicyRow({ policy, tenantDefaultOn, warnNoMatch, disabled, onSave, onR
       </TableCell>
       <TableCell>
         <Stack gap="2xs" align="start">
-          <Badge tone={llmOn ? "neutral" : "success"}>{llmOn ? "LLM on" : "LLM off"}</Badge>
           <SwitchRow id={`${id}-llm`} label={`LLM enrichment for ${name}`} checked={llmOn} disabled={disabled} onChange={(c) => save({ llmEnrichment: c })} />
-          {policy.llmEnrichment === null ? <Text size="xs" tone="muted">Inherits the default</Text> : null}
+          {policy.llmEnrichment === null ? <FieldHint className="whitespace-nowrap">Inherits the default</FieldHint> : null}
         </Stack>
       </TableCell>
       <TableCell>

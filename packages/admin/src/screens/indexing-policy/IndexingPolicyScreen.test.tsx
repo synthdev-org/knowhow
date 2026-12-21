@@ -83,7 +83,7 @@ describe("IndexingPolicyScreen", () => {
     expect(await screen.findByText("code / typo")).toBeInTheDocument();
     expect(screen.getByText("4 matching documents")).toBeInTheDocument();
     expect(screen.getAllByText("No documents matched. Check the container key.")).toHaveLength(1);
-    expect(screen.getAllByText("LLM off").length).toBe(3);
+    expect(screen.getAllByRole("switch").filter((sw) => !(sw as HTMLInputElement).checked).length).toBe(3);
   });
 
   it("warns about unstamped documents per source", async () => {
@@ -112,6 +112,11 @@ describe("IndexingPolicyScreen", () => {
     expect(l2).toHaveAccessibleDescription("Inherit follows the tenant/source default");
   });
 
+  it("shows a capped container count as 1,000+ rather than an exact number", async () => {
+    render(<IndexingPolicyScreen apiDeps={{ fetchImpl: makeFetch({ stamped: [{ source: "code", containerKey: "big", documentCount: 1000 }] }) }} />);
+    expect(await screen.findByText("1,000+ documents")).toBeInTheDocument();
+  });
+
   it("an inheriting row follows the tenant default", async () => {
     const fetchImpl = makeFetch({ policies: [policy({ llmEnrichment: null })], defaultOn: false });
     render(<IndexingPolicyScreen apiDeps={{ fetchImpl }} />);
@@ -127,6 +132,7 @@ describe("IndexingPolicyScreen", () => {
 
     expect(await screen.findByText("code / seen")).toBeInTheDocument();
     expect(screen.getByText("Follows the default")).toBeInTheDocument();
+    expect(screen.getByText("7 documents")).toBeInTheDocument();
     await user.click(screen.getByRole("switch", { name: "LLM enrichment for code / seen" }));
 
     await waitFor(() => expect(calls(fetchImpl, "PUT")).toHaveLength(1));
