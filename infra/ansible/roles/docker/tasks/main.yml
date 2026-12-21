@@ -81,3 +81,20 @@
     name: "{{ knowhow_service_user }}"
     groups: docker
     append: true
+
+# Build cache grows without bound with every `local_build` deploy (the knowhow VM
+# reached 25 GB of cache and a 92%-full disk). Output goes to syslog via `logger`,
+# not cron mail, which isn't configured on these hosts.
+- name: Install the weekly Docker build-cache / dangling-image cleanup
+  become: true
+  tags: [docker-cleanup]
+  ansible.builtin.cron:
+    name: docker build cache cleanup
+    user: root
+    weekday: "{{ knowhow_docker_cleanup_weekday }}"
+    hour: "{{ knowhow_docker_cleanup_hour }}"
+    minute: "17"
+    job: >-
+      (docker builder prune -f --filter until={{ knowhow_docker_cleanup_retention }} &&
+      docker image prune -f --filter until={{ knowhow_docker_cleanup_retention }}) 2>&1 | logger -t docker-cleanup
+    state: "{{ 'present' if knowhow_docker_cleanup_enabled | bool else 'absent' }}"

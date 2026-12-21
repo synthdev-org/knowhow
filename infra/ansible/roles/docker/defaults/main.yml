@@ -1,0 +1,12 @@
+---
+# Weekly cleanup of Docker build cache and dangling images. Off by default so the
+# operator's own machine (group `dogfood`) is never touched; enabled per group in
+# inventory.yml.
+#
+# Deliberately conservative, because other apps (e.g. `review`) may share the host:
+# no `--volumes`, no `image prune -a`, no container prune. It removes only build
+# cache and untagged images that have been unused for the retention window.
+knowhow_docker_cleanup_enabled: false
+knowhow_docker_cleanup_retention: 168h   # 7 days; recent cache is kept so deploys stay fast
+knowhow_docker_cleanup_weekday: "0"      # Sunday
+knowhow_docker_cleanup_hour: "4"

@@ -37,6 +37,8 @@ all:
           knowhow_caddy_dns_provider: cloudflare
           knowhow_caddy_use_staging_ca: false
           knowhow_repo_url: git@github.com:synthdev-org/knowhow.git
+          # Weekly build-cache / dangling-image prune (roles/docker); see its defaults.
+          knowhow_docker_cleanup_enabled: true
 
     managed:
       # Empty until docs/plans/plan-setup-hosting.md Phase 7. Example shape
