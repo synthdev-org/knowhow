@@ -13,6 +13,7 @@ import {
   clearConnectorQuarantine,
   deleteIndexingPolicy,
   getConflicts,
+  getFailingDocuments,
   getIndexingDefault,
   getIndexingPolicies,
   setIndexingDefault,
@@ -432,5 +433,18 @@ describe("convention rules client", () => {
     const fetchImpl = ok({ approved: 1 });
     await bulkApproveConventionRules("p", "eslint", { fetchImpl });
     expect(fetchImpl.mock.calls[0]![0]).toBe("/api/accounts/convention-rules/bulk-approve");
+  });
+});
+
+describe("getFailingDocuments", () => {
+  it("GETs the admin-only route with both keys URL-encoded and the limit", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(200, { documents: [], total: 0 }));
+    await getFailingDocuments("my inst", "A/B", 10, { fetchImpl });
+    expect(String(fetchImpl.mock.calls[0]![0])).toBe(`${API_BASE_PATH}/connectors/failing-documents?connectorInstance=my+inst&containerKey=A%2FB&limit=10`);
+  });
+
+  it("surfaces a member's 403 as an ApiHttpError", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(403, { error: "forbidden" }));
+    await expect(getFailingDocuments("a", "b", 10, { fetchImpl })).rejects.toMatchObject({ status: 403 });
   });
 });

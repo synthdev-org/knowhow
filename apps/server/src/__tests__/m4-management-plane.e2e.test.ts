@@ -443,6 +443,7 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
       dismissConflict,
       revertResolution,
       getConnectorHealth,
+      getConnectorFailingDocuments: { execute: async () => ({ documents: [], total: 0 }) },
       getWebhookHealth,
       getEnrichmentLayerConfig,
       updateEnrichmentLayerConfig,

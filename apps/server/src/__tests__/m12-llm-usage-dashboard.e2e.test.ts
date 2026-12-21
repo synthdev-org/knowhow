@@ -384,6 +384,7 @@ describe("M12 LLM usage dashboard — read routes + CSV export over real HTTP + 
       dismissConflict: unexercisedUseCase("dismissConflict"),
       revertResolution: unexercisedUseCase("revertResolution"),
       getConnectorHealth: unexercisedUseCase("getConnectorHealth"),
+      getConnectorFailingDocuments: unexercisedUseCase("getConnectorFailingDocuments"),
       getWebhookHealth: unexercisedUseCase("getWebhookHealth"),
       getEnrichmentLayerConfig: unexercisedUseCase("getEnrichmentLayerConfig"),
       updateEnrichmentLayerConfig: unexercisedUseCase("updateEnrichmentLayerConfig"),

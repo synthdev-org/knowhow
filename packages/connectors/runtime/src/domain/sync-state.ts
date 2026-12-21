@@ -105,6 +105,12 @@ export interface SyncState {
    *  `nextSyncState` re-opens the silent-violation risk — route it through
    *  the transition instead of hand-assembling a row. */
   readonly nextAttemptAt: string | null;
+  /** Documents delivered / failed by the most recent run (so far, for a run still paging). */
+  readonly lastRunDocumentsDelivered: number;
+  readonly lastRunDocumentsFailed: number;
+  /** Where `lastError` came from: the run itself (`'run'`, a ConnectorError) or only individual
+   *  documents of an otherwise-completed run (`'documents'`). `null` with no error, or a legacy row. */
+  readonly lastErrorOrigin: "run" | "documents" | null;
   readonly updatedAt: string;
 }
 

@@ -277,6 +277,7 @@ import {
   InMemoryBackfillThrottle,
   IntervalScheduler,
   ListConnectorHealth,
+  ListConnectorFailingDocuments,
   // ListDocumentStatus (additive, docs/plans/plan-manage-confluence-
   // index.md WP2/WP3) — reuses the SAME documentStatusStore instance
   // constructed below for sync-container.ts's own writes, mirroring
@@ -446,6 +447,7 @@ import {
   GetConfluencePageReport,
   GetActivity,
   GetConnectorHealth,
+  GetConnectorFailingDocuments,
   // docs/plans/plan-improve-code-indexing.md Phase 3 — thin authorize-then-
   // delegate wrappers around indexing/'s EnrichmentLayerConfigAdmin port,
   // mirroring GetConnectorHealth/GetWebhookHealth immediately above.
@@ -824,6 +826,10 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     // wrapper, mirroring getLicenseStatus immediately above.
     const listConnectorHealth = new ListConnectorHealth({ syncStateStore: deps.syncStateStore });
     const getConnectorHealth = new GetConnectorHealth({ listConnectorHealth });
+    // docs/specs/spec-connector-health.md diagnostic amendment — reuses the SAME `deps.documentStatusStore`.
+    const getConnectorFailingDocuments = new GetConnectorFailingDocuments({
+      listConnectorFailingDocuments: new ListConnectorFailingDocuments({ documentStatusStore: deps.documentStatusStore }),
+    });
     // docs/specs/spec-activity.md — the "what is happening now" read model;
     // left undefined when ACTIVITY_ENABLED=false so the route answers 404.
     const getActivity = deps.activity ? new GetActivity({ ...deps.activity, getUsageSummary: deps.getUsageSummary, clock: ACCOUNTS_SYSTEM_CLOCK }) : undefined;
@@ -1187,6 +1193,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       dismissConflict,
       revertResolution,
       getConnectorHealth,
+      getConnectorFailingDocuments,
       ...(getActivity ? { getActivity } : {}),
       getWebhookHealth,
       getEnrichmentLayerConfig,

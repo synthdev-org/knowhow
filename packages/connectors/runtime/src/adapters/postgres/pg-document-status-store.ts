@@ -140,6 +140,33 @@ const LIST_DOCUMENT_STATUS_SQL = `
   LIMIT $7
 `;
 
+const CLEAR_FAILURE_SQL = `
+  UPDATE connector_document_status
+  SET last_attempted_at = $4, last_success_at = $4, last_error = NULL
+  WHERE tenant_id = $1 AND source = $2 AND source_id = $3 AND last_error IS NOT NULL
+`;
+
+const FAILING_WHERE_SQL = `
+  tenant_id = $1 AND starts_with(source_id, $2) AND container_key = $3
+  AND (last_success_at IS NULL OR last_success_at < last_attempted_at)
+`;
+
+// `count(*) OVER ()` keeps the total and the page in one snapshot (two statements could disagree
+// under a concurrent sync).
+const LIST_FAILING_SQL = `
+  SELECT
+    count(*) OVER ()::int AS total,
+    source, source_id, container_key, space_key, title,
+    to_char(last_attempted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS last_attempted_at,
+    CASE WHEN last_success_at IS NULL THEN NULL
+      ELSE to_char(last_success_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END AS last_success_at,
+    last_error
+  FROM connector_document_status
+  WHERE ${FAILING_WHERE_SQL}
+  ORDER BY last_attempted_at DESC, source_id DESC
+  LIMIT $4
+`;
+
 function toWriteParams(input: RecordDocumentStatusAttemptInput): unknown[] {
   return [
     input.tenantId,
@@ -169,6 +196,23 @@ export class PgDocumentStatusStore implements DocumentStatusStore {
   async recordAttempt(input: RecordDocumentStatusAttemptInput): Promise<void> {
     await withTenantScopedConnection(this.pools, this.tenantResolver, input.tenantId, async (client) => {
       await client.query(UPSERT_DOCUMENT_STATUS_SQL, toWriteParams(input));
+    });
+  }
+
+  async recordSuccessIfFailing(input: { tenantId: string; source: string; sourceId: string; attemptedAt: string }): Promise<void> {
+    await withTenantScopedConnection(this.pools, this.tenantResolver, input.tenantId, async (client) => {
+      await client.query(CLEAR_FAILURE_SQL, [input.tenantId, input.source, input.sourceId, input.attemptedAt]);
+    });
+  }
+
+  async listFailingByContainer(tenantId: string, connectorInstance: string, containerKey: string, limit: number) {
+    return withTenantScopedConnection(this.pools, this.tenantResolver, tenantId, async (client) => {
+      const prefix = `${connectorInstance}:`;
+      const { rows } = await client.query<DocumentStatusListRow & { source: string; total: number }>(LIST_FAILING_SQL, [tenantId, prefix, containerKey, limit]);
+      return {
+        rows: rows.map((row) => toDocumentStatusRow(tenantId, row.source, row)),
+        total: rows[0]?.total ?? 0,
+      };
     });
   }
 

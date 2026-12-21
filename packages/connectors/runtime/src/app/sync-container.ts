@@ -164,8 +164,23 @@ export class SyncContainer {
     return saved;
   }
 
-  /** Per-document status tracking (Decision 2/Assumption A2) — gated to
-   *  Confluence only, and isolated in its OWN try/catch so a write failure
+  /** Clears a prior failure row (touches existing failing rows only); a write failure is logged, never thrown. */
+  private async clearDocumentFailure(tenantID: string, source: string, qualifiedSourceId: string): Promise<void> {
+    try {
+      await this.deps.documentStatusStore?.recordSuccessIfFailing({
+        tenantId: tenantID,
+        source,
+        sourceId: qualifiedSourceId,
+        attemptedAt: this.deps.clock.now().toISOString(),
+      });
+    } catch (statusError) {
+      console.error("connectors: document status clear failed", { tenantId: tenantID, source, sourceId: qualifiedSourceId, error: statusError });
+    }
+  }
+
+  /** Per-document status tracking (Decision 2/Assumption A2) — every attempt for
+   *  Confluence, failures only (plus clearing a prior failure) for other sources
+   *  (spec-connector-health.md diagnostic amendment, decision d), and isolated in its OWN try/catch so a write failure
    *  here can never mislabel an already-successful index as failed, nor
    *  abort the rest of this page's deliveries. `sourceId` is the QUALIFIED
    *  id — the same identity `documents.source_id` upserts on (Decision 2's
@@ -182,11 +197,19 @@ export class SyncContainer {
     success: boolean,
     error: string | null,
   ): Promise<void> {
-    if (!this.deps.documentStatusStore || config.source !== "confluence") {
+    const store = this.deps.documentStatusStore;
+    if (!store) {
+      return;
+    }
+    // Confluence tracks every attempt (its page report needs successes too); every other source
+    // records failures only and clears one on a later success, bounding write volume.
+    const trackAll = config.source === "confluence";
+    if (success && !trackAll) {
+      await this.clearDocumentFailure(tenantID, config.source, qualifiedSourceId);
       return;
     }
     try {
-      await this.deps.documentStatusStore.recordAttempt({
+      await store.recordAttempt({
         tenantId: tenantID,
         source: config.source,
         sourceId: qualifiedSourceId,
@@ -264,6 +287,8 @@ export class SyncContainer {
     connectorInstance: string,
     qualifiedSourceIdsUpserted: string[],
     lastDocumentError: string | null,
+    counts: { delivered: number; failed: number },
+    runId: string | null,
   ): Promise<string | null> {
     let currentLastDocumentError = lastDocumentError;
     for (const [index, event] of page.events.entries()) {
@@ -309,18 +334,23 @@ export class SyncContainer {
             null,
           );
         } else {
-          // Deletes never get a recordAttempt call, by design: a delete
-          // means the page is no longer in scope, not a "sync outcome" to
-          // track, and a stale connector_document_status row for a
-          // deleted page is already harmless — WP3's report merge omits
-          // any status row whose document no longer exists in indexing/.
+          // Deletes never record an attempt (the page left scope, not a sync outcome), but a
+          // successful delete clears an earlier failure row so the failing list can't keep a
+          // document that no longer exists.
           await this.deps.documentIngest.deleteDocument(tenantID, config.source, qualifiedSourceId);
+          await this.clearDocumentFailure(tenantID, config.source, qualifiedSourceId);
         }
+        counts.delivered += 1;
+        this.activityDocument(runId, "delivered");
       } catch (documentError) {
         // Unchanged: this catch already covered both branches before this
         // WP — a delete failure lands here exactly as it did before, with
         // no recordAttempt call.
-        currentLastDocumentError = documentError instanceof Error ? documentError.message : String(documentError);
+        const message = documentError instanceof Error ? documentError.message : String(documentError);
+        // Name the failing document: the stored error is the only trace an admin gets of which one.
+        currentLastDocumentError = `${qualifiedSourceId}: ${message}`;
+        counts.failed += 1;
+        this.activityDocument(runId, "failed");
         if (event.type === "upsert") {
           await this.recordDocumentStatusAttempt(
             tenantID,
@@ -329,7 +359,7 @@ export class SyncContainer {
             qualifiedSourceId,
             event.document,
             false,
-            currentLastDocumentError,
+            message,
           );
         }
       }
@@ -421,6 +451,14 @@ export class SyncContainer {
     }
   }
 
+  private activityDocument(runId: string | null, outcome: "delivered" | "failed"): void {
+    try {
+      if (runId !== null) this.deps.syncActivity?.documentProcessed(runId, outcome);
+    } catch {
+      // best-effort
+    }
+  }
+
   private activityEnd(runId: string | null): void {
     try {
       if (runId !== null) this.deps.syncActivity?.end(runId);
@@ -477,6 +515,7 @@ export class SyncContainer {
     let pagesDeliveredThisRun = 0;
     const qualifiedSourceIdsUpserted: string[] = resume ? [...resume.sourceIds] : [];
     let lastDocumentError: string | null = null;
+    const documentCounts = { delivered: 0, failed: 0 };
 
     // Every sync-state persist below routes through the domain's single
     // transition function (`nextSyncState`, sync-state-transition.ts) — this
@@ -490,6 +529,8 @@ export class SyncContainer {
       cadence,
       runCursor: cursor,
       madeProgress: pagesDeliveredThisRun > 0,
+      documentsDelivered: documentCounts.delivered,
+      documentsFailed: documentCounts.failed,
       now: this.deps.clock.now(),
       randomFraction: () => this.deps.randomSource.next(),
     });
@@ -556,6 +597,8 @@ export class SyncContainer {
           connectorInstance,
           qualifiedSourceIdsUpserted,
           lastDocumentError,
+          documentCounts,
+          runId,
         );
 
         const pageSuccessCtx = runContext();

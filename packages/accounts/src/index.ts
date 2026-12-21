@@ -241,6 +241,11 @@ export {
 // barrel (unlike the mutating wrappers a later work package adds), so this
 // keeps the PRD's literal name.
 export {
+  GetConnectorFailingDocuments,
+  type GetConnectorFailingDocumentsDeps,
+  type GetConnectorFailingDocumentsInput,
+} from "./app/get-connector-failing-documents.js";
+export {
   GetConnectorHealth,
   type GetConnectorHealthDeps,
   type GetConnectorHealthInput,

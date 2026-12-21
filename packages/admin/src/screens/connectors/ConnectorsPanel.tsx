@@ -80,7 +80,10 @@ import type { ConnectorHealthStatusDto, ConnectorHealthSummaryDto, WebhookContai
 
 import { formatDateTime, formatTime } from "../../lib/format-date.js";
 import { useModalFocusTrap } from "../../lib/use-modal-focus-trap.js";
-import { webhookNeedsAttention } from "./connector-health-rules.js";
+import { ATTENTION_ICON, StatusIcon } from "../../lib/status-icon.js";
+import type { ApiClientDeps } from "../../api/client";
+import { ConnectorDetailSheet } from "./ConnectorDetailSheet.js";
+import { ATTENTION_LABEL, connectorAttentionKind, connectorNextStep, webhookNeedsAttention } from "./connector-health-rules.js";
 
 export type BadgeTone = "danger" | "neutral" | "success" | "warning";
 
@@ -262,6 +265,14 @@ export interface ConnectorsPanelProps {
    *  transient text, no inline error) — mirrors `retryRowState` above. */
   webhookRedeliverRowState: Record<string, WebhookRedeliverRowState>;
   onRedeliverParkedEvents: (row: WebhookContainerHealthSummaryDto) => void;
+
+  // --- Diagnostics detail sheet (spec-connector-health.md amendment). ---
+  /** The row whose detail sheet is open, or `null`. */
+  detailRow: ConnectorHealthSummaryDto | null;
+  onOpenDetails: (row: ConnectorHealthSummaryDto) => void;
+  onCloseDetails: () => void;
+  /** Same fetch seams the screen uses; the sheet fetches its own documents. */
+  apiDeps?: ApiClientDeps;
 }
 
 interface ConnectorHealthSectionProps {
@@ -468,6 +479,10 @@ export function ConnectorsPanel({
   onWebhookNextPage,
   webhookRedeliverRowState,
   onRedeliverParkedEvents,
+  detailRow,
+  onOpenDetails,
+  onCloseDetails,
+  apiDeps,
 }: ConnectorsPanelProps) {
   return (
     <Stack gap="lg" className="max-w-6xl mx-auto py-lg px-sm">
@@ -504,6 +519,7 @@ export function ConnectorsPanel({
               <SortableHeader label="Status" column="status" activeColumn={sortColumn} direction={sortDirection} onSort={onSort} />
               <SortableHeader label="Last synced" column="lastIncrementalAt" activeColumn={sortColumn} direction={sortDirection} onSort={onSort} />
               <TableCellHead>Last error</TableCellHead>
+              <TableCellHead>Details</TableCellHead>
               {isAdmin ? <TableCellHead align="end">Actions</TableCellHead> : null}
             </TableRow>
           </TableHead>
@@ -515,6 +531,7 @@ export function ConnectorsPanel({
               retryState={retryRowState[connectorRowKey(row.connectorInstance, row.containerKey)]}
               onRetryConnectorSync={onRetryConnectorSync}
               onOpenClearQuarantine={onOpenClearQuarantine}
+              onOpenDetails={onOpenDetails}
             />
           ))}
         </Table>
@@ -577,6 +594,23 @@ export function ConnectorsPanel({
         </Table>
       </ConnectorHealthSection>
 
+      {detailRow ? (
+        <ConnectorDetailSheet
+          row={detailRow}
+          isAdmin={isAdmin}
+          retryState={retryRowState[connectorRowKey(detailRow.connectorInstance, detailRow.containerKey)]}
+          onClose={onCloseDetails}
+          onRetry={onRetryConnectorSync}
+          // Closing first lets focus return to the row's Details button, which
+          // the confirm modal then remembers as ITS return target.
+          onClearQuarantine={(r) => {
+            onCloseDetails();
+            onOpenClearQuarantine(r);
+          }}
+          apiDeps={apiDeps}
+        />
+      ) : null}
+
       {quarantineTarget ? (
         <ClearQuarantineConfirmModal
           target={quarantineTarget}
@@ -604,17 +638,31 @@ interface ConnectorRowProps {
   retryState: ConnectorRetryRowState | undefined;
   onRetryConnectorSync: (row: ConnectorHealthSummaryDto) => void;
   onOpenClearQuarantine: (row: ConnectorHealthSummaryDto) => void;
+  onOpenDetails: (row: ConnectorHealthSummaryDto) => void;
 }
 
 /** One "Data sources" row, split out of `ConnectorsPanel` so its per-row
  * remediation-action branching doesn't add to the parent's complexity. */
-function ConnectorRow({ row, isAdmin, retryState, onRetryConnectorSync, onOpenClearQuarantine }: ConnectorRowProps) {
+function ConnectorRow({ row, isAdmin, retryState, onRetryConnectorSync, onOpenClearQuarantine, onOpenDetails }: ConnectorRowProps) {
+  const kind = connectorAttentionKind(row);
+  const badge = kind ? { tone: kind === "quarantined" ? "danger" : "warning", label: ATTENTION_LABEL[kind] } : STATUS_BADGE[row.status];
+  const sentence = connectorNextStep(row).sentence;
   return (
     <TableRow data-testid={`connector-row-${row.connectorInstance}-${row.containerKey}`}>
       <TableCell>{row.connectorInstance}</TableCell>
       <TableCell>{row.containerKey}</TableCell>
       <TableCell>
-        <Badge tone={STATUS_BADGE[row.status].tone}>{STATUS_BADGE[row.status].label}</Badge>
+        <Stack gap="2xs">
+          <Badge tone={badge.tone as BadgeTone} className="w-fit">
+            {kind ? <StatusIcon kind={ATTENTION_ICON[kind]} /> : null}
+            {badge.label}
+          </Badge>
+          {sentence ? (
+            <Text size="xs" tone="muted" className="max-w-xs">
+              {sentence}
+            </Text>
+          ) : null}
+        </Stack>
       </TableCell>
       <TableCell className="whitespace-nowrap">{row.lastIncrementalAt === null ? "—" : formatDateTime(row.lastIncrementalAt)}</TableCell>
       <TableCell>
@@ -625,6 +673,16 @@ function ConnectorRow({ row, isAdmin, retryState, onRetryConnectorSync, onOpenCl
         ) : (
           "—"
         )}
+      </TableCell>
+      <TableCell>
+        <Button
+          intent="ghost"
+          data-testid={`connector-details-${row.connectorInstance}-${row.containerKey}`}
+          aria-label={`Details for ${row.connectorInstance} ${row.containerKey}`}
+          onClick={() => onOpenDetails(row)}
+        >
+          Details
+        </Button>
       </TableCell>
       {isAdmin ? (
         <TableCell align="end">

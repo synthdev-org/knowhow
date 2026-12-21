@@ -40,6 +40,7 @@ const MIGRATION_PATHS = [
   "migrations/0002_add_next_attempt_at.sql",
   "migrations/0003_add_consecutive_reschedules.sql",
   "migrations/0004_add_consecutive_error_runs.sql",
+  "migrations/0010_connector_sync_state_run_counts.sql",
 ].map((relativePath) => path.join(CURRENT_DIR, relativePath));
 
 const PG_CONNECTION = {

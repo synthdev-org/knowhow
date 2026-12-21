@@ -57,6 +57,7 @@ function buildDeps(overrides: Partial<AccountsServerDeps> = {}): AccountsServerD
     dismissConflict: unexercisedUseCase("dismissConflict"),
     revertResolution: unexercisedUseCase("revertResolution"),
     getConnectorHealth: unexercisedUseCase("getConnectorHealth"),
+    getConnectorFailingDocuments: unexercisedUseCase("getConnectorFailingDocuments"),
     getWebhookHealth: unexercisedUseCase("getWebhookHealth"),
     getEnrichmentLayerConfig: unexercisedUseCase("getEnrichmentLayerConfig"),
     updateEnrichmentLayerConfig: unexercisedUseCase("updateEnrichmentLayerConfig"),
@@ -94,6 +95,11 @@ const SUMMARY: ConnectorHealthSummary = {
   lastError: null,
   consecutiveFailures: 0,
   quarantined: false,
+  nextAttemptAt: null,
+  lastRunDocumentsDelivered: 0,
+  lastRunDocumentsFailed: 0,
+  lastRunOutcome: null,
+  errorClass: null,
   updatedAt: "2026-08-01T00:00:00.000Z",
 };
 

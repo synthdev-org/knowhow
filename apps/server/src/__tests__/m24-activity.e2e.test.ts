@@ -199,6 +199,7 @@ describe("activity read model — GET /api/accounts/activity over real HTTP + re
       dismissConflict: unexercisedUseCase("dismissConflict"),
       revertResolution: unexercisedUseCase("revertResolution"),
       getConnectorHealth: unexercisedUseCase("getConnectorHealth"),
+      getConnectorFailingDocuments: unexercisedUseCase("getConnectorFailingDocuments"),
       getWebhookHealth: unexercisedUseCase("getWebhookHealth"),
       getEnrichmentLayerConfig: unexercisedUseCase("getEnrichmentLayerConfig"),
       updateEnrichmentLayerConfig: unexercisedUseCase("updateEnrichmentLayerConfig"),

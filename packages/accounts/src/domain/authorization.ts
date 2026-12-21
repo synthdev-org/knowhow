@@ -206,6 +206,9 @@ export function defineAbilityFor(role: Role): AppAbility {
     // untrusted repository text awaiting a human decision, and members have no business with it (no unconditional `read` grant above).
     can("read", "ConventionRule");
     can("manage", "ConventionRule");
+    // spec-connector-health.md diagnostic amendment - failing-document source ids and raw error text are admin-only
+    // diagnostics; no unconditional member grant (unlike `read ConnectorHealth`).
+    can("read", "ConnectorDiagnostics");
   }
   return build();
 }

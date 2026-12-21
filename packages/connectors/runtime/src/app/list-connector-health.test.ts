@@ -23,6 +23,9 @@ function fixtureState(overrides: Partial<SyncState> & { containerKey: string }):
     consecutiveErrorRuns: 0,
     quarantined: false,
     nextAttemptAt: null,
+    lastRunDocumentsDelivered: 0,
+    lastRunDocumentsFailed: 0,
+    lastErrorOrigin: null,
     updatedAt: "2026-08-01T00:00:00.000Z",
     ...overrides,
   };
@@ -93,5 +96,24 @@ describe("ListConnectorHealth.execute", () => {
     const [summary] = await useCase.execute("tenant-1");
 
     expect(summary?.status).toBe("never_synced");
+  });
+
+  it("derives lastRunOutcome and errorClass, keeping status recent_error for a completed-with-errors run", async () => {
+    const rows = [
+      fixtureState({ containerKey: "A", lastError: "inst:doc-1: Entity failed to be updated: 3", lastErrorOrigin: "documents", lastRunDocumentsDelivered: 99, lastRunDocumentsFailed: 1 }),
+      fixtureState({ containerKey: "B", lastError: "401 Unauthorized", lastErrorOrigin: "run", nextAttemptAt: "2026-08-01T01:00:00.000Z" }),
+      fixtureState({ containerKey: "C", lastError: "legacy row error", lastErrorOrigin: null }),
+      fixtureState({ containerKey: "D" }),
+    ];
+    const result = await new ListConnectorHealth({ syncStateStore: { listByTenant: async () => rows } }).execute("tenant-1");
+
+    expect(result.map((r) => [r.status, r.lastRunOutcome, r.errorClass])).toEqual([
+      ["recent_error", "completed_with_errors", "transient"],
+      ["recent_error", "failed", "persistent"],
+      ["recent_error", "failed", "persistent"],
+      ["healthy", null, null],
+    ]);
+    expect(result[0]).toMatchObject({ lastRunDocumentsDelivered: 99, lastRunDocumentsFailed: 1 });
+    expect(result[1]?.nextAttemptAt).toBe("2026-08-01T01:00:00.000Z");
   });
 });

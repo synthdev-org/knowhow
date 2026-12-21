@@ -63,6 +63,9 @@ export interface SyncRunContext {
    *  same health signal as one that couldn't fetch a single page (see the
    *  `connector-error` branch below). */
   readonly madeProgress: boolean;
+  /** Documents delivered / failed so far in THIS run; persisted as the row's last-run counts. */
+  readonly documentsDelivered: number;
+  readonly documentsFailed: number;
   readonly now: Date;
   /** Same `[0, 1)` contract as `Math.random()` — feeds
    *  `computeNextAttemptDelayMs`'s jitter. */
@@ -157,6 +160,9 @@ export function nextSyncState(
           consecutiveErrorRuns: priorState?.consecutiveErrorRuns ?? 0,
           quarantined: priorState?.quarantined ?? false,
           nextAttemptAt: priorState?.nextAttemptAt ?? null,
+          lastRunDocumentsDelivered: priorState?.lastRunDocumentsDelivered ?? 0,
+          lastRunDocumentsFailed: priorState?.lastRunDocumentsFailed ?? 0,
+          lastErrorOrigin: priorState?.lastErrorOrigin ?? null,
         }),
       };
     }
@@ -227,6 +233,9 @@ export function nextSyncState(
           consecutiveErrorRuns: outcome.consecutiveErrorRuns,
           quarantined: outcome.quarantined,
           nextAttemptAt,
+          lastRunDocumentsDelivered: ctx.documentsDelivered,
+          lastRunDocumentsFailed: ctx.documentsFailed,
+          lastErrorOrigin: "run",
         }),
         retryAction: outcome.action,
       };
@@ -286,6 +295,9 @@ export function nextSyncState(
           // non-terminal page (mid-paging progress is itself evidence the
           // container is healthy again), not just the terminal one.
           nextAttemptAt: null,
+          lastRunDocumentsDelivered: ctx.documentsDelivered,
+          lastRunDocumentsFailed: ctx.documentsFailed,
+          lastErrorOrigin: event.lastDocumentError === null ? null : "documents",
         }),
       };
     }
@@ -379,5 +391,8 @@ export function resetQuarantine(priorState: SyncState): SyncStateWrite {
     consecutiveFailures: 0,
     consecutiveErrorRuns: 0,
     quarantined: false,
+    lastRunDocumentsDelivered: priorState.lastRunDocumentsDelivered,
+    lastRunDocumentsFailed: priorState.lastRunDocumentsFailed,
+    lastErrorOrigin: priorState.lastErrorOrigin,
   };
 }

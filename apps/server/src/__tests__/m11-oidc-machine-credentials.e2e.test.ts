@@ -241,6 +241,7 @@ describe("M11 OIDC machine credentials — real admin registration, a real knowh
       dismissConflict: unexercisedUseCase("dismissConflict"),
       revertResolution: unexercisedUseCase("revertResolution"),
       getConnectorHealth: unexercisedUseCase("getConnectorHealth"),
+      getConnectorFailingDocuments: unexercisedUseCase("getConnectorFailingDocuments"),
       getWebhookHealth: unexercisedUseCase("getWebhookHealth"),
       getEnrichmentLayerConfig: unexercisedUseCase("getEnrichmentLayerConfig"),
       updateEnrichmentLayerConfig: unexercisedUseCase("updateEnrichmentLayerConfig"),

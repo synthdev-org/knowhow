@@ -27,17 +27,21 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ConnectorHealthSummary } from "@knowhow/connectors-runtime";
 import type { WebhookContainerHealthSummary } from "@knowhow/connectors-webhook";
 
+import { DocumentStatusLimitExceededError, MAX_DOCUMENT_STATUS_LIMIT } from "@knowhow/connectors-runtime";
+
+import type { GetConnectorFailingDocuments } from "../../app/get-connector-failing-documents.js";
 import type { GetConnectorHealth } from "../../app/get-connector-health.js";
 import type { GetWebhookHealth } from "../../app/get-webhook-health.js";
 import type { ResolveSession } from "../../app/resolve-session.js";
 import { ForbiddenError } from "../../domain/errors.js";
 import { AccountsAuthError } from "./accounts-auth-error.js";
-import { sendJson } from "./accounts-http-server.js";
+import { parsePositiveIntParam, sendJson } from "./accounts-http-server.js";
 import { resolveAuthenticatedSession } from "./auth-handlers.js";
 import type {
   ConnectorHealthSummaryDto,
   ErrorResponse,
   ListConnectorHealthResponse,
+  ListFailingDocumentsResponse,
   ListWebhookHealthResponse,
   WebhookContainerHealthSummaryDto,
 } from "./contract.js";
@@ -45,6 +49,7 @@ import type {
 /** Only the use-case ports this file's handlers touch — see header comment. */
 export interface ConnectorHealthHandlerDeps {
   getConnectorHealth: Pick<GetConnectorHealth, "execute">;
+  getConnectorFailingDocuments: Pick<GetConnectorFailingDocuments, "execute">;
   getWebhookHealth: Pick<GetWebhookHealth, "execute">;
   resolveSession: Pick<ResolveSession, "execute">;
 }
@@ -56,7 +61,18 @@ export interface ConnectorHealthRouteContext {
   deps: ConnectorHealthHandlerDeps;
 }
 
-function toConnectorHealthSummaryDto(summary: ConnectorHealthSummary): ConnectorHealthSummaryDto {
+/** The stored last error is prefixed `<qualifiedSourceId>: `; source ids are admin-only
+ *  (read ConnectorDiagnostics), so members get the message without it. */
+function stripSourceIdPrefix(summary: ConnectorHealthSummary): string | null {
+  const { lastError, connectorInstance } = summary;
+  if (lastError === null || !lastError.startsWith(`${connectorInstance}:`)) {
+    return lastError;
+  }
+  const end = lastError.indexOf(": ", connectorInstance.length);
+  return end === -1 ? lastError : lastError.slice(end + 2);
+}
+
+function toConnectorHealthSummaryDto(summary: ConnectorHealthSummary, isAdmin: boolean): ConnectorHealthSummaryDto {
   return {
     connectorInstance: summary.connectorInstance,
     containerKey: summary.containerKey,
@@ -64,9 +80,14 @@ function toConnectorHealthSummaryDto(summary: ConnectorHealthSummary): Connector
     cursor: summary.cursor,
     lastIncrementalAt: summary.lastIncrementalAt,
     lastSweepAt: summary.lastSweepAt,
-    lastError: summary.lastError,
+    lastError: isAdmin ? summary.lastError : stripSourceIdPrefix(summary),
     consecutiveFailures: summary.consecutiveFailures,
     quarantined: summary.quarantined,
+    nextAttemptAt: summary.nextAttemptAt,
+    lastRunDocumentsDelivered: summary.lastRunDocumentsDelivered,
+    lastRunDocumentsFailed: summary.lastRunDocumentsFailed,
+    lastRunOutcome: summary.lastRunOutcome,
+    errorClass: summary.errorClass,
     updatedAt: summary.updatedAt,
   };
 }
@@ -86,6 +107,9 @@ function toWebhookContainerHealthSummaryDto(summary: WebhookContainerHealthSumma
 function mapUseCaseError(error: unknown): { status: number; body: ErrorResponse } {
   if (error instanceof ForbiddenError) {
     return { status: 403, body: { error: "forbidden" } };
+  }
+  if (error instanceof DocumentStatusLimitExceededError) {
+    return { status: 400, body: { error: "invalid_argument", field: "limit" } };
   }
   return { status: 503, body: { error: "unavailable" } };
 }
@@ -112,7 +136,7 @@ export async function handleGetConnectorHealth(req: IncomingMessage, res: Server
 
   try {
     const summaries = await ctx.deps.getConnectorHealth.execute({ actingRole: session.role, tenantId: session.tenantId });
-    const responseBody: ListConnectorHealthResponse = { connectorHealth: summaries.map(toConnectorHealthSummaryDto) };
+    const responseBody: ListConnectorHealthResponse = { connectorHealth: summaries.map((summary) => toConnectorHealthSummaryDto(summary, session.role === "admin")) };
     sendJson(res, 200, responseBody);
   } catch (error) {
     // Decision 7/Observability NFR: unconditional, unlike every sibling
@@ -158,6 +182,76 @@ export async function handleGetWebhookHealth(req: IncomingMessage, res: ServerRe
     // comment.
     // eslint-disable-next-line no-console
     console.error("accounts: connector health read failed", { tenantId: session.tenantId, actorUserId: session.userId, error });
+    const mapped = mapUseCaseError(error);
+    sendJson(res, mapped.status, mapped.body);
+  }
+}
+
+// --- GET /api/accounts/connectors/failing-documents ---------------------------
+// Admin-only (`read ConnectorDiagnostics`, enforced in GetConnectorFailingDocuments). Query:
+// `connectorInstance` and `containerKey` (required), `limit` (optional, default 10, max 50).
+
+const DEFAULT_FAILING_DOCUMENTS_LIMIT = 10;
+
+export async function handleGetConnectorFailingDocuments(req: IncomingMessage, res: ServerResponse, ctx: ConnectorHealthRouteContext): Promise<void> {
+  let session;
+  try {
+    session = await resolveAuthenticatedSession(req, ctx.deps.resolveSession);
+  } catch (error) {
+    if (error instanceof AccountsAuthError) {
+      sendJson(res, error.httpStatus, { error: "unauthenticated" } satisfies ErrorResponse);
+      return;
+    }
+    // eslint-disable-next-line no-console
+    console.error("accounts: connector failing documents read failed", { error });
+    sendJson(res, 503, { error: "unavailable" } satisfies ErrorResponse);
+    return;
+  }
+
+  const url = new URL(req.url ?? "/", "https://internal");
+  const connectorInstance = url.searchParams.get("connectorInstance");
+  const containerKey = url.searchParams.get("containerKey");
+  if (!connectorInstance) {
+    sendJson(res, 400, { error: "invalid_argument", field: "connectorInstance" } satisfies ErrorResponse);
+    return;
+  }
+  if (!containerKey) {
+    sendJson(res, 400, { error: "invalid_argument", field: "containerKey" } satisfies ErrorResponse);
+    return;
+  }
+  let limit = DEFAULT_FAILING_DOCUMENTS_LIMIT;
+  const limitParam = url.searchParams.get("limit");
+  if (limitParam !== null) {
+    const parsed = parsePositiveIntParam(limitParam);
+    if (parsed === null) {
+      sendJson(res, 400, { error: "invalid_argument", field: "limit" } satisfies ErrorResponse);
+      return;
+    }
+    limit = Math.min(parsed, MAX_DOCUMENT_STATUS_LIMIT);
+  }
+
+  try {
+    const result = await ctx.deps.getConnectorFailingDocuments.execute({
+      actingRole: session.role,
+      tenantId: session.tenantId,
+      connectorInstance,
+      containerKey,
+      limit,
+    });
+    const responseBody: ListFailingDocumentsResponse = {
+      total: result.total,
+      documents: result.documents.map((d) => ({
+        sourceId: d.sourceId,
+        title: d.title,
+        lastAttemptedAt: d.lastAttemptedAt,
+        lastError: d.lastError,
+        errorClass: d.errorClass,
+      })),
+    };
+    sendJson(res, 200, responseBody);
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.error("accounts: connector failing documents read failed", { tenantId: session.tenantId, actorUserId: session.userId, error });
     const mapped = mapUseCaseError(error);
     sendJson(res, mapped.status, mapped.body);
   }

@@ -38,6 +38,7 @@ import type {
   ListConflictsResponse,
   ListConfluencePagesResponse,
   ListConnectorHealthResponse,
+  ListFailingDocumentsResponse,
   ListLlmUsageEntriesResponse,
   ListWebhookHealthResponse,
   LlmUsageGroupByDto,
@@ -345,6 +346,14 @@ export function revertResolution(conflictId: string, note: string, deps: ApiClie
  * client-side). */
 export function getConnectorHealth(deps: ApiClientDeps = {}): Promise<ListConnectorHealthResponse> {
   return apiGet<ListConnectorHealthResponse>("/connectors/health", deps);
+}
+
+/** `GET /api/accounts/connectors/failing-documents` — admin only (a member
+ * gets 403). `total` counts every failing document of the container; the
+ * server caps `limit` at 50. */
+export function getFailingDocuments(connectorInstance: string, containerKey: string, limit = 10, deps: ApiClientDeps = {}): Promise<ListFailingDocumentsResponse> {
+  const search = new URLSearchParams({ connectorInstance, containerKey, limit: String(limit) });
+  return apiGet<ListFailingDocumentsResponse>(`/connectors/failing-documents?${search.toString()}`, deps);
 }
 
 /** `GET /api/accounts/activity` — docs/specs/spec-activity.md. Both roles.

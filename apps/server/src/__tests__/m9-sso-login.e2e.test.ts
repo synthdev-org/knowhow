@@ -299,6 +299,7 @@ describe("M9 SSO login — configure OIDC, JIT-provision over a real callback ro
       dismissConflict: unexercisedUseCase("dismissConflict"),
       revertResolution: unexercisedUseCase("revertResolution"),
       getConnectorHealth: unexercisedUseCase("getConnectorHealth"),
+      getConnectorFailingDocuments: unexercisedUseCase("getConnectorFailingDocuments"),
       getWebhookHealth: unexercisedUseCase("getWebhookHealth"),
       getEnrichmentLayerConfig: unexercisedUseCase("getEnrichmentLayerConfig"),
       updateEnrichmentLayerConfig: unexercisedUseCase("updateEnrichmentLayerConfig"),

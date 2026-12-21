@@ -70,6 +70,7 @@ const RUNTIME_MIGRATIONS = [
   path.join(CURRENT_DIR, "../../../../runtime/src/adapters/postgres/migrations/0002_add_next_attempt_at.sql"),
   path.join(CURRENT_DIR, "../../../../runtime/src/adapters/postgres/migrations/0003_add_consecutive_reschedules.sql"),
   path.join(CURRENT_DIR, "../../../../runtime/src/adapters/postgres/migrations/0004_add_consecutive_error_runs.sql"),
+  path.join(CURRENT_DIR, "../../../../runtime/src/adapters/postgres/migrations/0010_connector_sync_state_run_counts.sql"),
   path.join(CURRENT_DIR, "../../../../runtime/src/adapters/postgres/migrations/0005_create_connector_push_inbox.sql"),
 ];
 const WEBHOOK_MIGRATIONS = [

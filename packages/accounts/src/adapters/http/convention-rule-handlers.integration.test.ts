@@ -67,6 +67,7 @@ function buildDeps(overrides: Partial<AccountsServerDeps> = {}): AccountsServerD
     dismissConflict: unexercisedUseCase("dismissConflict"),
     revertResolution: unexercisedUseCase("revertResolution"),
     getConnectorHealth: unexercisedUseCase("getConnectorHealth"),
+    getConnectorFailingDocuments: unexercisedUseCase("getConnectorFailingDocuments"),
     getWebhookHealth: unexercisedUseCase("getWebhookHealth"),
     getEnrichmentLayerConfig: unexercisedUseCase("getEnrichmentLayerConfig"),
     updateEnrichmentLayerConfig: unexercisedUseCase("updateEnrichmentLayerConfig"),

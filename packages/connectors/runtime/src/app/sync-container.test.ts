@@ -1637,6 +1637,103 @@ describe("SyncContainer", () => {
       expect(rows.size).toBe(0);
     });
 
+    describe("failure-only tracking for a non-Confluence source (spec-connector-health.md diagnostic amendment)", () => {
+      const OTHER_SOURCE = "github";
+
+      function githubRun(options: { failIds: Set<string>; events: string[]; documentStatusStore: ReturnType<typeof fakeDocumentStatusStore>["store"]; syncStateStore: ReturnType<typeof fakeSyncStateStore>["store"] }) {
+        const connector = new FakeConnector({
+          descriptor: { source: OTHER_SOURCE, supportsIncremental: true, supportsDeletionEvents: false, containerNoun: "repository" },
+          fetchChanges: [{ events: options.events.map((id) => upsertEventWithSpace(id, "ARCH")), cursor: "c1", hasMore: false }],
+        });
+        const instances: ConnectorInstanceConfig[] = [
+          {
+            connectorInstance: CONNECTOR_INSTANCE,
+            tenantId: TENANT_ID,
+            source: OTHER_SOURCE,
+            defaultContextDefaults: { scopes: ["global"], trustTier: 2, sensitivity: "internal" },
+            containers: [
+              { containerKey: CONTAINER_KEY, syncIntervalMs: 900_000, sweepIntervalMs: 86_400_000, backfillMaxPagesPerHour: 60, contextDefaultsOverride: {} },
+            ],
+          },
+        ];
+        return new SyncContainer({
+          documentStatusStore: options.documentStatusStore,
+          connectorRegistry: new Map([[OTHER_SOURCE, connector]]),
+          syncStateStore: options.syncStateStore,
+          documentIngest: fakeDocumentIngest({
+            indexDocumentImpl: async (input) => {
+              if (options.failIds.has(input.sourceID)) throw new Error("Entity failed to be updated: 3");
+              return { documentId: "d", chunkCount: 1 } as never;
+            },
+          }),
+          tenantResolver: fakeTenantResolver(),
+          instanceSource: new StaticConnectorInstanceSource(instances),
+          clock: fixedClock("2026-07-24T00:00:00.000Z"),
+          randomSource: fixedRandomSource(),
+        }).execute(TENANT_ID, CONNECTOR_INSTANCE, CONTAINER_KEY, "incremental");
+      }
+
+      it("records only the failing document, prefixes the stored error with its qualified sourceId, and persists last-run counts", async () => {
+        const { store: documentStatusStore, rows } = fakeDocumentStatusStore();
+        const { store: syncStateStore, upsertCalls } = fakeSyncStateStore();
+
+        const outcome = await githubRun({
+          failIds: new Set([`${CONNECTOR_INSTANCE}:bad`]),
+          events: ["ok-1", "bad", "ok-2"],
+          documentStatusStore,
+          syncStateStore,
+        });
+
+        expect(outcome).toMatchObject({ status: "ok", lastDocumentError: `${CONNECTOR_INSTANCE}:bad: Entity failed to be updated: 3` });
+        expect([...rows.values()].map((r) => ({ id: r.sourceId, err: r.lastError }))).toEqual([
+          { id: `${CONNECTOR_INSTANCE}:bad`, err: "Entity failed to be updated: 3" },
+        ]);
+        expect(upsertCalls.at(-1)).toMatchObject({
+          lastRunDocumentsDelivered: 2,
+          lastRunDocumentsFailed: 1,
+          lastErrorOrigin: "documents",
+        });
+      });
+
+      it("clears a prior failure when the document later succeeds, without inserting a row for other successes", async () => {
+        const { store: documentStatusStore, rows } = fakeDocumentStatusStore();
+        const { store: syncStateStore } = fakeSyncStateStore();
+        await githubRun({ failIds: new Set([`${CONNECTOR_INSTANCE}:bad`]), events: ["bad"], documentStatusStore, syncStateStore });
+
+        const second = fakeSyncStateStore();
+        await githubRun({ failIds: new Set(), events: ["bad", "fine"], documentStatusStore, syncStateStore: second.store });
+
+        expect([...rows.values()]).toEqual([expect.objectContaining({ sourceId: `${CONNECTOR_INSTANCE}:bad`, lastError: null, lastSuccessAt: "2026-07-24T00:00:00.000Z" })]);
+        expect(second.upsertCalls.at(-1)).toMatchObject({ lastRunDocumentsDelivered: 2, lastRunDocumentsFailed: 0, lastError: null, lastErrorOrigin: null });
+      });
+    });
+
+    it("a successful delete clears an earlier failure row for that document", async () => {
+      const { store: documentStatusStore, rows } = fakeDocumentStatusStore();
+      const failing = `${CONNECTOR_INSTANCE}:page-2`;
+      await documentStatusStore.recordAttempt({
+        tenantId: TENANT_ID, source: SOURCE, sourceId: failing, containerKey: CONTAINER_KEY,
+        spaceKey: null, title: null, attemptedAt: "2026-07-23T00:00:00.000Z", success: false, error: "boom",
+      });
+      const connector = new FakeConnector({
+        descriptor: DESCRIPTOR,
+        fetchChanges: [{ events: [{ type: "delete" as const, sourceId: "page-2" }], cursor: "c1", hasMore: false }],
+      });
+
+      await new SyncContainer({
+        documentStatusStore,
+        connectorRegistry: new Map([[SOURCE, connector]]),
+        syncStateStore: fakeSyncStateStore().store,
+        documentIngest: fakeDocumentIngest(),
+        tenantResolver: fakeTenantResolver(),
+        instanceSource: new StaticConnectorInstanceSource(makeInstances()),
+        clock: fixedClock("2026-07-24T00:00:00.000Z"),
+        randomSource: fixedRandomSource(),
+      }).execute(TENANT_ID, CONNECTOR_INSTANCE, CONTAINER_KEY, "incremental");
+
+      expect([...rows.values()]).toEqual([expect.objectContaining({ sourceId: failing, lastError: null })]);
+    });
+
     it("writes NO connector_document_status row for a delete event, and a deleteDocument failure still sets lastDocumentError exactly as before this WP", async () => {
       const connector = new FakeConnector({
         descriptor: DESCRIPTOR,
@@ -1670,7 +1767,7 @@ describe("SyncContainer", () => {
       expect(documentStatusStore.recordAttempt).not.toHaveBeenCalled();
       // The delete branch's original error handling survived this WP's
       // restructuring — lastError still lands in the persisted sync state.
-      expect(upsertCalls.at(-1)?.lastError).toBe("delete exploded");
+      expect(upsertCalls.at(-1)?.lastError).toBe("acme-confluence:page-2: delete exploded");
     });
 
     it("a recordAttempt that throws on the SUCCESS path never affects the indexing outcome — the document still counts as upserted", async () => {
@@ -1758,7 +1855,7 @@ describe("SyncContainer", () => {
       }
       // page-1's real indexing failure is still recorded, unmasked by the
       // status-write failure.
-      expect(upsertCalls.at(-1)?.lastError).toBe("indexing failed for page-1");
+      expect(upsertCalls.at(-1)?.lastError).toBe("acme-confluence:page-1: indexing failed for page-1");
     });
   });
 

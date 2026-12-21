@@ -6,7 +6,7 @@ import { ActivityPanel } from "./ActivityPanel";
 const full = {
   generatedAt: "2026-12-17T12:10:00.000Z",
   syncsInFlight: [
-    { connectorInstance: "acme", containerKey: "ARCH", source: "confluence", mode: "full", cadence: "sweep", startedAt: "2026-12-17T12:07:05.000Z", pagesDeliveredThisRun: 1234 },
+    { connectorInstance: "acme", containerKey: "ARCH", source: "confluence", mode: "full", cadence: "sweep", startedAt: "2026-12-17T12:07:05.000Z", pagesDeliveredThisRun: 1234, documentsDelivered: 412, documentsFailed: 0, lastProgressAt: "2026-12-17T12:09:30.000Z" },
   ],
   queries: { lastMinute: 7, lastHour: 100, errorsLastHour: 2, p50Ms: 40, p95Ms: 900 },
   indexing: { chunksLastHour: 321, chunksLast24h: 1000 },
@@ -41,7 +41,7 @@ describe("ActivityPanel", () => {
     expect(screen.getByText("LLM calls (1h)").parentElement).toHaveTextContent("12 · $1.50");
     expect(screen.getByText("acme / ARCH")).toBeInTheDocument();
     expect(screen.getByText("2m 55s")).toBeInTheDocument();
-    expect(screen.getByText("1,234")).toBeInTheDocument();
+    expect(screen.getByText("1,234 pages")).toBeInTheDocument();
   });
 
   it("shows the calm empty state when nothing is syncing", async () => {
@@ -93,5 +93,36 @@ describe("ActivityPanel", () => {
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     expect(screen.getByRole("alert")).toHaveTextContent("out of date");
     expect(screen.getByText("acme / ARCH")).toBeInTheDocument();
+  });
+
+  it("shows documents delivered, failed documents, and time since last activity", async () => {
+    body = { ...full, syncsInFlight: [{ ...full.syncsInFlight[0]!, documentsFailed: 3 }] };
+    await mount();
+    expect(screen.getByText(/412 \(3 failed\)/)).toBeInTheDocument();
+    expect(screen.getByText("Last activity 30s ago")).toBeInTheDocument();
+    expect(screen.queryByText(/Stalled/)).not.toBeInTheDocument();
+  });
+
+  it("flags a run with no progress for over five minutes as stalled, with text, not colour alone, and announces it", async () => {
+    body = { ...full, syncsInFlight: [{ ...full.syncsInFlight[0]!, lastProgressAt: "2026-12-17T12:04:00.000Z" }] };
+    await mount();
+    expect(screen.getByText("Stalled: no progress for 6m 0s")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("1 sync has stopped making progress");
+  });
+
+  it("does not call a run stalled at exactly five minutes of quiet", async () => {
+    body = { ...full, syncsInFlight: [{ ...full.syncsInFlight[0]!, lastProgressAt: "2026-12-17T12:05:00.000Z" }] };
+    await mount();
+    expect(screen.queryByText(/Stalled/)).not.toBeInTheDocument();
+    expect(screen.getByText("Last activity 5m 0s ago")).toBeInTheDocument();
+  });
+
+  it("keeps the live region quiet while a healthy run's counts and last-activity time change", async () => {
+    await mount();
+    const region = screen.getByRole("status");
+    const before = region.textContent;
+    body = { ...full, generatedAt: "2026-12-17T12:10:10.000Z", syncsInFlight: [{ ...full.syncsInFlight[0]!, documentsDelivered: 500 }] };
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(region.textContent).toBe(before);
   });
 });

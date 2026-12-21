@@ -48,6 +48,7 @@ const MIGRATION_PATHS = [
   "migrations/0002_add_next_attempt_at.sql",
   "migrations/0003_add_consecutive_reschedules.sql",
   "migrations/0004_add_consecutive_error_runs.sql",
+  "migrations/0010_connector_sync_state_run_counts.sql",
 ].map((relativePath) => path.join(CURRENT_DIR, relativePath));
 
 const ROLE = "connector_sync_state_rls_test_role";
@@ -77,6 +78,9 @@ function fixtureWrite(overrides: Partial<SyncStateWrite> & { tenantId: string })
     consecutiveErrorRuns: 0,
     quarantined: false,
     nextAttemptAt: null,
+    lastRunDocumentsDelivered: 0,
+    lastRunDocumentsFailed: 0,
+    lastErrorOrigin: null,
     ...overrides,
   };
 }
@@ -218,6 +222,23 @@ describe("connectors/runtime adapters/postgres — real Postgres", () => {
       const state = await store.get(tenantID, "acme-confluence", containerKey);
       expect(state?.consecutiveFailures).toBe(0);
       expect(state?.consecutiveReschedules).toBe(3);
+    });
+
+    it("round-trips the last-run document counts and error origin, defaulting to 0/0/null", async () => {
+      const containerKey = `RUN-COUNTS-${randomUUID()}`;
+      await store.upsert(fixtureWrite({ tenantId: tenantID, containerKey }));
+      expect(await store.get(tenantID, "acme-confluence", containerKey)).toMatchObject({
+        lastRunDocumentsDelivered: 0,
+        lastRunDocumentsFailed: 0,
+        lastErrorOrigin: null,
+      });
+
+      await store.upsert(fixtureWrite({ tenantId: tenantID, containerKey, lastRunDocumentsDelivered: 412, lastRunDocumentsFailed: 3, lastErrorOrigin: "documents" }));
+      expect(await store.get(tenantID, "acme-confluence", containerKey)).toMatchObject({
+        lastRunDocumentsDelivered: 412,
+        lastRunDocumentsFailed: 3,
+        lastErrorOrigin: "documents",
+      });
     });
 
     it("listByInstance returns every configured container's row for that instance", async () => {

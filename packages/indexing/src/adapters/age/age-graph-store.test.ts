@@ -7,7 +7,7 @@
 // age-graph-store.integration.test.ts's job, this adapter's ONE integration
 // suite.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { TenantResolver } from "@knowhow/tenancy";
 
@@ -1137,13 +1137,19 @@ describe("AgeGraphStore.upsertEntities — AGE concurrent-vertex-update retry", 
   });
 
   it("gives up and rethrows after the attempt cap", async () => {
-    let attempts = 0;
-    await expect(
-      withAgeConcurrencyRetry(async () => {
+    vi.useFakeTimers();
+    try {
+      let attempts = 0;
+      const result = withAgeConcurrencyRetry(async () => {
         attempts++;
         throw new Error("Entity failed to be updated: 3");
-      }),
-    ).rejects.toThrow("Entity failed to be updated");
-    expect(attempts).toBe(6);
+      });
+      const assertion = expect(result).rejects.toThrow("Entity failed to be updated");
+      await vi.advanceTimersByTimeAsync(60_000);
+      await assertion;
+      expect(attempts).toBe(10);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

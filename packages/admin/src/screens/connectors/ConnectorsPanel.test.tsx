@@ -34,6 +34,11 @@ function connector(overrides: Partial<ConnectorHealthSummaryDto> = {}): Connecto
     lastError: "auth failed",
     consecutiveFailures: 10,
     quarantined: true,
+    nextAttemptAt: null,
+    lastRunDocumentsDelivered: 0,
+    lastRunDocumentsFailed: 0,
+    lastRunOutcome: "failed",
+    errorClass: "persistent",
     updatedAt: "2026-08-01T00:00:00.000Z",
     ...overrides,
   };
@@ -90,6 +95,9 @@ function baseProps(overrides: Partial<ConnectorsPanelProps> = {}): ConnectorsPan
     onWebhookNextPage: () => {},
     webhookRedeliverRowState: {},
     onRedeliverParkedEvents: () => {},
+    detailRow: null,
+    onOpenDetails: () => {},
+    onCloseDetails: () => {},
     ...overrides,
   };
 }

@@ -62,6 +62,7 @@ function fakeDeps(overrides: Partial<AccountsServerDeps> = {}): AccountsServerDe
     dismissConflict: unexercisedUseCase(),
     revertResolution: unexercisedUseCase(),
     getConnectorHealth: unexercisedUseCase(),
+    getConnectorFailingDocuments: unexercisedUseCase(),
     getWebhookHealth: unexercisedUseCase(),
     getEnrichmentLayerConfig: unexercisedUseCase(),
     updateEnrichmentLayerConfig: unexercisedUseCase(),
