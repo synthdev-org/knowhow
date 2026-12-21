@@ -3,7 +3,7 @@
 // Members see everything but every control is `disabled` (server-side CASL
 // `manage IndexingPolicy` is the real gate). Every badge carries text, never
 // colour alone (ConnectorsScreen a11y rule).
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useState } from "react";
 
 import { Alert, Badge, Button, Field, FieldHint, FieldLabel, Heading, Input, Select, SelectChevron, Skeleton, Stack, Switch, SwitchThumb, Table, TableCell, TableCellHead, TableHead, TableRow, Text, Toast, ToastTitle } from "@knowhow/ui";
 
@@ -26,11 +26,7 @@ export interface IndexingPolicyPanelProps {
   isAdmin: boolean;
   policies: IndexingPolicyDto[];
   stampedContainers: StampedContainerDto[];
-  /** More stamped containers exist than the (capped) suggestion list holds. */
-  stampedTruncated?: boolean;
   unstampedDocumentCounts: Record<string, number>;
-  /** Container keys from the connector-health list (suggestions only). */
-  healthContainerKeys: string[];
   tenantDefaultOn: boolean;
   saving: boolean;
   saveError: string | null;
@@ -83,7 +79,7 @@ export function IndexingPolicyPanel(props: IndexingPolicyPanelProps) {
   );
 }
 
-function PolicyBody({ isAdmin, policies, stampedContainers, stampedTruncated, unstampedDocumentCounts, healthContainerKeys, tenantDefaultOn, saving, saveError, stampsIncomplete, onSave, onRemove, onToggleDefault }: IndexingPolicyPanelProps) {
+function PolicyBody({ isAdmin, policies, stampedContainers, unstampedDocumentCounts, tenantDefaultOn, saving, saveError, stampsIncomplete, onSave, onRemove, onToggleDefault }: IndexingPolicyPanelProps) {
   const disabled = !isAdmin || saving;
   const stampedBySource = new Map<string, number>();
   for (const c of stampedContainers) stampedBySource.set(c.source, (stampedBySource.get(c.source) ?? 0) + c.documentCount);
@@ -140,7 +136,7 @@ function PolicyBody({ isAdmin, policies, stampedContainers, stampedTruncated, un
           </div>
           <SwitchRow id="default-llm" labelledBy="default-llm-label" describedBy="default-llm-hint" checked={tenantDefaultOn} disabled={disabled} onChange={onToggleDefault} />
           <FieldHint id="default-llm-hint">
-            Recommended OFF if the goal is to keep private code away from indexing-time model calls. Only this default protects a container whose key was mistyped or has not been seen yet. Changing it also re-marks already-indexed documents that have no policy of their own, including older ones that cannot be matched to a container; a policy row below applies only when its key matches exactly.
+            Recommended OFF if the goal is to keep private code away from indexing-time model calls. This default also covers containers that have not been synced yet, so a new repository is protected from its first sync. Changing it also re-marks already-indexed documents that have no policy of their own, including older ones that cannot be matched to a container.
           </FieldHint>
         </Stack>
       </Field>
@@ -183,7 +179,6 @@ function PolicyBody({ isAdmin, policies, stampedContainers, stampedTruncated, un
         )}
       </Stack>
 
-      <AddPolicyForm disabled={disabled} saving={saving} saveError={saveError} stampedContainers={stampedContainers} truncated={stampedTruncated === true} healthContainerKeys={healthContainerKeys} onSave={onSave} />
     </Stack>
   );
 }
@@ -266,83 +261,6 @@ function PolicyRow({ policy, tenantDefaultOn, warnNoMatch, disabled, onSave, onR
         )}
       </TableCell>
     </TableRow>
-  );
-}
-
-function AddPolicyForm({ disabled, truncated, saving, saveError, stampedContainers, healthContainerKeys, onSave }: { disabled: boolean; truncated: boolean; saving: boolean; saveError: string | null; stampedContainers: StampedContainerDto[]; healthContainerKeys: string[]; onSave: IndexingPolicyPanelProps["onSave"] }) {
-  const [source, setSource] = useState<string>("code");
-  const [key, setKey] = useState("");
-  const [llm, setLlm] = useState<"off" | "on">("off");
-  const trimmed = key.trim();
-  const suggestions = [...new Set([...stampedContainers.filter((c) => c.source === source).map((c) => c.containerKey), ...healthContainerKeys])];
-
-  // The PUT merges, so only the LLM field is sent; an existing row's layer 2/4 overrides are kept server-side.
-  const submitted = useRef(false);
-  useEffect(() => {
-    // Clear the key only once the save finished without error.
-    if (submitted.current && !saving) {
-      submitted.current = false;
-      if (saveError === null) setKey("");
-    }
-  }, [saving, saveError]);
-
-  function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    if (trimmed === "") return;
-    submitted.current = true;
-    onSave(source, trimmed, { llmEnrichment: llm === "on" });
-  }
-
-  return (
-    <form onSubmit={handleSubmit} noValidate aria-label="Add container policy">
-      <Stack gap="sm">
-        <Heading size="lg" as="h2">
-          Add a container policy
-        </Heading>
-        <Text tone="muted">Containers already indexed appear in the list above. Only use this form for one that has not been synced yet: pick the source type, then type its name, such as a repository name or a Confluence space key.</Text>
-        <Field>
-          <FieldLabel id="add-source-label">Source</FieldLabel>
-          <div className="relative inline-block">
-            <Select id="add-source" aria-labelledby="add-source-label" value={source} disabled={disabled} onChange={(e) => setSource(e.target.value)}>
-              {SOURCES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </Select>
-            <SelectChevron className="absolute right-xs top-1/2 -translate-y-1/2 pointer-events-none">▾</SelectChevron>
-          </div>
-        </Field>
-        <Field>
-          <FieldLabel id="add-key-label">Container key</FieldLabel>
-          <Input id="add-key" aria-labelledby="add-key-label" aria-describedby="add-key-hint" list="add-key-suggestions" type="text" value={key} disabled={disabled} onChange={(e) => setKey(e.target.value)} />
-          <datalist id="add-key-suggestions">
-            {suggestions.map((s) => (
-              <option key={s} value={s} />
-            ))}
-          </datalist>
-          <FieldHint id="add-key-hint">
-            The name of the repository, space or channel exactly as it is set on its connector (for webhooks, the container ID). Matching is case-sensitive, with no partial or prefix matching. A name that matches nothing silently falls back to the default above.
-            {truncated ? " Suggestions list only the first 200 containers; type the key if yours is not shown." : ""}
-          </FieldHint>
-        </Field>
-        <Field>
-          <FieldLabel id="add-llm-label">LLM enrichment</FieldLabel>
-          <div className="relative inline-block">
-            <Select id="add-llm" aria-labelledby="add-llm-label" value={llm} disabled={disabled} onChange={(e) => setLlm(e.target.value as "off" | "on")}>
-              <option value="off">Off</option>
-              <option value="on">On</option>
-            </Select>
-            <SelectChevron className="absolute right-xs top-1/2 -translate-y-1/2 pointer-events-none">▾</SelectChevron>
-          </div>
-        </Field>
-        <div>
-          <Button type="submit" intent="primary" disabled={disabled || trimmed === ""}>
-            Add policy
-          </Button>
-        </div>
-      </Stack>
-    </form>
   );
 }
 

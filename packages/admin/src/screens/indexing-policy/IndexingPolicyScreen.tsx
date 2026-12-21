@@ -10,7 +10,6 @@ import type { SessionResponse } from "@knowhow/accounts/http-contract";
 
 import {
   deleteIndexingPolicy,
-  getConnectorHealth,
   getIndexingDefault,
   getIndexingPolicies,
   getSession,
@@ -34,10 +33,8 @@ export function IndexingPolicyScreen({ apiDeps = {} }: IndexingPolicyScreenProps
   const [session, setSession] = useState<SessionResponse | null>(null);
   const [policies, setPolicies] = useState<IndexingPolicyDto[]>([]);
   const [stamped, setStamped] = useState<StampedContainerDto[]>([]);
-  const [stampedTruncated, setStampedTruncated] = useState(false);
   const [unstamped, setUnstamped] = useState<Record<string, number>>({});
   const [defaultOn, setDefaultOn] = useState(true);
-  const [healthKeys, setHealthKeys] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -51,22 +48,16 @@ export function IndexingPolicyScreen({ apiDeps = {} }: IndexingPolicyScreenProps
     setLoading(true);
     setLoadError(null);
     try {
-      const [sessionResponse, policyResponse, defaultResponse, healthKeyList] = await Promise.all([
+      const [sessionResponse, policyResponse, defaultResponse] = await Promise.all([
         getSession(apiDeps),
         getIndexingPolicies(apiDeps),
         getIndexingDefault(apiDeps),
-        getConnectorHealth(apiDeps).then(
-          (r) => r.connectorHealth.map((h) => h.containerKey),
-          () => [] as string[],
-        ),
       ]);
       setSession(sessionResponse);
       setPolicies(policyResponse.policies);
       setStamped(policyResponse.stampedContainers);
-      setStampedTruncated(policyResponse.stampedContainersTruncated === true);
       setUnstamped(policyResponse.unstampedDocumentCounts);
       setDefaultOn(defaultResponse.llmEnrichmentDefault);
-      setHealthKeys(healthKeyList);
     } catch (cause) {
       setLoadError(describeApiError(cause));
     } finally {
@@ -90,7 +81,6 @@ export function IndexingPolicyScreen({ apiDeps = {} }: IndexingPolicyScreenProps
       const r = await getIndexingPolicies(apiDeps);
       setPolicies(r.policies);
       setStamped(r.stampedContainers);
-      setStampedTruncated(r.stampedContainersTruncated === true);
       setUnstamped(r.unstampedDocumentCounts);
     } catch {
       // keep what we have
@@ -162,9 +152,7 @@ export function IndexingPolicyScreen({ apiDeps = {} }: IndexingPolicyScreenProps
       isAdmin={session?.role === "admin"}
       policies={policies}
       stampedContainers={stamped}
-      stampedTruncated={stampedTruncated}
       unstampedDocumentCounts={unstamped}
-      healthContainerKeys={healthKeys}
       tenantDefaultOn={defaultOn}
       saving={saving}
       saveError={saveError}
