@@ -86,3 +86,26 @@ describe("GitHub origin (Phases 7B/7D)", () => {
     expect(stepForField("connection")).toBe(3);
   });
 });
+
+describe("credentialed sources (Phase 8)", () => {
+  it("validates each type's target and requires the token", () => {
+    expect(validateStep(at({ step: 3, sourceType: "slack", slackChannel: "D0123456789", credential: "x" }))).toHaveProperty("channelId");
+    expect(validateStep(at({ step: 3, sourceType: "slack", slackChannel: "C0123456789", credential: " " }))).toHaveProperty("token");
+    expect(validateStep(at({ step: 3, sourceType: "slack", slackChannel: "C0123456789", credential: "xoxb-1" }))).toEqual({});
+    expect(validateStep(at({ step: 3, sourceType: "github", issuesRepo: "acme", credential: "t" }))).toHaveProperty("repo");
+    expect(validateStep(at({ step: 3, sourceType: "confluence", confluenceBaseUrl: "http://x", spaceKey: "ENG", credential: "t" }))).toHaveProperty("baseUrl");
+    expect(validateStep(at({ step: 3, sourceType: "confluence", confluenceBaseUrl: "https://x.test", confluenceMode: "page_subtree", rootPageId: "abc", credential: "t" }))).toHaveProperty("rootPageId");
+  });
+  it("builds the create body per type with the token under `token`", () => {
+    const base = { name: "P", llm: false as const, credential: " tok " };
+    expect(buildCreateRequest(at({ ...base, sourceType: "slack", slackChannel: " C0123456789 " })).sources[0]).toMatchObject({ source: "slack", config: { channelId: "C0123456789", token: "tok" } });
+    expect(buildCreateRequest(at({ ...base, sourceType: "github", issuesRepo: "Acme/Repo" })).sources[0]).toMatchObject({ source: "github", config: { repo: "Acme/Repo", token: "tok" } });
+    const c = buildCreateRequest(at({ ...base, sourceType: "confluence", confluenceBaseUrl: "https://w.test", spaceKey: "ENG" })).sources[0];
+    expect(c).toMatchObject({ source: "confluence", config: { baseUrl: "https://w.test", mode: "space", spaceKey: "ENG", token: "tok" } });
+    expect(c.config).not.toHaveProperty("email");
+    expect(c.config).not.toHaveProperty("rootPageId");
+  });
+  it("maps server field errors of the new types to step 3", () => {
+    for (const f of ["channelId", "baseUrl", "spaceKey", "rootPageId", "email"]) expect(stepForField(f)).toBe(3);
+  });
+});

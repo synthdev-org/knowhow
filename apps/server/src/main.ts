@@ -55,6 +55,8 @@ import { loadCodeAnalysisConfig } from "./config/code-analysis.config.js";
 import { allowedRootsFor, loadCodeRootsConfig } from "./config/code-roots.config.js";
 import { loadProjectsConfig } from "./config/projects.config.js";
 import { loadProjectsGithubConfig } from "./config/projects-github.config.js";
+import { loadProjectsCredentialedConfig } from "./config/projects-credentialed.config.js";
+import { composeProjectsCredentialed, composeProjectsProtector } from "./projects-runtime/compose-projects-credentialed.js";
 import { composeProjectsGithub } from "./projects-runtime/compose-projects-github.js";
 import { loadConnectorsConfig } from "./config/connectors.config.js";
 import { loadConnectorsWebhookConfig } from "./config/connectors-webhook.config.js";
@@ -244,11 +246,15 @@ import { ReconciliationScheduler, ReconciliationSweep } from "@knowhow/reconcili
 // plugins now export real ports/adapters (docs/plans/plan-phase-3.md
 // "Cross-module wiring"). This stage wires the sync-state Postgres adapter +
 // scheduler adapter, the connector registry, and RunDueSyncs/TriggerFullSync.
-import { ConfluenceConnector } from "@knowhow/connectors-confluence";
-import { SlackConnector } from "@knowhow/connectors-slack";
-import { GitHubConnector } from "@knowhow/connectors-github";
+import { ConfluenceConnector, probeConfluenceContainer, staticConfluenceInstanceResolver } from "@knowhow/connectors-confluence";
+import { ConfluenceDocumentPurger } from "./projects-runtime/confluence-document-purger.js";
+import { createConfluenceGuard } from "./projects-runtime/guarded-fetch.js";
+import { SlackConnector, probeSlackChannel, staticSlackInstanceResolver } from "@knowhow/connectors-slack";
+import { SlackDocumentPurger } from "./projects-runtime/slack-document-purger.js";
+import { GitHubConnector, probeGitHubRepository, staticGitHubInstanceResolver } from "@knowhow/connectors-github";
+import { GitHubIssuesDocumentPurger } from "./projects-runtime/github-issues-document-purger.js";
 import { CodeConnector, CodeGitRepoDiscovery, isValidGlobPattern, StaticCodeContainerResolver } from "@knowhow/connectors-code";
-import { PgProjectStore, PgProjectTenantIds } from "@knowhow/projects";
+import { PgProjectStore, PgProjectTenantIds, type SourceDocumentPurger } from "@knowhow/projects";
 import { DeleteDocument } from "@knowhow/indexing";
 import { ParseCodeFilesOffLoop } from "@knowhow/indexing";
 import { CodeDocumentPurger } from "./projects-runtime/code-document-purger.js";
@@ -1344,6 +1350,7 @@ async function main(): Promise<void> {
   const projectsConfig = loadProjectsConfig();
   // Phases 7A-7D: GitHub App connections, repo mirror and pasted tokens. Default off; a half-configured secret store stops boot.
   const projectsGithubConfig = loadProjectsGithubConfig(projectsConfig);
+  const projectsCredentialedConfig = loadProjectsCredentialedConfig(projectsConfig);
   requireSkipUnchangedForNotion(connectorsConfig.notion.enabled, indexingConfig.skipUnchanged);
   const connectorsWebhookConfig = loadConnectorsWebhookConfig();
   const mcpServerConfig = loadMcpServerConfig();
@@ -1837,7 +1844,33 @@ async function main(): Promise<void> {
   // default) hands the runtime the env source and env code resolver untouched, so behaviour is byte-identical.
   const envContainerClaims = toEnvContainerClaims(connectorsConfig);
   const githubMetrics = createGithubMetrics(metrics.getMeter("@knowhow/projects"));
+  // One protector serves the pasted GitHub token and Phase 8's credentials (same key); undefined with every key feature off.
+  const projectsProtector = composeProjectsProtector({ github: projectsGithubConfig, credentialed: projectsCredentialedConfig }, githubMetrics.secrets);
+  const confluenceGuard = projectsCredentialedConfig.enabled ? createConfluenceGuard({ allowPrivateNetwork: projectsCredentialedConfig.confluenceAllowPrivateNetwork }) : undefined;
+  const projectsCredentialed = composeProjectsCredentialed({
+    config: projectsCredentialedConfig,
+    protector: projectsProtector,
+    projectStore: new PgProjectStore({ pools, tenantResolver }),
+    probes: {
+      slack: (channelId, token) => probeSlackChannel(channelId, token),
+      github: (repo, token) => probeGitHubRepository(repo, token),
+      ...(confluenceGuard
+        ? {
+            confluence: {
+              isAllowedHost: confluenceGuard.isAllowedHost,
+              probe: ({ baseUrl, email, mode, containerKey }, token) =>
+                probeConfluenceContainer(
+                  { baseUrl, ...(email !== undefined ? { email } : {}), container: mode === "space" ? { containerKey, mode } : { containerKey, mode, rootPageId: containerKey } },
+                  token,
+                  confluenceGuard.guardedFetch,
+                ),
+            },
+          }
+        : {}),
+    },
+  });
   const projectsGithub = composeProjectsGithub({
+    protector: projectsProtector,
     config: projectsGithubConfig,
     pools,
     tenantResolver,
@@ -1847,12 +1880,18 @@ async function main(): Promise<void> {
     secretMetrics: githubMetrics.secrets,
     mirrorMetrics: githubMetrics.mirror,
   });
+  const projectsSupportedSources: ReadonlySet<string> = new Set(["code", ...(projectsCredentialed?.descriptors.keys() ?? [])]);
   const projectsRuntime = composeProjectsRuntime({
     github: projectsGithub && { mirror: projectsGithub.mirror, board: projectsGithub.board },
     config: projectsConfig,
     envSource: new StaticConnectorInstanceSource(runtimeInstances),
     envCodeResolver: new StaticCodeContainerResolver(toCodeInstanceConfigs(connectorsConfig.code.instances)),
     envClaims: () => envContainerClaims,
+    supportedSources: projectsSupportedSources,
+    envSlackResolver: staticSlackInstanceResolver(toSlackInstanceConfigs(connectorsConfig.slack.instances)),
+    envConfluenceResolver: staticConfluenceInstanceResolver(toConfluenceInstanceConfigs(connectorsConfig.confluence.instances)),
+    envGitHubResolver: staticGitHubInstanceResolver(toGitHubInstanceConfigs(connectorsConfig.github.instances)),
+    credentialOpener: projectsCredentialed?.credentialOpener,
     store: new PgProjectStore({ pools, tenantResolver }),
     tenants: new PgProjectTenantIds(pools),
     allowedRoots: allowedRootsFor(codeRootsConfig),
@@ -1870,9 +1909,11 @@ async function main(): Promise<void> {
   // `TriggerFullSync` can still reach it deliberately (see
   // connectors.config.ts's "Why `enabled` is kept").
   const connectorRegistry: ConnectorRegistry = new Map<string, Connector>([
-    ["confluence", new ConfluenceConnector(toConfluenceInstanceConfigs(connectorsConfig.confluence.instances))],
-    ["slack", new SlackConnector(toSlackInstanceConfigs(connectorsConfig.slack.instances))],
-    ["github", new GitHubConnector(toGitHubInstanceConfigs(connectorsConfig.github.instances))],
+    ["confluence", (projectsRuntime.confluenceResolver && confluenceGuard
+        ? new ConfluenceConnector(projectsRuntime.confluenceResolver, undefined, confluenceGuard.guardedFetch)
+        : new ConfluenceConnector(toConfluenceInstanceConfigs(connectorsConfig.confluence.instances)))],
+    ["slack", new SlackConnector(projectsRuntime.slackResolver ?? toSlackInstanceConfigs(connectorsConfig.slack.instances))],
+    ["github", new GitHubConnector(projectsRuntime.githubResolver ?? toGitHubInstanceConfigs(connectorsConfig.github.instances))],
     ["code", new CodeConnector(projectsRuntime.codeResolver, undefined, meter)],
     ["notion", new NotionConnector(toNotionInstanceConfigs(connectorsConfig.notion.instances), undefined, undefined, metrics.getMeter("@knowhow/connectors-notion"))],
   ]);
@@ -3264,7 +3305,32 @@ async function main(): Promise<void> {
     containerPolicyAdmin: containerIndexingPolicyStore,
     syncState: { forget: (tenantId, instance, key) => new ForgetContainerSyncState({ syncStateStore }).execute(tenantId, instance, key) },
     github: projectsGithub,
-    purgers: new Map([
+    credentialed: projectsCredentialed,
+    // R14: a replaced credential clears the container's quarantine; the next scheduled tick retries it.
+    syncRetrier: { retry: async (tenantId, instance, key) => void (await clearConnectorQuarantine.execute(tenantId, instance, key)) },
+    isSupportedSource: (source) => projectsSupportedSources.has(source),
+    purgers: new Map<string, SourceDocumentPurger>([
+      [
+        "confluence",
+        new ConfluenceDocumentPurger({
+          listRefs: (tenantId, source) => documentStore.listDocumentRefs(tenantId, source),
+          deleteDocument: (tenantId, source, sourceID) => new DeleteDocument({ tenantResolver, documentStore }).execute(tenantId, source, sourceID),
+        }),
+      ],
+      [
+        "github",
+        new GitHubIssuesDocumentPurger({
+          listRefs: (tenantId, source) => documentStore.listDocumentRefs(tenantId, source),
+          deleteDocument: (tenantId, source, sourceID) => new DeleteDocument({ tenantResolver, documentStore }).execute(tenantId, source, sourceID),
+        }),
+      ],
+      [
+        "slack",
+        new SlackDocumentPurger({
+          listRefs: (tenantId, source) => documentStore.listDocumentRefs(tenantId, source),
+          deleteDocument: (tenantId, source, sourceID) => new DeleteDocument({ tenantResolver, documentStore }).execute(tenantId, source, sourceID),
+        }),
+      ],
       [
         "code",
         new CodeDocumentPurger({

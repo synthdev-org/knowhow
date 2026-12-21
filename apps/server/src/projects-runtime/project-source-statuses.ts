@@ -12,6 +12,8 @@ export interface ProjectSourceStatusDeps {
   readonly health: (tenantId: string) => Promise<ReadonlyArray<SourceHealthInput & { connectorInstance: string; containerKey: string }>>;
   readonly isShadowed: (claim: { tenantId: string; source: string; containerKey: string }) => boolean;
   readonly runtimeEnabled: boolean;
+  /** Is this source type registered in this process? Absent = every type is. A row of an unregistered type shows "unavailable". */
+  readonly isSupported?: (source: string) => boolean;
   /** Phase 7C: what the last mirror fetch of a GitHub source did (in-process; absent = none yet or not a GitHub source). */
   readonly mirrorStatus?: (sourceId: string) => MirrorStatus | undefined;
 }
@@ -44,6 +46,7 @@ export class ListProjectSourceStatuses {
           runtimeEnabled: this.deps.runtimeEnabled,
           projectActive: project.status === "active",
           sourceActive: s.status === "active",
+          typeAvailable: this.deps.isSupported ? this.deps.isSupported(s.source) : true,
           shadowed: this.deps.isShadowed({ tenantId, source: s.source, containerKey: s.containerKey }),
           health: byKey.get(`${projectInstanceKey(project.id, s.source)}\0${s.containerKey}`),
         }),

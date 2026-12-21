@@ -220,6 +220,12 @@ export class PgProjectStore implements ProjectStore, ProjectPolicyReader {
       return rows[0]?.sealed;
     });
 
+  sourceIdsWithSecret: ProjectStore["sourceIdsWithSecret"] = (tenantId) =>
+    this.scoped(tenantId, async (client) => {
+      const { rows } = await client.query<{ source_id: string }>("SELECT source_id FROM project_source_secret WHERE tenant_id = $1", [tenantId]);
+      return new Set(rows.map((r) => r.source_id));
+    });
+
   removeSource: ProjectStore["removeSource"] = (tenantId, projectId, sourceId) =>
     this.scoped(tenantId, async (client) => {
       const { rows } = await client.query(

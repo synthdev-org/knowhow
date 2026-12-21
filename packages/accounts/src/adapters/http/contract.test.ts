@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   acceptInvitationRequestSchema,
+  addProjectSourceRequestSchema,
   changeRoleRequestSchema,
   createWebhookContainerRequestSchema,
   inviteMemberRequestSchema,
@@ -500,5 +501,15 @@ describe("updateWebhookContainerRequestSchema", () => {
     it("rejects a non-boolean clearSigningSecret", () => {
       expect(updateWebhookContainerRequestSchema.safeParse({ ...valid, clearSigningSecret: "yes" }).success).toBe(false);
     });
+  });
+});
+
+describe("addProjectSourceRequestSchema config size cap", () => {
+  const body = (config: Record<string, unknown>) => ({ source: "slack", config, scopes: [], trustTier: 2, sensitivity: "internal" });
+  it("accepts a normal credentialed config", () => {
+    expect(addProjectSourceRequestSchema.safeParse(body({ channelId: "C0123456789", token: "xoxb-1" })).success).toBe(true);
+  });
+  it("rejects an oversized string value", () => {
+    expect(addProjectSourceRequestSchema.safeParse(body({ token: "x".repeat(2001) })).success).toBe(false);
   });
 });

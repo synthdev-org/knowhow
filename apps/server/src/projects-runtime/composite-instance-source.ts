@@ -11,7 +11,17 @@ export interface EnvContainerClaim {
   readonly containerKey: string;
 }
 
-export const claimKey = (c: EnvContainerClaim): string => `${c.tenantId}\0${c.source}\0${c.containerKey}`;
+/**
+ * Confluence space keys and GitHub `owner/repo` names are case-insensitive, so `Acme/Repo` (env) and `acme/repo` (project)
+ * are one container: claims compare the canonical form, or both would run and index twice (Phase 8, A5).
+ */
+export function canonicalContainerKey(source: string, containerKey: string): string {
+  if (source === "confluence") return containerKey.toUpperCase();
+  if (source === "github") return containerKey.toLowerCase();
+  return containerKey;
+}
+
+export const claimKey = (c: EnvContainerClaim): string => `${c.tenantId}\0${c.source}\0${canonicalContainerKey(c.source, c.containerKey)}`;
 
 export interface CompositeConnectorInstanceSourceDeps {
   readonly env: ConnectorInstanceSource;

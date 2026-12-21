@@ -265,6 +265,32 @@ Off by default. To let admins add GitHub repositories to a project, set (in Dopp
 
 **Turning Projects off again (`PROJECTS_ENABLED=false`).** Redeploy with the flag unset. All `/api/accounts/projects*` routes return 404 and the admin Projects screen shows a "not enabled" notice. Nothing is deleted: project rows, sealed credentials and repository copies stay, so turning the flag back on restores them. The project policy tier in `indexing/` stays active on purpose, so a container a project owned keeps its LLM-off policy and is never indexed with an LLM-on default. Clear `PROJECTS_MIRROR_ROOT` yourself if you want the disk back. Turning only GitHub off (`PROJECTS_GITHUB_ENABLED=false`, `PROJECTS_GITHUB_PAT_ENABLED=false`) leaves projects working and removes the GitHub routes; stored credentials are kept. (Not verified: what happens to sources already syncing from GitHub.)
 
+## Credentialed Confluence project sources (Phase 8C, added 2026-12-21)
+
+Behind `PROJECTS_CREDENTIALED_SOURCES_ENABLED` (default off; needs `PROJECTS_ENABLED` and the projects credential key).
+An admin pastes a Confluence API token per source, so the admin chooses the host the token is sent to. Project-built
+instances therefore use a guarded fetch: the host is checked on every request (https only; private, loopback and
+multicast ranges refused; link-local and cloud-metadata ranges always refused), redirects are not followed, and a
+response body is capped at 10 MiB. Env-declared Confluence instances are operator-trusted and use none of this.
+
+- `PROJECTS_CONFLUENCE_ALLOW_PRIVATE_NETWORK` (default `false`): set `true` only when your Confluence Data Center is on
+  a private address. Link-local and metadata addresses stay blocked.
+- Residual risk (accepted, as for the OIDC and wiki-export guards): the address the guard resolves is not pinned to the
+  socket, so an attacker who controls the DNS of the chosen host could answer a public address to the check and a
+  private one to the connection (DNS rebinding). Closing it needs a custom `lookup`/agent; not built.
+- One site per space key per tenant: the connector interface carries no instance, so two sites with the same space key
+  cannot both be project sources of one tenant.
+- Purging a project deletes every `confluence` document under the project's own instance prefix, because a page id carries
+  no space. The `connector_document_status` rows of purged pages are not removed (runtime owns that table and has no delete
+  port yet).
+- Rollout: set `PROJECTS_CREDENTIALED_SOURCES_ENABLED=true` (with `PROJECTS_ENABLED=true` and the projects credential key) and redeploy.
+  Turning it off hides the source types and routes; stored sources, secrets and purgers stay, and sources already syncing keep
+  their rows (not verified: whether a running sync stops immediately). Key rotation: `pnpm rewrap:project-secrets` covers the new kinds.
+- Slack and GitHub (issues/PRs) sources use the same flag; both talk only to their fixed API hosts. Not verified live: Slack
+  `conversations.history` scopes (`channels:history`, `groups:history`) and rate limits; GitHub issues pagination and the 403
+  rate-limit response shape. Checklist: `spec-projects.md` "Credentialed sources contract".
+- Not verified against a live Confluence: Cloud (Basic auth, email + token) vs Data Center (Bearer) auth, CQL on both.
+
 ## Codebase conventions profiles (Phases 2-4, added 2026-12-18)
 
 Sequenced by `docs/plans/plan-codebase-conventions.md`; behaviour in `docs/specs/spec-codebase-conventions.md` and ADR 0011. The module generates the **deterministic** profile (system-rendered claims, no model call; the LLM layer is deferred, PRD decision log 2026-12-18), publishes it, re-checks it and purges it. Generation is **manual** (the operator CLI below) **and scheduled** (Phase 4, below): a generation scheduler visits the allowlisted tenants every 15 minutes, and rebuilds a container's profile only when its sources drifted, so every flag below is safe to leave unset and nothing is generated unless an operator runs the CLI.

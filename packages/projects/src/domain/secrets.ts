@@ -2,7 +2,24 @@
 // so a network-backed key vault can replace the env-key adapters without changing a caller. Secrets are write-only:
 // nothing in this module returns one to a transport.
 
-export type SecretKind = "github_app_private_key" | "github_app_client_secret" | "github_pat";
+export type SecretKind =
+  | "github_app_private_key"
+  | "github_app_client_secret"
+  | "github_pat"
+  | "confluence_api_token"
+  | "slack_bot_token"
+  | "github_issues_token";
+
+/**
+ * The kind a source type's per-source credential is sealed under (the AAD binds it). `project_source_secret` has no kind
+ * column, so the kind of a stored row is always derived from `project_source.source` through this map.
+ */
+export const SOURCE_SECRET_KIND: Readonly<Record<string, SecretKind>> = {
+  code: "github_pat",
+  confluence: "confluence_api_token",
+  slack: "slack_bot_token",
+  github: "github_issues_token",
+};
 
 /** What a sealed value is bound to: opening it under any other context fails. */
 export interface SecretContext {

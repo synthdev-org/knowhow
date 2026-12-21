@@ -28,4 +28,5 @@ export class NotifyingProjectStore implements ProjectStore {
   listContainerKeys: ProjectStore["listContainerKeys"] = (t, s) => this.inner.listContainerKeys(t, s);
   counts: ProjectStore["counts"] = (t) => this.inner.counts(t);
   getSourceSecret: ProjectStore["getSourceSecret"] = (t, s) => this.inner.getSourceSecret(t, s);
+  sourceIdsWithSecret: ProjectStore["sourceIdsWithSecret"] = (t) => this.inner.sourceIdsWithSecret(t);
 }

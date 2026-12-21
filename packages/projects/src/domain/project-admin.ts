@@ -59,4 +59,6 @@ export interface ProjectAdmin {
   purge(tenantId: string, projectId: string): Promise<PurgeResult>;
   list(tenantId: string): Promise<readonly ProjectWithSources[]>;
   get(tenantId: string, projectId: string): Promise<ProjectWithSources>;
+  /** Ids of this tenant's sources holding a sealed credential: a presence flag only, never a value. */
+  sourceIdsWithSecret(tenantId: string): Promise<ReadonlySet<string>>;
 }

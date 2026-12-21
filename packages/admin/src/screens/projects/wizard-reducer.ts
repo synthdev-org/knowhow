@@ -5,10 +5,14 @@ import type { CreateProjectRequest } from "../../api/client";
 export const WIZARD_STEPS = ["Name", "Sources", "Source config", "Indexing", "Review"] as const;
 export type WizardStepNumber = 1 | 2 | 3 | 4 | 5;
 
+/** Phase 8: source types added with a pasted per-source credential (the descriptor's field is always `token`). */
+export type CredentialedSourceType = "confluence" | "slack" | "github";
+export const CREDENTIALED_LABELS: Record<CredentialedSourceType, string> = { confluence: "Confluence", slack: "Slack", github: "GitHub issues and pull requests" };
+
 export interface WizardState {
   step: WizardStepNumber;
   name: string;
-  sourceType: "code" | null;
+  sourceType: "code" | CredentialedSourceType | null;
   origin: "local" | "github";
   path: string;
   /** GitHub origin: how the repository is reached, which connection (App), and the picked or typed `owner/name`. */
@@ -17,6 +21,15 @@ export interface WizardState {
   githubRepo: string;
   /** A pasted fine-grained token. Held only in this state, never rendered back, sent once in the create body. */
   patToken: string;
+  /** Phase 8 credentialed sources. `credential` is held only here, never rendered back, sent once in the create body. */
+  credential: string;
+  slackChannel: string;
+  confluenceBaseUrl: string;
+  confluenceEmail: string;
+  confluenceMode: "space" | "page_subtree";
+  spaceKey: string;
+  rootPageId: string;
+  issuesRepo: string;
   branch: string;
   include: string;
   exclude: string;
@@ -40,6 +53,14 @@ export const initialWizardState: WizardState = {
   connectionId: "",
   githubRepo: "",
   patToken: "",
+  credential: "",
+  slackChannel: "",
+  confluenceBaseUrl: "",
+  confluenceEmail: "",
+  confluenceMode: "space",
+  spaceKey: "",
+  rootPageId: "",
+  issuesRepo: "",
   branch: "",
   include: "",
   exclude: "",
@@ -65,13 +86,37 @@ const splitList = (raw: string): string[] =>
     .map((s) => s.trim())
     .filter((s) => s !== "");
 
+/** What a credentialed source points at, for the review step. */
+export function describeTarget(state: WizardState, type: CredentialedSourceType): string {
+  if (type === "slack") return `channel ${state.slackChannel.trim()}`;
+  if (type === "github") return state.issuesRepo.trim();
+  return state.confluenceMode === "space" ? `space ${state.spaceKey.trim()} at ${state.confluenceBaseUrl.trim()}` : `page ${state.rootPageId.trim()} at ${state.confluenceBaseUrl.trim()}`;
+}
+
+/** Cheap shape checks only: the server descriptor (and its live probe) stays authoritative. Keys are the server's field names. */
+function validateCredentialed(state: WizardState, type: CredentialedSourceType): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (type === "slack" && !/^[CG][A-Z0-9]{8,}$/.test(state.slackChannel.trim())) errors.channelId = "Enter a channel id such as C0123456789 (not a direct message).";
+  if (type === "github" && !/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/.test(state.issuesRepo.trim())) errors.repo = "Enter the repository as owner/name.";
+  if (type === "confluence") {
+    if (!/^https:\/\/\S+$/.test(state.confluenceBaseUrl.trim())) errors.baseUrl = "Enter the https address of your Confluence site.";
+    if (state.confluenceMode === "space" && !/^[A-Za-z0-9]{1,255}$/.test(state.spaceKey.trim())) errors.spaceKey = "Enter a space key such as ENG.";
+    if (state.confluenceMode === "page_subtree" && !/^[0-9]{1,19}$/.test(state.rootPageId.trim())) errors.rootPageId = "Enter the numeric page id.";
+  }
+  if (state.credential.trim() === "") errors.token = "Paste the access token.";
+  if (splitList(state.scopes).some((x) => x.length > 100) || splitList(state.scopes).length > 20) errors.scopes = "Use at most 20 scopes of 100 characters.";
+  return errors;
+}
+
 /** Field errors that block leaving `state.step`. Server-side validation (roots, git, globs) stays authoritative. */
 export function validateStep(state: WizardState): Record<string, string> {
   const errors: Record<string, string> = {};
   if (state.step === 1 && state.name.trim() === "") errors.name = "Enter a project name.";
   if (state.step === 1 && state.name.length > 200) errors.name = "Use at most 200 characters.";
   if (state.step === 2 && state.sourceType === null) errors.sourceType = "Choose a source type.";
-  if (state.step === 3) {
+  if (state.step === 3 && state.sourceType !== "code" && state.sourceType !== null) {
+    Object.assign(errors, validateCredentialed(state, state.sourceType));
+  } else if (state.step === 3) {
     if (state.origin === "local" && state.path.trim() === "") errors.path = "Choose or enter a folder.";
     if (state.origin === "github") {
       if (!/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/.test(state.githubRepo.trim())) errors.repo = "Choose a repository, or enter it as owner/name.";
@@ -87,7 +132,7 @@ export function validateStep(state: WizardState): Record<string, string> {
 /** Which step shows a server-reported field, so a rejected create jumps back to the field to fix. */
 export function stepForField(field: string): WizardStepNumber {
   if (field === "name") return 1;
-  if (["path", "branch", "include", "exclude", "repo", "token", "connection", "auth", "scopes", "trustTier", "sensitivity", "config", "sources"].includes(field)) return 3;
+  if (["path", "branch", "include", "exclude", "repo", "token", "channelId", "baseUrl", "email", "mode", "spaceKey", "rootPageId", "connection", "auth", "scopes", "trustTier", "sensitivity", "config", "sources"].includes(field)) return 3;
   if (["llmEnrichment", "policy", "layer2Enabled", "layer4Enabled"].includes(field)) return 4;
   return 5;
 }
@@ -113,11 +158,25 @@ export function wizardReducer(state: WizardState, action: WizardAction): WizardS
   }
 }
 
+function credentialedConfig(state: WizardState, type: CredentialedSourceType): Record<string, unknown> {
+  const token = state.credential.trim();
+  if (type === "slack") return { channelId: state.slackChannel.trim(), token };
+  if (type === "github") return { repo: state.issuesRepo.trim(), token };
+  return {
+    baseUrl: state.confluenceBaseUrl.trim(),
+    ...(state.confluenceEmail.trim() ? { email: state.confluenceEmail.trim() } : {}),
+    mode: state.confluenceMode,
+    ...(state.confluenceMode === "space" ? { spaceKey: state.spaceKey.trim() } : { rootPageId: state.rootPageId.trim() }),
+    token,
+  };
+}
+
 export function buildCreateRequest(state: WizardState): CreateProjectRequest {
   const include = splitList(state.include);
   const exclude = splitList(state.exclude);
   const llm = state.llm === true;
-  const config =
+  const credentialed = state.sourceType !== "code" && state.sourceType !== null ? state.sourceType : null;
+  const config = credentialed ? credentialedConfig(state, credentialed) :
     state.origin === "github"
       ? (() => {
           const [owner, name] = state.githubRepo.trim().split("/");
@@ -138,7 +197,7 @@ export function buildCreateRequest(state: WizardState): CreateProjectRequest {
     policy: llm ? { llmEnrichment: true, layer2Enabled: state.layer2, layer4Enabled: state.layer4 } : { llmEnrichment: false },
     sources: [
       {
-        source: "code",
+        source: credentialed ?? "code",
         config,
         scopes: splitList(state.scopes),
         trustTier: state.trustTier,

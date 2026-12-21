@@ -14,6 +14,7 @@ import {
   GetAccountProjectSourceStatus,
   ListAccountProjects,
   ListAccountRepoCandidates,
+  ListAccountSourcesWithCredential,
   MAX_REPO_CANDIDATES,
   RemoveAccountProjectSource,
   SetAccountProjectSourcePolicy,
@@ -98,6 +99,41 @@ describe("audit lines", () => {
     expect(a.get).not.toHaveBeenCalled();
     await new UpdateAccountProject({ admin: a, auditLog: log }).execute({ ...as("admin"), projectId: "p1", policy: { llmEnrichment: true } });
     expect(log).toHaveBeenCalledWith({ event: "project_policy_changed", userId: "u1", tenantId: "t1", projectId: "p1", previous: POLICY, policy: { llmEnrichment: true } });
+  });
+});
+
+describe("source audit lines (Phase 8, R10): actor, tenant, project, source type; the credential only as a yes/no", () => {
+  const SECRET = "xoxb-never-in-a-log-line";
+  it("add, update (credential replaced) and remove each write one line and none holds the value", async () => {
+    const log = vi.fn();
+    const a = admin();
+    await new AddAccountProjectSource({ admin: a, auditLog: log }).execute({ ...as("admin"), projectId: "p1", ...SRC_INPUT, config: { token: SECRET, channel: "C1" } });
+    await new UpdateAccountProjectSource({ admin: a, auditLog: log }).execute({ ...as("admin"), projectId: "p1", sourceId: "s1", config: { token: SECRET } });
+    await new UpdateAccountProjectSource({ admin: a, auditLog: log }).execute({ ...as("admin"), projectId: "p1", sourceId: "s1", scopes: ["x"] });
+    await new RemoveAccountProjectSource({ admin: a, auditLog: log }).execute({ ...as("admin"), projectId: "p1", sourceId: "s1" });
+    expect(log.mock.calls.map(([e]) => [e.event, e.credentialSet ?? e.credentialReplaced])).toEqual([
+      ["project_source_added", true],
+      ["project_source_updated", true],
+      ["project_source_updated", false],
+      ["project_source_removed", undefined],
+    ]);
+    expect(log.mock.calls[0]![0]).toMatchObject({ userId: "u1", tenantId: "t1", projectId: "p1", sourceId: "s1", sourceType: "code" });
+    expect(JSON.stringify(log.mock.calls)).not.toContain(SECRET);
+  });
+  it("a refused write (member) writes no line", async () => {
+    const log = vi.fn();
+    await expect(new AddAccountProjectSource({ admin: admin(), auditLog: log }).execute({ ...as("member"), projectId: "p1", ...SRC_INPUT })).rejects.toBeInstanceOf(ForbiddenError);
+    expect(log).not.toHaveBeenCalled();
+  });
+});
+
+describe("ListAccountSourcesWithCredential", () => {
+  it("answers an admin from the port and a member with nothing, without touching the port", async () => {
+    const port = { sourceIdsWithSecret: vi.fn(async () => new Set(["s1"])) };
+    expect([...(await new ListAccountSourcesWithCredential({ admin: port }).execute({ actingRole: "admin", tenantId: "t1" }))]).toEqual(["s1"]);
+    expect((await new ListAccountSourcesWithCredential({ admin: port }).execute({ actingRole: "member", tenantId: "t1" })).size).toBe(0);
+    expect(port.sourceIdsWithSecret).toHaveBeenCalledTimes(1);
+    expect(port.sourceIdsWithSecret).toHaveBeenCalledWith("t1");
   });
 });
 

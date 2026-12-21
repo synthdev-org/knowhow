@@ -45,6 +45,11 @@ export interface ProjectsConnectorInstanceSourceDeps {
   readonly ttlMs: number;
   readonly metrics?: ProjectsRuntimeMetrics;
   readonly schedule?: ProjectSchedule;
+  /**
+   * Source types this process can run. A stored source of any other type (its feature flag was turned off) is not
+   * scheduled, so it does not churn in "no configured instance" quarantine (Phase 8, R9). Absent = every type.
+   */
+  readonly supportedSources?: ReadonlySet<string>;
 }
 
 export function toInstanceConfigs(sources: readonly ProjectSource[], schedule: ProjectSchedule): ConnectorInstanceConfig[] {
@@ -97,7 +102,9 @@ export class ProjectsConnectorInstanceSource implements ConnectorInstanceSource 
   }
 
   async list(): Promise<readonly ConnectorInstanceConfig[]> {
-    return toInstanceConfigs(await this.activeSources(), this.deps.schedule ?? DEFAULT_PROJECT_SCHEDULE);
+    const { supportedSources } = this.deps;
+    const active = await this.activeSources();
+    return toInstanceConfigs(supportedSources ? active.filter((s) => supportedSources.has(s.source)) : active, this.deps.schedule ?? DEFAULT_PROJECT_SCHEDULE);
   }
 
   private async refresh(): Promise<readonly ProjectSource[]> {

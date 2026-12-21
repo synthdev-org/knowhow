@@ -98,14 +98,19 @@ export class PurgeAccountProjectData {
   }
 }
 
+/** True when a source config carries a pasted credential (`token`). Only the presence is ever recorded, never the value. */
+const carriesCredential = (config: Readonly<Record<string, unknown>> | undefined): boolean => typeof config?.token === "string" && config.token !== "";
+
 export class AddAccountProjectSource {
   constructor(private readonly deps: Deps<"addSource">) {}
   async execute(input: Acting & Omit<AddProjectSourceInput, "tenantId">): Promise<ProjectSource> {
     canManage(input.actingRole);
-    return this.deps.admin.addSource({
+    const added = await this.deps.admin.addSource({
       tenantId: input.tenantId, projectId: input.projectId, source: input.source, config: input.config,
       scopes: input.scopes, trustTier: input.trustTier, sensitivity: input.sensitivity,
     });
+    audit(this.deps, { event: "project_source_added", userId: input.actingUserId, tenantId: input.tenantId, projectId: input.projectId, sourceId: added.id, sourceType: added.source, credentialSet: carriesCredential(input.config) });
+    return added;
   }
 }
 
@@ -113,10 +118,12 @@ export class UpdateAccountProjectSource {
   constructor(private readonly deps: Deps<"updateSource">) {}
   async execute(input: Acting & Omit<UpdateProjectSourceInput, "tenantId">): Promise<ProjectSource> {
     canManage(input.actingRole);
-    return this.deps.admin.updateSource({
+    const updated = await this.deps.admin.updateSource({
       tenantId: input.tenantId, projectId: input.projectId, sourceId: input.sourceId, config: input.config,
       scopes: input.scopes, trustTier: input.trustTier, sensitivity: input.sensitivity, status: input.status,
     });
+    audit(this.deps, { event: "project_source_updated", userId: input.actingUserId, tenantId: input.tenantId, projectId: input.projectId, sourceId: input.sourceId, sourceType: updated.source, credentialReplaced: carriesCredential(input.config) });
+    return updated;
   }
 }
 
@@ -125,6 +132,16 @@ export class RemoveAccountProjectSource {
   async execute(input: Acting & { projectId: string; sourceId: string }): Promise<void> {
     canManage(input.actingRole);
     await this.deps.admin.removeSource(input.tenantId, input.projectId, input.sourceId);
+    audit(this.deps, { event: "project_source_removed", userId: input.actingUserId, tenantId: input.tenantId, projectId: input.projectId, sourceId: input.sourceId });
+  }
+}
+
+/** Which of the tenant's sources hold a saved credential (a presence flag for the admin UI). Admin-only, like the config it sits beside. */
+export class ListAccountSourcesWithCredential {
+  constructor(private readonly deps: Deps<"sourceIdsWithSecret">) {}
+  async execute(input: { actingRole: Role; tenantId: string }): Promise<ReadonlySet<string>> {
+    if (input.actingRole !== "admin") return new Set();
+    return this.deps.admin.sourceIdsWithSecret(input.tenantId);
   }
 }
 

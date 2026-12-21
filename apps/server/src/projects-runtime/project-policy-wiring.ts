@@ -25,5 +25,9 @@ export function toContainerPolicyClearer(admin: Pick<ContainerIndexingPolicyAdmi
   };
 }
 
-/** Source types a project can own today (spec-projects.md D3: `code` only). Phase 8 MUST add each new type here, or its project-owned containers would not fail closed. */
-export const PROJECT_CAPABLE_SOURCES: ReadonlySet<string> = new Set(["code"]);
+/**
+ * Source types a project can own. Phase 8 added the credentialed types here, wired unconditionally (not behind
+ * PROJECTS_CREDENTIALED_SOURCES_ENABLED), so rows that survive a flag-off stay fail-closed to the project policy tier.
+ * Every type in a descriptor registry MUST be here, or its project-owned containers would not fail closed.
+ */
+export const PROJECT_CAPABLE_SOURCES: ReadonlySet<string> = new Set(["code", "confluence", "slack", "github"]);

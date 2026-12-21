@@ -6,7 +6,7 @@ import type { TenantResolver } from "@knowhow/tenancy";
 
 import { ValidationError } from "../../domain/errors.js";
 import type { ConnectState, GithubConnection, GithubConnectionStore, NewGithubConnection } from "../../domain/github.js";
-import type { SealedSecret, SealedSecretRef, SealedSecretStore, SecretKind } from "../../domain/secrets.js";
+import { SOURCE_SECRET_KIND, type SealedSecret, type SealedSecretRef, type SealedSecretStore, type SecretKind } from "../../domain/secrets.js";
 import type { PgPoolClient, TenantPoolMap } from "./pg-pool.js";
 import { withTenantScopedConnection } from "./tenant-scoped.js";
 
@@ -161,13 +161,20 @@ export class PgGithubConnectionStore implements GithubConnectionStore {
         "SELECT id, sealed_private_key, sealed_client_secret FROM github_connection WHERE tenant_id = $1",
         [tenantId],
       );
-      const pats = await client.query<{ source_id: string; sealed: SealedSecret }>("SELECT source_id, sealed FROM project_source_secret WHERE tenant_id = $1", [tenantId]);
+      // no kind column: the kind of a row comes from its source's type (a source without a known kind is skipped, never mislabelled)
+      const pats = await client.query<{ source_id: string; source: string; sealed: SealedSecret }>(
+        "SELECT s.source_id, p.source, s.sealed FROM project_source_secret s JOIN project_source p ON p.tenant_id = s.tenant_id AND p.id = s.source_id WHERE s.tenant_id = $1",
+        [tenantId],
+      );
       return [
         ...conns.rows.flatMap((r): SealedSecretRef[] => [
           { kind: "github_app_private_key", recordId: r.id, sealed: r.sealed_private_key },
           { kind: "github_app_client_secret", recordId: r.id, sealed: r.sealed_client_secret },
         ]),
-        ...pats.rows.map((r): SealedSecretRef => ({ kind: "github_pat", recordId: r.source_id, sealed: r.sealed })),
+        ...pats.rows.flatMap((r): SealedSecretRef[] => {
+          const kind = SOURCE_SECRET_KIND[r.source];
+          return kind ? [{ kind, recordId: r.source_id, sealed: r.sealed }] : [];
+        }),
       ];
     });
   }
@@ -177,6 +184,9 @@ export class PgGithubConnectionStore implements GithubConnectionStore {
       github_app_private_key: ["github_connection", "sealed_private_key", "id"],
       github_app_client_secret: ["github_connection", "sealed_client_secret", "id"],
       github_pat: ["project_source_secret", "sealed", "source_id"],
+      confluence_api_token: ["project_source_secret", "sealed", "source_id"],
+      slack_bot_token: ["project_source_secret", "sealed", "source_id"],
+      github_issues_token: ["project_source_secret", "sealed", "source_id"],
     }[ref.kind];
     return this.scoped(tenantId, async (client) => {
       const [table, column, idColumn] = target;

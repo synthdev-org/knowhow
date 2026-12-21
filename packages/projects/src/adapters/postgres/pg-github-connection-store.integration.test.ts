@@ -149,4 +149,31 @@ describe("projects github + secrets adapters/postgres — real Postgres", () => 
     expect(again.failed).toBe(0);
     expect(await store.getSealedPrivateKey(T1, c.id)).toEqual(sealed);
   });
+
+  it("Phase 8: a credential of each new type rewraps under its own kind, shows in sourceIdsWithSecret, and another tenant sees none of it", async () => {
+    const made = await projects.createProject({
+      tenantId: T1, name: "p8", policy: { llmEnrichment: false },
+      sources: [
+        { id: randomUUID(), source: "slack", containerKey: "C0123456789", config: {}, scopes: [], trustTier: 2, sensitivity: "internal" },
+        { id: randomUUID(), source: "confluence", containerKey: "DEV", config: {}, scopes: [], trustTier: 2, sensitivity: "internal" },
+        { id: randomUUID(), source: "github", containerKey: "acme/widgets", config: {}, scopes: [], trustTier: 2, sensitivity: "internal" },
+      ],
+    });
+    const kinds = { slack: "slack_bot_token", confluence: "confluence_api_token", github: "github_issues_token" } as const;
+    for (const s of made.sources) {
+      const kind = kinds[s.source as keyof typeof kinds];
+      await projects.updateSource(T1, made.project.id, s.id, { sealedSecret: await old.seal(`tok-${s.source}`, { tenantId: T1, recordId: s.id, kind }) });
+    }
+    expect([...(await projects.sourceIdsWithSecret(T1))].sort()).toEqual(expect.arrayContaining(made.sources.map((s) => s.id)));
+    expect((await projects.sourceIdsWithSecret(T2)).size).toBe(0);
+    const secrets = new PgSealedSecretStore(store);
+    expect((await secrets.list(T1)).filter((r) => made.sources.some((s) => s.id === r.recordId)).map((r) => r.kind).sort()).toEqual(["confluence_api_token", "github_issues_token", "slack_bot_token"]);
+    const result = await new RewrapSecrets({ store: secrets, from: next, to: next }).execute([T1]);
+    expect(result.failed).toBe(0);
+    for (const s of made.sources) {
+      const kind = kinds[s.source as keyof typeof kinds];
+      expect(await next.open((await projects.getSourceSecret(T1, s.id))!, { tenantId: T1, recordId: s.id, kind })).toBe(`tok-${s.source}`);
+    }
+    await projects.deleteProject(T1, made.project.id);
+  });
 });

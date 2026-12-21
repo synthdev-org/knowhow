@@ -53,3 +53,24 @@ describe("CompositeConnectorInstanceSource", () => {
     await expect(c.list()).rejects.toThrow("x");
   });
 });
+
+describe("CompositeConnectorInstanceSource: case-insensitive containers (Phase 8, A5)", () => {
+  it.each([
+    ["github", "Acme/Repo", "acme/repo"],
+    ["confluence", "dev", "DEV"],
+  ])("a %s env claim %s shadows the project's %s", async (source, envKey, projectKey) => {
+    const { c } = composite([envInstance("env-a", envKey, source)], [projectSource({ containerKey: projectKey, source })]);
+    expect(flat(await c.list())).toEqual([`env-a/${envKey}`]);
+  });
+
+  it("slack channel ids and code keys stay case-sensitive", async () => {
+    const { c } = composite([envInstance("env-a", "c0123456789", "slack")], [projectSource({ containerKey: "C0123456789", source: "slack" })]);
+    expect(flat(await c.list())).toEqual(["env-a/c0123456789", "project-p1-slack/C0123456789"]);
+  });
+
+  it("isShadowed uses the same canonical form", () => {
+    const { c } = composite([envInstance("env-a", "Acme/Repo", "github")], []);
+    expect(c.isShadowed({ tenantId: T1, source: "github", containerKey: "ACME/REPO" })).toBe(true);
+    expect(c.isShadowed({ tenantId: T2, source: "github", containerKey: "ACME/REPO" })).toBe(false);
+  });
+});

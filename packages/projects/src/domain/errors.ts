@@ -2,7 +2,16 @@
 // (each module owns its copy; accounts/'s wrappers map `field` to `{error:"validation_failed", field}`).
 
 /** Bounded reasons behind `projects_source_rejected_total{reason}`. */
-export type RejectionReason = "invalid_path" | "outside_roots" | "not_git" | "duplicate" | "invalid_config";
+export type RejectionReason =
+  | "invalid_path"
+  | "outside_roots"
+  | "not_git"
+  | "duplicate"
+  | "invalid_config"
+  | "invalid_credential"
+  | "credential_refused"
+  | "target_unreachable"
+  | "credential_required";
 
 export class ValidationError extends Error {
   constructor(

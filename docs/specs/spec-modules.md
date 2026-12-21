@@ -200,6 +200,13 @@ projects/         (decided: spec-projects.md, docs/adr/0010; Phases 2-3 built 20
                   per-container policy override is NOT stored here: it lives in indexing/'s
                   container_indexing_policy, written only through indexing/'s
                   ContainerIndexingPolicyAdmin port.
+                  Phase 8 (built 2026-12-21, flag PROJECTS_CREDENTIALED_SOURCES_ENABLED, default off): three more
+                  descriptors (confluence, slack, github issues/PRs) with a per-source sealed credential; new narrow
+                  ports SourceCredentialOpener, SourceProbe and SyncRetrier, each implemented at the composition root
+                  (the probe over connector-owned adapters, the retrier over connectors/runtime's
+                  ClearConnectorQuarantine). projects/ still imports no connector module; each of
+                  connectors/{confluence,slack,github} gains its own instance-resolver port, which the root
+                  satisfies from projects/'s read DTOs.
 
 reranking/        Reranker port + local cross-encoder ONNX model adapter
                   (Xenova/ms-marco-MiniLM-L-6-v2 default, swappable via RERANKING_MODEL).
@@ -540,7 +547,7 @@ One place — `main`/bootstrap, per architecture rule 5 — wires:
 
 - (built, Phase 3, `apps/server/src/projects-runtime/`; spec-projects.md) `projects/`'s Postgres store and its `PROJECTS_*` config namespace
   (`PROJECTS_ENABLED`, `PROJECTS_INSTANCE_CACHE_TTL_MS`, later `PROJECTS_CREDENTIAL_*` and
-  `PROJECTS_GITHUB_ENABLED`), plus `CONNECTORS_CODE_ROOTS` under `connectors/code`'s own namespace;
+  `PROJECTS_GITHUB_ENABLED`, `PROJECTS_CREDENTIALED_SOURCES_ENABLED`, `PROJECTS_CONFLUENCE_ALLOW_PRIVATE_NETWORK`), plus `CONNECTORS_CODE_ROOTS` under `connectors/code`'s own namespace;
   the `CompositeConnectorInstanceSource` handed to `connectors/runtime`'s use cases (env source +
   `projects/` adapter, env wins), a `CodeContainerResolver` composite for `connectors/code`, and the
   `ProjectPolicyLookup` adapter handed to `indexing/` (Phase 4, not yet built). The policy lookup is wired whenever the module

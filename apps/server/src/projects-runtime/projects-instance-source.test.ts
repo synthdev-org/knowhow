@@ -148,3 +148,21 @@ describe("countExpiringPats (projects_pat_expiring)", () => {
     expect(countExpiringPats([pat(inDays(PAT_WARNING_DAYS + 1)), pat(undefined), pat(12345), pat(inDays(1), "app")], now)).toBe(0);
   });
 });
+
+describe("ProjectsConnectorInstanceSource: types this process cannot run (flag turned off after sources existed)", () => {
+  const mixed = [projectSource({ containerKey: "a" }), projectSource({ containerKey: "C0123456789", source: "slack", projectId: "p1" }), projectSource({ containerKey: "DEV", source: "confluence" })];
+  const make = (supportedSources?: ReadonlySet<string>) => new ProjectsConnectorInstanceSource({ listActive: async () => mixed, now: () => 0, ttlMs: 1, supportedSources });
+
+  it("schedules only supported types, so an unregistered type never churns in 'no configured instance' quarantine", async () => {
+    expect((await make(new Set(["code"])).list()).map((i) => i.source)).toEqual(["code"]);
+    expect((await make(new Set(["code", "slack"])).list()).map((i) => i.source)).toEqual(["code", "slack"]);
+  });
+
+  it("with no restriction every type is scheduled (unchanged behaviour)", async () => {
+    expect((await make().list()).map((i) => i.source)).toEqual(["code", "slack", "confluence"]);
+  });
+
+  it("activeSources still lists them: the policy tier and the status screen read the full set", async () => {
+    expect(await make(new Set(["code"])).activeSources()).toHaveLength(3);
+  });
+});

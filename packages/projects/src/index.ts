@@ -34,12 +34,16 @@ export type {
   ProjectPatch,
   ProjectSourcePatch,
   ProjectStore,
+  ProbeOutcome,
   ProjectsLogger,
   ProjectsMetrics,
   RepoInspection,
   ReservedContainerKeys,
   SourceDocumentPurger,
+  SourceCredentialOpener,
   SourceMirrorRemover,
+  SourceProbe,
+  SyncRetrier,
   SourceTypeDescriptor,
   SyncStateForgetter,
   SourceValidationContext,
@@ -78,6 +82,7 @@ export {
 } from "./domain/github.js";
 export {
   NOOP_SECRET_METRICS,
+  SOURCE_SECRET_KIND,
   SecretOpenError,
   type AppJwtSigner,
   type AppKeyRef,
@@ -93,10 +98,14 @@ export {
 // --- app/ ---
 export { ProjectAdminService, type ProjectAdminServiceDeps } from "./app/project-admin-service.js";
 export { CodeSourceDescriptor, type CodeSourceDescriptorDeps } from "./app/code-source-descriptor.js";
+export { ConfluenceSourceDescriptor, normalizeConfluenceBaseUrl, type ConfluenceSourceDescriptorDeps } from "./app/confluence-source-descriptor.js";
+export { SlackSourceDescriptor, isSlackChannelId, type SlackSourceDescriptorDeps } from "./app/slack-source-descriptor.js";
+export { GithubIssuesSourceDescriptor, normalizeGithubIssuesRepo, type GithubIssuesSourceDescriptorDeps } from "./app/github-issues-source-descriptor.js";
 export { GithubRepoSourceDescriptor, isGithubRepoName, type GithubRepoSourceDescriptorDeps } from "./app/github-repo-source-descriptor.js";
 export { GithubConnectionService, hashState, type GithubConnectionServiceDeps } from "./app/github-connection-service.js";
 export { GithubTokenService, type GithubTokenServiceDeps } from "./app/github-token-service.js";
 export { GITHUB_APP_PERMISSIONS, buildManifest, isGithubLogin } from "./app/github-manifest.js";
+export { ProjectSourceCredentialOpener, type ProjectSourceCredentialOpenerDeps } from "./app/source-credential-opener.js";
 export { ProjectRepoTokenSource, type ProjectRepoTokenSourceDeps } from "./app/repo-token-source.js";
 export { RewrapSecrets, type RewrapResult, type RewrapSecretsDeps } from "./app/rewrap-secrets.js";
 export { ListActiveProjectSources, type ListActiveProjectSourcesDeps, type ProjectTenantIds } from "./app/list-active-project-sources.js";

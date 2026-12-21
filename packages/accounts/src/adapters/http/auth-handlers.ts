@@ -79,6 +79,7 @@ export interface AuthHandlerDeps {
   publicSignupEnabled: boolean;
   /** Whether the Projects management plane is wired; reported on `GET /session`. */
   projectsEnabled?: boolean;
+  credentialedSources?: { confluence: boolean; slack: boolean; github: boolean };
   /** §3.4 — used to compute the session cookie's `Max-Age`. */
   sessionTtlMs: number;
   /** D4 — `client-ip.ts`'s trust-boundary depth. */
@@ -506,6 +507,7 @@ export async function handleSession(req: IncomingMessage, res: ServerResponse, c
     tenantId: session.tenantId,
     role: session.role,
     projectsEnabled: ctx.deps.projectsEnabled === true,
+    ...(ctx.deps.credentialedSources ? { credentialedSources: ctx.deps.credentialedSources } : {}),
   };
   sendJson(res, 200, responseBody);
 }

@@ -10,7 +10,7 @@ import { AddProjectWizard } from "./AddProjectWizard";
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 interface Opts { create?: () => Response; github?: unknown; repos?: Response; start?: () => Response }
-function setup(opts: Opts | (() => Response) = {}) {
+function setup(opts: Opts | (() => Response) = {}, credentialedSources?: { confluence: boolean; slack: boolean; github: boolean }) {
   const o: Opts = typeof opts === "function" ? { create: opts } : opts;
   const create = o.create ?? (() => json(201, { project: { id: "p1", name: "Alpha" } }));
   const fetchImpl = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -24,7 +24,7 @@ function setup(opts: Opts | (() => Response) = {}) {
   const onCreated = vi.fn();
   const onCancel = vi.fn();
   const user = userEvent.setup();
-  render(<AddProjectWizard apiDeps={{ fetchImpl }} onCreated={onCreated} onCancel={onCancel} />);
+  render(<AddProjectWizard apiDeps={{ fetchImpl }} credentialedSources={credentialedSources} onCreated={onCreated} onCancel={onCancel} />);
   return { fetchImpl, user, onCreated, onCancel };
 }
 const posted = (f: ReturnType<typeof vi.fn>) => JSON.parse(String((f.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === "POST")![1] as RequestInit).body));
@@ -170,5 +170,52 @@ describe("AddProjectWizard", () => {
       await user.click(screen.getByRole("button", { name: "Connect on GitHub" }));
       expect((await screen.findAllByRole("alert")).length).toBeGreaterThan(0);
     });
+  });
+});
+
+describe("AddProjectWizard credentialed sources", () => {
+  it("keeps the types Coming soon and disabled when the server offers none", async () => {
+    const { user } = setup();
+    await user.type(screen.getByLabelText("Project name"), "Alpha");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect((screen.getByLabelText(/^Slack/) as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getAllByText("Coming soon")).toHaveLength(3);
+  });
+
+  it("creates a Slack source, sending the pasted token once in a write-only password field", async () => {
+    const { fetchImpl, user } = setup({}, { confluence: false, slack: true, github: false });
+    await user.type(screen.getByLabelText("Project name"), "Alpha");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect((screen.getByLabelText(/^Confluence/) as HTMLInputElement).disabled).toBe(true);
+    await user.click(screen.getByLabelText(/^Slack/));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    const token = screen.getByLabelText("Access token") as HTMLInputElement;
+    expect(token.type).toBe("password");
+    expect(token.autocomplete).toBe("off");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByRole("alert").textContent).toMatch(/channel id/);
+    await user.type(screen.getByLabelText("Channel id"), "C0123456789");
+    await user.type(token, "xoxb-secret");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByLabelText(/Off - keep content/));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(document.body.textContent).not.toContain("xoxb-secret");
+    await user.click(screen.getByRole("button", { name: "Create project" }));
+    expect(posted(fetchImpl).sources[0]).toMatchObject({ source: "slack", config: { channelId: "C0123456789", token: "xoxb-secret" } });
+  });
+
+  it("returns to the failing field when the server rejects the token", async () => {
+    const { user } = setup(() => json(400, { error: "validation_failed", field: "token" }), { confluence: false, slack: false, github: true });
+    await user.type(screen.getByLabelText("Project name"), "Alpha");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByLabelText(/GitHub issues/));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.type(screen.getByLabelText(/^Repository/), "acme/repo");
+    await user.type(screen.getByLabelText("Access token"), "github_pat_x");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByLabelText(/Off - keep content/));
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("button", { name: "Create project" }));
+    expect(await screen.findByText(/Step 3 of 5/)).toBeTruthy();
   });
 });

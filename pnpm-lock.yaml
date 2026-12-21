@@ -137,6 +137,9 @@ importers:
       '@knowhow/mcp-server':
         specifier: workspace:*
         version: link:../../packages/mcp-server
+      '@knowhow/net-guards':
+        specifier: workspace:*
+        version: link:../../packages/net-guards
       '@knowhow/projects':
         specifier: workspace:*
         version: link:../../packages/projects

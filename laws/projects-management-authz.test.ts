@@ -21,7 +21,9 @@ import {
   UpdateAccountProjectSource,
 } from "../packages/accounts/src/app/projects.ts";
 import { ForbiddenError } from "../packages/accounts/src/domain/errors.ts";
+import { AesGcmSecretProtector } from "../packages/projects/src/adapters/crypto/aes-gcm-secret-protector.ts";
 import { ProjectAdminService } from "../packages/projects/src/app/project-admin-service.ts";
+import { SlackSourceDescriptor } from "../packages/projects/src/app/slack-source-descriptor.ts";
 import { codeDescriptorFixture, InMemoryProjectStore, RecordingContainerPolicyClearer } from "../packages/projects/src/app/test-support.ts";
 import { ProjectNotFoundError, ProjectSourceNotFoundError } from "../packages/projects/src/domain/errors.ts";
 import { lawTest } from "@quodlex/lexlegis/vitest";
@@ -29,6 +31,9 @@ import { lawTest } from "@quodlex/lexlegis/vitest";
 const TENANTS = ["t-1", "t-2"] as const;
 const REPOS = [["/srv/repos/a", "/srv/repos/b"], ["/srv/other/x"]] as const;
 const SRC = (path: string) => ({ source: "code", config: { path }, scopes: ["eng"], trustTier: 2 as const, sensitivity: "internal" as const });
+// Phase 8 extension: a credentialed source (pasted token) is no easier to add or re-credential than a code path.
+const SLACK_TOKEN = "xoxb-0000000000-lawtoken";
+const SLACK_SRC = { source: "slack", config: { channelId: "C0123456789", token: SLACK_TOKEN }, scopes: ["eng"], trustTier: 2 as const, sensitivity: "internal" as const };
 const NOW = { auditLog: () => undefined };
 
 class ProjectsManagementAuthzLaw extends Law {
@@ -60,7 +65,11 @@ class ProjectsManagementAuthzLaw extends Law {
     this.seeded = [];
     const admin = new ProjectAdminService({
       store: this.store,
-      descriptors: new Map([["code", codeDescriptorFixture()]]),
+      descriptors: new Map<string, import("../packages/projects/src/domain/ports.ts").SourceTypeDescriptor>([
+        ["code", codeDescriptorFixture()],
+        ["slack", new SlackSourceDescriptor({ probe: { probe: async () => "ok" } })],
+      ]),
+      secrets: new AesGcmSecretProtector({ currentKey: Buffer.alloc(32, 7) }),
       reservedKeys: { list: async () => [] },
       containerPolicy: new RecordingContainerPolicyClearer(),
     });
@@ -109,6 +118,8 @@ class ProjectsManagementAuthzLaw extends Law {
       () => this.w.discover.execute({ actingRole: role, tenantId: actingTenant }),
       () => this.w.del.execute({ ...who, projectId: target.projectId, purge: true }),
       () => this.w.purge.execute({ ...who, projectId: target.projectId }),
+      () => this.w.add.execute({ ...who, projectId: target.projectId, ...SLACK_SRC }),
+      () => this.w.updateSource.execute({ ...who, projectId: target.projectId, sourceId: target.sourceId, config: { token: SLACK_TOKEN } }),
     ];
   }
 
@@ -125,16 +136,16 @@ class ProjectsManagementAuthzLaw extends Law {
         }
         this.expected = await this.snapshot();
       }),
-      action("memberTries", { which: Gen.int(0, 9), op: Gen.int(0, 9), t: Gen.int(0, 1) }, async ({ which, op, t }) => {
+      action("memberTries", { which: Gen.int(0, 9), op: Gen.int(0, 11), t: Gen.int(0, 1) }, async ({ which, op, t }) => {
         const target = this.seeded.length ? this.seeded[which % this.seeded.length]! : { t, projectId: "none", sourceId: "none" };
         const res = await this.attempts("member", TENANTS[t]!, target, REPOS[t]![0]!)[op]!().then(() => "ok", (e: unknown) => e);
         if (!(res instanceof ForbiddenError)) this.problems.push(`member op ${op} was not Forbidden: ${String(res)}`);
       }),
-      action("otherTenantAdminTries", { which: Gen.int(0, 9), op: Gen.choice([1, 2, 3, 4, 5, 6, 8, 9]) }, async ({ which, op }) => {
+      action("otherTenantAdminTries", { which: Gen.int(0, 9), op: Gen.choice([1, 2, 3, 4, 5, 6, 8, 9, 10, 11]) }, async ({ which, op }) => {
         if (!this.seeded.length) return;
         const target = this.seeded[which % this.seeded.length]!;
         const intruder = TENANTS[1 - target.t]!;
-        // ops 1-6, 8, 9 all address an existing project/source by id: they must be "not found" for another tenant
+        // ops 1-6, 8-11 all address an existing project/source by id: they must be "not found" for another tenant
         const res = await this.attempts("admin", intruder, target, REPOS[1 - target.t]![0]!)[op]!().then(() => "ok", (e: unknown) => e);
         if (!(res instanceof ProjectNotFoundError || res instanceof ProjectSourceNotFoundError)) {
           this.problems.push(`another tenant's admin op ${op} was not "not found": ${String(res)}`);

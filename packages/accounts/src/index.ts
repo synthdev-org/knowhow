@@ -344,6 +344,7 @@ export {
   GetAccountProject,
   GetAccountProjectSourceStatus,
   ListAccountProjects,
+  ListAccountSourcesWithCredential,
   ListAccountRepoCandidates,
   MAX_REPO_CANDIDATES,
   PurgeAccountProjectData,

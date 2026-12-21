@@ -79,6 +79,9 @@ export class FakeProjectStore implements ProjectStore {
   async listContainerKeys(tenantId: string, source: string) {
     return this.sources.filter((s) => s.tenantId === tenantId && s.source === source).map((s) => s.containerKey);
   }
+  async sourceIdsWithSecret() {
+    return new Set<string>();
+  }
   async getSourceSecret() {
     return undefined;
   }

@@ -12,7 +12,7 @@ import type {
   ProjectWithSources,
 } from "./project.js";
 import type { RejectionReason } from "./errors.js";
-import type { SealedSecret } from "./secrets.js";
+import type { SealedSecret, SecretKind } from "./secrets.js";
 
 export interface NewProjectSource {
   /** Pre-chosen so a secret can be sealed bound to this id before the row exists. */
@@ -69,6 +69,36 @@ export interface ProjectStore {
   deleteProject(tenantId: string, projectId: string): Promise<void>;
   /** The source's sealed credential, if it has one. Never part of a `ProjectSource`. */
   getSourceSecret(tenantId: string, sourceId: string): Promise<SealedSecret | undefined>;
+  /** Ids of this tenant's sources that hold a sealed credential (a presence flag for the admin UI; never a value). */
+  sourceIdsWithSecret(tenantId: string): Promise<ReadonlySet<string>>;
+}
+
+/**
+ * Opens the credential of one project source for a connector's per-call resolver (Phase 8). The AAD context is built
+ * here from `source.source`, so the composition root never rebuilds a `SecretContext`. Throws `SecretOpenError` when
+ * the source has no secret or it cannot be opened; the value is returned to the one caller and never stored or logged.
+ */
+export interface SourceCredentialOpener {
+  open(source: { readonly tenantId: string; readonly id: string; readonly source: string }): Promise<string>;
+}
+
+export type ProbeOutcome = "ok" | "refused" | "unreachable";
+
+/**
+ * A bounded, live check that a credential reaches its target (Phase 8, R13). Implemented in the connector packages and
+ * wired at the root. Returns an outcome only, never upstream text, status text or timing detail (no SSRF oracle). The
+ * token is plain data in the call (rule 10) and must not be logged by any implementation.
+ */
+export interface SourceProbe {
+  probe(request: { readonly tenantId: string; readonly source: string; readonly target: Readonly<Record<string, unknown>>; readonly token: string }): Promise<ProbeOutcome>;
+}
+
+/**
+ * After a credential is replaced, asks the runtime to clear the container's quarantine and retry (R14). Backed at the
+ * root by `connectors/runtime`'s clear-quarantine and retry use cases. Idempotent; a failure never fails the write.
+ */
+export interface SyncRetrier {
+  retry(tenantId: string, connectorInstance: string, containerKey: string): Promise<void>;
 }
 
 /**
@@ -130,7 +160,7 @@ export interface ValidatedSourceConfig {
   readonly containerKey: string;
   readonly config: Readonly<Record<string, unknown>>;
   /** A credential the input carried (plaintext, in memory only). The use case seals it; it is never part of `config`. */
-  readonly secret?: { readonly kind: "github_pat"; readonly value: string };
+  readonly secret?: { readonly kind: SecretKind; readonly value: string };
 }
 
 /** Source-type knowledge injected at the composition root (microkernel, like `connectors/runtime`'s registry). */

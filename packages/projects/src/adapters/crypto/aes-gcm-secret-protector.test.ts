@@ -11,6 +11,16 @@ describe("AesGcmSecretProtector passes the SecretProtector contract", () => {
   for (const c of secretProtectorContract(() => new AesGcmSecretProtector({ currentKey: k(1) }))) it(c.name, c.run);
 });
 
+describe("AesGcmSecretProtector: every Phase 8 kind is its own AAD", () => {
+  const kinds = ["github_pat", "confluence_api_token", "slack_bot_token", "github_issues_token"] as const;
+  it.each(kinds)("a %s secret opens only as that kind", async (kind) => {
+    const p = new AesGcmSecretProtector({ currentKey: k(1) });
+    const sealed = await p.seal("v", { ...ctx, kind });
+    expect(await p.open(sealed, { ...ctx, kind })).toBe("v");
+    for (const other of kinds.filter((o) => o !== kind)) await expect(p.open(sealed, { ...ctx, kind: other })).rejects.toThrow();
+  });
+});
+
 describe("AesGcmSecretProtector", () => {
   it("opens a row sealed under a previous key, and seals new ones under the current key", async () => {
     const old = new AesGcmSecretProtector({ currentKey: k(1) });

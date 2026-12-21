@@ -22,6 +22,9 @@ describe("deriveSourceRuntimeStatus", () => {
     ["flag off", { runtimeEnabled: false }, "runtime_disabled"],
     ["project disabled", { projectActive: false }, "runtime_disabled"],
     ["source disabled", { sourceActive: false }, "runtime_disabled"],
+    ["type not registered (flag off after sources existed)", { typeAvailable: false, health: health({}) }, "unavailable"],
+    ["type not registered but project disabled", { typeAvailable: false, projectActive: false }, "runtime_disabled"],
+    ["type registered", { typeAvailable: true, health: health({}) }, "healthy"],
   ] as const)("%s -> %s", (_name, patch, expected) => {
     expect(deriveSourceRuntimeStatus({ ...base, ...patch })).toBe(expected);
   });

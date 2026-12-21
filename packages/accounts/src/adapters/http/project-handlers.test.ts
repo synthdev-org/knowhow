@@ -180,6 +180,36 @@ describe("project routes — HTTP mapping", () => {
     expect((await (await admin("GET", "/api/accounts/projects")).json()).projects[0].sources[0].config).toEqual(source.config);
   });
 
+  it("flags a saved credential for an admin only, as a bare true; absent when nothing is saved or the port is not wired", async () => {
+    const withFlag = projectDeps({ listAccountSourcesWithCredential: { execute: vi.fn(async ({ actingRole }: { actingRole: string }) => (actingRole === "admin" ? new Set(["s1"]) : new Set<string>())) } });
+    const admin = await start({ projects: withFlag });
+    const listed = await (await admin("GET", "/api/accounts/projects")).json();
+    expect(listed.projects[0].sources[0].hasCredential).toBe(true);
+    expect((await (await admin("POST", "/api/accounts/projects/p1/sources", NEW_PROJECT.sources[0])).json()).source.hasCredential).toBe(true);
+    await close?.();
+    const member = await start({ projects: withFlag }, { ...ADMIN_SESSION, role: "member" as const });
+    expect((await (await member("GET", "/api/accounts/projects")).json()).projects[0].sources[0]).not.toHaveProperty("hasCredential");
+    await close?.();
+    const unwired = await start({ projects: projectDeps() });
+    expect((await (await unwired("GET", "/api/accounts/projects")).json()).projects[0].sources[0]).not.toHaveProperty("hasCredential");
+  });
+
+  it("a failing credential-flag read degrades the flag, never the read", async () => {
+    const call = await start({ projects: projectDeps({ listAccountSourcesWithCredential: { execute: async () => { throw new Error("db down"); } } }) });
+    const res = await call("GET", "/api/accounts/projects");
+    expect(res.status).toBe(200);
+    expect((await res.json()).projects[0].sources[0]).not.toHaveProperty("hasCredential");
+  });
+
+  it("GET /session reports the credentialed source capabilities only when wired", async () => {
+    const caps = { confluence: false, slack: true, github: false };
+    const call = await start({ projects: projectDeps({ credentialedSources: caps }) });
+    expect((await (await call("GET", "/api/accounts/session")).json()).credentialedSources).toEqual(caps);
+    await close?.();
+    const plain = await start({ projects: projectDeps() });
+    expect(await (await plain("GET", "/api/accounts/session")).json()).not.toHaveProperty("credentialedSources");
+  });
+
   it("routes update, disable, add/update/remove source and the source policy with path ids and session identity", async () => {
     const projects = projectDeps();
     const call = await start({ projects });

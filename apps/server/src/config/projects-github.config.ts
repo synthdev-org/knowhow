@@ -5,9 +5,8 @@
 
 import path from "node:path";
 
+import { loadCredentialKeys } from "./projects-credentials.config.js";
 import type { ProjectsConfig } from "./projects.config.js";
-
-export const CREDENTIAL_KEY_BYTES = 32;
 
 export interface ProjectsGithubConfig {
   readonly enabled: boolean;
@@ -32,12 +31,6 @@ function fail(name: string, message: string): never {
   throw new Error(`${name}: ${message}`);
 }
 
-function decodeKey(name: string, raw: string): Buffer {
-  const decoded = Buffer.from(raw.trim(), "base64");
-  if (decoded.length !== CREDENTIAL_KEY_BYTES) fail(name, `must decode (standard base64) to exactly ${CREDENTIAL_KEY_BYTES} bytes — generate one with \`openssl rand -base64 32\``);
-  return decoded;
-}
-
 function positiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
   const raw = env[name];
   if (raw === undefined || raw.trim() === "") return fallback;
@@ -58,19 +51,6 @@ function loadPublicBaseUrl(raw: string | undefined): string {
   if (url.protocol !== "https:" && !(local && url.protocol === "http:")) fail("PROJECTS_GITHUB_PUBLIC_BASE_URL", "must be https (http only for localhost)");
   if (url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) fail("PROJECTS_GITHUB_PUBLIC_BASE_URL", "must be an origin only: no credentials, path, query or fragment");
   return url.origin;
-}
-
-/** The sealing keys alone (also what the rewrap tool needs: it has no mirror volume or public URL). */
-export function loadCredentialKeys(env: NodeJS.ProcessEnv, flag: string): { credentialKey: Buffer; previousKeys: Buffer[] } {
-  const rawKey = env.PROJECTS_CREDENTIAL_ENCRYPTION_KEY;
-  if (rawKey === undefined || rawKey.trim() === "") fail("PROJECTS_CREDENTIAL_ENCRYPTION_KEY", `is required when ${flag}=true — generate one with \`openssl rand -base64 32\``);
-  const credentialKey = decodeKey("PROJECTS_CREDENTIAL_ENCRYPTION_KEY", rawKey);
-  const previousKeys = (env.PROJECTS_CREDENTIAL_PREVIOUS_KEYS ?? "")
-    .split(",")
-    .filter((k) => k.trim() !== "")
-    .map((k) => decodeKey("PROJECTS_CREDENTIAL_PREVIOUS_KEYS", k));
-  if (previousKeys.some((k) => k.equals(credentialKey))) fail("PROJECTS_CREDENTIAL_PREVIOUS_KEYS", "must not contain the current key");
-  return { credentialKey, previousKeys };
 }
 
 export function loadProjectsGithubConfig(projects: Pick<ProjectsConfig, "enabled">, env: NodeJS.ProcessEnv = process.env): ProjectsGithubConfig {

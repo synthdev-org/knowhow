@@ -41,7 +41,7 @@ import {
   type RepoCandidatesResponse,
 } from "../../api/client";
 import { describeApiError } from "../../lib/describe-api-error.js";
-import { buildCreateRequest, describeDataEgress, initialWizardState, WIZARD_STEPS, wizardReducer, type WizardStepNumber } from "./wizard-reducer";
+import { buildCreateRequest, CREDENTIALED_LABELS, describeTarget, describeDataEgress, initialWizardState, WIZARD_STEPS, wizardReducer, type WizardStepNumber } from "./wizard-reducer";
 
 /** Discovery spinner appears only after this long (perceived performance). */
 const SPINNER_DELAY_MS = 300;
@@ -49,6 +49,8 @@ const EMPTY_DISCOVERY = "No repositories found under your allowed roots. Ask you
 
 export interface AddProjectWizardProps {
   apiDeps?: ApiClientDeps;
+  /** From `GET /session`: which credentialed source types this server offers. Absent = none (radios stay "Coming soon"). */
+  credentialedSources?: { confluence: boolean; slack: boolean; github: boolean };
   onCreated: (project: ProjectDto) => void;
   onCancel: () => void;
 }
@@ -66,7 +68,7 @@ function Choice({ id, label, hint, error, children }: { id: string; label: strin
   );
 }
 
-export function AddProjectWizard({ apiDeps = {}, onCreated, onCancel }: AddProjectWizardProps) {
+export function AddProjectWizard({ apiDeps = {}, credentialedSources, onCreated, onCancel }: AddProjectWizardProps) {
   const [state, dispatch] = useReducer(wizardReducer, initialWizardState);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -187,6 +189,37 @@ export function AddProjectWizard({ apiDeps = {}, onCreated, onCancel }: AddProje
   const err = (f: string) => state.errors[f];
   const described = (f: string, hint?: boolean) => [hint ? `wiz-${f}-hint` : "", err(f) ? `wiz-${f}-error` : ""].filter(Boolean).join(" ") || undefined;
 
+  const commonFields = (
+    <>
+            <Choice id="wiz-scopes" label="Scopes (optional)" hint="Comma-separated labels used to narrow searches." error={err("scopes")}>
+              <Input id="wiz-scopes" value={state.scopes} aria-describedby={described("scopes", true)} onChange={(e) => set("scopes", e.target.value)} />
+            </Choice>
+            <Choice id="wiz-trust" label="Trust tier">
+              <div className="relative inline-block">
+                <Select id="wiz-trust" value={String(state.trustTier)} onChange={(e) => set("trustTier", Number(e.target.value))}>
+                  <option value="1">1 - highest</option>
+                  <option value="2">2 - standard</option>
+                  <option value="3">3 - lowest</option>
+                </Select>
+                <SelectChevron className="absolute right-xs top-1/2 -translate-y-1/2 pointer-events-none">▾</SelectChevron>
+              </div>
+            </Choice>
+            <Choice id="wiz-sensitivity" label="Sensitivity">
+              <div className="relative inline-block">
+                <Select id="wiz-sensitivity" value={state.sensitivity} onChange={(e) => set("sensitivity", e.target.value)}>
+                  {["public", "internal", "restricted", "confidential"].map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </Select>
+                <SelectChevron className="absolute right-xs top-1/2 -translate-y-1/2 pointer-events-none">▾</SelectChevron>
+              </div>
+            </Choice>
+    </>
+  );
+  const credentialed = state.sourceType !== "code" && state.sourceType !== null ? state.sourceType : null;
+
   return (
     <form onSubmit={handleSubmit} noValidate aria-label="Add project" className="max-w-3xl">
       <Stack gap="lg">
@@ -242,18 +275,21 @@ export function AddProjectWizard({ apiDeps = {}, onCreated, onCancel }: AddProje
                 <Radio name="sourceType" id="wiz-sourceType" checked={state.sourceType === "code"} onChange={() => set("sourceType", "code")} />
                 <Text>Code (a git repository)</Text>
               </label>
-              {["Confluence", "Slack", "GitHub"].map((t) => (
-                <label key={t} className="flex items-center gap-xs">
-                  <Radio name="sourceType" disabled />
-                  <Text tone="muted">{t}</Text>
-                  <Badge tone="neutral">Coming soon</Badge>
-                </label>
-              ))}
+              {(["confluence", "slack", "github"] as const).map((t) => {
+                const on = credentialedSources?.[t] === true;
+                return (
+                  <label key={t} className="flex items-center gap-xs">
+                    <Radio name="sourceType" disabled={!on} checked={state.sourceType === t} onChange={() => set("sourceType", t)} />
+                    <Text tone={on ? "default" : "muted"}>{CREDENTIALED_LABELS[t]}</Text>
+                    {on ? null : <Badge tone="neutral">Coming soon</Badge>}
+                  </label>
+                );
+              })}
             </Stack>
           </fieldset>
         ) : null}
 
-        {state.step === 3 ? (
+        {state.step === 3 && state.sourceType === "code" ? (
           <Stack gap="md">
             <fieldset>
               <legend>Where is the code</legend>
@@ -405,31 +441,59 @@ export function AddProjectWizard({ apiDeps = {}, onCreated, onCancel }: AddProje
             <Choice id="wiz-exclude" label="Exclude globs (optional)" hint="One per line or comma-separated." error={err("exclude")}>
               <Textarea id="wiz-exclude" value={state.exclude} aria-describedby={described("exclude", true)} onChange={(e) => set("exclude", e.target.value)} />
             </Choice>
-            <Choice id="wiz-scopes" label="Scopes (optional)" hint="Comma-separated labels used to narrow searches." error={err("scopes")}>
-              <Input id="wiz-scopes" value={state.scopes} aria-describedby={described("scopes", true)} onChange={(e) => set("scopes", e.target.value)} />
+            {commonFields}
+          </Stack>
+        ) : null}
+
+        {state.step === 3 && credentialed ? (
+          <Stack gap="md">
+            {credentialed === "github" ? <Alert tone="info"><Text>This indexes the issues and pull requests of a repository. To index its code, go back and choose Code, then GitHub.</Text></Alert> : null}
+            {credentialed === "slack" ? (
+              <Choice id="wiz-channelId" label="Channel id" hint="Invite the bot to the channel first. Public and private channels only, never direct messages." error={err("channelId")}>
+                <Input id="wiz-channelId" value={state.slackChannel} aria-invalid={err("channelId") ? true : undefined} aria-describedby={described("channelId", true)} onChange={(e) => set("slackChannel", e.target.value)} />
+              </Choice>
+            ) : null}
+            {credentialed === "github" ? (
+              <Choice id="wiz-repo" label="Repository (owner/name)" error={err("repo")}>
+                <Input id="wiz-repo" value={state.issuesRepo} aria-invalid={err("repo") ? true : undefined} aria-describedby={described("repo")} onChange={(e) => set("issuesRepo", e.target.value)} />
+              </Choice>
+            ) : null}
+            {credentialed === "confluence" ? (
+              <Stack gap="md">
+                <Choice id="wiz-baseUrl" label="Confluence address" hint="The https address of your site. The token is sent only there." error={err("baseUrl")}>
+                  <Input id="wiz-baseUrl" value={state.confluenceBaseUrl} aria-invalid={err("baseUrl") ? true : undefined} aria-describedby={described("baseUrl", true)} onChange={(e) => set("confluenceBaseUrl", e.target.value)} />
+                </Choice>
+                <Choice id="wiz-email" label="Account email (optional)" hint="Needed for Atlassian Cloud. Leave blank for Data Center tokens." error={err("email")}>
+                  <Input id="wiz-email" value={state.confluenceEmail} aria-describedby={described("email", true)} onChange={(e) => set("confluenceEmail", e.target.value)} />
+                </Choice>
+                <fieldset>
+                  <legend>What to index</legend>
+                  <Stack gap="xs">
+                    <label className="flex items-center gap-xs">
+                      <Radio name="confluenceMode" checked={state.confluenceMode === "space"} onChange={() => set("confluenceMode", "space")} />
+                      <Text>A whole space</Text>
+                    </label>
+                    <label className="flex items-center gap-xs">
+                      <Radio name="confluenceMode" checked={state.confluenceMode === "page_subtree"} onChange={() => set("confluenceMode", "page_subtree")} />
+                      <Text>A page and its children</Text>
+                    </label>
+                  </Stack>
+                </fieldset>
+                {state.confluenceMode === "space" ? (
+                  <Choice id="wiz-spaceKey" label="Space key" error={err("spaceKey")}>
+                    <Input id="wiz-spaceKey" value={state.spaceKey} aria-invalid={err("spaceKey") ? true : undefined} aria-describedby={described("spaceKey")} onChange={(e) => set("spaceKey", e.target.value)} />
+                  </Choice>
+                ) : (
+                  <Choice id="wiz-rootPageId" label="Page id" error={err("rootPageId")}>
+                    <Input id="wiz-rootPageId" value={state.rootPageId} aria-invalid={err("rootPageId") ? true : undefined} aria-describedby={described("rootPageId")} onChange={(e) => set("rootPageId", e.target.value)} />
+                  </Choice>
+                )}
+              </Stack>
+            ) : null}
+            <Choice id="wiz-token" label="Access token" hint="Stored encrypted and never shown again. The server checks it once before saving. Paste a new one later to replace it." error={err("token")}>
+              <Input id="wiz-token" type="password" autoComplete="off" value={state.credential} aria-invalid={err("token") ? true : undefined} aria-describedby={described("token", true)} onChange={(e) => set("credential", e.target.value)} />
             </Choice>
-            <Choice id="wiz-trust" label="Trust tier">
-              <div className="relative inline-block">
-                <Select id="wiz-trust" value={String(state.trustTier)} onChange={(e) => set("trustTier", Number(e.target.value))}>
-                  <option value="1">1 - highest</option>
-                  <option value="2">2 - standard</option>
-                  <option value="3">3 - lowest</option>
-                </Select>
-                <SelectChevron className="absolute right-xs top-1/2 -translate-y-1/2 pointer-events-none">▾</SelectChevron>
-              </div>
-            </Choice>
-            <Choice id="wiz-sensitivity" label="Sensitivity">
-              <div className="relative inline-block">
-                <Select id="wiz-sensitivity" value={state.sensitivity} onChange={(e) => set("sensitivity", e.target.value)}>
-                  {["public", "internal", "restricted", "confidential"].map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </Select>
-                <SelectChevron className="absolute right-xs top-1/2 -translate-y-1/2 pointer-events-none">▾</SelectChevron>
-              </div>
-            </Choice>
+            {commonFields}
           </Stack>
         ) : null}
 
@@ -470,7 +534,7 @@ export function AddProjectWizard({ apiDeps = {}, onCreated, onCancel }: AddProje
           <Stack gap="xs">
             <Text>Name: {state.name.trim()}</Text>
             <Text>
-              Source: code, {state.origin === "github" ? `GitHub ${state.githubRepo.trim()} (${state.githubAuth === "app" ? "GitHub App" : "fine-grained token"})` : `local folder ${state.path.trim()}`}
+              Source: {credentialed ? `${CREDENTIALED_LABELS[credentialed]}, ${describeTarget(state, credentialed)} (access token saved encrypted)` : `code, ${state.origin === "github" ? `GitHub ${state.githubRepo.trim()} (${state.githubAuth === "app" ? "GitHub App" : "fine-grained token"})` : `local folder ${state.path.trim()}`}`}
               {state.branch.trim() ? ` (branch ${state.branch.trim()})` : ""}
             </Text>
             <Text>Trust tier {state.trustTier}, sensitivity {state.sensitivity}</Text>

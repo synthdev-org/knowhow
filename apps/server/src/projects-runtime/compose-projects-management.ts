@@ -16,6 +16,7 @@ import {
   ListAccountGithubConnections,
   ListAccountGithubRepositories,
   ListAccountProjects,
+  ListAccountSourcesWithCredential,
   ListAccountRepoCandidates,
   PurgeAccountProjectData,
   RemoveAccountProjectSource,
@@ -34,11 +35,14 @@ import {
   type ProjectStore,
   type RealPath,
   type SourceDocumentPurger,
+  type SourceTypeDescriptor,
+  type SyncRetrier,
   type SyncStateForgetter,
   type SourceHealthInput,
 } from "@knowhow/projects";
 
 import type { ProjectsConfig } from "../config/projects.config.js";
+import type { ProjectsCredentialedWiring } from "./compose-projects-credentialed.js";
 import type { ProjectsGithubWiring } from "./compose-projects-github.js";
 import type { EnvContainerClaim } from "./composite-instance-source.js";
 import { ListProjectSourceStatuses } from "./project-source-statuses.js";
@@ -59,9 +63,15 @@ export interface ProjectsManagementDeps {
   readonly isValidGlob: (pattern: string) => boolean;
   readonly envClaims: () => readonly EnvContainerClaim[];
   readonly isShadowed: (claim: EnvContainerClaim) => boolean;
+  /** Is a source type runnable in this process? Absent = all (rows of an unregistered type then show "unavailable"). */
+  readonly isSupportedSource?: (source: string) => boolean;
   readonly health: (tenantId: string) => Promise<ReadonlyArray<SourceHealthInput & { connectorInstance: string; containerKey: string }>>;
   /** Phases 7A-7D: present only when PROJECTS_GITHUB_ENABLED or PROJECTS_GITHUB_PAT_ENABLED. */
   readonly github?: ProjectsGithubWiring;
+  /** Phase 8: present only when PROJECTS_CREDENTIALED_SOURCES_ENABLED. */
+  readonly credentialed?: ProjectsCredentialedWiring;
+  /** Phase 8 (R14): clears a replaced credential's quarantine and retries the sync. */
+  readonly syncRetrier?: SyncRetrier;
   readonly metrics?: ProjectsMetrics;
   readonly logger?: ProjectsLogger;
 }
@@ -70,22 +80,24 @@ export function composeProjectsManagement(deps: ProjectsManagementDeps): Account
   if (!deps.config.enabled) return undefined;
   const admin = new ProjectAdminService({
     store: deps.store,
-    descriptors: new Map([
+    descriptors: new Map<string, SourceTypeDescriptor>([
       [
         "code",
         new CodeSourceDescriptor({ allowedRoots: deps.allowedRoots, realpath: deps.realpath, discovery: deps.discovery, isValidGlob: deps.isValidGlob, github: deps.github?.descriptor }),
       ],
+      ...(deps.credentialed?.descriptors ?? []),
     ]),
     reservedKeys: { list: async (tenantId, source) => deps.envClaims().filter((c) => c.tenantId === tenantId && c.source === source).map((c) => c.containerKey) },
     containerPolicy: toContainerPolicyClearer(deps.containerPolicyAdmin),
     syncState: deps.syncState,
     purgers: deps.purgers,
-    secrets: deps.github?.protector,
+    secrets: deps.github?.protector ?? deps.credentialed?.protector,
+    retrier: deps.syncRetrier,
     mirrors: deps.github?.mirrorRemover,
     metrics: deps.metrics,
     logger: deps.logger,
   });
-  const statuses = new ListProjectSourceStatuses({ store: deps.store, health: deps.health, isShadowed: deps.isShadowed, runtimeEnabled: true, mirrorStatus: deps.github?.board.get });
+  const statuses = new ListProjectSourceStatuses({ store: deps.store, health: deps.health, isShadowed: deps.isShadowed, runtimeEnabled: true, isSupported: deps.isSupportedSource, mirrorStatus: deps.github?.board.get });
   return {
     createAccountProject: new CreateAccountProject({ admin }),
     updateAccountProject: new UpdateAccountProject({ admin }),
@@ -100,6 +112,7 @@ export function composeProjectsManagement(deps: ProjectsManagementDeps): Account
     listAccountRepoCandidates: new ListAccountRepoCandidates({ discover: async (tenantId) => deps.discovery.discover(deps.allowedRoots(tenantId)) }),
     setAccountProjectSourcePolicy: new SetAccountProjectSourcePolicy({ admin, policyAdmin: deps.containerPolicyAdmin }),
     getAccountProjectSourceStatus: new GetAccountProjectSourceStatus({ statuses }),
+    ...(deps.credentialed ? { credentialedSources: deps.credentialed.capabilities, listAccountSourcesWithCredential: new ListAccountSourcesWithCredential({ admin }) } : {}),
     ...(deps.github
       ? {
           github: {

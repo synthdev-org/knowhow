@@ -48,3 +48,15 @@ describe("ListProjectSourceStatuses", () => {
     expect(await uc.execute("other")).toEqual([]);
   });
 });
+
+describe("ListProjectSourceStatuses: a source type this process does not run", () => {
+  it("shows 'unavailable' (rows kept, nothing runs them), but a disabled project still reads runtime_disabled", async () => {
+    const store = new FakeProjectStore();
+    const p = await store.createProject({ tenantId: T1, name: "P", policy: { llmEnrichment: false }, sources: [{ ...src("a"), source: "slack" }, src("b")] });
+    const uc = new ListProjectSourceStatuses({ store, health: async () => [], isShadowed: () => false, runtimeEnabled: true, isSupported: (s) => s === "code" });
+    const out = Object.fromEntries((await uc.execute(T1)).map((r) => [p.sources.find((s) => s.id === r.sourceId)!.containerKey, r.status]));
+    expect(out).toEqual({ a: "unavailable", b: "pending_first_sync" });
+    await store.updateProject(T1, p.project.id, { status: "disabled" });
+    expect((await uc.execute(T1)).map((r) => r.status)).toEqual(["runtime_disabled", "runtime_disabled"]);
+  });
+});

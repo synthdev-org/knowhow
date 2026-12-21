@@ -40,6 +40,8 @@ export interface ProjectsGithubDeps {
   readonly tenantResolver: TenantResolver;
   /** The store sources are read through (for a pasted token's sealed value). */
   readonly projectStore: Pick<ProjectStore, "getSourceSecret">;
+  /** The shared protector (one instance serves every projects credential feature). Absent = built from `config`. */
+  readonly protector?: SecretProtector;
   readonly isValidGlob: (pattern: string) => boolean;
   readonly githubMetrics?: GithubMetrics;
   readonly secretMetrics?: SecretMetrics;
@@ -68,7 +70,7 @@ export function composeProjectsGithub(deps: ProjectsGithubDeps): ProjectsGithubW
   if (!config.enabled && !config.patEnabled) return undefined;
   if (!config.credentialKey || !config.mirrorRoot) throw new Error("projects github: credential key and mirror root are required (config validation should have stopped boot)");
 
-  const protector = new AesGcmSecretProtector({ currentKey: config.credentialKey, previousKeys: config.previousKeys, metrics: deps.secretMetrics });
+  const protector = deps.protector ?? new AesGcmSecretProtector({ currentKey: config.credentialKey, previousKeys: config.previousKeys, metrics: deps.secretMetrics });
   const store = new PgGithubConnectionStore({ pools: deps.pools, tenantResolver: deps.tenantResolver });
   const seams = deps.testSeams ?? {};
   const api: GithubApi = seams.api ?? new FetchGithubApi({ apiBase: seams.apiBase ?? GITHUB_API_BASE, webBase: seams.webBase ?? GITHUB_WEB_BASE, fetch: seams.fetch, metrics: deps.githubMetrics });

@@ -27,6 +27,7 @@ import type {
   GetAccountProjectSourceStatus,
   ListAccountProjects,
   ListAccountRepoCandidates,
+  ListAccountSourcesWithCredential,
   PurgeAccountProjectData,
   RemoveAccountProjectSource,
   SetAccountProjectSourcePolicy,
@@ -60,6 +61,9 @@ import type { GithubHandlerDeps } from "./github-handlers.js";
 export interface ProjectHandlerDeps {
   /** Phases 7B/7D: present only when PROJECTS_GITHUB_ENABLED or PROJECTS_GITHUB_PAT_ENABLED. */
   github?: GithubHandlerDeps;
+  /** Phase 8: present only when PROJECTS_CREDENTIALED_SOURCES_ENABLED. `credentialedSources` feeds `GET /session`. */
+  credentialedSources?: { confluence: boolean; slack: boolean; github: boolean };
+  listAccountSourcesWithCredential?: Pick<ListAccountSourcesWithCredential, "execute">;
   createAccountProject: Pick<CreateAccountProject, "execute">;
   updateAccountProject: Pick<UpdateAccountProject, "execute">;
   disableAccountProject: Pick<DisableAccountProject, "execute">;
@@ -88,7 +92,7 @@ function visibleConfig(config: Readonly<Record<string, unknown>>, role: string):
   return Object.fromEntries(["repo", "branch"].filter((k) => k in config).map((k) => [k, config[k]]));
 }
 
-function toSourceDto(s: ProjectSource, role: string, runtimeStatus: string | undefined, mirror?: ProjectSourceDto["mirror"]): ProjectSourceDto {
+function toSourceDto(s: ProjectSource, role: string, runtimeStatus: string | undefined, mirror?: ProjectSourceDto["mirror"], hasCredential = false): ProjectSourceDto {
   return {
     id: s.id,
     source: s.source,
@@ -98,6 +102,7 @@ function toSourceDto(s: ProjectSource, role: string, runtimeStatus: string | und
     trustTier: s.trustTier,
     sensitivity: s.sensitivity,
     status: s.status,
+    ...(hasCredential && role === "admin" ? { hasCredential: true as const } : {}),
     ...(runtimeStatus !== undefined ? { runtimeStatus } : {}),
     ...(mirror ? { mirror } : {}),
   };
@@ -105,7 +110,7 @@ function toSourceDto(s: ProjectSource, role: string, runtimeStatus: string | und
 
 type StatusInfo = { status: string; mirror?: ProjectSourceDto["mirror"] };
 
-function toProjectDto(p: Project, sources: readonly ProjectSource[], role: string, statuses: ReadonlyMap<string, StatusInfo>): ProjectDto {
+function toProjectDto(p: Project, sources: readonly ProjectSource[], role: string, statuses: ReadonlyMap<string, StatusInfo>, withCredential: ReadonlySet<string> = new Set()): ProjectDto {
   return {
     id: p.id,
     name: p.name,
@@ -113,7 +118,7 @@ function toProjectDto(p: Project, sources: readonly ProjectSource[], role: strin
     policy: { ...p.policy },
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
-    sources: sources.map((s) => toSourceDto(s, role, statuses.get(s.id)?.status, statuses.get(s.id)?.mirror)),
+    sources: sources.map((s) => toSourceDto(s, role, statuses.get(s.id)?.status, statuses.get(s.id)?.mirror, withCredential.has(s.id))),
   };
 }
 
@@ -126,6 +131,18 @@ async function loadStatuses(ctx: ProjectRouteContext, session: AuthenticatedSess
     // eslint-disable-next-line no-console
     console.warn("accounts: project source status unavailable", error instanceof Error ? error.name : "error");
     return new Map();
+  }
+}
+
+/** A failure degrades the flag (no "Credential saved"), never the read. */
+async function loadCredentialIds(ctx: ProjectRouteContext, session: AuthenticatedSession): Promise<ReadonlySet<string>> {
+  if (!ctx.deps.listAccountSourcesWithCredential) return new Set();
+  try {
+    return await ctx.deps.listAccountSourcesWithCredential.execute({ actingRole: session.role, tenantId: session.tenantId });
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.warn("accounts: project credential flags unavailable", error instanceof Error ? error.name : "error");
+    return new Set();
   }
 }
 
@@ -189,15 +206,15 @@ async function withSession(req: IncomingMessage, res: ServerResponse, ctx: Proje
 
 export function handleListProjects(req: IncomingMessage, res: ServerResponse, ctx: ProjectRouteContext): Promise<void> {
   return withSession(req, res, ctx, "projects", async (session) => {
-    const [projects, statuses] = await Promise.all([ctx.deps.listAccountProjects.execute({ actingRole: session.role, tenantId: session.tenantId }), loadStatuses(ctx, session)]);
-    sendJson(res, 200, { projects: projects.map((p) => toProjectDto(p.project, p.sources, session.role, statuses)) } satisfies ListProjectsResponse);
+    const [projects, statuses, creds] = await Promise.all([ctx.deps.listAccountProjects.execute({ actingRole: session.role, tenantId: session.tenantId }), loadStatuses(ctx, session), loadCredentialIds(ctx, session)]);
+    sendJson(res, 200, { projects: projects.map((p) => toProjectDto(p.project, p.sources, session.role, statuses, creds)) } satisfies ListProjectsResponse);
   });
 }
 
 export function handleGetProject(req: IncomingMessage, res: ServerResponse, ctx: ProjectRouteContext, projectId: string): Promise<void> {
   return withSession(req, res, ctx, "projects", async (session) => {
-    const [p, statuses] = await Promise.all([ctx.deps.getAccountProject.execute({ actingRole: session.role, tenantId: session.tenantId, projectId }), loadStatuses(ctx, session)]);
-    sendJson(res, 200, { project: toProjectDto(p.project, p.sources, session.role, statuses) } satisfies ProjectResponse);
+    const [p, statuses, creds] = await Promise.all([ctx.deps.getAccountProject.execute({ actingRole: session.role, tenantId: session.tenantId, projectId }), loadStatuses(ctx, session), loadCredentialIds(ctx, session)]);
+    sendJson(res, 200, { project: toProjectDto(p.project, p.sources, session.role, statuses, creds) } satisfies ProjectResponse);
   });
 }
 
@@ -208,7 +225,7 @@ export async function handleCreateProject(req: IncomingMessage, res: ServerRespo
   if (body === undefined) return;
   try {
     const created: ProjectWithSources = await ctx.deps.createAccountProject.execute({ ...acting(session), ...body });
-    sendJson(res, 201, { project: toProjectDto(created.project, created.sources, session.role, new Map()) } satisfies ProjectResponse);
+    sendJson(res, 201, { project: toProjectDto(created.project, created.sources, session.role, new Map(), await loadCredentialIds(ctx, session)) } satisfies ProjectResponse);
   } catch (error) {
     respondForError(res, "projects", error);
   }
@@ -222,7 +239,7 @@ export async function handleUpdateProject(req: IncomingMessage, res: ServerRespo
   try {
     await ctx.deps.updateAccountProject.execute({ ...acting(session), projectId, ...body });
     const p = await ctx.deps.getAccountProject.execute({ actingRole: session.role, tenantId: session.tenantId, projectId });
-    sendJson(res, 200, { project: toProjectDto(p.project, p.sources, session.role, await loadStatuses(ctx, session)) } satisfies ProjectResponse);
+    sendJson(res, 200, { project: toProjectDto(p.project, p.sources, session.role, await loadStatuses(ctx, session), await loadCredentialIds(ctx, session)) } satisfies ProjectResponse);
   } catch (error) {
     respondForError(res, "projects", error);
   }
@@ -232,7 +249,7 @@ export function handleDisableProject(req: IncomingMessage, res: ServerResponse, 
   return withSession(req, res, ctx, "projects", async (session) => {
     await ctx.deps.disableAccountProject.execute({ ...acting(session), projectId });
     const p = await ctx.deps.getAccountProject.execute({ actingRole: session.role, tenantId: session.tenantId, projectId });
-    sendJson(res, 200, { project: toProjectDto(p.project, p.sources, session.role, await loadStatuses(ctx, session)) } satisfies ProjectResponse);
+    sendJson(res, 200, { project: toProjectDto(p.project, p.sources, session.role, await loadStatuses(ctx, session), await loadCredentialIds(ctx, session)) } satisfies ProjectResponse);
   });
 }
 
@@ -259,7 +276,7 @@ export async function handleAddProjectSource(req: IncomingMessage, res: ServerRe
   if (body === undefined) return;
   try {
     const source = await ctx.deps.addAccountProjectSource.execute({ ...acting(session), projectId, ...body });
-    sendJson(res, 201, { source: toSourceDto(source, session.role, undefined) } satisfies ProjectSourceResponse);
+    sendJson(res, 201, { source: toSourceDto(source, session.role, undefined, undefined, (await loadCredentialIds(ctx, session)).has(source.id)) } satisfies ProjectSourceResponse);
   } catch (error) {
     respondForError(res, "project-sources", error);
   }
@@ -272,7 +289,7 @@ export async function handleUpdateProjectSource(req: IncomingMessage, res: Serve
   if (body === undefined) return;
   try {
     const source = await ctx.deps.updateAccountProjectSource.execute({ ...acting(session), projectId, sourceId, ...body });
-    sendJson(res, 200, { source: toSourceDto(source, session.role, undefined) } satisfies ProjectSourceResponse);
+    sendJson(res, 200, { source: toSourceDto(source, session.role, undefined, undefined, (await loadCredentialIds(ctx, session)).has(source.id)) } satisfies ProjectSourceResponse);
   } catch (error) {
     respondForError(res, "project-sources", error);
   }

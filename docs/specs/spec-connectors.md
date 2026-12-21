@@ -440,6 +440,14 @@ wizard (depth, count and time capped, never follows symlinks); it structurally s
 `apps/server/src/config/code-roots.config.ts`) lists the roots a tenant may add local repos under; a tenant
 without an entry cannot, and roots identical or nested across different tenants fail boot (S3).
 
+**Amended (2026-12-21, `plan-projects-phase8.md`) — per-call credential resolver.** As Phase 1 did for `CodeConnector`,
+`ConfluenceConnector`, `SlackConnector` and `GitHubConnector` accept either the env array (unchanged, byte-compatible) or a
+resolver `(tenantId, containerKey) -> credential | null`, so a project-built instance reads its sealed secret per call and the
+connector holds no credential map. A null answer is a permanent per-container error, never a fallback to another credential. The
+Confluence resolver result also carries `restricted`: such an instance must use the connector's separately configured guarded fetch
+and fails permanently without one. `GitHubConnector` validates the container key as `owner/repo` at its edge for both forms. The
+frozen `FetchRequest` is unchanged. Default off behind `PROJECTS_CREDENTIALED_SOURCES_ENABLED`; not verified against live services.
+
 **Amended (2026-12-18, `spec-projects.md` "Phasing" Phase 3) — DB-backed instances.** With `PROJECTS_ENABLED=true`
 the runtime's `ConnectorInstanceSource` is a composite of the env source and a `projects/` adapter. Each active
 project source becomes a `ConnectorInstanceConfig` keyed `project-<projectId>-<source>` (one instance per project and

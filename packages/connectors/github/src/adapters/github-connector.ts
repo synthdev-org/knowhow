@@ -18,6 +18,7 @@ import {
 
 import { decodeCursor, encodeCursor, type GitHubCursor } from "../domain/cursor.js";
 import { githubItemType, mapGitHubIssueToSourceDocument } from "../domain/map-issue.js";
+import { isGitHubRepoFullName, type GitHubInstanceResolver } from "../domain/instance-resolver.js";
 import { GITHUB_MAX_PAGE_SIZE, GitHubApiClient, type FetchImpl } from "./github-api-client.js";
 
 /**
@@ -38,11 +39,6 @@ export interface GitHubInstanceConfig {
   readonly baseUrl: string;
   readonly apiToken: string;
   readonly containerKeys: readonly string[];
-}
-
-interface ResolvedInstance {
-  readonly config: GitHubInstanceConfig;
-  readonly client: GitHubApiClient;
 }
 
 /**
@@ -71,28 +67,14 @@ export class GitHubConnector implements Connector {
     containerNoun: "repository",
   };
 
-  private readonly byTenantAndContainer: ReadonlyMap<string, ResolvedInstance>;
+  private readonly resolver: GitHubInstanceResolver;
 
-  constructor(instances: readonly GitHubInstanceConfig[], fetchImpl?: FetchImpl) {
-    const index = new Map<string, ResolvedInstance>();
-
-    for (const config of instances) {
-      const client = new GitHubApiClient(config.baseUrl, config.apiToken, fetchImpl);
-      for (const containerKey of config.containerKeys) {
-        const key = indexKey(config.tenantId, containerKey);
-        const existing = index.get(key);
-        if (existing) {
-          throw new Error(
-            `GitHubConnector: repository "${containerKey}" for tenant "${config.tenantId}" is configured on both ` +
-              `instance "${existing.config.connectorInstance}" and "${config.connectorInstance}" — a container key ` +
-              "must be unique per tenant for this source (FetchRequest carries no connectorInstance to disambiguate further).",
-          );
-        }
-        index.set(key, { config, client });
-      }
-    }
-
-    this.byTenantAndContainer = index;
+  /** An array is the env form (wrapped in a static resolver, duplicate check kept); a resolver is the project form. */
+  constructor(
+    instances: GitHubInstanceResolver | readonly GitHubInstanceConfig[],
+    private readonly fetchImpl?: FetchImpl,
+  ) {
+    this.resolver = Array.isArray(instances) ? staticGitHubInstanceResolver(instances as readonly GitHubInstanceConfig[]) : (instances as GitHubInstanceResolver);
   }
 
   fetchChanges(req: FetchRequest): Promise<FetchResponse> {
@@ -104,14 +86,23 @@ export class GitHubConnector implements Connector {
   }
 
   private async fetch(req: FetchRequest, opts: { readonly includeSince: boolean }): Promise<FetchResponse> {
-    const resolved = this.byTenantAndContainer.get(indexKey(req.tenantId, req.containerKey));
+    if (!isGitHubRepoFullName(req.containerKey)) {
+      throw new ConnectorError("permanent", `GitHubConnector: "${req.containerKey}" is not an owner/repo name`);
+    }
+    let resolved;
+    try {
+      resolved = await this.resolver.resolve(req.tenantId, req.containerKey);
+    } catch {
+      // Fixed text: a resolver failure's own message is never trusted to be free of credential detail.
+      throw new ConnectorError("transient", `GitHubConnector: credential for repository "${req.containerKey}" could not be resolved`);
+    }
     if (!resolved) {
       throw new ConnectorError(
         "permanent",
         `GitHubConnector: no configured instance for tenant "${req.tenantId}" repository "${req.containerKey}"`,
       );
     }
-    const { client } = resolved;
+    const client = new GitHubApiClient(resolved.baseUrl, resolved.apiToken, this.fetchImpl);
 
     const cursor = decodeCursor(req.cursor);
     const perPage = Math.min(req.limit, GITHUB_MAX_PAGE_SIZE);
@@ -177,4 +168,29 @@ export class GitHubConnector implements Connector {
 
 function indexKey(tenantId: string, containerKey: string): string {
   return `${tenantId} ${containerKey}`;
+}
+
+/** The env form: `(tenant, repository) -> instance` fixed at construction; a repository on two instances of one tenant is a config error. */
+export function staticGitHubInstanceResolver(instances: readonly GitHubInstanceConfig[]): GitHubInstanceResolver {
+  const index = new Map<string, GitHubInstanceConfig>();
+  for (const config of instances) {
+    for (const containerKey of config.containerKeys) {
+      const key = indexKey(config.tenantId, containerKey);
+      const existing = index.get(key);
+      if (existing) {
+        throw new Error(
+          `GitHubConnector: repository "${containerKey}" for tenant "${config.tenantId}" is configured on both ` +
+            `instance "${existing.connectorInstance}" and "${config.connectorInstance}" — a container key ` +
+            "must be unique per tenant for this source (FetchRequest carries no connectorInstance to disambiguate further).",
+        );
+      }
+      index.set(key, config);
+    }
+  }
+  return {
+    resolve: async (tenantId, repoFullName) => {
+      const found = index.get(indexKey(tenantId, repoFullName));
+      return found ? { baseUrl: found.baseUrl, apiToken: found.apiToken } : undefined;
+    },
+  };
 }

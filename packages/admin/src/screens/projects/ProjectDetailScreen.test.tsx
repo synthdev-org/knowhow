@@ -133,4 +133,22 @@ describe("ProjectDetailScreen", () => {
     expect(screen.getByText(/fetched just now/)).toBeTruthy();
     expect(screen.getByText(/^Showing the last good copy\./)).toBeTruthy();
   });
+
+  it("shows Credential saved and replaces it by sending only the new token", async () => {
+    const withCred = project({ sources: [{ ...source, source: "slack", containerKey: "C0123456789", hasCredential: true }] });
+    const { fetchImpl, user, onMessage } = setup({ project: withCred, respond: () => json(200, { source: {} }) });
+    expect(screen.getByText("Credential saved")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Replace credential for C0123456789" }));
+    await user.type(screen.getByLabelText(/New access token/), "xoxb-new");
+    await user.click(screen.getByRole("button", { name: "Save token" }));
+    expect(sent(fetchImpl)).toEqual([{ url: "/api/accounts/projects/p1/sources/s1", method: "PUT", body: { config: { token: "xoxb-new" } } }]);
+    expect(onMessage).toHaveBeenCalledWith("Credential for C0123456789 replaced.");
+    expect(screen.queryByLabelText(/New access token/)).toBeNull();
+    expect(document.body.textContent).not.toContain("xoxb-new");
+  });
+
+  it("offers no replace action to members", () => {
+    setup({ isAdmin: false, project: project({ sources: [{ ...source, hasCredential: true }] }) });
+    expect(screen.queryByRole("button", { name: /Replace credential/ })).toBeNull();
+  });
 });

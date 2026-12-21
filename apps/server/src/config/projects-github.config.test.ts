@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { loadCredentialKeys, loadProjectsGithubConfig } from "./projects-github.config.js";
+import { loadCredentialKeys } from "./projects-credentials.config.js";
+import { loadProjectsGithubConfig } from "./projects-github.config.js";
 
 const KEY = Buffer.alloc(32, 1).toString("base64");
 const KEY2 = Buffer.alloc(32, 2).toString("base64");

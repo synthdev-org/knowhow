@@ -109,6 +109,10 @@ export class InMemoryProjectStore implements ProjectStore {
     this.secrets.delete(sourceId);
   }
 
+  async sourceIdsWithSecret(tenantId: string): Promise<ReadonlySet<string>> {
+    return new Set([...this.secrets.keys()].filter((id) => this.sources.get(id)?.tenantId === tenantId));
+  }
+
   async getSourceSecret(tenantId: string, sourceId: string): Promise<SealedSecret | undefined> {
     const s = this.sources.get(sourceId);
     return s && s.tenantId === tenantId ? this.secrets.get(sourceId) : undefined;

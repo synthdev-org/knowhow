@@ -31,6 +31,7 @@ import {
 import {
   deleteProject,
   disableProject,
+  replaceProjectSourceCredential,
   retryConnectorSync,
   setProjectSourcePolicy,
   updateProject,
@@ -61,6 +62,9 @@ export function ProjectDetailScreen({ project, isAdmin, apiDeps = {}, onUpdated,
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [purge, setPurge] = useState(false);
+  // Phase 8: the one source whose credential is being replaced, and the pasted value (held here only, never shown back).
+  const [replacing, setReplacing] = useState<string | null>(null);
+  const [newToken, setNewToken] = useState("");
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -95,6 +99,13 @@ export function ProjectDetailScreen({ project, isAdmin, apiDeps = {}, onUpdated,
     run(async () => {
       await retryConnectorSync(projectInstanceKey(project.id, s.source), s.containerKey, apiDeps);
       onMessage(`Sync requested for ${s.containerKey}.`);
+    });
+  const replaceCredential = (s: ProjectSourceDto) =>
+    run(async () => {
+      await replaceProjectSourceCredential(project.id, s.id, newToken.trim(), apiDeps);
+      setReplacing(null);
+      setNewToken("");
+      onMessage(`Credential for ${s.containerKey} replaced.`);
     });
   const override = (s: ProjectSourceDto, value: Tri) =>
     run(async () => {
@@ -161,6 +172,27 @@ export function ProjectDetailScreen({ project, isAdmin, apiDeps = {}, onUpdated,
                   <Text size="xs" tone="muted">
                     {s.source}, trust tier {s.trustTier}, {s.sensitivity}
                   </Text>
+                  {s.hasCredential ? (
+                    <Text size="xs" tone="muted">
+                      Credential saved
+                    </Text>
+                  ) : null}
+                  {replacing === s.id ? (
+                    <Field>
+                      <FieldLabel>
+                        <label htmlFor={`cred-${s.id}`}>New access token for {s.containerKey}</label>
+                      </FieldLabel>
+                      <Input id={`cred-${s.id}`} type="password" autoComplete="off" value={newToken} disabled={busy} onChange={(e) => setNewToken(e.target.value)} />
+                      <div className="flex gap-xs">
+                        <Button type="button" intent="primary" disabled={busy || newToken.trim() === ""} onClick={() => void replaceCredential(s)}>
+                          Save token
+                        </Button>
+                        <Button type="button" intent="ghost" disabled={busy} onClick={() => { setReplacing(null); setNewToken(""); }}>
+                          Cancel
+                        </Button>
+                      </div>
+                    </Field>
+                  ) : null}
                   {s.mirror ? (
                     <Text size="xs" tone="muted">
                       {s.mirror.stale
@@ -183,6 +215,11 @@ export function ProjectDetailScreen({ project, isAdmin, apiDeps = {}, onUpdated,
                   </div>
                 </TableCell>
                 <TableCell align="end">
+                  {isAdmin && s.hasCredential ? (
+                    <Button type="button" intent="secondary" disabled={busy} aria-label={`Replace credential for ${s.containerKey}`} onClick={() => { setReplacing(s.id); setNewToken(""); }}>
+                      Replace credential
+                    </Button>
+                  ) : null}
                   <Button type="button" intent="secondary" disabled={!isAdmin || busy || s.status !== "active"} onClick={() => void syncNow(s)}>
                     Sync now
                   </Button>

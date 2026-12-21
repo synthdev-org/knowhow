@@ -1,6 +1,6 @@
 # Projects & Source Onboarding — PRD
 
-Status: **Decided** (2026-12-18; owner ratified Appendix A by instructing implementation of the whole plan; D20's one-app-per-organisation half stays open) · Owner: Andy Beak · Last updated: 2026-12-18
+Status: **Decided** (2026-12-18; owner ratified Appendix A by instructing implementation of the whole plan; D20's one-app-per-organisation half stays open) · Owner: Andy Beak · Last updated: 2026-12-21 (Phase 8 contract added)
 
 Converts Appendix A of the (since removed) project-onboarding plan into a spec, following
 `spec-manage-confluence-index.md`'s section layout. **A plan decides nothing:** only the rows
@@ -136,7 +136,7 @@ override, disable, delete with purge confirm, "Sync now"). Reuse `@knowhow/ui` a
 error-retry / success-toast conventions of `ConnectorsScreen.tsx`; status badges carry text; wizard
 focus management, `aria-live` results, error summary with field links, keyboard-only completion,
 contrast tests, responsive to phone width. Confluence/Slack/GitHub-connector types show disabled "coming
-soon" until Phase 8. The wizard offers local folders only until Phase 7B adds "GitHub" and 7D its token
+soon" until Phase 8 (Phase 8E enables each radio when `GET /session` reports it in `credentialedSources`). The wizard offers local folders only until Phase 7B adds "GitHub" and 7D its token
 field. No new `@knowhow/ui` component unless a gap is proven; no new browser-test framework (the e2e is
 API-level).
 
@@ -162,7 +162,7 @@ still genuinely undecided (D20, one app per organisation only).
 | D0 | A **project** is a named group of >=1 connector sources with a shared indexing policy; a source may override it | **Decided** (user, 2026-11-24) | |
 | D1 | `projects/` is a **new module**, not part of `connectors/runtime` or `accounts/` | **Decided** (ratified 2026-12-18) | Rule 6. ADR 0010. |
 | D2 | Admin-UI editable; webhook-style management plane (accounts wrappers, CASL admin, write-time validation) | **Decided** (user, "editable in the admin ui") | Mechanism follows the webhook precedent. |
-| D3 | v1 source types: `code` only; Confluence/Slack/GitHub connectors in Phase 8 | **Decided** (ratified 2026-12-18) | Code needs no credentials, which defers the secret store (GitHub-hosted *code* repos are D4/D16). |
+| D3 | v1 source types: `code` only; Confluence/Slack/GitHub connectors in Phase 8 | **Decided** (ratified 2026-12-18); **closed by Phase 8 (built 2026-12-21, behind `PROJECTS_CREDENTIALED_SOURCES_ENABLED`, not verified live)** | Code needs no credentials, which defers the secret store (GitHub-hosted *code* repos are D4/D16). |
 | D4 | Code repos come from operator-configured **per-tenant allowed roots** (`CONNECTORS_CODE_ROOTS`) **or from GitHub**, cloned by knowhow; no local-path sources on managed multi-tenant hosting | **Decided** (ratified 2026-12-18) | The plan records the GitHub half as user-decided 2026-12-16; the roots half is an assumption. Per-tenant roots are new in this plan (S3). |
 | D5 | Runtime config via a new `ConnectorInstanceSource` port; env + DB composite | **Decided** (ratified 2026-12-18) | Rejected: restart-on-change (defeats the goal); direct DB read in runtime (breaks rule 11). |
 | D6 | Credentialed sources use AES-256-GCM at rest, write-only, own key env var | **Decided** (ratified 2026-12-18) | Precedent: `OidcClientSecretCipher`, `WebhookSigningSecretCipher`. |
@@ -277,6 +277,44 @@ plane". In short: `/api/accounts/projects*` and `/project-repo-candidates`; `rea
 line, not an audit trail). Laws: `laws/projects-management-authz.test.ts` (no action by a member changes a project; no
 tenant changes another's).
 
+### Credentialed sources contract (Phase 8, built 2026-12-21, default off)
+
+Plan: `docs/plans/plan-projects-phase8.md`. Source types `confluence`, `slack` and `github` (the issues/PRs connector with
+container key `owner/repo`, not the Phase 7 `code` + `origin: "github"` mirror), each with a pasted per-source credential
+(config field `token`) sealed by `SecretProtector` under its own `SecretKind` and AAD (`confluence_api_token`,
+`slack_bot_token`, `github_issues_token`), so one kind's ciphertext never opens as another.
+
+- **Flag:** `PROJECTS_CREDENTIALED_SOURCES_ENABLED` (literal `true`; needs `PROJECTS_ENABLED` and the projects credential key; boot
+  fails otherwise). Off: no descriptor is registered, `credentialedSources` on `GET /session` is all false, the wizard radios stay
+  "coming soon", and behaviour is the pre-Phase-8 one. Stored rows and purgers outlive the flag.
+- **Write-only credential:** no response, DTO, log or audit line carries a token; the DTO exposes only `hasCredential`. On update a
+  blank token keeps the stored secret only when the target (Confluence `baseUrl`/`email`, Slack channel, GitHub `repo`) is unchanged;
+  a changed target requires a new token (the token must not be redirected to another host).
+- **Resolver seam:** each connector takes a per-call credential resolver beside the env array form (`spec-connectors.md`
+  amendment 2026-12-21); a project-built instance opens its secret per call. Env-declared instances are unchanged.
+- **Egress guard:** project-built Confluence instances use a guarded fetch (https only, private/loopback/multicast refused unless
+  `PROJECTS_CONFLUENCE_ALLOW_PRIVATE_NETWORK`, link-local and metadata always refused, no redirects, 10 MiB cap). Slack and GitHub
+  always talk to their fixed API hosts.
+- **Probe:** create/update validate the credential with a read-only call; failures give a generic message (no host or timing detail)
+  and are rate limited per tenant (20 per minute, in memory; over the limit answers `unreachable`).
+- **Purge:** each type has a prefix-scoped `SourceDocumentPurger` over `indexing/`'s ports; project removal and `purge` behave as in
+  the Lifecycle contract. Known gap: `connector_document_status` rows of purged Confluence pages are not removed.
+- **Closed decisions (plan defaults, owner sign-off outstanding):** per-source credential (D2), pasted fine-grained token for GitHub
+  issues (D4), the existing credential key (D5), private networks refused by default (D7), one flag (D6), one Confluence site per
+  space key per tenant (A7), Slack public and invited private channels only, never DMs, no Atlassian personal spaces.
+- **Laws:** `laws/projects-credentialed-{confidentiality,confluence,github}.test.ts`, each proven able to fail by mutation. Not
+  written: the DB isolation law and the purge-law/authz-law extensions. The `m29` e2e and per-connector fake-server integration tests
+  are not written either.
+
+**Operator checklist for the first live run (none of this is verified against a real service):**
+1. Confluence: Cloud (Basic auth, email + API token) versus Data Center (Bearer personal access token); CQL on both; whether the
+   guarded fetch's no-redirect rule breaks a site that redirects its canonical host.
+2. Slack: the bot token needs `channels:read`, `channels:history` (plus `groups:read`, `groups:history` for invited private
+   channels); confirm `conversations.history` rate limits (Tier 3 for non-Marketplace apps may be far lower) against the schedule.
+3. GitHub issues: the fine-grained token needs read access to Issues and Pull requests on the one repo; confirm issues pagination
+   and the shape of a 403 rate-limit response (primary versus secondary) so the retry classification is right.
+4. After a first sync, run a purge on a throwaway project and check that no document or secret row remains.
+
 ### Lifecycle contract (Phase 6, built 2026-12-18)
 
 - `ProjectAdmin.delete(tenantId, projectId, { purge? })` removes the project and its sources (cascade). **Indexed data stays**
@@ -290,7 +328,7 @@ tenant changes another's).
   `indexing/`'s ports only (rule 11): for `code`, `DocumentStore.listCodeContainerFiles` to enumerate and `DeleteDocument` to
   delete. Code documents are keyed by repo label + branch, not container key, so a source whose label+branch is shared with
   another project's source, or with an env-declared container, is **skipped and reported** (`sourcesSkipped`), never purged.
-  A source type with no purger is skipped the same way (Phase 8 adds them).
+  A source type with no purger is skipped the same way (Phase 8 added `confluence`, `slack` and `github` purgers).
 - On source removal and on delete, the source's container policy row is deleted (`ContainerPolicyClearer`) and its
   `connector_sync_state` row is forgotten (`SyncStateForgetter`, backed by `connectors/runtime`'s `ForgetContainerSyncState`),
   so no stale override or failing health row outlives it. Both run after the commit and are logged (`project_cleanup_failed`),

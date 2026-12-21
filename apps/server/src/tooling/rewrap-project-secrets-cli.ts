@@ -15,7 +15,7 @@ import { Pool } from "pg";
 import { PgSealedSecretStore, PgGithubConnectionStore, RewrapSecrets, AesGcmSecretProtector, type TenantPoolMap } from "@knowhow/projects";
 import { PgTenantLister, PgTenantResolver } from "@knowhow/tenancy";
 
-import { loadCredentialKeys } from "../config/projects-github.config.js";
+import { loadCredentialKeys } from "../config/projects-credentials.config.js";
 
 async function main(): Promise<number> {
   const config = loadCredentialKeys(process.env, "rewrap-project-secrets");

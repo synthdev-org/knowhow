@@ -39,6 +39,7 @@ type View = { kind: "list" } | { kind: "add" } | { kind: "detail"; id: string };
 export function ProjectsScreen({ apiDeps = {} }: ProjectsScreenProps) {
   const [projects, setProjects] = useState<ProjectDto[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [credentialedSources, setCredentialedSources] = useState<{ confluence: boolean; slack: boolean; github: boolean } | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [disabledOnServer, setDisabledOnServer] = useState(false);
@@ -52,6 +53,7 @@ export function ProjectsScreen({ apiDeps = {} }: ProjectsScreenProps) {
     try {
       const [session, list] = await Promise.all([getSession(apiDeps), listProjects(apiDeps)]);
       setIsAdmin(session.role === "admin");
+      setCredentialedSources(session.credentialedSources);
       setProjects(list.projects);
     } catch (cause) {
       if (cause instanceof ApiHttpError && cause.status === 404) setDisabledOnServer(true);
@@ -92,6 +94,7 @@ export function ProjectsScreen({ apiDeps = {} }: ProjectsScreenProps) {
         </Heading>
         <AddProjectWizard
           apiDeps={apiDeps}
+          credentialedSources={credentialedSources}
           onCancel={() => setView({ kind: "list" })}
           onCreated={(p) => {
             setProjects((all) => [...all, p]);

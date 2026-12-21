@@ -60,6 +60,7 @@ import type {
   ListGithubConnectionsResponse,
   ListProjectsResponse,
   ProjectResponse,
+  ProjectSourceDto,
   PurgeProjectResponse,
   RepoCandidatesResponse,
   SetProjectSourcePolicyResponse,
@@ -755,6 +756,9 @@ export const setProjectSourcePolicy = (
   policy: { llmEnrichment?: boolean | null; layer2Enabled?: boolean | null; layer4Enabled?: boolean | null },
   deps: ApiClientDeps = {},
 ) => apiPut<SetProjectSourcePolicyResponse>(`/projects/${encodeURIComponent(projectId)}/sources/${encodeURIComponent(sourceId)}/policy`, policy, deps);
+/** Phase 8: replaces a source's pasted credential. The token is only ever sent here and in a create body, never read back. */
+export const replaceProjectSourceCredential = (projectId: string, sourceId: string, token: string, deps: ApiClientDeps = {}) =>
+  apiPut<{ source: ProjectSourceDto }>(`/projects/${encodeURIComponent(projectId)}/sources/${encodeURIComponent(sourceId)}`, { config: { token } }, deps);
 export const getRepoCandidates = (deps: ApiClientDeps = {}) => apiGet<RepoCandidatesResponse>("/project-repo-candidates", deps);
 
 // --- GitHub connections (plan-project-onboarding.md Phases 7B/7D). A pasted token is only ever sent inside a create/update body. ---

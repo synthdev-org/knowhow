@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { CREDENTIALED_SOURCE_TYPES } from "./compose-projects-credentialed.js";
 import { PROJECT_CAPABLE_SOURCES, toContainerPolicyClearer, toProjectPolicyLookup } from "./project-policy-wiring.js";
 
 describe("project policy wiring", () => {
@@ -34,7 +35,14 @@ describe("project policy wiring", () => {
     await expect(clearer.restamp("t", "code", "k")).rejects.toThrow("down");
   });
 
-  it("only code is project-capable until Phase 8", () => {
-    expect([...PROJECT_CAPABLE_SOURCES]).toEqual(["code"]);
+  it("the project-capable set is code plus the Phase 8 credentialed types", () => {
+    expect([...PROJECT_CAPABLE_SOURCES]).toEqual(["code", "confluence", "slack", "github"]);
   });
+});
+
+describe("fail-closed law (Phase 8): every source type a project can own is in the policy tier's set", () => {
+  it.each(CREDENTIALED_SOURCE_TYPES)("%s", (type) => {
+    expect(PROJECT_CAPABLE_SOURCES.has(type)).toBe(true);
+  });
+  it("code stays", () => expect(PROJECT_CAPABLE_SOURCES.has("code")).toBe(true));
 });

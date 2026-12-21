@@ -4,7 +4,7 @@ import { ValidationError } from "../domain/errors.js";
 import { randomUUID } from "node:crypto";
 
 import type { SourceInput } from "../domain/project-admin.js";
-import type { SecretProtector } from "../domain/secrets.js";
+import type { SecretKind, SecretProtector } from "../domain/secrets.js";
 import type { ProjectPolicy, ProjectSensitivity, ProjectTrustTier } from "../domain/project.js";
 import {
   NOOP_LOGGER,
@@ -18,6 +18,7 @@ import {
   type ProjectsMetrics,
   type ReservedContainerKeys,
   type SourceMirrorRemover,
+  type SyncRetrier,
   type SourceTypeDescriptor,
 } from "../domain/ports.js";
 
@@ -43,6 +44,8 @@ export interface ProjectsDeps {
   readonly purgers?: ReadonlyMap<string, SourceDocumentPurger>;
   /** Phase 7C: removes a GitHub source's mirror when the source goes. */
   readonly mirrors?: SourceMirrorRemover;
+  /** Phase 8 (R14): after a credential is replaced, clears the container's quarantine and retries. Absent = the admin presses "Retry sync". */
+  readonly retrier?: SyncRetrier;
   /** Phase 7D: seals a pasted token. Absent = sources carrying one are rejected (the flag is off). */
   readonly secrets?: SecretProtector;
   readonly metrics?: ProjectsMetrics;
@@ -158,8 +161,8 @@ export async function buildSource(
 }
 
 /** Seals a credential bound to (tenant, source id, kind). No protector wired = the feature is off: reject, never store plaintext. */
-export async function sealSecret(deps: ProjectsDeps, tenantId: string, sourceId: string, secret: { kind: "github_pat"; value: string }) {
-  if (!deps.secrets) throw new ValidationError("token", "pasted tokens are not enabled");
+export async function sealSecret(deps: ProjectsDeps, tenantId: string, sourceId: string, secret: { kind: SecretKind; value: string }) {
+  if (!deps.secrets) throw new ValidationError("token", "pasted credentials are not enabled");
   return deps.secrets.seal(secret.value, { tenantId, recordId: sourceId, kind: secret.kind });
 }
 

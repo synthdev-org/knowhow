@@ -133,12 +133,21 @@ export class ProjectAdminService implements ProjectAdmin {
       }
     }
     const context = validateContextFields(input, false);
-    return this.deps.store.updateSource(input.tenantId, input.projectId, input.sourceId, {
+    const updated = await this.deps.store.updateSource(input.tenantId, input.projectId, input.sourceId, {
       ...context,
       ...(config ? { config } : {}),
       ...(sealedSecret ? { sealedSecret } : {}),
       ...(input.status ? { status: input.status } : {}),
     });
+    // A replaced credential must not leave the source quarantined (R14). Best effort: the write already succeeded.
+    if (sealedSecret && this.deps.retrier) {
+      try {
+        await this.deps.retrier.retry(input.tenantId, projectInstanceKey(existing.projectId, existing.source), existing.containerKey);
+      } catch {
+        (this.deps.logger ?? NOOP_LOGGER).warn("project_source_retry_failed", { source: existing.source });
+      }
+    }
+    return updated;
   }
 
   /** A project keeps at least one source (R2): remove the project's last source by disabling the project instead. */
@@ -211,6 +220,10 @@ export class ProjectAdminService implements ProjectAdmin {
 
   list(tenantId: string): Promise<readonly ProjectWithSources[]> {
     return this.deps.store.listProjects(tenantId);
+  }
+
+  sourceIdsWithSecret(tenantId: string): Promise<ReadonlySet<string>> {
+    return this.deps.store.sourceIdsWithSecret(tenantId);
   }
 
   async get(tenantId: string, projectId: string): Promise<ProjectWithSources> {

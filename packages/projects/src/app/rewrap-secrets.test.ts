@@ -34,6 +34,17 @@ async function seeded() {
   return { store, rotated };
 }
 
+describe("RewrapSecrets: Phase 8 kinds", () => {
+  it.each(["confluence_api_token", "slack_bot_token", "github_issues_token"] as const)("rewraps a %s row and it still opens in its own context", async (kind) => {
+    const old = new AesGcmSecretProtector({ currentKey: k(1) });
+    const store = new MemoryStore();
+    store.rows.set(`t1/${kind}/a`, { tenantId: "t1", recordId: "a", kind, sealed: await old.seal("tok", { tenantId: "t1", recordId: "a", kind }) });
+    const rotated = new AesGcmSecretProtector({ currentKey: k(2), previousKeys: [k(1)] });
+    expect(await new RewrapSecrets({ store, from: rotated, to: rotated }).execute(["t1"])).toEqual({ rewrapped: 1, alreadyCurrent: 0, failed: 0 });
+    expect(await rotated.open(store.rows.get(`t1/${kind}/a`)!.sealed, { tenantId: "t1", recordId: "a", kind })).toBe("tok");
+  });
+});
+
 describe("RewrapSecrets", () => {
   it("moves every row to the current key and every secret still opens", async () => {
     const { store, rotated } = await seeded();

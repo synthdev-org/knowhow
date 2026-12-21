@@ -9,7 +9,9 @@ export type ProjectSourceRuntimeStatus =
   | "failing"
   | "quarantined"
   | "shadowed"
-  | "runtime_disabled";
+  | "runtime_disabled"
+  /** The source type has no registered descriptor (its feature flag is off): rows are kept but nothing runs them. */
+  | "unavailable";
 
 /** Structurally what connectors/runtime's `ConnectorHealthSummary` carries; projects/ never imports it. */
 export interface SourceHealthInput {
@@ -25,12 +27,15 @@ export interface SourceRuntimeStatusInput {
   readonly sourceActive: boolean;
   /** An env-declared container with the same (tenant, source, key) wins, so this source never runs. */
   readonly shadowed: boolean;
+  /** False when the source type is not registered in this process (flag turned off after sources existed). Absent = available. */
+  readonly typeAvailable?: boolean;
   /** The runtime's sync-state row; absent until the first tick touches the source. */
   readonly health: SourceHealthInput | undefined;
 }
 
 export function deriveSourceRuntimeStatus(input: SourceRuntimeStatusInput): ProjectSourceRuntimeStatus {
   if (!input.runtimeEnabled || !input.projectActive || !input.sourceActive) return "runtime_disabled";
+  if (input.typeAvailable === false) return "unavailable";
   if (input.shadowed) return "shadowed";
   const h = input.health;
   if (!h) return "pending_first_sync";

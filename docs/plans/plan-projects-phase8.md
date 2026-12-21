@@ -1,6 +1,6 @@
 # Plan: Projects Phase 8 — credentialed Confluence, Slack and GitHub (issues/PRs) project sources
 
-**Status (2026-12-21): DRAFT, adversarially reviewed once (fixes folded in below, marked "[review]"), nothing built.** Sequences "Phase 8" of `docs/specs/spec-projects.md`
+**Status (2026-12-21): 8A-8F BUILT behind `PROJECTS_CREDENTIALED_SOURCES_ENABLED` (default off), whole-diff review done (see "Review status"); plan text below is the original draft, adversarially reviewed once (fixes marked "[review]"). Nothing verified live.** Sequences "Phase 8" of `docs/specs/spec-projects.md`
 ("credentialed Confluence/Slack/GitHub sources", decisions D3 and D6). Built against `docs/rules/architecture.md`
 (rules 1-14) and `docs/rules/rule-testing.md` (pyramid; rule 10 test-DB isolation). Plan format follows
 `plan-codebase-conventions.md`: Scope, Assumptions, Requirements, Decisions, Laws, Phases, Tests, Docs, Open questions.
@@ -8,7 +8,77 @@ The earlier `plan-project-onboarding.md` is gone from the tree; scope here comes
 **A plan decides nothing.** Every default marked "(owner)" below is an assumption until the owner signs off.
 Nothing in this plan has been verified against real Confluence, Slack or GitHub (as with 7B-7D: fake-server tests only).
 
-## Scope
+**8A status (2026-12-21): BUILT (foundations; no source type visible, `credentialedSources` all false until 8B-8D register descriptors).**
+Deviations from the plan text, all using its defaults: (1) `PROJECT_CAPABLE_SOURCES` got the three types in 8A (the plan says both
+"with the descriptors, never before" and lists it under 8A; adding it is fail-closed and inert with no project rows, but it does add
+one project-policy lookup per document for env-configured confluence/slack/github containers, even with the flag off); (2) the
+`SyncRetrier` is wired at the root to `ClearConnectorQuarantine` only (the next scheduled tick retries; no `RetryConnectorSync`);
+(3) `credentialedSources` and `hasCredential` ride on `GET /session` and the source DTO (`hasCredential` only when true, admin only);
+(4) the accounts audit lines read the credential presence from `config.token`, so every Phase 8 descriptor must name its secret
+field `token`; (5) new runtime status `unavailable` (type not registered); (6) the probe has a port (`SourceProbe`) but no limiter or
+adapter yet (8B-8D / 8E); (7) the confidentiality/isolation/ssrf/keep-secret laws are not in 8A (they need a descriptor and resolver);
+8A has the audit-never-contains-value, fail-closed-registry, inertness and per-kind AAD tests instead.
+
+**8B status (2026-12-21): BUILT (Slack; visible only with the flag on and a probe registered).** Deviations, all using plan defaults:
+(1) no per-client cache (D9): `SlackApiClient` is stateless (token + fetch), so it is built per call; only the cosmetic display-name
+cache is kept, per `(tenant, channel)`, never keyed by or holding a token (never evicted: noted `shortcut`); (2) `SourceProbe.probe`
+gained `tenantId` (the 8A port was unused) so the per-tenant limiter (`RateLimitedSourceProbe`, 20 per minute, in memory) can key on
+it; over the limit answers `unreachable`; (3) the resolver reads the same per-tick snapshot as the instance source
+(`projects.activeSources()`); (4) the purger is prefix-scoped (`project-<id>-slack:<channel>:`) so it is skip-safe by construction and
+never returns `skippedShared`; it is registered even with the flag off (rows may outlive the flag); (5) the Slack law is one file,
+`laws/projects-credentialed-confidentiality.test.ts` (law name `slack_credential`), covering confidentiality, keep-secret and the
+tenant half of isolation over in-memory fakes; the DB isolation law, purge-law and authz-law extensions are NOT written yet;
+(6) no fake-Slack HTTP integration test for the new resolver path (the existing recorded-response integration test still covers the
+array form); (7) the `toEnvContainerClaims` slack claims already existed (all five sources, enabled or not): no change.
+
+**8C status (2026-12-21): BUILT (Confluence; visible only with the flag on and a probe registered).** Deviations, all using plan defaults:
+(1) the connector resolver result carries `restricted` and an optional `connectorInstance` (log context only, so the env path's
+empty-subtree warning is unchanged); the connector's third constructor argument `restrictedFetch` serves only restricted
+instances and a restricted instance with none configured fails permanently (never falls back to the plain fetch);
+(2) `apps/server` gained a `@knowhow/net-guards` dependency (package.json, tsconfig reference, lockfile) for the guarded fetch;
+(3) `main.ts` builds `ConfluenceConnector` with the resolver form only when credentialed sources are on, otherwise the exact
+pre-8C array call; (4) the purger deletes the project's whole `confluence` instance prefix (page ids carry no space; purge is
+project-wide) and does NOT delete `connector_document_status` rows (no delete port in runtime; noted `shortcut`); (5) the
+descriptor rejects a mode change on update and personal spaces (`~`), upper-cases space keys, and treats an unchanged
+`baseUrl`/`email` (after normalisation) as the only case where a blank token keeps the secret; (6) the three laws for Confluence are
+one file, `laws/projects-credentialed-confluence.test.ts` (law `confluence_credential`: confidentiality, keep-secret, write-time
+and fetch-time SSRF over the real guarded fetch), proven able to fail by mutation (keep-secret check, write guard, fetch guard
+each turned red); the DB isolation, purge-law and authz-law extensions are not written; (7) no fake-Confluence HTTP integration
+test and no e2e for the new path (unit tests at the ports and the law instead); (8) `docs/ops/hosting.md` has the DNS-rebinding
+residual and the allow-private flag.
+
+**8D status (2026-12-21): BUILT (GitHub issues/PRs; visible only with the flag on and a probe registered).** Deviations, all using plan defaults:
+(1) the descriptor takes one field `repo` (`owner/repo`, lower-cased, also the container key), not owner + name, and accepts fine-grained tokens only;
+(2) `GitHubConnector` validates the container key as `owner/repo` at its edge for BOTH forms (env keys were already valid GitHub names), a permanent error before any resolver call or request;
+(3) the resolver always answers `https://api.github.com` (no SSRF guard, no per-client cache: the API client is built per call);
+(4) the purger is prefix-scoped (`project-<id>-github:<owner/repo>#`), skip-safe by construction, never `skippedShared`;
+(5) the 8D law is `laws/projects-credentialed-github.test.ts` (law `github_issues_credential`: confidentiality, keep-secret, tenant isolation, and that a `github_pat` AAD cannot open the issues token), proven able to fail by mutation (tenant check dropped, repo-change check dropped); the DB isolation, purge-law and authz-law extensions are NOT written;
+(6) no fake-GitHub HTTP integration test and no e2e for the new path; (7) wizard copy distinguishing `github` from `code`/github is 8E.
+
+**8E status (2026-12-21): BUILT (accounts contract and admin UI).** Deviations, all using plan defaults: (1) the config size cap is
+a `refine` on the shared source-config schema (at most 30 keys, strings at most 2000 characters) rather than per-field limits;
+(2) `hasCredential` and `credentialedSources` on the DTO/session were already added in 8A, so 8E added only the cap; (3) the
+wizard gets `credentialedSources` from `ProjectsScreen`'s existing `GET /session` call (no second call); radios without it stay
+disabled "Coming soon"; (4) no separate probe route or aria-live probe result: the probe runs inside create/update validate, and a
+refused token returns the user to the failing field through the existing field-error summary; (5) credential replace sends
+`{config: {token}}` only (descriptors keep the stored target); (6) the Review step reuses the existing LLM-egress text, no new
+wording; (7) no a11y/contrast test added (no new colours; existing contrast test unchanged) and the `m29` e2e is NOT written.
+
+**8F status (2026-12-21): BUILT (docs only).** Amended `spec-projects.md` (D3 closed, new "Credentialed sources contract" with the
+operator checklist), `spec-connectors.md` (resolver seam), `spec-accounts.md` (capabilities, audit), `docs/ops/hosting.md` (rollout
+and Slack/GitHub not-verified items), `documentation_index.md` and `CLAUDE.md` status lines. Deviations: none from the plan; the spec
+records that the DB isolation law, purge/authz law extensions, `m29` e2e and per-connector fake-server integration tests remain unwritten,
+and that the owner questions 1-12 are still answered by plan defaults only. The plan's own top status line still says DRAFT; the
+sub-phase lines above are the current state.
+
+**Review status (2026-12-21, whole-diff review against R1-R15):** `pnpm tsc -b`, `lint:boundary` and the unit tests of the touched packages pass;
+mutation checks (tenant check in each resolver, probe limiter, flag-off instance filter, canonical claim key, retrier call, AAD record id,
+restricted fetch/container/fallback guards, GitHub edge check, redirect classification, rewrap kind mapping, Slack DM refusal, fine-grained-only
+GitHub token, Confluence keep-secret and write-time host guard, audit line) each turn at least one test red. Fixed: the authz law now also
+attempts a credentialed Slack add and a credential replace (member Forbidden, other tenant not found; proven red with the member check removed),
+and `spec-modules.md` is amended (projects/ Phase 8 ports, config namespace). Still NOT written (as recorded in 8B-8E): the DB isolation law,
+the purge-law extension, the `m29` e2e, per-connector fake-HTTP integration tests, a separate SSRF law file (SSRF is covered inside
+`laws/projects-credentialed-confluence.test.ts`), and owner questions 1-12 are answered by plan defaults only.
 
 In scope: three new project source types, `confluence`, `slack`, `github` (the issues/PRs connector in
 `packages/connectors/github`, container key `owner/repo`; NOT the Phase 7 `code` + `origin: "github"` mirror), each with

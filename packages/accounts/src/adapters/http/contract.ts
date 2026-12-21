@@ -77,6 +77,8 @@ export interface SessionResponse {
   role: RoleDto;
   /** `false` when the server runs with PROJECTS_ENABLED off, so the admin nav can hide Projects. Absent from older servers. */
   projectsEnabled?: boolean;
+  /** Phase 8: which credentialed source types this server offers (a registered descriptor each). Absent = none. */
+  credentialedSources?: { confluence: boolean; slack: boolean; github: boolean };
 }
 
 // --- GET /api/accounts/csrf --------------------------------------------------
@@ -1068,7 +1070,10 @@ const projectPolicySchema = z.object({
 });
 
 /** `config` is source-type specific and validated by projects/'s descriptor; here only its outer shape and size. */
-const projectSourceConfigSchema = z.record(z.string(), z.unknown());
+const projectSourceConfigSchema = z
+  .record(z.string(), z.unknown())
+  // Size cap (Phase 8): a pasted credential or URL is a short string; nothing legitimate is large.
+  .refine((c) => Object.keys(c).length <= 30 && Object.values(c).every((v) => typeof v !== "string" || v.length <= 2000), { message: "config value too large" });
 const projectSourceFieldsSchema = {
   scopes: z.array(z.string().max(100)).max(20),
   trustTier: z.union([z.literal(1), z.literal(2), z.literal(3)]),
@@ -1114,6 +1119,8 @@ export interface ProjectSourceDto {
   trustTier: 1 | 2 | 3;
   sensitivity: "public" | "internal" | "restricted" | "confidential";
   status: "active" | "disabled";
+  /** Phase 8, admin only: a credential is saved for this source. Present only when true; the credential itself is never returned. */
+  hasCredential?: true;
   /** Phase 3's runtime status; absent when the status service is not wired. */
   runtimeStatus?: string;
   /** GitHub sources: how fresh the local copy is. `stale` = the last fetch failed and the last good copy is being read. */

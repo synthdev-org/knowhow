@@ -1136,3 +1136,13 @@ anything else 503 with the error name only. No response, DTO or log line carries
 one optional `github` dep under `projects`, wired only when `PROJECTS_GITHUB_ENABLED` or `PROJECTS_GITHUB_PAT_ENABLED`
 is on (`compose-projects-github.ts`); with both off every route is a 404. Each write emits a structured log line
 (`github_connection_started`, `github_connection_installed`, `github_connection_removed`) as the other project writes do.
+
+## Amendment (2026-12-21): Credentialed project sources (Phase 8)
+
+`spec-projects.md` "Credentialed sources contract". No new CASL subject: `manage Project` (admin) gates every write, `read Project`
+members see sources. `GET /session` gains `credentialedSources` (per type booleans, all false while
+`PROJECTS_CREDENTIALED_SOURCES_ENABLED` is off). The source DTO gains `hasCredential` (only when true, admin only) and never carries a
+token. Source config is size capped (at most 30 keys, strings at most 2000 characters) and descriptors reject unknown keys. A credential
+replace sends `{config: {token}}` and keeps the stored target. **Audit:** `project_source_added` carries `credentialSet` and
+`project_source_updated` carries `credentialReplaced` (booleans read from `config.token`, so every credentialed descriptor names its
+secret field `token`); no audit line holds a value. Probe failures return a generic validation error, rate limited per tenant.

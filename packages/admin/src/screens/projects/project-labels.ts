@@ -9,6 +9,7 @@ export const RUNTIME_STATUS: Record<string, { label: string; tone: "danger" | "n
   quarantined: { label: "Quarantined", tone: "danger" },
   shadowed: { label: "Shadowed by server configuration", tone: "danger" },
   runtime_disabled: { label: "Projects are off on this server", tone: "neutral" },
+  unavailable: { label: "This source type is switched off on this server", tone: "neutral" },
 };
 
 export function describeRuntimeStatus(source: ProjectSourceDto): { label: string; tone: "danger" | "neutral" | "success" } {

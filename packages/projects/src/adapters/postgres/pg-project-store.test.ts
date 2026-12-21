@@ -46,6 +46,14 @@ const sourceRow = (over: Record<string, unknown> = {}) => ({
 const uniqueViolation = (constraint: string) => Object.assign(new Error("dup"), { code: "23505", constraint });
 
 describe("PgProjectStore", () => {
+  it("sourceIdsWithSecret reads only ids, filtered by tenant, never the sealed value", async () => {
+    const { pool, calls } = scriptedPool(() => ({ rows: [{ source_id: "s-1" }, { source_id: "s-2" }] }));
+    expect([...(await storeOver(pool).sourceIdsWithSecret("t-1"))]).toEqual(["s-1", "s-2"]);
+    const q = calls.find((c) => c.sql.includes("project_source_secret"))!;
+    expect(q.sql).toBe("SELECT source_id FROM project_source_secret WHERE tenant_id = $1");
+    expect(q.params).toEqual(["t-1"]);
+  });
+
   it("refuses an unusable tenant before touching a pool", async () => {
     const { pool, calls } = scriptedPool(() => ({ rows: [] }));
     await expect(storeOver(pool).listProjects("gone")).rejects.toThrow(/suspended/);

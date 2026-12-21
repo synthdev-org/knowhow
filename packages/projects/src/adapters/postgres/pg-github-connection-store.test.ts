@@ -133,9 +133,32 @@ describe("PgGithubConnectionStore", () => {
   });
 
   it("listSealed returns two refs per connection plus one per pasted token", async () => {
-    const { pool } = scriptedPool((sql) => ({ rows: sql.includes("github_connection") ? [{ id: "c-1", sealed_private_key: sealed("a"), sealed_client_secret: sealed("b") }] : [{ source_id: "s-1", sealed: sealed("t") }] }));
+    const { pool } = scriptedPool((sql) => ({ rows: sql.includes("github_connection") ? [{ id: "c-1", sealed_private_key: sealed("a"), sealed_client_secret: sealed("b") }] : [{ source_id: "s-1", source: "code", sealed: sealed("t") }] }));
     const refs = await new PgSealedSecretStore(storeOver(pool)).list("t-1");
     expect(refs.map((r) => [r.kind, r.recordId])).toEqual([["github_app_private_key", "c-1"], ["github_app_client_secret", "c-1"], ["github_pat", "s-1"]]);
+  });
+
+  it("listSealed labels each project_source_secret row by its source's type (Phase 8), and skips a type with no kind", async () => {
+    const rows = [
+      { source_id: "s-1", source: "code", sealed: sealed("a") },
+      { source_id: "s-2", source: "confluence", sealed: sealed("b") },
+      { source_id: "s-3", source: "slack", sealed: sealed("c") },
+      { source_id: "s-4", source: "github", sealed: sealed("d") },
+      { source_id: "s-5", source: "notion", sealed: sealed("e") },
+    ];
+    const { pool, calls } = scriptedPool((sql) => ({ rows: sql.includes("FROM github_connection") ? [] : rows }));
+    const refs = await new PgSealedSecretStore(storeOver(pool)).list("t-1");
+    expect(refs.map((r) => [r.kind, r.recordId])).toEqual([["github_pat", "s-1"], ["confluence_api_token", "s-2"], ["slack_bot_token", "s-3"], ["github_issues_token", "s-4"]]);
+    // the join is tenant-scoped on both sides, so a row can never be labelled from another tenant's source
+    const q = calls.find((c) => c.sql.includes("JOIN project_source"))!;
+    expect(q.sql).toContain("p.tenant_id = s.tenant_id");
+    expect(q.params).toEqual(["t-1"]);
+  });
+
+  it.each(["confluence_api_token", "slack_bot_token", "github_issues_token"] as const)("replace of a %s row targets project_source_secret", async (kind) => {
+    const hit = scriptedPool(() => ({ rows: [{}] }));
+    expect(await new PgSealedSecretStore(storeOver(hit.pool)).replace("t-1", { kind, recordId: "s-1" }, sealed("o"), sealed("n"))).toBe(true);
+    expect(hit.calls.find((c) => c.sql.startsWith("UPDATE"))!.sql).toContain("UPDATE project_source_secret SET sealed");
   });
 
   it("replace is a compare-and-set on the right table and column, true only when exactly one row changed", async () => {
