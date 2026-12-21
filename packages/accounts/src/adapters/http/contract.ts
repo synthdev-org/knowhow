@@ -288,6 +288,51 @@ export interface ListConnectorHealthResponse {
   connectorHealth: ConnectorHealthSummaryDto[];
 }
 
+// --- GET /api/accounts/activity (docs/specs/spec-activity.md) ---------------
+// A null block means that source failed; [] / zero counts mean nothing happening.
+
+export interface ActivitySyncDto {
+  connectorInstance: string;
+  containerKey: string;
+  source: string;
+  mode: "incremental" | "full";
+  cadence: "fetch" | "sweep";
+  /** ISO UTC. */
+  startedAt: string;
+  pagesDeliveredThisRun: number;
+}
+
+export interface ActivityQueriesDto {
+  /** The previous full minute. */
+  lastMinute: number;
+  lastHour: number;
+  errorsLastHour: number;
+  p50Ms: number | null;
+  /** null when lastHour === 0. */
+  p95Ms: number | null;
+}
+
+export interface ActivityIndexingDto {
+  chunksLastHour: number;
+  chunksLast24h: number;
+}
+
+export interface ActivityLlmDto {
+  callsLastHour: number;
+  /** input + output. */
+  totalTokensLastHour: number;
+  /** USD; null if any row is unpriced; 0 if no rows. */
+  costLastHour: number | null;
+}
+
+export interface GetActivityResponse {
+  generatedAt: string;
+  syncsInFlight: ActivitySyncDto[] | null;
+  queries: ActivityQueriesDto | null;
+  indexing: ActivityIndexingDto | null;
+  llm: ActivityLlmDto | null;
+}
+
 // --- webhook connector health (spec-connector-health.md Decision 1/2/5/6,
 // plan-deliver-connector-health.md WP3) --------------------------------------
 

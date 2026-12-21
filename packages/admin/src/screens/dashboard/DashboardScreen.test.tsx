@@ -62,6 +62,8 @@ function routedFetchImpl(routes: Record<string, RouteResponder[]>) {
   const cursors = new Map<string, number>();
   return vi.fn((input: RequestInfo | URL) => {
     const url = typeof input === "string" ? input : input.toString();
+    // The Activity section is covered by ActivityPanel.test.tsx; here it is "off".
+    if (url.includes("/activity")) return Promise.resolve(jsonResponse(404, { error: "not found" }));
     const path = Object.keys(routes).find((candidate) => url.includes(candidate));
     if (!path) {
       throw new Error(`DashboardScreen.test.tsx: unhandled fetch for ${url}`);
@@ -247,7 +249,7 @@ describe("DashboardScreen", () => {
 
     // No auto-retry: the alert stays up and the count of calls made so far
     // (one per route) doesn't grow on its own.
-    const callsBeforeRetry = fetchImpl.mock.calls.length;
+    const callsBeforeRetry = fetchImpl.mock.calls.filter((call) => !(call[0] as string).includes("/activity")).length;
     expect(callsBeforeRetry).toBe(2);
 
     await user.click(retryButton);

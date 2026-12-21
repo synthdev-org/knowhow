@@ -124,6 +124,8 @@ export type {
   EnrichmentLayerConfigView,
   GraphStore,
   IndexQuery,
+  IndexingActivityCounts,
+  IndexingActivityReader,
   IngestDedupStore,
   OffLoopCodeParser,
   ReconciliationSource,
@@ -431,6 +433,8 @@ export { EmbeddingTokenizer } from "./adapters/embedding-tokenizer.js";
 // implementing the frozen DocumentIngest port (this slice).
 export { IndexDocument, type IndexDocumentDeps } from "./app/index-document.js";
 export { DeleteDocument, type DeleteDocumentDeps } from "./app/delete-document.js";
+export { GetIndexingActivity, type GetIndexingActivityDeps } from "./app/get-indexing-activity.js";
+export { PgIndexingActivityReader } from "./adapters/postgres/pg-indexing-activity-reader.js";
 export { ListDocumentRefs, type ListDocumentRefsDeps } from "./app/list-document-refs.js";
 // GetDocumentSummaries (additive, docs/plans/plan-manage-confluence-
 // index.md WP3) — implements the DocumentSummaryReader port above; NOT

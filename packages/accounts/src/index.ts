@@ -545,3 +545,5 @@ export { isAllowedIssuerHostInProduction, type IsAllowedIssuerHost } from "./ada
 
 // docs/plans/plan-conventions-sourced-rules.md Phase 3: thin wrappers over conventions/'s ConventionRuleAdmin port (admin-only `read`/`manage` ConventionRule).
 export { BulkApproveAccountConventionRules, DecideAccountConventionRule, ListAccountConventionRules, type ConventionRuleAuditLog } from "./app/convention-rules.js";
+// docs/specs/spec-activity.md — admin Home "what is happening now" read model.
+export { GetActivity, type GetActivityDeps, type GetActivityInput, type GetActivityResult, type QueryActivitySource } from "./app/get-activity.js";

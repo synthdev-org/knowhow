@@ -453,14 +453,24 @@ describe("LoginScreen — ssoError query param (GET /sso/callback's own redirect
     expect(alert).toHaveTextContent(/organization's sign-in service is unavailable/i);
   });
 
-  it.each(["domain_not_allowed", "email_not_verified"])("renders the shared 'not set up for your email' copy for ?ssoError=%s", async (reason) => {
+  it("renders the 'not set up for your email' copy for ?ssoError=domain_not_allowed", async () => {
     const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }));
 
-    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} locationSearch={`?ssoError=${reason}`} />);
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} locationSearch="?ssoError=domain_not_allowed" />);
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveAttribute("data-error-kind", "sso_not_set_up");
     expect(alert).toHaveTextContent(/isn't set up for your email address/i);
+  });
+
+  it("renders distinct copy naming the unverified email for ?ssoError=email_not_verified", async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }));
+
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} locationSearch="?ssoError=email_not_verified" />);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveAttribute("data-error-kind", "sso_email_not_verified");
+    expect(alert).toHaveTextContent(/did not confirm your email address as verified/i);
   });
 });
 

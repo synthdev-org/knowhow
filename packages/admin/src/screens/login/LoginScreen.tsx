@@ -55,6 +55,7 @@ type LoginErrorKind =
   | "unavailable"
   | "idp_unavailable"
   | "sso_not_set_up"
+  | "sso_email_not_verified"
   | "client_network_error"
   | "generic";
 
@@ -78,6 +79,8 @@ const KNOWN_ERROR_MESSAGES: Record<Exclude<LoginErrorKind, "generic" | "client_n
   unavailable: "The server is temporarily unavailable. Try again shortly.",
   idp_unavailable: "Your organization's sign-in service is unavailable — try again, or contact your workspace admin.",
   sso_not_set_up: "This sign-in service isn't set up for your email address — contact your workspace admin.",
+  sso_email_not_verified:
+    "Your sign-in provider did not confirm your email address as verified. Ask your workspace admin to check that the provider includes a verified email in its sign-in token.",
 };
 
 const CLIENT_NETWORK_ERROR_MESSAGE = "Couldn't reach the server — check your connection and try again.";
@@ -122,7 +125,10 @@ function ssoErrorStateFromQuery(search: string): LoginErrorState | null {
   if (value === "idp_unavailable") {
     return { kind: "idp_unavailable", message: KNOWN_ERROR_MESSAGES.idp_unavailable };
   }
-  if (value === "domain_not_allowed" || value === "email_not_verified") {
+  if (value === "email_not_verified") {
+    return { kind: "sso_email_not_verified", message: KNOWN_ERROR_MESSAGES.sso_email_not_verified };
+  }
+  if (value === "domain_not_allowed") {
     return { kind: "sso_not_set_up", message: KNOWN_ERROR_MESSAGES.sso_not_set_up };
   }
   return { kind: "generic", message: "Sign-in didn't complete. Try again, or contact your workspace admin." };

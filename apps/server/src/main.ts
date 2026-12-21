@@ -65,7 +65,10 @@ import { buildRankingWeights, buildSearchTuning, checkMultiQueryCompatibility, l
 import { createQueryOutcomeRecorder } from "./search-query-duration-observability.js";
 import { loadWikiConfig } from "./config/wiki.config.js";
 import { loadSkillsConfig } from "./config/skills.config.js";
+import { randomUUID } from "node:crypto";
+
 import { loadAccountsConfig } from "./config/accounts.config.js";
+import { loadActivityConfig } from "./config/activity.config.js";
 import { loadAdminConfig } from "./config/admin.config.js";
 import { loadReconciliationConfig } from "./config/reconciliation.config.js";
 import { loadConventionsConfig } from "./config/conventions.config.js";
@@ -238,7 +241,7 @@ import { PgConflictAdmin, PgReconciliationSource } from "@knowhow/indexing";
 // PgConflictAdmin/PgReconciliationSource just above — constructed on the SAME
 // (pools, tenantResolver) pair every other indexing/ Postgres adapter in this
 // file already uses.
-import { PgContainerIndexingPolicyStore, PgContainerProfileLookup, PgEnrichmentLayerConfigStore, ProjectAwarePolicyResolver } from "@knowhow/indexing";
+import { GetIndexingActivity, PgContainerIndexingPolicyStore, PgContainerProfileLookup, PgEnrichmentLayerConfigStore, PgIndexingActivityReader, ProjectAwarePolicyResolver } from "@knowhow/indexing";
 import { PROFILE_SOURCE, type ConventionRuleAdmin } from "@knowhow/conventions";
 import { ReconciliationScheduler, ReconciliationSweep } from "@knowhow/reconciliation";
 
@@ -282,6 +285,8 @@ import {
   PgDocumentStatusStore,
   PgManifestReconciliationStore,
   PgPushInboxStore,
+  InMemorySyncActivity,
+  ListSyncActivity,
   PgSyncStateStore,
   RetryConnectorSync,
   RunDueSyncs,
@@ -342,6 +347,8 @@ import {
   readSearchSourceTypesFromEnv,
   RuleBasedClassifier,
   Search,
+  InMemoryQueryActivity,
+  type QueryActivityReader,
   SynthesizeAnswer,
 } from "@knowhow/search";
 
@@ -437,6 +444,7 @@ import {
   // GetDocumentSummaries, mirroring GetConnectorHealth/GetWebhookHealth
   // immediately below.
   GetConfluencePageReport,
+  GetActivity,
   GetConnectorHealth,
   // docs/plans/plan-improve-code-indexing.md Phase 3 — thin authorize-then-
   // delegate wrappers around indexing/'s EnrichmentLayerConfigAdmin port,
@@ -671,6 +679,8 @@ interface AccountsHttpWiringDeps {
   accountsConfig: ReturnType<typeof loadAccountsConfig>;
   clearConnectorQuarantine: ClearConnectorQuarantine;
   conflictAdmin: PgConflictAdmin;
+  /** docs/specs/spec-activity.md — undefined when ACTIVITY_ENABLED=false (route 404s). */
+  activity: { listSyncActivity: ListSyncActivity; queryActivity: QueryActivityReader; getIndexingActivity: GetIndexingActivity } | undefined;
   createWikiConfluenceExportConfigForHttp: CreateWikiConfluenceExportConfig | undefined;
   disableWikiConfluenceExportConfigForHttp: DisableWikiConfluenceExportConfig | undefined;
   documentStatusStore: DocumentStatusStore;
@@ -814,6 +824,9 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     // wrapper, mirroring getLicenseStatus immediately above.
     const listConnectorHealth = new ListConnectorHealth({ syncStateStore: deps.syncStateStore });
     const getConnectorHealth = new GetConnectorHealth({ listConnectorHealth });
+    // docs/specs/spec-activity.md — the "what is happening now" read model;
+    // left undefined when ACTIVITY_ENABLED=false so the route answers 404.
+    const getActivity = deps.activity ? new GetActivity({ ...deps.activity, getUsageSummary: deps.getUsageSummary, clock: ACCOUNTS_SYSTEM_CLOCK }) : undefined;
 
     // docs/specs/spec-manage-confluence-index.md Decision 3 (plan-manage-
     // confluence-index.md WP3) — ListDocumentStatus reuses d.8's SAME
@@ -1174,6 +1187,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       dismissConflict,
       revertResolution,
       getConnectorHealth,
+      ...(getActivity ? { getActivity } : {}),
       getWebhookHealth,
       getEnrichmentLayerConfig,
       updateEnrichmentLayerConfig,
@@ -1370,6 +1384,12 @@ async function main(): Promise<void> {
   const wikiConfig = loadWikiConfig();
   const skillsConfig = loadSkillsConfig();
   const accountsConfig = loadAccountsConfig();
+  // docs/specs/spec-activity.md — one in-process registry/recorder pair each,
+  // shared by the writer (SyncContainer/Search) and the accounts reader.
+  // Not constructed at all when ACTIVITY_ENABLED=false.
+  const activityEnabled = loadActivityConfig().enabled;
+  const syncActivity = activityEnabled ? new InMemorySyncActivity(() => randomUUID()) : undefined;
+  const queryActivity = activityEnabled ? new InMemoryQueryActivity() : undefined;
   const adminConfig = loadAdminConfig();
   const reconciliationConfig = loadReconciliationConfig();
   // _llmUsageConfig/_enrichmentConfig carry only Phase-0-era top-level toggles
@@ -1967,6 +1987,7 @@ async function main(): Promise<void> {
     clock: SYSTEM_CLOCK,
     randomSource: SYSTEM_RANDOM_SOURCE,
     backfillThrottle,
+    ...(syncActivity ? { syncActivity } : {}),
     metrics: createSyncMetrics(metrics.getMeter("@knowhow/connectors-runtime")),
   };
 
@@ -2880,6 +2901,7 @@ async function main(): Promise<void> {
       : {}),
     onCursorRejected: (reason) => searchCursorRejectedCounter.add(1, { reason }),
     queryRewriter: enricher,
+    ...(queryActivity ? { queryActivity } : {}),
     indexQuery,
     queryPlanner,
     rankingPolicy,
@@ -3370,6 +3392,14 @@ async function main(): Promise<void> {
     conventionRuleAdmin: conventionsRuntime.ruleAdmin,
     accountsConfig,
     clearConnectorQuarantine,
+    activity:
+      syncActivity && queryActivity
+        ? {
+            listSyncActivity: new ListSyncActivity(syncActivity),
+            queryActivity,
+            getIndexingActivity: new GetIndexingActivity({ tenantResolver, reader: new PgIndexingActivityReader(pools, tenantResolver) }),
+          }
+        : undefined,
     conflictAdmin,
     createWikiConfluenceExportConfigForHttp,
     disableWikiConfluenceExportConfigForHttp,

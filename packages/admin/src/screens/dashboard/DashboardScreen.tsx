@@ -38,6 +38,7 @@ import { Alert, Button, Heading, Row, Skeleton, Stack, Stat, StatLabel, StatValu
 import { getConnectorHealth, getWebhookHealth, type ApiClientDeps } from "../../api/client";
 import { connectorNeedsAttention, webhookNeedsAttention } from "../connectors/connector-health-rules.js";
 
+import { ActivityPanel } from "./ActivityPanel.js";
 import { describeApiError } from "../../lib/describe-api-error.js";
 
 /** Maps a rejected api-client call to the message this screen renders — same
@@ -132,6 +133,8 @@ export function DashboardScreen({ apiDeps = {} }: DashboardScreenProps) {
       <Heading size="xl" as="h1">
         Dashboard
       </Heading>
+
+      <ActivityPanel apiDeps={apiDeps} />
 
       {initialLoading ? (
         <Stack gap="xs" aria-label="Loading dashboard summary">

@@ -98,6 +98,15 @@ export {
   type SweepPlan,
 } from "./domain/sweep-diff.js";
 
+export type {
+  SyncActivityEntry,
+  SyncActivityReader,
+  SyncActivityRecorder,
+  SyncRunStart,
+} from "./domain/sync-activity.js";
+export { InMemorySyncActivity } from "./adapters/memory/in-memory-sync-activity.js";
+export { ListSyncActivity } from "./app/list-sync-activity.js";
+
 export { qualifySourceId } from "./domain/instance-identity.js";
 
 export {

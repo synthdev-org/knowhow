@@ -2291,3 +2291,40 @@ describe("Search — null-fact_context aggregates (R-6, T8, R1)", () => {
     expect(Number.isFinite(result.results[0]!.score)).toBe(true);
   });
 });
+
+describe("Search — queryActivity recording", () => {
+  const symbolPlanner = () => new QueryPlanner(fixedClassifier({ isSymbolLike: true }));
+
+  it("records one ok sample with tenant and duration, and no query text", async () => {
+    const record = vi.fn();
+    const { search } = makeSearch({ queryPlanner: symbolPlanner(), queryActivity: { record } });
+    await search.execute("secret query text", FULL_QUERY_CONTEXT);
+    expect(record).toHaveBeenCalledTimes(1);
+    const sample = record.mock.calls[0][0];
+    expect(Object.keys(sample).sort()).toEqual(["durationMs", "failed", "tenantId"]);
+    expect(sample).toMatchObject({ tenantId: FULL_QUERY_CONTEXT.tenantId, failed: false });
+    expect(JSON.stringify(sample)).not.toContain("secret query text");
+    expect(sample.durationMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it("records failed:true when execute throws, and still rethrows", async () => {
+    const record = vi.fn();
+    const embedder: Embedder = { embed: vi.fn(async () => { throw new Error("boom"); }), dimensions: 384, model: "fake" };
+    const { search } = makeSearch({ embedder, queryPlanner: symbolPlanner(), queryActivity: { record } });
+    await expect(search.execute("q", FULL_QUERY_CONTEXT)).rejects.toThrow();
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ failed: true }));
+  });
+
+  it("does not count a client's malformed cursor as a failed query, and still rethrows", async () => {
+    const record = vi.fn();
+    const { search } = makeSearch({ queryPlanner: symbolPlanner(), queryActivity: { record } });
+    await expect(search.execute("q", FULL_QUERY_CONTEXT, { cursor: "not-a-real-cursor" })).rejects.toThrow(InvalidCursorError);
+    expect(record).toHaveBeenCalledWith(expect.objectContaining({ failed: false }));
+  });
+
+  it("a throwing recorder never fails the search", async () => {
+    const queryActivity = { record: () => { throw new Error("recorder down"); } };
+    const { search } = makeSearch({ queryPlanner: symbolPlanner(), queryActivity });
+    await expect(search.execute("q", FULL_QUERY_CONTEXT)).resolves.toBeDefined();
+  });
+});

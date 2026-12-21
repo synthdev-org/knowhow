@@ -31,7 +31,7 @@
 // a value the caller supplies rather than one the server generates.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
-import { Alert, Badge, Button, Field, FieldLabel, Heading, Input, Skeleton, Stack, Switch, SwitchThumb, Text, Toast, ToastTitle, Tooltip } from "@knowhow/ui";
+import { Alert, Badge, Button, Field, FieldLabel, Heading, Input, Skeleton, Stack, Switch, SwitchThumb, Text, Toast, ToastTitle } from "@knowhow/ui";
 
 import type { OidcConfigDto } from "../../api/client";
 
@@ -365,12 +365,11 @@ interface SsoEnforcementSwitchProps {
  * `onChange` stayed a permanent no-op, a stale leftover from before
  * `UpdateOidcConfig` accepted `ssoEnforced` at all — see the guard's own
  * comment at this component's call site for the full history). `@knowhow/ui`'s
- * `Tooltip` is a plain styled `<div>` with no show/hide or positioning logic
- * of its own (verified against tooltip.tsx) — rendered here as a persistent,
- * always-visible explanation next to the switch while it's locked, linked via
- * `aria-describedby` rather than a hover-only affordance, so a keyboard/
- * screen-reader user gets the same explanation a sighted mouse user would
- * from a hover tooltip. */
+ * `Tooltip` is deliberately NOT used: it is an inverted-surface bubble with no
+ * show/hide or positioning logic, so inline it rendered as a permanent stark
+ * light box on the dark theme. The hint is muted text, always visible and linked
+ * via `aria-describedby`, so keyboard and screen-reader users get the same
+ * explanation as a mouse user would. */
 function SsoEnforcementSwitch({ checked, disabled, unlocked, onToggle }: SsoEnforcementSwitchProps) {
   return (
     <Field>
@@ -392,9 +391,9 @@ function SsoEnforcementSwitch({ checked, disabled, unlocked, onToggle }: SsoEnfo
           <Text>{checked ? "Required" : "Not required"}</Text>
         </label>
         {!unlocked ? (
-          <Tooltip id="sso-enforce-hint" role="note">
+          <Text id="sso-enforce-hint" role="note" size="sm" tone="muted">
             Complete at least one successful SSO sign-in before requiring it for this tenant.
-          </Tooltip>
+          </Text>
         ) : null}
       </Stack>
     </Field>
