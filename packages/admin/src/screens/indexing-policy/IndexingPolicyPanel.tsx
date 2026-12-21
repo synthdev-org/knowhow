@@ -225,9 +225,9 @@ function PolicyRow({ policy, tenantDefaultOn, warnNoMatch, disabled, onSave, onR
       <TableCell>
         <Stack gap="2xs" align="start">
           <Text>{name}</Text>
-          <Text size="xs" tone="muted">
+          <FieldHint className="whitespace-nowrap">
             {policy.matchedDocumentCount} matching {policy.matchedDocumentCount === 1 ? "document" : "documents"}
-          </Text>
+          </FieldHint>
           {warnNoMatch ? (
             <Badge tone="danger">No documents matched. Check the container key.</Badge>
           ) : null}
@@ -273,15 +273,15 @@ function TriStateSelect({ id, label, value, disabled, onChange }: { id: string; 
   const current = value === null ? "inherit" : value ? "on" : "off";
   return (
     <div className="relative inline-block">
-      <Select id={`${id}-select`} aria-label={label} aria-describedby={`${id}-hint`} value={current} disabled={disabled} onChange={(e) => onChange(e.target.value === "inherit" ? null : e.target.value === "on")}>
+      <Select id={`${id}-select`} style={{ minWidth: "7rem" }} aria-label={label} aria-describedby={`${id}-hint`} value={current} disabled={disabled} onChange={(e) => onChange(e.target.value === "inherit" ? null : e.target.value === "on")}>
         <option value="inherit">Inherit</option>
         <option value="on">On</option>
         <option value="off">Off</option>
       </Select>
       <SelectChevron className="absolute right-xs top-1/2 -translate-y-1/2 pointer-events-none">▾</SelectChevron>
-      <Text size="xs" tone="muted" id={`${id}-hint`}>
+      <span className="sr-only" id={`${id}-hint`}>
         {value === null ? "Inherit follows the tenant/source default" : value ? "Explicitly on" : "Explicitly off"}
-      </Text>
+      </span>
     </div>
   );
 }
