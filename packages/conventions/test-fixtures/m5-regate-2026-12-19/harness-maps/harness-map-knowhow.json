@@ -1,0 +1,584 @@
+{
+  "B01e82a1d": {
+    "itemId": "roles:packages-with-role:app",
+    "type": "sentence",
+    "module": "roles",
+    "nonDiscoverable": false,
+    "stratum": "roles",
+    "numerator": 14,
+    "denominator": 36
+  },
+  "B09384c67": {
+    "itemId": "env:reads-in-config-files",
+    "type": "sentence",
+    "module": "config-layout",
+    "nonDiscoverable": true,
+    "stratum": "config-layout",
+    "numerator": 145,
+    "denominator": 191
+  },
+  "B0f932411": {
+    "itemId": "tx:boundary-files-in-role:domain",
+    "type": "sentence",
+    "module": "transactions",
+    "nonDiscoverable": false,
+    "stratum": "transactions",
+    "numerator": 1,
+    "denominator": 19
+  },
+  "B11604580": {
+    "itemId": "naming:class-suffix:chat-model:Error",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": true,
+    "stratum": "naming",
+    "numerator": 5,
+    "denominator": 11
+  },
+  "B17430700": {
+    "itemId": "naming:file-case:lib:kebab",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 11,
+    "denominator": 11
+  },
+  "B182251bd": {
+    "itemId": "test:files-using-framework:vitest",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": true,
+    "stratum": "test-layout",
+    "numerator": 859,
+    "denominator": 896
+  },
+  "B1b6cfb4b": {
+    "itemId": "usecase:single-method-classes-with-entry-name",
+    "type": "sentence",
+    "module": "use-cases",
+    "nonDiscoverable": true,
+    "stratum": "use-cases",
+    "numerator": 141,
+    "denominator": 153
+  },
+  "B1b785588": {
+    "itemId": "pattern:use-case-classes",
+    "type": "pattern",
+    "module": null,
+    "nonDiscoverable": true,
+    "stratum": null
+  },
+  "B20eaac88": {
+    "itemId": "pattern:modular-monolith",
+    "type": "pattern",
+    "module": null,
+    "nonDiscoverable": true,
+    "stratum": null
+  },
+  "B23b0e8e5": {
+    "itemId": "roles:packages-with-role:domain",
+    "type": "sentence",
+    "module": "roles",
+    "nonDiscoverable": false,
+    "stratum": "roles",
+    "numerator": 24,
+    "denominator": 36
+  },
+  "B244315d5": {
+    "itemId": "naming:class-suffix:app:Error",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": true,
+    "stratum": "naming",
+    "numerator": 16,
+    "denominator": 182
+  },
+  "B2486d0c3": {
+    "itemId": "plugin:interfaces-implemented-in-three-or-more-packages",
+    "type": "sentence",
+    "module": "implementers",
+    "nonDiscoverable": true,
+    "stratum": "implementers",
+    "numerator": 1,
+    "denominator": 104
+  },
+  "B27fe1f15": {
+    "itemId": "test:files-using-framework:@testing-library/*",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": false,
+    "stratum": "test-layout",
+    "numerator": 33,
+    "denominator": 896
+  },
+  "B30fe4314": {
+    "itemId": "errors:error-classes-with-repo-base",
+    "type": "sentence",
+    "module": "error-types",
+    "nonDiscoverable": true,
+    "stratum": "error-types",
+    "numerator": 0,
+    "denominator": 111
+  },
+  "B31a56e74": {
+    "itemId": "validation:schema-import-files-in-role:lib",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": false,
+    "stratum": "library-use",
+    "numerator": 0,
+    "denominator": 11
+  },
+  "B343fc5d3": {
+    "itemId": "monorepo:imports-declared-in-manifest",
+    "type": "sentence",
+    "module": "package-topology",
+    "nonDiscoverable": true,
+    "stratum": "package-topology",
+    "numerator": 93,
+    "denominator": 93
+  },
+  "B349dba84": {
+    "itemId": "test:kind-by-name:e2e",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": false,
+    "stratum": "test-layout",
+    "numerator": 28,
+    "denominator": 905
+  },
+  "B3a6f79f9": {
+    "itemId": "monorepo:packages-with-declared-entry",
+    "type": "sentence",
+    "module": "package-topology",
+    "nonDiscoverable": false,
+    "stratum": "package-topology",
+    "numerator": 34,
+    "denominator": 36
+  },
+  "B3ae09e0d": {
+    "itemId": "naming:file-case:adapters:kebab",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 205,
+    "denominator": 205
+  },
+  "B455281d1": {
+    "itemId": "repository:named-interfaces-with-adapter-implementer",
+    "type": "sentence",
+    "module": "implementers",
+    "nonDiscoverable": true,
+    "stratum": "implementers",
+    "numerator": 32,
+    "denominator": 34
+  },
+  "B45bb2f74": {
+    "itemId": "roles:packages-with-role:adapters",
+    "type": "sentence",
+    "module": "roles",
+    "nonDiscoverable": false,
+    "stratum": "roles",
+    "numerator": 22,
+    "denominator": 36
+  },
+  "B46b7818b": {
+    "itemId": "pattern:plugin-microkernel",
+    "type": "pattern",
+    "module": null,
+    "nonDiscoverable": true,
+    "stratum": null
+  },
+  "B47b59654": {
+    "itemId": "resilience:cross-package-callers-referencing-timeout",
+    "type": "sentence",
+    "module": "error-types",
+    "nonDiscoverable": true,
+    "stratum": "error-types",
+    "numerator": 87,
+    "denominator": 292
+  },
+  "B4cf8837d": {
+    "itemId": "tx:boundary-files-in-role:adapters",
+    "type": "sentence",
+    "module": "transactions",
+    "nonDiscoverable": true,
+    "stratum": "transactions",
+    "numerator": 13,
+    "denominator": 19
+  },
+  "B583586c6": {
+    "itemId": "tx:boundary-files-in-role:bootstrap",
+    "type": "sentence",
+    "module": "transactions",
+    "nonDiscoverable": false,
+    "stratum": "transactions",
+    "numerator": 1,
+    "denominator": 19
+  },
+  "B5b478893": {
+    "itemId": "inherit:classes-extending-base-from-other-package",
+    "type": "sentence",
+    "module": "implementers",
+    "nonDiscoverable": true,
+    "stratum": "implementers",
+    "numerator": 0,
+    "denominator": 407
+  },
+  "B6d2e6767": {
+    "itemId": "migrations:files-without-destructive-statements",
+    "type": "sentence",
+    "module": "migrations",
+    "nonDiscoverable": true,
+    "stratum": "migrations",
+    "numerator": 71,
+    "denominator": 72
+  },
+  "B71a4d4ca": {
+    "itemId": "deps:role-files-importing-other-packages:app",
+    "type": "sentence",
+    "module": "external-deps",
+    "nonDiscoverable": true,
+    "stratum": "external-deps",
+    "numerator": 95,
+    "denominator": 189
+  },
+  "B7293a083": {
+    "itemId": "migrations:packages-keeping-create-table-in-own-migrations",
+    "type": "sentence",
+    "module": "migrations",
+    "nonDiscoverable": true,
+    "stratum": "migrations",
+    "numerator": 10,
+    "denominator": 10
+  },
+  "B74095c2e": {
+    "itemId": "deps:role-files-importing-other-packages:adapters",
+    "type": "sentence",
+    "module": "external-deps",
+    "nonDiscoverable": true,
+    "stratum": "external-deps",
+    "numerator": 78,
+    "denominator": 205
+  },
+  "B7e2e6ae2": {
+    "itemId": "validation:schema-import-files-in-role:domain",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": true,
+    "stratum": "library-use",
+    "numerator": 0,
+    "denominator": 284
+  },
+  "B81b4875d": {
+    "itemId": "decorator:implementers-taking-own-interface",
+    "type": "sentence",
+    "module": "implementers",
+    "nonDiscoverable": true,
+    "stratum": "implementers",
+    "numerator": 5,
+    "denominator": 120
+  },
+  "B830de1e2": {
+    "itemId": "pattern:package-per-module",
+    "type": "pattern",
+    "module": null,
+    "nonDiscoverable": true,
+    "stratum": null
+  },
+  "B83d66a76": {
+    "itemId": "config:packages-with-config-file",
+    "type": "sentence",
+    "module": "config-layout",
+    "nonDiscoverable": false,
+    "stratum": "config-layout",
+    "numerator": 2,
+    "denominator": 3
+  },
+  "B85d50920": {
+    "itemId": "deps:role-files-without-external-imports:domain",
+    "type": "sentence",
+    "module": "external-deps",
+    "nonDiscoverable": true,
+    "stratum": "external-deps",
+    "numerator": 271,
+    "denominator": 282
+  },
+  "B861bdf5b": {
+    "itemId": "pattern:clean-onion",
+    "type": "pattern",
+    "module": null,
+    "nonDiscoverable": true,
+    "stratum": null
+  },
+  "B864f462c": {
+    "itemId": "errors:packages-declaring-error-classes",
+    "type": "sentence",
+    "module": "error-types",
+    "nonDiscoverable": true,
+    "stratum": "error-types",
+    "numerator": 20,
+    "denominator": 36
+  },
+  "B87abe014": {
+    "itemId": "roles:packages-sharing-modal-layer-set",
+    "type": "sentence",
+    "module": "roles",
+    "nonDiscoverable": false,
+    "stratum": "roles",
+    "numerator": 13,
+    "denominator": 23
+  },
+  "B87dcb5fe": {
+    "itemId": "deps:role-files-importing-other-packages:domain",
+    "type": "sentence",
+    "module": "external-deps",
+    "nonDiscoverable": true,
+    "stratum": "external-deps",
+    "numerator": 43,
+    "denominator": 282
+  },
+  "B88750b2a": {
+    "itemId": "naming:file-case:config:kebab",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 26,
+    "denominator": 26
+  },
+  "B8a8e5e2e": {
+    "itemId": "decorator:wrapping-classes-with-wrapper-name",
+    "type": "sentence",
+    "module": "implementers",
+    "nonDiscoverable": true,
+    "stratum": "implementers",
+    "numerator": 1,
+    "denominator": 5
+  },
+  "B8f8b166f": {
+    "itemId": "validation:schema-import-files-in-role:app",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": true,
+    "stratum": "library-use",
+    "numerator": 0,
+    "denominator": 189
+  },
+  "B909f7c4e": {
+    "itemId": "naming:class-suffix:adapters:Error",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": true,
+    "stratum": "naming",
+    "numerator": 35,
+    "denominator": 145
+  },
+  "B9a9cca14": {
+    "itemId": "naming:class-suffix:domain:Error",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": true,
+    "stratum": "naming",
+    "numerator": 44,
+    "denominator": 57
+  },
+  "B9d18b0c7": {
+    "itemId": "validation:schema-import-files-in-role:components",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": false,
+    "stratum": "library-use",
+    "numerator": 0,
+    "denominator": 141
+  },
+  "Ba93d400f": {
+    "itemId": "barrel:entry-files-with-only-reexports",
+    "type": "sentence",
+    "module": "package-topology",
+    "nonDiscoverable": true,
+    "stratum": "package-topology",
+    "numerator": 32,
+    "denominator": 34
+  },
+  "Bac07d851": {
+    "itemId": "pattern:strategy-adapter",
+    "type": "pattern",
+    "module": null,
+    "nonDiscoverable": true,
+    "stratum": null
+  },
+  "Bc19efb55": {
+    "itemId": "ci:workflows-running-lint-or-typecheck",
+    "type": "sentence",
+    "module": "infra",
+    "nonDiscoverable": true,
+    "stratum": "infra",
+    "numerator": 2,
+    "denominator": 3
+  },
+  "Bc5595181": {
+    "itemId": "test:kind-by-name:property",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": false,
+    "stratum": "test-layout",
+    "numerator": 41,
+    "denominator": 905
+  },
+  "Bc5ff1d4d": {
+    "itemId": "validation:schema-import-files-in-role:projects-runtime",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": false,
+    "stratum": "library-use",
+    "numerator": 0,
+    "denominator": 11
+  },
+  "Bc66a111d": {
+    "itemId": "repository:named-interfaces-with-test-double",
+    "type": "sentence",
+    "module": "implementers",
+    "nonDiscoverable": true,
+    "stratum": "implementers",
+    "numerator": 3,
+    "denominator": 34
+  },
+  "Bc7f0bd94": {
+    "itemId": "lib:authn-authz:@casl/ability",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": false,
+    "stratum": "library-use",
+    "numerator": 1,
+    "denominator": 36
+  },
+  "Bc8b0642e": {
+    "itemId": "ci:workflows-declaring-permissions",
+    "type": "sentence",
+    "module": "infra",
+    "nonDiscoverable": true,
+    "stratum": "infra",
+    "numerator": 2,
+    "denominator": 3
+  },
+  "Bce02f416": {
+    "itemId": "docs:packages-with-agent-file",
+    "type": "sentence",
+    "module": "docs-conventions",
+    "nonDiscoverable": false,
+    "stratum": "docs-conventions",
+    "numerator": 0,
+    "denominator": 36
+  },
+  "Bd38d20c2": {
+    "itemId": "test:kind-by-name:unit",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": false,
+    "stratum": "test-layout",
+    "numerator": 745,
+    "denominator": 905
+  },
+  "Bd54926b9": {
+    "itemId": "data:tables-with-row-level-security",
+    "type": "sentence",
+    "module": "migrations",
+    "nonDiscoverable": true,
+    "stratum": "migrations",
+    "numerator": 48,
+    "denominator": 50
+  },
+  "Bd63013d6": {
+    "itemId": "api:style:mcp",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": false,
+    "stratum": "library-use",
+    "numerator": 1,
+    "denominator": 36
+  },
+  "Be2124556": {
+    "itemId": "usecase:app-files-with-single-class",
+    "type": "sentence",
+    "module": "use-cases",
+    "nonDiscoverable": true,
+    "stratum": "use-cases",
+    "numerator": 140,
+    "denominator": 148
+  },
+  "Be7a1cf2c": {
+    "itemId": "tx:boundary-files-importing-no-other-package",
+    "type": "sentence",
+    "module": "transactions",
+    "nonDiscoverable": true,
+    "stratum": "transactions",
+    "numerator": 5,
+    "denominator": 15
+  },
+  "Beffba09e": {
+    "itemId": "naming:file-case:domain:kebab",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 283,
+    "denominator": 283
+  },
+  "Bf18221c5": {
+    "itemId": "obs:console-calls-in-source-files",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": true,
+    "stratum": "library-use",
+    "numerator": 103,
+    "denominator": 1041
+  },
+  "Bf1e776c5": {
+    "itemId": "naming:file-case:.:kebab",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 57,
+    "denominator": 58
+  },
+  "Bf2745811": {
+    "itemId": "deps:role-files-without-external-imports:adapters",
+    "type": "sentence",
+    "module": "external-deps",
+    "nonDiscoverable": true,
+    "stratum": "external-deps",
+    "numerator": 149,
+    "denominator": 205
+  },
+  "Bf6b676f6": {
+    "itemId": "infra:deployable-dirs",
+    "type": "sentence",
+    "module": "infra",
+    "nonDiscoverable": false,
+    "stratum": "infra",
+    "numerator": 1,
+    "denominator": 37
+  },
+  "Bf7ad2d38": {
+    "itemId": "lib:schema-validation:zod",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": false,
+    "stratum": "library-use",
+    "numerator": 2,
+    "denominator": 36
+  },
+  "Bfcf16ec2": {
+    "itemId": "strategy:interfaces-with-three-or-more-implementers",
+    "type": "sentence",
+    "module": "implementers",
+    "nonDiscoverable": true,
+    "stratum": "implementers",
+    "numerator": 7,
+    "denominator": 104
+  }
+}

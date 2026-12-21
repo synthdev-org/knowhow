@@ -3,23 +3,26 @@ import { describe, expect, it } from "vitest";
 import { createLlmSkippedRecorder, createWikiRestrictedRecorder } from "./indexing-policy-observability.js";
 
 describe("createLlmSkippedRecorder", () => {
-  it("counts one per skipped layer with only layer and reason labels", () => {
-    const adds: Array<{ v: number; a: Record<string, string> }> = [];
-    let name = "";
+  function recorder() {
+    const adds: Array<{ name: string; v: number; a: Record<string, string> }> = [];
     const record = createLlmSkippedRecorder({
-      createCounter: (n) => {
-        name = n;
-        return { add: (v, a) => void adds.push({ v, a }) };
-      },
+      createCounter: (name) => ({ add: (v, a) => void adds.push({ name, v, a }) }),
     });
+    return { adds, record };
+  }
 
-    record({ layer: "enrich_chunk", reason: "policy" });
-    record({ layer: "entities", reason: "fail_closed" });
+  it("counts one per skipped layer with only layer and reason labels", () => {
+    const { adds, record } = recorder();
+    record({ layer: "enrich_chunk", reason: "fail_closed", tier: "source" });
+    expect(adds).toEqual([{ name: "indexing_llm_skipped_total", v: 1, a: { layer: "enrich_chunk", reason: "fail_closed" } }]);
+  });
 
-    expect(name).toBe("indexing_llm_skipped_total");
-    expect(adds).toEqual([
-      { v: 1, a: { layer: "enrich_chunk", reason: "policy" } },
-      { v: 1, a: { layer: "entities", reason: "fail_closed" } },
+  it("also counts a deliberate skip by the tier that decided, and never a fail_closed one", () => {
+    const { adds, record } = recorder();
+    record({ layer: "propositions", reason: "policy", tier: "project" });
+    record({ layer: "entities", reason: "fail_closed", tier: "source" });
+    expect(adds.filter((x) => x.name === "indexing_llm_skipped_by_policy_total")).toEqual([
+      { name: "indexing_llm_skipped_by_policy_total", v: 1, a: { tier: "project" } },
     ]);
   });
 });

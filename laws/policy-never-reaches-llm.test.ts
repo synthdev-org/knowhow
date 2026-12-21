@@ -1,7 +1,10 @@
 // lexlegis law P1: a container indexing policy of llmEnrichment=false (or a failed policy
 // resolve, which fails closed) means IndexDocument/ReindexDocument make ZERO LLM calls through
 // the Enricher port. The AST static entity path for code documents makes no LLM call and must
-// still run. Oracle: allowed = !resolverDown && container ?? tenantDefault ?? true.
+// still run. Oracle: allowed = !resolverDown && !(projectLookupDown && key is a code container) &&
+// (project owns key (code only) ? project && container !== false : container ?? tenantDefault ?? true).
+// Phase 4 (plan-project-onboarding.md): the project tier and its fail-closed lookup run through the real
+// ProjectAwarePolicyResolver, so a stale container "on" row can never widen a project's "off".
 // Fakes sit only at ports. The document-store fake restates the SQL stamp rule
 // (keepStoredStamp: existing row keeps its stamp, new row takes it); it is used only to find
 // out whether a keyless reindex is blocked by a stored opt-out, never asserted on itself.
@@ -16,6 +19,7 @@ import { resolveEffectivePolicy, sourcePolicyDefault, type PolicyLayer } from ".
 import type { DocumentWrite, IndexDocumentInput, StoredDocument } from "../packages/indexing/src/domain/dtos.ts";
 import { DocumentNotFound } from "../packages/indexing/src/domain/errors.ts";
 import type { ContainerIndexingPolicyResolver, DocumentStore, GraphStore } from "../packages/indexing/src/domain/ports.ts";
+import { ProjectAwarePolicyResolver } from "../packages/indexing/src/app/project-aware-policy-resolver.ts";
 import { IndexDocument } from "../packages/indexing/src/app/index-document.ts";
 import { ReindexDocument } from "../packages/indexing/src/app/reindex-document.ts";
 
@@ -33,6 +37,8 @@ class PolicyNeverReachesLlmLaw extends Law {
   container: Record<string, boolean | undefined> = {};
   tenantDefault: boolean | undefined;
   resolverDown = false;
+  project: Record<string, boolean | undefined> = {};
+  lookupDown = false;
   llmCalls = 0;
   graphUpserts = 0;
   /** What the last step must satisfy; null after steps that make no ingest. */
@@ -64,16 +70,29 @@ class PolicyNeverReachesLlmLaw extends Law {
     },
   } as unknown as Enricher;
 
-  private resolver: ContainerIndexingPolicyResolver = {
+  private baseResolver: ContainerIndexingPolicyResolver = {
     resolve: async (req) => {
       if (this.resolverDown) throw new Error("policy store down");
       const layer: PolicyLayer = {};
       const c = req.containerKey === undefined ? undefined : this.container[req.containerKey];
       if (c !== undefined) layer.llmEnrichment = c;
       const tenant: PolicyLayer = this.tenantDefault === undefined ? {} : { llmEnrichment: this.tenantDefault };
-      return resolveEffectivePolicy({ container: layer, tenant, sourceDefault: sourcePolicyDefault(req.source, req.language) });
+      return resolveEffectivePolicy({ project: req.project, container: layer, tenant, sourceDefault: sourcePolicyDefault(req.source, req.language) });
     },
   };
+
+  private resolver: ContainerIndexingPolicyResolver = new ProjectAwarePolicyResolver({
+    base: this.baseResolver,
+    lookup: {
+      llmOnContainers: async () => [], llmOffContainers: async () => [],
+      lookup: async (_t, _s, key) => {
+        if (this.lookupDown) throw new Error("projects store down");
+        const llm = this.project[key];
+        return llm === undefined ? null : { llmEnrichment: llm };
+      },
+    },
+    projectSources: new Set(["code"]),
+  });
 
   private store: DocumentStore = {
     writeDocument: async (_t: string, doc: DocumentWrite) => {
@@ -110,9 +129,15 @@ class PolicyNeverReachesLlmLaw extends Law {
     };
   }
 
-  private modelAllows(containerKey: string | undefined): boolean {
+  private modelAllows(containerKey: string | undefined, source: string): boolean {
     if (this.resolverDown) return false;
-    return (containerKey === undefined ? undefined : this.container[containerKey]) ?? this.tenantDefault ?? true;
+    const container = containerKey === undefined ? undefined : this.container[containerKey];
+    if (containerKey !== undefined && source === "code") {
+      if (this.lookupDown) return false;
+      const project = this.project[containerKey];
+      if (project !== undefined) return project && container !== false;
+    }
+    return container ?? this.tenantDefault ?? true;
   }
 
   override beforeRun() {
@@ -129,6 +154,8 @@ class PolicyNeverReachesLlmLaw extends Law {
     this.container = {};
     this.tenantDefault = undefined;
     this.resolverDown = false;
+    this.project = {};
+    this.lookupDown = false;
     this.llmCalls = 0;
     this.graphUpserts = 0;
     this.last = null;
@@ -144,6 +171,14 @@ class PolicyNeverReachesLlmLaw extends Law {
       }),
       action("setTenantDefault", { value: Gen.choice([...TRI]) }, ({ value }) => {
         this.tenantDefault = value === "inherit" ? undefined : value === "true";
+        this.last = null;
+      }),
+      action("setProject", { container: Gen.choice([...CONTAINERS]), value: Gen.choice([...TRI]) }, ({ container, value }) => {
+        this.project[container] = value === "inherit" ? undefined : value === "true"; // inherit = no project owns it
+        this.last = null;
+      }),
+      action("lookupDown", { down: Gen.bool() }, ({ down }) => {
+        this.lookupDown = down;
         this.last = null;
       }),
       action("resolverDown", { down: Gen.bool() }, ({ down }) => {
@@ -171,7 +206,7 @@ class PolicyNeverReachesLlmLaw extends Law {
           };
           this.llmCalls = 0;
           this.graphUpserts = 0;
-          const allowed = this.modelAllows(containerKey);
+          const allowed = this.modelAllows(containerKey, source);
           await new IndexDocument(this.deps()).execute(input);
           this.sources.set(doc, source);
           this.last = { op: `index(${doc},${source},key=${containerKey ?? "-"})`, forbidden: !allowed, mustEnrich: allowed, codeStatic: isCode && sourcePolicyDefault("code", "typescript").layer4Enabled };
@@ -185,7 +220,7 @@ class PolicyNeverReachesLlmLaw extends Law {
         await new ReindexDocument(this.deps()).execute(TENANT, this.sources.get(doc) ?? "confluence", doc);
         // Keyless reindex is also blocked by a stored opt-out (read from the store fake, see header).
         const keyless = !stored?.containerKey;
-        const forbidden = !this.modelAllows(stored?.containerKey ?? undefined) || (keyless && stored?.llmEnrichment === false);
+        const forbidden = !this.modelAllows(stored?.containerKey ?? undefined, this.sources.get(doc) ?? "confluence") || (keyless && stored?.llmEnrichment === false);
         this.last = { op: `reindex(${doc})`, forbidden, mustEnrich: false, codeStatic: false };
       }),
       action("delete", { doc: Gen.choice([...DOCS]) }, async ({ doc }) => {

@@ -14,4 +14,11 @@ describe("resolveIndexingPolicy", () => {
     expect(result.policy.llmEnrichment).toBe(false);
     expect(log).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ error: { name: "UnknownError", message: "string failure" } }));
   });
+
+  it("overrides a resolver that says LLM on for source conventions (a tenant default of true cannot win)", async () => {
+    const on = { llmEnrichment: true, layer2Enabled: true, layer4Enabled: true, layer2Requested: true, layer4Requested: true, resolvedFrom: { llmEnrichment: "tenant" as const, layer2Enabled: "tenant" as const, layer4Enabled: "tenant" as const } };
+    const result = await resolveIndexingPolicy({ resolve: async () => on }, { ...REQ, source: "conventions" });
+    expect(result.unresolved).toBe(false);
+    expect(result.policy).toMatchObject({ llmEnrichment: false, layer2Enabled: false, layer4Enabled: false });
+  });
 });

@@ -1,0 +1,362 @@
+{
+  "B0b7dade7": {
+    "itemId": "obs:console-calls-in-source-files",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": true,
+    "stratum": "library-use",
+    "numerator": 59,
+    "denominator": 357
+  },
+  "B103986ca": {
+    "itemId": "layer:edges-pointing-inward",
+    "type": "sentence",
+    "module": "roles",
+    "nonDiscoverable": true,
+    "stratum": "roles",
+    "numerator": 59,
+    "denominator": 59
+  },
+  "B16757fb5": {
+    "itemId": "naming:file-case:startup:camel",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 9,
+    "denominator": 9
+  },
+  "B1f32092a": {
+    "itemId": "naming:file-case:models:lower",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 18,
+    "denominator": 23
+  },
+  "B30f8d183": {
+    "itemId": "usecase:app-classes-with-single-public-method",
+    "type": "sentence",
+    "module": "use-cases",
+    "nonDiscoverable": true,
+    "stratum": "use-cases",
+    "numerator": 35,
+    "denominator": 130
+  },
+  "B461f96b4": {
+    "itemId": "usecase:single-method-classes-with-entry-name",
+    "type": "sentence",
+    "module": "use-cases",
+    "nonDiscoverable": true,
+    "stratum": "use-cases",
+    "numerator": 0,
+    "denominator": 35
+  },
+  "B55466d0a": {
+    "itemId": "naming:file-case:app:kebab",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 94,
+    "denominator": 148
+  },
+  "B58d3df17": {
+    "itemId": "naming:file-case:.:lower",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 13,
+    "denominator": 23
+  },
+  "B59246caf": {
+    "itemId": "validation:schema-import-files-in-role:startup",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": true,
+    "stratum": "library-use",
+    "numerator": 0,
+    "denominator": 9
+  },
+  "B700c54b7": {
+    "itemId": "ci:action-references-pinned-to-sha",
+    "type": "sentence",
+    "module": "infra",
+    "nonDiscoverable": true,
+    "stratum": "infra",
+    "numerator": 70,
+    "denominator": 74
+  },
+  "B71b6b905": {
+    "itemId": "validation:schema-import-files-in-role:models",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": true,
+    "stratum": "library-use",
+    "numerator": 0,
+    "denominator": 23
+  },
+  "B77260621": {
+    "itemId": "test:sources-with-colocated-test",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": false,
+    "stratum": "test-layout",
+    "numerator": 118,
+    "denominator": 353
+  },
+  "B78c2deaa": {
+    "itemId": "naming:file-case:routes:camel",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 41,
+    "denominator": 61
+  },
+  "B80795761": {
+    "itemId": "ci:workflows-running-tests",
+    "type": "sentence",
+    "module": "infra",
+    "nonDiscoverable": true,
+    "stratum": "infra",
+    "numerator": 1,
+    "denominator": 14
+  },
+  "B8c7fda78": {
+    "itemId": "resilience:network-files-referencing-timeout",
+    "type": "sentence",
+    "module": "error-types",
+    "nonDiscoverable": true,
+    "stratum": "error-types",
+    "numerator": 1,
+    "denominator": 28
+  },
+  "B90dd7b9b": {
+    "itemId": "deps:role-files-without-external-imports:app",
+    "type": "sentence",
+    "module": "external-deps",
+    "nonDiscoverable": true,
+    "stratum": "external-deps",
+    "numerator": 13,
+    "denominator": 148
+  },
+  "B958d3392": {
+    "itemId": "env:reads-in-config-files",
+    "type": "sentence",
+    "module": "config-layout",
+    "nonDiscoverable": true,
+    "stratum": "config-layout",
+    "numerator": 0,
+    "denominator": 53
+  },
+  "B98626d6d": {
+    "itemId": "test:kind-by-name:unit",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": false,
+    "stratum": "test-layout",
+    "numerator": 170,
+    "denominator": 198
+  },
+  "B9c21450c": {
+    "itemId": "naming:file-stem-matches-symbol",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": true,
+    "stratum": "naming",
+    "numerator": 129,
+    "denominator": 148
+  },
+  "B9c3d9069": {
+    "itemId": "naming:file-case:data:lower",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 4,
+    "denominator": 98
+  },
+  "Bb13042b4": {
+    "itemId": "deps:external-modules-confined-to-one-role",
+    "type": "sentence",
+    "module": "external-deps",
+    "nonDiscoverable": true,
+    "stratum": "external-deps",
+    "numerator": 12,
+    "denominator": 34
+  },
+  "Bb1be57ec": {
+    "itemId": "ci:workflows-declaring-permissions",
+    "type": "sentence",
+    "module": "infra",
+    "nonDiscoverable": true,
+    "stratum": "infra",
+    "numerator": 2,
+    "denominator": 13
+  },
+  "Bb4016600": {
+    "itemId": "test:files-using-framework:supertest",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": true,
+    "stratum": "test-layout",
+    "numerator": 48,
+    "denominator": 198
+  },
+  "Bb5cac4bc": {
+    "itemId": "deps:role-files-without-external-imports:models",
+    "type": "sentence",
+    "module": "external-deps",
+    "nonDiscoverable": true,
+    "stratum": "external-deps",
+    "numerator": 0,
+    "denominator": 23
+  },
+  "Bb834f5bf": {
+    "itemId": "validation:schema-import-files-in-role:data",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": true,
+    "stratum": "library-use",
+    "numerator": 0,
+    "denominator": 59
+  },
+  "Bb84a8006": {
+    "itemId": "roles:files-in-role:models",
+    "type": "sentence",
+    "module": "roles",
+    "nonDiscoverable": false,
+    "stratum": "roles",
+    "numerator": 23,
+    "denominator": 397
+  },
+  "Bc3c08b11": {
+    "itemId": "roles:files-in-role:views",
+    "type": "sentence",
+    "module": "roles",
+    "nonDiscoverable": false,
+    "stratum": "roles",
+    "numerator": 1,
+    "denominator": 397
+  },
+  "Bca18ce43": {
+    "itemId": "resilience:io-files-referencing-timeout",
+    "type": "sentence",
+    "module": "error-types",
+    "nonDiscoverable": true,
+    "stratum": "error-types",
+    "numerator": 1,
+    "denominator": 28
+  },
+  "Bcde23d46": {
+    "itemId": "naming:file-case:hacking-instructor:camel",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 15,
+    "denominator": 17
+  },
+  "Bd4b1438d": {
+    "itemId": "validation:schema-import-files-in-role:app",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": true,
+    "stratum": "library-use",
+    "numerator": 0,
+    "denominator": 148
+  },
+  "Bdc451acc": {
+    "itemId": "usecase:app-files-with-single-class",
+    "type": "sentence",
+    "module": "use-cases",
+    "nonDiscoverable": true,
+    "stratum": "use-cases",
+    "numerator": 126,
+    "denominator": 127
+  },
+  "Bddea34a3": {
+    "itemId": "validation:schema-import-files-in-role:hacking-instructor",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": true,
+    "stratum": "library-use",
+    "numerator": 0,
+    "denominator": 17
+  },
+  "Bde0d2182": {
+    "itemId": "test:kind-by-name:e2e",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": false,
+    "stratum": "test-layout",
+    "numerator": 28,
+    "denominator": 198
+  },
+  "Bde4a6ceb": {
+    "itemId": "validation:schema-import-files-in-role:assets",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": true,
+    "stratum": "library-use",
+    "numerator": 0,
+    "denominator": 7
+  },
+  "Be033d04b": {
+    "itemId": "deps:role-files-without-external-imports:routes",
+    "type": "sentence",
+    "module": "external-deps",
+    "nonDiscoverable": true,
+    "stratum": "external-deps",
+    "numerator": 0,
+    "denominator": 61
+  },
+  "Bed01f3b5": {
+    "itemId": "validation:schema-import-files-in-role:routes",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": true,
+    "stratum": "library-use",
+    "numerator": 1,
+    "denominator": 61
+  },
+  "Beea35b14": {
+    "itemId": "naming:class-suffix:app:Component",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": true,
+    "stratum": "naming",
+    "numerator": 81,
+    "denominator": 130
+  },
+  "Beef104c8": {
+    "itemId": "naming:file-case:assets:pascal",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 7,
+    "denominator": 8
+  },
+  "Bf06fee73": {
+    "itemId": "ci:workflows-running-lint-or-typecheck",
+    "type": "sentence",
+    "module": "infra",
+    "nonDiscoverable": true,
+    "stratum": "infra",
+    "numerator": 2,
+    "denominator": 14
+  },
+  "Bfdfa82c1": {
+    "itemId": "test:files-using-framework:vitest",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": true,
+    "stratum": "test-layout",
+    "numerator": 1,
+    "denominator": 198
+  }
+}

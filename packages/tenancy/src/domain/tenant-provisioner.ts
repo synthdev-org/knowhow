@@ -62,4 +62,14 @@ export interface ProvisionTenantResult {
  */
 export interface TenantProvisioner {
   provision(input: ProvisionTenantInput): Promise<ProvisionTenantResult>;
+
+  /**
+   * One-organisation-per-install claim (docs/plans/plan-first-run.md Phase 1,
+   * Q3). Atomic under a lock owned by this module: no tenant yet -> create it
+   * from `input`; exactly one -> return it and IGNORE `input` (the claim
+   * adopts it, indexed data and all); several -> `null` (an operator must
+   * fix it). Concurrent callers therefore all get the same tenant and never
+   * leave an orphan. Idempotent: safe to retry.
+   */
+  provisionSoleTenant(input: ProvisionTenantInput): Promise<ProvisionedTenant | null>;
 }

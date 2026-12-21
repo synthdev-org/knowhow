@@ -178,6 +178,12 @@ export type RerankApplication = { applied: true; fallback: false } | { applied: 
 export interface SearchResult {
   results: ScoredResult[];
   nextCursor?: string;
+  /**
+   * docs/plans/plan-codebase-conventions.md Phase 5 (R23): `"<type>:<id>"` of a returned code hit -> the document id of its
+   * container's conventions profile, present only for hits whose profile the caller may retrieve. Absent when the feature
+   * is off, no hit has a profile, or the lookup failed. Additive; not part of `ScoredResult`.
+   */
+  profilePointers?: Record<string, string>;
   plan: {
     strategy: EmbedStrategy;
     /** plan-workstream-6.md — the classifier's route (internal-only; not on the wire). */

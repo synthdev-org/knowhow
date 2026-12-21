@@ -41,6 +41,7 @@
 // Requires the `postgres` compose service to be up:
 //   docker compose up -d --wait postgres
 
+import { StaticConnectorInstanceSource } from "@knowhow/connectors-runtime";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 
@@ -221,7 +222,7 @@ describe("M13 Confluence page-subtree report — connector sync -> report over r
 
     // --- Fixture: provision one tenant/admin directly in-process (rule 8 —
     // registration itself is not under test here; m4 already covers it). ---
-    const tenantProvisioner = new PgTenantProvisioner(pool);
+    const tenantProvisioner = new PgTenantProvisioner(pool, pool);
     const userRepository = new PgUserRepository(pool, pool);
     const sessionStore = new PgSessionStore(pool, pool);
     const passwordHasher = new HashWasmPasswordHasher();
@@ -305,7 +306,7 @@ describe("M13 Confluence page-subtree report — connector sync -> report over r
       documentIngest,
       documentStatusStore,
       tenantResolver: fakeTenantResolver,
-      instances: runtimeInstances,
+      instanceSource: new StaticConnectorInstanceSource(runtimeInstances),
       clock: { now: () => new Date() },
       randomSource: { next: () => 0.5 },
     });
@@ -380,6 +381,7 @@ describe("M13 Confluence page-subtree report — connector sync -> report over r
         },
       },
       publicSignupEnabled: true,
+      getInstallStatus: { execute: async () => ({ claimed: false }) },
       sessionTtlMs: SESSION_TTL_MS,
       trustedProxyHops: 0,
     };

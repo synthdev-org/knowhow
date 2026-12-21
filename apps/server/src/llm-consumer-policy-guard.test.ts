@@ -30,6 +30,7 @@ import {
   DefaultChunker,
   DetectCommunities,
   IndexDocument,
+  ProjectAwarePolicyResolver,
   type ClusterEngine,
   type CommunityStore,
   type ContainerIndexingPolicyResolver,
@@ -80,7 +81,10 @@ const CONSUMER_GATES: Record<LlmConsumer, ConsumerGate> = {
 
 // Guard 2 — one entry per llm-usage CallSite, naming the consumer behind it.
 // A new CallSite fails to compile here until it is mapped to a classified consumer.
-const CALL_SITE_CONSUMERS: Record<CallSite, LlmConsumer> = {
+// `conventions_*` are reserved by docs/plans/plan-codebase-conventions.md Phase 2 for the Phase 3 ConventionAnalyst arm; no
+// consumer exists yet, so they cannot be mapped. Phase 3 must classify the arm and delete this set.
+const RESERVED_CALL_SITES = ["conventions_naming", "conventions_discovery"] as const satisfies readonly CallSite[];
+const CALL_SITE_CONSUMERS: Record<Exclude<CallSite, (typeof RESERVED_CALL_SITES)[number]>, LlmConsumer> = {
   layer1_prefix_fusion: "Enricher.enrichChunk",
   layer2_propositions: "Enricher.extractPropositions",
   layer3_raptor_summary: "Enricher.summarizeCluster",
@@ -113,7 +117,7 @@ describe("LLM consumer classification guard", () => {
   });
 
   it("maps every llm-usage call site to exactly one classified consumer, and every consumer to a call site", () => {
-    expect(Object.keys(CALL_SITE_CONSUMERS).sort()).toEqual([...CALL_SITES].sort());
+    expect([...Object.keys(CALL_SITE_CONSUMERS), ...RESERVED_CALL_SITES].sort()).toEqual([...CALL_SITES].sort());
     expect(new Set(Object.values(CALL_SITE_CONSUMERS))).toEqual(new Set(Object.keys(CONSUMER_GATES)));
   });
 
@@ -131,7 +135,7 @@ describe("LLM consumer classification guard", () => {
 
     const enricherSource = readFileSync(path.join(REPO_ROOT, "packages/enrichment/src/adapters/llm/enricher.ts"), "utf8");
     const used = [...enricherSource.matchAll(/callContext\("([a-z0-9_]+)"/g)].map((m) => m[1]);
-    expect(new Set(used)).toEqual(new Set(CALL_SITES));
+    expect(new Set([...used, ...RESERVED_CALL_SITES])).toEqual(new Set(CALL_SITES));
   });
 });
 
@@ -364,5 +368,78 @@ describe("gated consumer ConflictJudge.judgeConflict (ReconciliationSweep)", () 
 
     expect(conflictJudge.judgeConflict).not.toHaveBeenCalled();
     expect(prompts.some((text) => text.includes(FLAGGED))).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// plan-project-onboarding.md Phase 4 — the project tier of the same guarantee.
+// ---------------------------------------------------------------------------
+
+describe("project policy tier (Phase 4)", () => {
+  async function ingestCode(lookup: () => Promise<{ llmEnrichment: boolean } | null>, containerRow?: { llmEnrichment: boolean }) {
+    const { enricher } = recordingEnricher();
+    const base: ContainerIndexingPolicyResolver = {
+      resolve: async (req) =>
+        resolveEffectivePolicy({
+          project: req.project,
+          container: containerRow,
+          tenant: { llmEnrichment: true, layer2Enabled: true, layer4Enabled: true },
+          sourceDefault: sourcePolicyDefault(req.source, req.language),
+        }),
+    };
+    const useCase = new IndexDocument({
+      chunker: new DefaultChunker({ countTokens: (t: string) => t.split(/\s+/).length }, {
+        plaintext: { targetTokens: 100, prefixReserveTokens: 0, overlapTokens: 0 },
+      }),
+      enricher,
+      embedder,
+      tenantResolver: { resolve: async () => ({ ok: true as const, dbTarget: null }) },
+      documentStore: {
+        writeDocument: vi.fn(async (_t: string, doc: { chunks: unknown[] }) => ({ documentId: "doc-1", chunksIndexed: doc.chunks.length })),
+      } as unknown as DocumentStore,
+      graphStore: { upsertEntities: vi.fn(), detectCommunities: vi.fn(), traverse: vi.fn() } as unknown as GraphStore,
+      containerIndexingPolicyResolver: new ProjectAwarePolicyResolver({ base, lookup: { lookup, llmOnContainers: async () => [], llmOffContainers: async () => [] }, projectSources: new Set(["code"]) }),
+    });
+    await useCase.execute({
+      tenantId: TENANT,
+      source: "code",
+      sourceID: "file-1",
+      sourceUrl: null,
+      title: null,
+      content: `${FLAGGED} first paragraph\n\n${FLAGGED} second paragraph`,
+      format: "plaintext",
+      assertedAt: "2024-03-01T00:00:00Z",
+      metadata: {},
+      contextDefaults: { scopes: ["global"], trustTier: 2, sensitivity: "internal" },
+      containerKey: "repo-a",
+    });
+    return enricher;
+  }
+
+  it("a project with llm off yields zero Enricher calls, even over a stale container 'on' row", async () => {
+    expect(totalCalls(await ingestCode(async () => ({ llmEnrichment: false }), { llmEnrichment: true }))).toBe(0);
+  });
+
+  it("a failing project lookup yields zero Enricher calls for a project-capable source", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const enricher = await ingestCode(async () => Promise.reject(new Error("projects db down")));
+    error.mockRestore();
+    log.mockRestore();
+    expect(totalCalls(enricher)).toBe(0);
+  });
+
+  it("control: a project with llm on does reach the Enricher (the zero above is the policy, not a broken fixture)", async () => {
+    expect(totalCalls(await ingestCode(async () => ({ llmEnrichment: true })))).toBeGreaterThan(0);
+  });
+
+  it("main.ts always wires the project tier into ingest, never behind PROJECTS_ENABLED", () => {
+    const main = readFileSync(path.join(REPO_ROOT, "apps/server/src/main.ts"), "utf8");
+    const at = main.indexOf("containerIndexingPolicyResolver: new ProjectAwarePolicyResolver");
+    expect(at).toBeGreaterThan(-1);
+    const wiring = main.slice(at - 300, at + 600);
+    expect(wiring).not.toMatch(/projectsConfig\.enabled|PROJECTS_ENABLED\s*\?/);
+    // and no ingest service takes the bare container resolver
+    expect(main).not.toMatch(/containerIndexingPolicyResolver:\s*containerIndexingPolicyStore/);
   });
 });

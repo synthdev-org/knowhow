@@ -52,6 +52,13 @@ export const AUTH_EMAIL_LIMIT: TokenBucketConfig = { capacity: 5, refillPerSecon
  * token every 3 minutes. */
 export const INVITE_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 180 };
 
+/** Per client IP, on the invite-link join routes (`POST /join/preview`, `POST
+ * /join`; plan-first-run.md Phase 3): a join costs about three requests and
+ * colleagues share one office address, so `AUTH_IP_LIMIT` would block them: a
+ * burst of 60, refilling one token per second. Per-email `AUTH_EMAIL_LIMIT`
+ * still bounds guessing at one account. */
+export const JOIN_IP_LIMIT: TokenBucketConfig = { capacity: 60, refillPerSecond: 1 };
+
 /** Per tenant (keyed `tenant:<id>`), on `POST /api-keys` (WP5): a burst of
  * 20, refilling one token per hour. */
 export const APIKEY_ISSUE_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 3600 };
@@ -86,6 +93,11 @@ export const OIDC_CONFIG_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refil
  * route in this file already treats this way: a burst of 20, refilling one
  * token every 30 seconds. */
 export const CONNECTOR_ACTION_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 30 };
+
+/** Per acting user (keyed `project-discovery:<tenant>:<user>`), on `GET /project-repo-candidates`
+ * (plan-project-onboarding.md Phase 5, S7): the route walks a filesystem under the tenant's roots, so a
+ * burst of 5 refilling one token every 6 seconds. Per user, so a member's polling cannot starve an admin. */
+export const PROJECT_DISCOVERY_LIMIT: TokenBucketConfig = { capacity: 5, refillPerSecond: 1 / 6 };
 
 /** Per tenant (keyed `tenant:<id>`), on `GET /llm-usage/entries/export.csv`
  * (docs/specs/spec-llm-usage-dashboard.md Decision 3; Assumption A5) — a

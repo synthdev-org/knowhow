@@ -282,7 +282,7 @@ describe("M12 LLM usage dashboard — read routes + CSV export over real HTTP + 
 
     // --- Fixture: provision one tenant/admin directly in-process (rule 8 —
     // registration itself is not under test here; m4 already covers it). ---
-    const tenantProvisioner = new PgTenantProvisioner(pool);
+    const tenantProvisioner = new PgTenantProvisioner(pool, pool);
     const userRepository = new PgUserRepository(pool, pool);
     const sessionStore = new PgSessionStore(pool, pool);
     const passwordHasher = new HashWasmPasswordHasher();
@@ -396,6 +396,7 @@ describe("M12 LLM usage dashboard — read routes + CSV export over real HTTP + 
       listLlmUsageEntries,
       exportLlmUsageCsv,
       publicSignupEnabled: true,
+      getInstallStatus: { execute: async () => ({ claimed: false }) },
       sessionTtlMs: SESSION_TTL_MS,
       trustedProxyHops: 0,
     };

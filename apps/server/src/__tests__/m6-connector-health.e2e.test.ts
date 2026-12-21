@@ -60,6 +60,7 @@
 // Requires the `postgres` compose service to be up:
 //   docker compose up -d --wait postgres
 
+import { StaticConnectorInstanceSource } from "@knowhow/connectors-runtime";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 
@@ -266,7 +267,7 @@ describe("M6 connector health — pull-connector remediation actions over real H
     // this test knows `tenantId` BEFORE the runtime `instances` config
     // (below) is built, which RetryConnectorSync needs to validate a
     // container is actually configured for the calling tenant. ---
-    const tenantProvisioner = new PgTenantProvisioner(pool);
+    const tenantProvisioner = new PgTenantProvisioner(pool, pool);
     const userRepository = new PgUserRepository(pool, pool);
     const sessionStore = new PgSessionStore(pool, pool);
     const passwordHasher = new HashWasmPasswordHasher();
@@ -329,7 +330,7 @@ describe("M6 connector health — pull-connector remediation actions over real H
       syncStateStore,
       documentIngest,
       tenantResolver: { resolve: async () => ({ ok: true, dbTarget: null }) },
-      instances: runtimeInstances,
+      instanceSource: new StaticConnectorInstanceSource(runtimeInstances),
       clock: { now: () => new Date() },
       randomSource: { next: () => 0.5 },
     });
@@ -431,6 +432,7 @@ describe("M6 connector health — pull-connector remediation actions over real H
       listLlmUsageEntries: unexercisedUseCase("listLlmUsageEntries"),
       exportLlmUsageCsv: { execute: async function* () { throw new Error("not exercised by this test: exportLlmUsageCsv"); } },
       publicSignupEnabled: true,
+      getInstallStatus: { execute: async () => ({ claimed: false }) },
       sessionTtlMs: SESSION_TTL_MS,
       trustedProxyHops: 0,
     };

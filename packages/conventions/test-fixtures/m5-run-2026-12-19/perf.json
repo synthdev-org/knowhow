@@ -1,0 +1,1692 @@
+{
+  "knowhow": {
+    "head": "f81b49935d7aff345a068aeee0073b97c5c3816e",
+    "dirty": true,
+    "truncation": {
+      "truncated": false,
+      "scorable": true,
+      "includedFileCount": 2506,
+      "filesConsidered": 2506,
+      "maxFiles": 5000,
+      "skipped": []
+    },
+    "scorable": true,
+    "stageSeconds": 5.106469058000001,
+    "stageBudgetSeconds": 180,
+    "slowModules": [],
+    "modules": [
+      {
+        "module": "adr-content",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "config-layout",
+        "outcome": "ok",
+        "seconds": 0.237,
+        "items": 2,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "docs-conventions",
+        "outcome": "ok",
+        "seconds": 0.002,
+        "items": 1,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "error-types",
+        "outcome": "ok",
+        "seconds": 0.033,
+        "items": 4,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "external-deps",
+        "outcome": "ok",
+        "seconds": 0.032,
+        "items": 7,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "feature-slices",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "implementers",
+        "outcome": "ok",
+        "seconds": 0.015,
+        "items": 10,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "infra",
+        "outcome": "ok",
+        "seconds": 0.005,
+        "items": 8,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "library-use",
+        "outcome": "ok",
+        "seconds": 0.036,
+        "items": 14,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "migrations",
+        "outcome": "ok",
+        "seconds": 0.004,
+        "items": 4,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "naming",
+        "outcome": "ok",
+        "seconds": 0.006,
+        "items": 13,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "package-topology",
+        "outcome": "ok",
+        "seconds": 0.012,
+        "items": 4,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "roles",
+        "outcome": "ok",
+        "seconds": 0.004,
+        "items": 6,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "serverless",
+        "outcome": "ok",
+        "seconds": 0.027,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "test-layout",
+        "outcome": "ok",
+        "seconds": 0.089,
+        "items": 7,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "transactions",
+        "outcome": "ok",
+        "seconds": 0.036,
+        "items": 5,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "use-cases",
+        "outcome": "ok",
+        "seconds": 0.002,
+        "items": 3,
+        "over20PercentOfBudget": false
+      }
+    ],
+    "profile": {
+      "chars": 10333,
+      "claims": 12,
+      "patternLines": 3
+    },
+    "itemCounts": {
+      "config-layout": {
+        "kept": 2
+      },
+      "docs-conventions": {
+        "kept": 1
+      },
+      "error-types": {
+        "kept": 4
+      },
+      "external-deps": {
+        "kept": 7
+      },
+      "implementers": {
+        "kept": 10
+      },
+      "infra": {
+        "kept": 8
+      },
+      "legacy-compose": {
+        "kept": 9
+      },
+      "legacy-config": {
+        "kept": 3
+      },
+      "legacy-data": {
+        "kept": 2
+      },
+      "legacy-file-conventions": {
+        "kept": 11
+      },
+      "legacy-import-boundary": {
+        "kept": 2
+      },
+      "legacy-interface": {
+        "kept": 21
+      },
+      "legacy-test": {
+        "kept": 7
+      },
+      "library-use": {
+        "kept": 14
+      },
+      "migrations": {
+        "kept": 4
+      },
+      "naming": {
+        "kept": 13
+      },
+      "package-topology": {
+        "kept": 4
+      },
+      "roles": {
+        "kept": 6
+      },
+      "test-layout": {
+        "kept": 7
+      },
+      "transactions": {
+        "kept": 5
+      },
+      "use-cases": {
+        "kept": 3
+      }
+    },
+    "stats": {
+      "filesRead": 2162,
+      "filesParsed": 1973,
+      "filesFailed": 9,
+      "packages": 36,
+      "measuredItems": 143
+    }
+  },
+  "juice-shop": {
+    "head": "6244c59a47ba4436cb00e9ad9c565bb2056582ec",
+    "dirty": true,
+    "truncation": {
+      "truncated": false,
+      "scorable": true,
+      "includedFileCount": 1110,
+      "filesConsidered": 1110,
+      "maxFiles": 5000,
+      "skipped": []
+    },
+    "scorable": true,
+    "stageSeconds": 1.2296865209999999,
+    "stageBudgetSeconds": 180,
+    "slowModules": [],
+    "modules": [
+      {
+        "module": "adr-content",
+        "outcome": "ok",
+        "seconds": 0,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "config-layout",
+        "outcome": "ok",
+        "seconds": 0.119,
+        "items": 2,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "docs-conventions",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 1,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "error-types",
+        "outcome": "ok",
+        "seconds": 0.008,
+        "items": 5,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "external-deps",
+        "outcome": "ok",
+        "seconds": 0.009,
+        "items": 7,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "feature-slices",
+        "outcome": "ok",
+        "seconds": 0,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "implementers",
+        "outcome": "ok",
+        "seconds": 0.004,
+        "items": 2,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "infra",
+        "outcome": "ok",
+        "seconds": 0.004,
+        "items": 8,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "library-use",
+        "outcome": "ok",
+        "seconds": 0.015,
+        "items": 14,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "migrations",
+        "outcome": "no_input",
+        "seconds": 0,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "naming",
+        "outcome": "ok",
+        "seconds": 0.002,
+        "items": 10,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "package-topology",
+        "outcome": "ok",
+        "seconds": 0,
+        "items": 2,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "roles",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 5,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "serverless",
+        "outcome": "ok",
+        "seconds": 0.005,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "test-layout",
+        "outcome": "ok",
+        "seconds": 0.01,
+        "items": 5,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "transactions",
+        "outcome": "ok",
+        "seconds": 0.018,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "use-cases",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 3,
+        "over20PercentOfBudget": false
+      }
+    ],
+    "profile": {
+      "chars": 5110,
+      "claims": 12,
+      "patternLines": 0
+    },
+    "itemCounts": {
+      "config-layout": {
+        "kept": 2
+      },
+      "docs-conventions": {
+        "kept": 1
+      },
+      "error-types": {
+        "kept": 5
+      },
+      "external-deps": {
+        "kept": 7
+      },
+      "implementers": {
+        "kept": 2
+      },
+      "infra": {
+        "kept": 8
+      },
+      "legacy-config": {
+        "kept": 3
+      },
+      "legacy-file-conventions": {
+        "kept": 5
+      },
+      "legacy-interface": {
+        "kept": 7
+      },
+      "legacy-test": {
+        "kept": 7
+      },
+      "library-use": {
+        "kept": 14
+      },
+      "migrations": {
+        "no_input": 1
+      },
+      "naming": {
+        "kept": 10
+      },
+      "package-topology": {
+        "kept": 2
+      },
+      "roles": {
+        "kept": 5
+      },
+      "test-layout": {
+        "kept": 5
+      },
+      "use-cases": {
+        "kept": 3
+      }
+    },
+    "stats": {
+      "filesRead": 736,
+      "filesParsed": 592,
+      "filesFailed": 40,
+      "packages": 2,
+      "measuredItems": 86
+    }
+  },
+  "seaworthy": {
+    "head": "d44dee21402ddb6f59a0e9605475d14c62dff082",
+    "dirty": true,
+    "truncation": {
+      "truncated": false,
+      "scorable": true,
+      "includedFileCount": 1062,
+      "filesConsidered": 1062,
+      "maxFiles": 5000,
+      "skipped": []
+    },
+    "scorable": true,
+    "stageSeconds": 1.8538942550000002,
+    "stageBudgetSeconds": 180,
+    "slowModules": [],
+    "modules": [
+      {
+        "module": "adr-content",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 1,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "config-layout",
+        "outcome": "ok",
+        "seconds": 0.106,
+        "items": 2,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "docs-conventions",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 2,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "error-types",
+        "outcome": "ok",
+        "seconds": 0.012,
+        "items": 5,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "external-deps",
+        "outcome": "ok",
+        "seconds": 0.015,
+        "items": 9,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "feature-slices",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "implementers",
+        "outcome": "ok",
+        "seconds": 0.004,
+        "items": 7,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "infra",
+        "outcome": "ok",
+        "seconds": 0.002,
+        "items": 8,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "library-use",
+        "outcome": "ok",
+        "seconds": 0.018,
+        "items": 16,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "migrations",
+        "outcome": "no_input",
+        "seconds": 0,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "naming",
+        "outcome": "ok",
+        "seconds": 0.003,
+        "items": 11,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "package-topology",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 4,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "roles",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 1,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "serverless",
+        "outcome": "ok",
+        "seconds": 0.009,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "test-layout",
+        "outcome": "ok",
+        "seconds": 0.017,
+        "items": 6,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "transactions",
+        "outcome": "ok",
+        "seconds": 0.014,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "use-cases",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 0,
+        "over20PercentOfBudget": false
+      }
+    ],
+    "profile": {
+      "chars": 6191,
+      "claims": 12,
+      "patternLines": 1
+    },
+    "itemCounts": {
+      "adr-content": {
+        "kept": 1
+      },
+      "config-layout": {
+        "kept": 2
+      },
+      "docs-conventions": {
+        "kept": 2
+      },
+      "error-types": {
+        "kept": 5
+      },
+      "external-deps": {
+        "kept": 9
+      },
+      "implementers": {
+        "kept": 7
+      },
+      "infra": {
+        "kept": 8
+      },
+      "legacy-compose": {
+        "kept": 5
+      },
+      "legacy-config": {
+        "kept": 3
+      },
+      "legacy-file-conventions": {
+        "kept": 11
+      },
+      "legacy-import-boundary": {
+        "kept": 2
+      },
+      "legacy-interface": {
+        "kept": 33
+      },
+      "legacy-test": {
+        "kept": 7
+      },
+      "library-use": {
+        "kept": 16
+      },
+      "migrations": {
+        "no_input": 1
+      },
+      "naming": {
+        "kept": 11
+      },
+      "package-topology": {
+        "kept": 4
+      },
+      "roles": {
+        "kept": 1
+      },
+      "test-layout": {
+        "kept": 6
+      }
+    },
+    "stats": {
+      "filesRead": 907,
+      "filesParsed": 811,
+      "filesFailed": 9,
+      "packages": 6,
+      "measuredItems": 133
+    }
+  },
+  "chaptered": {
+    "head": "41e6201e38037c2c1b45216c13f4a65753b6b1e3",
+    "dirty": true,
+    "truncation": {
+      "truncated": true,
+      "scorable": false,
+      "includedFileCount": 7223,
+      "filesConsidered": 7223,
+      "maxFiles": 5000,
+      "skipped": [
+        {
+          "subject": "container",
+          "reason": "files"
+        }
+      ]
+    },
+    "scorable": false,
+    "stageSeconds": 7.971410611000001,
+    "stageBudgetSeconds": 180,
+    "slowModules": [],
+    "modules": [
+      {
+        "module": "adr-content",
+        "outcome": "ok",
+        "seconds": 0.002,
+        "items": 1,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "config-layout",
+        "outcome": "ok",
+        "seconds": 0.374,
+        "items": 2,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "docs-conventions",
+        "outcome": "ok",
+        "seconds": 0.003,
+        "items": 2,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "error-types",
+        "outcome": "ok",
+        "seconds": 0.045,
+        "items": 5,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "external-deps",
+        "outcome": "ok",
+        "seconds": 0.064,
+        "items": 11,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "feature-slices",
+        "outcome": "ok",
+        "seconds": 0.004,
+        "items": 2,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "implementers",
+        "outcome": "ok",
+        "seconds": 0.017,
+        "items": 8,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "infra",
+        "outcome": "ok",
+        "seconds": 0.006,
+        "items": 8,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "library-use",
+        "outcome": "ok",
+        "seconds": 0.06,
+        "items": 18,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "migrations",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "naming",
+        "outcome": "ok",
+        "seconds": 0.013,
+        "items": 14,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "package-topology",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 4,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "roles",
+        "outcome": "ok",
+        "seconds": 0.003,
+        "items": 2,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "serverless",
+        "outcome": "ok",
+        "seconds": 0.026,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "test-layout",
+        "outcome": "ok",
+        "seconds": 0.101,
+        "items": 9,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "transactions",
+        "outcome": "ok",
+        "seconds": 0.058,
+        "items": 6,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "use-cases",
+        "outcome": "ok",
+        "seconds": 0.005,
+        "items": 3,
+        "over20PercentOfBudget": false
+      }
+    ],
+    "profile": {
+      "chars": 7540,
+      "claims": 12,
+      "patternLines": 2
+    },
+    "itemCounts": {
+      "adr-content": {
+        "kept": 1
+      },
+      "config-layout": {
+        "kept": 2
+      },
+      "docs-conventions": {
+        "kept": 2
+      },
+      "error-types": {
+        "kept": 5
+      },
+      "external-deps": {
+        "kept": 11
+      },
+      "feature-slices": {
+        "kept": 2
+      },
+      "implementers": {
+        "kept": 8
+      },
+      "infra": {
+        "kept": 8
+      },
+      "legacy-compose": {
+        "kept": 4
+      },
+      "legacy-config": {
+        "kept": 3
+      },
+      "legacy-file-conventions": {
+        "kept": 5
+      },
+      "legacy-import-boundary": {
+        "kept": 2
+      },
+      "legacy-interface": {
+        "kept": 17
+      },
+      "legacy-test": {
+        "kept": 7
+      },
+      "library-use": {
+        "kept": 18
+      },
+      "naming": {
+        "kept": 14
+      },
+      "package-topology": {
+        "kept": 4
+      },
+      "roles": {
+        "kept": 2
+      },
+      "test-layout": {
+        "kept": 9
+      },
+      "transactions": {
+        "kept": 6
+      },
+      "use-cases": {
+        "kept": 3
+      }
+    },
+    "stats": {
+      "filesRead": 4691,
+      "filesParsed": 4469,
+      "filesFailed": 160,
+      "packages": 9,
+      "measuredItems": 133
+    }
+  },
+  "quack": {
+    "head": "ff4a2cdbf2c24796b7f6ec25a7880b6e4aee14b0",
+    "dirty": false,
+    "truncation": {
+      "truncated": false,
+      "scorable": true,
+      "includedFileCount": 666,
+      "filesConsidered": 666,
+      "maxFiles": 5000,
+      "skipped": []
+    },
+    "scorable": true,
+    "stageSeconds": 1.236498708,
+    "stageBudgetSeconds": 180,
+    "slowModules": [],
+    "modules": [
+      {
+        "module": "adr-content",
+        "outcome": "ok",
+        "seconds": 0,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "config-layout",
+        "outcome": "ok",
+        "seconds": 0.051,
+        "items": 2,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "docs-conventions",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 1,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "error-types",
+        "outcome": "ok",
+        "seconds": 0.003,
+        "items": 3,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "external-deps",
+        "outcome": "ok",
+        "seconds": 0.004,
+        "items": 9,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "feature-slices",
+        "outcome": "ok",
+        "seconds": 0,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "implementers",
+        "outcome": "ok",
+        "seconds": 0.002,
+        "items": 8,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "infra",
+        "outcome": "ok",
+        "seconds": 0.002,
+        "items": 4,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "library-use",
+        "outcome": "ok",
+        "seconds": 0.006,
+        "items": 13,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "migrations",
+        "outcome": "ok",
+        "seconds": 0.002,
+        "items": 4,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "naming",
+        "outcome": "ok",
+        "seconds": 0.002,
+        "items": 9,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "package-topology",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 4,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "roles",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 3,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "serverless",
+        "outcome": "ok",
+        "seconds": 0.007,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "test-layout",
+        "outcome": "ok",
+        "seconds": 0.003,
+        "items": 9,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "transactions",
+        "outcome": "ok",
+        "seconds": 0.01,
+        "items": 10,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "use-cases",
+        "outcome": "ok",
+        "seconds": 0,
+        "items": 0,
+        "over20PercentOfBudget": false
+      }
+    ],
+    "profile": {
+      "chars": 5441,
+      "claims": 12,
+      "patternLines": 1
+    },
+    "itemCounts": {
+      "config-layout": {
+        "kept": 2
+      },
+      "docs-conventions": {
+        "kept": 1
+      },
+      "error-types": {
+        "kept": 3
+      },
+      "external-deps": {
+        "kept": 9
+      },
+      "implementers": {
+        "kept": 8
+      },
+      "infra": {
+        "kept": 4
+      },
+      "legacy-compose": {
+        "kept": 2
+      },
+      "legacy-config": {
+        "kept": 3
+      },
+      "legacy-data": {
+        "kept": 2
+      },
+      "legacy-file-conventions": {
+        "kept": 9
+      },
+      "legacy-import-boundary": {
+        "kept": 2
+      },
+      "legacy-interface": {
+        "kept": 17
+      },
+      "legacy-test": {
+        "kept": 6
+      },
+      "library-use": {
+        "kept": 13
+      },
+      "migrations": {
+        "kept": 4
+      },
+      "naming": {
+        "kept": 9
+      },
+      "package-topology": {
+        "kept": 4
+      },
+      "roles": {
+        "kept": 3
+      },
+      "test-layout": {
+        "kept": 9
+      },
+      "transactions": {
+        "kept": 10
+      }
+    },
+    "stats": {
+      "filesRead": 552,
+      "filesParsed": 446,
+      "filesFailed": 3,
+      "packages": 12,
+      "measuredItems": 120
+    }
+  },
+  "VoiceStudio": {
+    "head": "08a1592e3cb9b4c36beef5fa3185ec2313bb1fea",
+    "dirty": false,
+    "truncation": {
+      "truncated": false,
+      "scorable": true,
+      "includedFileCount": 2921,
+      "filesConsidered": 2921,
+      "maxFiles": 5000,
+      "skipped": []
+    },
+    "scorable": true,
+    "stageSeconds": 8.002648384,
+    "stageBudgetSeconds": 180,
+    "slowModules": [],
+    "modules": [
+      {
+        "module": "adr-content",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 1,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "config-layout",
+        "outcome": "ok",
+        "seconds": 0.272,
+        "items": 2,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "docs-conventions",
+        "outcome": "ok",
+        "seconds": 0.002,
+        "items": 2,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "error-types",
+        "outcome": "ok",
+        "seconds": 0.032,
+        "items": 5,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "external-deps",
+        "outcome": "ok",
+        "seconds": 0.052,
+        "items": 1,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "feature-slices",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "implementers",
+        "outcome": "ok",
+        "seconds": 0.005,
+        "items": 4,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "infra",
+        "outcome": "ok",
+        "seconds": 0.006,
+        "items": 8,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "library-use",
+        "outcome": "ok",
+        "seconds": 0.032,
+        "items": 4,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "migrations",
+        "outcome": "no_input",
+        "seconds": 0,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "naming",
+        "outcome": "ok",
+        "seconds": 0.005,
+        "items": 7,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "package-topology",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 2,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "roles",
+        "outcome": "ok",
+        "seconds": 0.002,
+        "items": 1,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "serverless",
+        "outcome": "ok",
+        "seconds": 0.053,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "test-layout",
+        "outcome": "ok",
+        "seconds": 0.03,
+        "items": 8,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "transactions",
+        "outcome": "ok",
+        "seconds": 0.096,
+        "items": 3,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "use-cases",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 0,
+        "over20PercentOfBudget": false
+      }
+    ],
+    "profile": {
+      "chars": 5654,
+      "claims": 12,
+      "patternLines": 0
+    },
+    "itemCounts": {
+      "adr-content": {
+        "kept": 1
+      },
+      "config-layout": {
+        "kept": 2
+      },
+      "docs-conventions": {
+        "kept": 2
+      },
+      "error-types": {
+        "kept": 5
+      },
+      "external-deps": {
+        "kept": 1
+      },
+      "implementers": {
+        "kept": 4
+      },
+      "infra": {
+        "kept": 8
+      },
+      "legacy-config": {
+        "kept": 3
+      },
+      "legacy-file-conventions": {
+        "kept": 5
+      },
+      "legacy-interface": {
+        "kept": 4
+      },
+      "legacy-test": {
+        "kept": 7
+      },
+      "library-use": {
+        "kept": 4
+      },
+      "migrations": {
+        "no_input": 1
+      },
+      "naming": {
+        "kept": 7
+      },
+      "package-topology": {
+        "kept": 2
+      },
+      "roles": {
+        "kept": 1
+      },
+      "test-layout": {
+        "kept": 8
+      },
+      "transactions": {
+        "kept": 3
+      }
+    },
+    "stats": {
+      "filesRead": 2569,
+      "filesParsed": 2502,
+      "filesFailed": 19,
+      "packages": 2,
+      "measuredItems": 67
+    }
+  },
+  "fabulator": {
+    "head": "b55dd4f1aa8692eaa5967b252f4fb42ae4d2802b",
+    "dirty": false,
+    "truncation": {
+      "truncated": false,
+      "scorable": true,
+      "includedFileCount": 3950,
+      "filesConsidered": 3950,
+      "maxFiles": 5000,
+      "skipped": []
+    },
+    "scorable": true,
+    "stageSeconds": 8.242736114,
+    "stageBudgetSeconds": 180,
+    "slowModules": [],
+    "modules": [
+      {
+        "module": "adr-content",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 1,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "config-layout",
+        "outcome": "ok",
+        "seconds": 0.448,
+        "items": 2,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "docs-conventions",
+        "outcome": "ok",
+        "seconds": 0.002,
+        "items": 2,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "error-types",
+        "outcome": "ok",
+        "seconds": 0.029,
+        "items": 5,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "external-deps",
+        "outcome": "ok",
+        "seconds": 0.032,
+        "items": 3,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "feature-slices",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "implementers",
+        "outcome": "ok",
+        "seconds": 0.007,
+        "items": 9,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "infra",
+        "outcome": "ok",
+        "seconds": 0.005,
+        "items": 8,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "library-use",
+        "outcome": "ok",
+        "seconds": 0.033,
+        "items": 4,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "migrations",
+        "outcome": "ok",
+        "seconds": 0.014,
+        "items": 4,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "naming",
+        "outcome": "ok",
+        "seconds": 0.004,
+        "items": 12,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "package-topology",
+        "outcome": "ok",
+        "seconds": 0.002,
+        "items": 4,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "roles",
+        "outcome": "ok",
+        "seconds": 0.002,
+        "items": 2,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "serverless",
+        "outcome": "ok",
+        "seconds": 0.038,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "test-layout",
+        "outcome": "ok",
+        "seconds": 0.044,
+        "items": 12,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "transactions",
+        "outcome": "ok",
+        "seconds": 0.069,
+        "items": 5,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "use-cases",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 0,
+        "over20PercentOfBudget": false
+      }
+    ],
+    "profile": {
+      "chars": 6249,
+      "claims": 12,
+      "patternLines": 1
+    },
+    "itemCounts": {
+      "adr-content": {
+        "kept": 1
+      },
+      "config-layout": {
+        "kept": 2
+      },
+      "docs-conventions": {
+        "kept": 2
+      },
+      "error-types": {
+        "kept": 5
+      },
+      "external-deps": {
+        "kept": 3
+      },
+      "implementers": {
+        "kept": 9
+      },
+      "infra": {
+        "kept": 8
+      },
+      "legacy-compose": {
+        "kept": 9
+      },
+      "legacy-config": {
+        "kept": 3
+      },
+      "legacy-data": {
+        "kept": 2
+      },
+      "legacy-file-conventions": {
+        "kept": 11
+      },
+      "legacy-import-boundary": {
+        "kept": 2
+      },
+      "legacy-interface": {
+        "kept": 41
+      },
+      "legacy-test": {
+        "kept": 8
+      },
+      "library-use": {
+        "kept": 4
+      },
+      "migrations": {
+        "kept": 4
+      },
+      "naming": {
+        "kept": 12
+      },
+      "package-topology": {
+        "kept": 4
+      },
+      "roles": {
+        "kept": 2
+      },
+      "test-layout": {
+        "kept": 12
+      },
+      "transactions": {
+        "kept": 5
+      }
+    },
+    "stats": {
+      "filesRead": 3562,
+      "filesParsed": 2980,
+      "filesFailed": 19,
+      "packages": 11,
+      "measuredItems": 149
+    }
+  },
+  "knowhow-docs": {
+    "head": "f81b49935d7aff345a068aeee0073b97c5c3816e",
+    "dirty": true,
+    "truncation": {
+      "truncated": false,
+      "scorable": true,
+      "includedFileCount": 2554,
+      "filesConsidered": 2554,
+      "maxFiles": 5000,
+      "skipped": []
+    },
+    "scorable": true,
+    "stageSeconds": 5.030547412,
+    "stageBudgetSeconds": 180,
+    "slowModules": [],
+    "modules": [
+      {
+        "module": "adr-content",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 1,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "config-layout",
+        "outcome": "ok",
+        "seconds": 0.18,
+        "items": 2,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "docs-conventions",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 2,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "error-types",
+        "outcome": "ok",
+        "seconds": 0.03,
+        "items": 4,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "external-deps",
+        "outcome": "ok",
+        "seconds": 0.033,
+        "items": 7,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "feature-slices",
+        "outcome": "ok",
+        "seconds": 0.001,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "implementers",
+        "outcome": "ok",
+        "seconds": 0.013,
+        "items": 10,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "infra",
+        "outcome": "ok",
+        "seconds": 0.005,
+        "items": 8,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "library-use",
+        "outcome": "ok",
+        "seconds": 0.031,
+        "items": 14,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "migrations",
+        "outcome": "ok",
+        "seconds": 0.004,
+        "items": 4,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "naming",
+        "outcome": "ok",
+        "seconds": 0.005,
+        "items": 13,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "package-topology",
+        "outcome": "ok",
+        "seconds": 0.006,
+        "items": 4,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "roles",
+        "outcome": "ok",
+        "seconds": 0.002,
+        "items": 6,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "serverless",
+        "outcome": "ok",
+        "seconds": 0.013,
+        "items": 0,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "test-layout",
+        "outcome": "ok",
+        "seconds": 0.06,
+        "items": 7,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "transactions",
+        "outcome": "ok",
+        "seconds": 0.034,
+        "items": 5,
+        "over20PercentOfBudget": false
+      },
+      {
+        "module": "use-cases",
+        "outcome": "ok",
+        "seconds": 0.002,
+        "items": 3,
+        "over20PercentOfBudget": false
+      }
+    ],
+    "profile": {
+      "chars": 10548,
+      "claims": 12,
+      "patternLines": 3
+    },
+    "itemCounts": {
+      "adr-content": {
+        "kept": 1
+      },
+      "config-layout": {
+        "kept": 2
+      },
+      "docs-conventions": {
+        "kept": 2
+      },
+      "error-types": {
+        "kept": 4
+      },
+      "external-deps": {
+        "kept": 7
+      },
+      "implementers": {
+        "kept": 10
+      },
+      "infra": {
+        "kept": 8
+      },
+      "legacy-compose": {
+        "kept": 9
+      },
+      "legacy-config": {
+        "kept": 3
+      },
+      "legacy-data": {
+        "kept": 2
+      },
+      "legacy-file-conventions": {
+        "kept": 11
+      },
+      "legacy-import-boundary": {
+        "kept": 2
+      },
+      "legacy-interface": {
+        "kept": 21
+      },
+      "legacy-test": {
+        "kept": 7
+      },
+      "library-use": {
+        "kept": 14
+      },
+      "migrations": {
+        "kept": 4
+      },
+      "naming": {
+        "kept": 13
+      },
+      "package-topology": {
+        "kept": 4
+      },
+      "roles": {
+        "kept": 6
+      },
+      "test-layout": {
+        "kept": 7
+      },
+      "transactions": {
+        "kept": 5
+      },
+      "use-cases": {
+        "kept": 3
+      }
+    },
+    "stats": {
+      "filesRead": 2172,
+      "filesParsed": 1973,
+      "filesFailed": 9,
+      "packages": 36,
+      "measuredItems": 145
+    }
+  }
+}

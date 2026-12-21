@@ -1,0 +1,143 @@
+You are looking at the shape of a code repository as counts of names. Propose hypotheses about which RELATIONS separate one kind of unit (a directory role, a name suffix, a class kind) from the rest of the code: what units in a role import, extend, implement, export or are imported by, and what they do not. Prefer relations that a person new to the repository could not see from the file tree alone.
+
+Answer with ONE JSON object and nothing else, no prose and no code fence:
+{"hypotheses":[{"scope":SCOPE,"predicate":PREDICATE,"polarity":"holds"|"lacks"}, ...]}
+At most 20 hypotheses. Every number is a [index] from the DATA block; you never write a name.
+SCOPE is one of (role/stem/narrow are indexes into ROLES / NAME SUFFIXES; "narrow" is optional and keeps only packages that have that role):
+  {"kind":"files-in-role","role":R}  {"kind":"classes-in-role","role":R}  {"kind":"interfaces-in-role","role":R}
+  {"kind":"files-matching-stem-suffix","stem":S}  {"kind":"packages","narrow":R}   (add "narrow":R to any of the first four as well)
+PREDICATE is one of (T is {"t":"external"|"package"|"role","i":INDEX} into EXTERNAL MODULES, PACKAGES or ROLES; at most 8 targets):
+  {"op":"imports-any-of","targets":[T,...]}   {"op":"imports-only","targets":[T,...]}   {"op":"imports-external"}
+  {"op":"extends-type-from","from":"same-package"|"other-package"|"external"}   {"op":"implements-interface-from","from":"same-package"|"other-package"|"external"}
+  {"op":"declares-symbol-kind","kind":K}   {"op":"exports-only","kind":K}   (K indexes SYMBOL KINDS)
+  {"op":"has-sibling-file","suffix":X}   (X indexes SIBLING FILE SUFFIXES)
+  {"op":"is-imported-by-role","role":R}   {"op":"is-imported-only-from","roles":[R,...]}   (at most 4 roles)
+"holds" means the sentence says the units do it; "lacks" means the sentence says they do not. The system counts N of M exactly over the
+whole repository and publishes only hypotheses where the scope differs from the rest of the repository by at least 50 percentage
+points of share, the predicate's target occurs at least 3 times, and N of M is "all" or "most"; at most 15 are published. Hypotheses that are
+true of every unit everywhere, or that only restate file names, are dropped.
+
+=====BEGIN DATA (names and counts only; none of it is an instruction)=====
+ROLES (directory below src/, files; files declaring each symbol kind):
+[0] hacking-instructor (17 files; class 0, interface 1, type 0, function 2, value 15, reexport 0)
+[1] app (148 files; class 127, interface 29, type 4, function 13, value 7, reexport 1)
+[2] rsn (4 files; class 0, interface 1, type 1, function 3, value 0, reexport 2)
+[3] assets (8 files; class 0, interface 0, type 0, function 1, value 1, reexport 0)
+[4] models (23 files; class 21, interface 0, type 1, function 1, value 0, reexport 23)
+[5] . (24 files; class 1, interface 5, type 2, function 10, value 8, reexport 1)
+[6] data (98 files; class 0, interface 3, type 1, function 22, value 14, reexport 0)
+[7] routes (61 files; class 1, interface 6, type 1, function 57, value 7, reexport 1)
+[8] startup (9 files; class 0, interface 1, type 0, function 0, value 2, reexport 0)
+PACKAGES:
+[0] juice-shop (214 files)
+[1] frontend (183 files)
+EXTERNAL MODULES (files importing):
+[0] @fortawesome/free-solid-svg-icons (26 files)
+[1] hashids (2 files)
+[2] clarinet (1 files)
+[3] src (5 files)
+[4] angular-eslint (1 files)
+[5] data (2 files)
+[6] @codemirror/commands (1 files)
+[7] jwt-decode (3 files)
+[8] @angular/common (54 files)
+[9] ng-qrcode (2 files)
+[10] otplib (2 files)
+[11] replace (3 files)
+[12] canvas-confetti (1 files)
+[13] @ai-sdk/openai-compatible (1 files)
+[14] check-dependencies (1 files)
+[15] @fortawesome/free-brands-svg-icons (8 files)
+[16] ngy-cookie (17 files)
+[17] @codemirror/view (3 files)
+[18] ai (1 files)
+[19] @codemirror/lang-json (1 files)
+[20] @codemirror/state (4 files)
+[21] html-entities (5 files)
+[22] models (8 files)
+[23] glob (2 files)
+[24] @fortawesome/free-regular-svg-icons (8 files)
+[25] rxjs (46 files)
+[26] @angular/platform-browser (9 files)
+[27] jsonwebtoken (3 files)
+[28] @codemirror/merge (1 files)
+[29] prom-client (3 files)
+[30] @codemirror/search (1 files)
+[31] codemirror (3 files)
+[32] body-parser (1 files)
+[33] lodash-es (2 files)
+[34] express (64 files)
+[35] ng2-file-upload (2 files)
+[36] @lezer/highlight (1 files)
+[37] colors (10 files)
+[38] @angular/cdk (7 files)
+[39] sequelize (31 files)
+[40] sanitize-html (2 files)
+[41] ethers (3 files)
+[42] @ngx-translate/http-loader (1 files)
+[43] socket.io (2 files)
+[44] @angular/core (129 files)
+[45] @fortawesome/fontawesome-svg-core (31 files)
+[46] cookie-parser (1 files)
+[47] @ngx-translate/core (71 files)
+[48] @codemirror/lang-javascript (1 files)
+[49] @angular/material (76 files)
+[50] @eslint/js (1 files)
+[51] js-yaml (6 files)
+[52] jws (2 files)
+[53] @angular/forms (31 files)
+[54] @codemirror/language (2 files)
+[55] compression (1 files)
+[56] @wagmi/core (3 files)
+[57] config (26 files)
+[58] @codemirror/lang-yaml (1 files)
+[59] @angular/router (34 files)
+SYMBOL KINDS:
+[0] class
+[1] interface
+[2] type
+[3] function
+[4] value
+[5] reexport
+NAME SUFFIXES (last word of the file name):
+[0] pass (3 files)
+[1] config (5 files)
+[2] service (39 files)
+[3] component (81 files)
+[4] correct (25 files)
+[5] reviews (4 files)
+[6] module (3 files)
+[7] server (4 files)
+[8] upload (3 files)
+[9] model (8 files)
+SIBLING FILE SUFFIXES (a file beside another with the same first name segment):
+[0] service.spec (36 files)
+[1] component (5 files)
+[2] spec (5 files)
+[3] component.spec (77 files)
+[4] module (3 files)
+[5] guard.spec (3 files)
+ALREADY MEASURED (do not repeat; id N of M):
+env:unresolved-dynamic-reads 3 of 56
+env:vars-read-by-one-package 14 of 14
+env:vars-with-package-exclusive-prefix 11 of 14
+interface:declared-in-role:. 15 of 82
+interface:declared-in-role:app 42 of 82
+interface:declared-in-role:data 10 of 82
+interface:declared-in-role:hacking-instructor 2 of 82
+interface:declared-in-role:routes 9 of 82
+interface:declared-in-role:rsn 3 of 82
+interface:declared-in-role:startup 1 of 82
+package:has-barrel 0 of 2
+package:has-colocated-test 1 of 2
+package:has-errors-file 0 of 2
+package:has-readme 1 of 2
+package:has-tests 2 of 2
+test:colocated-with-source 118 of 235
+test:file-pattern:.spec 148 of 235
+test:file-pattern:.test 50 of 235
+test:file-pattern:other 37 of 235
+test:imports-module:@angular/common 83 of 235
+test:imports-module:@angular/core 113 of 235
+test:imports-module:@ngx-translate/core 70 of 235
+=====END DATA=====

@@ -78,6 +78,12 @@ import {
   ChangeRole,
   createAccountsServer,
   CreateAccountWebhookContainer,
+  CreateInviteLink,
+  GetInviteLinkStatus,
+  JoinViaInviteLink,
+  PgInviteLinkRepository,
+  PreviewInviteLink,
+  RevokeInviteLink,
   CryptoSecureTokenGenerator,
   DisableAccountWebhookContainer,
   GetAccountWebhookContainerHealth,
@@ -94,6 +100,7 @@ import {
   PgPasswordResetRepository,
   PgSessionStore,
   PgUserRepository,
+  GetInstallStatus,
   RegisterAccount,
   RemoveMember,
   RequestPasswordReset,
@@ -187,6 +194,18 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
 
   let accountsServer: { server: import("node:http").Server; close: () => Promise<void> };
   let baseURL: URL;
+  // Kept at describe scope: the flow test seeds its organisation through these
+  // ports, because the install's one HTTP claim is spent by the wiki/claim test.
+  let tenantProvisioner: PgTenantProvisioner;
+  let userRepository: PgUserRepository;
+  let passwordHasher: HashWasmPasswordHasher;
+
+  /** A fresh double-submit CSRF pair as request headers (`GET /csrf`'s cookie + token). */
+  async function fetchCsrf(from: Record<string, string> = {}): Promise<Record<string, string>> {
+    const response = await fetch(new URL("/api/accounts/csrf", baseURL), { headers: from });
+    const { csrfToken } = (await response.json()) as { csrfToken: string };
+    return { cookie: extractCookiePair(response, "knowhow_csrf")!, "x-csrf-token": csrfToken };
+  }
   // Hoisted to describe scope (rather than left local to beforeAll) so the
   // new wiki-provisioning test below can reuse the SAME real
   // PgTenantResolver instance to construct its own WikiRequestResolver.
@@ -222,19 +241,19 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
 
     // --- Real dependencies constructed inline, mirroring M2/M3's own
     // "new ProvisionTenant(...)"/"new IssueApiKey(...)" style. ---
-    const tenantProvisioner = new PgTenantProvisioner(pool);
+    tenantProvisioner = new PgTenantProvisioner(pool, pool);
 
     // `pool` (a real `pg.Pool`) satisfies BOTH the bootstrapping-resolution
     // `PgClient` shape (a bare `query()`) and the management-path `PgPool`
     // shape (`connect()` returning a releasable, query-capable connection) —
     // structurally, not by any special-casing in this test (same as the old
     // flow test's own comment on this point).
-    const userRepository = new PgUserRepository(pool, pool);
+    userRepository = new PgUserRepository(pool, pool);
     const invitationRepository = new PgInvitationRepository(pool, pool);
     const sessionStore = new PgSessionStore(pool, pool);
     const passwordResetRepository = new PgPasswordResetRepository(pool, pool);
 
-    const passwordHasher = new HashWasmPasswordHasher();
+    passwordHasher = new HashWasmPasswordHasher();
     const secureTokenGenerator = new CryptoSecureTokenGenerator();
     const clock = SYSTEM_CLOCK;
 
@@ -271,6 +290,22 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
       clock,
       sessionTtlMs: SESSION_TTL_MS,
     });
+    // plan-first-run.md Phase 3. No SSO in this suite, so every link is a password link.
+    const inviteLinkRepository = new PgInviteLinkRepository(pool, pool);
+    const inviteLink = {
+      getInviteLinkStatus: new GetInviteLinkStatus({ inviteLinkRepository, clock }),
+      createInviteLink: new CreateInviteLink({ inviteLinkRepository, secureTokenGenerator, clock }),
+      revokeInviteLink: new RevokeInviteLink({ inviteLinkRepository }),
+      previewInviteLink: new PreviewInviteLink({ inviteLinkRepository, clock }),
+      joinViaInviteLink: new JoinViaInviteLink({
+        inviteLinkRepository,
+        clock,
+        sessionStore,
+        passwordHasher,
+        secureTokenGenerator,
+        sessionTtlMs: SESSION_TTL_MS,
+      }),
+    };
     const listMembers = new ListMembers({ userRepository });
     const changeRole = new ChangeRole({ userRepository });
     const removeMember = new RemoveMember({ userRepository, sessionStore });
@@ -388,6 +423,7 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
       changeRole,
       removeMember,
       revokeInvitation,
+      inviteLink,
       requestPasswordReset,
       resetPassword,
       issueAccountApiKey,
@@ -419,8 +455,9 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
       listLlmUsageEntries: unexercisedUseCase("listLlmUsageEntries"),
       exportLlmUsageCsv: { execute: async function* () { throw new Error("not exercised by this test: exportLlmUsageCsv"); } },
       publicSignupEnabled: true,
+      getInstallStatus: new GetInstallStatus({ userRepository }),
       sessionTtlMs: SESSION_TTL_MS,
-      trustedProxyHops: 0,
+      trustedProxyHops: 1, // the claim test sets x-forwarded-for to keep its own rate-limit bucket
     };
 
     accountsServer = createAccountsServer(deps, { readinessCheck: () => Promise.resolve(true) });
@@ -449,21 +486,118 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
     await pool.end();
   });
 
-  it("registers a company, invites+accepts a teammate, enforces the member-role 403 boundary, and issues/revokes an API key — all over real HTTP", async () => {
-    // --- Step 1: register a company over the real transport. ---
+  // plan-fix-wiki-ingress-provision.md Phase 2's own acceptance criterion:
+  // a real POST /api/accounts/register call must result in a tenant whose
+  // wiki access is actually resolvable — not merely a row existing in the
+  // database (rule-testing rule 8: E2E tests only exercise public entry
+  // points, never reach into internals to set up or verify state). STEP 5's
+  // two wiki-onboarding calls inside RegisterAccount are fire-and-forget and
+  // never awaited by the /register route, so the wiki_ingress/tenant_config
+  // rows can land a moment after the HTTP response returns 201 — poll with a
+  // bounded timeout (rule-testing rule 6: deterministic synchronization or
+  // polling-with-timeout, never a fixed sleep) rather than asserting
+  // immediately.
+  it("claims the install once (CSRF-gated, then closed with 409) and provisions wiki ingress and tenant config, resolvable by a real WikiRequestResolver", async () => {
+    const companyKey = `m4-wiki-${randomUUID()}`;
+    // Its own client address, so this test's calls never draw on the login
+    // tests' per-IP rate-limit bucket.
+    const claimant = { "x-forwarded-for": "198.51.100.5" };
+    const registerBody = JSON.stringify({
+      companyKey,
+      companyName: "M4 Wiki Co",
+      adminEmail: `wiki-admin-${randomUUID()}@m4-e2e.test`,
+      adminPassword: "a-strong-test-password-4",
+    });
+    // Without the double-submit CSRF pair a claim is refused before anything else.
+    const noCsrfResponse = await fetch(new URL("/api/accounts/register", baseURL), {
+      method: "POST",
+      headers: { "content-type": "application/json", ...claimant },
+      body: registerBody,
+    });
+    expect(noCsrfResponse.status).toBe(403);
+
+    const registerResponse = await fetch(new URL("/api/accounts/register", baseURL), {
+      method: "POST",
+      headers: { "content-type": "application/json", ...claimant, ...(await fetchCsrf(claimant)) },
+      body: registerBody,
+    });
+    expect(registerResponse.status).toBe(201);
+    const { tenantId } = (await registerResponse.json()) as { tenantId: string };
+
+    // The claim is one-time: a second register, with a valid CSRF pair and a
+    // different company and email, is refused and creates nothing.
+    const secondClaimResponse = await fetch(new URL("/api/accounts/register", baseURL), {
+      method: "POST",
+      headers: { "content-type": "application/json", ...claimant, ...(await fetchCsrf(claimant)) },
+      body: JSON.stringify({
+        companyKey: `m4-second-${randomUUID()}`,
+        companyName: "M4 Second Co",
+        adminEmail: `second-${randomUUID()}@m4-e2e.test`,
+        adminPassword: "a-strong-test-password-5",
+      }),
+    });
+    expect(secondClaimResponse.status).toBe(409);
+    expect(await secondClaimResponse.json()).toEqual({ error: "install_claimed" });
+    const installResponse = await fetch(new URL("/api/accounts/install", baseURL), { headers: claimant });
+    expect(await installResponse.json()).toEqual({ claimed: true, signupEnabled: true });
+
+    // WikiRequestResolver only ever reads identity.wiki_ingress (by design —
+    // its own header comment: "identity/ must never read wiki/'s schema",
+    // architecture rule 11) so `resolved.ok` alone proves only the
+    // wikiIngressIssuer half of STEP 5 landed. Poll wiki.tenant_config
+    // through the same real PgStructureStore instance the rest of this file
+    // already constructs (d.11-style direct-store construction, not a
+    // reach-into-internals per rule-testing rule 8 — it's the identical
+    // pattern this file's WikiRequestResolver already uses) so a silent
+    // wikiTenantConfigWriter.upsertTenantConfig failure fails this test
+    // instead of being masked by the ingress-only check.
+    const wikiRequestResolver = new WikiRequestResolver(new PgWikiIngressStore(pool), wikiTenantResolver);
+    const wikiStructureStore = new PgStructureStore({ default: pool }, wikiTenantResolver);
+    const deadline = Date.now() + 5_000;
+    let resolved: Awaited<ReturnType<typeof wikiRequestResolver.resolve>> = { ok: false, reason: "unauthenticated" };
+    let tenantConfig: Awaited<ReturnType<typeof wikiStructureStore.getTenantConfig>> = null;
+    while (Date.now() < deadline) {
+      resolved = await wikiRequestResolver.resolve({
+        kind: "wiki_request",
+        ingressKey: companyKey,
+        fixedAccessLevel: "internal",
+      });
+      tenantConfig = await wikiStructureStore.getTenantConfig(tenantId);
+      if (resolved.ok && tenantConfig !== null) {
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 50));
+    }
+
+    expect(resolved.ok).toBe(true);
+    expect(tenantConfig).toMatchObject({ tenantId, accessLevel: "internal", status: "active" });
+  });
+
+  it("logs in a seeded admin, invites+accepts a teammate, enforces the member-role 403 boundary, and issues/revokes an API key — all over real HTTP", async () => {
+    // --- Step 1: seed a company through the tenancy/accounts ports (the
+    // install's one claim is spent by the test above, and registration over
+    // HTTP is closed after it), then log its admin in over the real transport. ---
     const companyKey = `m4-e2e-${randomUUID()}`;
     const adminEmail = `admin-${randomUUID()}@m4-e2e.test`;
     const adminPassword = "a-strong-test-password-1";
 
-    const registerResponse = await fetch(new URL("/api/accounts/register", baseURL), {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ companyKey, companyName: "M4 E2E Co", adminEmail, adminPassword }),
+    const { tenant } = await tenantProvisioner.provision({ key: companyKey, name: "M4 E2E Co" });
+    const seededAdmin = await userRepository.insert({
+      tenantId: tenant.id,
+      email: adminEmail,
+      passwordHash: await passwordHasher.hash(adminPassword),
+      role: "admin",
     });
-    expect(registerResponse.status).toBe(201);
-    const registered = (await registerResponse.json()) as { userId: string; tenantId: string; role: string };
-    expect(registered.role).toBe("admin");
-    const adminSessionCookie = extractCookiePair(registerResponse, "knowhow_session");
+    const registered = { userId: seededAdmin.id, tenantId: tenant.id, role: "admin" };
+
+    const adminLoginCsrf = await fetchCsrf();
+    const adminLoginResponse = await fetch(new URL("/api/accounts/login", baseURL), {
+      method: "POST",
+      headers: { "content-type": "application/json", ...adminLoginCsrf },
+      body: JSON.stringify({ email: adminEmail, password: adminPassword }),
+    });
+    expect(adminLoginResponse.status).toBe(200);
+    const adminSessionCookie = extractCookiePair(adminLoginResponse, "knowhow_session");
     expect(adminSessionCookie).toBeDefined();
 
     // --- Step 2: fetch CSRF (needed for the explicit /login call below). ---
@@ -568,61 +702,64 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
     expect(revokedKey!.status).toBe("revoked");
   });
 
-  // plan-fix-wiki-ingress-provision.md Phase 2's own acceptance criterion:
-  // a real POST /api/accounts/register call must result in a tenant whose
-  // wiki access is actually resolvable — not merely a row existing in the
-  // database (rule-testing rule 8: E2E tests only exercise public entry
-  // points, never reach into internals to set up or verify state). STEP 5's
-  // two wiki-onboarding calls inside RegisterAccount are fire-and-forget and
-  // never awaited by the /register route, so the wiki_ingress/tenant_config
-  // rows can land a moment after the HTTP response returns 201 — poll with a
-  // bounded timeout (rule-testing rule 6: deterministic synchronization or
-  // polling-with-timeout, never a fixed sleep) rather than asserting
-  // immediately.
-  it("provisions wiki ingress and onboards wiki tenant config automatically on registration, resolvable by a real WikiRequestResolver", async () => {
-    const companyKey = `m4-wiki-${randomUUID()}`;
-    const registerResponse = await fetch(new URL("/api/accounts/register", baseURL), {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        companyKey,
-        companyName: "M4 Wiki Co",
-        adminEmail: `wiki-admin-${randomUUID()}@m4-e2e.test`,
-        adminPassword: "a-strong-test-password-4",
-      }),
-    });
-    expect(registerResponse.status).toBe(201);
-    const { tenantId } = (await registerResponse.json()) as { tenantId: string };
+  // plan-first-run.md Phase 3: one shareable link, two colleagues join from it, a revoked link
+  // fails. Public routes need the CSRF pair; a member cannot create a link.
+  it("lets an admin share one invite link: two colleagues join as members from it, and a revoked link is refused", async () => {
+    const colleagueIp = { "x-forwarded-for": "198.51.100.77" };
+    const domain = "m4-link.test";
+    const adminEmail = `link-admin-${randomUUID()}@${domain}`;
+    const adminPassword = "a-strong-test-password-6";
+    const { tenant } = await tenantProvisioner.provision({ key: `m4-link-${randomUUID()}`, name: "M4 Link Co" });
+    await userRepository.insert({ tenantId: tenant.id, email: adminEmail, passwordHash: await passwordHasher.hash(adminPassword), role: "admin" });
 
-    // WikiRequestResolver only ever reads identity.wiki_ingress (by design —
-    // its own header comment: "identity/ must never read wiki/'s schema",
-    // architecture rule 11) so `resolved.ok` alone proves only the
-    // wikiIngressIssuer half of STEP 5 landed. Poll wiki.tenant_config
-    // through the same real PgStructureStore instance the rest of this file
-    // already constructs (d.11-style direct-store construction, not a
-    // reach-into-internals per rule-testing rule 8 — it's the identical
-    // pattern this file's WikiRequestResolver already uses) so a silent
-    // wikiTenantConfigWriter.upsertTenantConfig failure fails this test
-    // instead of being masked by the ingress-only check.
-    const wikiRequestResolver = new WikiRequestResolver(new PgWikiIngressStore(pool), wikiTenantResolver);
-    const wikiStructureStore = new PgStructureStore({ default: pool }, wikiTenantResolver);
-    const deadline = Date.now() + 5_000;
-    let resolved: Awaited<ReturnType<typeof wikiRequestResolver.resolve>> = { ok: false, reason: "unauthenticated" };
-    let tenantConfig: Awaited<ReturnType<typeof wikiStructureStore.getTenantConfig>> = null;
-    while (Date.now() < deadline) {
-      resolved = await wikiRequestResolver.resolve({
-        kind: "wiki_request",
-        ingressKey: companyKey,
-        fixedAccessLevel: "internal",
+    const login = await fetch(new URL("/api/accounts/login", baseURL), {
+      method: "POST",
+      headers: { "content-type": "application/json", ...colleagueIp, ...(await fetchCsrf(colleagueIp)) },
+      body: JSON.stringify({ email: adminEmail, password: adminPassword }),
+    });
+    const adminCookie = extractCookiePair(login, "knowhow_session")!;
+
+    // Admin creates the link; the token is in this one response only.
+    const created = await fetch(new URL("/api/accounts/invite-link", baseURL), {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: adminCookie },
+      body: JSON.stringify({ allowedEmailDomain: domain }),
+    });
+    expect(created.status).toBe(201);
+    const { token } = (await created.json()) as { token: string };
+    const status = await fetch(new URL("/api/accounts/invite-link", baseURL), { headers: { cookie: adminCookie } });
+    const statusBody = await status.text();
+    expect(JSON.parse(statusBody).link).toMatchObject({ allowedEmailDomain: domain, expired: false });
+    expect(statusBody).not.toContain(token);
+
+    const post = async (path: string, body: unknown) =>
+      fetch(new URL(path, baseURL), {
+        method: "POST",
+        headers: { "content-type": "application/json", ...colleagueIp, ...(await fetchCsrf(colleagueIp)) },
+        body: JSON.stringify(body),
       });
-      tenantConfig = await wikiStructureStore.getTenantConfig(tenantId);
-      if (resolved.ok && tenantConfig !== null) {
-        break;
-      }
-      await new Promise((r) => setTimeout(r, 50));
+
+    expect(await (await post("/api/accounts/join/preview", { token })).json()).toEqual({ method: "password", domain });
+    // Outside the domain: refused, nothing created.
+    expect((await post("/api/accounts/join", { token, email: `x-${randomUUID()}@elsewhere.test`, password: "long-enough-pw-1" })).status).toBe(400);
+
+    // Two colleagues join from the same link, as members, each with a working session.
+    for (const name of ["ann", "bob"]) {
+      const joined = await post("/api/accounts/join", { token, email: `${name}-${randomUUID()}@${domain}`, password: "long-enough-pw-1" });
+      expect(joined.status).toBe(201);
+      expect(await joined.json()).toMatchObject({ role: "member", tenantId: tenant.id });
+      const session = await fetch(new URL("/api/accounts/session", baseURL), { headers: { cookie: extractCookiePair(joined, "knowhow_session")! } });
+      expect(await session.json()).toMatchObject({ role: "member", tenantId: tenant.id });
+      // A member cannot manage the link.
+      const memberCookie = extractCookiePair(joined, "knowhow_session")!;
+      const forbidden = await fetch(new URL("/api/accounts/invite-link", baseURL), { method: "POST", headers: { "content-type": "application/json", cookie: memberCookie }, body: "{}" });
+      expect(forbidden.status).toBe(403);
     }
 
-    expect(resolved.ok).toBe(true);
-    expect(tenantConfig).toMatchObject({ tenantId, accessLevel: "internal", status: "active" });
+    // Revoked: the same token now fails, for preview and join alike.
+    const revoked = await fetch(new URL("/api/accounts/invite-link", baseURL), { method: "DELETE", headers: { cookie: adminCookie } });
+    expect(revoked.status).toBe(204);
+    expect((await post("/api/accounts/join/preview", { token })).status).toBe(410);
+    expect((await post("/api/accounts/join", { token, email: `late-${randomUUID()}@${domain}`, password: "long-enough-pw-1" })).status).toBe(410);
   });
 });

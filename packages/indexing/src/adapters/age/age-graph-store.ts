@@ -112,6 +112,30 @@ import {
 } from "./kb-graph-cypher.js";
 import { parseRelationshipRecord, type UpsertRelationshipRecord } from "./relationship-record.js";
 
+// AGE's `MERGE ... SET` on a vertex another in-flight transaction is also
+// updating fails with "Entity failed to be updated: 3" (Postgres's
+// tuple-concurrently-updated status). Concurrent indexing of documents that
+// mention the same entity (a repo full of "pnpm"/"vitest") hits this
+// routinely, and it failed whole connector sync pages. The mirror transaction
+// is idempotent (see the CONSISTENCY MODEL note above), so retrying it in a
+// fresh transaction with jittered backoff is safe.
+const AGE_CONCURRENT_UPDATE = /Entity failed to be updated|tuple concurrently updated/i;
+const AGE_MIRROR_ATTEMPTS = 6;
+const AGE_MIRROR_BASE_DELAY_MS = 20;
+
+export async function withAgeConcurrencyRetry<T>(attempt: () => Promise<T>): Promise<T> {
+  for (let n = 1; ; n++) {
+    try {
+      return await attempt();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (n >= AGE_MIRROR_ATTEMPTS || !AGE_CONCURRENT_UPDATE.test(message)) throw error;
+      const backoff = AGE_MIRROR_BASE_DELAY_MS * 2 ** (n - 1);
+      await new Promise((resolve) => setTimeout(resolve, backoff + Math.random() * backoff));
+    }
+  }
+}
+
 export class UnresolvableDocumentTenantError extends Error {
   constructor(readonly documentId: string) {
     super(`indexing/adapters/age: no document found for id "${documentId}" — cannot resolve its tenant`);
@@ -446,7 +470,8 @@ export class AgeGraphStore implements GraphStore {
     // Relational write committed - mirror into kb_graph second (see this
     // file's header "CONSISTENCY MODEL" note). A failure here propagates,
     // uncaught, to the caller.
-    await withTenantScopedConnection(this.pools, this.tenantResolver, tenantId, async (client) => {
+    await withAgeConcurrencyRetry(() =>
+      withTenantScopedConnection(this.pools, this.tenantResolver, tenantId, async (client) => {
       await this.ensureGraph(client);
       for (const entity of written.entityRecords) {
         await client.query(MERGE_ENTITY_NODE_CYPHER_SQL, [
@@ -468,7 +493,8 @@ export class AgeGraphStore implements GraphStore {
           }),
         ]);
       }
-    });
+      }),
+    );
   }
 
   async traverse(

@@ -16,13 +16,14 @@
 import type { TenantResolver } from "@knowhow/tenancy";
 
 import { defaultEnrichmentLayerConfig } from "../../domain/enrichment-layer-defaults.js";
-import { ContainerPolicyLimitError, normalizeContainerKey, MAX_POLICIES_PER_TENANT, resolveEffectivePolicy, sourcePolicyDefault, type EffectiveIndexingPolicy } from "../../domain/container-indexing-policy.js";
+import { applySourceLlmOverride, ContainerPolicyLimitError, LLM_FORBIDDEN_SOURCE_LIST, normalizeContainerKey, MAX_POLICIES_PER_TENANT, resolveEffectivePolicy, sourcePolicyDefault, type EffectiveIndexingPolicy, type PolicyLayer } from "../../domain/container-indexing-policy.js";
 import { DEFAULT_STAMP_BATCH_SIZE, DEFAULT_STAMP_BUDGET_MS, runStampBatches, stampDocumentsInBatches, type DocumentStampStore } from "../../domain/container-policy-stamping.js";
 import type {
   ContainerIndexingPolicyAdmin,
   ContainerIndexingPolicyInput,
   ContainerIndexingPolicyResolver,
   ContainerIndexingPolicyView,
+  ProjectPolicyLookup,
 } from "../../domain/ports.js";
 import type { TenantPoolMap } from "./pg-pool.js";
 import { withTenantScopedConnection } from "./tenant-scoped.js";
@@ -133,6 +134,13 @@ const STAMP_TENANT_DEFAULT_BATCH_SQL = `
           WHERE p.tenant_id = d.tenant_id AND p.source = d.source AND p.container_key = d.container_key
             AND p.llm_enrichment IS NOT NULL
         )
+        -- Derived sources (conventions) are hard LLM-off: a tenant default flipping ON must not stamp them true ($6), RAPTOR and the graph read that stamp.
+        AND (NOT $2 OR NOT (d.source = ANY($6::text[])))
+        -- plan-project-onboarding.md Phase 4: containers whose owning project has LLM off never flip ON by a tenant default ($4 sources, $5 keys, pairwise).
+        AND NOT EXISTS (
+          SELECT 1 FROM unnest($4::text[], $5::text[]) AS o(source, container_key)
+          WHERE o.source = d.source AND o.container_key = d.container_key
+        )
       LIMIT $3
     )
     RETURNING 1
@@ -149,6 +157,7 @@ const STAMP_OFF_CONTAINER_SQL = `
   UPDATE documents SET llm_enrichment = false
   WHERE tenant_id = $1 AND source = $2 AND container_key = $3 AND llm_enrichment
 `;
+// $2/$3: containers whose project has LLM on ($2 sources, $3 keys, pairwise) — the project wins over the tenant default.
 const STAMP_OFF_TENANT_DEFAULT_SQL = `
   UPDATE documents d SET llm_enrichment = false
   WHERE d.tenant_id = $1 AND d.llm_enrichment
@@ -156,6 +165,10 @@ const STAMP_OFF_TENANT_DEFAULT_SQL = `
       SELECT 1 FROM container_indexing_policy p
       WHERE p.tenant_id = d.tenant_id AND p.source = d.source AND p.container_key = d.container_key
         AND p.llm_enrichment IS NOT NULL
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM unnest($2::text[], $3::text[]) AS o(source, container_key)
+      WHERE o.source = d.source AND o.container_key = d.container_key
     )
 `;
 
@@ -239,6 +252,11 @@ function normalizeKey(containerKey: string): string {
   return key;
 }
 
+/** The master switch once a project may own the container: the container row can only narrow the project (D15). */
+function effectiveLlm(project: { llmEnrichment: boolean } | null, container: boolean | null, tenantDefault: boolean): boolean {
+  return project ? project.llmEnrichment && container !== false : (container ?? tenantDefault);
+}
+
 export class PgContainerIndexingPolicyStore
   implements ContainerIndexingPolicyResolver, ContainerIndexingPolicyAdmin, DocumentStampStore
 {
@@ -255,6 +273,12 @@ export class PgContainerIndexingPolicyStore
       maxPoliciesPerTenant?: number;
       /** `statement_timeout` for the resolve() statement (default RESOLVE_STATEMENT_TIMEOUT_MS). */
       resolveStatementTimeoutMs?: number;
+      /**
+       * plan-project-onboarding.md Phase 4: lets the re-stamping paths (set/delete/setTenantDefault) honour the project tier,
+       * so none of them can flip ON a document whose owning project has LLM off. A lookup failure aborts the admin call
+       * (never a silent flip ON); the caller retries.
+       */
+      projectPolicy?: ProjectPolicyLookup;
     } = {},
   ) {}
 
@@ -270,7 +294,7 @@ export class PgContainerIndexingPolicyStore
     return withTenantScopedConnection(this.pools, this.tenantResolver, tenantId, fn, options);
   }
 
-  async resolve(req: { tenantId: string; source: string; containerKey?: string; language?: string | null }): Promise<EffectiveIndexingPolicy> {
+  async resolve(req: { tenantId: string; source: string; containerKey?: string; language?: string | null; project?: PolicyLayer }): Promise<EffectiveIndexingPolicy> {
     const key = normalizeContainerKey(req.containerKey) ?? null;
     const row = await this.scoped(req.tenantId, async (client) => {
       const { rows } = await client.query<ResolveRow>(RESOLVE_SQL, [req.tenantId, req.source, key]);
@@ -278,12 +302,13 @@ export class PgContainerIndexingPolicyStore
     }, { statementTimeoutMs: this.options.resolveStatementTimeoutMs ?? RESOLVE_STATEMENT_TIMEOUT_MS });
     const layers = row?.cfg_exists ? { layer2Enabled: row.cfg_layer2!, layer4Enabled: row.cfg_layer4! } : defaultEnrichmentLayerConfig(req.source, req.language);
 
-    return resolveEffectivePolicy({
+    return applySourceLlmOverride(req.source, resolveEffectivePolicy({
       // No policy row yields all-NULL columns, which resolve identically to "no container layer".
+      project: req.project,
       container: { llmEnrichment: row?.llm_enrichment ?? undefined, layer2Enabled: row?.layer2_enabled ?? undefined, layer4Enabled: row?.layer4_enabled ?? undefined },
       tenant: { llmEnrichment: row?.tenant_default ?? undefined, layer2Enabled: layers.layer2Enabled, layer4Enabled: layers.layer4Enabled },
       sourceDefault: sourcePolicyDefault(req.source, req.language),
-    });
+    }));
   }
 
   async get(tenantId: string, source: string, containerKey: string): Promise<ContainerIndexingPolicyView | null> {
@@ -308,7 +333,8 @@ export class PgContainerIndexingPolicyStore
     input: ContainerIndexingPolicyInput,
   ): Promise<{ policy: ContainerIndexingPolicyView | null; stampsPending: boolean }> {
     const key = normalizeKey(containerKey);
-    const { policy, tenantDefault, stampedOff } = await this.scoped(tenantId, async (client) => {
+    const project = (await this.options.projectPolicy?.lookup(tenantId, source, key)) ?? null;
+    const { policy, target, stampedOff } = await this.scoped(tenantId, async (client) => {
       await client.query(LOCK_TENANT_POLICIES_SQL, [tenantId]);
       const exists = (await client.query(POLICY_EXISTS_SQL, [tenantId, source, key])).rows.length > 0;
       // A brand-new row that provides only nulls ends up deleted below, so it never counts against the cap.
@@ -338,28 +364,47 @@ export class PgContainerIndexingPolicyStore
       const defaults = await client.query<{ llm_enrichment_default: boolean }>(SELECT_TENANT_DEFAULT_SQL, [tenantId]);
       const tenantDefault = defaults.rows[0]?.llm_enrichment_default ?? true;
       const policy = allNull ? null : merged;
-      // A cleared row inherits the tenant default, so it re-stamps to that.
-      const target = policy?.llmEnrichment ?? tenantDefault;
+      // A cleared row inherits the tenant default, so it re-stamps to that; under a project the row may only narrow it (D15).
+      const target = effectiveLlm(project, policy?.llmEnrichment ?? null, tenantDefault);
       if (!target) await client.query(STAMP_OFF_CONTAINER_SQL, [tenantId, source, key]);
-      return { policy, tenantDefault, stampedOff: !target };
+      return { policy, target, stampedOff: !target };
     });
 
     if (stampedOff) return { policy, stampsPending: false };
-    const { stampsPending } = await this.stamp(tenantId, source, key, policy?.llmEnrichment ?? tenantDefault);
+    const { stampsPending } = await this.stamp(tenantId, source, key, target);
     return { policy, stampsPending };
   }
 
-  async delete(tenantId: string, source: string, containerKey: string): Promise<{ stampsPending: boolean }> {
+  async delete(tenantId: string, source: string, containerKey: string, options: { restamp?: boolean } = {}): Promise<{ stampsPending: boolean }> {
     const key = normalizeKey(containerKey);
-    const tenantDefault = await this.scoped(tenantId, async (client) => {
+    if (options.restamp === false) {
+      await this.scoped(tenantId, (client) => client.query(DELETE_POLICY_SQL, [tenantId, source, key]));
+      return { stampsPending: false };
+    }
+    const project = (await this.options.projectPolicy?.lookup(tenantId, source, key)) ?? null;
+    const inherited = await this.scoped(tenantId, async (client) => {
       await client.query(DELETE_POLICY_SQL, [tenantId, source, key]);
       const { rows } = await client.query<{ llm_enrichment_default: boolean }>(SELECT_TENANT_DEFAULT_SQL, [tenantId]);
-      const inherited = rows[0]?.llm_enrichment_default ?? true;
-      if (!inherited) await client.query(STAMP_OFF_CONTAINER_SQL, [tenantId, source, key]);
-      return inherited;
+      // With the override gone the container inherits the project's choice, else the tenant default.
+      const target = effectiveLlm(project, null, rows[0]?.llm_enrichment_default ?? true);
+      if (!target) await client.query(STAMP_OFF_CONTAINER_SQL, [tenantId, source, key]);
+      return target;
     });
-    // With the override gone the container inherits the tenant default.
-    return tenantDefault ? this.stamp(tenantId, source, key, true) : { stampsPending: false };
+    return inherited ? this.stamp(tenantId, source, key, true) : { stampsPending: false };
+  }
+
+  async restamp(tenantId: string, source: string, containerKey: string): Promise<{ stampsPending: boolean }> {
+    const key = normalizeKey(containerKey);
+    const project = (await this.options.projectPolicy?.lookup(tenantId, source, key)) ?? null;
+    const target = await this.scoped(tenantId, async (client) => {
+      const row = (await client.query<PolicyRow>(SELECT_POLICY_SQL, [tenantId, source, key])).rows[0];
+      const { rows } = await client.query<{ llm_enrichment_default: boolean }>(SELECT_TENANT_DEFAULT_SQL, [tenantId]);
+      // The container row may only narrow the project (D15); off is stamped in this tx so no committed state has it on.
+      const target = effectiveLlm(project, row ? toView(row).llmEnrichment : null, rows[0]?.llm_enrichment_default ?? true);
+      if (!target) await client.query(STAMP_OFF_CONTAINER_SQL, [tenantId, source, key]);
+      return target;
+    });
+    return target ? this.stamp(tenantId, source, key, true) : { stampsPending: false };
   }
 
   async getTenantDefault(tenantId: string): Promise<{ llmEnrichmentDefault: boolean }> {
@@ -372,15 +417,18 @@ export class PgContainerIndexingPolicyStore
   // Default row first (new ingests are protected at once), then re-stamp, in bounded batches,
   // every document with no policy row that sets its own llmEnrichment — see STAMP_TENANT_DEFAULT_BATCH_SQL.
   async setTenantDefault(tenantId: string, llmEnrichmentDefault: boolean): Promise<{ llmEnrichmentDefault: boolean; stampsPending: boolean }> {
+    // Read before writing anything: a failing project lookup aborts a flip ON rather than re-stamping blind.
+    const projectOff = llmEnrichmentDefault ? ((await this.options.projectPolicy?.llmOffContainers(tenantId)) ?? []) : [];
+    const projectOn = llmEnrichmentDefault ? [] : ((await this.options.projectPolicy?.llmOnContainers(tenantId)) ?? []);
     await this.scoped(tenantId, async (client) => {
       await client.query(UPSERT_TENANT_DEFAULT_SQL, [tenantId, llmEnrichmentDefault]);
-      if (!llmEnrichmentDefault) await client.query(STAMP_OFF_TENANT_DEFAULT_SQL, [tenantId]);
+      if (!llmEnrichmentDefault) await client.query(STAMP_OFF_TENANT_DEFAULT_SQL, [tenantId, projectOn.map((c) => c.source), projectOn.map((c) => c.containerKey)]);
     });
     if (!llmEnrichmentDefault) return { llmEnrichmentDefault, stampsPending: false };
     const { stampsPending } = await runStampBatches(
       (limit) =>
         this.scoped(tenantId, async (client) => {
-          const { rows } = await client.query<{ n: number }>(STAMP_TENANT_DEFAULT_BATCH_SQL, [tenantId, llmEnrichmentDefault, limit]);
+          const { rows } = await client.query<{ n: number }>(STAMP_TENANT_DEFAULT_BATCH_SQL, [tenantId, llmEnrichmentDefault, limit, projectOff.map((c) => c.source), projectOff.map((c) => c.containerKey), LLM_FORBIDDEN_SOURCE_LIST]);
           return rows[0]?.n ?? 0;
         }),
       this.options.stampBatchSize ?? DEFAULT_STAMP_BATCH_SIZE,

@@ -4,7 +4,7 @@
   "llm-usage": ["tenancy"],
   "llm-provider": ["llm-usage"],
   "identity": ["tenancy"],
-  "accounts": ["tenancy", "identity", "connectors-webhook", "connectors-runtime", "indexing", "wiki", "llm-usage"],
+  "accounts": ["tenancy", "identity", "connectors-webhook", "connectors-runtime", "indexing", "projects", "conventions", "wiki", "llm-usage"],
   "embedding": [],
   "reranking": [],
   "enrichment": ["llm-provider"],
@@ -16,8 +16,10 @@
   "connectors-code": ["connectors-runtime"],
   "connectors-notion": ["connectors-runtime"],
   "connectors-webhook": ["connectors-runtime", "identity"],
+  "projects": ["tenancy"],
   "search": ["embedding", "enrichment", "indexing", "reranking"],
   "mcp-server": ["search", "identity"],
   "reconciliation": ["tenancy", "indexing", "enrichment"],
+  "conventions": ["tenancy", "indexing", "enrichment", "code-analysis"],
   "wiki": ["search", "enrichment", "tenancy", "identity"]
 }

@@ -860,7 +860,7 @@ documents, recorded here as the record of what changed.
 ## Amendment (2026-12-16): fixes before SSO is used with a real IdP
 
 Approved by the user (Andy Beak) on 2026-12-16: decisions P1-P10 as written in
-`docs/plans/plan-fix-tenant-sso.md`. **Implemented** by the plan's Phases 1-4; its
+the since-removed tenant-SSO fix plan (see git history). **Implemented** by its Phases 1-4; its
 real-IdP gate (Phase 5) has not run. Where this section and an earlier one differ, this section is
 the decision.
 
@@ -899,6 +899,12 @@ serialize on an advisory lock, so a concurrent revoke or accept either wins firs
 or finds it already accepted: `InvitationRepository.updateStatus` changes only pending rows. With no such invitation the role is `member`, as before.
 An invitation whose sender is no longer an active admin counts as no invitation (`spec-accounts.md`).
 
+**First-run flow note (2026-12-17, `spec-accounts.md`'s first-run amendment, Q8).** The onboarding
+wizard saves the OIDC config but never sets enforcement; "Require SSO" still blocks the admin's own
+password, as built, and `ACCOUNTS_SSO_ENABLED=false` stays the recovery. Also (Q11): the first SSO
+link of an account that joined by the shared invite link clears its password and revokes its sessions.
+
+
 ## Decision log
 
 | # | Question | Decision |
@@ -914,7 +920,7 @@ An invitation whose sender is no longer an active admin counts as no invitation 
 
 **Revision log**
 - 2026-12-16: SSO provisioning honours a pending invitation's role (approved by the user).
-- 2026-12-16: Added "Amendment (2026-12-16)" (P1-P10 of `docs/plans/plan-fix-tenant-sso.md`,
+- 2026-12-16: Added "Amendment (2026-12-16)" (P1-P10 of the since-removed tenant-SSO fix plan,
   approved by the user; implemented in the plan's Phases 1-4). Corrected "default `true`" for
   `ACCOUNTS_SSO_ENABLED`: SSO is off until configured.
 - 2026-08-17: The 2026-08-11 "keep completed delivery plans" convention below was reversed by the

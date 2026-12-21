@@ -8,6 +8,7 @@ import { ConnectorError, type Connector, type ConnectorDescriptor, type FetchReq
 
 import { buildCql, decodeCursor, encodeCursor, maxIso, type ConfluenceContainerConfig, type ConfluenceCursor } from "../domain/cursor.js";
 import { mapConfluencePageToSourceDocument, type ConfluencePageApiPayload } from "../domain/map-page.js";
+import type { ConfluenceInstanceResolver, ResolvedConfluenceContainer } from "../domain/instance-resolver.js";
 import { ConfluenceApiClient, type FetchImpl } from "./confluence-api-client.js";
 
 export type { ConfluenceContainerConfig } from "../domain/cursor.js";
@@ -36,10 +37,9 @@ export interface ConfluenceInstanceConfig {
   readonly containers: readonly ConfluenceContainerConfig[];
 }
 
-interface ResolvedInstance {
-  readonly config: ConfluenceInstanceConfig;
-  readonly client: ConfluenceApiClient;
-}
+/** Project-built (restricted) instances only: an id that is not a plain space key or numeric page id never reaches CQL. */
+const RESTRICTED_SPACE_KEY = /^[A-Za-z0-9]{1,255}$/;
+const RESTRICTED_PAGE_ID = /^[0-9]{1,19}$/;
 
 /**
  * JUDGMENT CALL (documented in this stage's final report): the runtime's
@@ -75,28 +75,21 @@ export class ConfluenceConnector implements Connector {
     containerNoun: "space",
   };
 
-  private readonly byTenantAndContainer: ReadonlyMap<string, ResolvedInstance>;
+  private readonly resolver: ConfluenceInstanceResolver;
 
-  constructor(instances: readonly ConfluenceInstanceConfig[], fetchImpl?: FetchImpl) {
-    const index = new Map<string, ResolvedInstance>();
-
-    for (const config of instances) {
-      const client = new ConfluenceApiClient(config.baseUrl, config.apiToken, fetchImpl, config.email);
-      for (const container of config.containers) {
-        const key = indexKey(config.tenantId, container.containerKey);
-        const existing = index.get(key);
-        if (existing) {
-          throw new Error(
-            `ConfluenceConnector: space "${container.containerKey}" for tenant "${config.tenantId}" is configured on both ` +
-              `instance "${existing.config.connectorInstance}" and "${config.connectorInstance}" — a container key ` +
-              "must be unique per tenant for this source (FetchRequest carries no connectorInstance to disambiguate further).",
-          );
-        }
-        index.set(key, { config, client });
-      }
-    }
-
-    this.byTenantAndContainer = index;
+  /**
+   * An array is the env form (wrapped in a static resolver, duplicate check kept); a resolver is the project form.
+   * `restrictedFetch` serves ONLY instances the resolver marks `restricted` (SSRF guard, no redirects, capped body: R4);
+   * env instances keep `fetchImpl` and behave exactly as before (R6).
+   */
+  constructor(
+    instances: ConfluenceInstanceResolver | readonly ConfluenceInstanceConfig[],
+    private readonly fetchImpl?: FetchImpl,
+    private readonly restrictedFetch?: FetchImpl,
+  ) {
+    this.resolver = Array.isArray(instances)
+      ? staticConfluenceInstanceResolver(instances as readonly ConfluenceInstanceConfig[])
+      : (instances as ConfluenceInstanceResolver);
   }
 
   fetchChanges(req: FetchRequest): Promise<FetchResponse> {
@@ -108,31 +101,37 @@ export class ConfluenceConnector implements Connector {
   }
 
   private async fetch(req: FetchRequest, opts: { readonly includeTrashed: boolean }): Promise<FetchResponse> {
-    const resolved = this.byTenantAndContainer.get(indexKey(req.tenantId, req.containerKey));
+    let resolved: ResolvedConfluenceContainer | undefined;
+    try {
+      resolved = await this.resolver.resolve(req.tenantId, req.containerKey);
+    } catch {
+      // Fixed text: a resolver failure's own message is never trusted to be free of credential detail.
+      throw new ConnectorError("transient", `ConfluenceConnector: credential for space "${req.containerKey}" could not be resolved`);
+    }
     if (!resolved) {
       throw new ConnectorError(
         "permanent",
         `ConfluenceConnector: no configured instance for tenant "${req.tenantId}" space "${req.containerKey}"`,
       );
     }
-    const { config, client } = resolved;
-    const container = config.containers.find((c) => c.containerKey === req.containerKey);
-    if (!container) {
-      // Unreachable in practice: `byTenantAndContainer` (above) is built
-      // from exactly these `config.containers` entries, so a hit on that
-      // map guarantees a matching entry here too. Fails loudly instead of
-      // silently building a CQL query with no scope.
-      throw new ConnectorError(
-        "permanent",
-        `ConfluenceConnector: resolved instance for tenant "${req.tenantId}" has no container config for space "${req.containerKey}"`,
-      );
+    const { container } = resolved;
+    if (resolved.restricted && !isSafeRestrictedContainer(container)) {
+      throw new ConnectorError("permanent", "ConfluenceConnector: the stored container id is not valid");
     }
+    if (resolved.restricted && !isPlainOrigin(resolved.baseUrl)) {
+      // Fixed text: the stored URL may carry userinfo, which must never reach an error or a log.
+      throw new ConnectorError("permanent", "ConfluenceConnector: the stored base URL is not valid");
+    }
+    if (resolved.restricted && !this.restrictedFetch) {
+      throw new ConnectorError("permanent", "ConfluenceConnector: restricted fetch is not configured");
+    }
+    const client = new ConfluenceApiClient(resolved.baseUrl, resolved.apiToken, resolved.restricted ? this.restrictedFetch : this.fetchImpl, resolved.email);
 
     const cursor = decodeCursor(req.cursor);
     const cql = buildCql(container, cursor, opts.includeTrashed);
     const page = await client.searchContent(cql, cursor.start, req.limit);
 
-    const { events, maxSeenIso } = collectSyncEvents(page.results, opts, config, cursor.since);
+    const { events, maxSeenIso } = collectSyncEvents(page.results, opts, resolved, cursor.since);
 
     const hasMore = Boolean(page._links?.next);
     // Confluence's own offset advances by every result this page returned,
@@ -151,7 +150,7 @@ export class ConfluenceConnector implements Connector {
       ? { since: cursor.since, start: nextStart, runMaxSeen }
       : { since: runMaxSeen, start: 0, runMaxSeen: null };
 
-    warnIfEmptySubtreeMatch(container, opts, req, config, cursor, events, hasMore);
+    warnIfEmptySubtreeMatch(container, opts, req, resolved, cursor, events, hasMore);
 
     return { events, cursor: encodeCursor(nextCursor), hasMore };
   }
@@ -179,7 +178,7 @@ export class ConfluenceConnector implements Connector {
 function collectSyncEvents(
   results: readonly ConfluencePageApiPayload[],
   opts: { readonly includeTrashed: boolean },
-  config: ConfluenceInstanceConfig,
+  config: { readonly baseUrl: string },
   since: string | null,
 ): { readonly events: SyncEvent[]; readonly maxSeenIso: string | null } {
   const events: SyncEvent[] = [];
@@ -232,7 +231,7 @@ function warnIfEmptySubtreeMatch(
   container: ConfluenceContainerConfig,
   opts: { readonly includeTrashed: boolean },
   req: FetchRequest,
-  config: ConfluenceInstanceConfig,
+  config: { readonly connectorInstance?: string },
   cursor: ConfluenceCursor,
   events: readonly SyncEvent[],
   hasMore: boolean,
@@ -240,11 +239,54 @@ function warnIfEmptySubtreeMatch(
   if (container.mode === "page_subtree" && !opts.includeTrashed && cursor.start === 0 && events.length === 0 && !hasMore) {
     console.warn(
       "connectors/confluence: page_subtree container matched zero pages — check rootPageId is correct and visible to this connector's credentials",
-      { tenantId: req.tenantId, connectorInstance: config.connectorInstance, containerKey: req.containerKey, rootPageId: container.rootPageId },
+      { tenantId: req.tenantId, ...(config.connectorInstance !== undefined ? { connectorInstance: config.connectorInstance } : {}), containerKey: req.containerKey, rootPageId: container.rootPageId },
     );
   }
 }
 
+function isSafeRestrictedContainer(container: ConfluenceContainerConfig): boolean {
+  return container.mode === "page_subtree"
+    ? RESTRICTED_PAGE_ID.test(container.rootPageId ?? "") && container.containerKey === container.rootPageId
+    : RESTRICTED_SPACE_KEY.test(container.containerKey);
+}
+
+/** The env form: `(tenant, container) -> instance` fixed at construction; a container on two instances of one tenant is a config error. */
+export function staticConfluenceInstanceResolver(instances: readonly ConfluenceInstanceConfig[]): ConfluenceInstanceResolver {
+  const index = new Map<string, { config: ConfluenceInstanceConfig; container: ConfluenceContainerConfig }>();
+  for (const config of instances) {
+    for (const container of config.containers) {
+      const key = indexKey(config.tenantId, container.containerKey);
+      const existing = index.get(key);
+      if (existing) {
+        throw new Error(
+          `ConfluenceConnector: space "${container.containerKey}" for tenant "${config.tenantId}" is configured on both ` +
+            `instance "${existing.config.connectorInstance}" and "${config.connectorInstance}" — a container key ` +
+            "must be unique per tenant for this source (FetchRequest carries no connectorInstance to disambiguate further).",
+        );
+      }
+      index.set(key, { config, container });
+    }
+  }
+  return {
+    resolve: async (tenantId, containerKey) => {
+      const found = index.get(indexKey(tenantId, containerKey));
+      if (!found) return undefined;
+      const { config, container } = found;
+      return { baseUrl: config.baseUrl, apiToken: config.apiToken, email: config.email, container, connectorInstance: config.connectorInstance };
+    },
+  };
+}
+
 function indexKey(tenantId: string, containerKey: string): string {
   return `${tenantId}\0${containerKey}`;
+}
+
+/** Project-built instances only: a stored base URL with userinfo, query or fragment is refused at fetch, as it is at write. */
+function isPlainOrigin(baseUrl: string): boolean {
+  try {
+    const u = new URL(baseUrl);
+    return u.username === "" && u.password === "" && u.search === "" && u.hash === "";
+  } catch {
+    return false;
+  }
 }

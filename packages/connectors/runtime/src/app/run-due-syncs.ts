@@ -12,7 +12,8 @@ import {
   resolveSourceSweepIntervalMs,
   uniqueSourceTenantPairs,
 } from "./container-config.js";
-import { SyncContainer } from "./sync-container.js";
+import { readInstances } from "./read-instances.js";
+import { ContainerRemovedMidRunError, SyncContainer } from "./sync-container.js";
 import { readStatesByRef, refKey } from "./sync-state-scan.js";
 import type { ConnectorInstanceConfig, ContainerScheduleConfig } from "./types.js";
 import { runWholeSourceSweep, type WholeSourceSweepDeps } from "./whole-source-sweep.js";
@@ -183,8 +184,9 @@ export class RunDueSyncs {
     // those containers every tick indefinitely (observed in dogfood:
     // 2026-09-25, a stale `confluence` instance stalled the `code`
     // instance's first sync at its very first page for over 20 minutes).
+    const instances = await readInstances(this.deps);
     await Promise.all(
-      this.deps.instances.map(async (instance) => {
+      instances.map(async (instance) => {
         const streakKey = JSON.stringify(["instance", instance.tenantId, instance.connectorInstance]);
         try {
           // ONE batched read per (tenant, instance) for this scan pass — the
@@ -272,6 +274,11 @@ export class RunDueSyncs {
       );
       this.clearFailureStreak(streakKey);
     } catch (error) {
+      if (error instanceof ContainerRemovedMidRunError) {
+        // The container was removed on purpose (project disabled/deleted): not a failure, no streak.
+        console.info("connectors/runtime: container removed mid-run; sync stopped", { tenantId: instance.tenantId, connectorInstance: instance.connectorInstance, containerKey: container.containerKey });
+        return;
+      }
       // Isolation: one container's failure must not abort the tick — but it
       // must be observable, or a persistently-failing container just stops
       // advancing with no visible trace (see class doc above). A
@@ -300,12 +307,13 @@ export class RunDueSyncs {
     // sequential loop would let one source's slow `runWholeSourceSweep`
     // block every source declared after it in `uniqueSourceTenantPairs`'s
     // order from ever being evaluated this tick.
+    const instances = await readInstances(this.deps);
     await Promise.all(
-      uniqueSourceTenantPairs(this.deps.instances).map(async ({ tenantId, source }) => {
-        const sweepIntervalMs = resolveSourceSweepIntervalMs(this.deps.instances, tenantId, source);
+      uniqueSourceTenantPairs(instances).map(async ({ tenantId, source }) => {
+        const sweepIntervalMs = resolveSourceSweepIntervalMs(instances, tenantId, source);
         if (sweepIntervalMs === undefined) return; // no configured containers for this source
 
-        const refs = listSourceContainers(this.deps.instances, tenantId, source);
+        const refs = listSourceContainers(instances, tenantId, source);
         const streakKey = JSON.stringify(["source", tenantId, source]);
 
         try {

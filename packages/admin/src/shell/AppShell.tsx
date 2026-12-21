@@ -44,7 +44,7 @@ import { IconButton, Kicker, Sheet, SheetOverlay, SheetPanel, Sidebar, SidebarIt
 
 import type { RoleDto } from "@knowhow/accounts/http-contract";
 
-import { ApiHttpError, getSession, logout, LOGIN_ROUTE, type ApiClientDeps } from "../api/client";
+import { ApiHttpError, getSession, JOIN_ROUTE, logout, LOGIN_ROUTE, type ApiClientDeps } from "../api/client";
 import { useModalFocusTrap } from "../lib/use-modal-focus-trap.js";
 
 /** UX & Design → Responsive's literal value: "at and below the 768px
@@ -61,12 +61,14 @@ const NARROW_VIEWPORT_QUERY = "(max-width: 768px)";
  * authorization boundary — this is a convenience, not the enforcement point. */
 const NAV_GROUPS: ReadonlyArray<{
   heading?: string;
-  items: ReadonlyArray<{ label: string; href: string; role?: RoleDto }>;
+  items: ReadonlyArray<{ label: string; href: string; role?: RoleDto; feature?: "projects" | "conventionRules" }>;
 }> = [
   { items: [{ label: "Home", href: "/admin" }] },
   {
     heading: "Content",
     items: [
+      { label: "Projects", href: "/admin/projects", feature: "projects" },
+      { label: "Convention rules", href: "/admin/convention-rules", role: "admin", feature: "conventionRules" },
       { label: "Connectors", href: "/admin/connectors" },
       { label: "Confluence Pages", href: "/admin/confluence-pages" },
       { label: "Conflicts", href: "/admin/conflicts" },
@@ -204,11 +206,17 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
   // this is a convenience gate, not the enforcement point (see NAV_GROUPS's
   // own header comment), so there is nothing further to surface on failure.
   const [viewerRole, setViewerRole] = useState<RoleDto | null>(null);
+  // Shown until the server says the feature is off (an older server omits the field).
+  const [projectsEnabled, setProjectsEnabled] = useState(true);
+  // Unlike projects, shown only once the server says it is on (the flag defaults off; an older server omits the field).
+  const [conventionRulesEnabled, setConventionRulesEnabled] = useState(false);
 
   const loadSessionRole = useCallback(async () => {
     try {
       const session = await getSession(apiDeps);
       setViewerRole(session.role);
+      setProjectsEnabled(session.projectsEnabled !== false);
+      setConventionRulesEnabled(session.conventionRulesEnabled === true);
     } catch {
       setViewerRole(null);
     }
@@ -223,7 +231,7 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
     // waste, and it would otherwise fire on every single page load before
     // a user has even signed in. The admin-only nav item stays correctly
     // hidden either way (`viewerRole` starts `null`).
-    if (pathname === LOGIN_ROUTE) {
+    if (pathname === LOGIN_ROUTE || pathname === JOIN_ROUTE) {
       return;
     }
     loadSessionRole();
@@ -293,6 +301,8 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
     return NAV_GROUPS.map(({ heading, items }) => {
       const links = items
         .filter((item) => item.role === undefined || item.role === viewerRole)
+        .filter((item) => item.feature !== "projects" || projectsEnabled)
+        .filter((item) => item.feature !== "conventionRules" || conventionRulesEnabled)
         .map((item) => {
           const active = pathname === item.href;
           return (
@@ -356,7 +366,7 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
   );
 
   // Signed-out screens get no menu: there is nowhere for it to lead yet.
-  if (pathname === LOGIN_ROUTE) {
+  if (pathname === LOGIN_ROUTE || pathname === JOIN_ROUTE) {
     return <main className="min-h-screen bg-canvas">{children}</main>;
   }
 

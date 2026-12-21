@@ -11,6 +11,7 @@ import { digestBucketBounds, digestQueryOldest, groupByDigestBucket, type SlackD
 import { mapDigestToSourceDocument } from "../domain/map-digest.js";
 import { mapThreadToSourceDocument } from "../domain/map-thread.js";
 import { isBareReply, isThreadRoot, type SlackMessageApiPayload } from "../domain/slack-message.js";
+import type { SlackInstanceResolver } from "../domain/instance-resolver.js";
 import { SlackApiClient, type FetchImpl } from "./slack-api-client.js";
 
 const DEFAULT_DIGEST_GRANULARITY: SlackDigestGranularity = "day";
@@ -47,20 +48,6 @@ export interface SlackInstanceConfig {
   readonly channels: readonly SlackChannelConfig[];
 }
 
-interface ResolvedInstance {
-  readonly config: SlackInstanceConfig;
-  readonly client: SlackApiClient;
-  /** Per-instance display-name cache — a Slack user id resolves to the same
-   *  name for the lifetime of this connector instance; never persisted,
-   *  never shared across instances/tenants. */
-  readonly displayNameCache: Map<string, string>;
-}
-
-interface ResolvedChannel {
-  readonly instance: ResolvedInstance;
-  readonly channelConfig: SlackChannelConfig;
-}
-
 /**
  * JUDGMENT CALL (documented in this stage's final report): same shape as
  * `ConfluenceConnector`'s — the runtime's `ConnectorRegistry` is keyed by
@@ -82,32 +69,17 @@ export class SlackConnector implements Connector {
     containerNoun: "channel",
   };
 
-  private readonly byTenantAndContainer: ReadonlyMap<string, ResolvedChannel>;
+  private readonly resolver: SlackInstanceResolver;
+  /** Display names are cosmetic and per-channel: kept per `(tenant, channel)`, never keyed by or holding a token.
+   *  shortcut: never evicted when a channel goes away; a name map per channel is small, bound it if channels churn. */
+  private readonly displayNameCaches = new Map<string, Map<string, string>>();
 
-  constructor(instances: readonly SlackInstanceConfig[], fetchImpl?: FetchImpl) {
-    const index = new Map<string, ResolvedChannel>();
-
-    for (const config of instances) {
-      const instance: ResolvedInstance = {
-        config,
-        client: new SlackApiClient(config.botToken, fetchImpl),
-        displayNameCache: new Map(),
-      };
-      for (const channelConfig of config.channels) {
-        const key = indexKey(config.tenantId, channelConfig.containerKey);
-        const existing = index.get(key);
-        if (existing) {
-          throw new Error(
-            `SlackConnector: channel "${channelConfig.containerKey}" for tenant "${config.tenantId}" is configured on ` +
-              `both instance "${existing.instance.config.connectorInstance}" and "${config.connectorInstance}" — a ` +
-              "container key must be unique per tenant for this source (FetchRequest carries no connectorInstance to disambiguate further).",
-          );
-        }
-        index.set(key, { instance, channelConfig });
-      }
-    }
-
-    this.byTenantAndContainer = index;
+  /** An array is the env form (wrapped in a static resolver, duplicate check kept); a resolver is the project form. */
+  constructor(
+    instances: SlackInstanceResolver | readonly SlackInstanceConfig[],
+    private readonly fetchImpl?: FetchImpl,
+  ) {
+    this.resolver = Array.isArray(instances) ? staticSlackInstanceResolver(instances as readonly SlackInstanceConfig[]) : (instances as SlackInstanceResolver);
   }
 
   fetchChanges(req: FetchRequest): Promise<FetchResponse> {
@@ -119,15 +91,21 @@ export class SlackConnector implements Connector {
   }
 
   private async fetch(req: FetchRequest, opts: { readonly fullSweep: boolean }): Promise<FetchResponse> {
-    const resolved = this.byTenantAndContainer.get(indexKey(req.tenantId, req.containerKey));
+    let resolved;
+    try {
+      resolved = await this.resolver.resolve(req.tenantId, req.containerKey);
+    } catch {
+      // Fixed text: a resolver failure's own message is never trusted to be free of credential detail.
+      throw new ConnectorError("transient", `SlackConnector: credential for channel "${req.containerKey}" could not be resolved`);
+    }
     if (!resolved) {
       throw new ConnectorError(
         "permanent",
         `SlackConnector: no configured instance for tenant "${req.tenantId}" channel "${req.containerKey}"`,
       );
     }
-    const { instance, channelConfig } = resolved;
-    const { client, displayNameCache } = instance;
+    const client = new SlackApiClient(resolved.botToken, this.fetchImpl);
+    const displayNameCache = this.displayNameCacheFor(indexKey(req.tenantId, req.containerKey));
 
     const cursor = decodeCursor(req.cursor);
     // fetchAll (the full live-set enumeration for first-sync / whole-source
@@ -178,7 +156,7 @@ export class SlackConnector implements Connector {
       newlyTrackedThreads.push({ rootTs: root.ts, replyCount: threadMessages.length - 1 });
     }
 
-    const granularity = channelConfig.digestGranularity ?? instance.config.digestGranularity ?? DEFAULT_DIGEST_GRANULARITY;
+    const granularity = resolved.digestGranularity ?? DEFAULT_DIGEST_GRANULARITY;
     const touchedBuckets = groupByDigestBucket(unthreaded, granularity);
     for (const bucketLabel of touchedBuckets.keys()) {
       // Re-fetch the bucket's FULL message range, not just this page's slice
@@ -225,6 +203,12 @@ export class SlackConnector implements Connector {
       : { sinceTs: maxSeenTs, historyCursor: null, openThreads, runMaxTs: null };
 
     return { events, cursor: encodeCursor(nextCursor), hasMore: page.hasMore };
+  }
+
+  private displayNameCacheFor(key: string): Map<string, string> {
+    let cache = this.displayNameCaches.get(key);
+    if (!cache) this.displayNameCaches.set(key, (cache = new Map()));
+    return cache;
   }
 
   /** Re-drains a thread tracked from a PREVIOUS incremental sync as still
@@ -353,4 +337,30 @@ export class SlackConnector implements Connector {
 
 function indexKey(tenantId: string, containerKey: string): string {
   return `${tenantId} ${containerKey}`;
+}
+
+/** The env form: `(tenant, channel) -> instance` fixed at construction; a channel on two instances of one tenant is a config error. */
+export function staticSlackInstanceResolver(instances: readonly SlackInstanceConfig[]): SlackInstanceResolver {
+  const index = new Map<string, { config: SlackInstanceConfig; channel: SlackChannelConfig }>();
+  for (const config of instances) {
+    for (const channel of config.channels) {
+      const key = indexKey(config.tenantId, channel.containerKey);
+      const existing = index.get(key);
+      if (existing) {
+        throw new Error(
+          `SlackConnector: channel "${channel.containerKey}" for tenant "${config.tenantId}" is configured on ` +
+            `both instance "${existing.config.connectorInstance}" and "${config.connectorInstance}" — a ` +
+            "container key must be unique per tenant for this source (FetchRequest carries no connectorInstance to disambiguate further).",
+        );
+      }
+      index.set(key, { config, channel });
+    }
+  }
+  return {
+    resolve: async (tenantId, channelKey) => {
+      const found = index.get(indexKey(tenantId, channelKey));
+      if (!found) return undefined;
+      return { botToken: found.config.botToken, digestGranularity: found.channel.digestGranularity ?? found.config.digestGranularity };
+    },
+  };
 }

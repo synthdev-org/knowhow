@@ -25,8 +25,9 @@ export function stubWikiIngressIssuer(): WikiIngressIssuer {
   };
 }
 
-export function stubWikiTenantConfigWriter(): Pick<StructureStore, "upsertTenantConfig"> {
+export function stubWikiTenantConfigWriter(): Pick<StructureStore, "upsertTenantConfig" | "getTenantConfig"> {
   return {
+    getTenantConfig: async () => null,
     upsertTenantConfig: async () => ({
       tenantId: "stub",
       accessLevel: "internal",

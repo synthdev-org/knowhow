@@ -12,6 +12,8 @@ export type { Role } from "./domain/role.js";
 export { toMemberSummary } from "./domain/user.js";
 export type { MemberSummary, NewUser, User } from "./domain/user.js";
 export type { Invitation, NewInvitation } from "./domain/invitation.js";
+export { INVITE_LINK_TTL_MS } from "./domain/invite-link.js";
+export type { InviteLink, InviteLinkJoin, NewInviteLink, ResolvedInviteLink } from "./domain/invite-link.js";
 export type { NewSession, Session, SessionUserSnapshot, SessionWithUser } from "./domain/session.js";
 export type { NewPasswordReset, PasswordReset } from "./domain/password-reset.js";
 
@@ -49,6 +51,7 @@ export { OidcAuthenticationMethod, type OidcAuthenticationMethodDeps } from "./d
 // implemented by adapters/). ---
 export type { UserRepository } from "./domain/user-repository.js";
 export type { InvitationRepository } from "./domain/invitation-repository.js";
+export type { InviteLinkRepository } from "./domain/invite-link-repository.js";
 export type { SessionStore } from "./domain/session-store.js";
 export type { PasswordResetRepository } from "./domain/password-reset-repository.js";
 export type { PasswordHasher } from "./domain/password-hasher.js";
@@ -79,6 +82,8 @@ export {
   AlreadyRegisteredError,
   EmailAlreadyInUseError,
   ForbiddenError,
+  InstallClaimedError,
+  InstallUnavailableError,
   LastAdminError,
   OidcConfigAlreadyExistsError,
   OidcConfigNotFoundError,
@@ -96,6 +101,7 @@ export { assertCan, defineAbilityFor, type AppAbility } from "./domain/authoriza
 // "Position and dependencies"). One class per use case, each paired with its
 // own `Deps`/`Input`/`Result` types where the use case declares them. ---
 export { RegisterAccount, type RegisterAccountDeps, type RegisterAccountInput, type RegisterAccountResult } from "./app/register-account.js";
+export { GetInstallStatus } from "./app/get-install-status.js";
 export { Login, type LoginDeps, type LoginInput, type LoginResult } from "./app/login.js";
 export { Logout, type LogoutDeps, type LogoutInput } from "./app/logout.js";
 export { InviteMember, type InviteMemberDeps, type InviteMemberInput, type InviteMemberResult } from "./app/invite-member.js";
@@ -105,6 +111,24 @@ export {
   type AcceptInvitationInput,
   type AcceptInvitationResult,
 } from "./app/accept-invitation.js";
+export {
+  CreateInviteLink,
+  GetInviteLinkStatus,
+  RevokeInviteLink,
+  type CreateInviteLinkDeps,
+  type CreateInviteLinkInput,
+  type CreateInviteLinkResult,
+  type InviteLinkStatus,
+  type RevokeInviteLinkInput,
+} from "./app/manage-invite-link.js";
+export {
+  JoinViaInviteLink,
+  PreviewInviteLink,
+  type JoinViaInviteLinkDeps,
+  type JoinViaInviteLinkResult,
+  type PreviewInviteLinkDeps,
+  type PreviewInviteLinkResult,
+} from "./app/join-via-invite-link.js";
 export { ListMembers, type ListMembersDeps, type ListMembersInput } from "./app/list-members.js";
 export { ChangeRole, type ChangeRoleDeps, type ChangeRoleInput } from "./app/change-role.js";
 export { RemoveMember, type RemoveMemberDeps, type RemoveMemberInput } from "./app/remove-member.js";
@@ -310,6 +334,37 @@ export {
   type SetContainerIndexingPolicyInput,
 } from "./app/indexing-policy.js";
 
+// Project wrappers over projects/'s ProjectAdmin port and indexing/'s container-policy admin
+// (docs/plans/plan-project-onboarding.md Phase 5).
+export {
+  AddAccountProjectSource,
+  CreateAccountProject,
+  DeleteAccountProject,
+  DisableAccountProject,
+  GetAccountProject,
+  GetAccountProjectSourceStatus,
+  ListAccountProjects,
+  ListAccountSourcesWithCredential,
+  ListAccountRepoCandidates,
+  MAX_REPO_CANDIDATES,
+  PurgeAccountProjectData,
+  RemoveAccountProjectSource,
+  SetAccountProjectSourcePolicy,
+  UpdateAccountProject,
+  UpdateAccountProjectSource,
+  type ProjectAuditLog,
+  type ProjectSourceStatusRow,
+  type RepoCandidate,
+} from "./app/projects.js";
+export {
+  CompleteAccountGithubInstall,
+  CompleteAccountGithubManifest,
+  DisconnectAccountGithub,
+  ListAccountGithubConnections,
+  ListAccountGithubRepositories,
+  StartAccountGithubConnection,
+} from "./app/github-connections.js";
+
 // `accounts/app`'s thin authorize-then-delegate wrappers around indexing/'s
 // ConflictAdmin port (spec-reconciliation.md decision 7). Unlike the
 // ApiKey/WebhookContainer trios above, indexing/ exports no same-named
@@ -462,6 +517,7 @@ export type { PgClient } from "./adapters/postgres/pg-client.js";
 export type { PgConnection, PgPool, PgPoolClient } from "./adapters/postgres/pg-pool.js";
 export { PgUserRepository } from "./adapters/postgres/pg-user-repository.js";
 export { PgInvitationRepository } from "./adapters/postgres/pg-invitation-repository.js";
+export { PgInviteLinkRepository } from "./adapters/postgres/pg-invite-link-repository.js";
 export { PgSessionStore } from "./adapters/postgres/pg-session-store.js";
 export { PgPasswordResetRepository } from "./adapters/postgres/pg-password-reset-repository.js";
 export { PgOidcConfigRepository } from "./adapters/postgres/pg-oidc-config-repository.js";
@@ -486,3 +542,8 @@ export { AccountsAuthError } from "./adapters/http/accounts-auth-error.js";
 // permissive one for a local mock server.
 export { HttpOidcClient, type HttpOidcClientDeps } from "./adapters/http/oidc-client-http.js";
 export { isAllowedIssuerHostInProduction, type IsAllowedIssuerHost } from "./adapters/http/issuer-host-guard.js";
+
+// docs/plans/plan-conventions-sourced-rules.md Phase 3: thin wrappers over conventions/'s ConventionRuleAdmin port (admin-only `read`/`manage` ConventionRule).
+export { BulkApproveAccountConventionRules, DecideAccountConventionRule, ListAccountConventionRules, type ConventionRuleAuditLog } from "./app/convention-rules.js";
+// docs/specs/spec-activity.md — admin Home "what is happening now" read model.
+export { GetActivity, type GetActivityDeps, type GetActivityInput, type GetActivityResult, type QueryActivitySource } from "./app/get-activity.js";

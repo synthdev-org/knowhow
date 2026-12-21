@@ -1,0 +1,2347 @@
+{
+ "measured": [
+  {
+   "id": "compose:cross-package-instantiations-in-top-package",
+   "label": "cross-package instantiations made from the single package that makes the most of them",
+   "numerator": 172,
+   "denominator": 173,
+   "examples": [
+    "apps/server"
+   ]
+  },
+  {
+   "id": "compose:instantiation-sites-in-role:.",
+   "label": "instantiations of interface-implementing classes made from a '.' directory",
+   "numerator": 100,
+   "denominator": 189,
+   "examples": [
+    "apps/server/src/main.ts new AgeGraphStore",
+    "apps/server/src/main.ts new ApiKeyResolver",
+    "apps/server/src/main.ts new BedrockChatModel",
+    "apps/server/src/main.ts new CodeConnector",
+    "apps/server/src/main.ts new CodeDocumentPurger"
+   ]
+  },
+  {
+   "id": "compose:instantiation-sites-in-role:adapters",
+   "label": "instantiations of interface-implementing classes made from a 'adapters' directory",
+   "numerator": 9,
+   "denominator": 189,
+   "examples": [
+    "packages/code-analysis/src/adapters/go-cross-file-resolver.ts new TreeSitterCodeParser",
+    "packages/code-analysis/src/adapters/java-cross-file-resolver.ts new TreeSitterCodeParser",
+    "packages/code-analysis/src/adapters/kotlin-cross-file-resolver.ts new TreeSitterCodeParser",
+    "packages/code-analysis/src/adapters/php-cross-file-resolver.ts new TreeSitterCodeParser",
+    "packages/code-analysis/src/adapters/python-cross-file-resolver.ts new TreeSitterCodeParser"
+   ]
+  },
+  {
+   "id": "compose:instantiation-sites-in-role:app",
+   "label": "instantiations of interface-implementing classes made from a 'app' directory",
+   "numerator": 3,
+   "denominator": 189,
+   "examples": [
+    "packages/accounts/src/app/login.ts new PasswordAuthenticationMethod",
+    "packages/projects/src/app/test-support.ts new CodeSourceDescriptor",
+    "packages/projects/src/app/test-support.ts new InMemoryProjectStore"
+   ]
+  },
+  {
+   "id": "compose:instantiation-sites-in-role:bootstrap",
+   "label": "instantiations of interface-implementing classes made from a 'bootstrap' directory",
+   "numerator": 3,
+   "denominator": 189,
+   "examples": [
+    "apps/server/src/bootstrap/reranker.ts new BoundedConcurrencyReranker",
+    "apps/server/src/bootstrap/reranker.ts new MemoizingReranker",
+    "apps/server/src/bootstrap/reranker.ts new XenovaReranker"
+   ]
+  },
+  {
+   "id": "compose:instantiation-sites-in-role:conventions-runtime",
+   "label": "instantiations of interface-implementing classes made from a 'conventions-runtime' directory",
+   "numerator": 3,
+   "denominator": 189,
+   "examples": [
+    "apps/server/src/conventions-runtime/compose-conventions.ts new ConsoleStructuredLog",
+    "apps/server/src/conventions-runtime/compose-conventions.ts new PgCodeContainerReader",
+    "apps/server/src/conventions-runtime/compose-conventions.ts new PgConventionRunStore"
+   ]
+  },
+  {
+   "id": "compose:instantiation-sites-in-role:projects-runtime",
+   "label": "instantiations of interface-implementing classes made from a 'projects-runtime' directory",
+   "numerator": 16,
+   "denominator": 189,
+   "examples": [
+    "apps/server/src/projects-runtime/compose-projects-github.ts new AesGcmSecretProtector",
+    "apps/server/src/projects-runtime/compose-projects-github.ts new FetchGithubApi",
+    "apps/server/src/projects-runtime/compose-projects-github.ts new GitRepoMirror",
+    "apps/server/src/projects-runtime/compose-projects-github.ts new GithubConnectionService",
+    "apps/server/src/projects-runtime/compose-projects-github.ts new GithubRepoSourceDescriptor"
+   ]
+  },
+  {
+   "id": "compose:instantiation-sites-in-role:tooling",
+   "label": "instantiations of interface-implementing classes made from a 'tooling' directory",
+   "numerator": 55,
+   "denominator": 189,
+   "examples": [
+    "apps/server/src/tooling/conventions-purge-cli.ts new ConsoleStructuredLog",
+    "apps/server/src/tooling/conventions-purge-cli.ts new PgConventionRunStore",
+    "apps/server/src/tooling/conventions-purge-cli.ts new PgDocumentStore",
+    "apps/server/src/tooling/conventions-purge-cli.ts new PgTenantLister",
+    "apps/server/src/tooling/conventions-purge-cli.ts new PgTenantResolver"
+   ]
+  },
+  {
+   "id": "compose:instantiations-outside-own-package",
+   "label": "instantiations of interface-implementing classes made from a package other than the class's own",
+   "numerator": 173,
+   "denominator": 189,
+   "examples": [
+    "apps/server/src/bootstrap/reranker.ts new BoundedConcurrencyReranker",
+    "apps/server/src/bootstrap/reranker.ts new MemoizingReranker",
+    "apps/server/src/bootstrap/reranker.ts new XenovaReranker",
+    "apps/server/src/conventions-runtime/compose-conventions.ts new ConsoleStructuredLog",
+    "apps/server/src/conventions-runtime/compose-conventions.ts new PgCodeContainerReader"
+   ]
+  },
+  {
+   "id": "data:tables-referenced-by-other-packages",
+   "label": "SQL tables referenced in SQL text by at least one package other than their creator",
+   "numerator": 4,
+   "denominator": 50,
+   "examples": [
+    "connector_push_inbox <- apps/server",
+    "connector_sync_state <- apps/server",
+    "tenant <- packages/accounts,packages/identity",
+    "webhook_container <- apps/server"
+   ]
+  },
+  {
+   "id": "data:tables-written-only-by-creating-package",
+   "label": "SQL tables that no package other than their creator writes (INSERT INTO, UPDATE, DELETE FROM in SQL text)",
+   "numerator": 47,
+   "denominator": 50,
+   "examples": [
+    "connector_push_inbox <- apps/server",
+    "connector_sync_state <- apps/server",
+    "webhook_container <- apps/server"
+   ]
+  },
+  {
+   "id": "env:unresolved-dynamic-reads",
+   "label": "environment reads whose variable name is not a literal (invisible to the other env:* items, which undercount by this many)",
+   "numerator": 13,
+   "denominator": 204,
+   "examples": [
+    "apps/server/src/config/code-roots.config.ts",
+    "apps/server/src/config/connectors.config.ts",
+    "apps/server/src/config/conventions.config.ts",
+    "apps/server/src/config/projects-github.config.ts",
+    "apps/server/src/config/projects.config.ts"
+   ]
+  },
+  {
+   "id": "env:vars-read-by-one-package",
+   "label": "environment variable names read by exactly one package",
+   "numerator": 151,
+   "denominator": 151,
+   "examples": []
+  },
+  {
+   "id": "env:vars-with-package-exclusive-prefix",
+   "label": "environment variable names whose leading PREFIX_ segment is read by one package only",
+   "numerator": 150,
+   "denominator": 151,
+   "examples": [
+    "PATH"
+   ]
+  },
+  {
+   "id": "import-boundary:cross-package-via-entry",
+   "label": "cross-package imports (distinct file and specifier) that reach the imported package through its public entry",
+   "numerator": 423,
+   "denominator": 423,
+   "examples": []
+  },
+  {
+   "id": "import-boundary:imported-packages-never-deep-imported",
+   "label": "imported packages that no other package reaches through a deep path",
+   "numerator": 32,
+   "denominator": 32,
+   "examples": []
+  },
+  {
+   "id": "interface:declared-in-role:.",
+   "label": "interface declarations located in a '.' directory",
+   "numerator": 18,
+   "denominator": 1381,
+   "examples": [
+    "apps/server/src/dedup-observability.ts#MeterLike",
+    "apps/server/src/indexing-policy-observability.ts#MeterLike",
+    "apps/server/src/main.ts#AccountsHttpWiringDeps",
+    "apps/server/src/search-query-duration-observability.ts#CountRecorder",
+    "apps/server/src/search-query-duration-observability.ts#DurationRecorder"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:adapters",
+   "label": "interface declarations located in a 'adapters' directory",
+   "numerator": 396,
+   "denominator": 1381,
+   "examples": [
+    "packages/accounts/src/adapters/crypto/oidc-client-secret-cipher.ts#OidcClientSecretCipherDeps",
+    "packages/accounts/src/adapters/http/accounts-http-server.ts#AccountsHttpServerOptions",
+    "packages/accounts/src/adapters/http/accounts-http-server.ts#AccountsRateLimiters",
+    "packages/accounts/src/adapters/http/accounts-http-server.ts#AccountsServerDeps",
+    "packages/accounts/src/adapters/http/accounts-http-server.ts#ManagementReadRouteContexts"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:api",
+   "label": "interface declarations located in a 'api' directory",
+   "numerator": 8,
+   "denominator": 1381,
+   "examples": [
+    "packages/admin/src/api/client.ts#ApiClientDeps",
+    "packages/admin/src/api/client.ts#ExportLlmUsageCsvDeps",
+    "packages/admin/src/api/client.ts#ExportLlmUsageCsvParams",
+    "packages/admin/src/api/client.ts#GetLlmTotalCostParams",
+    "packages/admin/src/api/client.ts#GetLlmUsageSummaryParams"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:app",
+   "label": "interface declarations located in a 'app' directory",
+   "numerator": 294,
+   "denominator": 1381,
+   "examples": [
+    "packages/accounts/src/app/accept-invitation.ts#AcceptInvitationDeps",
+    "packages/accounts/src/app/accept-invitation.ts#AcceptInvitationInput",
+    "packages/accounts/src/app/change-role.ts#ChangeRoleDeps",
+    "packages/accounts/src/app/change-role.ts#ChangeRoleInput",
+    "packages/accounts/src/app/clear-account-connector-quarantine.ts#ClearAccountConnectorQuarantineDeps"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:bootstrap",
+   "label": "interface declarations located in a 'bootstrap' directory",
+   "numerator": 4,
+   "denominator": 1381,
+   "examples": [
+    "apps/server/src/bootstrap/admin-server.ts#AdminServerOptions",
+    "apps/server/src/bootstrap/hnsw-ef-search-probe.ts#ProbePool",
+    "apps/server/src/bootstrap/migrate.ts#DiscoveredMigration",
+    "apps/server/src/bootstrap/platform-bootstrap.ts#PgClient"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:chat-model",
+   "label": "interface declarations located in a 'chat-model' directory",
+   "numerator": 9,
+   "denominator": 1381,
+   "examples": [
+    "packages/llm-provider/src/chat-model/bedrock.ts#BedrockConfig",
+    "packages/llm-provider/src/chat-model/bedrock.ts#BedrockRuntimeClientLike",
+    "packages/llm-provider/src/chat-model/feihoa.ts#FeihoaConfig",
+    "packages/llm-provider/src/chat-model/feihoa.ts#FeihoaStreamChunk",
+    "packages/llm-provider/src/chat-model/instrumented.ts#InstrumentedChatModelOptions"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:config",
+   "label": "interface declarations located in a 'config' directory",
+   "numerator": 43,
+   "denominator": 1381,
+   "examples": [
+    "apps/server/src/config/accounts.config.ts#AccountsConfig",
+    "apps/server/src/config/admin.config.ts#AdminConfig",
+    "apps/server/src/config/code-analysis.config.ts#CodeAnalysisConfig",
+    "apps/server/src/config/connectors-webhook.config.ts#ConnectorsWebhookBatchConfig",
+    "apps/server/src/config/connectors-webhook.config.ts#ConnectorsWebhookConfig"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:conventions-runtime",
+   "label": "interface declarations located in a 'conventions-runtime' directory",
+   "numerator": 4,
+   "denominator": 1381,
+   "examples": [
+    "apps/server/src/conventions-runtime/compose-conventions.ts#ConventionsRuntime",
+    "apps/server/src/conventions-runtime/compose-conventions.ts#ConventionsRuntimeDeps",
+    "apps/server/src/conventions-runtime/conventions-metrics.ts#ConventionsTelemetry",
+    "apps/server/src/conventions-runtime/run-args.ts#RunArgs"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:domain",
+   "label": "interface declarations located in a 'domain' directory",
+   "numerator": 498,
+   "denominator": 1381,
+   "examples": [
+    "packages/accounts/src/domain/authentication-method.ts#AuthenticationMethod",
+    "packages/accounts/src/domain/authentication-method.ts#MetricCounter",
+    "packages/accounts/src/domain/authentication-method.ts#PasswordAuthenticationMethodDeps",
+    "packages/accounts/src/domain/client-secret-cipher.ts#ClientSecretCipher",
+    "packages/accounts/src/domain/clock.ts#Clock"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:jobs",
+   "label": "interface declarations located in a 'jobs' directory",
+   "numerator": 4,
+   "denominator": 1381,
+   "examples": [
+    "apps/server/src/jobs/raptor-job-visibility.ts#RaptorJobLogger",
+    "apps/server/src/jobs/raptor-job-visibility.ts#RaptorJobMetrics",
+    "apps/server/src/jobs/raptor-job-visibility.ts#RaptorJobVisibility",
+    "apps/server/src/jobs/raptor-job-visibility.ts#RaptorTreeExecutor"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:lib",
+   "label": "interface declarations located in a 'lib' directory",
+   "numerator": 5,
+   "denominator": 1381,
+   "examples": [
+    "packages/admin/src/lib/confirm-action-cell.tsx#ConfirmActionCellProps",
+    "packages/admin/src/lib/describe-api-error.ts#DescribeApiErrorOptions",
+    "packages/admin/src/lib/use-async-section.ts#AsyncSection",
+    "packages/admin/src/lib/use-confirm-action.ts#ConfirmAction",
+    "packages/admin/src/lib/use-confirm-action.ts#UseConfirmActionOptions"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:projects-runtime",
+   "label": "interface declarations located in a 'projects-runtime' directory",
+   "numerator": 15,
+   "denominator": 1381,
+   "examples": [
+    "apps/server/src/projects-runtime/code-document-purger.ts#CodeDocumentPurgerDeps",
+    "apps/server/src/projects-runtime/compose-projects-github.ts#ProjectsGithubDeps",
+    "apps/server/src/projects-runtime/compose-projects-github.ts#ProjectsGithubWiring",
+    "apps/server/src/projects-runtime/compose-projects-management.ts#ProjectsManagementDeps",
+    "apps/server/src/projects-runtime/compose-projects-runtime.ts#ProjectsRuntime"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:screens",
+   "label": "interface declarations located in a 'screens' directory",
+   "numerator": 78,
+   "denominator": 1381,
+   "examples": [
+    "packages/admin/src/screens/api-keys/ApiKeysScreen.tsx#ApiKeysScreenProps",
+    "packages/admin/src/screens/api-keys/ApiKeysScreen.tsx#IssueApiKeyModalProps",
+    "packages/admin/src/screens/conflicts/ConflictsPanel.tsx#ConflictActionModalProps",
+    "packages/admin/src/screens/conflicts/ConflictsPanel.tsx#ConflictActionTarget",
+    "packages/admin/src/screens/conflicts/ConflictsPanel.tsx#ConflictRowProps"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:shell",
+   "label": "interface declarations located in a 'shell' directory",
+   "numerator": 2,
+   "denominator": 1381,
+   "examples": [
+    "packages/admin/src/shell/AppShell.tsx#AppShellProps",
+    "packages/admin/src/shell/AppShell.tsx#NavigationDrawerProps"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:tooling",
+   "label": "interface declarations located in a 'tooling' directory",
+   "numerator": 3,
+   "denominator": 1381,
+   "examples": [
+    "apps/server/src/tooling/conventions-run-cli.ts#Line",
+    "apps/server/src/tooling/lint-schema-rls.ts#TenantTableRow",
+    "apps/server/src/tooling/wiki-admin-cli.ts#WikiAdminCliDeps"
+   ]
+  },
+  {
+   "id": "interface:implemented-in-role:adapters",
+   "label": "classes implementing a repo-declared interface that are located in a 'adapters' directory",
+   "numerator": 87,
+   "denominator": 125,
+   "examples": [
+    "packages/accounts/src/adapters/crypto/crypto-secure-token-generator.ts#CryptoSecureTokenGenerator",
+    "packages/accounts/src/adapters/crypto/hash-wasm-password-hasher.ts#HashWasmPasswordHasher",
+    "packages/accounts/src/adapters/crypto/logging-email-sender.ts#LoggingEmailSender",
+    "packages/accounts/src/adapters/crypto/oidc-client-secret-cipher.ts#OidcClientSecretCipher",
+    "packages/accounts/src/adapters/http/oidc-client-http.ts#HttpOidcClient"
+   ]
+  },
+  {
+   "id": "interface:implemented-in-role:app",
+   "label": "classes implementing a repo-declared interface that are located in a 'app' directory",
+   "numerator": 21,
+   "denominator": 125,
+   "examples": [
+    "packages/connectors/webhook/src/app/webhook-container-admin.ts#WebhookContainerAdminService",
+    "packages/identity/src/app/api-key-resolver.ts#ApiKeyResolver",
+    "packages/identity/src/app/dispatching-identity-resolver.ts#DispatchingIdentityResolver",
+    "packages/identity/src/app/oauth-resolver.ts#OAuthResolver",
+    "packages/identity/src/app/register-oauth-client.ts#RegisterOAuthClient"
+   ]
+  },
+  {
+   "id": "interface:implemented-in-role:chat-model",
+   "label": "classes implementing a repo-declared interface that are located in a 'chat-model' directory",
+   "numerator": 5,
+   "denominator": 125,
+   "examples": [
+    "packages/llm-provider/src/chat-model/bedrock.ts#BedrockChatModel",
+    "packages/llm-provider/src/chat-model/feihoa.ts#FeihoaChatModel",
+    "packages/llm-provider/src/chat-model/instrumented.ts#InstrumentedChatModel",
+    "packages/llm-provider/src/chat-model/lm-studio.ts#LmStudioChatModel",
+    "packages/llm-provider/src/chat-model/vertex.ts#VertexChatModel"
+   ]
+  },
+  {
+   "id": "interface:implemented-in-role:domain",
+   "label": "classes implementing a repo-declared interface that are located in a 'domain' directory",
+   "numerator": 6,
+   "denominator": 125,
+   "examples": [
+    "packages/accounts/src/domain/authentication-method.ts#PasswordAuthenticationMethod",
+    "packages/accounts/src/domain/oidc-authentication-method.ts#OidcAuthenticationMethod",
+    "packages/connectors/runtime/src/domain/connector-instance-source.ts#StaticConnectorInstanceSource",
+    "packages/connectors/runtime/src/domain/fake-connector.ts#FakeConnector",
+    "packages/indexing/src/domain/chunking/default-chunker.ts#DefaultChunker"
+   ]
+  },
+  {
+   "id": "interface:implemented-in-role:projects-runtime",
+   "label": "classes implementing a repo-declared interface that are located in a 'projects-runtime' directory",
+   "numerator": 6,
+   "denominator": 125,
+   "examples": [
+    "apps/server/src/projects-runtime/code-document-purger.ts#CodeDocumentPurger",
+    "apps/server/src/projects-runtime/composite-instance-source.ts#CompositeConnectorInstanceSource",
+    "apps/server/src/projects-runtime/project-code-container-resolver.ts#CompositeCodeContainerResolver",
+    "apps/server/src/projects-runtime/project-code-container-resolver.ts#ProjectCodeContainerResolver",
+    "apps/server/src/projects-runtime/projects-instance-source.ts#ProjectsConnectorInstanceSource"
+   ]
+  },
+  {
+   "id": "interface:implemented-only-outside-declaring-role",
+   "label": "implemented interfaces whose implementations all sit in a different directory role than the declaration",
+   "numerator": 98,
+   "denominator": 104,
+   "examples": [
+    "packages/accounts#ClientSecretCipher",
+    "packages/accounts#EmailSender",
+    "packages/accounts#InvitationRepository",
+    "packages/accounts#InviteLinkRepository",
+    "packages/accounts#OidcClient"
+   ]
+  },
+  {
+   "id": "package:has-barrel",
+   "label": "packages (with source files) that have an index file at their root, src or lib",
+   "numerator": 33,
+   "denominator": 36,
+   "examples": [
+    "apps/server",
+    "packages/admin",
+    "packages/knowhow-axi"
+   ]
+  },
+  {
+   "id": "package:has-colocated-test",
+   "label": "packages (with source files) with a test file beside a source file of the same stem",
+   "numerator": 36,
+   "denominator": 36,
+   "examples": []
+  },
+  {
+   "id": "package:has-errors-file",
+   "label": "packages (with source files) that have an errors/exceptions file",
+   "numerator": 9,
+   "denominator": 36,
+   "examples": [
+    "apps/server",
+    "packages/admin",
+    "packages/code-analysis",
+    "packages/connectors/code",
+    "packages/connectors/confluence"
+   ]
+  },
+  {
+   "id": "package:has-readme",
+   "label": "packages (with source files) that have a README at their root",
+   "numerator": 0,
+   "denominator": 36,
+   "examples": [
+    "apps/server",
+    "packages/accounts",
+    "packages/admin",
+    "packages/code-analysis",
+    "packages/connectors/code"
+   ]
+  },
+  {
+   "id": "package:has-tests",
+   "label": "packages (with source files) that have any test file",
+   "numerator": 36,
+   "denominator": 36,
+   "examples": []
+  },
+  {
+   "id": "role:adapters:has-barrel-file",
+   "label": "'adapters' directories (one per package) that hold an index file",
+   "numerator": 0,
+   "denominator": 22,
+   "examples": [
+    "packages/accounts/adapters",
+    "packages/code-analysis/adapters",
+    "packages/connectors/code/adapters",
+    "packages/connectors/confluence/adapters",
+    "packages/connectors/github/adapters"
+   ]
+  },
+  {
+   "id": "role:adapters:has-errors-file",
+   "label": "'adapters' directories (one per package) that hold an errors/exceptions file",
+   "numerator": 0,
+   "denominator": 22,
+   "examples": [
+    "packages/accounts/adapters",
+    "packages/code-analysis/adapters",
+    "packages/connectors/code/adapters",
+    "packages/connectors/confluence/adapters",
+    "packages/connectors/github/adapters"
+   ]
+  },
+  {
+   "id": "role:app:has-barrel-file",
+   "label": "'app' directories (one per package) that hold an index file",
+   "numerator": 0,
+   "denominator": 14,
+   "examples": [
+    "packages/accounts/app",
+    "packages/connectors/runtime/app",
+    "packages/connectors/webhook/app",
+    "packages/conventions/app",
+    "packages/identity/app"
+   ]
+  },
+  {
+   "id": "role:app:has-errors-file",
+   "label": "'app' directories (one per package) that hold an errors/exceptions file",
+   "numerator": 2,
+   "denominator": 14,
+   "examples": [
+    "packages/accounts/app",
+    "packages/connectors/runtime/app",
+    "packages/connectors/webhook/app",
+    "packages/conventions/app",
+    "packages/identity/app"
+   ]
+  },
+  {
+   "id": "role:domain:has-barrel-file",
+   "label": "'domain' directories (one per package) that hold an index file",
+   "numerator": 0,
+   "denominator": 24,
+   "examples": [
+    "packages/accounts/domain",
+    "packages/code-analysis/domain",
+    "packages/connectors/code/domain",
+    "packages/connectors/confluence/domain",
+    "packages/connectors/github/domain"
+   ]
+  },
+  {
+   "id": "role:domain:has-errors-file",
+   "label": "'domain' directories (one per package) that hold an errors/exceptions file",
+   "numerator": 7,
+   "denominator": 24,
+   "examples": [
+    "packages/code-analysis/domain",
+    "packages/connectors/code/domain",
+    "packages/connectors/confluence/domain",
+    "packages/connectors/github/domain",
+    "packages/connectors/notion/domain"
+   ]
+  },
+  {
+   "id": "test:colocated-with-source",
+   "label": "test files beside a source file of the same stem",
+   "numerator": 623,
+   "denominator": 901,
+   "examples": [
+    "apps/server/src/__tests__/accounts.config.test.ts",
+    "apps/server/src/__tests__/admin-server.test.ts",
+    "apps/server/src/__tests__/admin.config.test.ts",
+    "apps/server/src/__tests__/code-analysis.config.test.ts",
+    "apps/server/src/__tests__/code-roots.config.test.ts"
+   ]
+  },
+  {
+   "id": "test:file-pattern:.test",
+   "label": "test files named with the '.test' pattern",
+   "numerator": 871,
+   "denominator": 901,
+   "examples": [
+    "apps/server/src/__tests__/accounts.config.test.ts",
+    "apps/server/src/__tests__/admin-server.test.ts",
+    "apps/server/src/__tests__/admin.config.test.ts",
+    "apps/server/src/__tests__/code-analysis.config.test.ts",
+    "apps/server/src/__tests__/code-roots.config.test.ts"
+   ]
+  },
+  {
+   "id": "test:file-pattern:__tests__-dir",
+   "label": "test files named with the '__tests__-dir' pattern",
+   "numerator": 9,
+   "denominator": 901,
+   "examples": [
+    "apps/server/src/__tests__/support/accounts-server-deps.ts",
+    "apps/server/src/__tests__/support/fake-github.ts",
+    "apps/server/src/__tests__/support/mcp-server-deps-fixture.ts",
+    "apps/server/src/__tests__/support/schema-reset.ts",
+    "apps/server/src/__tests__/support/wiki-provisioning-stubs.ts"
+   ]
+  },
+  {
+   "id": "test:file-pattern:other",
+   "label": "test files named with the 'other' pattern",
+   "numerator": 21,
+   "denominator": 901,
+   "examples": [
+    "packages/admin/src/test/server-package-stub.ts",
+    "packages/admin/src/test/setup.ts",
+    "packages/code-analysis/src/adapters/queries/__fixtures__/go/mathutil.go",
+    "packages/code-analysis/src/adapters/queries/__fixtures__/go/service.go",
+    "packages/code-analysis/src/adapters/queries/__fixtures__/java/Calculator.java"
+   ]
+  },
+  {
+   "id": "test:imports-module:@knowhow/tenancy",
+   "label": "test files that import '@knowhow/tenancy'",
+   "numerator": 125,
+   "denominator": 901,
+   "examples": [
+    "apps/server/src/__tests__/accounts.config.test.ts",
+    "apps/server/src/__tests__/admin-server.test.ts",
+    "apps/server/src/__tests__/admin.config.test.ts",
+    "apps/server/src/__tests__/code-analysis.config.test.ts",
+    "apps/server/src/__tests__/code-roots.config.test.ts"
+   ]
+  },
+  {
+   "id": "test:imports-module:pg",
+   "label": "test files that import 'pg'",
+   "numerator": 89,
+   "denominator": 901,
+   "examples": [
+    "apps/server/src/__tests__/accounts.config.test.ts",
+    "apps/server/src/__tests__/admin-server.test.ts",
+    "apps/server/src/__tests__/admin.config.test.ts",
+    "apps/server/src/__tests__/code-analysis.config.test.ts",
+    "apps/server/src/__tests__/code-roots.config.test.ts"
+   ]
+  },
+  {
+   "id": "test:imports-module:vitest",
+   "label": "test files that import 'vitest'",
+   "numerator": 831,
+   "denominator": 901,
+   "examples": [
+    "apps/server/src/__tests__/main.test.ts",
+    "apps/server/src/__tests__/migrate.test.ts",
+    "apps/server/src/__tests__/support/accounts-server-deps.ts",
+    "apps/server/src/__tests__/support/fake-github.ts",
+    "apps/server/src/__tests__/support/mcp-server-deps-fixture.ts"
+   ]
+  }
+ ],
+ "packageGraph": {
+  "packages": 36,
+  "edges": 93,
+  "cycles": []
+ },
+ "packageLayering": {
+  "crossUnitEdges": 423,
+  "violations": 0,
+  "violationShare": 0,
+  "pairs": [
+   {
+    "a": "apps/server",
+    "b": "packages/accounts",
+    "aToB": 3,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "apps/server",
+    "b": "packages/code-analysis",
+    "aToB": 3,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "apps/server",
+    "b": "packages/connectors/code",
+    "aToB": 7,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "apps/server",
+    "b": "packages/connectors/confluence",
+    "aToB": 2,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "apps/server",
+    "b": "packages/connectors/github",
+    "aToB": 2,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "apps/server",
+    "b": "packages/connectors/notion",
+    "aToB": 2,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "apps/server",
+    "b": "packages/connectors/runtime",
+    "aToB": 8,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "apps/server",
+    "b": "packages/connectors/slack",
+    "aToB": 2,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "apps/server",
+    "b": "packages/connectors/webhook",
+    "aToB": 3,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "apps/server",
+    "b": "packages/conventions",
+    "aToB": 6,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "apps/server",
+    "b": "packages/embedding",
+    "aToB": 3,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "apps/server",
+    "b": "packages/enrichment",
+    "aToB": 4,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "apps/server",
+    "b": "packages/identity",
+    "aToB": 1,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "apps/server",
+    "b": "packages/indexing",
+    "aToB": 11,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "apps/server",
+    "b": "packages/llm-provider",
+    "aToB": 2,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "apps/server",
+    "b": "packages/llm-usage",
+    "aToB": 2,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "apps/server",
+    "b": "packages/mcp-server",
+    "aToB": 1,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "apps/server",
+    "b": "packages/projects",
+    "aToB": 12,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "apps/server",
+    "b": "packages/reconciliation",
+    "aToB": 1,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "apps/server",
+    "b": "packages/reranking",
+    "aToB": 3,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "apps/server",
+    "b": "packages/search",
+    "aToB": 3,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "apps/server",
+    "b": "packages/tenancy",
+    "aToB": 8,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "apps/server",
+    "b": "packages/wiki",
+    "aToB": 3,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/accounts",
+    "b": "packages/admin",
+    "aToB": 0,
+    "bToA": 28,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/accounts",
+    "b": "packages/connectors/runtime",
+    "aToB": 7,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/accounts",
+    "b": "packages/connectors/webhook",
+    "aToB": 10,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/accounts",
+    "b": "packages/crypto",
+    "aToB": 1,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/accounts",
+    "b": "packages/identity",
+    "aToB": 13,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/accounts",
+    "b": "packages/indexing",
+    "aToB": 11,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/accounts",
+    "b": "packages/llm-usage",
+    "aToB": 5,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/accounts",
+    "b": "packages/net-guards",
+    "aToB": 3,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/accounts",
+    "b": "packages/projects",
+    "aToB": 4,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/accounts",
+    "b": "packages/tenancy",
+    "aToB": 3,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/accounts",
+    "b": "packages/text-utils",
+    "aToB": 1,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/accounts",
+    "b": "packages/wiki",
+    "aToB": 7,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/admin",
+    "b": "packages/ui",
+    "aToB": 26,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/code-analysis",
+    "b": "packages/conventions",
+    "aToB": 0,
+    "bToA": 6,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/code-analysis",
+    "b": "packages/indexing",
+    "aToB": 0,
+    "bToA": 14,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/code-analysis",
+    "b": "packages/lazy-load",
+    "aToB": 1,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/connectors/code",
+    "b": "packages/connectors/runtime",
+    "aToB": 4,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/connectors/confluence",
+    "b": "packages/connectors/runtime",
+    "aToB": 3,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/connectors/github",
+    "b": "packages/connectors/runtime",
+    "aToB": 3,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/connectors/notion",
+    "b": "packages/connectors/runtime",
+    "aToB": 3,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/connectors/runtime",
+    "b": "packages/connectors/slack",
+    "aToB": 0,
+    "bToA": 4,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/connectors/runtime",
+    "b": "packages/connectors/webhook",
+    "aToB": 0,
+    "bToA": 7,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/connectors/runtime",
+    "b": "packages/cursor-codec",
+    "aToB": 2,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/connectors/runtime",
+    "b": "packages/indexing",
+    "aToB": 8,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/connectors/runtime",
+    "b": "packages/tenancy",
+    "aToB": 8,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/connectors/webhook",
+    "b": "packages/crypto",
+    "aToB": 1,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/connectors/webhook",
+    "b": "packages/identity",
+    "aToB": 1,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/content-preview",
+    "b": "packages/knowhow-axi",
+    "aToB": 0,
+    "bToA": 3,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/content-preview",
+    "b": "packages/mcp-server",
+    "aToB": 0,
+    "bToA": 1,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/conventions",
+    "b": "packages/framing",
+    "aToB": 1,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/conventions",
+    "b": "packages/indexing",
+    "aToB": 8,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/conventions",
+    "b": "packages/tenancy",
+    "aToB": 5,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/conventions",
+    "b": "packages/timeouts",
+    "aToB": 4,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/crypto",
+    "b": "packages/projects",
+    "aToB": 0,
+    "bToA": 1,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/crypto",
+    "b": "packages/wiki",
+    "aToB": 0,
+    "bToA": 1,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/cursor-codec",
+    "b": "packages/indexing",
+    "aToB": 0,
+    "bToA": 1,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/cursor-codec",
+    "b": "packages/llm-usage",
+    "aToB": 0,
+    "bToA": 1,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/embedding",
+    "b": "packages/indexing",
+    "aToB": 0,
+    "bToA": 7,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/embedding",
+    "b": "packages/lazy-load",
+    "aToB": 1,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/embedding",
+    "b": "packages/search",
+    "aToB": 0,
+    "bToA": 1,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/enrichment",
+    "b": "packages/indexing",
+    "aToB": 0,
+    "bToA": 7,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/enrichment",
+    "b": "packages/llm-provider",
+    "aToB": 1,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/enrichment",
+    "b": "packages/reconciliation",
+    "aToB": 0,
+    "bToA": 2,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/enrichment",
+    "b": "packages/search",
+    "aToB": 0,
+    "bToA": 4,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/enrichment",
+    "b": "packages/wiki",
+    "aToB": 0,
+    "bToA": 1,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/framing",
+    "b": "packages/reranking",
+    "aToB": 0,
+    "bToA": 1,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/framing",
+    "b": "packages/search",
+    "aToB": 0,
+    "bToA": 1,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/identity",
+    "b": "packages/mcp-server",
+    "aToB": 0,
+    "bToA": 4,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/identity",
+    "b": "packages/net-guards",
+    "aToB": 2,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/identity",
+    "b": "packages/tenancy",
+    "aToB": 6,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/identity",
+    "b": "packages/text-utils",
+    "aToB": 1,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/identity",
+    "b": "packages/wiki",
+    "aToB": 0,
+    "bToA": 2,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/indexing",
+    "b": "packages/reconciliation",
+    "aToB": 0,
+    "bToA": 1,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/indexing",
+    "b": "packages/search",
+    "aToB": 0,
+    "bToA": 15,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/indexing",
+    "b": "packages/tenancy",
+    "aToB": 21,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/indexing",
+    "b": "packages/timeouts",
+    "aToB": 2,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/knowhow-axi",
+    "b": "packages/net-guards",
+    "aToB": 1,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/lazy-load",
+    "b": "packages/reranking",
+    "aToB": 0,
+    "bToA": 1,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/llm-provider",
+    "b": "packages/llm-usage",
+    "aToB": 4,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/llm-usage",
+    "b": "packages/tenancy",
+    "aToB": 8,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/mcp-server",
+    "b": "packages/search",
+    "aToB": 7,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/net-guards",
+    "b": "packages/projects",
+    "aToB": 0,
+    "bToA": 1,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/net-guards",
+    "b": "packages/text-utils",
+    "aToB": 1,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/net-guards",
+    "b": "packages/wiki",
+    "aToB": 0,
+    "bToA": 1,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/projects",
+    "b": "packages/tenancy",
+    "aToB": 3,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/reconciliation",
+    "b": "packages/tenancy",
+    "aToB": 1,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/reranking",
+    "b": "packages/search",
+    "aToB": 0,
+    "bToA": 1,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/search",
+    "b": "packages/timeouts",
+    "aToB": 4,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/search",
+    "b": "packages/wiki",
+    "aToB": 0,
+    "bToA": 4,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "packages/tenancy",
+    "b": "packages/wiki",
+    "aToB": 0,
+    "bToA": 4,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   }
+  ]
+ },
+ "layerLayering": {
+  "crossUnitEdges": 1127,
+  "violations": 2,
+  "violationShare": 0.001774622892635315,
+  "pairs": [
+   {
+    "a": ".",
+    "b": "adapters",
+    "aToB": 1,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": ".",
+    "b": "app",
+    "aToB": 4,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": ".",
+    "b": "bootstrap",
+    "aToB": 6,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": ".",
+    "b": "config",
+    "aToB": 22,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": ".",
+    "b": "conventions-runtime",
+    "aToB": 2,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": ".",
+    "b": "domain",
+    "aToB": 3,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": ".",
+    "b": "jobs",
+    "aToB": 1,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": ".",
+    "b": "projects-runtime",
+    "aToB": 6,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": ".",
+    "b": "screens",
+    "aToB": 16,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": ".",
+    "b": "shell",
+    "aToB": 1,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "adapters",
+    "b": "app",
+    "aToB": 138,
+    "bToA": 2,
+    "relation": "dominant",
+    "dominant": "a->b",
+    "violations": 2,
+    "examples": [
+     "packages/knowhow-axi/src/app/query-command.ts"
+    ]
+   },
+   {
+    "a": "adapters",
+    "b": "domain",
+    "aToB": 266,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "api",
+    "b": "lib",
+    "aToB": 0,
+    "bToA": 1,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "api",
+    "b": "screens",
+    "aToB": 0,
+    "bToA": 29,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "api",
+    "b": "shell",
+    "aToB": 0,
+    "bToA": 1,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "app",
+    "b": "domain",
+    "aToB": 548,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "bootstrap",
+    "b": "config",
+    "aToB": 2,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "bootstrap",
+    "b": "tooling",
+    "aToB": 0,
+    "bToA": 4,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "chat-model",
+    "b": "domain",
+    "aToB": 6,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "config",
+    "b": "conventions-runtime",
+    "aToB": 0,
+    "bToA": 1,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "config",
+    "b": "projects-runtime",
+    "aToB": 0,
+    "bToA": 3,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "config",
+    "b": "tooling",
+    "aToB": 0,
+    "bToA": 11,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "conventions-runtime",
+    "b": "tooling",
+    "aToB": 0,
+    "bToA": 2,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "lib",
+    "b": "screens",
+    "aToB": 0,
+    "bToA": 50,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "lib",
+    "b": "shell",
+    "aToB": 0,
+    "bToA": 1,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   }
+  ]
+ },
+ "frameworks": [
+  {
+   "kind": "build-tool",
+   "name": "esbuild",
+   "proofPath": "package.json"
+  },
+  {
+   "kind": "build-tool",
+   "name": "typescript",
+   "proofPath": "apps/server/tsconfig.json"
+  },
+  {
+   "kind": "build-tool",
+   "name": "vite",
+   "proofPath": "packages/admin/package.json"
+  },
+  {
+   "kind": "ci",
+   "name": "github-actions",
+   "proofPath": ".github/workflows/ci.yml",
+   "detail": "# docker-compose.yml's `postgres` service and the D4/D7 scripts expect\n# docker-compose.yml's default-free `ports:` mappings fail compose config\npnpm run typecheck\npnpm --filter @knowhow/admin run typecheck\npnpm run test:unit --passWithNoTests"
+  },
+  {
+   "kind": "framework",
+   "name": "react",
+   "proofPath": "packages/admin/package.json"
+  },
+  {
+   "kind": "language",
+   "name": "go",
+   "proofPath": "packages/code-analysis/src/adapters/__tests__/__fixtures__/realistic/go/inventory.go"
+  },
+  {
+   "kind": "language",
+   "name": "java",
+   "proofPath": "packages/code-analysis/src/adapters/queries/__fixtures__/java/Calculator.java"
+  },
+  {
+   "kind": "language",
+   "name": "javascript",
+   "proofPath": ".dependency-cruiser.cjs"
+  },
+  {
+   "kind": "language",
+   "name": "kotlin",
+   "proofPath": "packages/code-analysis/src/adapters/queries/__fixtures__/kotlin/Calculator.kt"
+  },
+  {
+   "kind": "language",
+   "name": "php",
+   "proofPath": "packages/code-analysis/src/adapters/__tests__/__fixtures__/realistic/php/OrderService.php"
+  },
+  {
+   "kind": "language",
+   "name": "python",
+   "proofPath": "packages/code-analysis/src/adapters/__tests__/__fixtures__/realistic/python/order_service.py"
+  },
+  {
+   "kind": "language",
+   "name": "shell",
+   "proofPath": "scripts/auto-testing/run-overnight.sh"
+  },
+  {
+   "kind": "language",
+   "name": "sql",
+   "proofPath": "docker/postgres-initdb/001-extensions.sql"
+  },
+  {
+   "kind": "language",
+   "name": "typescript",
+   "proofPath": "apps/server/src/__tests__/accounts.config.test.ts"
+  },
+  {
+   "kind": "lint-tool",
+   "name": "dependency-cruiser",
+   "proofPath": "package.json"
+  },
+  {
+   "kind": "package-manager",
+   "name": "pnpm",
+   "proofPath": "package.json"
+  },
+  {
+   "kind": "test-tool",
+   "name": "playwright",
+   "proofPath": "packages/admin/package.json"
+  },
+  {
+   "kind": "test-tool",
+   "name": "vitest",
+   "proofPath": "package.json"
+  }
+ ],
+ "idioms": [
+  {
+   "role": ".",
+   "shapeType": "extends",
+   "shape": "Error",
+   "memberCount": 4,
+   "exemplars": [
+    {
+     "path": "packages/cursor-codec/src/composite-cursor.ts",
+     "name": "MalformedCompositeCursorError"
+    },
+    {
+     "path": "packages/net-guards/src/no-redirect-fetch.ts",
+     "name": "RedirectBlockedError"
+    },
+    {
+     "path": "packages/timeouts/src/timeout.ts",
+     "name": "TimeoutError"
+    }
+   ]
+  },
+  {
+   "role": "adapters",
+   "shapeType": "extends",
+   "shape": "Error",
+   "memberCount": 35,
+   "exemplars": [
+    {
+     "path": "packages/accounts/src/adapters/http/accounts-auth-error.ts",
+     "name": "AccountsAuthError"
+    },
+    {
+     "path": "packages/accounts/src/adapters/http/accounts-http-server.ts",
+     "name": "PayloadTooLargeError"
+    },
+    {
+     "path": "packages/code-analysis/src/adapters/safe-manifest-xml.ts",
+     "name": "ManifestXmlRejectedError"
+    }
+   ]
+  },
+  {
+   "role": "adapters",
+   "shapeType": "implements",
+   "shape": "Connector",
+   "memberCount": 5,
+   "exemplars": [
+    {
+     "path": "packages/connectors/code/src/adapters/code-connector.ts",
+     "name": "CodeConnector"
+    },
+    {
+     "path": "packages/connectors/confluence/src/adapters/confluence-connector.ts",
+     "name": "ConfluenceConnector"
+    },
+    {
+     "path": "packages/connectors/github/src/adapters/github-connector.ts",
+     "name": "GitHubConnector"
+    }
+   ]
+  },
+  {
+   "role": "adapters",
+   "shapeType": "implements",
+   "shape": "CrossFileResolver",
+   "memberCount": 6,
+   "exemplars": [
+    {
+     "path": "packages/code-analysis/src/adapters/go-cross-file-resolver.ts",
+     "name": "GoCrossFileResolver"
+    },
+    {
+     "path": "packages/code-analysis/src/adapters/java-cross-file-resolver.ts",
+     "name": "JavaCrossFileResolver"
+    },
+    {
+     "path": "packages/code-analysis/src/adapters/kotlin-cross-file-resolver.ts",
+     "name": "KotlinCrossFileResolver"
+    }
+   ]
+  },
+  {
+   "role": "adapters",
+   "shapeType": "implements",
+   "shape": "Reranker",
+   "memberCount": 3,
+   "exemplars": [
+    {
+     "path": "packages/reranking/src/adapters/bounded-concurrency-reranker.ts",
+     "name": "BoundedConcurrencyReranker"
+    },
+    {
+     "path": "packages/reranking/src/adapters/memoizing-reranker.ts",
+     "name": "MemoizingReranker"
+    },
+    {
+     "path": "packages/reranking/src/adapters/xenova-reranker.ts",
+     "name": "XenovaReranker"
+    }
+   ]
+  },
+  {
+   "role": "adapters",
+   "shapeType": "methods",
+   "shape": "bucketCount,constructor,sweepStaleBucketsIfDue,tryConsume",
+   "memberCount": 3,
+   "exemplars": [
+    {
+     "path": "packages/accounts/src/adapters/http/rate-limiter.ts",
+     "name": "TokenBucketRateLimiter"
+    },
+    {
+     "path": "packages/connectors/webhook/src/adapters/http/rate-limiter.ts",
+     "name": "TokenBucketRateLimiter"
+    },
+    {
+     "path": "packages/wiki/src/adapters/http/rate-limiter.ts",
+     "name": "TokenBucketRateLimiter"
+    }
+   ]
+  },
+  {
+   "role": "adapters",
+   "shapeType": "methods",
+   "shape": "constructor,decrypt,encrypt",
+   "memberCount": 3,
+   "exemplars": [
+    {
+     "path": "packages/accounts/src/adapters/crypto/oidc-client-secret-cipher.ts",
+     "name": "OidcClientSecretCipher"
+    },
+    {
+     "path": "packages/connectors/webhook/src/adapters/crypto/webhook-signing-secret-cipher.ts",
+     "name": "WebhookSigningSecretCipher"
+    },
+    {
+     "path": "packages/wiki/src/adapters/crypto/wiki-confluence-export-credential-cipher.ts",
+     "name": "WikiConfluenceExportCredentialCipher"
+    }
+   ]
+  },
+  {
+   "role": "adapters",
+   "shapeType": "methods",
+   "shape": "constructor,list",
+   "memberCount": 4,
+   "exemplars": [
+    {
+     "path": "packages/identity/src/adapters/postgres/pg-api-key-lister.ts",
+     "name": "PgApiKeyLister"
+    },
+    {
+     "path": "packages/identity/src/adapters/postgres/pg-oauth-client-lister.ts",
+     "name": "PgOAuthClientLister"
+    },
+    {
+     "path": "packages/identity/src/adapters/postgres/pg-webhook-token-lister.ts",
+     "name": "PgWebhookTokenLister"
+    }
+   ]
+  },
+  {
+   "role": "adapters",
+   "shapeType": "methods",
+   "shape": "constructor,resolve",
+   "memberCount": 3,
+   "exemplars": [
+    {
+     "path": "packages/connectors/code/src/adapters/static-container-resolver.ts",
+     "name": "StaticCodeContainerResolver"
+    },
+    {
+     "path": "packages/tenancy/src/adapters/postgres/pg-tenant-resolver.ts",
+     "name": "PgTenantResolver"
+    },
+    {
+     "path": "packages/wiki/src/adapters/postgres/pg-confluence-export-page-map-store.ts",
+     "name": "CachingTenantResolver"
+    }
+   ]
+  },
+  {
+   "role": "adapters",
+   "shapeType": "methods",
+   "shape": "constructor,revoke",
+   "memberCount": 3,
+   "exemplars": [
+    {
+     "path": "packages/identity/src/adapters/postgres/pg-api-key-revoker.ts",
+     "name": "PgApiKeyRevoker"
+    },
+    {
+     "path": "packages/identity/src/adapters/postgres/pg-oauth-client-revoker.ts",
+     "name": "PgOAuthClientRevoker"
+    },
+    {
+     "path": "packages/identity/src/adapters/postgres/pg-webhook-token-revoker.ts",
+     "name": "PgWebhookTokenRevoker"
+    }
+   ]
+  },
+  {
+   "role": "adapters",
+   "shapeType": "methods",
+   "shape": "constructor,start,stop,tick",
+   "memberCount": 8,
+   "exemplars": [
+    {
+     "path": "packages/accounts/src/adapters/scheduler/oidc-login-attempt-purge-scheduler.ts",
+     "name": "OidcLoginAttemptPurgeScheduler"
+    },
+    {
+     "path": "packages/connectors/runtime/src/adapters/scheduler/interval-scheduler.ts",
+     "name": "IntervalScheduler"
+    },
+    {
+     "path": "packages/conventions/src/adapters/scheduler/generation-scheduler.ts",
+     "name": "GenerationScheduler"
+    }
+   ]
+  },
+  {
+   "role": "app",
+   "shapeType": "extends",
+   "shape": "Error",
+   "memberCount": 16,
+   "exemplars": [
+    {
+     "path": "packages/connectors/runtime/src/app/list-document-status.ts",
+     "name": "DocumentStatusLimitExceededError"
+    },
+    {
+     "path": "packages/connectors/runtime/src/app/sync-container.ts",
+     "name": "ContainerRemovedMidRunError"
+    },
+    {
+     "path": "packages/connectors/runtime/src/app/tenant-usability.ts",
+     "name": "TenantUnusableError"
+    }
+   ]
+  },
+  {
+   "role": "app",
+   "shapeType": "implements",
+   "shape": "IdentityResolver",
+   "memberCount": 5,
+   "exemplars": [
+    {
+     "path": "packages/identity/src/app/api-key-resolver.ts",
+     "name": "ApiKeyResolver"
+    },
+    {
+     "path": "packages/identity/src/app/dispatching-identity-resolver.ts",
+     "name": "DispatchingIdentityResolver"
+    },
+    {
+     "path": "packages/identity/src/app/oauth-resolver.ts",
+     "name": "OAuthResolver"
+    }
+   ]
+  },
+  {
+   "role": "app",
+   "shapeType": "methods",
+   "shape": "constructor,execute",
+   "memberCount": 127,
+   "exemplars": [
+    {
+     "path": "packages/accounts/src/app/accept-invitation.ts",
+     "name": "AcceptInvitation"
+    },
+    {
+     "path": "packages/accounts/src/app/change-role.ts",
+     "name": "ChangeRole"
+    },
+    {
+     "path": "packages/accounts/src/app/clear-account-connector-quarantine.ts",
+     "name": "ClearAccountConnectorQuarantine"
+    }
+   ]
+  },
+  {
+   "role": "app",
+   "shapeType": "methods",
+   "shape": "constructor,resolve",
+   "memberCount": 4,
+   "exemplars": [
+    {
+     "path": "packages/identity/src/app/api-key-resolver.ts",
+     "name": "ApiKeyResolver"
+    },
+    {
+     "path": "packages/identity/src/app/dispatching-identity-resolver.ts",
+     "name": "DispatchingIdentityResolver"
+    },
+    {
+     "path": "packages/identity/src/app/webhook-token-resolver.ts",
+     "name": "WebhookTokenResolver"
+    }
+   ]
+  },
+  {
+   "role": "chat-model",
+   "shapeType": "extends",
+   "shape": "Error",
+   "memberCount": 5,
+   "exemplars": [
+    {
+     "path": "packages/llm-provider/src/chat-model/feihoa.ts",
+     "name": "FeihoaQueueTimeoutError"
+    },
+    {
+     "path": "packages/llm-provider/src/chat-model/feihoa.ts",
+     "name": "FeihoaRequestTimeoutError"
+    },
+    {
+     "path": "packages/llm-provider/src/chat-model/feihoa.ts",
+     "name": "FeihoaStreamStalledError"
+    }
+   ]
+  },
+  {
+   "role": "chat-model",
+   "shapeType": "implements",
+   "shape": "RawChatModel",
+   "memberCount": 4,
+   "exemplars": [
+    {
+     "path": "packages/llm-provider/src/chat-model/bedrock.ts",
+     "name": "BedrockChatModel"
+    },
+    {
+     "path": "packages/llm-provider/src/chat-model/feihoa.ts",
+     "name": "FeihoaChatModel"
+    },
+    {
+     "path": "packages/llm-provider/src/chat-model/lm-studio.ts",
+     "name": "LmStudioChatModel"
+    }
+   ]
+  },
+  {
+   "role": "domain",
+   "shapeType": "extends",
+   "shape": "Error",
+   "memberCount": 49,
+   "exemplars": [
+    {
+     "path": "packages/accounts/src/domain/errors.ts",
+     "name": "AlreadyRegisteredError"
+    },
+    {
+     "path": "packages/accounts/src/domain/errors.ts",
+     "name": "EmailAlreadyInUseError"
+    },
+    {
+     "path": "packages/accounts/src/domain/errors.ts",
+     "name": "ForbiddenError"
+    }
+   ]
+  },
+  {
+   "role": "support",
+   "shapeType": "extends",
+   "shape": "Law",
+   "memberCount": 3,
+   "exemplars": [
+    {
+     "path": "laws/support/conventions-generation-law.ts",
+     "name": "ConventionsGenerationLaw"
+    },
+    {
+     "path": "laws/support/conventions-law.ts",
+     "name": "ConventionsLaw"
+    },
+    {
+     "path": "laws/support/projects-law.ts",
+     "name": "ProjectsLaw"
+    }
+   ]
+  }
+ ],
+ "stats": {
+  "filesConsidered": 2305,
+  "filesRead": 2055,
+  "filesParsed": 1890,
+  "filesFailed": 11,
+  "truncated": false,
+  "skipped": [],
+  "redactions": {}
+ }
+}

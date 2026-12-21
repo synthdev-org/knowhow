@@ -86,6 +86,17 @@ describe("SsoSettingsScreen", () => {
     expect(screen.getByRole("switch", { name: "Require SSO for this tenant" })).toBeDisabled();
   });
 
+  it("explains that SSO is not enabled on the server when the oidc-config route 404s", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, session("admin")))
+      .mockResolvedValueOnce(jsonResponse(404, { error: "not_found" }));
+
+    render(<SsoSettingsScreen apiDeps={{ fetchImpl }} />);
+
+    expect(await screen.findByText(/not enabled on this server.*ACCOUNTS_OIDC_ENCRYPTION_KEY/)).toBeInTheDocument();
+  });
+
   it("maps a failed fetch to a danger alert with a retry action, and recovers on retry", async () => {
     const fetchImpl = vi
       .fn()

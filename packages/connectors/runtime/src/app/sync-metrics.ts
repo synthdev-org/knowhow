@@ -10,4 +10,6 @@ export interface SyncMetrics {
   syncRun(source: string, outcome: SyncRunOutcome): void;
   sweep(source: string, result: SweepResultLabel, durationMs: number): void;
   sweepDeleted(source: string): void;
+  /** The instance source failed and a last-good/fallback list was used. */
+  instanceSourceError?(): void;
 }

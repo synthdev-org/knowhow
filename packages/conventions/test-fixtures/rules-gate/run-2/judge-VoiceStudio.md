@@ -1,0 +1,2 @@
+JUDGE INPUT MISSING
+Expected input /tmp/claude-1000/s/436470015581/scratchpad/rules/g2/blind-VoiceStudio.json does not exist (ls: No such file or directory, checked 2026-12-20). A file with that name exists at /tmp/claude-1000/s/436470015581/scratchpad/rules/g2/out/sample/blind-VoiceStudio.json; it was NOT opened, because the task names a single input path and forbids guessing. Rubric rubric-g2.md sha256 verified: 9c4d5be8bed76785cf42d032aadf5aff8b322624c8ce4af4901dff3d2f8f910d. No blindId was judged.

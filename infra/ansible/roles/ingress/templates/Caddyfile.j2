@@ -54,3 +54,7 @@
 	# handle blocks above get first refusal on their own prefixes.
 	reverse_proxy 127.0.0.1:{{ knowhow_http_surfaces.skills }}
 }
+
+# Other apps sharing this host (e.g. review) drop their own site blocks here; a glob that
+# matches nothing is fine.
+import /etc/caddy/conf.d/*.caddy

@@ -10,6 +10,7 @@
 // scripts by request CURSOR, not by `containerKey`, so it can't itself
 // distinguish two containers that both start from `cursor: null`.
 
+import { StaticConnectorInstanceSource } from "../domain/connector-instance-source.js";
 import { describe, expect, it } from "vitest";
 
 import { InMemoryBackfillThrottle } from "../domain/backfill-throttle.js";
@@ -95,7 +96,7 @@ describe("runWholeSourceSweep", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: twoContainerInstances(),
+      instanceSource: new StaticConnectorInstanceSource(twoContainerInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -138,7 +139,7 @@ describe("runWholeSourceSweep", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: twoContainerInstances(),
+      instanceSource: new StaticConnectorInstanceSource(twoContainerInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -174,7 +175,7 @@ describe("runWholeSourceSweep", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: twoContainerInstances(),
+      instanceSource: new StaticConnectorInstanceSource(twoContainerInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -200,7 +201,7 @@ describe("runWholeSourceSweep", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: twoContainerInstances(),
+      instanceSource: new StaticConnectorInstanceSource(twoContainerInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -237,7 +238,7 @@ describe("runWholeSourceSweep", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: twoContainerInstances(),
+      instanceSource: new StaticConnectorInstanceSource(twoContainerInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -269,7 +270,7 @@ describe("runWholeSourceSweep", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: twoContainerInstances(),
+      instanceSource: new StaticConnectorInstanceSource(twoContainerInstances()),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -348,7 +349,7 @@ describe("runWholeSourceSweep", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances,
+      instanceSource: new StaticConnectorInstanceSource(instances),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
       backfillThrottle: new InMemoryBackfillThrottle(),
@@ -384,7 +385,7 @@ describe("runWholeSourceSweep", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: twoContainerInstances(), // only configures "confluence", not "github"
+      instanceSource: new StaticConnectorInstanceSource(twoContainerInstances()), // only configures "confluence", not "github"
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -409,7 +410,7 @@ describe("runWholeSourceSweep", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: twoContainerInstances(), // only configures "confluence", not "github"
+      instanceSource: new StaticConnectorInstanceSource(twoContainerInstances()), // only configures "confluence", not "github"
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -444,7 +445,7 @@ describe("runWholeSourceSweep", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: singleContainerInstances,
+      instanceSource: new StaticConnectorInstanceSource(singleContainerInstances),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -490,7 +491,7 @@ describe("runWholeSourceSweep", () => {
       syncStateStore: store,
       documentIngest,
       tenantResolver: fakeTenantResolver(),
-      instances: singleContainerInstances,
+      instanceSource: new StaticConnectorInstanceSource(singleContainerInstances),
       clock: fixedClock("2026-07-24T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });
@@ -553,7 +554,7 @@ describe("runWholeSourceSweep", () => {
         syncStateStore: store,
         documentIngest,
         tenantResolver: fakeTenantResolver(),
-        instances: pageSubtreeInstance(),
+        instanceSource: new StaticConnectorInstanceSource(pageSubtreeInstance()),
         clock: fixedClock("2026-07-24T00:00:00.000Z"),
         randomSource: fixedRandomSource(),
       });
@@ -586,7 +587,7 @@ describe("runWholeSourceSweep", () => {
         syncStateStore: store,
         documentIngest,
         tenantResolver: fakeTenantResolver(),
-        instances: pageSubtreeInstance(),
+        instanceSource: new StaticConnectorInstanceSource(pageSubtreeInstance()),
         clock: fixedClock("2026-07-24T00:00:00.000Z"),
         randomSource: fixedRandomSource(),
       });

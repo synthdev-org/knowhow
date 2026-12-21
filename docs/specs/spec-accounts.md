@@ -966,6 +966,100 @@ this system. None of this is new authorization logic — the adapter maps typed 
 |---|---|---|
 | 31 | Does the management plane surface a per-page Confluence sync-status report, and does it need a new CASL subject? | Yes to the report, no to the subject. `GetConfluencePageReport` is `accounts/app`'s first use case to compose two cross-module ports (`ListDocumentStatus` over `connectors/runtime/`, `GetDocumentSummaries` over `indexing/`) rather than delegating to one — merged by `sourceId` in application code, never a live SQL join (rules 9/11). It reuses the existing `read('ConnectorHealth')` ability rather than adding `read('ConfluencePages')`: both subjects are already unconditional for both roles today, so behavior is identical either way, and splitting them is deferred until the two resources' visibility genuinely needs to diverge. A `GetDocumentSummaries` failure propagates as a rejection (mapped to the route's existing catch-all, `503`) rather than returning a partial page — an explicit, stated choice, not silent degradation |
 
+## Amendment (2026-12-17): first-run flow of a self-hosted install
+
+Approved by the user on 2026-12-17: decisions 1-5 and Q1-Q13 as written in
+the first-run plan (since removed; see git history), which sequenced the build. Where this section and an earlier one
+(notably "Registration and the two-module write" and "Public signup gate") differ, this section is
+the decision. The plan decides nothing; this section does.
+
+**The five decisions.**
+
+1. One organisation per install.
+2. The first visitor to sign up on an unclaimed install becomes its admin. No setup token, no
+   configured email. The claim is atomic (a tenancy advisory lock, then an accounts advisory lock).
+3. After the claim, users join only by admin invitation link or by company OIDC SSO from the allowed
+   domain (created on first sign-in). Open registration is closed.
+4. The onboarding wizard configures OIDC SSO only. The admin keeps a password as fallback and may
+   skip the step. GitHub/Google OAuth2 is on hold.
+5. Install stays Docker Compose/Ansible. No Helm.
+
+**Claimed means** any `accounts.user` row exists. No new table, no backfill. Users are suspended,
+never deleted, so a claim cannot revert. `POST /register` keeps its body, now needs the double-submit
+CSRF token, and answers `409 install_claimed` once claimed (`404` stays for the disabled gate). A
+tenant that is not `active`, or several tenants, answer `409 install_unavailable`.
+
+| # | Question | Decision |
+|---|---|---|
+| Q1 | How do colleagues get an invitation? | One shareable link for anyone in the organisation, copied and sent by the admin; no SMTP. SSO configured: the invitee must sign in through it. SSO skipped: they set a password with an email on the organisation's domain (not verified). Expires after 7 days; joins as `member`, never admin; an admin can revoke or replace it |
+| Q2 | Existing installs with several orgs? | Keep them working; registration is closed; one-org applies to new installs only; no merge or delete |
+| Q3 | No users but a tenant already exists? | Exactly one tenant: the claim adopts it, including its indexed data. Several: refuse, ops fixes it |
+| Q4 | `ACCOUNTS_PUBLIC_SIGNUP_ENABLED`? | Kept. `false` still 404s the claim; `true` means "open until claimed" |
+| Q8 | "Require SSO" also blocks the admin's password | Left as it is: the wizard never sets enforcement; `ACCOUNTS_SSO_ENABLED=false` is the recovery |
+| Q9 | With SSO skipped, where does the organisation's domain come from? | The admin confirms it when creating the link, prefilled from the admin's email; public mail domains refused; stored on the link |
+| Q10 | Per-person invitations (`InviteMember`, with a role)? | The Members screen drops the invite form; routes, use cases, table and pending rows stay (SSO provisioning still honours an invited role). Admins are made by role change. Consequence: an admin with only a public-mail address, no company domain and no SSO cannot add anyone |
+| Q11 | A link signup's email is unverified, and first SSO sign-in links an account by email | When SSO first links an account that joined by the link, clear its password and revoke its sessions |
+| Q12 | Can an admin copy the link again later? | No: hashed at rest like every token, shown once; "replace" gives a new one and stops the old one |
+| Q13 | A squatter on a colleague's address, SSO skipped: removal only suspends | Accepted for now: the admin leaves the account active and the operator gives its real owner a password reset token from the server log. With SSO, leave the account and let Q11 hand it over. No new feature |
+
+Q5-Q7 (SSO variables on a new install, the compose same-origin proxy, password reset delivery) are
+operational or out of scope and are recorded in the plan only.
+
+**Accepted risk (the user's decision, not to be reopened).** Anyone who reaches a new install before
+its owner can claim it and become admin. The user chose this over a setup token. Limits: compose
+binds loopback only; the claim is logged with the client IP; the owner finds out at once because
+their own claim is refused; the guide says to claim immediately. Recovery is to reset the whole
+database (emptying only accounts data would leave the attacker's API keys, OAuth clients, webhook
+tokens and connector config). A related accepted risk is the shared link's unverified email
+(Q1/Q11/Q13): within 7 days anyone holding the link can create a member account on the domain.
+
+## Amendment (2026-12-18): Projects management plane
+
+`spec-projects.md` "Phasing" Phase 5; `spec-projects.md` is the product spec. `accounts/`
+gains a new module dependency, `projects/` (`tools/module-graph.json` amended additively), and the
+same thin authorize-then-delegate wrappers the webhook family already has, in one file,
+`app/projects.ts`:
+
+| Wrapper | Ability | Delegates to |
+|---|---|---|
+| `CreateAccountProject`, `UpdateAccountProject`, `DisableAccountProject` | `manage Project` | `ProjectAdmin.create/update/disable` |
+| `AddAccountProjectSource`, `UpdateAccountProjectSource`, `RemoveAccountProjectSource` | `manage Project` | `ProjectAdmin.addSource/updateSource/removeSource` |
+| `DeleteAccountProject`, `PurgeAccountProjectData` | `manage Project` | `ProjectAdmin.delete` (data retained unless `purge`) / `ProjectAdmin.purge` (Phase 6, `spec-projects.md` "Lifecycle contract") |
+| `ListAccountProjects`, `GetAccountProject`, `GetAccountProjectSourceStatus` | `read Project` | `ProjectAdmin.list/get`; Phase 3's per-source runtime status |
+| `ListAccountRepoCandidates` | `manage Project` (it walks a filesystem) | the composition root's discovery over the tenant's roots; result capped at 200 |
+| `SetAccountProjectSourcePolicy` | `manage Project` | `ContainerIndexingPolicyAdmin.set` (a source-level override; `projects/` does not own that table). The source is resolved through the tenant-scoped `ProjectAdmin.get`, so a foreign source id is "not found" |
+
+CASL: `read Project` for both roles, `manage Project` admin-only (same shape as `manage WebhookContainer`).
+
+Conventions sourced rules (docs/plans/plan-conventions-sourced-rules.md Phase 3, draft amendment, finalised in Phase 5): CASL subject `ConventionRule`, `read` and `manage` BOTH admin-only (no unconditional member grant). Routes, absent (404) unless `CONVENTIONS_RULES_ENABLED`: `GET /api/accounts/convention-rules` (filters `profileId`, `status`, cursor), `POST /api/accounts/convention-rules/{ruleId}/decision` (`{profileId, decision, expectedStatus}`; 409 on a stale `expectedStatus`, idempotent 200 on a repeat), `POST /api/accounts/convention-rules/bulk-approve` (config source classes only). Thin wrappers in `app/convention-rules.ts` over `conventions/`'s `ConventionRuleAdmin` port.
+Wrappers never take a caller-supplied tenant; `tenantId` and the actor come from the session.
+
+Routes (`adapters/http/project-handlers.ts`, all session-authenticated like every other management route; no
+route takes a tenant in the body or path):
+
+| Route | Wrapper |
+|---|---|
+| `GET /projects`, `GET /projects/{id}` | `ListAccountProjects`, `GetAccountProject` (each source carries `runtimeStatus`; a status read failure degrades to no status, never a failed read) |
+| `POST /projects`, `PUT /projects/{id}`, `POST /projects/{id}/disable` | `CreateAccountProject`, `UpdateAccountProject`, `DisableAccountProject` |
+| `DELETE /projects/{id}[?purge=true]`, `POST /projects/{id}/purge` | `DeleteAccountProject`, `PurgeAccountProjectData` (200 `{}` / 200 `{documentsDeleted, sourcesSkipped}`; only the literal `purge=true` purges; the UI puts a separate confirm in front of it) |
+| `POST /projects/{id}/sources`, `PUT` / `DELETE /projects/{id}/sources/{sid}` | the three source wrappers |
+| `PUT /projects/{id}/sources/{sid}/policy` | `SetAccountProjectSourcePolicy` (merge semantics as `PUT /indexing-policies`: omitted keeps, `null` clears) |
+| `GET /project-repo-candidates` | `ListAccountRepoCandidates`; rate limited per acting user by `PROJECT_DISCOVERY_LIMIT` (burst 5, one token per 6 s), capped at 200 results with a `truncated` flag |
+
+Errors reuse the shared taxonomy: Zod failure 400 `invalid_argument`; `projects/`'s `ValidationError` 400
+`validation_failed` with the **field name only** (never the candidate path or any filesystem detail); `ForbiddenError`
+403; `ProjectNotFoundError` / `ProjectSourceNotFoundError` 404 (also what another tenant's id answers); bodies are capped
+at `MAX_BODY_BYTES` (413). Mutations use the session cookie like the sibling mutating routes (`SameSite=Lax`; CSRF
+double-submit is login-only in this module).
+
+**Flag.** The whole route group is one optional `projects` dep on `AccountsServerDeps`; `apps/server` wires it only
+when `PROJECTS_ENABLED` is on (`compose-projects-management.ts`), so with the flag off every route above is a 404.
+The read-only policy tier is unaffected.
+
+**Record of changes.** The repo has no audit-log capability (`spec-licensing.md`, 2026-09-08). Each write emits one
+structured log line, the closest available record: `project_created`, `project_policy_changed` (project edit or
+source override; previous and new policy), `project_disabled`, each with the acting user id, tenant id and project id.
+
 ## Open questions
 
 - ~~**Self-service signup vs. admin/ops-provisioned tenants.**~~ **Resolved:** Decision log #14 —
@@ -1016,3 +1110,41 @@ instead of `identity.api_key` — including its pinned-to-the-default-pool conse
 `connectors/runtime`'s injected-randomness convention (`RandomSource`, from the backoff-jitter
 fix) — applied here as `SecureTokenGenerator`, for the same rule-testing reason: no
 non-deterministic values reachable from a unit test.
+
+## Amendment (2026-12-18): GitHub connections (Phases 7B and 7D)
+
+`spec-projects.md` "Phasing" Phases 7B/7D; `spec-projects.md` "GitHub sources contract" is the product
+contract. Six more thin wrappers in `app/github-connections.ts`, all `manage Project` (admin-only, same CASL subject as
+above) and all taking `tenantId`, the actor and the **session id** from the session, never from the caller. The session
+id is what GitHub's single-use `state` is bound to.
+
+| Wrapper | Delegates to (`GithubConnectionAdmin`) |
+|---|---|
+| `StartAccountGithubConnection` | `start`: mints the session-bound `state`, returns the manifest to post (or resumes at the install page) |
+| `CompleteAccountGithubManifest` | `completeManifest`: consumes `state`, exchanges the code, seals the app key, returns the install URL |
+| `CompleteAccountGithubInstall` | `completeInstall`: consumes `state`, proves the installing user can reach `installation_id`, records it |
+| `ListAccountGithubConnections`, `DisconnectAccountGithub` | `list`; `disconnect` (deletes that connection's sealed secrets only) |
+| `ListAccountGithubRepositories` | `listRepositories` (the repo picker, fed by a freshly minted installation token) |
+
+Routes (`adapters/http/github-handlers.ts`, only when `projects.github` is wired): `GET /github/connections`,
+`POST /github/connections/start`, `GET /github/manifest-callback`, `GET /github/setup-callback`,
+`DELETE /github/connections/{id}`, `GET /github/connections/{id}/repositories`. The two callbacks are browser
+navigations authenticated by the session cookie (a top-level GET sends it under `SameSite=Lax`) and by the single-use,
+session-bound `state`; they answer 302 to a fixed per-outcome location (`/admin/projects?github=connected|error|requested`)
+and never put a code, state or token in a redirect or a log. The repositories route shares the discovery route's
+per-user rate limit because each call reaches GitHub. Errors: `ValidationError` 400 with the field name only;
+`ForbiddenError` 403; a revoked installation 409 `github_connection_revoked`; a GitHub failure 502 `github_unavailable`;
+anything else 503 with the error name only. No response, DTO or log line carries a secret. **Flags:** the whole group is
+one optional `github` dep under `projects`, wired only when `PROJECTS_GITHUB_ENABLED` or `PROJECTS_GITHUB_PAT_ENABLED`
+is on (`compose-projects-github.ts`); with both off every route is a 404. Each write emits a structured log line
+(`github_connection_started`, `github_connection_installed`, `github_connection_removed`) as the other project writes do.
+
+## Amendment (2026-12-21): Credentialed project sources (Phase 8)
+
+`spec-projects.md` "Credentialed sources contract". No new CASL subject: `manage Project` (admin) gates every write, `read Project`
+members see sources. `GET /session` gains `credentialedSources` (per type booleans, all false while
+`PROJECTS_CREDENTIALED_SOURCES_ENABLED` is off). The source DTO gains `hasCredential` (only when true, admin only) and never carries a
+token. Source config is size capped (at most 30 keys, strings at most 2000 characters) and descriptors reject unknown keys. A credential
+replace sends `{config: {token}}` and keeps the stored target. **Audit:** `project_source_added` carries `credentialSet` and
+`project_source_updated` carries `credentialReplaced` (booleans read from `config.token`, so every credentialed descriptor names its
+secret field `token`); no audit line holds a value. Probe failures return a generic validation error, rate limited per tenant.

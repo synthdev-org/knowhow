@@ -71,6 +71,7 @@
 // First run also downloads the embedding model + tokenizer checkpoints from
 // the Hugging Face hub via @xenova/transformers' cache — expected, not a bug.
 
+import { StaticConnectorInstanceSource } from "@knowhow/connectors-runtime";
 import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -446,7 +447,7 @@ describe("M3 wiki live view — connector ingest -> real /wiki HTTP transport, a
       syncStateStore,
       documentIngest,
       tenantResolver,
-      instances: [runtimeInstanceConfig],
+      instanceSource: new StaticConnectorInstanceSource([runtimeInstanceConfig]),
       clock: SYSTEM_CLOCK,
       randomSource: SYSTEM_RANDOM_SOURCE,
     });

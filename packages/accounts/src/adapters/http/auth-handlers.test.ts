@@ -11,7 +11,7 @@ import { Readable, Writable } from "node:stream";
 import type { Meter } from "@opentelemetry/api";
 import { describe, expect, it, vi } from "vitest";
 
-import { AlreadyRegisteredError, EmailAlreadyInUseError, ValidationError, OidcDiscoveryError } from "../../domain/errors.js";
+import { AlreadyRegisteredError, EmailAlreadyInUseError, InstallClaimedError, InstallUnavailableError, ValidationError, OidcDiscoveryError } from "../../domain/errors.js";
 import { hashOpaqueToken } from "../../domain/hash-token.js";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { createAccountsServer, MAX_BODY_BYTES, type AccountsServerDeps } from "./accounts-http-server.js";
@@ -76,6 +76,7 @@ function fakeDeps(overrides: Partial<AccountsServerDeps> = {}): AccountsServerDe
     listLlmUsageEntries: unexercisedUseCase("listLlmUsageEntries"),
     exportLlmUsageCsv: { execute: async function* () { throw new Error("not exercised by this test: exportLlmUsageCsv"); } },
     publicSignupEnabled: true,
+    getInstallStatus: { execute: async () => ({ claimed: false }) },
     sessionTtlMs: 3_600_000,
     trustedProxyHops: 1,
     ...overrides,
@@ -134,6 +135,9 @@ interface FakeReqOptions {
    * failure modes, which `body` (always well-formed JSON) can't produce. */
   rawBody?: string;
   remoteAddress?: string;
+  /** `POST /register` needs the double-submit CSRF pair; `dispatch` adds a
+   * matching one by default. `false` sends none (the refusal tests). */
+  csrf?: boolean;
 }
 
 function fakeReq(opts: FakeReqOptions): IncomingMessage {
@@ -171,7 +175,9 @@ async function dispatch(server: ReturnType<typeof createAccountsServer>["server"
   const listener = server.listeners("request")[0] as (req: IncomingMessage, res: ServerResponse) => void;
   const res = new FakeResponse();
   const finished = new Promise<void>((resolve) => res.on("finish", resolve));
-  listener(fakeReq(opts), res as unknown as ServerResponse);
+  const needsCsrf = opts.url === "/api/accounts/register" && opts.csrf !== false && opts.headers?.["x-csrf-token"] === undefined;
+  const withCsrf: FakeReqOptions = needsCsrf ? { ...opts, headers: { ...opts.headers, cookie: "knowhow_csrf=t", "x-csrf-token": "t" } } : opts;
+  listener(fakeReq(withCsrf), res as unknown as ServerResponse);
   await finished;
   return res;
 }
@@ -357,6 +363,48 @@ describe("per-email rate-limit bucketing", () => {
   });
 });
 
+// --- GET /api/accounts/install -----------------------------------------------
+
+describe("GET /api/accounts/install", () => {
+  it("returns exactly the two booleans, without CSRF or a session", async () => {
+    const getInstallStatus = { execute: vi.fn().mockResolvedValue({ claimed: true }) };
+    const { server } = createAccountsServer(fakeDeps({ getInstallStatus, publicSignupEnabled: false }));
+
+    const res = await dispatch(server, { url: "/api/accounts/install" });
+
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({ claimed: true, signupEnabled: false });
+  });
+
+  it("reports an unclaimed install with signup enabled", async () => {
+    const { server } = createAccountsServer(fakeDeps({ getInstallStatus: { execute: async () => ({ claimed: false }) } }));
+    const res = await dispatch(server, { url: "/api/accounts/install" });
+    expect(JSON.parse(res.body)).toEqual({ claimed: false, signupEnabled: true });
+  });
+
+  it("is rate-limited per IP like /csrf and reports the 'install' route", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { server } = createAccountsServer(fakeDeps({ getInstallStatus: { execute: async () => ({ claimed: false }) } }));
+
+    for (let i = 0; i < 10; i++) {
+      expect((await dispatch(server, { url: "/api/accounts/install" })).status).toBe(200);
+    }
+    const blocked = await dispatch(server, { url: "/api/accounts/install" });
+
+    expect(blocked.status).toBe(429);
+    expect(warn).toHaveBeenCalledWith("accounts: rate limited", { route: "install", key: "203.0.113.1" });
+    warn.mockRestore();
+  });
+
+  it("answers 503 unavailable when the database read fails", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { server } = createAccountsServer(fakeDeps({ getInstallStatus: { execute: async () => { throw new Error("db down"); } } }));
+    const res = await dispatch(server, { url: "/api/accounts/install" });
+    expect(res.status).toBe(503);
+    error.mockRestore();
+  });
+});
+
 // --- POST /api/accounts/register --------------------------------------------
 
 describe("POST /api/accounts/register", () => {
@@ -385,6 +433,87 @@ describe("POST /api/accounts/register", () => {
     expect(registerAccount.execute).toHaveBeenCalledWith(REGISTER_INPUT);
     expect(login.execute).toHaveBeenCalledWith({ email: REGISTER_INPUT.adminEmail, password: REGISTER_INPUT.adminPassword });
     expect(res.headers?.["set-cookie"]).toBe(serializeSessionCookie("sess-token-abc", 3_600_000));
+  });
+
+  it("returns 403 csrf, before parsing or touching the use case, without the double-submit pair", async () => {
+    const registerAccount = { execute: vi.fn() };
+    const { server } = createAccountsServer(fakeDeps({ registerAccount }));
+
+    const missing = await dispatch(server, { url: "/api/accounts/register", method: "POST", body: REGISTER_INPUT, csrf: false });
+    const mismatch = await dispatch(server, {
+      url: "/api/accounts/register",
+      method: "POST",
+      body: REGISTER_INPUT,
+      headers: { cookie: "knowhow_csrf=a", "x-csrf-token": "b" },
+    });
+    // A cross-site text/plain POST carries no custom header at all.
+    const textPlain = await dispatch(server, { url: "/api/accounts/register", method: "POST", rawBody: JSON.stringify(REGISTER_INPUT), headers: { "content-type": "text/plain" }, csrf: false });
+
+    for (const res of [missing, mismatch, textPlain]) {
+      expect(res.status).toBe(403);
+      expect(JSON.parse(res.body)).toEqual({ error: "csrf" });
+    }
+    expect(registerAccount.execute).not.toHaveBeenCalled();
+  });
+
+  it("answers 404 for a disabled gate even without CSRF (the disabled route stays indistinguishable)", async () => {
+    const { server } = createAccountsServer(fakeDeps({ publicSignupEnabled: false }));
+    const res = await dispatch(server, { url: "/api/accounts/register", method: "POST", body: REGISTER_INPUT, csrf: false });
+    expect(res.status).toBe(404);
+  });
+
+  it("maps InstallClaimedError to 409 install_claimed and logs the refusal with the client IP", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const registerAccount = { execute: vi.fn().mockRejectedValue(new InstallClaimedError()) };
+    const { server } = createAccountsServer(fakeDeps({ registerAccount }));
+
+    const res = await dispatch(server, { url: "/api/accounts/register", method: "POST", body: REGISTER_INPUT });
+
+    expect(res.status).toBe(409);
+    expect(JSON.parse(res.body)).toEqual({ error: "install_claimed" });
+    expect(warn).toHaveBeenCalledWith("accounts: claim refused", { reason: "claimed", ip: "203.0.113.1" });
+    warn.mockRestore();
+  });
+
+  it.each([
+    ["claimed", new InstallClaimedError()],
+    ["race_lost", new InstallClaimedError("race")],
+    ["several_tenants", new InstallUnavailableError("several_tenants")],
+    ["tenant_not_active", new InstallUnavailableError("tenant_not_active")],
+  ])("counts a refused claim with reason %s", async (reason, error) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const meter = fakeMeter();
+    const registerAccount = { execute: vi.fn().mockRejectedValue(error) };
+    const { server } = createAccountsServer(fakeDeps({ registerAccount, meter }));
+
+    await dispatch(server, { url: "/api/accounts/register", method: "POST", body: REGISTER_INPUT });
+
+    expect(meter.counters.get("knowhow.accounts.install.claim.refusals")?.add).toHaveBeenCalledWith(1, { reason });
+    warn.mockRestore();
+  });
+
+  it("maps InstallUnavailableError to 409 install_unavailable", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const registerAccount = { execute: vi.fn().mockRejectedValue(new InstallUnavailableError("several_tenants")) };
+    const { server } = createAccountsServer(fakeDeps({ registerAccount }));
+
+    const res = await dispatch(server, { url: "/api/accounts/register", method: "POST", body: REGISTER_INPUT });
+
+    expect(res.status).toBe(409);
+    expect(JSON.parse(res.body)).toEqual({ error: "install_unavailable" });
+    warn.mockRestore();
+  });
+
+  it("logs a successful claim with user, tenant and client IP", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const registerAccount = { execute: vi.fn().mockResolvedValue({ tenantId: "tenant-1", userId: "user-1" }) };
+    const login = { execute: vi.fn().mockResolvedValue({ ok: true, token: "tok", session: {} }) };
+    const { server } = createAccountsServer(fakeDeps({ registerAccount, login }));
+
+    await dispatch(server, { url: "/api/accounts/register", method: "POST", body: REGISTER_INPUT });
+
+    expect(info).toHaveBeenCalledWith("accounts: install claimed", { userId: "user-1", tenantId: "tenant-1", ip: "203.0.113.1" });
+    info.mockRestore();
   });
 
   it("returns 400 invalid_argument when the body fails schema validation", async () => {
@@ -513,7 +642,7 @@ describe("POST /api/accounts/register", () => {
     expect(JSON.parse(res.body)).toEqual({ error: "invalid_argument" });
   });
 
-  it("logs the registration attempt with companyKey/adminEmail before calling the use cases", async () => {
+  it("logs the registration attempt with companyKey (never the email) before calling the use cases", async () => {
     const consoleInfoSpy = vi.spyOn(console, "info").mockImplementation(() => undefined);
     const registerAccount = { execute: vi.fn().mockResolvedValue({ tenantId: "tenant-1", userId: "user-1" }) };
     const login = { execute: vi.fn().mockResolvedValue({ ok: true, token: "sess-token", session: {} }) };
@@ -522,7 +651,7 @@ describe("POST /api/accounts/register", () => {
 
     await dispatch(server, { url: "/api/accounts/register", method: "POST", body: REGISTER_INPUT });
 
-    expect(consoleInfoSpy).toHaveBeenCalledWith("accounts: registration attempt", { companyKey: REGISTER_INPUT.companyKey, adminEmail: REGISTER_INPUT.adminEmail });
+    expect(consoleInfoSpy).toHaveBeenCalledWith("accounts: registration attempt", { companyKey: REGISTER_INPUT.companyKey });
     consoleInfoSpy.mockRestore();
   });
 
@@ -1032,7 +1161,7 @@ describe("GET /api/accounts/session", () => {
     const res = await dispatch(server, { url: "/api/accounts/session", headers: { cookie: `${SESSION_COOKIE_NAME}=tok` } });
 
     expect(res.status).toBe(200);
-    expect(JSON.parse(res.body)).toEqual({ userId: "user-1", tenantId: "tenant-1", role: "member" });
+    expect(JSON.parse(res.body)).toEqual({ userId: "user-1", tenantId: "tenant-1", role: "member", projectsEnabled: false, conventionRulesEnabled: false });
   });
 
   it("returns 401 when no session cookie is present", async () => {
@@ -1055,7 +1184,7 @@ describe("GET /api/accounts/session", () => {
     });
 
     expect(res.status).toBe(200);
-    expect(JSON.parse(res.body)).toEqual({ userId: "user-1", tenantId: "real-tenant", role: "admin" });
+    expect(JSON.parse(res.body)).toEqual({ userId: "user-1", tenantId: "real-tenant", role: "admin", projectsEnabled: false, conventionRulesEnabled: false });
   });
 
   it("returns 503 (not 500, not 401) when ResolveSession itself rejects (Postgres down/slow)", async () => {

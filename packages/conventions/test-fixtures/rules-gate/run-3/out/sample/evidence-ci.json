@@ -1,0 +1,442 @@
+[
+  {
+    "blindId": "00ca99885808",
+    "quote": "npm run lint:config -- -f ./config/default.yml",
+    "location": ".github/workflows/ci.yml:L47-47",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L47",
+      "run by ci at .github/workflows/ci.yml:L47: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "08955a6cf76a",
+    "quote": "npm run test:laws",
+    "location": ".github/workflows/laws.yml:L48-48",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/laws.yml:L48",
+      "run by ci at .github/workflows/laws.yml:L48: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "1641b14506ce",
+    "quote": "npm run lint:fix",
+    "location": ".github/workflows/lint-fixer.yml:L21-21",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/lint-fixer.yml:L21",
+      "run by ci at .github/workflows/lint-fixer.yml:L21: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "169fb01e2593",
+    "quote": "pnpm run test:integration",
+    "location": ".github/workflows/publish-knowhow-axi.yml:L124-124",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/publish-knowhow-axi.yml:L124",
+      "run by ci at .github/workflows/publish-knowhow-axi.yml:L124: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "2065df263363",
+    "quote": "pnpm run test:unit",
+    "location": ".github/workflows/publish-knowhow-axi.yml:L117-117",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/publish-knowhow-axi.yml:L117",
+      "run by ci at .github/workflows/publish-knowhow-axi.yml:L117: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "28bfd8e7f2b3",
+    "quote": "pnpm --filter seaworthy-vscode test:e2e",
+    "location": ".github/workflows/ci.yml:L69-69",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L69",
+      "run by ci at .github/workflows/ci.yml:L69: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "2954a838c419",
+    "quote": "pnpm --filter @knowhow/admin run test",
+    "location": ".github/workflows/ci.yml:L116-116",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L116",
+      "run by ci at .github/workflows/ci.yml:L116: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "2d4c704275de",
+    "quote": "go test ./... -race",
+    "location": ".github/workflows/status-service.yml:L41-41",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/status-service.yml:L41",
+      "run by ci at .github/workflows/status-service.yml:L41: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "2d9a0da214d1",
+    "quote": "pnpm run lint:schema",
+    "location": ".github/workflows/ci.yml:L170-170",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L170",
+      "run by ci at .github/workflows/ci.yml:L170: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "313864463490",
+    "quote": "npm run lint:config -- -f ./config/bodgeit.yml",
+    "location": ".github/workflows/ci.yml:L45-45",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L45",
+      "run by ci at .github/workflows/ci.yml:L45: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "3fbe0e41831d",
+    "quote": "pnpm run lint:boundary",
+    "location": ".github/workflows/ci.yml:L148-148",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L148",
+      "run by ci at .github/workflows/ci.yml:L148: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "4a9a66881116",
+    "quote": "npm run lint:config -- -f ./config/7ms.yml",
+    "location": ".github/workflows/ci.yml:L43-43",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L43",
+      "run by ci at .github/workflows/ci.yml:L43: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "4d7d75b622c3",
+    "quote": "npm run typecheck",
+    "location": ".github/workflows/collab-service.yml:L56-56",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/collab-service.yml:L56",
+      "run by ci at .github/workflows/collab-service.yml:L56: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "4ec397ad670b",
+    "quote": "pnpm --filter site lint:copy",
+    "location": ".github/workflows/ci.yml:L83-83",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L83",
+      "run by ci at .github/workflows/ci.yml:L83: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "501988526b3a",
+    "quote": "pnpm --filter seaworthy-vscode test",
+    "location": ".github/workflows/ci.yml:L59-59",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L59",
+      "run by ci at .github/workflows/ci.yml:L59: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "51a0d0bf6561",
+    "quote": "pnpm --filter site test",
+    "location": ".github/workflows/ci.yml:L84-84",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L84",
+      "run by ci at .github/workflows/ci.yml:L84: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "532e9f071f9d",
+    "quote": "pnpm run typecheck",
+    "location": ".github/workflows/publish-knowhow-axi.yml:L113-113",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/publish-knowhow-axi.yml:L113",
+      "run by ci at .github/workflows/publish-knowhow-axi.yml:L113: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "6abc7c43adf3",
+    "quote": "bun run check:electron",
+    "location": ".github/workflows/electron-release.yml:L144-144",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/electron-release.yml:L144",
+      "run by ci at .github/workflows/electron-release.yml:L144: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "727a8ba14dc6",
+    "quote": "pnpm run test:laws",
+    "location": ".github/workflows/ci.yml:L144-144",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L144",
+      "run by ci at .github/workflows/ci.yml:L144: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "7724bd4376d8",
+    "quote": "pnpm exec vitest run --config vitest.integration.config.ts",
+    "location": ".github/workflows/publish-knowhow-axi.yml:L143-143",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/publish-knowhow-axi.yml:L143",
+      "run by ci at .github/workflows/publish-knowhow-axi.yml:L143: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "8018b14275ae",
+    "quote": "npm run test:coverage",
+    "location": ".github/workflows/coverage.yml:L32-32",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/coverage.yml:L32",
+      "run by ci at .github/workflows/coverage.yml:L32: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "80c4368b9a99",
+    "quote": "pnpm --filter seaworthycode test",
+    "location": ".github/workflows/ci.yml:L42-42",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L42",
+      "run by ci at .github/workflows/ci.yml:L42: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "829b166b88ee",
+    "quote": "pnpm run test:integration",
+    "location": ".github/workflows/ci.yml:L134-134",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L134",
+      "run by ci at .github/workflows/ci.yml:L134: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "8b5385ab00c8",
+    "quote": "pnpm --filter @seaworthy/core test",
+    "location": ".github/workflows/ci.yml:L27-27",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L27",
+      "run by ci at .github/workflows/ci.yml:L27: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "9ccac601a041",
+    "quote": "pnpm run lint:boundary:tripwire",
+    "location": ".github/workflows/ci.yml:L151-151",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L151",
+      "run by ci at .github/workflows/ci.yml:L151: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "a1c5b679ca9a",
+    "quote": "pnpm run lint:boundary",
+    "location": ".github/workflows/publish-knowhow-axi.yml:L128-128",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/publish-knowhow-axi.yml:L128",
+      "run by ci at .github/workflows/publish-knowhow-axi.yml:L128: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "a606ecb51361",
+    "quote": "pnpm run test:integration --",
+    "location": ".github/workflows/llm-provider-live.yml:L90-90",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/llm-provider-live.yml:L90",
+      "run by ci at .github/workflows/llm-provider-live.yml:L90: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "a67f22179ceb",
+    "quote": "npm run lint",
+    "location": ".github/workflows/ci.yml:L40-40",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L40",
+      "run by ci at .github/workflows/ci.yml:L40: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "ac60a6b14cd0",
+    "quote": "pnpm --filter @knowhow/ui run test",
+    "location": ".github/workflows/ci.yml:L121-121",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L121",
+      "run by ci at .github/workflows/ci.yml:L121: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "b1419937a67e",
+    "quote": "npm run lint:config -- -f ./config/ctf.yml",
+    "location": ".github/workflows/ci.yml:L46-46",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L46",
+      "run by ci at .github/workflows/ci.yml:L46: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "bf7219eee7fd",
+    "quote": "go test ./... -race -v",
+    "location": ".github/workflows/moderation-service.yml:L38-38",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/moderation-service.yml:L38",
+      "run by ci at .github/workflows/moderation-service.yml:L38: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "c12a30f4ca6b",
+    "quote": "bun run check:electron",
+    "location": ".github/workflows/ci.yml:L135-135",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L135",
+      "run by ci at .github/workflows/ci.yml:L135: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "cc658aa24d2e",
+    "quote": "pnpm run typecheck",
+    "location": ".github/workflows/ci.yml:L93-93",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L93",
+      "run by ci at .github/workflows/ci.yml:L93: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "d3087a1cc078",
+    "quote": "pnpm --filter site test:e2e --project=chromium",
+    "location": ".github/workflows/ci.yml:L104-104",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L104",
+      "run by ci at .github/workflows/ci.yml:L104: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "dd172644473c",
+    "quote": "npm run lint:config -- -f ./config/addo.yml",
+    "location": ".github/workflows/ci.yml:L44-44",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L44",
+      "run by ci at .github/workflows/ci.yml:L44: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "e4dc7448b3c4",
+    "quote": "npm test",
+    "location": ".github/workflows/collab-service.yml:L60-60",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/collab-service.yml:L60",
+      "run by ci at .github/workflows/collab-service.yml:L60: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "e82121c030d0",
+    "quote": "pnpm run test:unit --passWithNoTests",
+    "location": ".github/workflows/ci.yml:L107-107",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L107",
+      "run by ci at .github/workflows/ci.yml:L107: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "eed3d0c9e30a",
+    "quote": "pnpm --filter @knowhow/admin run typecheck",
+    "location": ".github/workflows/ci.yml:L97-97",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L97",
+      "run by ci at .github/workflows/ci.yml:L97: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "f5a49a324d6b",
+    "quote": "pnpm --filter site lint:tokens",
+    "location": ".github/workflows/ci.yml:L82-82",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L82",
+      "run by ci at .github/workflows/ci.yml:L82: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "fe3f839cbcbf",
+    "quote": "go vet ./...",
+    "location": ".github/workflows/status-service.yml:L38-38",
+    "sourceClass": "ci",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/status-service.yml:L38",
+      "run by ci at .github/workflows/status-service.yml:L38: 1 of 1"
+    ]
+  }
+]

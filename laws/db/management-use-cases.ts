@@ -1,6 +1,7 @@
 // Wiring for the authorization law (NOT a law file): every mutating accounts/app use case over its real
 // Postgres adapter, and one OPS entry per use case that calls it on a target tenant's ids, acting with the
 // session's role and tenant (never the target's), as the HTTP handlers do.
+import { StaticConnectorInstanceSource } from "../../packages/connectors/runtime/src/domain/connector-instance-source.ts";
 import { randomUUID } from "node:crypto";
 
 import { ChangeRole } from "../../packages/accounts/src/app/change-role.ts";
@@ -83,13 +84,13 @@ export function wire(s: Sso, idp: FakeIdp, tenantIds: string[]) {
     syncStateStore,
     documentIngest: {} as never,
     tenantResolver: { resolve: async (id: string) => { background.push(id); return { ok: false, reason: "suspended" }; } } as never,
-    instances: tenantIds.map((tenantId) => ({
+    instanceSource: new StaticConnectorInstanceSource(tenantIds.map((tenantId) => ({
       connectorInstance: `inst-${tenantId}`,
       tenantId,
       source: "github",
       defaultContextDefaults: { scopes: ["general"], trustTier: 2, sensitivity: "internal" } as never,
       containers: [{ containerKey: "repo", contextDefaultsOverride: {}, syncIntervalMs: 1, sweepIntervalMs: 1, backfillMaxPagesPerHour: 1 }],
-    })),
+    }))),
     clock,
     randomSource: { next: () => 0 } as never,
   });

@@ -1,0 +1,549 @@
+{
+  "B006ee253": {
+    "itemId": "infra:dockerfiles-multistage",
+    "type": "sentence",
+    "module": "infra",
+    "nonDiscoverable": true,
+    "stratum": "infra",
+    "numerator": 5,
+    "denominator": 6
+  },
+  "B02658a08": {
+    "itemId": "test:files-using-framework:phpunit",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": true,
+    "stratum": "test-layout",
+    "numerator": 7,
+    "denominator": 1474
+  },
+  "B0653585f": {
+    "itemId": "naming:file-case:.:lower",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 19,
+    "denominator": 25
+  },
+  "B0dc364a9": {
+    "itemId": "inherit:classes-extending-base-from-other-package",
+    "type": "sentence",
+    "module": "implementers",
+    "nonDiscoverable": true,
+    "stratum": "implementers",
+    "numerator": 0,
+    "denominator": 56
+  },
+  "B0fd9a413": {
+    "itemId": "monorepo:packages-with-declared-entry",
+    "type": "sentence",
+    "module": "package-topology",
+    "nonDiscoverable": true,
+    "stratum": "package-topology",
+    "numerator": 6,
+    "denominator": 7
+  },
+  "B14df70a2": {
+    "itemId": "test:sources-with-colocated-test",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": false,
+    "stratum": "test-layout",
+    "numerator": 756,
+    "denominator": 1489
+  },
+  "B1a9fd5f2": {
+    "itemId": "test:kind-by-name:unit",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": false,
+    "stratum": "test-layout",
+    "numerator": 1169,
+    "denominator": 1489
+  },
+  "B1b4310f1": {
+    "itemId": "strategy:interfaces-with-three-or-more-implementers",
+    "type": "sentence",
+    "module": "implementers",
+    "nonDiscoverable": true,
+    "stratum": "implementers",
+    "numerator": 1,
+    "denominator": 27
+  },
+  "B211ec359": {
+    "itemId": "ci:workflows-running-tests",
+    "type": "sentence",
+    "module": "infra",
+    "nonDiscoverable": true,
+    "stratum": "infra",
+    "numerator": 2,
+    "denominator": 8
+  },
+  "B21be8182": {
+    "itemId": "strategy:interfaces-with-multiple-implementers",
+    "type": "sentence",
+    "module": "implementers",
+    "nonDiscoverable": true,
+    "stratum": "implementers",
+    "numerator": 3,
+    "denominator": 27
+  },
+  "B2a83b874": {
+    "itemId": "ci:workflows-declaring-permissions",
+    "type": "sentence",
+    "module": "infra",
+    "nonDiscoverable": true,
+    "stratum": "infra",
+    "numerator": 7,
+    "denominator": 8
+  },
+  "B2c2e7f9f": {
+    "itemId": "resilience:network-files-referencing-timeout",
+    "type": "sentence",
+    "module": "error-types",
+    "nonDiscoverable": true,
+    "stratum": "error-types",
+    "numerator": 19,
+    "denominator": 66
+  },
+  "B344a93d6": {
+    "itemId": "errors:error-classes-with-repo-base",
+    "type": "sentence",
+    "module": "error-types",
+    "nonDiscoverable": true,
+    "stratum": "error-types",
+    "numerator": 0,
+    "denominator": 19
+  },
+  "B346a9f37": {
+    "itemId": "test:kind-by-name:integration",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": false,
+    "stratum": "test-layout",
+    "numerator": 229,
+    "denominator": 1489
+  },
+  "B36a637a1": {
+    "itemId": "test:files-using-framework:vitest",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": true,
+    "stratum": "test-layout",
+    "numerator": 563,
+    "denominator": 1474
+  },
+  "B36ce4947": {
+    "itemId": "docs:adr-files-with-status-section",
+    "type": "sentence",
+    "module": "adr-content",
+    "nonDiscoverable": true,
+    "stratum": "adr-content",
+    "numerator": 0,
+    "denominator": 8
+  },
+  "B3a33e9d6": {
+    "itemId": "test:kind-by-name:e2e",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": false,
+    "stratum": "test-layout",
+    "numerator": 52,
+    "denominator": 1489
+  },
+  "B3ae572fd": {
+    "itemId": "naming:file-case:blog:lower",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 12,
+    "denominator": 23
+  },
+  "B40e0f93d": {
+    "itemId": "test:kind-by-name:property",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": false,
+    "stratum": "test-layout",
+    "numerator": 11,
+    "denominator": 1489
+  },
+  "B45cdc066": {
+    "itemId": "pattern:multi-deployable",
+    "type": "pattern",
+    "module": null,
+    "nonDiscoverable": true,
+    "stratum": null
+  },
+  "B4c0df63d": {
+    "itemId": "migrations:files-with-ordered-prefix",
+    "type": "sentence",
+    "module": "migrations",
+    "nonDiscoverable": false,
+    "stratum": "migrations",
+    "numerator": 468,
+    "denominator": 468
+  },
+  "B4cf3ecee": {
+    "itemId": "test:files-using-framework:unittest",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": true,
+    "stratum": "test-layout",
+    "numerator": 1,
+    "denominator": 1474
+  },
+  "B4e8566ee": {
+    "itemId": "repository:named-interfaces-with-adapter-implementer",
+    "type": "sentence",
+    "module": "implementers",
+    "nonDiscoverable": true,
+    "stratum": "implementers",
+    "numerator": 0,
+    "denominator": 12
+  },
+  "B4f191a61": {
+    "itemId": "naming:file-case:worldSeeds:camel",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 22,
+    "denominator": 23
+  },
+  "B500ea985": {
+    "itemId": "di:classes-with-interface-typed-constructor-param",
+    "type": "sentence",
+    "module": "implementers",
+    "nonDiscoverable": true,
+    "stratum": "implementers",
+    "numerator": 20,
+    "denominator": 38
+  },
+  "B55490f6b": {
+    "itemId": "naming:class-suffix:billing:Error",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": true,
+    "stratum": "naming",
+    "numerator": 12,
+    "denominator": 19
+  },
+  "B62d98257": {
+    "itemId": "naming:file-case:components:pascal",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 400,
+    "denominator": 434
+  },
+  "B673d0c7f": {
+    "itemId": "resilience:io-files-referencing-timeout",
+    "type": "sentence",
+    "module": "error-types",
+    "nonDiscoverable": true,
+    "stratum": "error-types",
+    "numerator": 20,
+    "denominator": 69
+  },
+  "B6a8289fc": {
+    "itemId": "infra:dockerfile-base-images-pinned",
+    "type": "sentence",
+    "module": "infra",
+    "nonDiscoverable": true,
+    "stratum": "infra",
+    "numerator": 11,
+    "denominator": 11
+  },
+  "B6bd84bff": {
+    "itemId": "repository:named-interfaces-with-test-double",
+    "type": "sentence",
+    "module": "implementers",
+    "nonDiscoverable": true,
+    "stratum": "implementers",
+    "numerator": 0,
+    "denominator": 12
+  },
+  "B6d8f2223": {
+    "itemId": "tx:boundary-files-in-role:cmd",
+    "type": "sentence",
+    "module": "transactions",
+    "nonDiscoverable": true,
+    "stratum": "transactions",
+    "numerator": 1,
+    "denominator": 7
+  },
+  "B6e11ab20": {
+    "itemId": "naming:file-case:billing:camel",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 22,
+    "denominator": 27
+  },
+  "B71ec61f1": {
+    "itemId": "tx:boundary-files-in-role:internal",
+    "type": "sentence",
+    "module": "transactions",
+    "nonDiscoverable": true,
+    "stratum": "transactions",
+    "numerator": 5,
+    "denominator": 7
+  },
+  "B7610521a": {
+    "itemId": "test:files-using-framework:playwright",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": true,
+    "stratum": "test-layout",
+    "numerator": 50,
+    "denominator": 1474
+  },
+  "B7e67c10f": {
+    "itemId": "docs:adr-files-with-numeric-prefix",
+    "type": "sentence",
+    "module": "docs-conventions",
+    "nonDiscoverable": false,
+    "stratum": "docs-conventions",
+    "numerator": 0,
+    "denominator": 8
+  },
+  "B84b11b9a": {
+    "itemId": "deps:role-files-without-external-imports:assembly",
+    "type": "sentence",
+    "module": "external-deps",
+    "nonDiscoverable": true,
+    "stratum": "external-deps",
+    "numerator": 9,
+    "denominator": 13
+  },
+  "B855d90db": {
+    "itemId": "naming:file-stem-matches-symbol",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": true,
+    "stratum": "naming",
+    "numerator": 1,
+    "denominator": 266
+  },
+  "B86e4ccca": {
+    "itemId": "lib:metrics:prom-client",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": true,
+    "stratum": "library-use",
+    "numerator": 1,
+    "denominator": 11
+  },
+  "B8a6b7933": {
+    "itemId": "infra:deployable-dirs",
+    "type": "sentence",
+    "module": "infra",
+    "nonDiscoverable": true,
+    "stratum": "infra",
+    "numerator": 5,
+    "denominator": 12
+  },
+  "B8aa664d2": {
+    "itemId": "lib:metrics:github.com/prometheus/client_golang",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": true,
+    "stratum": "library-use",
+    "numerator": 3,
+    "denominator": 11
+  },
+  "B8dacd889": {
+    "itemId": "errors:packages-declaring-error-classes",
+    "type": "sentence",
+    "module": "error-types",
+    "nonDiscoverable": true,
+    "stratum": "error-types",
+    "numerator": 3,
+    "denominator": 8
+  },
+  "B8daf44bb": {
+    "itemId": "naming:file-case:auth:camel",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 26,
+    "denominator": 34
+  },
+  "B90dbe9f1": {
+    "itemId": "test:files-using-framework:@testing-library/*",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": true,
+    "stratum": "test-layout",
+    "numerator": 291,
+    "denominator": 1474
+  },
+  "B9ecfb713": {
+    "itemId": "migrations:files-without-destructive-statements",
+    "type": "sentence",
+    "module": "migrations",
+    "nonDiscoverable": true,
+    "stratum": "migrations",
+    "numerator": 239,
+    "denominator": 468
+  },
+  "Ba49890e1": {
+    "itemId": "ci:workflows-running-lint-or-typecheck",
+    "type": "sentence",
+    "module": "infra",
+    "nonDiscoverable": true,
+    "stratum": "infra",
+    "numerator": 1,
+    "denominator": 8
+  },
+  "Ba817143a": {
+    "itemId": "obs:console-calls-in-source-files",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": true,
+    "stratum": "library-use",
+    "numerator": 60,
+    "denominator": 898
+  },
+  "Baf85b66a": {
+    "itemId": "naming:class-suffix:pages:Reader",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": true,
+    "stratum": "naming",
+    "numerator": 4,
+    "denominator": 5
+  },
+  "Bb3cb5aad": {
+    "itemId": "errors:error-classes-in-errors-files",
+    "type": "sentence",
+    "module": "error-types",
+    "nonDiscoverable": true,
+    "stratum": "error-types",
+    "numerator": 0,
+    "denominator": 19
+  },
+  "Bb5d7f14e": {
+    "itemId": "docs:packages-with-agent-file",
+    "type": "sentence",
+    "module": "docs-conventions",
+    "nonDiscoverable": false,
+    "stratum": "docs-conventions",
+    "numerator": 2,
+    "denominator": 11
+  },
+  "Bb6518a63": {
+    "itemId": "deps:external-modules-confined-to-one-role",
+    "type": "sentence",
+    "module": "external-deps",
+    "nonDiscoverable": true,
+    "stratum": "external-deps",
+    "numerator": 2,
+    "denominator": 19
+  },
+  "Bb84f4899": {
+    "itemId": "ci:action-references-pinned-to-sha",
+    "type": "sentence",
+    "module": "infra",
+    "nonDiscoverable": true,
+    "stratum": "infra",
+    "numerator": 12,
+    "denominator": 41
+  },
+  "Bbf4a58bf": {
+    "itemId": "tx:packages-with-transaction-boundaries",
+    "type": "sentence",
+    "module": "transactions",
+    "nonDiscoverable": true,
+    "stratum": "transactions",
+    "numerator": 2,
+    "denominator": 11
+  },
+  "Bc50a3b99": {
+    "itemId": "env:reads-in-config-files",
+    "type": "sentence",
+    "module": "config-layout",
+    "nonDiscoverable": true,
+    "stratum": "config-layout",
+    "numerator": 0,
+    "denominator": 60
+  },
+  "Bc5a46da2": {
+    "itemId": "api:style:grpc",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": true,
+    "stratum": "library-use",
+    "numerator": 1,
+    "denominator": 11
+  },
+  "Bc6a4e5bd": {
+    "itemId": "naming:class-suffix:entitlement:Source",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": true,
+    "stratum": "naming",
+    "numerator": 3,
+    "denominator": 5
+  },
+  "Bd0ed83f3": {
+    "itemId": "test:kind-by-name:contract",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": false,
+    "stratum": "test-layout",
+    "numerator": 28,
+    "denominator": 1489
+  },
+  "Bd1f7cba3": {
+    "itemId": "naming:file-case:pages:lower",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 55,
+    "denominator": 102
+  },
+  "Bd8ad0057": {
+    "itemId": "tx:boundary-files-in-role:auth",
+    "type": "sentence",
+    "module": "transactions",
+    "nonDiscoverable": true,
+    "stratum": "transactions",
+    "numerator": 1,
+    "denominator": 7
+  },
+  "Bdbcb02c2": {
+    "itemId": "data:tables-with-row-level-security",
+    "type": "sentence",
+    "module": "migrations",
+    "nonDiscoverable": true,
+    "stratum": "migrations",
+    "numerator": 58,
+    "denominator": 86
+  },
+  "Be1543ff1": {
+    "itemId": "roles:packages-with-inner-and-outer-roles",
+    "type": "sentence",
+    "module": "roles",
+    "nonDiscoverable": false,
+    "stratum": "roles",
+    "numerator": 0,
+    "denominator": 11
+  },
+  "Be9f7a3b5": {
+    "itemId": "deps:role-files-importing-other-packages:assembly",
+    "type": "sentence",
+    "module": "external-deps",
+    "nonDiscoverable": true,
+    "stratum": "external-deps",
+    "numerator": 2,
+    "denominator": 13
+  }
+}

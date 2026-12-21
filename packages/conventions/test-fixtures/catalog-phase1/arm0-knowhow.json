@@ -1,0 +1,504 @@
+{
+ "claims": [
+  {
+   "id": "claim:direction:layer:app<->domain",
+   "evidenceItemId": "direction:layer:app<->domain",
+   "kind": "dependency-direction",
+   "text": "Layer 'app' imports layer 'domain' in 548 edges; layer 'domain' has 0 import edges back to layer 'app'.",
+   "quantifier": "direction",
+   "numerator": 548,
+   "denominator": 548,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Dependency direction"
+  },
+  {
+   "id": "claim:layering:layer",
+   "evidenceItemId": "layering:layer",
+   "kind": "layering",
+   "text": "Most cross-layer import edges inside packages do not go against the dominant direction of their layer pair (1125 of 1127).",
+   "quantifier": "most",
+   "numerator": 1125,
+   "denominator": 1127,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Layering"
+  },
+  {
+   "id": "claim:test:imports-module:vitest",
+   "evidenceItemId": "test:imports-module:vitest",
+   "kind": "test-conventions",
+   "text": "Most test files import 'vitest' (831 of 901).",
+   "quantifier": "most",
+   "numerator": 831,
+   "denominator": 901,
+   "examples": [
+    "apps/server/src/__tests__/main.test.ts",
+    "apps/server/src/__tests__/migrate.test.ts",
+    "apps/server/src/__tests__/support/accounts-server-deps.ts",
+    "apps/server/src/__tests__/support/fake-github.ts",
+    "apps/server/src/__tests__/support/mcp-server-deps-fixture.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Test conventions"
+  },
+  {
+   "id": "claim:import-boundary:cross-package-via-entry",
+   "evidenceItemId": "import-boundary:cross-package-via-entry",
+   "kind": "import-boundary",
+   "text": "All cross-package imports (distinct file and specifier) reach the imported package through its public entry (423 of 423).",
+   "quantifier": "all",
+   "numerator": 423,
+   "denominator": 423,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Import boundary"
+  },
+  {
+   "id": "claim:layering:package",
+   "evidenceItemId": "layering:package",
+   "kind": "layering",
+   "text": "All cross-package import edges do not go against the dominant direction of their package pair (423 of 423).",
+   "quantifier": "all",
+   "numerator": 423,
+   "denominator": 423,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Layering"
+  },
+  {
+   "id": "claim:direction:layer:adapters<->domain",
+   "evidenceItemId": "direction:layer:adapters<->domain",
+   "kind": "dependency-direction",
+   "text": "Layer 'adapters' imports layer 'domain' in 266 edges; layer 'domain' has 0 import edges back to layer 'adapters'.",
+   "quantifier": "direction",
+   "numerator": 266,
+   "denominator": 266,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Dependency direction"
+  },
+  {
+   "id": "claim:compose:instantiations-outside-own-package",
+   "evidenceItemId": "compose:instantiations-outside-own-package",
+   "kind": "composition-root",
+   "text": "Most instantiations of interface-implementing classes are made from a package other than the class's own (173 of 189).",
+   "quantifier": "most",
+   "numerator": 173,
+   "denominator": 189,
+   "examples": [
+    "apps/server/src/bootstrap/reranker.ts new BoundedConcurrencyReranker",
+    "apps/server/src/bootstrap/reranker.ts new MemoizingReranker",
+    "apps/server/src/bootstrap/reranker.ts new XenovaReranker",
+    "apps/server/src/conventions-runtime/compose-conventions.ts new ConsoleStructuredLog",
+    "apps/server/src/conventions-runtime/compose-conventions.ts new PgCodeContainerReader"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": true,
+   "name": "Composition root"
+  },
+  {
+   "id": "claim:compose:cross-package-instantiations-in-top-package",
+   "evidenceItemId": "compose:cross-package-instantiations-in-top-package",
+   "kind": "composition-root",
+   "text": "Most cross-package instantiations of interface-implementing classes are made from a single package (172 of 173).",
+   "quantifier": "most",
+   "numerator": 172,
+   "denominator": 173,
+   "examples": [
+    "apps/server"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": true,
+   "name": "Composition root"
+  },
+  {
+   "id": "claim:env:vars-read-by-one-package",
+   "evidenceItemId": "env:vars-read-by-one-package",
+   "kind": "config-namespacing",
+   "text": "All environment variables (literal reads in non-test source) are read by exactly one package (151 of 151).",
+   "quantifier": "all",
+   "numerator": 151,
+   "denominator": 151,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Config namespacing"
+  },
+  {
+   "id": "claim:env:vars-with-package-exclusive-prefix",
+   "evidenceItemId": "env:vars-with-package-exclusive-prefix",
+   "kind": "config-namespacing",
+   "text": "Most environment variables (literal reads in non-test source) have a leading PREFIX_ segment that only one package reads (150 of 151).",
+   "quantifier": "most",
+   "numerator": 150,
+   "denominator": 151,
+   "examples": [
+    "PATH"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Config namespacing"
+  },
+  {
+   "id": "claim:interface:implemented-only-outside-declaring-role",
+   "evidenceItemId": "interface:implemented-only-outside-declaring-role",
+   "kind": "interface-placement",
+   "text": "Most repo-declared interfaces that have an implementing class have all implementations in a different directory role than the declaration (98 of 104).",
+   "quantifier": "most",
+   "numerator": 98,
+   "denominator": 104,
+   "examples": [
+    "packages/accounts#ClientSecretCipher",
+    "packages/accounts#EmailSender",
+    "packages/accounts#InvitationRepository",
+    "packages/accounts#InviteLinkRepository",
+    "packages/accounts#OidcClient"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": true,
+   "name": "Interface placement"
+  },
+  {
+   "id": "claim:data:tables-written-only-by-creating-package",
+   "evidenceItemId": "data:tables-written-only-by-creating-package",
+   "kind": "data-ownership",
+   "text": "Most SQL tables created in .sql files have INSERT, UPDATE or DELETE statements in SQL text only from the package that creates them (47 of 50).",
+   "quantifier": "most",
+   "numerator": 47,
+   "denominator": 50,
+   "examples": [
+    "connector_push_inbox ?- apps/server",
+    "connector_sync_state ?- apps/server",
+    "webhook_container ?- apps/server"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Data ownership"
+  }
+ ],
+ "suppressed": [
+  {
+   "id": "direction:layer:.<->adapters",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:layer:.<->app",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:layer:.<->conventions-runtime",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:layer:.<->domain",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:layer:.<->jobs",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:layer:.<->shell",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:layer:api<->lib",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:layer:api<->shell",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:layer:bootstrap<->config",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:layer:bootstrap<->tooling",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:layer:config<->conventions-runtime",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:layer:config<->projects-runtime",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:layer:conventions-runtime<->tooling",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:layer:lib<->shell",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:apps/server<->packages/accounts",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:apps/server<->packages/code-analysis",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:apps/server<->packages/connectors/confluence",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:apps/server<->packages/connectors/github",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:apps/server<->packages/connectors/notion",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:apps/server<->packages/connectors/slack",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:apps/server<->packages/connectors/webhook",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:apps/server<->packages/embedding",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:apps/server<->packages/enrichment",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:apps/server<->packages/identity",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:apps/server<->packages/llm-provider",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:apps/server<->packages/llm-usage",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:apps/server<->packages/mcp-server",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:apps/server<->packages/reconciliation",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:apps/server<->packages/reranking",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:apps/server<->packages/search",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:apps/server<->packages/wiki",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:packages/accounts<->packages/crypto",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/accounts<->packages/net-guards",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:packages/accounts<->packages/projects",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:packages/accounts<->packages/tenancy",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:packages/accounts<->packages/text-utils",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/code-analysis<->packages/lazy-load",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/connectors/code<->packages/connectors/runtime",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:packages/connectors/confluence<->packages/connectors/runtime",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:packages/connectors/github<->packages/connectors/runtime",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:packages/connectors/notion<->packages/connectors/runtime",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:packages/connectors/runtime<->packages/connectors/slack",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:packages/connectors/runtime<->packages/cursor-codec",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/connectors/webhook<->packages/crypto",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/connectors/webhook<->packages/identity",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/content-preview<->packages/knowhow-axi",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:packages/content-preview<->packages/mcp-server",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/conventions<->packages/framing",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/conventions<->packages/timeouts",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:packages/crypto<->packages/projects",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/crypto<->packages/wiki",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/cursor-codec<->packages/indexing",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/cursor-codec<->packages/llm-usage",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/embedding<->packages/lazy-load",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/embedding<->packages/search",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/enrichment<->packages/llm-provider",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/enrichment<->packages/reconciliation",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/enrichment<->packages/search",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:packages/enrichment<->packages/wiki",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/framing<->packages/reranking",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/framing<->packages/search",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/identity<->packages/mcp-server",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:packages/identity<->packages/net-guards",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/identity<->packages/text-utils",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/identity<->packages/wiki",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/indexing<->packages/reconciliation",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/indexing<->packages/timeouts",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/knowhow-axi<->packages/net-guards",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/lazy-load<->packages/reranking",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/llm-provider<->packages/llm-usage",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:packages/net-guards<->packages/projects",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/net-guards<->packages/text-utils",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/net-guards<->packages/wiki",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/projects<->packages/tenancy",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:packages/reconciliation<->packages/tenancy",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/reranking<->packages/search",
+   "reason": "min_population"
+  },
+  {
+   "id": "direction:package:packages/search<->packages/timeouts",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:packages/search<->packages/wiki",
+   "reason": "small_direction"
+  },
+  {
+   "id": "direction:package:packages/tenancy<->packages/wiki",
+   "reason": "small_direction"
+  }
+ ]
+}

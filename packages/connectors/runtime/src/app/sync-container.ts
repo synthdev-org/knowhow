@@ -10,12 +10,15 @@ import type { TenantResolver } from "@knowhow/tenancy";
 
 import type { BackfillThrottle } from "../domain/backfill-throttle.js";
 import { ConnectorError } from "../domain/connector-error.js";
+import type { ConnectorInstanceSource } from "../domain/connector-instance-source.js";
 import type { DocumentStatusStore } from "../domain/document-status.js";
+import type { SyncActivityRecorder, SyncRunStart } from "../domain/sync-activity.js";
 import { qualifySourceId } from "../domain/instance-identity.js";
 import type { Connector, FetchRequest, FetchResponse } from "../domain/spi.js";
 import type { SyncState, SyncStateStore } from "../domain/sync-state.js";
 import { nextSyncState, type SyncRunContext } from "../domain/sync-state-transition.js";
 import { resolveContainerConfig, type ResolvedContainerConfig } from "./container-config.js";
+import { readInstances } from "./read-instances.js";
 import { assertTenantUsable } from "./tenant-usability.js";
 import type { ConnectorInstanceConfig, ConnectorRegistry, RandomSource, RuntimeClock, SyncMode } from "./types.js";
 import type { SyncMetrics } from "./sync-metrics.js";
@@ -66,7 +69,10 @@ export interface SyncContainerDeps {
    *  root always supplies a real one. */
   readonly documentStatusStore?: DocumentStatusStore;
   readonly tenantResolver: TenantResolver;
-  readonly instances: readonly ConnectorInstanceConfig[];
+  /** Where the current instances come from, read per call (see read-instances.ts). */
+  readonly instanceSource: ConnectorInstanceSource;
+  /** Env instances used when `instanceSource` fails before its first success. */
+  readonly fallbackInstances?: readonly ConnectorInstanceConfig[];
   readonly clock: RuntimeClock;
   /** Injected jitter source for `computeNextAttemptDelayMs` (rule-testing
    *  rule 6 — no non-deterministic waits/values in tests). Required, not
@@ -83,6 +89,9 @@ export interface SyncContainerDeps {
    *  composition root always supplies a real one. */
   readonly backfillThrottle?: BackfillThrottle;
   readonly metrics?: SyncMetrics;
+  /** In-flight run registry for the admin activity view (docs/specs/spec-activity.md).
+   *  Optional; every call is best-effort and never affects a sync. */
+  readonly syncActivity?: SyncActivityRecorder;
 }
 
 export type SyncContainerOutcome =
@@ -124,8 +133,36 @@ export type SyncContainerOutcome =
  * retry/backoff policy and ends this run early with the resulting
  * quarantine/reschedule/retry state persisted.
  */
+const FENCE_EVERY = 50;
+
+/** The container was removed or re-keyed while its sync ran. An expected stop, not a sync failure. */
+export class ContainerRemovedMidRunError extends Error {
+  constructor(connectorInstance: string, containerKey: string) {
+    super(`SyncContainer: container "${containerKey}" of instance "${connectorInstance}" was removed mid-run; sync aborted`);
+    this.name = "ContainerRemovedMidRunError";
+  }
+}
+/** A throttled full pass older than this restarts at page 0: its snapshot is too stale to
+ *  trust for the sweep's delete diff (a doc added since would look deleted). */
+const FULL_RESUME_MAX_AGE_MS = 12 * 3_600_000;
+
 export class SyncContainer {
   constructor(private readonly deps: SyncContainerDeps) {}
+
+  // Where a budget-throttled `mode: 'full'` pass stopped, plus every id it had already upserted
+  // (the sweep deletes whatever the final outcome does not list, so a resumed run must carry the
+  // earlier pages' ids). shortcut: in-memory like InMemoryBackfillThrottle, so a restart starts the
+  // pass over; persist it in connector_sync_state if passes must survive restarts.
+  private readonly fullRunResume = new Map<string, { cursor: string; sourceIds: string[]; savedAtMs: number }>();
+
+  private takeFullRunResume(key: string): { cursor: string; sourceIds: string[] } | undefined {
+    const saved = this.fullRunResume.get(key);
+    this.fullRunResume.delete(key);
+    if (saved === undefined || this.deps.clock.now().getTime() - saved.savedAtMs > FULL_RESUME_MAX_AGE_MS) {
+      return undefined;
+    }
+    return saved;
+  }
 
   /** Per-document status tracking (Decision 2/Assumption A2) — gated to
    *  Confluence only, and isolated in its OWN try/catch so a write failure
@@ -229,9 +266,22 @@ export class SyncContainer {
     lastDocumentError: string | null,
   ): Promise<string | null> {
     let currentLastDocumentError = lastDocumentError;
-    for (const event of page.events) {
+    for (const [index, event] of page.events.entries()) {
       const bareSourceId = event.type === "upsert" ? event.document.sourceId : event.sourceId;
       const qualifiedSourceId = qualifySourceId(connectorInstance, bareSourceId);
+
+      // Write-time fence (spec-projects D11): a container removed or re-keyed
+      // mid-run (project disabled/purged) must stop writing at once, so a purge
+      // can't be followed by a stray document. Outside the try so it aborts the
+      // run instead of becoming a document error. Re-read at the page start and
+      // every FENCE_EVERY events: the list can span every project source, so a
+      // per-document read would make a big sync's cost scale with the project count.
+      if (index % FENCE_EVERY === 0) {
+        const current = resolveContainerConfig(await readInstances(this.deps), connectorInstance, containerKey);
+        if (!current || current.tenantId !== tenantID) {
+          throw new ContainerRemovedMidRunError(connectorInstance, containerKey);
+        }
+      }
 
       try {
         if (event.type === "upsert") {
@@ -355,6 +405,30 @@ export class SyncContainer {
     }
   }
 
+  private activityBegin(run: SyncRunStart): string | null {
+    try {
+      return this.deps.syncActivity?.begin(run) ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private activityPage(runId: string | null): void {
+    try {
+      if (runId !== null) this.deps.syncActivity?.pageDelivered(runId);
+    } catch {
+      // best-effort
+    }
+  }
+
+  private activityEnd(runId: string | null): void {
+    try {
+      if (runId !== null) this.deps.syncActivity?.end(runId);
+    } catch {
+      // best-effort
+    }
+  }
+
   async execute(
     tenantID: string,
     connectorInstance: string,
@@ -369,7 +443,7 @@ export class SyncContainer {
     // TenantResolver before touching its own store).
     await assertTenantUsable(this.deps.tenantResolver, tenantID, `sync container "${containerKey}"`);
 
-    const config = resolveContainerConfig(this.deps.instances, connectorInstance, containerKey);
+    const config = resolveContainerConfig(await readInstances(this.deps), connectorInstance, containerKey);
     if (!config) {
       throw new Error(
         `SyncContainer: no configured container "${containerKey}" for connector instance "${connectorInstance}"`,
@@ -396,10 +470,12 @@ export class SyncContainer {
     // original (possibly still-future) pre-run `nextAttemptAt`.
     let priorState = await this.deps.syncStateStore.get(tenantID, connectorInstance, containerKey);
 
-    let cursor = mode === "full" ? null : (priorState?.cursor ?? null);
+    const resumeKey = [tenantID, connectorInstance, containerKey, cadence].join("\u0000");
+    const resume = mode === "full" ? this.takeFullRunResume(resumeKey) : undefined;
+    let cursor = mode === "full" ? (resume?.cursor ?? null) : (priorState?.cursor ?? null);
     let hasMore = true;
     let pagesDeliveredThisRun = 0;
-    const qualifiedSourceIdsUpserted: string[] = [];
+    const qualifiedSourceIdsUpserted: string[] = resume ? [...resume.sourceIds] : [];
     let lastDocumentError: string | null = null;
 
     // Every sync-state persist below routes through the domain's single
@@ -418,79 +494,100 @@ export class SyncContainer {
       randomFraction: () => this.deps.randomSource.next(),
     });
 
-    while (hasMore) {
-      // Proactive backfill throttle (plan-phase-3.md "Scheduler as a
-      // swappable adapter") — only `fetchAll` ("full" mode: first sync +
-      // sweep healing) draws on the per-(tenant, instance, container)
-      // pages-per-hour budget; steady-state `fetchChanges` is bounded by
-      // `sync_interval` instead and is never throttled here. Checked
-      // BEFORE the page is fetched, so a denied attempt never calls the
-      // connector at all.
-      const throttled = await this.checkBackfillThrottle(
-        mode,
-        tenantID,
-        connectorInstance,
-        containerKey,
-        config,
-        priorState,
-        runContext,
-      );
-      if (throttled) {
-        return throttled;
+    const runId = this.activityBegin({
+      tenantId: tenantID,
+      connectorInstance,
+      containerKey,
+      source: config.source,
+      mode,
+      cadence,
+      startedAt: this.deps.clock.now().toISOString(),
+    });
+    try {
+      while (hasMore) {
+        // Proactive backfill throttle (plan-phase-3.md "Scheduler as a
+        // swappable adapter") — only `fetchAll` ("full" mode: first sync +
+        // sweep healing) draws on the per-(tenant, instance, container)
+        // pages-per-hour budget; steady-state `fetchChanges` is bounded by
+        // `sync_interval` instead and is never throttled here. Checked
+        // BEFORE the page is fetched, so a denied attempt never calls the
+        // connector at all.
+        const throttled = await this.checkBackfillThrottle(
+          mode,
+          tenantID,
+          connectorInstance,
+          containerKey,
+          config,
+          priorState,
+          runContext,
+        );
+        if (throttled) {
+          if (mode === "full" && cursor !== null) {
+            this.fullRunResume.set(resumeKey, {
+              cursor,
+              sourceIds: qualifiedSourceIdsUpserted,
+              savedAtMs: this.deps.clock.now().getTime(),
+            });
+          }
+          return throttled;
+        }
+
+        const request: FetchRequest = {
+          tenantId: tenantID,
+          containerKey,
+          cursor,
+          limit: this.deps.pageLimit ?? DEFAULT_PAGE_LIMIT,
+        };
+
+        const fetchResult = await this.fetchPageOrHandleError(mode, connector, request, priorState, runContext, config.source);
+        if ("outcome" in fetchResult) {
+          return fetchResult.outcome;
+        }
+        const page = fetchResult.page;
+
+        // Deliver first, persist cursor after (at-least-once delivery). Per-
+        // document failure isolation: one bad document is recorded and
+        // skipped, never aborts the page or the container sync.
+        lastDocumentError = await this.deliverPageEvents(
+          page,
+          tenantID,
+          config,
+          containerKey,
+          connectorInstance,
+          qualifiedSourceIdsUpserted,
+          lastDocumentError,
+        );
+
+        const pageSuccessCtx = runContext();
+        const { write } = nextSyncState(priorState, pageSuccessCtx, {
+          type: "page-success",
+          pageCursor: page.cursor,
+          isTerminalPage: !page.hasMore,
+          lastDocumentError,
+        });
+        await this.deps.syncStateStore.upsert(write);
+        // Re-point `priorState` at what this page just wrote (see its
+        // declaration above) so a later transition in this same run sees this
+        // page's fields — most importantly, its cleared `nextAttemptAt` —
+        // instead of the run's original pre-loop snapshot. `cursor` is
+        // deliberately EXCLUDED from this update and pinned to the original
+        // `priorState.cursor`: `survivingCursor` (sync-state-transition.ts)
+        // depends on `priorState.cursor` staying the true pre-run watermark
+        // for `mode: 'full'` — it must never observe this run's own
+        // mid-enumeration `event.pageCursor`, which is tracked separately via
+        // `ctx.runCursor`/the local `cursor` variable below.
+        priorState = { ...write, cursor: priorState?.cursor ?? null, updatedAt: pageSuccessCtx.now.toISOString() };
+
+        pagesDeliveredThisRun += 1;
+        this.activityPage(runId);
+        cursor = page.cursor;
+        hasMore = page.hasMore;
       }
 
-      const request: FetchRequest = {
-        tenantId: tenantID,
-        containerKey,
-        cursor,
-        limit: this.deps.pageLimit ?? DEFAULT_PAGE_LIMIT,
-      };
-
-      const fetchResult = await this.fetchPageOrHandleError(mode, connector, request, priorState, runContext, config.source);
-      if ("outcome" in fetchResult) {
-        return fetchResult.outcome;
-      }
-      const page = fetchResult.page;
-
-      // Deliver first, persist cursor after (at-least-once delivery). Per-
-      // document failure isolation: one bad document is recorded and
-      // skipped, never aborts the page or the container sync.
-      lastDocumentError = await this.deliverPageEvents(
-        page,
-        tenantID,
-        config,
-        containerKey,
-        connectorInstance,
-        qualifiedSourceIdsUpserted,
-        lastDocumentError,
-      );
-
-      const pageSuccessCtx = runContext();
-      const { write } = nextSyncState(priorState, pageSuccessCtx, {
-        type: "page-success",
-        pageCursor: page.cursor,
-        isTerminalPage: !page.hasMore,
-        lastDocumentError,
-      });
-      await this.deps.syncStateStore.upsert(write);
-      // Re-point `priorState` at what this page just wrote (see its
-      // declaration above) so a later transition in this same run sees this
-      // page's fields — most importantly, its cleared `nextAttemptAt` —
-      // instead of the run's original pre-loop snapshot. `cursor` is
-      // deliberately EXCLUDED from this update and pinned to the original
-      // `priorState.cursor`: `survivingCursor` (sync-state-transition.ts)
-      // depends on `priorState.cursor` staying the true pre-run watermark
-      // for `mode: 'full'` — it must never observe this run's own
-      // mid-enumeration `event.pageCursor`, which is tracked separately via
-      // `ctx.runCursor`/the local `cursor` variable below.
-      priorState = { ...write, cursor: priorState?.cursor ?? null, updatedAt: pageSuccessCtx.now.toISOString() };
-
-      pagesDeliveredThisRun += 1;
-      cursor = page.cursor;
-      hasMore = page.hasMore;
+      this.deps.metrics?.syncRun(config.source, lastDocumentError === null ? "ok" : "document_error");
+      return { status: "ok", qualifiedSourceIdsUpserted, lastDocumentError };
+    } finally {
+      this.activityEnd(runId);
     }
-
-    this.deps.metrics?.syncRun(config.source, lastDocumentError === null ? "ok" : "document_error");
-    return { status: "ok", qualifiedSourceIdsUpserted, lastDocumentError };
   }
 }

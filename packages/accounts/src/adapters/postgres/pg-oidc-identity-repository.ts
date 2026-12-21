@@ -80,6 +80,14 @@ const INSERT_IDENTITY_SQL = `
   RETURNING *
 `;
 
+// Q11 (plan-first-run.md): an account made through the invite link has an
+// unverified email, so the first SSO link hands it over to the verified owner.
+const LOCK_JOINED_BY_LINK_SQL = "SELECT joined_by_link FROM accounts.user WHERE tenant_id = $1 AND id = $2 FOR UPDATE";
+const CLEAR_LINK_JOINER_SQL =
+  "UPDATE accounts.user SET password_hash = NULL, joined_by_link = false, updated_at = now() WHERE tenant_id = $1 AND id = $2";
+const REVOKE_SESSIONS_SQL =
+  "UPDATE accounts.session SET revoked_at = now() WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL";
+
 export class PgOidcIdentityRepository implements OidcIdentityRepository {
   constructor(
     /** Only used by `findBySubject` (bootstrapping resolution, scoped to a
@@ -97,13 +105,25 @@ export class PgOidcIdentityRepository implements OidcIdentityRepository {
 
   async linkUser(tenantId: string, userId: string, issuer: string, subject: string): Promise<OidcIdentity | null> {
     try {
+      let handedOver = false;
       const identity = await withManagementConnection(this.pool, tenantId, async (client) => {
         const { rows } = await client.query<OidcIdentityRow>(INSERT_IDENTITY_SQL, [tenantId, userId, issuer, subject]);
         if (!rows[0]) {
           throw new Error("accounts.oidc_identity insert (linking) returned no row");
         }
+        const joiner = await client.query<{ joined_by_link: boolean }>(LOCK_JOINED_BY_LINK_SQL, [tenantId, userId]);
+        if (joiner.rows[0]?.joined_by_link === true) {
+          await client.query(CLEAR_LINK_JOINER_SQL, [tenantId, userId]);
+          await client.query(REVOKE_SESSIONS_SQL, [tenantId, userId]);
+          handedOver = true;
+        }
         return mapIdentityRow(rows[0]);
       });
+      if (handedOver) {
+        // Security audit trail: a link-joined account lost its password.
+        // eslint-disable-next-line no-console
+        console.info("accounts: sso linked an invite-link account, password and sessions cleared", { userId, tenantId });
+      }
       // Security audit trail: this identity can now sign in as an existing user.
       // eslint-disable-next-line no-console
       console.info("accounts: sso identity linked", { userId, tenantId, issuer });

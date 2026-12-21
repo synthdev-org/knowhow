@@ -1,0 +1,39 @@
+[
+ {
+  "name": "knowhow",
+  "path": "/home/andy/projects/builder/knowhow",
+  "excludes": []
+ },
+ {
+  "name": "juice-shop",
+  "path": "/home/andy/projects/juice-shop",
+  "excludes": []
+ },
+ {
+  "name": "seaworthy",
+  "path": "/home/andy/projects/seaworthy",
+  "excludes": [
+   "^fixtures/large-repo/"
+  ]
+ },
+ {
+  "name": "quack",
+  "path": "/home/andy/projects/quack",
+  "excludes": []
+ },
+ {
+  "name": "VoiceStudio",
+  "path": "/home/andy/projects/VoiceStudio",
+  "excludes": []
+ },
+ {
+  "name": "chaptered",
+  "path": "/home/andy/projects/chaptered",
+  "excludes": [
+   "^services/collab-materializer/node_modules/",
+   "^services/collab-materializer/dist/",
+   "^src/presentation/",
+   "^supabase/migrations/"
+  ]
+ }
+]

@@ -5,7 +5,7 @@
 // own copy or a parallel free-form string (spec-llm-observability.md "Open
 // decisions").
 //
-// A closed union of exactly EIGHT literals so a typo can never create an
+// A closed union of literals (see the type below for the current set) so a typo can never create an
 // unqueryable bucket in `llm_usage_log.call_site`. Set by the enrichment
 // implementation itself when it calls `ChatModel.generateJSON`, never by
 // enrichment's own callers (they supply only `tenantID`) — the fixed
@@ -27,7 +27,10 @@
 // narrowing/renaming of an existing one. `search_answer_synthesis`
 // (docs/plans/plan-complete-wiki.md Phase 1/2 — enrichment/'s
 // AnswerSynthesizer arm, consumed by search/app's SynthesizeAnswer use
-// case) is the newest, same additive-only treatment.
+// case) is the same additive-only treatment. `conventions_naming` and
+// `conventions_discovery` (docs/plans/plan-codebase-conventions.md Phase 2,
+// reserved here so the ledger/dashboard accept them; the enrichment/ arm that
+// sets them lands in Phase 3) are the newest.
 export type CallSite =
   | "layer1_prefix_fusion"
   | "layer2_propositions"
@@ -37,7 +40,9 @@ export type CallSite =
   | "layer5_hyde"
   | "wiki_page_synthesis"
   | "reconciliation_conflict_judgment" // enrichment's ConflictJudge arm — spec-reconciliation.md
-  | "search_answer_synthesis"; // enrichment's AnswerSynthesizer arm — docs/plans/plan-complete-wiki.md
+  | "search_answer_synthesis" // enrichment's AnswerSynthesizer arm — docs/plans/plan-complete-wiki.md
+  | "conventions_naming" // enrichment's ConventionAnalyst arm (Phase 3) — docs/specs/spec-codebase-conventions.md
+  | "conventions_discovery";
 
 /** Value-level mirror of `CallSite`, exported so consumers that need to
  * enumerate/validate the closed union (e.g. accounts/adapters/http's
@@ -55,4 +60,6 @@ export const CALL_SITES: readonly CallSite[] = [
   "wiki_page_synthesis",
   "reconciliation_conflict_judgment",
   "search_answer_synthesis",
+  "conventions_naming",
+  "conventions_discovery",
 ];

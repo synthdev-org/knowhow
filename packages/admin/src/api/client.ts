@@ -29,6 +29,7 @@ import type {
   EnrichmentLayerConfigDto,
   EnrichmentLayerConfigResponse,
   ErrorResponse,
+  GetActivityResponse,
   GetLlmTotalCostResponse,
   GetLlmUsageSummaryResponse,
   GetOidcConfigResponse,
@@ -54,6 +55,26 @@ import type {
   UpdateWikiConfluenceExportConfigRequest,
   WikiConfluenceExportConfigResponse,
 } from "@knowhow/accounts/http-contract";
+import type {
+  BulkApproveConventionRulesResponse,
+  ConventionRuleDecisionRequest,
+  DecideConventionRuleResponse,
+  ListConventionRulesResponse,
+} from "@knowhow/accounts/http-contract";
+import type {
+  CreateProjectRequest,
+  GithubRepositoriesResponse,
+  ListGithubConnectionsResponse,
+  ListProjectsResponse,
+  ProjectResponse,
+  ProjectSourceDto,
+  PurgeProjectResponse,
+  RepoCandidatesResponse,
+  SetProjectSourcePolicyResponse,
+  StartGithubConnectionRequest,
+  StartGithubConnectionResponse,
+  UpdateProjectRequest,
+} from "@knowhow/accounts/http-contract";
 
 // Re-exported so every admin screen keeps importing DTOs from this one
 // front door ("../../api/client") rather than reaching past it into
@@ -64,9 +85,14 @@ import type {
 export type { IndexingPolicyDto, StampedContainerDto } from "@knowhow/accounts/http-contract";
 export type { ConfluenceExportConfigDto, EnrichmentLayerConfigDto, ErrorResponse, OidcConfigDto };
 
+export type { ConventionRuleDto, ConventionRuleConflictResponse } from "@knowhow/accounts/http-contract";
+export type { CreateProjectRequest, GithubConnectionDto, ListGithubConnectionsResponse, ProjectDto, ProjectSourceDto, RepoCandidatesResponse, StartGithubConnectionResponse } from "@knowhow/accounts/http-contract";
+
 export const API_BASE_PATH = "/api/accounts";
 export const REQUEST_TIMEOUT_MS = 10_000;
 export const LOGIN_ROUTE = "/admin/login";
+/** The public join screen behind a shared invite link; shown like the login route. */
+export const JOIN_ROUTE = "/admin/join";
 
 type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
@@ -319,6 +345,13 @@ export function revertResolution(conflictId: string, note: string, deps: ApiClie
  * client-side). */
 export function getConnectorHealth(deps: ApiClientDeps = {}): Promise<ListConnectorHealthResponse> {
   return apiGet<ListConnectorHealthResponse>("/connectors/health", deps);
+}
+
+/** `GET /api/accounts/activity` — docs/specs/spec-activity.md. Both roles.
+ * A `404` means the server runs with ACTIVITY_ENABLED=false (callers hide
+ * the section); a `null` block in the response means that source failed. */
+export function getActivity(deps: ApiClientDeps = {}): Promise<GetActivityResponse> {
+  return apiGet<GetActivityResponse>("/activity", deps);
 }
 
 /** `GET /api/accounts/connectors/webhook-health` — docs/specs/spec-connector-
@@ -718,3 +751,54 @@ export function exportLlmUsageCsv(params: ExportLlmUsageCsvParams, deps: ExportL
   const trigger = deps.triggerDownload ?? defaultTriggerDownload;
   return trigger(url);
 }
+
+// --- projects (docs/plans/plan-project-onboarding.md Phase 7) --------------------------------
+
+export const listProjects = (deps: ApiClientDeps = {}) => apiGet<ListProjectsResponse>("/projects", deps);
+export const createProject = (input: CreateProjectRequest, deps: ApiClientDeps = {}) =>
+  apiPost<ProjectResponse, CreateProjectRequest>("/projects", input, deps);
+export const updateProject = (id: string, input: UpdateProjectRequest, deps: ApiClientDeps = {}) =>
+  apiPut<ProjectResponse, UpdateProjectRequest>(`/projects/${encodeURIComponent(id)}`, input, deps);
+export const disableProject = (id: string, deps: ApiClientDeps = {}) =>
+  apiPost<ProjectResponse, undefined>(`/projects/${encodeURIComponent(id)}/disable`, undefined, deps);
+export const deleteProject = (id: string, purge: boolean, deps: ApiClientDeps = {}) =>
+  apiDelete<unknown>(`/projects/${encodeURIComponent(id)}${purge ? "?purge=true" : ""}`, deps);
+export const purgeProject = (id: string, deps: ApiClientDeps = {}) =>
+  apiPost<PurgeProjectResponse, undefined>(`/projects/${encodeURIComponent(id)}/purge`, undefined, deps);
+export const setProjectSourcePolicy = (
+  projectId: string,
+  sourceId: string,
+  policy: { llmEnrichment?: boolean | null; layer2Enabled?: boolean | null; layer4Enabled?: boolean | null },
+  deps: ApiClientDeps = {},
+) => apiPut<SetProjectSourcePolicyResponse>(`/projects/${encodeURIComponent(projectId)}/sources/${encodeURIComponent(sourceId)}/policy`, policy, deps);
+/** Phase 8: replaces a source's pasted credential. The token is only ever sent here and in a create body, never read back. */
+export const replaceProjectSourceCredential = (projectId: string, sourceId: string, token: string, deps: ApiClientDeps = {}) =>
+  apiPut<{ source: ProjectSourceDto }>(`/projects/${encodeURIComponent(projectId)}/sources/${encodeURIComponent(sourceId)}`, { config: { token } }, deps);
+export const getRepoCandidates = (deps: ApiClientDeps = {}) => apiGet<RepoCandidatesResponse>("/project-repo-candidates", deps);
+
+// --- GitHub connections (plan-project-onboarding.md Phases 7B/7D). A pasted token is only ever sent inside a create/update body. ---
+
+export const listGithubConnections = (deps: ApiClientDeps = {}) => apiGet<ListGithubConnectionsResponse>("/github/connections", deps);
+export const startGithubConnection = (input: StartGithubConnectionRequest, deps: ApiClientDeps = {}) =>
+  apiPost<StartGithubConnectionResponse, StartGithubConnectionRequest>("/github/connections/start", input, deps);
+export const disconnectGithub = (id: string, deps: ApiClientDeps = {}) => apiDelete<unknown>(`/github/connections/${encodeURIComponent(id)}`, deps);
+export const listGithubRepositories = (id: string, deps: ApiClientDeps = {}) =>
+  apiGet<GithubRepositoriesResponse>(`/github/connections/${encodeURIComponent(id)}/repositories`, deps);
+
+// --- conventions sourced rules (docs/plans/plan-conventions-sourced-rules.md Phase 4). Admin-only; the routes 404 unless CONVENTIONS_RULES_ENABLED. ---
+export interface ListConventionRulesParams {
+  profileId?: string;
+  status?: "pending" | "approved" | "rejected" | "suspended" | "stale";
+  cursor?: string;
+  limit?: number;
+}
+export function listConventionRules(params: ListConventionRulesParams = {}, deps: ApiClientDeps = {}): Promise<ListConventionRulesResponse> {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== "") search.set(key, String(value));
+  const query = search.toString();
+  return apiGet<ListConventionRulesResponse>(`/convention-rules${query ? `?${query}` : ""}`, deps);
+}
+export const decideConventionRule = (ruleId: string, input: ConventionRuleDecisionRequest, deps: ApiClientDeps = {}) =>
+  apiPost<DecideConventionRuleResponse, ConventionRuleDecisionRequest>(`/convention-rules/${encodeURIComponent(ruleId)}/decision`, input, deps);
+export const bulkApproveConventionRules = (profileId: string, sourceClass: string, deps: ApiClientDeps = {}) =>
+  apiPost<BulkApproveConventionRulesResponse>("/convention-rules/bulk-approve", { profileId, sourceClass }, deps);

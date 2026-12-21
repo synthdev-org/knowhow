@@ -164,7 +164,7 @@ describe("M11 OIDC machine credentials — real admin registration, a real knowh
     mockIdp = await startMockOidcProvider({ jwksKeys: () => [idpKeys.publicJwk] });
 
     // --- accounts/'s real adapters, all sharing one real pg.Pool. ---
-    const tenantProvisioner = new PgTenantProvisioner(pool);
+    const tenantProvisioner = new PgTenantProvisioner(pool, pool);
     const userRepository = new PgUserRepository(pool, pool);
     const sessionStore = new PgSessionStore(pool, pool);
     const passwordHasher = new HashWasmPasswordHasher();
@@ -253,6 +253,7 @@ describe("M11 OIDC machine credentials — real admin registration, a real knowh
       listLlmUsageEntries: unexercisedUseCase("listLlmUsageEntries"),
       exportLlmUsageCsv: { execute: async function* () { throw new Error("not exercised by this test: exportLlmUsageCsv"); } },
       publicSignupEnabled: true,
+      getInstallStatus: { execute: async () => ({ claimed: false }) },
       sessionTtlMs: SESSION_TTL_MS,
       trustedProxyHops: 0,
     };
@@ -313,9 +314,11 @@ describe("M11 OIDC machine credentials — real admin registration, a real knowh
     const adminEmail = `admin-${randomUUID()}@m11-e2e.test`;
     const adminPassword = "a-strong-test-password-1";
 
+    const claimCsrf = await fetch(new URL("/api/accounts/csrf", accountsBaseURL));
+    const { csrfToken: claimCsrfToken } = (await claimCsrf.json()) as { csrfToken: string };
     const registerResponse = await fetch(new URL("/api/accounts/register", accountsBaseURL), {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", cookie: extractCookiePair(claimCsrf, "knowhow_csrf")!, "x-csrf-token": claimCsrfToken },
       body: JSON.stringify({ companyKey, companyName: "M11 OIDC E2E Co", adminEmail, adminPassword }),
     });
     expect(registerResponse.status).toBe(201);

@@ -74,6 +74,8 @@ const ACCOUNTS_MIGRATIONS_DIR = path.join(
   REPO_ROOT,
   "packages/accounts/src/adapters/postgres/migrations",
 );
+const PROJECTS_MIGRATIONS_DIR = path.join(REPO_ROOT, "packages/projects/src/adapters/postgres/migrations");
+const CONVENTIONS_MIGRATIONS_DIR = path.join(REPO_ROOT, "packages/conventions/src/adapters/postgres/migrations");
 const CONNECTORS_WEBHOOK_MIGRATIONS_DIR = path.join(
   REPO_ROOT,
   "packages/connectors/webhook/src/adapters/postgres/migrations",
@@ -98,6 +100,8 @@ const MODULES_WITH_REAL_MIGRATIONS = new Set([
   "indexing",
   "connectors-runtime",
   "connectors-webhook",
+  "projects",
+  "conventions",
   "wiki",
   "accounts",
   "licensing",
@@ -183,7 +187,7 @@ describe("discoverModuleMigrations", () => {
     ]);
   });
 
-  it("discovers indexing/'s real twenty-four migrations on disk, sorted by filename (Phase 2: documents/chunks/embeddings/fact_context; Layer 2/plan-phase-5.md: propositions/fact_supersessions; Layer 3/plan-phase-5.md: summaries; Layer 4/plan-phase-5.md: entities/links/communities/graph_tenant_resolution; spec-reconciliation.md: fact_conflicts + its narrowed_fact_id column; Decision D1/docs/plans/plan-context-intelligence.md WP3: fact_context.recurrence; Decision D2/WP4: fact_context.components; docs/plans/plan-improve-code-indexing.md Phase 2: enrichment_layer_config; docs/plans/plan-code-ast-analysis.md Phase 4: code_resolution_cursor; docs/plans/plan-workstream-d.md Phase 2: cross_tenant_link_backup; 0024 entity_documents)", () => {
+  it("discovers indexing/'s real twenty-five migrations on disk, sorted by filename (Phase 2: documents/chunks/embeddings/fact_context; Layer 2/plan-phase-5.md: propositions/fact_supersessions; Layer 3/plan-phase-5.md: summaries; Layer 4/plan-phase-5.md: entities/links/communities/graph_tenant_resolution; spec-reconciliation.md: fact_conflicts + its narrowed_fact_id column; Decision D1/docs/plans/plan-context-intelligence.md WP3: fact_context.recurrence; Decision D2/WP4: fact_context.components; docs/plans/plan-improve-code-indexing.md Phase 2: enrichment_layer_config; docs/plans/plan-code-ast-analysis.md Phase 4: code_resolution_cursor; docs/plans/plan-workstream-d.md Phase 2: cross_tenant_link_backup; 0024 entity_documents; docs/specs/spec-activity.md: 0025 chunks (tenant_id, created_at) index)", () => {
     expect(discoverModuleMigrations("indexing")).toEqual([
       {
         module: "indexing",
@@ -305,6 +309,11 @@ describe("discoverModuleMigrations", () => {
         filename: "0024_create_entity_document_provenance.sql",
         path: path.join(INDEXING_MIGRATIONS_DIR, "0024_create_entity_document_provenance.sql"),
       },
+      {
+        module: "indexing",
+        filename: "0025_chunks_tenant_created_at_idx.sql",
+        path: path.join(INDEXING_MIGRATIONS_DIR, "0025_chunks_tenant_created_at_idx.sql"),
+      },
     ]);
   });
 
@@ -383,6 +392,50 @@ describe("discoverModuleMigrations", () => {
         ),
       },
     ]);
+  });
+
+  it("discovers projects/'s real migration on disk (spec-projects.md Phase 2: project + project_source), applied after tenancy", () => {
+    expect(discoverModuleMigrations("projects")).toEqual([
+      {
+        module: "projects",
+        filename: "0001_create_project.sql",
+        path: path.join(PROJECTS_MIGRATIONS_DIR, "0001_create_project.sql"),
+      },
+      {
+        module: "projects",
+        filename: "0002_create_project_source_active_tenant_ids_fn.sql",
+        path: path.join(PROJECTS_MIGRATIONS_DIR, "0002_create_project_source_active_tenant_ids_fn.sql"),
+      },
+      {
+        module: "projects",
+        filename: "0003_create_github_and_source_secrets.sql",
+        path: path.join(PROJECTS_MIGRATIONS_DIR, "0003_create_github_and_source_secrets.sql"),
+      },
+    ]);
+    const order = getOrderedModules();
+    expect(order.indexOf("projects")).toBeGreaterThan(order.indexOf("tenancy"));
+  });
+
+  it("discovers conventions/'s real migration on disk (plan-codebase-conventions.md Phase 2: convention_run), applied after tenancy", () => {
+    expect(discoverModuleMigrations("conventions")).toEqual([
+      {
+        module: "conventions",
+        filename: "0001_create_convention_run.sql",
+        path: path.join(CONVENTIONS_MIGRATIONS_DIR, "0001_create_convention_run.sql"),
+      },
+      {
+        module: "conventions",
+        filename: "0002_convention_run_generation_state.sql",
+        path: path.join(CONVENTIONS_MIGRATIONS_DIR, "0002_convention_run_generation_state.sql"),
+      },
+      {
+        module: "conventions",
+        filename: "0003_create_convention_rule.sql",
+        path: path.join(CONVENTIONS_MIGRATIONS_DIR, "0003_create_convention_rule.sql"),
+      },
+    ]);
+    const order = getOrderedModules();
+    expect(order.indexOf("conventions")).toBeGreaterThan(order.indexOf("tenancy"));
   });
 
   it("discovers connectors-webhook/'s real migrations on disk (plan-deliver-webhook-connector.md Phase 2: webhook_container; health-surface follow-up: health fields; plan-webhook-completion.md Phase 2: HMAC signing columns; plan-webhook-completion.md Phase 4: full-sync manifest reconciliation columns)", () => {
@@ -502,6 +555,16 @@ describe("discoverModuleMigrations", () => {
         filename: "0009_accounts_oidc_identity_issuer.sql",
         path: path.join(ACCOUNTS_MIGRATIONS_DIR, "0009_accounts_oidc_identity_issuer.sql"),
       },
+      {
+        module: "accounts",
+        filename: "0010_accounts_any_user_exists.sql",
+        path: path.join(ACCOUNTS_MIGRATIONS_DIR, "0010_accounts_any_user_exists.sql"),
+      },
+      {
+        module: "accounts",
+        filename: "0011_accounts_invite_link.sql",
+        path: path.join(ACCOUNTS_MIGRATIONS_DIR, "0011_accounts_invite_link.sql"),
+      },
     ]);
   });
 
@@ -607,13 +670,13 @@ describe("runMigrations", () => {
     expect(createTableIndex).toBe(2);
   });
 
-  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 4 files, indexing: 24 files, connectors-runtime: 9 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 9 files, licensing: 2 files)", async () => {
+  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 4 files, indexing: 25 files, connectors-runtime: 9 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 9 files, licensing: 2 files, projects: 3 files, conventions: 3 files)", async () => {
     const client = createFakeClient();
 
     await expect(runMigrations(client)).resolves.toBeUndefined();
 
     // The two platform-bootstrap statements + the tracking-table DDL (3),
-    // then each of the 55 real migration files (tenancy: 2 —
+    // then each of the 57 real migration files (tenancy: 2 —
     // 0001_create_tenant.sql + 0002's created_at/id index for
     // PgTenantLister's keyset-paginated reconciliation sweep, llm-usage: 5 —
     // 0001_create_llm_usage_log.sql + 0002_create_llm_pricing.sql +
@@ -708,8 +771,9 @@ describe("runMigrations", () => {
     // workstream-3.md Phase 3's chunk/proposition tsvector columns, +5
     // statements: 289 + 5 = 294; indexing: 20 files now —
     // 0020_add_document_ingest_fingerprint.sql, docs/plans/plan-workstream-7.md
-    // Phase 3's nullable documents.ingest_fingerprint, +5 statements: 294 + 5 = 299; indexing: 24 files now — 0021/0022/0023, docs/plans/plan-container-indexing-policy.md Phase 1, +15 statements: 299 + 15 = 314; 0024 entity_documents provenance, docs/plans/plan-container-indexing-policy.md Phase 3, +5 statements: 314 + 5 = 319; connectors-runtime: 9 files now — 0009_push_inbox_source_document_index.sql, the push-inbox supersede DELETE's expression index, +5 statements: 319 + 5 = 324; accounts: 7 files now — 0007_accounts_oidc_domain_claim.sql, docs/plans/plan-fix-tenant-sso.md Phase 1, +5 statements; 8 with 0008_accounts_oidc_login_binding.sql, Phase 2, +5 statements; 9 with 0009_accounts_oidc_identity_issuer.sql, Phase 4, +5 statements.)
-    expect(client.executedSql).toHaveLength(328);
+    // Phase 3's nullable documents.ingest_fingerprint, +5 statements: 294 + 5 = 299; indexing: 24 files now — 0021/0022/0023, docs/plans/plan-container-indexing-policy.md Phase 1, +15 statements: 299 + 15 = 314; 0024 entity_documents provenance, docs/plans/plan-container-indexing-policy.md Phase 3, +5 statements: 314 + 5 = 319; connectors-runtime: 9 files now — 0009_push_inbox_source_document_index.sql, the push-inbox supersede DELETE's expression index, +5 statements: 319 + 5 = 324; accounts: 7 files now — 0007_accounts_oidc_domain_claim.sql, docs/plans/plan-fix-tenant-sso.md Phase 1, +5 statements; 8 with 0008_accounts_oidc_login_binding.sql, Phase 2, +5 statements; 9 with 0009_accounts_oidc_identity_issuer.sql, Phase 4, +5 statements; 10 with 0010_accounts_any_user_exists.sql, docs/plans/plan-first-run.md Phase 1, +5 statements: 328 + 5 = 333; 11 with 0011_accounts_invite_link.sql, docs/plans/plan-first-run.md Phase 3, +5 statements: 333 + 5 = 338; projects: 1 file — 0001_create_project.sql, docs/plans/plan-project-onboarding.md Phase 2, +5 statements: 338 + 5 = 343; projects: 2 files now — 0002_create_project_source_active_tenant_ids_fn.sql, docs/plans/plan-project-onboarding.md Phase 3, +5 statements: 343 + 5 = 348; projects: 3 files now — 0003_create_github_and_source_secrets.sql, docs/plans/plan-project-onboarding.md Phases 7A-7D, +5 statements: 348 + 5 = 353; conventions: 1 file — 0001_create_convention_run.sql, docs/plans/plan-codebase-conventions.md Phase 2, +5 statements: 353 + 5 = 358; conventions: 2 files now — 0002_convention_run_generation_state.sql, docs/plans/plan-codebase-conventions.md Phase 4, +5 statements: 358 + 5 = 363; conventions: 3 files now — 0003_create_convention_rule.sql, docs/plans/plan-conventions-sourced-rules.md Phase 3, +5 statements: 363 + 5 = 368.)
+    // + 5: 0025_chunks_tenant_created_at_idx (feat/home-activity, spec-activity.md), 368 + 5 = 373
+    expect(client.executedSql).toHaveLength(373);
   });
 
   it("0020 sets a lock_timeout (SET LOCAL) as its first non-comment statement", () => {

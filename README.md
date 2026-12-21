@@ -23,10 +23,24 @@ also starts a local Caddy proxy that unifies every HTTP surface at `http://local
 | `/webhooks` | `connectors/webhook/` receiver |
 | `/skills/knowhow/SKILL.md` | agent skill download (`/` redirects to `/admin/`) |
 
-## Single sign-on
+## Installing and first run
 
-A tenant can sign in through its own OpenID Connect identity provider; SSO is off until the
-`ACCOUNTS_OIDC_*` variables are set. See `docs/tenant-guides/sso.md`.
+Install with Ansible (`infra/ansible/`, see `docs/ops/hosting.md`); that is the supported path. Then:
+
+1. **Claim the install at once.** Open `/admin` on the new install. The first person to sign up
+   there becomes its admin, and every later sign-up is refused, so do this right after the
+   install, before you open it to others.
+2. **Follow the setup page.** It offers single sign-on (SSO) with your identity provider. You can
+   skip it; your password keeps working either way.
+3. **Set the two SSO variables first** if you want SSO: `ACCOUNTS_OIDC_ENCRYPTION_KEY` and
+   `ACCOUNTS_OIDC_REDIRECT_BASE_URL`. Without them SSO is off and the setup page says so.
+4. **Open the admin app on the host in `ACCOUNTS_OIDC_REDIRECT_BASE_URL`.** A different host
+   breaks every SSO sign-in.
+5. Compose without Ansible needs a same-origin proxy in front, as in `docker/dev-proxy/Caddyfile`
+   (it serves `/admin`, `/api/accounts` and the other surfaces from one origin). The app has no
+   proxy of its own.
+
+Details: `docs/tenant-guides/sso.md`.
 
 ## Agent skill
 
@@ -55,10 +69,14 @@ MCP client (Claude Code, `knowhow-axi`, etc.). Rough steps:
 
 1. **Start the stack** — `just dev`.
 
-2. **Register a tenant/admin account:**
+2. **Claim the install (creates its organisation and admin):** the first registration on an
+   unclaimed install makes that account the admin, and every later registration is refused with
+   `409 install_claimed`, so claim it right after installing. The request needs the CSRF token
+   from `GET /csrf`, sent as both a cookie and a header:
    ```
+   CSRF=$(curl -s http://localhost:3660/api/accounts/csrf | sed -E 's/.*"csrfToken":"([^"]+)".*/\1/')
    curl -i -c cookies.txt -X POST http://localhost:3660/api/accounts/register \
-     -H 'Content-Type: application/json' \
+     -H 'Content-Type: application/json' -H "x-csrf-token: $CSRF" -H "Cookie: knowhow_csrf=$CSRF" \
      -d '{"companyKey":"me","companyName":"My Projects","adminEmail":"you@example.com","adminPassword":"<pick one>"}'
    ```
    Save the returned `tenantId`.

@@ -1,0 +1,533 @@
+{
+ "measured": [
+  {
+   "id": "env:unresolved-dynamic-reads",
+   "label": "environment reads whose variable name is not a literal (invisible to the other env:* items, which undercount by this many)",
+   "numerator": 3,
+   "denominator": 56,
+   "examples": [
+    "lib/is-heroku.ts",
+    "lib/startup/validatePreconditions.ts"
+   ]
+  },
+  {
+   "id": "env:vars-read-by-one-package",
+   "label": "environment variable names read by exactly one package",
+   "numerator": 14,
+   "denominator": 14,
+   "examples": []
+  },
+  {
+   "id": "env:vars-with-package-exclusive-prefix",
+   "label": "environment variable names whose leading PREFIX_ segment is read by one package only",
+   "numerator": 11,
+   "denominator": 14,
+   "examples": [
+    "HOME",
+    "OSTYPE",
+    "PORT"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:.",
+   "label": "interface declarations located in a '.' directory",
+   "numerator": 15,
+   "denominator": 82,
+   "examples": [
+    "lib/codingChallenges.ts#CachedCodeChallenge",
+    "lib/codingChallenges.ts#FileMatch",
+    "lib/config.types.ts#AppConfig",
+    "lib/config.types.ts#ApplicationConfig",
+    "lib/config.types.ts#ChallengesConfig"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:app",
+   "label": "interface declarations located in a 'app' directory",
+   "numerator": 42,
+   "denominator": 82,
+   "examples": [
+    "frontend/src/app/Models/backup.model.ts#Backup",
+    "frontend/src/app/Models/challenge.model.ts#Challenge",
+    "frontend/src/app/Models/deliveryMethod.model.ts#DeliveryMethod",
+    "frontend/src/app/Models/hint.model.ts#Hint",
+    "frontend/src/app/Models/product.model.ts#Product"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:data",
+   "label": "interface declarations located in a 'data' directory",
+   "numerator": 10,
+   "denominator": 82,
+   "examples": [
+    "data/datacache.ts#Notification",
+    "data/staticData.ts#StaticChallenge",
+    "data/staticData.ts#StaticDelivery",
+    "data/staticData.ts#StaticSecurityQuestions",
+    "data/staticData.ts#StaticUser"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:hacking-instructor",
+   "label": "interface declarations located in a 'hacking-instructor' directory",
+   "numerator": 2,
+   "denominator": 82,
+   "examples": [
+    "frontend/src/hacking-instructor/index.ts#ChallengeHint",
+    "frontend/src/hacking-instructor/index.ts#ChallengeInstruction"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:routes",
+   "label": "interface declarations located in a 'routes' directory",
+   "numerator": 9,
+   "denominator": 82,
+   "examples": [
+    "routes/basketItems.ts#RequestWithRawBody",
+    "routes/dataErasure.ts#DataErasureRequestParams",
+    "routes/order.ts#Product",
+    "routes/payment.ts#displayCard",
+    "routes/vulnCodeFixes.ts#FixesRequestParams"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:rsn",
+   "label": "interface declarations located in a 'rsn' directory",
+   "numerator": 3,
+   "denominator": 82,
+   "examples": [
+    "rsn/rsnUtil.ts#ChallengeDiff",
+    "rsn/rsnUtil.ts#ChallengeInfo",
+    "rsn/rsnUtil.ts#DiffLine"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:startup",
+   "label": "interface declarations located in a 'startup' directory",
+   "numerator": 1,
+   "denominator": 82,
+   "examples": [
+    "lib/startup/validatePreconditions.ts#Dependency"
+   ]
+  },
+  {
+   "id": "package:has-barrel",
+   "label": "packages (with source files) that have an index file at their root, src or lib",
+   "numerator": 0,
+   "denominator": 2,
+   "examples": [
+    ".",
+    "frontend"
+   ]
+  },
+  {
+   "id": "package:has-colocated-test",
+   "label": "packages (with source files) with a test file beside a source file of the same stem",
+   "numerator": 1,
+   "denominator": 2,
+   "examples": [
+    "."
+   ]
+  },
+  {
+   "id": "package:has-errors-file",
+   "label": "packages (with source files) that have an errors/exceptions file",
+   "numerator": 0,
+   "denominator": 2,
+   "examples": [
+    ".",
+    "frontend"
+   ]
+  },
+  {
+   "id": "package:has-readme",
+   "label": "packages (with source files) that have a README at their root",
+   "numerator": 1,
+   "denominator": 2,
+   "examples": [
+    "frontend"
+   ]
+  },
+  {
+   "id": "package:has-tests",
+   "label": "packages (with source files) that have any test file",
+   "numerator": 2,
+   "denominator": 2,
+   "examples": []
+  },
+  {
+   "id": "test:colocated-with-source",
+   "label": "test files beside a source file of the same stem",
+   "numerator": 118,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/hints.service.spec.ts",
+    "frontend/src/app/score-board/filter-settings/query-params-coverter.spec.ts",
+    "test/api/2fa.test.ts",
+    "test/api/address.test.ts",
+    "test/api/administration.test.ts"
+   ]
+  },
+  {
+   "id": "test:file-pattern:.spec",
+   "label": "test files named with the '.spec' pattern",
+   "numerator": 148,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/address.service.spec.ts",
+    "frontend/src/app/Services/administration.service.spec.ts",
+    "frontend/src/app/Services/basket.service.spec.ts",
+    "frontend/src/app/Services/captcha.service.spec.ts",
+    "frontend/src/app/Services/challenge.service.spec.ts"
+   ]
+  },
+  {
+   "id": "test:file-pattern:.test",
+   "label": "test files named with the '.test' pattern",
+   "numerator": 50,
+   "denominator": 235,
+   "examples": [
+    "test/api/2fa.test.ts",
+    "test/api/address.test.ts",
+    "test/api/administration.test.ts",
+    "test/api/angular-dist.test.ts",
+    "test/api/api.test.ts"
+   ]
+  },
+  {
+   "id": "test:file-pattern:other",
+   "label": "test files named with the 'other' pattern",
+   "numerator": 37,
+   "denominator": 235,
+   "examples": [
+    "test/api/helpers/auth.ts",
+    "test/api/helpers/setup.ts",
+    "test/api/helpers/test-env.mjs",
+    "test/cypress/support/commands.ts",
+    "test/cypress/support/e2e.ts"
+   ]
+  },
+  {
+   "id": "test:imports-module:@angular/common",
+   "label": "test files that import '@angular/common'",
+   "numerator": 83,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/conversation-storage.service.spec.ts",
+    "frontend/src/app/Services/local-backup.service.spec.ts",
+    "frontend/src/app/Services/snack-bar-helper.service.spec.ts",
+    "frontend/src/app/Services/socket-io.service.spec.ts",
+    "frontend/src/app/Services/window-ref.service.spec.ts"
+   ]
+  },
+  {
+   "id": "test:imports-module:@angular/core",
+   "label": "test files that import '@angular/core'",
+   "numerator": 113,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/conversation-storage.service.spec.ts",
+    "frontend/src/app/coding-challenge-page/components/coding-challenge-find-it/format-selected-lines.spec.ts",
+    "frontend/src/app/coding-challenge-page/helpers/handle-verdict.spec.ts",
+    "frontend/src/app/score-board/components/filter-settings/pipes/difficulty-selection-summary.pipe.spec.ts",
+    "frontend/src/app/score-board/filter-settings/query-params-coverter.spec.ts"
+   ]
+  },
+  {
+   "id": "test:imports-module:@ngx-translate/core",
+   "label": "test files that import '@ngx-translate/core'",
+   "numerator": 70,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/address.service.spec.ts",
+    "frontend/src/app/Services/administration.service.spec.ts",
+    "frontend/src/app/Services/basket.service.spec.ts",
+    "frontend/src/app/Services/captcha.service.spec.ts",
+    "frontend/src/app/Services/challenge.service.spec.ts"
+   ]
+  }
+ ],
+ "packageGraph": {
+  "packages": 2,
+  "edges": 0,
+  "cycles": []
+ },
+ "packageLayering": {
+  "crossUnitEdges": 0,
+  "violations": 0,
+  "violationShare": 0,
+  "pairs": []
+ },
+ "layerLayering": {
+  "crossUnitEdges": 443,
+  "violations": 87,
+  "violationShare": 0.1963882618510158,
+  "pairs": [
+   {
+    "a": ".",
+    "b": "app",
+    "aToB": 29,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": ".",
+    "b": "data",
+    "aToB": 3,
+    "bToA": 6,
+    "relation": "dominant",
+    "dominant": "b->a",
+    "violations": 3,
+    "examples": [
+     "lib/antiCheat.ts",
+     "lib/challengeUtils.ts",
+     "server.ts"
+    ]
+   },
+   {
+    "a": ".",
+    "b": "environments",
+    "aToB": 1,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": ".",
+    "b": "models",
+    "aToB": 19,
+    "bToA": 11,
+    "relation": "dominant",
+    "dominant": "a->b",
+    "violations": 11,
+    "examples": [
+     "models/feedback.ts",
+     "models/product.ts",
+     "models/relations.ts"
+    ]
+   },
+   {
+    "a": ".",
+    "b": "routes",
+    "aToB": 63,
+    "bToA": 115,
+    "relation": "dominant",
+    "dominant": "b->a",
+    "violations": 63,
+    "examples": [
+     "lib/antiCheat.ts",
+     "server.ts"
+    ]
+   },
+   {
+    "a": ".",
+    "b": "startup",
+    "aToB": 7,
+    "bToA": 15,
+    "relation": "dominant",
+    "dominant": "b->a",
+    "violations": 7,
+    "examples": [
+     "server.ts"
+    ]
+   },
+   {
+    "a": "app",
+    "b": "assets",
+    "aToB": 2,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "app",
+    "b": "environments",
+    "aToB": 34,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "data",
+    "b": "models",
+    "aToB": 18,
+    "bToA": 3,
+    "relation": "dominant",
+    "dominant": "a->b",
+    "violations": 3,
+    "examples": [
+     "models/feedback.ts",
+     "models/product.ts",
+     "models/user.ts"
+    ]
+   },
+   {
+    "a": "data",
+    "b": "routes",
+    "aToB": 0,
+    "bToA": 52,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "data",
+    "b": "startup",
+    "aToB": 1,
+    "bToA": 1,
+    "relation": "mutual",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "models",
+    "b": "routes",
+    "aToB": 0,
+    "bToA": 59,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "routes",
+    "b": "rsn",
+    "aToB": 0,
+    "bToA": 1,
+    "relation": "one-way",
+    "dominant": "b->a",
+    "violations": 0,
+    "examples": []
+   },
+   {
+    "a": "routes",
+    "b": "views",
+    "aToB": 3,
+    "bToA": 0,
+    "relation": "one-way",
+    "dominant": "a->b",
+    "violations": 0,
+    "examples": []
+   }
+  ]
+ },
+ "frameworks": [
+  {
+   "kind": "build-tool",
+   "name": "typescript",
+   "proofPath": "frontend/package.json"
+  },
+  {
+   "kind": "ci",
+   "name": "github-actions",
+   "proofPath": ".github/workflows/ci.yml",
+   "detail": "npm run lint\nnpm run lint:config -- -f ./config/7ms.yml &&\nnpm run lint:config -- -f ./config/addo.yml &&\nnpm run lint:config -- -f ./config/bodgeit.yml &&\nnpm run lint:config -- -f ./config/ctf.yml &&"
+  },
+  {
+   "kind": "ci",
+   "name": "gitlab-ci",
+   "proofPath": ".gitlab-ci.yml"
+  },
+  {
+   "kind": "framework",
+   "name": "express",
+   "proofPath": "package.json"
+  },
+  {
+   "kind": "language",
+   "name": "javascript",
+   "proofPath": "Gruntfile.js"
+  },
+  {
+   "kind": "language",
+   "name": "python",
+   "proofPath": "test/files/decrypt.py"
+  },
+  {
+   "kind": "language",
+   "name": "shell",
+   "proofPath": "test/smoke/smoke-test.sh"
+  },
+  {
+   "kind": "language",
+   "name": "typescript",
+   "proofPath": "app.ts"
+  },
+  {
+   "kind": "lint-tool",
+   "name": "eslint",
+   "proofPath": "frontend/package.json"
+  },
+  {
+   "kind": "test-tool",
+   "name": "mocha",
+   "proofPath": "package.json"
+  },
+  {
+   "kind": "test-tool",
+   "name": "vitest",
+   "proofPath": "frontend/package.json"
+  }
+ ],
+ "idioms": [
+  {
+   "role": ".",
+   "shapeType": "extends",
+   "shape": "Model",
+   "memberCount": 21,
+   "exemplars": [
+    {
+     "path": "models/address.ts",
+     "name": "Address"
+    },
+    {
+     "path": "models/basket.ts",
+     "name": "Basket"
+    },
+    {
+     "path": "models/basketitem.ts",
+     "name": "BasketItem"
+    }
+   ]
+  },
+  {
+   "role": "app",
+   "shapeType": "implements",
+   "shape": "CanActivate",
+   "memberCount": 3,
+   "exemplars": [
+    {
+     "path": "frontend/src/app/app.guard.ts",
+     "name": "AccountingGuard"
+    },
+    {
+     "path": "frontend/src/app/app.guard.ts",
+     "name": "AdminGuard"
+    },
+    {
+     "path": "frontend/src/app/app.guard.ts",
+     "name": "LoginGuard"
+    }
+   ]
+  }
+ ],
+ "stats": {
+  "filesConsidered": 880,
+  "filesRead": 650,
+  "filesParsed": 587,
+  "filesFailed": 39,
+  "truncated": false,
+  "skipped": [],
+  "redactions": {}
+ }
+}

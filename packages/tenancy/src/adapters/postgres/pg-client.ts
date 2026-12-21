@@ -10,3 +10,11 @@
 export interface PgClient {
   query<T = unknown>(sql: string, params?: unknown[]): Promise<{ rows: T[] }>;
 }
+
+// A pool that can hand out ONE connection for a multi-statement transaction
+// (`pg`'s `Pool` satisfies this structurally). Needed only by
+// `provisionSoleTenant`: an advisory lock is per connection, so separate
+// `pool.query` calls would take the lock on one connection and read on another.
+export interface PgConnectable {
+  connect(): Promise<PgClient & { release(): void }>;
+}

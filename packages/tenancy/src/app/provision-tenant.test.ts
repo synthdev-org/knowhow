@@ -9,6 +9,7 @@ import type { ProvisionTenantInput, ProvisionTenantResult, TenantProvisioner } f
 function fakeProvisioner(result: ProvisionTenantResult): TenantProvisioner {
   return {
     provision: async (_input: ProvisionTenantInput) => result,
+    provisionSoleTenant: async () => result.tenant,
   };
 }
 

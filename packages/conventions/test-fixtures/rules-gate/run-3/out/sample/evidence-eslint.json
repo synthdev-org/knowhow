@@ -1,0 +1,32 @@
+[
+  {
+    "blindId": "01f947485350",
+    "quote": "Do not pass error.message to a toast: it is untranslated and may carry server text. Map the error to a translated string (see docs/rules/error_handling.md).",
+    "location": "eslint.config.mjs:L76-76",
+    "sourceClass": "eslint",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .pre-commit-config.yaml:L10"
+    ]
+  },
+  {
+    "blindId": "30e299b454e6",
+    "quote": "Raw string literals in JSX are not allowed. Use next-intl useTranslations().",
+    "location": "eslint.config.mjs:L71-71",
+    "sourceClass": "eslint",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .pre-commit-config.yaml:L10"
+    ]
+  },
+  {
+    "blindId": "773500f23768",
+    "quote": "resolveEntitlements and resolveClientEntitlements may only be imported by useEntitlements.ts, getServerEntitlements.ts, and entitlements.ts itself.",
+    "location": "eslint.config.mjs:L97-97",
+    "sourceClass": "eslint",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .pre-commit-config.yaml:L10"
+    ]
+  }
+]

@@ -23,6 +23,7 @@ import {
 } from "../domain/cursor.js";
 import { fuseCandidateArms } from "../domain/candidate-fusion.js";
 import { SearchUnavailable } from "../domain/degradation.js";
+import type { QueryActivityRecorder } from "../domain/query-activity.js";
 import { type HardFilterContext, toHardFilterContext, type QueryContext } from "../domain/query-context.js";
 import { mergeInferredQueryContext } from "../domain/query-context-inference.js";
 import type { QueryPlan, QueryPlanner } from "../domain/query-planner.js";
@@ -47,6 +48,7 @@ import {
   SEARCH_OVERFETCH_FACTOR,
   SEARCH_OVERFETCH_FLOOR,
 } from "./overfetch.js";
+import { lookupProfilePointers, type ProfilePointerFailure, type ProfilePointerLookupPort } from "./profile-pointers.js";
 import { callWithOneRetry } from "./retry.js";
 
 /** Draft v1 default (docs/plans/plan-cross-encoder-reranking.md Phase 3). Configurable via `SearchDeps.rerankTopN`. */
@@ -197,6 +199,17 @@ export interface SearchDeps {
    * attributable. Best-effort: a throwing callback is swallowed.
    */
   onCursorRejected?: (reason: CursorRejectionReason) => void;
+  /**
+   * docs/plans/plan-codebase-conventions.md Phase 5 (R23): maps a page's code hits to their container's conventions profile
+   * document, for the caller's own access level. Undefined (CONVENTIONS_ENABLED off) = no lookup is ever made. Errors and
+   * slowness (`conventionsPointerTimeoutMs`, default 300) degrade to no pointer; `onConventionsPointerFailure` feeds
+   * `conventions_pointer_lookup_failures_total`.
+   */
+  conventionsPointers?: ProfilePointerLookupPort;
+  conventionsPointerTimeoutMs?: number;
+  onConventionsPointerFailure?: (reason: ProfilePointerFailure, error: unknown) => void;
+  /** spec-activity.md — per-tenant query rate/latency/error sample sink. Best-effort; carries no query text. */
+  queryActivity?: QueryActivityRecorder;
 }
 
 /**
@@ -226,9 +239,13 @@ export class Search {
   constructor(private readonly deps: SearchDeps) {}
 
   async execute(query: string, queryContext: QueryContext, opts: SearchOpts = {}): Promise<SearchResult> {
+    const startedAt = Date.now();
+    let failed = false;
     try {
       return await this.executeUnobserved(query, queryContext, opts);
     } catch (error) {
+      // A client's own bad cursor is a rejected request, not a failing service: keep it out of the error count.
+      failed = !(error instanceof InvalidCursorError);
       if (error instanceof InvalidCursorError) {
         try {
           this.deps.onCursorRejected?.(error.rejection);
@@ -237,6 +254,12 @@ export class Search {
         }
       }
       throw error;
+    } finally {
+      try {
+        this.deps.queryActivity?.record({ tenantId: queryContext.tenantId, durationMs: Date.now() - startedAt, failed });
+      } catch {
+        // activity is best-effort — never fail a search over it
+      }
     }
   }
 
@@ -442,7 +465,17 @@ export class Search {
 
     // Stage 5 (Relate) — only if include_related; exactly ONE batched call,
     // never N per-hit calls (rule 12).
-    const resultsWithRelated = await this.attachRelatedEntities(page, queryContext, opts.includeRelated);
+    // Profile pointers run alongside it (same refs, independent), so a slow lookup adds at most its own timeout, not a stage.
+    const [resultsWithRelated, profilePointers] = await Promise.all([
+      this.attachRelatedEntities(page, queryContext, opts.includeRelated),
+      lookupProfilePointers(
+        this.deps.conventionsPointers,
+        queryContext.tenantId,
+        queryContext.accessLevel,
+        page.map((item) => item.ref),
+        { timeoutMs: this.deps.conventionsPointerTimeoutMs, onFailure: this.deps.onConventionsPointerFailure },
+      ),
+    ]);
 
     // Stage 6 (Assemble) — pure. Top `limit` results, nextCursor iff more remain.
     const nextCursor = this.buildNextCursor({
@@ -462,6 +495,7 @@ export class Search {
     const result: SearchResult = {
       results: resultsWithRelated,
       nextCursor,
+      ...(profilePointers !== undefined ? { profilePointers } : {}),
       plan: {
         strategy: lookupRoute ? "raw" : plan.strategy,
         // Present only with routing on, so the flag-off plan is byte-identical.

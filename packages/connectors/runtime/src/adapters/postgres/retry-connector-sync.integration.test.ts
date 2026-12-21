@@ -14,6 +14,7 @@
 // Requires the `postgres` compose service to be up:
 //   docker compose up -d --wait postgres
 
+import { StaticConnectorInstanceSource } from "../../domain/connector-instance-source.js";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -152,7 +153,7 @@ describe("RetryConnectorSync — real Postgres SyncStateStore + real retry-polic
       syncStateStore: store,
       documentIngest: fakeDocumentIngest(),
       tenantResolver: fakeTenantResolver({ ok: true, dbTarget: null }),
-      instances,
+      instanceSource: new StaticConnectorInstanceSource(instances),
       clock: fixedClock("2026-08-08T00:00:00.000Z"),
       randomSource: fixedRandomSource(),
     });

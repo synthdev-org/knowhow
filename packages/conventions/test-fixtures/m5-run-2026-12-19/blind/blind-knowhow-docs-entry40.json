@@ -1,0 +1,22 @@
+[
+  {
+    "blindId": "B15bdb400",
+    "type": "sentence",
+    "text": "No packages with non-test source files have a CLAUDE.md or AGENTS.md at their root (0 of 36).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bdfd314a7",
+    "type": "sentence",
+    "text": "All markdown files in an ADR directory have a zero-padded numeric prefix (10 of 10).",
+    "examples": [
+      "docs/adr/0001-implementation-language-typescript-over-go.md",
+      "docs/adr/0002-marketing-site-separate-from-wiki.md",
+      "docs/adr/0003-ui-component-library-package.md",
+      "docs/adr/0004-rbac-library-casl.md",
+      "docs/adr/0005-admin-webapp-package.md"
+    ],
+    "exampleKind": "satisfying"
+  }
+]

@@ -387,6 +387,8 @@ describe("PgUserRepository revokes the invitations of a user who is not steadily
 
     const revoke = pool.calls.find((c) => c.sql.startsWith("UPDATE accounts.invitation"));
     expect(revoke?.params).toEqual(revokes ? [USER_ROW.tenant_id, USER_ROW.id] : undefined);
+    const dropLink = pool.calls.find((c) => c.sql.startsWith("DELETE FROM accounts.invite_link"));
+    expect(dropLink?.params).toEqual(revokes ? [USER_ROW.tenant_id, USER_ROW.id] : undefined);
   });
 });
 
@@ -423,5 +425,61 @@ describe("PgUserRepository.updateRole/updateStatus/updatePasswordHash", () => {
 
     const updateCall = pool.calls.find((c) => c.sql.startsWith("UPDATE accounts.user SET password_hash"));
     expect(updateCall?.params).toEqual(["new-hash", USER_ROW.tenant_id, USER_ROW.id]);
+  });
+});
+
+describe("PgUserRepository.anyUserExists", () => {
+  it("asks the any_user_exists SECURITY DEFINER function on the resolution client, with no parameters", async () => {
+    const { client, calls } = fakeResolutionClient([{ any_exists: true }]);
+    const repo = new PgUserRepository(client, fakePool(() => ({ rows: [] })));
+
+    await expect(repo.anyUserExists()).resolves.toBe(true);
+    expect(calls).toEqual([{ sql: "SELECT accounts.any_user_exists() AS any_exists", params: undefined }]);
+  });
+
+  it("is false when the function says so or returns nothing", async () => {
+    await expect(new PgUserRepository(fakeResolutionClient([{ any_exists: false }]).client, fakePool(() => ({ rows: [] }))).anyUserExists()).resolves.toBe(false);
+    await expect(new PgUserRepository(fakeResolutionClient([]).client, fakePool(() => ({ rows: [] }))).anyUserExists()).resolves.toBe(false);
+  });
+});
+
+describe("PgUserRepository.insertFirstAdmin", () => {
+  const INPUT = { tenantId: USER_ROW.tenant_id, email: USER_ROW.email, passwordHash: USER_ROW.password_hash, role: "admin" as const };
+
+  it("takes the claim lock, re-checks for any user, then inserts, in one transaction", async () => {
+    const pool = fakePool((sql) => {
+      if (sql.includes("any_user_exists")) return { rows: [{ any_exists: false }] };
+      if (sql.startsWith("\n  INSERT")) return { rows: [USER_ROW] };
+      return { rows: [] };
+    });
+    const repo = new PgUserRepository(fakeResolutionClient([]).client, pool);
+
+    await expect(repo.insertFirstAdmin(INPUT)).resolves.toMatchObject({ id: USER_ROW.id, role: "admin" });
+
+    const sqls = pool.calls.map((c) => c.sql.trim().split("\n")[0]);
+    expect(sqls[0]).toBe("BEGIN");
+    expect(pool.calls[2]?.sql).toContain("pg_advisory_xact_lock");
+    expect(pool.calls[3]?.sql).toContain("any_user_exists");
+    expect(pool.calls[4]?.sql).toContain("INSERT INTO accounts.user");
+    expect(sqls.at(-1)).toBe("COMMIT");
+  });
+
+  it("returns null and inserts nothing when a user already exists (lost the race)", async () => {
+    const pool = fakePool((sql) => (sql.includes("any_user_exists") ? { rows: [{ any_exists: true }] } : { rows: [] }));
+    const repo = new PgUserRepository(fakeResolutionClient([]).client, pool);
+
+    await expect(repo.insertFirstAdmin(INPUT)).resolves.toBeNull();
+    expect(pool.calls.some((c) => c.sql.includes("INSERT INTO accounts.user"))).toBe(false);
+  });
+
+  it("translates a unique violation to EmailAlreadyInUseError", async () => {
+    const pool = fakePool((sql) => {
+      if (sql.includes("any_user_exists")) return { rows: [{ any_exists: false }] };
+      if (sql.includes("INSERT INTO accounts.user")) throw Object.assign(new Error("dup"), { code: "23505" });
+      return { rows: [] };
+    });
+    const repo = new PgUserRepository(fakeResolutionClient([]).client, pool);
+
+    await expect(repo.insertFirstAdmin(INPUT)).rejects.toBeInstanceOf(EmailAlreadyInUseError);
   });
 });

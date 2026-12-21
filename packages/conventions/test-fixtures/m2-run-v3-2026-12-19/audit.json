@@ -1,0 +1,488 @@
+{
+ "status": "ATTEMPT2_SEPPIA_COMPLETE",
+ "DEVIATION_MODEL": "Attempt 2 used Qwen4-35B-A3B (UD-IQ4_XS GGUF, model id qwen4-35b-a3b) via seppia v0.7.0, NOT the Qwen3.8-27B-Uncensored via Feihoa of attempt 1 (which produced zero responses). Different, stronger-architecture model; the frozen gate does not name a model. Owner instructed switching to seppia.",
+ "server": {
+  "command": "/tmp/claude-1000/s/436470015581/scratchpad/v3/seppia-serve.sh",
+  "docker": "docker run -d --rm --name seppia-conv-v3 --gpus all -p 127.0.0.1:8003:8003 --read-only --tmpfs /tmp --tmpfs /root --memory 40g --memory-swap 40g --ulimit memlock=-1 --user 0 -v app:/app:ro -v weights:/w:ro ubuntu:24.04 /app/bin/seppia serve /w/iq4/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf --host 0.0.0.0 --port 8003 --quant kv=int8 --embed-host --ple-io ram --no-qcache --ctx 32768 --temperature 0 --thinking-answer-reserve 512 --thinking-loop-guard on --structured-outputs on --no-banner",
+  "version": "seppia v0.7.0",
+  "gpu": "RTX 4090 24GiB; drafter dflash2 auto-discovered (weights/dflash2)",
+  "sampling": "server default temperature=0 (CLI), top_p=0.95 top_k=20 from gguf; adapter sends no temperature; no response_format sent; thinking left at model default (on), reasoning_content not captured by the adapter",
+  "client": "run-v3-seppia.mts via LmStudioChatModel (packages/llm-provider), maxTokens 8000, request timeout 60min, callTimeoutMs 60min (generosity only), maxConcurrency 1, format-retry rule unchanged (<=2 retries)",
+  "stopped": "container seppia-conv-v3 stopped after run (docker stop)"
+ },
+ "totals": {
+  "calls": 25,
+  "formatRetries": 11,
+  "formatFailedResponses": 16,
+  "inputTokens": 83097,
+  "outputTokens": 147807,
+  "aggregateTokPerS": 384.3,
+  "transportErrors": 0
+ },
+ "failureNote": "Runs with failure=envelope_not_json exhausted the format-retry rule (3 consecutive non-JSON responses for one round). In most, responses hit outputTokens=8000 (max) with only ~1.6-2.9k chars visible (length exhaustion suspected, unverified; reasoning_content not captured); juice-shop-B-s2 failed at 2202/1841/1867 tokens (cause not examined); juice-shop-A-s2 round 1 needed one format retry (succeeded), round 2 failed all 3 attempts. Counted as failures, no further retries; run ends there per frozen MineHypotheses behaviour. HTTP attempts total 25 across 8 runs (16 rounds max), 11 were format retries.",
+ "runs": {
+  "knowhow-A-s1": {
+   "calls": 2,
+   "failure": null,
+   "invalid": 0,
+   "droppedArm0": 0,
+   "arm1Total": 13,
+   "hypothesisKept": 1,
+   "callLog": [
+    {
+     "round": 1,
+     "try": 0,
+     "ms": 10899,
+     "usage": {
+      "inputTokens": 3448,
+      "outputTokens": 5327,
+      "cachedInputTokens": 0
+     },
+     "transportError": null,
+     "formatOk": true,
+     "rawChars": 2454,
+     "tokPerS": 488.8
+    },
+    {
+     "round": 2,
+     "try": 0,
+     "ms": 1696,
+     "usage": {
+      "inputTokens": 4375,
+      "outputTokens": 773,
+      "cachedInputTokens": 0
+     },
+     "transportError": null,
+     "formatOk": true,
+     "rawChars": 2361,
+     "tokPerS": 455.8
+    }
+   ]
+  },
+  "knowhow-A-s2": {
+   "calls": 2,
+   "failure": null,
+   "invalid": 0,
+   "droppedArm0": 0,
+   "arm1Total": 16,
+   "hypothesisKept": 4,
+   "callLog": [
+    {
+     "round": 1,
+     "try": 0,
+     "ms": 8608,
+     "usage": {
+      "inputTokens": 3448,
+      "outputTokens": 4357,
+      "cachedInputTokens": 0
+     },
+     "transportError": null,
+     "formatOk": true,
+     "rawChars": 2539,
+     "tokPerS": 506.2
+    },
+    {
+     "round": 2,
+     "try": 0,
+     "ms": 1795,
+     "usage": {
+      "inputTokens": 4380,
+      "outputTokens": 1265,
+      "cachedInputTokens": 0
+     },
+     "transportError": null,
+     "formatOk": true,
+     "rawChars": 2325,
+     "tokPerS": 704.7
+    }
+   ]
+  },
+  "knowhow-B-s1": {
+   "calls": 2,
+   "failure": "envelope_not_json",
+   "invalid": 0,
+   "droppedArm0": 0,
+   "arm1Total": 13,
+   "hypothesisKept": 1,
+   "callLog": [
+    {
+     "round": 1,
+     "try": 0,
+     "ms": 6084,
+     "usage": {
+      "inputTokens": 3433,
+      "outputTokens": 2854,
+      "cachedInputTokens": 0
+     },
+     "transportError": null,
+     "formatOk": true,
+     "rawChars": 2903,
+     "tokPerS": 469.1
+    },
+    {
+     "round": 2,
+     "try": 0,
+     "ms": 17790,
+     "usage": {
+      "inputTokens": 4472,
+      "outputTokens": 8000,
+      "cachedInputTokens": 0
+     },
+     "transportError": null,
+     "formatOk": false,
+     "rawChars": 1649,
+     "tokPerS": 449.7
+    },
+    {
+     "round": 2,
+     "try": 1,
+     "ms": 19459,
+     "usage": {
+      "inputTokens": 4472,
+      "outputTokens": 8000,
+      "cachedInputTokens": 4468
+     },
+     "transportError": null,
+     "formatOk": false,
+     "rawChars": 1755,
+     "tokPerS": 411.1
+    },
+    {
+     "round": 2,
+     "try": 2,
+     "ms": 19195,
+     "usage": {
+      "inputTokens": 4472,
+      "outputTokens": 8000,
+      "cachedInputTokens": 4468
+     },
+     "transportError": null,
+     "formatOk": false,
+     "rawChars": 1691,
+     "tokPerS": 416.8
+    }
+   ]
+  },
+  "knowhow-B-s2": {
+   "calls": 1,
+   "failure": "envelope_not_json",
+   "invalid": 0,
+   "droppedArm0": 0,
+   "arm1Total": 12,
+   "hypothesisKept": 0,
+   "callLog": [
+    {
+     "round": 1,
+     "try": 0,
+     "ms": 22143,
+     "usage": {
+      "inputTokens": 3433,
+      "outputTokens": 8000,
+      "cachedInputTokens": 0
+     },
+     "transportError": null,
+     "formatOk": false,
+     "rawChars": 1809,
+     "tokPerS": 361.3
+    },
+    {
+     "round": 1,
+     "try": 1,
+     "ms": 22154,
+     "usage": {
+      "inputTokens": 3433,
+      "outputTokens": 8000,
+      "cachedInputTokens": 3429
+     },
+     "transportError": null,
+     "formatOk": false,
+     "rawChars": 1785,
+     "tokPerS": 361.1
+    },
+    {
+     "round": 1,
+     "try": 2,
+     "ms": 22167,
+     "usage": {
+      "inputTokens": 3433,
+      "outputTokens": 8000,
+      "cachedInputTokens": 3429
+     },
+     "transportError": null,
+     "formatOk": false,
+     "rawChars": 1722,
+     "tokPerS": 360.9
+    }
+   ]
+  },
+  "juice-shop-A-s1": {
+   "calls": 2,
+   "failure": null,
+   "invalid": 0,
+   "droppedArm0": 2,
+   "arm1Total": 16,
+   "hypothesisKept": 11,
+   "callLog": [
+    {
+     "round": 1,
+     "try": 0,
+     "ms": 16551,
+     "usage": {
+      "inputTokens": 2337,
+      "outputTokens": 5936,
+      "cachedInputTokens": 0
+     },
+     "transportError": null,
+     "formatOk": true,
+     "rawChars": 2538,
+     "tokPerS": 358.6
+    },
+    {
+     "round": 2,
+     "try": 0,
+     "ms": 14959,
+     "usage": {
+      "inputTokens": 3206,
+      "outputTokens": 5417,
+      "cachedInputTokens": 0
+     },
+     "transportError": null,
+     "formatOk": true,
+     "rawChars": 3231,
+     "tokPerS": 362.1
+    }
+   ]
+  },
+  "juice-shop-A-s2": {
+   "calls": 2,
+   "failure": "envelope_not_json",
+   "invalid": 0,
+   "droppedArm0": 2,
+   "arm1Total": 14,
+   "hypothesisKept": 9,
+   "callLog": [
+    {
+     "round": 1,
+     "try": 0,
+     "ms": 22283,
+     "usage": {
+      "inputTokens": 2337,
+      "outputTokens": 8000,
+      "cachedInputTokens": 0
+     },
+     "transportError": null,
+     "formatOk": false,
+     "rawChars": 1657,
+     "tokPerS": 359
+    },
+    {
+     "round": 1,
+     "try": 1,
+     "ms": 17814,
+     "usage": {
+      "inputTokens": 2337,
+      "outputTokens": 7827,
+      "cachedInputTokens": 2333
+     },
+     "transportError": null,
+     "formatOk": true,
+     "rawChars": 4481,
+     "tokPerS": 439.4
+    },
+    {
+     "round": 2,
+     "try": 0,
+     "ms": 22533,
+     "usage": {
+      "inputTokens": 3637,
+      "outputTokens": 8000,
+      "cachedInputTokens": 0
+     },
+     "transportError": null,
+     "formatOk": false,
+     "rawChars": 1700,
+     "tokPerS": 355
+    },
+    {
+     "round": 2,
+     "try": 1,
+     "ms": 22428,
+     "usage": {
+      "inputTokens": 3637,
+      "outputTokens": 8000,
+      "cachedInputTokens": 3633
+     },
+     "transportError": null,
+     "formatOk": false,
+     "rawChars": 1660,
+     "tokPerS": 356.7
+    },
+    {
+     "round": 2,
+     "try": 2,
+     "ms": 22205,
+     "usage": {
+      "inputTokens": 3637,
+      "outputTokens": 8000,
+      "cachedInputTokens": 3633
+     },
+     "transportError": null,
+     "formatOk": false,
+     "rawChars": 1638,
+     "tokPerS": 360.3
+    }
+   ]
+  },
+  "juice-shop-B-s1": {
+   "calls": 2,
+   "failure": "envelope_not_json",
+   "invalid": 0,
+   "droppedArm0": 2,
+   "arm1Total": 8,
+   "hypothesisKept": 3,
+   "callLog": [
+    {
+     "round": 1,
+     "try": 0,
+     "ms": 11663,
+     "usage": {
+      "inputTokens": 2322,
+      "outputTokens": 4141,
+      "cachedInputTokens": 0
+     },
+     "transportError": null,
+     "formatOk": true,
+     "rawChars": 2845,
+     "tokPerS": 355.1
+    },
+    {
+     "round": 2,
+     "try": 0,
+     "ms": 22997,
+     "usage": {
+      "inputTokens": 3294,
+      "outputTokens": 8000,
+      "cachedInputTokens": 0
+     },
+     "transportError": null,
+     "formatOk": false,
+     "rawChars": 1733,
+     "tokPerS": 347.9
+    },
+    {
+     "round": 2,
+     "try": 1,
+     "ms": 22690,
+     "usage": {
+      "inputTokens": 3294,
+      "outputTokens": 8000,
+      "cachedInputTokens": 3290
+     },
+     "transportError": null,
+     "formatOk": false,
+     "rawChars": 1732,
+     "tokPerS": 352.6
+    },
+    {
+     "round": 2,
+     "try": 2,
+     "ms": 22589,
+     "usage": {
+      "inputTokens": 3294,
+      "outputTokens": 8000,
+      "cachedInputTokens": 3290
+     },
+     "transportError": null,
+     "formatOk": false,
+     "rawChars": 1683,
+     "tokPerS": 354.2
+    }
+   ]
+  },
+  "juice-shop-B-s2": {
+   "calls": 1,
+   "failure": "envelope_not_json",
+   "invalid": 0,
+   "droppedArm0": 2,
+   "arm1Total": 5,
+   "hypothesisKept": 0,
+   "callLog": [
+    {
+     "round": 1,
+     "try": 0,
+     "ms": 5109,
+     "usage": {
+      "inputTokens": 2322,
+      "outputTokens": 2202,
+      "cachedInputTokens": 0
+     },
+     "transportError": null,
+     "formatOk": false,
+     "rawChars": 4641,
+     "tokPerS": 431
+    },
+    {
+     "round": 1,
+     "try": 1,
+     "ms": 4417,
+     "usage": {
+      "inputTokens": 2322,
+      "outputTokens": 1841,
+      "cachedInputTokens": 2318
+     },
+     "transportError": null,
+     "formatOk": false,
+     "rawChars": 3623,
+     "tokPerS": 416.8
+    },
+    {
+     "round": 1,
+     "try": 2,
+     "ms": 4374,
+     "usage": {
+      "inputTokens": 2322,
+      "outputTokens": 1867,
+      "cachedInputTokens": 2318
+     },
+     "transportError": null,
+     "formatOk": false,
+     "rawChars": 3704,
+     "tokPerS": 426.8
+    }
+   ]
+  }
+ },
+ "claimsPerRun": {
+  "knowhow-ARM0": 12,
+  "knowhow-A-s1": 13,
+  "knowhow-A-s2": 16,
+  "knowhow-B-s1": 13,
+  "knowhow-B-s2": 12,
+  "juice-shop-ARM0": 7,
+  "juice-shop-A-s1": 16,
+  "juice-shop-A-s2": 14,
+  "juice-shop-B-s1": 8,
+  "juice-shop-B-s2": 5
+ },
+ "rejectedProposalsByReason": {
+  "note": "invalid arrays empty in all 8 runs; run-level failures: envelope_not_json x5 (knowhow-B-s1, knowhow-B-s2, juice-shop-A-s2, juice-shop-B-s1, juice-shop-B-s2)"
+ },
+ "suppressedItems": {
+  "note": "droppedArm0 = 2 in every juice-shop run (0 in knowhow runs), see run-*.json droppedArm0"
+ },
+ "attempt1": {
+  "models": "GET /v1/models returned one model: Qwen3.8-27B-Uncensored (default, reasoning-capable). No stronger instruct model, so no ARM-1b.",
+  "promptTemplateHashes": "prompt-template-hashes.txt (frozen 2026-12-19T11:58Z, before any call)",
+  "calls": {
+   "attempted": 2,
+   "responses": 0,
+   "both": "run knowhow-A-s1 round 1, 20-minute timeout, zero bytes of model output, no retries consumed (no format failure occurred)"
+  },
+  "probes": "tiny 5-token requests: ~1 KB of keepalive then hang (HTTP 200 never completes), or 429 account_concurrency_limit 'Your current generation is still running'",
+  "claimsPerRun": {},
+  "tokens": null,
+  "rejected": null,
+  "suppressed": null,
+  "arm0": "arm0-knowhow.json (12 claims), arm0-juice-shop.json (7 claims) regenerated deterministically; byte-identical sizes to earlier out/"
+ }
+}

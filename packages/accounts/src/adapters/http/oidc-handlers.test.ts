@@ -75,6 +75,7 @@ function fakeDeps(overrides: Partial<AccountsServerDeps> = {}): AccountsServerDe
     disableOidc: unexercisedUseCase("disableOidc"),
     getOidcConfig: unexercisedUseCase("getOidcConfig"),
     publicSignupEnabled: true,
+    getInstallStatus: { execute: async () => ({ claimed: false }) },
     sessionTtlMs: 3_600_000,
     trustedProxyHops: 1,
     ...overrides,
@@ -249,6 +250,17 @@ describe("GET /api/accounts/oidc-config", () => {
 
     expect(res.status).toBe(200);
     expect(JSON.parse(res.body)).toEqual({ oidcConfig: null });
+  });
+
+  it("returns the callback URL from server config, even before any config exists", async () => {
+    const getOidcConfig = { execute: vi.fn().mockResolvedValue(null) };
+    const { server } = createAccountsServer(
+      fakeDeps({ resolveSession: fakeResolvedSession(), getOidcConfig, oidcRedirectUri: "https://kh.example.com/api/accounts/sso/callback" }),
+    );
+
+    const res = await dispatch(server, { url: "/api/accounts/oidc-config", method: "GET", headers: SESSION_COOKIE_HEADER });
+
+    expect(JSON.parse(res.body)).toEqual({ oidcConfig: null, redirectUri: "https://kh.example.com/api/accounts/sso/callback" });
   });
 
   it("returns the config DTO — with NO field capable of holding the client secret — and passes actingRole/tenantId from the session", async () => {

@@ -751,3 +751,21 @@ export function toRuntimeInstanceConfigs(config: ConnectorsConfig): ConnectorIns
 
   return result;
 }
+
+/**
+ * Every container the operator declared in env, across ALL five sources and whether or not the source is `enabled`: a
+ * disabled source's containers still resolve in its connector, so a project container with the same
+ * `(tenant, source, containerKey)` must lose (env wins, D8) and may never be created (write-time reservation).
+ */
+export function toEnvContainerClaims(config: ConnectorsConfig): Array<{ tenantId: string; source: ConnectorSourceName; containerKey: string }> {
+  const sources: Array<[ConnectorSourceName, ConnectorSourceConfig<RuntimeMappableInstance>]> = [
+    ["confluence", config.confluence],
+    ["slack", config.slack],
+    ["github", config.github],
+    ["code", config.code],
+    ["notion", config.notion],
+  ];
+  return sources.flatMap(([source, cfg]) =>
+    cfg.instances.flatMap((i) => i.containers.map((c) => ({ tenantId: i.tenantId, source, containerKey: c.containerKey }))),
+  );
+}

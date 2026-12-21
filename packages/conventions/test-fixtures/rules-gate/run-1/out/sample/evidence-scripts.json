@@ -1,0 +1,90 @@
+[
+  {
+    "blindId": "2454f3bd9df9",
+    "quote": "\"lint:schema\": \"tsx apps/server/src/tooling/lint-schema-rls.ts\"",
+    "location": "package.json:L20-20",
+    "sourceClass": "scripts",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L170",
+      "run by ci at .github/workflows/ci.yml:L170: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "2c3eb9ff60fd",
+    "quote": "\"lint:boundary:tripwire\": \"tsx tools/boundary-lint-fixture/check-tripwire.ts\"",
+    "location": "package.json:L18-18",
+    "sourceClass": "scripts",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L151",
+      "run by ci at .github/workflows/ci.yml:L151: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "5cde5a4b50e6",
+    "quote": "\"test:integration\": \"vitest run --config vitest.integration.config.ts\"",
+    "location": "package.json:L15-15",
+    "sourceClass": "scripts",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L134",
+      "run by ci at .github/workflows/ci.yml:L134: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "67cd5efd5266",
+    "quote": "\"test:coverage\": \"vitest run --coverage\"",
+    "location": "package.json:L19-19",
+    "sourceClass": "scripts",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/coverage.yml:L32",
+      "run by ci at .github/workflows/coverage.yml:L32: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "6d4d4d4e986a",
+    "quote": "\"test:run\": \"vitest run\"",
+    "location": "package.json:L18-18",
+    "sourceClass": "scripts",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .pre-commit-config.yaml:L26",
+      "run by hook at .pre-commit-config.yaml:L26: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "e296fdf5d048",
+    "quote": "\"lint:style\": \"eslint -c eslint.style.config.mjs src && npm run lint:collab-css\"",
+    "location": "package.json:L12-12",
+    "sourceClass": "scripts",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .pre-commit-config.yaml:L10",
+      "run by hook at .pre-commit-config.yaml:L10: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "e41a54263635",
+    "quote": "\"test:laws\": \"lexlegis\"",
+    "location": "package.json:L16-16",
+    "sourceClass": "scripts",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/ci.yml:L144",
+      "run by ci at .github/workflows/ci.yml:L144: 1 of 1"
+    ]
+  },
+  {
+    "blindId": "fdb09f0ed3f7",
+    "quote": "\"test:laws\": \"cd lawsuite && npx --no -- lexlegis --runner=vitest --json=laws-report.json\"",
+    "location": "package.json:L17-17",
+    "sourceClass": "scripts",
+    "enforcement": "enforced",
+    "evidence": [
+      "gate link: .github/workflows/laws.yml:L48",
+      "run by ci at .github/workflows/laws.yml:L48: 1 of 1"
+    ]
+  }
+]

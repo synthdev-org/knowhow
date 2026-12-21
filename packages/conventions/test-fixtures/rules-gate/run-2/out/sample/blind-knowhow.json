@@ -1,0 +1,970 @@
+{
+  "repo": "knowhow",
+  "rubricSha256": "9c4d5be8bed76785cf42d032aadf5aff8b322624c8ce4af4901dff3d2f8f910d",
+  "score": {
+    "dep-cruiser": [],
+    "eslint": [],
+    "biome": [],
+    "tsconfig": [
+      {
+        "blindId": "06073ac24191",
+        "quote": "\"compilerOptions\": {",
+        "location": "tsconfig.base.json:L2-2",
+        "sourceClass": "tsconfig",
+        "context": "1: {\n2:   \"compilerOptions\": {\n3:     \"target\": \"ES2022\",\n4:     \"module\": \"NodeNext\",\n5:     \"moduleResolution\": \"NodeNext\",\n6:     \"strict\": true,\n7:     \"declaration\": true,\n8:     \"composite\": true,\n9:     \"esModuleInterop\": true,\n10:     \"skipLibCheck\": true,\n11:     \"forceConsistentCasingInFileNames\": true\n12:   }"
+      },
+      {
+        "blindId": "0d6dc14eee22",
+        "quote": "}",
+        "location": "tsconfig.base.json:L13-13",
+        "sourceClass": "tsconfig",
+        "context": "3:     \"target\": \"ES2022\",\n4:     \"module\": \"NodeNext\",\n5:     \"moduleResolution\": \"NodeNext\",\n6:     \"strict\": true,\n7:     \"declaration\": true,\n8:     \"composite\": true,\n9:     \"esModuleInterop\": true,\n10:     \"skipLibCheck\": true,\n11:     \"forceConsistentCasingInFileNames\": true\n12:   }\n13: }\n14: "
+      },
+      {
+        "blindId": "1342e039a018",
+        "quote": "{",
+        "location": "packages/admin/tsconfig.json:L1-1",
+        "sourceClass": "tsconfig",
+        "context": "1: {\n2:   \"compilerOptions\": {\n3:     \"target\": \"ES2022\",\n4:     \"module\": \"ESNext\",\n5:     \"moduleResolution\": \"Bundler\",\n6:     \"lib\": [\"ES2022\", \"DOM\", \"DOM.Iterable\"],\n7:     \"jsx\": \"react-jsx\",\n8:     \"strict\": true,\n9:     \"esModuleInterop\": true,\n10:     \"skipLibCheck\": true,\n11:     \"forceConsistentCasingInFileNames\": true,"
+      },
+      {
+        "blindId": "250dc0985cd4",
+        "quote": "\"strict\": true,",
+        "location": "tsconfig.base.json:L6-6",
+        "sourceClass": "tsconfig",
+        "context": "1: {\n2:   \"compilerOptions\": {\n3:     \"target\": \"ES2022\",\n4:     \"module\": \"NodeNext\",\n5:     \"moduleResolution\": \"NodeNext\",\n6:     \"strict\": true,\n7:     \"declaration\": true,\n8:     \"composite\": true,\n9:     \"esModuleInterop\": true,\n10:     \"skipLibCheck\": true,\n11:     \"forceConsistentCasingInFileNames\": true\n12:   }\n13: }\n14: "
+      },
+      {
+        "blindId": "52f7ae9292d3",
+        "quote": "{",
+        "location": "tsconfig.base.json:L1-1",
+        "sourceClass": "tsconfig",
+        "context": "1: {\n2:   \"compilerOptions\": {\n3:     \"target\": \"ES2022\",\n4:     \"module\": \"NodeNext\",\n5:     \"moduleResolution\": \"NodeNext\",\n6:     \"strict\": true,\n7:     \"declaration\": true,\n8:     \"composite\": true,\n9:     \"esModuleInterop\": true,\n10:     \"skipLibCheck\": true,\n11:     \"forceConsistentCasingInFileNames\": true"
+      },
+      {
+        "blindId": "69ed838f7783",
+        "quote": "\"strict\": true",
+        "location": "packages/ui/tsconfig.json:L8-8",
+        "sourceClass": "tsconfig",
+        "context": "1: {\n2:   \"compilerOptions\": {\n3:     \"target\": \"ES2022\",\n4:     \"module\": \"ESNext\",\n5:     \"moduleResolution\": \"Bundler\",\n6:     \"lib\": [\"ES2022\", \"DOM\", \"DOM.Iterable\"],\n7:     \"jsx\": \"react-jsx\",\n8:     \"strict\": true,\n9:     \"esModuleInterop\": true,\n10:     \"skipLibCheck\": true,\n11:     \"forceConsistentCasingInFileNames\": true,\n12:     \"noEmit\": true,\n13:     \"isolatedModules\": true,\n14:     \"resolveJsonModule\": true\n15:   },\n16:   \"include\": [\"src\", \".storybook\"]\n17: }\n18: "
+      },
+      {
+        "blindId": "8bd066dada29",
+        "quote": "\"composite\": true,",
+        "location": "tsconfig.base.json:L8-8",
+        "sourceClass": "tsconfig",
+        "context": "1: {\n2:   \"compilerOptions\": {\n3:     \"target\": \"ES2022\",\n4:     \"module\": \"NodeNext\",\n5:     \"moduleResolution\": \"NodeNext\",\n6:     \"strict\": true,\n7:     \"declaration\": true,\n8:     \"composite\": true,\n9:     \"esModuleInterop\": true,\n10:     \"skipLibCheck\": true,\n11:     \"forceConsistentCasingInFileNames\": true\n12:   }\n13: }\n14: "
+      },
+      {
+        "blindId": "8da7f81918c9",
+        "quote": "\"strict\": true",
+        "location": "tsconfig.base.json:L6-6",
+        "sourceClass": "tsconfig",
+        "context": "1: {\n2:   \"compilerOptions\": {\n3:     \"target\": \"ES2022\",\n4:     \"module\": \"NodeNext\",\n5:     \"moduleResolution\": \"NodeNext\",\n6:     \"strict\": true,\n7:     \"declaration\": true,\n8:     \"composite\": true,\n9:     \"esModuleInterop\": true,\n10:     \"skipLibCheck\": true,\n11:     \"forceConsistentCasingInFileNames\": true\n12:   }\n13: }\n14: "
+      },
+      {
+        "blindId": "bea9d4bef66c",
+        "quote": "}",
+        "location": "tsconfig.base.json:L12-12",
+        "sourceClass": "tsconfig",
+        "context": "2:   \"compilerOptions\": {\n3:     \"target\": \"ES2022\",\n4:     \"module\": \"NodeNext\",\n5:     \"moduleResolution\": \"NodeNext\",\n6:     \"strict\": true,\n7:     \"declaration\": true,\n8:     \"composite\": true,\n9:     \"esModuleInterop\": true,\n10:     \"skipLibCheck\": true,\n11:     \"forceConsistentCasingInFileNames\": true\n12:   }\n13: }\n14: "
+      },
+      {
+        "blindId": "c6fe1bc0b501",
+        "quote": "\"strict\": true",
+        "location": "packages/admin/tsconfig.json:L8-8",
+        "sourceClass": "tsconfig",
+        "context": "1: {\n2:   \"compilerOptions\": {\n3:     \"target\": \"ES2022\",\n4:     \"module\": \"ESNext\",\n5:     \"moduleResolution\": \"Bundler\",\n6:     \"lib\": [\"ES2022\", \"DOM\", \"DOM.Iterable\"],\n7:     \"jsx\": \"react-jsx\",\n8:     \"strict\": true,\n9:     \"esModuleInterop\": true,\n10:     \"skipLibCheck\": true,\n11:     \"forceConsistentCasingInFileNames\": true,\n12:     \"noEmit\": true,\n13:     \"isolatedModules\": true,\n14:     \"resolveJsonModule\": true,\n15:     \"types\": [\"vite/client\"]\n16:   },\n17:   \"include\": [\"src\", \"vite.config.ts\", \"vitest.config.ts\"],\n18:   \"exclude\": [\"src/**/*.browser.tsx\"]"
+      },
+      {
+        "blindId": "c7be2f63e9cb",
+        "quote": "\"strict\": true",
+        "location": "packages/knowhow-axi/tsconfig.json:L7-7",
+        "sourceClass": "tsconfig",
+        "context": "1: {\n2:   \"compilerOptions\": {\n3:     \"target\": \"ES2022\",\n4:     \"module\": \"NodeNext\",\n5:     \"moduleResolution\": \"NodeNext\",\n6:     \"lib\": [\"ES2022\"],\n7:     \"strict\": true,\n8:     \"noEmit\": false,\n9:     \"declaration\": false,\n10:     \"esModuleInterop\": true,\n11:     \"skipLibCheck\": true,\n12:     \"forceConsistentCasingInFileNames\": true,\n13:     \"resolveJsonModule\": true,\n14:     \"isolatedModules\": true,\n15:     \"types\": [\"node\"],\n16:     \"outDir\": \"dist\",\n17:     \"rootDir\": \"src\""
+      },
+      {
+        "blindId": "d1377f18f5ed",
+        "quote": "\"moduleResolution\": \"NodeNext\",",
+        "location": "tsconfig.base.json:L5-5",
+        "sourceClass": "tsconfig",
+        "context": "1: {\n2:   \"compilerOptions\": {\n3:     \"target\": \"ES2022\",\n4:     \"module\": \"NodeNext\",\n5:     \"moduleResolution\": \"NodeNext\",\n6:     \"strict\": true,\n7:     \"declaration\": true,\n8:     \"composite\": true,\n9:     \"esModuleInterop\": true,\n10:     \"skipLibCheck\": true,\n11:     \"forceConsistentCasingInFileNames\": true\n12:   }\n13: }\n14: "
+      },
+      {
+        "blindId": "e1f606da4498",
+        "quote": "\"module\": \"NodeNext\",",
+        "location": "tsconfig.base.json:L4-4",
+        "sourceClass": "tsconfig",
+        "context": "1: {\n2:   \"compilerOptions\": {\n3:     \"target\": \"ES2022\",\n4:     \"module\": \"NodeNext\",\n5:     \"moduleResolution\": \"NodeNext\",\n6:     \"strict\": true,\n7:     \"declaration\": true,\n8:     \"composite\": true,\n9:     \"esModuleInterop\": true,\n10:     \"skipLibCheck\": true,\n11:     \"forceConsistentCasingInFileNames\": true\n12:   }\n13: }\n14: "
+      },
+      {
+        "blindId": "fd006c2765ba",
+        "quote": "\"forceConsistentCasingInFileNames\": true",
+        "location": "tsconfig.base.json:L11-11",
+        "sourceClass": "tsconfig",
+        "context": "1: {\n2:   \"compilerOptions\": {\n3:     \"target\": \"ES2022\",\n4:     \"module\": \"NodeNext\",\n5:     \"moduleResolution\": \"NodeNext\",\n6:     \"strict\": true,\n7:     \"declaration\": true,\n8:     \"composite\": true,\n9:     \"esModuleInterop\": true,\n10:     \"skipLibCheck\": true,\n11:     \"forceConsistentCasingInFileNames\": true\n12:   }\n13: }\n14: "
+      }
+    ],
+    "ci": [
+      {
+        "blindId": "00120c983a16",
+        "quote": "pnpm run test:unit --passWithNoTests",
+        "location": ".github/workflows/ci.yml:L107-107",
+        "sourceClass": "ci",
+        "context": "97:         run: pnpm --filter @knowhow/admin run typecheck\n98: \n99:       # --- Gate 2: Unit tests ---------------------------------------------\n100:       # `--passWithNoTests` is required today: Phase 0 has zero new logic\n101:       # (rule-testing rule 1 only binds from Phase 1), so vitest's default\n102:       # \"no test files found -> exit 1\" would otherwise fail CI on an empty\n103:       # suite. This flag is what makes an empty suite green — it is not a\n104:       # \"fail if no tests\" flag, it is the opposite, and no extra\n105:       # fail-on-empty check is added on top of it.\n106:       - name: \"Gate 2: Unit tests\"\n107:         run: pnpm run test:unit --passWithNoTests\n108: \n109:       # Gate 2 collects `*.test.ts` only. packages/admin (jsdom, then Chromium) and\n110:       # the packages/ui stories (real Chromium) have their own configs; these\n111:       # mirror `just test-admin` and `just test-storybook`.\n112:       - name: Install Chromium (Gates 2b and 2c prerequisite)\n113:         run: pnpm --filter @knowhow/ui exec playwright install --with-deps chromium\n114: \n115:       - name: \"Gate 2b: Admin tests\"\n116:         run: pnpm --filter @knowhow/admin run test\n117: "
+      },
+      {
+        "blindId": "12bf13d8e88a",
+        "quote": "pnpm run lint:schema",
+        "location": ".github/workflows/ci.yml:L170-170",
+        "sourceClass": "ci",
+        "context": "160:       # suite left behind after its own afterAll teardown (empty, by design).\n161:       - name: \"Gate 5: Apply migrations\"\n162:         run: pnpm run migrate:apply\n163: \n164:       # --- Gate 6: Schema lint (RLS) ---------------------------------------\n165:       # Reuses the same `postgres` service Gate 3 already brought up — no\n166:       # second container, no second wait-for-healthy. Runs against the schema\n167:       # Gate 5 just applied, so a real regression (e.g. a future migration\n168:       # that forgets FORCE ROW LEVEL SECURITY) is actually catchable here.\n169:       - name: \"Gate 6: Schema lint (RLS)\"\n170:         run: pnpm run lint:schema\n171: \n172:       - name: Stop Postgres (docker compose)\n173:         if: always()\n174:         run: docker compose down\n175: \n176:   # Non-gating retrieval-quality eval (docs/plans/plan-workstream-2.md Phase 4;\n177:   # docs/specs/spec-search.md \"Success metrics\", amended 2026-10-11). Its own\n178:   # job, NOT a gate inside `ci`: the D9 gate order above is frozen and the\n179:   # gates deliberately share one job and one running compose Postgres — a\n180:   # multi-minute eval inserted into that chain would tax every PR on the"
+      },
+      {
+        "blindId": "1986f4696857",
+        "quote": "name: CI",
+        "location": ".github/workflows/ci.yml:L1-1",
+        "sourceClass": "ci",
+        "context": "1: name: CI\n2: \n3: # Phase 0 D9 (docs/plans/plan-phase-0.md §D9): ordered gates. Order is\n4: # fixed by plan-high-level.md/plan-phase-0.md and must not be reshuffled —\n5: # typecheck, unit, integration, boundary lint (+tripwire), apply migrations,\n6: # schema lint. Gate 5 (apply migrations) was added during Phase 1's\n7: # plan-compliance fix-up: it applies the composition root's real\n8: # `runMigrations` against the compose Postgres so Gate 6's schema-lint\n9: # inspects the real, fully-migrated schema instead of an empty database (each\n10: # integration suite creates and drops its own schema/tables in its own\n11: # beforeAll/afterAll, so without this step the database is empty again by the"
+      },
+      {
+        "blindId": "33ca3d59f7a4",
+        "quote": "pnpm --filter @knowhow/admin run typecheck",
+        "location": ".github/workflows/ci.yml:L97-97",
+        "sourceClass": "ci",
+        "context": "87: \n88:       - name: Install dependencies (frozen lockfile)\n89:         run: pnpm install --frozen-lockfile\n90: \n91:       # --- Gate 1: Typecheck ---------------------------------------------\n92:       - name: \"Gate 1: Typecheck\"\n93:         run: pnpm run typecheck\n94: \n95:       # packages/admin is outside `tsc -b`, and its `build` fails on a type error.\n96:       - name: \"Gate 1b: Admin typecheck\"\n97:         run: pnpm --filter @knowhow/admin run typecheck\n98: \n99:       # --- Gate 2: Unit tests ---------------------------------------------\n100:       # `--passWithNoTests` is required today: Phase 0 has zero new logic\n101:       # (rule-testing rule 1 only binds from Phase 1), so vitest's default\n102:       # \"no test files found -> exit 1\" would otherwise fail CI on an empty\n103:       # suite. This flag is what makes an empty suite green — it is not a\n104:       # \"fail if no tests\" flag, it is the opposite, and no extra\n105:       # fail-on-empty check is added on top of it.\n106:       - name: \"Gate 2: Unit tests\"\n107:         run: pnpm run test:unit --passWithNoTests"
+      },
+      {
+        "blindId": "3cdeb48b93c4",
+        "quote": "pnpm run lint:boundary",
+        "location": ".github/workflows/publish-knowhow-axi.yml:L128-128",
+        "sourceClass": "ci",
+        "context": "118: \n119:       # --- Gate 3: Integration tests -----------------------------------------\n120:       - name: Start Postgres (docker compose)\n121:         run: docker compose up -d --wait postgres\n122: \n123:       - name: \"Gate 3: Integration tests\"\n124:         run: pnpm run test:integration\n125: \n126:       # --- Gate 4: Boundary lint ----------------------------------------------\n127:       - name: \"Gate 4: Boundary lint\"\n128:         run: pnpm run lint:boundary\n129: \n130:       # --- Build the actual artifact the E2E test (and publish) need ----------\n131:       # Phase 5 step 2 (a separate task): produces the single-file linux-x64\n132:       # binary from packages/knowhow-axi/dist/cli.js. Must run before Gate 5\n133:       # below — the E2E test proves the BUILT BINARY works, not the source.\n134:       - name: Build knowhow-axi binary\n135:         run: pnpm exec tsx packages/knowhow-axi/scripts/build-binary.ts\n136: \n137:       # --- Gate 5: knowhow-axi E2E test (this phase's own, G3's proof) --------\n138:       # Explicitly named and run on its own so it is an individually"
+      },
+      {
+        "blindId": "41c40cdc142a",
+        "quote": "pnpm run typecheck",
+        "location": ".github/workflows/publish-knowhow-axi.yml:L113-113",
+        "sourceClass": "ci",
+        "context": "103:         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0\n104:         with:\n105:           node-version: \"20.18.1\"\n106:           cache: \"pnpm\"\n107: \n108:       - name: Install dependencies (frozen lockfile)\n109:         run: pnpm install --frozen-lockfile\n110: \n111:       # --- Gate 1: Typecheck -----------------------------------------------\n112:       - name: \"Gate 1: Typecheck\"\n113:         run: pnpm run typecheck\n114: \n115:       # --- Gate 2: Unit tests ------------------------------------------------\n116:       - name: \"Gate 2: Unit tests\"\n117:         run: pnpm run test:unit\n118: \n119:       # --- Gate 3: Integration tests -----------------------------------------\n120:       - name: Start Postgres (docker compose)\n121:         run: docker compose up -d --wait postgres\n122: \n123:       - name: \"Gate 3: Integration tests\""
+      },
+      {
+        "blindId": "50a4a9da3572",
+        "quote": "run: pip install --quiet ansible-core",
+        "location": ".github/workflows/ci.yml:L60-60",
+        "sourceClass": "ci",
+        "context": "50:   # infra-check` (docs/ops/hosting.md audit, 2026-08-07): syntax-check only,\n51:   # not a full --check dry run against a real host.\n52:   infra-ansible-check:\n53:     name: Infra (Ansible) syntax check\n54:     runs-on: ubuntu-latest\n55:     steps:\n56:       - name: Checkout\n57:         uses: actions/checkout@v4\n58: \n59:       - name: Install Ansible\n60:         run: pip install --quiet ansible-core\n61: \n62:       - name: Install Galaxy collections\n63:         run: ansible-galaxy collection install -r infra/ansible/requirements.yml\n64: \n65:       - name: Syntax check\n66:         run: ansible-playbook infra/ansible/playbook.yml -i infra/ansible/inventory.yml --syntax-check\n67: \n68:   ci:\n69:     name: CI\n70:     runs-on: ubuntu-latest"
+      },
+      {
+        "blindId": "50a60539ebdf",
+        "quote": "run: ansible-playbook infra/ansible/playbook.yml -i infra/ansible/inventory.yml --syntax-check",
+        "location": ".github/workflows/ci.yml:L66-66",
+        "sourceClass": "ci",
+        "context": "56:       - name: Checkout\n57:         uses: actions/checkout@v4\n58: \n59:       - name: Install Ansible\n60:         run: pip install --quiet ansible-core\n61: \n62:       - name: Install Galaxy collections\n63:         run: ansible-galaxy collection install -r infra/ansible/requirements.yml\n64: \n65:       - name: Syntax check\n66:         run: ansible-playbook infra/ansible/playbook.yml -i infra/ansible/inventory.yml --syntax-check\n67: \n68:   ci:\n69:     name: CI\n70:     runs-on: ubuntu-latest\n71:     steps:\n72:       - name: Checkout\n73:         uses: actions/checkout@v4\n74: \n75:       - name: Set up pnpm\n76:         uses: pnpm/action-setup@v4"
+      },
+      {
+        "blindId": "6516d8bf0330",
+        "quote": "pnpm run test:integration",
+        "location": ".github/workflows/ci.yml:L134-134",
+        "sourceClass": "ci",
+        "context": "124:       # knowhow-axi's bundled-binary e2e suite (cli.e2e.test.ts) needs the SEA\n125:       # binary built first; actions/setup-node's official nodejs.org build has\n126:       # the single-executable-application support build-binary.ts requires.\n127:       - name: Build knowhow-axi SEA binary (Gate 3 prerequisite)\n128:         run: pnpm --filter knowhow-axi run build && pnpm --filter knowhow-axi run build:binary\n129: \n130:       - name: Start Postgres (docker compose)\n131:         run: docker compose up -d --wait postgres\n132: \n133:       - name: \"Gate 3: Integration tests\"\n134:         run: pnpm run test:integration\n135: \n136:       # Laws (lexlegis stateful property tests, laws/). The DB-backed laws refuse any\n137:       # POSTGRES_DB that is not a dedicated test database (name containing \"test\");\n138:       # docker/postgres-initdb/002-test-database.sql creates knowhow_test in this same\n139:       # compose Postgres. A skipped law makes lexlegis exit non-zero, so a\n140:       # misconfigured database fails this gate instead of silently passing.\n141:       - name: \"Gate 3b: Laws (stateful property tests)\"\n142:         env:\n143:           POSTGRES_DB: knowhow_test\n144:         run: pnpm run test:laws"
+      },
+      {
+        "blindId": "731dadfdea53",
+        "quote": "pnpm run lint:boundary:tripwire",
+        "location": ".github/workflows/ci.yml:L151-151",
+        "sourceClass": "ci",
+        "context": "141:       - name: \"Gate 3b: Laws (stateful property tests)\"\n142:         env:\n143:           POSTGRES_DB: knowhow_test\n144:         run: pnpm run test:laws\n145: \n146:       # --- Gate 4: Boundary lint -------------------------------------------\n147:       - name: \"Gate 4a: Boundary lint (real graph)\"\n148:         run: pnpm run lint:boundary\n149: \n150:       - name: \"Gate 4b: Boundary lint tripwire (enforcement mechanism itself)\"\n151:         run: pnpm run lint:boundary:tripwire\n152: \n153:       # --- Gate 5: Apply migrations (real schema for Gate 6) ----------------\n154:       # Reuses the same `postgres` service Gate 3 already brought up. Runs the\n155:       # composition root's real `runMigrations` (apps/server/src/bootstrap/\n156:       # migrate.ts) — the same function apps/server/src/main.ts calls — so the\n157:       # database carries the actual shipped Phase 1 schema (tenancy.tenant,\n158:       # llm_usage_log, llm_pricing, identity.api_key, identity.wiki_ingress)\n159:       # by the time Gate 6 inspects it, rather than whatever each integration\n160:       # suite left behind after its own afterAll teardown (empty, by design).\n161:       - name: \"Gate 5: Apply migrations\""
+      },
+      {
+        "blindId": "79c7e6a00e5a",
+        "quote": "uses: actions/checkout@v4",
+        "location": ".github/workflows/ci.yml:L57-57",
+        "sourceClass": "ci",
+        "context": "47:   # is fixed by plan-phase-0.md §D9 and must not be reshuffled) — infra/\n48:   # carries no TypeScript and needs none of that chain's setup, so it runs\n49:   # as its own job rather than an inserted/renumbered gate. Mirrors `just\n50:   # infra-check` (docs/ops/hosting.md audit, 2026-08-07): syntax-check only,\n51:   # not a full --check dry run against a real host.\n52:   infra-ansible-check:\n53:     name: Infra (Ansible) syntax check\n54:     runs-on: ubuntu-latest\n55:     steps:\n56:       - name: Checkout\n57:         uses: actions/checkout@v4\n58: \n59:       - name: Install Ansible\n60:         run: pip install --quiet ansible-core\n61: \n62:       - name: Install Galaxy collections\n63:         run: ansible-galaxy collection install -r infra/ansible/requirements.yml\n64: \n65:       - name: Syntax check\n66:         run: ansible-playbook infra/ansible/playbook.yml -i infra/ansible/inventory.yml --syntax-check\n67: "
+      },
+      {
+        "blindId": "7dd07c0f5838",
+        "quote": "pnpm --filter @knowhow/admin run test",
+        "location": ".github/workflows/ci.yml:L116-116",
+        "sourceClass": "ci",
+        "context": "106:       - name: \"Gate 2: Unit tests\"\n107:         run: pnpm run test:unit --passWithNoTests\n108: \n109:       # Gate 2 collects `*.test.ts` only. packages/admin (jsdom, then Chromium) and\n110:       # the packages/ui stories (real Chromium) have their own configs; these\n111:       # mirror `just test-admin` and `just test-storybook`.\n112:       - name: Install Chromium (Gates 2b and 2c prerequisite)\n113:         run: pnpm --filter @knowhow/ui exec playwright install --with-deps chromium\n114: \n115:       - name: \"Gate 2b: Admin tests\"\n116:         run: pnpm --filter @knowhow/admin run test\n117: \n118:       - name: \"Gate 2c: UI story tests\"\n119:         run: |\n120:           pnpm --filter @knowhow/ui run build-storybook\n121:           pnpm --filter @knowhow/ui run test\n122: \n123:       # --- Gate 3: Integration tests ---------------------------------------\n124:       # knowhow-axi's bundled-binary e2e suite (cli.e2e.test.ts) needs the SEA\n125:       # binary built first; actions/setup-node's official nodejs.org build has\n126:       # the single-executable-application support build-binary.ts requires."
+      },
+      {
+        "blindId": "84e9fa4cc6f0",
+        "quote": "pnpm --filter @knowhow/ui run test",
+        "location": ".github/workflows/ci.yml:L121-121",
+        "sourceClass": "ci",
+        "context": "111:       # mirror `just test-admin` and `just test-storybook`.\n112:       - name: Install Chromium (Gates 2b and 2c prerequisite)\n113:         run: pnpm --filter @knowhow/ui exec playwright install --with-deps chromium\n114: \n115:       - name: \"Gate 2b: Admin tests\"\n116:         run: pnpm --filter @knowhow/admin run test\n117: \n118:       - name: \"Gate 2c: UI story tests\"\n119:         run: |\n120:           pnpm --filter @knowhow/ui run build-storybook\n121:           pnpm --filter @knowhow/ui run test\n122: \n123:       # --- Gate 3: Integration tests ---------------------------------------\n124:       # knowhow-axi's bundled-binary e2e suite (cli.e2e.test.ts) needs the SEA\n125:       # binary built first; actions/setup-node's official nodejs.org build has\n126:       # the single-executable-application support build-binary.ts requires.\n127:       - name: Build knowhow-axi SEA binary (Gate 3 prerequisite)\n128:         run: pnpm --filter knowhow-axi run build && pnpm --filter knowhow-axi run build:binary\n129: \n130:       - name: Start Postgres (docker compose)\n131:         run: docker compose up -d --wait postgres"
+      },
+      {
+        "blindId": "89c6a9319c4c",
+        "quote": "pnpm run test:unit",
+        "location": ".github/workflows/publish-knowhow-axi.yml:L117-117",
+        "sourceClass": "ci",
+        "context": "107: \n108:       - name: Install dependencies (frozen lockfile)\n109:         run: pnpm install --frozen-lockfile\n110: \n111:       # --- Gate 1: Typecheck -----------------------------------------------\n112:       - name: \"Gate 1: Typecheck\"\n113:         run: pnpm run typecheck\n114: \n115:       # --- Gate 2: Unit tests ------------------------------------------------\n116:       - name: \"Gate 2: Unit tests\"\n117:         run: pnpm run test:unit\n118: \n119:       # --- Gate 3: Integration tests -----------------------------------------\n120:       - name: Start Postgres (docker compose)\n121:         run: docker compose up -d --wait postgres\n122: \n123:       - name: \"Gate 3: Integration tests\"\n124:         run: pnpm run test:integration\n125: \n126:       # --- Gate 4: Boundary lint ----------------------------------------------\n127:       - name: \"Gate 4: Boundary lint\""
+      },
+      {
+        "blindId": "a42234703694",
+        "quote": "pnpm run typecheck",
+        "location": ".github/workflows/ci.yml:L93-93",
+        "sourceClass": "ci",
+        "context": "83:         uses: actions/setup-node@v4\n84:         with:\n85:           node-version: \"22\"\n86:           cache: \"pnpm\"\n87: \n88:       - name: Install dependencies (frozen lockfile)\n89:         run: pnpm install --frozen-lockfile\n90: \n91:       # --- Gate 1: Typecheck ---------------------------------------------\n92:       - name: \"Gate 1: Typecheck\"\n93:         run: pnpm run typecheck\n94: \n95:       # packages/admin is outside `tsc -b`, and its `build` fails on a type error.\n96:       - name: \"Gate 1b: Admin typecheck\"\n97:         run: pnpm --filter @knowhow/admin run typecheck\n98: \n99:       # --- Gate 2: Unit tests ---------------------------------------------\n100:       # `--passWithNoTests` is required today: Phase 0 has zero new logic\n101:       # (rule-testing rule 1 only binds from Phase 1), so vitest's default\n102:       # \"no test files found -> exit 1\" would otherwise fail CI on an empty\n103:       # suite. This flag is what makes an empty suite green — it is not a"
+      },
+      {
+        "blindId": "a9658bdbae03",
+        "quote": "# Phase 0 D9 (docs/plans/plan-phase-0.md §D9): ordered gates. Order is",
+        "location": ".github/workflows/ci.yml:L3-3",
+        "sourceClass": "ci",
+        "context": "1: name: CI\n2: \n3: # Phase 0 D9 (docs/plans/plan-phase-0.md §D9): ordered gates. Order is\n4: # fixed by plan-high-level.md/plan-phase-0.md and must not be reshuffled —\n5: # typecheck, unit, integration, boundary lint (+tripwire), apply migrations,\n6: # schema lint. Gate 5 (apply migrations) was added during Phase 1's\n7: # plan-compliance fix-up: it applies the composition root's real\n8: # `runMigrations` against the compose Postgres so Gate 6's schema-lint\n9: # inspects the real, fully-migrated schema instead of an empty database (each\n10: # integration suite creates and drops its own schema/tables in its own\n11: # beforeAll/afterAll, so without this step the database is empty again by the\n12: # time Gate 6 runs).\n13: # All gates run as steps of one job (not separate jobs) because gates 5 and 6"
+      },
+      {
+        "blindId": "b31cd3160366",
+        "quote": "run: pnpm run test:integration",
+        "location": ".github/workflows/ci.yml:L134-134",
+        "sourceClass": "ci",
+        "context": "124:       # knowhow-axi's bundled-binary e2e suite (cli.e2e.test.ts) needs the SEA\n125:       # binary built first; actions/setup-node's official nodejs.org build has\n126:       # the single-executable-application support build-binary.ts requires.\n127:       - name: Build knowhow-axi SEA binary (Gate 3 prerequisite)\n128:         run: pnpm --filter knowhow-axi run build && pnpm --filter knowhow-axi run build:binary\n129: \n130:       - name: Start Postgres (docker compose)\n131:         run: docker compose up -d --wait postgres\n132: \n133:       - name: \"Gate 3: Integration tests\"\n134:         run: pnpm run test:integration\n135: \n136:       # Laws (lexlegis stateful property tests, laws/). The DB-backed laws refuse any\n137:       # POSTGRES_DB that is not a dedicated test database (name containing \"test\");\n138:       # docker/postgres-initdb/002-test-database.sql creates knowhow_test in this same\n139:       # compose Postgres. A skipped law makes lexlegis exit non-zero, so a\n140:       # misconfigured database fails this gate instead of silently passing.\n141:       - name: \"Gate 3b: Laws (stateful property tests)\"\n142:         env:\n143:           POSTGRES_DB: knowhow_test\n144:         run: pnpm run test:laws"
+      },
+      {
+        "blindId": "b5f31c8dde87",
+        "quote": "pnpm run test:integration",
+        "location": ".github/workflows/publish-knowhow-axi.yml:L124-124",
+        "sourceClass": "ci",
+        "context": "114: \n115:       # --- Gate 2: Unit tests ------------------------------------------------\n116:       - name: \"Gate 2: Unit tests\"\n117:         run: pnpm run test:unit\n118: \n119:       # --- Gate 3: Integration tests -----------------------------------------\n120:       - name: Start Postgres (docker compose)\n121:         run: docker compose up -d --wait postgres\n122: \n123:       - name: \"Gate 3: Integration tests\"\n124:         run: pnpm run test:integration\n125: \n126:       # --- Gate 4: Boundary lint ----------------------------------------------\n127:       - name: \"Gate 4: Boundary lint\"\n128:         run: pnpm run lint:boundary\n129: \n130:       # --- Build the actual artifact the E2E test (and publish) need ----------\n131:       # Phase 5 step 2 (a separate task): produces the single-file linux-x64\n132:       # binary from packages/knowhow-axi/dist/cli.js. Must run before Gate 5\n133:       # below — the E2E test proves the BUILT BINARY works, not the source.\n134:       - name: Build knowhow-axi binary"
+      },
+      {
+        "blindId": "b9eb5a574940",
+        "quote": "pnpm exec vitest run --config vitest.integration.config.ts",
+        "location": ".github/workflows/publish-knowhow-axi.yml:L143-143",
+        "sourceClass": "ci",
+        "context": "133:       # below — the E2E test proves the BUILT BINARY works, not the source.\n134:       - name: Build knowhow-axi binary\n135:         run: pnpm exec tsx packages/knowhow-axi/scripts/build-binary.ts\n136: \n137:       # --- Gate 5: knowhow-axi E2E test (this phase's own, G3's proof) --------\n138:       # Explicitly named and run on its own so it is an individually\n139:       # attributable, unmissable required check — not just a file that\n140:       # happens to be swept up by Gate 3's repo-wide run above.\n141:       - name: \"Gate 5: knowhow-axi E2E test (bundled binary, no Node on PATH)\"\n142:         run: >\n143:           pnpm exec vitest run --config vitest.integration.config.ts\n144:           packages/knowhow-axi/src/*.e2e.test.ts\n145: \n146:       - name: Stop Postgres (docker compose)\n147:         if: always()\n148:         run: docker compose down\n149: \n150:       - name: Upload knowhow-axi dist (built binary + package output)\n151:         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1\n152:         with:\n153:           name: knowhow-axi-dist"
+      },
+      {
+        "blindId": "bba284959120",
+        "quote": "infra-ansible-check:",
+        "location": ".github/workflows/ci.yml:L52-52",
+        "sourceClass": "ci",
+        "context": "42:   ACCOUNTS_HTTP_PORT: \"3004\"\n43:   CONNECTORS_WEBHOOK_HTTP_PORT: \"3005\"\n44: \n45: jobs:\n46:   # Independent of the `ci` job's fixed pnpm/postgres gate chain (that order\n47:   # is fixed by plan-phase-0.md §D9 and must not be reshuffled) — infra/\n48:   # carries no TypeScript and needs none of that chain's setup, so it runs\n49:   # as its own job rather than an inserted/renumbered gate. Mirrors `just\n50:   # infra-check` (docs/ops/hosting.md audit, 2026-08-07): syntax-check only,\n51:   # not a full --check dry run against a real host.\n52:   infra-ansible-check:\n53:     name: Infra (Ansible) syntax check\n54:     runs-on: ubuntu-latest\n55:     steps:\n56:       - name: Checkout\n57:         uses: actions/checkout@v4\n58: \n59:       - name: Install Ansible\n60:         run: pip install --quiet ansible-core\n61: \n62:       - name: Install Galaxy collections"
+      },
+      {
+        "blindId": "d372ad94929d",
+        "quote": "run: pnpm --filter @knowhow/admin run typecheck",
+        "location": ".github/workflows/ci.yml:L97-97",
+        "sourceClass": "ci",
+        "context": "87: \n88:       - name: Install dependencies (frozen lockfile)\n89:         run: pnpm install --frozen-lockfile\n90: \n91:       # --- Gate 1: Typecheck ---------------------------------------------\n92:       - name: \"Gate 1: Typecheck\"\n93:         run: pnpm run typecheck\n94: \n95:       # packages/admin is outside `tsc -b`, and its `build` fails on a type error.\n96:       - name: \"Gate 1b: Admin typecheck\"\n97:         run: pnpm --filter @knowhow/admin run typecheck\n98: \n99:       # --- Gate 2: Unit tests ---------------------------------------------\n100:       # `--passWithNoTests` is required today: Phase 0 has zero new logic\n101:       # (rule-testing rule 1 only binds from Phase 1), so vitest's default\n102:       # \"no test files found -> exit 1\" would otherwise fail CI on an empty\n103:       # suite. This flag is what makes an empty suite green — it is not a\n104:       # \"fail if no tests\" flag, it is the opposite, and no extra\n105:       # fail-on-empty check is added on top of it.\n106:       - name: \"Gate 2: Unit tests\"\n107:         run: pnpm run test:unit --passWithNoTests"
+      },
+      {
+        "blindId": "dad3d9572f66",
+        "quote": "pnpm run test:integration --",
+        "location": ".github/workflows/llm-provider-live.yml:L90-90",
+        "sourceClass": "ci",
+        "context": "80:         with:\n81:           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}\n82:           aws-region: ${{ secrets.BEDROCK_REGION }}\n83: \n84:       - name: \"Run the shared RawChatModel contract suite against Bedrock (live)\"\n85:         env:\n86:           BEDROCK_LIVE_TEST: \"1\"\n87:           BEDROCK_REGION: ${{ secrets.BEDROCK_REGION }}\n88:           BEDROCK_MODEL_ID: ${{ secrets.BEDROCK_MODEL_ID }}\n89:         run: >\n90:           pnpm run test:integration --\n91:           packages/llm-provider/src/chat-model/raw-chat-model.integration.test.ts\n92: \n93:   vertex-live:\n94:     name: Vertex live contract suite\n95:     runs-on: ubuntu-latest\n96:     steps:\n97:       - name: Checkout\n98:         uses: actions/checkout@v4\n99: \n100:       - name: Set up pnpm"
+      },
+      {
+        "blindId": "daf896a3b470",
+        "quote": "pnpm run test:laws",
+        "location": ".github/workflows/ci.yml:L144-144",
+        "sourceClass": "ci",
+        "context": "134:         run: pnpm run test:integration\n135: \n136:       # Laws (lexlegis stateful property tests, laws/). The DB-backed laws refuse any\n137:       # POSTGRES_DB that is not a dedicated test database (name containing \"test\");\n138:       # docker/postgres-initdb/002-test-database.sql creates knowhow_test in this same\n139:       # compose Postgres. A skipped law makes lexlegis exit non-zero, so a\n140:       # misconfigured database fails this gate instead of silently passing.\n141:       - name: \"Gate 3b: Laws (stateful property tests)\"\n142:         env:\n143:           POSTGRES_DB: knowhow_test\n144:         run: pnpm run test:laws\n145: \n146:       # --- Gate 4: Boundary lint -------------------------------------------\n147:       - name: \"Gate 4a: Boundary lint (real graph)\"\n148:         run: pnpm run lint:boundary\n149: \n150:       - name: \"Gate 4b: Boundary lint tripwire (enforcement mechanism itself)\"\n151:         run: pnpm run lint:boundary:tripwire\n152: \n153:       # --- Gate 5: Apply migrations (real schema for Gate 6) ----------------\n154:       # Reuses the same `postgres` service Gate 3 already brought up. Runs the"
+      },
+      {
+        "blindId": "db08919c240b",
+        "quote": "run: pnpm run test:laws",
+        "location": ".github/workflows/ci.yml:L144-144",
+        "sourceClass": "ci",
+        "context": "134:         run: pnpm run test:integration\n135: \n136:       # Laws (lexlegis stateful property tests, laws/). The DB-backed laws refuse any\n137:       # POSTGRES_DB that is not a dedicated test database (name containing \"test\");\n138:       # docker/postgres-initdb/002-test-database.sql creates knowhow_test in this same\n139:       # compose Postgres. A skipped law makes lexlegis exit non-zero, so a\n140:       # misconfigured database fails this gate instead of silently passing.\n141:       - name: \"Gate 3b: Laws (stateful property tests)\"\n142:         env:\n143:           POSTGRES_DB: knowhow_test\n144:         run: pnpm run test:laws\n145: \n146:       # --- Gate 4: Boundary lint -------------------------------------------\n147:       - name: \"Gate 4a: Boundary lint (real graph)\"\n148:         run: pnpm run lint:boundary\n149: \n150:       - name: \"Gate 4b: Boundary lint tripwire (enforcement mechanism itself)\"\n151:         run: pnpm run lint:boundary:tripwire\n152: \n153:       # --- Gate 5: Apply migrations (real schema for Gate 6) ----------------\n154:       # Reuses the same `postgres` service Gate 3 already brought up. Runs the"
+      },
+      {
+        "blindId": "dca89ff6fad0",
+        "quote": "pnpm run lint:boundary",
+        "location": ".github/workflows/ci.yml:L148-148",
+        "sourceClass": "ci",
+        "context": "138:       # docker/postgres-initdb/002-test-database.sql creates knowhow_test in this same\n139:       # compose Postgres. A skipped law makes lexlegis exit non-zero, so a\n140:       # misconfigured database fails this gate instead of silently passing.\n141:       - name: \"Gate 3b: Laws (stateful property tests)\"\n142:         env:\n143:           POSTGRES_DB: knowhow_test\n144:         run: pnpm run test:laws\n145: \n146:       # --- Gate 4: Boundary lint -------------------------------------------\n147:       - name: \"Gate 4a: Boundary lint (real graph)\"\n148:         run: pnpm run lint:boundary\n149: \n150:       - name: \"Gate 4b: Boundary lint tripwire (enforcement mechanism itself)\"\n151:         run: pnpm run lint:boundary:tripwire\n152: \n153:       # --- Gate 5: Apply migrations (real schema for Gate 6) ----------------\n154:       # Reuses the same `postgres` service Gate 3 already brought up. Runs the\n155:       # composition root's real `runMigrations` (apps/server/src/bootstrap/\n156:       # migrate.ts) — the same function apps/server/src/main.ts calls — so the\n157:       # database carries the actual shipped Phase 1 schema (tenancy.tenant,\n158:       # llm_usage_log, llm_pricing, identity.api_key, identity.wiki_ingress)"
+      },
+      {
+        "blindId": "e43c8a196b4d",
+        "quote": "run: pnpm run typecheck",
+        "location": ".github/workflows/ci.yml:L93-93",
+        "sourceClass": "ci",
+        "context": "83:         uses: actions/setup-node@v4\n84:         with:\n85:           node-version: \"22\"\n86:           cache: \"pnpm\"\n87: \n88:       - name: Install dependencies (frozen lockfile)\n89:         run: pnpm install --frozen-lockfile\n90: \n91:       # --- Gate 1: Typecheck ---------------------------------------------\n92:       - name: \"Gate 1: Typecheck\"\n93:         run: pnpm run typecheck\n94: \n95:       # packages/admin is outside `tsc -b`, and its `build` fails on a type error.\n96:       - name: \"Gate 1b: Admin typecheck\"\n97:         run: pnpm --filter @knowhow/admin run typecheck\n98: \n99:       # --- Gate 2: Unit tests ---------------------------------------------\n100:       # `--passWithNoTests` is required today: Phase 0 has zero new logic\n101:       # (rule-testing rule 1 only binds from Phase 1), so vitest's default\n102:       # \"no test files found -> exit 1\" would otherwise fail CI on an empty\n103:       # suite. This flag is what makes an empty suite green — it is not a"
+      }
+    ],
+    "hooks": [],
+    "scripts": [
+      {
+        "blindId": "2e90322eef9e",
+        "quote": "\"test:unit\": \"vitest run --config vitest.config.ts\"",
+        "location": "package.json:L13-13",
+        "sourceClass": "scripts",
+        "context": "3:   \"version\": \"0.0.0\",\n4:   \"private\": true,\n5:   \"type\": \"module\",\n6:   \"engines\": {\n7:     \"node\": \">=20\"\n8:   },\n9:   \"packageManager\": \"pnpm@11.16.0\",\n10:   \"scripts\": {\n11:     \"typecheck\": \"tsc -b\",\n12:     \"bundle\": \"node tools/build-bundle.mjs\",\n13:     \"test:unit\": \"vitest run --config vitest.config.ts\",\n14:     \"test:coverage\": \"vitest run --config vitest.config.ts --coverage\",\n15:     \"test:integration\": \"vitest run --config vitest.integration.config.ts\",\n16:     \"test:laws\": \"lexlegis\",\n17:     \"lint:boundary\": \"depcruise --config .dependency-cruiser.cjs --output-type err packages apps\",\n18:     \"lint:boundary:tripwire\": \"tsx tools/boundary-lint-fixture/check-tripwire.ts\",\n19:     \"migrate:apply\": \"tsx apps/server/src/tooling/run-migrations-cli.ts\",\n20:     \"lint:schema\": \"tsx apps/server/src/tooling/lint-schema-rls.ts\",\n21:     \"wiki:admin\": \"tsx apps/server/src/tooling/wiki-admin-cli.ts\",\n22:     \"scale:dense-arm\": \"tsx tools/dense-arm-scale-check.ts\",\n23:     \"eval:golden-set\": \"tsx tools/golden-set-search-eval.ts\","
+      },
+      {
+        "blindId": "312ad2abe391",
+        "quote": "\"typecheck\": \"tsc --noEmit\"",
+        "location": "packages/knowhow-axi/package.json:L17-17",
+        "sourceClass": "scripts",
+        "context": "7:   },\n8:   \"files\": [\n9:     \"dist/bin/knowhow-axi\"\n10:   ],\n11:   \"engines\": {\n12:     \"node\": \">=20\"\n13:   },\n14:   \"os\": [\"linux\"],\n15:   \"cpu\": [\"x64\"],\n16:   \"scripts\": {\n17:     \"typecheck\": \"tsc --noEmit\",\n18:     \"build\": \"tsc\",\n19:     \"build:binary\": \"tsx scripts/build-binary.ts\"\n20:   },\n21:   \"dependencies\": {\n22:     \"@modelcontextprotocol/sdk\": \"1.29.0\",\n23:     \"@toon-format/toon\": \"4.1.1\"\n24:   },\n25:   \"devDependencies\": {\n26:     \"@knowhow/content-preview\": \"workspace:*\",\n27:     \"@knowhow/identity\": \"workspace:*\","
+      },
+      {
+        "blindId": "3a02651522a2",
+        "quote": "\"test:integration\": \"vitest run --config vitest.integration.config.ts\"",
+        "location": "package.json:L15-15",
+        "sourceClass": "scripts",
+        "context": "5:   \"type\": \"module\",\n6:   \"engines\": {\n7:     \"node\": \">=20\"\n8:   },\n9:   \"packageManager\": \"pnpm@11.16.0\",\n10:   \"scripts\": {\n11:     \"typecheck\": \"tsc -b\",\n12:     \"bundle\": \"node tools/build-bundle.mjs\",\n13:     \"test:unit\": \"vitest run --config vitest.config.ts\",\n14:     \"test:coverage\": \"vitest run --config vitest.config.ts --coverage\",\n15:     \"test:integration\": \"vitest run --config vitest.integration.config.ts\",\n16:     \"test:laws\": \"lexlegis\",\n17:     \"lint:boundary\": \"depcruise --config .dependency-cruiser.cjs --output-type err packages apps\",\n18:     \"lint:boundary:tripwire\": \"tsx tools/boundary-lint-fixture/check-tripwire.ts\",\n19:     \"migrate:apply\": \"tsx apps/server/src/tooling/run-migrations-cli.ts\",\n20:     \"lint:schema\": \"tsx apps/server/src/tooling/lint-schema-rls.ts\",\n21:     \"wiki:admin\": \"tsx apps/server/src/tooling/wiki-admin-cli.ts\",\n22:     \"scale:dense-arm\": \"tsx tools/dense-arm-scale-check.ts\",\n23:     \"eval:golden-set\": \"tsx tools/golden-set-search-eval.ts\",\n24:     \"eval:mcp-payload\": \"tsx tools/golden-set-mcp-payload-eval.ts\",\n25:     \"eval:provider-check\": \"tsx tools/provider-contract-check.ts\","
+      },
+      {
+        "blindId": "827f4b35f779",
+        "quote": "\"lint:schema\": \"tsx apps/server/src/tooling/lint-schema-rls.ts\"",
+        "location": "package.json:L20-20",
+        "sourceClass": "scripts",
+        "context": "10:   \"scripts\": {\n11:     \"typecheck\": \"tsc -b\",\n12:     \"bundle\": \"node tools/build-bundle.mjs\",\n13:     \"test:unit\": \"vitest run --config vitest.config.ts\",\n14:     \"test:coverage\": \"vitest run --config vitest.config.ts --coverage\",\n15:     \"test:integration\": \"vitest run --config vitest.integration.config.ts\",\n16:     \"test:laws\": \"lexlegis\",\n17:     \"lint:boundary\": \"depcruise --config .dependency-cruiser.cjs --output-type err packages apps\",\n18:     \"lint:boundary:tripwire\": \"tsx tools/boundary-lint-fixture/check-tripwire.ts\",\n19:     \"migrate:apply\": \"tsx apps/server/src/tooling/run-migrations-cli.ts\",\n20:     \"lint:schema\": \"tsx apps/server/src/tooling/lint-schema-rls.ts\",\n21:     \"wiki:admin\": \"tsx apps/server/src/tooling/wiki-admin-cli.ts\",\n22:     \"scale:dense-arm\": \"tsx tools/dense-arm-scale-check.ts\",\n23:     \"eval:golden-set\": \"tsx tools/golden-set-search-eval.ts\",\n24:     \"eval:mcp-payload\": \"tsx tools/golden-set-mcp-payload-eval.ts\",\n25:     \"eval:provider-check\": \"tsx tools/provider-contract-check.ts\",\n26:     \"eval:conventions-catalog\": \"tsx tools/conventions-catalog-eval.ts\",\n27:     \"ops:managed-alert-check\": \"tsx tools/managed-alert-check.ts\",\n28:     \"report:code-language-telemetry\": \"tsx tools/get-code-language-telemetry.ts\",\n29:     \"audit:cross-tenant-links\": \"tsx tools/detect-cross-tenant-links.ts\",\n30:     \"delete:cross-tenant-links\": \"tsx tools/delete-cross-tenant-links.ts\","
+      },
+      {
+        "blindId": "88187fcc3dee",
+        "quote": "\"typecheck\": \"tsc -p . --noEmit\"",
+        "location": "packages/ui/package.json:L16-16",
+        "sourceClass": "scripts",
+        "context": "6:   \"main\": \"src/index.ts\",\n7:   \"types\": \"src/index.ts\",\n8:   \"exports\": {\n9:     \".\": \"./src/index.ts\",\n10:     \"./styles.css\": \"./src/styles.css\"\n11:   },\n12:   \"scripts\": {\n13:     \"storybook\": \"storybook dev -p 6006\",\n14:     \"build-storybook\": \"storybook build\",\n15:     \"test\": \"vitest run\",\n16:     \"typecheck\": \"tsc -p . --noEmit\"\n17:   },\n18:   \"dependencies\": {\n19:     \"lucide-react\": \"^1.27.0\",\n20:     \"react\": \"^19.2.8\",\n21:     \"react-dom\": \"^19.2.8\"\n22:   },\n23:   \"devDependencies\": {\n24:     \"@storybook/addon-a11y\": \"^10.5.4\",\n25:     \"@storybook/addon-vitest\": \"^10.5.5\",\n26:     \"@storybook/react-vite\": \"^10.5.4\","
+      },
+      {
+        "blindId": "d57d3e9c94e7",
+        "quote": "\"lint:boundary:tripwire\": \"tsx tools/boundary-lint-fixture/check-tripwire.ts\"",
+        "location": "package.json:L18-18",
+        "sourceClass": "scripts",
+        "context": "8:   },\n9:   \"packageManager\": \"pnpm@11.16.0\",\n10:   \"scripts\": {\n11:     \"typecheck\": \"tsc -b\",\n12:     \"bundle\": \"node tools/build-bundle.mjs\",\n13:     \"test:unit\": \"vitest run --config vitest.config.ts\",\n14:     \"test:coverage\": \"vitest run --config vitest.config.ts --coverage\",\n15:     \"test:integration\": \"vitest run --config vitest.integration.config.ts\",\n16:     \"test:laws\": \"lexlegis\",\n17:     \"lint:boundary\": \"depcruise --config .dependency-cruiser.cjs --output-type err packages apps\",\n18:     \"lint:boundary:tripwire\": \"tsx tools/boundary-lint-fixture/check-tripwire.ts\",\n19:     \"migrate:apply\": \"tsx apps/server/src/tooling/run-migrations-cli.ts\",\n20:     \"lint:schema\": \"tsx apps/server/src/tooling/lint-schema-rls.ts\",\n21:     \"wiki:admin\": \"tsx apps/server/src/tooling/wiki-admin-cli.ts\",\n22:     \"scale:dense-arm\": \"tsx tools/dense-arm-scale-check.ts\",\n23:     \"eval:golden-set\": \"tsx tools/golden-set-search-eval.ts\",\n24:     \"eval:mcp-payload\": \"tsx tools/golden-set-mcp-payload-eval.ts\",\n25:     \"eval:provider-check\": \"tsx tools/provider-contract-check.ts\",\n26:     \"eval:conventions-catalog\": \"tsx tools/conventions-catalog-eval.ts\",\n27:     \"ops:managed-alert-check\": \"tsx tools/managed-alert-check.ts\",\n28:     \"report:code-language-telemetry\": \"tsx tools/get-code-language-telemetry.ts\","
+      },
+      {
+        "blindId": "eab10da1bf98",
+        "quote": "\"test\": \"vitest run\"",
+        "location": "packages/ui/package.json:L15-15",
+        "sourceClass": "scripts",
+        "context": "5:   \"type\": \"module\",\n6:   \"main\": \"src/index.ts\",\n7:   \"types\": \"src/index.ts\",\n8:   \"exports\": {\n9:     \".\": \"./src/index.ts\",\n10:     \"./styles.css\": \"./src/styles.css\"\n11:   },\n12:   \"scripts\": {\n13:     \"storybook\": \"storybook dev -p 6006\",\n14:     \"build-storybook\": \"storybook build\",\n15:     \"test\": \"vitest run\",\n16:     \"typecheck\": \"tsc -p . --noEmit\"\n17:   },\n18:   \"dependencies\": {\n19:     \"lucide-react\": \"^1.27.0\",\n20:     \"react\": \"^19.2.8\",\n21:     \"react-dom\": \"^19.2.8\"\n22:   },\n23:   \"devDependencies\": {\n24:     \"@storybook/addon-a11y\": \"^10.5.4\",\n25:     \"@storybook/addon-vitest\": \"^10.5.5\","
+      }
+    ],
+    "agent-doc": [
+      {
+        "blindId": "233b695ec986",
+        "quote": "To confirm a tag, you must be able to quote a specific rule from that document.",
+        "location": ".claude/rules/knowhow.md:L14-14",
+        "sourceClass": "agent-doc",
+        "context": "4: \n5: Mandatory documents:\n6:     * Read and obey docs/rules/architecture.md\n7:     * Read and obey docs/rules/rule-testing.md\n8: \n9: CRITICAL: You are in a pre-initialization state. Accessing any task (including file creation or analysis) before reading all mandatory documents is a hard failure. If a task is requested before all documents are read, you must reply: 'I cannot proceed. Mandatory documents [list the unread documents] are missing from context.'\n10: \n11: Before any task, perform a 'Context Check'.\n12: Required Tags: #architecture #rule-testing\n13: If any tag is missing, the agent's only valid action is to read the missing document.\n14: To confirm a tag, you must be able to quote a specific rule from that document. Claiming a tag without being able to quote a rule is a hard failure.\n15: \n16: Further docs:\n17:     * Use docs/documentation_index.md to discover what documentation exists and decide which files to load for your task.\n18:     * Read extra files when you require them; do not load them optimistically but do load them when they will be useful.\n19: "
+      },
+      {
+        "blindId": "5845f89a0ebf",
+        "quote": "Read extra files when you require them; do not load them optimistically but do load them when they will be useful.",
+        "location": ".claude/rules/knowhow.md:L18-18",
+        "sourceClass": "agent-doc",
+        "context": "8: \n9: CRITICAL: You are in a pre-initialization state. Accessing any task (including file creation or analysis) before reading all mandatory documents is a hard failure. If a task is requested before all documents are read, you must reply: 'I cannot proceed. Mandatory documents [list the unread documents] are missing from context.'\n10: \n11: Before any task, perform a 'Context Check'.\n12: Required Tags: #architecture #rule-testing\n13: If any tag is missing, the agent's only valid action is to read the missing document.\n14: To confirm a tag, you must be able to quote a specific rule from that document. Claiming a tag without being able to quote a rule is a hard failure.\n15: \n16: Further docs:\n17:     * Use docs/documentation_index.md to discover what documentation exists and decide which files to load for your task.\n18:     * Read extra files when you require them; do not load them optimistically but do load them when they will be useful.\n19: "
+      },
+      {
+        "blindId": "9b80d34e7bcf",
+        "quote": "Use docs/documentation_index.md to discover what documentation exists and decide which files to load for your task.",
+        "location": ".claude/rules/knowhow.md:L17-17",
+        "sourceClass": "agent-doc",
+        "context": "7:     * Read and obey docs/rules/rule-testing.md\n8: \n9: CRITICAL: You are in a pre-initialization state. Accessing any task (including file creation or analysis) before reading all mandatory documents is a hard failure. If a task is requested before all documents are read, you must reply: 'I cannot proceed. Mandatory documents [list the unread documents] are missing from context.'\n10: \n11: Before any task, perform a 'Context Check'.\n12: Required Tags: #architecture #rule-testing\n13: If any tag is missing, the agent's only valid action is to read the missing document.\n14: To confirm a tag, you must be able to quote a specific rule from that document. Claiming a tag without being able to quote a rule is a hard failure.\n15: \n16: Further docs:\n17:     * Use docs/documentation_index.md to discover what documentation exists and decide which files to load for your task.\n18:     * Read extra files when you require them; do not load them optimistically but do load them when they will be useful.\n19: "
+      },
+      {
+        "blindId": "a013c592d991",
+        "quote": "If a task is requested before all documents are read, you must reply: 'I cannot proceed. Mandatory documents [list the unread documents] are missing from context.'",
+        "location": ".claude/rules/knowhow.md:L9-9",
+        "sourceClass": "agent-doc",
+        "context": "1: ---\n2: # No paths: constraint — this rule loads for all work in this repository\n3: ---\n4: \n5: Mandatory documents:\n6:     * Read and obey docs/rules/architecture.md\n7:     * Read and obey docs/rules/rule-testing.md\n8: \n9: CRITICAL: You are in a pre-initialization state. Accessing any task (including file creation or analysis) before reading all mandatory documents is a hard failure. If a task is requested before all documents are read, you must reply: 'I cannot proceed. Mandatory documents [list the unread documents] are missing from context.'\n10: \n11: Before any task, perform a 'Context Check'.\n12: Required Tags: #architecture #rule-testing\n13: If any tag is missing, the agent's only valid action is to read the missing document.\n14: To confirm a tag, you must be able to quote a specific rule from that document. Claiming a tag without being able to quote a rule is a hard failure.\n15: \n16: Further docs:\n17:     * Use docs/documentation_index.md to discover what documentation exists and decide which files to load for your task.\n18:     * Read extra files when you require them; do not load them optimistically but do load them when they will be useful.\n19: "
+      }
+    ],
+    "contributor-doc": [
+      {
+        "blindId": "112f5d261766",
+        "quote": "Every feature's test coverage must follow the testing pyramid shape:",
+        "location": "docs/rules/rule-testing.md:L7-7",
+        "sourceClass": "contributor-doc",
+        "context": "1: # Testing Rules\n2: \n3: Normative. Follow unless a rule conflicts with an explicit user instruction — then ask.\n4: \n5: ## The pyramid is mandatory\n6: \n7: Every feature's test coverage must follow the testing pyramid shape:\n8: \n9: ```\n10:         /\\\n11:        /  \\      E2E — few\n12:       /----\\\n13:      /      \\    Integration — some\n14:     /--------\\\n15:    /          \\  Unit — many\n16:   /------------\\\n17: ```"
+      },
+      {
+        "blindId": "1f9610420b68",
+        "quote": "Callers handle errors/ timeouts from a cross-module port call explicitly — never assume the call always succeeds or that failure means the whole process is dead.",
+        "location": "docs/rules/architecture.md:L62-64",
+        "sourceClass": "contributor-doc",
+        "context": "52:     references.** Port signatures take and return DTOs (plain structs/records/\n53:     IDs), not ORM entities, DB cursors, callbacks, or shared mutable objects.\n54:     If it wouldn't survive JSON-serialization over a network, it doesn't belong\n55:     in a cross-module signature.\n56: 11. **One module, one data owner, always.** For every table/collection exactly\n57:     one module issues writes and raw reads. Every other module consumes it only\n58:     through that owning module's exposed port/use case — even though today\n59:     they physically share one database. This is what makes \"extract this\n60:     module into its own service\" a wiring change instead of a schema-untangling\n61:     project.\n62: 12. **Port calls must be handled like remote calls.** Callers handle errors/\n63:     timeouts from a cross-module port call explicitly — never assume the call\n64:     always succeeds or that failure means the whole process is dead. Calls\n65:     that mutate state through a port should be idempotent/safe to retry.\n66: 13. **Configure each module independently.** A module's adapters, credentials,\n67:     and feature flags are wired under that module's own config namespace at\n68:     the composition root, never commingled with another module's config —\n69:     so its configuration can be lifted wholesale if it's extracted.\n70: 14. **A module's importable surface is exactly its declared exports — no deep\n71:     imports.** Nothing outside a module may reach a symbol that isn't part of\n72:     its intentionally exported set (unexported internals in Go; a single\n73:     `index.ts`/barrel re-export in TS, or the language equivalent). This does\n74:     *not* mean collapsing a module's contracts into one god-interface — a"
+      },
+      {
+        "blindId": "ad06258bd5d1",
+        "quote": "Fix or delete it; do not retry-loop or skip it silently.",
+        "location": "docs/rules/rule-testing.md:L44-45",
+        "sourceClass": "contributor-doc",
+        "context": "34: 1. **New logic requires a unit test in the same change.** No exceptions for\n35:    \"small\" functions with a branch or invariant.\n36: 2. **Test behavior, not implementation.** Assert on inputs/outputs and\n37:    observable state, not internal call sequences, private fields, or mock\n38:    call counts unless the interaction itself is the contract.\n39: 3. **One logical assertion focus per test.** Name tests after the behavior\n40:    under test, not the method under test (`RejectsExpiredToken`, not\n41:    `TestValidate2`).\n42: 4. **Fakes/mocks only at ports.** Never mock a type you own outright inside\n43:    the same module — refactor instead so the boundary is testable.\n44: 5. **No flaky tolerance.** A flaky test is a bug. Fix or delete it; do not\n45:    retry-loop or skip it silently.\n46: 6. **No sleep-based waits.** Use deterministic synchronization (channels,\n47:    fake clocks, polling with timeout) instead of fixed sleeps.\n48: 7. **Integration tests must use real dependencies** (real DB/broker via\n49:    container, not a mock) — that's what distinguishes them from unit tests.\n50:    If nothing real is involved, it's a unit test, not integration.\n51: 8. **E2E tests only exercise public entry points** (API, CLI, UI) — never\n52:    reach into internals to set up state.\n53: 9. **Coverage of edge cases lives in unit tests.** Error paths, boundary\n54:    values, and invalid input belong at the cheapest layer that can exercise\n55:    them."
+      }
+    ],
+    "adr": [
+      {
+        "blindId": "0058237c1a9b",
+        "quote": "`INDEXING_LLM_PROVIDER` lives in `indexing.config.ts` alongside `indexing/`'s other `INDEXING_*` knobs (`INDEXING_RECURRING_WINDOWS`, `INDEXING_RAPTOR_*`) — never added to `llm-provider.config.ts`'s own `LlmProviderConfig`, per architecture rule 13 (\"configure each module independently ... never commingled with another module's config\"). `llm-provider/` stays entirely ignorant of \"indexing\" as a concept; it only knows about provider adapters.",
+        "location": "docs/adr/0008-indexing-scoped-llm-provider.md:L84-88",
+        "sourceClass": "adr",
+        "context": "74: times in comments across `main.ts`/`wiki.config.ts` — exactly the kind of hard-to-reverse,\n75: cross-cutting call worth a durable, dedicated record.\n76: \n77: ## Decision\n78: \n79: **Indexing gets its own `INDEXING_LLM_PROVIDER` selector, owned by `indexing/`'s own\n80: configuration namespace (`apps/server/src/config/indexing.config.ts`), and its own `LlmEnricher`\n81: instance**, used only by indexing's three background enrichment consumers:\n82: `DocumentIngestService`, `BuildRaptorTree`, and `DetectCommunities`.\n83: \n84: - `INDEXING_LLM_PROVIDER` lives in `indexing.config.ts` alongside `indexing/`'s other\n85:   `INDEXING_*` knobs (`INDEXING_RECURRING_WINDOWS`, `INDEXING_RAPTOR_*`) — never added to\n86:   `llm-provider.config.ts`'s own `LlmProviderConfig`, per architecture rule 13 (\"configure each\n87:   module independently ... never commingled with another module's config\"). `llm-provider/`\n88:   stays entirely ignorant of \"indexing\" as a concept; it only knows about provider adapters.\n89: - When unset, `INDEXING_LLM_PROVIDER` defaults to whatever `LLM_PROVIDER` resolves to, so no\n90:   existing deployment's behavior changes until an operator opts in explicitly.\n91: - **search/, wiki/, and reconciliation/ are unaffected.** They keep sharing the existing\n92:   `LLM_PROVIDER` selector and the single, original `LlmEnricher` instance wired at `main.ts`'s\n93:   d.5 — `queryRewriter`, `answerSynthesizer`, `pageSynthesizer`, and `conflictJudge` all continue\n94:   to reference that one instance, exactly as documented in the three \"the SAME instance\" comments\n95:   cited above (which are updated in place to describe the new reality, rather than deleted, so\n96:   the invariant they state — a single shared instance for those four consumers — stays accurate\n97:   going forward).\n98: - This makes it safe to route indexing's enrichment calls to Feihoa (or any future queued/slow"
+      },
+      {
+        "blindId": "0b468e447a7a",
+        "quote": "This ADR originally decided the marketing/brochure site should be its own deployable under `apps/` (e.g. `apps/marketing`), separate from `apps/server`. That decision is reversed here.",
+        "location": "docs/adr/0002-marketing-site-separate-from-wiki.md:L12-13",
+        "sourceClass": "adr",
+        "context": "2: \n3: ## Status\n4: \n5: Superseded (2026-12-16). The marketing site moved out of this repo to `synthdev-org-site`, so\n6: that this repo can be public and holds only what deploys. `apps/server` now serves only the\n7: agent-skill download on the port the site used (`bootstrap/skills-server.ts`). The text below is\n8: kept as history.\n9: \n10: ## Revision note\n11: \n12: This ADR originally decided the marketing/brochure site should be its own deployable under\n13: `apps/` (e.g. `apps/marketing`), separate from `apps/server`. That decision is reversed here.\n14: The original reasoning (no dependency on any `spec-modules.md` module, no authentication/tenancy\n15: surface, a static/CDN scaling profile) is still correct as a description of the marketing site —\n16: but none of those three properties actually require a *second deployable* for them to hold. They\n17: only require a clean *module* boundary, which is a weaker and cheaper thing to guarantee:\n18: \n19: - Having no dependency on `search`/`tenancy`/etc. doesn't force separation — `reconciliation/` is\n20:   also a zero-dependency module in `spec-modules.md`'s list and still ships inside `apps/server`.\n21: - Being public/unauthenticated doesn't force separation — a single process can serve both a public\n22:   route and auth-gated routes (`/wiki`) side by side; nothing about HTTP requires one process per\n23:   auth policy."
+      },
+      {
+        "blindId": "1209a9b186a8",
+        "quote": "This directory is the one place in the repo where root-equivalent credentials (Doppler tokens, the GHCR PAT, a production SSH deploy key) are referenced by name in checked-in files, even though their values never are — reviewers should hold changes here to the same scrutiny as changes to authentication/authorization code, not treat it as routine ops boilerplate.",
+        "location": "docs/adr/0006-infra-ansible-directory.md:L78-82",
+        "sourceClass": "adr",
+        "context": "68:   under `infra/ansible/roles/`, the same \"one new thing, one new folder, nothing else\n69:   changes\" property `apps/`/`packages/` already have.\n70: - No build/CI change is required by this ADR alone — `infra/` has nothing for the existing\n71:   TypeScript build, typecheck, or dependency-cruiser steps to pick up, so none of them\n72:   need an exclusion rule the way `packages/ui`/`marketing`/`admin` each needed one.\n73: - If configuration management ever grows beyond Ansible (a CI runner replacing the\n74:   developer's machine as control node, for instance — flagged as future follow-up work in\n75:   `docs/plans/plan-setup-hosting.md`'s Assumptions section), it still lives under `infra/`;\n76:   this ADR's boundary is \"host configuration lives outside `apps/`/`packages/`,\" not\n77:   \"Ansible specifically.\"\n78: - This directory is the one place in the repo where root-equivalent credentials\n79:   (Doppler tokens, the GHCR PAT, a production SSH deploy key) are referenced by name in\n80:   checked-in files, even though their values never are — reviewers should hold changes\n81:   here to the same scrutiny as changes to authentication/authorization code, not treat it\n82:   as routine ops boilerplate.\n83: "
+      },
+      {
+        "blindId": "15bf7b9855a6",
+        "quote": "Two policy writes cross modules (a source's override and clear-on-create/delete go through `indexing/`'s `ContainerIndexingPolicyAdmin`; reads go through a new `indexing/`-owned `ProjectPolicyLookup` port, Phase 4), never a shared table or transaction (rules 9, 11).",
+        "location": "docs/adr/0010-projects-module.md:L45-47",
+        "sourceClass": "adr",
+        "context": "35:    `(tenant, source, containerKey)` collision the env-declared instance wins, and the shadowed project\n36:    source is surfaced with status `shadowed`, never silently dropped. No automatic import of env\n37:    instances. A collision is also rejected at write time.\n38: \n39: ## Consequences\n40: \n41: - `spec-modules.md` gains a `projects/` entry, a dependency-graph edge to `tenancy/`, data ownership of\n42:   `project`/`project_source`, composition-root wiring, and the runtime's new port (amended 2026-12-17).\n43:   `accounts/` gains a `projects/` dependency (management-plane wrappers only), `apps/server` wires it.\n44: - Extracting `projects/` into a service later means changing composition-root wiring only.\n45: - Two policy writes cross modules (a source's override and clear-on-create/delete go through\n46:   `indexing/`'s `ContainerIndexingPolicyAdmin`; reads go through a new `indexing/`-owned\n47:   `ProjectPolicyLookup` port, Phase 4), never a shared table or transaction (rules 9, 11).\n48: - Staleness across replicas is bounded by a cache TTL (spec D7), not solved.\n49: - Cost: an extra module and adapter layer for what is, for `code` in v1, mostly CRUD; accepted because the\n50:   boundary is where credentialed sources (Phase 8) and the privacy guarantee land.\n51: - Risk carried to Phase 4: Piece 1's persisted stamp has no project tier (see `spec-projects.md`\n52:   \"Piece 1 verification\").\n53: "
+      },
+      {
+        "blindId": "1db0124aaa69",
+        "quote": "Every role follows the same secrets-never-committed rule as the rest of this repo's conventions: Doppler service tokens, the GHCR PAT, and backup-storage credentials are supplied at run time (Ansible Vault or `--extra-vars`), never checked into `infra/`.",
+        "location": "docs/adr/0006-infra-ansible-directory.md:L60-62",
+        "sourceClass": "adr",
+        "context": "50:   `.dependency-cruiser.cjs` — there is no TypeScript here for those tools to reason about.\n51:   Isolation from the application codebase is structural (it's YAML/Jinja, not JS/TS), the\n52:   same \"not lint-enforced because there's nothing for the linter to see\" property\n53:   `docs/adr/0003` already established for `packages/ui`.\n54: - `docs/rules/architecture.md`'s module rules (bounded contexts, ports/adapters, one data\n55:   owner per table, ...) do not apply here — those rules govern the *application*'s\n56:   domain/app/adapters split; `infra/` has no domain logic, only declarative host state and\n57:   deploy orchestration. The \"Ansible operating conventions\" section of\n58:   `docs/plans/plan-setup-hosting.md` (per-task `become`, `no_log: true` on secret-handling\n59:   tasks, scoped deploy credentials) is the equivalent discipline for this directory.\n60: - Every role follows the same secrets-never-committed rule as the rest of this repo's\n61:   conventions: Doppler service tokens, the GHCR PAT, and backup-storage credentials are\n62:   supplied at run time (Ansible Vault or `--extra-vars`), never checked into `infra/`.\n63: \n64: ## Consequences\n65: \n66: - `CLAUDE.md`'s \"Project structure\" section gains a third top-level entry alongside\n67:   `apps/` and `packages/`. Adding a new host-configuration concern means adding a role\n68:   under `infra/ansible/roles/`, the same \"one new thing, one new folder, nothing else\n69:   changes\" property `apps/`/`packages/` already have.\n70: - No build/CI change is required by this ADR alone — `infra/` has nothing for the existing\n71:   TypeScript build, typecheck, or dependency-cruiser steps to pick up, so none of them\n72:   need an exclusion rule the way `packages/ui`/`marketing`/`admin` each needed one."
+      },
+      {
+        "blindId": "24a55b27c04e",
+        "quote": "`marketing`/`ui`/`admin` are excluded there because they don't compile under the backend's `tsconfig.base.json` at all, so dependency-cruiser's own module resolution would error trying to parse them otherwise.",
+        "location": "docs/adr/0007-knowhow-axi-non-module-package.md:L63-65",
+        "sourceClass": "adr",
+        "context": "53: target than the backend's `tsconfig.base.json` assumes) — **with one deliberate difference in how\n54: its internal layering is enforced**, because unlike those three it has real internal layering to\n55: enforce:\n56: \n57: - Its own `tsconfig.json` — standalone compiler options (`target: ES2022`, `module`/\n58:   `moduleResolution: NodeNext`, `strict: true`, `noEmit: false`, since Phase 5's single-file-binary\n59:   bundling needs real `tsc` output), not extending `tsconfig.base.json`, not `composite`. Not added\n60:   to root `tsconfig.json`'s `references` array — same carve-out `marketing`/`admin` already use.\n61: - Not registered in `tools/module-graph.json`. It has no port into any `spec-modules.md` module and\n62:   no place in that graph — same reasoning `docs/adr/0002` already gave for `packages/marketing`.\n63: - **Not added to `.dependency-cruiser.cjs`'s exclude pattern.** `marketing`/`ui`/`admin` are\n64:   excluded there because they don't compile under the backend's `tsconfig.base.json` at all, so\n65:   dependency-cruiser's own module resolution would error trying to parse them otherwise. That\n66:   reason doesn't disqualify `knowhow-axi` from the exclude list — the actual reason it's left off\n67:   is that being excluded or not makes no observed difference here: `tools/boundary-lint-rules.cjs`\n68:   only builds `forbidden` rules for packages that are `tools/module-graph.json` keys plus\n69:   `apps/server`, and `knowhow-axi` is neither, so `lint:boundary` was never going to check its\n70:   `domain/`→`adapters/` direction whether excluded or not. Leaving it off the exclude list, rather\n71:   than adding it defensively, keeps that pattern's comment (which already cites ADRs 0002/0003/0005\n72:   by name) accurate about which packages it actually protects, instead of implying a fourth\n73:   protected-but-unlayered package that isn't the case.\n74: - **Its own domain→adapters layering is enforced by a package-local static-import test instead**:\n75:   `packages/knowhow-axi/src/domain/no-adapter-imports.test.ts` reads every file under `src/domain/`"
+      },
+      {
+        "blindId": "403d12d874d0",
+        "quote": "dedicated `node:http` listener on its own port (`bootstrap/marketing-server.ts`, `MARKETING_HTTP_PORT`, default 3620), started alongside `mcp-server/`'s and `wiki/`'s own listeners in the same `apps/server` process — never a sub-path mounted on a shared HTTP server. A",
+        "location": "docs/adr/0002-marketing-site-separate-from-wiki.md:L42-44",
+        "sourceClass": "adr",
+        "context": "32: history: an earlier version of that spec proposed a separate static-site-plus-repo design for the\n33: wiki, and it was deliberately merged into the single deployable specifically to avoid this exact\n34: kind of premature split (see `spec-wiki.md`'s \"Revision note\"). The original version of this ADR\n35: applied that lesson to the wiki and then contradicted it for the marketing site in the same\n36: breath.\n37: \n38: ## Correction (post-implementation)\n39: \n40: \"Mounted as a route\" (below) describes the *decision* — one deployable, no new `apps/*` entry —\n41: not the literal request-handling mechanism. As actually built, the marketing site gets its own\n42: dedicated `node:http` listener on its own port (`bootstrap/marketing-server.ts`,\n43: `MARKETING_HTTP_PORT`, default 3620), started alongside `mcp-server/`'s and `wiki/`'s own\n44: listeners in the same `apps/server` process — never a sub-path mounted on a shared HTTP server. A\n45: fronting reverse proxy is what maps public paths (`/`, `/wiki`, `/mcp`, ...) onto these per-surface\n46: ports on one origin. See `spec-modules.md`'s \"HTTP surface topology\" for the full picture and\n47: `docs/plans/plan-management-plane.md` decision D1, which states this pattern explicitly for the\n48: two surfaces (`accounts/`, `packages/admin`) added after this ADR.\n49: \n50: ## Context\n51: \n52: The marketing/brochure site (landing page, product description, sign-up flow, etc.) is distinct\n53: from the wiki (`docs/specs/spec-wiki.md`), which is the live, multi-tenant, authenticated\n54: knowledge-base surface. It isn't part of `spec-modules.md`'s module graph at all — it has no"
+      },
+      {
+        "blindId": "408cf469f957",
+        "quote": "No build/CI change is required by this ADR alone — `infra/` has nothing for the existing TypeScript build, typecheck, or dependency-cruiser steps to pick up, so none of them need an exclusion rule the way `packages/ui`/`marketing`/`admin` each needed one.",
+        "location": "docs/adr/0006-infra-ansible-directory.md:L70-72",
+        "sourceClass": "adr",
+        "context": "60: - Every role follows the same secrets-never-committed rule as the rest of this repo's\n61:   conventions: Doppler service tokens, the GHCR PAT, and backup-storage credentials are\n62:   supplied at run time (Ansible Vault or `--extra-vars`), never checked into `infra/`.\n63: \n64: ## Consequences\n65: \n66: - `CLAUDE.md`'s \"Project structure\" section gains a third top-level entry alongside\n67:   `apps/` and `packages/`. Adding a new host-configuration concern means adding a role\n68:   under `infra/ansible/roles/`, the same \"one new thing, one new folder, nothing else\n69:   changes\" property `apps/`/`packages/` already have.\n70: - No build/CI change is required by this ADR alone — `infra/` has nothing for the existing\n71:   TypeScript build, typecheck, or dependency-cruiser steps to pick up, so none of them\n72:   need an exclusion rule the way `packages/ui`/`marketing`/`admin` each needed one.\n73: - If configuration management ever grows beyond Ansible (a CI runner replacing the\n74:   developer's machine as control node, for instance — flagged as future follow-up work in\n75:   `docs/plans/plan-setup-hosting.md`'s Assumptions section), it still lives under `infra/`;\n76:   this ADR's boundary is \"host configuration lives outside `apps/`/`packages/`,\" not\n77:   \"Ansible specifically.\"\n78: - This directory is the one place in the repo where root-equivalent credentials\n79:   (Doppler tokens, the GHCR PAT, a production SSH deploy key) are referenced by name in\n80:   checked-in files, even though their values never are — reviewers should hold changes\n81:   here to the same scrutiny as changes to authentication/authorization code, not treat it\n82:   as routine ops boilerplate."
+      },
+      {
+        "blindId": "58fb442deb2d",
+        "quote": "Anyone adding a new `packages/*` entry should check whether it's a domain module (follow `docs/rules/architecture.md`'s shape, add it to `tools/module-graph.json`) or a presentation/tooling package like this one (carve it out the same way).",
+        "location": "docs/adr/0003-ui-component-library-package.md:L76-79",
+        "sourceClass": "adr",
+        "context": "66: - Backend isolation from it is enforced structurally, not by a lint rule: no backend\n67:   `package.json` (`apps/server` or any `packages/*` domain module) declares `@knowhow/ui` as a\n68:   dependency, and pnpm's workspace-isolated `node_modules` means the import simply doesn't\n69:   resolve without that declaration. Adding it would be a visible, reviewable change to a\n70:   `package.json`, which is enough friction for a decision this consequential (pulling\n71:   React/DOM into a headless backend process).\n72: \n73: ## Consequences\n74: \n75: - `packages/*` no longer means \"domain module following the standard shape\" universally —\n76:   `packages/ui` is a deliberate, documented exception. Anyone adding a new `packages/*` entry\n77:   should check whether it's a domain module (follow `docs/rules/architecture.md`'s shape, add it\n78:   to `tools/module-graph.json`) or a presentation/tooling package like this one (carve it out the\n79:   same way).\n80: - The backend's build, typecheck, and boundary-lint pipelines stay exactly as strict and\n81:   NodeNext-only as before — `packages/ui`'s existence has zero effect on them, verified by\n82:   `pnpm typecheck` and `pnpm lint:boundary` both passing unchanged with `packages/ui` present.\n83: - `packages/ui` is free to evolve its own toolchain (Storybook, Vite, Tailwind version bumps,\n84:   React version) independently of the backend's dependency versions, since they share no build\n85:   step.\n86: - The marketing site (`docs/adr/0002`) is `packages/ui`'s one real prospective consumer — see the\n87:   correction above. It needs its own frontend build tooling (Next.js static export) to consume a\n88:   React component library; this ADR does not decide that build's details, only that the component\n89:   library itself is `packages/ui`."
+      },
+      {
+        "blindId": "600c2f8392dd",
+        "quote": "`DocumentStore` documents itself as \"not a cross-module contract\" (`packages/indexing/src/domain/ports.ts:93`), and `listCodeContainerFiles`/`listCodeContainers` are its methods, so `conventions/` may not read them.",
+        "location": "docs/adr/0011-conventions-module.md:L34-36",
+        "sourceClass": "adr",
+        "context": "24:    (corrects the PRD's original D4): the LLM call stays inside `enrichment/`, preserving\n25:    `spec-llm-observability.md`'s sole-`ChatModel`-caller guarantee. No connector dependency.\n26: 2. **Publication goes through `indexing/`'s existing `DocumentIngest` port** (`indexDocument`,\n27:    `deleteDocument`, `listDocumentRefs`) with `source = 'conventions'`, `sourceId = conventions:<container>`.\n28:    `conventions/` never reads or writes `documents`. Order is publish, then record the run (rule 9: no shared\n29:    transaction); a crash between them is retry-safe because `indexDocument` is an upsert. Re-publish uses\n30:    `indexDocument`, never `reindexDocument`, which reuses stored context defaults and would ignore a sensitivity\n31:    change. `indexing/` enforces `llm_enrichment = false` as a hard override for `source = 'conventions'`\n32:    (a source default alone loses to a tenant default of true), so derived text is never re-enriched, never enters\n33:    RAPTOR and never drives a reconciliation supersede.\n34: 3. **New narrow, indexing-owned public ports, plain DTOs only (rules 10, 14).** `DocumentStore` documents itself\n35:    as \"not a cross-module contract\" (`packages/indexing/src/domain/ports.ts:93`), and\n36:    `listCodeContainerFiles`/`listCodeContainers` are its methods, so `conventions/` may not read them. Three\n37:    ports follow the precedent of `DocumentSummaryReader`, `ReconciliationSource` and\n38:    `listCodeContainerManifestFiles`: (a) a metadata-first, bounded container reader with caps and exclusions\n39:    enforced inside the read; (b) the container list; (c) an off-loop parse wrapper over\n40:    `CodeAnalysisWorkerRunner.parseFiles` that returns crashed or absent source ids as data, with no callback.\n41:    Plan Phase 5 adds a fourth, `ContainerProfileLookup`, for the search pointer. The existing comments that\n42:    call the `DocumentStore` methods \"not a cross-module contract\" are amended in the introducing phase to\n43:    point at the public ports; the ports themselves are additive and existing ports are unchanged. No wrapper\n44:    port over them inside `conventions/` (one implementation: speculative).\n45: 4. **A new `enrichment/` arm, `ConventionAnalyst`** (precedent: `ConflictJudge`), is the only `ChatModel` caller\n46:    for this feature, with new `CallSite` literals `conventions_naming` and `conventions_discovery` in"
+      },
+      {
+        "blindId": "99141d808c77",
+        "quote": "The composite source is the union of the two; on a `(tenant, source, containerKey)` collision the env-declared instance wins, and the shadowed project source is surfaced with status `shadowed`, never silently dropped.",
+        "location": "docs/adr/0010-projects-module.md:L34-36",
+        "sourceClass": "adr",
+        "context": "24:    knowledge arrives through an injected `SourceTypeDescriptor` registry, the same microkernel pattern\n25:    as `connectors/runtime`'s `ConnectorRegistry`. Standard `domain/app/adapters` split, barrel-only\n26:    exports (rule 14), registered in `tools/module-graph.json` and `.dependency-cruiser.cjs`.\n27: 2. **`connectors/runtime` gains a consumer-owned port `ConnectorInstanceSource`**\n28:    (`list(): Promise<readonly ConnectorInstanceConfig[]>`, plain data, rule 3/10). The runtime asks it\n29:    each tick instead of holding a boot-time array; a failing source keeps the last good list (rule 12).\n30:    Rejected: restart-on-change (defeats the goal); a direct DB read in the runtime (breaks rule 11).\n31:    `projects/` and the runtime never import each other: the composition root adapts `projects/`'s\n32:    `ListActiveProjectSources` DTOs to `ConnectorInstanceConfig` (instance key\n33:    `project-<projectId>-<source>`), and composes them with the env-derived static source.\n34: 3. **Coexistence: env wins on collision.** The composite source is the union of the two; on a\n35:    `(tenant, source, containerKey)` collision the env-declared instance wins, and the shadowed project\n36:    source is surfaced with status `shadowed`, never silently dropped. No automatic import of env\n37:    instances. A collision is also rejected at write time.\n38: \n39: ## Consequences\n40: \n41: - `spec-modules.md` gains a `projects/` entry, a dependency-graph edge to `tenancy/`, data ownership of\n42:   `project`/`project_source`, composition-root wiring, and the runtime's new port (amended 2026-12-17).\n43:   `accounts/` gains a `projects/` dependency (management-plane wrappers only), `apps/server` wires it.\n44: - Extracting `projects/` into a service later means changing composition-root wiring only.\n45: - Two policy writes cross modules (a source's override and clear-on-create/delete go through\n46:   `indexing/`'s `ContainerIndexingPolicyAdmin`; reads go through a new `indexing/`-owned"
+      },
+      {
+        "blindId": "a0dd6ee691c9",
+        "quote": "`knowhow-axi`'s domain/app/adapters boundary is real but privately enforced: a reviewer or future maintainer must know to look at `no-adapter-imports.test.ts`, not at a green `pnpm lint:boundary` run, to know the layering held.",
+        "location": "docs/adr/0007-knowhow-axi-non-module-package.md:L113-115",
+        "sourceClass": "adr",
+        "context": "103:   non-module leaf, per `docs/rules/architecture.md`'s \"skip ceremony for a plain function with no\n104:   plausible second backing technology.\"\n105: \n106: ## Consequences\n107: \n108: - `packages/knowhow-axi` becomes a fifth entry in the growing list of packages excluded from the\n109:   backend `tsconfig.json`'s composite build graph, alongside `marketing`/`ui`/`admin` — but the\n110:   first one that is *not* also excluded from `.dependency-cruiser.cjs`'s scan, since dependency-\n111:   cruiser's own module-graph-membership check already leaves it untouched without needing the\n112:   exclude pattern's help.\n113: - `knowhow-axi`'s domain/app/adapters boundary is real but privately enforced: a reviewer or future\n114:   maintainer must know to look at `no-adapter-imports.test.ts`, not at a green `pnpm lint:boundary`\n115:   run, to know the layering held. `pnpm typecheck`/`pnpm test:unit` including this package's own\n116:   suite is what CI actually gates on for it (`spec-knowhow-axi.md` Phase 1 acceptance criteria).\n117: - If `tools/boundary-lint-rules.cjs` is later extended to build rules from an additional\n118:   registration surface (not just `module-graph.json` keys plus `apps/server`), that would be a\n119:   natural point to fold `knowhow-axi` into shared tooling and retire its package-local test — not\n120:   required now, and not a reason to add it to `module-graph.json` preemptively today, since doing so\n121:   would pull it into `spec-modules.md`'s module graph it deliberately isn't part of.\n122: - No new entry appears under `apps/`. `knowhow-axi` is a separate published npm package/binary, the\n123:   first `packages/*` non-module carve-out that ships as its own artifact rather than as a route\n124:   inside `apps/server` — a genuinely different deployment shape from `marketing`/`ui`/`admin`, which\n125:   this ADR records explicitly rather than silently reusing their \"mounted inside `apps/server`\""
+      },
+      {
+        "blindId": "c8f42902da2b",
+        "quote": "It is **not** added to root `tsconfig.json`'s `references`, so `pnpm typecheck` / `tsc -b` never touches it.",
+        "location": "docs/adr/0003-ui-component-library-package.md:L60-61",
+        "sourceClass": "adr",
+        "context": "50: ## Decision\n51: \n52: `packages/ui` (`@knowhow/ui`) is a new kind of package in this repo: a presentation-only\n53: component library, explicitly **not** a domain module, and explicitly **not** subject to the\n54: domain/app/adapters shape or the module-graph boundary rules.\n55: \n56: Concretely:\n57: \n58: - It has its own `tsconfig.json` — not extending `tsconfig.base.json`, not `composite` — with\n59:   `jsx: \"react-jsx\"` and DOM libs enabled.\n60: - It is **not** added to root `tsconfig.json`'s `references`, so `pnpm typecheck` / `tsc -b`\n61:   never touches it. It type-checks independently via `pnpm --filter @knowhow/ui typecheck`.\n62: - It is **not** added to `tools/module-graph.json` — it has no allowed-dependency list because\n63:   it isn't part of that graph.\n64: - It is excluded from `.dependency-cruiser.cjs`'s scan (`options.exclude`), so `pnpm\n65:   lint:boundary` doesn't attempt to hold it to rules built for domain modules.\n66: - Backend isolation from it is enforced structurally, not by a lint rule: no backend\n67:   `package.json` (`apps/server` or any `packages/*` domain module) declares `@knowhow/ui` as a\n68:   dependency, and pnpm's workspace-isolated `node_modules` means the import simply doesn't\n69:   resolve without that declaration. Adding it would be a visible, reviewable change to a\n70:   `package.json`, which is enough friction for a decision this consequential (pulling\n71:   React/DOM into a headless backend process)."
+      },
+      {
+        "blindId": "d9f5e5614b71",
+        "quote": "Every role follows the same secrets-never-committed rule as the rest of this repo's conventions: Doppler service tokens, the GHCR PAT, and backup-storage credentials are supplied at run time (Ansible Vault or `--extra-vars`), never checked into `infra/`.",
+        "location": "docs/adr/0006-infra-ansible-directory.md:L60-62",
+        "sourceClass": "adr",
+        "context": "50:   `.dependency-cruiser.cjs` — there is no TypeScript here for those tools to reason about.\n51:   Isolation from the application codebase is structural (it's YAML/Jinja, not JS/TS), the\n52:   same \"not lint-enforced because there's nothing for the linter to see\" property\n53:   `docs/adr/0003` already established for `packages/ui`.\n54: - `docs/rules/architecture.md`'s module rules (bounded contexts, ports/adapters, one data\n55:   owner per table, ...) do not apply here — those rules govern the *application*'s\n56:   domain/app/adapters split; `infra/` has no domain logic, only declarative host state and\n57:   deploy orchestration. The \"Ansible operating conventions\" section of\n58:   `docs/plans/plan-setup-hosting.md` (per-task `become`, `no_log: true` on secret-handling\n59:   tasks, scoped deploy credentials) is the equivalent discipline for this directory.\n60: - Every role follows the same secrets-never-committed rule as the rest of this repo's\n61:   conventions: Doppler service tokens, the GHCR PAT, and backup-storage credentials are\n62:   supplied at run time (Ansible Vault or `--extra-vars`), never checked into `infra/`.\n63: \n64: ## Consequences\n65: \n66: - `CLAUDE.md`'s \"Project structure\" section gains a third top-level entry alongside\n67:   `apps/` and `packages/`. Adding a new host-configuration concern means adding a role\n68:   under `infra/ansible/roles/`, the same \"one new thing, one new folder, nothing else\n69:   changes\" property `apps/`/`packages/` already have.\n70: - No build/CI change is required by this ADR alone — `infra/` has nothing for the existing\n71:   TypeScript build, typecheck, or dependency-cruiser steps to pick up, so none of them\n72:   need an exclusion rule the way `packages/ui`/`marketing`/`admin` each needed one."
+      },
+      {
+        "blindId": "e7ad9b100eaa",
+        "quote": "Use TypeScript, in a single pnpm-workspace monorepo with one package per module, as the implementation language for knowhow.",
+        "location": "docs/adr/0001-implementation-language-typescript-over-go.md:L40-41",
+        "sourceClass": "adr",
+        "context": "30:   the reference implementation (Go's is comparatively immature) and the\n31:   connector source SDKs have stronger TypeScript coverage.\n32: \n33: Architectural boundary enforcement (module isolation, ports owned by domain,\n34: no framework types crossing a port) is not a language-choice concern — it is\n35: already covered by `docs/rules/architecture.md` and applies regardless of\n36: implementation language.\n37: \n38: ## Decision\n39: \n40: Use TypeScript, in a single pnpm-workspace monorepo with one package per\n41: module, as the implementation language for knowhow. Go is rejected as the\n42: primary implementation language for this system.\n43: \n44: ## Consequences\n45: \n46: - Local embeddings can use `@xenova/transformers` directly, in-process, with\n47:   no sidecar runtime.\n48: - The system can use the reference MCP TypeScript SDK and mature TypeScript\n49:   SDKs for the v1 connector sources (Confluence, Slack, GitHub).\n50: - The team standardizes on one runtime/toolchain across all modules, which\n51:   simplifies the composition root, CI, and local dev setup mandated by"
+      },
+      {
+        "blindId": "e891dc866523",
+        "quote": "`packages/ui` is a deliberate, documented exception. Anyone adding a new `packages/*` entry should check whether it's a domain module (follow `docs/rules/architecture.md`'s shape, add it to `tools/module-graph.json`) or a presentation/tooling package like this one (carve it out the same way).",
+        "location": "docs/adr/0003-ui-component-library-package.md:L76-79",
+        "sourceClass": "adr",
+        "context": "66: - Backend isolation from it is enforced structurally, not by a lint rule: no backend\n67:   `package.json` (`apps/server` or any `packages/*` domain module) declares `@knowhow/ui` as a\n68:   dependency, and pnpm's workspace-isolated `node_modules` means the import simply doesn't\n69:   resolve without that declaration. Adding it would be a visible, reviewable change to a\n70:   `package.json`, which is enough friction for a decision this consequential (pulling\n71:   React/DOM into a headless backend process).\n72: \n73: ## Consequences\n74: \n75: - `packages/*` no longer means \"domain module following the standard shape\" universally —\n76:   `packages/ui` is a deliberate, documented exception. Anyone adding a new `packages/*` entry\n77:   should check whether it's a domain module (follow `docs/rules/architecture.md`'s shape, add it\n78:   to `tools/module-graph.json`) or a presentation/tooling package like this one (carve it out the\n79:   same way).\n80: - The backend's build, typecheck, and boundary-lint pipelines stay exactly as strict and\n81:   NodeNext-only as before — `packages/ui`'s existence has zero effect on them, verified by\n82:   `pnpm typecheck` and `pnpm lint:boundary` both passing unchanged with `packages/ui` present.\n83: - `packages/ui` is free to evolve its own toolchain (Storybook, Vite, Tailwind version bumps,\n84:   React version) independently of the backend's dependency versions, since they share no build\n85:   step.\n86: - The marketing site (`docs/adr/0002`) is `packages/ui`'s one real prospective consumer — see the\n87:   correction above. It needs its own frontend build tooling (Next.js static export) to consume a\n88:   React component library; this ADR does not decide that build's details, only that the component\n89:   library itself is `packages/ui`."
+      },
+      {
+        "blindId": "f92c69854ab8",
+        "quote": "The scheduler copies the standalone-module `reconciliation-scheduler.ts` shape (in-flight tick guard, sequential, per-tenant failure isolation) because `IntervalScheduler` and the in-module schedulers are not allowed edges.",
+        "location": "docs/adr/0011-conventions-module.md:L66-68",
+        "sourceClass": "adr",
+        "context": "56: \n57: ## Consequences\n58: \n59: - `spec-modules.md` gains a `conventions/` entry, its dependency edges and data ownership (amended 2026-12-18);\n60:   `documentation_index.md` lists the PRD, the plan and this ADR. `tools/module-graph.json` is edited in Plan\n61:   Phase 1 only. Other spec amendments land with the introducing phase (`spec-llm-observability.md`,\n62:   `spec-indexing.md` and `hosting.md` in Phase 2; `spec-search.md`, `spec-mcp-server.md`, `spec-axi.md` in\n63:   Phase 5).\n64: - Extracting `conventions/` into a service later means changing composition-root wiring only: it depends on\n65:   ports it does not own and exposes none besides its operator use cases.\n66: - The scheduler copies the standalone-module `reconciliation-scheduler.ts` shape (in-flight tick guard,\n67:   sequential, per-tenant failure isolation) because `IntervalScheduler` and the in-module schedulers are not\n68:   allowed edges. The drift cost is accepted; a shared tick-guard primitive is a follow-up if felt.\n69: - Profile chunks enter ordinary search for allowlisted tenants (PRD D11), a known behaviour change measured in\n70:   Plan Phase 6 before wider enablement.\n71: - Rollback: flags off plus `PurgeProfiles`. A code revert alone is not rollback after Plan Phase 2, because the\n72:   protective reconcile (sensitivity re-check, orphan removal) would stop; purge first, then revert.\n73: - Cost: a module and a table for one feature, accepted because the capability reads code, calls an LLM and\n74:   writes searchable data, so each boundary (policy, sensitivity, budget) needs one clear owner.\n75: \n76: ## Addendum (2026-12-18): system-rendered claims narrow the `ConventionAnalyst` contract\n77: \n78: The M2 re-gate NO-GO (PRD decision log) led to D19: the system renders every claim sentence and the model only selects and"
+      },
+      {
+        "blindId": "fee663d94c80",
+        "quote": "Should the FOSS-authorization landscape shift again (as it did with Oso), this decision should be revisited via a new ADR rather than silently amended in place.",
+        "location": "docs/adr/0004-rbac-library-casl.md:L60-61",
+        "sourceClass": "adr",
+        "context": "50:   own config/dependency namespace per architecture rule 13 — no other module needs to know it's\n51:   there.\n52: - Admin/member role checks (can-invite, can-manage-API-keys, etc.) are expressed as CASL ability\n53:   rules — plain logic, unit-tested directly with no mocking, matching the testing pyramid's\n54:   \"unit tests are the majority\" rule.\n55: - No new deployable or sidecar is introduced, keeping the current one-process/one-database shape\n56:   intact.\n57: - If a future requirement needs per-user query-time restrictions beyond `identity/`'s\n58:   per-credential `accessLevel`, CASL's ability model can express that without swapping libraries —\n59:   this decision doesn't foreclose that path.\n60: - Should the FOSS-authorization landscape shift again (as it did with Oso), this decision should be\n61:   revisited via a new ADR rather than silently amended in place.\n62: \n63: ## Related\n64: \n65: - `docs/adr/0001-implementation-language-typescript-over-go.md`\n66: - `docs/rules/architecture.md`\n67: - `docs/rules/rule-testing.md`\n68: - `docs/specs/spec-identity.md`\n69: - `docs/specs/spec-tenancy.md`\n70: - `docs/specs/spec-accounts.md`\n71: "
+      }
+    ]
+  },
+  "evidence": {
+    "dep-cruiser": [],
+    "eslint": [],
+    "biome": [],
+    "tsconfig": [
+      {
+        "blindId": "69ed838f7783",
+        "quote": "\"strict\": true",
+        "location": "packages/ui/tsconfig.json:L8-8",
+        "sourceClass": "tsconfig",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L93",
+          "tsconfig files setting strict to true: 4 of 39; listed: apps/server/tsconfig.json, packages/accounts/tsconfig.json, packages/admin/tsconfig.browser.json, packages/code-analysis/tsconfig.json, packages/connectors/code/tsconfig.json"
+        ]
+      },
+      {
+        "blindId": "8da7f81918c9",
+        "quote": "\"strict\": true",
+        "location": "tsconfig.base.json:L6-6",
+        "sourceClass": "tsconfig",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L93",
+          "tsconfig files setting strict to true: 4 of 39; listed: apps/server/tsconfig.json, packages/accounts/tsconfig.json, packages/admin/tsconfig.browser.json, packages/code-analysis/tsconfig.json, packages/connectors/code/tsconfig.json"
+        ]
+      },
+      {
+        "blindId": "c6fe1bc0b501",
+        "quote": "\"strict\": true",
+        "location": "packages/admin/tsconfig.json:L8-8",
+        "sourceClass": "tsconfig",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L93",
+          "tsconfig files setting strict to true: 4 of 39; listed: apps/server/tsconfig.json, packages/accounts/tsconfig.json, packages/admin/tsconfig.browser.json, packages/code-analysis/tsconfig.json, packages/connectors/code/tsconfig.json"
+        ]
+      },
+      {
+        "blindId": "c7be2f63e9cb",
+        "quote": "\"strict\": true",
+        "location": "packages/knowhow-axi/tsconfig.json:L7-7",
+        "sourceClass": "tsconfig",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L93",
+          "tsconfig files setting strict to true: 4 of 39; listed: apps/server/tsconfig.json, packages/accounts/tsconfig.json, packages/admin/tsconfig.browser.json, packages/code-analysis/tsconfig.json, packages/connectors/code/tsconfig.json"
+        ]
+      }
+    ],
+    "ci": [
+      {
+        "blindId": "00120c983a16",
+        "quote": "pnpm run test:unit --passWithNoTests",
+        "location": ".github/workflows/ci.yml:L107-107",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L107",
+          "run by ci at .github/workflows/ci.yml:L107: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "12bf13d8e88a",
+        "quote": "pnpm run lint:schema",
+        "location": ".github/workflows/ci.yml:L170-170",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L170",
+          "run by ci at .github/workflows/ci.yml:L170: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "33ca3d59f7a4",
+        "quote": "pnpm --filter @knowhow/admin run typecheck",
+        "location": ".github/workflows/ci.yml:L97-97",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L97",
+          "run by ci at .github/workflows/ci.yml:L97: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "3cdeb48b93c4",
+        "quote": "pnpm run lint:boundary",
+        "location": ".github/workflows/publish-knowhow-axi.yml:L128-128",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/publish-knowhow-axi.yml:L128",
+          "run by ci at .github/workflows/publish-knowhow-axi.yml:L128: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "41c40cdc142a",
+        "quote": "pnpm run typecheck",
+        "location": ".github/workflows/publish-knowhow-axi.yml:L113-113",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/publish-knowhow-axi.yml:L113",
+          "run by ci at .github/workflows/publish-knowhow-axi.yml:L113: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "6516d8bf0330",
+        "quote": "pnpm run test:integration",
+        "location": ".github/workflows/ci.yml:L134-134",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L134",
+          "run by ci at .github/workflows/ci.yml:L134: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "731dadfdea53",
+        "quote": "pnpm run lint:boundary:tripwire",
+        "location": ".github/workflows/ci.yml:L151-151",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L151",
+          "run by ci at .github/workflows/ci.yml:L151: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "7dd07c0f5838",
+        "quote": "pnpm --filter @knowhow/admin run test",
+        "location": ".github/workflows/ci.yml:L116-116",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L116",
+          "run by ci at .github/workflows/ci.yml:L116: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "84e9fa4cc6f0",
+        "quote": "pnpm --filter @knowhow/ui run test",
+        "location": ".github/workflows/ci.yml:L121-121",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L121",
+          "run by ci at .github/workflows/ci.yml:L121: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "89c6a9319c4c",
+        "quote": "pnpm run test:unit",
+        "location": ".github/workflows/publish-knowhow-axi.yml:L117-117",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/publish-knowhow-axi.yml:L117",
+          "run by ci at .github/workflows/publish-knowhow-axi.yml:L117: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "a42234703694",
+        "quote": "pnpm run typecheck",
+        "location": ".github/workflows/ci.yml:L93-93",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L93",
+          "run by ci at .github/workflows/ci.yml:L93: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "b5f31c8dde87",
+        "quote": "pnpm run test:integration",
+        "location": ".github/workflows/publish-knowhow-axi.yml:L124-124",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/publish-knowhow-axi.yml:L124",
+          "run by ci at .github/workflows/publish-knowhow-axi.yml:L124: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "b9eb5a574940",
+        "quote": "pnpm exec vitest run --config vitest.integration.config.ts",
+        "location": ".github/workflows/publish-knowhow-axi.yml:L143-143",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/publish-knowhow-axi.yml:L143",
+          "run by ci at .github/workflows/publish-knowhow-axi.yml:L143: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "dad3d9572f66",
+        "quote": "pnpm run test:integration --",
+        "location": ".github/workflows/llm-provider-live.yml:L90-90",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/llm-provider-live.yml:L90",
+          "run by ci at .github/workflows/llm-provider-live.yml:L90: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "daf896a3b470",
+        "quote": "pnpm run test:laws",
+        "location": ".github/workflows/ci.yml:L144-144",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L144",
+          "run by ci at .github/workflows/ci.yml:L144: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "dca89ff6fad0",
+        "quote": "pnpm run lint:boundary",
+        "location": ".github/workflows/ci.yml:L148-148",
+        "sourceClass": "ci",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L148",
+          "run by ci at .github/workflows/ci.yml:L148: 1 of 1"
+        ]
+      }
+    ],
+    "hooks": [],
+    "scripts": [
+      {
+        "blindId": "2e90322eef9e",
+        "quote": "\"test:unit\": \"vitest run --config vitest.config.ts\"",
+        "location": "package.json:L13-13",
+        "sourceClass": "scripts",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L107",
+          "run by ci at .github/workflows/ci.yml:L107: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "3a02651522a2",
+        "quote": "\"test:integration\": \"vitest run --config vitest.integration.config.ts\"",
+        "location": "package.json:L15-15",
+        "sourceClass": "scripts",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L134",
+          "run by ci at .github/workflows/ci.yml:L134: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "827f4b35f779",
+        "quote": "\"lint:schema\": \"tsx apps/server/src/tooling/lint-schema-rls.ts\"",
+        "location": "package.json:L20-20",
+        "sourceClass": "scripts",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L170",
+          "run by ci at .github/workflows/ci.yml:L170: 1 of 1"
+        ]
+      },
+      {
+        "blindId": "d57d3e9c94e7",
+        "quote": "\"lint:boundary:tripwire\": \"tsx tools/boundary-lint-fixture/check-tripwire.ts\"",
+        "location": "package.json:L18-18",
+        "sourceClass": "scripts",
+        "enforcement": "enforced",
+        "evidence": [
+          "gate link: .github/workflows/ci.yml:L151",
+          "run by ci at .github/workflows/ci.yml:L151: 1 of 1"
+        ]
+      }
+    ],
+    "agent-doc": [],
+    "contributor-doc": [],
+    "adr": []
+  },
+  "redundancy": [
+    {
+      "blindId": "0f0b118e37ce",
+      "quote": "pnpm run test:integration",
+      "location": ".github/workflows/publish-knowhow-axi.yml:L124-124",
+      "nearestText": "pnpm run test:integration",
+      "nearestLocation": ".github/workflows/ci.yml",
+      "jaccard": 1
+    },
+    {
+      "blindId": "11966cfd0f85",
+      "quote": "To confirm a tag, you must be able to quote a specific rule from that document.",
+      "location": ".claude/rules/knowhow.md:L14-14",
+      "nearestText": "Calls that mutate state through a port should be idempotent/safe to retry.",
+      "nearestLocation": "docs/rules/architecture.md",
+      "jaccard": 0.174
+    },
+    {
+      "blindId": "1542b3f9aed1",
+      "quote": "\"strict\": true",
+      "location": "packages/knowhow-axi/tsconfig.json:L7-7",
+      "nearestText": "\"strict\": true",
+      "nearestLocation": "packages/admin/tsconfig.json",
+      "jaccard": 1
+    },
+    {
+      "blindId": "269273b63389",
+      "quote": "pnpm --filter @knowhow/ui run test",
+      "location": ".github/workflows/ci.yml:L121-121",
+      "nearestText": "pnpm --filter @knowhow/admin run test",
+      "nearestLocation": ".github/workflows/ci.yml",
+      "jaccard": 0.714
+    },
+    {
+      "blindId": "2c5d2c31913f",
+      "quote": "Never mock a type you own outright inside the same module — refactor instead so the boundary is testable.",
+      "location": "docs/rules/rule-testing.md:L42-43",
+      "nearestText": "Every module must be written so that pulling it out into its own service is a matter of changing wiring, not rewriting the module or the code that calls it.",
+      "nearestLocation": "docs/rules/architecture.md",
+      "jaccard": 0.162
+    },
+    {
+      "blindId": "3493f74b1bf2",
+      "quote": "Should the FOSS-authorization landscape shift again (as it did with Oso), this decision should be revisited via a new ADR rather than silently amended in place.",
+      "location": "docs/adr/0004-rbac-library-casl.md:L60-61",
+      "nearestText": "the same primitive rather than duplicating it",
+      "nearestLocation": "CLAUDE.md",
+      "jaccard": 0.138
+    },
+    {
+      "blindId": "3594f560e8b9",
+      "quote": "Callers handle errors/ timeouts from a cross-module port call explicitly — never assume the call always succeeds or that failure means the whole process is dead.",
+      "location": "docs/rules/architecture.md:L62-64",
+      "nearestText": "A call through another module's port must never be wrapped inside the caller's DB transaction, and must never assume the callee uses the same database or connection — treat every cross-module call as if it could cross a network boundary, because one day it might.",
+      "nearestLocation": "docs/rules/architecture.md",
+      "jaccard": 0.173
+    },
+    {
+      "blindId": "41cefd9f2721",
+      "quote": "Skip ceremony for trivial CRUD or single-use glue code — a plain function is fine.",
+      "location": "docs/rules/architecture.md:L87-88",
+      "nearestText": "crypto/ non-module exception (architecture.md's own \"skip ceremony for a",
+      "nearestLocation": "CLAUDE.md",
+      "jaccard": 0.174
+    },
+    {
+      "blindId": "456e6af9a0a4",
+      "quote": "pnpm run typecheck",
+      "location": ".github/workflows/publish-knowhow-axi.yml:L113-113",
+      "nearestText": "pnpm run typecheck",
+      "nearestLocation": ".github/workflows/ci.yml",
+      "jaccard": 1
+    },
+    {
+      "blindId": "48a5dfdf2d0c",
+      "quote": "Fix or delete it; do not retry-loop or skip it silently.",
+      "location": "docs/rules/rule-testing.md:L44-45",
+      "nearestText": "`app/synthesisui-samples/<component>/`) - do not",
+      "nearestLocation": "CLAUDE.md",
+      "jaccard": 0.143
+    },
+    {
+      "blindId": "534a84109194",
+      "quote": "Use it where a module has real business rules, invariants, or multiple possible backing technologies (storage, payment provider, notification channel).",
+      "location": "docs/rules/architecture.md:L84-86",
+      "nearestText": "Use `.claude/skills/` inside a project instead of `~/.claude/skills/` to scope it to that repo.",
+      "nearestLocation": "README.md",
+      "jaccard": 0.1
+    },
+    {
+      "blindId": "5d5bfb46f373",
+      "quote": "Every role follows the same secrets-never-committed rule as the rest of this repo's conventions: Doppler service tokens, the GHCR PAT, and backup-storage credentials are supplied at run time (Ansible Vault or `--extra-vars`), never checked into `infra/`.",
+      "location": "docs/adr/0006-infra-ansible-directory.md:L60-62",
+      "nearestText": "A call through another module's port must never be wrapped inside the caller's DB transaction, and must never assume the callee uses the same database or connection — treat every cross-module call as if it could cross a network boundary, because one day it might.",
+      "nearestLocation": "docs/rules/architecture.md",
+      "jaccard": 0.119
+    },
+    {
+      "blindId": "73d5d2e5c263",
+      "quote": "Business logic never constructs its own infrastructure.",
+      "location": "docs/rules/architecture.md:L38-38",
+      "nearestText": "proxy of its own.",
+      "nearestLocation": "README.md",
+      "jaccard": 0.222
+    },
+    {
+      "blindId": "8166f12db7d2",
+      "quote": "\"typecheck\": \"tsc -p . --noEmit\"",
+      "location": "packages/ui/package.json:L16-16",
+      "nearestText": "\"typecheck\": \"tsc --noEmit\"",
+      "nearestLocation": "packages/knowhow-axi/package.json",
+      "jaccard": 0.75
+    },
+    {
+      "blindId": "9a8b646236c2",
+      "quote": "Use docs/documentation_index.md to discover what documentation exists and decide which files to load for your task.",
+      "location": ".claude/rules/knowhow.md:L17-17",
+      "nearestText": "`docs/documentation_index.md` for the authoritative status of each and which to read when.",
+      "nearestLocation": "CLAUDE.md",
+      "jaccard": 0.333
+    },
+    {
+      "blindId": "b73b5ceb5ae2",
+      "quote": "\"test\": \"vitest run\"",
+      "location": "packages/ui/package.json:L15-15",
+      "nearestText": "\"test:unit\": \"vitest run --config vitest.config.ts\"",
+      "nearestLocation": "package.json",
+      "jaccard": 0.5
+    },
+    {
+      "blindId": "d7b0dfea39d1",
+      "quote": "Checking for cross-tenant leaks is never itself a reason to grant a cross-tenant, `BYPASSRLS` shortcut — the audit loops per-tenant, one RLS-scoped read at a time, exactly like every other tenant-scoped caller.",
+      "location": "docs/rules/architecture.md:L221-223",
+      "nearestText": "The one-time-script exception above is scoped explicitly to a *single invocation*: \"acceptable for a one-time, least-privilege operational script, never for code that runs as part of normal request handling.\"",
+      "nearestLocation": "docs/rules/architecture.md",
+      "jaccard": 0.188
+    },
+    {
+      "blindId": "da48c3e53034",
+      "quote": "The one-time-script exception above is scoped explicitly to a *single invocation*: \"acceptable for a one-time, least-privilege operational script, never for code that runs as part of normal request handling.\"",
+      "location": "docs/rules/architecture.md:L198-200",
+      "nearestText": "`knowhow/tools/delete-cross-tenant-links.ts`) is explicitly invoked per use, not scheduled recurring, and falls under the one-time-script exception above instead — this category never covers a write.",
+      "nearestLocation": "docs/rules/architecture.md",
+      "jaccard": 0.204
+    },
+    {
+      "blindId": "e3654f2408be",
+      "quote": "Do not re-test business logic here — that's already covered by unit tests.",
+      "location": "docs/rules/rule-testing.md:L24-25",
+      "nearestText": "**Integration tests must use real dependencies** (real DB/broker via container, not a mock) — that's what distinguishes them from unit tests.",
+      "nearestLocation": "docs/rules/rule-testing.md",
+      "jaccard": 0.172
+    },
+    {
+      "blindId": "ffdb42686600",
+      "quote": "`DocumentStore` documents itself as \"not a cross-module contract\" (`packages/indexing/src/domain/ports.ts:93`), and `listCodeContainerFiles`/`listCodeContainers` are its methods, so `conventions/` may not read them.",
+      "location": "docs/adr/0011-conventions-module.md:L34-36",
+      "nearestText": "Identify which documents are relevant and read them.",
+      "nearestLocation": "CLAUDE.md",
+      "jaccard": 0.167
+    }
+  ],
+  "abstained": {
+    "agent-doc": []
+  }
+}

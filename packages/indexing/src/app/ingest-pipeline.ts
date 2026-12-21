@@ -157,6 +157,8 @@ export interface PipelinePolicy extends EnrichmentLayerDefaults {
   layer2Requested?: boolean;
   /** Layer 4 setting before the master gate; the AST static path (no LLM) keys off it. Absent = `layer4Enabled`. */
   layer4Requested?: boolean;
+  /** Which tier decided the master switch, for `indexing_llm_skipped_by_policy_total{tier}`. Absent = source. */
+  resolvedFrom?: { llmEnrichment: "container" | "project" | "tenant" | "source-default" };
 }
 
 /** A deliberate policy skip is NOT a degrade: no failure log, no degrade signal, no stamp block. */
@@ -171,6 +173,13 @@ export function shouldExtractEntities(policy: PipelinePolicy, codeAnalysis: Code
 
 export type LlmSkippedLayer = "enrich_chunk" | "propositions" | "entities";
 
+/** One skipped LLM layer; `tier` is the policy tier that switched the LLM off (meaningful for reason=policy). */
+export interface LlmSkippedEvent {
+  layer: LlmSkippedLayer;
+  reason: "policy" | "fail_closed";
+  tier: "container" | "project" | "tenant" | "source";
+}
+
 /** Layers whose LLM call this document skipped because the policy's master switch is off. */
 export function llmSkippedLayers(policy: PipelinePolicy, codeAnalysis: CodeFileAnalysis | null): LlmSkippedLayer[] {
   if (llmAllowed(policy)) return [];
@@ -183,15 +192,17 @@ export function llmSkippedLayers(policy: PipelinePolicy, codeAnalysis: CodeFileA
 
 /** Emits one `onLlmSkipped` per skipped layer; a throwing telemetry callback never fails ingest/reindex. */
 export function emitLlmSkips(
-  onLlmSkipped: ((e: { layer: LlmSkippedLayer; reason: "policy" | "fail_closed" }) => void) | undefined,
+  onLlmSkipped: ((e: LlmSkippedEvent) => void) | undefined,
   policy: PipelinePolicy,
   codeAnalysis: CodeFileAnalysis | null,
   unresolved: boolean,
 ): void {
   if (onLlmSkipped === undefined) return;
+  const from = policy.resolvedFrom?.llmEnrichment ?? "source-default";
+  const tier = from === "source-default" ? "source" : from;
   for (const layer of llmSkippedLayers(policy, codeAnalysis)) {
     try {
-      onLlmSkipped({ layer, reason: unresolved ? "fail_closed" : "policy" });
+      onLlmSkipped({ layer, reason: unresolved ? "fail_closed" : "policy", tier });
     } catch {
       // telemetry must never fail the pipeline
     }

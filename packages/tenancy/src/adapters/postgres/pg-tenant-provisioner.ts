@@ -37,11 +37,12 @@
 // dormant-tenant-takeover finding fixed here.
 
 import type {
+  ProvisionedTenant,
   ProvisionTenantInput,
   ProvisionTenantResult,
   TenantProvisioner,
 } from "../../domain/tenant-provisioner.js";
-import type { PgClient } from "./pg-client.js";
+import type { PgClient, PgConnectable } from "./pg-client.js";
 
 interface TenantRow {
   id: string;
@@ -78,8 +79,46 @@ function toResult(row: TenantRow, created: boolean): ProvisionTenantResult {
 // an in-process DB round-trip retry, not a network retry policy.
 const MAX_PROVISION_ATTEMPTS = 3;
 
+// Fixed key of the advisory lock that serializes provisionSoleTenant callers.
+const SOLE_TENANT_LOCK_SQL = "SELECT pg_advisory_xact_lock(hashtext('tenancy.provision_sole_tenant'))";
+
+const SELECT_TWO_TENANTS_SQL = "SELECT id, key, name, status FROM tenancy.tenant LIMIT 2";
+
+const PLAIN_INSERT_TENANT_SQL = "INSERT INTO tenancy.tenant (key, name) VALUES ($1, $2) RETURNING id, key, name, status";
+
 export class PgTenantProvisioner implements TenantProvisioner {
-  constructor(private readonly client: PgClient) {}
+  /** `pool` is only required by {@link provisionSoleTenant} (see PgConnectable). */
+  constructor(
+    private readonly client: PgClient,
+    private readonly pool?: PgConnectable,
+  ) {}
+
+  async provisionSoleTenant(input: ProvisionTenantInput): Promise<ProvisionedTenant | null> {
+    if (!this.pool) {
+      throw new Error("PgTenantProvisioner: provisionSoleTenant needs a connectable pool (one connection for the lock)");
+    }
+    const conn = await this.pool.connect();
+    try {
+      await conn.query("BEGIN");
+      await conn.query(SOLE_TENANT_LOCK_SQL);
+      const { rows } = await conn.query<TenantRow>(SELECT_TWO_TENANTS_SQL);
+      let row: TenantRow | undefined;
+      if (rows.length === 0) {
+        row = (await conn.query<TenantRow>(PLAIN_INSERT_TENANT_SQL, [input.key, input.name])).rows[0];
+      } else if (rows.length === 1) {
+        row = rows[0];
+      }
+      await conn.query("COMMIT");
+      return row ? { id: row.id, key: row.key, name: row.name, status: row.status } : null;
+    } catch (error) {
+      await conn.query("ROLLBACK").catch(() => {
+        // Best-effort; releasing the connection is what matters for pool health.
+      });
+      throw error;
+    } finally {
+      conn.release();
+    }
+  }
 
   async provision(input: ProvisionTenantInput): Promise<ProvisionTenantResult> {
     let lastMissError: Error | undefined;

@@ -1,6 +1,7 @@
 // N4: through the real runtime (RunDueSyncs: first sync, then incremental fetches and whole-source sweeps) a sweep
 // never deletes a live page; after a clean sweep the index equals the live set at its latest content; `fetchChanges`
 // emits nothing. Fakes only at the runtime's ports. The world changes between ticks, never during a walk.
+import { StaticConnectorInstanceSource } from "../packages/connectors/runtime/src/domain/connector-instance-source.ts";
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
 
@@ -26,6 +27,7 @@ class Harness {
     upsert: async (w) => { this.rows.set(`${w.connectorInstance}|${w.containerKey}`, { ...w, updatedAt: new Date(this.notion.clock.t).toISOString() }); },
     listByInstance: async (_t, i) => [...this.rows.values()].filter((r) => r.connectorInstance === i),
     listByTenant: async () => [...this.rows.values()],
+    delete: async (_t, i, c) => { this.rows.delete(`${i}|${c}`); },
   };
 
   private live(): string[] {
@@ -57,13 +59,13 @@ class Harness {
     syncStateStore: this.store,
     documentIngest: this.ingest as never,
     tenantResolver: { resolve: async () => ({ ok: true, dbTarget: null }) },
-    instances: [{
+    instanceSource: new StaticConnectorInstanceSource([{
       connectorInstance: "i",
       tenantId: TENANT,
       source: "notion",
       defaultContextDefaults: { scopes: ["global"], trustTier: 2, sensitivity: "internal" } as never,
       containers: ["page", "ds"].map((containerKey) => ({ containerKey, syncIntervalMs: SYNC_MS, sweepIntervalMs: SWEEP_MS, backfillMaxPagesPerHour: 1000, contextDefaultsOverride: {} })),
-    }],
+    }]),
     clock: { now: () => new Date(this.notion.clock.t) },
     randomSource: { next: () => 0.5 },
     pageLimit: 3,

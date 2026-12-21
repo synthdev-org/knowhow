@@ -1,0 +1,549 @@
+{
+  "B01a9b92a": {
+    "itemId": "naming:file-case:components:pascal",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 16,
+    "denominator": 16
+  },
+  "B04f5791e": {
+    "itemId": "tx:boundary-files-in-role:google-trends-worker",
+    "type": "sentence",
+    "module": "transactions",
+    "nonDiscoverable": false,
+    "stratum": "transactions",
+    "numerator": 1,
+    "denominator": 10
+  },
+  "B07908264": {
+    "itemId": "tx:boundary-files-importing-no-other-package",
+    "type": "sentence",
+    "module": "transactions",
+    "nonDiscoverable": true,
+    "stratum": "transactions",
+    "numerator": 9,
+    "denominator": 9
+  },
+  "B0a2eacf9": {
+    "itemId": "naming:file-case:.:kebab",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 18,
+    "denominator": 20
+  },
+  "B0c62cb43": {
+    "itemId": "test:kind-by-name:e2e",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": false,
+    "stratum": "test-layout",
+    "numerator": 1,
+    "denominator": 135
+  },
+  "B11764388": {
+    "itemId": "infra:dockerfiles-multistage",
+    "type": "sentence",
+    "module": "infra",
+    "nonDiscoverable": true,
+    "stratum": "infra",
+    "numerator": 3,
+    "denominator": 10
+  },
+  "B12ecd3fc": {
+    "itemId": "infra:dockerfiles-run-as-non-root",
+    "type": "sentence",
+    "module": "infra",
+    "nonDiscoverable": true,
+    "stratum": "infra",
+    "numerator": 2,
+    "denominator": 10
+  },
+  "B18da6d41": {
+    "itemId": "validation:schema-import-files-in-role:landing",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": false,
+    "stratum": "library-use",
+    "numerator": 0,
+    "denominator": 26
+  },
+  "B22e35579": {
+    "itemId": "naming:file-case:navigation:pascal",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 6,
+    "denominator": 6
+  },
+  "B2518cad3": {
+    "itemId": "deps:role-files-importing-other-packages:application",
+    "type": "sentence",
+    "module": "external-deps",
+    "nonDiscoverable": false,
+    "stratum": "external-deps",
+    "numerator": 0,
+    "denominator": 5
+  },
+  "B25c92329": {
+    "itemId": "tx:boundary-files-in-role:political-detector",
+    "type": "sentence",
+    "module": "transactions",
+    "nonDiscoverable": false,
+    "stratum": "transactions",
+    "numerator": 1,
+    "denominator": 10
+  },
+  "B3135049c": {
+    "itemId": "deps:role-files-without-external-imports:infrastructure",
+    "type": "sentence",
+    "module": "external-deps",
+    "nonDiscoverable": true,
+    "stratum": "external-deps",
+    "numerator": 2,
+    "denominator": 5
+  },
+  "B41d76025": {
+    "itemId": "naming:file-case:landing:pascal",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 26,
+    "denominator": 26
+  },
+  "B493179ab": {
+    "itemId": "layer:edges-pointing-inward",
+    "type": "sentence",
+    "module": "roles",
+    "nonDiscoverable": true,
+    "stratum": "roles",
+    "numerator": 63,
+    "denominator": 63
+  },
+  "B4c71a023": {
+    "itemId": "data:tables-with-row-level-security",
+    "type": "sentence",
+    "module": "migrations",
+    "nonDiscoverable": true,
+    "stratum": "migrations",
+    "numerator": 0,
+    "denominator": 16
+  },
+  "B4fb5b583": {
+    "itemId": "deps:role-files-without-external-imports:application",
+    "type": "sentence",
+    "module": "external-deps",
+    "nonDiscoverable": true,
+    "stratum": "external-deps",
+    "numerator": 5,
+    "denominator": 5
+  },
+  "B500af9a7": {
+    "itemId": "test:kind-by-name:unit",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": false,
+    "stratum": "test-layout",
+    "numerator": 129,
+    "denominator": 135
+  },
+  "B578f767e": {
+    "itemId": "infra:deployable-dirs",
+    "type": "sentence",
+    "module": "infra",
+    "nonDiscoverable": false,
+    "stratum": "infra",
+    "numerator": 3,
+    "denominator": 13
+  },
+  "B5a38eb41": {
+    "itemId": "naming:file-case:auth:pascal",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 9,
+    "denominator": 9
+  },
+  "B5a6344e1": {
+    "itemId": "migrations:files-with-ordered-prefix",
+    "type": "sentence",
+    "module": "migrations",
+    "nonDiscoverable": false,
+    "stratum": "migrations",
+    "numerator": 58,
+    "denominator": 58
+  },
+  "B5ddcc966": {
+    "itemId": "env:reads-in-config-files",
+    "type": "sentence",
+    "module": "config-layout",
+    "nonDiscoverable": true,
+    "stratum": "config-layout",
+    "numerator": 80,
+    "denominator": 86
+  },
+  "B5ebb9fce": {
+    "itemId": "validation:schema-import-files-in-role:inputs",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": false,
+    "stratum": "library-use",
+    "numerator": 0,
+    "denominator": 11
+  },
+  "B63c34a72": {
+    "itemId": "migrations:packages-keeping-create-table-in-own-migrations",
+    "type": "sentence",
+    "module": "migrations",
+    "nonDiscoverable": true,
+    "stratum": "migrations",
+    "numerator": 5,
+    "denominator": 5
+  },
+  "B645fc3c1": {
+    "itemId": "test:files-using-framework:vitest",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": false,
+    "stratum": "test-layout",
+    "numerator": 24,
+    "denominator": 134
+  },
+  "B69f2c64c": {
+    "itemId": "test:files-using-framework:@testing-library/*",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": false,
+    "stratum": "test-layout",
+    "numerator": 15,
+    "denominator": 134
+  },
+  "B6a0951b2": {
+    "itemId": "config:packages-with-config-file",
+    "type": "sentence",
+    "module": "config-layout",
+    "nonDiscoverable": false,
+    "stratum": "config-layout",
+    "numerator": 3,
+    "denominator": 5
+  },
+  "B6b02e351": {
+    "itemId": "tx:boundary-files-touching-only-own-tables",
+    "type": "sentence",
+    "module": "transactions",
+    "nonDiscoverable": true,
+    "stratum": "transactions",
+    "numerator": 5,
+    "denominator": 5
+  },
+  "B6b12ab25": {
+    "itemId": "lib:schema-validation:zod",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": false,
+    "stratum": "library-use",
+    "numerator": 1,
+    "denominator": 12
+  },
+  "B6cd1ba4c": {
+    "itemId": "naming:file-case:feed:pascal",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 6,
+    "denominator": 6
+  },
+  "B74574799": {
+    "itemId": "docs:packages-with-agent-file",
+    "type": "sentence",
+    "module": "docs-conventions",
+    "nonDiscoverable": false,
+    "stratum": "docs-conventions",
+    "numerator": 6,
+    "denominator": 12
+  },
+  "B8bf1ee22": {
+    "itemId": "validation:schema-import-files-in-role:components",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": false,
+    "stratum": "library-use",
+    "numerator": 0,
+    "denominator": 16
+  },
+  "B94d41e65": {
+    "itemId": "test:sources-with-colocated-test",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": false,
+    "stratum": "test-layout",
+    "numerator": 35,
+    "denominator": 293
+  },
+  "B98f81515": {
+    "itemId": "barrel:entry-files-with-only-reexports",
+    "type": "sentence",
+    "module": "package-topology",
+    "nonDiscoverable": true,
+    "stratum": "package-topology",
+    "numerator": 4,
+    "denominator": 5
+  },
+  "B99fcde9a": {
+    "itemId": "infra:dockerfile-base-images-pinned",
+    "type": "sentence",
+    "module": "infra",
+    "nonDiscoverable": true,
+    "stratum": "infra",
+    "numerator": 11,
+    "denominator": 13
+  },
+  "B9c2b601d": {
+    "itemId": "naming:file-stem-matches-symbol",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": true,
+    "stratum": "naming",
+    "numerator": 13,
+    "denominator": 85
+  },
+  "B9da40ca4": {
+    "itemId": "di:classes-with-interface-typed-constructor-param",
+    "type": "sentence",
+    "module": "implementers",
+    "nonDiscoverable": true,
+    "stratum": "implementers",
+    "numerator": 2,
+    "denominator": 11
+  },
+  "B9eb746cf": {
+    "itemId": "inherit:classes-extending-base-from-other-package",
+    "type": "sentence",
+    "module": "implementers",
+    "nonDiscoverable": true,
+    "stratum": "implementers",
+    "numerator": 0,
+    "denominator": 13
+  },
+  "Ba30e08e1": {
+    "itemId": "deps:role-files-importing-other-packages:infrastructure",
+    "type": "sentence",
+    "module": "external-deps",
+    "nonDiscoverable": false,
+    "stratum": "external-deps",
+    "numerator": 0,
+    "denominator": 5
+  },
+  "Ba5c65dbb": {
+    "itemId": "validation:schema-import-files-in-role:domain",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": true,
+    "stratum": "library-use",
+    "numerator": 0,
+    "denominator": 14
+  },
+  "Ba6359549": {
+    "itemId": "tx:boundary-files-in-role:internal",
+    "type": "sentence",
+    "module": "transactions",
+    "nonDiscoverable": false,
+    "stratum": "transactions",
+    "numerator": 2,
+    "denominator": 10
+  },
+  "Ba721b5fa": {
+    "itemId": "errors:packages-declaring-error-classes",
+    "type": "sentence",
+    "module": "error-types",
+    "nonDiscoverable": true,
+    "stratum": "error-types",
+    "numerator": 1,
+    "denominator": 8
+  },
+  "Ba9f98ede": {
+    "itemId": "validation:schema-import-files-in-role:application",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": true,
+    "stratum": "library-use",
+    "numerator": 0,
+    "denominator": 9
+  },
+  "Bade84f07": {
+    "itemId": "tx:boundary-files-in-role:niche-classifier",
+    "type": "sentence",
+    "module": "transactions",
+    "nonDiscoverable": false,
+    "stratum": "transactions",
+    "numerator": 1,
+    "denominator": 10
+  },
+  "Bb4ff9b4a": {
+    "itemId": "test:kind-by-name:integration",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": false,
+    "stratum": "test-layout",
+    "numerator": 5,
+    "denominator": 135
+  },
+  "Bb61f7c34": {
+    "itemId": "roles:packages-with-inner-and-outer-roles",
+    "type": "sentence",
+    "module": "roles",
+    "nonDiscoverable": false,
+    "stratum": "roles",
+    "numerator": 2,
+    "denominator": 12
+  },
+  "Bbc060281": {
+    "itemId": "tx:boundary-files-in-role:tiktok-worker",
+    "type": "sentence",
+    "module": "transactions",
+    "nonDiscoverable": false,
+    "stratum": "transactions",
+    "numerator": 1,
+    "denominator": 10
+  },
+  "Bc15fcfae": {
+    "itemId": "validation:schema-import-files-in-role:infrastructure",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": false,
+    "stratum": "library-use",
+    "numerator": 2,
+    "denominator": 28
+  },
+  "Bc8b827ba": {
+    "itemId": "tx:boundary-files-in-role:scoring-worker",
+    "type": "sentence",
+    "module": "transactions",
+    "nonDiscoverable": false,
+    "stratum": "transactions",
+    "numerator": 1,
+    "denominator": 10
+  },
+  "Bcacba253": {
+    "itemId": "tx:boundary-files-in-role:embedding-consumer",
+    "type": "sentence",
+    "module": "transactions",
+    "nonDiscoverable": false,
+    "stratum": "transactions",
+    "numerator": 1,
+    "denominator": 10
+  },
+  "Bcb9d5461": {
+    "itemId": "naming:file-case:domain:pascal",
+    "type": "sentence",
+    "module": "naming",
+    "nonDiscoverable": false,
+    "stratum": "naming",
+    "numerator": 6,
+    "denominator": 6
+  },
+  "Bce69219f": {
+    "itemId": "tx:packages-with-transaction-boundaries",
+    "type": "sentence",
+    "module": "transactions",
+    "nonDiscoverable": true,
+    "stratum": "transactions",
+    "numerator": 2,
+    "denominator": 12
+  },
+  "Bd007e66a": {
+    "itemId": "obs:console-calls-in-source-files",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": true,
+    "stratum": "library-use",
+    "numerator": 1,
+    "denominator": 142
+  },
+  "Bd06181f9": {
+    "itemId": "test:files-using-framework:pytest",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": true,
+    "stratum": "test-layout",
+    "numerator": 77,
+    "denominator": 134
+  },
+  "Bd5e60cbd": {
+    "itemId": "validation:schema-import-files-in-role:auth",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": false,
+    "stratum": "library-use",
+    "numerator": 0,
+    "denominator": 8
+  },
+  "Bde9f34af": {
+    "itemId": "migrations:files-without-destructive-statements",
+    "type": "sentence",
+    "module": "migrations",
+    "nonDiscoverable": true,
+    "stratum": "migrations",
+    "numerator": 33,
+    "denominator": 58
+  },
+  "Be1a629d8": {
+    "itemId": "test:files-using-framework:testing",
+    "type": "sentence",
+    "module": "test-layout",
+    "nonDiscoverable": true,
+    "stratum": "test-layout",
+    "numerator": 22,
+    "denominator": 134
+  },
+  "Be8243a4a": {
+    "itemId": "deps:role-files-without-external-imports:domain",
+    "type": "sentence",
+    "module": "external-deps",
+    "nonDiscoverable": true,
+    "stratum": "external-deps",
+    "numerator": 6,
+    "denominator": 6
+  },
+  "Bed12fae5": {
+    "itemId": "monorepo:packages-with-declared-entry",
+    "type": "sentence",
+    "module": "package-topology",
+    "nonDiscoverable": false,
+    "stratum": "package-topology",
+    "numerator": 4,
+    "denominator": 8
+  },
+  "Bf53a434c": {
+    "itemId": "lib:metrics:prometheus_client",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": true,
+    "stratum": "library-use",
+    "numerator": 1,
+    "denominator": 12
+  },
+  "Bf60c9c0f": {
+    "itemId": "pattern:multi-deployable",
+    "type": "pattern",
+    "module": null,
+    "nonDiscoverable": true,
+    "stratum": null
+  },
+  "Bfd2f260c": {
+    "itemId": "lib:logging:log/slog",
+    "type": "sentence",
+    "module": "library-use",
+    "nonDiscoverable": true,
+    "stratum": "library-use",
+    "numerator": 3,
+    "denominator": 12
+  }
+}

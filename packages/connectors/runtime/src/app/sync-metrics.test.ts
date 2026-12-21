@@ -1,3 +1,4 @@
+import { StaticConnectorInstanceSource } from "../domain/connector-instance-source.js";
 import { describe, expect, it, vi } from "vitest";
 
 import { ConnectorError } from "../domain/connector-error.js";
@@ -39,7 +40,7 @@ async function sweep(fetchAll: Connector["fetchAll"], opts: { indexFails?: boole
       ...(opts.indexFails ? { indexDocumentImpl: async () => Promise.reject(new Error("boom")) } : {}),
     }),
     tenantResolver: fakeTenantResolver(),
-    instances,
+    instanceSource: new StaticConnectorInstanceSource(instances),
     clock: fixedClock("2026-01-01T00:00:00.000Z"),
     randomSource: fixedRandomSource(),
     metrics,

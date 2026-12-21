@@ -1,0 +1,162 @@
+[
+  {
+    "blindId": "00bd4ddfd3c7",
+    "quote": "npm run lint",
+    "location": ".github/workflows/ci.yml:L40-40",
+    "nearestText": "npm run lint",
+    "nearestLocation": "AGENTS.md",
+    "jaccard": 1
+  },
+  {
+    "blindId": "1aff8fa9628e",
+    "quote": "\"test:api\": \"node --import ./test/api/helpers/test-env.mjs --import tsx --test --test-force-exit \\\"test/api/**/*.test.ts\\\"\"",
+    "location": "package.json:L71-71",
+    "nearestText": "\"test:server\": \"mocha -r tsx --recursive test/server/**/*.ts\"",
+    "nearestLocation": "package.json",
+    "jaccard": 0.2
+  },
+  {
+    "blindId": "1c819b8de565",
+    "quote": "\"lint\": \"ng lint\"",
+    "location": "frontend/package.json:L15-15",
+    "nearestText": "\"test\": \"ng test\"",
+    "nearestLocation": "frontend/package.json",
+    "jaccard": 0.333
+  },
+  {
+    "blindId": "211bd1a62603",
+    "quote": "\"test:server:coverage\": \"nyc --report-dir=./coverage/server-tests npm run test:server\"",
+    "location": "package.json:L70-70",
+    "nearestText": "\"test:api:coverage\": \"nyc --report-dir=./coverage/api-tests npm run test:api\"",
+    "nearestLocation": "package.json",
+    "jaccard": 0.8
+  },
+  {
+    "blindId": "2ca0bd6c9b62",
+    "quote": "npm run lint:config -- -f ./config/7ms.yml",
+    "location": ".github/workflows/ci.yml:L43-43",
+    "nearestText": "npm run lint:config -- -f ./config/addo.yml",
+    "nearestLocation": ".github/workflows/ci.yml",
+    "jaccard": 0.75
+  },
+  {
+    "blindId": "2eee71ebfc4f",
+    "quote": "\"lint:fix\": \"ng lint --fix && npx stylelint \\\"**/*.scss\\\" --fix\"",
+    "location": "frontend/package.json:L17-17",
+    "nearestText": "\"lint:scss\": \"npx stylelint \\\"**/*.scss\\\"\"",
+    "nearestLocation": "frontend/package.json",
+    "jaccard": 0.667
+  },
+  {
+    "blindId": "3445aa4ccd9a",
+    "quote": "\"test:coverage\": \"ng test --configuration=coverage --watch=false\"",
+    "location": "frontend/package.json:L12-12",
+    "nearestText": "\"test:watch\": \"ng test --watch --reporters=default\"",
+    "nearestLocation": "frontend/package.json",
+    "jaccard": 0.375
+  },
+  {
+    "blindId": "3ae0c33bab65",
+    "quote": "npm run lint:config -- -f ./config/bodgeit.yml",
+    "location": ".github/workflows/ci.yml:L45-45",
+    "nearestText": "npm run lint:config -- -f ./config/7ms.yml",
+    "nearestLocation": ".github/workflows/ci.yml",
+    "jaccard": 0.75
+  },
+  {
+    "blindId": "3b62cbddba03",
+    "quote": "Should also include relevant motivation and context.",
+    "location": ".github/PULL_REQUEST_TEMPLATE.md:L26-26",
+    "nearestText": "and much more is also included.",
+    "nearestLocation": "README.md",
+    "jaccard": 0.182
+  },
+  {
+    "blindId": "476491fdeb66",
+    "quote": "\"lint:scss\": \"npx stylelint \\\"**/*.scss\\\"\"",
+    "location": "frontend/package.json:L16-16",
+    "nearestText": "\"lint:fix\": \"ng lint --fix && npx stylelint \\\"**/*.scss\\\" --fix\"",
+    "nearestLocation": "frontend/package.json",
+    "jaccard": 0.667
+  },
+  {
+    "blindId": "5239eeb19cfe",
+    "quote": "\"test:coverage\": \"npm run test:frontend:coverage && npm run test:server:coverage && npm run test:api:coverage\"",
+    "location": "package.json:L66-66",
+    "nearestText": "\"test\": \"npm run test:frontend && npm run test:server && npm run test:api\"",
+    "nearestLocation": "package.json",
+    "jaccard": 0.857
+  },
+  {
+    "blindId": "54ba7b38b5b3",
+    "quote": "\"test:frontend:coverage\": \"cd frontend && npm run test:coverage\"",
+    "location": "package.json:L68-68",
+    "nearestText": "\"test:frontend\": \"cd frontend && npm run test\"",
+    "nearestLocation": "package.json",
+    "jaccard": 0.833
+  },
+  {
+    "blindId": "60521baefbd9",
+    "quote": "npm run lint:fix",
+    "location": ".github/workflows/lint-fixer.yml:L21-21",
+    "nearestText": "npm run lint",
+    "nearestLocation": "AGENTS.md",
+    "jaccard": 0.75
+  },
+  {
+    "blindId": "b46d8e983c58",
+    "quote": "npm run lint:config -- -f ./config/ctf.yml",
+    "location": ".github/workflows/ci.yml:L46-46",
+    "nearestText": "npm run lint:config -- -f ./config/7ms.yml",
+    "nearestLocation": ".github/workflows/ci.yml",
+    "jaccard": 0.75
+  },
+  {
+    "blindId": "bd707cf855e9",
+    "quote": "npm run lint:config -- -f ./config/default.yml",
+    "location": ".github/workflows/ci.yml:L47-47",
+    "nearestText": "npm run lint:config -- -f ./config/7ms.yml",
+    "nearestLocation": ".github/workflows/ci.yml",
+    "jaccard": 0.75
+  },
+  {
+    "blindId": "c52a17c3f546",
+    "quote": "npm run lint:config -- -f ./config/addo.yml",
+    "location": ".github/workflows/ci.yml:L44-44",
+    "nearestText": "npm run lint:config -- -f ./config/7ms.yml",
+    "nearestLocation": ".github/workflows/ci.yml",
+    "jaccard": 0.75
+  },
+  {
+    "blindId": "cfc1fba8576b",
+    "quote": "\"test:verbose\": \"ng test --reporters=verbose\"",
+    "location": "frontend/package.json:L14-14",
+    "nearestText": "\"test\": \"ng test\"",
+    "nearestLocation": "frontend/package.json",
+    "jaccard": 0.5
+  },
+  {
+    "blindId": "dd2366a405fd",
+    "quote": "\"test:frontend\": \"cd frontend && npm run test\"",
+    "location": "package.json:L67-67",
+    "nearestText": "\"test:frontend:coverage\": \"cd frontend && npm run test:coverage\"",
+    "nearestLocation": "package.json",
+    "jaccard": 0.833
+  },
+  {
+    "blindId": "eff0040aab6a",
+    "quote": "\"strict\": true",
+    "location": "tsconfig.json:L10-10",
+    "nearestText": null,
+    "nearestLocation": null,
+    "jaccard": 0
+  },
+  {
+    "blindId": "ff3b717ae7ad",
+    "quote": "\"lint\": \"eslint *.ts data lib models routes test/**/*.ts views && cd frontend && npm run lint && npm run lint:scss && cd ..\"",
+    "location": "package.json:L57-57",
+    "nearestText": "\"lint:fix\": \"eslint *.ts data lib models routes test/**/*.ts views rsn --fix && cd frontend && npm run lint:fix && cd ..\"",
+    "nearestLocation": "package.json",
+    "jaccard": 0.813
+  }
+]

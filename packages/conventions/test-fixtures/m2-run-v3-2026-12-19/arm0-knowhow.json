@@ -1,0 +1,869 @@
+{
+ "repo": "knowhow",
+ "stats": {
+  "filesConsidered": 2321,
+  "filesRead": 2077,
+  "filesParsed": 1912,
+  "filesFailed": 11,
+  "truncated": false,
+  "skipped": [],
+  "redactions": {}
+ },
+ "packages": 36,
+ "claims": [
+  {
+   "id": "claim:direction:layer:app<->domain",
+   "evidenceItemId": "direction:layer:app<->domain",
+   "kind": "dependency-direction",
+   "text": "Layer 'app' imports layer 'domain' in 557 edges; layer 'domain' has 0 import edges back to layer 'app'.",
+   "quantifier": "direction",
+   "numerator": 557,
+   "denominator": 557,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Dependency direction",
+   "textSource": "default"
+  },
+  {
+   "id": "claim:layering:layer",
+   "evidenceItemId": "layering:layer",
+   "kind": "layering",
+   "text": "Most cross-layer import edges inside packages do not go against the dominant direction of their layer pair (1134 of 1136).",
+   "quantifier": "most",
+   "numerator": 1134,
+   "denominator": 1136,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Layering",
+   "textSource": "default"
+  },
+  {
+   "id": "claim:test:imports-module:vitest",
+   "evidenceItemId": "test:imports-module:vitest",
+   "kind": "test-conventions",
+   "text": "Most test files import 'vitest' (841 of 912).",
+   "quantifier": "most",
+   "numerator": 841,
+   "denominator": 912,
+   "examples": [
+    "apps/server/src/__tests__/main.test.ts",
+    "apps/server/src/__tests__/migrate.test.ts",
+    "apps/server/src/__tests__/support/accounts-server-deps.ts",
+    "apps/server/src/__tests__/support/fake-github.ts",
+    "apps/server/src/__tests__/support/mcp-server-deps-fixture.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Test conventions",
+   "textSource": "default"
+  },
+  {
+   "id": "claim:import-boundary:cross-package-via-entry",
+   "evidenceItemId": "import-boundary:cross-package-via-entry",
+   "kind": "import-boundary",
+   "text": "All cross-package imports (distinct file and specifier) reach the imported package through its public entry (424 of 424).",
+   "quantifier": "all",
+   "numerator": 424,
+   "denominator": 424,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Import boundary",
+   "textSource": "default"
+  },
+  {
+   "id": "claim:layering:package",
+   "evidenceItemId": "layering:package",
+   "kind": "layering",
+   "text": "All cross-package import edges do not go against the dominant direction of their package pair (424 of 424).",
+   "quantifier": "all",
+   "numerator": 424,
+   "denominator": 424,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Layering",
+   "textSource": "default"
+  },
+  {
+   "id": "claim:direction:layer:adapters<->domain",
+   "evidenceItemId": "direction:layer:adapters<->domain",
+   "kind": "dependency-direction",
+   "text": "Layer 'adapters' imports layer 'domain' in 266 edges; layer 'domain' has 0 import edges back to layer 'adapters'.",
+   "quantifier": "direction",
+   "numerator": 266,
+   "denominator": 266,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Dependency direction",
+   "textSource": "default"
+  },
+  {
+   "id": "claim:compose:instantiations-outside-own-package",
+   "evidenceItemId": "compose:instantiations-outside-own-package",
+   "kind": "composition-root",
+   "text": "Most instantiations of interface-implementing classes are made from a package other than the class's own (173 of 189).",
+   "quantifier": "most",
+   "numerator": 173,
+   "denominator": 189,
+   "examples": [
+    "apps/server/src/bootstrap/reranker.ts new BoundedConcurrencyReranker",
+    "apps/server/src/bootstrap/reranker.ts new MemoizingReranker",
+    "apps/server/src/bootstrap/reranker.ts new XenovaReranker",
+    "apps/server/src/conventions-runtime/compose-conventions.ts new ConsoleStructuredLog",
+    "apps/server/src/conventions-runtime/compose-conventions.ts new PgCodeContainerReader"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": true,
+   "name": "Composition root",
+   "textSource": "default"
+  },
+  {
+   "id": "claim:compose:cross-package-instantiations-in-top-package",
+   "evidenceItemId": "compose:cross-package-instantiations-in-top-package",
+   "kind": "composition-root",
+   "text": "Most cross-package instantiations of interface-implementing classes are made from a single package (172 of 173).",
+   "quantifier": "most",
+   "numerator": 172,
+   "denominator": 173,
+   "examples": [
+    "apps/server"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": true,
+   "name": "Composition root",
+   "textSource": "default"
+  },
+  {
+   "id": "claim:env:vars-read-by-one-package",
+   "evidenceItemId": "env:vars-read-by-one-package",
+   "kind": "config-namespacing",
+   "text": "All environment variables (literal reads in non-test source) are read by exactly one package (151 of 151).",
+   "quantifier": "all",
+   "numerator": 151,
+   "denominator": 151,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Config namespacing",
+   "textSource": "default"
+  },
+  {
+   "id": "claim:env:vars-with-package-exclusive-prefix",
+   "evidenceItemId": "env:vars-with-package-exclusive-prefix",
+   "kind": "config-namespacing",
+   "text": "Most environment variables (literal reads in non-test source) have a leading PREFIX_ segment that only one package reads (150 of 151).",
+   "quantifier": "most",
+   "numerator": 150,
+   "denominator": 151,
+   "examples": [
+    "PATH"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Config namespacing",
+   "textSource": "default"
+  },
+  {
+   "id": "claim:interface:implemented-only-outside-declaring-role",
+   "evidenceItemId": "interface:implemented-only-outside-declaring-role",
+   "kind": "interface-placement",
+   "text": "Most repo-declared interfaces that have an implementing class have all implementations in a different directory role than the declaration (98 of 104).",
+   "quantifier": "most",
+   "numerator": 98,
+   "denominator": 104,
+   "examples": [
+    "packages/accounts#ClientSecretCipher",
+    "packages/accounts#EmailSender",
+    "packages/accounts#InvitationRepository",
+    "packages/accounts#InviteLinkRepository",
+    "packages/accounts#OidcClient"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": true,
+   "name": "Interface placement",
+   "textSource": "default"
+  },
+  {
+   "id": "claim:data:tables-written-only-by-creating-package",
+   "evidenceItemId": "data:tables-written-only-by-creating-package",
+   "kind": "data-ownership",
+   "text": "Most SQL tables created in .sql files have INSERT, UPDATE or DELETE statements in SQL text only from the package that creates them (47 of 50).",
+   "quantifier": "most",
+   "numerator": 47,
+   "denominator": 50,
+   "examples": [
+    "connector_push_inbox ?- apps/server",
+    "connector_sync_state ?- apps/server",
+    "webhook_container ?- apps/server"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true,
+   "name": "Data ownership",
+   "textSource": "default"
+  }
+ ],
+ "measured": [
+  {
+   "id": "compose:cross-package-instantiations-in-top-package",
+   "label": "cross-package instantiations made from the single package that makes the most of them",
+   "numerator": 172,
+   "denominator": 173,
+   "examples": [
+    "apps/server"
+   ]
+  },
+  {
+   "id": "compose:instantiation-sites-in-role:.",
+   "label": "instantiations of interface-implementing classes made from a '.' directory",
+   "numerator": 100,
+   "denominator": 189,
+   "examples": [
+    "apps/server/src/main.ts new AgeGraphStore",
+    "apps/server/src/main.ts new ApiKeyResolver",
+    "apps/server/src/main.ts new BedrockChatModel",
+    "apps/server/src/main.ts new CodeConnector",
+    "apps/server/src/main.ts new CodeDocumentPurger"
+   ]
+  },
+  {
+   "id": "compose:instantiation-sites-in-role:adapters",
+   "label": "instantiations of interface-implementing classes made from a 'adapters' directory",
+   "numerator": 9,
+   "denominator": 189,
+   "examples": [
+    "packages/code-analysis/src/adapters/go-cross-file-resolver.ts new TreeSitterCodeParser",
+    "packages/code-analysis/src/adapters/java-cross-file-resolver.ts new TreeSitterCodeParser",
+    "packages/code-analysis/src/adapters/kotlin-cross-file-resolver.ts new TreeSitterCodeParser",
+    "packages/code-analysis/src/adapters/php-cross-file-resolver.ts new TreeSitterCodeParser",
+    "packages/code-analysis/src/adapters/python-cross-file-resolver.ts new TreeSitterCodeParser"
+   ]
+  },
+  {
+   "id": "compose:instantiation-sites-in-role:app",
+   "label": "instantiations of interface-implementing classes made from a 'app' directory",
+   "numerator": 3,
+   "denominator": 189,
+   "examples": [
+    "packages/accounts/src/app/login.ts new PasswordAuthenticationMethod",
+    "packages/projects/src/app/test-support.ts new CodeSourceDescriptor",
+    "packages/projects/src/app/test-support.ts new InMemoryProjectStore"
+   ]
+  },
+  {
+   "id": "compose:instantiation-sites-in-role:bootstrap",
+   "label": "instantiations of interface-implementing classes made from a 'bootstrap' directory",
+   "numerator": 3,
+   "denominator": 189,
+   "examples": [
+    "apps/server/src/bootstrap/reranker.ts new BoundedConcurrencyReranker",
+    "apps/server/src/bootstrap/reranker.ts new MemoizingReranker",
+    "apps/server/src/bootstrap/reranker.ts new XenovaReranker"
+   ]
+  },
+  {
+   "id": "compose:instantiation-sites-in-role:conventions-runtime",
+   "label": "instantiations of interface-implementing classes made from a 'conventions-runtime' directory",
+   "numerator": 3,
+   "denominator": 189,
+   "examples": [
+    "apps/server/src/conventions-runtime/compose-conventions.ts new ConsoleStructuredLog",
+    "apps/server/src/conventions-runtime/compose-conventions.ts new PgCodeContainerReader",
+    "apps/server/src/conventions-runtime/compose-conventions.ts new PgConventionRunStore"
+   ]
+  },
+  {
+   "id": "compose:instantiation-sites-in-role:projects-runtime",
+   "label": "instantiations of interface-implementing classes made from a 'projects-runtime' directory",
+   "numerator": 16,
+   "denominator": 189,
+   "examples": [
+    "apps/server/src/projects-runtime/compose-projects-github.ts new AesGcmSecretProtector",
+    "apps/server/src/projects-runtime/compose-projects-github.ts new FetchGithubApi",
+    "apps/server/src/projects-runtime/compose-projects-github.ts new GitRepoMirror",
+    "apps/server/src/projects-runtime/compose-projects-github.ts new GithubConnectionService",
+    "apps/server/src/projects-runtime/compose-projects-github.ts new GithubRepoSourceDescriptor"
+   ]
+  },
+  {
+   "id": "compose:instantiation-sites-in-role:tooling",
+   "label": "instantiations of interface-implementing classes made from a 'tooling' directory",
+   "numerator": 55,
+   "denominator": 189,
+   "examples": [
+    "apps/server/src/tooling/conventions-purge-cli.ts new ConsoleStructuredLog",
+    "apps/server/src/tooling/conventions-purge-cli.ts new PgConventionRunStore",
+    "apps/server/src/tooling/conventions-purge-cli.ts new PgDocumentStore",
+    "apps/server/src/tooling/conventions-purge-cli.ts new PgTenantLister",
+    "apps/server/src/tooling/conventions-purge-cli.ts new PgTenantResolver"
+   ]
+  },
+  {
+   "id": "compose:instantiations-outside-own-package",
+   "label": "instantiations of interface-implementing classes made from a package other than the class's own",
+   "numerator": 173,
+   "denominator": 189,
+   "examples": [
+    "apps/server/src/bootstrap/reranker.ts new BoundedConcurrencyReranker",
+    "apps/server/src/bootstrap/reranker.ts new MemoizingReranker",
+    "apps/server/src/bootstrap/reranker.ts new XenovaReranker",
+    "apps/server/src/conventions-runtime/compose-conventions.ts new ConsoleStructuredLog",
+    "apps/server/src/conventions-runtime/compose-conventions.ts new PgCodeContainerReader"
+   ]
+  },
+  {
+   "id": "data:tables-referenced-by-other-packages",
+   "label": "SQL tables referenced in SQL text by at least one package other than their creator",
+   "numerator": 4,
+   "denominator": 50,
+   "examples": [
+    "connector_push_inbox <- apps/server",
+    "connector_sync_state <- apps/server",
+    "tenant <- packages/accounts,packages/identity",
+    "webhook_container <- apps/server"
+   ]
+  },
+  {
+   "id": "data:tables-written-only-by-creating-package",
+   "label": "SQL tables that no package other than their creator writes (INSERT INTO, UPDATE, DELETE FROM in SQL text)",
+   "numerator": 47,
+   "denominator": 50,
+   "examples": [
+    "connector_push_inbox <- apps/server",
+    "connector_sync_state <- apps/server",
+    "webhook_container <- apps/server"
+   ]
+  },
+  {
+   "id": "env:unresolved-dynamic-reads",
+   "label": "environment reads whose variable name is not a literal (invisible to the other env:* items, which undercount by this many)",
+   "numerator": 13,
+   "denominator": 204,
+   "examples": [
+    "apps/server/src/config/code-roots.config.ts",
+    "apps/server/src/config/connectors.config.ts",
+    "apps/server/src/config/conventions.config.ts",
+    "apps/server/src/config/projects-github.config.ts",
+    "apps/server/src/config/projects.config.ts"
+   ]
+  },
+  {
+   "id": "env:vars-read-by-one-package",
+   "label": "environment variable names read by exactly one package",
+   "numerator": 151,
+   "denominator": 151,
+   "examples": []
+  },
+  {
+   "id": "env:vars-with-package-exclusive-prefix",
+   "label": "environment variable names whose leading PREFIX_ segment is read by one package only",
+   "numerator": 150,
+   "denominator": 151,
+   "examples": [
+    "PATH"
+   ]
+  },
+  {
+   "id": "import-boundary:cross-package-via-entry",
+   "label": "cross-package imports (distinct file and specifier) that reach the imported package through its public entry",
+   "numerator": 424,
+   "denominator": 424,
+   "examples": []
+  },
+  {
+   "id": "import-boundary:imported-packages-never-deep-imported",
+   "label": "imported packages that no other package reaches through a deep path",
+   "numerator": 32,
+   "denominator": 32,
+   "examples": []
+  },
+  {
+   "id": "interface:declared-in-role:.",
+   "label": "interface declarations located in a '.' directory",
+   "numerator": 18,
+   "denominator": 1405,
+   "examples": [
+    "apps/server/src/dedup-observability.ts#MeterLike",
+    "apps/server/src/indexing-policy-observability.ts#MeterLike",
+    "apps/server/src/main.ts#AccountsHttpWiringDeps",
+    "apps/server/src/search-query-duration-observability.ts#CountRecorder",
+    "apps/server/src/search-query-duration-observability.ts#DurationRecorder"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:adapters",
+   "label": "interface declarations located in a 'adapters' directory",
+   "numerator": 396,
+   "denominator": 1405,
+   "examples": [
+    "packages/accounts/src/adapters/crypto/oidc-client-secret-cipher.ts#OidcClientSecretCipherDeps",
+    "packages/accounts/src/adapters/http/accounts-http-server.ts#AccountsHttpServerOptions",
+    "packages/accounts/src/adapters/http/accounts-http-server.ts#AccountsRateLimiters",
+    "packages/accounts/src/adapters/http/accounts-http-server.ts#AccountsServerDeps",
+    "packages/accounts/src/adapters/http/accounts-http-server.ts#ManagementReadRouteContexts"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:api",
+   "label": "interface declarations located in a 'api' directory",
+   "numerator": 8,
+   "denominator": 1405,
+   "examples": [
+    "packages/admin/src/api/client.ts#ApiClientDeps",
+    "packages/admin/src/api/client.ts#ExportLlmUsageCsvDeps",
+    "packages/admin/src/api/client.ts#ExportLlmUsageCsvParams",
+    "packages/admin/src/api/client.ts#GetLlmTotalCostParams",
+    "packages/admin/src/api/client.ts#GetLlmUsageSummaryParams"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:app",
+   "label": "interface declarations located in a 'app' directory",
+   "numerator": 299,
+   "denominator": 1405,
+   "examples": [
+    "packages/accounts/src/app/accept-invitation.ts#AcceptInvitationDeps",
+    "packages/accounts/src/app/accept-invitation.ts#AcceptInvitationInput",
+    "packages/accounts/src/app/change-role.ts#ChangeRoleDeps",
+    "packages/accounts/src/app/change-role.ts#ChangeRoleInput",
+    "packages/accounts/src/app/clear-account-connector-quarantine.ts#ClearAccountConnectorQuarantineDeps"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:bootstrap",
+   "label": "interface declarations located in a 'bootstrap' directory",
+   "numerator": 4,
+   "denominator": 1405,
+   "examples": [
+    "apps/server/src/bootstrap/admin-server.ts#AdminServerOptions",
+    "apps/server/src/bootstrap/hnsw-ef-search-probe.ts#ProbePool",
+    "apps/server/src/bootstrap/migrate.ts#DiscoveredMigration",
+    "apps/server/src/bootstrap/platform-bootstrap.ts#PgClient"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:chat-model",
+   "label": "interface declarations located in a 'chat-model' directory",
+   "numerator": 9,
+   "denominator": 1405,
+   "examples": [
+    "packages/llm-provider/src/chat-model/bedrock.ts#BedrockConfig",
+    "packages/llm-provider/src/chat-model/bedrock.ts#BedrockRuntimeClientLike",
+    "packages/llm-provider/src/chat-model/feihoa.ts#FeihoaConfig",
+    "packages/llm-provider/src/chat-model/feihoa.ts#FeihoaStreamChunk",
+    "packages/llm-provider/src/chat-model/instrumented.ts#InstrumentedChatModelOptions"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:config",
+   "label": "interface declarations located in a 'config' directory",
+   "numerator": 43,
+   "denominator": 1405,
+   "examples": [
+    "apps/server/src/config/accounts.config.ts#AccountsConfig",
+    "apps/server/src/config/admin.config.ts#AdminConfig",
+    "apps/server/src/config/code-analysis.config.ts#CodeAnalysisConfig",
+    "apps/server/src/config/connectors-webhook.config.ts#ConnectorsWebhookBatchConfig",
+    "apps/server/src/config/connectors-webhook.config.ts#ConnectorsWebhookConfig"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:conventions-runtime",
+   "label": "interface declarations located in a 'conventions-runtime' directory",
+   "numerator": 4,
+   "denominator": 1405,
+   "examples": [
+    "apps/server/src/conventions-runtime/compose-conventions.ts#ConventionsRuntime",
+    "apps/server/src/conventions-runtime/compose-conventions.ts#ConventionsRuntimeDeps",
+    "apps/server/src/conventions-runtime/conventions-metrics.ts#ConventionsTelemetry",
+    "apps/server/src/conventions-runtime/run-args.ts#RunArgs"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:domain",
+   "label": "interface declarations located in a 'domain' directory",
+   "numerator": 517,
+   "denominator": 1405,
+   "examples": [
+    "packages/accounts/src/domain/authentication-method.ts#AuthenticationMethod",
+    "packages/accounts/src/domain/authentication-method.ts#MetricCounter",
+    "packages/accounts/src/domain/authentication-method.ts#PasswordAuthenticationMethodDeps",
+    "packages/accounts/src/domain/client-secret-cipher.ts#ClientSecretCipher",
+    "packages/accounts/src/domain/clock.ts#Clock"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:jobs",
+   "label": "interface declarations located in a 'jobs' directory",
+   "numerator": 4,
+   "denominator": 1405,
+   "examples": [
+    "apps/server/src/jobs/raptor-job-visibility.ts#RaptorJobLogger",
+    "apps/server/src/jobs/raptor-job-visibility.ts#RaptorJobMetrics",
+    "apps/server/src/jobs/raptor-job-visibility.ts#RaptorJobVisibility",
+    "apps/server/src/jobs/raptor-job-visibility.ts#RaptorTreeExecutor"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:lib",
+   "label": "interface declarations located in a 'lib' directory",
+   "numerator": 5,
+   "denominator": 1405,
+   "examples": [
+    "packages/admin/src/lib/confirm-action-cell.tsx#ConfirmActionCellProps",
+    "packages/admin/src/lib/describe-api-error.ts#DescribeApiErrorOptions",
+    "packages/admin/src/lib/use-async-section.ts#AsyncSection",
+    "packages/admin/src/lib/use-confirm-action.ts#ConfirmAction",
+    "packages/admin/src/lib/use-confirm-action.ts#UseConfirmActionOptions"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:projects-runtime",
+   "label": "interface declarations located in a 'projects-runtime' directory",
+   "numerator": 15,
+   "denominator": 1405,
+   "examples": [
+    "apps/server/src/projects-runtime/code-document-purger.ts#CodeDocumentPurgerDeps",
+    "apps/server/src/projects-runtime/compose-projects-github.ts#ProjectsGithubDeps",
+    "apps/server/src/projects-runtime/compose-projects-github.ts#ProjectsGithubWiring",
+    "apps/server/src/projects-runtime/compose-projects-management.ts#ProjectsManagementDeps",
+    "apps/server/src/projects-runtime/compose-projects-runtime.ts#ProjectsRuntime"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:screens",
+   "label": "interface declarations located in a 'screens' directory",
+   "numerator": 78,
+   "denominator": 1405,
+   "examples": [
+    "packages/admin/src/screens/api-keys/ApiKeysScreen.tsx#ApiKeysScreenProps",
+    "packages/admin/src/screens/api-keys/ApiKeysScreen.tsx#IssueApiKeyModalProps",
+    "packages/admin/src/screens/conflicts/ConflictsPanel.tsx#ConflictActionModalProps",
+    "packages/admin/src/screens/conflicts/ConflictsPanel.tsx#ConflictActionTarget",
+    "packages/admin/src/screens/conflicts/ConflictsPanel.tsx#ConflictRowProps"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:shell",
+   "label": "interface declarations located in a 'shell' directory",
+   "numerator": 2,
+   "denominator": 1405,
+   "examples": [
+    "packages/admin/src/shell/AppShell.tsx#AppShellProps",
+    "packages/admin/src/shell/AppShell.tsx#NavigationDrawerProps"
+   ]
+  },
+  {
+   "id": "interface:declared-in-role:tooling",
+   "label": "interface declarations located in a 'tooling' directory",
+   "numerator": 3,
+   "denominator": 1405,
+   "examples": [
+    "apps/server/src/tooling/conventions-run-cli.ts#Line",
+    "apps/server/src/tooling/lint-schema-rls.ts#TenantTableRow",
+    "apps/server/src/tooling/wiki-admin-cli.ts#WikiAdminCliDeps"
+   ]
+  },
+  {
+   "id": "interface:implemented-in-role:adapters",
+   "label": "classes implementing a repo-declared interface that are located in a 'adapters' directory",
+   "numerator": 87,
+   "denominator": 125,
+   "examples": [
+    "packages/accounts/src/adapters/crypto/crypto-secure-token-generator.ts#CryptoSecureTokenGenerator",
+    "packages/accounts/src/adapters/crypto/hash-wasm-password-hasher.ts#HashWasmPasswordHasher",
+    "packages/accounts/src/adapters/crypto/logging-email-sender.ts#LoggingEmailSender",
+    "packages/accounts/src/adapters/crypto/oidc-client-secret-cipher.ts#OidcClientSecretCipher",
+    "packages/accounts/src/adapters/http/oidc-client-http.ts#HttpOidcClient"
+   ]
+  },
+  {
+   "id": "interface:implemented-in-role:app",
+   "label": "classes implementing a repo-declared interface that are located in a 'app' directory",
+   "numerator": 21,
+   "denominator": 125,
+   "examples": [
+    "packages/connectors/webhook/src/app/webhook-container-admin.ts#WebhookContainerAdminService",
+    "packages/identity/src/app/api-key-resolver.ts#ApiKeyResolver",
+    "packages/identity/src/app/dispatching-identity-resolver.ts#DispatchingIdentityResolver",
+    "packages/identity/src/app/oauth-resolver.ts#OAuthResolver",
+    "packages/identity/src/app/register-oauth-client.ts#RegisterOAuthClient"
+   ]
+  },
+  {
+   "id": "interface:implemented-in-role:chat-model",
+   "label": "classes implementing a repo-declared interface that are located in a 'chat-model' directory",
+   "numerator": 5,
+   "denominator": 125,
+   "examples": [
+    "packages/llm-provider/src/chat-model/bedrock.ts#BedrockChatModel",
+    "packages/llm-provider/src/chat-model/feihoa.ts#FeihoaChatModel",
+    "packages/llm-provider/src/chat-model/instrumented.ts#InstrumentedChatModel",
+    "packages/llm-provider/src/chat-model/lm-studio.ts#LmStudioChatModel",
+    "packages/llm-provider/src/chat-model/vertex.ts#VertexChatModel"
+   ]
+  },
+  {
+   "id": "interface:implemented-in-role:domain",
+   "label": "classes implementing a repo-declared interface that are located in a 'domain' directory",
+   "numerator": 6,
+   "denominator": 125,
+   "examples": [
+    "packages/accounts/src/domain/authentication-method.ts#PasswordAuthenticationMethod",
+    "packages/accounts/src/domain/oidc-authentication-method.ts#OidcAuthenticationMethod",
+    "packages/connectors/runtime/src/domain/connector-instance-source.ts#StaticConnectorInstanceSource",
+    "packages/connectors/runtime/src/domain/fake-connector.ts#FakeConnector",
+    "packages/indexing/src/domain/chunking/default-chunker.ts#DefaultChunker"
+   ]
+  },
+  {
+   "id": "interface:implemented-in-role:projects-runtime",
+   "label": "classes implementing a repo-declared interface that are located in a 'projects-runtime' directory",
+   "numerator": 6,
+   "denominator": 125,
+   "examples": [
+    "apps/server/src/projects-runtime/code-document-purger.ts#CodeDocumentPurger",
+    "apps/server/src/projects-runtime/composite-instance-source.ts#CompositeConnectorInstanceSource",
+    "apps/server/src/projects-runtime/project-code-container-resolver.ts#CompositeCodeContainerResolver",
+    "apps/server/src/projects-runtime/project-code-container-resolver.ts#ProjectCodeContainerResolver",
+    "apps/server/src/projects-runtime/projects-instance-source.ts#ProjectsConnectorInstanceSource"
+   ]
+  },
+  {
+   "id": "interface:implemented-only-outside-declaring-role",
+   "label": "implemented interfaces whose implementations all sit in a different directory role than the declaration",
+   "numerator": 98,
+   "denominator": 104,
+   "examples": [
+    "packages/accounts#ClientSecretCipher",
+    "packages/accounts#EmailSender",
+    "packages/accounts#InvitationRepository",
+    "packages/accounts#InviteLinkRepository",
+    "packages/accounts#OidcClient"
+   ]
+  },
+  {
+   "id": "package:has-barrel",
+   "label": "packages (with source files) that have an index file at their root, src or lib",
+   "numerator": 33,
+   "denominator": 36,
+   "examples": [
+    "apps/server",
+    "packages/admin",
+    "packages/knowhow-axi"
+   ]
+  },
+  {
+   "id": "package:has-colocated-test",
+   "label": "packages (with source files) with a test file beside a source file of the same stem",
+   "numerator": 36,
+   "denominator": 36,
+   "examples": []
+  },
+  {
+   "id": "package:has-errors-file",
+   "label": "packages (with source files) that have an errors/exceptions file",
+   "numerator": 9,
+   "denominator": 36,
+   "examples": [
+    "apps/server",
+    "packages/admin",
+    "packages/code-analysis",
+    "packages/connectors/code",
+    "packages/connectors/confluence"
+   ]
+  },
+  {
+   "id": "package:has-readme",
+   "label": "packages (with source files) that have a README at their root",
+   "numerator": 0,
+   "denominator": 36,
+   "examples": [
+    "apps/server",
+    "packages/accounts",
+    "packages/admin",
+    "packages/code-analysis",
+    "packages/connectors/code"
+   ]
+  },
+  {
+   "id": "package:has-tests",
+   "label": "packages (with source files) that have any test file",
+   "numerator": 36,
+   "denominator": 36,
+   "examples": []
+  },
+  {
+   "id": "role:adapters:has-barrel-file",
+   "label": "'adapters' directories (one per package) that hold an index file",
+   "numerator": 0,
+   "denominator": 22,
+   "examples": [
+    "packages/accounts/adapters",
+    "packages/code-analysis/adapters",
+    "packages/connectors/code/adapters",
+    "packages/connectors/confluence/adapters",
+    "packages/connectors/github/adapters"
+   ]
+  },
+  {
+   "id": "role:adapters:has-errors-file",
+   "label": "'adapters' directories (one per package) that hold an errors/exceptions file",
+   "numerator": 0,
+   "denominator": 22,
+   "examples": [
+    "packages/accounts/adapters",
+    "packages/code-analysis/adapters",
+    "packages/connectors/code/adapters",
+    "packages/connectors/confluence/adapters",
+    "packages/connectors/github/adapters"
+   ]
+  },
+  {
+   "id": "role:app:has-barrel-file",
+   "label": "'app' directories (one per package) that hold an index file",
+   "numerator": 0,
+   "denominator": 14,
+   "examples": [
+    "packages/accounts/app",
+    "packages/connectors/runtime/app",
+    "packages/connectors/webhook/app",
+    "packages/conventions/app",
+    "packages/identity/app"
+   ]
+  },
+  {
+   "id": "role:app:has-errors-file",
+   "label": "'app' directories (one per package) that hold an errors/exceptions file",
+   "numerator": 2,
+   "denominator": 14,
+   "examples": [
+    "packages/accounts/app",
+    "packages/connectors/runtime/app",
+    "packages/connectors/webhook/app",
+    "packages/conventions/app",
+    "packages/identity/app"
+   ]
+  },
+  {
+   "id": "role:domain:has-barrel-file",
+   "label": "'domain' directories (one per package) that hold an index file",
+   "numerator": 0,
+   "denominator": 24,
+   "examples": [
+    "packages/accounts/domain",
+    "packages/code-analysis/domain",
+    "packages/connectors/code/domain",
+    "packages/connectors/confluence/domain",
+    "packages/connectors/github/domain"
+   ]
+  },
+  {
+   "id": "role:domain:has-errors-file",
+   "label": "'domain' directories (one per package) that hold an errors/exceptions file",
+   "numerator": 7,
+   "denominator": 24,
+   "examples": [
+    "packages/code-analysis/domain",
+    "packages/connectors/code/domain",
+    "packages/connectors/confluence/domain",
+    "packages/connectors/github/domain",
+    "packages/connectors/notion/domain"
+   ]
+  },
+  {
+   "id": "test:colocated-with-source",
+   "label": "test files beside a source file of the same stem",
+   "numerator": 633,
+   "denominator": 912,
+   "examples": [
+    "apps/server/src/__tests__/accounts.config.test.ts",
+    "apps/server/src/__tests__/admin-server.test.ts",
+    "apps/server/src/__tests__/admin.config.test.ts",
+    "apps/server/src/__tests__/code-analysis.config.test.ts",
+    "apps/server/src/__tests__/code-roots.config.test.ts"
+   ]
+  },
+  {
+   "id": "test:file-pattern:.test",
+   "label": "test files named with the '.test' pattern",
+   "numerator": 881,
+   "denominator": 912,
+   "examples": [
+    "apps/server/src/__tests__/accounts.config.test.ts",
+    "apps/server/src/__tests__/admin-server.test.ts",
+    "apps/server/src/__tests__/admin.config.test.ts",
+    "apps/server/src/__tests__/code-analysis.config.test.ts",
+    "apps/server/src/__tests__/code-roots.config.test.ts"
+   ]
+  },
+  {
+   "id": "test:file-pattern:__tests__-dir",
+   "label": "test files named with the '__tests__-dir' pattern",
+   "numerator": 9,
+   "denominator": 912,
+   "examples": [
+    "apps/server/src/__tests__/support/accounts-server-deps.ts",
+    "apps/server/src/__tests__/support/fake-github.ts",
+    "apps/server/src/__tests__/support/mcp-server-deps-fixture.ts",
+    "apps/server/src/__tests__/support/schema-reset.ts",
+    "apps/server/src/__tests__/support/wiki-provisioning-stubs.ts"
+   ]
+  },
+  {
+   "id": "test:file-pattern:other",
+   "label": "test files named with the 'other' pattern",
+   "numerator": 22,
+   "denominator": 912,
+   "examples": [
+    "packages/admin/src/test/server-package-stub.ts",
+    "packages/admin/src/test/setup.ts",
+    "packages/code-analysis/src/adapters/queries/__fixtures__/go/mathutil.go",
+    "packages/code-analysis/src/adapters/queries/__fixtures__/go/service.go",
+    "packages/code-analysis/src/adapters/queries/__fixtures__/java/Calculator.java"
+   ]
+  },
+  {
+   "id": "test:imports-module:@knowhow/tenancy",
+   "label": "test files that import '@knowhow/tenancy'",
+   "numerator": 125,
+   "denominator": 912,
+   "examples": [
+    "apps/server/src/__tests__/accounts.config.test.ts",
+    "apps/server/src/__tests__/admin-server.test.ts",
+    "apps/server/src/__tests__/admin.config.test.ts",
+    "apps/server/src/__tests__/code-analysis.config.test.ts",
+    "apps/server/src/__tests__/code-roots.config.test.ts"
+   ]
+  },
+  {
+   "id": "test:imports-module:pg",
+   "label": "test files that import 'pg'",
+   "numerator": 89,
+   "denominator": 912,
+   "examples": [
+    "apps/server/src/__tests__/accounts.config.test.ts",
+    "apps/server/src/__tests__/admin-server.test.ts",
+    "apps/server/src/__tests__/admin.config.test.ts",
+    "apps/server/src/__tests__/code-analysis.config.test.ts",
+    "apps/server/src/__tests__/code-roots.config.test.ts"
+   ]
+  },
+  {
+   "id": "test:imports-module:vitest",
+   "label": "test files that import 'vitest'",
+   "numerator": 841,
+   "denominator": 912,
+   "examples": [
+    "apps/server/src/__tests__/main.test.ts",
+    "apps/server/src/__tests__/migrate.test.ts",
+    "apps/server/src/__tests__/support/accounts-server-deps.ts",
+    "apps/server/src/__tests__/support/fake-github.ts",
+    "apps/server/src/__tests__/support/mcp-server-deps-fixture.ts"
+   ]
+  }
+ ]
+}

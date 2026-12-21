@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  bulkApproveConventionRules,
+  decideConventionRule,
+  listConventionRules,
   API_BASE_PATH,
   ApiHttpError,
   ApiNetworkError,
@@ -406,5 +409,28 @@ describe("indexing policy client", () => {
       ["GET", `${API_BASE_PATH}/indexing-default`, undefined],
       ["PUT", `${API_BASE_PATH}/indexing-default`, JSON.stringify({ llmEnrichmentDefault: false })],
     ]);
+  });
+});
+
+describe("convention rules client", () => {
+  const ok = (body: unknown) => vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }));
+
+  it("lists with only the defined, non-empty filters", async () => {
+    const fetchImpl = ok({ rules: [], nextCursor: null });
+    await listConventionRules({ status: "pending", profileId: "", cursor: undefined, limit: 100 }, { fetchImpl });
+    expect(fetchImpl.mock.calls[0]![0]).toBe("/api/accounts/convention-rules?status=pending&limit=100");
+  });
+
+  it("encodes the rule id in the decision path and posts the body", async () => {
+    const fetchImpl = ok({ rule: {}, changed: true, republish: "none" });
+    await decideConventionRule("a/b c", { profileId: "p", decision: "approve", expectedStatus: "pending" }, { fetchImpl });
+    expect(fetchImpl.mock.calls[0]![0]).toBe("/api/accounts/convention-rules/a%2Fb%20c/decision");
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]![1].body))).toEqual({ profileId: "p", decision: "approve", expectedStatus: "pending" });
+  });
+
+  it("posts bulk approve", async () => {
+    const fetchImpl = ok({ approved: 1 });
+    await bulkApproveConventionRules("p", "eslint", { fetchImpl });
+    expect(fetchImpl.mock.calls[0]![0]).toBe("/api/accounts/convention-rules/bulk-approve");
   });
 });

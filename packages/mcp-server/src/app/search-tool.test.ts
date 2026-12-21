@@ -649,3 +649,34 @@ describe("handleSearchTool", () => {
     });
   });
 });
+
+describe("handleSearchTool conventions profile pointer (R23)", () => {
+  const PROFILE = "99999999-9999-9999-9999-999999999999";
+  const searchWith = (profilePointers?: Record<string, string>) =>
+    fakeSearch(async () => ({
+      results: [
+        { ref: { type: "chunk", id: "c1" }, content: "x", score: 0.9, factContext: sampleFactContext, summary: null, matchedExcerpt: null, conflictFlag: null },
+        { ref: { type: "summary", id: "s1" }, content: "y", score: 0.5, factContext: sampleFactContext, summary: null, matchedExcerpt: null, conflictFlag: null },
+      ],
+      ...(profilePointers ? { profilePointers } : {}),
+      plan: { strategy: "raw", hydeFallback: false, rerank: { applied: false, fallback: false }, inference: { outcome: "nothing", widened: false, componentsApplied: false } },
+    }));
+
+  it("emits a fetch pointer to the profile document on the code hit only, when the flag is on", async () => {
+    const out = await handleSearchTool({ query: "q" }, identity, { search: searchWith({ "chunk:c1": PROFILE }), compactFactContextEnabled: false, conventionsEnabled: true });
+    expect(out.results[0]!.suggested_next).toMatchObject([{ action: "fetch", ref: `doc:${PROFILE}` }]);
+    expect(out.results[1]!.suggested_next).toEqual([]);
+  });
+
+  it("emits no pointer with the flag off or undefined, even if search returned one", async () => {
+    for (const conventionsEnabled of [false, undefined]) {
+      const out = await handleSearchTool({ query: "q" }, identity, { search: searchWith({ "chunk:c1": PROFILE }), compactFactContextEnabled: false, conventionsEnabled });
+      expect(out.results[0]!.suggested_next).toEqual([]);
+    }
+  });
+
+  it("emits no pointer when search returned none", async () => {
+    const out = await handleSearchTool({ query: "q" }, identity, { search: searchWith(), compactFactContextEnabled: false, conventionsEnabled: true });
+    expect(out.results[0]!.suggested_next).toEqual([]);
+  });
+});

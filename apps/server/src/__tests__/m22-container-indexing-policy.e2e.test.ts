@@ -18,6 +18,7 @@
 //
 // Requires the test Postgres + AGE image: `just test-integration` (POSTGRES_DB=knowhow_test).
 
+import { StaticConnectorInstanceSource } from "@knowhow/connectors-runtime";
 import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 
@@ -198,7 +199,7 @@ describe("M22 container indexing policy — a flagged container's full sync neve
       syncStateStore: new PgSyncStateStore({ default: pool }, tenantResolver),
       documentIngest,
       tenantResolver,
-      instances: [runtimeConfig],
+      instanceSource: new StaticConnectorInstanceSource([runtimeConfig]),
       clock: SYSTEM_CLOCK,
       randomSource: SYSTEM_RANDOM_SOURCE,
     });

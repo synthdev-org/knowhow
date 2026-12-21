@@ -11,6 +11,16 @@ function jsonResponse(status: number, body: unknown): Response {
   });
 }
 
+/** Serves `GET /invite-link` (no link yet) beside the ordered session/members mocks, so
+ * the panel's own request never shifts the call order the tests below assert on. */
+function withInviteLink(inner: unknown): typeof fetch {
+  const call = inner as (url: string, init?: RequestInit) => Promise<Response>;
+  return ((url: string, init?: RequestInit) =>
+    url === "/api/accounts/invite-link"
+      ? Promise.resolve(jsonResponse(200, { link: null, ssoConfigured: false }))
+      : call(url, init)) as unknown as typeof fetch;
+}
+
 const ADMIN_SESSION = { userId: "u1", tenantId: "t1", role: "admin" };
 const MEMBER_SESSION = { userId: "u2", tenantId: "t1", role: "member" };
 
@@ -40,7 +50,7 @@ describe("MembersScreen", () => {
         }),
       );
 
-    render(<MembersScreen apiDeps={{ fetchImpl }} />);
+    render(<MembersScreen apiDeps={{ fetchImpl: withInviteLink(fetchImpl) }} />);
 
     expect(await screen.findByText("admin@example.com")).toBeInTheDocument();
     expect(screen.getByText("teammate@example.com")).toBeInTheDocument();
@@ -58,7 +68,7 @@ describe("MembersScreen", () => {
       .mockResolvedValueOnce(jsonResponse(200, ADMIN_SESSION))
       .mockResolvedValueOnce(jsonResponse(200, { members: [] }));
 
-    render(<MembersScreen apiDeps={{ fetchImpl }} />);
+    render(<MembersScreen apiDeps={{ fetchImpl: withInviteLink(fetchImpl) }} />);
 
     expect(await screen.findByText(/no members yet/i)).toBeInTheDocument();
     // The member table (with its "Email"/"Role"/"Status" column headers)
@@ -67,64 +77,18 @@ describe("MembersScreen", () => {
     expect(screen.queryByText("Email")).not.toBeInTheDocument();
   });
 
-  it("submits the exact InviteMemberRequest shape from the contract", async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce(jsonResponse(200, ADMIN_SESSION))
-      .mockResolvedValueOnce(jsonResponse(200, { members: [] }))
-      .mockResolvedValueOnce(jsonResponse(201, { invitationId: "inv-1" }));
-    const user = userEvent.setup();
-
-    render(<MembersScreen apiDeps={{ fetchImpl }} />);
-
-    await user.click(await screen.findByRole("button", { name: /invite member/i }));
-    await user.type(screen.getByLabelText("Email"), "new@example.com");
-    await user.selectOptions(screen.getByLabelText("Role"), "admin");
-    await user.click(screen.getByRole("button", { name: /send invite/i }));
-
-    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
-    const [url, init] = fetchImpl.mock.calls[2] as [string, RequestInit];
-    expect(url).toBe("/api/accounts/members/invite");
-    expect(JSON.parse(init.body as string)).toEqual({
-      email: "new@example.com",
-      role: "admin",
-    });
-
-    // The pending invitation this response minted is now visible for revoke.
-    expect(await screen.findByText("Pending invitations")).toBeInTheDocument();
-    expect(screen.getByText("new@example.com")).toBeInTheDocument();
-  });
-
-  it("Escape closes the invite modal and returns focus to the triggering button, same as Cancel", async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce(jsonResponse(200, ADMIN_SESSION))
-      .mockResolvedValueOnce(jsonResponse(200, { members: [] }));
-    const user = userEvent.setup();
-
-    render(<MembersScreen apiDeps={{ fetchImpl }} />);
-
-    const triggerButton = await screen.findByRole("button", { name: /invite member/i });
-    await user.click(triggerButton);
-    await screen.findByRole("dialog");
-
-    await user.keyboard("{Escape}");
-
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(triggerButton).toHaveFocus();
-  });
-
   it("disables every admin-only control for a member-role viewer", async () => {
     const fetchImpl = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse(200, MEMBER_SESSION))
       .mockResolvedValueOnce(jsonResponse(200, { members: [member()] }));
 
-    render(<MembersScreen apiDeps={{ fetchImpl }} />);
+    render(<MembersScreen apiDeps={{ fetchImpl: withInviteLink(fetchImpl) }} />);
 
     await screen.findByText("admin@example.com");
 
-    expect(screen.getByRole("button", { name: /invite member/i })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /invite member/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /invite link/i })).not.toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: /role for admin@example\.com/i })).toBeDisabled();
     expect(screen.getByRole("button", { name: /^remove$/i })).toBeDisabled();
   });
@@ -135,39 +99,9 @@ describe("MembersScreen", () => {
       .mockResolvedValueOnce(jsonResponse(200, ADMIN_SESSION))
       .mockResolvedValueOnce(jsonResponse(403, { error: "forbidden" }));
 
-    render(<MembersScreen apiDeps={{ fetchImpl }} />);
+    render(<MembersScreen apiDeps={{ fetchImpl: withInviteLink(fetchImpl) }} />);
 
     expect(await screen.findByRole("alert")).toHaveTextContent("You don't have permission to do that.");
-  });
-
-  it("does not auto-retry a failed mutation — it offers an explicit retry instead", async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce(jsonResponse(200, ADMIN_SESSION))
-      .mockResolvedValueOnce(jsonResponse(200, { members: [] }))
-      .mockResolvedValueOnce(jsonResponse(500, { error: "internal_error" }))
-      .mockResolvedValueOnce(jsonResponse(201, { invitationId: "inv-2" }));
-    const user = userEvent.setup();
-
-    render(<MembersScreen apiDeps={{ fetchImpl }} />);
-
-    await user.click(await screen.findByRole("button", { name: /invite member/i }));
-    await user.type(screen.getByLabelText("Email"), "retry@example.com");
-    await user.click(screen.getByRole("button", { name: /send invite/i }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("internal_error");
-    // Exactly one attempt so far — nothing resubmitted on its own.
-    expect(fetchImpl).toHaveBeenCalledTimes(3);
-
-    await user.click(screen.getByRole("button", { name: /retry/i }));
-
-    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(4));
-    const [url, init] = fetchImpl.mock.calls[3] as [string, RequestInit];
-    expect(url).toBe("/api/accounts/members/invite");
-    expect(JSON.parse(init.body as string)).toEqual({
-      email: "retry@example.com",
-      role: "member",
-    });
   });
 
   it("changing a member's role via the select fires an exact PATCH and reflects the new role", async () => {
@@ -182,7 +116,7 @@ describe("MembersScreen", () => {
       .mockResolvedValueOnce(jsonResponse(200, {}));
     const user = userEvent.setup();
 
-    render(<MembersScreen apiDeps={{ fetchImpl }} />);
+    render(<MembersScreen apiDeps={{ fetchImpl: withInviteLink(fetchImpl) }} />);
 
     await screen.findByText("teammate@example.com");
     const roleSelect = screen.getByRole("combobox", { name: /role for teammate@example\.com/i });
@@ -211,7 +145,7 @@ describe("MembersScreen", () => {
       .mockResolvedValueOnce(jsonResponse(200, {}));
     const user = userEvent.setup();
 
-    render(<MembersScreen apiDeps={{ fetchImpl }} />);
+    render(<MembersScreen apiDeps={{ fetchImpl: withInviteLink(fetchImpl) }} />);
 
     await screen.findByText("teammate@example.com");
     const roleSelect = screen.getByRole("combobox", { name: /role for teammate@example\.com/i });
@@ -245,7 +179,7 @@ describe("MembersScreen", () => {
       .mockResolvedValueOnce(jsonResponse(200, {}));
     const user = userEvent.setup();
 
-    render(<MembersScreen apiDeps={{ fetchImpl }} />);
+    render(<MembersScreen apiDeps={{ fetchImpl: withInviteLink(fetchImpl) }} />);
 
     await screen.findByText("leaving@example.com");
 
@@ -278,7 +212,7 @@ describe("MembersScreen", () => {
       );
     const user = userEvent.setup();
 
-    render(<MembersScreen apiDeps={{ fetchImpl }} />);
+    render(<MembersScreen apiDeps={{ fetchImpl: withInviteLink(fetchImpl) }} />);
 
     await screen.findByText("leaving@example.com");
 
@@ -314,7 +248,7 @@ describe("MembersScreen", () => {
       .mockResolvedValueOnce(jsonResponse(200, {}));
     const user = userEvent.setup();
 
-    render(<MembersScreen apiDeps={{ fetchImpl }} />);
+    render(<MembersScreen apiDeps={{ fetchImpl: withInviteLink(fetchImpl) }} />);
 
     await screen.findByText("leaving@example.com");
 
@@ -347,7 +281,7 @@ describe("MembersScreen", () => {
       .mockResolvedValueOnce(jsonResponse(500, { error: "internal_error" }));
     const user = userEvent.setup();
 
-    render(<MembersScreen apiDeps={{ fetchImpl }} />);
+    render(<MembersScreen apiDeps={{ fetchImpl: withInviteLink(fetchImpl) }} />);
 
     await screen.findByText("leaving@example.com");
 
@@ -370,31 +304,33 @@ describe("MembersScreen", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
 
-  it("revoking a pending invitation: Revoke then Confirm revoke fires an exact DELETE and drops it", async () => {
+
+  it("has no per-person invite form: only the shared invite link panel, for admins", async () => {
     const fetchImpl = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse(200, ADMIN_SESSION))
-      .mockResolvedValueOnce(jsonResponse(200, { members: [] }))
-      .mockResolvedValueOnce(jsonResponse(201, { invitationId: "inv-7" }))
-      .mockResolvedValueOnce(jsonResponse(200, {}));
+      .mockResolvedValueOnce(jsonResponse(200, { members: [member({ id: "u1", email: "boss@acme.test" })] }));
+
+    render(<MembersScreen apiDeps={{ fetchImpl: withInviteLink(fetchImpl) }} />);
+
+    expect(await screen.findByRole("region", { name: /invite link/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /invite member/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("Pending invitations")).not.toBeInTheDocument();
+    // The admin's own email domain prefills the link's domain field.
+    expect(await screen.findByLabelText("Company email domain")).toHaveValue("acme.test");
+  });
+
+  it("tells the admin to replace the link when confirming a removal", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, ADMIN_SESSION))
+      .mockResolvedValueOnce(jsonResponse(200, { members: [member({ id: "m2", email: "other@acme.test", role: "member" })] }));
     const user = userEvent.setup();
 
-    render(<MembersScreen apiDeps={{ fetchImpl }} />);
+    render(<MembersScreen apiDeps={{ fetchImpl: withInviteLink(fetchImpl) }} />);
 
-    await user.click(await screen.findByRole("button", { name: /invite member/i }));
-    await user.type(screen.getByLabelText("Email"), "invitee@example.com");
-    await user.click(screen.getByRole("button", { name: /send invite/i }));
+    await user.click(await screen.findByRole("button", { name: /^remove$/i }));
 
-    expect(await screen.findByText("Pending invitations")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: /^revoke$/i }));
-    await user.click(screen.getByRole("button", { name: /^confirm revoke$/i }));
-
-    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(4));
-    const [url, init] = fetchImpl.mock.calls[3] as [string, RequestInit];
-    expect(url).toBe("/api/accounts/invitations/inv-7");
-    expect(init.method).toBe("DELETE");
-
-    await waitFor(() => expect(screen.queryByText("Pending invitations")).not.toBeInTheDocument());
+    expect(screen.getByText(/replace the link too/i)).toBeInTheDocument();
   });
 });

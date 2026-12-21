@@ -4,7 +4,7 @@
 
 import { withTimeout } from "@knowhow/timeouts";
 
-import { sourcePolicyDefault, type EffectiveIndexingPolicy } from "../domain/container-indexing-policy.js";
+import { applySourceLlmOverride, sourcePolicyDefault, type EffectiveIndexingPolicy } from "../domain/container-indexing-policy.js";
 import type { ContainerIndexingPolicyResolver } from "../domain/ports.js";
 
 /** Safety bound for the policy read on the ingest path; a slow store must fail closed, not stall ingest. */
@@ -32,12 +32,12 @@ export async function resolveIndexingPolicy(
   req: { tenantId: string; source: string; containerKey?: string; language: string | null; documentId: string },
 ): Promise<{ policy: EffectiveIndexingPolicy; unresolved: boolean }> {
   try {
-    const policy = await withTimeout(
+    const resolved = await withTimeout(
       resolver.resolve({ tenantId: req.tenantId, source: req.source, containerKey: req.containerKey, language: req.language }),
       POLICY_RESOLVE_TIMEOUT_MS,
       "indexing policy resolve",
     );
-    return { policy, unresolved: false };
+    return { policy: applySourceLlmOverride(req.source, resolved), unresolved: false };
   } catch (error) {
     // eslint-disable-next-line no-console
     console.error("indexing: policy unresolved, failing closed", {

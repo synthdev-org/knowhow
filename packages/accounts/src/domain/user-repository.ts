@@ -35,6 +35,22 @@ export interface UserRepository {
    */
   emailInUse(email: string): Promise<boolean>;
 
+  /**
+   * True when ANY user row exists in any tenant (the install is "claimed",
+   * plan-first-run.md). Bootstrapping path like {@link emailInUse}: no tenant
+   * context, answered by a SECURITY DEFINER function.
+   */
+  anyUserExists(): Promise<boolean>;
+
+  /**
+   * The claim insert. Atomic with the "is anyone here yet?" check: in one
+   * transaction, under a lock, it re-checks that no user exists and only then
+   * inserts. Of two concurrent callers the loser waits on the lock, sees the
+   * winner's row and gets `null` (the install was claimed). Throws
+   * {@link EmailAlreadyInUseError} like {@link insert}.
+   */
+  insertFirstAdmin(input: NewUser): Promise<User | null>;
+
   findById(tenantID: string, id: string): Promise<User | null>;
 
   /** Active users for a tenant. Used by `ListMembers`. */

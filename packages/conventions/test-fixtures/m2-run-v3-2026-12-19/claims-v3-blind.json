@@ -1,0 +1,1578 @@
+{
+ "shuffleSeed": 20261219,
+ "claims": [
+  {
+   "blindId": "bfcbfaea21b",
+   "repo": "knowhow",
+   "text": "All cross-package imports (distinct file and specifier) reach the imported package through its public entry (424 of 424).",
+   "quantifier": "all",
+   "numerator": 424,
+   "denominator": 424,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b278d49a7c5",
+   "repo": "juice-shop",
+   "text": "Layer 'routes' imports the package-root layer in 115 edges and the package-root layer imports layer 'routes' in 63 edges; layer 'routes' to the package-root layer is the dominant direction.",
+   "quantifier": "direction",
+   "numerator": 115,
+   "denominator": 178,
+   "examples": [
+    "lib/antiCheat.ts",
+    "server.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b30678fdfd8",
+   "repo": "knowhow",
+   "text": "Layer 'app' imports layer 'domain' in 557 edges; layer 'domain' has 0 import edges back to layer 'app'.",
+   "quantifier": "direction",
+   "numerator": 557,
+   "denominator": 557,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b7dbad48afd",
+   "repo": "knowhow",
+   "text": "All source files whose name ends with the word 'stories' that import a third-party module (47 of 47).",
+   "quantifier": "all",
+   "numerator": 47,
+   "denominator": 47,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b4f6382a053",
+   "repo": "juice-shop",
+   "text": "All classes in 'app' directories that do not extend a base type from a third-party module (130 of 130).",
+   "quantifier": "all",
+   "numerator": 130,
+   "denominator": 130,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bf301080a3d",
+   "repo": "knowhow",
+   "text": "All environment variables (literal reads in non-test source) are read by exactly one package (151 of 151).",
+   "quantifier": "all",
+   "numerator": 151,
+   "denominator": 151,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b829f6197ab",
+   "repo": "juice-shop",
+   "text": "All source files whose name ends with the word 'component' that import from module '@angular/common', module '@angular/core', module '@angular/forms', module '@angular/material', module '@angular/router', module '@fortawesome/fontawesome-svg-core', module '@ngx-translate/core' or module 'rxjs' (81 of 81).",
+   "quantifier": "all",
+   "numerator": 81,
+   "denominator": 81,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b8e76d3dcd7",
+   "repo": "knowhow",
+   "text": "Most SQL tables created in .sql files have INSERT, UPDATE or DELETE statements in SQL text only from the package that creates them (47 of 50).",
+   "quantifier": "most",
+   "numerator": 47,
+   "denominator": 50,
+   "examples": [
+    "connector_push_inbox ?- apps/server",
+    "connector_sync_state ?- apps/server",
+    "webhook_container ?- apps/server"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b0bec57a379",
+   "repo": "knowhow",
+   "text": "Most SQL tables created in .sql files have INSERT, UPDATE or DELETE statements in SQL text only from the package that creates them (47 of 50).",
+   "quantifier": "most",
+   "numerator": 47,
+   "denominator": 50,
+   "examples": [
+    "connector_push_inbox ?- apps/server",
+    "connector_sync_state ?- apps/server",
+    "webhook_container ?- apps/server"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b01c001afe4",
+   "repo": "knowhow",
+   "text": "Most environment variables (literal reads in non-test source) have a leading PREFIX_ segment that only one package reads (150 of 151).",
+   "quantifier": "most",
+   "numerator": 150,
+   "denominator": 151,
+   "examples": [
+    "PATH"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b010a31344c",
+   "repo": "juice-shop",
+   "text": "All source files in 'routes' directories that import from module 'express' (61 of 61).",
+   "quantifier": "all",
+   "numerator": 61,
+   "denominator": 61,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b27a0271be8",
+   "repo": "juice-shop",
+   "text": "All source files whose name ends with the word 'service' that import from module '@angular/core', module '@angular/material' or module '@ngx-translate/core' (39 of 39).",
+   "quantifier": "all",
+   "numerator": 39,
+   "denominator": 39,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b1145b83dc0",
+   "repo": "juice-shop",
+   "text": "Some test files import '@angular/common' (83 of 235).",
+   "quantifier": "some",
+   "numerator": 83,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/conversation-storage.service.spec.ts",
+    "frontend/src/app/Services/local-backup.service.spec.ts",
+    "frontend/src/app/Services/snack-bar-helper.service.spec.ts",
+    "frontend/src/app/Services/socket-io.service.spec.ts",
+    "frontend/src/app/Services/window-ref.service.spec.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b98beae1492",
+   "repo": "knowhow",
+   "text": "Most test files import 'vitest' (841 of 912).",
+   "quantifier": "most",
+   "numerator": 841,
+   "denominator": 912,
+   "examples": [
+    "apps/server/src/__tests__/main.test.ts",
+    "apps/server/src/__tests__/migrate.test.ts",
+    "apps/server/src/__tests__/support/accounts-server-deps.ts",
+    "apps/server/src/__tests__/support/fake-github.ts",
+    "apps/server/src/__tests__/support/mcp-server-deps-fixture.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b2bb2eaa57c",
+   "repo": "juice-shop",
+   "text": "Layer 'routes' imports layer 'models' in 59 edges; layer 'models' has 0 import edges back to layer 'routes'.",
+   "quantifier": "direction",
+   "numerator": 59,
+   "denominator": 59,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "be170a06a8a",
+   "repo": "knowhow",
+   "text": "All environment variables (literal reads in non-test source) are read by exactly one package (151 of 151).",
+   "quantifier": "all",
+   "numerator": 151,
+   "denominator": 151,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "be6d3c3293c",
+   "repo": "juice-shop",
+   "text": "Most source files in 'hacking-instructor' directories that declare a value (const, let, var or enum) (15 of 17).",
+   "quantifier": "most",
+   "numerator": 15,
+   "denominator": 17,
+   "examples": [
+    "frontend/src/hacking-instructor/helpers/helpers.ts",
+    "frontend/src/hacking-instructor/index.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b04af9b5c63",
+   "repo": "juice-shop",
+   "text": "All source files in 'routes' directories that import from module 'colors', module 'config', module 'express', module 'html-entities', module 'js-yaml', module 'jsonwebtoken', module 'prom-client' or module 'sequelize' (61 of 61).",
+   "quantifier": "all",
+   "numerator": 61,
+   "denominator": 61,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b9becfb6af5",
+   "repo": "juice-shop",
+   "text": "Some test files import '@angular/core' (113 of 235).",
+   "quantifier": "some",
+   "numerator": 113,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/conversation-storage.service.spec.ts",
+    "frontend/src/app/coding-challenge-page/components/coding-challenge-find-it/format-selected-lines.spec.ts",
+    "frontend/src/app/coding-challenge-page/helpers/handle-verdict.spec.ts",
+    "frontend/src/app/score-board/components/filter-settings/pipes/difficulty-selection-summary.pipe.spec.ts",
+    "frontend/src/app/score-board/filter-settings/query-params-coverter.spec.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b391b827b17",
+   "repo": "juice-shop",
+   "text": "Most source files in 'app' directories that import from module '@angular/common', module '@angular/core', module '@angular/forms', module '@angular/material', module '@angular/router', module '@fortawesome/fontawesome-svg-core', module '@ngx-translate/core' or module 'rxjs' (131 of 148).",
+   "quantifier": "most",
+   "numerator": 131,
+   "denominator": 148,
+   "examples": [
+    "frontend/src/app/Models/backup.model.ts",
+    "frontend/src/app/Models/challenge.model.ts",
+    "frontend/src/app/Models/deliveryMethod.model.ts",
+    "frontend/src/app/Models/hint.model.ts",
+    "frontend/src/app/Models/product.model.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b77583d3824",
+   "repo": "juice-shop",
+   "text": "Most source files in 'app' directories that import from module '@angular/core', module '@angular/forms', module '@angular/material' or module '@ngx-translate/core' (129 of 148).",
+   "quantifier": "most",
+   "numerator": 129,
+   "denominator": 148,
+   "examples": [
+    "frontend/src/app/Models/backup.model.ts",
+    "frontend/src/app/Models/challenge.model.ts",
+    "frontend/src/app/Models/deliveryMethod.model.ts",
+    "frontend/src/app/Models/hint.model.ts",
+    "frontend/src/app/Models/product.model.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bb48728e29e",
+   "repo": "juice-shop",
+   "text": "Most cross-layer import edges inside packages do not go against the dominant direction of their layer pair (356 of 443).",
+   "quantifier": "most",
+   "numerator": 356,
+   "denominator": 443,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b0bd0d667a7",
+   "repo": "knowhow",
+   "text": "All cross-package import edges do not go against the dominant direction of their package pair (424 of 424).",
+   "quantifier": "all",
+   "numerator": 424,
+   "denominator": 424,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bc336a72743",
+   "repo": "knowhow",
+   "text": "Most source files in 'screens' directories that import from module 'react' (29 of 40).",
+   "quantifier": "most",
+   "numerator": 29,
+   "denominator": 40,
+   "examples": [
+    "packages/admin/src/screens/confluence-pages/ConfluencePagesPanel.tsx",
+    "packages/admin/src/screens/confluence-pages/confluence-page-status.ts",
+    "packages/admin/src/screens/connectors/connector-health-rules.ts",
+    "packages/admin/src/screens/enrichment/EnrichmentSettingsPanel.tsx",
+    "packages/admin/src/screens/llm-usage/AsyncErrorAlert.tsx"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bace46ed1cf",
+   "repo": "juice-shop",
+   "text": "Some test files import '@angular/core' (113 of 235).",
+   "quantifier": "some",
+   "numerator": 113,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/conversation-storage.service.spec.ts",
+    "frontend/src/app/coding-challenge-page/components/coding-challenge-find-it/format-selected-lines.spec.ts",
+    "frontend/src/app/coding-challenge-page/helpers/handle-verdict.spec.ts",
+    "frontend/src/app/score-board/components/filter-settings/pipes/difficulty-selection-summary.pipe.spec.ts",
+    "frontend/src/app/score-board/filter-settings/query-params-coverter.spec.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b6539a75376",
+   "repo": "knowhow",
+   "text": "Most instantiations of interface-implementing classes are made from a package other than the class's own (173 of 189).",
+   "quantifier": "most",
+   "numerator": 173,
+   "denominator": 189,
+   "examples": [
+    "apps/server/src/bootstrap/reranker.ts new BoundedConcurrencyReranker",
+    "apps/server/src/bootstrap/reranker.ts new MemoizingReranker",
+    "apps/server/src/bootstrap/reranker.ts new XenovaReranker",
+    "apps/server/src/conventions-runtime/compose-conventions.ts new ConsoleStructuredLog",
+    "apps/server/src/conventions-runtime/compose-conventions.ts new PgCodeContainerReader"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b819fe0b069",
+   "repo": "knowhow",
+   "text": "Most cross-layer import edges inside packages do not go against the dominant direction of their layer pair (1134 of 1136).",
+   "quantifier": "most",
+   "numerator": 1134,
+   "denominator": 1136,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b1b372d06bd",
+   "repo": "juice-shop",
+   "text": "Layer 'routes' imports layer 'models' in 59 edges; layer 'models' has 0 import edges back to layer 'routes'.",
+   "quantifier": "direction",
+   "numerator": 59,
+   "denominator": 59,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b32149dc87a",
+   "repo": "knowhow",
+   "text": "Most cross-layer import edges inside packages do not go against the dominant direction of their layer pair (1134 of 1136).",
+   "quantifier": "most",
+   "numerator": 1134,
+   "denominator": 1136,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bcd87dd82b2",
+   "repo": "knowhow",
+   "text": "Layer 'app' imports layer 'domain' in 557 edges; layer 'domain' has 0 import edges back to layer 'app'.",
+   "quantifier": "direction",
+   "numerator": 557,
+   "denominator": 557,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "be60dfa10c3",
+   "repo": "juice-shop",
+   "text": "Most source files in 'app' directories that import from module '@angular/common', module '@angular/core', module '@angular/forms', module '@angular/material', module '@angular/router' or module '@ngx-translate/core' (131 of 148).",
+   "quantifier": "most",
+   "numerator": 131,
+   "denominator": 148,
+   "examples": [
+    "frontend/src/app/Models/backup.model.ts",
+    "frontend/src/app/Models/challenge.model.ts",
+    "frontend/src/app/Models/deliveryMethod.model.ts",
+    "frontend/src/app/Models/hint.model.ts",
+    "frontend/src/app/Models/product.model.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b9a27b351ba",
+   "repo": "juice-shop",
+   "text": "All source files whose name ends with the word 'component' that import from module '@angular/core' or module '@angular/material' (81 of 81).",
+   "quantifier": "all",
+   "numerator": 81,
+   "denominator": 81,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b618d06ee62",
+   "repo": "juice-shop",
+   "text": "Most source files in 'models' directories that declare a class (21 of 23).",
+   "quantifier": "most",
+   "numerator": 21,
+   "denominator": 23,
+   "examples": [
+    "models/index.ts",
+    "models/relations.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b712075f020",
+   "repo": "knowhow",
+   "text": "Layer 'app' imports layer 'domain' in 557 edges; layer 'domain' has 0 import edges back to layer 'app'.",
+   "quantifier": "direction",
+   "numerator": 557,
+   "denominator": 557,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b496bc22495",
+   "repo": "knowhow",
+   "text": "Most SQL tables created in .sql files have INSERT, UPDATE or DELETE statements in SQL text only from the package that creates them (47 of 50).",
+   "quantifier": "most",
+   "numerator": 47,
+   "denominator": 50,
+   "examples": [
+    "connector_push_inbox ?- apps/server",
+    "connector_sync_state ?- apps/server",
+    "webhook_container ?- apps/server"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b915f1b7fdb",
+   "repo": "knowhow",
+   "text": "All cross-package import edges do not go against the dominant direction of their package pair (424 of 424).",
+   "quantifier": "all",
+   "numerator": 424,
+   "denominator": 424,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b6c810abbab",
+   "repo": "juice-shop",
+   "text": "Layer 'routes' imports the package-root layer in 115 edges and the package-root layer imports layer 'routes' in 63 edges; layer 'routes' to the package-root layer is the dominant direction.",
+   "quantifier": "direction",
+   "numerator": 115,
+   "denominator": 178,
+   "examples": [
+    "lib/antiCheat.ts",
+    "server.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "ba5557799d1",
+   "repo": "knowhow",
+   "text": "All cross-package imports (distinct file and specifier) reach the imported package through its public entry (424 of 424).",
+   "quantifier": "all",
+   "numerator": 424,
+   "denominator": 424,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bacfc4812a1",
+   "repo": "knowhow",
+   "text": "Most cross-package instantiations of interface-implementing classes are made from a single package (172 of 173).",
+   "quantifier": "most",
+   "numerator": 172,
+   "denominator": 173,
+   "examples": [
+    "apps/server"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b248ff73943",
+   "repo": "juice-shop",
+   "text": "Layer 'routes' imports the package-root layer in 115 edges and the package-root layer imports layer 'routes' in 63 edges; layer 'routes' to the package-root layer is the dominant direction.",
+   "quantifier": "direction",
+   "numerator": 115,
+   "denominator": 178,
+   "examples": [
+    "lib/antiCheat.ts",
+    "server.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bf193e41971",
+   "repo": "knowhow",
+   "text": "Most test files import 'vitest' (841 of 912).",
+   "quantifier": "most",
+   "numerator": 841,
+   "denominator": 912,
+   "examples": [
+    "apps/server/src/__tests__/main.test.ts",
+    "apps/server/src/__tests__/migrate.test.ts",
+    "apps/server/src/__tests__/support/accounts-server-deps.ts",
+    "apps/server/src/__tests__/support/fake-github.ts",
+    "apps/server/src/__tests__/support/mcp-server-deps-fixture.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bca61eca774",
+   "repo": "juice-shop",
+   "text": "Some test files import '@angular/core' (113 of 235).",
+   "quantifier": "some",
+   "numerator": 113,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/conversation-storage.service.spec.ts",
+    "frontend/src/app/coding-challenge-page/components/coding-challenge-find-it/format-selected-lines.spec.ts",
+    "frontend/src/app/coding-challenge-page/helpers/handle-verdict.spec.ts",
+    "frontend/src/app/score-board/components/filter-settings/pipes/difficulty-selection-summary.pipe.spec.ts",
+    "frontend/src/app/score-board/filter-settings/query-params-coverter.spec.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bd5b74ea7a1",
+   "repo": "knowhow",
+   "text": "All environment variables (literal reads in non-test source) are read by exactly one package (151 of 151).",
+   "quantifier": "all",
+   "numerator": 151,
+   "denominator": 151,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b4e1b7bf34f",
+   "repo": "knowhow",
+   "text": "Most instantiations of interface-implementing classes are made from a package other than the class's own (173 of 189).",
+   "quantifier": "most",
+   "numerator": 173,
+   "denominator": 189,
+   "examples": [
+    "apps/server/src/bootstrap/reranker.ts new BoundedConcurrencyReranker",
+    "apps/server/src/bootstrap/reranker.ts new MemoizingReranker",
+    "apps/server/src/bootstrap/reranker.ts new XenovaReranker",
+    "apps/server/src/conventions-runtime/compose-conventions.ts new ConsoleStructuredLog",
+    "apps/server/src/conventions-runtime/compose-conventions.ts new PgCodeContainerReader"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b1802b8b599",
+   "repo": "knowhow",
+   "text": "Most SQL tables created in .sql files have INSERT, UPDATE or DELETE statements in SQL text only from the package that creates them (47 of 50).",
+   "quantifier": "most",
+   "numerator": 47,
+   "denominator": 50,
+   "examples": [
+    "connector_push_inbox ?- apps/server",
+    "connector_sync_state ?- apps/server",
+    "webhook_container ?- apps/server"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b3126a3cc2b",
+   "repo": "knowhow",
+   "text": "Most test files import 'vitest' (841 of 912).",
+   "quantifier": "most",
+   "numerator": 841,
+   "denominator": 912,
+   "examples": [
+    "apps/server/src/__tests__/main.test.ts",
+    "apps/server/src/__tests__/migrate.test.ts",
+    "apps/server/src/__tests__/support/accounts-server-deps.ts",
+    "apps/server/src/__tests__/support/fake-github.ts",
+    "apps/server/src/__tests__/support/mcp-server-deps-fixture.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b9676d92b26",
+   "repo": "juice-shop",
+   "text": "Most source files in 'routes' directories that declare a function (57 of 61).",
+   "quantifier": "most",
+   "numerator": 57,
+   "denominator": 61,
+   "examples": [
+    "routes/dataErasure.ts",
+    "routes/recycles.ts",
+    "routes/vulnCodeFixes.ts",
+    "routes/vulnCodeSnippet.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b524b45d3a8",
+   "repo": "knowhow",
+   "text": "Layer 'adapters' imports layer 'domain' in 266 edges; layer 'domain' has 0 import edges back to layer 'adapters'.",
+   "quantifier": "direction",
+   "numerator": 266,
+   "denominator": 266,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bd9976787d6",
+   "repo": "knowhow",
+   "text": "Most cross-package instantiations of interface-implementing classes are made from a single package (172 of 173).",
+   "quantifier": "most",
+   "numerator": 172,
+   "denominator": 173,
+   "examples": [
+    "apps/server"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b2521caa71c",
+   "repo": "knowhow",
+   "text": "Most SQL tables created in .sql files have INSERT, UPDATE or DELETE statements in SQL text only from the package that creates them (47 of 50).",
+   "quantifier": "most",
+   "numerator": 47,
+   "denominator": 50,
+   "examples": [
+    "connector_push_inbox ?- apps/server",
+    "connector_sync_state ?- apps/server",
+    "webhook_container ?- apps/server"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bfd6cefd52d",
+   "repo": "knowhow",
+   "text": "Most cross-package instantiations of interface-implementing classes are made from a single package (172 of 173).",
+   "quantifier": "most",
+   "numerator": 172,
+   "denominator": 173,
+   "examples": [
+    "apps/server"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b79c7ae260a",
+   "repo": "knowhow",
+   "text": "Most repo-declared interfaces that have an implementing class have all implementations in a different directory role than the declaration (98 of 104).",
+   "quantifier": "most",
+   "numerator": 98,
+   "denominator": 104,
+   "examples": [
+    "packages/accounts#ClientSecretCipher",
+    "packages/accounts#EmailSender",
+    "packages/accounts#InvitationRepository",
+    "packages/accounts#InviteLinkRepository",
+    "packages/accounts#OidcClient"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b67681dccc5",
+   "repo": "knowhow",
+   "text": "Most source files in 'screens' directories that import from module '@storybook/react-vite', module 'react' or module 'storybook' (29 of 40).",
+   "quantifier": "most",
+   "numerator": 29,
+   "denominator": 40,
+   "examples": [
+    "packages/admin/src/screens/confluence-pages/ConfluencePagesPanel.tsx",
+    "packages/admin/src/screens/confluence-pages/confluence-page-status.ts",
+    "packages/admin/src/screens/connectors/connector-health-rules.ts",
+    "packages/admin/src/screens/enrichment/EnrichmentSettingsPanel.tsx",
+    "packages/admin/src/screens/llm-usage/AsyncErrorAlert.tsx"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bc14111c3b6",
+   "repo": "knowhow",
+   "text": "Layer 'app' imports layer 'domain' in 557 edges; layer 'domain' has 0 import edges back to layer 'app'.",
+   "quantifier": "direction",
+   "numerator": 557,
+   "denominator": 557,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b8b4415ea20",
+   "repo": "knowhow",
+   "text": "Layer 'adapters' imports layer 'domain' in 266 edges; layer 'domain' has 0 import edges back to layer 'adapters'.",
+   "quantifier": "direction",
+   "numerator": 266,
+   "denominator": 266,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b9196b5c97b",
+   "repo": "knowhow",
+   "text": "All cross-package imports (distinct file and specifier) reach the imported package through its public entry (424 of 424).",
+   "quantifier": "all",
+   "numerator": 424,
+   "denominator": 424,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b30c00e73e0",
+   "repo": "juice-shop",
+   "text": "All source files in 'models' directories that declare a re-export or export list (23 of 23).",
+   "quantifier": "all",
+   "numerator": 23,
+   "denominator": 23,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b748ed259c0",
+   "repo": "knowhow",
+   "text": "Layer 'adapters' imports layer 'domain' in 266 edges; layer 'domain' has 0 import edges back to layer 'adapters'.",
+   "quantifier": "direction",
+   "numerator": 266,
+   "denominator": 266,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b16cf4429a4",
+   "repo": "juice-shop",
+   "text": "15 of 82 interface declarations are located in a package-root directory.",
+   "quantifier": "exact",
+   "numerator": 15,
+   "denominator": 82,
+   "examples": [
+    "lib/codingChallenges.ts#CachedCodeChallenge",
+    "lib/codingChallenges.ts#FileMatch",
+    "lib/config.types.ts#AppConfig",
+    "lib/config.types.ts#ApplicationConfig",
+    "lib/config.types.ts#ChallengesConfig"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": false
+  },
+  {
+   "blindId": "b7e9e173e51",
+   "repo": "knowhow",
+   "text": "Most environment variables (literal reads in non-test source) have a leading PREFIX_ segment that only one package reads (150 of 151).",
+   "quantifier": "most",
+   "numerator": 150,
+   "denominator": 151,
+   "examples": [
+    "PATH"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bc10371003c",
+   "repo": "juice-shop",
+   "text": "Most cross-layer import edges inside packages do not go against the dominant direction of their layer pair (356 of 443).",
+   "quantifier": "most",
+   "numerator": 356,
+   "denominator": 443,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bdaedf7e8d9",
+   "repo": "knowhow",
+   "text": "Most repo-declared interfaces that have an implementing class have all implementations in a different directory role than the declaration (98 of 104).",
+   "quantifier": "most",
+   "numerator": 98,
+   "denominator": 104,
+   "examples": [
+    "packages/accounts#ClientSecretCipher",
+    "packages/accounts#EmailSender",
+    "packages/accounts#InvitationRepository",
+    "packages/accounts#InviteLinkRepository",
+    "packages/accounts#OidcClient"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b0fbd528536",
+   "repo": "juice-shop",
+   "text": "Some test files import '@angular/core' (113 of 235).",
+   "quantifier": "some",
+   "numerator": 113,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/conversation-storage.service.spec.ts",
+    "frontend/src/app/coding-challenge-page/components/coding-challenge-find-it/format-selected-lines.spec.ts",
+    "frontend/src/app/coding-challenge-page/helpers/handle-verdict.spec.ts",
+    "frontend/src/app/score-board/components/filter-settings/pipes/difficulty-selection-summary.pipe.spec.ts",
+    "frontend/src/app/score-board/filter-settings/query-params-coverter.spec.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b3110702e8b",
+   "repo": "knowhow",
+   "text": "All cross-package imports (distinct file and specifier) reach the imported package through its public entry (424 of 424).",
+   "quantifier": "all",
+   "numerator": 424,
+   "denominator": 424,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b3282ac49c1",
+   "repo": "juice-shop",
+   "text": "Some test files import '@angular/common' (83 of 235).",
+   "quantifier": "some",
+   "numerator": 83,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/conversation-storage.service.spec.ts",
+    "frontend/src/app/Services/local-backup.service.spec.ts",
+    "frontend/src/app/Services/snack-bar-helper.service.spec.ts",
+    "frontend/src/app/Services/socket-io.service.spec.ts",
+    "frontend/src/app/Services/window-ref.service.spec.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bcc8b7af65f",
+   "repo": "juice-shop",
+   "text": "Layer 'routes' imports the package-root layer in 115 edges and the package-root layer imports layer 'routes' in 63 edges; layer 'routes' to the package-root layer is the dominant direction.",
+   "quantifier": "direction",
+   "numerator": 115,
+   "denominator": 178,
+   "examples": [
+    "lib/antiCheat.ts",
+    "server.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b87d5368151",
+   "repo": "juice-shop",
+   "text": "Most source files in 'app' directories that import from module '@angular/core' (127 of 148).",
+   "quantifier": "most",
+   "numerator": 127,
+   "denominator": 148,
+   "examples": [
+    "frontend/src/app/Models/backup.model.ts",
+    "frontend/src/app/Models/challenge.model.ts",
+    "frontend/src/app/Models/deliveryMethod.model.ts",
+    "frontend/src/app/Models/hint.model.ts",
+    "frontend/src/app/Models/product.model.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b6958c202f9",
+   "repo": "knowhow",
+   "text": "Most environment variables (literal reads in non-test source) have a leading PREFIX_ segment that only one package reads (150 of 151).",
+   "quantifier": "most",
+   "numerator": 150,
+   "denominator": 151,
+   "examples": [
+    "PATH"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b054f03e9f4",
+   "repo": "juice-shop",
+   "text": "Layer 'routes' imports layer 'models' in 59 edges; layer 'models' has 0 import edges back to layer 'routes'.",
+   "quantifier": "direction",
+   "numerator": 59,
+   "denominator": 59,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b9a8425ae43",
+   "repo": "knowhow",
+   "text": "Most repo-declared interfaces that have an implementing class have all implementations in a different directory role than the declaration (98 of 104).",
+   "quantifier": "most",
+   "numerator": 98,
+   "denominator": 104,
+   "examples": [
+    "packages/accounts#ClientSecretCipher",
+    "packages/accounts#EmailSender",
+    "packages/accounts#InvitationRepository",
+    "packages/accounts#InviteLinkRepository",
+    "packages/accounts#OidcClient"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b07ad627b0d",
+   "repo": "knowhow",
+   "text": "Most environment variables (literal reads in non-test source) have a leading PREFIX_ segment that only one package reads (150 of 151).",
+   "quantifier": "most",
+   "numerator": 150,
+   "denominator": 151,
+   "examples": [
+    "PATH"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bb86b242c92",
+   "repo": "knowhow",
+   "text": "Most source files in 'screens' directories that import from module '@storybook/react-vite' or module 'react' (29 of 40).",
+   "quantifier": "most",
+   "numerator": 29,
+   "denominator": 40,
+   "examples": [
+    "packages/admin/src/screens/confluence-pages/ConfluencePagesPanel.tsx",
+    "packages/admin/src/screens/confluence-pages/confluence-page-status.ts",
+    "packages/admin/src/screens/connectors/connector-health-rules.ts",
+    "packages/admin/src/screens/enrichment/EnrichmentSettingsPanel.tsx",
+    "packages/admin/src/screens/llm-usage/AsyncErrorAlert.tsx"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b4fd064721a",
+   "repo": "knowhow",
+   "text": "Most cross-package instantiations of interface-implementing classes are made from a single package (172 of 173).",
+   "quantifier": "most",
+   "numerator": 172,
+   "denominator": 173,
+   "examples": [
+    "apps/server"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b74e1660d4e",
+   "repo": "juice-shop",
+   "text": "Most cross-layer import edges inside packages do not go against the dominant direction of their layer pair (356 of 443).",
+   "quantifier": "most",
+   "numerator": 356,
+   "denominator": 443,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b96526b4536",
+   "repo": "juice-shop",
+   "text": "Layer 'routes' imports layer 'models' in 59 edges; layer 'models' has 0 import edges back to layer 'routes'.",
+   "quantifier": "direction",
+   "numerator": 59,
+   "denominator": 59,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b8c4b99f3ca",
+   "repo": "knowhow",
+   "text": "Most cross-package instantiations of interface-implementing classes are made from a single package (172 of 173).",
+   "quantifier": "most",
+   "numerator": 172,
+   "denominator": 173,
+   "examples": [
+    "apps/server"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b61f1b28bc9",
+   "repo": "juice-shop",
+   "text": "All source files in 'routes' directories that import from module 'express' (61 of 61).",
+   "quantifier": "all",
+   "numerator": 61,
+   "denominator": 61,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b8137b706ee",
+   "repo": "juice-shop",
+   "text": "All source files in 'models' directories that import from module 'sequelize' (23 of 23).",
+   "quantifier": "all",
+   "numerator": 23,
+   "denominator": 23,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bf4667cca9a",
+   "repo": "juice-shop",
+   "text": "Most cross-layer import edges inside packages do not go against the dominant direction of their layer pair (356 of 443).",
+   "quantifier": "most",
+   "numerator": 356,
+   "denominator": 443,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bc7b4fe6c3c",
+   "repo": "juice-shop",
+   "text": "Some test files import '@angular/common' (83 of 235).",
+   "quantifier": "some",
+   "numerator": 83,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/conversation-storage.service.spec.ts",
+    "frontend/src/app/Services/local-backup.service.spec.ts",
+    "frontend/src/app/Services/snack-bar-helper.service.spec.ts",
+    "frontend/src/app/Services/socket-io.service.spec.ts",
+    "frontend/src/app/Services/window-ref.service.spec.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b2c9ff8c7d2",
+   "repo": "knowhow",
+   "text": "Most cross-layer import edges inside packages do not go against the dominant direction of their layer pair (1134 of 1136).",
+   "quantifier": "most",
+   "numerator": 1134,
+   "denominator": 1136,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b1e64f31c97",
+   "repo": "knowhow",
+   "text": "Most repo-declared interfaces that have an implementing class have all implementations in a different directory role than the declaration (98 of 104).",
+   "quantifier": "most",
+   "numerator": 98,
+   "denominator": 104,
+   "examples": [
+    "packages/accounts#ClientSecretCipher",
+    "packages/accounts#EmailSender",
+    "packages/accounts#InvitationRepository",
+    "packages/accounts#InviteLinkRepository",
+    "packages/accounts#OidcClient"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b00d4fc99ab",
+   "repo": "knowhow",
+   "text": "All cross-package import edges do not go against the dominant direction of their package pair (424 of 424).",
+   "quantifier": "all",
+   "numerator": 424,
+   "denominator": 424,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b9481421947",
+   "repo": "knowhow",
+   "text": "All cross-package import edges do not go against the dominant direction of their package pair (424 of 424).",
+   "quantifier": "all",
+   "numerator": 424,
+   "denominator": 424,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b5cfa7ac1ff",
+   "repo": "juice-shop",
+   "text": "Most source files in 'models' directories that are imported by files in 'routes' directories (20 of 23).",
+   "quantifier": "most",
+   "numerator": 20,
+   "denominator": 23,
+   "examples": [
+    "models/challengeDependency.ts",
+    "models/hint.ts",
+    "models/relations.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b9f192b6c69",
+   "repo": "juice-shop",
+   "text": "Most source files in 'app' directories that declare a class (127 of 148).",
+   "quantifier": "most",
+   "numerator": 127,
+   "denominator": 148,
+   "examples": [
+    "frontend/src/app/Models/backup.model.ts",
+    "frontend/src/app/Models/challenge.model.ts",
+    "frontend/src/app/Models/deliveryMethod.model.ts",
+    "frontend/src/app/Models/hint.model.ts",
+    "frontend/src/app/Models/product.model.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bd1258c5154",
+   "repo": "knowhow",
+   "text": "All cross-package import edges do not go against the dominant direction of their package pair (424 of 424).",
+   "quantifier": "all",
+   "numerator": 424,
+   "denominator": 424,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b6a63db25f2",
+   "repo": "knowhow",
+   "text": "Most test files import 'vitest' (841 of 912).",
+   "quantifier": "most",
+   "numerator": 841,
+   "denominator": 912,
+   "examples": [
+    "apps/server/src/__tests__/main.test.ts",
+    "apps/server/src/__tests__/migrate.test.ts",
+    "apps/server/src/__tests__/support/accounts-server-deps.ts",
+    "apps/server/src/__tests__/support/fake-github.ts",
+    "apps/server/src/__tests__/support/mcp-server-deps-fixture.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bc1fb0ed424",
+   "repo": "knowhow",
+   "text": "Most repo-declared interfaces that have an implementing class have all implementations in a different directory role than the declaration (98 of 104).",
+   "quantifier": "most",
+   "numerator": 98,
+   "denominator": 104,
+   "examples": [
+    "packages/accounts#ClientSecretCipher",
+    "packages/accounts#EmailSender",
+    "packages/accounts#InvitationRepository",
+    "packages/accounts#InviteLinkRepository",
+    "packages/accounts#OidcClient"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b584c901b7f",
+   "repo": "knowhow",
+   "text": "Most environment variables (literal reads in non-test source) have a leading PREFIX_ segment that only one package reads (150 of 151).",
+   "quantifier": "most",
+   "numerator": 150,
+   "denominator": 151,
+   "examples": [
+    "PATH"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b9d03fbeabf",
+   "repo": "juice-shop",
+   "text": "Most source files in 'hacking-instructor' directories that declare a value (const, let, var or enum) (15 of 17).",
+   "quantifier": "most",
+   "numerator": 15,
+   "denominator": 17,
+   "examples": [
+    "frontend/src/hacking-instructor/helpers/helpers.ts",
+    "frontend/src/hacking-instructor/index.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b4a0157b1c6",
+   "repo": "juice-shop",
+   "text": "Some interface declarations are located in a 'app' directory (42 of 82).",
+   "quantifier": "some",
+   "numerator": 42,
+   "denominator": 82,
+   "examples": [
+    "frontend/src/app/Models/backup.model.ts#Backup",
+    "frontend/src/app/Models/challenge.model.ts#Challenge",
+    "frontend/src/app/Models/deliveryMethod.model.ts#DeliveryMethod",
+    "frontend/src/app/Models/hint.model.ts#Hint",
+    "frontend/src/app/Models/product.model.ts#Product"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": false
+  },
+  {
+   "blindId": "b409d6769f0",
+   "repo": "juice-shop",
+   "text": "Most cross-layer import edges inside packages do not go against the dominant direction of their layer pair (356 of 443).",
+   "quantifier": "most",
+   "numerator": 356,
+   "denominator": 443,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bea6f9d6c38",
+   "repo": "knowhow",
+   "text": "Most cross-layer import edges inside packages do not go against the dominant direction of their layer pair (1134 of 1136).",
+   "quantifier": "most",
+   "numerator": 1134,
+   "denominator": 1136,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b49292ddcfa",
+   "repo": "juice-shop",
+   "text": "All source files whose name ends with the word 'service' that import from module '@angular/common', module '@angular/core', module '@ngx-translate/core' or module 'rxjs' (39 of 39).",
+   "quantifier": "all",
+   "numerator": 39,
+   "denominator": 39,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b8e331e8a18",
+   "repo": "knowhow",
+   "text": "All source files in 'chat-model' directories that declare a class (7 of 7).",
+   "quantifier": "all",
+   "numerator": 7,
+   "denominator": 7,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b0281d22d64",
+   "repo": "knowhow",
+   "text": "Most instantiations of interface-implementing classes are made from a package other than the class's own (173 of 189).",
+   "quantifier": "most",
+   "numerator": 173,
+   "denominator": 189,
+   "examples": [
+    "apps/server/src/bootstrap/reranker.ts new BoundedConcurrencyReranker",
+    "apps/server/src/bootstrap/reranker.ts new MemoizingReranker",
+    "apps/server/src/bootstrap/reranker.ts new XenovaReranker",
+    "apps/server/src/conventions-runtime/compose-conventions.ts new ConsoleStructuredLog",
+    "apps/server/src/conventions-runtime/compose-conventions.ts new PgCodeContainerReader"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b00eff85a73",
+   "repo": "juice-shop",
+   "text": "Some test files import '@angular/core' (113 of 235).",
+   "quantifier": "some",
+   "numerator": 113,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/conversation-storage.service.spec.ts",
+    "frontend/src/app/coding-challenge-page/components/coding-challenge-find-it/format-selected-lines.spec.ts",
+    "frontend/src/app/coding-challenge-page/helpers/handle-verdict.spec.ts",
+    "frontend/src/app/score-board/components/filter-settings/pipes/difficulty-selection-summary.pipe.spec.ts",
+    "frontend/src/app/score-board/filter-settings/query-params-coverter.spec.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bb38b2d05a6",
+   "repo": "knowhow",
+   "text": "All cross-package imports (distinct file and specifier) reach the imported package through its public entry (424 of 424).",
+   "quantifier": "all",
+   "numerator": 424,
+   "denominator": 424,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b38d43a085e",
+   "repo": "knowhow",
+   "text": "Most instantiations of interface-implementing classes are made from a package other than the class's own (173 of 189).",
+   "quantifier": "most",
+   "numerator": 173,
+   "denominator": 189,
+   "examples": [
+    "apps/server/src/bootstrap/reranker.ts new BoundedConcurrencyReranker",
+    "apps/server/src/bootstrap/reranker.ts new MemoizingReranker",
+    "apps/server/src/bootstrap/reranker.ts new XenovaReranker",
+    "apps/server/src/conventions-runtime/compose-conventions.ts new ConsoleStructuredLog",
+    "apps/server/src/conventions-runtime/compose-conventions.ts new PgCodeContainerReader"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bdf65a9830a",
+   "repo": "juice-shop",
+   "text": "Most source files in 'app' directories that declare a class (127 of 148).",
+   "quantifier": "most",
+   "numerator": 127,
+   "denominator": 148,
+   "examples": [
+    "frontend/src/app/Models/backup.model.ts",
+    "frontend/src/app/Models/challenge.model.ts",
+    "frontend/src/app/Models/deliveryMethod.model.ts",
+    "frontend/src/app/Models/hint.model.ts",
+    "frontend/src/app/Models/product.model.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b3fe4f0b2c3",
+   "repo": "juice-shop",
+   "text": "Some test files import '@angular/common' (83 of 235).",
+   "quantifier": "some",
+   "numerator": 83,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/conversation-storage.service.spec.ts",
+    "frontend/src/app/Services/local-backup.service.spec.ts",
+    "frontend/src/app/Services/snack-bar-helper.service.spec.ts",
+    "frontend/src/app/Services/socket-io.service.spec.ts",
+    "frontend/src/app/Services/window-ref.service.spec.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b69e16455fb",
+   "repo": "juice-shop",
+   "text": "Some test files import '@angular/common' (83 of 235).",
+   "quantifier": "some",
+   "numerator": 83,
+   "denominator": 235,
+   "examples": [
+    "frontend/src/app/Services/conversation-storage.service.spec.ts",
+    "frontend/src/app/Services/local-backup.service.spec.ts",
+    "frontend/src/app/Services/snack-bar-helper.service.spec.ts",
+    "frontend/src/app/Services/socket-io.service.spec.ts",
+    "frontend/src/app/Services/window-ref.service.spec.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b783660b695",
+   "repo": "knowhow",
+   "text": "All environment variables (literal reads in non-test source) are read by exactly one package (151 of 151).",
+   "quantifier": "all",
+   "numerator": 151,
+   "denominator": 151,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b36707ec714",
+   "repo": "knowhow",
+   "text": "Most test files import 'vitest' (841 of 912).",
+   "quantifier": "most",
+   "numerator": 841,
+   "denominator": 912,
+   "examples": [
+    "apps/server/src/__tests__/main.test.ts",
+    "apps/server/src/__tests__/migrate.test.ts",
+    "apps/server/src/__tests__/support/accounts-server-deps.ts",
+    "apps/server/src/__tests__/support/fake-github.ts",
+    "apps/server/src/__tests__/support/mcp-server-deps-fixture.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b8de7b9e1db",
+   "repo": "juice-shop",
+   "text": "Layer 'routes' imports the package-root layer in 115 edges and the package-root layer imports layer 'routes' in 63 edges; layer 'routes' to the package-root layer is the dominant direction.",
+   "quantifier": "direction",
+   "numerator": 115,
+   "denominator": 178,
+   "examples": [
+    "lib/antiCheat.ts",
+    "server.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bc7892e8e25",
+   "repo": "knowhow",
+   "text": "Most cross-layer import edges inside packages do not go against the dominant direction of their layer pair (1134 of 1136).",
+   "quantifier": "most",
+   "numerator": 1134,
+   "denominator": 1136,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "baf5ba20501",
+   "repo": "knowhow",
+   "text": "Layer 'app' imports layer 'domain' in 557 edges; layer 'domain' has 0 import edges back to layer 'app'.",
+   "quantifier": "direction",
+   "numerator": 557,
+   "denominator": 557,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b27896fdc3b",
+   "repo": "knowhow",
+   "text": "Most instantiations of interface-implementing classes are made from a package other than the class's own (173 of 189).",
+   "quantifier": "most",
+   "numerator": 173,
+   "denominator": 189,
+   "examples": [
+    "apps/server/src/bootstrap/reranker.ts new BoundedConcurrencyReranker",
+    "apps/server/src/bootstrap/reranker.ts new MemoizingReranker",
+    "apps/server/src/bootstrap/reranker.ts new XenovaReranker",
+    "apps/server/src/conventions-runtime/compose-conventions.ts new ConsoleStructuredLog",
+    "apps/server/src/conventions-runtime/compose-conventions.ts new PgCodeContainerReader"
+   ],
+   "exampleKind": "satisfying",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b6c58c7f6de",
+   "repo": "knowhow",
+   "text": "All source files in 'components' directories that do not declare an interface (141 of 141).",
+   "quantifier": "all",
+   "numerator": 141,
+   "denominator": 141,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b0f8765e848",
+   "repo": "knowhow",
+   "text": "All environment variables (literal reads in non-test source) are read by exactly one package (151 of 151).",
+   "quantifier": "all",
+   "numerator": 151,
+   "denominator": 151,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b5c7d4f9336",
+   "repo": "juice-shop",
+   "text": "Layer 'routes' imports layer 'models' in 59 edges; layer 'models' has 0 import edges back to layer 'routes'.",
+   "quantifier": "direction",
+   "numerator": 59,
+   "denominator": 59,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "bea39ece3f1",
+   "repo": "juice-shop",
+   "text": "Most source files in 'routes' directories that declare a function (57 of 61).",
+   "quantifier": "most",
+   "numerator": 57,
+   "denominator": 61,
+   "examples": [
+    "routes/dataErasure.ts",
+    "routes/recycles.ts",
+    "routes/vulnCodeFixes.ts",
+    "routes/vulnCodeSnippet.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b3bfd49bdcf",
+   "repo": "knowhow",
+   "text": "Layer 'adapters' imports layer 'domain' in 266 edges; layer 'domain' has 0 import edges back to layer 'adapters'.",
+   "quantifier": "direction",
+   "numerator": 266,
+   "denominator": 266,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b19ff464633",
+   "repo": "knowhow",
+   "text": "Layer 'adapters' imports layer 'domain' in 266 edges; layer 'domain' has 0 import edges back to layer 'adapters'.",
+   "quantifier": "direction",
+   "numerator": 266,
+   "denominator": 266,
+   "examples": [],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  },
+  {
+   "blindId": "b699a640e52",
+   "repo": "juice-shop",
+   "text": "Most source files in 'models' directories that declare a class (21 of 23).",
+   "quantifier": "most",
+   "numerator": 21,
+   "denominator": 23,
+   "examples": [
+    "models/index.ts",
+    "models/relations.ts"
+   ],
+   "exampleKind": "exceptions",
+   "nonDiscoverable": true
+  }
+ ]
+}

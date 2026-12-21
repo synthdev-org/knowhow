@@ -10,6 +10,7 @@
 // tick, reaching into no module's internals (rule-testing rule 8).
 
 import { listSourceContainers } from "./container-config.js";
+import { readInstances } from "./read-instances.js";
 import { SyncContainer } from "./sync-container.js";
 import { runWholeSourceSweep, type WholeSourceSweepDeps } from "./whole-source-sweep.js";
 
@@ -23,7 +24,7 @@ export class TriggerFullSync {
   }
 
   async execute(tenantID: string, source: string, containerKey?: string): Promise<void> {
-    const allRefs = listSourceContainers(this.deps.instances, tenantID, source);
+    const allRefs = listSourceContainers(await readInstances(this.deps), tenantID, source);
 
     // Defensive guard (this stage's own judgment call, not spelled out in
     // the plan): a `(tenant, source)` with ZERO configured containers is

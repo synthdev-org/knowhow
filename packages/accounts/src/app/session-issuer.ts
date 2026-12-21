@@ -63,3 +63,11 @@ export async function isSsoEnforced(repository: Pick<OidcConfigRepository, "find
   const config = await repository.findByTenantId(tenantId);
   return !!config && config.status === "active" && config.ssoEnforced && !isPublicMailDomain(config.allowedEmailDomain);
 }
+
+/** Plan-first-run.md Q1: SSO is "configured" when the tenant's OIDC config is
+ *  `active`, enforced or not (a public-domain row is ignored, as above). The
+ *  invite link then admits nobody with a password. */
+export async function isSsoConfigured(repository: Pick<OidcConfigRepository, "findByTenantId">, tenantId: string): Promise<boolean> {
+  const config = await repository.findByTenantId(tenantId);
+  return !!config && config.status === "active" && !isPublicMailDomain(config.allowedEmailDomain);
+}

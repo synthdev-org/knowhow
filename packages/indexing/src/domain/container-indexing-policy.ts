@@ -30,9 +30,33 @@ export interface EffectiveIndexingPolicy {
   resolvedFrom: { llmEnrichment: PolicyLayerName; layer2Enabled: PolicyLayerName; layer4Enabled: PolicyLayerName };
 }
 
+/**
+ * Sources whose documents are derived text and must NEVER be LLM-enriched, whatever any container, project or tenant layer
+ * says (docs/plans/plan-codebase-conventions.md A4, spec-codebase-conventions.md D16): re-enriching a generated profile would
+ * feed it into RAPTOR and reconciliation. A layer-ranked default alone loses to a tenant default of true, hence the hard override.
+ */
+const LLM_FORBIDDEN_SOURCES: ReadonlySet<string> = new Set(["conventions"]);
+
+/** For SQL that must never flip a forbidden source's stored `llm_enrichment` stamp ON (RAPTOR/graph read that stamp). */
+export const LLM_FORBIDDEN_SOURCE_LIST: readonly string[] = [...LLM_FORBIDDEN_SOURCES];
+
 /** The lowest layer: today's behaviour (LLM on) plus the per-source Layer 2/4 table. */
 export function sourcePolicyDefault(source: string, language?: string | null): Required<PolicyLayer> {
+  if (LLM_FORBIDDEN_SOURCES.has(source)) return { llmEnrichment: false, layer2Enabled: false, layer4Enabled: false };
   return { llmEnrichment: true, ...defaultEnrichmentLayerConfig(source, language) };
+}
+
+/** The hard override: applied AFTER layer resolution, so no layer (nor a custom resolver) can turn the LLM on for a forbidden source. */
+export function applySourceLlmOverride(source: string, policy: EffectiveIndexingPolicy): EffectiveIndexingPolicy {
+  if (!LLM_FORBIDDEN_SOURCES.has(source)) return policy;
+  return {
+    llmEnrichment: false,
+    layer2Enabled: false,
+    layer4Enabled: false,
+    layer2Requested: false,
+    layer4Requested: false,
+    resolvedFrom: { llmEnrichment: "source-default", layer2Enabled: "source-default", layer4Enabled: "source-default" },
+  };
 }
 
 export function resolveEffectivePolicy(layers: {
@@ -49,7 +73,16 @@ export function resolveEffectivePolicy(layers: {
   ];
 
   const pick = (field: keyof PolicyLayer): [boolean, PolicyLayerName] => {
-    for (const [name, layer] of ordered) {
+    // D15 narrow-only: when a project owns the container its override may only turn a field OFF; an "on" falls through
+    // to the project > tenant > source chain, so a stale container row can never re-enable what the project disabled.
+    if (layers.project !== undefined && layers.container?.[field] === true) {
+      return pickFrom(ordered.slice(1), field);
+    }
+    return pickFrom(ordered, field);
+  };
+
+  const pickFrom = (list: [PolicyLayerName, PolicyLayer | undefined][], field: keyof PolicyLayer): [boolean, PolicyLayerName] => {
+    for (const [name, layer] of list) {
       const value = layer?.[field];
       if (value !== undefined) {
         return [value, name];

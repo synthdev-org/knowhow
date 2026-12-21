@@ -53,6 +53,7 @@
 // the Hugging Face hub via @xenova/transformers' cache — expected, not a
 // bug (see embedding/'s own integration test's header comment).
 
+import { StaticConnectorInstanceSource } from "@knowhow/connectors-runtime";
 import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 
@@ -372,7 +373,7 @@ describe("M1 walking skeleton — TriggerFullSync end-to-end through indexing, r
       syncStateStore,
       documentIngest,
       tenantResolver,
-      instances: [runtimeInstanceConfig],
+      instanceSource: new StaticConnectorInstanceSource([runtimeInstanceConfig]),
       clock: SYSTEM_CLOCK,
       randomSource: SYSTEM_RANDOM_SOURCE,
     });

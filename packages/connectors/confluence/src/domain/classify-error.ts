@@ -40,6 +40,11 @@ export function classifyHttpError(status: number, retryAfterHeader: string | nul
 }
 
 export function classifyNetworkError(error: unknown): ConnectorError {
-  const message = error instanceof Error ? error.message : String(error);
+  // A guarded (project-built) instance refused the host or a redirect: it cannot succeed by retrying, and the text is fixed.
+  if (error instanceof Error && (error.name === "RedirectBlockedError" || error.name === "HostNotAllowedError")) {
+    return new ConnectorError("permanent", `Confluence API request blocked (${error.name})`);
+  }
+  // Drop any URL userinfo ("//user:pw@") before the text can reach a status row or a log.
+  const message = (error instanceof Error ? error.message : String(error)).replace(/\/\/[^/\s@]*@/g, "//");
   return new ConnectorError("transient", `Confluence API network error: ${message}`, { cause: error });
 }

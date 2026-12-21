@@ -112,7 +112,9 @@ accounts/         (speced: spec-accounts.md — accepted)
                   tables, pinned to the default pool like identity/'s store: every entry
                   path is a lookup that yields the tenant). Depends on tenancy/
                   (TenantResolver + TenantProvisioner), identity/ (ApiKeyIssuer,
-                  ApiKeyLister, ApiKeyRevoker); depended on by nothing — a top-level entry point for
+                  ApiKeyLister, ApiKeyRevoker), and since Phase 5 of spec-projects.md "Phasing"
+                  projects/ (ProjectAdmin, wrapped by thin `manage`/`read Project` use cases);
+                  depended on by nothing — a top-level entry point for
                   whatever management transport later calls it.
 
 code-analysis/    (speced: spec-code-ast-analysis.md — see Amendments 2026-09-07)
@@ -154,7 +156,10 @@ connectors/runtime/    (speced: spec-connectors.md — decided)
                   (spec-webhook-connector.md) — the durable-inbox-plus-drain-loop half of
                   push ingestion, reusing the same delivery/retry/fact-context machinery as
                   the pull path; connector_sync_state and its cursor semantics are untouched
-                  by this (push containers never get a row there).
+                  by this (push containers never get a row there). Proposed (spec-projects.md,
+                  ADR 0010, Phase 1): gains a consumer-owned ConnectorInstanceSource port
+                  (list() -> the current ConnectorInstanceConfig[], read each tick, last good
+                  list kept on failure) so instances can come from the DB as well as env.
 
 connectors/<source>/   (speced: spec-connectors.md — decided; one module per source:
                   confluence, slack, github, code)
@@ -178,6 +183,30 @@ connectors/webhook/    (speced: spec-webhook-connector.md — decided)
                   container config — the push inbox and its drain loop are
                   connectors/runtime's, same "runtime owns delivery" rule as the pull
                   connectors.
+
+projects/         (decided: spec-projects.md, docs/adr/0010; Phases 2-3 built 2026-12-18, registered in
+                  tools/module-graph.json; wired into apps/server behind PROJECTS_ENABLED)
+                  Named projects: a group of >=1 connector sources plus a shared indexing
+                  policy (LLM enrichment on/off, Layers 2/4), created and edited by a tenant
+                  admin at runtime (the webhook_container model, generalized). Owns project and
+                  project_source. Knows source types only through an injected
+                  SourceTypeDescriptor registry — it depends on NO connector module. Depends on
+                  tenancy/ (TenantResolver) and, from the secret-protection phase, the shared
+                  crypto/ leaf. Exposes narrow ports, one per consumer: ListActiveProjectSources
+                  (read DTOs, tenants enumerated through a ProjectTenantIds port backed by a SECURITY DEFINER
+                  function, migration 0002, adapted to connectors/runtime's ConnectorInstanceSource at the
+                  composition root), a project-policy read port (adapted to indexing/'s
+                  ProjectPolicyLookup), and the management use cases accounts/ wraps. A source's
+                  per-container policy override is NOT stored here: it lives in indexing/'s
+                  container_indexing_policy, written only through indexing/'s
+                  ContainerIndexingPolicyAdmin port.
+                  Phase 8 (built 2026-12-21, flag PROJECTS_CREDENTIALED_SOURCES_ENABLED, default off): three more
+                  descriptors (confluence, slack, github issues/PRs) with a per-source sealed credential; new narrow
+                  ports SourceCredentialOpener, SourceProbe and SyncRetrier, each implemented at the composition root
+                  (the probe over connector-owned adapters, the retrier over connectors/runtime's
+                  ClearConnectorQuarantine). projects/ still imports no connector module; each of
+                  connectors/{confluence,slack,github} gains its own instance-resolver port, which the root
+                  satisfies from projects/'s read DTOs.
 
 reranking/        Reranker port + local cross-encoder ONNX model adapter
                   (Xenova/ms-marco-MiniLM-L-6-v2 default, swappable via RERANKING_MODEL).
@@ -233,6 +262,21 @@ reconciliation/   (decided, implemented — spec-reconciliation.md, resolving
                   dismiss/revert), is consumed only by accounts/'s management-plane wrappers —
                   a distinct consumer relationship from reconciliation/'s own, per architecture
                   rule 14.
+
+conventions/      (decided: spec-codebase-conventions.md, docs/adr/0011; Phases 1-2 built 2026-12-18: package, deterministic
+                  evidence, convention_run, publication, protective reconcile, purge; LLM/scheduling not yet)
+                  Codebase conventions profile: reads an indexed code container, derives
+                  deterministic evidence (frameworks, layering, structural idioms), has an LLM
+                  name patterns and propose idioms, verifies every claim deterministically, and
+                  publishes ONE searchable document per container (source = 'conventions') through
+                  indexing/'s DocumentIngest. Owns one table, convention_run (run state, lease,
+                  budget tallies). Depends on tenancy/ (TenantResolver; TenantLister for the
+                  protective reconcile), indexing/ (DocumentIngest, plus new narrow public ports:
+                  a bounded container reader, the container list, an off-loop parse wrapper, and in
+                  Plan Phase 5 ContainerProfileLookup), enrichment/ (a new ConventionAnalyst arm —
+                  the only ChatModel caller for this feature; NO llm-provider edge) and
+                  code-analysis/. Shares the single ChatModel instance and gate with enrichment/
+                  (ADR 0011). Operator-only entry points (generate, purge); no HTTP surface in v1.
 ```
 
 ## Dependency graph
@@ -285,6 +329,9 @@ misread as belonging to any module above:
 enrichment/    ──uses──▶  llm-provider/  (port: ChatModel — sole implementer
                                           InstrumentedChatModel, spec-llm-observability.md)
 llm-provider/  ──uses──▶  llm-usage/     (port: UsageRecorder)
+accounts/      ──uses──▶  projects/      (port: ProjectAdmin — spec-projects.md "Phasing" Phase 5)
+accounts/      ──uses──▶  conventions/   (port: ConventionRuleAdmin — plan-conventions-sourced-rules.md Phase 3; admin-only
+                                          `read`/`manage ConventionRule`; conventions/ never imports accounts/)
 accounts/      ──uses──▶  llm-usage/     (ports: GetUsageSummary/GetTotalCost/ListUsageEntries —
                                           spec-llm-usage-dashboard.md's read-only dashboard/CSV-
                                           export routes; see Amendments 2026-08-25)
@@ -298,6 +345,17 @@ reconciliation/  ──uses──▶  indexing/  (port: ReconciliationSource —
                                         AnswerSynthesizer)
                              tenancy/    (port: TenantResolver — per-tenant sweep connection
                                         routing)
+
+Proposed (spec-codebase-conventions.md, ADR 0011 — Phases 1-2 built 2026-12-18; Phases 3-6 not):
+
+conventions/     ──uses──▶  tenancy/      (ports: TenantResolver; TenantLister — protective reconcile)
+                 ──uses──▶  indexing/     (ports: DocumentIngest; a bounded container reader, the
+                                           container list and an off-loop parse wrapper, all new and
+                                           indexing-owned; ContainerProfileLookup in Plan Phase 5)
+                 ──uses──▶  enrichment/   (port: ConventionAnalyst — the sixth per-consumer arm,
+                                           alongside Enricher/QueryRewriter/PageSynthesizer/
+                                           AnswerSynthesizer/ConflictJudge; NEVER llm-provider/)
+                 ──uses──▶  code-analysis/ (shared parsing/resolution types and manifest guards)
 
 The management plane hangs off tenancy/ and identity/; nothing depends on accounts/:
 
@@ -318,6 +376,21 @@ accounts/  ──uses──▶  tenancy/   (ports: TenantResolver — usability 
                                   management-plane wrapper consumer relationship, the same
                                   "accounts/ wraps another module's admin port" shape as its
                                   WebhookContainerAdmin/ConflictAdmin edges above)
+           ──uses──▶  projects/  (proposed, spec-projects.md: thin management-plane wrappers
+                                  over its project/source use cases — the same shape again)
+
+Proposed (spec-projects.md, ADR 0010 — not built). projects/ is a leaf-ish module; neither
+connectors/runtime nor indexing/ imports it. The composition root adapts its DTOs onto
+ports those modules own:
+
+projects/  ──uses──▶  tenancy/  (port: TenantResolver)
+           ──uses──▶  crypto/   (non-module leaf; secret protection phase onward)
+connectors/runtime  ◀── ConnectorInstanceSource (port owned by runtime; implemented at the
+                        composition root by CompositeConnectorInstanceSource = env-derived
+                        static source + a projects/ adapter, env wins on collision)
+indexing/           ◀── ProjectPolicyLookup (port owned by indexing/, consumed by its policy
+                        resolver chain; implemented at the composition root by an adapter over
+                        projects/'s policy read port — no indexing -> projects import)
 ```
 
 Nothing points upward or sideways into another module's `adapters/`. `embedding/` and
@@ -369,6 +442,11 @@ Physically one Postgres, logically one owner per table:
   preemptively: it costs an extra interface now, and is what makes "extract indexing into its
   own service later" a real option instead of a rewrite. `reconciliation/` itself ends
   `spec-reconciliation.md` owning zero tables — a pure compute/orchestration module.
+- **`conventions/`** (decided, ADR 0011; Phases 1-2 built) owns `convention_run` exclusively (RLS per
+  `spec-tenancy.md`). It never reads `documents`: it publishes its profile document, replaces it and
+  deletes it only through `indexing/`'s `DocumentIngest`, reads container content only through
+  `indexing/`'s new narrow read ports, and `indexing/` enforces `llm_enrichment = false` for
+  `source = 'conventions'`.
 - **`connectors/runtime/`** owns `connector_sync_state` (cursor/sync bookkeeping) exclusively
   — no other module runs DDL or issues raw writes against it. Individual `connectors/<source>/`
   plugins are stateless: they receive a cursor via the SPI's request and return one via its
@@ -382,6 +460,12 @@ Physically one Postgres, logically one owner per table:
 - **`connectors/webhook/`** owns `webhook_container` exclusively (`spec-webhook-connector.md`)
   — the per-container field mapping, format, and fact-context defaults, created/edited at
   runtime through this module's own management use cases rather than composition-root config.
+- **`projects/`** (proposed, spec-projects.md) will own `project` and `project_source`
+  exclusively (RLS per `spec-tenancy.md`, default pool routed like other tenant data). Its
+  per-source policy override is stored in `indexing/`'s `container_indexing_policy`, written only
+  through `indexing/`'s `ContainerIndexingPolicyAdmin`; project policy fields live in `projects/`
+  and reach `indexing/` only through the `ProjectPolicyLookup` port. Indexed data of a purged
+  project is deleted through `indexing/`'s existing `DeleteDocument` use case, never directly.
 - **`tenancy/`** owns `tenancy.tenant` exclusively — no other module runs DDL or issues raw
   writes against it. Its own adapter is wired to one fixed connection, never resolved through
   the routing mechanism it provides to everyone else (`spec-tenancy.md` decision 3).
@@ -462,6 +546,22 @@ One place — `main`/bootstrap, per architecture rule 5 — wires:
   `PasswordHasher` (argon2id), `SecureTokenGenerator`, and `EmailSender` (v1: structured-logging
   dev adapter) adapters, all under `accounts/`'s own `ACCOUNTS_*` config namespace
   (`spec-accounts.md`).
+
+- (built, Phase 3, `apps/server/src/projects-runtime/`; spec-projects.md) `projects/`'s Postgres store and its `PROJECTS_*` config namespace
+  (`PROJECTS_ENABLED`, `PROJECTS_INSTANCE_CACHE_TTL_MS`, later `PROJECTS_CREDENTIAL_*` and
+  `PROJECTS_GITHUB_ENABLED`, `PROJECTS_CREDENTIALED_SOURCES_ENABLED`, `PROJECTS_CONFLUENCE_ALLOW_PRIVATE_NETWORK`), plus `CONNECTORS_CODE_ROOTS` under `connectors/code`'s own namespace;
+  the `CompositeConnectorInstanceSource` handed to `connectors/runtime`'s use cases (env source +
+  `projects/` adapter, env wins), a `CodeContainerResolver` composite for `connectors/code`, and the
+  `ProjectPolicyLookup` adapter handed to `indexing/` (Phase 4, not yet built). The policy lookup is wired whenever the module
+  exists, independent of `PROJECTS_ENABLED`, so a flag-off deployment never drops the project tier.
+  Built in Phase 3: `composeProjectsRuntime` (flag off returns the env source and env code resolver untouched);
+  `ProjectsConnectorInstanceSource` (30 s TTL cache, invalidated by a `NotifyingProjectStore` wrapped around the
+  store the management plane writes through); `CompositeConnectorInstanceSource` (env wins on a
+  `(tenant, source, containerKey)` collision, shadowing computed against every env container including those of
+  a disabled source); `CompositeCodeContainerResolver` (env first, then project sources, revalidating the stored
+  path against the tenant's current roots on every resolve); `ListProjectSourceStatuses` (joins `projects/` rows with
+  `ListConnectorHealth` and the composite's shadowing). Limit: the active-tenant listing runs on the default pool, so a
+  tenant routed to a dedicated `db_target` is not enumerated (same as the wiki export scheduler).
 
 No module constructs its own dependencies; everything above is injected at this one edge.
 
@@ -722,6 +822,38 @@ corresponding ports/chunking/Layer-4/scope amendments — see `spec-code-ast-ana
 `framing/`/`cursor-codec/` above: the shared `withTimeout`/`TimeoutError` bounded-timeout
 primitive, promoted out of `search/`'s HyDE timeout helper. It earns no dependency-graph edge and
 owns no table.
+
+## Amendments (2026-12-17, following `spec-projects.md` and ADR 0010 — Accepted 2026-12-18)
+
+`spec-projects.md` (Decided 2026-12-18) and `docs/adr/0010-projects-module.md` add a
+`projects/` module and a `ConnectorInstanceSource` port on `connectors/runtime`. Text only is applied
+now (Phase 0 of `spec-projects.md` "Phasing"), because later phases' boundary lint reads
+`tools/module-graph.json`; the module is **not built** and `tools/module-graph.json` /
+`.dependency-cruiser.cjs` are untouched until Phase 2 registers it. **Phase 2 (2026-12-18) registered it**
+(`"projects": ["tenancy"]`; the boundary lint reads that file, `.dependency-cruiser.cjs` needs no edit), which is
+also what makes its migration `0001_create_project.sql` run. If the owner rejects ADR 0010
+D1, revert this amendment.
+
+Applied: Module list (new `projects/` entry; `connectors/runtime/`'s entry gains the proposed
+`ConnectorInstanceSource` port), Dependency graph (`accounts/ -> projects/` wrapper edge; a proposed
+`projects/` block with the two composition-root-adapted ports), Data ownership (`project`,
+`project_source`), Composition root (projects store/config namespace, composite instance source,
+`CodeContainerResolver`, `ProjectPolicyLookup` adapter, and the rule that the lookup is not gated by
+the module flag). Outstanding for the phases that build it: `spec-indexing.md` (Phase 4), `spec-accounts.md` (Phase 5).
+
+## Amendments (2026-12-18, following `spec-codebase-conventions.md` and ADR 0011)
+
+`spec-codebase-conventions.md` (Decided 2026-12-18; the owner ratified D3-D18 by instructing implementation of
+`docs/plans/plan-codebase-conventions.md`) and `docs/adr/0011-conventions-module.md` add a `conventions/` module.
+Text only is applied now (Plan Phase 0); the module is **not built**, and `tools/module-graph.json` /
+`.dependency-cruiser.cjs` are untouched until Plan Phase 1 registers it
+(`"conventions": ["tenancy", "indexing", "enrichment", "code-analysis"]`). If the owner rejects ADR 0011 D1, revert
+this amendment.
+
+Applied: Module list (new `conventions/` entry), Dependency graph (a proposed `conventions/` block, including a
+sixth `enrichment/` arm, `ConventionAnalyst`, and the new narrow `indexing/` ports), Data ownership
+(`convention_run`). Outstanding for the phases that build it: `spec-llm-observability.md` and `spec-indexing.md`
+(Plan Phase 2), `spec-search.md`, `spec-mcp-server.md` and `spec-axi.md` (Plan Phase 5).
 
 ## Non-goals
 

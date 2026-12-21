@@ -24,13 +24,15 @@ import type { Logout } from "../../app/logout.js";
 import type { RegisterAccount } from "../../app/register-account.js";
 import type { ResolveLoginMethod } from "../../app/resolve-login-method.js";
 import type { ResolveSession } from "../../app/resolve-session.js";
-import { AlreadyRegisteredError, EmailAlreadyInUseError, OidcDiscoveryError, ValidationError } from "../../domain/errors.js";
+import { AlreadyRegisteredError, EmailAlreadyInUseError, InstallClaimedError, InstallUnavailableError, OidcDiscoveryError, ValidationError } from "../../domain/errors.js";
+import type { GetInstallStatus } from "../../app/get-install-status.js";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { PayloadTooLargeError, readBoundedJsonBody, sendJson, type RateLimiter } from "./accounts-http-server.js";
 import { clientIpFrom } from "./client-ip.js";
 import type {
   CsrfResponse,
   ErrorResponse,
+  InstallStatusResponse,
   LoginMethodResponse,
   LoginResponse,
   RegisterResponse,
@@ -66,12 +68,19 @@ const ADMIN_LOGIN_ROUTE = "/admin/login";
  * see header comment. */
 export interface AuthHandlerDeps {
   registerAccount: Pick<RegisterAccount, "execute">;
+  /** `GET /install` — whether the install has been claimed. */
+  getInstallStatus: Pick<GetInstallStatus, "execute">;
   login: Pick<Login, "execute">;
   logout: Pick<Logout, "execute">;
   resolveSession: Pick<ResolveSession, "execute">;
   /** §3's public-signup gate (D5) — `POST /register` answers `404` (never
-   * `403`) when this is `false`. */
+   * `403`) when this is `false`; `true` means "open until claimed"
+   * (plan-first-run.md Q4). */
   publicSignupEnabled: boolean;
+  /** Whether the Projects management plane is wired; reported on `GET /session`. */
+  projectsEnabled?: boolean;
+  credentialedSources?: { confluence: boolean; slack: boolean; github: boolean };
+  conventionRulesEnabled?: boolean;
   /** §3.4 — used to compute the session cookie's `Max-Age`. */
   sessionTtlMs: number;
   /** D4 — `client-ip.ts`'s trust-boundary depth. */
@@ -107,6 +116,8 @@ export interface AuthMetrics {
   ssoLoginFailures?: Counter;
   /** `knowhow.accounts.sso.callback.errors`. */
   ssoCallbackErrors?: Counter;
+  /** `knowhow.accounts.install.claim.refusals{reason}`. */
+  claimRefusals?: Counter;
 }
 
 export interface AuthRateLimiters {
@@ -222,6 +233,12 @@ function mapUseCaseError(error: unknown): { status: number; body: ErrorResponse 
   if (error instanceof AlreadyRegisteredError) {
     return { status: 409, body: { error: "already_registered" } };
   }
+  if (error instanceof InstallClaimedError) {
+    return { status: 409, body: { error: "install_claimed" } };
+  }
+  if (error instanceof InstallUnavailableError) {
+    return { status: 409, body: { error: "install_unavailable" } };
+  }
   if (error instanceof EmailAlreadyInUseError) {
     return { status: 409, body: { error: "email_in_use" } };
   }
@@ -276,6 +293,14 @@ export async function handleRegister(req: IncomingMessage, res: ServerResponse, 
     return;
   }
 
+  // Same double-submit check as /login. Without it any web page could claim an
+  // unclaimed install on a private network with a text/plain POST
+  // (plan-first-run.md Phase 1).
+  if (!csrfTokenMatches(parseCookieValue(req.headers.cookie, CSRF_COOKIE_NAME), headerValue(req.headers[CSRF_HEADER_NAME]))) {
+    sendJson(res, 403, { error: "csrf" } satisfies ErrorResponse);
+    return;
+  }
+
   const ip = clientIpFrom(req, ctx.deps.trustedProxyHops);
   if (!ctx.rateLimiters.authIp.tryConsume(ip)) {
     rejectRateLimited(res, ctx, "register", ip);
@@ -302,7 +327,7 @@ export async function handleRegister(req: IncomingMessage, res: ServerResponse, 
   const input = validation.data;
 
   // eslint-disable-next-line no-console
-  console.info("accounts: registration attempt", { companyKey: input.companyKey, adminEmail: input.adminEmail });
+  console.info("accounts: registration attempt", { companyKey: input.companyKey });
 
   try {
     // §3.4: "POST /register composes two use cases: RegisterAccount.execute
@@ -321,11 +346,37 @@ export async function handleRegister(req: IncomingMessage, res: ServerResponse, 
 
     // eslint-disable-next-line no-console
     console.info("accounts: session created", { userId: registerResult.userId, tenantId: registerResult.tenantId });
+    // eslint-disable-next-line no-console
+    console.info("accounts: install claimed", { userId: registerResult.userId, tenantId: registerResult.tenantId, ip });
 
     const responseBody: RegisterResponse = { userId: registerResult.userId, tenantId: registerResult.tenantId, role: "admin" };
     sendJson(res, 201, responseBody, { "set-cookie": serializeSessionCookie(loginResult.token, ctx.deps.sessionTtlMs) });
   } catch (error) {
+    if (error instanceof InstallClaimedError || error instanceof InstallUnavailableError) {
+      const reason = error instanceof InstallUnavailableError ? error.reason : error.stage === "race" ? "race_lost" : "claimed";
+      ctx.metrics.claimRefusals?.add(1, { reason });
+      // eslint-disable-next-line no-console
+      console.warn("accounts: claim refused", { reason, ip });
+    }
     respondForUseCaseError(res, "register", error);
+  }
+}
+
+// --- GET /api/accounts/install -----------------------------------------------
+
+/** Two booleans for the claim screen; nothing else about the install. */
+export async function handleInstall(req: IncomingMessage, res: ServerResponse, ctx: AuthRouteContext): Promise<void> {
+  const ip = clientIpFrom(req, ctx.deps.trustedProxyHops);
+  if (!ctx.rateLimiters.authIp.tryConsume(ip)) {
+    rejectRateLimited(res, ctx, "install", ip);
+    return;
+  }
+  try {
+    const { claimed } = await ctx.deps.getInstallStatus.execute();
+    const body: InstallStatusResponse = { claimed, signupEnabled: ctx.deps.publicSignupEnabled };
+    sendJson(res, 200, body);
+  } catch (error) {
+    respondForUseCaseError(res, "install", error);
   }
 }
 
@@ -452,7 +503,14 @@ export async function handleSession(req: IncomingMessage, res: ServerResponse, c
     return;
   }
 
-  const responseBody: SessionResponse = { userId: session.userId, tenantId: session.tenantId, role: session.role };
+  const responseBody: SessionResponse = {
+    userId: session.userId,
+    tenantId: session.tenantId,
+    role: session.role,
+    projectsEnabled: ctx.deps.projectsEnabled === true,
+    ...(ctx.deps.credentialedSources ? { credentialedSources: ctx.deps.credentialedSources } : {}),
+    conventionRulesEnabled: ctx.deps.conventionRulesEnabled === true,
+  };
   sendJson(res, 200, responseBody);
 }
 

@@ -1,0 +1,30 @@
+You help write a short conventions profile for a software repository. The candidates below were chosen; each sentence is already final and will be published exactly as written. You do not write, change or restate any fact.
+
+For each candidate write two short texts:
+- "name": a short label, at most 60 characters.
+- "howToFollow": exactly one sentence, at most 160 characters, saying in plain words what a contributor should do to follow the convention when adding or changing code.
+
+Rules for your text. A program checks it and rejects the entry if a rule is broken, so follow them exactly:
+- No digits at all. Do not write any number; the program states every number.
+- No quantity or absolute words: do not use all, every, each, both, never, always, only, most, some, none, no, many, few, several, often, usually, mainly, strict, strictly, entire, whole, fully, completely, enforce, percent, half, and similar words.
+- No words about imports or dependency direction: do not use import, imports, depend, depends, dependency, above, below, upstream, downstream, leaf, inward, outward, toward, and similar words. Describe the action in other words, such as "go through the public entry", "keep this code in its own area", "read it in one place".
+- Do not use backticks, quotes of code, brackets, links, line breaks or markdown. Use only letters, spaces and basic punctuation. One sentence, ending with one full stop.
+- A name or file path may appear in your text only if you copy it exactly from that candidate's id or sentence. Do not invent or guess any identifier, package, folder or file name. If unsure, write in plain words without any identifier.
+- Do not write which way anything points, and do not claim how widely the convention holds.
+
+Return ONLY a JSON array, no other text, in this form:
+[{"itemId": "<candidate id exactly as given>", "name": "...", "howToFollow": "..."}]
+
+CHOSEN CANDIDATES (id | nonDiscoverable | sentence):
+compose:cross-package-instantiations-in-top-package | nonDiscoverable=true | Most cross-package instantiations are made from a single package (143 of 144).
+compose:instantiations-outside-own-package | nonDiscoverable=true | Most instantiations of interface-implementing classes are made from a package other than the class's own (144 of 160).
+data:tables-written-only-by-creating-package | nonDiscoverable=true | Most SQL tables are written only by the package that creates them (46 of 49).
+direction:layer:app<->domain | nonDiscoverable=true | Layer 'app' imports layer 'domain' in 511 edges; layer 'domain' has 0 import edges back to layer 'app'.
+direction:layer:adapters<->domain | nonDiscoverable=true | Layer 'adapters' imports layer 'domain' in 256 edges; layer 'domain' has 0 import edges back to layer 'adapters'.
+env:vars-read-by-one-package | nonDiscoverable=true | All environment variables are read by exactly one package (151 of 151).
+env:vars-with-package-exclusive-prefix | nonDiscoverable=true | Most environment variables have a leading PREFIX_ segment that only one package reads (150 of 151).
+import-boundary:cross-package-via-entry | nonDiscoverable=true | All cross-package imports reach the imported package through its public entry (381 of 381).
+interface:implemented-only-outside-declaring-role | nonDiscoverable=true | Most implemented interfaces have all implementations in a different directory role than the declaration (93 of 99).
+layering:layer | nonDiscoverable=true | Most cross-layer import edges inside packages do not go against the dominant direction of their layer pair (1068 of 1070).
+package-graph | nonDiscoverable=true | All packages are outside any import cycle (35 of 35). The graph has 87 package-to-package import edges.
+test:imports-module:vitest | nonDiscoverable=true | Most test files import 'vitest' (783 of 847).

@@ -19,11 +19,10 @@
 // to "cursor-paginate identically to ConflictsPanel" beyond 50 rows.
 //
 // Status is a `Badge` — never color-only (Decision 6/Accessibility) — using
-// three of `@knowhow/ui`'s four tones (danger/neutral/success — no
-// `primary`, per Decision 6). Data sources: success ("Healthy"), neutral
-// ("Recent error" AND "Never synced" — two distinct labels sharing one tone,
-// since the text itself is the signal, not the color), danger
-// ("Quarantined"). Webhook connectors: success ("Healthy"), neutral ("Recent
+// four of `@knowhow/ui`'s tones (danger/neutral/success/warning — no
+// `primary`, per Decision 6). Data sources: success ("Healthy"), warning
+// ("Recent error"), neutral ("Never synced"), danger ("Quarantined").
+// Webhook connectors: success ("Healthy"), warning ("Recent
 // error"), danger ("Events parked") — no backend-computed status field for
 // webhook containers (unlike pull's ConnectorHealthStatus; see list-webhook-
 // container-health.ts's own header comment), so the tone is derived here
@@ -83,16 +82,15 @@ import { formatDateTime, formatTime } from "../../lib/format-date.js";
 import { useModalFocusTrap } from "../../lib/use-modal-focus-trap.js";
 import { webhookNeedsAttention } from "./connector-health-rules.js";
 
-export type BadgeTone = "danger" | "neutral" | "success";
+export type BadgeTone = "danger" | "neutral" | "success" | "warning";
 
 /** Distinct tone + label per status (Decision 6/Accessibility: label text,
- * not color alone). `never_synced` and `recent_error` deliberately share
- * the `neutral` tone — `@knowhow/ui`'s `Badge` has no fourth usable tone
- * under Decision 6's restriction (no `primary`), so the label text is what
- * actually distinguishes them, exactly as the accessibility rule intends. */
+ * not color alone). `recent_error` uses `warning` (amber) so a container that
+ * needs attention stands out from the neutral `never_synced`; the label text
+ * still carries the meaning for anyone who cannot rely on colour. */
 const STATUS_BADGE: Record<ConnectorHealthStatusDto, { tone: BadgeTone; label: string }> = {
   healthy: { tone: "success", label: "Healthy" },
-  recent_error: { tone: "neutral", label: "Recent error" },
+  recent_error: { tone: "warning", label: "Recent error" },
   quarantined: { tone: "danger", label: "Quarantined" },
   never_synced: { tone: "neutral", label: "Never synced" },
 };
@@ -193,7 +191,7 @@ function deriveWebhookBadgeStatus(row: WebhookContainerHealthSummaryDto): Webhoo
 
 const WEBHOOK_STATUS_BADGE: Record<WebhookBadgeStatus, { tone: BadgeTone; label: string }> = {
   healthy: { tone: "success", label: "Healthy" },
-  recent_error: { tone: "neutral", label: "Recent error" },
+  recent_error: { tone: "warning", label: "Recent error" },
   events_parked: { tone: "danger", label: "Events parked" },
 };
 
@@ -472,7 +470,7 @@ export function ConnectorsPanel({
   onRedeliverParkedEvents,
 }: ConnectorsPanelProps) {
   return (
-    <Stack gap="lg" className="max-w-4xl mx-auto py-lg px-sm">
+    <Stack gap="lg" className="max-w-6xl mx-auto py-lg px-sm">
       <Heading size="xl" as="h1">
         Connectors
       </Heading>
@@ -618,10 +616,10 @@ function ConnectorRow({ row, isAdmin, retryState, onRetryConnectorSync, onOpenCl
       <TableCell>
         <Badge tone={STATUS_BADGE[row.status].tone}>{STATUS_BADGE[row.status].label}</Badge>
       </TableCell>
-      <TableCell>{row.lastIncrementalAt === null ? "—" : formatDateTime(row.lastIncrementalAt)}</TableCell>
+      <TableCell className="whitespace-nowrap">{row.lastIncrementalAt === null ? "—" : formatDateTime(row.lastIncrementalAt)}</TableCell>
       <TableCell>
         {row.lastError ? (
-          <span className="block max-w-xs truncate" title={row.lastError}>
+          <span className="block max-w-md truncate" title={row.lastError}>
             {row.lastError}
           </span>
         ) : (
@@ -690,7 +688,7 @@ function WebhookConnectorRow({ row, isAdmin, redeliverState, onRedeliverParkedEv
       <TableCell>{row.parkedCount}</TableCell>
       <TableCell>
         {row.lastError ? (
-          <span className="block max-w-xs truncate" title={row.lastError}>
+          <span className="block max-w-md truncate" title={row.lastError}>
             {row.lastError}
           </span>
         ) : (

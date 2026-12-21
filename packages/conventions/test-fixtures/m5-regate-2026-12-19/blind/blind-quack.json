@@ -1,0 +1,589 @@
+[
+  {
+    "blindId": "B01a9b92a",
+    "type": "sentence",
+    "text": "All source files in 'components' directories have pascal-case names (16 of 16).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B04f5791e",
+    "type": "sentence",
+    "text": "1 of 10 files containing a database transaction boundary are located in a 'google-trends-worker' directory.",
+    "examples": [
+      "signal/google-trends-worker/store.py"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B07908264",
+    "type": "sentence",
+    "text": "All files containing a database transaction boundary inside a package import no other workspace package (so the boundary does not span modules) (9 of 9).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B0a2eacf9",
+    "type": "sentence",
+    "text": "Most source files in package-root directories have kebab-case names (18 of 20).",
+    "examples": [
+      "dashboard/src/setupTests.ts",
+      "forge/render/src/Main.jsx"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B0c62cb43",
+    "type": "sentence",
+    "text": "1 of 135 test files are named or placed as e2e tests (by a marker in the file name or directory).",
+    "examples": [
+      "scribe/tests/e2e/test_worker_loop.py"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B11764388",
+    "type": "sentence",
+    "text": "Some Dockerfiles use more than one build stage (3 of 10).",
+    "examples": [
+      "signal/embedding-consumer/Dockerfile",
+      "signal/enrichment/Dockerfile",
+      "signal/google-trends-worker/Dockerfile",
+      "signal/niche-classifier/Dockerfile",
+      "signal/political-detector/Dockerfile"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B12ecd3fc",
+    "type": "sentence",
+    "text": "Some Dockerfiles end with a USER instruction other than root (2 of 10).",
+    "examples": [
+      "scribe/Dockerfile",
+      "signal/embedding-consumer/Dockerfile",
+      "signal/enrichment/Dockerfile",
+      "signal/google-trends-worker/Dockerfile",
+      "signal/niche-classifier/Dockerfile"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B18da6d41",
+    "type": "sentence",
+    "text": "No source files in 'landing' directories import a schema-validation library (0 of 26).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B22e35579",
+    "type": "sentence",
+    "text": "All source files in 'navigation' directories have pascal-case names (6 of 6).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B2518cad3",
+    "type": "sentence",
+    "text": "No source files in 'application' directories import another workspace package (0 of 5).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B25c92329",
+    "type": "sentence",
+    "text": "1 of 10 files containing a database transaction boundary are located in a 'political-detector' directory.",
+    "examples": [
+      "signal/political-detector/store.py"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B3135049c",
+    "type": "sentence",
+    "text": "Some source files in 'infrastructure' directories import no third-party or built-in module (2 of 5).",
+    "examples": [
+      "quack/packages/core/src/infrastructure/db/schema.ts -? drizzle-orm",
+      "quack/packages/core/src/infrastructure/repositories/PostgresSampleRepository.ts -? drizzle-orm",
+      "quack/packages/core/src/infrastructure/repositories/PostgresWaitlistRepository.ts -? drizzle-orm"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B41d76025",
+    "type": "sentence",
+    "text": "All source files in 'landing' directories have pascal-case names (26 of 26).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B493179ab",
+    "type": "sentence",
+    "text": "All import edges between layer-named directories inside packages point from an outer layer toward an inner layer (63 of 63).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B4c71a023",
+    "type": "sentence",
+    "text": "No SQL tables created in .sql files have row-level security enabled or a policy defined (0 of 16).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B4fb5b583",
+    "type": "sentence",
+    "text": "All source files in 'application' directories import no third-party or built-in module (5 of 5).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B500af9a7",
+    "type": "sentence",
+    "text": "Most test files have no integration, e2e, contract or property marker in their file name or directory (so they are unit tests by default) (129 of 135).",
+    "examples": [
+      "dashboard/src/__tests__/AlertQueue.test.tsx",
+      "dashboard/src/__tests__/ApiKeyInput.test.tsx",
+      "dashboard/src/__tests__/App.test.tsx",
+      "dashboard/src/__tests__/DecayIndicator.test.tsx",
+      "dashboard/src/__tests__/SignalBreakdown.test.tsx"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B578f767e",
+    "type": "sentence",
+    "text": "Some packages (and the repository root) with source files contain a Dockerfile that starts a process (CMD or ENTRYPOINT) or a serverless configuration (3 of 13).",
+    "examples": [
+      "schedule",
+      "scribe",
+      "signal"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B5a38eb41",
+    "type": "sentence",
+    "text": "All source files in 'auth' directories have pascal-case names (9 of 9).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B5a6344e1",
+    "type": "sentence",
+    "text": "All files in migration directories start with a numeric or timestamp ordering prefix (58 of 58).",
+    "examples": [
+      "forge/migrations/001_create_forge_tables.down.sql",
+      "forge/migrations/001_create_forge_tables.up.sql",
+      "forge/migrations/002_add_sludge.down.sql",
+      "forge/migrations/002_add_sludge.up.sql",
+      "forge/migrations/003_add_sludge_render_columns.down.sql"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B5ddcc966",
+    "type": "sentence",
+    "text": "Most literal environment-variable reads in non-test source are located in a config, settings or env file (80 of 86).",
+    "examples": [
+      "forge/render/render.mjs",
+      "quack/packages/core/drizzle.config.ts",
+      "quack/packages/core/src/composition-root/container.ts",
+      "schedule/cmd/import-engagement/main.go"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B5ebb9fce",
+    "type": "sentence",
+    "text": "No source files in 'inputs' directories import a schema-validation library (0 of 11).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B63c34a72",
+    "type": "sentence",
+    "text": "All packages that create SQL tables keep every CREATE TABLE statement in a migrations directory of the package (5 of 5).",
+    "examples": [
+      "publish",
+      "quack/packages/core",
+      "schedule",
+      "scribe",
+      "signal"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B645fc3c1",
+    "type": "sentence",
+    "text": "24 of 134 test files import 'vitest' (a test framework).",
+    "examples": [
+      "dashboard/src/__tests__/AlertQueue.test.tsx",
+      "dashboard/src/__tests__/ApiKeyInput.test.tsx",
+      "dashboard/src/__tests__/App.test.tsx",
+      "dashboard/src/__tests__/DecayIndicator.test.tsx",
+      "dashboard/src/__tests__/SignalBreakdown.test.tsx"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B69f2c64c",
+    "type": "sentence",
+    "text": "15 of 134 test files import '@testing-library/*' (a test framework).",
+    "examples": [
+      "dashboard/src/__tests__/AlertQueue.test.tsx",
+      "dashboard/src/__tests__/ApiKeyInput.test.tsx",
+      "dashboard/src/__tests__/App.test.tsx",
+      "dashboard/src/__tests__/DecayIndicator.test.tsx",
+      "dashboard/src/__tests__/SignalBreakdown.test.tsx"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B6a0951b2",
+    "type": "sentence",
+    "text": "Some packages that read environment variables have a config or settings file or directory (3 of 5).",
+    "examples": [
+      "forge/render",
+      "quack/packages/core"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B6b02e351",
+    "type": "sentence",
+    "text": "All files containing a database transaction boundary and naming a repo-created SQL table reference only tables created by their own package (5 of 5).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B6b12ab25",
+    "type": "sentence",
+    "text": "1 of 12 packages with non-test source files import 'zod' (a schema-validation library).",
+    "examples": [
+      "quack/apps/web"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B6cd1ba4c",
+    "type": "sentence",
+    "text": "All source files in 'feed' directories have pascal-case names (6 of 6).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B74574799",
+    "type": "sentence",
+    "text": "Some packages with non-test source files have a CLAUDE.md or AGENTS.md at their root (6 of 12).",
+    "examples": [
+      "dashboard",
+      "publish",
+      "quack",
+      "schedule",
+      "scribe"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B8bf1ee22",
+    "type": "sentence",
+    "text": "No source files in 'components' directories import a schema-validation library (0 of 16).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B94d41e65",
+    "type": "sentence",
+    "text": "35 of 293 source files other than index files have a test file of the same name beside them.",
+    "examples": [
+      "dashboard/src/components/AlertQueue.tsx",
+      "dashboard/src/components/ApiKeyInput.tsx",
+      "dashboard/src/components/App.tsx",
+      "dashboard/src/components/DecayIndicator.tsx",
+      "dashboard/src/components/SignalBreakdown.tsx"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B98f81515",
+    "type": "sentence",
+    "text": "Most package entry files contain only re-export statements (4 of 5).",
+    "examples": [
+      "quack/packages/ai/src/index.ts",
+      "quack/packages/core/src/index.ts",
+      "quack/packages/i18n/src/index.ts",
+      "quack/packages/ui/src/index.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B99fcde9a",
+    "type": "sentence",
+    "text": "Most base-image references in Dockerfiles use an explicit version tag or digest (11 of 13).",
+    "examples": [
+      "schedule/Dockerfile",
+      "signal/Dockerfile"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B9c2b601d",
+    "type": "sentence",
+    "text": "13 of 85 source files declaring exactly one class or interface have a file name that matches the declared name (ignoring case and separators).",
+    "examples": [
+      "quack/packages/core/src/application/ports/IMoneyCalculator.ts",
+      "quack/packages/core/src/application/ports/ISampleRepository.ts",
+      "quack/packages/core/src/application/ports/IWaitlistRepository.ts",
+      "quack/packages/core/src/domain/entities/Entity.ts",
+      "quack/packages/core/src/domain/entities/Sample.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B9da40ca4",
+    "type": "sentence",
+    "text": "2 of 11 classes with a constructor parameter take at least one repo-declared interface as a constructor parameter.",
+    "examples": [
+      "quack/packages/core/src/application/use-cases/CreateSampleUseCase.ts#CreateSampleUseCase",
+      "quack/packages/core/src/application/use-cases/JoinWaitlistUseCase.ts#JoinWaitlistUseCase"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B9eb746cf",
+    "type": "sentence",
+    "text": "No classes extend a base class declared in another package (0 of 13).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Ba30e08e1",
+    "type": "sentence",
+    "text": "No source files in 'infrastructure' directories import another workspace package (0 of 5).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Ba5c65dbb",
+    "type": "sentence",
+    "text": "No source files in 'domain' directories import a schema-validation library (0 of 14).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Ba6359549",
+    "type": "sentence",
+    "text": "Some files containing a database transaction boundary are located in a 'internal' directory (2 of 10).",
+    "examples": [
+      "schedule/internal/store/engagement.go",
+      "schedule/internal/store/videos.go"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Ba721b5fa",
+    "type": "sentence",
+    "text": "1 of 8 packages with non-test source files declare at least one error class.",
+    "examples": [
+      "dashboard"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Ba9f98ede",
+    "type": "sentence",
+    "text": "No source files in 'application' directories import a schema-validation library (0 of 9).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bade84f07",
+    "type": "sentence",
+    "text": "1 of 10 files containing a database transaction boundary are located in a 'niche-classifier' directory.",
+    "examples": [
+      "signal/niche-classifier/store.py"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bb4ff9b4a",
+    "type": "sentence",
+    "text": "5 of 135 test files are named or placed as integration tests (by a marker in the file name or directory).",
+    "examples": [
+      "scribe/tests/integration/test_platform_generation.py",
+      "scribe/tests/integration/test_repository.py",
+      "scribe/tests/integration/test_repository_abstract.py",
+      "scribe/tests/integration/test_score_persistence.py",
+      "scribe/tests/integration/test_upstream_schema.py"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bb61f7c34",
+    "type": "sentence",
+    "text": "2 of 12 packages with non-test source files have both an inner-layer directory (domain, core, entities or model) and an outer-layer directory (adapters, infrastructure, web, http, api or similar).",
+    "examples": [
+      "dashboard",
+      "forge/render",
+      "publish",
+      "quack",
+      "quack/apps/web"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "Bbc060281",
+    "type": "sentence",
+    "text": "1 of 10 files containing a database transaction boundary are located in a 'tiktok-worker' directory.",
+    "examples": [
+      "signal/tiktok-worker/store.py"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bc15fcfae",
+    "type": "sentence",
+    "text": "2 of 28 source files in 'infrastructure' directories import a schema-validation library.",
+    "examples": [
+      "scribe/infrastructure/config.py",
+      "scribe/infrastructure/extraction_schema.py"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bc8b827ba",
+    "type": "sentence",
+    "text": "1 of 10 files containing a database transaction boundary are located in a 'scoring-worker' directory.",
+    "examples": [
+      "signal/scoring-worker/store.py"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bcacba253",
+    "type": "sentence",
+    "text": "1 of 10 files containing a database transaction boundary are located in a 'embedding-consumer' directory.",
+    "examples": [
+      "signal/embedding-consumer/store.py"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bcb9d5461",
+    "type": "sentence",
+    "text": "All source files in 'domain' directories have pascal-case names (6 of 6).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "Bce69219f",
+    "type": "sentence",
+    "text": "2 of 12 packages with non-test source files contain a database transaction boundary (BEGIN or COMMIT text, or a transaction API call).",
+    "examples": [
+      "schedule",
+      "signal"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bd007e66a",
+    "type": "sentence",
+    "text": "1 of 142 non-test source files call console.log, console.warn, console.error, console.info or console.debug.",
+    "examples": [
+      "forge/render/src/fonts.js"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bd06181f9",
+    "type": "sentence",
+    "text": "Some test files import 'pytest' (a test framework) (77 of 134).",
+    "examples": [
+      "forge/test/providers/test_edge.py",
+      "forge/test/test_ai_backgrounds.py",
+      "forge/test/test_compose.py",
+      "forge/test/test_compose_gate.py",
+      "forge/test/test_compose_ops.py"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bd5e60cbd",
+    "type": "sentence",
+    "text": "No source files in 'auth' directories import a schema-validation library (0 of 8).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bde9f34af",
+    "type": "sentence",
+    "text": "Some SQL migration files contain no DROP TABLE, DROP COLUMN, DROP INDEX, DROP SCHEMA or TRUNCATE statement (33 of 58).",
+    "examples": [
+      "forge/migrations/001_create_forge_tables.up.sql",
+      "forge/migrations/002_add_sludge.up.sql",
+      "forge/migrations/003_add_sludge_render_columns.up.sql",
+      "publish/migrations/0001_create_publish_tables.up.sql",
+      "quack/packages/core/drizzle/migrations/0000_shallow_sleepwalker.sql"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Be1a629d8",
+    "type": "sentence",
+    "text": "22 of 134 test files import 'testing' (a test framework).",
+    "examples": [
+      "publish/cmd/publisher/main_test.go",
+      "publish/internal/config/config_test.go",
+      "publish/internal/store/store_test.go",
+      "publish/internal/uploader/errors_test.go",
+      "publish/internal/uploader/metadata_test.go"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Be8243a4a",
+    "type": "sentence",
+    "text": "All source files in 'domain' directories import no third-party or built-in module (6 of 6).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "Bed12fae5",
+    "type": "sentence",
+    "text": "Some workspace packages declare a public entry in their manifest (main, module, types or exports) (4 of 8).",
+    "examples": [
+      "quack/packages/ai",
+      "quack/packages/core",
+      "quack/packages/i18n",
+      "quack/packages/ui"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bf53a434c",
+    "type": "sentence",
+    "text": "1 of 12 packages with non-test source files import 'prometheus_client' (a metrics library).",
+    "examples": [
+      "scribe"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bf60c9c0f",
+    "type": "pattern",
+    "text": "Signals consistent with Multiple deployable services: 3 of 3 measured signals met. Met: packages and the repository root containing a deployable unit, 3 or more (3 of 13; needs at least 3); kinds of container image tooling detected (1; needs at least 1); kinds of orchestration tooling detected (1; needs at least 1). Contradiction checks passed: packages and the repository root containing a deployable unit (3 of 13; at most 1 would contradict).",
+    "examples": [],
+    "exampleKind": "none"
+  },
+  {
+    "blindId": "Bfd2f260c",
+    "type": "sentence",
+    "text": "Some packages with non-test source files import 'log/slog' (a logging library) (3 of 12).",
+    "examples": [
+      "publish",
+      "schedule",
+      "signal"
+    ],
+    "exampleKind": "satisfying"
+  }
+]

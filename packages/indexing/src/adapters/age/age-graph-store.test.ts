@@ -13,7 +13,12 @@ import type { TenantResolver } from "@knowhow/tenancy";
 
 import type { FactContextWrite } from "../../domain/dtos.js";
 import type { PgPoolClient, TenantPoolMap } from "../postgres/pg-pool.js";
-import { AgeGraphStore, UnresolvableDocumentTenantError, UnresolvableEntityReferenceError } from "./age-graph-store.js";
+import {
+  AgeGraphStore,
+  UnresolvableDocumentTenantError,
+  UnresolvableEntityReferenceError,
+  withAgeConcurrencyRetry,
+} from "./age-graph-store.js";
 import { InvalidTraversalDepthError } from "./kb-graph-cypher.js";
 import { InvalidRelationshipRecordError } from "./relationship-record.js";
 
@@ -1102,5 +1107,43 @@ describe("AgeGraphStore — ensureGraph's create-graph round-trip is issued once
 
     const ensureCalls = calls.filter((c) => c.sql.includes("DO $$"));
     expect(ensureCalls).toHaveLength(1);
+  });
+});
+
+describe("AgeGraphStore.upsertEntities — AGE concurrent-vertex-update retry", () => {
+  const input = { entities: [{ type: "tool", name: "pnpm" }], relationships: [] };
+
+  it("retries the idempotent mirror when AGE reports 'Entity failed to be updated', then succeeds", async () => {
+    let failuresLeft = 2;
+    const { pools, calls } = fakePools((sql, params) => {
+      if (sql.includes("MERGE (n:Entity") && failuresLeft-- > 0) throw new Error("Entity failed to be updated: 3");
+      return responder(sql, params);
+    });
+    await new AgeGraphStore(pools, fakeTenantResolver()).upsertEntities(input, DOCUMENT_ID);
+    expect(calls.filter((c) => c.sql.includes("MERGE (n:Entity"))).toHaveLength(3);
+    // the relational write is not repeated by a mirror retry
+    expect(calls.filter((c) => c.sql.includes("INSERT INTO entities"))).toHaveLength(1);
+  });
+
+  it("does not retry an unrelated mirror error", async () => {
+    const { pools, calls } = fakePools((sql, params) => {
+      if (sql.includes("MERGE (n:Entity")) throw new Error("syntax error");
+      return responder(sql, params);
+    });
+    await expect(new AgeGraphStore(pools, fakeTenantResolver()).upsertEntities(input, DOCUMENT_ID)).rejects.toThrow(
+      "syntax error",
+    );
+    expect(calls.filter((c) => c.sql.includes("MERGE (n:Entity"))).toHaveLength(1);
+  });
+
+  it("gives up and rethrows after the attempt cap", async () => {
+    let attempts = 0;
+    await expect(
+      withAgeConcurrencyRetry(async () => {
+        attempts++;
+        throw new Error("Entity failed to be updated: 3");
+      }),
+    ).rejects.toThrow("Entity failed to be updated");
+    expect(attempts).toBe(6);
   });
 });

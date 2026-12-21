@@ -97,11 +97,18 @@ function validateQuery(query: string): void {
   }
 }
 
+function conventionsProfileRefFor(enabled: boolean, pointers: Record<string, string> | undefined, ref: { type: string; id: string }): string | undefined {
+  const profileId = enabled ? pointers?.[`${ref.type}:${ref.id}`] : undefined;
+  return profileId === undefined ? undefined : renderRef({ type: "document", id: profileId });
+}
+
 export async function handleSearchTool(
   input: WireSearchInput,
   identity: ResolvedIdentityForQuery,
   deps: {
     search: SearchQueryPort;
+    /** CONVENTIONS_ENABLED: off = never emit the profile pointer, whatever search/ returned. */
+    conventionsEnabled?: boolean;
   } & FullContextDeps,
 ): Promise<WireSearchOutput> {
   const limit = validateLimit(input.limit);
@@ -168,6 +175,7 @@ export async function handleSearchTool(
           ref,
           contentTruncated: preview.truncated,
           hasRelatedEntities: (relatedEntities?.length ?? 0) > 0,
+          conventionsProfileRef: conventionsProfileRefFor(deps.conventionsEnabled === true, result.profilePointers, item.ref),
         }),
       };
     }),

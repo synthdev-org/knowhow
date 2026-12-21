@@ -1,0 +1,701 @@
+[
+  {
+    "blindId": "B01e82a1d",
+    "type": "sentence",
+    "text": "Some packages with non-test source files have a 'app' directory (14 of 36).",
+    "examples": [
+      "packages/accounts",
+      "packages/connectors/runtime",
+      "packages/connectors/webhook",
+      "packages/conventions",
+      "packages/identity"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B09384c67",
+    "type": "sentence",
+    "text": "Most literal environment-variable reads in non-test source are located in a config, settings or env file (145 of 191).",
+    "examples": [
+      "apps/server/src/tooling/conventions-purge-cli.ts",
+      "apps/server/src/tooling/conventions-run-cli.ts",
+      "apps/server/src/tooling/lint-schema-rls.ts",
+      "apps/server/src/tooling/rewrap-project-secrets-cli.ts",
+      "apps/server/src/tooling/run-migrations-cli.ts"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B0f932411",
+    "type": "sentence",
+    "text": "1 of 19 files containing a database transaction boundary are located in a 'domain' directory.",
+    "examples": [
+      "packages/conventions/src/domain/measure/transactions.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B11604580",
+    "type": "sentence",
+    "text": "Some classes in 'chat-model' directories have names ending in 'Error' (5 of 11).",
+    "examples": [
+      "packages/llm-provider/src/chat-model/feihoa.ts",
+      "packages/llm-provider/src/chat-model/json-parsing.ts",
+      "packages/llm-provider/src/chat-model/lm-studio.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B17430700",
+    "type": "sentence",
+    "text": "All source files in 'lib' directories have kebab-case names (11 of 11).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B182251bd",
+    "type": "sentence",
+    "text": "Most test files import 'vitest' (a test framework) (859 of 896).",
+    "examples": [
+      "apps/server/src/__tests__/accounts.config.test.ts",
+      "apps/server/src/__tests__/admin-server.test.ts",
+      "apps/server/src/__tests__/admin.config.test.ts",
+      "apps/server/src/__tests__/code-analysis.config.test.ts",
+      "apps/server/src/__tests__/code-roots.config.test.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B1b6cfb4b",
+    "type": "sentence",
+    "text": "Most single-public-method classes in application-layer directories name that method execute, handle, run, invoke, call or perform (141 of 153).",
+    "examples": [
+      "packages/accounts/src/app/accept-invitation.ts",
+      "packages/accounts/src/app/change-role.ts",
+      "packages/accounts/src/app/clear-account-connector-quarantine.ts",
+      "packages/accounts/src/app/configure-oidc.ts",
+      "packages/accounts/src/app/create-webhook-container.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B1b785588",
+    "type": "pattern",
+    "text": "Signals consistent with Use-case classes: 3 of 3 measured signals met. Met: application-layer classes with exactly one public method (153 of 182; needs at least 50 percent); single-method classes whose method is named execute, handle, run, invoke, call or perform (141 of 153; needs at least 70 percent); application-layer files declaring a class that declare exactly one (140 of 148; needs at least 70 percent).",
+    "examples": [],
+    "exampleKind": "none"
+  },
+  {
+    "blindId": "B20eaac88",
+    "type": "pattern",
+    "text": "Signals consistent with Modular monolith: 8 of 8 measured signals met. Met: workspace packages (36; needs at least 3); cross-package imports that reach the package through its public entry (423 of 423; needs at least 70 percent); imported packages never reached through a deep path, counted over source files inside workspace packages (32 of 32; needs at least 70 percent); packages outside any import cycle (36 of 36; needs at least 90 percent); SQL tables written only by the package that creates them, counted over source files inside workspace packages (47 of 50; needs at least 70 percent); environment variables read by exactly one package, counted over source files inside workspace packages (151 of 151; needs at least 70 percent); cross-package instantiations made from a single package, counted over source files inside workspace packages (172 of 173; needs at least 70 percent); packages and the repository root containing a deployable unit, at most 2 (1 of 37; needs at most 2). Contradiction checks passed: packages and the repository root containing a deployable unit (1 of 37; 4 or more would contradict).",
+    "examples": [],
+    "exampleKind": "none"
+  },
+  {
+    "blindId": "B23b0e8e5",
+    "type": "sentence",
+    "text": "Some packages with non-test source files have a 'domain' directory (24 of 36).",
+    "examples": [
+      "packages/accounts",
+      "packages/code-analysis",
+      "packages/connectors/code",
+      "packages/connectors/confluence",
+      "packages/connectors/github"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B244315d5",
+    "type": "sentence",
+    "text": "16 of 182 classes in 'app' directories have names ending in 'Error'.",
+    "examples": [
+      "packages/connectors/runtime/src/app/list-document-status.ts",
+      "packages/connectors/runtime/src/app/sync-container.ts",
+      "packages/connectors/runtime/src/app/tenant-usability.ts",
+      "packages/indexing/src/app/document-mapper.ts",
+      "packages/indexing/src/app/tenant-usability.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B2486d0c3",
+    "type": "sentence",
+    "text": "1 of 104 implemented repo-declared interfaces are implemented by classes in three or more other packages.",
+    "examples": [
+      "Connector"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B27fe1f15",
+    "type": "sentence",
+    "text": "33 of 896 test files import '@testing-library/*' (a test framework).",
+    "examples": [
+      "packages/admin/src/App.test.tsx",
+      "packages/admin/src/lib/use-async-section.test.tsx",
+      "packages/admin/src/lib/use-confirm-action.test.tsx",
+      "packages/admin/src/screens/api-keys/ApiKeysScreen.test.tsx",
+      "packages/admin/src/screens/conflicts/ConflictsPanel.test.tsx"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B30fe4314",
+    "type": "sentence",
+    "text": "No error classes (classes extending Error or a base whose name ends in Error or Exception) extend a base error class declared in this repository (0 of 111).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B31a56e74",
+    "type": "sentence",
+    "text": "No source files in 'lib' directories import a schema-validation library (0 of 11).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B343fc5d3",
+    "type": "sentence",
+    "text": "All package-to-package import pairs are declared as a dependency in the importing package's manifest (93 of 93).",
+    "examples": [
+      "apps/server -? packages/accounts",
+      "apps/server -? packages/code-analysis",
+      "apps/server -? packages/connectors/code",
+      "apps/server -? packages/connectors/confluence",
+      "apps/server -? packages/connectors/github"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B349dba84",
+    "type": "sentence",
+    "text": "28 of 905 test files are named or placed as e2e tests (by a marker in the file name or directory).",
+    "examples": [
+      "apps/server/src/__tests__/m1-walking-skeleton.e2e.test.ts",
+      "apps/server/src/__tests__/m10-confluence-export-cli.e2e.test.ts",
+      "apps/server/src/__tests__/m11-oidc-machine-credentials.e2e.test.ts",
+      "apps/server/src/__tests__/m12-llm-usage-dashboard.e2e.test.ts",
+      "apps/server/src/__tests__/m13-confluence-page-subtree-report.e2e.test.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B3a6f79f9",
+    "type": "sentence",
+    "text": "Most workspace packages declare a public entry in their manifest (main, module, types or exports) (34 of 36).",
+    "examples": [
+      "apps/server",
+      "packages/accounts",
+      "packages/code-analysis",
+      "packages/connectors/code",
+      "packages/connectors/confluence"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B3ae09e0d",
+    "type": "sentence",
+    "text": "All source files in 'adapters' directories have kebab-case names (205 of 205).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B455281d1",
+    "type": "sentence",
+    "text": "Most repo-declared interfaces named *Repository, *Repo, *Store, *Dao or *Gateway have an implementing class in a different directory role than their declaration (32 of 34).",
+    "examples": [
+      "ApiKeyStore",
+      "CodeResolutionCursorStore",
+      "CommunityStore",
+      "ConfluenceExportConfigStore",
+      "ConfluenceExportPageMapStore"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B45bb2f74",
+    "type": "sentence",
+    "text": "Some packages with non-test source files have a 'adapters' directory (22 of 36).",
+    "examples": [
+      "packages/accounts",
+      "packages/code-analysis",
+      "packages/connectors/code",
+      "packages/connectors/confluence",
+      "packages/connectors/github"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B46b7818b",
+    "type": "pattern",
+    "text": "Signals consistent with Plugin or microkernel: 4 of 4 measured signals met. Met: implemented interfaces implemented by classes in three or more other packages (1 of 104; needs at least 1); packages implementing a repo-declared interface that three or more packages implement, that sit in a directory with at least 3 sibling packages (5 of 5; needs at least 70 percent); cross-package instantiations made from a single package, counted over source files inside workspace packages (172 of 173; needs at least 70 percent); implemented interfaces with three or more implementing classes (7 of 104; needs at least 1).",
+    "examples": [],
+    "exampleKind": "none"
+  },
+  {
+    "blindId": "B47b59654",
+    "type": "sentence",
+    "text": "Some non-test source files in packages that import another workspace package reference a timeout, an abort signal, a retry or a backoff (87 of 292).",
+    "examples": [
+      "apps/server/src/bootstrap/reranker.ts",
+      "apps/server/src/config/code-analysis.config.ts",
+      "apps/server/src/config/indexing.config.ts",
+      "apps/server/src/config/search.config.ts",
+      "apps/server/src/config/wiki.config.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B4cf8837d",
+    "type": "sentence",
+    "text": "Some files containing a database transaction boundary are located in a 'adapters' directory (13 of 19).",
+    "examples": [
+      "packages/accounts/src/adapters/postgres/tenant-scoped.ts",
+      "packages/connectors/runtime/src/adapters/postgres/tenant-scoped.ts",
+      "packages/connectors/webhook/src/adapters/postgres/tenant-scoped.ts",
+      "packages/conventions/src/adapters/postgres/tenant-scoped.ts",
+      "packages/identity/src/adapters/postgres/resolve-with-role.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B583586c6",
+    "type": "sentence",
+    "text": "1 of 19 files containing a database transaction boundary are located in a 'bootstrap' directory.",
+    "examples": [
+      "apps/server/src/bootstrap/migrate.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B5b478893",
+    "type": "sentence",
+    "text": "No classes extend a base class declared in another package (0 of 407).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B6d2e6767",
+    "type": "sentence",
+    "text": "Most SQL migration files contain no DROP TABLE, DROP COLUMN, DROP INDEX, DROP SCHEMA or TRUNCATE statement (71 of 72).",
+    "examples": [
+      "packages/accounts/src/adapters/postgres/migrations/0001_accounts_schema.sql",
+      "packages/accounts/src/adapters/postgres/migrations/0002_accounts_indexes.sql",
+      "packages/accounts/src/adapters/postgres/migrations/0003_accounts_email_in_use.sql",
+      "packages/accounts/src/adapters/postgres/migrations/0004_accounts_resolve_session_with_user.sql",
+      "packages/accounts/src/adapters/postgres/migrations/0005_accounts_oidc_config.sql"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B71a4d4ca",
+    "type": "sentence",
+    "text": "Some source files in 'app' directories import another workspace package (95 of 189).",
+    "examples": [
+      "packages/accounts/src/app/clear-account-connector-quarantine.ts -? packages/connectors/runtime",
+      "packages/accounts/src/app/create-webhook-container.ts -? packages/connectors/webhook",
+      "packages/accounts/src/app/create-wiki-confluence-export-config.ts -? packages/wiki",
+      "packages/accounts/src/app/disable-webhook-container.ts -? packages/connectors/webhook",
+      "packages/accounts/src/app/disable-wiki-confluence-export-config.ts -? packages/wiki"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B7293a083",
+    "type": "sentence",
+    "text": "All packages that create SQL tables keep every CREATE TABLE statement in a migrations directory of the package (10 of 10).",
+    "examples": [
+      "packages/accounts",
+      "packages/connectors/runtime",
+      "packages/connectors/webhook",
+      "packages/conventions",
+      "packages/identity"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B74095c2e",
+    "type": "sentence",
+    "text": "Some source files in 'adapters' directories import another workspace package (78 of 205).",
+    "examples": [
+      "packages/accounts/src/adapters/crypto/oidc-client-secret-cipher.ts -? packages/crypto",
+      "packages/accounts/src/adapters/http/conflict-handlers.ts -? packages/indexing",
+      "packages/accounts/src/adapters/http/confluence-page-handlers.ts -? packages/connectors/runtime",
+      "packages/accounts/src/adapters/http/connector-action-handlers.ts -? packages/connectors/runtime",
+      "packages/accounts/src/adapters/http/connector-health-handlers.ts -? packages/connectors/runtime"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B7e2e6ae2",
+    "type": "sentence",
+    "text": "No source files in 'domain' directories import a schema-validation library (0 of 284).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B81b4875d",
+    "type": "sentence",
+    "text": "5 of 120 classes implementing a repo-declared interface take an instance of an interface they implement as a constructor parameter.",
+    "examples": [
+      "BoundedConcurrencyReranker implements Reranker",
+      "CachingTenantResolver implements TenantResolver",
+      "CompositeCodeContainerResolver implements CodeContainerResolver",
+      "MemoizingReranker implements Reranker",
+      "NotifyingProjectStore implements ProjectStore"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B830de1e2",
+    "type": "pattern",
+    "text": "Signals consistent with Package per module workspace: 5 of 5 measured signals met. Met: workspace tool configuration files detected (1; needs at least 1); packages with an index file at their root, src or lib (33 of 36; needs at least 70 percent); workspace packages that declare a public entry in their manifest (34 of 36; needs at least 70 percent); package-to-package import pairs declared in the importing manifest (93 of 93; needs at least 90 percent); packages with at least one test file (36 of 36; needs at least 70 percent).",
+    "examples": [],
+    "exampleKind": "none"
+  },
+  {
+    "blindId": "B83d66a76",
+    "type": "sentence",
+    "text": "Some packages that read environment variables have a config or settings file or directory (2 of 3).",
+    "examples": [
+      "packages/connectors/code"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B85d50920",
+    "type": "sentence",
+    "text": "Most source files in 'domain' directories import no third-party or built-in module (271 of 282).",
+    "examples": [
+      "packages/accounts/src/domain/authorization.ts -? @casl/ability",
+      "packages/accounts/src/domain/hash-token.ts -? node:crypto",
+      "packages/connectors/code/src/domain/default-exclude.ts -? picomatch",
+      "packages/connectors/code/src/domain/path-filter.ts -? picomatch",
+      "packages/connectors/runtime/src/domain/conformance-suite.ts -? vitest"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B861bdf5b",
+    "type": "pattern",
+    "text": "Signals consistent with Clean or onion architecture: 6 of 7 measured signals met. Met: repo-declared interfaces implemented only outside the declaring directory role (98 of 104; needs at least 70 percent); interface declarations located in an inner-layer or ports directory (524 of 1411; needs at least 30 percent); inner-layer source files that import no third-party or built-in module (271 of 282; needs at least 70 percent); import edges between layer-named directories that point inward (965 of 967; needs at least 90 percent); cross-package instantiations made from a single package, counted over source files inside workspace packages (172 of 173; needs at least 70 percent); application-layer classes with exactly one public method, or packages with an entities or use-case directory (153 of 182; needs at least 50 percent). Not met: third-party modules imported from a single directory role (2 of 9; needs at least 70 percent). Contradiction checks passed: inner-layer source files that import no third-party or built-in module (271 of 282; below 30 percent would contradict).",
+    "examples": [],
+    "exampleKind": "none"
+  },
+  {
+    "blindId": "B864f462c",
+    "type": "sentence",
+    "text": "Some packages with non-test source files declare at least one error class (20 of 36).",
+    "examples": [
+      "packages/accounts",
+      "packages/admin",
+      "packages/code-analysis",
+      "packages/connectors/code",
+      "packages/connectors/runtime"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B87abe014",
+    "type": "sentence",
+    "text": "Some packages with at least two top-level layer-named directories (directly under the package root or its src or lib directory; nested ones such as adapters/http are not counted) use the same set of top-level layer-named directories as the most common set (13 of 23).",
+    "examples": [
+      "packages/code-analysis",
+      "packages/connectors/code",
+      "packages/connectors/confluence",
+      "packages/connectors/github",
+      "packages/connectors/notion"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B87dcb5fe",
+    "type": "sentence",
+    "text": "43 of 282 source files in 'domain' directories import another workspace package.",
+    "examples": [
+      "packages/connectors/code/src/domain/classify-error.ts -? packages/connectors/runtime",
+      "packages/connectors/code/src/domain/map-file.ts -? packages/connectors/runtime",
+      "packages/connectors/confluence/src/domain/classify-error.ts -? packages/connectors/runtime",
+      "packages/connectors/confluence/src/domain/map-page.ts -? packages/connectors/runtime",
+      "packages/connectors/github/src/domain/classify-error.ts -? packages/connectors/runtime"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B88750b2a",
+    "type": "sentence",
+    "text": "All source files in 'config' directories have kebab-case names (26 of 26).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "B8a8e5e2e",
+    "type": "sentence",
+    "text": "Some wrapping classes have a name containing Decorator, Wrapper, Proxy, Instrumented, Logging, Caching, Retrying, Tracing, Metered or Cached (1 of 5).",
+    "examples": [
+      "CachingTenantResolver"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B8f8b166f",
+    "type": "sentence",
+    "text": "No source files in 'app' directories import a schema-validation library (0 of 189).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B909f7c4e",
+    "type": "sentence",
+    "text": "Some classes in 'adapters' directories have names ending in 'Error' (35 of 145).",
+    "examples": [
+      "packages/accounts/src/adapters/http/accounts-auth-error.ts",
+      "packages/accounts/src/adapters/http/accounts-http-server.ts",
+      "packages/code-analysis/src/adapters/safe-manifest-xml.ts",
+      "packages/connectors/runtime/src/adapters/postgres/pg-document-status-store.ts",
+      "packages/connectors/webhook/src/adapters/http/webhook-receiver.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B9a9cca14",
+    "type": "sentence",
+    "text": "Most classes in 'domain' directories have names ending in 'Error' (44 of 57).",
+    "examples": [
+      "packages/accounts/src/domain/errors.ts",
+      "packages/connectors/code/src/domain/repo-mirror.ts",
+      "packages/connectors/runtime/src/domain/connector-error.ts",
+      "packages/connectors/runtime/src/domain/errors.ts",
+      "packages/connectors/webhook/src/domain/errors.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "B9d18b0c7",
+    "type": "sentence",
+    "text": "No source files in 'components' directories import a schema-validation library (0 of 141).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Ba93d400f",
+    "type": "sentence",
+    "text": "Most package entry files contain only re-export statements (32 of 34).",
+    "examples": [
+      "packages/accounts/src/index.ts",
+      "packages/code-analysis/src/index.ts",
+      "packages/connectors/code/src/index.ts",
+      "packages/connectors/confluence/src/index.ts",
+      "packages/connectors/github/src/index.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bac07d851",
+    "type": "pattern",
+    "text": "Signals consistent with Strategy or adapter: 2 of 3 measured signals met. Met: implemented interfaces with three or more implementing classes, counted over source files inside workspace packages (7 of 104; needs at least 1); instantiations of interface-implementing classes made from another package, counted over source files inside workspace packages (173 of 189; needs at least 70 percent). Not met: implemented interfaces with two or more implementing classes, counted over source files inside workspace packages (12 of 104; needs at least 30 percent).",
+    "examples": [],
+    "exampleKind": "none"
+  },
+  {
+    "blindId": "Bc19efb55",
+    "type": "sentence",
+    "text": "Some CI workflow files run a lint or typecheck command (2 of 3).",
+    "examples": [
+      ".github/workflows/llm-provider-live.yml"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "Bc5595181",
+    "type": "sentence",
+    "text": "41 of 905 test files are named or placed as property tests (by a marker in the file name or directory).",
+    "examples": [
+      "laws/conventions-generation.test.ts",
+      "laws/conventions-publication.test.ts",
+      "laws/db/api-key-isolation.test.ts",
+      "laws/db/authorization.test.ts",
+      "laws/db/conventions-pointer.test.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bc5ff1d4d",
+    "type": "sentence",
+    "text": "No source files in 'projects-runtime' directories import a schema-validation library (0 of 11).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bc66a111d",
+    "type": "sentence",
+    "text": "3 of 34 repo-declared interfaces named *Repository, *Repo, *Store, *Dao or *Gateway have an in-memory or fake implementing class in test-support code.",
+    "examples": [
+      "ConventionRunStore",
+      "GithubConnectionStore",
+      "ProjectStore"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bc7f0bd94",
+    "type": "sentence",
+    "text": "1 of 36 packages with non-test source files import '@casl/ability' (an authentication or authorization library).",
+    "examples": [
+      "packages/accounts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bc8b0642e",
+    "type": "sentence",
+    "text": "Some CI workflow files declare a permissions block (2 of 3).",
+    "examples": [
+      ".github/workflows/ci.yml"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "Bce02f416",
+    "type": "sentence",
+    "text": "No packages with non-test source files have a CLAUDE.md or AGENTS.md at their root (0 of 36).",
+    "examples": [],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bd38d20c2",
+    "type": "sentence",
+    "text": "Most test files have no integration, e2e, contract or property marker in their file name or directory (so they are unit tests by default) (745 of 905).",
+    "examples": [
+      "apps/server/src/__tests__/accounts.config.test.ts",
+      "apps/server/src/__tests__/admin-server.test.ts",
+      "apps/server/src/__tests__/admin.config.test.ts",
+      "apps/server/src/__tests__/code-analysis.config.test.ts",
+      "apps/server/src/__tests__/code-roots.config.test.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bd54926b9",
+    "type": "sentence",
+    "text": "Most SQL tables created in .sql files have row-level security enabled or a policy defined (48 of 50).",
+    "examples": [
+      "api_key",
+      "chunks",
+      "code_resolution_cursor",
+      "communities",
+      "confluence_export_config"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bd63013d6",
+    "type": "sentence",
+    "text": "1 of 36 packages with non-test source files implement a mcp API (by a library import or a definition file).",
+    "examples": [
+      "packages/mcp-server"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Be2124556",
+    "type": "sentence",
+    "text": "Most files in application-layer directories that declare a class declare exactly one class (140 of 148).",
+    "examples": [
+      "packages/accounts/src/app/accept-invitation.ts",
+      "packages/accounts/src/app/change-role.ts",
+      "packages/accounts/src/app/clear-account-connector-quarantine.ts",
+      "packages/accounts/src/app/complete-oidc-login.ts",
+      "packages/accounts/src/app/configure-oidc.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Be7a1cf2c",
+    "type": "sentence",
+    "text": "Some files containing a database transaction boundary inside a package import no other workspace package (so the boundary does not span modules) (5 of 15).",
+    "examples": [
+      "packages/accounts/src/adapters/postgres/tenant-scoped.ts",
+      "packages/connectors/runtime/src/adapters/postgres/tenant-scoped.ts",
+      "packages/conventions/src/adapters/postgres/tenant-scoped.ts",
+      "packages/identity/src/adapters/postgres/tenant-scoped.ts",
+      "packages/indexing/src/adapters/postgres/pg-index-query.ts"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "Beffba09e",
+    "type": "sentence",
+    "text": "All source files in 'domain' directories have kebab-case names (283 of 283).",
+    "examples": [],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "Bf18221c5",
+    "type": "sentence",
+    "text": "103 of 1041 non-test source files call console.log, console.warn, console.error, console.info or console.debug.",
+    "examples": [
+      "apps/server/src/bootstrap/admin-server.ts",
+      "apps/server/src/bootstrap/hnsw-ef-search-probe.ts",
+      "apps/server/src/bootstrap/reranker.ts",
+      "apps/server/src/main.ts",
+      "apps/server/src/projects-runtime/projects-instance-source.ts"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bf1e776c5",
+    "type": "sentence",
+    "text": "Most source files in package-root directories have kebab-case names (57 of 58).",
+    "examples": [
+      "packages/admin/src/App.tsx"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "Bf2745811",
+    "type": "sentence",
+    "text": "Most source files in 'adapters' directories import no third-party or built-in module (149 of 205).",
+    "examples": [
+      "packages/accounts/src/adapters/crypto/crypto-secure-token-generator.ts -? node:crypto",
+      "packages/accounts/src/adapters/crypto/hash-wasm-password-hasher.ts -? hash-wasm, node:crypto",
+      "packages/accounts/src/adapters/http/accounts-http-server.ts -? @opentelemetry/api, node:http",
+      "packages/accounts/src/adapters/http/api-key-handlers.ts -? @opentelemetry/api, node:http",
+      "packages/accounts/src/adapters/http/auth-handlers.ts -? @opentelemetry/api, node:http"
+    ],
+    "exampleKind": "exceptions"
+  },
+  {
+    "blindId": "Bf6b676f6",
+    "type": "sentence",
+    "text": "1 of 37 packages (and the repository root) with source files contain a Dockerfile that starts a process (CMD or ENTRYPOINT) or a serverless configuration.",
+    "examples": [
+      "."
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bf7ad2d38",
+    "type": "sentence",
+    "text": "2 of 36 packages with non-test source files import 'zod' (a schema-validation library).",
+    "examples": [
+      "packages/accounts",
+      "packages/mcp-server"
+    ],
+    "exampleKind": "satisfying"
+  },
+  {
+    "blindId": "Bfcf16ec2",
+    "type": "sentence",
+    "text": "7 of 104 repo-declared interfaces that have an implementing class have three or more implementing classes.",
+    "examples": [
+      "CodeContainerResolver ?3 classes?",
+      "Connector ?5 classes?",
+      "ConnectorInstanceSource ?3 classes?",
+      "CrossFileResolver ?6 classes?",
+      "IdentityResolver ?5 classes?"
+    ],
+    "exampleKind": "satisfying"
+  }
+]

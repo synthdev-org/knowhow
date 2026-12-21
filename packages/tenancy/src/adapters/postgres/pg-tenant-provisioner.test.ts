@@ -88,3 +88,85 @@ describe("PgTenantProvisioner.provision", () => {
     expect(client.calls).toHaveLength(6);
   });
 });
+
+/** A pool whose one connection records every statement and answers from `resultSets` in order. */
+function fakePool(resultSets: unknown[][]) {
+  const calls: Array<{ sql: string; params?: unknown[] }> = [];
+  let released = 0;
+  const conn = {
+    query: async (sql: string, params?: unknown[]) => {
+      calls.push({ sql, params });
+      return { rows: (resultSets[calls.length - 1] ?? []) as never[] };
+    },
+    release: () => {
+      released += 1;
+    },
+  };
+  return { calls, released: () => released, connect: async () => conn };
+}
+
+describe("PgTenantProvisioner.provisionSoleTenant", () => {
+  // Results are positional: BEGIN, LOCK, SELECT, [INSERT], COMMIT.
+  it("creates the tenant from the input when none exists, under the lock, in one transaction", async () => {
+    const pool = fakePool([[], [], [], [ROW], []]);
+    const provisioner = new PgTenantProvisioner(fakeClient([]), pool);
+
+    await expect(provisioner.provisionSoleTenant({ key: "acme", name: "Acme Corp" })).resolves.toEqual({
+      id: "t-1",
+      key: "acme",
+      name: "Acme Corp",
+      status: "active",
+    });
+
+    expect(pool.calls.map((c) => c.sql.split(" ")[0])).toEqual(["BEGIN", "SELECT", "SELECT", "INSERT", "COMMIT"]);
+    expect(pool.calls[1]?.sql).toContain("pg_advisory_xact_lock");
+    expect(pool.calls[3]?.params).toEqual(["acme", "Acme Corp"]);
+    expect(pool.released()).toBe(1);
+  });
+
+  it("returns the one existing tenant and ignores the submitted key and name", async () => {
+    const pool = fakePool([[], [], [{ ...ROW, key: "old", name: "Old Name" }], []]);
+    const provisioner = new PgTenantProvisioner(fakeClient([]), pool);
+
+    await expect(provisioner.provisionSoleTenant({ key: "new", name: "New Name" })).resolves.toMatchObject({
+      key: "old",
+      name: "Old Name",
+    });
+    expect(pool.calls.some((c) => c.sql.startsWith("INSERT"))).toBe(false);
+  });
+
+  it("returns null when several tenants exist", async () => {
+    const pool = fakePool([[], [], [ROW, { ...ROW, id: "t-2", key: "b" }], []]);
+    const provisioner = new PgTenantProvisioner(fakeClient([]), pool);
+
+    await expect(provisioner.provisionSoleTenant({ key: "x", name: "X" })).resolves.toBeNull();
+    expect(pool.calls.some((c) => c.sql.startsWith("INSERT"))).toBe(false);
+  });
+
+  it("rolls back and releases the connection when a statement fails", async () => {
+    const calls: string[] = [];
+    let released = 0;
+    const pool = {
+      connect: async () => ({
+        query: async (sql: string) => {
+          calls.push(sql);
+          if (sql.startsWith("SELECT id")) throw new Error("boom");
+          return { rows: [] as never[] };
+        },
+        release: () => {
+          released += 1;
+        },
+      }),
+    };
+    const provisioner = new PgTenantProvisioner(fakeClient([]), pool);
+
+    await expect(provisioner.provisionSoleTenant({ key: "x", name: "X" })).rejects.toThrow("boom");
+    expect(calls.at(-1)).toBe("ROLLBACK");
+    expect(released).toBe(1);
+  });
+
+  it("refuses to run without a connectable pool", async () => {
+    const provisioner = new PgTenantProvisioner(fakeClient([]));
+    await expect(provisioner.provisionSoleTenant({ key: "x", name: "X" })).rejects.toThrow(/connectable pool/);
+  });
+});

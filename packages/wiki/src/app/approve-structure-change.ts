@@ -34,8 +34,13 @@ export class ApproveStructureChange {
     }
 
     const pages = proposal.diff.entries.map((entry) => entry.page);
+    // A slug another entry in this same diff (re)creates as a live page is not retired: a redirect
+    // from it would shadow the live page (wiki_structure_lifecycle law, seed 3650643060046681042).
+    const liveSlugs = new Set(pages.map((page) => page.slug));
     const redirects: RedirectWrite[] = proposal.diff.entries.flatMap((entry) =>
-      (entry.retiredSlugs ?? []).map((oldSlug): RedirectWrite => ({ oldSlug, newSlug: entry.page.slug })),
+      (entry.retiredSlugs ?? [])
+        .filter((oldSlug) => !liveSlugs.has(oldSlug))
+        .map((oldSlug): RedirectWrite => ({ oldSlug, newSlug: entry.page.slug })),
     );
     // Every source page a merge/split absorbs must stop existing as a live,
     // separately-published row in the SAME transaction — otherwise it keeps

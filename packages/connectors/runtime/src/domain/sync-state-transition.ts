@@ -150,7 +150,8 @@ export function nextSyncState(
           cursor: survivingCursor(priorState, ctx),
           lastIncrementalAt: priorState?.lastIncrementalAt ?? null,
           lastSweepAt: priorState?.lastSweepAt ?? null,
-          lastError: event.message,
+          // Not recorded as an error: deriveConnectorStatus treats any lastError as "Recent error".
+          lastError: priorState?.lastError ?? null,
           consecutiveFailures: priorState?.consecutiveFailures ?? 0,
           consecutiveReschedules: priorState?.consecutiveReschedules ?? 0,
           consecutiveErrorRuns: priorState?.consecutiveErrorRuns ?? 0,
@@ -303,10 +304,10 @@ export function nextSyncState(
  *   sweep's `fetchAll` healing pass on an already-established container):
  *   always the PRIOR stored cursor (`null` for a first sync, the real
  *   incremental watermark for a sweep) — NEVER `ctx.runCursor`.
- *   `SyncContainer.execute` always starts a `mode: 'full'` run's local
- *   cursor at `null` regardless of what was last persisted (`let cursor =
- *   mode === "full" ? null : ...`), so a mid-enumeration `runCursor` is
- *   never actually read back to resume anything — persisting it would only
+ *   `SyncContainer.execute` never reads a `mode: 'full'` run's resume point
+ *   from this persisted column (a throttled pass resumes from its own
+ *   in-memory `fullRunResume` entry instead), so a mid-enumeration
+ *   `runCursor` is never read back from here — persisting it would only
  *   (a) clobber a sweep's real incremental watermark with a throwaway
  *   offset, forcing the next fetch-cadence run to re-enumerate nearly the
  *   whole source, or (b) for a first sync with no watermark yet, leave a

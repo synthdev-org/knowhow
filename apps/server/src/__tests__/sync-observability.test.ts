@@ -15,12 +15,14 @@ describe("createSyncMetrics", () => {
     metrics.syncRun("notion", "ok");
     metrics.sweep("notion", "clean", 5);
     metrics.sweepDeleted("notion");
+    metrics.instanceSourceError?.();
 
     expect(recorded).toEqual([
       ["connectors_sync_runs_total", 1, { source: "notion", outcome: "ok" }],
       ["connectors_sweeps_total", 1, { source: "notion", result: "clean" }],
       ["connectors_sweep_duration_ms", 5, { source: "notion", result: "clean" }],
       ["connectors_sweep_deletes_total", 1, { source: "notion" }],
+      ["connectors_runtime_instance_source_errors_total", 1, undefined],
     ]);
   });
 });

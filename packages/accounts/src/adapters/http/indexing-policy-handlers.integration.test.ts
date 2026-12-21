@@ -93,6 +93,7 @@ function buildDeps(overrides: Partial<AccountsServerDeps> = {}): AccountsServerD
     listLlmUsageEntries: unexercisedUseCase("listLlmUsageEntries"),
     exportLlmUsageCsv: { execute: async function* () { throw new Error("not exercised by this test: exportLlmUsageCsv"); } },
     publicSignupEnabled: true,
+    getInstallStatus: { execute: async () => ({ claimed: false }) },
     sessionTtlMs: 3_600_000,
     trustedProxyHops: 1,
     ...overrides,

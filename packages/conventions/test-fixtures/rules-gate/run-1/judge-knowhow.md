@@ -1,0 +1,1 @@
+NOT SCORED: input /tmp/claude-1000/s/436470015581/scratchpad/rules/g1/blind-knowhow.json does not exist (2026-12-20). Rubric sha256 verified: c7293892602a3df90fa0f883dcf2eeca68ed6e48a0026bfb793739b7c3a7053b (packages/conventions/test-fixtures/rules-gate/rubric-g1.md). No blindId judged. Per rubric B7 an unscorable class is INSUFFICIENT or invalid, never passed.

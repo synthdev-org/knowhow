@@ -3,6 +3,26 @@
 This guide is for a tenant admin. It explains how to connect an OpenID Connect (OIDC) identity
 provider (IdP), such as Google Workspace or Okta, so people in your company can sign in with it.
 
+## Setting up a new install
+
+The first time, the admin app guides you. Install with Ansible (the supported path), then:
+
+1. **Claim the install straight away.** Open `/admin`. The first person to sign up becomes the
+   admin and every later sign-up is refused. Until then anyone who can reach the install can claim
+   it. The claim is logged with the client IP, which is only right if
+   `ACCOUNTS_TRUSTED_PROXY_HOPS` (default 1) matches the number of proxies in front.
+2. **The setup page opens next ("Secure sign-in").** It shows the redirect URI to register at your
+   IdP (step 1 below), and the SSO form. Choose **Skip for now** to go to the dashboard instead.
+   Your password keeps working either way, and the page never turns on "Require SSO".
+3. If the page says SSO is switched off, the person who runs the server must set
+   `ACCOUNTS_OIDC_ENCRYPTION_KEY` and `ACCOUNTS_OIDC_REDIRECT_BASE_URL` and restart it. You can
+   come back later: the same form is under **Single Sign-On** in the nav.
+4. Plain Docker Compose, without Ansible, needs a reverse proxy that serves `/admin` and
+   `/api/accounts` from one origin (see `docker/dev-proxy/Caddyfile`). The app does not include one.
+   Open the admin app on the host in `ACCOUNTS_OIDC_REDIRECT_BASE_URL`.
+
+If you require SSO and your IdP breaks, the operator lifts it with `ACCOUNTS_SSO_ENABLED=false`.
+
 ## Before you start
 
 - Whoever runs the instance must have switched SSO on (`ACCOUNTS_OIDC_ENCRYPTION_KEY` and

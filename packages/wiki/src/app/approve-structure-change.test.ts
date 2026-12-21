@@ -32,6 +32,20 @@ function splitDiff(previousPageId: string): StructureDiff {
 }
 
 describe("ApproveStructureChange", () => {
+  it("writes no redirect from a slug another entry in the same diff creates as a live page", async () => {
+    const store = createFakeStructureStore();
+    const proposal = await new ProposeStructureChange({ structureStore: store }).execute(TENANT, {
+      entries: [
+        { page: { slug: "a", title: "A", kind: "cluster", memberEntityIds: [], sidebarPath: "", status: "published", origin: "reconciled" }, reason: "merged", retiredSlugs: ["b"], signals: {} },
+        { page: { slug: "b", title: "B", kind: "cluster", memberEntityIds: [], sidebarPath: "", status: "published", origin: "reconciled" }, reason: "merged", signals: {} },
+      ],
+    });
+
+    await new ApproveStructureChange({ structureStore: store }).execute(TENANT, proposal.id, "m@example.com");
+
+    expect(vi.mocked(store.approveStructureChange).mock.calls[0]![1].redirects).toEqual([]);
+  });
+
   it("applies every page write AND writes the retired-slug redirect in the SAME call (FR6)", async () => {
     const store = createFakeStructureStore();
     const propose = new ProposeStructureChange({ structureStore: store });

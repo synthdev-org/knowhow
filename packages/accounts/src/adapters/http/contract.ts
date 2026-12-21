@@ -46,6 +46,15 @@ export interface RegisterResponse {
   role: "admin";
 }
 
+// --- GET /api/accounts/install ------------------------------------------------
+
+export interface InstallStatusResponse {
+  /** Any user exists: the install has been claimed (plan-first-run.md). */
+  claimed: boolean;
+  /** `ACCOUNTS_PUBLIC_SIGNUP_ENABLED`; `false` means the claim route answers 404. */
+  signupEnabled: boolean;
+}
+
 // --- POST /api/accounts/login ----------------------------------------------
 
 export const loginRequestSchema = z.object({
@@ -66,6 +75,12 @@ export interface SessionResponse {
   userId: string;
   tenantId: string;
   role: RoleDto;
+  /** `false` when the server runs with PROJECTS_ENABLED off, so the admin nav can hide Projects. Absent from older servers. */
+  projectsEnabled?: boolean;
+  /** Phase 8: which credentialed source types this server offers (a registered descriptor each). Absent = none. */
+  credentialedSources?: { confluence: boolean; slack: boolean; github: boolean };
+  /** `false` unless the conventions sourced-rules routes are wired (CONVENTIONS_RULES_ENABLED), so the admin nav can hide the rules queue. Absent from older servers. */
+  conventionRulesEnabled?: boolean;
 }
 
 // --- GET /api/accounts/csrf --------------------------------------------------
@@ -273,6 +288,51 @@ export interface ListConnectorHealthResponse {
   connectorHealth: ConnectorHealthSummaryDto[];
 }
 
+// --- GET /api/accounts/activity (docs/specs/spec-activity.md) ---------------
+// A null block means that source failed; [] / zero counts mean nothing happening.
+
+export interface ActivitySyncDto {
+  connectorInstance: string;
+  containerKey: string;
+  source: string;
+  mode: "incremental" | "full";
+  cadence: "fetch" | "sweep";
+  /** ISO UTC. */
+  startedAt: string;
+  pagesDeliveredThisRun: number;
+}
+
+export interface ActivityQueriesDto {
+  /** The previous full minute. */
+  lastMinute: number;
+  lastHour: number;
+  errorsLastHour: number;
+  p50Ms: number | null;
+  /** null when lastHour === 0. */
+  p95Ms: number | null;
+}
+
+export interface ActivityIndexingDto {
+  chunksLastHour: number;
+  chunksLast24h: number;
+}
+
+export interface ActivityLlmDto {
+  callsLastHour: number;
+  /** input + output. */
+  totalTokensLastHour: number;
+  /** USD; null if any row is unpriced; 0 if no rows. */
+  costLastHour: number | null;
+}
+
+export interface GetActivityResponse {
+  generatedAt: string;
+  syncsInFlight: ActivitySyncDto[] | null;
+  queries: ActivityQueriesDto | null;
+  indexing: ActivityIndexingDto | null;
+  llm: ActivityLlmDto | null;
+}
+
 // --- webhook connector health (spec-connector-health.md Decision 1/2/5/6,
 // plan-deliver-connector-health.md WP3) --------------------------------------
 
@@ -360,7 +420,7 @@ export interface RedeliverParkedEventsResponse {
 
 /** Copied from `packages/llm-usage/src/domain/call-site.ts`'s `CallSite` —
  * see that file's own header comment for why this is a closed union of
- * exactly nine literals. */
+ * exactly eleven literals. */
 export type CallSiteDto =
   | "layer1_prefix_fusion"
   | "layer2_propositions"
@@ -370,7 +430,9 @@ export type CallSiteDto =
   | "layer5_hyde"
   | "wiki_page_synthesis"
   | "reconciliation_conflict_judgment"
-  | "search_answer_synthesis";
+  | "search_answer_synthesis"
+  | "conventions_naming"
+  | "conventions_discovery";
 
 export type LlmUsageGroupByDto = "provider" | "model" | "call_site" | "day";
 export type LlmUsageStatusDto = "success" | "error";
@@ -432,6 +494,48 @@ export interface ListLlmUsageEntriesResponse {
 // `Content-Disposition: attachment; filename="llm-usage-<from>-<to>.csv"`
 // (Decision 3). See llm-usage-handlers.ts's own header comment for the
 // streaming shape (Assumption A4).
+
+// --- /api/accounts/invite-link (plan-first-run.md Phase 3) ---------------------
+
+export const createInviteLinkRequestSchema = z.object({
+  /** Required unless SSO is configured, where it is ignored. */
+  allowedEmailDomain: z.string().optional(),
+});
+export type CreateInviteLinkRequest = z.infer<typeof createInviteLinkRequestSchema>;
+
+/** The token is in this response only: it is shown once and never readable again (Q12). */
+export interface CreateInviteLinkResponse {
+  token: string;
+  allowedEmailDomain: string | null;
+  expiresAt: string;
+}
+
+/** `GET`: never the token. */
+export interface InviteLinkStatusResponse {
+  link: { allowedEmailDomain: string | null; expiresAt: string; expired: boolean } | null;
+  ssoConfigured: boolean;
+}
+
+// --- POST /api/accounts/join/preview, POST /api/accounts/join ------------------
+
+export const joinPreviewRequestSchema = z.object({
+  token: z.string().min(1),
+});
+
+export type JoinPreviewResponse = { method: "sso" } | { method: "password"; domain: string };
+
+export const joinRequestSchema = z.object({
+  token: z.string().min(1),
+  email: z.string().trim().min(1),
+  password: z.string().min(1),
+});
+export type JoinRequest = z.infer<typeof joinRequestSchema>;
+
+export interface JoinResponse {
+  userId: string;
+  tenantId: string;
+  role: "member";
+}
 
 // --- shared error shape ----------------------------------------------------------
 
@@ -704,6 +808,10 @@ export interface OidcConfigResponse {
  * configured OIDC (not an error; spec-sso.md UX "Empty/first-use"). */
 export interface GetOidcConfigResponse {
   oidcConfig: OidcConfigDto | null;
+  /** The callback URL to register at the identity provider (`ACCOUNTS_OIDC_REDIRECT_BASE_URL`
+   * + the fixed path), from server config, so it is known before any config exists
+   * (plan-first-run.md Phase 4). Absent when the server has none. */
+  redirectUri?: string;
 }
 
 // --- SSO login flow (spec-sso.md R7-R14; plan-sso-delivery.md Phase 5) -----
@@ -997,4 +1105,193 @@ export interface IndexingDefaultResponse {
   llmEnrichmentDefault: boolean;
   /** True when re-stamping existing documents did not finish within the request's budget (re-saving resumes it). */
   stampsPending?: boolean;
+}
+
+// --- projects (docs/plans/plan-project-onboarding.md Phase 5) ---------------------------------
+
+const projectPolicySchema = z.object({
+  // D9: an explicit choice, never defaulted at the edge.
+  llmEnrichment: z.boolean(),
+  layer2Enabled: z.boolean().optional(),
+  layer4Enabled: z.boolean().optional(),
+});
+
+/** `config` is source-type specific and validated by projects/'s descriptor; here only its outer shape and size. */
+const projectSourceConfigSchema = z
+  .record(z.string(), z.unknown())
+  // Size cap (Phase 8): a pasted credential or URL is a short string; nothing legitimate is large.
+  .refine((c) => Object.keys(c).length <= 30 && Object.values(c).every((v) => typeof v !== "string" || v.length <= 2000), { message: "config value too large" });
+const projectSourceFieldsSchema = {
+  scopes: z.array(z.string().max(100)).max(20),
+  trustTier: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  sensitivity: z.enum(["public", "internal", "restricted", "confidential"]),
+};
+export const projectSourceInputSchema = z.object({ source: z.string().min(1).max(50), config: projectSourceConfigSchema, ...projectSourceFieldsSchema });
+
+export const createProjectRequestSchema = z.object({
+  name: z.string().min(1).max(200),
+  policy: projectPolicySchema,
+  sources: z.array(projectSourceInputSchema).min(1).max(50),
+});
+export type CreateProjectRequest = z.infer<typeof createProjectRequestSchema>;
+
+export const updateProjectRequestSchema = z
+  .object({ name: z.string().min(1).max(200).optional(), policy: projectPolicySchema.optional() })
+  .refine((b) => b.name !== undefined || b.policy !== undefined, { message: "name or policy is required" });
+export type UpdateProjectRequest = z.infer<typeof updateProjectRequestSchema>;
+
+export const addProjectSourceRequestSchema = projectSourceInputSchema;
+
+export const updateProjectSourceRequestSchema = z.object({
+  config: projectSourceConfigSchema.optional(),
+  scopes: projectSourceFieldsSchema.scopes.optional(),
+  trustTier: projectSourceFieldsSchema.trustTier.optional(),
+  sensitivity: projectSourceFieldsSchema.sensitivity.optional(),
+  status: z.enum(["active", "disabled"]).optional(),
+});
+
+const projectFlagSchema = z.boolean().nullable().optional();
+export const setProjectSourcePolicyRequestSchema = z.object({
+  llmEnrichment: projectFlagSchema,
+  layer2Enabled: projectFlagSchema,
+  layer4Enabled: projectFlagSchema,
+});
+
+export interface ProjectSourceDto {
+  id: string;
+  source: string;
+  containerKey: string;
+  config: Record<string, unknown>;
+  scopes: string[];
+  trustTier: 1 | 2 | 3;
+  sensitivity: "public" | "internal" | "restricted" | "confidential";
+  status: "active" | "disabled";
+  /** Phase 8, admin only: a credential is saved for this source. Present only when true; the credential itself is never returned. */
+  hasCredential?: true;
+  /** Phase 3's runtime status; absent when the status service is not wired. */
+  runtimeStatus?: string;
+  /** GitHub sources: how fresh the local copy is. `stale` = the last fetch failed and the last good copy is being read. */
+  mirror?: { fetchedAt?: string; stale: boolean; reason?: string };
+}
+
+export interface ProjectDto {
+  id: string;
+  name: string;
+  status: "active" | "disabled";
+  policy: { llmEnrichment: boolean; layer2Enabled?: boolean; layer4Enabled?: boolean };
+  createdAt: string;
+  updatedAt: string;
+  sources: ProjectSourceDto[];
+}
+
+export interface ProjectResponse {
+  project: ProjectDto;
+}
+export interface ListProjectsResponse {
+  projects: ProjectDto[];
+}
+export interface ProjectSourceResponse {
+  source: ProjectSourceDto;
+}
+// --- GitHub connections (plan-project-onboarding.md Phases 7B/7D). No secret appears in any of these shapes. ---
+
+export const startGithubConnectionRequestSchema = z.object({
+  accountLogin: z.string().min(1).max(39),
+  accountType: z.enum(["organization", "user"]),
+});
+export type StartGithubConnectionRequest = z.infer<typeof startGithubConnectionRequestSchema>;
+
+export type StartGithubConnectionResponse =
+  | { step: "register"; postUrl: string; manifest: string; state: string }
+  | { step: "install"; installUrl: string };
+
+export interface GithubConnectionDto {
+  id: string;
+  accountLogin: string;
+  accountType: "organization" | "user";
+  appSlug: string;
+  status: "pending" | "connected" | "revoked";
+  createdAt: string;
+}
+export interface ListGithubConnectionsResponse {
+  /** Whether the GitHub App path is on, and whether a pasted fine-grained token is accepted. */
+  appEnabled: boolean;
+  patEnabled: boolean;
+  connections: GithubConnectionDto[];
+}
+export interface GithubRepositoriesResponse {
+  repositories: Array<{ owner: string; name: string; defaultBranch: string; private: boolean }>;
+}
+
+export interface RepoCandidatesResponse {
+  repos: Array<{ path: string; name: string; currentBranch?: string }>;
+  truncated: boolean;
+}
+export interface PurgeProjectResponse {
+  documentsDeleted: number;
+  sourcesSkipped: number;
+}
+export interface SetProjectSourcePolicyResponse {
+  stampsPending: boolean;
+}
+
+// --- Conventions sourced rules (docs/plans/plan-conventions-sourced-rules.md R20; Phase 3). Admin-only routes, absent unless CONVENTIONS_RULES_ENABLED. ---
+export const conventionRuleStatusSchema = z.enum(["pending", "approved", "rejected", "suspended", "stale"]);
+export const conventionRuleDecisionSchema = z.enum(["approve", "reject", "suspend", "reinstate", "reopen"]);
+const conventionRuleSourceClassSchema = z.enum(["dep-cruiser", "eslint", "biome", "tsconfig", "ci", "hooks", "scripts", "agent-doc", "contributor-doc", "adr"]);
+
+export const conventionRuleDecisionRequestSchema = z.object({
+  profileId: z.string().min(1).max(500),
+  decision: conventionRuleDecisionSchema,
+  expectedStatus: conventionRuleStatusSchema,
+});
+export type ConventionRuleDecisionRequest = z.infer<typeof conventionRuleDecisionRequestSchema>;
+
+export const conventionRuleBulkApproveRequestSchema = z.object({ profileId: z.string().min(1).max(500), sourceClass: conventionRuleSourceClassSchema });
+
+export const listConventionRulesQuerySchema = z.object({
+  profileId: z.string().min(1).max(500).optional(),
+  status: conventionRuleStatusSchema.optional(),
+  cursor: z.string().min(1).max(1000).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+});
+
+export interface ConventionRuleDto {
+  ruleId: string;
+  profileId: string;
+  /** The RAW stored quote, exactly as harvested (all characters). The UI shows it as a text node; only the published document is defanged. */
+  text: string;
+  path: string;
+  startLine: number;
+  endLine: number;
+  sourceClass: string;
+  unitKind: string;
+  modal: "must" | "should" | null;
+  enforcement: "enforced" | "documented";
+  gateLinks: Array<{ path: string; line: number }>;
+  evidence: Array<{ kind: string; label: string; numerator: number; denominator: number; examples: string[] }>;
+  alsoIn: Array<{ path: string; startLine: number }>;
+  /** The conventions tripwire verdict (one pattern list, computed server-side): the UI WARNS on it and never hides the rule. */
+  injectionLike: boolean;
+  status: "pending" | "approved" | "rejected" | "suspended" | "stale";
+  firstSeenAt: string;
+  lastVerifiedAt: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+}
+export interface ListConventionRulesResponse {
+  rules: ConventionRuleDto[];
+  nextCursor: string | null;
+}
+export interface DecideConventionRuleResponse {
+  rule: ConventionRuleDto;
+  changed: boolean;
+  republish: "published" | "deferred" | "none";
+}
+export interface BulkApproveConventionRulesResponse {
+  approved: number;
+}
+export interface ConventionRuleConflictResponse extends ErrorResponse {
+  /** Why the decision did not apply: the status the rule actually has now (the UI reloads and shows it). */
+  currentStatus: "pending" | "approved" | "rejected" | "suspended" | "stale";
 }

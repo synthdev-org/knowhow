@@ -52,6 +52,12 @@ import { buildDedupDeps, dedupSaltId } from "./dedup-observability.js";
 import { createSyncMetrics } from "./sync-observability.js";
 import { buildChunkerOverrides, loadIndexingConfig } from "./config/indexing.config.js";
 import { loadCodeAnalysisConfig } from "./config/code-analysis.config.js";
+import { allowedRootsFor, loadCodeRootsConfig } from "./config/code-roots.config.js";
+import { loadProjectsConfig } from "./config/projects.config.js";
+import { loadProjectsGithubConfig } from "./config/projects-github.config.js";
+import { loadProjectsCredentialedConfig } from "./config/projects-credentialed.config.js";
+import { composeProjectsCredentialed, composeProjectsProtector } from "./projects-runtime/compose-projects-credentialed.js";
+import { composeProjectsGithub } from "./projects-runtime/compose-projects-github.js";
 import { loadConnectorsConfig } from "./config/connectors.config.js";
 import { loadConnectorsWebhookConfig } from "./config/connectors-webhook.config.js";
 import { loadMcpServerConfig } from "./config/mcp-server.config.js";
@@ -59,9 +65,15 @@ import { buildRankingWeights, buildSearchTuning, checkMultiQueryCompatibility, l
 import { createQueryOutcomeRecorder } from "./search-query-duration-observability.js";
 import { loadWikiConfig } from "./config/wiki.config.js";
 import { loadSkillsConfig } from "./config/skills.config.js";
+import { randomUUID } from "node:crypto";
+
 import { loadAccountsConfig } from "./config/accounts.config.js";
+import { loadActivityConfig } from "./config/activity.config.js";
 import { loadAdminConfig } from "./config/admin.config.js";
 import { loadReconciliationConfig } from "./config/reconciliation.config.js";
+import { loadConventionsConfig } from "./config/conventions.config.js";
+import { composeConventions } from "./conventions-runtime/compose-conventions.js";
+import { createConventionsTelemetry } from "./conventions-runtime/conventions-metrics.js";
 
 // --- Phase 1 real imports — the six shared-leaf modules now export real
 // ports/adapters, so these are real (non-type-only) imports of exactly the
@@ -229,20 +241,35 @@ import { PgConflictAdmin, PgReconciliationSource } from "@knowhow/indexing";
 // PgConflictAdmin/PgReconciliationSource just above — constructed on the SAME
 // (pools, tenantResolver) pair every other indexing/ Postgres adapter in this
 // file already uses.
-import { PgContainerIndexingPolicyStore, PgEnrichmentLayerConfigStore } from "@knowhow/indexing";
+import { GetIndexingActivity, PgContainerIndexingPolicyStore, PgContainerProfileLookup, PgEnrichmentLayerConfigStore, PgIndexingActivityReader, ProjectAwarePolicyResolver } from "@knowhow/indexing";
+import { PROFILE_SOURCE, type ConventionRuleAdmin } from "@knowhow/conventions";
 import { ReconciliationScheduler, ReconciliationSweep } from "@knowhow/reconciliation";
 
 // --- Phase 3 real imports — connectors/runtime/ and the four connector
 // plugins now export real ports/adapters (docs/plans/plan-phase-3.md
 // "Cross-module wiring"). This stage wires the sync-state Postgres adapter +
 // scheduler adapter, the connector registry, and RunDueSyncs/TriggerFullSync.
-import { ConfluenceConnector } from "@knowhow/connectors-confluence";
-import { SlackConnector } from "@knowhow/connectors-slack";
-import { GitHubConnector } from "@knowhow/connectors-github";
-import { CodeConnector } from "@knowhow/connectors-code";
+import { ConfluenceConnector, probeConfluenceContainer, staticConfluenceInstanceResolver } from "@knowhow/connectors-confluence";
+import { ConfluenceDocumentPurger } from "./projects-runtime/confluence-document-purger.js";
+import { createConfluenceGuard } from "./projects-runtime/guarded-fetch.js";
+import { SlackConnector, probeSlackChannel, staticSlackInstanceResolver } from "@knowhow/connectors-slack";
+import { SlackDocumentPurger } from "./projects-runtime/slack-document-purger.js";
+import { GitHubConnector, probeGitHubRepository, staticGitHubInstanceResolver } from "@knowhow/connectors-github";
+import { GitHubIssuesDocumentPurger } from "./projects-runtime/github-issues-document-purger.js";
+import { CodeConnector, CodeGitRepoDiscovery, isValidGlobPattern, StaticCodeContainerResolver } from "@knowhow/connectors-code";
+import { PgProjectStore, PgProjectTenantIds, type SourceDocumentPurger } from "@knowhow/projects";
+import { DeleteDocument } from "@knowhow/indexing";
+import { ParseCodeFilesOffLoop } from "@knowhow/indexing";
+import { CodeDocumentPurger } from "./projects-runtime/code-document-purger.js";
+import { PROJECT_CAPABLE_SOURCES, toProjectPolicyLookup } from "./projects-runtime/project-policy-wiring.js";
+import { realpath } from "node:fs/promises";
+import { composeProjectsRuntime } from "./projects-runtime/compose-projects-runtime.js";
+import { createGithubMetrics, createProjectPolicyLookupFailureRecorder, createProjectsMetrics, createProjectsRuntimeMetrics } from "./projects-runtime/projects-runtime-metrics.js";
+import { composeProjectsManagement } from "./projects-runtime/compose-projects-management.js";
 import { NotionConnector } from "@knowhow/connectors-notion";
 import {
   ClearConnectorQuarantine,
+  ForgetContainerSyncState,
   DeliverManifestReconciliations,
   DeliverPushEvents,
   EnqueueManifestReconciliation,
@@ -258,11 +285,14 @@ import {
   PgDocumentStatusStore,
   PgManifestReconciliationStore,
   PgPushInboxStore,
+  InMemorySyncActivity,
+  ListSyncActivity,
   PgSyncStateStore,
   RetryConnectorSync,
   RunDueSyncs,
   SYSTEM_CLOCK,
   SYSTEM_RANDOM_SOURCE,
+  StaticConnectorInstanceSource,
   TriggerFullSync,
   type BackfillThrottle,
   type Connector,
@@ -273,6 +303,7 @@ import {
 
 import {
   toCodeInstanceConfigs,
+  toEnvContainerClaims,
   toNotionInstanceConfigs,
   requireSkipUnchangedForNotion,
   toConfluenceInstanceConfigs,
@@ -316,6 +347,8 @@ import {
   readSearchSourceTypesFromEnv,
   RuleBasedClassifier,
   Search,
+  InMemoryQueryActivity,
+  type QueryActivityReader,
   SynthesizeAnswer,
 } from "@knowhow/search";
 
@@ -411,6 +444,7 @@ import {
   // GetDocumentSummaries, mirroring GetConnectorHealth/GetWebhookHealth
   // immediately below.
   GetConfluencePageReport,
+  GetActivity,
   GetConnectorHealth,
   // docs/plans/plan-improve-code-indexing.md Phase 3 — thin authorize-then-
   // delegate wrappers around indexing/'s EnrichmentLayerConfigAdmin port,
@@ -419,6 +453,9 @@ import {
   GetIndexingPolicies,
   GetTenantIndexingDefault,
   SetContainerIndexingPolicy,
+  ListAccountConventionRules,
+  DecideAccountConventionRule,
+  BulkApproveAccountConventionRules,
   SetTenantIndexingDefault,
   DeleteContainerIndexingPolicy,
   GetLlmTotalCost,
@@ -427,7 +464,12 @@ import {
   GetWebhookHealth,
   HashWasmPasswordHasher,
   HttpOidcClient,
+  CreateInviteLink,
+  GetInviteLinkStatus,
   InviteMember,
+  JoinViaInviteLink,
+  PreviewInviteLink,
+  RevokeInviteLink,
   IssueAccountApiKey,
   IssueWebhookToken,
   ListAccountApiKeys,
@@ -442,6 +484,7 @@ import {
   OidcClientSecretCipher,
   OidcLoginAttemptPurgeScheduler,
   PgInvitationRepository,
+  PgInviteLinkRepository,
   PgOidcConfigRepository,
   PgOidcIdentityRepository,
   PgOidcLoginAttemptRepository,
@@ -449,6 +492,7 @@ import {
   PgSessionStore,
   PgUserRepository,
   RedeliverAccountParkedEvents,
+  GetInstallStatus,
   RegisterAccount,
   // docs/plans/plan-oidc-machine-credentials.md Phase 3 — thin authorize-
   // then-delegate wrappers around identity/'s OAuthClientRegistrar/Lister/
@@ -635,6 +679,8 @@ interface AccountsHttpWiringDeps {
   accountsConfig: ReturnType<typeof loadAccountsConfig>;
   clearConnectorQuarantine: ClearConnectorQuarantine;
   conflictAdmin: PgConflictAdmin;
+  /** docs/specs/spec-activity.md — undefined when ACTIVITY_ENABLED=false (route 404s). */
+  activity: { listSyncActivity: ListSyncActivity; queryActivity: QueryActivityReader; getIndexingActivity: GetIndexingActivity } | undefined;
   createWikiConfluenceExportConfigForHttp: CreateWikiConfluenceExportConfig | undefined;
   disableWikiConfluenceExportConfigForHttp: DisableWikiConfluenceExportConfig | undefined;
   documentStatusStore: DocumentStatusStore;
@@ -662,6 +708,10 @@ interface AccountsHttpWiringDeps {
   webhookTokenLister: PgWebhookTokenLister;
   webhookTokenRevoker: PgWebhookTokenRevoker;
   wikiConfig: ReturnType<typeof loadWikiConfig>;
+  /** plan-project-onboarding.md Phase 5 — undefined (routes 404) unless PROJECTS_ENABLED. */
+  projectsManagement: AccountsServerDeps["projects"];
+  /** docs/plans/plan-conventions-sourced-rules.md Phase 3 - null (routes 404) unless CONVENTIONS_RULES_ENABLED. */
+  conventionRuleAdmin: ConventionRuleAdmin | null;
   wikiStructureStore: PgStructureStore;
 }
 
@@ -690,9 +740,10 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     // identity-adjacent adapter in this file uses (architecture rule 5;
     // accounts/ resolution must work before a tenant context exists, same
     // reasoning as d.2's identity/ wiring above), never a per-tenant one.
-    const accountsTenantProvisioner: TenantProvisioner = new PgTenantProvisioner(deps.pools.default);
+    const accountsTenantProvisioner: TenantProvisioner = new PgTenantProvisioner(deps.pools.default, deps.pools.default);
     const accountsUserRepository = new PgUserRepository(deps.pools.default, deps.pools.default);
     const accountsInvitationRepository = new PgInvitationRepository(deps.pools.default, deps.pools.default);
+    const accountsInviteLinkRepository = new PgInviteLinkRepository(deps.pools.default, deps.pools.default);
     const accountsSessionStore = new PgSessionStore(deps.pools.default, deps.pools.default);
     const accountsPasswordResetRepository = new PgPasswordResetRepository(deps.pools.default, deps.pools.default);
 
@@ -773,6 +824,9 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     // wrapper, mirroring getLicenseStatus immediately above.
     const listConnectorHealth = new ListConnectorHealth({ syncStateStore: deps.syncStateStore });
     const getConnectorHealth = new GetConnectorHealth({ listConnectorHealth });
+    // docs/specs/spec-activity.md — the "what is happening now" read model;
+    // left undefined when ACTIVITY_ENABLED=false so the route answers 404.
+    const getActivity = deps.activity ? new GetActivity({ ...deps.activity, getUsageSummary: deps.getUsageSummary, clock: ACCOUNTS_SYSTEM_CLOCK }) : undefined;
 
     // docs/specs/spec-manage-confluence-index.md Decision 3 (plan-manage-
     // confluence-index.md WP3) — ListDocumentStatus reuses d.8's SAME
@@ -926,7 +980,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     // Phase 2's four use cases share, so it's declared here (outside the
     // sub-gate below) and `login` is constructed AFTER that block, not
     // before it as in every earlier revision of this file.
-    let oidcConfigRepositoryForLogin: Pick<OidcConfigRepository, "findByTenantId"> | undefined;
+    let oidcConfigRepositoryForLogin: Pick<OidcConfigRepository, "findByTenantId" | "findByAllowedDomain"> | undefined;
     let ssoLoginFailuresCounter: Counter | undefined;
     // spec-sso.md R7-R14 (plan-sso-delivery.md Phase 5) — the three
     // login-flow HTTP handlers' own optional deps (auth-handlers.ts's
@@ -1070,8 +1124,40 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       oidcConfigRepository: oidcConfigRepositoryForLogin,
     });
 
+    // plan-first-run.md Phase 3. SSO off on the server: no config repository,
+    // so every link is a password link.
+    const inviteLink: AccountsServerDeps["inviteLink"] = {
+      getInviteLinkStatus: new GetInviteLinkStatus({
+        inviteLinkRepository: accountsInviteLinkRepository,
+        clock: ACCOUNTS_SYSTEM_CLOCK,
+        oidcConfigRepository: oidcConfigRepositoryForLogin,
+      }),
+      createInviteLink: new CreateInviteLink({
+        inviteLinkRepository: accountsInviteLinkRepository,
+        secureTokenGenerator: accountsSecureTokenGenerator,
+        clock: ACCOUNTS_SYSTEM_CLOCK,
+        oidcConfigRepository: oidcConfigRepositoryForLogin,
+      }),
+      revokeInviteLink: new RevokeInviteLink({ inviteLinkRepository: accountsInviteLinkRepository }),
+      previewInviteLink: new PreviewInviteLink({
+        inviteLinkRepository: accountsInviteLinkRepository,
+        clock: ACCOUNTS_SYSTEM_CLOCK,
+        oidcConfigRepository: oidcConfigRepositoryForLogin,
+      }),
+      joinViaInviteLink: new JoinViaInviteLink({
+        inviteLinkRepository: accountsInviteLinkRepository,
+        clock: ACCOUNTS_SYSTEM_CLOCK,
+        oidcConfigRepository: oidcConfigRepositoryForLogin,
+        sessionStore: accountsSessionStore,
+        passwordHasher: accountsPasswordHasher,
+        secureTokenGenerator: accountsSecureTokenGenerator,
+        sessionTtlMs: deps.accountsConfig.sessionTtlMs,
+      }),
+    };
+
     const accountsServerDeps: AccountsServerDeps = {
       registerAccount,
+      getInstallStatus: new GetInstallStatus({ userRepository: accountsUserRepository }),
       login,
       logout,
       resolveSession,
@@ -1081,6 +1167,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       changeRole,
       removeMember,
       revokeInvitation,
+      inviteLink,
       requestPasswordReset,
       resetPassword,
       issueAccountApiKey,
@@ -1100,10 +1187,19 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       dismissConflict,
       revertResolution,
       getConnectorHealth,
+      ...(getActivity ? { getActivity } : {}),
       getWebhookHealth,
       getEnrichmentLayerConfig,
       updateEnrichmentLayerConfig,
       indexingPolicy,
+      projects: deps.projectsManagement,
+      ...(deps.conventionRuleAdmin && {
+        conventionRules: {
+          listAccountConventionRules: new ListAccountConventionRules({ admin: deps.conventionRuleAdmin }),
+          decideAccountConventionRule: new DecideAccountConventionRule({ admin: deps.conventionRuleAdmin }),
+          bulkApproveAccountConventionRules: new BulkApproveAccountConventionRules({ admin: deps.conventionRuleAdmin }),
+        },
+      }),
       getConfluencePageReport,
       retryAccountConnectorSync,
       clearAccountConnectorQuarantine,
@@ -1274,6 +1370,13 @@ async function main(): Promise<void> {
   }
   const codeAnalysisConfig = loadCodeAnalysisConfig();
   const connectorsConfig = loadConnectorsConfig();
+  // projects/ Phase 2: fail fast on a bad or cross-tenant-overlapping CONNECTORS_CODE_ROOTS (S3). Wired into the code
+  // source descriptor by Phase 3's composition; validated here so a bad value stops boot rather than the first request.
+  const codeRootsConfig = loadCodeRootsConfig();
+  const projectsConfig = loadProjectsConfig();
+  // Phases 7A-7D: GitHub App connections, repo mirror and pasted tokens. Default off; a half-configured secret store stops boot.
+  const projectsGithubConfig = loadProjectsGithubConfig(projectsConfig);
+  const projectsCredentialedConfig = loadProjectsCredentialedConfig(projectsConfig);
   requireSkipUnchangedForNotion(connectorsConfig.notion.enabled, indexingConfig.skipUnchanged);
   const connectorsWebhookConfig = loadConnectorsWebhookConfig();
   const mcpServerConfig = loadMcpServerConfig();
@@ -1281,6 +1384,12 @@ async function main(): Promise<void> {
   const wikiConfig = loadWikiConfig();
   const skillsConfig = loadSkillsConfig();
   const accountsConfig = loadAccountsConfig();
+  // docs/specs/spec-activity.md — one in-process registry/recorder pair each,
+  // shared by the writer (SyncContainer/Search) and the accounts reader.
+  // Not constructed at all when ACTIVITY_ENABLED=false.
+  const activityEnabled = loadActivityConfig().enabled;
+  const syncActivity = activityEnabled ? new InMemorySyncActivity(() => randomUUID()) : undefined;
+  const queryActivity = activityEnabled ? new InMemoryQueryActivity() : undefined;
   const adminConfig = loadAdminConfig();
   const reconciliationConfig = loadReconciliationConfig();
   // _llmUsageConfig/_enrichmentConfig carry only Phase-0-era top-level toggles
@@ -1573,7 +1682,10 @@ async function main(): Promise<void> {
   // store, injected below as `DocumentIngestService`'s resolver (its tenant Layer 2/4
   // layer delegates to `enrichmentLayerConfigAdmin` above). Its
   // `ContainerIndexingPolicyAdmin` face also reaches accounts/ (Phase 4).
-  const containerIndexingPolicyStore = new PgContainerIndexingPolicyStore(pools, tenantResolver);
+  // Read-only project tier (plan-project-onboarding.md Phase 4), shared by the ingest resolver and the store's re-stamping
+  // paths so neither can widen what a project switched off. Always wired, whatever PROJECTS_ENABLED says.
+  const projectPolicyLookup = toProjectPolicyLookup(new PgProjectStore({ pools, tenantResolver }));
+  const containerIndexingPolicyStore = new PgContainerIndexingPolicyStore(pools, tenantResolver, { projectPolicy: projectPolicyLookup });
 
   // The single `DocumentIngest` implementation (freeze #2). Exposed via
   // indexing/'s barrel; consumed below at d.8 as connectors/runtime's
@@ -1649,7 +1761,14 @@ async function main(): Promise<void> {
     documentStore,
     graphStore,
     // Replaces the fail-open EnrichmentLayerConfigResolver: unresolvable policy fails CLOSED.
-    containerIndexingPolicyResolver: containerIndexingPolicyStore,
+    // plan-project-onboarding.md Phase 4: the project tier sits in front of the container resolver. ALWAYS wired
+    // (read-only), whatever PROJECTS_ENABLED says: the flag gates writes/UI/runtime composition, never the privacy tier.
+    containerIndexingPolicyResolver: new ProjectAwarePolicyResolver({
+      base: containerIndexingPolicyStore,
+      lookup: projectPolicyLookup,
+      projectSources: PROJECT_CAPABLE_SOURCES,
+      onLookupFailure: createProjectPolicyLookupFailureRecorder(metrics.getMeter("@knowhow/projects")),
+    }),
     onLlmSkipped: createLlmSkippedRecorder(metrics.getMeter("@knowhow/indexing")),
     codeParser,
     codeAnalysisConfig: { ingestTimeoutMicros: codeAnalysisConfig.ingestTimeoutMicros },
@@ -1749,6 +1868,71 @@ async function main(): Promise<void> {
   // runtime never imports a concrete connector; the composition root builds
   // the registry and hands it in.
 
+  // Only ENABLED sources' instances feed the automatic scheduler
+  // (toRuntimeInstanceConfigs filters on `enabled`; see connectors.config.ts).
+  const runtimeInstances = toRuntimeInstanceConfigs(connectorsConfig);
+
+  // projects/ Phase 3: DB-backed project sources composed with the env ones (env wins). PROJECTS_ENABLED off (the
+  // default) hands the runtime the env source and env code resolver untouched, so behaviour is byte-identical.
+  const envContainerClaims = toEnvContainerClaims(connectorsConfig);
+  const githubMetrics = createGithubMetrics(metrics.getMeter("@knowhow/projects"));
+  // One protector serves the pasted GitHub token and Phase 8's credentials (same key); undefined with every key feature off.
+  const projectsProtector = composeProjectsProtector({ github: projectsGithubConfig, credentialed: projectsCredentialedConfig }, githubMetrics.secrets);
+  const confluenceGuard = projectsCredentialedConfig.enabled ? createConfluenceGuard({ allowPrivateNetwork: projectsCredentialedConfig.confluenceAllowPrivateNetwork }) : undefined;
+  const projectsCredentialed = composeProjectsCredentialed({
+    config: projectsCredentialedConfig,
+    protector: projectsProtector,
+    projectStore: new PgProjectStore({ pools, tenantResolver }),
+    probes: {
+      slack: (channelId, token) => probeSlackChannel(channelId, token),
+      github: (repo, token) => probeGitHubRepository(repo, token),
+      ...(confluenceGuard
+        ? {
+            confluence: {
+              isAllowedHost: confluenceGuard.isAllowedHost,
+              probe: ({ baseUrl, email, mode, containerKey }, token) =>
+                probeConfluenceContainer(
+                  { baseUrl, ...(email !== undefined ? { email } : {}), container: mode === "space" ? { containerKey, mode } : { containerKey, mode, rootPageId: containerKey } },
+                  token,
+                  confluenceGuard.guardedFetch,
+                ),
+            },
+          }
+        : {}),
+    },
+  });
+  const projectsGithub = composeProjectsGithub({
+    protector: projectsProtector,
+    config: projectsGithubConfig,
+    pools,
+    tenantResolver,
+    projectStore: new PgProjectStore({ pools, tenantResolver }),
+    isValidGlob: isValidGlobPattern,
+    githubMetrics: githubMetrics.github,
+    secretMetrics: githubMetrics.secrets,
+    mirrorMetrics: githubMetrics.mirror,
+  });
+  const projectsSupportedSources: ReadonlySet<string> = new Set(["code", ...(projectsCredentialed?.descriptors.keys() ?? [])]);
+  const projectsRuntime = composeProjectsRuntime({
+    github: projectsGithub && { mirror: projectsGithub.mirror, board: projectsGithub.board },
+    config: projectsConfig,
+    envSource: new StaticConnectorInstanceSource(runtimeInstances),
+    envCodeResolver: new StaticCodeContainerResolver(toCodeInstanceConfigs(connectorsConfig.code.instances)),
+    envClaims: () => envContainerClaims,
+    supportedSources: projectsSupportedSources,
+    envSlackResolver: staticSlackInstanceResolver(toSlackInstanceConfigs(connectorsConfig.slack.instances)),
+    envConfluenceResolver: staticConfluenceInstanceResolver(toConfluenceInstanceConfigs(connectorsConfig.confluence.instances)),
+    envGitHubResolver: staticGitHubInstanceResolver(toGitHubInstanceConfigs(connectorsConfig.github.instances)),
+    credentialOpener: projectsCredentialed?.credentialOpener,
+    store: new PgProjectStore({ pools, tenantResolver }),
+    tenants: new PgProjectTenantIds(pools),
+    allowedRoots: allowedRootsFor(codeRootsConfig),
+    realpath,
+    now: () => Date.now(),
+    metrics: createProjectsRuntimeMetrics(metrics.getMeter("@knowhow/projects")),
+    // eslint-disable-next-line no-console
+    warn: (event, fields) => console.warn(`projects: ${event}`, fields),
+  });
   // The connector REGISTRY — source name -> Connector implementation
   // (spec-connectors.md's microkernel/plugin pattern; the "one registration
   // line" per connector the extension test refers to). Always constructed
@@ -1757,10 +1941,12 @@ async function main(): Promise<void> {
   // `TriggerFullSync` can still reach it deliberately (see
   // connectors.config.ts's "Why `enabled` is kept").
   const connectorRegistry: ConnectorRegistry = new Map<string, Connector>([
-    ["confluence", new ConfluenceConnector(toConfluenceInstanceConfigs(connectorsConfig.confluence.instances))],
-    ["slack", new SlackConnector(toSlackInstanceConfigs(connectorsConfig.slack.instances))],
-    ["github", new GitHubConnector(toGitHubInstanceConfigs(connectorsConfig.github.instances))],
-    ["code", new CodeConnector(toCodeInstanceConfigs(connectorsConfig.code.instances), undefined, meter)],
+    ["confluence", (projectsRuntime.confluenceResolver && confluenceGuard
+        ? new ConfluenceConnector(projectsRuntime.confluenceResolver, undefined, confluenceGuard.guardedFetch)
+        : new ConfluenceConnector(toConfluenceInstanceConfigs(connectorsConfig.confluence.instances)))],
+    ["slack", new SlackConnector(projectsRuntime.slackResolver ?? toSlackInstanceConfigs(connectorsConfig.slack.instances))],
+    ["github", new GitHubConnector(projectsRuntime.githubResolver ?? toGitHubInstanceConfigs(connectorsConfig.github.instances))],
+    ["code", new CodeConnector(projectsRuntime.codeResolver, undefined, meter)],
     ["notion", new NotionConnector(toNotionInstanceConfigs(connectorsConfig.notion.instances), undefined, undefined, metrics.getMeter("@knowhow/connectors-notion"))],
   ]);
 
@@ -1779,9 +1965,6 @@ async function main(): Promise<void> {
   // every SyncContainer call" convention below.
   const documentStatusStore: DocumentStatusStore = new PgDocumentStatusStore(pools, tenantResolver);
 
-  // Only ENABLED sources' instances feed the automatic scheduler
-  // (toRuntimeInstanceConfigs filters on `enabled`; see connectors.config.ts).
-  const runtimeInstances = toRuntimeInstanceConfigs(connectorsConfig);
 
   // The proactive backfill-page-rate throttle (docs/plans/plan-phase-3.md
   // "Scheduler as a swappable adapter" — "the budget stays per-container
@@ -1798,10 +1981,13 @@ async function main(): Promise<void> {
     documentIngest,
     documentStatusStore,
     tenantResolver,
-    instances: runtimeInstances,
+    // Env + DB-backed project sources (projects/ Phase 3); the env set alone when PROJECTS_ENABLED is off.
+    instanceSource: projectsRuntime.instanceSource,
+    fallbackInstances: runtimeInstances,
     clock: SYSTEM_CLOCK,
     randomSource: SYSTEM_RANDOM_SOURCE,
     backfillThrottle,
+    ...(syncActivity ? { syncActivity } : {}),
     metrics: createSyncMetrics(metrics.getMeter("@knowhow/connectors-runtime")),
   };
 
@@ -2593,6 +2779,22 @@ async function main(): Promise<void> {
     reconciliationScheduler.start();
   }
 
+  // conventions/ (docs/plans/plan-codebase-conventions.md Phase 2): the protective reconcile loop (sensitivity re-check, orphan
+  // removal) ALWAYS starts, whatever CONVENTIONS_ENABLED / CONVENTIONS_TENANT_IDS say, so the rollback switches can never stop
+  // protection. Generation is deterministic (no LLM): the operator CLI (conventions-run-cli.ts) and, Phase 4, a generation scheduler that visits allowlisted tenants only and generates only while CONVENTIONS_ENABLED is on.
+  const conventionsConfig = loadConventionsConfig();
+  const conventionsRuntime = composeConventions({
+    config: conventionsConfig,
+    pools,
+    tenantResolver,
+    ingest: documentIngest,
+    // Scheduled deterministic generation (Phase 4): the SAME parser worker and resolver list indexing uses, so no second ONNX/worker pool.
+    evidenceDeps: { parser: new ParseCodeFilesOffLoop({ workerRunner: codeAnalysisWorkerRunner }), resolvers: crossFileResolvers },
+    tenants: new PgTenantLister(pools.default),
+    telemetry: createConventionsTelemetry(metrics.getMeter("@knowhow/conventions")),
+  });
+  conventionsRuntime.start();
+
   // search/'s SEARCH_* config (ranking weights, HyDE timeout, overfetch
   // factor/floor/cap, default limit) — this phase's new config namespace
   // (search.config.ts did not exist before Phase 4). `buildRankingWeights`
@@ -2676,10 +2878,30 @@ async function main(): Promise<void> {
     // eslint-disable-next-line no-console
     console.warn(`server: ${multiQueryWarning}`);
   }
+  // docs/plans/plan-codebase-conventions.md Phase 5 (R23): the profile pointer. Wired only while CONVENTIONS_ENABLED (flag off =
+  // search never even calls it); the adapter additionally short-circuits for a tenant off the allowlist. Failures never fail a search.
+  const conventionsPointerFailureCounter = searchMeter.createCounter("conventions_pointer_lookup_failures_total", {
+    description:
+      "Conventions-profile pointer lookups that failed or timed out, by reason (error|timeout). The search still returned, without a pointer; sustained means the pointer path is silently broken",
+  });
+  const conventionsPointers = conventionsConfig.enabled
+    ? new PgContainerProfileLookup(pools, tenantResolver, { profileSource: PROFILE_SOURCE, enabled: true, tenantIds: conventionsConfig.tenantIds })
+    : undefined;
   const searchUseCase = new Search({
     embedder,
+    ...(conventionsPointers !== undefined
+      ? {
+          conventionsPointers,
+          onConventionsPointerFailure: (reason: "error" | "timeout", error: unknown) => {
+            conventionsPointerFailureCounter.add(1, { reason });
+            // eslint-disable-next-line no-console
+            console.warn("server: conventions pointer lookup degraded to no pointer", { reason, error: error instanceof Error ? error.name : "unknown" });
+          },
+        }
+      : {}),
     onCursorRejected: (reason) => searchCursorRejectedCounter.add(1, { reason }),
     queryRewriter: enricher,
+    ...(queryActivity ? { queryActivity } : {}),
     indexQuery,
     queryPlanner,
     rankingPolicy,
@@ -2818,6 +3040,8 @@ async function main(): Promise<void> {
     // `SearchDeps.rerankEnabled`'s shape (ports.ts's own doc comment has
     // the full rationale).
     compactFactContextEnabled: mcpServerConfig.compactFactContextEnabled,
+    // docs/plans/plan-codebase-conventions.md Phase 5 (R23, R24): flag off = no pointer and no instruction.
+    conventionsEnabled: conventionsConfig.enabled,
     onFullContextRequested: () => mcpFullContextRequestsCounter.add(1),
     // docs/plans/plan-axi-mcp-adaptation.md Phase 3 Step 5 — TOON_ENCODING_ENABLED,
     // resolved once here at the composition root (architecture rule 13),
@@ -3109,9 +3333,73 @@ async function main(): Promise<void> {
   // (SonarQube S3776) — see that function's doc comment for the full
   // rationale. The function itself checks `accountsConfig.transportEnabled`
   // and no-ops when it's off, so this call is unconditional.
+  // projects/ Phase 5: the management plane, flag-gated (undefined when PROJECTS_ENABLED is off).
+  const projectsManagement = composeProjectsManagement({
+    config: projectsConfig,
+    store: projectsRuntime.store,
+    containerPolicyAdmin: containerIndexingPolicyStore,
+    syncState: { forget: (tenantId, instance, key) => new ForgetContainerSyncState({ syncStateStore }).execute(tenantId, instance, key) },
+    github: projectsGithub,
+    credentialed: projectsCredentialed,
+    // R14: a replaced credential clears the container's quarantine; the next scheduled tick retries it.
+    syncRetrier: { retry: async (tenantId, instance, key) => void (await clearConnectorQuarantine.execute(tenantId, instance, key)) },
+    isSupportedSource: (source) => projectsSupportedSources.has(source),
+    purgers: new Map<string, SourceDocumentPurger>([
+      [
+        "confluence",
+        new ConfluenceDocumentPurger({
+          listRefs: (tenantId, source) => documentStore.listDocumentRefs(tenantId, source),
+          deleteDocument: (tenantId, source, sourceID) => new DeleteDocument({ tenantResolver, documentStore }).execute(tenantId, source, sourceID),
+        }),
+      ],
+      [
+        "github",
+        new GitHubIssuesDocumentPurger({
+          listRefs: (tenantId, source) => documentStore.listDocumentRefs(tenantId, source),
+          deleteDocument: (tenantId, source, sourceID) => new DeleteDocument({ tenantResolver, documentStore }).execute(tenantId, source, sourceID),
+        }),
+      ],
+      [
+        "slack",
+        new SlackDocumentPurger({
+          listRefs: (tenantId, source) => documentStore.listDocumentRefs(tenantId, source),
+          deleteDocument: (tenantId, source, sourceID) => new DeleteDocument({ tenantResolver, documentStore }).execute(tenantId, source, sourceID),
+        }),
+      ],
+      [
+        "code",
+        new CodeDocumentPurger({
+          listFiles: (tenantId, repo, branch) => documentStore.listCodeContainerFiles(tenantId, repo, branch),
+          deleteDocument: (tenantId, source, sourceID) => new DeleteDocument({ tenantResolver, documentStore }).execute(tenantId, source, sourceID),
+          envShares: (tenantId, repo, branch) =>
+            toCodeInstanceConfigs(connectorsConfig.code.instances).some((i) => i.tenantId === tenantId && i.containers.some((c) => c.repo === repo && c.branch === branch)),
+        }),
+      ],
+    ]),
+    discovery: new CodeGitRepoDiscovery(),
+    allowedRoots: allowedRootsFor(codeRootsConfig),
+    realpath,
+    isValidGlob: isValidGlobPattern,
+    envClaims: () => envContainerClaims,
+    isShadowed: projectsRuntime.isShadowed,
+    health: (tenantId) => new ListConnectorHealth({ syncStateStore }).execute(tenantId),
+    metrics: createProjectsMetrics(metrics.getMeter("@knowhow/projects")),
+    // eslint-disable-next-line no-console
+    logger: { warn: (event, fields) => console.warn(`projects: ${event}`, fields) },
+  });
   await wireAccountsHttpTransport({
+    projectsManagement,
+    conventionRuleAdmin: conventionsRuntime.ruleAdmin,
     accountsConfig,
     clearConnectorQuarantine,
+    activity:
+      syncActivity && queryActivity
+        ? {
+            listSyncActivity: new ListSyncActivity(syncActivity),
+            queryActivity,
+            getIndexingActivity: new GetIndexingActivity({ tenantResolver, reader: new PgIndexingActivityReader(pools, tenantResolver) }),
+          }
+        : undefined,
     conflictAdmin,
     createWikiConfluenceExportConfigForHttp,
     disableWikiConfluenceExportConfigForHttp,
