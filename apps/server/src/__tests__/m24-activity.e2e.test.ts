@@ -37,6 +37,7 @@ import {
   type ConnectorDescriptor,
   type ConnectorInstanceConfig,
   type FetchResponse,
+  StaticConnectorInstanceSource,
 } from "@knowhow/connectors-runtime";
 import { GetIndexingActivity, PgIndexingActivityReader } from "@knowhow/indexing";
 import { InMemoryQueryActivity } from "@knowhow/search";
@@ -154,7 +155,7 @@ describe("activity read model — GET /api/accounts/activity over real HTTP + re
       syncStateStore,
       documentIngest: { indexDocument: async () => ({ documentId: "unused", chunksIndexed: 0 }), deleteDocument: async () => {} },
       tenantResolver: OK_TENANT_RESOLVER,
-      instances,
+      instanceSource: new StaticConnectorInstanceSource(instances),
       clock: { now: () => new Date() },
       randomSource: { next: () => 0.5 },
       syncActivity,

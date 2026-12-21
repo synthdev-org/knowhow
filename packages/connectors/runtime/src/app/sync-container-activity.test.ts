@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { InMemorySyncActivity } from "../adapters/memory/in-memory-sync-activity.js";
 import { ConnectorError } from "../domain/connector-error.js";
+import { StaticConnectorInstanceSource, type ConnectorInstanceConfig } from "../domain/connector-instance-source.js";
 import type { SyncActivityRecorder } from "../domain/sync-activity.js";
 import type { Connector, FetchRequest } from "../domain/spi.js";
 import { SyncContainer, type SyncContainerDeps } from "./sync-container.js";
@@ -27,7 +28,7 @@ function instances() {
         contextDefaultsOverride: {},
       })),
     },
-  ] as SyncContainerDeps["instances"];
+  ] as ConnectorInstanceConfig[];
 }
 
 function build(connector: Connector, syncActivity: SyncActivityRecorder | undefined, extra: Partial<SyncContainerDeps> = {}) {
@@ -36,7 +37,7 @@ function build(connector: Connector, syncActivity: SyncActivityRecorder | undefi
     syncStateStore: fakeSyncStateStore().store,
     documentIngest: fakeDocumentIngest(),
     tenantResolver: fakeTenantResolver(),
-    instances: instances(),
+    instanceSource: new StaticConnectorInstanceSource(instances()),
     clock: fixedClock(NOW),
     randomSource: fixedRandomSource(),
     ...(syncActivity ? { syncActivity } : {}),
