@@ -33,9 +33,9 @@ export interface EffectiveIndexingPolicy {
 /**
  * Sources whose documents are derived text and must NEVER be LLM-enriched, whatever any container, project or tenant layer
  * says (docs/plans/plan-codebase-conventions.md A4, spec-codebase-conventions.md D16): re-enriching a generated profile would
- * feed it into RAPTOR and reconciliation. A layer-ranked default alone loses to a tenant default of true, hence the hard override.
+ * feed it into RAPTOR and reconciliation. `agent-notes` (spec-agent-notes.md D2) is member-written text that must never reach an LLM. A layer-ranked default alone loses to a tenant default of true, hence the hard override.
  */
-const LLM_FORBIDDEN_SOURCES: ReadonlySet<string> = new Set(["conventions"]);
+const LLM_FORBIDDEN_SOURCES: ReadonlySet<string> = new Set(["conventions", "agent-notes"]);
 
 /** For SQL that must never flip a forbidden source's stored `llm_enrichment` stamp ON (RAPTOR/graph read that stamp). */
 export const LLM_FORBIDDEN_SOURCE_LIST: readonly string[] = [...LLM_FORBIDDEN_SOURCES];

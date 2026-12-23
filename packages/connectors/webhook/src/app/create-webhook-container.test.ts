@@ -292,4 +292,38 @@ describe("CreateWebhookContainer", () => {
       expect(insert).toHaveBeenCalledWith(expect.objectContaining({ fullSyncEnabled: false }));
     });
   });
+
+  describe("reserved container refs", () => {
+    it("rejects a name equal to an injected reserved ref, case-insensitively, without inserting", async () => {
+      const { store, insert } = fakeStore();
+      const { cipher } = fakeCipher();
+      const useCase = new CreateWebhookContainer({
+        webhookContainerStore: store,
+        signingSecretCipher: cipher,
+        reservedContainerRefs: ["agent-notes"],
+      });
+
+      await expect(useCase.execute({ ...VALID_INPUT, name: " Agent-Notes " })).rejects.toMatchObject({
+        name: "ValidationError",
+        field: "name",
+      });
+      expect(insert).not.toHaveBeenCalled();
+    });
+
+    it("accepts any other name when reserved refs are injected, and when none are", async () => {
+      const { store, insert } = fakeStore();
+      const { cipher } = fakeCipher();
+      const withReserved = new CreateWebhookContainer({
+        webhookContainerStore: store,
+        signingSecretCipher: cipher,
+        reservedContainerRefs: ["agent-notes"],
+      });
+      const without = new CreateWebhookContainer({ webhookContainerStore: store, signingSecretCipher: cipher });
+
+      await withReserved.execute(VALID_INPUT);
+      await without.execute({ ...VALID_INPUT, name: "agent-notes" });
+
+      expect(insert).toHaveBeenCalledTimes(2);
+    });
+  });
 });

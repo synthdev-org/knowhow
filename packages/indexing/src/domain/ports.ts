@@ -1024,3 +1024,40 @@ export interface IndexingActivityCounts {
 export interface IndexingActivityReader {
   countRecentChunks(tenantId: string, now: Date): Promise<IndexingActivityCounts>;
 }
+
+// DocumentCatalog — narrow read port over `documents` for callers that need a count, a point
+// lookup or a keyset page for ONE source, never the full ref list (spec-agent-notes.md D7).
+// Single-statement SQL only. `authorPrefix` is a literal source_id prefix (e.g. "<uuid>/"), not a pattern.
+export interface DocumentCatalogEntry {
+  sourceId: string;
+  title: string | null;
+  /** ISO 8601 */
+  updatedAt: string;
+}
+
+export interface DocumentCatalogListRequest {
+  authorPrefix?: string;
+  order: "newest" | "oldest";
+  limit: number;
+  cursor?: string;
+}
+
+export interface DocumentCatalog {
+  count(tenantId: string, source: string, authorPrefix?: string): Promise<number>;
+  exists(tenantId: string, source: string, sourceId: string): Promise<boolean>;
+  /** Point read of one document's title and update time (agent-notes R24); null when absent. */
+  find(tenantId: string, source: string, sourceId: string): Promise<DocumentCatalogEntry | null>;
+  list(tenantId: string, source: string, req: DocumentCatalogListRequest): Promise<{ items: DocumentCatalogEntry[]; nextCursor?: string }>;
+}
+
+// HitSourceLookup — public read port (docs/plans/plan-agent-notes.md Phase 4, spec-agent-notes.md R20d). Maps a
+// result page's chunk/proposition refs to their parent document's `source`, so search/ can mark hits from an
+// unverified source without widening CandidateHit. RLS-bounded; a ref that does not resolve is simply absent.
+export interface HitSourceLookupRef {
+  type: "chunk" | "proposition";
+  id: string;
+}
+
+export interface HitSourceLookup {
+  lookup(request: { tenantId: string; refs: readonly HitSourceLookupRef[] }): Promise<Array<{ ref: HitSourceLookupRef; source: string }>>;
+}

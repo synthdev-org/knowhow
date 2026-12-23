@@ -102,6 +102,18 @@ describe("WebhookContainerAdminService", () => {
     await expect(admin.create({ ...VALID_CREATE_INPUT, scopes: [] })).rejects.toBeInstanceOf(ValidationError);
   });
 
+  it("forwards reservedContainerRefs so create() rejects a reserved name without inserting", async () => {
+    const { store, insert } = fakeStore();
+    const admin = new WebhookContainerAdminService({
+      webhookContainerStore: store,
+      signingSecretCipher: fakeCipher(),
+      reservedContainerRefs: ["agent-notes"],
+    });
+
+    await expect(admin.create({ ...VALID_CREATE_INPUT, name: "Agent-Notes" })).rejects.toBeInstanceOf(ValidationError);
+    expect(insert).not.toHaveBeenCalled();
+  });
+
   it("delegates update() to UpdateWebhookContainer, propagating a not-found miss", async () => {
     const { store, update } = fakeStore();
     const admin = new WebhookContainerAdminService({ webhookContainerStore: store, signingSecretCipher: fakeCipher() });

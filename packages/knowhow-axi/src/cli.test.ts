@@ -29,6 +29,17 @@ function baseDeps(overrides: Partial<CliDeps> = {}): CliDeps {
       setup: () => Promise.reject(new Error("setup should not be called")),
     },
     mcpClient: neverCalledClient(),
+    notes: {
+      remember: () => Promise.reject(new Error("remember should not be called")),
+      forget: () => Promise.reject(new Error("forget should not be called")),
+      notes: () => Promise.reject(new Error("notes should not be called")),
+      runtime: {
+        notesClient: () => ({ request: () => Promise.reject(new Error("should not be called")) }),
+        readStdin: async () => "",
+        readFile: () => "",
+        gitHead: async () => undefined,
+      },
+    },
     env: { KNOWHOW_MCP_URL: "https://mcp.example.com", KNOWHOW_API_KEY: "test-key" },
     ...overrides,
   };
@@ -420,5 +431,73 @@ describe("installFatalErrorHandlers — process-level safety net", () => {
     expect(status).toBe(70);
     expect(stderr.trim()).toBe("knowhow-axi: an unexpected internal error occurred");
     expect(stderr).not.toMatch(/fixture uncaught exception/);
+  });
+});
+
+describe("dispatch - search --repo and the notes subcommands", () => {
+  it("passes --repo through to search, and rejects it on fetch and with an invalid slug", async () => {
+    let received: unknown;
+    const deps = baseDeps({
+      commands: {
+        search: async (args) => {
+          received = args;
+          return { exitCode: 0 };
+        },
+        fetch: () => Promise.reject(new Error("not called")),
+        related: () => Promise.reject(new Error("not called")),
+        setup: () => Promise.reject(new Error("not called")),
+      },
+    });
+    await dispatch(["search", "q", "--repo", "acme/pay"], deps);
+    expect(received).toEqual({ query: "q", repo: "acme/pay" });
+    expect((await dispatch(["fetch", "doc:1", "--repo", "acme/pay"], deps)).exitCode).toBe(64);
+    expect((await dispatch(["search", "q", "--repo", "Bad Slug"], deps)).exitCode).toBe(64);
+  });
+
+  it("routes remember/forget/notes with parsed args, flags and the notes env", async () => {
+    const seen: Record<string, unknown> = {};
+    const deps = baseDeps({
+      env: { KNOWHOW_NOTES_URL: "https://n.example", KNOWHOW_NOTES_KEY: "knk_x" },
+      notes: {
+        ...baseDeps().notes,
+        remember: async (args, d, o) => ((seen.remember = { args, flags: d.config.flags, env: d.config.env, o }), { exitCode: 0 }),
+        forget: async (args) => ((seen.forget = args), { exitCode: 0 }),
+        notes: async (args) => ((seen.notes = args), { exitCode: 0 }),
+      },
+    });
+    await dispatch(["remember", "k", "--title", "T", "--body", "B", "--notes-url", "https://o.example", "--json"], deps);
+    await dispatch(["forget", "k"], deps);
+    await dispatch(["notes", "--team"], deps);
+    expect(seen.remember).toMatchObject({
+      args: { key: "k", title: "T", body: { kind: "inline", text: "B" } },
+      flags: { notesUrl: "https://o.example" },
+      env: { KNOWHOW_NOTES_KEY: "knk_x" },
+      o: { json: true },
+    });
+    expect(seen.forget).toEqual({ key: "k" });
+    expect(seen.notes).toMatchObject({ team: true });
+  });
+
+  it("an unknown flag or missing argument on a notes command is exit 64 before any command runs", async () => {
+    const deps = baseDeps();
+    for (const argv of [["remember", "k", "--title", "T", "--body", "B", "--nope"], ["remember", "k", "--body", "B"], ["forget"], ["notes", "--nope"]]) {
+      const r = await dispatch(argv, deps);
+      expect(r.exitCode).toBe(64);
+      expect(r.stderr).toMatch(/^knowhow-axi: /);
+    }
+  });
+
+  it("--help on each notes command prints its own help", async () => {
+    for (const sub of ["remember", "forget", "notes"]) {
+      const r = await dispatch([sub, "--help"], baseDeps());
+      expect(r.exitCode).toBe(0);
+      expect(r.stdout).toContain(`knowhow-axi ${sub}`);
+    }
+  });
+
+  it("a thrown error from a notes command is the generic exit 70", async () => {
+    const deps = baseDeps({ notes: { ...baseDeps().notes, forget: () => Promise.reject(new Error("secret knk_x")) } });
+    const r = await dispatch(["forget", "k"], deps);
+    expect(r).toEqual({ exitCode: 70, stderr: "knowhow-axi: an unexpected internal error occurred" });
   });
 });

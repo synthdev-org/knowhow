@@ -130,6 +130,14 @@ export interface CreateWebhookContainerDeps {
    *  `WebhookContainerStore` — see this file's header comment. Only
    *  `.encrypt` is used on the create path (never `.decrypt`). */
   signingSecretCipher: Pick<SigningSecretCipher, "encrypt">;
+  /** Container refs reserved by push sources that never have a
+   *  `webhook_container` row (spec-agent-notes.md D2; injected at the
+   *  composition root, so this module never names `agent-notes`). A container
+   *  whose name equals one is rejected, so no webhook admin/health row can
+   *  shadow a reserved ref. Container ids are DB-generated UUIDs, so an id
+   *  collision is structurally impossible; the name is the only
+   *  caller-controlled string. */
+  reservedContainerRefs?: readonly string[];
 }
 
 export class CreateWebhookContainer {
@@ -140,6 +148,10 @@ export class CreateWebhookContainer {
     // signing secret" is simply "did THIS call supply one" (contrast
     // UpdateWebhookContainer.execute's richer resolution).
     validateWebhookContainerFields(input, input.signingSecret !== undefined);
+    const name = input.name.trim().toLowerCase();
+    if (this.deps.reservedContainerRefs?.some((ref) => ref.toLowerCase() === name)) {
+      throw new ValidationError("name", "is a reserved container ref");
+    }
     return this.deps.webhookContainerStore.insert({
       tenantId: input.tenantId,
       name: input.name,

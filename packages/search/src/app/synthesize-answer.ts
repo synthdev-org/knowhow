@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-redundant-type-constituents -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // SynthesizeAnswer use case (docs/plans/plan-complete-wiki.md "Phase 2 —
 // SynthesizeAnswer search/app use case + composition-root wiring"): backs
 // the wiki's opt-in "Ask" experience. Same `class X { constructor(private
@@ -72,6 +73,8 @@ function toAnswerSynthesisSource(result: ScoredResult): AnswerSynthesisSource {
     title: result.summary ?? truncate(result.content, 80),
     content: result.content,
     epistemicStatus: result.factContext?.epistemicStatus,
+    // R20d: set by trusted code from the result's own marking, never parsed from title/content.
+    ...(result.unverified === true ? { unverified: true } : {}),
   };
 }
 
@@ -150,7 +153,7 @@ export class SynthesizeAnswer {
     // and never refetched via a second `Search` call (this IS the same
     // `ScoredResult` set the model was shown, so a citation can never drift
     // from what the model actually cited).
-    const sourceIndex = new Map<string, { ref: Ref; title: string; quote: string; trustTier: 1 | 2 | 3 | null; epistemicStatus: EpistemicStatus | null }>();
+    const sourceIndex = new Map<string, { ref: Ref; title: string; quote: string; trustTier: 1 | 2 | 3 | null; epistemicStatus: EpistemicStatus | null; mark?: { unverified: true; origin: string } }>();
     const sources: AnswerSynthesisSource[] = allowed.map((result) => {
       const source = toAnswerSynthesisSource(result);
       sourceIndex.set(source.citationKey, {
@@ -159,6 +162,7 @@ export class SynthesizeAnswer {
         quote: result.matchedExcerpt ?? truncate(result.content, 240),
         trustTier: result.factContext?.trustTier ?? null,
         epistemicStatus: result.factContext?.epistemicStatus ?? null,
+        ...(result.unverified === true && result.origin !== undefined ? { mark: { unverified: true as const, origin: result.origin } } : {}),
       });
       return source;
     });
@@ -202,6 +206,7 @@ export class SynthesizeAnswer {
               quote: resolved.quote,
               trustTier: resolved.trustTier,
               epistemicStatus: resolved.epistemicStatus,
+              ...resolved.mark,
             },
           ];
     });

@@ -11,7 +11,8 @@
   "dependencies": {
     "@knowhow/cursor-codec": "workspace:*",
     "@knowhow/indexing": "workspace:*",
-    "@knowhow/tenancy": "workspace:*"
+    "@knowhow/tenancy": "workspace:*",
+    "@knowhow/timeouts": "workspace:*"
   },
   "devDependencies": {
     "pg": "^8.22.0",

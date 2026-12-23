@@ -1,0 +1,120 @@
+// Unit tests for AgentKeyResolver (spec-agent-notes.md R6/R7/R9/R9b/D14) with a
+// faked store and TenantResolver (rule-testing rule 4) and an injected clock.
+
+import { describe, expect, it, vi } from "vitest";
+
+import type { TenantResolution, TenantResolver } from "@knowhow/tenancy";
+
+import type { AgentKeyRecord, AgentKeyStore } from "../domain/agent-key-store.js";
+import { hashAgentKey } from "../domain/hash-token.js";
+import { AgentKeyResolver } from "./agent-key-resolver.js";
+
+const TENANT_ID = "11111111-1111-1111-1111-111111111111";
+const USER_ID = "22222222-2222-2222-2222-222222222222";
+const NOW = Date.parse("2026-12-23T00:00:00.000Z");
+const TOKEN = "knk_secret-token-value";
+
+const activeRecord: AgentKeyRecord = {
+  tenantId: TENANT_ID,
+  userId: USER_ID,
+  displayName: "Ada Lovelace",
+  status: "active",
+  expiresAt: "2027-01-01T00:00:00.000Z",
+};
+
+function setup(record: AgentKeyRecord | null, tenant: TenantResolution = { ok: true, dbTarget: null }, touch: () => Promise<void> = async () => {}) {
+  const touches: Array<{ tenantId: string; keyHash: Buffer }> = [];
+  const store: AgentKeyStore = {
+    findByKeyHash: async () => record,
+    touchLastUsed: async (input) => {
+      touches.push(input);
+      return touch();
+    },
+  };
+  const tenantResolver: TenantResolver = { resolve: async () => tenant };
+  const rejected: Array<Record<string, string> | undefined> = [];
+  const resolver = new AgentKeyResolver(store, tenantResolver, { add: (_v, attrs) => rejected.push(attrs) }, () => NOW);
+  return { resolver, touches, rejected };
+}
+
+describe("AgentKeyResolver.resolve", () => {
+  it("resolves an active key to a user principal and the snapshotted display name", async () => {
+    const { resolver } = setup(activeRecord);
+    await expect(resolver.resolve({ kind: "agent_note_key", token: TOKEN })).resolves.toEqual({
+      ok: true,
+      principal: { tenantId: TENANT_ID, accessLevel: "public", subject: `user:${USER_ID}` },
+      displayName: "Ada Lovelace",
+    });
+  });
+
+  it("touches last_used_at with the token hash on success", async () => {
+    const { resolver, touches } = setup(activeRecord);
+    await resolver.resolve({ kind: "agent_note_key", token: TOKEN });
+    expect(touches).toEqual([{ tenantId: TENANT_ID, keyHash: hashAgentKey(TOKEN) }]);
+  });
+
+  it("ignores a failing last_used_at touch (best effort)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { resolver } = setup(activeRecord, undefined, async () => {
+      throw new Error("db down");
+    });
+    const result = await resolver.resolve({ kind: "agent_note_key", token: TOKEN });
+    await Promise.resolve();
+    expect(result.ok).toBe(true);
+    warn.mockRestore();
+  });
+
+  it("rejects an unknown key and counts reason unknown", async () => {
+    const { resolver, rejected, touches } = setup(null);
+    await expect(resolver.resolve({ kind: "agent_note_key", token: TOKEN })).resolves.toEqual({ ok: false, reason: "unauthenticated" });
+    expect(rejected).toEqual([{ reason: "unknown" }]);
+    expect(touches).toEqual([]);
+  });
+
+  it("rejects a revoked key and counts reason revoked", async () => {
+    const { resolver, rejected, touches } = setup({ ...activeRecord, status: "revoked" });
+    await expect(resolver.resolve({ kind: "agent_note_key", token: TOKEN })).resolves.toEqual({ ok: false, reason: "unauthenticated" });
+    expect(rejected).toEqual([{ reason: "revoked" }]);
+    expect(touches).toEqual([]);
+  });
+
+  it("rejects an expired key (expiry equal to now counts as expired) and counts reason expired", async () => {
+    const { resolver, rejected } = setup({ ...activeRecord, expiresAt: new Date(NOW).toISOString() });
+    await expect(resolver.resolve({ kind: "agent_note_key", token: TOKEN })).resolves.toEqual({ ok: false, reason: "unauthenticated" });
+    expect(rejected).toEqual([{ reason: "expired" }]);
+  });
+
+  it("reports tenant_unusable for a suspended tenant", async () => {
+    const { resolver, touches } = setup(activeRecord, { ok: false, reason: "suspended" } as TenantResolution);
+    await expect(resolver.resolve({ kind: "agent_note_key", token: TOKEN })).resolves.toEqual({ ok: false, reason: "tenant_unusable" });
+    expect(touches).toEqual([]);
+  });
+
+  it("never looks a token up that lacks the knk_ prefix (an api_key-shaped token)", async () => {
+    const lookups: Buffer[] = [];
+    const store: AgentKeyStore = { findByKeyHash: async (h) => (lookups.push(h), activeRecord), touchLastUsed: async () => {} };
+    const resolver = new AgentKeyResolver(store, { resolve: async () => ({ ok: true, dbTarget: null }) }, { add: () => {} }, () => NOW);
+    await expect(resolver.resolve({ kind: "agent_note_key", token: "plain-api-key" })).resolves.toEqual({ ok: false, reason: "unauthenticated" });
+    expect(lookups).toEqual([]);
+  });
+
+  it.each([
+    { kind: "api_key", token: TOKEN },
+    { kind: "webhook_token", token: TOKEN },
+    { kind: "oauth", token: TOKEN },
+  ] as const)("does not resolve a %s credential even when the token looks like a key", async (credential) => {
+    const { resolver, rejected } = setup(activeRecord);
+    await expect(resolver.resolve(credential)).resolves.toEqual({ ok: false, reason: "unauthenticated" });
+    expect(rejected).toEqual([]);
+  });
+
+  it("never logs the raw token", async () => {
+    const spies = (["log", "info", "warn", "error"] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}));
+    for (const record of [null, { ...activeRecord, status: "revoked" as const }, activeRecord]) {
+      await setup(record).resolver.resolve({ kind: "agent_note_key", token: TOKEN });
+    }
+    const logged = JSON.stringify(spies.flatMap((s) => s.mock.calls));
+    spies.forEach((s) => s.mockRestore());
+    expect(logged).not.toContain(TOKEN);
+  });
+});

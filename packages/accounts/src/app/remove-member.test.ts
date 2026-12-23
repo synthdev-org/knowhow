@@ -3,9 +3,9 @@
 // branches PLUS "target is not an admin at all" (succeeds, no admin-count
 // check needed), per spec-accounts.md's Testing implications.
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { ForbiddenError, LastAdminError } from "../domain/errors.js";
+import { AgentKeyRevokeAllFailedError, ForbiddenError, LastAdminError } from "../domain/errors.js";
 import { RemoveMember } from "./remove-member.js";
 import { TENANT_ID, fakeSessionStore, fakeUserRepository, makeUser } from "./test-support.js";
 
@@ -60,5 +60,59 @@ describe("RemoveMember.execute", () => {
 
     expect(userRepository.statusUpdates).toEqual([{ tenantId: TENANT_ID, id: "user-2", status: "suspended" }]);
     expect(sessionStore.revokedForUsers).toEqual(["user-2"]);
+  });
+
+  describe("agent keys (spec-agent-notes.md R9a)", () => {
+    const roster = () => [makeUser("admin-1", "admin"), makeUser("user-2", "member")];
+
+    it("revokes the target's agent keys and sessions after suspending", async () => {
+      const order: string[] = [];
+      const userRepository = fakeUserRepository({ activeUsers: roster() });
+      const sessionStore = fakeSessionStore();
+      const revokeAgentKeys = { execute: vi.fn(async () => void order.push("keys")) };
+      await new RemoveMember({ userRepository, sessionStore, revokeAgentKeys }).execute({ actingRole: "admin", tenantId: TENANT_ID, targetUserId: "user-2" });
+      expect(revokeAgentKeys.execute).toHaveBeenCalledWith({ actingRole: "admin", tenantId: TENANT_ID, targetUserId: "user-2" });
+      expect(userRepository.statusUpdates).toHaveLength(1);
+      expect(sessionStore.revokedForUsers).toEqual(["user-2"]);
+    });
+
+    it("still revokes sessions when the key revoke fails, then tells the admin to repeat the removal and counts the failure", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const sessionStore = fakeSessionStore();
+      const failures = { add: vi.fn() };
+      const useCase = new RemoveMember({
+        userRepository: fakeUserRepository({ activeUsers: roster() }),
+        sessionStore,
+        revokeAgentKeys: { execute: async () => { throw new Error("identity down"); } },
+        agentKeyRevokeAllFailures: failures,
+      });
+      await expect(useCase.execute({ actingRole: "admin", tenantId: TENANT_ID, targetUserId: "user-2" })).rejects.toBeInstanceOf(AgentKeyRevokeAllFailedError);
+      expect(sessionStore.revokedForUsers).toEqual(["user-2"]);
+      expect(failures.add).toHaveBeenCalledWith(1);
+    });
+
+    it("still revokes keys when the session revoke fails, then rethrows the session error", async () => {
+      const revokeAgentKeys = { execute: vi.fn(async () => {}) };
+      const sessionStore = { ...fakeSessionStore(), revokeAllForUser: async () => { throw new Error("session db down"); } };
+      const useCase = new RemoveMember({ userRepository: fakeUserRepository({ activeUsers: roster() }), sessionStore, revokeAgentKeys });
+      await expect(useCase.execute({ actingRole: "admin", tenantId: TENANT_ID, targetUserId: "user-2" })).rejects.toThrow("session db down");
+      expect(revokeAgentKeys.execute).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves keys alone when the last-admin check refuses the suspension", async () => {
+      const revokeAgentKeys = { execute: vi.fn(async () => {}) };
+      const useCase = new RemoveMember({ userRepository: fakeUserRepository({ activeUsers: roster() }), sessionStore: fakeSessionStore(), revokeAgentKeys });
+      await expect(useCase.execute({ actingRole: "admin", tenantId: TENANT_ID, targetUserId: "admin-1" })).rejects.toBeInstanceOf(LastAdminError);
+      expect(revokeAgentKeys.execute).not.toHaveBeenCalled();
+    });
+
+    it("repeating the removal after a key-revoke failure succeeds once the revoke works", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      let calls = 0;
+      const revokeAgentKeys = { execute: async () => { if (++calls === 1) throw new Error("blip"); } };
+      const useCase = new RemoveMember({ userRepository: fakeUserRepository({ activeUsers: roster() }), sessionStore: fakeSessionStore(), revokeAgentKeys });
+      await expect(useCase.execute({ actingRole: "admin", tenantId: TENANT_ID, targetUserId: "user-2" })).rejects.toBeInstanceOf(AgentKeyRevokeAllFailedError);
+      await expect(useCase.execute({ actingRole: "admin", tenantId: TENANT_ID, targetUserId: "user-2" })).resolves.toBeUndefined();
+    });
   });
 });

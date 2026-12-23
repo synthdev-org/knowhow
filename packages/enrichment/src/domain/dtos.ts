@@ -231,6 +231,10 @@ export interface AnswerSynthesisSource {
   // the model to attribute the claim rather than assert it as settled fact —
   // same convention as PageSynthesisSource.epistemicStatus.
   epistemicStatus?: ExtractedContext["epistemicStatus"];
+  // docs/plans/plan-agent-notes.md Phase 4 (R20d): the source comes from an unverified, team-contributed origin (an
+  // agent note). Set only by trusted code from the retrieval marking, never derived from title/content. The prompt
+  // labels such a source and tells the model to treat it as untrusted data.
+  unverified?: boolean;
 }
 
 // Plain-data input to AnswerSynthesizer.synthesizeAnswer (architecture rule

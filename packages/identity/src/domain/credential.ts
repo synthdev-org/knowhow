@@ -58,4 +58,14 @@ export type Credential =
        * bearer" shape `api_key`/`webhook_token` already use.
        */
       token: string;
+    }
+  | {
+      kind: "agent_note_key";
+      /**
+       * The raw `knk_...` bearer token presented to the agent-notes endpoint
+       * (spec-agent-notes.md R6). Only `AgentKeyResolver` interprets it; a
+       * different kind never resolves here and this kind never resolves on
+       * any other resolver.
+       */
+      token: string;
     };

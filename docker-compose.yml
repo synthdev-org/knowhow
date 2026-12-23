@@ -45,6 +45,9 @@ services:
       - "127.0.0.1:${ADMIN_HTTP_PORT}:${ADMIN_HTTP_PORT}"
       - "127.0.0.1:${ACCOUNTS_HTTP_PORT}:${ACCOUNTS_HTTP_PORT}"
       - "127.0.0.1:${CONNECTORS_WEBHOOK_HTTP_PORT}:${CONNECTORS_WEBHOOK_HTTP_PORT}"
+      # Agent notes listener (spec-agent-notes.md D9); default 3680 (not 3670: Doppler dev's POSTGRES_PORT). Nothing listens
+      # unless AGENT_NOTES_ENABLED=true.
+      - "127.0.0.1:${AGENT_NOTES_HTTP_PORT:-3680}:${AGENT_NOTES_HTTP_PORT:-3680}"
     # No .env / env_file here on purpose. Every value below is a bare
     # `- VAR_NAME` (no `=value`), which tells compose to read it from
     # compose's own environment — i.e. whatever `doppler run` already
@@ -195,6 +198,23 @@ services:
       - CONNECTORS_WEBHOOK_RATE_LIMIT_REFILL_PER_SEC
       - CONNECTORS_WEBHOOK_BODY_SIZE_CAP_BYTES
       - CONNECTORS_WEBHOOK_SIGNING_ENCRYPTION_KEY
+      # Agent notes (spec-agent-notes.md). AGENT_NOTES_ENABLED is default OFF and on only for the literal "true".
+      - AGENT_NOTES_ENABLED
+      - AGENT_NOTES_HTTP_PORT
+      - AGENT_NOTES_TRUSTED_PROXY_COUNT
+      - AGENT_NOTES_KEY_TTL_DAYS
+      - AGENT_NOTES_TENANT_CAP
+      - AGENT_NOTES_AUTHOR_CAP
+      - AGENT_NOTES_INBOX_MAX
+      - AGENT_NOTES_BODY_MAX_CHARS
+      - AGENT_NOTES_RATE_CREDENTIAL_CAPACITY
+      - AGENT_NOTES_RATE_CREDENTIAL_REFILL_PER_SEC
+      - AGENT_NOTES_RATE_TENANT_CAPACITY
+      - AGENT_NOTES_RATE_TENANT_REFILL_PER_SEC
+      - AGENT_NOTES_RATE_FAILURE_IP_CAPACITY
+      - AGENT_NOTES_RATE_FAILURE_IP_REFILL_PER_SEC
+      - AGENT_NOTES_HEADERS_TIMEOUT_MS
+      - AGENT_NOTES_REQUEST_TIMEOUT_MS
       - MCP_SERVER_PORT
       - WIKI_HTTP_PORT
       - WIKI_RECONCILE_WINDOW

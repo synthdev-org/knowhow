@@ -265,6 +265,9 @@ export interface AnswerCitation {
   quote: string;
   trustTier: 1 | 2 | 3 | null;
   epistemicStatus: EpistemicStatus | null;
+  /** R20d marking carried from the `ScoredResult` it resolves; present only for an unverified source. */
+  unverified?: true;
+  origin?: string;
 }
 
 /**

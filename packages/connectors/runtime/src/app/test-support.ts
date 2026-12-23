@@ -22,6 +22,7 @@ import {
   PARKED_NEXT_ATTEMPT_AT,
   pushRowSourceId,
   type PendingContainerRef,
+  type ClaimDueOptions,
   type PushInboxEnqueueInput,
   type PushInboxRescheduleInput,
   type PushInboxRow,
@@ -171,6 +172,7 @@ export function makePushInboxRow(
     nextAttemptAt: new Date(0).toISOString(),
     lastError: null,
     receivedAt: new Date(0).toISOString(),
+    scopes: null,
     ...overrides,
   };
 }
@@ -208,10 +210,11 @@ export function fakePushInboxStore(initial: PushInboxRow[] = []) {
         nextAttemptAt: new Date(0).toISOString(),
         lastError: null,
         receivedAt: new Date(nextGeneratedId).toISOString(),
+        scopes: input.scopes ?? null,
       });
     }),
-    claimDue: vi.fn(async (tenantId: string, containerRef: string, asOf: Date) => {
-      const claimed = [...rows.values()]
+    claimDue: vi.fn(async (tenantId: string, containerRef: string, asOf: Date, options?: ClaimDueOptions) => {
+      const due = [...rows.values()]
         .filter(
           (row) =>
             row.tenantId === tenantId &&
@@ -219,6 +222,7 @@ export function fakePushInboxStore(initial: PushInboxRow[] = []) {
             new Date(row.nextAttemptAt).getTime() <= asOf.getTime(),
         )
         .sort((a, b) => new Date(a.receivedAt).getTime() - new Date(b.receivedAt).getTime());
+      const claimed = options?.limit === undefined ? due : due.slice(0, options.limit);
 
       const leaseUntil = new Date(asOf.getTime() + CLAIM_LEASE_MS).toISOString();
       return claimed.map((row) => {
@@ -300,6 +304,61 @@ export function fakePushInboxStore(initial: PushInboxRow[] = []) {
         }
       }
       return removed;
+    }),
+    // Mirror the Pg adapter's SQL (event type 'upsert', same doc id).
+    deleteUpsertsForDocument: vi.fn(async (tenantId: string, containerRef: string, source: string, sourceId: string) => {
+      let removed = 0;
+      for (const [id, row] of [...rows.entries()]) {
+        if (
+          row.tenantId === tenantId &&
+          row.containerRef === containerRef &&
+          row.source === source &&
+          row.event.type === "upsert" &&
+          pushRowSourceId(row) === sourceId
+        ) {
+          rows.delete(id);
+          removed += 1;
+        }
+      }
+      return removed;
+    }),
+    purgeParked: vi.fn(async (source: string, receivedBefore: Date) => {
+      let removed = 0;
+      for (const [id, row] of [...rows.entries()]) {
+        if (
+          row.source === source &&
+          row.nextAttemptAt === PARKED_NEXT_ATTEMPT_AT &&
+          new Date(row.receivedAt).getTime() < receivedBefore.getTime()
+        ) {
+          rows.delete(id);
+          removed += 1;
+        }
+      }
+      return removed;
+    }),
+    summarizeBySource: vi.fn(async (tenantId: string, source: string, sourceIdPrefix?: string) => {
+      const waiting = [...rows.values()].filter(
+        (row) =>
+          row.tenantId === tenantId &&
+          row.source === source &&
+          row.nextAttemptAt !== PARKED_NEXT_ATTEMPT_AT &&
+          (sourceIdPrefix === undefined || pushRowSourceId(row)?.startsWith(sourceIdPrefix) === true),
+      );
+      const oldest = waiting.map((row) => row.receivedAt).sort()[0] ?? null;
+      return { pending: waiting.length, oldestReceivedAt: oldest };
+    }),
+    findNewestForDocument: vi.fn(async (tenantId: string, containerRef: string, source: string, sourceId: string) => {
+      const matches = [...rows.values()]
+        .filter(
+          (row) =>
+            row.tenantId === tenantId &&
+            row.containerRef === containerRef &&
+            row.source === source &&
+            pushRowSourceId(row) === sourceId,
+        )
+        .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
+      const newest = matches[0];
+      return newest ? { parked: newest.nextAttemptAt === PARKED_NEXT_ATTEMPT_AT, lastError: newest.lastError } : null;
     }),
   };
 

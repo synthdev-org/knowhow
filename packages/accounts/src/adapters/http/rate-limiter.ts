@@ -69,6 +69,10 @@ export const APIKEY_ISSUE_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refi
  * session: a burst of 20, refilling one token per hour. */
 export const WEBHOOK_TOKEN_ISSUE_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 3600 };
 
+/** Per tenant (keyed `tenant:<id>`), on `POST /agent-keys` (spec-agent-notes.md D13):
+ * same shape as `APIKEY_ISSUE_TENANT_LIMIT`, a burst of 20, refilling one per hour. */
+export const AGENT_KEY_ISSUE_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 3600 };
+
 /** Per tenant (keyed `tenant:<id>`), on `POST /oidc-config` and
  * `PUT /oidc-config` (spec-sso.md R4; plan-sso-delivery.md Phase 2) — same
  * shape as `APIKEY_ISSUE_TENANT_LIMIT`/`WEBHOOK_TOKEN_ISSUE_TENANT_LIMIT`:

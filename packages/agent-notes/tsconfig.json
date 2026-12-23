@@ -1,0 +1,27 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": "src"
+  },
+  "include": [
+    "src"
+  ],
+  "references": [
+    {
+      "path": "../secret-shapes"
+    },
+    {
+      "path": "../indexing"
+    },
+    {
+      "path": "../connectors/runtime"
+    },
+    {
+      "path": "../identity"
+    },
+    {
+      "path": "../timeouts"
+    }
+  ]
+}

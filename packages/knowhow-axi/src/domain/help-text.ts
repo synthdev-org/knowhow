@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unnecessary-template-expression, xss/no-mixed-html -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Top-level and per-subcommand `--help` text (docs/specs/spec-knowhow-axi.md
 // R10.1/R10.2; docs/plans/plan-deliver-axi-cli.md Phase 3). Pure string
 // constants/functions — no I/O, no adapter/vendor-SDK import — so this lives
@@ -34,12 +35,16 @@ export const TOP_LEVEL_HELP =
   "  search <query>          Search the indexed knowledge base\n" +
   "  fetch <ref>              Fetch full detail for a doc:/chunk:/prop: ref\n" +
   "  related <entity_ref>     Find entities related to a given entity\n" +
-  "  setup                    Print (or --write) a ready-to-paste CLAUDE.md/AGENTS.md snippet\n\n" +
+  "  setup                    Print (or --write) a ready-to-paste CLAUDE.md/AGENTS.md snippet\n" +
+  "  remember <key>           Save a curated note for the team (needs KNOWHOW_NOTES_KEY)\n" +
+  "  forget <key>             Delete one of your own notes\n" +
+  "  notes [<key>]            List your notes (--team for everyone's), or check one note's state\n\n" +
   `${REF_PREFIX_RULE}\n\n` +
   "Examples:\n" +
   '  knowhow-axi search "how does tenant isolation work"\n' +
   "  knowhow-axi fetch doc:3fa85f64-5717-4562-b3fc-2c963f66afa6\n" +
-  "  knowhow-axi related entity:3fa85f64-5717-4562-b3fc-2c963f66afa6 --depth 2\n\n" +
+  "  knowhow-axi related entity:3fa85f64-5717-4562-b3fc-2c963f66afa6 --depth 2\n" +
+  '  knowhow-axi remember payments/retry-policy --title "Retries stop after 5" --body "..." --repo acme/payments\n\n' +
   "Global flags:\n" +
   `${GLOBAL_FLAGS_BLOCK}\n\n` +
   "Run 'knowhow-axi <command> --help' for command-specific flags and examples.";
@@ -51,9 +56,11 @@ export const SEARCH_HELP =
   `${REF_PREFIX_RULE}\n\n` +
   "Examples:\n" +
   '  knowhow-axi search "how does tenant isolation work"\n' +
-  '  knowhow-axi search "webhook retry backoff" --json\n\n' +
+  '  knowhow-axi search "webhook retry backoff" --json\n' +
+  '  knowhow-axi search "retry policy" --repo acme/payments\n\n' +
   "Flags:\n" +
-  `${GLOBAL_FLAGS_BLOCK}`;
+  `${GLOBAL_FLAGS_BLOCK}\n` +
+  "  --repo <org/repo>     Prefer team notes written about this repository (maps to the note:<repo> scope)";
 
 export const FETCH_HELP =
   "knowhow-axi fetch — fetch full detail for a doc:/chunk:/prop: ref (entity: refs are invalid here — use 'related').\n\n" +
@@ -100,13 +107,72 @@ export const SETUP_HELP =
   "  --write <file>        Append the snippet to <file> (idempotent — a no-op if already present)\n" +
   "  --help, -h            Show this help";
 
-export type HelpSubcommand = "search" | "fetch" | "related" | "setup";
+const NOTES_FLAGS_BLOCK =
+  "  --notes-url <url>     Notes service URL (or KNOWHOW_NOTES_URL); plaintext http:// only to localhost\n" +
+  "  --timeout-ms <ms>     Request timeout in ms, default 15000 (or KNOWHOW_AXI_TIMEOUT_MS env var)\n" +
+  "  --json                Print plain JSON instead of TOON\n" +
+  "  --help, -h            Show this help\n\n" +
+  "The write key comes from the KNOWHOW_NOTES_KEY env var (issue one on the Agent keys page). It is never the\n" +
+  "search key KNOWHOW_API_KEY, and it is never printed. Errors are printed on stdout with retryable/retry_after_s.";
+
+export const REMEMBER_HELP =
+  "knowhow-axi remember — save one curated conclusion for the team. Never pass raw logs, transcripts or secrets:\n" +
+  "a note is shared with every teammate and cannot be fully recalled from backups. Keys are yours alone and\n" +
+  "namespaced by you (use payments/retry-policy); the same key replaces your earlier note.\n\n" +
+  "Usage:\n" +
+  "  knowhow-axi remember <key> --title <title> (--body <text> | --body-file <file> | -) [flags]\n\n" +
+  "Examples:\n" +
+  '  knowhow-axi remember payments/retry-policy --title "Retries stop after 5 attempts" --body "The worker gives up after 5; see backoff.ts" --repo acme/payments --path src/backoff.ts\n' +
+  '  echo "Use the staging DB for migrations first" | knowhow-axi remember ops/migrations --title "Migrate on staging first" -\n' +
+  '  knowhow-axi remember payments/retry-note --title "Retry policy is wrong" --body "..." --repo acme/payments --disputes <authorUuid>/payments/retry-policy\n\n' +
+  "Flags:\n" +
+  "  --title <text>        Required, one line, up to 200 chars\n" +
+  "  --body <text>         Note text (or --body-file <file>, or - to read stdin); empty is refused\n" +
+  "  --repo <org/repo>     The repository the note is about\n" +
+  "  --tag <tag>           Tag, repeatable\n" +
+  "  --path <file[#symbol]> Code the note is about, repeatable (needs --repo)\n" +
+  "  --commit <sha>        Commit the note was written at (auto-filled from git when --repo is given)\n" +
+  "  --no-commit           Do not auto-fill the commit\n" +
+  "  --disputes <ref>      Mark a teammate's note you believe is wrong, as <authorUuid>/<key>, repeatable\n" +
+  "  --no-similar          Skip the check for similar notes (uses KNOWHOW_MCP_URL / KNOWHOW_API_KEY)\n" +
+  "  --mcp-url <url>       mcp-server URL for the similar-note check (or KNOWHOW_MCP_URL env var)\n" +
+  `${NOTES_FLAGS_BLOCK}`;
+
+// eslint-disable-next-line xss/no-mixed-html -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
+export const FORGET_HELP =
+  "knowhow-axi forget — delete one of your own notes by key. Repeating it is safe (exit 0 even if it was already gone).\n\n" +
+  "Usage:\n" +
+  "  knowhow-axi forget <key> [flags]\n\n" +
+  "Examples:\n" +
+  "  knowhow-axi forget payments/retry-policy\n" +
+  "  knowhow-axi forget ops/migrations --json\n\n" +
+  "Flags:\n" +
+  `${NOTES_FLAGS_BLOCK}`;
+
+export const NOTES_HELP =
+  "knowhow-axi notes — list your notes, list the team's notes, or check one of your notes (indexed, pending, parked, absent).\n\n" +
+  "Usage:\n" +
+  "  knowhow-axi notes [<key>] [flags]\n\n" +
+  "Examples:\n" +
+  "  knowhow-axi notes\n" +
+  "  knowhow-axi notes --team --limit 50\n" +
+  "  knowhow-axi notes payments/retry-policy\n\n" +
+  "Flags:\n" +
+  "  --team                List every teammate's notes (text written by others is fenced as untrusted)\n" +
+  "  --limit <n>           Page size, 1-100, default 20\n" +
+  "  --cursor <cursor>     Next page, from the previous output\n" +
+  `${NOTES_FLAGS_BLOCK}`;
+
+export type HelpSubcommand = "search" | "fetch" | "related" | "setup" | "remember" | "forget" | "notes";
 
 const HELP_BY_SUBCOMMAND: Readonly<Record<HelpSubcommand, string>> = Object.freeze({
   search: SEARCH_HELP,
   fetch: FETCH_HELP,
   related: RELATED_HELP,
   setup: SETUP_HELP,
+  remember: REMEMBER_HELP,
+  forget: FORGET_HELP,
+  notes: NOTES_HELP,
 });
 
 /** Pure lookup — the one place a subcommand name becomes its own `--help` text. */

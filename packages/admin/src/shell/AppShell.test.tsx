@@ -601,6 +601,25 @@ describe("AppShell", () => {
       }
     });
 
+    it.each([
+      [true, true],
+      [false, false],
+      [undefined, false],
+    ] as const)("Agent keys nav item: server flag %s -> shown %s (any role)", async (flag, shown) => {
+      const fetchImpl = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ userId: "u1", tenantId: "t1", role: "member", agentNotesEnabled: flag }), { status: 200 }));
+      render(
+        <AppShell pathname="/admin" apiDeps={{ fetchImpl }}>
+          <div>content</div>
+        </AppShell>,
+      );
+      if (shown) expect(await screen.findByRole("link", { name: "Agent keys" })).toHaveAttribute("href", "/admin/agent-keys");
+      else {
+        await waitFor(() => expect(fetchImpl).toHaveBeenCalled());
+        await new Promise((r) => setTimeout(r, 0));
+        expect(screen.queryByRole("link", { name: "Agent keys" })).not.toBeInTheDocument();
+      }
+    });
+
     it("never renders the API keys nav item for a member-role session", async () => {
       const fetchImpl = vi.fn().mockResolvedValueOnce(sessionResponse("member"));
       render(

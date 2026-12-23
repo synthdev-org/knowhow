@@ -15,6 +15,7 @@ import {
   changeRoleRequestSchema,
   createWebhookContainerRequestSchema,
   inviteMemberRequestSchema,
+  issueAgentKeyRequestSchema,
   issueApiKeyRequestSchema,
   loginRequestSchema,
   passwordResetConfirmBodySchema,
@@ -511,5 +512,17 @@ describe("addProjectSourceRequestSchema config size cap", () => {
   });
   it("rejects an oversized string value", () => {
     expect(addProjectSourceRequestSchema.safeParse(body({ token: "x".repeat(2001) })).success).toBe(false);
+  });
+});
+
+describe("issueAgentKeyRequestSchema", () => {
+  it("accepts an empty body and an optional display name, and drops unknown fields", () => {
+    expect(issueAgentKeyRequestSchema.safeParse({}).success).toBe(true);
+    expect(issueAgentKeyRequestSchema.parse({ displayName: "Ada", userId: "x" })).toEqual({ displayName: "Ada" });
+  });
+
+  it("rejects a non-string or oversized display name", () => {
+    expect(issueAgentKeyRequestSchema.safeParse({ displayName: 5 }).success).toBe(false);
+    expect(issueAgentKeyRequestSchema.safeParse({ displayName: "x".repeat(401) }).success).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { applySourceLlmOverride, resolveEffectivePolicy, sourcePolicyDefault } from "./container-indexing-policy.js";
+import { applySourceLlmOverride, LLM_FORBIDDEN_SOURCE_LIST, resolveEffectivePolicy, sourcePolicyDefault } from "./container-indexing-policy.js";
 
 const ON = { llmEnrichment: true, layer2Enabled: true, layer4Enabled: true };
 
@@ -133,5 +133,17 @@ describe("conventions hard LLM override (plan-codebase-conventions A4)", () => {
   it("leaves every other source untouched", () => {
     const resolved = resolveEffectivePolicy({ tenant: { llmEnrichment: true }, sourceDefault: ON });
     expect(applySourceLlmOverride("code", resolved)).toBe(resolved);
+  });
+});
+
+describe("agent-notes is LLM-forbidden (spec-agent-notes.md D2)", () => {
+  it("source default is all off and the hard override beats a tenant-on policy", () => {
+    expect(sourcePolicyDefault("agent-notes")).toEqual({ llmEnrichment: false, layer2Enabled: false, layer4Enabled: false });
+    const forced = applySourceLlmOverride("agent-notes", resolveEffectivePolicy({ tenant: { llmEnrichment: true }, container: { layer2Enabled: true }, sourceDefault: ON }));
+    expect(forced).toMatchObject({ llmEnrichment: false, layer2Enabled: false, layer4Enabled: false });
+  });
+
+  it("is listed for the stamp-batch SQL", () => {
+    expect(LLM_FORBIDDEN_SOURCE_LIST).toContain("agent-notes");
   });
 });

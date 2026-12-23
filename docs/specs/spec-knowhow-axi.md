@@ -7,6 +7,13 @@ delivery plan (`docs/plans/plan-*.md`, produced by `/plan-create` once this PRD 
 "Phases / Units" below names logical build units and their dependencies/risk for that future plan
 to sequence, not implementation steps.
 
+**Amended 2026-12-23** (`spec-agent-notes.md`, `docs/plans/plan-agent-notes.md` Phase 0): the CLI gains
+three note commands (`remember`, `forget`, read-only `notes`) that talk to the separate `agent-notes/`
+HTTP listener, and `search --repo`. R0.5 and the "no mutation" non-goal are narrowed, R6.1 gains the
+note-command error contract, R6.5 states idempotency for the new writes, and the Security NFR now allows
+a second credential sent to a second URL. The three read commands and `KNOWHOW_MCP_URL`/`KNOWHOW_API_KEY`
+are unchanged. See "Agent notes commands (amended 2026-12-23)" below the requirements.
+
 **Prior art:**
 [AXI (`kunchenguid/axi`)](https://github.com/kunchenguid/axi) — the same MIT-licensed, external,
 open-source framework `spec-axi.md` adapted for the MCP surface, this time adopted **literally**
@@ -74,7 +81,9 @@ a result of this PRD.
 
 ## Non-goals
 
-- **Ingestion/mutation of any kind.** Mirrors `spec-mcp-server.md`'s own "No ingestion tool"
+- **Ingestion/mutation of any kind through the MCP surface** *(amended 2026-12-23: the three read
+  commands stay read-only; the note commands `remember`/`forget` are the one deliberate exception, and
+  they never touch `mcp-server/`, see "Agent notes commands")*. Mirrors `spec-mcp-server.md`'s own "No ingestion tool"
   non-goal exactly — this CLI is read-only, wrapping the same three capabilities as the three MCP
   tools and nothing else.
 - **A content-first, no-args default view (AXI principle 8).** Blocked on a real, verified gap:
@@ -139,8 +148,10 @@ whatever plain data `mcp-server/` returns, per G2 — never dependent on that se
 - **R0.4** Every subcommand reads the target `mcp-server/` URL from `--mcp-url` or a
   `KNOWHOW_MCP_URL` env var, and a credential from `KNOWHOW_API_KEY` (or a configured OAuth
   client credential) — never prompted interactively (ties to R6.3).
-- **R0.5** No subcommand performs any mutation — the CLI has no write path, mirroring
-  `spec-mcp-server.md`'s own "No ingestion tool" non-goal.
+- **R0.5** *(amended 2026-12-23, `spec-agent-notes.md`)* The commands `search`, `fetch`, `related` and
+  `notes` perform no mutation. Exactly two subcommands write, `remember` and `forget`, and they write
+  only to the `agent-notes/` listener (`KNOWHOW_NOTES_URL`), never to `mcp-server/`; this still mirrors
+  `spec-mcp-server.md`'s "No ingestion tool" non-goal, which is unchanged.
 
 ### 1. Token-efficient output
 
@@ -212,6 +223,13 @@ whatever plain data `mcp-server/` returns, per G2 — never dependent on that se
   | `11` | Auth failure (missing/invalid/expired credential) |
   | `64` | Usage error — unrecognized flag/subcommand, or a missing required argument (`64` matches the long-standing `sysexits.h` `EX_USAGE` convention many CLIs already follow, rather than an arbitrary pick) |
 
+  **Note commands (amended 2026-12-23, `spec-agent-notes.md` D10):** `remember`, `forget` and `notes`
+  map the `agent-notes/` listener's HTTP statuses and `error_code`s to exit codes by the mapping table in
+  that spec; their structured error object (`{error_code, message, field?, retryable, retry_after_s?,
+  suggested_next}`) is written to **stdout**, with a one-line stderr message as well, so an agent that reads
+  only stdout still sees the failure. Empty stdin or an empty `--body` is exit `3` (field `body`); a missing
+  `--body*` flag is exit `64`.
+
   Every non-zero exit is paired with a structured stderr message (the `error_code`, or `transport`/
   `auth`/`usage` for the codes above 3) — never a raw stack trace for a well-formed error.
 - **R6.2** Codes `10`–`12` (transport/auth) are clearly distinguishable from codes `1`–`3`
@@ -225,7 +243,8 @@ whatever plain data `mcp-server/` returns, per G2 — never dependent on that se
   silently ignored.
 - **R6.5** Every operation is naturally idempotent (read-only, no mutations exist to make unsafe
   to retry) — trivially satisfied by R0.5, stated explicitly since AXI principle 6 names it as its
-  own checkable behavior.
+  own checkable behavior. *(Amended 2026-12-23: for `remember`/`forget` it holds because the server's
+  `PUT /v1/notes/{key}` and `DELETE` are idempotent by key; a repeat exits 0.)*
 
 ### 7. Ambient session context
 
@@ -269,7 +288,10 @@ purely a new caller of an already-existing surface.
 **Security:**
 - Credential handling: `KNOWHOW_API_KEY` (or an OAuth client credential) is read from an env var
   or config file, never logged, never included in `--verbose`/`--debug` output, and sent only to
-  the configured `mcp-server/` URL's `Authorization` header — reuses `identity/`'s existing
+  the configured `mcp-server/` URL's `Authorization` header *(amended 2026-12-23: the note commands use
+  a separate `KNOWHOW_NOTES_KEY`, an `agent_note_key` credential, sent only to the `KNOWHOW_NOTES_URL`
+  `Authorization` header; the two keys and URLs are never mixed, and `KNOWHOW_NOTES_KEY` is never read
+  from `KNOWHOW_API_KEY`; the loopback-only plaintext rule below applies to both URLs)* — reuses `identity/`'s existing
   bearer-token contract exactly; no new credential format is invented.
 - Transport: refuses to send a credential over a plaintext `http://` `mcp-server/` URL unless an
   explicit `--allow-http` escape hatch is passed (fail-safe default, consistent with R6.4's
@@ -474,6 +496,27 @@ proof of G3).
   update from a Non-goal-sourced backlog entry to a link to this spec, matching how every other
   roadmap row graduates once specced.
 
+## Agent notes commands (amended 2026-12-23, `spec-agent-notes.md`)
+
+Normative detail is in `spec-agent-notes.md` ("CLI"); this section records only the contract this PRD's
+requirements are amended to carry.
+
+- **`remember <key> --title T --body B|--body-file F|-`** with optional `--repo R`, `--tag T` (repeatable),
+  `--path P` (repeatable), `--commit SHA|--no-commit`, `--disputes REF` (repeatable) and `--no-similar`;
+  writes a note through `PUT /v1/notes/{key}`. It fills `commit` from the checkout and prints a `similar`
+  list from a CLI-side search (best-effort; a failed check never fails the write).
+- **`forget <key>`** deletes the caller's own note (`DELETE /v1/notes/{key}`, exit 0 also when absent).
+- **`notes [<key>] [--team] [--limit N]`** is read-only: a count aggregate, a definitive empty state,
+  `has_more` and suggested next commands.
+- **`search --repo R`** maps to the wire `query_context.scopes = ["note:<slug>"]` (see
+  `spec-search.md`'s `note:` scope kind); without it every note ranks as `noteOther`.
+- **Config:** `KNOWHOW_NOTES_URL` (or `--notes-url`) and `KNOWHOW_NOTES_KEY`, never `KNOWHOW_API_KEY`.
+- **AXI behaviour:** no prompts, strict `parseArgs` (unknown flag exits 64), at least two examples per
+  subcommand in help, TOON output with `--json`, bounded output with no body echo, lazy-imported to keep
+  the cold start; a new fetch adapter reuses the no-redirect fetch and typed errors, and `domain/` must not
+  import it. Other members' note text in output is fenced as data. The `setup-snippet` tells the agent when
+  to call `remember`, to pass `--path` and `--repo`, and to check a note's anchors before relying on it.
+
 ## Open items for validation
 
 - **Single-file binary bundling mechanism** (Node `--experimental-sea` vs. `bun build --compile`
@@ -520,3 +563,7 @@ proof of G3).
   (principle 8) is explicitly out of scope for v1, blocked on `mcp-server/`'s
   `knowhow://documents`/`knowhow://stats` resources still being hard-stubbed despite their backing
   `Inventory` port already existing.
+- **2026-12-23 (`spec-agent-notes.md`, plan Phase 0):** R0.5, the "no mutation" non-goal, R6.1, R6.5 and the
+  Security NFR amended for the `remember`/`forget`/`notes` commands and `search --repo`; new
+  `KNOWHOW_NOTES_URL`/`KNOWHOW_NOTES_KEY` config. Read commands unchanged. `docs/adr/0007-*` carries the
+  matching "MCP client only" amendment.

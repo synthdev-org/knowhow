@@ -44,6 +44,7 @@ export class Answer {
       sourceType: null,
       trustTier: citation.trustTier,
       epistemicStatus: citation.epistemicStatus,
+      ...(citation.unverified === true ? { unverified: true as const, ...(citation.origin !== undefined ? { origin: citation.origin } : {}) } : {}),
     }));
 
     return { status: "answered", answer: outcome.answer, citations };

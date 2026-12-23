@@ -184,10 +184,15 @@ describe("discoverModuleMigrations", () => {
         filename: "0004_oauth_client.sql",
         path: path.join(IDENTITY_MIGRATIONS_DIR, "0004_oauth_client.sql"),
       },
+      {
+        module: "identity",
+        filename: "0005_agent_key.sql",
+        path: path.join(IDENTITY_MIGRATIONS_DIR, "0005_agent_key.sql"),
+      },
     ]);
   });
 
-  it("discovers indexing/'s real twenty-five migrations on disk, sorted by filename (Phase 2: documents/chunks/embeddings/fact_context; Layer 2/plan-phase-5.md: propositions/fact_supersessions; Layer 3/plan-phase-5.md: summaries; Layer 4/plan-phase-5.md: entities/links/communities/graph_tenant_resolution; spec-reconciliation.md: fact_conflicts + its narrowed_fact_id column; Decision D1/docs/plans/plan-context-intelligence.md WP3: fact_context.recurrence; Decision D2/WP4: fact_context.components; docs/plans/plan-improve-code-indexing.md Phase 2: enrichment_layer_config; docs/plans/plan-code-ast-analysis.md Phase 4: code_resolution_cursor; docs/plans/plan-workstream-d.md Phase 2: cross_tenant_link_backup; 0024 entity_documents; docs/specs/spec-activity.md: 0025 chunks (tenant_id, created_at) index)", () => {
+  it("discovers indexing/'s real twenty-six migrations on disk, sorted by filename (Phase 2: documents/chunks/embeddings/fact_context; Layer 2/plan-phase-5.md: propositions/fact_supersessions; Layer 3/plan-phase-5.md: summaries; Layer 4/plan-phase-5.md: entities/links/communities/graph_tenant_resolution; spec-reconciliation.md: fact_conflicts + its narrowed_fact_id column; Decision D1/docs/plans/plan-context-intelligence.md WP3: fact_context.recurrence; Decision D2/WP4: fact_context.components; docs/plans/plan-improve-code-indexing.md Phase 2: enrichment_layer_config; docs/plans/plan-code-ast-analysis.md Phase 4: code_resolution_cursor; docs/plans/plan-workstream-d.md Phase 2: cross_tenant_link_backup; 0024 entity_documents; docs/specs/spec-activity.md: 0025 chunks (tenant_id, created_at) index; docs/plans/plan-agent-notes.md Phase 1: 0026 documents catalog indexes)", () => {
     expect(discoverModuleMigrations("indexing")).toEqual([
       {
         module: "indexing",
@@ -314,6 +319,11 @@ describe("discoverModuleMigrations", () => {
         filename: "0025_chunks_tenant_created_at_idx.sql",
         path: path.join(INDEXING_MIGRATIONS_DIR, "0025_chunks_tenant_created_at_idx.sql"),
       },
+      {
+        module: "indexing",
+        filename: "0026_documents_catalog_indexes.sql",
+        path: path.join(INDEXING_MIGRATIONS_DIR, "0026_documents_catalog_indexes.sql"),
+      },
     ]);
   });
 
@@ -397,6 +407,14 @@ describe("discoverModuleMigrations", () => {
         path: path.join(
           CONNECTORS_RUNTIME_MIGRATIONS_DIR,
           "0010_connector_sync_state_run_counts.sql",
+        ),
+      },
+      {
+        module: "connectors-runtime",
+        filename: "0011_push_inbox_scopes.sql",
+        path: path.join(
+          CONNECTORS_RUNTIME_MIGRATIONS_DIR,
+          "0011_push_inbox_scopes.sql",
         ),
       },
     ]);
@@ -678,7 +696,7 @@ describe("runMigrations", () => {
     expect(createTableIndex).toBe(2);
   });
 
-  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 4 files, indexing: 25 files, connectors-runtime: 9 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 9 files, licensing: 2 files, projects: 3 files, conventions: 3 files)", async () => {
+  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 5 files, indexing: 25 files, connectors-runtime: 11 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 9 files, licensing: 2 files, projects: 3 files, conventions: 3 files)", async () => {
     const client = createFakeClient();
 
     await expect(runMigrations(client)).resolves.toBeUndefined();
@@ -782,7 +800,10 @@ describe("runMigrations", () => {
     // Phase 3's nullable documents.ingest_fingerprint, +5 statements: 294 + 5 = 299; indexing: 24 files now — 0021/0022/0023, docs/plans/plan-container-indexing-policy.md Phase 1, +15 statements: 299 + 15 = 314; 0024 entity_documents provenance, docs/plans/plan-container-indexing-policy.md Phase 3, +5 statements: 314 + 5 = 319; connectors-runtime: 9 files now — 0009_push_inbox_source_document_index.sql, the push-inbox supersede DELETE's expression index, +5 statements: 319 + 5 = 324; accounts: 7 files now — 0007_accounts_oidc_domain_claim.sql, docs/plans/plan-fix-tenant-sso.md Phase 1, +5 statements; 8 with 0008_accounts_oidc_login_binding.sql, Phase 2, +5 statements; 9 with 0009_accounts_oidc_identity_issuer.sql, Phase 4, +5 statements; 10 with 0010_accounts_any_user_exists.sql, docs/plans/plan-first-run.md Phase 1, +5 statements: 328 + 5 = 333; 11 with 0011_accounts_invite_link.sql, docs/plans/plan-first-run.md Phase 3, +5 statements: 333 + 5 = 338; projects: 1 file — 0001_create_project.sql, docs/plans/plan-project-onboarding.md Phase 2, +5 statements: 338 + 5 = 343; projects: 2 files now — 0002_create_project_source_active_tenant_ids_fn.sql, docs/plans/plan-project-onboarding.md Phase 3, +5 statements: 343 + 5 = 348; projects: 3 files now — 0003_create_github_and_source_secrets.sql, docs/plans/plan-project-onboarding.md Phases 7A-7D, +5 statements: 348 + 5 = 353; conventions: 1 file — 0001_create_convention_run.sql, docs/plans/plan-codebase-conventions.md Phase 2, +5 statements: 353 + 5 = 358; conventions: 2 files now — 0002_convention_run_generation_state.sql, docs/plans/plan-codebase-conventions.md Phase 4, +5 statements: 358 + 5 = 363; conventions: 3 files now — 0003_create_convention_rule.sql, docs/plans/plan-conventions-sourced-rules.md Phase 3, +5 statements: 363 + 5 = 368.)
     // + 5: 0025_chunks_tenant_created_at_idx (feat/home-activity, spec-activity.md), 368 + 5 = 373
     // + 5: connectors-runtime 0010_connector_sync_state_run_counts.sql (spec-connector-health.md diagnostic amendment), 373 + 5 = 378
-    expect(client.executedSql).toHaveLength(378);
+    // + 5: indexing 0026_documents_catalog_indexes (plan-agent-notes.md Phase 1)
+    // + 5: connectors-runtime 0011_push_inbox_scopes.sql (plan-agent-notes.md Phase 1)
+    // + 5: identity 0005_agent_key.sql (plan-agent-notes.md Phase 2)
+    expect(client.executedSql).toHaveLength(393);
   });
 
   it("0020 sets a lock_timeout (SET LOCAL) as its first non-comment statement", () => {

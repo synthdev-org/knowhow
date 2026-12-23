@@ -31,7 +31,17 @@ export interface WireFetchInput {
   query_context?: WireQueryContext;
 }
 
-export interface WireDocumentDetail {
+/** R20d (docs/plans/plan-agent-notes.md Phase 4): present ONLY for a result from an unverified source (an agent note). */
+export interface WireUnverifiedMark {
+  unverified?: true;
+  origin?: string;
+}
+
+function renderUnverifiedMark(detail: { unverified?: true; origin?: string }): WireUnverifiedMark {
+  return detail.unverified === true ? { unverified: true, ...(detail.origin !== undefined ? { origin: detail.origin } : {}) } : {};
+}
+
+export interface WireDocumentDetail extends WireUnverifiedMark {
   ref: string;
   title: string | null;
   source: string;
@@ -44,7 +54,7 @@ export interface WireDocumentDetail {
   conflict_flag: ReturnType<typeof renderConflictFlag>;
 }
 
-export interface WireChunkDetail {
+export interface WireChunkDetail extends WireUnverifiedMark {
   ref: string;
   document_ref: string;
   content: string;
@@ -53,7 +63,7 @@ export interface WireChunkDetail {
   conflict_flag: ReturnType<typeof renderConflictFlag>;
 }
 
-export interface WirePropositionDetail {
+export interface WirePropositionDetail extends WireUnverifiedMark {
   ref: string;
   chunk_ref: string;
   document_ref: string;
@@ -151,6 +161,7 @@ async function fetchDetail(
       content: detail.content,
       updated_at: detail.updatedAt,
       conflict_flag: renderConflictFlag(detail.conflictFlag),
+      ...renderUnverifiedMark(detail),
     };
   }
   if (isChunkDetail(detail)) {
@@ -161,6 +172,7 @@ async function fetchDetail(
       fact_context: renderFactContext(detail.factContext),
       summary: detail.summary,
       conflict_flag: renderConflictFlag(detail.conflictFlag),
+      ...renderUnverifiedMark(detail),
     };
   }
   if (isPropositionDetail(detail)) {
@@ -171,6 +183,7 @@ async function fetchDetail(
       content: detail.content,
       fact_context: renderFactContext(detail.factContext),
       conflict_flag: renderConflictFlag(detail.conflictFlag),
+      ...renderUnverifiedMark(detail),
     };
   }
   if (isSummaryDetail(detail)) {

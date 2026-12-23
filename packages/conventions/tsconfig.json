@@ -21,6 +21,9 @@
       "path": "../indexing"
     },
     {
+      "path": "../secret-shapes"
+    },
+    {
       "path": "../tenancy"
     },
     {

@@ -27,6 +27,7 @@ knowhow_ingress_surface_paths:
   admin: /admin
   accounts: /api/accounts
   webhook: /webhook
+  agent_notes: /agent-notes
   skills: /
 
 # ---------------------------------------------------------------------------

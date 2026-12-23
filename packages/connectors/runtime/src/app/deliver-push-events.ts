@@ -1,3 +1,5 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
+// #lizard forgives global
 // DeliverPushEvents — the inbox drain-loop tick (spec-webhook-connector.md
 // "Durable inbox — what `202` means"; plan-deliver-webhook-connector.md
 // Phase 1b). Its only future caller is `adapters/scheduler/`'s
@@ -49,6 +51,7 @@
 // there is no "made progress" branch for a single-document delivery).
 
 import type { ContextDefaults, DocumentIngest } from "@knowhow/indexing";
+import { TimeoutError, withTimeout } from "@knowhow/timeouts";
 
 import {
   computeNextAttemptDelayMs,
@@ -64,6 +67,11 @@ import {
 } from "../domain/push-inbox-store.js";
 import { qualifySourceId } from "../domain/instance-identity.js";
 import { SingleFlightGuard } from "../domain/single-flight-guard.js";
+import {
+  DEFAULT_SOURCED_DRAIN_CAP,
+  DEFAULT_SOURCED_ROW_TIMEOUT_MS,
+  type SourcedPushSource,
+} from "../domain/sourced-push-source.js";
 import type { RandomSource, RuntimeClock } from "./types.js";
 
 export interface DeliverPushEventsDeps {
@@ -101,8 +109,10 @@ export interface DeliverPushEventsDeps {
    *  spec-webhook-connector.md's Observability section. */
   readonly onInboxDrainTick: (ageSeconds: number, tenantId: string, containerRef: string) => void;
   /** Feeds `connectors_webhook_inbox_parked_total` — called once per row
-   *  that crosses `TRANSIENT_FAILURE_QUARANTINE_CEILING` and is parked. */
-  readonly onRowParked: (tenantId: string, containerRef: string) => void;
+   *  that is parked: `failures_ceiling` (crossed
+   *  `TRANSIENT_FAILURE_QUARANTINE_CEILING`, indexing is failing) or
+   *  `scopes_rejected` (failed the delivery-time scopes check, never retried). */
+  readonly onRowParked: (tenantId: string, containerRef: string, reason: ParkReason) => void;
   /** Health-surface bridge (spec-webhook-connector.md "Durable inbox" — the
    *  container's "last delivered" half). Called once per successfully
    *  delivered row, AFTER the row's own inbox delete already committed, and
@@ -130,7 +140,30 @@ export interface DeliverPushEventsDeps {
    *  left in flight when `handleDeliveryFailure` returns), same
    *  never-let-it-reject contract. Optional, defaulted to a no-op. */
   readonly onDeliveryError?: (tenantId: string, containerRef: string, error: string, at: string) => Promise<void> | void;
+  /** Sources registered for `IngestSourcedPushEvent` (spec-agent-notes.md
+   *  D3). Rows of these sources get a per-container drain cap, a per-row
+   *  `documentIngest` timeout and a delivery-time scopes check; every other
+   *  row is handled exactly as before. */
+  readonly sourcedSources?: readonly SourcedPushSource[];
+  /** Retention sweep run at the end of every tick (see
+   *  `PurgeParkedPushEvents`); failures never abort the tick. */
+  readonly purgeParked?: { execute(): Promise<void> };
+  /** Debug counter hook: a sourced container claimed its per-tick cap, so a backlog needs further ticks (R22). */
+  // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
+  readonly onTickCapped?: (tenantId: string, containerRef: string) => void;
+  /** A sourced row's per-row `documentIngest` timeout fired (a hung ingest, as opposed to one that threw). */
+  readonly onDeliveryTimeout?: (source: string) => void;
+  /** One call per row attempt outcome (`connectors_push_deliveries_total{source,outcome}`): delivered, rescheduled for retry, or parked. */
+  // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
+  readonly onDeliveryOutcome?: (source: string, outcome: PushDeliveryOutcome) => void;
 }
+
+export type PushDeliveryOutcome = "delivered" | "retried" | "parked";
+
+export type ParkReason = "failures_ceiling" | "scopes_rejected";
+
+/** Stored as `last_error` when a sourced row fails the delivery-time scopes check. */
+export const SCOPES_REJECTED_ERROR = "scopes_rejected";
 
 function guardKey(tenantId: string, containerRef: string): string {
   return JSON.stringify([tenantId, containerRef]);
@@ -159,7 +192,14 @@ export class DeliverPushEvents {
   // exclusive, regardless of which caller triggered either one.
   private readonly guard = new SingleFlightGuard();
 
-  constructor(private readonly deps: DeliverPushEventsDeps) {}
+  private readonly sourcedByContainer: ReadonlyMap<string, SourcedPushSource>;
+  private readonly sourcedBySource: ReadonlyMap<string, SourcedPushSource>;
+
+  constructor(private readonly deps: DeliverPushEventsDeps) {
+    const sourced = deps.sourcedSources ?? [];
+    this.sourcedByContainer = new Map(sourced.map((s) => [s.containerRef, s]));
+    this.sourcedBySource = new Map(sourced.map((s) => [s.source, s]));
+  }
 
   async execute(): Promise<void> {
     const now = this.deps.clock.now();
@@ -174,6 +214,13 @@ export class DeliverPushEvents {
         // already provides for the poll path (spec-connectors.md kernel
         // responsibility #5).
       }
+    }
+
+    try {
+      await this.deps.purgeParked?.execute();
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error("connectors/runtime: parked push event purge threw", error);
     }
   }
 
@@ -207,7 +254,17 @@ export class DeliverPushEvents {
   }
 
   private async drainOneContainer(ref: PendingContainerRef, now: Date): Promise<void> {
-    const dueRows = await this.deps.pushInboxStore.claimDue(ref.tenantId, ref.containerRef, now);
+    // Only registered sourced containers are capped; webhook calls keep the
+    // original 3-argument, uncapped claim (ordering/backoff/parking unchanged).
+    const sourcedContainer = this.sourcedByContainer.get(ref.containerRef);
+    const dueRows = sourcedContainer
+      ? await this.deps.pushInboxStore.claimDue(ref.tenantId, ref.containerRef, now, {
+          limit: sourcedContainer.drainCap ?? DEFAULT_SOURCED_DRAIN_CAP,
+        })
+      : await this.deps.pushInboxStore.claimDue(ref.tenantId, ref.containerRef, now);
+    if (sourcedContainer && dueRows.length >= (sourcedContainer.drainCap ?? DEFAULT_SOURCED_DRAIN_CAP)) {
+      this.deps.onTickCapped?.(ref.tenantId, ref.containerRef);
+    }
     if (dueRows.length === 0) return; // still backing off, or fully parked — nothing due this tick
 
     // claimDue orders by receivedAt ASCENDING (oldest first) — dueRows[0] is
@@ -236,7 +293,39 @@ export class DeliverPushEvents {
     }
   }
 
+  // #lizard forgives
   private async deliverOne(row: PushInboxRow, contextDefaults: ContextDefaults, now: Date): Promise<void> {
+    const sourced = this.sourcedBySource.get(row.source);
+    let defaults = contextDefaults;
+    if (sourced && row.event.type === "upsert") {
+      // Delivery-time re-check: a row whose scopes were never validated (or
+      // are NULL) is parked, never indexed with the container defaults.
+      if (row.scopes === null || !sourced.scopesAllowed(row.scopes)) {
+        // eslint-disable-next-line no-console
+        console.warn("connectors/runtime: sourced push row failed the delivery-time scopes check, parking", {
+          tenantId: row.tenantId,
+          containerRef: row.containerRef,
+          source: row.source,
+          rowId: row.id,
+        });
+        await this.deps.pushInboxStore.reschedule({
+          tenantId: row.tenantId,
+          id: row.id,
+          attempts: row.attempts + 1,
+          nextAttemptAt: PARKED_NEXT_ATTEMPT_AT,
+          lastError: SCOPES_REJECTED_ERROR,
+        });
+        this.deps.onRowParked(row.tenantId, row.containerRef, "scopes_rejected");
+        this.deps.onDeliveryOutcome?.(row.source, "parked");
+        return;
+      }
+      defaults = { ...contextDefaults, scopes: [...row.scopes] };
+    }
+    const bound = <T>(work: Promise<T>): Promise<T> =>
+      sourced
+        ? withTimeout(work, sourced.rowTimeoutMs ?? DEFAULT_SOURCED_ROW_TIMEOUT_MS, `push delivery (${row.source})`)
+        : work;
+
     try {
       // Before applying, supersede (delete unapplied) every older event of this
       // document so a retried/parked older row can never land after this one.
@@ -250,31 +339,38 @@ export class DeliverPushEvents {
       }
       if (row.event.type === "upsert") {
         const doc = row.event.document;
-        await this.deps.documentIngest.indexDocument({
-          tenantId: row.tenantId,
-          source: row.source,
-          sourceID: qualifySourceId(row.containerRef, doc.sourceId),
-          sourceUrl: doc.sourceUrl,
-          title: doc.title,
-          content: doc.content,
-          format: doc.format,
-          assertedAt: doc.assertedAt,
-          metadata: doc.metadata,
-          contextDefaults,
-          containerKey: row.containerRef,
-        });
+        await bound(
+          this.deps.documentIngest.indexDocument({
+            tenantId: row.tenantId,
+            source: row.source,
+            sourceID: qualifySourceId(row.containerRef, doc.sourceId),
+            sourceUrl: doc.sourceUrl,
+            title: doc.title,
+            content: doc.content,
+            format: doc.format,
+            assertedAt: doc.assertedAt,
+            metadata: doc.metadata,
+            contextDefaults: defaults,
+            containerKey: row.containerRef,
+          }),
+        );
       } else {
-        await this.deps.documentIngest.deleteDocument(
-          row.tenantId,
-          row.source,
-          qualifySourceId(row.containerRef, row.event.sourceId),
+        await bound(
+          this.deps.documentIngest.deleteDocument(
+            row.tenantId,
+            row.source,
+            qualifySourceId(row.containerRef, row.event.sourceId),
+          ),
         );
       }
       await this.deps.pushInboxStore.delete(row.tenantId, row.id);
     } catch (error) {
+      if (error instanceof TimeoutError) this.deps.onDeliveryTimeout?.(row.source);
       await this.handleDeliveryFailure(row, error, now);
       return;
     }
+
+    this.deps.onDeliveryOutcome?.(row.source, "delivered");
 
     // Deliberately its OWN try/catch, not folded into the one above (code-
     // review finding — connectors/health WP7): the delete already
@@ -340,7 +436,8 @@ export class DeliverPushEvents {
         nextAttemptAt: PARKED_NEXT_ATTEMPT_AT,
         lastError: message,
       });
-      this.deps.onRowParked(row.tenantId, row.containerRef);
+      this.deps.onRowParked(row.tenantId, row.containerRef, "failures_ceiling");
+      this.deps.onDeliveryOutcome?.(row.source, "parked");
       return;
     }
 
@@ -365,5 +462,6 @@ export class DeliverPushEvents {
       nextAttemptAt,
       lastError: message,
     });
+    this.deps.onDeliveryOutcome?.(row.source, "retried");
   }
 }

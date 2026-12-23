@@ -89,7 +89,9 @@ export {
   Search,
   type SearchDeps,
 } from "./app/search.js";
-export { GetRef, type GetRefDeps } from "./app/get-ref.js";
+export { GetRef, type GetRefDeps, type MarkedDetail } from "./app/get-ref.js";
+// R20d consumer-side marking (docs/plans/plan-agent-notes.md Phase 4): the injected unverified-source policy + its lookup port.
+export type { HitSourceLookupPort, UnverifiedMark, UnverifiedSourcePolicy } from "./app/source-marking.js";
 export { GetRelated, type GetRelatedDeps } from "./app/get-related.js";
 // SynthesizeAnswer (docs/plans/plan-complete-wiki.md Phase 2) — backs the
 // wiki's opt-in "Ask" experience, additive alongside Search/GetRef/GetRelated.

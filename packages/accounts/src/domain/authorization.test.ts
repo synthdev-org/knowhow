@@ -8,6 +8,15 @@ import type { Role } from "./role.js";
 // "Testing implications" — every action/subject pair the ability rules
 // define, for BOTH roles, including the negative cases.
 const cases: Array<{ role: Role; action: string; subject: string; allowed: boolean }> = [
+  // spec-agent-notes.md D13 — members create/read/revoke (ownership is checked in the use case); only admins manage.
+  { role: "member", action: "create", subject: "AgentKey", allowed: true },
+  { role: "member", action: "read", subject: "AgentKey", allowed: true },
+  { role: "member", action: "revoke", subject: "AgentKey", allowed: true },
+  { role: "member", action: "manage", subject: "AgentKey", allowed: false },
+  { role: "admin", action: "create", subject: "AgentKey", allowed: true },
+  { role: "admin", action: "read", subject: "AgentKey", allowed: true },
+  { role: "admin", action: "revoke", subject: "AgentKey", allowed: true },
+  { role: "admin", action: "manage", subject: "AgentKey", allowed: true },
   { role: "member", action: "read", subject: "Member", allowed: true },
   { role: "member", action: "invite", subject: "Member", allowed: false },
   { role: "member", action: "changeRole", subject: "Member", allowed: false },

@@ -28,7 +28,7 @@ function normalizeHostname(hostname: string): string {
   return lower.endsWith(".") ? lower.slice(0, -1) : lower;
 }
 
-function isLoopbackHostname(hostname: string): boolean {
+export function isLoopbackHostname(hostname: string): boolean {
   return LOOPBACK_HOSTNAMES.has(normalizeHostname(hostname));
 }
 

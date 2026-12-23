@@ -32,6 +32,12 @@ metrics" gains the inference-fallback/-widened watch signals. An erratum note al
 the shipped `noDecayApplies` inverted this spec's own (unchanged) staleness rule — a code defect
 fixed in WP2, not a spec revision.
 
+**Amended 2026-12-23** (`spec-agent-notes.md`, `docs/plans/plan-agent-notes.md` Phase 0): "Ranking
+model" gains a `note:` scope kind in `W_scope` with two optional weights (`noteSameRepo`,
+`noteOther`); "Use-case contracts" gains the `unverified`/`origin` result fields for `agent-notes`
+hits (`Search`, `GetRef`, related); the observability list gains
+`search_results_returned_total{source}` (R28). Decision-log row 19.
+
 **Amended 2026-08-17** (`docs/plans/plan-axi-mcp-adaptation.md` Phase 1, implementing `spec-axi.md`
 R4.1): "Use-case contracts"' `Search` signature gains an additive `hasMore` field on its return
 shape, sourced from the overfetch-margin comparison `Search.execute` already computes to decide
@@ -326,11 +332,28 @@ numbers are not.
 |---|---|---|
 | `W_scope`, caller passed `scopes` | exact project match > group match > `global` > scoped to a *different* project (strong demotion, never exclusion) | 1.0 / 0.95 / 0.85 / 0.25 |
 | `W_scope`, no `scopes` passed | no filter; `global` and group-scoped rank above narrowly project-scoped | 1.0 / 0.95 / 0.8 |
+| `W_scope`, `note:` kind *(added 2026-12-23, `spec-agent-notes.md` D3)* | a note scope equal to one of the caller's `note:` scopes > any other note scope (including `note:_`, and any note when the caller passed no `note:` scope); both stay below the `global` and exact-project weights, so notes never outrank project documents on scope alone | `noteSameRepo` / `noteOther`, optional config weights with defaults (numbers are a build-time tuning call on the golden set) |
 | `W_trust` | tier 1 > tier 2 > tier 3 | 1.0 / 0.9 / 0.75 |
 | `W_epistemic` | `stated`/`decided` full weight > `proposed` > `opinion`; `question` never ranked as an answer-bearing fact | 1.0 / 1.0 / 0.8 / 0.7 / see below |
 | `W_staleness` | decay on `asserted_at` age **only when the fact has no explicit effective window**; steeper decay for lower trust tiers | `exp(−λ_tier × age_days)`, λ₁ < λ₂ < λ₃ (drafts: half-lives ~720/360/180 days) |
 | `W_env_region` | match or `NULL` above mismatch — demote, never exclude (extraction of these tags won't be perfect) | 1.0 / 0.6 |
 | `W_components` *(added 2026-08-09, Decision D2)* | overlap between the candidate's `components` and the caller's/inferred `components` → boost; caller/inference supplied any `components` and the candidate's don't overlap → demote; either side empty → neutral (`spec-fact-context.md` axis 11) | 1.0 / 0.7 / 1.0 (Assumption A5) |
+
+**`note:` scope kind in `scopeWeight` (amended 2026-12-23, `spec-agent-notes.md` D3).** Before this
+amendment `scopeWeight` matched only `project:`, `group:` and `global`; a `repo:` or other unknown tag
+fell to the "different project" weight (0.25). It now knows `note:<slug>` (and `note:_`), written only by
+the `agent-notes` source as a single-entry scope (`spec-fact-context.md` axis 1). Rules:
+(1) **caller `note:` scopes are split off first**, before the existing logic, so passing
+`query_context.scopes = ["note:<slug>"]` (the CLI's `--repo`) never sends non-note project or group
+documents to the 0.25 demotion; if nothing else remains in the caller list, non-note documents take
+the existing **no-caller-scope** branch; a mixed list such as `["note:x","project:y"]` applies each
+kind to its own documents; (2) a note fact whose scope equals one of the caller's `note:` scopes gets
+`weights.scope.noteSameRepo`; (3) any other note fact gets `weights.scope.noteOther`, and so does every
+note when the **no-caller-scope branch** applies (a note must not fall through to
+`scopeNoFilter.project`); (4) both weights are **optional** fields of `RankingWeights` with defaults, so
+existing fixtures compile, both default below `global` and exact-project, and `noteSameRepo` is above
+`noteOther`. Accepted and documented: a note can still outrank a document from a non-matching project,
+bounded by the tier-3 multiplier. `project:`/`group:`/`global` behaviour is unchanged.
 
 **`W_components` detail (Decision D2, Assumption A5):** overlap → `1.0`; the candidate *has*
 `components` but none overlap with a caller-or-inferred `components` list that was actually
@@ -488,6 +511,13 @@ This port is `search/`-facing. `reconciliation/` gets its own separate port from
 ## Use-case contracts
 
 ### `Query` port
+
+**`unverified` / `origin` result fields (amended 2026-12-23, `spec-agent-notes.md` R20d).** Every
+`ScoredResult` from `Search`, every `GetRef` detail and every related hit whose document source is in the
+configured unverified-source set carries `unverified: true` and `origin: "agent_note"`; other sources omit
+both fields (their output is unchanged). The set is injected from config (default `["agent-notes"]`),
+not a string literal in `search/domain`. `search/app/synthesize-answer.ts` marks passages from unverified
+sources as untrusted data in its prompt. Wire shape and tool wording: `spec-mcp-server.md`.
 
 Signatures verbatim from `spec-mcp-server.md` — reproduced, not re-decided:
 
@@ -935,6 +965,14 @@ silently invalidate it" caveat, now also triggered by the hybrid flag. It remain
   prioritization heuristic — but the log starts capturing now, because it is expensive to
   reconstruct retroactively once a consumer wants historical data.
 
+**Per-source usage counter (amended 2026-12-23, `spec-agent-notes.md` R28).** `search_results_returned_total{source}`
+increments once per result returned by `Search`, registered at the composition root next to
+`search_rerank_total`. The `source` label comes from a **closed, bounded list** (the `DocumentSource`
+values) defined in one named place and kept separate from indexing's dedup source buckets; an unknown or
+hostile source value cannot create a new label (it maps to a fixed fallback value). It shows whether agent
+notes are ever retrieved, the measure for keeping that feature. Fetch-by-source is not counted (one usage
+counter answers the question).
+
 ## Conventions profile pointer (amended 2026-12-18, `plan-codebase-conventions.md` Phase 5, R23)
 
 `Search` gains one optional, search-owned port, `ProfilePointerLookupPort` (`search/app/profile-pointers.ts`), wired by the
@@ -1002,6 +1040,7 @@ recorded here.
 | 16 | Expose match evidence on results? | Yes — `CandidateHit`/`ScoredResult` carry `summary` (Layer 1's existing chunk summary, passed through free) and `matchedExcerpt` (best-effort, nullable). Both computed indexing-side; `search/` passes them through verbatim, no new logic in `RankingPolicy` |
 | 17 | Inventory / `IndexQuery` inventory-arm paging shape | Paging/window (`limit`/`cursor`/`updatedSince`) crosses in a dedicated `listOpts` arg mirroring `Query`'s `opts`, mapped onto the inventory-arm `ListReq` and returning `Page<T>`; `QueryContext` is **not** widened. `asOf`/`updatedSince` are fact-context temporal filters on current state, not rerun-N selectors — the `Inventory` port returns one current enumeration; cross-rerun history is the consumer's to accumulate (`wiki/`'s `ObserveStructure`) |
 | 18 | Adaptive routing and multi-query expansion (`plan-workstream-6`, built 2026-10-15) | Both off by default and independently measured. Routing: deterministic `route` on the classifier, lookup = raw embed + reduced overfetch, inference forgone on lookup. Multi-query: rewrites from the same planned-path call (a separate concurrent rewrite call is the documented, unbuilt fallback if the widened call pushes HyDE past `HYDE_TIMEOUT_MS`; rewrites then fail independently of the HyDE answer), max-score fusion before ranking, hybrid x multi-query forbidden, `SEARCH_MULTI_QUERY_CONTINUATION_MAX` (default = `SEARCH_MULTI_QUERY`) caps rewrites accepted on a decoded cursor so a rollback can drain in-flight sessions, cursor carries rewrite TEXTS in a trailing extension section and re-embeds (row 14's vector-only cursor superseded here). Any default flip needs a recorded eval GO and explicit owner approval. |
+| 19 | How do agent notes rank, and how are they marked? *(2026-12-23, `spec-agent-notes.md`)* | A new `note:<slug>` scope kind with optional `noteSameRepo`/`noteOther` weights, caller `note:` scopes split off first, no-caller-scope uses `noteOther` (Ranking model); `unverified`/`origin` fields driven by an injected source set (Use-case contracts); `search_results_returned_total{source}` (Success metrics). Rejected: reusing `project:`/`global` for notes (a member-controlled tag could outrank project documents). |
 
 ## Workstream 6 evaluation protocol (decided 2026-10-15, `plan-workstream-6` D9/A6/A7)
 

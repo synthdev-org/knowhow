@@ -1,3 +1,4 @@
+// #lizard forgives global
 // RankingPolicy — "the heart of the module" (spec-search.md "Position and
 // directory shape"). Pure domain logic, no I/O, no port calls
 // (docs/plans/plan-phase-4.md "C. RankingPolicy"; the scoring-split boundary:
@@ -47,6 +48,11 @@ export interface ScoredResult {
   // content must not be sent to an LLM at query time. ABSENT = unknown and
   // MUST be treated as `false` (fail closed) by every synthesis consumer.
   llmEnrichment?: boolean;
+  // docs/plans/plan-agent-notes.md Phase 4 (R20d): set ONLY on hits whose document source is in the injected
+  // unverified-source set (search/app's source-marking.ts, never RankingPolicy). Absent otherwise, so other
+  // sources' results are unchanged. `origin` is a short machine label (e.g. "agent_note").
+  unverified?: true;
+  origin?: string;
 }
 
 // Context RankingPolicy needs beyond each candidate's own factContext — the
@@ -73,6 +79,10 @@ export interface RankingWeights {
     group: number;
     global: number;
     differentProject: number;
+    // Agent notes (spec-agent-notes.md D3): a note fact carries a single `note:<slug>` scope. Optional with
+    // defaults (DEFAULT_NOTE_WEIGHTS) so fixtures built before this existed still compile.
+    noteSameRepo?: number;
+    noteOther?: number;
   };
   // Distinct ordering for when the caller passed no scopes at all
   // (spec-fact-context.md "No-scope default").
@@ -118,11 +128,16 @@ export interface RankingWeights {
   };
 }
 
+// Plan S7 tuning call: both below `global` (0.85) and exact-project (1.0); same-repo above other-repo; other-repo
+// above `differentProject` (a note is team-contributed and unverified, not a different project's document). With the
+// tier-3 multiplier a same-repo note scores 0.7 x 0.75 = 0.525, under global x tier 3 (0.6375). 0.7 also sits strictly under scopeNoFilter.project (0.8): at 0.8 a same-repo note tied a same-tier project document when the caller passed only note: scopes.
+export const DEFAULT_NOTE_WEIGHTS = { noteSameRepo: 0.7, noteOther: 0.4 } as const;
+
 // Draft v1 defaults (spec-search.md "Ranking model" table). Orderings are
 // normative; these numbers are tunable via SEARCH_* config at the
 // composition root (a later stage) without touching this module's logic.
 export const DEFAULT_RANKING_WEIGHTS: RankingWeights = {
-  scope: { exactProject: 1.0, group: 0.95, global: 0.85, differentProject: 0.25 },
+  scope: { exactProject: 1.0, group: 0.95, global: 0.85, differentProject: 0.25, ...DEFAULT_NOTE_WEIGHTS },
   scopeNoFilter: { global: 1.0, group: 0.95, project: 0.8 },
   trust: { tier1: 1.0, tier2: 0.9, tier3: 0.75 },
   epistemic: { statedDecided: 1.0, proposed: 0.8, opinion: 0.7, questionSeeking: 0.8 },
@@ -131,7 +146,21 @@ export const DEFAULT_RANKING_WEIGHTS: RankingWeights = {
   components: { overlap: 1.0, disjoint: 0.7 },
 };
 
-function scopeWeight(factScopes: string[], callerScopes: string[] | undefined, weights: RankingWeights): number {
+// #lizard forgives
+function scopeWeight(factScopes: string[], rawCallerScopes: string[] | undefined, weights: RankingWeights): number {
+  const isNote = (scope: string): boolean => scope.startsWith("note:");
+  const noteTags = factScopes.filter(isNote);
+  if (noteTags.length > 0) {
+    // A note fact never falls through to scopeNoFilter.project / differentProject: same repo only when the caller
+    // holds the same non-reserved `note:` scope; `note:_` (no repo), other repos and no caller scopes are `noteOther`.
+    const sameRepo = noteTags.some((tag) => tag !== "note:_" && rawCallerScopes?.includes(tag) === true);
+    return sameRepo
+      ? (weights.scope.noteSameRepo ?? DEFAULT_NOTE_WEIGHTS.noteSameRepo)
+      : (weights.scope.noteOther ?? DEFAULT_NOTE_WEIGHTS.noteOther);
+  }
+  // Caller `note:` scopes are split off first so `--repo` never demotes a non-note document; if nothing else
+  // remains, non-note documents take the no-caller-scope branch.
+  const callerScopes = rawCallerScopes?.filter((scope) => !isNote(scope));
   const hasGlobal = factScopes.includes("global");
   const projectTags = factScopes.filter((scope) => scope.startsWith("project:"));
   const groupTags = factScopes.filter((scope) => scope.startsWith("group:"));

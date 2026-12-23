@@ -1162,7 +1162,7 @@ describe("GET /api/accounts/session", () => {
     const res = await dispatch(server, { url: "/api/accounts/session", headers: { cookie: `${SESSION_COOKIE_NAME}=tok` } });
 
     expect(res.status).toBe(200);
-    expect(JSON.parse(res.body)).toEqual({ userId: "user-1", tenantId: "tenant-1", role: "member", projectsEnabled: false, conventionRulesEnabled: false });
+    expect(JSON.parse(res.body)).toEqual({ userId: "user-1", tenantId: "tenant-1", role: "member", projectsEnabled: false, conventionRulesEnabled: false, agentNotesEnabled: false });
   });
 
   it("returns 401 when no session cookie is present", async () => {
@@ -1185,7 +1185,7 @@ describe("GET /api/accounts/session", () => {
     });
 
     expect(res.status).toBe(200);
-    expect(JSON.parse(res.body)).toEqual({ userId: "user-1", tenantId: "real-tenant", role: "admin", projectsEnabled: false, conventionRulesEnabled: false });
+    expect(JSON.parse(res.body)).toEqual({ userId: "user-1", tenantId: "real-tenant", role: "admin", projectsEnabled: false, conventionRulesEnabled: false, agentNotesEnabled: false });
   });
 
   it("returns 503 (not 500, not 401) when ResolveSession itself rejects (Postgres down/slow)", async () => {

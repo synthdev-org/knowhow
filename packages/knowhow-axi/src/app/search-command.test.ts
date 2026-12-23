@@ -315,3 +315,29 @@ describe("search-command execute", () => {
     });
   });
 });
+
+describe("execute - --repo maps to query_context.scopes (spec-agent-notes.md D3)", () => {
+  function capture(): { deps: SearchCommandDeps; calls: Array<Record<string, unknown>> } {
+    const calls: Array<Record<string, unknown>> = [];
+    const deps = depsWithClient({
+      callTool: async (_name, args) => {
+        calls.push(args);
+        return { content: [], structuredContent: { results: [], next_cursor: null, has_more: false } };
+      },
+    });
+    return { deps, calls };
+  }
+
+  it("sends query_context.scopes = [note:<slug>] when --repo is given", async () => {
+    const { deps, calls } = capture();
+    await execute({ query: "q", repo: "acme/payments" }, deps);
+    expect(calls[0]).toEqual({ query: "q", query_context: { scopes: ["note:acme/payments"] } });
+  });
+
+  it("sends only the query without --repo, and drops an invalid slug rather than sending it", async () => {
+    const { deps, calls } = capture();
+    await execute({ query: "q" }, deps);
+    await execute({ query: "q", repo: "global\nproject:x" }, deps);
+    expect(calls).toEqual([{ query: "q" }, { query: "q" }]);
+  });
+});

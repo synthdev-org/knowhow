@@ -384,6 +384,62 @@ Each scheduled run also logs one `conventions.scheduled_run` line (tenant, repo,
 
 The stale-profile and no-profile rules measure scheduled checks too: an unchanged container refreshes `last_checked_at` every tick.
 
+## Agent notes (Phase 3, added 2026-12-23)
+
+`docs/specs/spec-agent-notes.md`. Ships dark: nothing listens unless `AGENT_NOTES_ENABLED=true` (only that literal value
+enables it). The drain, the 7-day parked-row purge and the reserved-ref context defaults run whatever the flag says, so
+queued notes still index after a rollback.
+
+- **Listener and ingress.** Own `node:http` listener, default port **3680** (not 3670: Doppler dev's `POSTGRES_PORT`;
+  `infra/ansible/group_vars/all.yml` `agent_notes: 3680`, ingress path `/agent-notes`, dev Caddy `handle_path
+  /agent-notes*`). It speaks plain HTTP: terminate TLS at the proxy. Set `AGENT_NOTES_TRUSTED_PROXY_COUNT` to the number
+  of proxies in front of it. The default `0` uses the socket address and never reads `X-Forwarded-For`; with one proxy
+  and count `0`, all failed-auth attempts share one bucket (fails closed, throttles everyone together).
+- **Before the first enable, per tenant.** Query the live database for a hand-made `webhook_container` whose id is
+  `agent-notes`; if one exists, remove or migrate it (the reserved ref is dispatched to the notes defaults before the
+  webhook lookup, so such a row would be shadowed).
+- **Operator check (replaces a metric alert; there is none in this repo).** Read the gauges
+  `agent_notes_inbox_pending` and `agent_notes_oldest_pending_age_seconds` (per tenant). Healthy: pending near 0 and the
+  oldest age under about 120 s (60 s drain tick plus indexing). Pending that keeps growing, or an oldest age over
+  15 minutes, means the drain is stuck or notes are parked: look for the warn log `agent-notes: a note was parked` and
+  `connectors_webhook_inbox_parked_total{container_ref="agent-notes"}`; an author sees the same through
+  `GET /v1/notes/{key}` (`state: parked`). `push_inbox_parked_purged_total{source="agent-notes"}` counts rows aged out at
+  7 days. `agent_notes_note_count` is sampled for recently active tenants only. A sustained
+  `agent_notes_rate_limited_total{scope="ip"}` is a brute-force signal.
+- **Enable on dogfood (owner runs these; nothing here was run by the build).** In order:
+  1. Confirm the build is deployed and `CONNECTORS_RUNTIME_SCHEDULER_TICK_INTERVAL_MS` is at its 60 s default.
+  2. Run the pre-enable `webhook_container` check above for every tenant.
+  3. Check the ingress: the proxy forwards `/agent-notes` to port 3680 (`group_vars/all.yml` `agent_notes`, Caddy or
+     `tailscale serve`), TLS terminates there, and `AGENT_NOTES_TRUSTED_PROXY_COUNT` equals the number of proxies.
+  4. Set `AGENT_NOTES_ENABLED=true` in Doppler (dogfood config only), restart the stack. Nothing else enables it.
+  5. In the admin "Agent keys" screen each member issues their own key (max two active, 90-day expiry), then sets
+     `KNOWHOW_NOTES_URL` and `KNOWHOW_NOTES_KEY` for the CLI (`docs/tenant-guides/agent-notes.md`).
+  6. Smoke test: one `knowhow-axi remember`, wait about 2 minutes, `knowhow-axi search` finds it marked unverified,
+     `knowhow-axi forget` removes it. Watch the operator check below for a day.
+- **Search-latency benchmark (scheduled check, not a PR gate).** `tools/agent-notes-search-latency-check.ts` seeds
+  5,000 synthetic notes into a fresh tenant, times the retrieval stage (dense plus keyword arms), prints p50/p95 and
+  deletes its rows. Scratch database only (its name must contain the word `test` or `ci`, migrations applied); never
+  point it at a real instance. Run monthly or after a search or index change, by hand or from cron:
+  `doppler run --project knowhow --config dev -- env POSTGRES_DB=<scratch> pnpm run bench:agent-notes -- --notes 5000 --reps 50`.
+  Working budget: p95 under 500 ms (an assumption; record the first real result here and adjust). Only a 40-note smoke
+  run has been done.
+- **Two-week usage review (spec G8).** Two weeks after enabling, read `search_results_returned_total{source="agent-notes"}`
+  (increase over the period). If it is zero or negligible while notes exist (`agent_notes_note_count`), record that here
+  and revisit the feature (is the marking suppressing use, are keys at `public`, is retrieval ranking notes too low).
+  Not yet reviewed.
+- **Rollback.** Set the flag false and restart: the listener is not started, documents stay indexed and searchable.
+- **No bulk purge or bulk key revoke product path exists in v1** (per-note `forget` needs the author's key; per-user
+  revoke is in the admin screen; Q4 records the gap). Operator runbook, run on the dogfood database by hand: to delete
+  every note for a tenant, `DELETE FROM documents WHERE tenant_id = $1 AND source = 'agent-notes'` (stored `source_id` values read `agent-notes:<author uuid>/<key>`) through the
+  tenant-scoped role (a raw delete relies on the foreign-key cascades: afterwards run the zero-rows check from
+  `pg-document-catalog.integration.test.ts` for chunks and embeddings, and the AGE mirror is not touched by it), then
+  delete that tenant's `connector_push_inbox` rows where `source = 'agent-notes' AND container_ref = 'agent-notes'`. To revoke every agent key:
+  `UPDATE identity.agent_key SET status = 'revoked' WHERE tenant_id = $1 AND status = 'active'`. Take a backup first;
+  backups keep forgotten note content until the backup retention expires.
+- **Stuck-drain check (quick form).** `SELECT count(*), min(received_at) FROM connector_push_inbox WHERE source = 'agent-notes'` as the
+  elevated role: a handful of rows younger than 2 minutes is normal; older rows mean the drain is not running or rows are
+  parked (see the gauges above). Parked rows purge themselves after 7 days.
+
 ## Local backup (dogfood stopgap, added 2026-09-07)
 
 Independent of the root-cause fix above (defense in depth, not redundant with it):

@@ -68,6 +68,7 @@ import { ConfirmActionCell } from "../../lib/confirm-action-cell.js";
 import { describeApiError } from "../../lib/describe-api-error.js";
 import { formatDateTime } from "../../lib/format-date.js";
 import { useConfirmAction } from "../../lib/use-confirm-action.js";
+import { IssuedSecretView } from "../../lib/issued-secret-view.js";
 import { useModalFocusTrap } from "../../lib/use-modal-focus-trap.js";
 
 /** Maps a rejected api-client call to the message this screen renders — same
@@ -202,7 +203,6 @@ function IssueApiKeyModal({ apiDeps, onClose, onIssued }: IssueApiKeyModalProps)
   // is gone the moment this component unmounts (i.e. the instant the modal
   // closes).
   const [issued, setIssued] = useState<IssueApiKeyResponse | null>(null);
-  const [copied, setCopied] = useState(false);
 
   // Focus-trap + Escape-to-close (UX & Design → Accessibility) — this modal
   // previously had neither, unlike MembersScreen's invite modal and
@@ -247,19 +247,6 @@ function IssueApiKeyModal({ apiDeps, onClose, onIssued }: IssueApiKeyModalProps)
     await submitIssue();
   }
 
-  async function handleCopy(): Promise<void> {
-    if (!issued) {
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(issued.token);
-      setCopied(true);
-    } catch (cause) {
-      // eslint-disable-next-line no-console
-      console.error("admin: failed to copy api key to clipboard", cause);
-    }
-  }
-
   function handleDone(): void {
     // The parent only learns a key was issued, never the token itself — it
     // re-fetches the list to pick up the new summary (see the header
@@ -269,45 +256,14 @@ function IssueApiKeyModal({ apiDeps, onClose, onIssued }: IssueApiKeyModalProps)
 
   if (issued) {
     return (
-      <Modal>
-        <ModalOverlay />
-        <ModalPanel role="dialog" aria-modal="true" aria-labelledby="issued-key-title">
-          <div ref={panelRef}>
-            <ModalHeader>
-              <Heading size="lg" as="h2" id="issued-key-title">
-                API key issued
-              </Heading>
-            </ModalHeader>
-            <ModalBody>
-              <Stack gap="md">
-                <Alert tone="warning" role="alert">
-                  You will not see this key again after you close this dialog. Copy it now.
-                </Alert>
-                <Field>
-                  <FieldLabel id="issued-key-label">Key</FieldLabel>
-                  <Stack gap="2xs">
-                    <Text
-                      aria-labelledby="issued-key-label"
-                      className="font-mono break-all"
-                      data-testid="issued-api-key-token"
-                    >
-                      {issued.token}
-                    </Text>
-                    <Button type="button" intent="secondary" onClick={handleCopy}>
-                      {copied ? "Copied" : "Copy"}
-                    </Button>
-                  </Stack>
-                </Field>
-              </Stack>
-            </ModalBody>
-            <ModalFooter>
-              <Button type="button" intent="primary" onClick={handleDone}>
-                Done
-              </Button>
-            </ModalFooter>
-          </div>
-        </ModalPanel>
-      </Modal>
+      <IssuedSecretView
+        idPrefix="issued-key"
+        title="API key issued"
+        secret={issued.token}
+        secretTestId="issued-api-key-token"
+        panelRef={panelRef}
+        onDone={handleDone}
+      />
     );
   }
 

@@ -61,7 +61,7 @@ const NARROW_VIEWPORT_QUERY = "(max-width: 768px)";
  * authorization boundary — this is a convenience, not the enforcement point. */
 const NAV_GROUPS: ReadonlyArray<{
   heading?: string;
-  items: ReadonlyArray<{ label: string; href: string; role?: RoleDto; feature?: "projects" | "conventionRules" }>;
+  items: ReadonlyArray<{ label: string; href: string; role?: RoleDto; feature?: "projects" | "conventionRules" | "agentNotes" }>;
 }> = [
   { items: [{ label: "Home", href: "/admin" }] },
   {
@@ -89,6 +89,7 @@ const NAV_GROUPS: ReadonlyArray<{
       { label: "Members", href: "/admin/members" },
       { label: "Single Sign-On", href: "/admin/sso" },
       { label: "API keys", href: "/admin/api-keys", role: "admin" },
+      { label: "Agent keys", href: "/admin/agent-keys", feature: "agentNotes" },
       { label: "OAuth clients", href: "/admin/oauth-clients", role: "admin" },
     ],
   },
@@ -210,6 +211,8 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
   const [projectsEnabled, setProjectsEnabled] = useState(true);
   // Unlike projects, shown only once the server says it is on (the flag defaults off; an older server omits the field).
   const [conventionRulesEnabled, setConventionRulesEnabled] = useState(false);
+  // Same shown-only-when-on rule: AGENT_NOTES_ENABLED defaults off.
+  const [agentNotesEnabled, setAgentNotesEnabled] = useState(false);
 
   const loadSessionRole = useCallback(async () => {
     try {
@@ -217,6 +220,7 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
       setViewerRole(session.role);
       setProjectsEnabled(session.projectsEnabled !== false);
       setConventionRulesEnabled(session.conventionRulesEnabled === true);
+      setAgentNotesEnabled(session.agentNotesEnabled === true);
     } catch {
       setViewerRole(null);
     }
@@ -303,6 +307,7 @@ export function AppShell({ pathname = window.location.pathname, navigate = defau
         .filter((item) => item.role === undefined || item.role === viewerRole)
         .filter((item) => item.feature !== "projects" || projectsEnabled)
         .filter((item) => item.feature !== "conventionRules" || conventionRulesEnabled)
+        .filter((item) => item.feature !== "agentNotes" || agentNotesEnabled)
         .map((item) => {
           const active = pathname === item.href;
           return (

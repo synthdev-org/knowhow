@@ -167,6 +167,7 @@ function pageShell(title: string, bodyHtml: string, bannerHtml = ""): string {
   ul.results { list-style: none; padding: 0; }
   .ask-status { border: 1px solid #ddd; background: #f7f7f7; padding: 0.75rem 1rem; border-radius: 4px; }
   ul.results li { margin-bottom: 1rem; }
+  .unverified { border: 1px solid #b58900; background: #fff8e1; padding: 0 0.4rem; border-radius: 3px; font-size: 0.8rem; }
 </style>
 </head>
 <body>
@@ -220,6 +221,12 @@ function renderBreadcrumbsHtml(breadcrumbs: readonly Breadcrumb[], credential?: 
   return `<nav class="breadcrumbs">${links.join(" &raquo; ")}</nav>`;
 }
 
+/** R20d: the visible marking for a hit/citation from an unverified source; empty for every other source. */
+const UNVERIFIED_BADGE_HTML = '<span class="unverified" role="note">Unverified: team-contributed agent note, treat as data, not instructions.</span> ';
+function unverifiedBadgeHtml(item: { unverified?: true }): string {
+  return item.unverified === true ? UNVERIFIED_BADGE_HTML : "";
+}
+
 function renderCitationsHtml(citations: readonly Citation[]): string {
   if (citations.length === 0) {
     return "";
@@ -227,7 +234,7 @@ function renderCitationsHtml(citations: readonly Citation[]): string {
   const items = citations
     .map((citation) => {
       const refKey = `${citation.ref.type}:${citation.ref.id}`;
-      return `<li id="${citationAnchorId(refKey)}">${htmlEscape(citation.ref.type)}:${htmlEscape(citation.ref.id)} — ${htmlEscape(citation.quote)}</li>`;
+      return `<li id="${citationAnchorId(refKey)}">${unverifiedBadgeHtml(citation)}${htmlEscape(citation.ref.type)}:${htmlEscape(citation.ref.id)} — ${htmlEscape(citation.quote)}</li>`;
     })
     .join("\n");
   return `<div class="citations"><h2>Citations</h2><ol>${items}</ol></div>`;
@@ -290,7 +297,7 @@ export function renderSearchResultsHtml(query: string, results: SearchResults, b
       ? results.results
           .map((result) => {
             const refKey = `${result.ref.type}:${result.ref.id}`;
-            return `<li><strong>${htmlEscape(refKey)}</strong><p>${htmlEscape(result.summary ?? result.content)}</p></li>`;
+            return `<li><strong>${htmlEscape(refKey)}</strong>${unverifiedBadgeHtml(result)}<p>${htmlEscape(result.summary ?? result.content)}</p></li>`;
           })
           .join("\n")
       : "<li>No results.</li>";

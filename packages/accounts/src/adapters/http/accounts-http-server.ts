@@ -57,6 +57,13 @@ import type { RegisterAccountOAuthClient } from "../../app/register-oauth-client
 import type { RetryAccountConnectorSync } from "../../app/retry-account-connector-sync.js";
 import type { IssueAccountApiKey } from "../../app/issue-api-key.js";
 import type { IssueWebhookToken } from "../../app/issue-webhook-token.js";
+import {
+  handleIssueAgentKey,
+  handleListAgentKeys,
+  handleRevokeAgentKey,
+  type AgentKeyHandlerDeps,
+  type AgentKeyRouteContext,
+} from "./agent-key-handlers.js";
 import type { ListAccountApiKeys } from "../../app/list-api-keys.js";
 import type { ListConflicts } from "../../app/list-conflicts.js";
 import type { ListMembers } from "../../app/list-members.js";
@@ -189,6 +196,7 @@ import {
   OIDC_CONFIG_TENANT_LIMIT,
   TokenBucketRateLimiter,
   WEBHOOK_TOKEN_ISSUE_TENANT_LIMIT,
+  AGENT_KEY_ISSUE_TENANT_LIMIT,
 } from "./rate-limiter.js";
 import {
   handleCreateWebhookContainer,
@@ -272,6 +280,8 @@ export interface AccountsRateLimiters {
   joinIp?: RateLimiter;
   apiKeyIssueTenant?: RateLimiter;
   webhookTokenIssueTenant?: RateLimiter;
+  /** spec-agent-notes.md D13 — `POST /agent-keys` issuance. */
+  agentKeyIssueTenant?: RateLimiter;
   /** docs/specs/spec-connector-health.md Decision 3 — shared by `POST
    * /connectors/{instance}/{container}/retry` (WP5) and (WP6) `POST
    * /webhook-containers/{id}/redeliver`; `clear-quarantine` never consumes
@@ -376,6 +386,10 @@ export interface AccountsServerDeps {
    * and `/indexing-default`. One optional group: absent => those routes 404 (like the
    * OIDC-config/wiki-export groups below); the composition root always wires it. */
   indexingPolicy?: Omit<IndexingPolicyHandlerDeps, "resolveSession">;
+  /** docs/plans/plan-agent-notes.md Phase 2 — `/api/accounts/agent-keys*`. One optional group: absent => those routes 404. */
+  agentKeys?: Omit<AgentKeyHandlerDeps, "resolveSession">;
+  /** Reported on `GET /session` so the admin nav shows Agent keys only when the notes endpoint is on (AGENT_NOTES_ENABLED). Routes stay wired so keys remain revocable. */
+  agentNotesEnabled?: boolean;
   /** docs/plans/plan-project-onboarding.md Phase 5 — `/api/accounts/projects*` and `/project-repo-candidates`.
    * One optional group: the composition root wires it only when PROJECTS_ENABLED is on; absent => those routes 404. */
   projects?: Omit<ProjectHandlerDeps, "resolveSession">;
@@ -549,6 +563,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
   // (WP5) and (WP6) `POST /webhook-containers/{id}/redeliver`; Decision 3's
   // ONE shared tenant-scoped bucket, not two.
   const projectDiscoveryRateLimiter = deps.rateLimiters?.projectDiscovery ?? new TokenBucketRateLimiter(PROJECT_DISCOVERY_LIMIT, clock);
+  const agentKeyIssueTenantRateLimiter = deps.rateLimiters?.agentKeyIssueTenant ?? new TokenBucketRateLimiter(AGENT_KEY_ISSUE_TENANT_LIMIT, clock);
   const connectorActionTenantRateLimiter = deps.rateLimiters?.connectorActionTenant ?? new TokenBucketRateLimiter(CONNECTOR_ACTION_TENANT_LIMIT, clock);
   // oidc-handlers.ts's own bucket — `POST`/`PUT /oidc-config`'s discovery-
   // triggering issuance limit (spec-sso.md R4). Constructed unconditionally
@@ -577,7 +592,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
     joinOutcomes: deps.meter?.createCounter("knowhow.accounts.invite_link.join.outcomes"),
   };
 
-  const authRouteContext: AuthRouteContext = { deps: { ...deps, projectsEnabled: deps.projects !== undefined, credentialedSources: deps.projects?.credentialedSources, conventionRulesEnabled: deps.conventionRules !== undefined }, rateLimiters: authRateLimiters, metrics: authMetrics };
+  const authRouteContext: AuthRouteContext = { deps: { ...deps, projectsEnabled: deps.projects !== undefined, credentialedSources: deps.projects?.credentialedSources, conventionRulesEnabled: deps.conventionRules !== undefined, agentNotesEnabled: deps.agentNotesEnabled === true }, rateLimiters: authRateLimiters, metrics: authMetrics };
   // The SAME rate-limit-rejections counter as authRouteContext's own
   // metrics (D13 — one counter, every 429 site increments it) and the SAME
   // authIp/authEmail bucket instances — only inviteTenant is member-
@@ -628,6 +643,13 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
     rateLimiters: { webhookTokenIssueTenant: webhookTokenIssueTenantRateLimiter },
     metrics: { rateLimitRejections: authMetrics.rateLimitRejections },
   };
+  const agentKeyRouteContext: AgentKeyRouteContext | undefined = deps.agentKeys
+    ? {
+        deps: { ...deps.agentKeys, resolveSession: deps.resolveSession },
+        rateLimiters: { agentKeyIssueTenant: agentKeyIssueTenantRateLimiter },
+        metrics: { rateLimitRejections: authMetrics.rateLimitRejections },
+      }
+    : undefined;
   // The SAME rate-limit-rejections counter as every other context above
   // (D13) — only connectorActionTenant is connector-action-handlers-specific.
   const connectorActionRouteContext: ConnectorActionRouteContext = {
@@ -702,6 +724,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
       apiKey: apiKeyRouteContext,
       oauthClient: oauthClientRouteContext,
       webhook: webhookRouteContext,
+      agentKeys: agentKeyRouteContext,
       conflict: conflictRouteContext,
       connectorHealth: connectorHealthRouteContext,
       confluencePage: confluencePageRouteContext,
@@ -746,6 +769,7 @@ interface RouteContexts {
   apiKey: ApiKeyRouteContext;
   oauthClient: OAuthClientRouteContext;
   webhook: WebhookRouteContext;
+  agentKeys: AgentKeyRouteContext | undefined;
   conflict: ConflictRouteContext;
   connectorHealth: ConnectorHealthRouteContext;
   confluencePage: ConfluencePageRouteContext;
@@ -776,6 +800,7 @@ async function handleRequest(
     apiKey: apiKeyRouteContext,
     oauthClient: oauthClientRouteContext,
     webhook: webhookRouteContext,
+    agentKeys: agentKeyRouteContext,
     conflict: conflictRouteContext,
     connectorHealth: connectorHealthRouteContext,
     confluencePage: confluencePageRouteContext,
@@ -826,6 +851,9 @@ async function handleRequest(
     return;
   }
   if (await routeWebhookRoutes(req, res, url, method, webhookRouteContext)) {
+    return;
+  }
+  if (agentKeyRouteContext !== undefined && (await routeAgentKeyRoutes(req, res, url, method, agentKeyRouteContext))) {
     return;
   }
   if (await routeConflictAndConnectorActionRoutes(req, res, url, method, conflictRouteContext, connectorActionRouteContext)) {
@@ -1231,6 +1259,24 @@ async function routeWebhookTokenRoutes(
   const revokeWebhookTokenMatch = /^\/api\/accounts\/webhook-tokens\/([^/]+)$/.exec(url.pathname);
   if (revokeWebhookTokenMatch && method === "DELETE") {
     await handleRevokeWebhookToken(req, res, webhookRouteContext, decodeURIComponent(revokeWebhookTokenMatch[1]!));
+    return true;
+  }
+  return false;
+}
+
+/** spec-agent-notes.md D13's three agent-key routes. */
+async function routeAgentKeyRoutes(req: IncomingMessage, res: ServerResponse, url: URL, method: string, ctx: AgentKeyRouteContext): Promise<boolean> {
+  if (url.pathname === "/api/accounts/agent-keys" && method === "POST") {
+    await handleIssueAgentKey(req, res, ctx);
+    return true;
+  }
+  if (url.pathname === "/api/accounts/agent-keys" && method === "GET") {
+    await handleListAgentKeys(req, res, ctx);
+    return true;
+  }
+  const revokeMatch = /^\/api\/accounts\/agent-keys\/([^/]+)$/.exec(url.pathname);
+  if (revokeMatch && method === "DELETE") {
+    await handleRevokeAgentKey(req, res, ctx, decodeURIComponent(revokeMatch[1]!));
     return true;
   }
   return false;

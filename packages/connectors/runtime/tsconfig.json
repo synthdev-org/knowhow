@@ -7,6 +7,7 @@
   "include": ["src"],
   "references": [
     { "path": "../../tenancy" },
-    { "path": "../../indexing" }
+    { "path": "../../indexing" },
+    { "path": "../../timeouts" }
   ]
 }

@@ -133,6 +133,21 @@ alongside `llm-usage/app`'s new `ListUsageEntries` use case (`spec-llm-observabi
 item 6) and `packages/admin`'s `/admin/llm-usage` screen (`docs/plans/plan-llm-usage-dashboard.md`,
 all seven work packages landed).
 
+**Amended (2026-12-23, `spec-agent-notes.md`, `docs/plans/plan-agent-notes.md` Phase 0; proposed, not
+built):** `accounts/app` gains four management use cases over `identity/`'s new agent-key trio
+(`AgentKeyIssuer`/`AgentKeyLister`/`AgentKeyRevoker`/`AgentKeyRevokeAll`, the existing
+`accounts/ -> identity/` edge): `IssueAgentKey`, `ListAgentKeys`, `RevokeAgentKey`,
+`RevokeAllAgentKeysForUser`, thin authorize-then-delegate wrappers like `IssueWebhookToken`.
+Routes under `/api/accounts/agent-keys`; CASL subject `AgentKey` (members `create/read/revoke`,
+admins `manage`, granted through the existing `defineAbilityFor(role)`, which is not widened);
+**ownership is enforced in the use case** (a member may list or revoke only rows with
+`ownerUserId === actor.userId`; admins list and revoke any); `IssueAgentKey` passes the member's
+display name to identity at issue (spec-agent-notes.md D14) and is rate-limited by a per-tenant
+issue bucket mirroring `webhookTokenIssueTenant`. `RemoveMember` gains the revoke-all call (see
+"The 'last admin' invariant" and Decision log #32), and `packages/admin` gains an "Agent keys"
+screen reusing the `ApiKeysScreen` pieces. See "Authorization model," the HTTP endpoint table
+below and Decision log #32.
+
 **Amended by `spec-manage-confluence-index.md` (decided, implemented 2026-08-27):** `accounts/app`
 gains one new thin wrapper use case, `GetConfluencePageReport`, composing **two** cross-module
 ports at the application boundary — `connectors/runtime/app`'s new `ListDocumentStatus` and
@@ -410,6 +425,9 @@ function defineAbilityFor(role: Role) {
                                                // same visibility-not-action tier as the 'read'
                                                // rules above — no corresponding 'manage' rule
                                                // exists, since nothing in this feature mutates
+  can(['create', 'read', 'revoke'], 'AgentKey') // any active member, own keys only: the
+                                               // ownerUserId check lives in the use case,
+                                               // not here (spec-agent-notes.md D13)
   can('read', 'IndexingPolicy')               // any active member — GetIndexingPolicies/
                                                // GetTenantIndexingDefault (spec-indexing.md,
                                                // "Container indexing policy"); which containers
@@ -423,6 +441,8 @@ function defineAbilityFor(role: Role) {
                                                 // containers (spec-webhook-connector.md)
     can('manage', 'WebhookToken')              // issue/list/revoke identity/ webhook tokens
                                                 // (spec-webhook-connector.md)
+    can('manage', 'AgentKey')                  // list/revoke ANY member's agent keys
+                                                // (spec-agent-notes.md, 2026-12-23)
     can('manage', 'TenantSettings')
     can('dismiss', 'FactConflict')              // DismissConflict (spec-reconciliation.md)
     can('revert', 'FactConflict')               // RevertResolution (spec-reconciliation.md)
@@ -459,6 +479,23 @@ count the tenant's other active admins before proceeding and throw a typed `Last
 target is the only one. Decided as a hard error (forcing an explicit successor) rather than
 silent auto-promotion of another member, since an unannounced role change is the more surprising
 failure mode of the two (Decision log #7).
+
+**Amended (2026-12-23, `spec-agent-notes.md` R9a, plan Phase 0) — `RemoveMember` and agent keys.**
+`RemoveMember` runs `updateStatus` (suspended) **first** (the last-admin check is atomic inside
+it, so a refused removal leaves keys untouched), then revokes all of the user's agent keys
+(`RevokeAllAgentKeysForUser`, idempotent) and revokes sessions. The key revoke-all and the
+session revoke run **independently**: both are attempted, both settle, then any failure is
+rethrown, so a key-revoke failure can never leave a removed member's session alive. A failed
+revoke-all is returned to the admin as an error saying the removal must be repeated (the
+operation is idempotent), counted (`agent_key_revoke_all_failed_total`) and logged; the 90-day
+key expiry is the backstop. The key revoker is an optional dependency so existing `RemoveMember`
+tests stay valid. `IssueAgentKey` **commits the insert, then re-checks** that the user is still
+active and revokes the new key if not, closing the race where a late issue outlives revoke-all
+(an integration test interleaves two connections; the key still ends revoked). Status paths
+audited 2026-12-23: `RemoveMember` is the only `accounts/app` path that sets a status other than
+`active` (`updateStatus(..., "suspended")`; `RevokeInvitation` touches invitations, not users);
+any future path that does so must make the same revoke-all call. There is no resolver-side
+user-status check (rule 11).
 
 ## Registration and the two-module write
 
@@ -773,6 +810,9 @@ CASL layer, unchanged by this section):
 | `GET /webhook-containers/{id}/tokens` | `ListWebhookTokens` | session (admin) |
 | `POST /webhook-containers/{id}/tokens` | `IssueWebhookToken` | session (admin) |
 | `DELETE /webhook-tokens/{tokenId}` | `RevokeWebhookToken` | session (admin) |
+| `GET /agent-keys` | `ListAgentKeys` | session (any role; members see own, admins any) |
+| `POST /agent-keys` | `IssueAgentKey` | session (any role), per-tenant issue bucket |
+| `DELETE /agent-keys/{keyId}` | `RevokeAgentKey` | session (own key, or admin any) |
 | `GET /conflicts` | `ListConflicts` | session (any role) |
 | `POST /conflicts/{id}/dismiss` | `DismissConflict` | session (admin) |
 | `POST /conflicts/{id}/revert` | `RevertResolution` | session (admin) |
@@ -858,7 +898,7 @@ this system. None of this is new authorization logic — the adapter maps typed 
   - Every `accounts/app` use case against faked `UserRepository`/`InvitationRepository`/
     `SessionStore`/`PasswordResetRepository`/`TenantResolver`/`TenantProvisioner`/
     `ApiKeyIssuer`/`ApiKeyLister`/`ApiKeyRevoker`/`WebhookTokenIssuer`/`WebhookTokenLister`/
-    `WebhookTokenRevoker`/`WebhookContainerAdmin` — covering the `LastAdminError` guard (both
+    `WebhookTokenRevoker`/`WebhookContainerAdmin` (and, from 2026-12-23, the agent-key trio — member own vs other list/revoke, admin, two-key limit, issue bucket, `RemoveMember` ordering in both failure orders, issue re-check) — covering the `LastAdminError` guard (both
     `ChangeRole` and `RemoveMember`, both the "only admin" and "not the only admin" branches),
     the `RegisterAccount` idempotency path (existing key, existing key + existing user →
     `AlreadyRegistered`, email under another tenant → `EmailAlreadyInUse`), `AcceptInvitation`'s
@@ -965,6 +1005,7 @@ this system. None of this is new authorization logic — the adapter maps typed 
 | # | Question | Decision |
 |---|---|---|
 | 31 | Does the management plane surface a per-page Confluence sync-status report, and does it need a new CASL subject? | Yes to the report, no to the subject. `GetConfluencePageReport` is `accounts/app`'s first use case to compose two cross-module ports (`ListDocumentStatus` over `connectors/runtime/`, `GetDocumentSummaries` over `indexing/`) rather than delegating to one — merged by `sourceId` in application code, never a live SQL join (rules 9/11). It reuses the existing `read('ConnectorHealth')` ability rather than adding `read('ConfluencePages')`: both subjects are already unconditional for both roles today, so behavior is identical either way, and splitting them is deferred until the two resources' visibility genuinely needs to diverge. A `GetDocumentSummaries` failure propagates as a rejection (mapped to the route's existing catch-all, `503`) rather than returning a partial page — an explicit, stated choice, not silent degradation |
+| 32 | Do agent-notes keys get a management surface, who may act on which key, and how does user removal interact? (*2026-12-23, `spec-agent-notes.md` D13, R9a*) | Yes — four thin wrappers (`IssueAgentKey`, `ListAgentKeys`, `RevokeAgentKey`, `RevokeAllAgentKeysForUser`) over `identity/`'s agent-key trio, CASL subject `AgentKey` (members `create/read/revoke`, admins `manage`), ownership enforced in the use case, per-tenant issue bucket, display name passed at issue (D14), an "Agent keys" admin screen. `RemoveMember` order is `updateStatus` -> revoke all keys -> revoke sessions, the last two independent (settle both, then rethrow); `IssueAgentKey` commits then re-checks the user is active and revokes the key if not. See "The 'last admin' invariant" amendment |
 
 ## Amendment (2026-12-17): first-run flow of a self-hosted install
 

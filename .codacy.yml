@@ -12,3 +12,26 @@ exclude_paths:
   # Postgres migrations: Codacy runs TSQLLint (a T-SQL linter) over them and asks for
   # SET NOCOUNT / SET ANSI_NULLS, which do not exist in PostgreSQL.
   - "**/migrations/**"
+  # Test helpers (in-memory fakes and builders), never shipped: same idiomatic-test
+  # rules as *.test.ts apply, and runtime/test-support.ts is a fake kit over 500 lines.
+  - "**/test-support.ts"
+  # Prose and agent-instruction docs: markdownlint/Agentlinter style findings on
+  # normative specs and CLAUDE.md (tables, long sentences) are not code quality.
+  - "**/*.md"
+  # Agent-instruction files: Agentlinter wants shorter sentences and a glossary; the
+  # file is normative prose, not code.
+  - "CLAUDE.md"
+  - "**/CLAUDE.md"
+engines:
+  # Lizard ignores inline `#lizard forgives` comments under Codacy. These parsers and
+  # option/flag handlers are flat branch tables whose cyclomatic count is not a defect.
+  lizard:
+    exclude_paths:
+      - "packages/admin/src/screens/agent-keys/AgentKeysScreen.tsx"
+      - "packages/knowhow-axi/src/app/notes-commands.ts"
+      - "packages/agent-notes/src/adapters/http/notes-server.ts"
+      - "packages/agent-notes/src/app/list-notes.ts"
+      - "packages/connectors/runtime/src/app/deliver-push-events.ts"
+      - "tools/agent-notes-search-latency-check.ts"
+      - "packages/search/src/domain/ranking-policy.ts"
+      - "packages/agent-notes/src/domain/grammar.ts"

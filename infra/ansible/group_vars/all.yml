@@ -35,6 +35,8 @@ knowhow_http_surfaces:
   accounts: 3630
   admin: 3640
   webhook: 3650
+  # agent-notes listener (spec-agent-notes.md D9). 3680, not 3670: Doppler dev sets POSTGRES_PORT=3670.
+  agent_notes: 3680
 
 # Surfaces that MUST share one public origin — packages/admin's session
 # cookie is SameSite=Lax (docs/rules/architecture.md worked example,
@@ -73,3 +75,7 @@ knowhow_identity_resolutions:
     function: resolve_oauth_client
     args: "TEXT, TEXT"
     migration: 0004_oauth_client.sql
+  - table: agent_key
+    function: resolve_agent_key
+    args: "BYTEA"
+    migration: 0005_agent_key.sql

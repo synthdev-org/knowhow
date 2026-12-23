@@ -31,6 +31,8 @@ export interface WebhookContainerAdminServiceDeps {
    *  `CreateWebhookContainer`/`UpdateWebhookContainer`, the only two use
    *  cases in this module that ever call `.encrypt()`. */
   signingSecretCipher: Pick<SigningSecretCipher, "encrypt">;
+  /** Threaded to `CreateWebhookContainer` (spec-agent-notes.md D2): container names that may not be created. */
+  reservedContainerRefs?: readonly string[];
 }
 
 export class WebhookContainerAdminService implements WebhookContainerAdmin {

@@ -82,6 +82,7 @@ export {
   AlreadyRegisteredError,
   EmailAlreadyInUseError,
   ForbiddenError,
+  AgentKeyRevokeAllFailedError,
   InstallClaimedError,
   InstallUnavailableError,
   LastAdminError,
@@ -482,6 +483,16 @@ export {
   type RevokeWebhookTokenDeps,
   type RevokeWebhookTokenInput,
 } from "./app/revoke-webhook-token.js";
+
+// spec-agent-notes.md D13 / plan-agent-notes.md Phase 2 — agent-key management wrappers.
+export { IssueAgentKey, type IssueAgentKeyDeps, type IssueAgentKeyInput } from "./app/issue-agent-key.js";
+export { ListAgentKeys, type ListAgentKeysDeps, type ListAgentKeysInput } from "./app/list-agent-keys.js";
+export { RevokeAgentKey, type RevokeAgentKeyDeps, type RevokeAgentKeyInput } from "./app/revoke-agent-key.js";
+export {
+  RevokeAllAgentKeysForUser,
+  type RevokeAllAgentKeysForUserDeps,
+  type RevokeAllAgentKeysForUserInput,
+} from "./app/revoke-all-agent-keys-for-user.js";
 
 // --- adapters/crypto/ — PasswordHasher, SecureTokenGenerator, EmailSender,
 // Clock implementations (architecture rule 3). ---

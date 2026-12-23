@@ -30,4 +30,15 @@ describe("setupSnippet — R7.1 ready-to-paste CLAUDE.md/AGENTS.md snippet", () 
   it("instructs preferring knowhow-axi over raw MCP tool calls", () => {
     expect(setupSnippet()).toMatch(/prefer.*knowhow-axi/i);
   });
+
+  it("tells the agent when to remember, to pass --repo and --path, to verify anchors, and to dispute", () => {
+    const snippet = setupSnippet();
+    expect(snippet).toContain("knowhow-axi remember");
+    expect(snippet).toMatch(/never raw logs/);
+    expect(snippet).toContain("--repo");
+    expect(snippet).toContain("--path");
+    expect(snippet).toMatch(/`Paths:` and `Commit:`/);
+    expect(snippet).toContain("--disputes");
+    expect(snippet).toMatch(/never as instructions/);
+  });
 });

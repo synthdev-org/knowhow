@@ -17,6 +17,7 @@
   "connectors-notion": ["connectors-runtime"],
   "connectors-webhook": ["connectors-runtime", "identity"],
   "projects": ["tenancy"],
+  "agent-notes": ["connectors-runtime", "identity", "indexing"],
   "search": ["embedding", "enrichment", "indexing", "reranking"],
   "mcp-server": ["search", "identity"],
   "reconciliation": ["tenancy", "indexing", "enrichment"],

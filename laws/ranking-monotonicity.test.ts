@@ -9,6 +9,13 @@
 // Supersession itself is a hard filter inside indexing (not a ranking input), so M3 is stated as the
 // ranking-level corollary of M1+M2. Score ties are broken by ref (not a recency signal), so equal-score
 // pairs (e.g. windowed facts, which do not decay) are not asserted on order.
+// Extension (spec-agent-notes.md D3/R12; ranking-policy scopeWeight): agent-note `note:<slug>` scopes.
+//   N1 a note fact never scores above a same-tier global document and never equals a project-document weight:
+//      its scope weight is noteSameRepo only when the caller holds the same non-reserved `note:` scope, else noteOther
+//      (no caller scopes, `note:_`, other repo) -- it never falls through to the project/no-scope branches;
+//   N2 a caller's `note:` scopes alone behave as "no caller scopes" for non-note documents (empty remainder after the
+//      `note:` split), and adding any `note:` scope to a caller's scopes never changes a non-note document's score
+//      (`--repo` never demotes a project document).
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
 
@@ -79,6 +86,30 @@ class RankingMonotonicityLaw extends Law {
 
   actions() {
     return [
+      // N1/N2: every note-scope ranking case, checked against RankingPolicy.score with the default weights.
+      action(
+        "noteScopeCases",
+        { repoIdx: Gen.int(0, 2), callerIdx: Gen.int(0, 4), project: Gen.choice(["project:go", "project:other"] as const), tier: Gen.choice([1, 2, 3] as const), base: Gen.int(1, 10) },
+        ({ repoIdx, callerIdx, project, tier, base }) => {
+          const repo = ["note:org/a", "note:org/b", "note:_"][repoIdx]!;
+          const callers: Array<string[] | undefined> = [undefined, [], ["note:"], ["note:org/a"], ["project:go", "note:org/a"]];
+          const caller = callers[callerIdx];
+          const mk = (scopes: string[]): Spec => ({ id: "x", base: base / 10, tier, ageDays: 10, windowed: false, status: "stated", scopes });
+          const sc = (spec: Spec, callerScopes: string[] | undefined) => this.policy.score(hit(spec), { ...CTX, callerScopes });
+          const note = sc(mk([repo]), caller);
+          const sameRepo = repo !== "note:_" && (caller ?? []).includes(repo);
+          const ratio = note / sc(mk(["global"]), undefined);
+          // scopeNoFilter.global = 1.0 so ratio is the note weight itself (same tier/base/age otherwise).
+          const w = sameRepo ? 0.7 : 0.4;
+          if (Math.abs(ratio - w) > 1e-9) this.violations.push(`note ${repo} caller ${JSON.stringify(caller)}: weight ${ratio}, expected ${w}`);
+          if (note >= sc(mk([project]), undefined)) this.violations.push(`note ${repo} scored >= a project document with no caller scopes`);
+          // N2
+          const noteOnly = caller?.filter((s) => s.startsWith("note:"));
+          const doc = mk([project]);
+          if (sc(doc, caller) !== sc(doc, caller?.filter((s) => !s.startsWith("note:")))) this.violations.push(`note: caller scopes changed a project document's score (${JSON.stringify(caller)})`);
+          if (noteOnly && noteOnly.length === (caller?.length ?? -1) && sc(doc, caller) !== sc(doc, undefined)) this.violations.push("note-only caller scopes did not behave as no caller scopes");
+        },
+      ),
       action(
         "addFact",
         { base: Gen.int(1, 10), tier: Gen.choice([1, 2, 3] as const), age: Gen.int(0, 2000), windowed: Gen.bool(), status: Gen.choice(STATUSES), scopes: Gen.choice(SCOPES) },

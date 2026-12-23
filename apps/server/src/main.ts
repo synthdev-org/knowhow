@@ -54,7 +54,13 @@ import { createSyncMetrics } from "./sync-observability.js";
 import { buildChunkerOverrides, loadIndexingConfig } from "./config/indexing.config.js";
 import { loadCodeAnalysisConfig } from "./config/code-analysis.config.js";
 import { allowedRootsFor, loadCodeRootsConfig } from "./config/code-roots.config.js";
+import { agentNotesSourcedPushSource } from "@knowhow/agent-notes";
+import { loadAgentNotesConfig } from "./config/agent-notes.config.js";
+import { loadUnverifiedSources, recordResultsReturned, seedResultSourceLabels } from "./search-result-source-observability.js";
 import { loadProjectsConfig } from "./config/projects.config.js";
+import { createAgentKeyRejectedCounter, createAgentNotesTelemetry, MAX_SAMPLED_TENANTS, registerAgentNotesGauges } from "./agent-notes-runtime/agent-notes-metrics.js";
+import { startAgentNotesListener } from "./agent-notes-runtime/compose-agent-notes.js";
+import { withAgentNotesContextDefaults } from "./agent-notes-runtime/context-defaults.js";
 import { loadProjectsGithubConfig } from "./config/projects-github.config.js";
 import { loadProjectsCredentialedConfig } from "./config/projects-credentialed.config.js";
 import { composeProjectsCredentialed, composeProjectsProtector } from "./projects-runtime/compose-projects-credentialed.js";
@@ -99,6 +105,9 @@ import {
   JwksOAuthTokenVerifier,
   OAuthResolver,
   RegisterOAuthClient,
+  PgAgentKeyIssuer,
+  PgAgentKeyLister,
+  PgAgentKeyRevoker,
   PgApiKeyLister,
   PgApiKeyIssuer,
   PgApiKeyRevoker,
@@ -106,6 +115,8 @@ import {
   PgOAuthClientLister,
   PgOAuthClientRevoker,
   PgOAuthClientStore,
+  AgentKeyResolver,
+  PgAgentKeyStore,
   PgWebhookTokenIssuer,
   PgWebhookTokenLister,
   PgWebhookTokenRevoker,
@@ -138,6 +149,7 @@ import {
   // consumer relationship), wired directly below for accounts/'s
   // GetConfluencePageReport.
   GetDocumentSummaries,
+  PgDocumentCatalog,
   PgDocumentStore,
   PgIndexQuery,
   PgVectorStore,
@@ -242,7 +254,7 @@ import { PgConflictAdmin, PgReconciliationSource } from "@knowhow/indexing";
 // PgConflictAdmin/PgReconciliationSource just above — constructed on the SAME
 // (pools, tenantResolver) pair every other indexing/ Postgres adapter in this
 // file already uses.
-import { GetIndexingActivity, PgContainerIndexingPolicyStore, PgContainerProfileLookup, PgEnrichmentLayerConfigStore, PgIndexingActivityReader, ProjectAwarePolicyResolver } from "@knowhow/indexing";
+import { GetIndexingActivity, PgContainerIndexingPolicyStore, PgContainerProfileLookup, PgEnrichmentLayerConfigStore, PgHitSourceLookup, PgIndexingActivityReader, ProjectAwarePolicyResolver } from "@knowhow/indexing";
 import { PROFILE_SOURCE, type ConventionRuleAdmin } from "@knowhow/conventions";
 import { ReconciliationScheduler, ReconciliationSweep } from "@knowhow/reconciliation";
 
@@ -275,6 +287,10 @@ import {
   DeliverPushEvents,
   EnqueueManifestReconciliation,
   IngestPushEvent,
+  IngestSourcedPushEvent,
+  PARKED_PUSH_RETENTION_MS,
+  PurgeParkedPushEvents,
+  PushInboxStatusReader,
   InMemoryBackfillThrottle,
   IntervalScheduler,
   ListConnectorHealth,
@@ -474,8 +490,10 @@ import {
   PreviewInviteLink,
   RevokeInviteLink,
   IssueAccountApiKey,
+  IssueAgentKey,
   IssueWebhookToken,
   ListAccountApiKeys,
+  ListAgentKeys,
   ListConflicts,
   ListLlmUsageEntries,
   ListMembers,
@@ -512,6 +530,8 @@ import {
   RevertResolution,
   RevokeAccountApiKey,
   RevokeInvitation,
+  RevokeAgentKey,
+  RevokeAllAgentKeysForUser,
   RevokeWebhookToken,
   StartOidcLogin,
   SYSTEM_CLOCK as ACCOUNTS_SYSTEM_CLOCK,
@@ -707,6 +727,10 @@ interface AccountsHttpWiringDeps {
   updateWikiConfluenceExportConfigForHttp: UpdateWikiConfluenceExportConfig | undefined;
   webhookContainerAdmin: WebhookContainerAdminService;
   webhookContainerStore: PgWebhookContainerStore;
+  agentKeyIssuer: PgAgentKeyIssuer;
+  agentKeyLister: PgAgentKeyLister;
+  agentKeyRevoker: PgAgentKeyRevoker;
+  agentNotesEnabled: boolean;
   webhookTokenIssuer: PgWebhookTokenIssuer;
   webhookTokenLister: PgWebhookTokenLister;
   webhookTokenRevoker: PgWebhookTokenRevoker;
@@ -918,7 +942,18 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     });
     const listMembers = new ListMembers({ userRepository: accountsUserRepository });
     const changeRole = new ChangeRole({ userRepository: accountsUserRepository });
-    const removeMember = new RemoveMember({ userRepository: accountsUserRepository, sessionStore: accountsSessionStore });
+    // plan-agent-notes.md Phase 2 — agent-key management wrappers (inert until Phase 3
+    // wires the notes endpoint: nothing resolves an agent_note_key yet).
+    const issueAgentKey = new IssueAgentKey({ agentKeyIssuer: deps.agentKeyIssuer, agentKeyRevoker: deps.agentKeyRevoker, userRepository: accountsUserRepository });
+    const listAgentKeys = new ListAgentKeys({ agentKeyLister: deps.agentKeyLister });
+    const revokeAgentKey = new RevokeAgentKey({ agentKeyRevoker: deps.agentKeyRevoker, agentKeyLister: deps.agentKeyLister });
+    const revokeAllAgentKeysForUser = new RevokeAllAgentKeysForUser({ agentKeyUserRevoker: deps.agentKeyRevoker });
+    const removeMember = new RemoveMember({
+      userRepository: accountsUserRepository,
+      sessionStore: accountsSessionStore,
+      revokeAgentKeys: revokeAllAgentKeysForUser,
+      agentKeyRevokeAllFailures: metrics.getMeter("@knowhow/accounts").createCounter("agent_key_revoke_all_failed_total"),
+    });
     const revokeInvitation = new RevokeInvitation({ invitationRepository: accountsInvitationRepository });
     const requestPasswordReset = new RequestPasswordReset({
       userRepository: accountsUserRepository,
@@ -1200,6 +1235,8 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       getEnrichmentLayerConfig,
       updateEnrichmentLayerConfig,
       indexingPolicy,
+      agentKeys: { issueAgentKey, listAgentKeys, revokeAgentKey },
+      agentNotesEnabled: deps.agentNotesEnabled,
       projects: deps.projectsManagement,
       ...(deps.conventionRuleAdmin && {
         conventionRules: {
@@ -1387,6 +1424,7 @@ async function main(): Promise<void> {
   const projectsCredentialedConfig = loadProjectsCredentialedConfig(projectsConfig);
   requireSkipUnchangedForNotion(connectorsConfig.notion.enabled, indexingConfig.skipUnchanged);
   const connectorsWebhookConfig = loadConnectorsWebhookConfig();
+  const agentNotesConfig = loadAgentNotesConfig();
   const mcpServerConfig = loadMcpServerConfig();
   const searchConfig = loadSearchConfig();
   const wikiConfig = loadWikiConfig();
@@ -2084,6 +2122,10 @@ async function main(): Promise<void> {
   // other identity/webhook adapter above — accounts/app's six thin wrappers
   // (wired into accountsServerDeps below, d.13) are the only consumers of
   // these instances.
+  // plan-agent-notes.md Phase 2 — agent-key management ports, same default pool.
+  const agentKeyIssuer = new PgAgentKeyIssuer(pools.default, agentNotesConfig.keyTtlDays * 24 * 60 * 60 * 1000);
+  const agentKeyLister = new PgAgentKeyLister(pools.default);
+  const agentKeyRevoker = new PgAgentKeyRevoker(pools.default);
   const webhookTokenIssuer = new PgWebhookTokenIssuer(pools.default);
   const webhookTokenLister = new PgWebhookTokenLister(pools.default);
   const webhookTokenRevoker = new PgWebhookTokenRevoker(pools.default);
@@ -2095,7 +2137,11 @@ async function main(): Promise<void> {
   // update use cases (.encrypt, below) and ReceiveWebhook's request path
   // (.decrypt, below), one instance, never re-constructed per call.
   const webhookSigningSecretCipher = new WebhookSigningSecretCipher({ key: connectorsWebhookConfig.signingEncryptionKey });
-  const webhookContainerAdmin = new WebhookContainerAdminService({ webhookContainerStore, signingSecretCipher: webhookSigningSecretCipher });
+  const webhookContainerAdmin = new WebhookContainerAdminService({
+    webhookContainerStore,
+    signingSecretCipher: webhookSigningSecretCipher,
+    reservedContainerRefs: [agentNotesSourcedPushSource.containerRef],
+  });
 
   // Phase 1b's push-inbox store — the SAME tenant pool map + tenantResolver
   // d.8's syncStateStore above already uses, never a second pool map.
@@ -2104,6 +2150,49 @@ async function main(): Promise<void> {
   // nothing partially committed to roll back).
   const pushInboxStore = new PgPushInboxStore(pools, tenantResolver);
   const ingestPushEvent = new IngestPushEvent({ pushInboxStore });
+
+  // plan-agent-notes.md Phase 3 — the runtime side of agent-notes. UNCONDITIONAL (not behind AGENT_NOTES_ENABLED):
+  // the sourced-source registration, the parked purge and the reserved-ref defaults must keep working with the
+  // flag off so already-queued notes drain and parked rows still age out. Only the listener below is gated.
+  // purgeParked/listPendingContainerRefs are cross-tenant and run on pushInboxStore's existing elevated role.
+  const agentNotesTelemetry = createAgentNotesTelemetry(metrics.getMeter("@knowhow/agent-notes"));
+  const ingestSourcedPushEvent = new IngestSourcedPushEvent({ pushInboxStore, sources: [agentNotesSourcedPushSource] });
+  const agentNotesInboxStatus = new PushInboxStatusReader({
+    pushInboxStore,
+    source: agentNotesSourcedPushSource.source,
+    containerRef: agentNotesSourcedPushSource.containerRef,
+    clock: SYSTEM_CLOCK,
+  });
+  const purgeParkedPushEvents = new PurgeParkedPushEvents({
+    pushInboxStore,
+    clock: SYSTEM_CLOCK,
+    policies: [{ source: agentNotesSourcedPushSource.source, maxAgeMs: PARKED_PUSH_RETENTION_MS }],
+    onPurged: agentNotesTelemetry.parkedPurged,
+    onPurgeFailed: agentNotesTelemetry.parkedPurgeFailed,
+  });
+  const agentNotesDocumentCatalog = new PgDocumentCatalog(pools, tenantResolver);
+  registerAgentNotesGauges(metrics.getMeter("@knowhow/agent-notes"), {
+    sampleInbox: async () => {
+      // Bounded before querying (the gauge callback drops the rest anyway), and one summarizeBySource per tenant
+      // yields both pending and oldest instead of two queries.
+      const refs = (await pushInboxStore.listPendingContainerRefs())
+        .filter((r) => r.containerRef === agentNotesSourcedPushSource.containerRef)
+        .slice(0, MAX_SAMPLED_TENANTS);
+      return Promise.all(
+        refs.map(async (r) => {
+          const { pending, oldestReceivedAt } = await pushInboxStore.summarizeBySource(r.tenantId, agentNotesSourcedPushSource.source);
+          return {
+            tenantId: r.tenantId,
+            pending,
+            oldestAgeSeconds: oldestReceivedAt === null ? 0 : Math.max(0, (Date.now() - new Date(oldestReceivedAt).getTime()) / 1000),
+          };
+        }),
+      );
+    },
+    onSampleFailed: agentNotesTelemetry.gaugeSampleFailed,
+    recentTenants: agentNotesTelemetry.recentTenants,
+    noteCount: (tenantId) => agentNotesDocumentCatalog.count(tenantId, agentNotesSourcedPushSource.source),
+  });
 
   // plan-webhook-completion.md Phase 3/4 — the manifest-reconciliation
   // store, the SAME tenant pool map + tenantResolver pushInboxStore above
@@ -2143,11 +2232,30 @@ async function main(): Promise<void> {
   });
   const connectorsWebhookInboxDrainLagHistogram = connectorsWebhookMeter.createHistogram(
     "connectors_webhook_inbox_drain_lag_seconds",
-    { description: "age of the oldest not-yet-delivered connector_push_inbox row per (tenant, container), sampled each drain tick" },
+    {
+      description: "age of the oldest not-yet-delivered connector_push_inbox row, labeled by source (never tenant/container: unbounded), sampled each drain tick",
+      unit: "s",
+      advice: { explicitBucketBoundaries: [1, 5, 15, 60, 300, 900, 3600] },
+    },
   );
   const connectorsWebhookInboxParkedCounter = connectorsWebhookMeter.createCounter("connectors_webhook_inbox_parked_total", {
-    description: "connector_push_inbox rows parked after crossing the consecutive_failures ceiling",
+    description: "connector_push_inbox rows parked, labeled by reason (failures_ceiling: indexing keeps failing; scopes_rejected: delivery-time scopes check, never retried)",
   });
+  const connectorsPushDeliveryTimeoutsCounter = connectorsWebhookMeter.createCounter("connectors_push_delivery_timeouts_total", {
+    description: "sourced push rows whose per-row ingest timeout fired (hung embedding/LLM/AGE), labeled by source",
+  });
+  const connectorsPushDeliveriesCounter = connectorsWebhookMeter.createCounter("connectors_push_deliveries_total", {
+    description: "push-inbox row delivery attempts, labeled by source (webhook|agent-notes) and outcome (delivered|retried|parked)",
+  });
+  // The inbox metrics are labeled by source only; the reserved agent-notes container ref maps to its source, every other ref is a webhook container.
+  const pushSourceOf = (containerRef: string): string =>
+    containerRef === agentNotesSourcedPushSource.containerRef ? agentNotesSourcedPushSource.source : "webhook";
+  // Seed so "absent" and "zero" differ on dashboards.
+  for (const source of ["webhook", agentNotesSourcedPushSource.source]) {
+    connectorsPushDeliveryTimeoutsCounter.add(0, { source });
+    for (const outcome of ["delivered", "retried", "parked"]) connectorsPushDeliveriesCounter.add(0, { source, outcome });
+    for (const reason of ["failures_ceiling", "scopes_rejected"]) connectorsWebhookInboxParkedCounter.add(0, { source, reason });
+  }
   // Phase 1 (batch payloads) — plan-webhook-completion.md.
   const connectorsWebhookBatchRejectedCounter = connectorsWebhookMeter.createCounter("connectors_webhook_batch_rejected_total", {
     description: "connectors/webhook batch-body rejections, labeled by reason (empty_batch|batch_too_large|item_mapping_failed)",
@@ -2234,7 +2342,8 @@ async function main(): Promise<void> {
   // before calling this callback). Built via a top-level factory (below
   // main()) rather than an inline closure so its own branching doesn't
   // count against main()'s cognitive complexity (SonarQube S3776).
-  const resolveWebhookContextDefaults = makeResolveWebhookContextDefaults(pushInboxStore, webhookContainerStore);
+  // The reserved `agent-notes` ref is dispatched to the module's defaults first; every other ref is the webhook lookup, unchanged.
+  const resolveWebhookContextDefaults = withAgentNotesContextDefaults(makeResolveWebhookContextDefaults(pushInboxStore, webhookContainerStore));
 
   const deliverPushEvents = new DeliverPushEvents({
     pushInboxStore,
@@ -2242,12 +2351,21 @@ async function main(): Promise<void> {
     resolveContextDefaults: resolveWebhookContextDefaults,
     clock: SYSTEM_CLOCK,
     randomSource: SYSTEM_RANDOM_SOURCE,
-    onInboxDrainTick: (ageSeconds, tenantId, containerRef) => {
-      connectorsWebhookInboxDrainLagHistogram.record(ageSeconds, { tenant_id: tenantId, container_ref: containerRef });
+    onInboxDrainTick: (ageSeconds, _tenantId, containerRef) => {
+      connectorsWebhookInboxDrainLagHistogram.record(ageSeconds, { source: pushSourceOf(containerRef) });
     },
-    onRowParked: (tenantId, containerRef) => {
-      connectorsWebhookInboxParkedCounter.add(1, { tenant_id: tenantId, container_ref: containerRef });
+    onRowParked: (tenantId, containerRef, reason) => {
+      connectorsWebhookInboxParkedCounter.add(1, { source: pushSourceOf(containerRef), reason });
+      if (containerRef === agentNotesSourcedPushSource.containerRef) {
+        // eslint-disable-next-line no-console
+        console.warn("agent-notes: a note was parked after repeated delivery failures; its author sees state=parked", { tenantId });
+      }
     },
+    sourcedSources: [agentNotesSourcedPushSource],
+    purgeParked: purgeParkedPushEvents,
+    onTickCapped: () => agentNotesTelemetry.tickCapped(),
+    onDeliveryTimeout: (source) => connectorsPushDeliveryTimeoutsCounter.add(1, { source }),
+    onDeliveryOutcome: (source, outcome) => connectorsPushDeliveriesCounter.add(1, { source, outcome }),
     // Health-surface bridge (spec "Durable inbox") — the composition-root
     // wiring connectors/runtime's own doc comment on these two callbacks
     // names as the reason they're plain callbacks rather than a direct
@@ -2427,6 +2545,26 @@ async function main(): Promise<void> {
       // eslint-disable-next-line no-console
       console.error("connectors/webhook: failed to start transport — surface disabled", cause);
     }
+  }
+
+  // plan-agent-notes.md Phase 3 — the notes listener (own node:http server, TLS at the reverse proxy). Gated on
+  // AGENT_NOTES_ENABLED (default OFF): flag off constructs and starts nothing. The agent_note_key resolver is built
+  // only here and handed only to this listener: /mcp resolves api_key/oauth through its own dispatcher, so an agent
+  // key presented there is just an unknown api_key token (401), and an api_key presented here is the wrong kind (401).
+  if (agentNotesConfig.enabled) {
+    const agentKeyResolver = new AgentKeyResolver(
+      new PgAgentKeyStore(pools.default),
+      tenantResolver,
+      createAgentKeyRejectedCounter(metrics.getMeter("@knowhow/identity")),
+    );
+    startAgentNotesListener({
+      config: agentNotesConfig,
+      ingest: ingestSourcedPushEvent,
+      inboxStatus: agentNotesInboxStatus,
+      documentCatalog: agentNotesDocumentCatalog,
+      agentKeyResolver,
+      metrics: agentNotesTelemetry.metrics,
+    });
   }
 
   // d.9 — indexing/'s SECOND public port, `IndexQuery` (freeze #4,
@@ -2874,6 +3012,17 @@ async function main(): Promise<void> {
     searchResultSourceTypeCounter.add(0, { source_type: sourceType });
   }
 
+  // docs/plans/plan-agent-notes.md Phase 4 (R28): results returned by document source. `source` is bucketed into the closed
+  // RESULT_SOURCE_LABELS set (+ other) by `recordResultsReturned`, never taken from the raw document source.
+  const searchResultsReturnedCounter = searchMeter.createCounter("search_results_returned_total", {
+    description:
+      "Results returned (every page), by document source (closed set: confluence|github|slack|code|webhook|notion|agent-notes|conventions|other; other also covers summaries and communities). Shows whether agent notes are ever retrieved (spec-agent-notes.md R28)",
+  });
+  seedResultSourceLabels(searchResultsReturnedCounter);
+  // R20d: hits whose document source is in SEARCH_UNVERIFIED_SOURCES (default agent-notes) are marked unverified. Always wired
+  // (notes may exist after the feature was toggled off); the lookup fails the search rather than returning an unmarked note.
+  const unverifiedSources = { origins: loadUnverifiedSources(), lookup: new PgHitSourceLookup(pools, tenantResolver) };
+
   const searchCursorRejectedCounter = searchMeter.createCounter("search_cursor_rejected_total", {
     description:
       "Continuation pages rejected as an invalid cursor, by reason (filter_hash|rerank_scale|rerank_window|query|malformed). A spike right after a deploy or switch flip (e.g. SEARCH_INCLUDE_SUMMARIES, rerank config) is in-flight cursors being invalidated, not a bug; malformed is client error/tampering",
@@ -2908,6 +3057,8 @@ async function main(): Promise<void> {
         }
       : {}),
     onCursorRejected: (reason) => searchCursorRejectedCounter.add(1, { reason }),
+    unverifiedSources,
+    onResultSources: (sources) => recordResultsReturned(searchResultsReturnedCounter, sources),
     queryRewriter: enricher,
     ...(queryActivity ? { queryActivity } : {}),
     indexQuery,
@@ -2960,7 +3111,7 @@ async function main(): Promise<void> {
       }
     },
   });
-  const getRefUseCase = new GetRef({ indexQuery });
+  const getRefUseCase = new GetRef({ indexQuery, unverifiedSources });
   // GetRelated's signature is frozen (#4) but Layer 4 doesn't exist until
   // Phase 5 — indexQuery.resolveEntity/neighbors are wired to degrade to
   // empty (seam F), so this use case currently only ever surfaces the typed
@@ -3430,6 +3581,10 @@ async function main(): Promise<void> {
     syncStateStore,
     tenantResolver,
     updateWikiConfluenceExportConfigForHttp,
+    agentKeyIssuer,
+    agentKeyLister,
+    agentKeyRevoker,
+    agentNotesEnabled: agentNotesConfig.enabled,
     webhookContainerAdmin,
     webhookContainerStore,
     webhookTokenIssuer,

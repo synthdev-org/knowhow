@@ -2368,6 +2368,9 @@ describe("main", () => {
       }),
       createHistogram: vi.fn(() => ({ record: vi.fn() })),
       createGauge: vi.fn(() => ({ record: vi.fn() })),
+      // agent-notes' sampled gauges (plan-agent-notes.md Phase 3) register unconditionally at boot.
+      createObservableGauge: vi.fn(() => ({ addCallback: vi.fn() })),
+      addBatchObservableCallback: vi.fn(),
     } as unknown as Meter;
     const getMeterSpy = vi.spyOn(metrics, "getMeter").mockReturnValue(fakeMeter);
     try {
