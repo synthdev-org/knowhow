@@ -10,6 +10,6 @@
   },
   "dependencies": {
     "@knowhow/connectors-runtime": "workspace:*",
-    "picomatch": "^4.0.5"
+    "picomatch": "^4.0.7"
   }
 }

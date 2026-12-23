@@ -15,11 +15,11 @@
     "@knowhow/net-guards": "workspace:*",
     "@knowhow/search": "workspace:*",
     "@knowhow/tenancy": "workspace:*",
-    "micromark": "^4.0.0",
+    "micromark": "^4.0.3",
     "micromark-extension-gfm": "^3.0.0"
   },
   "devDependencies": {
-    "pg": "^8.22.0",
-    "@types/pg": "^8.20.0"
+    "pg": "^8.23.1",
+    "@types/pg": "^8.23.1"
   }
 }

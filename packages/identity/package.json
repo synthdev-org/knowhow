@@ -12,11 +12,11 @@
     "@knowhow/net-guards": "workspace:*",
     "@knowhow/text-utils": "workspace:*",
     "@knowhow/tenancy": "workspace:*",
-    "jose": "^6.2.4"
+    "jose": "^6.3.1"
   },
   "devDependencies": {
-    "pg": "^8.22.0",
-    "@types/pg": "^8.20.0",
+    "pg": "^8.23.1",
+    "@types/pg": "^8.23.1",
     "@knowhow/oidc-test-fixtures": "workspace:*"
   }
 }

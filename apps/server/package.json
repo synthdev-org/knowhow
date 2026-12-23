@@ -30,10 +30,10 @@
     ]
   },
   "dependencies": {
-    "pg": "^8.22.0",
-    "@modelcontextprotocol/sdk": "^1.25.2",
-    "@opentelemetry/api": "^1.9.1",
-    "@opentelemetry/sdk-node": "^0.221.0",
+    "pg": "^8.23.1",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/sdk-node": "^0.303.0",
     "@knowhow/tenancy": "workspace:*",
     "@knowhow/llm-usage": "workspace:*",
     "@knowhow/llm-provider": "workspace:*",
@@ -61,8 +61,8 @@
     "@knowhow/wiki": "workspace:*"
   },
   "devDependencies": {
-    "@types/pg": "^8.20.0",
-    "jose": "^6.2.4",
+    "@types/pg": "^8.23.1",
+    "jose": "^6.3.1",
     "@knowhow/oidc-test-fixtures": "workspace:*"
   }
 }
