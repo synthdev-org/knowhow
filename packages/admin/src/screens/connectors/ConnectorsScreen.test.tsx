@@ -35,6 +35,11 @@ function connector(overrides: Partial<Record<string, unknown>> = {}) {
     lastError: null,
     consecutiveFailures: 0,
     quarantined: false,
+    nextAttemptAt: null,
+    lastRunDocumentsDelivered: 0,
+    lastRunDocumentsFailed: 0,
+    lastRunOutcome: null,
+    errorClass: null,
     updatedAt: "2026-08-01T00:00:00.000Z",
     ...overrides,
   };
@@ -438,7 +443,7 @@ describe("ConnectorsScreen — Webhook connectors (WP3)", () => {
 
     render(<ConnectorsScreen apiDeps={{ fetchImpl }} />);
 
-    expect(await screen.findByText("No webhook connectors configured")).toBeInTheDocument();
+    expect(await screen.findByText(/No webhook connectors configured\./)).toBeInTheDocument();
   });
 
   it("the webhook section's 'needs attention only' filter hides healthy rows and keeps parked/errored ones", async () => {
@@ -526,5 +531,67 @@ describe("ConnectorsScreen — Webhook connectors (WP3)", () => {
 
     await user.click(lastReceivedButton);
     expect(lastReceivedHeader).toHaveAttribute("aria-sort", "descending");
+  });
+});
+
+describe("ConnectorsScreen — diagnostics (Failed run / Completed with errors / Quarantined, detail sheet)", () => {
+  const sick = [
+    connector({ containerKey: "F", status: "recent_error", lastError: "boom", lastRunOutcome: "failed", errorClass: "persistent", nextAttemptAt: "2026-08-01T12:30:00.000Z" }),
+    connector({ containerKey: "C", status: "recent_error", lastError: "acme:p1: x", lastRunOutcome: "completed_with_errors", errorClass: "persistent", lastRunDocumentsFailed: 2 }),
+    connector({ containerKey: "Q", status: "quarantined", quarantined: true, lastError: "auth", lastRunOutcome: "failed", errorClass: "persistent", consecutiveFailures: 10 }),
+  ];
+  const routes = (role: "admin" | "member" = "admin") =>
+    routedFetchImpl({
+      "/session": [() => jsonResponse(200, { userId: "u", tenantId: "t", role })],
+      "/connectors/health": [() => jsonResponse(200, { connectorHealth: sick })],
+      "/connectors/webhook-health": [EMPTY_WEBHOOK_RESPONSE],
+      "/failing-documents": [() => jsonResponse(200, { documents: [], total: 0 })],
+      "/activity": [() => jsonResponse(404, { error: "not found" })],
+    });
+
+  it("gives each state its own label and a one-sentence next step", async () => {
+    render(<ConnectorsScreen apiDeps={{ fetchImpl: routes() }} />);
+    const failed = await screen.findByTestId("connector-row-acme-confluence-F");
+    expect(failed).toHaveTextContent("Failed run");
+    expect(failed).toHaveTextContent("Retrying automatically around Aug 1, 2026, 12:30 PM UTC.");
+    const partial = screen.getByTestId("connector-row-acme-confluence-C");
+    expect(partial).toHaveTextContent("Completed with errors");
+    expect(partial).toHaveTextContent("The run finished, but 2 documents failed.");
+    const quarantined = screen.getByTestId("connector-row-acme-confluence-Q");
+    expect(quarantined).toHaveTextContent("Quarantined");
+    expect(quarantined).toHaveTextContent("until an admin clears the quarantine");
+  });
+
+  it("opens the detail sheet from the row, closes on Escape, and returns focus to the row's Details button", async () => {
+    const user = userEvent.setup();
+    render(<ConnectorsScreen apiDeps={{ fetchImpl: routes() }} />);
+    const details = await screen.findByRole("button", { name: "Details for acme-confluence Q" });
+    await user.click(details);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("heading", { name: "acme-confluence / Q" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Clear quarantine" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "acme-confluence / Q" })).not.toBeInTheDocument();
+    expect(details).toHaveFocus();
+  });
+
+  it("hands Clear quarantine from the sheet to the existing confirm modal", async () => {
+    const user = userEvent.setup();
+    render(<ConnectorsScreen apiDeps={{ fetchImpl: routes() }} />);
+    await user.click(await screen.findByRole("button", { name: "Details for acme-confluence Q" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Clear quarantine" }));
+    expect(await screen.findByRole("heading", { name: "Clear quarantine" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "acme-confluence / Q" })).not.toBeInTheDocument();
+  });
+
+  it("lets a member open the sheet, with no admin actions and no failing-documents request", async () => {
+    const user = userEvent.setup();
+    const fetchImpl = routes("member");
+    render(<ConnectorsScreen apiDeps={{ fetchImpl }} />);
+    await user.click(await screen.findByRole("button", { name: "Details for acme-confluence Q" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("button", { name: "Retry sync now" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Copy diagnostics" })).toBeInTheDocument();
+    expect(fetchImpl.mock.calls.some(([u]) => String(u).includes("failing-documents"))).toBe(false);
   });
 });

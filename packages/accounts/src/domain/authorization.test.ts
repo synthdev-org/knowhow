@@ -29,6 +29,7 @@ const cases: Array<{ role: Role; action: string; subject: string; allowed: boole
   // docs/specs/spec-connector-health.md Decision 2/3; plan-deliver-
   // connector-health.md WP5 — the three remediation actions are admin-only.
   { role: "member", action: "manage", subject: "ConnectorHealth", allowed: false },
+  { role: "member", action: "read", subject: "ConnectorDiagnostics", allowed: false },
   // spec-sso.md R6 — read is unconditional (any active member); manage
   // (Configure/Update/DisableOidc) is admin-only, same shape as `manage
   // ApiKey`/`manage WebhookContainer` above.
@@ -86,6 +87,7 @@ const cases: Array<{ role: Role; action: string; subject: string; allowed: boole
   { role: "admin", action: "manage", subject: "Project", allowed: true },
   { role: "admin", action: "read", subject: "ConventionRule", allowed: true },
   { role: "admin", action: "manage", subject: "ConventionRule", allowed: true },
+  { role: "admin", action: "read", subject: "ConnectorDiagnostics", allowed: true },
 ];
 
 describe("defineAbilityFor", () => {

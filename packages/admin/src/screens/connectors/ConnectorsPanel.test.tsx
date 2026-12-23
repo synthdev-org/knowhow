@@ -34,6 +34,11 @@ function connector(overrides: Partial<ConnectorHealthSummaryDto> = {}): Connecto
     lastError: "auth failed",
     consecutiveFailures: 10,
     quarantined: true,
+    nextAttemptAt: null,
+    lastRunDocumentsDelivered: 0,
+    lastRunDocumentsFailed: 0,
+    lastRunOutcome: "failed",
+    errorClass: "persistent",
     updatedAt: "2026-08-01T00:00:00.000Z",
     ...overrides,
   };
@@ -90,6 +95,9 @@ function baseProps(overrides: Partial<ConnectorsPanelProps> = {}): ConnectorsPan
     onWebhookNextPage: () => {},
     webhookRedeliverRowState: {},
     onRedeliverParkedEvents: () => {},
+    detailRow: null,
+    onOpenDetails: () => {},
+    onCloseDetails: () => {},
     ...overrides,
   };
 }
@@ -394,5 +402,20 @@ describe("ConnectorsPanel — remediation actions are admin-only", () => {
     render(<ConnectorsPanel {...baseProps({ allWebhookContainersCount: 1, visibleWebhookContainers: rows, webhookRedeliverRowState })} />);
 
     expect(screen.getByRole("button", { name: "Redeliver parked events for Zapier feed" })).toBeDisabled();
+  });
+
+  it("renders the zero-configured webhook state as one quiet line, not a full empty state", () => {
+    render(<ConnectorsPanel {...baseProps({ allWebhookContainersCount: 0, visibleWebhookContainers: [] })} />);
+    expect(screen.getByText(/No webhook connectors configured\./)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "No webhook connectors configured" })).toBeNull();
+  });
+
+  it("puts Webhook connectors above Data sources only when webhookFirst is set", () => {
+    const order = () => screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    const { unmount } = render(<ConnectorsPanel {...baseProps()} />);
+    expect(order().slice(0, 2)).toEqual(["Data sources", "Webhook connectors"]);
+    unmount();
+    render(<ConnectorsPanel {...baseProps({ webhookFirst: true })} />);
+    expect(order().slice(0, 2)).toEqual(["Webhook connectors", "Data sources"]);
   });
 });

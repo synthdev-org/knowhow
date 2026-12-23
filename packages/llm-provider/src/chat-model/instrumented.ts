@@ -172,6 +172,8 @@ export class InstrumentedChatModel implements ChatModel {
     // and both emissions are individually best-effort (see the two private
     // methods below): neither a broken usage recorder nor a broken exporter
     // may fail this call.
+    // A success after a malformed attempt must not carry that attempt's errorType.
+    if (succeeded) errorType = undefined;
     await this.safeRecordUsage(context, usage, latencyMs, status, errorType);
     this.safeEmit(context, usage, latencyMs, status, errorType);
 

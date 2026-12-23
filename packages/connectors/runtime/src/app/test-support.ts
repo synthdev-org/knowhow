@@ -120,6 +120,9 @@ export function makeSyncState(overrides: Partial<SyncState> & Pick<SyncState, "t
     consecutiveErrorRuns: 0,
     quarantined: false,
     nextAttemptAt: null,
+    lastRunDocumentsDelivered: 0,
+    lastRunDocumentsFailed: 0,
+    lastErrorOrigin: null,
     updatedAt: new Date(0).toISOString(),
     ...overrides,
   };
@@ -483,6 +486,26 @@ export function fakeDocumentStatusStore(options?: { throwOnRecordAttemptCall?: n
         lastSuccessAt: input.success ? input.attemptedAt : (existing?.lastSuccessAt ?? null),
         lastError: input.success ? null : input.error,
       });
+    }),
+    recordSuccessIfFailing: vi.fn((input) => {
+      const key = documentStatusRowKey(input.tenantId, input.source, input.sourceId);
+      const existing = rows.get(key);
+      if (existing?.lastError) {
+        rows.set(key, { ...existing, lastAttemptedAt: input.attemptedAt, lastSuccessAt: input.attemptedAt, lastError: null });
+      }
+      return Promise.resolve();
+    }),
+    listFailingByContainer: vi.fn((tenantId: string, connectorInstance: string, containerKey: string, limit: number) => {
+      const failing = [...rows.values()]
+        .filter(
+          (row) =>
+            row.tenantId === tenantId &&
+            row.sourceId.startsWith(`${connectorInstance}:`) &&
+            row.containerKey === containerKey &&
+            (row.lastSuccessAt === null || row.lastSuccessAt < row.lastAttemptedAt),
+        )
+        .sort((a, b) => (a.lastAttemptedAt === b.lastAttemptedAt ? (a.sourceId < b.sourceId ? 1 : -1) : a.lastAttemptedAt < b.lastAttemptedAt ? 1 : -1));
+      return Promise.resolve({ rows: failing.slice(0, limit), total: failing.length });
     }),
     // Replicates `PgDocumentStatusStore.listByTenant`'s real filter/sort/
     // cursor semantics in memory (not just a bare filter-by-tenant) — the

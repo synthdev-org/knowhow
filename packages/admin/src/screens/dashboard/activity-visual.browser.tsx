@@ -12,8 +12,8 @@ afterEach(cleanup);
 const body = {
   generatedAt: "2026-12-17T12:10:00.000Z",
   syncsInFlight: [
-    { connectorInstance: "acme-confluence", containerKey: "ARCH", source: "confluence", mode: "incremental", cadence: "fetch", startedAt: "2026-12-17T12:07:05.000Z", pagesDeliveredThisRun: 1234 },
-    { connectorInstance: "acme-github", containerKey: "knowhow", source: "github", mode: "full", cadence: "sweep", startedAt: "2026-12-17T11:00:00.000Z", pagesDeliveredThisRun: 12 },
+    { connectorInstance: "acme-confluence", containerKey: "ARCH", source: "confluence", mode: "incremental", cadence: "fetch", startedAt: "2026-12-17T12:07:05.000Z", pagesDeliveredThisRun: 1234, documentsDelivered: 412, documentsFailed: 0, lastProgressAt: "2026-12-17T12:09:55.000Z" },
+    { connectorInstance: "acme-github", containerKey: "knowhow", source: "github", mode: "full", cadence: "sweep", startedAt: "2026-12-17T11:00:00.000Z", pagesDeliveredThisRun: 12, documentsDelivered: 30, documentsFailed: 0, lastProgressAt: "2026-12-17T11:01:00.000Z" },
   ],
   queries: { lastMinute: 7, lastHour: 100, errorsLastHour: 2, p50Ms: 40, p95Ms: 900 },
   indexing: { chunksLastHour: 321, chunksLast24h: 1000 },
@@ -46,8 +46,14 @@ describe("activity panel, real CSS", () => {
 
   it("keeps each running-now row's cells on one line", async () => {
     await renderPanel();
-    for (const text of ["acme-confluence / ARCH", "acme-github / knowhow", "2m 55s", "1h 10m", "1,234", "incremental"]) {
-      expect(lineCount(screen.getByText(text))).toBe(1);
+    for (const text of ["acme-confluence / ARCH", "acme-github / knowhow", "2m 55s", "1h 10m", "1,234 pages", "incremental"]) {
+      expect(lineCount(screen.getByText(text)), text).toBe(1);
     }
+  });
+
+  it("shows the last-activity line for each run", async () => {
+    await renderPanel();
+    expect(screen.getByText("Last activity 5s ago").getBoundingClientRect().width).toBeGreaterThan(0);
+    expect(screen.getByText(/Stalled: no progress for 1h 9m/).getBoundingClientRect().width).toBeGreaterThan(0);
   });
 });

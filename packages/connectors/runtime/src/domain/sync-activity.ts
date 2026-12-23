@@ -16,6 +16,9 @@ export interface SyncActivityRecorder {
   /** Returns an opaque run id for pageDelivered/end. */
   begin(run: SyncRunStart): string;
   pageDelivered(runId: string): void;
+  /** One document finished (indexed/deleted, or failed). Counts it and marks progress. */
+  // eslint-disable-next-line no-unused-vars -- parameter name in a type signature, not a variable
+  documentProcessed(runId: string, outcome: "delivered" | "failed"): void;
   /** Idempotent. */
   end(runId: string): void;
 }
@@ -29,6 +32,10 @@ export interface SyncActivityEntry {
   readonly cadence: "fetch" | "sweep";
   readonly startedAt: string;
   readonly pagesDeliveredThisRun: number;
+  readonly documentsDelivered: number;
+  readonly documentsFailed: number;
+  /** ISO UTC: last sign of life (run start, then each page/document). */
+  readonly lastProgressAt: string;
 }
 
 export interface SyncActivityReader {

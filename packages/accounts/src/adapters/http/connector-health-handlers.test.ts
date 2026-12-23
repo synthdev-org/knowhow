@@ -53,6 +53,7 @@ function fakeDeps(overrides: Partial<AccountsServerDeps> = {}): AccountsServerDe
     dismissConflict: unexercisedUseCase("dismissConflict"),
     revertResolution: unexercisedUseCase("revertResolution"),
     getConnectorHealth: unexercisedUseCase("getConnectorHealth"),
+    getConnectorFailingDocuments: unexercisedUseCase("getConnectorFailingDocuments"),
     getWebhookHealth: unexercisedUseCase("getWebhookHealth"),
     getEnrichmentLayerConfig: unexercisedUseCase("getEnrichmentLayerConfig"),
     updateEnrichmentLayerConfig: unexercisedUseCase("updateEnrichmentLayerConfig"),
@@ -141,6 +142,11 @@ const SUMMARY: ConnectorHealthSummary = {
   lastError: null,
   consecutiveFailures: 0,
   quarantined: false,
+  nextAttemptAt: null,
+  lastRunDocumentsDelivered: 0,
+  lastRunDocumentsFailed: 0,
+  lastRunOutcome: null,
+  errorClass: null,
   updatedAt: "2026-08-01T00:00:00.000Z",
 };
 
@@ -169,6 +175,19 @@ describe("GET /api/accounts/connectors/health", () => {
     expect(getConnectorHealth.execute).toHaveBeenCalledWith({ actingRole: "member", tenantId: "tenant-7" });
     expect(res.status).toBe(200);
     expect(JSON.parse(res.body)).toEqual({ connectorHealth: [SUMMARY] });
+  });
+
+  it.each([
+    ["member", "Entity failed to be updated: 3"],
+    ["admin", "acme-confluence:12345: Entity failed to be updated: 3"],
+  ] as const)("shows %s the lastError %s (source id is admin-only)", async (role, expected) => {
+    const failing = { ...SUMMARY, lastError: "acme-confluence:12345: Entity failed to be updated: 3" };
+    const getConnectorHealth = { execute: vi.fn().mockResolvedValue([failing]) };
+    const { server } = createAccountsServer(fakeDeps({ resolveSession: fakeResolvedSession({ role }), getConnectorHealth }));
+
+    const res = await dispatch(server, { url: "/api/accounts/connectors/health", headers: SESSION_COOKIE_HEADER });
+
+    expect(JSON.parse(res.body).connectorHealth[0].lastError).toBe(expected);
   });
 
   it("returns an empty list, not an error, when the tenant has no configured containers", async () => {
@@ -352,5 +371,72 @@ describe("GET /api/accounts/connectors/webhook-health", () => {
 
     expect(getWebhookHealth.execute).toHaveBeenCalledWith({ actingRole: "admin", tenantId: "tenant-a" });
     expect(JSON.parse(res.body)).toEqual({ webhookHealth: [WEBHOOK_SUMMARY] });
+  });
+});
+
+describe("GET /api/accounts/connectors/failing-documents", () => {
+  const URL_BASE = "/api/accounts/connectors/failing-documents";
+  const RESULT = {
+    total: 12,
+    documents: [{ sourceId: "inst:doc-1", title: "Doc 1", lastAttemptedAt: "2026-08-01T00:00:00.000Z", lastError: "boom", errorClass: "persistent" as const }],
+  };
+
+  it("returns 401 without a session", async () => {
+    const { server } = createAccountsServer(fakeDeps());
+    const res = await dispatch(server, { url: `${URL_BASE}?connectorInstance=i&containerKey=c` });
+    expect(res.status).toBe(401);
+  });
+
+  it("passes the session role/tenant and query to the use case (default limit 10) and returns the DTO", async () => {
+    const getConnectorFailingDocuments = { execute: vi.fn().mockResolvedValue(RESULT) };
+    const deps = fakeDeps({ resolveSession: fakeResolvedSession({ tenantId: "tenant-7", role: "admin" }), getConnectorFailingDocuments });
+    const { server } = createAccountsServer(deps);
+
+    const res = await dispatch(server, { url: `${URL_BASE}?connectorInstance=inst&containerKey=repo`, headers: SESSION_COOKIE_HEADER });
+
+    expect(getConnectorFailingDocuments.execute).toHaveBeenCalledWith({ actingRole: "admin", tenantId: "tenant-7", connectorInstance: "inst", containerKey: "repo", limit: 10 });
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.body)).toEqual(RESULT);
+  });
+
+  it("clamps an oversized limit to the maximum", async () => {
+    const getConnectorFailingDocuments = { execute: vi.fn().mockResolvedValue(RESULT) };
+    const { server } = createAccountsServer(fakeDeps({ resolveSession: fakeResolvedSession(), getConnectorFailingDocuments }));
+
+    await dispatch(server, { url: `${URL_BASE}?connectorInstance=i&containerKey=c&limit=9999`, headers: SESSION_COOKIE_HEADER });
+
+    expect(getConnectorFailingDocuments.execute).toHaveBeenCalledWith(expect.objectContaining({ limit: 50 }));
+  });
+
+  it.each([
+    ["missing connectorInstance", "?containerKey=c", "connectorInstance"],
+    ["missing containerKey", "?connectorInstance=i", "containerKey"],
+    ["a non-numeric limit", "?connectorInstance=i&containerKey=c&limit=abc", "limit"],
+  ])("answers 400 for %s", async (_label, query, field) => {
+    const { server } = createAccountsServer(fakeDeps({ resolveSession: fakeResolvedSession() }));
+    const res = await dispatch(server, { url: `${URL_BASE}${query}`, headers: SESSION_COOKIE_HEADER });
+    expect(res.status).toBe(400);
+    expect(JSON.parse(res.body)).toEqual({ error: "invalid_argument", field });
+  });
+
+  it("maps ForbiddenError (a member) to 403", async () => {
+    const getConnectorFailingDocuments = { execute: vi.fn().mockRejectedValue(new ForbiddenError("read", "ConnectorDiagnostics")) };
+    const { server } = createAccountsServer(fakeDeps({ resolveSession: fakeResolvedSession({ role: "member" }), getConnectorFailingDocuments }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const res = await dispatch(server, { url: `${URL_BASE}?connectorInstance=i&containerKey=c`, headers: SESSION_COOKIE_HEADER });
+
+    expect(res.status).toBe(403);
+    expect(JSON.parse(res.body)).toEqual({ error: "forbidden" });
+  });
+
+  it("maps an unexpected failure to 503", async () => {
+    const getConnectorFailingDocuments = { execute: vi.fn().mockRejectedValue(new Error("db down")) };
+    const { server } = createAccountsServer(fakeDeps({ resolveSession: fakeResolvedSession(), getConnectorFailingDocuments }));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const res = await dispatch(server, { url: `${URL_BASE}?connectorInstance=i&containerKey=c`, headers: SESSION_COOKIE_HEADER });
+
+    expect(res.status).toBe(503);
   });
 });

@@ -120,17 +120,33 @@ import { parseRelationshipRecord, type UpsertRelationshipRecord } from "./relati
 // is idempotent (see the CONSISTENCY MODEL note above), so retrying it in a
 // fresh transaction with jittered backoff is safe.
 const AGE_CONCURRENT_UPDATE = /Entity failed to be updated|tuple concurrently updated/i;
-const AGE_MIRROR_ATTEMPTS = 6;
-const AGE_MIRROR_BASE_DELAY_MS = 20;
+// The original 6 x 20ms window (<1s) was shorter than a hot entity's lock hold under
+// concurrent syncs: documents exhausted it, and one such document marked a whole
+// connector run as failed ("needs attention"). ~10s total, each delay capped.
+const AGE_MIRROR_ATTEMPTS = 10;
+const AGE_MIRROR_BASE_DELAY_MS = 50;
+const AGE_MIRROR_MAX_DELAY_MS = 2000;
 
-export async function withAgeConcurrencyRetry<T>(attempt: () => Promise<T>): Promise<T> {
+/** `retried`: a contended attempt is being repeated. `exhausted`: the retry window was too short and the error escaped. */
+export type AgeMirrorRetryEvent = "retried" | "exhausted";
+
+export async function withAgeConcurrencyRetry<T>(
+  attempt: () => Promise<T>,
+  // eslint-disable-next-line no-unused-vars -- parameter name in a type signature, not a variable
+  onRetryEvent?: (event: AgeMirrorRetryEvent) => void,
+): Promise<T> {
   for (let n = 1; ; n++) {
     try {
       return await attempt();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (n >= AGE_MIRROR_ATTEMPTS || !AGE_CONCURRENT_UPDATE.test(message)) throw error;
-      const backoff = AGE_MIRROR_BASE_DELAY_MS * 2 ** (n - 1);
+      if (!AGE_CONCURRENT_UPDATE.test(message)) throw error;
+      if (n >= AGE_MIRROR_ATTEMPTS) {
+        onRetryEvent?.("exhausted");
+        throw error;
+      }
+      onRetryEvent?.("retried");
+      const backoff = Math.min(AGE_MIRROR_BASE_DELAY_MS * 2 ** (n - 1), AGE_MIRROR_MAX_DELAY_MS);
       await new Promise((resolve) => setTimeout(resolve, backoff + Math.random() * backoff));
     }
   }
@@ -365,6 +381,8 @@ export class AgeGraphStore implements GraphStore {
   constructor(
     private readonly pools: TenantPoolMap,
     private readonly tenantResolver: TenantResolver,
+    // eslint-disable-next-line no-unused-vars -- TS parameter property, read as `this.onMirrorRetryEvent`
+    private readonly onMirrorRetryEvent?: (event: AgeMirrorRetryEvent) => void,
   ) {}
 
   async upsertEntities(
@@ -494,6 +512,7 @@ export class AgeGraphStore implements GraphStore {
         ]);
       }
       }),
+      this.onMirrorRetryEvent,
     );
   }
 

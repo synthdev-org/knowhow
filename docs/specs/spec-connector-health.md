@@ -814,3 +814,64 @@ role-less destination, "Confluence Pages" (`/admin/confluence-pages`), alongside
 spec's own per-container `ListConnectorHealth` dashboard rather than replacing any part of it.
 No change to `visibleNavItems`'s role-filter logic (both admin and member see it, same as every
 other unconditional entry) and no change to any of this spec's own Build Units.
+
+## Amendment: diagnostic detail for admins (decided, backend applied 2026-12-21)
+
+**Problem.** An admin who saw "1 connector needs attention" (`Recent error: Entity failed to be
+updated: 3`, an Apache AGE concurrent-update error) could not tell which connector, which document
+failed, whether the run was progressing, or whether it would clear by itself. Causes: `last_error`
+held only the LAST document error with no document id; a run that finished with failed documents
+looked the same as a run that failed; the in-flight activity view counted pages (100 documents each,
+indexed one by one with LLM enrichment), so a slow page looked like a hang; and
+`connector_document_status` was written for Confluence only. This amendment changes the backend
+only; the admin screens (dashboard list, row states, "Running now", detail sheet, "Copy
+diagnostics") are a separate slice that builds on the contract below.
+
+**Decisions.**
+
+- **A1 - the stored document error names the document.** `SyncContainer` stores `lastDocumentError`
+  as `{qualifiedSourceId}: {message}` (`{connectorInstance}:{sourceId}`). The raw message is still
+  what `connector_document_status.last_error` holds.
+- **A2 - last-run counts and error origin on `connector_sync_state`** (migration
+  `connectors/runtime` `0010_connector_sync_state_run_counts.sql`): `last_run_documents_delivered`
+  and `last_run_documents_failed` (`INT NOT NULL DEFAULT 0`, counts of the most recent run so far,
+  written on every page and on a connector error through the existing `nextSyncState` transition;
+  a budget-exhausted reschedule carries them forward) and `last_error_origin`
+  (`'run' | 'documents' | NULL`: a `ConnectorError` ended the run, or the run completed and only
+  documents failed). Existing rows read as 0 / 0 / NULL.
+- **A3 - activity registry.** `SyncActivityRecorder.documentProcessed(runId, 'delivered' | 'failed')`
+  is called per document; `SyncActivityEntry` gains `documentsDelivered`, `documentsFailed` and
+  `lastProgressAt` (any page or document moves it). Surfaced unchanged through `ListSyncActivity`
+  and `GET /api/accounts/activity`. The registry stays in-memory and best-effort.
+- **A4 - per-document status for every source, failures only.** Confluence behaviour is unchanged
+  (every attempt). For other sources a failure upserts the `connector_document_status` row and a
+  later success runs `recordSuccessIfFailing`, a plain `UPDATE ... WHERE last_error IS NOT NULL`
+  that never inserts; so volume is bounded by failures, plus one cheap keyed UPDATE per successful
+  document (a known cost; if it matters, gate it on "this container has a failure row").
+- **A5 - failed run vs completed with errors, without a new status.** `ConnectorHealthSummary` keeps
+  `status` (`healthy | recent_error | quarantined | never_synced`) and its meaning, so the
+  "needs attention" predicate and quarantine semantics are untouched. A derived `lastRunOutcome`
+  (`'failed' | 'completed_with_errors' | null`, from `last_error_origin`; a legacy row with an error
+  and no origin reads `'failed'`) tells the two apart.
+- **A6 - one server-side error classifier.** `connectors/runtime/src/domain/error-class.ts`
+  (`classifyError`) is the only place that decides `errorClass: 'transient' | 'persistent' | null`.
+  Transient: the AGE family (`Entity failed to be updated`, `tuple concurrently updated`). Everything
+  else with an error is persistent. It runs on the RAW message; the exposed text is sanitized.
+- **A7 - failing-documents read.** New `ListConnectorFailingDocuments` use case over a new
+  `DocumentStatusStore.listFailingByContainer` (documents of one `{connectorInstance, containerKey}`
+  whose latest attempt failed, newest first, capped, plus `total`). Wrapped by accounts'
+  `GetConnectorFailingDocuments` behind a new admin-only CASL ability `read ConnectorDiagnostics`
+  (no member grant) and exposed as `GET /api/accounts/connectors/failing-documents`. Tenant
+  isolation is the existing RLS on `connector_document_status`.
+
+**HTTP contract additions** (full field list in `packages/accounts/src/adapters/http/contract.ts`):
+`ConnectorHealthSummaryDto` gains `nextAttemptAt`, `lastRunDocumentsDelivered`,
+`lastRunDocumentsFailed`, `lastRunOutcome`, `errorClass`; `ActivitySyncDto` gains
+`documentsDelivered`, `documentsFailed`, `lastProgressAt`; new `GET
+/api/accounts/connectors/failing-documents?connectorInstance=&containerKey=&limit=` returning
+`{ documents: FailingDocumentDto[], total }` (default limit 10, max 50; 400 `invalid_argument` with
+`field` for a missing/invalid parameter; 403 for a member).
+
+**Amends** `spec-connectors.md` (sync-container delivery bookkeeping, `connector_sync_state`
+columns), `spec-accounts.md` (one more admin-only wrapper, route and CASL subject) and
+`spec-activity.md` (three more fields per in-flight run).

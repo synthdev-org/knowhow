@@ -71,7 +71,6 @@ describe("IndexingPolicyScreen", () => {
     expect(screen.getByText(/does not delete anything already derived/)).toBeInTheDocument();
     expect(screen.getByText(/AI-generated wiki answers and pages leave this content out of what is sent to the model/)).toBeInTheDocument();
     expect(screen.getByText(/Recommended OFF if the goal is to keep private code/)).toBeInTheDocument();
-    expect(screen.getByText(/case-sensitive/)).toBeInTheDocument();
   });
 
   it("renders rows with text badges, match counts, and warns on a zero-match row only when the source has stamped documents", async () => {
@@ -84,7 +83,7 @@ describe("IndexingPolicyScreen", () => {
     expect(await screen.findByText("code / typo")).toBeInTheDocument();
     expect(screen.getByText("4 matching documents")).toBeInTheDocument();
     expect(screen.getAllByText("No documents matched. Check the container key.")).toHaveLength(1);
-    expect(screen.getAllByText("LLM off").length).toBe(3);
+    expect(screen.getAllByRole("switch").filter((sw) => !(sw as HTMLInputElement).checked).length).toBe(3);
   });
 
   it("warns about unstamped documents per source", async () => {
@@ -97,6 +96,8 @@ describe("IndexingPolicyScreen", () => {
     const fetchImpl = makeFetch({ policies: [policy(), policy({ containerKey: "open", llmEnrichment: true })] });
     render(<IndexingPolicyScreen apiDeps={{ fetchImpl }} />);
     await screen.findByText("code / open");
+    expect(screen.queryByRole("combobox", { name: "Propositions for code / chaptered" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Show advanced overrides" }));
 
     expect(screen.getByRole("combobox", { name: "Propositions for code / chaptered" })).toBeDisabled();
     expect(screen.getByRole("combobox", { name: "Entity graph for code / chaptered" })).toBeDisabled();
@@ -113,6 +114,11 @@ describe("IndexingPolicyScreen", () => {
     expect(l2).toHaveAccessibleDescription("Inherit follows the tenant/source default");
   });
 
+  it("shows a capped container count as 1,000+ rather than an exact number", async () => {
+    render(<IndexingPolicyScreen apiDeps={{ fetchImpl: makeFetch({ stamped: [{ source: "code", containerKey: "big", documentCount: 1000 }] }) }} />);
+    expect(await screen.findByText("1,000+ documents")).toBeInTheDocument();
+  });
+
   it("an inheriting row follows the tenant default", async () => {
     const fetchImpl = makeFetch({ policies: [policy({ llmEnrichment: null })], defaultOn: false });
     render(<IndexingPolicyScreen apiDeps={{ fetchImpl }} />);
@@ -120,86 +126,19 @@ describe("IndexingPolicyScreen", () => {
     expect(screen.getByRole("switch", { name: "LLM enrichment for code / chaptered" })).not.toBeChecked();
   });
 
-  it("suggests container keys from stamped containers (current source) and connector health", async () => {
-    const fetchImpl = makeFetch({
-      stamped: [
-        { source: "code", containerKey: "stamped-code", documentCount: 1 },
-        { source: "slack", containerKey: "stamped-slack", documentCount: 1 },
-      ],
-      health: { connectorHealth: [{ containerKey: "health-key" }] },
-    });
-    const { container } = render(<IndexingPolicyScreen apiDeps={{ fetchImpl }} />);
-    await screen.findByRole("form", { name: "Add container policy" });
-    const values = [...container.querySelectorAll("datalist option")].map((o) => o.getAttribute("value"));
-    expect(values).toEqual(["stamped-code", "health-key"]);
-  });
-
-  it("says the suggestion list is capped when the server reports truncation", async () => {
-    const base = makeFetch({});
-    const fetchImpl = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) =>
-      String(input) === "/api/accounts/indexing-policies" && (init.method ?? "GET") === "GET"
-        ? json(200, { policies: [], stampedContainers: [], stampedContainersTruncated: true, unstampedDocumentCounts: {} })
-        : base(input, init),
-    );
-    render(<IndexingPolicyScreen apiDeps={{ fetchImpl }} />);
-    expect(await screen.findByText(/Suggestions list only the first 200 containers/)).toBeInTheDocument();
-  });
-
-  it("still loads when the connector-health fetch fails", async () => {
-    render(<IndexingPolicyScreen apiDeps={{ fetchImpl: makeFetch({ health: "fail" }) }} />);
-    expect(await screen.findByRole("form", { name: "Add container policy" })).toBeInTheDocument();
-  });
-
-  it("admin adds a policy for a not-yet-existing container: trims the key, PUTs it, shows the row and an aria-live toast", async () => {
-    const saved = policy({ containerKey: "newrepo", matchedDocumentCount: 0 });
-    const fx: Fixture = { policies: [] };
-    const fetchImpl = makeFetch(fx, (url, init) => {
-      if (url === "/api/accounts/indexing-policies" && init.method === "PUT") {
-        fx.policies = [saved];
-        return json(200, { policy: saved, stampsPending: true });
-      }
-      return undefined;
-    });
-    const user = userEvent.setup();
-    const { container } = render(<IndexingPolicyScreen apiDeps={{ fetchImpl }} />);
-    await screen.findByRole("form", { name: "Add container policy" });
-
-    expect(screen.getByRole("button", { name: "Add policy" })).toBeDisabled();
-    await user.type(screen.getByLabelText("Container key"), "  newrepo  ");
-    await user.click(screen.getByRole("button", { name: "Add policy" }));
-
-    expect(await screen.findByText("code / newrepo")).toBeInTheDocument();
-    expect(JSON.parse(calls(fetchImpl, "PUT")[0]![1]!.body as string)).toEqual({ source: "code", containerKey: "newrepo", llmEnrichment: false });
-    const live = container.querySelector("[aria-live='polite']")!;
-    expect(within(live as HTMLElement).getByRole("status")).toHaveTextContent("Re-stamping is incomplete");
-    expect(screen.getByLabelText("Container key")).toHaveValue("");
-  });
-
-  it("adding a policy for an existing key sends ONLY llmEnrichment (the server merges, so layer 2/4 overrides are kept)", async () => {
-    const existing = policy({ layer2Enabled: true, layer4Enabled: false, llmEnrichment: true });
-    const fetchImpl = makeFetch({ policies: [existing] }, (url, init) => (url === "/api/accounts/indexing-policies" && init.method === "PUT" ? json(200, { policy: existing, stampsPending: false }) : undefined));
+  it("lists an already-indexed container with no policy and creates its policy from the switch", async () => {
+    const created = policy({ containerKey: "seen", llmEnrichment: false });
+    const fetchImpl = makeFetch({ stamped: [{ source: "code", containerKey: "seen", documentCount: 7 }], defaultOn: true }, (url, init) => (url === "/api/accounts/indexing-policies" && init.method === "PUT" ? json(200, { policy: created, stampsPending: false }) : undefined));
     const user = userEvent.setup();
     render(<IndexingPolicyScreen apiDeps={{ fetchImpl }} />);
-    await screen.findByRole("form", { name: "Add container policy" });
 
-    await user.type(screen.getByLabelText("Container key"), "chaptered");
-    await user.click(screen.getByRole("button", { name: "Add policy" }));
+    expect(await screen.findByText("code / seen")).toBeInTheDocument();
+    expect(screen.getByText("Follows the default")).toBeInTheDocument();
+    expect(screen.getByText("7 documents")).toBeInTheDocument();
+    await user.click(screen.getByRole("switch", { name: "LLM enrichment for code / seen" }));
 
     await waitFor(() => expect(calls(fetchImpl, "PUT")).toHaveLength(1));
-    expect(JSON.parse(calls(fetchImpl, "PUT")[0]![1]!.body as string)).toEqual({ source: "code", containerKey: "chaptered", llmEnrichment: false });
-  });
-
-  it("a failed add keeps the typed key", async () => {
-    const fetchImpl = makeFetch({}, (url, init) => (url === "/api/accounts/indexing-policies" && init.method === "PUT" ? json(503, { error: "x" }) : undefined));
-    const user = userEvent.setup();
-    render(<IndexingPolicyScreen apiDeps={{ fetchImpl }} />);
-    await screen.findByRole("form", { name: "Add container policy" });
-
-    await user.type(screen.getByLabelText("Container key"), "keepme");
-    await user.click(screen.getByRole("button", { name: "Add policy" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("temporarily unavailable");
-    expect(screen.getByLabelText("Container key")).toHaveValue("keepme");
+    expect(JSON.parse(calls(fetchImpl, "PUT")[0]![1]!.body as string)).toEqual({ source: "code", containerKey: "seen", llmEnrichment: false });
   });
 
   it("toggling a row sends only the changed field and updates in place", async () => {
@@ -231,9 +170,9 @@ describe("IndexingPolicyScreen", () => {
     });
     const user = userEvent.setup();
     render(<IndexingPolicyScreen apiDeps={{ fetchImpl }} />);
-    await user.click(await screen.findByRole("button", { name: "Remove policy for code / a b" }));
+    await user.click(await screen.findByRole("button", { name: "Reset code / a b to default" }));
     expect(calls(fetchImpl, "DELETE")).toHaveLength(0);
-    await user.click(screen.getByRole("button", { name: "Confirm remove" }));
+    await user.click(screen.getByRole("button", { name: "Confirm reset" }));
 
     await waitFor(() => expect(screen.queryByText("code / a b")).not.toBeInTheDocument());
     expect(calls(fetchImpl, "DELETE")[0]![0]).toBe("/api/accounts/indexing-policies?source=code&containerKey=a+b");
@@ -257,6 +196,7 @@ describe("IndexingPolicyScreen", () => {
     );
     const user = userEvent.setup();
     render(<IndexingPolicyScreen apiDeps={{ fetchImpl }} />);
+    await user.click(await screen.findByRole("button", { name: "Show advanced overrides" }));
     await user.selectOptions(await screen.findByRole("combobox", { name: "Propositions for code / chaptered" }), "on");
     await waitFor(() => expect(calls(fetchImpl, "PUT")).toHaveLength(1));
     expect(JSON.parse(calls(fetchImpl, "PUT")[0]![1]!.body as string)).toEqual({ source: "code", containerKey: "chaptered", layer2Enabled: true });
@@ -346,28 +286,6 @@ describe("IndexingPolicyScreen", () => {
     await screen.findByText("code / chaptered");
 
     for (const sw of screen.getAllByRole("switch")) expect(sw).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Remove policy for code / chaptered" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Add policy" })).toBeDisabled();
-    expect(screen.getByLabelText("Container key")).toBeDisabled();
-  });
-
-  it("is keyboard operable: Tab reaches the key field and Enter submits", async () => {
-    const fx: Fixture = { policies: [] };
-    const fetchImpl = makeFetch(fx, (url, init) => {
-      if (init.method === "PUT") {
-        fx.policies = [policy({ containerKey: "kb" })];
-        return json(200, { policy: policy({ containerKey: "kb" }), stampsPending: false });
-      }
-      return undefined;
-    });
-    const user = userEvent.setup();
-    render(<IndexingPolicyScreen apiDeps={{ fetchImpl }} />);
-    await screen.findByRole("form", { name: "Add container policy" });
-
-    screen.getByLabelText("Source").focus();
-    await user.tab();
-    expect(screen.getByLabelText("Container key")).toHaveFocus();
-    await user.keyboard("kb{Enter}");
-    expect(await screen.findByText("code / kb")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reset code / chaptered to default" })).toBeDisabled();
   });
 });

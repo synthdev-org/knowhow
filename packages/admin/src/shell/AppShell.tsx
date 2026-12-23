@@ -78,8 +78,8 @@ const NAV_GROUPS: ReadonlyArray<{
   {
     heading: "Indexing",
     items: [
-      { label: "Indexing", href: "/admin/indexing" },
-      { label: "Indexing policy", href: "/admin/indexing-policy" },
+      { label: "Indexing features", href: "/admin/indexing" },
+      { label: "LLM enrichment policy", href: "/admin/indexing-policy" },
       { label: "LLM Usage", href: "/admin/llm-usage" },
     ],
   },

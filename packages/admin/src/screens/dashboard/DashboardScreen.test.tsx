@@ -8,7 +8,7 @@
 // bare sequential `mockResolvedValueOnce` chain, since a chain would
 // silently hand one family's queued response to the other's call depending
 // on call order.
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -32,6 +32,11 @@ function connector(overrides: Partial<Record<string, unknown>> = {}) {
     lastError: null,
     consecutiveFailures: 0,
     quarantined: false,
+    nextAttemptAt: null,
+    lastRunDocumentsDelivered: 0,
+    lastRunDocumentsFailed: 0,
+    lastRunOutcome: null,
+    errorClass: null,
     updatedAt: "2026-08-01T00:00:00.000Z",
     ...overrides,
   };
@@ -257,5 +262,57 @@ describe("DashboardScreen", () => {
     expect(await screen.findByText("Pull connectors")).toBeInTheDocument();
     expect(await screen.findByText("Webhook connectors")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  describe("attention list", () => {
+    const attention = async (rows: unknown[], webhooks: unknown[] = []) => {
+      const fetchImpl = routedFetchImpl({
+        "/connectors/health": [() => jsonResponse(200, { connectorHealth: rows })],
+        "/connectors/webhook-health": [() => jsonResponse(200, { webhookHealth: webhooks })],
+      });
+      render(<DashboardScreen apiDeps={{ fetchImpl }} />);
+      await screen.findByText("Pull connectors");
+    };
+
+    it("names each connector needing attention with its state, failure count, reason and a link to the Connectors screen", async () => {
+      await attention([
+        connector({ connectorInstance: "a", containerKey: "x", status: "recent_error", lastRunOutcome: "failed", consecutiveFailures: 1 }),
+        connector({ connectorInstance: "b", containerKey: "y", status: "recent_error", lastRunOutcome: "completed_with_errors", consecutiveFailures: 3 }),
+        connector({ connectorInstance: "c", containerKey: "z", status: "quarantined", quarantined: true, consecutiveFailures: 10 }),
+        connector({ connectorInstance: "ok", containerKey: "fine", status: "healthy" }),
+      ]);
+      const region = screen.getByRole("region", { name: "Connectors needing attention" });
+      const items = within(region).getAllByRole("listitem");
+      expect(items).toHaveLength(3);
+      expect(items[0]).toHaveTextContent("a / x");
+      expect(items[0]).toHaveTextContent("Failed run");
+      expect(items[0]).toHaveTextContent("1 failed attempt · Retrying automatically");
+      expect(items[1]).toHaveTextContent("Completed with errors");
+      expect(items[2]).toHaveTextContent("Quarantined");
+      expect(items[2]).toHaveTextContent("10 failed attempts · Needs you");
+      expect(within(items[0]!).getByRole("link", { name: "View details for a / x" })).toHaveAttribute("href", "/admin/connectors");
+      expect(region).not.toHaveTextContent("ok / fine");
+    });
+
+    it("includes webhook containers needing attention, and still keeps the total count", async () => {
+      await attention([], [webhookContainer({ parkedCount: 2, lastError: "x" })]);
+      expect(screen.getByRole("region", { name: "Connectors needing attention" })).toHaveTextContent("Zapier feed");
+      expect(screen.getByText("1 connector needs attention")).toBeInTheDocument();
+    });
+
+    it("keeps one family's attention items and flags only the family whose fetch failed", async () => {
+      const fetchImpl = routedFetchImpl({
+        "/connectors/health": [() => jsonResponse(503, { error: "unavailable" })],
+        "/connectors/webhook-health": [() => jsonResponse(200, { webhookHealth: [webhookContainer({ parkedCount: 2, lastError: "x" })] })],
+      });
+      render(<DashboardScreen apiDeps={{ fetchImpl }} />);
+      expect(await screen.findByRole("region", { name: "Connectors needing attention" })).toHaveTextContent("Zapier feed");
+      expect(screen.getByRole("alert")).toHaveTextContent(/pull connectors/i);
+    });
+
+    it("renders no list when nothing needs attention", async () => {
+      await attention([connector({ status: "healthy" })]);
+      expect(screen.queryByRole("region", { name: "Connectors needing attention" })).not.toBeInTheDocument();
+    });
   });
 });

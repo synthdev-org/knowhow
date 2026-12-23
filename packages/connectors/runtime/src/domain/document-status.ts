@@ -132,4 +132,22 @@ export interface DocumentStatusStore {
    *  `opts.filter` is applied server-side against the FULL tenant/source
    *  dataset before pagination, never only the current page. */
   listByTenant(tenantId: string, source: string, opts: ListDocumentStatusOpts): Promise<DocumentStatusPage>;
+
+  /** Clears a prior failure after a later success, WITHOUT inserting: touches only an existing row
+   *  whose `lastError` is set (a plain UPDATE, never an upsert), so a source that tracks failures
+   *  only (every non-Confluence source) writes nothing per ordinary success. No-op otherwise. */
+  // eslint-disable-next-line no-unused-vars -- parameter name in a type signature, not a variable
+  recordSuccessIfFailing(input: { tenantId: string; source: string; sourceId: string; attemptedAt: string }): Promise<void>;
+
+  /** Documents of ONE container whose latest attempt failed (the same "needs attention" predicate
+   *  as `filter.needsAttentionOnly`), newest attempt first, capped at `limit`; `total` counts them
+   *  all. Scoped by the `{connectorInstance}:` source-id prefix plus `containerKey`. */
+  /* eslint-disable no-unused-vars -- parameter names in a type signature, not variables */
+  listFailingByContainer(
+    tenantId: string,
+    connectorInstance: string,
+    containerKey: string,
+    limit: number,
+  ): Promise<{ readonly rows: readonly DocumentStatusRow[]; readonly total: number }>;
+  /* eslint-enable no-unused-vars */
 }

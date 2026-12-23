@@ -18,18 +18,42 @@ export function createSyncMetrics(meter: Meter): SyncMetrics {
   const instanceSourceErrors = meter.createCounter("connectors_runtime_instance_source_errors_total", {
     description: "Instance-source reads that failed and fell back to the last good (or env) list.",
   });
+  const documents = meter.createCounter("connectors_documents_total", {
+    description: "Documents attempted by sync runs, by source and outcome; the failure ratio a run-level outcome hides.",
+  });
+  const documentFailures = meter.createCounter("connectors_document_failures_total", {
+    description: "Failed documents by error class: transient (AGE contention, expected to clear) vs persistent (needs a person).",
+  });
+  const statusWriteFailures = meter.createCounter("connectors_document_status_write_failures_total", {
+    description: "Swallowed per-document status writes; non-zero means the failing-documents list may be stale.",
+  });
   const duration = meter.createHistogram("connectors_sweep_duration_ms", {
     unit: "ms",
     description: "How long a whole-source sweep took.",
     advice: { explicitBucketBoundaries: SWEEP_BUCKETS_MS },
   });
   return {
-    syncRun: (source, outcome) => runs.add(1, { source, outcome }),
+    syncRun: (source, outcome) => {
+      runs.add(1, { source, outcome });
+    },
     sweep: (source, result, durationMs) => {
       sweeps.add(1, { source, result });
       duration.record(durationMs, { source, result });
     },
-    sweepDeleted: (source) => deletes.add(1, { source }),
-    instanceSourceError: () => instanceSourceErrors.add(1),
+    sweepDeleted: (source) => {
+      deletes.add(1, { source });
+    },
+    instanceSourceError: () => {
+      instanceSourceErrors.add(1);
+    },
+    document: (source, outcome) => {
+      documents.add(1, { source, outcome });
+    },
+    documentFailure: (source, errorClass) => {
+      documentFailures.add(1, { source, error_class: errorClass });
+    },
+    documentStatusWriteFailure: (source, op) => {
+      statusWriteFailures.add(1, { source, op });
+    },
   };
 }

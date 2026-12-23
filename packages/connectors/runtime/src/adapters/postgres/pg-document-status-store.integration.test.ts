@@ -300,6 +300,52 @@ describe("connectors/runtime adapters/postgres — connector_document_status aga
     });
   });
 
+  describe("PgDocumentStatusStore — failure-only tracking (spec-connector-health.md diagnostic amendment)", () => {
+    const pool = new Pool(PG_CONNECTION);
+    const store = new PgDocumentStatusStore({ default: pool as unknown as TenantPoolMap["default"] }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    afterAll(async () => {
+      await pool.end();
+    });
+
+    it("recordSuccessIfFailing clears an existing failure and never inserts a row for an untracked document", async () => {
+      const tenantId = randomUUID();
+      const failing = `inst-a:${randomUUID()}`;
+      await store.recordAttempt(fixtureAttempt({ tenantId, source: "github", sourceId: failing, success: false, error: "boom" }));
+
+      await store.recordSuccessIfFailing({ tenantId, source: "github", sourceId: failing, attemptedAt: "2026-08-22T00:00:00.000Z" });
+      await store.recordSuccessIfFailing({ tenantId, source: "github", sourceId: "inst-a:untracked", attemptedAt: "2026-08-22T00:00:00.000Z" });
+
+      const page = await store.listByTenant(tenantId, "github", { limit: 10 });
+      expect(page.rows).toEqual([expect.objectContaining({ sourceId: failing, lastError: null, lastSuccessAt: "2026-08-22T00:00:00.000000Z" })]);
+    });
+
+    it("listFailingByContainer returns this instance+container's failing documents newest first, with a total beyond the limit", async () => {
+      const tenantId = randomUUID();
+      const attempt = (sourceId: string, containerKey: string, at: string, success = false) =>
+        store.recordAttempt(fixtureAttempt({ tenantId, source: "github", sourceId, containerKey, attemptedAt: at, success, error: success ? null : "boom" }));
+      await attempt("inst-a:1", "repo", "2026-08-20T00:00:01.000Z");
+      await attempt("inst-a:2", "repo", "2026-08-20T00:00:02.000Z");
+      await attempt("inst-a:3", "repo", "2026-08-20T00:00:03.000Z");
+      await attempt("inst-a:ok", "repo", "2026-08-20T00:00:04.000Z", true);
+      await attempt("inst-a:elsewhere", "other-repo", "2026-08-20T00:00:05.000Z");
+      await attempt("inst-b:1", "repo", "2026-08-20T00:00:06.000Z");
+
+      const result = await store.listFailingByContainer(tenantId, "inst-a", "repo", 2);
+
+      expect(result.total).toBe(3);
+      expect(result.rows.map((r) => r.sourceId)).toEqual(["inst-a:3", "inst-a:2"]);
+    });
+
+    it("listFailingByContainer never returns another tenant's failing documents", async () => {
+      const tenantA = randomUUID();
+      const tenantB = randomUUID();
+      await store.recordAttempt(fixtureAttempt({ tenantId: tenantB, source: "github", sourceId: "inst-a:1", containerKey: "repo", success: false, error: "boom" }));
+
+      expect(await store.listFailingByContainer(tenantA, "inst-a", "repo", 10)).toEqual({ rows: [], total: 0 });
+    });
+  });
+
   describe("cross-tenant RLS case (mandatory) — reuses tenancy's Phase-1 template", () => {
     const tenantA = randomUUID();
     const tenantB = randomUUID();

@@ -127,6 +127,8 @@ export function ConnectorsScreen({ apiDeps = {} }: ConnectorsScreenProps) {
   const [quarantineSubmitting, setQuarantineSubmitting] = useState(false);
   const [quarantineError, setQuarantineError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  // Detail sheet: held by key so it always shows the freshest fetched row.
+  const [detailKey, setDetailKey] = useState<string | null>(null);
 
   const [sortColumn, setSortColumn] = useState<ConnectorSortColumn>("connectorInstance");
   const [sortDirection, setSortDirection] = useState<SortDirection>("ascending");
@@ -279,6 +281,7 @@ export function ConnectorsScreen({ apiDeps = {} }: ConnectorsScreenProps) {
   }, [toast]);
 
   const isAdmin = session?.role === "admin";
+  const detailRow = detailKey === null ? null : (allConnectors.find((r) => connectorRowKey(r.connectorInstance, r.containerKey) === detailKey) ?? null);
 
   // WP5 — "Retry sync now" (Decision 3: asynchronous, enqueue-and-
   // acknowledge). The button shows its loading/disabled state immediately
@@ -408,6 +411,7 @@ export function ConnectorsScreen({ apiDeps = {} }: ConnectorsScreenProps) {
       webhookError={webhookLoadError}
       onWebhookRetry={() => loadWebhook()}
       allWebhookContainersCount={allWebhookContainers.length}
+      webhookFirst={allWebhookContainers.some(webhookNeedsAttention) && !allConnectors.some(connectorNeedsAttention)}
       visibleWebhookContainers={visibleWebhookContainers}
       webhookSortColumn={webhookSortColumn}
       webhookSortDirection={webhookSortDirection}
@@ -418,6 +422,14 @@ export function ConnectorsScreen({ apiDeps = {} }: ConnectorsScreenProps) {
       onWebhookNextPage={() => setWebhookVisibleCount((prev) => prev + PAGE_SIZE)}
       webhookRedeliverRowState={webhookRedeliverRowState}
       onRedeliverParkedEvents={handleRedeliverParkedEvents}
+      detailRow={detailRow}
+      onOpenDetails={(r) => {
+        setDetailKey(connectorRowKey(r.connectorInstance, r.containerKey));
+      }}
+      onCloseDetails={() => {
+        setDetailKey(null);
+      }}
+      apiDeps={apiDeps}
     />
   );
 }

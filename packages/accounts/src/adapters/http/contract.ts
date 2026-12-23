@@ -264,6 +264,9 @@ export interface RegisterOAuthClientResponse {
  * from another module's domain). */
 export type ConnectorHealthStatusDto = "healthy" | "recent_error" | "quarantined" | "never_synced";
 
+/** Server-side classification of a stored error: `transient` clears on a retry, `persistent` needs a person. */
+export type ConnectorErrorClassDto = "transient" | "persistent";
+
 /** Mirrors connectors/runtime's `ConnectorHealthSummary` fields exactly —
  * `lastError` is already sanitized (Decision 3) by the time it reaches this
  * boundary; `tenantId` is never part of the shape (never caller-supplied,
@@ -279,6 +282,16 @@ export interface ConnectorHealthSummaryDto {
   lastError: string | null;
   consecutiveFailures: number;
   quarantined: boolean;
+  /** ISO. When the runtime retries on its own; null when quarantined or nothing is scheduled. */
+  nextAttemptAt: string | null;
+  /** Documents delivered / failed by the most recent run (so far, if it is still running). */
+  lastRunDocumentsDelivered: number;
+  lastRunDocumentsFailed: number;
+  /** null when there is no lastError. "failed": the run itself ended on an error. "completed_with_errors":
+   * the run finished and only individual documents failed. `status` is NOT changed by this. */
+  lastRunOutcome: "failed" | "completed_with_errors" | null;
+  /** null when there is no lastError. */
+  errorClass: ConnectorErrorClassDto | null;
   updatedAt: string;
 }
 
@@ -286,6 +299,24 @@ export interface ConnectorHealthSummaryDto {
 
 export interface ListConnectorHealthResponse {
   connectorHealth: ConnectorHealthSummaryDto[];
+}
+
+// --- GET /api/accounts/connectors/failing-documents (admin only) -------------
+
+export interface FailingDocumentDto {
+  /** Instance-qualified: `{connectorInstance}:{sourceId}`. */
+  sourceId: string;
+  title: string | null;
+  lastAttemptedAt: string;
+  /** Sanitized. */
+  lastError: string | null;
+  errorClass: ConnectorErrorClassDto | null;
+}
+
+export interface ListFailingDocumentsResponse {
+  documents: FailingDocumentDto[];
+  /** All currently failing documents of the container, not just those returned. */
+  total: number;
 }
 
 // --- GET /api/accounts/activity (docs/specs/spec-activity.md) ---------------
@@ -300,6 +331,10 @@ export interface ActivitySyncDto {
   /** ISO UTC. */
   startedAt: string;
   pagesDeliveredThisRun: number;
+  documentsDelivered: number;
+  documentsFailed: number;
+  /** ISO UTC. Last sign of life (start, then each page/document). */
+  lastProgressAt: string;
 }
 
 export interface ActivityQueriesDto {

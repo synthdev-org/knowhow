@@ -124,9 +124,39 @@ describe("SyncContainer sync activity", () => {
     expect(reg.listInFlight(TENANT, new Date(NOW))).toEqual([]);
   });
 
+  it("counts delivered and failed documents against the in-flight run", async () => {
+    const reg = new InMemorySyncActivity(() => "r1");
+    const seen: Array<{ delivered: number; failed: number }> = [];
+    const doc = (sourceId: string) => ({
+      type: "upsert" as const,
+      document: { sourceId, sourceUrl: null, title: null, content: "c", format: "html" as const, assertedAt: NOW, metadata: {} },
+    });
+    const connector: Connector = {
+      descriptor: DESCRIPTOR,
+      fetchAll: async () => {
+        throw new Error("unused");
+      },
+      fetchChanges: async () => ({ events: [doc("ok"), doc("bad")], cursor: "c", hasMore: false }),
+    };
+    const ingest = fakeDocumentIngest({
+      indexDocumentImpl: async (input) => {
+        const [entry] = reg.listInFlight(TENANT, new Date(NOW));
+        seen.push({ delivered: entry?.documentsDelivered ?? -1, failed: entry?.documentsFailed ?? -1 });
+        if (input.sourceID.endsWith("bad")) throw new Error("nope");
+        return {} as never;
+      },
+    });
+    await build(connector, reg, { documentIngest: ingest }).execute(TENANT, "inst", "A", "incremental");
+    // The count seen by the 2nd document includes the 1st one's success.
+    expect(seen).toEqual([
+      { delivered: 0, failed: 0 },
+      { delivered: 1, failed: 0 },
+    ]);
+  });
+
   it("does not register a run when tenant or config validation fails", async () => {
     const calls: string[] = [];
-    const rec: SyncActivityRecorder = { begin: () => (calls.push("begin"), "x"), pageDelivered: () => undefined, end: () => undefined };
+    const rec: SyncActivityRecorder = { begin: () => (calls.push("begin"), "x"), pageDelivered: () => undefined, documentProcessed: () => undefined, end: () => undefined };
     const connector: Connector = { descriptor: DESCRIPTOR, fetchAll: async () => page("c", false), fetchChanges: async () => page("c", false) };
     await expect(build(connector, rec).execute(TENANT, "inst", "NOPE", "incremental")).rejects.toThrow();
     expect(calls).toEqual([]);
@@ -169,6 +199,9 @@ describe("SyncContainer sync activity", () => {
         throw new Error("x");
       },
       pageDelivered: () => {
+        throw new Error("x");
+      },
+      documentProcessed: () => {
         throw new Error("x");
       },
       end: () => {

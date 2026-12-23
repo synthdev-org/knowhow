@@ -71,6 +71,16 @@ const FULL_ROW: FakeSyncStateRow = {
   updated_at: "2026-07-01T00:05:00Z",
 };
 
+// Upsert parameter order ($1..$15), named so tests assert by column, not magic index.
+const UPSERT_PARAM_NAMES = [
+  "tenantId", "connectorInstance", "containerKey", "cursor", "lastIncrementalAt", "lastSweepAt", "lastError",
+  "consecutiveFailures", "consecutiveReschedules", "consecutiveErrorRuns", "quarantined", "nextAttemptAt",
+  "lastRunDocumentsDelivered", "lastRunDocumentsFailed", "lastErrorOrigin",
+] as const;
+function upsertParams(params: readonly unknown[] | undefined): Record<(typeof UPSERT_PARAM_NAMES)[number], unknown> {
+  return Object.fromEntries(UPSERT_PARAM_NAMES.map((name, i) => [name, params?.[i]])) as Record<(typeof UPSERT_PARAM_NAMES)[number], unknown>;
+}
+
 describe("PgSyncStateStore.get", () => {
   it("maps a found row to a SyncState with camelCase fields", async () => {
     const { pool } = fakePoolReturning([FULL_ROW]);
@@ -163,6 +173,9 @@ describe("PgSyncStateStore.upsert", () => {
       consecutiveErrorRuns: 1,
       quarantined: false,
       nextAttemptAt: "2026-07-01T00:05:00Z",
+      lastRunDocumentsDelivered: 7,
+      lastRunDocumentsFailed: 2,
+      lastErrorOrigin: "documents",
     };
 
     await store.upsert(write);
@@ -181,6 +194,9 @@ describe("PgSyncStateStore.upsert", () => {
         1,
         false,
         "2026-07-01T00:05:00Z",
+        7,
+        2,
+        "documents",
       ],
     ]);
   });
@@ -202,11 +218,14 @@ describe("PgSyncStateStore.upsert", () => {
       consecutiveErrorRuns: 0,
       quarantined: false,
       nextAttemptAt: null,
+      lastRunDocumentsDelivered: 0,
+      lastRunDocumentsFailed: 0,
+      lastErrorOrigin: null,
     };
 
     await store.upsert(write);
 
-    expect(upserted[0]?.at(-1)).toBeNull();
+    expect(upsertParams(upserted[0]).nextAttemptAt).toBeNull();
   });
 
   it("passes consecutiveReschedules as its own positional param, distinct from consecutiveFailures", async () => {
@@ -226,13 +245,16 @@ describe("PgSyncStateStore.upsert", () => {
       consecutiveErrorRuns: 0,
       quarantined: false,
       nextAttemptAt: null,
+      lastRunDocumentsDelivered: 0,
+      lastRunDocumentsFailed: 0,
+      lastErrorOrigin: null,
     };
 
     await store.upsert(write);
 
     // consecutive_failures ($8) stays 0 while consecutive_reschedules ($9) is 4.
-    expect(upserted[0]?.[7]).toBe(0);
-    expect(upserted[0]?.[8]).toBe(4);
+    expect(upsertParams(upserted[0]).consecutiveFailures).toBe(0);
+    expect(upsertParams(upserted[0]).consecutiveReschedules).toBe(4);
   });
 });
 

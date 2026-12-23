@@ -15,15 +15,15 @@
 // SyncState/ORM-shaped row.
 
 import { deriveConnectorStatus, type ConnectorHealthStatus } from "../domain/connector-health-status.js";
+import { classifyError, type ConnectorErrorClass } from "../domain/error-class.js";
 import { sanitizeLastError } from "../domain/sanitize-last-error.js";
 import type { SyncState, SyncStateStore } from "../domain/sync-state.js";
 
 /** Plain DTO — one row per `(connectorInstance, containerKey)` a tenant
- *  owns. Deliberately omits `SyncState`'s backoff-plumbing fields
- *  (`consecutiveReschedules`, `consecutiveErrorRuns`, `nextAttemptAt`) —
- *  internal retry-policy bookkeeping with no admin-facing meaning; only the
- *  fields the health screen (docs/specs/spec-connector-health.md Decision 6)
- *  actually renders cross this port. */
+ *  owns. Omits `SyncState`'s remaining backoff plumbing
+ *  (`consecutiveReschedules`, `consecutiveErrorRuns`); `nextAttemptAt` and the
+ *  diagnostic fields below are exposed since the diagnostic amendment of
+ *  docs/specs/spec-connector-health.md. */
 export interface ConnectorHealthSummary {
   readonly connectorInstance: string;
   readonly containerKey: string;
@@ -35,6 +35,15 @@ export interface ConnectorHealthSummary {
   readonly lastError: string | null;
   readonly consecutiveFailures: number;
   readonly quarantined: boolean;
+  /** ISO. When the runtime will retry on its own; `null` when quarantined or nothing is scheduled. */
+  readonly nextAttemptAt: string | null;
+  readonly lastRunDocumentsDelivered: number;
+  readonly lastRunDocumentsFailed: number;
+  /** `null` with no `lastError`. `'failed'`: the run itself ended on an error. `'completed_with_errors'`:
+   *  the run finished and only individual documents failed. `status` is unchanged by this. */
+  readonly lastRunOutcome: "failed" | "completed_with_errors" | null;
+  /** Server-side classification of the raw `lastError`; `null` with no `lastError`. */
+  readonly errorClass: ConnectorErrorClass | null;
   readonly updatedAt: string;
 }
 
@@ -53,6 +62,11 @@ function toConnectorHealthSummary(state: SyncState): ConnectorHealthSummary {
     lastError: sanitizeLastError(state.lastError),
     consecutiveFailures: state.consecutiveFailures,
     quarantined: state.quarantined,
+    nextAttemptAt: state.nextAttemptAt,
+    lastRunDocumentsDelivered: state.lastRunDocumentsDelivered,
+    lastRunDocumentsFailed: state.lastRunDocumentsFailed,
+    lastRunOutcome: state.lastError === null ? null : state.lastErrorOrigin === "documents" ? "completed_with_errors" : "failed",
+    errorClass: classifyError(state.lastError),
     updatedAt: state.updatedAt,
   };
 }

@@ -58,7 +58,7 @@ export function EnrichmentSettingsPanel({ loading, error, onRetry, config, isAdm
   return (
     <Stack gap="lg" className="max-w-3xl mx-auto py-lg px-sm">
       <Heading size="xl" as="h1">
-        Indexing
+        Indexing features
       </Heading>
 
       {loading ? (

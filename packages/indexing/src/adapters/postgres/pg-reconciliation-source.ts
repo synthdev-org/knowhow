@@ -265,6 +265,8 @@ interface FactWithContentRow extends FactContextRow {
 // breaks acceptance criterion 6 ("re-running a sweep against unchanged data
 // does not duplicate fact_conflicts rows") for this disposition exactly the
 // way it was already prevented for 'unresolved'.
+// The guard is per-disposition: an active 'unresolved' flag on the pair must not swallow the audit row of a later
+// resolution, or the edge/scope change would have no row to revert (found by laws/reconciliation-safety).
 const INSERT_SUPERSEDE_CONFLICT_SQL = `
   INSERT INTO fact_conflicts (tenant_id, fact_a_id, fact_b_id, disposition, status, reasoning)
   SELECT $1, LEAST($2::uuid, $3::uuid), GREATEST($2::uuid, $3::uuid), 'supersede', 'active', $4
@@ -274,6 +276,7 @@ const INSERT_SUPERSEDE_CONFLICT_SQL = `
       AND fact_a_id = LEAST($2::uuid, $3::uuid)
       AND fact_b_id = GREATEST($2::uuid, $3::uuid)
       AND status = 'active'
+      AND disposition = 'supersede'
   )
 `;
 
@@ -307,6 +310,7 @@ const INSERT_SPLIT_SCOPE_CONFLICT_SQL = `
       AND fact_a_id = LEAST($2::uuid, $3::uuid)
       AND fact_b_id = GREATEST($2::uuid, $3::uuid)
       AND status = 'active'
+      AND disposition = 'split_scope'
   )
 `;
 

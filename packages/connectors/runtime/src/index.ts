@@ -182,6 +182,12 @@ export { RunDueSyncs, type RunDueSyncsDeps } from "./app/run-due-syncs.js";
 
 export { TriggerFullSync, type TriggerFullSyncDeps } from "./app/trigger-full-sync.js";
 
+export {
+  ListConnectorFailingDocuments,
+  type FailingDocumentSummary,
+  type ListConnectorFailingDocumentsResult,
+} from "./app/list-connector-failing-documents.js";
+export type { ConnectorErrorClass } from "./domain/error-class.js";
 export { ListConnectorHealth, type ConnectorHealthSummary, type ListConnectorHealthDeps } from "./app/list-connector-health.js";
 
 export {

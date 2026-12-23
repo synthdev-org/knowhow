@@ -24,6 +24,9 @@ import type { ApiClientDeps } from "../../api/client";
 import { SsoSettingsPanel } from "./SsoSettingsPanel";
 import { useSsoSettings } from "./useSsoSettings";
 
+const SSO_OFF_MESSAGE =
+  "Single sign-on is not enabled on this server. The person who runs it sets ACCOUNTS_OIDC_ENCRYPTION_KEY and ACCOUNTS_OIDC_REDIRECT_BASE_URL, then restarts it.";
+
 export interface SsoSettingsScreenProps {
   /** Injectable fetch/navigate seams — default to the real `fetch`/401
    * redirect (see `api/client.ts`). */
@@ -35,7 +38,7 @@ export function SsoSettingsScreen({ apiDeps = {} }: SsoSettingsScreenProps) {
   return (
     <SsoSettingsPanel
       loading={sso.loading}
-      error={sso.loadError}
+      error={sso.ssoOff ? SSO_OFF_MESSAGE : sso.loadError}
       onRetry={sso.reload}
       oidcConfig={sso.oidcConfig}
       redirectUri={sso.redirectUri}

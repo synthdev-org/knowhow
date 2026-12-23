@@ -32,6 +32,9 @@ interface SyncStateRow {
   consecutive_error_runs: number;
   quarantined: boolean;
   next_attempt_at: string | Date | null;
+  last_run_documents_delivered: number;
+  last_run_documents_failed: number;
+  last_error_origin: "run" | "documents" | null;
   updated_at: string | Date;
 }
 
@@ -58,13 +61,17 @@ function toSyncState(row: SyncStateRow): SyncState {
     consecutiveErrorRuns: row.consecutive_error_runs,
     quarantined: row.quarantined,
     nextAttemptAt: toIsoOrNull(row.next_attempt_at),
+    lastRunDocumentsDelivered: row.last_run_documents_delivered,
+    lastRunDocumentsFailed: row.last_run_documents_failed,
+    lastErrorOrigin: row.last_error_origin,
     updatedAt: toIso(row.updated_at),
   };
 }
 
 const SYNC_STATE_COLUMNS = `tenant_id, connector_instance, container_key, cursor, last_incremental_at,
          last_sweep_at, last_error, consecutive_failures, consecutive_reschedules,
-         consecutive_error_runs, quarantined, next_attempt_at, updated_at`;
+         consecutive_error_runs, quarantined, next_attempt_at, last_run_documents_delivered,
+         last_run_documents_failed, last_error_origin, updated_at`;
 
 const SELECT_SYNC_STATE_SQL = `
   SELECT ${SYNC_STATE_COLUMNS}
@@ -76,8 +83,9 @@ const UPSERT_SYNC_STATE_SQL = `
   INSERT INTO connector_sync_state (
     tenant_id, connector_instance, container_key, cursor,
     last_incremental_at, last_sweep_at, last_error, consecutive_failures,
-    consecutive_reschedules, consecutive_error_runs, quarantined, next_attempt_at, updated_at
-  ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now())
+    consecutive_reschedules, consecutive_error_runs, quarantined, next_attempt_at,
+    last_run_documents_delivered, last_run_documents_failed, last_error_origin, updated_at
+  ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now())
   ON CONFLICT (tenant_id, connector_instance, container_key)
   DO UPDATE SET
     cursor                  = EXCLUDED.cursor,
@@ -89,6 +97,9 @@ const UPSERT_SYNC_STATE_SQL = `
     consecutive_error_runs  = EXCLUDED.consecutive_error_runs,
     quarantined             = EXCLUDED.quarantined,
     next_attempt_at         = EXCLUDED.next_attempt_at,
+    last_run_documents_delivered = EXCLUDED.last_run_documents_delivered,
+    last_run_documents_failed    = EXCLUDED.last_run_documents_failed,
+    last_error_origin            = EXCLUDED.last_error_origin,
     updated_at              = now()
 `;
 
@@ -144,6 +155,9 @@ export class PgSyncStateStore implements SyncStateStore {
         state.consecutiveErrorRuns,
         state.quarantined,
         state.nextAttemptAt,
+        state.lastRunDocumentsDelivered,
+        state.lastRunDocumentsFailed,
+        state.lastErrorOrigin,
       ]);
     });
   }

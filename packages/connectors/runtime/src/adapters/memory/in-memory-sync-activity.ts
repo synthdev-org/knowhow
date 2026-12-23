@@ -11,6 +11,8 @@ const MAX_ENTRIES = 2000;
 interface Run {
   readonly start: SyncRunStart;
   pages: number;
+  documentsDelivered: number;
+  documentsFailed: number;
   /** Last sign of life (start, then each delivered page): staleness is measured from here, not from startedAt. */
   lastProgressMs: number;
 }
@@ -29,7 +31,7 @@ export class InMemorySyncActivity implements SyncActivityRecorder, SyncActivityR
 
   begin(run: SyncRunStart): string {
     const id = this.idGenerator();
-    this.runs.set(id, { start: run, pages: 0, lastProgressMs: Date.parse(run.startedAt) });
+    this.runs.set(id, { start: run, pages: 0, documentsDelivered: 0, documentsFailed: 0, lastProgressMs: Date.parse(run.startedAt) });
     if (this.runs.size > MAX_ENTRIES) {
       const oldest = this.runs.keys().next().value;
       if (oldest !== undefined) this.runs.delete(oldest);
@@ -45,13 +47,22 @@ export class InMemorySyncActivity implements SyncActivityRecorder, SyncActivityR
     }
   }
 
+  documentProcessed(runId: string, outcome: "delivered" | "failed"): void {
+    const run = this.runs.get(runId);
+    if (run) {
+      if (outcome === "delivered") run.documentsDelivered += 1;
+      else run.documentsFailed += 1;
+      run.lastProgressMs = this.clock();
+    }
+  }
+
   end(runId: string): void {
     this.runs.delete(runId);
   }
 
   listInFlight(tenantId: string, now: Date): SyncActivityEntry[] {
     const out: SyncActivityEntry[] = [];
-    for (const [id, { start, pages, lastProgressMs }] of this.runs) {
+    for (const [id, { start, pages, documentsDelivered, documentsFailed, lastProgressMs }] of this.runs) {
       if (now.getTime() - lastProgressMs > this.staleAfterMs) {
         this.runs.delete(id);
         continue;
@@ -65,6 +76,9 @@ export class InMemorySyncActivity implements SyncActivityRecorder, SyncActivityR
         cadence: start.cadence,
         startedAt: start.startedAt,
         pagesDeliveredThisRun: pages,
+        documentsDelivered,
+        documentsFailed,
+        lastProgressAt: new Date(lastProgressMs).toISOString(),
       });
     }
     return out.sort(

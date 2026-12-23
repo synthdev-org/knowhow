@@ -37,8 +37,38 @@ describe("InMemorySyncActivity", () => {
         cadence: "fetch",
         startedAt: T0,
         pagesDeliveredThisRun: 0,
+        documentsDelivered: 0,
+        documentsFailed: 0,
+        lastProgressAt: T0,
       },
     ]);
+  });
+
+  it("counts delivered and failed documents and moves lastProgressAt to the clock", () => {
+    const t1 = Date.parse(T0) + 90_000;
+    const a = make(undefined, () => t1);
+    const id = a.begin(run());
+    a.documentProcessed(id, "delivered");
+    a.documentProcessed(id, "delivered");
+    a.documentProcessed(id, "failed");
+    a.documentProcessed("nope", "delivered");
+    expect(a.listInFlight("t1", now)[0]).toMatchObject({
+      documentsDelivered: 2,
+      documentsFailed: 1,
+      lastProgressAt: new Date(t1).toISOString(),
+    });
+  });
+
+  it("document progress keeps a run alive past staleAfterMs measured from start; a run with no activity is evicted", () => {
+    const stale = 10 * 60_000;
+    let clockMs = Date.parse(T0);
+    const a = make(stale, () => clockMs);
+    const busy = a.begin(run({ containerKey: "busy" }));
+    a.begin(run({ containerKey: "idle" }));
+    clockMs += stale - 1_000;
+    a.documentProcessed(busy, "delivered");
+    const later = new Date(Date.parse(T0) + stale + 5_000);
+    expect(a.listInFlight("t1", later).map((e) => e.containerKey)).toEqual(["busy"]);
   });
 
   it("counts delivered pages and ignores unknown run ids", () => {

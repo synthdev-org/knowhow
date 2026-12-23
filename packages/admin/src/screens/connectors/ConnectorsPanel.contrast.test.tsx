@@ -197,6 +197,16 @@ describe.each([
       expect(ratio).toBeGreaterThanOrEqual(NORMAL_TEXT_MIN);
     });
 
+    it('"Failed run"/"Completed with errors"/"Stalled" (tone="warning": text-canvas on its own background) meet 4.5:1', () => {
+      const ratio = contrastRatio(resolveHex("ds-color-semantic-canvas", mode), resolveHex("ds-color-semantic-warning", mode));
+      expect(ratio).toBeGreaterThanOrEqual(NORMAL_TEXT_MIN);
+    });
+
+    it("the sheet's raw-error block and muted next-step sentence (text-foreground / text-muted on surface/canvas) meet 4.5:1", () => {
+      expect(contrastRatio(resolveHex("ds-color-semantic-foreground", mode), resolveHex("ds-color-semantic-surface", mode))).toBeGreaterThanOrEqual(NORMAL_TEXT_MIN);
+      expect(contrastRatio(resolveHex("ds-color-semantic-muted", mode), resolveHex("ds-color-semantic-canvas", mode))).toBeGreaterThanOrEqual(NORMAL_TEXT_MIN);
+    });
+
     it('"Healthy" (tone="success": text-canvas on its own background) meets 4.5:1', () => {
       const ratio = contrastRatio(resolveHex("ds-color-semantic-canvas", mode), resolveHex("ds-color-semantic-success", mode));
       expect(ratio).toBeGreaterThanOrEqual(NORMAL_TEXT_MIN);

@@ -2,20 +2,17 @@
 // Polls via `useActivityPoll`; each block of the response renders on its own,
 // a `null` block shows "Unavailable" and never zeroes its neighbours.
 import type { GetActivityResponse } from "@knowhow/accounts/http-contract";
-import { Alert, Heading, Row, Stack, Stat, StatLabel, StatValue, Table, TableCell, TableCellHead, TableHead, TableRow, Text } from "@knowhow/ui";
+import { Alert, Badge, Heading, Row, Stack, Stat, StatLabel, StatValue, Table, TableCell, TableCellHead, TableHead, TableRow, Text } from "@knowhow/ui";
 
 import { getActivity, type ApiClientDeps } from "../../api/client";
+import { formatDuration } from "../../lib/format-duration.js";
+import { StatusIcon } from "../../lib/status-icon.js";
+import { isSyncStalled, secondsSinceProgress } from "../connectors/connector-health-rules.js";
 import { formatCount } from "../../lib/format-number.js";
 import { formatUsd } from "../../lib/format-currency.js";
 import { useActivityPoll } from "../../lib/use-activity-poll.js";
 
-function formatRunningFor(startedAt: string, now: string): string {
-  const seconds = Math.max(0, Math.floor((Date.parse(now) - Date.parse(startedAt)) / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-}
+const formatRunningFor = (startedAt: string, now: string) => formatDuration((Date.parse(now) - Date.parse(startedAt)) / 1000);
 
 const formatMs = (ms: number | null) => (ms === null ? "—" : `${formatCount(ms)} ms`);
 
@@ -25,6 +22,8 @@ function summarize(data: GetActivityResponse): string {
   const parts = [
     data.syncsInFlight === null ? "Sync status unavailable" : `${data.syncsInFlight.length} ${data.syncsInFlight.length === 1 ? "sync" : "syncs"} running`,
   ];
+  const stalled = data.syncsInFlight?.filter((s) => isSyncStalled(s, data.generatedAt)).length ?? 0;
+  if (stalled > 0) parts.push(`${stalled} ${stalled === 1 ? "sync has" : "syncs have"} stopped making progress`);
   if (data.queries === null) parts.push("Search activity unavailable");
   else parts.push(data.queries.errorsLastHour > 0 ? "Search errors in the last hour" : "No search errors in the last hour");
   if (data.indexing === null) parts.push("Indexing activity unavailable");
@@ -88,8 +87,8 @@ export function ActivityPanel({ apiDeps = {} }: { apiDeps?: ApiClientDeps }) {
                   <TableRow>
                     <TableCellHead>Connector</TableCellHead>
                     <TableCellHead>Mode</TableCellHead>
-                    <TableCellHead>Running for</TableCellHead>
-                    <TableCellHead align="end">Pages</TableCellHead>
+                    <TableCellHead>Running for / last activity</TableCellHead>
+                    <TableCellHead align="end">Documents</TableCellHead>
                   </TableRow>
                 </TableHead>
                 {syncsInFlight.map((sync) => (
@@ -98,9 +97,25 @@ export function ActivityPanel({ apiDeps = {} }: { apiDeps?: ApiClientDeps }) {
                       {sync.connectorInstance} / {sync.containerKey}
                     </TableCell>
                     <TableCell className="whitespace-nowrap">{sync.mode}</TableCell>
-                    <TableCell className="whitespace-nowrap">{formatRunningFor(sync.startedAt, data.generatedAt)}</TableCell>
+                    <TableCell>
+                      <div className="whitespace-nowrap">{formatRunningFor(sync.startedAt, data.generatedAt)}</div>
+                      <div className="text-xs text-muted">
+                        {isSyncStalled(sync, data.generatedAt) ? (
+                          <Badge tone="warning" className="whitespace-normal">
+                            <StatusIcon kind="warning" />
+                            Stalled: no progress for {formatDuration(secondsSinceProgress(sync, data.generatedAt))}
+                          </Badge>
+                        ) : (
+                          `Last activity ${formatDuration(secondsSinceProgress(sync, data.generatedAt))} ago`
+                        )}
+                      </div>
+                    </TableCell>
                     <TableCell align="end" className="whitespace-nowrap">
-                      {formatCount(sync.pagesDeliveredThisRun)}
+                      {formatCount(sync.documentsDelivered)}
+                      {sync.documentsFailed > 0 ? ` (${formatCount(sync.documentsFailed)} failed)` : ""}
+                      <Text size="xs" tone="muted">
+                        {formatCount(sync.pagesDeliveredThisRun)} {sync.pagesDeliveredThisRun === 1 ? "page" : "pages"}
+                      </Text>
                     </TableCell>
                   </TableRow>
                 ))}

@@ -33,10 +33,12 @@
 import { useCallback, useEffect, useState } from "react";
 
 import type { ConnectorHealthSummaryDto, WebhookContainerHealthSummaryDto } from "@knowhow/accounts/http-contract";
-import { Alert, Button, Heading, Row, Skeleton, Stack, Stat, StatLabel, StatValue, Text } from "@knowhow/ui";
+import { Alert, Badge, Button, Heading, Row, Skeleton, Stack, Stat, StatLabel, StatValue, Text } from "@knowhow/ui";
 
 import { getConnectorHealth, getWebhookHealth, type ApiClientDeps } from "../../api/client";
-import { connectorNeedsAttention, webhookNeedsAttention } from "../connectors/connector-health-rules.js";
+import { connectorAttentionKind, connectorNeedsAttention, connectorNextStep, webhookNeedsAttention } from "../connectors/connector-health-rules.js";
+import { StatusIcon } from "../../lib/status-icon.js";
+import { AttentionBadge } from "../connectors/AttentionBadge.js";
 
 import { ActivityPanel } from "./ActivityPanel.js";
 import { describeApiError } from "../../lib/describe-api-error.js";
@@ -128,6 +130,12 @@ export function DashboardScreen({ apiDeps = {} }: DashboardScreenProps) {
   const totalCount = pullCount + webhookCount;
   const totalSummary = `${totalCount} connector${totalCount === 1 ? "" : "s"} ${totalCount === 1 ? "needs" : "need"} attention`;
 
+  const attentionPull = (connectors ?? []).flatMap((row) => {
+    const kind = connectorAttentionKind(row);
+    return kind ? [{ row, kind }] : [];
+  });
+  const attentionWebhook = webhookContainers?.filter(webhookNeedsAttention) ?? [];
+
   return (
     <Stack gap="lg" className="max-w-3xl mx-auto py-lg px-sm">
       <Heading size="xl" as="h1">
@@ -161,6 +169,49 @@ export function DashboardScreen({ apiDeps = {} }: DashboardScreenProps) {
               <StatLabel>Needs attention</StatLabel>
               <StatValue>{totalSummary}</StatValue>
             </Stat>
+          ) : null}
+
+          {attentionPull.length + attentionWebhook.length > 0 ? (
+            <Stack gap="xs" role="region" aria-labelledby="attention-heading">
+              <Heading size="lg" as="h2" id="attention-heading">
+                Connectors needing attention
+              </Heading>
+              <ul className="m-0 p-0 list-none flex flex-col gap-xs">
+                {attentionPull.map(({ row, kind }) => {
+                  const next = connectorNextStep(row);
+                  return (
+                    <li key={`${row.connectorInstance}/${row.containerKey}`} className="flex flex-wrap items-center gap-xs">
+                      <span className="font-medium break-words">
+                        {row.connectorInstance} / {row.containerKey}
+                      </span>
+                      <AttentionBadge kind={kind} />
+                      <Text size="sm" tone="muted">
+                        {row.consecutiveFailures} failed {row.consecutiveFailures === 1 ? "attempt" : "attempts"} ·{" "}
+                        {next.needsPerson ? "Needs you" : "Retrying automatically"}
+                      </Text>
+                      <a className="underline" href="/admin/connectors" aria-label={`View details for ${row.connectorInstance} / ${row.containerKey}`}>
+                        View details
+                      </a>
+                    </li>
+                  );
+                })}
+                {attentionWebhook.map((row) => (
+                  <li key={row.containerId} className="flex flex-wrap items-center gap-xs">
+                    <span className="font-medium break-words">{row.name}</span>
+                    <Badge tone={row.parkedCount > 0 ? "danger" : "warning"}>
+                      <StatusIcon kind={row.parkedCount > 0 ? "error" : "warning"} />
+                      {row.parkedCount > 0 ? "Events parked" : "Recent error"}
+                    </Badge>
+                    <Text size="sm" tone="muted">
+                      Webhook · {row.parkedCount > 0 ? "Needs you" : "Retrying automatically"}
+                    </Text>
+                    <a className="underline" href="/admin/connectors" aria-label={`View details for ${row.name}`}>
+                      View details
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </Stack>
           ) : null}
 
           <Row gap="lg" align="start">

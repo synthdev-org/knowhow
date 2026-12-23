@@ -44,8 +44,8 @@ const NAV_LABELS = [
   "Confluence Pages",
   "Conflicts",
   "Confluence export",
-  "Indexing",
-  "Indexing policy",
+  "Indexing features",
+  "LLM enrichment policy",
   "LLM Usage",
   "Members",
   "Single Sign-On",
@@ -92,7 +92,7 @@ describe("AppShell", () => {
           .getAllByRole("link")
           .map((link) => link.textContent);
       expect(names("Content")).toEqual(["Projects", "Connectors", "Confluence Pages", "Conflicts", "Confluence export"]);
-      expect(names("Indexing")).toEqual(["Indexing", "Indexing policy", "LLM Usage"]);
+      expect(names("Indexing")).toEqual(["Indexing features", "LLM enrichment policy", "LLM Usage"]);
       expect(names("Access")).toEqual(["Members", "Single Sign-On"]);
       expect(screen.getByRole("link", { name: "Home" }).closest('[role="group"]')).toBeNull();
     });
@@ -284,8 +284,8 @@ describe("AppShell", () => {
         ["Single Sign-On", "/admin/sso"],
         ["Confluence export", "/admin/wiki-export"],
         ["LLM Usage", "/admin/llm-usage"],
-        ["Indexing", "/admin/indexing"],
-        ["Indexing policy", "/admin/indexing-policy"],
+        ["Indexing features", "/admin/indexing"],
+        ["LLM enrichment policy", "/admin/indexing-policy"],
       ] as const) {
         const link = screen.getByRole("link", { name: label });
         expect(link.tagName).toBe("A");

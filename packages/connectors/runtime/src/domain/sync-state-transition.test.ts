@@ -27,6 +27,8 @@ function makeContext(overrides?: Partial<SyncRunContext>): SyncRunContext {
     cadence: "fetch",
     runCursor: null,
     madeProgress: false,
+    documentsDelivered: 0,
+    documentsFailed: 0,
     now: NOW,
     // 0.5 -> computeNextAttemptDelayMs's "no jitter" midpoint.
     randomFraction: () => 0.5,
@@ -48,6 +50,9 @@ function makePriorState(overrides?: Partial<SyncState>): SyncState {
     consecutiveErrorRuns: 0,
     quarantined: false,
     nextAttemptAt: null,
+    lastRunDocumentsDelivered: 0,
+    lastRunDocumentsFailed: 0,
+    lastErrorOrigin: null,
     updatedAt: new Date(0).toISOString(),
     ...overrides,
   };
@@ -156,6 +161,31 @@ describe("nextSyncState — page-success", () => {
     });
 
     expect(write.lastError).toBe("malformed document");
+  });
+});
+
+describe("nextSyncState — last-run counts and error origin", () => {
+  const ctx = () => makeContext({ documentsDelivered: 7, documentsFailed: 2 });
+
+  it("a page-success with a document error records the counts and origin 'documents'", () => {
+    const { write } = nextSyncState(null, ctx(), { type: "page-success", pageCursor: "c", isTerminalPage: true, lastDocumentError: "doc-1: boom" });
+    expect(write).toMatchObject({ lastRunDocumentsDelivered: 7, lastRunDocumentsFailed: 2, lastErrorOrigin: "documents" });
+  });
+
+  it("a clean page-success clears the origin", () => {
+    const { write } = nextSyncState(makePriorState({ lastError: "x", lastErrorOrigin: "run" }), ctx(), { type: "page-success", pageCursor: "c", isTerminalPage: true, lastDocumentError: null });
+    expect(write.lastErrorOrigin).toBeNull();
+  });
+
+  it("a connector-error records the counts so far and origin 'run'", () => {
+    const { write } = nextSyncState(null, ctx(), { type: "connector-error", errorKind: "transient", errorMessage: "down" });
+    expect(write).toMatchObject({ lastRunDocumentsDelivered: 7, lastRunDocumentsFailed: 2, lastErrorOrigin: "run" });
+  });
+
+  it("backfill-budget-exhausted carries the prior counts and origin forward", () => {
+    const prior = makePriorState({ lastRunDocumentsDelivered: 4, lastRunDocumentsFailed: 1, lastErrorOrigin: "documents" });
+    const { write } = nextSyncState(prior, ctx(), { type: "backfill-budget-exhausted", message: "budget" });
+    expect(write).toMatchObject({ lastRunDocumentsDelivered: 4, lastRunDocumentsFailed: 1, lastErrorOrigin: "documents" });
   });
 });
 
@@ -424,6 +454,9 @@ describe("resetQuarantine", () => {
       consecutiveFailures: 0,
       consecutiveErrorRuns: 0,
       quarantined: false,
+      lastRunDocumentsDelivered: 0,
+      lastRunDocumentsFailed: 0,
+      lastErrorOrigin: null,
     });
   });
 

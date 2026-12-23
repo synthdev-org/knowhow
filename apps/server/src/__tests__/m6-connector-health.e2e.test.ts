@@ -420,6 +420,7 @@ describe("M6 connector health — pull-connector remediation actions over real H
       dismissConflict: unexercisedUseCase("dismissConflict"),
       revertResolution: unexercisedUseCase("revertResolution"),
       getConnectorHealth,
+      getConnectorFailingDocuments: { execute: async () => ({ documents: [], total: 0 }) },
       getWebhookHealth,
       getEnrichmentLayerConfig: unexercisedUseCase("getEnrichmentLayerConfig"),
       updateEnrichmentLayerConfig: unexercisedUseCase("updateEnrichmentLayerConfig"),

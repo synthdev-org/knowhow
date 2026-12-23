@@ -41,7 +41,7 @@ import {
 } from "@knowhow/connectors-runtime";
 import { GetIndexingActivity, PgIndexingActivityReader } from "@knowhow/indexing";
 import { InMemoryQueryActivity } from "@knowhow/search";
-import { PgTenantProvisioner } from "@knowhow/tenancy";
+import { PgTenantProvisioner, ProvisionTenant } from "@knowhow/tenancy";
 
 import { runMigrations } from "../bootstrap/migrate.js";
 import { acquireSchemaResetLock, dropModuleSchemas, releaseSchemaResetLock, teardownStep } from "./support/schema-reset.js";
@@ -106,7 +106,7 @@ describe("activity read model — GET /api/accounts/activity over real HTTP + re
     const passwordHasher = new HashWasmPasswordHasher();
     const clock = ACCOUNTS_SYSTEM_CLOCK;
     const registerAccount = new RegisterAccount({
-      tenantProvisioner: new PgTenantProvisioner(pool),
+      tenantProvisioner: new PgTenantProvisioner(pool, pool),
       userRepository,
       passwordHasher,
       wikiIngressIssuer: stubWikiIngressIssuer(),
@@ -115,13 +115,24 @@ describe("activity read model — GET /api/accounts/activity over real HTTP + re
     });
     const login = new Login({ userRepository, passwordHasher, sessionStore, secureTokenGenerator: new CryptoSecureTokenGenerator(), clock, sessionTtlMs: SESSION_TTL_MS });
 
-    const provision = async (label: string) => {
-      const email = `admin-${randomUUID()}@activity-e2e.test`;
-      const password = "a-strong-test-password-1";
-      const registered = await registerAccount.execute({ companyKey: `act-${label}-${randomUUID()}`, companyName: `Activity ${label}`, adminEmail: email, adminPassword: password });
+    const password = "a-strong-test-password-1";
+    // RegisterAccount is first-run-claim only (one install, one claim): tenant A goes through it,
+    // tenant B is a second tenant provisioned via tenancy/ with an admin inserted through the real repository.
+    const loginAs = async (tenantId: string, email: string) => {
       const loggedIn = await login.execute({ email, password });
       if (!loggedIn.ok) throw new Error("activity-e2e fixture: login failed");
-      return { tenantId: registered.tenantId, cookie: `knowhow_session=${loggedIn.token}` };
+      return { tenantId, cookie: `knowhow_session=${loggedIn.token}` };
+    };
+    const provision = async (label: string) => {
+      const email = `admin-${randomUUID()}@activity-e2e.test`;
+      const key = `act-${label}-${randomUUID()}`;
+      if (label === "a") {
+        const registered = await registerAccount.execute({ companyKey: key, companyName: `Activity ${label}`, adminEmail: email, adminPassword: password });
+        return loginAs(registered.tenantId, email);
+      }
+      const { tenant } = await new ProvisionTenant({ tenantProvisioner: new PgTenantProvisioner(pool, pool) }).execute({ key, name: `Activity ${label}` });
+      await userRepository.insert({ tenantId: tenant.id, email, passwordHash: await passwordHasher.hash(password), role: "admin" });
+      return loginAs(tenant.id, email);
     };
     ({ tenantId: tenantA, cookie: cookieA } = await provision("a"));
     ({ tenantId: tenantB, cookie: cookieB } = await provision("b"));
@@ -199,6 +210,7 @@ describe("activity read model — GET /api/accounts/activity over real HTTP + re
       dismissConflict: unexercisedUseCase("dismissConflict"),
       revertResolution: unexercisedUseCase("revertResolution"),
       getConnectorHealth: unexercisedUseCase("getConnectorHealth"),
+      getConnectorFailingDocuments: unexercisedUseCase("getConnectorFailingDocuments"),
       getWebhookHealth: unexercisedUseCase("getWebhookHealth"),
       getEnrichmentLayerConfig: unexercisedUseCase("getEnrichmentLayerConfig"),
       updateEnrichmentLayerConfig: unexercisedUseCase("updateEnrichmentLayerConfig"),
