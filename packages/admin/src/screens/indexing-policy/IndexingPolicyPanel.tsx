@@ -304,7 +304,9 @@ function PolicyRow({ policy, tenantDefaultOn, showAdvanced, warnNoMatch, disable
             </Button>
           </div>
         ) : (
-          <Button intent="secondary" disabled={disabled} aria-label={`Reset ${name} to default`} onClick={() => setConfirming(true)}>
+          <Button intent="secondary" disabled={disabled} aria-label={`Reset ${name} to default`} onClick={() => {
+            setConfirming(true);
+          }}>
             Reset to default
           </Button>
         )}

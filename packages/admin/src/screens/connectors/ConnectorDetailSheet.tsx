@@ -142,6 +142,7 @@ function FailingDocumentsList({ docs }: { docs: ListFailingDocumentsResponse }) 
 
 interface FailingDocumentsSectionProps {
   isAdmin: boolean;
+  // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- Codacy's checker cannot resolve the http-contract subpath import, so it reads the DTO as `any`
   docs: ListFailingDocumentsResponse | null;
   loading: boolean;
   error: string | null;
@@ -232,6 +233,7 @@ function ActionNotes({ showRetryBlocked, retryError, copyMessage }: { showRetryB
 }
 
 function useFailingDocuments(row: ConnectorHealthSummaryDto, isAdmin: boolean, apiDeps: ApiClientDeps) {
+  // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- Codacy's checker cannot resolve the http-contract subpath import, so it reads the DTO as `any`
   const [docs, setDocs] = useState<ListFailingDocumentsResponse | null>(null);
   const section = useAsyncSection(
     () => getFailingDocuments(row.connectorInstance, row.containerKey, FAILING_DOCUMENTS_SHOWN, apiDeps),
@@ -246,6 +248,7 @@ function useFailingDocuments(row: ConnectorHealthSummaryDto, isAdmin: boolean, a
   return { docs, loading: section.loading, error: section.error, reload: () => void load() };
 }
 
+// eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- Codacy's checker cannot resolve the http-contract subpath import, so it reads the DTO as `any`
 function useCopyDiagnostics(row: ConnectorHealthSummaryDto, docs: ListFailingDocumentsResponse | null) {
   const [copyMessage, setCopyMessage] = useState("");
   const copy = useCallback(async () => {

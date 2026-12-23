@@ -270,6 +270,7 @@ export interface ConnectorsPanelProps {
 
   // --- Diagnostics detail sheet (spec-connector-health.md amendment). ---
   /** The row whose detail sheet is open, or `null`. */
+  // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- Codacy's checker cannot resolve the http-contract subpath import, so it reads the DTO as `any`
   detailRow: ConnectorHealthSummaryDto | null;
   // eslint-disable-next-line no-unused-vars -- parameter name in a type signature, not a variable
   onOpenDetails: (row: ConnectorHealthSummaryDto) => void;

@@ -17,9 +17,9 @@ export interface SyncActivityRecorder {
   begin(run: SyncRunStart): string;
   pageDelivered(runId: string): void;
   /** One document finished (indexed/deleted, or failed). Counts it and marks progress. */
+  // eslint-disable-next-line no-unused-vars -- parameter name in a type signature, not a variable
   documentProcessed(runId: string, outcome: "delivered" | "failed"): void;
   /** Idempotent. */
-  // eslint-disable-next-line no-unused-vars -- parameter name in a type signature, not a variable
   end(runId: string): void;
 }
 

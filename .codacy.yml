@@ -11,4 +11,4 @@ exclude_paths:
   - "laws/**"
   # Postgres migrations: Codacy runs TSQLLint (a T-SQL linter) over them and asks for
   # SET NOCOUNT / SET ANSI_NULLS, which do not exist in PostgreSQL.
-  - "**/migrations/**/*.sql"
+  - "**/migrations/**"
