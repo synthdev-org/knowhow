@@ -17,6 +17,7 @@ export class FailureLimiter {
 
   constructor(
     private readonly config: TokenBucketConfig,
+    // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
     private readonly now: () => number = () => Date.now(),
   ) {
     this.lastSweep = this.now();

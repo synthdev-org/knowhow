@@ -9,6 +9,7 @@ const MAX_RESPONSE_BYTES = 256 * 1024;
 export class NotesTransportError extends Error {
   constructor(
     readonly detail: string,
+    // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
     readonly retryable: boolean,
   ) {
     super(`notes request failed: ${detail}`);
@@ -42,6 +43,7 @@ export interface NotesClientConfig {
   fetchImpl?: typeof fetch;
 }
 
+// #lizard forgives
 function describeFailure(cause: unknown, timeoutMs: number): NotesTransportError {
   if (cause instanceof RedirectBlockedError) return new NotesTransportError("the service answered with a redirect, which is never followed", false);
   if (cause instanceof DOMException && (cause.name === "TimeoutError" || cause.name === "AbortError")) return new NotesTransportError(`timed out after ${timeoutMs}ms`, true);

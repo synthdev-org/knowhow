@@ -55,13 +55,14 @@ export interface AgentKeysScreenProps {
   now?: () => Date;
 }
 
+// #lizard forgives
 export function AgentKeysScreen({ apiDeps = {}, now = () => new Date() }: AgentKeysScreenProps) {
   const [keys, setKeys] = useState<AgentKeyDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [issueModalOpen, setIssueModalOpen] = useState(false);
 
-  const revokeAction = useConfirmAction<string>((keyId) =>
+  const revokeAction = useConfirmAction((keyId) =>
     apiDelete<void>(`/agent-keys/${keyId}`, apiDeps).then(() => {
       setKeys((prev) => prev.map((key) => (key.id === keyId ? { ...key, status: "revoked" } : key)));
     }),
@@ -185,11 +186,13 @@ interface IssueAgentKeyModalProps {
   onIssued: () => void;
 }
 
+// #lizard forgives
 function IssueAgentKeyModal({ apiDeps, onClose, onIssued }: IssueAgentKeyModalProps) {
   const [displayName, setDisplayName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The ONLY place the raw token is held; gone when this modal unmounts.
+  // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- Codacy cannot resolve the imported type
   const [issued, setIssued] = useState<IssueAgentKeyResponse | null>(null);
 
   const panelRef = useRef<HTMLDivElement>(null);

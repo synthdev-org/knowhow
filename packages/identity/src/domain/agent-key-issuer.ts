@@ -45,6 +45,7 @@ export interface AgentKeySummary {
 
 export interface AgentKeyLister {
   /** All of the tenant's keys, or only `userId`'s when given. Never includes the hash or the token. */
+  // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
   list(input: { tenantId: string; userId?: string }): Promise<AgentKeySummary[]>;
 }
 

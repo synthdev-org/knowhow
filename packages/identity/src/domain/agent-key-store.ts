@@ -19,5 +19,6 @@ export interface AgentKeyStore {
   /** `null` on a miss. */
   findByKeyHash(keyHash: Buffer): Promise<AgentKeyRecord | null>;
   /** Best-effort `last_used_at = now()`; the caller never awaits it on the critical path. */
+  // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
   touchLastUsed(input: { tenantId: string; keyHash: Buffer }): Promise<void>;
 }

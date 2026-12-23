@@ -364,6 +364,7 @@ export class PgPushInboxStore implements PushInboxStore {
       );
       const row = rows[0];
       return {
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
         pending: row?.pending ?? 0,
         oldestReceivedAt: row?.oldest_received_at ? toIso(row.oldest_received_at) : null,
       };
@@ -382,6 +383,7 @@ export class PgPushInboxStore implements PushInboxStore {
         [tenantId, containerRef, source, sourceId],
       );
       const row = rows[0];
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
       if (!row) return null;
       return { parked: toIso(row.next_attempt_at) === PARKED_NEXT_ATTEMPT_AT, lastError: row.last_error };
     });

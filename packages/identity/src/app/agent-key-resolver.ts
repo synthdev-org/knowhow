@@ -24,6 +24,7 @@ export type AgentKeyResolved =
 export class AgentKeyResolver implements IdentityResolver {
   constructor(
     private readonly store: AgentKeyStore,
+    // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
     private readonly tenantResolver: TenantResolver,
     /** `agent_key_rejected_total{reason=expired|revoked|unknown}` */
     private readonly rejected: Counter,

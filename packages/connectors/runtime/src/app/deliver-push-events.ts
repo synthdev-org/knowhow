@@ -147,10 +147,12 @@ export interface DeliverPushEventsDeps {
    *  `PurgeParkedPushEvents`); failures never abort the tick. */
   readonly purgeParked?: { execute(): Promise<void> };
   /** Debug counter hook: a sourced container claimed its per-tick cap, so a backlog needs further ticks (R22). */
+  // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
   readonly onTickCapped?: (tenantId: string, containerRef: string) => void;
   /** A sourced row's per-row `documentIngest` timeout fired (a hung ingest, as opposed to one that threw). */
   readonly onDeliveryTimeout?: (source: string) => void;
   /** One call per row attempt outcome (`connectors_push_deliveries_total{source,outcome}`): delivered, rescheduled for retry, or parked. */
+  // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
   readonly onDeliveryOutcome?: (source: string, outcome: PushDeliveryOutcome) => void;
 }
 
@@ -289,6 +291,7 @@ export class DeliverPushEvents {
     }
   }
 
+  // #lizard forgives
   private async deliverOne(row: PushInboxRow, contextDefaults: ContextDefaults, now: Date): Promise<void> {
     const sourced = this.sourcedBySource.get(row.source);
     let defaults = contextDefaults;

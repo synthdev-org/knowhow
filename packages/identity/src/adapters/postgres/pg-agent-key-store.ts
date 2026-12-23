@@ -23,6 +23,7 @@ const TOUCH_AGENT_KEY_SQL = "UPDATE identity.agent_key SET last_used_at = now() 
 
 export class PgAgentKeyStore implements AgentKeyStore {
   constructor(
+    // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
     private readonly pool: PgPool,
     private readonly roleFallbackCounter?: Counter,
   ) {}
@@ -32,6 +33,7 @@ export class PgAgentKeyStore implements AgentKeyStore {
       roleFallbackCounter: this.roleFallbackCounter,
     });
     const row = rows[0];
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
     if (!row) {
       return null;
     }

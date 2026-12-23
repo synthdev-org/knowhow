@@ -21,7 +21,9 @@ export type RejectedReason =
 export interface NotesMetrics {
   accepted(): void;
   forgotten(): void;
+  // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
   rejected(reason: RejectedReason): void;
+  // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
   rateLimited(scope: "credential" | "tenant" | "ip"): void;
   limitReached(scope: "tenant" | "author"): void;
   inboxBacklog(): void;

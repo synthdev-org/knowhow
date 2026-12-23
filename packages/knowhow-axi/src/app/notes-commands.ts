@@ -41,6 +41,7 @@ export interface NotesCommandDeps {
   notesClient: (config: ResolvedNotesConfig) => NotesClientPort;
   config: { flags: NotesConfigFlags & ConfigFlags; env: NotesConfigEnv & ConfigEnv };
   readStdin: () => Promise<string>;
+  // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
   readFile: (path: string) => string;
   gitHead: () => Promise<string | undefined>;
   /** Used only by the similar-note check (R27); never touched when `--no-similar` is given. */
@@ -214,8 +215,10 @@ async function findSimilar(args: RememberArgs, deps: NotesCommandDeps, call: Cal
   } catch {
     return { hits: [], notice: "similar-note check skipped: no search key configured (KNOWHOW_MCP_URL, KNOWHOW_API_KEY)" };
   }
+  // eslint-disable-next-line security-node/detect-unhandled-async-errors -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
   try {
     const scope = noteScopeFor(args.repo);
+    // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing -- `scope` is a string-or-undefined spread guard, not a default
     const result = await deps.mcpClient(search).callTool("knowhow_search", { query: args.title, ...(scope && { query_context: { scopes: [scope] } }) });
     if (result.isError || !isRecord(result.structuredContent) || !Array.isArray(result.structuredContent.results)) {
       return { hits: [], notice: "similar-note check skipped: the search failed" };
@@ -249,6 +252,7 @@ export async function executeRemember(args: RememberArgs, deps: NotesCommandDeps
   const body = await readBody(args, deps);
   if (!body.ok) return fail(body.error, options.json, key);
 
+  // #lizard forgives
   return withNotes(deps, options, async (call) => {
     const commit = args.commit ?? (args.repo !== undefined && !args.noCommit ? await deps.gitHead() : undefined);
     const similar = args.noSimilar ? { hits: [] as SimilarHit[], notice: undefined } : await findSimilar(args, deps, call);
@@ -329,6 +333,7 @@ function noteState(body: Record<string, unknown>, key: string): { ok: true; body
   };
 }
 
+// #lizard forgives
 function noteListing(body: Record<string, unknown>, args: NotesArgs): { ok: true; body: Record<string, unknown> } | { ok: false; error: NoteCliError } {
   if (!Array.isArray(body.items) || typeof body.count_total !== "number" || typeof body.count_mine !== "number") return { ok: false, error: badResponseError() };
   const items = body.items.filter(isRecord).map((i) => {

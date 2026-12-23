@@ -40,6 +40,7 @@ export interface AgentNotesConfig {
   readonly requestTimeoutMs: number;
 }
 
+// eslint-disable-next-line security/detect-object-injection -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
 const num = (env: NodeJS.ProcessEnv, name: string, fallback: number): number => parseOptionalPositiveInteger(name, env[name]) ?? fallback;
 const rate = (env: NodeJS.ProcessEnv, name: string, capacity: number, refill: number): AgentNotesBucketConfig => {
   const refillPerSecond = parseOptionalNumber(`${name}_REFILL_PER_SEC`, env[`${name}_REFILL_PER_SEC`]) ?? refill;

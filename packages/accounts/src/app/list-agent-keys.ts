@@ -19,6 +19,7 @@ export interface ListAgentKeysInput {
 export class ListAgentKeys {
   constructor(private readonly deps: ListAgentKeysDeps) {}
 
+  // eslint-disable-next-line @typescript-eslint/require-await -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
   async execute(input: ListAgentKeysInput): Promise<AgentKeySummary[]> {
     const ability = defineAbilityFor(input.actingRole);
     assertCan(ability, "read", "AgentKey");

@@ -14,5 +14,6 @@ export interface PushInboxStatus {
   pendingCount(tenantId: string, sourceIdPrefix?: string): Promise<number>;
   statusOf(tenantId: string, sourceId: string): Promise<PushInboxDocumentStatus>;
   /** Age in seconds of the oldest waiting row; `0` when nothing waits. */
+  // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
   oldestPendingAgeSeconds(tenantId: string): Promise<number>;
 }

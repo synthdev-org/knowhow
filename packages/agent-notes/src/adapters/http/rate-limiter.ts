@@ -49,8 +49,10 @@ export class TokenBucketRateLimiter {
   private lastSweepMs: number;
 
   constructor(
+    // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
     private readonly config: TokenBucketConfig,
     private readonly now: () => number = () => Date.now(),
+    // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
     private readonly sweepIntervalMs: number = DEFAULT_SWEEP_INTERVAL_MS,
   ) {
     this.fullRefillMs = (this.config.capacity / this.config.refillPerSecond) * 1000;

@@ -54,6 +54,7 @@ function retryAfter(body: Record<string, unknown>, header: string | undefined): 
 }
 
 /** A non-2xx response (body already JSON-parsed, or undefined when it was not JSON). */
+// #lizard forgives
 export function errorFromResponse(status: number, rawBody: unknown, retryAfterHeader?: string): NoteCliError {
   const body = isRecord(rawBody) ? rawBody : {};
   const retryable = isRetryableStatus(status);

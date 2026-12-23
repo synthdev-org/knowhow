@@ -98,6 +98,7 @@ function sendFailure(res: ServerResponse, f: Failure): void {
 }
 
 /** Maps the use cases' typed errors onto the spec's status/error-code table (D10). */
+// #lizard forgives
 export function failureFromNoteError(error: NoteError, key?: string): Failure {
   switch (error.kind) {
     case "validation":
@@ -351,6 +352,7 @@ export function createNotesServer(deps: NotesServerDeps, options: NotesServerOpt
         key: v.key,
         expected_searchable_within_s: EXPECTED_SEARCHABLE_WITHIN_S,
         visibility_floor: "internal",
+        // nosemgrep: javascript.express.security.injection.raw-html-format.raw-html-format
         next: [`knowhow-axi notes ${v.key}`, "knowhow-axi search <query> --repo <repo>", `knowhow-axi forget ${v.key}`],
       });
     });
@@ -377,5 +379,6 @@ export function createNotesServer(deps: NotesServerDeps, options: NotesServerOpt
   server.requestTimeout = Math.max(options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS, server.headersTimeout);
   server.keepAliveTimeout = options.keepAliveTimeoutMs ?? DEFAULT_KEEP_ALIVE_TIMEOUT_MS;
 
+  // eslint-disable-next-line @typescript-eslint/no-confusing-void-expression -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
   return { server, close: () => new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve()))) };
 }

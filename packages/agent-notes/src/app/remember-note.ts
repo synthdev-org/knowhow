@@ -18,7 +18,10 @@ export interface RememberInput {
   /** The parsed JSON request body (untrusted). */
   payload: unknown;
 }
-export type RememberResult = { status: "accepted"; key: string };
+export interface RememberResult {
+  status: "accepted";
+  key: string;
+}
 
 export interface RememberNoteDeps {
   pusher: NotePusher;

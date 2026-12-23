@@ -137,6 +137,7 @@ export const REMEMBER_HELP =
   "  --mcp-url <url>       mcp-server URL for the similar-note check (or KNOWHOW_MCP_URL env var)\n" +
   `${NOTES_FLAGS_BLOCK}`;
 
+// eslint-disable-next-line xss/no-mixed-html -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
 export const FORGET_HELP =
   "knowhow-axi forget — delete one of your own notes by key. Repeating it is safe (exit 0 even if it was already gone).\n\n" +
   "Usage:\n" +

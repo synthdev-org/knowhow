@@ -66,6 +66,7 @@ interface ListRow {
 export class PgDocumentCatalog implements DocumentCatalog {
   constructor(
     private readonly pools: TenantPoolMap,
+    // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
     private readonly tenantResolver: TenantResolver,
   ) {}
 

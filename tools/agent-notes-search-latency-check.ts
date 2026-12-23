@@ -67,6 +67,7 @@ function buildNote(i: number, author: string): DocumentWrite {
   };
 }
 
+// #lizard forgives
 async function main(): Promise<number> {
   let args: { notes: number; reps: number };
   try { args = parseArgs(process.argv.slice(2)); } catch (e) {

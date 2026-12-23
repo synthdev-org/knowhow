@@ -145,6 +145,7 @@ export const DEFAULT_RANKING_WEIGHTS: RankingWeights = {
   components: { overlap: 1.0, disjoint: 0.7 },
 };
 
+// #lizard forgives
 function scopeWeight(factScopes: string[], rawCallerScopes: string[] | undefined, weights: RankingWeights): number {
   const isNote = (scope: string): boolean => scope.startsWith("note:");
   const noteTags = factScopes.filter(isNote);

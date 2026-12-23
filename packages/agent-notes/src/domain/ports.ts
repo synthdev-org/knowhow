@@ -7,6 +7,7 @@ export type NoteSyncEvent =
 
 /** Adapter over connectors-runtime `IngestSourcedPushEvent`. Idempotent and retry-safe. */
 export interface NotePusher {
+  // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
   push(tenantId: string, event: NoteSyncEvent): Promise<void>;
 }
 

@@ -17,6 +17,7 @@ export interface RevokeAllAgentKeysForUserInput {
 }
 
 export class RevokeAllAgentKeysForUser {
+  // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
   constructor(private readonly deps: RevokeAllAgentKeysForUserDeps) {}
 
   async execute(input: RevokeAllAgentKeysForUserInput): Promise<void> {

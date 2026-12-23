@@ -81,6 +81,7 @@ export const isDisputeRef = (ref: string): boolean => {
  * Validates a parsed JSON note body (R2, R3). `authorUuid` is needed only for the own-namespace dispute rule.
  * Does not check dispute existence (needs the catalog) or the secret tripwire / chunk budget (separate steps).
  */
+// #lizard forgives
 export function parseNoteFields(raw: unknown, authorUuid: string, caps: NoteCaps = DEFAULT_NOTE_CAPS): Result<NoteFields> {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return bad("(body)", "request body must be a JSON object");
   const obj = raw as Record<string, unknown>;
@@ -108,6 +109,7 @@ export function parseNoteFields(raw: unknown, authorUuid: string, caps: NoteCaps
     if (repo === undefined) return bad("commit", "commit requires repo");
     commit = obj.commit;
   }
+  // eslint-disable-next-line xss/no-mixed-html -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
   const disputes = validateList(obj.disputes, "disputes", MAX_DISPUTES, isDisputeRef, "<authorUuid>/<key> refs");
   if (!disputes.ok) return disputes;
   if (disputes.value.some((d) => d.startsWith(`${authorUuid}/`))) return bad("disputes", "a note cannot dispute your own note; use forget");

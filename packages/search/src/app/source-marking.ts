@@ -10,7 +10,8 @@ import { callWithOneRetry } from "./retry.js";
 export type MarkableRef = { type: "chunk" | "proposition"; id: string };
 
 export interface HitSourceLookupPort {
-  lookup(request: { tenantId: string; refs: MarkableRef[] }): Promise<Array<{ ref: Ref; source: string }>>;
+  // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
+  lookup(request: { tenantId: string; refs: MarkableRef[] }): Promise<{ ref: Ref; source: string }[]>;
 }
 
 /** Wire marking fields; `origin` is the injected per-source label (e.g. "agent_note"). */

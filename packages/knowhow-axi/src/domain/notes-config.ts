@@ -41,6 +41,7 @@ export interface ResolvedNotesConfig {
   timeoutMs: number;
 }
 
+// #lizard forgives
 export function resolveNotesConfig(flags: NotesConfigFlags, env: NotesConfigEnv): ResolvedNotesConfig {
   const rawUrl = flags.notesUrl ?? env.KNOWHOW_NOTES_URL;
   if (!rawUrl) throw new MissingNotesUrlError();

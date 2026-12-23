@@ -56,6 +56,7 @@ const err = (message: string): NotesParseResult => ({ kind: "error", message: `k
 type CommonValues = { "notes-url"?: string; "timeout-ms"?: string; "mcp-url"?: string; json?: boolean };
 const flagsOf = (v: CommonValues): NotesFlags => ({ notesUrl: v["notes-url"], timeoutMs: v["timeout-ms"], mcpUrl: v["mcp-url"] });
 
+// #lizard forgives
 function parseRemember(rest: string[]): NotesParseResult {
   const { values: v, positionals } = parseArgs({ args: rest, options: REMEMBER_OPTIONS, allowPositionals: true, strict: true });
   if (v.help) return { kind: "help", text: helpTextFor("remember") };
@@ -98,6 +99,7 @@ function parseForget(rest: string[]): NotesParseResult {
   return { kind: "command", value: { subcommand: "forget", flags: flagsOf(v), options: { json: v.json }, args: { key: positionals[0] } } };
 }
 
+// #lizard forgives
 function parseNotes(rest: string[]): NotesParseResult {
   const { values: v, positionals } = parseArgs({ args: rest, options: NOTES_OPTIONS, allowPositionals: true, strict: true });
   if (v.help) return { kind: "help", text: helpTextFor("notes") };

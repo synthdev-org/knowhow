@@ -23,6 +23,7 @@ export const SELECT_HIT_SOURCES_SQL = `
 
 export class PgHitSourceLookup implements HitSourceLookup {
   constructor(
+    // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
     private readonly pools: TenantPoolMap,
     private readonly tenantResolver: TenantResolver,
   ) {}

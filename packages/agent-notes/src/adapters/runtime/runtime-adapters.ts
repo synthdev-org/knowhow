@@ -21,7 +21,9 @@ export const agentNotesSourcedPushSource: SourcedPushSource = {
 
 export class RuntimeNotePusher implements NotePusher {
   constructor(
+    // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
     private readonly ingest: Pick<IngestSourcedPushEvent, "execute">,
+    // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
     private readonly now: () => Date = () => new Date(),
     private readonly timeoutMs: number = NOTES_REMOTE_TIMEOUT_MS,
   ) {}

@@ -6,6 +6,7 @@
 import { AGENT_NOTES_CONTAINER_REF, agentNotesContextDefaults } from "@knowhow/agent-notes";
 import type { ContextDefaults } from "@knowhow/indexing";
 
+// eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
 export function withAgentNotesContextDefaults(webhookDefaults: (containerRef: string) => Promise<ContextDefaults>): (containerRef: string) => Promise<ContextDefaults> {
   return async (containerRef) => (containerRef === AGENT_NOTES_CONTAINER_REF ? agentNotesContextDefaults() : webhookDefaults(containerRef));
 }

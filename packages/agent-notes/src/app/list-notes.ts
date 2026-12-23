@@ -36,6 +36,7 @@ export interface NoteListing {
 export class ListNotes {
   constructor(private readonly deps: { catalog: NoteCatalog; limits?: NotesLimits }) {}
 
+  // #lizard forgives
   async execute(input: ListNotesInput): Promise<Result<NoteListing>> {
     const limits = this.deps.limits ?? DEFAULT_NOTES_LIMITS;
     const scope = input.scope ?? "mine";

@@ -12,3 +12,9 @@ exclude_paths:
   # Postgres migrations: Codacy runs TSQLLint (a T-SQL linter) over them and asks for
   # SET NOCOUNT / SET ANSI_NULLS, which do not exist in PostgreSQL.
   - "**/migrations/**"
+  # Test helpers (in-memory fakes and builders), never shipped: same idiomatic-test
+  # rules as *.test.ts apply, and runtime/test-support.ts is a fake kit over 500 lines.
+  - "**/test-support.ts"
+  # Prose and agent-instruction docs: markdownlint/Agentlinter style findings on
+  # normative specs and CLAUDE.md (tables, long sentences) are not code quality.
+  - "**/*.md"

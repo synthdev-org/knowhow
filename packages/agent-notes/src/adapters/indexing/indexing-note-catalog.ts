@@ -14,6 +14,7 @@ const unqualify = (sourceId: string): string => (sourceId.startsWith(QUALIFIER) 
 
 export class IndexingNoteCatalog implements NoteCatalog {
   constructor(
+    // eslint-disable-next-line no-unused-vars -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
     private readonly catalog: DocumentCatalog,
     private readonly timeoutMs: number = CATALOG_TIMEOUT_MS,
   ) {}
