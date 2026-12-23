@@ -560,6 +560,89 @@ describe("SyncContainer", () => {
     expect(upsertCalls.at(-1)?.cursor).toBe("c1");
   });
 
+  it("reports per-document metrics: outcome, error class of the raw message, and a swallowed status-write failure", async () => {
+    const doc = (sourceId: string) => ({
+      type: "upsert" as const,
+      document: { sourceId, sourceUrl: null, title: null, content: "x", format: "html" as const, assertedAt: "2026-07-01T00:00:00.000Z", metadata: {} },
+    });
+    const connector = new FakeConnector({
+      descriptor: DESCRIPTOR,
+      fetchChanges: [{ events: [doc("hot"), doc("bad"), doc("good")], cursor: "c1", hasMore: false }],
+    });
+    const calls: unknown[][] = [];
+    const useCase = new SyncContainer({
+      // Confluence records every attempt; the first recordAttempt (the "hot" failure) throws and is swallowed.
+      documentStatusStore: fakeDocumentStatusStore({ throwOnRecordAttemptCall: 1 }).store,
+      connectorRegistry: new Map([[SOURCE, connector]]),
+      syncStateStore: fakeSyncStateStore().store,
+      documentIngest: fakeDocumentIngest({
+        indexDocumentImpl: async (input) => {
+          if (input.sourceID.endsWith("hot")) throw new Error("Entity failed to be updated: 3");
+          if (input.sourceID.endsWith("bad")) throw new Error("malformed document");
+          return { documentId: input.sourceID, chunksIndexed: 1 };
+        },
+      }),
+      tenantResolver: fakeTenantResolver(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
+      clock: fixedClock("2026-07-24T00:00:00.000Z"),
+      randomSource: fixedRandomSource(),
+      metrics: {
+        syncRun: () => {},
+        sweep: () => {},
+        sweepDeleted: () => {},
+        document: (...a) => void calls.push(["document", ...a]),
+        documentFailure: (...a) => void calls.push(["failure", ...a]),
+        documentStatusWriteFailure: (...a) => void calls.push(["statusWrite", ...a]),
+      },
+    });
+
+    await useCase.execute(TENANT_ID, CONNECTOR_INSTANCE, CONTAINER_KEY, "incremental");
+
+    expect(calls).toEqual([
+      ["document", SOURCE, "failed"],
+      ["failure", SOURCE, "transient"],
+      ["statusWrite", SOURCE, "record"],
+      ["document", SOURCE, "failed"],
+      ["failure", SOURCE, "persistent"],
+      ["document", SOURCE, "delivered"],
+    ]);
+  });
+
+  it("reports a swallowed status-clear failure (a successful delete) without failing the run", async () => {
+    const connector = new FakeConnector({
+      descriptor: DESCRIPTOR,
+      fetchChanges: [{ events: [{ type: "delete", sourceId: "gone" }], cursor: "c1", hasMore: false }],
+    });
+    const { store } = fakeDocumentStatusStore();
+    store.recordSuccessIfFailing = vi.fn().mockRejectedValue(new Error("status db down"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const calls: unknown[][] = [];
+    const useCase = new SyncContainer({
+      documentStatusStore: store,
+      connectorRegistry: new Map([[SOURCE, connector]]),
+      syncStateStore: fakeSyncStateStore().store,
+      documentIngest: fakeDocumentIngest(),
+      tenantResolver: fakeTenantResolver(),
+      instanceSource: new StaticConnectorInstanceSource(makeInstances()),
+      clock: fixedClock("2026-07-24T00:00:00.000Z"),
+      randomSource: fixedRandomSource(),
+      metrics: {
+        syncRun: () => {},
+        sweep: () => {},
+        sweepDeleted: () => {},
+        document: (...a) => void calls.push(["document", ...a]),
+        documentStatusWriteFailure: (...a) => void calls.push(["statusWrite", ...a]),
+      },
+    });
+
+    await useCase.execute(TENANT_ID, CONNECTOR_INSTANCE, CONTAINER_KEY, "incremental");
+
+    expect(calls).toEqual([
+      ["statusWrite", SOURCE, "clear"],
+      ["document", SOURCE, "delivered"],
+    ]);
+  });
+
   it.each([
     ["auth" as const, "quarantined" as const],
     ["permanent" as const, "quarantined" as const],

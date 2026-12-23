@@ -10,6 +10,7 @@ import type { TenantResolver } from "@knowhow/tenancy";
 
 import type { BackfillThrottle } from "../domain/backfill-throttle.js";
 import { ConnectorError } from "../domain/connector-error.js";
+import { classifyError } from "../domain/error-class.js";
 import type { ConnectorInstanceSource } from "../domain/connector-instance-source.js";
 import type { DocumentStatusStore } from "../domain/document-status.js";
 import type { SyncActivityRecorder, SyncRunStart } from "../domain/sync-activity.js";
@@ -174,6 +175,7 @@ export class SyncContainer {
         attemptedAt: this.deps.clock.now().toISOString(),
       });
     } catch (statusError) {
+      this.deps.metrics?.documentStatusWriteFailure?.(source, "clear");
       console.error("connectors: document status clear failed", { tenantId: tenantID, source, sourceId: qualifiedSourceId, error: statusError });
     }
   }
@@ -221,6 +223,7 @@ export class SyncContainer {
         error,
       });
     } catch (statusError) {
+      this.deps.metrics?.documentStatusWriteFailure?.(config.source, "record");
       console.error("connectors: document status write failed", {
         tenantId: tenantID,
         source: config.source,
@@ -342,6 +345,7 @@ export class SyncContainer {
         }
         counts.delivered += 1;
         this.activityDocument(runId, "delivered");
+        this.deps.metrics?.document?.(config.source, "delivered");
       } catch (documentError) {
         // Unchanged: this catch already covered both branches before this
         // WP — a delete failure lands here exactly as it did before, with
@@ -351,6 +355,9 @@ export class SyncContainer {
         currentLastDocumentError = `${qualifiedSourceId}: ${message}`;
         counts.failed += 1;
         this.activityDocument(runId, "failed");
+        this.deps.metrics?.document?.(config.source, "failed");
+        // Classify the raw message, not the sourceId-prefixed one stored for admins.
+        this.deps.metrics?.documentFailure?.(config.source, classifyError(message) ?? "persistent");
         if (event.type === "upsert") {
           await this.recordDocumentStatusAttempt(
             tenantID,

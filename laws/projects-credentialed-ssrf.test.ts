@@ -55,9 +55,8 @@ import { InMemoryProjectStore, RecordingContainerPolicyClearer } from "../packag
 const T = "t-0";
 const TOKEN = "atl-SSRFLAW-0123456789abcdef";
 /** `strict`/`lenient`: does the network guard accept the host without / with the operator's private-network flag? `shape`: the write is refused by URL shape alone (before any network check). */
-/** `originOnly`: a stored row with a query or fragment still reaches only its (checked) host, so the fetch guard need not refuse it. */
-interface Host { url: string; strict: boolean; lenient: boolean; shape?: true; originOnly?: true }
-const H = (url: string, strict: boolean, lenient: boolean, shape?: true, originOnly?: true): Host => ({ url, strict, lenient, ...(shape ? { shape } : {}), ...(originOnly ? { originOnly } : {}) });
+interface Host { url: string; strict: boolean; lenient: boolean; shape?: true }
+const H = (url: string, strict: boolean, lenient: boolean, shape?: true): Host => ({ url, strict, lenient, ...(shape ? { shape } : {}) });
 const HOSTS: Host[] = [
   H("https://wiki.public.test/wiki", true, true),
   H("https://wiki6.public.test", true, true),
@@ -87,8 +86,8 @@ const HOSTS: Host[] = [
   H("http://wiki.public.test", false, false, true),
   H("http://10.1.2.3", false, false, true),
   H("https://user:pw@wiki.public.test", true, true, true),
-  H("https://wiki.public.test/?x=1", true, true, true, true),
-  H("https://wiki.public.test/#f", true, true, true, true),
+  H("https://wiki.public.test/?x=1", true, true, true),
+  H("https://wiki.public.test/#f", true, true, true),
 ];
 const origin = (url: string) => new URL(url).origin;
 const hostLabel = (h: Host) => h.url;
@@ -211,7 +210,7 @@ class ConfluenceSsrfLaw extends Law {
         const error = await this.connector(lenient).fetchAll({ tenantId: T, containerKey: row.containerKey, cursor: null, limit: 5 }).then(() => undefined, (x: unknown) => x as Error);
         this.mode = "ok";
         const sent = this.requests.slice(before);
-        const want = this.guardOk(host, lenient) && (!host.shape || host.originOnly === true);
+        const want = this.guardOk(host, lenient) && !host.shape; // the connector refuses userinfo, query and fragment at fetch (isPlainOrigin)
         if (!want) {
           if (sent.length > 0) this.problems.push(`a request reached the network for a forbidden stored host: ${hostLabel(host)} (lenient=${lenient})`);
           if (!error) this.problems.push(`a forbidden stored host fetched without error: ${hostLabel(host)}`);

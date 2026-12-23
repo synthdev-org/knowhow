@@ -16,6 +16,9 @@ describe("createSyncMetrics", () => {
     metrics.sweep("notion", "clean", 5);
     metrics.sweepDeleted("notion");
     metrics.instanceSourceError?.();
+    metrics.document?.("notion", "failed");
+    metrics.documentFailure?.("notion", "transient");
+    metrics.documentStatusWriteFailure?.("notion", "clear");
 
     expect(recorded).toEqual([
       ["connectors_sync_runs_total", 1, { source: "notion", outcome: "ok" }],
@@ -23,6 +26,9 @@ describe("createSyncMetrics", () => {
       ["connectors_sweep_duration_ms", 5, { source: "notion", result: "clean" }],
       ["connectors_sweep_deletes_total", 1, { source: "notion" }],
       ["connectors_runtime_instance_source_errors_total", 1, undefined],
+      ["connectors_documents_total", 1, { source: "notion", outcome: "failed" }],
+      ["connectors_document_failures_total", 1, { source: "notion", error_class: "transient" }],
+      ["connectors_document_status_write_failures_total", 1, { source: "notion", op: "clear" }],
     ]);
   });
 });

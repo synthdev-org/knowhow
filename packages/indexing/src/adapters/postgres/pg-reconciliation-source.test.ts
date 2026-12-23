@@ -240,6 +240,13 @@ describe("PgReconciliationSource.recordSupersession", () => {
     ]);
   });
 
+  it("scopes its idempotency guard to the supersede disposition, so an active unresolved flag cannot swallow the audit row", async () => {
+    const { client, calls } = fakeClient(() => ({ rows: [] }));
+    await makeSource(client).recordSupersession({ tenantId: TENANT_ID, supersedingId: "fc-new", supersededId: "fc-old", reasoning: "r" });
+    const insert = calls.find((c) => /INSERT INTO fact_conflicts/i.test(c.sql));
+    expect(insert?.sql).toMatch(/AND disposition = 'supersede'/);
+  });
+
   it("writes only ONE fact_conflicts row when called twice for the SAME canonical pair in different argument order (idempotency — acceptance criterion 6)", async () => {
     // The fake client can't evaluate `WHERE NOT EXISTS` itself, but it CAN
     // prove the SQL text asks Postgres to guard on the canonical pair

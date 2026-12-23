@@ -178,6 +178,7 @@ describe("InstrumentedChatModel", () => {
     expect(record).toHaveBeenCalledTimes(1);
     const entry = record.mock.calls[0]![0];
     expect(entry).toMatchObject({ status: "success", usage: { inputTokens: 11, outputTokens: 3 } });
+    expect(entry.errorType).toBeUndefined();
   });
 
   it("omits cachedInputTokens from merged usage when neither attempt reports cached tokens", async () => {

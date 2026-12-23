@@ -1125,6 +1125,17 @@ describe("AgeGraphStore.upsertEntities — AGE concurrent-vertex-update retry", 
     expect(calls.filter((c) => c.sql.includes("INSERT INTO entities"))).toHaveLength(1);
   });
 
+  it("forwards the retry-event callback given to the store when the mirror is contended", async () => {
+    let failuresLeft = 1;
+    const { pools } = fakePools((sql, params) => {
+      if (sql.includes("MERGE (n:Entity") && failuresLeft-- > 0) throw new Error("Entity failed to be updated: 3");
+      return responder(sql, params);
+    });
+    const events: string[] = [];
+    await new AgeGraphStore(pools, fakeTenantResolver(), (e) => events.push(e)).upsertEntities(input, DOCUMENT_ID);
+    expect(events).toEqual(["retried"]);
+  });
+
   it("does not retry an unrelated mirror error", async () => {
     const { pools, calls } = fakePools((sql, params) => {
       if (sql.includes("MERGE (n:Entity")) throw new Error("syntax error");
@@ -1134,6 +1145,28 @@ describe("AgeGraphStore.upsertEntities — AGE concurrent-vertex-update retry", 
       "syntax error",
     );
     expect(calls.filter((c) => c.sql.includes("MERGE (n:Entity"))).toHaveLength(1);
+  });
+
+  it("reports each retry and a final exhausted event when the cap is hit", async () => {
+    vi.useFakeTimers();
+    try {
+      const events: string[] = [];
+      const result = withAgeConcurrencyRetry(async () => {
+        throw new Error("Entity failed to be updated: 3");
+      }, (e) => events.push(e));
+      const assertion = expect(result).rejects.toThrow("Entity failed to be updated");
+      await vi.advanceTimersByTimeAsync(60_000);
+      await assertion;
+      expect(events).toEqual([...Array(9).fill("retried"), "exhausted"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("reports no event for a non-contention error", async () => {
+    const events: string[] = [];
+    await expect(withAgeConcurrencyRetry(async () => { throw new Error("syntax error"); }, (e) => events.push(e))).rejects.toThrow("syntax error");
+    expect(events).toEqual([]);
   });
 
   it("gives up and rethrows after the attempt cap", async () => {

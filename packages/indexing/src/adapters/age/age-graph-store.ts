@@ -127,13 +127,24 @@ const AGE_MIRROR_ATTEMPTS = 10;
 const AGE_MIRROR_BASE_DELAY_MS = 50;
 const AGE_MIRROR_MAX_DELAY_MS = 2000;
 
-export async function withAgeConcurrencyRetry<T>(attempt: () => Promise<T>): Promise<T> {
+/** `retried`: a contended attempt is being repeated. `exhausted`: the retry window was too short and the error escaped. */
+export type AgeMirrorRetryEvent = "retried" | "exhausted";
+
+export async function withAgeConcurrencyRetry<T>(
+  attempt: () => Promise<T>,
+  onRetryEvent?: (event: AgeMirrorRetryEvent) => void,
+): Promise<T> {
   for (let n = 1; ; n++) {
     try {
       return await attempt();
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (n >= AGE_MIRROR_ATTEMPTS || !AGE_CONCURRENT_UPDATE.test(message)) throw error;
+      if (!AGE_CONCURRENT_UPDATE.test(message)) throw error;
+      if (n >= AGE_MIRROR_ATTEMPTS) {
+        onRetryEvent?.("exhausted");
+        throw error;
+      }
+      onRetryEvent?.("retried");
       const backoff = Math.min(AGE_MIRROR_BASE_DELAY_MS * 2 ** (n - 1), AGE_MIRROR_MAX_DELAY_MS);
       await new Promise((resolve) => setTimeout(resolve, backoff + Math.random() * backoff));
     }
@@ -369,6 +380,7 @@ export class AgeGraphStore implements GraphStore {
   constructor(
     private readonly pools: TenantPoolMap,
     private readonly tenantResolver: TenantResolver,
+    private readonly onMirrorRetryEvent?: (event: AgeMirrorRetryEvent) => void,
   ) {}
 
   async upsertEntities(
@@ -498,6 +510,7 @@ export class AgeGraphStore implements GraphStore {
         ]);
       }
       }),
+      this.onMirrorRetryEvent,
     );
   }
 

@@ -49,6 +49,7 @@ import { loadEnrichmentConfig } from "./config/enrichment.config.js";
 import { loadIdentityConfig } from "./config/identity.config.js";
 import { createLlmSkippedRecorder, createWikiRestrictedRecorder } from "./indexing-policy-observability.js";
 import { buildDedupDeps, dedupSaltId } from "./dedup-observability.js";
+import { createAgeMirrorRetryRecorder } from "./age-mirror-observability.js";
 import { createSyncMetrics } from "./sync-observability.js";
 import { buildChunkerOverrides, loadIndexingConfig } from "./config/indexing.config.js";
 import { loadCodeAnalysisConfig } from "./config/code-analysis.config.js";
@@ -1670,7 +1671,7 @@ async function main(): Promise<void> {
   // (still reused, unconstructed a second time, by `PgIndexQuery`/
   // `DetectCommunities` further down) once that ordering dependency was
   // caught by typecheck.
-  const graphStore: GraphStore = new AgeGraphStore(pools, tenantResolver);
+  const graphStore: GraphStore = new AgeGraphStore(pools, tenantResolver, createAgeMirrorRetryRecorder(metrics.getMeter("@knowhow/indexing")));
 
   // docs/plans/plan-improve-code-indexing.md Phase 5 — indexing/'s FIFTH/
   // SIXTH public ports' single shared Postgres adapter, moved up from its

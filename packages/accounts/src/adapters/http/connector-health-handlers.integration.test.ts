@@ -216,3 +216,56 @@ describe("GET /api/accounts/connectors/webhook-health — transport integration"
     expect(await response.json()).toEqual({ error: "forbidden" });
   });
 });
+
+describe("GET /api/accounts/connectors/failing-documents — transport integration", () => {
+  let close: (() => Promise<void>) | undefined;
+  const QUERY = "?connectorInstance=inst&containerKey=repo&limit=5";
+  const RESULT = {
+    total: 1,
+    documents: [{ sourceId: "inst:doc-1", title: "Doc 1", lastAttemptedAt: "2026-08-01T00:00:00.000Z", lastError: "boom", errorClass: "persistent" as const }],
+  };
+  const adminSession = {
+    execute: vi.fn(async () => ({ ok: true as const, userId: "user-1", tenantId: "tenant-1", role: "admin" as const, sessionId: "session-1" })),
+  };
+
+  afterEach(async () => {
+    await close?.();
+    close = undefined;
+  });
+
+  it("returns 401 over a real socket when no session cookie is present", async () => {
+    const server = await startServer(buildDeps());
+    close = server.close;
+
+    const response = await fetch(new URL(`/api/accounts/connectors/failing-documents${QUERY}`, server.baseURL));
+
+    expect(response.status).toBe(401);
+  });
+
+  it("returns 200 with the failing documents over a real socket, passing the parsed query through", async () => {
+    const getConnectorFailingDocuments = { execute: vi.fn(async () => RESULT) };
+    const server = await startServer(buildDeps({ resolveSession: adminSession, getConnectorFailingDocuments }));
+    close = server.close;
+
+    const response = await fetch(new URL(`/api/accounts/connectors/failing-documents${QUERY}`, server.baseURL), {
+      headers: { cookie: "knowhow_session=tok" },
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(RESULT);
+    expect(getConnectorFailingDocuments.execute).toHaveBeenCalledWith({ actingRole: "admin", tenantId: "tenant-1", connectorInstance: "inst", containerKey: "repo", limit: 5 });
+  });
+
+  it("returns 403 over a real socket for a member", async () => {
+    const getConnectorFailingDocuments = { execute: vi.fn(async () => Promise.reject(new ForbiddenError("read", "ConnectorDiagnostics"))) };
+    const server = await startServer(buildDeps({ resolveSession: adminSession, getConnectorFailingDocuments }));
+    close = server.close;
+
+    const response = await fetch(new URL(`/api/accounts/connectors/failing-documents${QUERY}`, server.baseURL), {
+      headers: { cookie: "knowhow_session=tok" },
+    });
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "forbidden" });
+  });
+});

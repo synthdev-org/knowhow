@@ -417,6 +417,7 @@ export {
 // barrel export is the only door in from outside the package.
 export {
   AgeGraphStore,
+  type AgeMirrorRetryEvent,
   UnresolvableDocumentTenantError,
   UnresolvableEntityReferenceError,
   type UpsertRelationshipRecord,
