@@ -104,7 +104,7 @@ jobs:
       # "fail if no tests" flag, it is the opposite, and no extra
       # fail-on-empty check is added on top of it.
       - name: "Gate 2: Unit tests"
-        run: pnpm run test:unit --passWithNoTests
+        run: pnpm run test:unit
 
       # Gate 2 collects `*.test.ts` only. packages/admin (jsdom, then Chromium) and
       # the packages/ui stories (real Chromium) have their own configs; these
