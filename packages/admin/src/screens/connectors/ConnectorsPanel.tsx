@@ -80,10 +80,10 @@ import type { ConnectorHealthStatusDto, ConnectorHealthSummaryDto, WebhookContai
 
 import { formatDateTime, formatTime } from "../../lib/format-date.js";
 import { useModalFocusTrap } from "../../lib/use-modal-focus-trap.js";
-import { ATTENTION_ICON, StatusIcon } from "../../lib/status-icon.js";
 import type { ApiClientDeps } from "../../api/client";
 import { ConnectorDetailSheet } from "./ConnectorDetailSheet.js";
-import { ATTENTION_LABEL, connectorAttentionKind, connectorNextStep, webhookNeedsAttention } from "./connector-health-rules.js";
+import { AttentionBadge } from "./AttentionBadge.js";
+import { connectorAttentionKind, connectorNextStep, webhookNeedsAttention } from "./connector-health-rules.js";
 
 export type BadgeTone = "danger" | "neutral" | "success" | "warning";
 
@@ -271,6 +271,7 @@ export interface ConnectorsPanelProps {
   // --- Diagnostics detail sheet (spec-connector-health.md amendment). ---
   /** The row whose detail sheet is open, or `null`. */
   detailRow: ConnectorHealthSummaryDto | null;
+  // eslint-disable-next-line no-unused-vars -- parameter name in a type signature, not a variable
   onOpenDetails: (row: ConnectorHealthSummaryDto) => void;
   onCloseDetails: () => void;
   /** Same fetch seams the screen uses; the sheet fetches its own documents. */
@@ -666,30 +667,84 @@ interface ConnectorRowProps {
   retryState: ConnectorRetryRowState | undefined;
   onRetryConnectorSync: (row: ConnectorHealthSummaryDto) => void;
   onOpenClearQuarantine: (row: ConnectorHealthSummaryDto) => void;
+  // eslint-disable-next-line no-unused-vars -- parameter name in a type signature, not a variable
   onOpenDetails: (row: ConnectorHealthSummaryDto) => void;
+}
+
+function ConnectorStatusCell({ row }: { row: ConnectorHealthSummaryDto }) {
+  const kind = connectorAttentionKind(row);
+  const sentence = connectorNextStep(row).sentence;
+  // eslint-disable-next-line security/detect-object-injection -- `status` is a closed four-literal union from the DTO
+  const badge = STATUS_BADGE[row.status];
+  return (
+    <TableCell>
+      <Stack gap="2xs">
+        {kind ? (
+          <AttentionBadge kind={kind} className="w-fit" />
+        ) : (
+          <Badge tone={badge.tone} className="w-fit">
+            {badge.label}
+          </Badge>
+        )}
+        {sentence ? <span className="block max-w-xs text-xs text-muted">{sentence}</span> : null}
+      </Stack>
+    </TableCell>
+  );
+}
+
+type ConnectorActionsCellProps = Pick<ConnectorRowProps, "row" | "retryState" | "onRetryConnectorSync" | "onOpenClearQuarantine">;
+
+/** Admin-only remediation cell: retry, clear quarantine, and the per-row result text. */
+function ConnectorActionsCell({ row, retryState, onRetryConnectorSync, onOpenClearQuarantine }: ConnectorActionsCellProps) {
+  return (
+    <TableCell align="end">
+      <Stack gap="2xs">
+        <Stack gap="2xs" className="flex-row flex-wrap justify-end">
+          <Button
+            intent="ghost"
+            aria-label={`Retry sync now for ${row.connectorInstance} ${row.containerKey}`}
+            disabled={retryState?.submitting}
+            onClick={() => {
+              onRetryConnectorSync(row);
+            }}
+          >
+            {retryState?.submitting ? "Requesting…" : "Retry sync now"}
+          </Button>
+          {row.quarantined ? (
+            <Button
+              intent="ghost"
+              aria-label={`Clear quarantine for ${row.connectorInstance} ${row.containerKey}`}
+              onClick={() => {
+                onOpenClearQuarantine(row);
+              }}
+            >
+              Clear quarantine
+            </Button>
+          ) : null}
+        </Stack>
+        {retryState?.requestedAt ? (
+          <Text size="xs" tone="muted">
+            Retry requested at {formatTime(retryState.requestedAt)}
+          </Text>
+        ) : null}
+        {retryState?.error ? (
+          <Text size="xs" role="alert">
+            {retryState.error}
+          </Text>
+        ) : null}
+      </Stack>
+    </TableCell>
+  );
 }
 
 /** One "Data sources" row, split out of `ConnectorsPanel` so its per-row
  * remediation-action branching doesn't add to the parent's complexity. */
 function ConnectorRow({ row, isAdmin, retryState, onRetryConnectorSync, onOpenClearQuarantine, onOpenDetails }: ConnectorRowProps) {
-  const kind = connectorAttentionKind(row);
-  const badge = kind ? { tone: kind === "quarantined" ? "danger" : "warning", label: ATTENTION_LABEL[kind] } : STATUS_BADGE[row.status];
-  const sentence = connectorNextStep(row).sentence;
   return (
     <TableRow data-testid={`connector-row-${row.connectorInstance}-${row.containerKey}`}>
       <TableCell>{row.connectorInstance}</TableCell>
       <TableCell>{row.containerKey}</TableCell>
-      <TableCell>
-        <Stack gap="2xs">
-          <Badge tone={badge.tone as BadgeTone} className="w-fit">
-            {kind ? <StatusIcon kind={ATTENTION_ICON[kind]} /> : null}
-            {badge.label}
-          </Badge>
-          {sentence ? (
-            <span className="block max-w-xs text-xs text-muted">{sentence}</span>
-          ) : null}
-        </Stack>
-      </TableCell>
+      <ConnectorStatusCell row={row} />
       <TableCell className="whitespace-nowrap">{row.lastIncrementalAt === null ? "—" : formatDateTime(row.lastIncrementalAt)}</TableCell>
       <TableCell>
         {row.lastError ? (
@@ -705,46 +760,14 @@ function ConnectorRow({ row, isAdmin, retryState, onRetryConnectorSync, onOpenCl
           intent="ghost"
           data-testid={`connector-details-${row.connectorInstance}-${row.containerKey}`}
           aria-label={`Details for ${row.connectorInstance} ${row.containerKey}`}
-          onClick={() => onOpenDetails(row)}
+          onClick={() => {
+            onOpenDetails(row);
+          }}
         >
           Details
         </Button>
       </TableCell>
-      {isAdmin ? (
-        <TableCell align="end">
-          <Stack gap="2xs">
-            <Stack gap="2xs" className="flex-row flex-wrap justify-end">
-              <Button
-                intent="ghost"
-                aria-label={`Retry sync now for ${row.connectorInstance} ${row.containerKey}`}
-                disabled={retryState?.submitting}
-                onClick={() => onRetryConnectorSync(row)}
-              >
-                {retryState?.submitting ? "Requesting…" : "Retry sync now"}
-              </Button>
-              {row.quarantined ? (
-                <Button
-                  intent="ghost"
-                  aria-label={`Clear quarantine for ${row.connectorInstance} ${row.containerKey}`}
-                  onClick={() => onOpenClearQuarantine(row)}
-                >
-                  Clear quarantine
-                </Button>
-              ) : null}
-            </Stack>
-            {retryState?.requestedAt ? (
-              <Text size="xs" tone="muted">
-                Retry requested at {formatTime(retryState.requestedAt)}
-              </Text>
-            ) : null}
-            {retryState?.error ? (
-              <Text size="xs" role="alert">
-                {retryState.error}
-              </Text>
-            ) : null}
-          </Stack>
-        </TableCell>
-      ) : null}
+      {isAdmin ? <ConnectorActionsCell row={row} retryState={retryState} onRetryConnectorSync={onRetryConnectorSync} onOpenClearQuarantine={onOpenClearQuarantine} /> : null}
     </TableRow>
   );
 }

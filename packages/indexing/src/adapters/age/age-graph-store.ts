@@ -132,6 +132,7 @@ export type AgeMirrorRetryEvent = "retried" | "exhausted";
 
 export async function withAgeConcurrencyRetry<T>(
   attempt: () => Promise<T>,
+  // eslint-disable-next-line no-unused-vars -- parameter name in a type signature, not a variable
   onRetryEvent?: (event: AgeMirrorRetryEvent) => void,
 ): Promise<T> {
   for (let n = 1; ; n++) {
@@ -380,6 +381,7 @@ export class AgeGraphStore implements GraphStore {
   constructor(
     private readonly pools: TenantPoolMap,
     private readonly tenantResolver: TenantResolver,
+    // eslint-disable-next-line no-unused-vars -- TS parameter property, read as `this.onMirrorRetryEvent`
     private readonly onMirrorRetryEvent?: (event: AgeMirrorRetryEvent) => void,
   ) {}
 

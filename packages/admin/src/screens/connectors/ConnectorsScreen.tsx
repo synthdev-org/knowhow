@@ -423,8 +423,12 @@ export function ConnectorsScreen({ apiDeps = {} }: ConnectorsScreenProps) {
       webhookRedeliverRowState={webhookRedeliverRowState}
       onRedeliverParkedEvents={handleRedeliverParkedEvents}
       detailRow={detailRow}
-      onOpenDetails={(r) => setDetailKey(connectorRowKey(r.connectorInstance, r.containerKey))}
-      onCloseDetails={() => setDetailKey(null)}
+      onOpenDetails={(r) => {
+        setDetailKey(connectorRowKey(r.connectorInstance, r.containerKey));
+      }}
+      onCloseDetails={() => {
+        setDetailKey(null);
+      }}
       apiDeps={apiDeps}
     />
   );

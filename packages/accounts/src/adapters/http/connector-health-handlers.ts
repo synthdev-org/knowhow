@@ -193,6 +193,21 @@ export async function handleGetWebhookHealth(req: IncomingMessage, res: ServerRe
 
 const DEFAULT_FAILING_DOCUMENTS_LIMIT = 10;
 
+type FailingDocumentsQuery = { connectorInstance: string; containerKey: string; limit: number } | { invalidField: string };
+
+function parseFailingDocumentsQuery(rawUrl: string | undefined): FailingDocumentsQuery {
+  const params = new URL(rawUrl ?? "/", "https://internal").searchParams;
+  const connectorInstance = params.get("connectorInstance");
+  if (!connectorInstance) return { invalidField: "connectorInstance" };
+  const containerKey = params.get("containerKey");
+  if (!containerKey) return { invalidField: "containerKey" };
+  const limitParam = params.get("limit");
+  if (limitParam === null) return { connectorInstance, containerKey, limit: DEFAULT_FAILING_DOCUMENTS_LIMIT };
+  const parsed = parsePositiveIntParam(limitParam);
+  if (parsed === null) return { invalidField: "limit" };
+  return { connectorInstance, containerKey, limit: Math.min(parsed, MAX_DOCUMENT_STATUS_LIMIT) };
+}
+
 export async function handleGetConnectorFailingDocuments(req: IncomingMessage, res: ServerResponse, ctx: ConnectorHealthRouteContext): Promise<void> {
   let session;
   try {
@@ -208,27 +223,12 @@ export async function handleGetConnectorFailingDocuments(req: IncomingMessage, r
     return;
   }
 
-  const url = new URL(req.url ?? "/", "https://internal");
-  const connectorInstance = url.searchParams.get("connectorInstance");
-  const containerKey = url.searchParams.get("containerKey");
-  if (!connectorInstance) {
-    sendJson(res, 400, { error: "invalid_argument", field: "connectorInstance" } satisfies ErrorResponse);
+  const query = parseFailingDocumentsQuery(req.url);
+  if ("invalidField" in query) {
+    sendJson(res, 400, { error: "invalid_argument", field: query.invalidField } satisfies ErrorResponse);
     return;
   }
-  if (!containerKey) {
-    sendJson(res, 400, { error: "invalid_argument", field: "containerKey" } satisfies ErrorResponse);
-    return;
-  }
-  let limit = DEFAULT_FAILING_DOCUMENTS_LIMIT;
-  const limitParam = url.searchParams.get("limit");
-  if (limitParam !== null) {
-    const parsed = parsePositiveIntParam(limitParam);
-    if (parsed === null) {
-      sendJson(res, 400, { error: "invalid_argument", field: "limit" } satisfies ErrorResponse);
-      return;
-    }
-    limit = Math.min(parsed, MAX_DOCUMENT_STATUS_LIMIT);
-  }
+  const { connectorInstance, containerKey, limit } = query;
 
   try {
     const result = await ctx.deps.getConnectorFailingDocuments.execute({

@@ -3,13 +3,23 @@
 // DTO's lastError is already sanitized server-side).
 import type { ConnectorHealthSummaryDto, FailingDocumentDto } from "@knowhow/accounts/http-contract";
 
-import { ATTENTION_LABEL, connectorAttentionKind, connectorNextStep } from "./connector-health-rules.js";
+import { attentionLabel, connectorAttentionKind, connectorNextStep } from "./connector-health-rules.js";
 
-export function buildDiagnosticsReport(row: ConnectorHealthSummaryDto, docs: { documents: FailingDocumentDto[]; total: number } | null, generatedAt: string): string {
+type FailingDocs = { documents: FailingDocumentDto[]; total: number } | null;
+
+function failingDocumentLines(docs: FailingDocs): string[] {
+  if (docs === null) return ["Failing documents: not loaded"];
+  const lines = [`Failing documents: ${docs.total}`];
+  for (const d of docs.documents) lines.push(`- ${d.sourceId}${d.title ? ` (${d.title})` : ""} at ${d.lastAttemptedAt}: ${d.lastError ?? "no message"}`);
+  if (docs.total > docs.documents.length) lines.push(`- and ${docs.total - docs.documents.length} more`);
+  return lines;
+}
+
+export function buildDiagnosticsReport(row: ConnectorHealthSummaryDto, docs: FailingDocs, generatedAt: string): string {
   const kind = connectorAttentionKind(row);
   const lines = [
     `Connector: ${row.connectorInstance} / ${row.containerKey}`,
-    `Status: ${kind ? ATTENTION_LABEL[kind] : row.status}`,
+    `Status: ${kind ? attentionLabel(kind) : row.status}`,
     `Next step: ${connectorNextStep(row).sentence || "none"}`,
     `Consecutive failures: ${row.consecutiveFailures}`,
     `Last synced: ${row.lastIncrementalAt ?? "never"}`,
@@ -18,12 +28,7 @@ export function buildDiagnosticsReport(row: ConnectorHealthSummaryDto, docs: { d
     `Error class: ${row.errorClass ?? "none"}`,
     `Last error: ${row.lastError ?? "none"}`,
   ];
-  if (docs === null) lines.push("Failing documents: not loaded");
-  else {
-    lines.push(`Failing documents: ${docs.total}`);
-    for (const d of docs.documents) lines.push(`- ${d.sourceId}${d.title ? ` (${d.title})` : ""} at ${d.lastAttemptedAt}: ${d.lastError ?? "no message"}`);
-    if (docs.total > docs.documents.length) lines.push(`- and ${docs.total - docs.documents.length} more`);
-  }
+  lines.push(...failingDocumentLines(docs));
   lines.push(`Generated: ${generatedAt}`);
   return lines.join("\n");
 }

@@ -11,13 +11,13 @@ import { Alert, Badge, Button, Heading, Sheet, SheetOverlay, SheetPanel, Skeleto
 import { getActivity, getFailingDocuments, type ApiClientDeps } from "../../api/client";
 import { formatCount } from "../../lib/format-number.js";
 import { formatDateTime } from "../../lib/format-date.js";
-import { ATTENTION_ICON, StatusIcon } from "../../lib/status-icon.js";
 import { useActivityPoll } from "../../lib/use-activity-poll.js";
 import { useAsyncSection } from "../../lib/use-async-section.js";
 import { useModalFocusTrap } from "../../lib/use-modal-focus-trap.js";
 import type { ConnectorRetryRowState } from "./ConnectorsPanel";
 import { buildDiagnosticsReport } from "./connector-diagnostics.js";
-import { ATTENTION_LABEL, connectorAttentionKind, connectorNextStep } from "./connector-health-rules.js";
+import { AttentionBadge } from "./AttentionBadge.js";
+import { connectorAttentionKind, connectorNextStep } from "./connector-health-rules.js";
 
 /** The sheet shows this many failing documents; the rest is "and N more". */
 export const FAILING_DOCUMENTS_SHOWN = 10;
@@ -33,9 +33,17 @@ export interface ConnectorDetailSheetProps {
   isAdmin: boolean;
   retryState: ConnectorRetryRowState | undefined;
   onClose: () => void;
+  // eslint-disable-next-line no-unused-vars -- parameter name in a type signature, not a variable
   onRetry: (row: ConnectorHealthSummaryDto) => void;
+  // eslint-disable-next-line no-unused-vars -- parameter name in a type signature, not a variable
   onClearQuarantine: (row: ConnectorHealthSummaryDto) => void;
   apiDeps?: ApiClientDeps;
+}
+
+/** The slice of a live sync run the sheet shows. */
+interface RunningCounts {
+  documentsDelivered: number;
+  documentsFailed: number;
 }
 
 function Fact({ label, value }: { label: string; value: string }) {
@@ -45,6 +53,211 @@ function Fact({ label, value }: { label: string; value: string }) {
       <dd className="m-0 text-base">{value}</dd>
     </div>
   );
+}
+
+function HeaderSection({ row, neverSynced }: { row: ConnectorHealthSummaryDto; neverSynced: boolean }) {
+  const kind = connectorAttentionKind(row);
+  const next = connectorNextStep(row);
+  return (
+    <Stack gap="2xs">
+      <Heading size="lg" as="h2" id="connector-sheet-title" className="break-words">
+        {`${row.connectorInstance} / ${row.containerKey}`}
+      </Heading>
+      {kind ? <AttentionBadge kind={kind} className="w-fit" /> : null}
+      {next.sentence ? <Text>{next.sentence}</Text> : null}
+      {kind === null && !neverSynced ? <Text tone="muted">No problems reported.</Text> : null}
+    </Stack>
+  );
+}
+
+function RunningAlert({ running, neverSynced }: { running: RunningCounts | undefined; neverSynced: boolean }) {
+  if (!running) return null;
+  return (
+    <Alert tone="info">
+      {/* Only the constant sentence is a live region; the count changes every poll and would be re-announced. */}
+      <Text role="status">{neverSynced ? "First sync in progress." : "A sync is running now."}</Text>
+      <Text>{formatCount(running.documentsDelivered)} documents delivered so far.</Text>
+    </Alert>
+  );
+}
+
+function LastErrorSection({ row }: { row: ConnectorHealthSummaryDto }) {
+  if (!row.lastError) return null;
+  return (
+    <Stack gap="2xs" role="group" aria-label="Last error">
+      <Heading size="lg" as="h3">
+        Error
+      </Heading>
+      {row.errorClass ? (
+        <>
+          <Badge tone="neutral" className="w-fit">
+            {row.errorClass === "transient" ? "Transient" : "Persistent"}
+          </Badge>
+          {/* eslint-disable-next-line security/detect-object-injection -- `errorClass` is a closed two-literal union */}
+          <Text size="sm">{ERROR_EXPLANATION[row.errorClass]}</Text>
+        </>
+      ) : null}
+      <pre className="m-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-mono text-xs p-xs rounded-md bg-surface border border-border">
+        {row.lastError}
+      </pre>
+    </Stack>
+  );
+}
+
+function LastRunSection({ row, running }: { row: ConnectorHealthSummaryDto; running: RunningCounts | undefined }) {
+  const delivered = running ? running.documentsDelivered : row.lastRunDocumentsDelivered;
+  const failed = running ? running.documentsFailed : row.lastRunDocumentsFailed;
+  return (
+    <Stack gap="2xs">
+      <Heading size="lg" as="h3">
+        Last run
+      </Heading>
+      <dl className="m-0 grid grid-cols-2 gap-sm">
+        <Fact label="Documents delivered" value={formatCount(delivered)} />
+        <Fact label="Documents failed" value={formatCount(failed)} />
+        <Fact label="Failed attempts in a row" value={formatCount(row.consecutiveFailures)} />
+        <Fact label="Last synced" value={row.lastIncrementalAt ? `${formatDateTime(row.lastIncrementalAt)} UTC` : "Never"} />
+      </dl>
+    </Stack>
+  );
+}
+
+function FailingDocumentsList({ docs }: { docs: ListFailingDocumentsResponse }) {
+  if (docs.total === 0) return <Text tone="muted">No documents are failing right now.</Text>;
+  return (
+    <Stack gap="xs">
+      <ul className="m-0 pl-md flex flex-col gap-xs">
+        {docs.documents.map((d) => (
+          <li key={d.sourceId} className="break-words [overflow-wrap:anywhere]">
+            <span className="font-mono text-xs">{d.sourceId}</span>
+            {d.title ? <span> ({d.title})</span> : null}
+            {d.lastError ? <div className="text-xs text-muted">{d.lastError}</div> : null}
+          </li>
+        ))}
+      </ul>
+      {docs.total > docs.documents.length ? <Text tone="muted">and {formatCount(docs.total - docs.documents.length)} more</Text> : null}
+    </Stack>
+  );
+}
+
+interface FailingDocumentsSectionProps {
+  isAdmin: boolean;
+  docs: ListFailingDocumentsResponse | null;
+  loading: boolean;
+  error: string | null;
+  onReload: () => void;
+}
+
+function FailingDocumentsSection({ isAdmin, docs, loading, error, onReload }: FailingDocumentsSectionProps) {
+  if (!isAdmin) {
+    return (
+      <Text tone="muted" size="sm">
+        The list of failing documents is available to admins.
+      </Text>
+    );
+  }
+  return (
+    <Stack gap="2xs">
+      <Heading size="lg" as="h3">
+        Failing documents
+      </Heading>
+      {loading ? <Skeleton aria-label="Loading failing documents" className="h-10 w-full" /> : null}
+      {error ? (
+        <Alert tone="danger" role="alert">
+          <Stack gap="2xs">
+            <Text>Could not load the document list: {error}</Text>
+            <Button intent="secondary" onClick={onReload}>
+              Retry loading documents
+            </Button>
+          </Stack>
+        </Alert>
+      ) : null}
+      {!loading && !error && docs ? <FailingDocumentsList docs={docs} /> : null}
+    </Stack>
+  );
+}
+
+interface ActionButtonsProps {
+  row: ConnectorHealthSummaryDto;
+  isAdmin: boolean;
+  retrying: boolean;
+  syncRunning: boolean;
+  onRetry: () => void;
+  onClearQuarantine: () => void;
+  onCopy: () => void;
+  onClose: () => void;
+}
+
+function ActionButtons({ row, isAdmin, retrying, syncRunning, onRetry, onClearQuarantine, onCopy, onClose }: ActionButtonsProps) {
+  return (
+    <div className="flex flex-wrap gap-xs">
+      {isAdmin ? (
+        <Button intent="primary" disabled={retrying || syncRunning} onClick={onRetry}>
+          {retrying ? "Requesting…" : "Retry sync now"}
+        </Button>
+      ) : null}
+      {isAdmin && row.quarantined ? (
+        <Button intent="secondary" onClick={onClearQuarantine}>
+          Clear quarantine
+        </Button>
+      ) : null}
+      <Button intent="secondary" onClick={onCopy}>
+        Copy diagnostics
+      </Button>
+      <Button intent="ghost" onClick={onClose}>
+        Close
+      </Button>
+    </div>
+  );
+}
+
+function ActionNotes({ showRetryBlocked, retryError, copyMessage }: { showRetryBlocked: boolean; retryError: string | null | undefined; copyMessage: string }) {
+  return (
+    <>
+      {showRetryBlocked ? (
+        <Text size="xs" tone="muted">
+          Retry is unavailable while a sync is running.
+        </Text>
+      ) : null}
+      {retryError ? (
+        <Text size="xs" role="alert">
+          {retryError}
+        </Text>
+      ) : null}
+      <div role="status" aria-live="polite" className="text-xs">
+        {copyMessage}
+      </div>
+    </>
+  );
+}
+
+function useFailingDocuments(row: ConnectorHealthSummaryDto, isAdmin: boolean, apiDeps: ApiClientDeps) {
+  const [docs, setDocs] = useState<ListFailingDocumentsResponse | null>(null);
+  const section = useAsyncSection(
+    () => getFailingDocuments(row.connectorInstance, row.containerKey, FAILING_DOCUMENTS_SHOWN, apiDeps),
+    setDocs,
+    [row.connectorInstance, row.containerKey],
+  );
+  const load = section.run;
+  useEffect(() => {
+    // Members get 403 from this route, so they never ask.
+    if (isAdmin) void load();
+  }, [isAdmin, load]);
+  return { docs, loading: section.loading, error: section.error, reload: () => void load() };
+}
+
+function useCopyDiagnostics(row: ConnectorHealthSummaryDto, docs: ListFailingDocumentsResponse | null) {
+  const [copyMessage, setCopyMessage] = useState("");
+  const copy = useCallback(async () => {
+    const report = buildDiagnosticsReport(row, docs, new Date().toISOString());
+    try {
+      await navigator.clipboard.writeText(report);
+      setCopyMessage("Diagnostics copied to the clipboard.");
+    } catch {
+      setCopyMessage("Could not copy. Your browser blocked clipboard access.");
+    }
+  }, [row, docs]);
+  return { copy, copyMessage };
 }
 
 export function ConnectorDetailSheet({ row, isAdmin, retryState, onClose, onRetry, onClearQuarantine, apiDeps = {} }: ConnectorDetailSheetProps) {
@@ -57,35 +270,9 @@ export function ConnectorDetailSheet({ row, isAdmin, retryState, onClose, onRetr
   const { data: activity } = useActivityPoll(() => getActivity(apiDeps));
   const running = activity?.syncsInFlight?.find((s) => s.connectorInstance === row.connectorInstance && s.containerKey === row.containerKey);
 
-  const [docs, setDocs] = useState<ListFailingDocumentsResponse | null>(null);
-  const docsSection = useAsyncSection(
-    () => getFailingDocuments(row.connectorInstance, row.containerKey, FAILING_DOCUMENTS_SHOWN, apiDeps),
-    setDocs,
-    [row.connectorInstance, row.containerKey],
-  );
-  const loadDocs = docsSection.run;
-  useEffect(() => {
-    // Members get 403 from this route, so they never ask.
-    if (isAdmin) void loadDocs();
-  }, [isAdmin, loadDocs]);
-
-  const [copyMessage, setCopyMessage] = useState("");
-  const copy = useCallback(async () => {
-    const report = buildDiagnosticsReport(row, docs, new Date().toISOString());
-    try {
-      await navigator.clipboard.writeText(report);
-      setCopyMessage("Diagnostics copied to the clipboard.");
-    } catch {
-      setCopyMessage("Could not copy. Your browser blocked clipboard access.");
-    }
-  }, [row, docs]);
-
-  const kind = connectorAttentionKind(row);
-  const next = connectorNextStep(row);
-  const title = `${row.connectorInstance} / ${row.containerKey}`;
+  const failing = useFailingDocuments(row, isAdmin, apiDeps);
+  const { copy, copyMessage } = useCopyDiagnostics(row, failing.docs);
   const neverSynced = row.status === "never_synced";
-  const delivered = running ? running.documentsDelivered : row.lastRunDocumentsDelivered;
-  const failedDocs = running ? running.documentsFailed : row.lastRunDocumentsFailed;
 
   return (
     <Sheet>
@@ -93,130 +280,27 @@ export function ConnectorDetailSheet({ row, isAdmin, retryState, onClose, onRetr
       <SheetPanel role="dialog" aria-modal="true" aria-labelledby="connector-sheet-title" className="w-[32rem]!">
         <div ref={panelRef}>
           <Stack gap="md">
-            <Stack gap="2xs">
-              <Heading size="lg" as="h2" id="connector-sheet-title" className="break-words">
-                {title}
-              </Heading>
-              {kind ? (
-                <Badge tone={kind === "quarantined" ? "danger" : "warning"} className="w-fit">
-                  <StatusIcon kind={ATTENTION_ICON[kind]} />
-                  {ATTENTION_LABEL[kind]}
-                </Badge>
-              ) : null}
-              {next.sentence ? <Text>{next.sentence}</Text> : null}
-              {kind === null && !neverSynced ? <Text tone="muted">No problems reported.</Text> : null}
-            </Stack>
-
-            {running ? (
-              <Alert tone="info">
-                {/* Only the constant sentence is a live region; the count changes every poll and would be re-announced. */}
-                <Text role="status">{neverSynced ? "First sync in progress." : "A sync is running now."}</Text>
-                <Text>{formatCount(running.documentsDelivered)} documents delivered so far.</Text>
-              </Alert>
-            ) : null}
-
-            {row.lastError ? (
-              <Stack gap="2xs" role="group" aria-label="Last error">
-                <Heading size="lg" as="h3">
-                  Error
-                </Heading>
-                {row.errorClass ? (
-                  <Badge tone="neutral" className="w-fit">
-                    {row.errorClass === "transient" ? "Transient" : "Persistent"}
-                  </Badge>
-                ) : null}
-                {row.errorClass ? <Text size="sm">{ERROR_EXPLANATION[row.errorClass]}</Text> : null}
-                <pre className="m-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-mono text-xs p-xs rounded-md bg-surface border border-border">
-                  {row.lastError}
-                </pre>
-              </Stack>
-            ) : null}
-
-            <Stack gap="2xs">
-              <Heading size="lg" as="h3">
-                Last run
-              </Heading>
-              <dl className="m-0 grid grid-cols-2 gap-sm">
-                <Fact label="Documents delivered" value={formatCount(delivered)} />
-                <Fact label="Documents failed" value={formatCount(failedDocs)} />
-                <Fact label="Failed attempts in a row" value={formatCount(row.consecutiveFailures)} />
-                <Fact label="Last synced" value={row.lastIncrementalAt ? `${formatDateTime(row.lastIncrementalAt)} UTC` : "Never"} />
-              </dl>
-            </Stack>
-
-            {isAdmin ? (
-              <Stack gap="2xs">
-                <Heading size="lg" as="h3">
-                  Failing documents
-                </Heading>
-                {docsSection.loading ? <Skeleton aria-label="Loading failing documents" className="h-10 w-full" /> : null}
-                {docsSection.error ? (
-                  <Alert tone="danger" role="alert">
-                    <Stack gap="2xs">
-                      <Text>Could not load the document list: {docsSection.error}</Text>
-                      <Button intent="secondary" onClick={() => void loadDocs()}>
-                        Retry loading documents
-                      </Button>
-                    </Stack>
-                  </Alert>
-                ) : null}
-                {!docsSection.loading && !docsSection.error && docs ? (
-                  docs.total === 0 ? (
-                    <Text tone="muted">No documents are failing right now.</Text>
-                  ) : (
-                    <Stack gap="xs">
-                      <ul className="m-0 pl-md flex flex-col gap-xs">
-                        {docs.documents.map((d) => (
-                          <li key={d.sourceId} className="break-words [overflow-wrap:anywhere]">
-                            <span className="font-mono text-xs">{d.sourceId}</span>
-                            {d.title ? <span> ({d.title})</span> : null}
-                            {d.lastError ? <div className="text-xs text-muted">{d.lastError}</div> : null}
-                          </li>
-                        ))}
-                      </ul>
-                      {docs.total > docs.documents.length ? <Text tone="muted">and {formatCount(docs.total - docs.documents.length)} more</Text> : null}
-                    </Stack>
-                  )
-                ) : null}
-              </Stack>
-            ) : (
-              <Text tone="muted" size="sm">
-                The list of failing documents is available to admins.
-              </Text>
-            )}
-
+            <HeaderSection row={row} neverSynced={neverSynced} />
+            <RunningAlert running={running} neverSynced={neverSynced} />
+            <LastErrorSection row={row} />
+            <LastRunSection row={row} running={running} />
+            <FailingDocumentsSection isAdmin={isAdmin} docs={failing.docs} loading={failing.loading} error={failing.error} onReload={failing.reload} />
             <Stack gap="xs">
-              <div className="flex flex-wrap gap-xs">
-                {isAdmin ? (
-                  <Button intent="primary" disabled={retryState?.submitting || running !== undefined} onClick={() => onRetry(row)}>
-                    {retryState?.submitting ? "Requesting…" : "Retry sync now"}
-                  </Button>
-                ) : null}
-                {isAdmin && row.quarantined ? (
-                  <Button intent="secondary" onClick={() => onClearQuarantine(row)}>
-                    Clear quarantine
-                  </Button>
-                ) : null}
-                <Button intent="secondary" onClick={() => void copy()}>
-                  Copy diagnostics
-                </Button>
-                <Button intent="ghost" onClick={onClose}>
-                  Close
-                </Button>
-              </div>
-              {isAdmin && running ? (
-                <Text size="xs" tone="muted">
-                  Retry is unavailable while a sync is running.
-                </Text>
-              ) : null}
-              {retryState?.error ? (
-                <Text size="xs" role="alert">
-                  {retryState.error}
-                </Text>
-              ) : null}
-              <div role="status" aria-live="polite" className="text-xs">
-                {copyMessage}
-              </div>
+              <ActionButtons
+                row={row}
+                isAdmin={isAdmin}
+                retrying={retryState?.submitting === true}
+                syncRunning={running !== undefined}
+                onRetry={() => {
+                  onRetry(row);
+                }}
+                onClearQuarantine={() => {
+                  onClearQuarantine(row);
+                }}
+                onCopy={() => void copy()}
+                onClose={onClose}
+              />
+              <ActionNotes showRetryBlocked={isAdmin && running !== undefined} retryError={retryState?.error} copyMessage={copyMessage} />
             </Stack>
           </Stack>
         </div>

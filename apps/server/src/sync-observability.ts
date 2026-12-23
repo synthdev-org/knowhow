@@ -33,15 +33,27 @@ export function createSyncMetrics(meter: Meter): SyncMetrics {
     advice: { explicitBucketBoundaries: SWEEP_BUCKETS_MS },
   });
   return {
-    syncRun: (source, outcome) => runs.add(1, { source, outcome }),
+    syncRun: (source, outcome) => {
+      runs.add(1, { source, outcome });
+    },
     sweep: (source, result, durationMs) => {
       sweeps.add(1, { source, result });
       duration.record(durationMs, { source, result });
     },
-    sweepDeleted: (source) => deletes.add(1, { source }),
-    instanceSourceError: () => instanceSourceErrors.add(1),
-    document: (source, outcome) => documents.add(1, { source, outcome }),
-    documentFailure: (source, errorClass) => documentFailures.add(1, { source, error_class: errorClass }),
-    documentStatusWriteFailure: (source, op) => statusWriteFailures.add(1, { source, op }),
+    sweepDeleted: (source) => {
+      deletes.add(1, { source });
+    },
+    instanceSourceError: () => {
+      instanceSourceErrors.add(1);
+    },
+    document: (source, outcome) => {
+      documents.add(1, { source, outcome });
+    },
+    documentFailure: (source, errorClass) => {
+      documentFailures.add(1, { source, error_class: errorClass });
+    },
+    documentStatusWriteFailure: (source, op) => {
+      statusWriteFailures.add(1, { source, op });
+    },
   };
 }

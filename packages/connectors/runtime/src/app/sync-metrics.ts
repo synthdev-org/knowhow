@@ -8,6 +8,7 @@ export type SyncRunOutcome = "ok" | "document_error" | "rate_limited" | "budget_
 
 export type SweepResultLabel = "clean" | "deletes_skipped" | "failed";
 
+/* eslint-disable no-unused-vars -- parameter names in method signatures, not variables */
 export interface SyncMetrics {
   syncRun(source: string, outcome: SyncRunOutcome): void;
   sweep(source: string, result: SweepResultLabel, durationMs: number): void;
@@ -21,3 +22,4 @@ export interface SyncMetrics {
   /** The instance source failed and a last-good/fallback list was used. */
   instanceSourceError?(): void;
 }
+/* eslint-enable no-unused-vars */

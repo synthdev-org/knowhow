@@ -20,10 +20,12 @@ export interface GetConnectorFailingDocumentsInput {
 }
 
 export class GetConnectorFailingDocuments {
+  // eslint-disable-next-line no-unused-vars -- TS parameter property, read as `this.deps`
   constructor(private readonly deps: GetConnectorFailingDocumentsDeps) {}
 
   async execute(input: GetConnectorFailingDocumentsInput): Promise<ListConnectorFailingDocumentsResult> {
     assertCan(defineAbilityFor(input.actingRole), "read", "ConnectorDiagnostics");
-    return this.deps.listConnectorFailingDocuments.execute(input.tenantId, input.connectorInstance, input.containerKey, input.limit);
+    // `await` keeps a sync `assertCan` throw above and any rejection here on one async path.
+    return await this.deps.listConnectorFailingDocuments.execute(input.tenantId, input.connectorInstance, input.containerKey, input.limit);
   }
 }

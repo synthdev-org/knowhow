@@ -36,8 +36,9 @@ import type { ConnectorHealthSummaryDto, WebhookContainerHealthSummaryDto } from
 import { Alert, Badge, Button, Heading, Row, Skeleton, Stack, Stat, StatLabel, StatValue, Text } from "@knowhow/ui";
 
 import { getConnectorHealth, getWebhookHealth, type ApiClientDeps } from "../../api/client";
-import { ATTENTION_LABEL, connectorAttentionKind, connectorNeedsAttention, connectorNextStep, webhookNeedsAttention } from "../connectors/connector-health-rules.js";
-import { ATTENTION_ICON, StatusIcon } from "../../lib/status-icon.js";
+import { connectorAttentionKind, connectorNeedsAttention, connectorNextStep, webhookNeedsAttention } from "../connectors/connector-health-rules.js";
+import { StatusIcon } from "../../lib/status-icon.js";
+import { AttentionBadge } from "../connectors/AttentionBadge.js";
 
 import { ActivityPanel } from "./ActivityPanel.js";
 import { describeApiError } from "../../lib/describe-api-error.js";
@@ -129,7 +130,10 @@ export function DashboardScreen({ apiDeps = {} }: DashboardScreenProps) {
   const totalCount = pullCount + webhookCount;
   const totalSummary = `${totalCount} connector${totalCount === 1 ? "" : "s"} ${totalCount === 1 ? "needs" : "need"} attention`;
 
-  const attentionPull = connectors?.filter(connectorNeedsAttention) ?? [];
+  const attentionPull = (connectors ?? []).flatMap((row) => {
+    const kind = connectorAttentionKind(row);
+    return kind ? [{ row, kind }] : [];
+  });
   const attentionWebhook = webhookContainers?.filter(webhookNeedsAttention) ?? [];
 
   return (
@@ -173,18 +177,14 @@ export function DashboardScreen({ apiDeps = {} }: DashboardScreenProps) {
                 Connectors needing attention
               </Heading>
               <ul className="m-0 p-0 list-none flex flex-col gap-xs">
-                {attentionPull.map((row) => {
-                  const kind = connectorAttentionKind(row)!;
+                {attentionPull.map(({ row, kind }) => {
                   const next = connectorNextStep(row);
                   return (
                     <li key={`${row.connectorInstance}/${row.containerKey}`} className="flex flex-wrap items-center gap-xs">
                       <span className="font-medium break-words">
                         {row.connectorInstance} / {row.containerKey}
                       </span>
-                      <Badge tone={kind === "quarantined" ? "danger" : "warning"}>
-                        <StatusIcon kind={ATTENTION_ICON[kind]} />
-                        {ATTENTION_LABEL[kind]}
-                      </Badge>
+                      <AttentionBadge kind={kind} />
                       <Text size="sm" tone="muted">
                         {row.consecutiveFailures} failed {row.consecutiveFailures === 1 ? "attempt" : "attempts"} ·{" "}
                         {next.needsPerson ? "Needs you" : "Retrying automatically"}

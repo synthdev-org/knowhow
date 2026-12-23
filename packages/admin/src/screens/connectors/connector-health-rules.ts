@@ -49,6 +49,11 @@ export const ATTENTION_LABEL: Record<ConnectorAttentionKind, string> = {
   quarantined: "Quarantined",
 };
 
+export function attentionLabel(kind: ConnectorAttentionKind): string {
+  // eslint-disable-next-line security/detect-object-injection -- `kind` is a closed three-literal union, never user input
+  return ATTENTION_LABEL[kind];
+}
+
 export interface ConnectorNextStep {
   /** True only when nothing will happen until a person acts. */
   needsPerson: boolean;

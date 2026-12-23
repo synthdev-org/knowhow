@@ -1,0 +1,14 @@
+---
+# Mirrors sonar-project.properties' exclusions where the reason is the same.
+exclude_paths:
+  # Test code: idiomatic test patterns (non-null assertions on fixtures, `any` in
+  # mocks, empty stub functions, bracket access into fixture maps) trip rules that
+  # target production code. Sonar already excludes these files.
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.integration.test.ts"
+  - "**/*.e2e.test.ts"
+  - "laws/**"
+  # Postgres migrations: Codacy runs TSQLLint (a T-SQL linter) over them and asks for
+  # SET NOCOUNT / SET ANSI_NULLS, which do not exist in PostgreSQL.
+  - "**/migrations/**/*.sql"

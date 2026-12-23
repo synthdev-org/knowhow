@@ -487,14 +487,15 @@ export function fakeDocumentStatusStore(options?: { throwOnRecordAttemptCall?: n
         lastError: input.success ? null : input.error,
       });
     }),
-    recordSuccessIfFailing: vi.fn(async (input) => {
+    recordSuccessIfFailing: vi.fn((input) => {
       const key = documentStatusRowKey(input.tenantId, input.source, input.sourceId);
       const existing = rows.get(key);
       if (existing?.lastError) {
         rows.set(key, { ...existing, lastAttemptedAt: input.attemptedAt, lastSuccessAt: input.attemptedAt, lastError: null });
       }
+      return Promise.resolve();
     }),
-    listFailingByContainer: vi.fn(async (tenantId: string, connectorInstance: string, containerKey: string, limit: number) => {
+    listFailingByContainer: vi.fn((tenantId: string, connectorInstance: string, containerKey: string, limit: number) => {
       const failing = [...rows.values()]
         .filter(
           (row) =>
@@ -504,7 +505,7 @@ export function fakeDocumentStatusStore(options?: { throwOnRecordAttemptCall?: n
             (row.lastSuccessAt === null || row.lastSuccessAt < row.lastAttemptedAt),
         )
         .sort((a, b) => (a.lastAttemptedAt === b.lastAttemptedAt ? (a.sourceId < b.sourceId ? 1 : -1) : a.lastAttemptedAt < b.lastAttemptedAt ? 1 : -1));
-      return { rows: failing.slice(0, limit), total: failing.length };
+      return Promise.resolve({ rows: failing.slice(0, limit), total: failing.length });
     }),
     // Replicates `PgDocumentStatusStore.listByTenant`'s real filter/sort/
     // cursor semantics in memory (not just a bare filter-by-tenant) — the

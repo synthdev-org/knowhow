@@ -24,6 +24,7 @@ export interface ListConnectorFailingDocumentsResult {
 }
 
 export class ListConnectorFailingDocuments {
+  // eslint-disable-next-line no-unused-vars -- TS parameter property, read as `this.deps`
   constructor(private readonly deps: { documentStatusStore: Pick<DocumentStatusStore, "listFailingByContainer"> }) {}
 
   async execute(tenantId: string, connectorInstance: string, containerKey: string, limit: number): Promise<ListConnectorFailingDocumentsResult> {

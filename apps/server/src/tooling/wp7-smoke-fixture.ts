@@ -282,7 +282,7 @@ async function main(): Promise<void> {
     dismissConflict: unexercisedUseCase("dismissConflict"),
     revertResolution: unexercisedUseCase("revertResolution"),
     getConnectorHealth,
-    getConnectorFailingDocuments: { execute: async () => ({ documents: [], total: 0 }) },
+    getConnectorFailingDocuments: { execute: () => Promise.resolve({ documents: [], total: 0 }) },
     getWebhookHealth,
     getEnrichmentLayerConfig: unexercisedUseCase("getEnrichmentLayerConfig"),
     updateEnrichmentLayerConfig: unexercisedUseCase("updateEnrichmentLayerConfig"),

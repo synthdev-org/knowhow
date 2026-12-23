@@ -82,19 +82,9 @@ export function IndexingPolicyPanel(props: IndexingPolicyPanelProps) {
   );
 }
 
-function PolicyBody({ isAdmin, policies, stampedContainers, unstampedDocumentCounts, tenantDefaultOn, saving, saveError, stampsIncomplete, onSave, onRemove, onToggleDefault }: IndexingPolicyPanelProps) {
-  const disabled = !isAdmin || saving;
-  // Layer 2/4 overrides are rare: hidden unless one is already set or the admin asks for them.
-  const [showAdvanced, setShowAdvanced] = useState(() => policies.some((p) => p.layer2Enabled !== null || p.layer4Enabled !== null));
-  const stampedBySource = new Map<string, number>();
-  for (const c of stampedContainers) stampedBySource.set(c.source, (stampedBySource.get(c.source) ?? 0) + c.documentCount);
-  const policyKeys = new Set(policies.map((p) => `${p.source}\u0000${p.containerKey}`));
-  // Containers the system has already seen, with no policy of their own yet: listed so they can be switched without typing a key.
-  const unpolicied = stampedContainers.filter((c) => !policyKeys.has(`${c.source}\u0000${c.containerKey}`));
-  const unstampedSources = Object.entries(unstampedDocumentCounts).filter(([, n]) => n > 0);
-
+function PolicyAlerts({ saveError, stampsIncomplete, unstampedSources }: { saveError: string | null; stampsIncomplete: boolean; unstampedSources: [string, number][] }) {
   return (
-    <Stack gap="lg">
+    <>
       {saveError ? (
         <Alert tone="danger" role="alert">
           <Text>{saveError}</Text>
@@ -132,71 +122,117 @@ function PolicyBody({ isAdmin, policies, stampedContainers, unstampedDocumentCou
           </Stack>
         </Alert>
       ) : null}
+    </>
+  );
+}
 
-      <Field>
-        <Stack gap="2xs" align="start">
-          <div className="flex items-center gap-xs">
-            <FieldLabel id="default-llm-label">LLM enrichment for containers without a policy</FieldLabel>
-            <Badge tone={tenantDefaultOn ? "neutral" : "success"}>{tenantDefaultOn ? "On" : "Off"}</Badge>
-          </div>
-          <SwitchRow id="default-llm" labelledBy="default-llm-label" describedBy="default-llm-hint" checked={tenantDefaultOn} disabled={disabled} onChange={onToggleDefault} />
-          <FieldHint id="default-llm-hint">
-            Recommended OFF if the goal is to keep private code away from indexing-time model calls. This default also covers containers that have not been synced yet, so a new repository is protected from its first sync. Changing it also re-marks already-indexed documents that have no policy of their own, including older ones that cannot be matched to a container.
-          </FieldHint>
-        </Stack>
-      </Field>
-
-      <Stack gap="sm">
-        <Heading size="lg" as="h2">
-          Container policies
-        </Heading>
-        <Text tone="muted">
-          A container is one place content is pulled from: a code repository, a Confluence space, a Slack channel, a webhook and so on. Use a container policy to override the default above for one container, for example to keep a private repository away from the model.
-        </Text>
-        {policies.length > 0 ? (
-          <div>
-            <Button intent="ghost" aria-pressed={showAdvanced} onClick={() => setShowAdvanced((v) => !v)}>
-              {showAdvanced ? "Hide advanced overrides" : "Show advanced overrides"}
-            </Button>
-          </div>
-        ) : null}
-        {policies.length === 0 && unpolicied.length === 0 ? (
-          <Text tone="muted">No container policies yet. Every container follows the default above.</Text>
-        ) : (
-          <Table>
-            <TableHead>
-              <TableRow>
-                <TableCellHead>Container</TableCellHead>
-                <TableCellHead>LLM enrichment</TableCellHead>
-                {showAdvanced ? <TableCellHead>Propositions (layer 2)</TableCellHead> : null}
-                {showAdvanced ? <TableCellHead>Entity graph (layer 4)</TableCellHead> : null}
-                <TableCellHead align="end">Actions</TableCellHead>
-              </TableRow>
-            </TableHead>
-            {policies.map((p) => (
-              <PolicyRow
-                key={`${p.source}\u0000${p.containerKey}`}
-                policy={p}
-                tenantDefaultOn={tenantDefaultOn}
-                showAdvanced={showAdvanced}
-                warnNoMatch={p.matchedDocumentCount === 0 && (stampedBySource.get(p.source) ?? 0) > 0}
-                disabled={disabled}
-                onSave={onSave}
-                onRemove={onRemove}
-              />
-            ))}
-            {unpolicied.map((c) => (
-              <DefaultRow showAdvanced={showAdvanced} key={`${c.source}\u0000${c.containerKey}`} container={c} tenantDefaultOn={tenantDefaultOn} disabled={disabled} onSave={onSave} />
-            ))}
-          </Table>
-        )}
+function DefaultPolicyField({ tenantDefaultOn, disabled, onToggleDefault }: Pick<IndexingPolicyPanelProps, "tenantDefaultOn" | "onToggleDefault"> & { disabled: boolean }) {
+  return (
+    <Field>
+      <Stack gap="2xs" align="start">
+        <div className="flex items-center gap-xs">
+          <FieldLabel id="default-llm-label">LLM enrichment for containers without a policy</FieldLabel>
+          <Badge tone={tenantDefaultOn ? "neutral" : "success"}>{tenantDefaultOn ? "On" : "Off"}</Badge>
+        </div>
+        <SwitchRow id="default-llm" labelledBy="default-llm-label" describedBy="default-llm-hint" checked={tenantDefaultOn} disabled={disabled} onChange={onToggleDefault} />
+        <FieldHint id="default-llm-hint">
+          Recommended OFF if the goal is to keep private code away from indexing-time model calls. This default also covers containers that have not been synced yet, so a new repository is protected from its first sync. Changing it also re-marks already-indexed documents that have no policy of their own, including older ones that cannot be matched to a container.
+        </FieldHint>
       </Stack>
+    </Field>
+  );
+}
 
+interface ContainerPoliciesProps extends Pick<IndexingPolicyPanelProps, "policies" | "tenantDefaultOn" | "onSave" | "onRemove"> {
+  disabled: boolean;
+  showAdvanced: boolean;
+  onToggleAdvanced: () => void;
+  unpolicied: StampedContainerDto[];
+  stampedBySource: Map<string, number>;
+}
+
+function ContainerPolicies({ policies, tenantDefaultOn, disabled, showAdvanced, onToggleAdvanced, unpolicied, stampedBySource, onSave, onRemove }: ContainerPoliciesProps) {
+  return (
+    <Stack gap="sm">
+      <Heading size="lg" as="h2">
+        Container policies
+      </Heading>
+      <Text tone="muted">
+        A container is one place content is pulled from: a code repository, a Confluence space, a Slack channel, a webhook and so on. Use a container policy to override the default above for one container, for example to keep a private repository away from the model.
+      </Text>
+      {policies.length > 0 ? (
+        <div>
+          <Button intent="ghost" aria-pressed={showAdvanced} onClick={onToggleAdvanced}>
+            {showAdvanced ? "Hide advanced overrides" : "Show advanced overrides"}
+          </Button>
+        </div>
+      ) : null}
+      {policies.length === 0 && unpolicied.length === 0 ? (
+        <Text tone="muted">No container policies yet. Every container follows the default above.</Text>
+      ) : (
+        <Table>
+          <TableHead>
+            <TableRow>
+              <TableCellHead>Container</TableCellHead>
+              <TableCellHead>LLM enrichment</TableCellHead>
+              {showAdvanced ? <TableCellHead>Propositions (layer 2)</TableCellHead> : null}
+              {showAdvanced ? <TableCellHead>Entity graph (layer 4)</TableCellHead> : null}
+              <TableCellHead align="end">Actions</TableCellHead>
+            </TableRow>
+          </TableHead>
+          {policies.map((p) => (
+            <PolicyRow
+              key={`${p.source}\u0000${p.containerKey}`}
+              policy={p}
+              tenantDefaultOn={tenantDefaultOn}
+              showAdvanced={showAdvanced}
+              warnNoMatch={p.matchedDocumentCount === 0 && (stampedBySource.get(p.source) ?? 0) > 0}
+              disabled={disabled}
+              onSave={onSave}
+              onRemove={onRemove}
+            />
+          ))}
+          {unpolicied.map((c) => (
+            <DefaultRow showAdvanced={showAdvanced} key={`${c.source}\u0000${c.containerKey}`} container={c} tenantDefaultOn={tenantDefaultOn} disabled={disabled} onSave={onSave} />
+          ))}
+        </Table>
+      )}
     </Stack>
   );
 }
 
-/** A known container that follows the default. Flipping its switch creates a policy row for it. */
+function PolicyBody({ isAdmin, policies, stampedContainers, unstampedDocumentCounts, tenantDefaultOn, saving, saveError, stampsIncomplete, onSave, onRemove, onToggleDefault }: IndexingPolicyPanelProps) {
+  const disabled = !isAdmin || saving;
+  // Layer 2/4 overrides are rare: hidden unless one is already set or the admin asks for them.
+  const [showAdvanced, setShowAdvanced] = useState(() => policies.some((p) => p.layer2Enabled !== null || p.layer4Enabled !== null));
+  const stampedBySource = new Map<string, number>();
+  for (const c of stampedContainers) stampedBySource.set(c.source, (stampedBySource.get(c.source) ?? 0) + c.documentCount);
+  const policyKeys = new Set(policies.map((p) => `${p.source}\u0000${p.containerKey}`));
+  // Containers the system has already seen, with no policy of their own yet: listed so they can be switched without typing a key.
+  const unpolicied = stampedContainers.filter((c) => !policyKeys.has(`${c.source}\u0000${c.containerKey}`));
+  const unstampedSources = Object.entries(unstampedDocumentCounts).filter(([, n]) => n > 0);
+
+  return (
+    <Stack gap="lg">
+      <PolicyAlerts saveError={saveError} stampsIncomplete={stampsIncomplete} unstampedSources={unstampedSources} />
+      <DefaultPolicyField tenantDefaultOn={tenantDefaultOn} disabled={disabled} onToggleDefault={onToggleDefault} />
+      <ContainerPolicies
+        policies={policies}
+        tenantDefaultOn={tenantDefaultOn}
+        disabled={disabled}
+        showAdvanced={showAdvanced}
+        onToggleAdvanced={() => {
+          setShowAdvanced((v) => !v);
+        }}
+        unpolicied={unpolicied}
+        stampedBySource={stampedBySource}
+        onSave={onSave}
+        onRemove={onRemove}
+      />
+    </Stack>
+  );
+}
+
 function DefaultRow({ container, tenantDefaultOn, showAdvanced, disabled, onSave }: { showAdvanced: boolean; container: StampedContainerDto; tenantDefaultOn: boolean; disabled: boolean; onSave: IndexingPolicyPanelProps["onSave"] }) {
   const name = `${container.source} / ${container.containerKey}`;
   const id = `default-row-${container.source}-${container.containerKey}`.replace(/[^A-Za-z0-9_-]/g, "_");
@@ -212,7 +248,9 @@ function DefaultRow({ container, tenantDefaultOn, showAdvanced, disabled, onSave
       </TableCell>
       <TableCell>
         <Stack gap="2xs" align="start">
-          <SwitchRow id={`${id}-llm`} label={`LLM enrichment for ${name}`} checked={tenantDefaultOn} disabled={disabled} onChange={(c) => onSave(container.source, container.containerKey, { llmEnrichment: c })} />
+          <SwitchRow id={`${id}-llm`} label={`LLM enrichment for ${name}`} checked={tenantDefaultOn} disabled={disabled} onChange={(c) => {
+              onSave(container.source, container.containerKey, { llmEnrichment: c });
+            }} />
           <FieldHint className="whitespace-nowrap">Follows the default</FieldHint>
         </Stack>
       </TableCell>
@@ -283,7 +321,9 @@ function TriStateSelect({ id, label, value, disabled, onChange }: { id: string; 
   const current = value === null ? "inherit" : value ? "on" : "off";
   return (
     <div className="relative inline-block">
-      <Select id={`${id}-select`} style={{ minWidth: "7rem" }} aria-label={label} aria-describedby={`${id}-hint`} value={current} disabled={disabled} onChange={(e) => onChange(e.target.value === "inherit" ? null : e.target.value === "on")}>
+      <Select id={`${id}-select`} style={{ minWidth: "7rem" }} aria-label={label} aria-describedby={`${id}-hint`} value={current} disabled={disabled} onChange={(e) => {
+          onChange(e.target.value === "inherit" ? null : e.target.value === "on");
+        }}>
         <option value="inherit">Inherit</option>
         <option value="on">On</option>
         <option value="off">Off</option>
