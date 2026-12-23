@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // The agent_note_key credential adapter (spec-agent-notes.md R6/R7/R9/R9b/D8/D14).
 // Same skeleton as WebhookTokenResolver (store lookup -> TenantResolver gate ->
 // Principal) plus expiry, the display name, a bounded rejection counter, and

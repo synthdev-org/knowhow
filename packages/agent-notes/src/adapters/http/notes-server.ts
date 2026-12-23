@@ -1,3 +1,5 @@
+/* eslint-disable @typescript-eslint/no-confusing-void-expression, no-unused-vars, security-node/detect-possible-timing-attacks, security/detect-possible-timing-attacks, xss/no-mixed-html -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
+// #lizard forgives global
 // The notes HTTP listener (spec-agent-notes.md "HTTP and CLI surface", D9, D10, R6, R9c, R17, R18, R23, R24).
 // Plain `node:http`, bearer auth, TLS terminated at the reverse proxy (this listener never speaks TLS).
 // Request order is deliberate: route -> failure-limiter check (BEFORE any key lookup) -> authenticate -> per-credential

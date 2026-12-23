@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Per-source registry entry for `IngestSourcedPushEvent` / `DeliverPushEvents`
 // (spec-agent-notes.md D1-D3). Set at the composition root only: the runtime
 // never imports the producing module (here `agent-notes`), it just receives

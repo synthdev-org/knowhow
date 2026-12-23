@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // accounts/app wrapper over identity/'s AgentKeyLister (spec-agent-notes.md D13):
 // admins see every key of the tenant, members only their own.
 

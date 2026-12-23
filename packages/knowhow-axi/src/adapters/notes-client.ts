@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // HTTP client for the notes listener (spec-agent-notes.md "HTTP and CLI surface"). Thin on purpose: it sends
 // one request and returns `{status, body}`; the status-to-exit-code mapping is pure and lives in
 // `domain/notes-errors.ts`. Two protections for the bearer key: redirects are never followed

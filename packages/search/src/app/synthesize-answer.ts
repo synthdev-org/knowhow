@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-redundant-type-constituents -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // SynthesizeAnswer use case (docs/plans/plan-complete-wiki.md "Phase 2 —
 // SynthesizeAnswer search/app use case + composition-root wiring"): backs
 // the wiki's opt-in "Ask" experience. Same `class X { constructor(private

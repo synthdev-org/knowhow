@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Postgres `AgentKeyStore` (mirrors PgWebhookTokenStore): lookup goes through
 // the identity.resolve_agent_key SECURITY DEFINER function under the
 // identity_resolution role; the best-effort touch is a tenant-scoped

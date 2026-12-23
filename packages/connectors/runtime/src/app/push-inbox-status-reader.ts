@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Implements the `PushInboxStatus` read port for one registered source's
 // container over `PushInboxStore`'s read methods (spec-agent-notes.md D7).
 

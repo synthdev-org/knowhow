@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/consistent-type-definitions, @typescript-eslint/no-unnecessary-condition, @typescript-eslint/prefer-nullish-coalescing, xss/no-mixed-html -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // argv parsing for remember/forget/notes. Strict `parseArgs`: an unknown flag throws, which `cli.ts` maps to
 // exit 64. Kept apart from `cli.ts` so the file stays readable; imports nothing heavy (cold start).
 import { parseArgs } from "node:util";

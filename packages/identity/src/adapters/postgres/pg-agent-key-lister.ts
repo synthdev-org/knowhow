@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Postgres `AgentKeyLister` (mirrors PgWebhookTokenLister). Never selects key_hash.
 
 import type { AgentKeyLister, AgentKeySummary } from "../../domain/agent-key-issuer.js";

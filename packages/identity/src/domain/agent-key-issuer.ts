@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Management ports for agent note keys (siblings of the webhook-token trio;
 // spec-agent-notes.md D13). Plain DTOs only (rule 10).
 

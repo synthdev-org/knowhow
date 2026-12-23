@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Ports the use cases need from other modules (spec-agent-notes.md "Ports and DTOs"). Plain DTOs only (rule 10).
 // Each remote call is handled like a remote call (rule 12): the use cases map failures to typed results.
 

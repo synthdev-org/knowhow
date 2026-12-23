@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Bridges identity's AgentKeyResolver to the notes edge (R6, R8, D14). Only the `agent_note_key` kind is ever offered
 // to this resolver, and the resolver only accepts that kind, so isolation is structural in both directions.
 import type { AgentKeyResolver } from "@knowhow/identity";

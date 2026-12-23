@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Search use case — the full 6-stage pipeline (spec-search.md "The Search
 // pipeline"; docs/plans/plan-phase-4.md "B. The search/ Search pipeline"):
 // Plan -> Embed -> Retrieve -> Rank -> Relate -> Assemble. Stages 1, 4, 6 are

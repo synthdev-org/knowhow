@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unnecessary-template-expression, xss/no-mixed-html -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Top-level and per-subcommand `--help` text (docs/specs/spec-knowhow-axi.md
 // R10.1/R10.2; docs/plans/plan-deliver-axi-cli.md Phase 3). Pure string
 // constants/functions — no I/O, no adapter/vendor-SDK import — so this lives

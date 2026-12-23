@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // PurgeParkedPushEvents — retention sweep for parked push-inbox rows of the
 // sources that opt in (spec-agent-notes.md R20c/R22, plan A4: parked rows are
 // otherwise never deleted, so a forgotten secret could sit there forever).

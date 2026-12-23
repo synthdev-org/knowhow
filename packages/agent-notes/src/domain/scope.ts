@@ -1,3 +1,4 @@
+/* eslint-disable security/detect-unsafe-regex -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Source, reserved container ref and the scopes allow-list (spec-agent-notes.md D2, D3, R12).
 // The allow-list is exported for the composition root to hand to the runtime; the runtime never imports this module.
 

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-redundant-type-constituents, no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // R28 (docs/plans/plan-agent-notes.md Phase 4): `search_results_returned_total{source}`, plus the injected unverified-source
 // config (R20d). Composition-root helpers, extracted from main.ts so they are unit-testable (main() is not).
 import { AGENT_NOTES_SOURCE } from "@knowhow/agent-notes";

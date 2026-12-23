@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-confusing-void-expression, no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // OpenTelemetry instruments behind agent-notes' `NotesMetrics` (spec-agent-notes.md "Observability", R21).
 // The module never imports OTel (rule 13); every instrument is created here. Label sets are closed enums, plus
 // `tenant_id` on the sampled gauges (one series per active tenant). There is no metric alerting in this repo:

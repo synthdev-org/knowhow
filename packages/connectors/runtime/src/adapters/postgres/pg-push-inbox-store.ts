@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unnecessary-condition -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Postgres-backed `PushInboxStore` implementation (architecture rule 3 —
 // adapters implement domain-owned ports; naming convention: `domain` defines
 // `PushInboxStore`, this adapter package provides `PgPushInboxStore`).

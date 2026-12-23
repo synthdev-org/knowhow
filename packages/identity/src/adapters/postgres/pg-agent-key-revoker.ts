@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Postgres `AgentKeyRevoker` + `AgentKeyUserRevoker` (mirrors PgWebhookTokenRevoker).
 // Both are idempotent UPDATEs: zero rows affected is a silent success.
 

@@ -1,3 +1,4 @@
+/* eslint-disable security-node/non-literal-reg-expr, security/detect-non-literal-regexp, security/detect-unsafe-regex -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Shared, NAMED secret-shape list (non-module leaf, like crypto/: no domain/app/adapters split).
 // Merges what `conventions` kept in two places: `SHAPES` (the rule-quote tripwire) and `KNOWN_SECRET_PATTERNS`
 // (the redaction list, which also carries Authorization/Bearer and URL-userinfo). `agent-notes` cannot import

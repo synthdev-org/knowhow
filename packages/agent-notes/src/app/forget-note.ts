@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // ForgetNote (R5, R16, D12): deletes the CALLER's own note by key. Idempotent; a key that does not exist succeeds.
 import { validateKey } from "../domain/grammar.js";
 import type { NotePusher } from "../domain/ports.js";

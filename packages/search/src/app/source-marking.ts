@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/consistent-type-definitions -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Consumer-side marking of results whose document source is unverified (docs/plans/plan-agent-notes.md Phase 4,
 // spec-agent-notes.md R20d). The set of unverified sources is INJECTED by the composition root (config), never a literal
 // here. A search-owned thin port (rule 3), satisfied structurally by indexing's `HitSourceLookup`: the lookup is a remote

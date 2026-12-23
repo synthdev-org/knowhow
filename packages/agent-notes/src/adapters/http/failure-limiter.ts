@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Authentication-failure limiter keyed by client IP (R9c). Checked BEFORE the key lookup (`isBlocked`), fed after a
 // failed lookup (`recordFailure`), so a brute-force client is stopped without ever reaching the token-hash query.
 // In-memory and bounded: the map is attacker-fed (one entry per source address), so it is swept and hard-capped.

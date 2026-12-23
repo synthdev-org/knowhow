@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // NoteCatalog over indexing's DocumentCatalog port (D7). Author namespace = `{authorUuid}/` source-id prefix.
 import { MalformedDocumentCatalogCursorError, type DocumentCatalog } from "@knowhow/indexing";
 import { withTimeout } from "@knowhow/timeouts";

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/array-type, no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Postgres `HitSourceLookup` (spec-agent-notes.md R20d): hit refs (by primary key) -> `documents.source`, one
 // indexed query per result page. RLS bounds the read to the caller's tenant; non-UUID ids never reach SQL.
 

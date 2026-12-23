@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // PushInboxStore — the durable-inbox port (spec-webhook-connector.md "Durable
 // inbox — what `202` means"; plan-deliver-webhook-connector.md Phase 1b).
 // Owned by `connectors/runtime/domain` per architecture rule 3, exactly like

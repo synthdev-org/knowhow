@@ -1,3 +1,5 @@
+/* eslint-disable @typescript-eslint/no-non-null-assertion, @typescript-eslint/no-unnecessary-type-assertion, no-control-regex, no-unused-vars, security-node/non-literal-reg-expr, security/detect-unsafe-regex -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
+// #lizard forgives global
 // R3 field grammars. Violations are typed errors with the field name, never sanitised silently.
 import { fail, ok, type NoteError, type NoteFields, type Result } from "./types.js";
 

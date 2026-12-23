@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-non-null-assertion, @typescript-eslint/no-unnecessary-condition, @typescript-eslint/no-unnecessary-type-assertion, no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Postgres `DocumentCatalog` (spec-agent-notes.md D7): count / exists / keyset list over `documents`
 // for one (tenant, source). Single-statement queries, backed by migration 0026's two indexes.
 

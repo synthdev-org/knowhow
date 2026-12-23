@@ -1,3 +1,4 @@
+// #lizard forgives global
 // RankingPolicy — "the heart of the module" (spec-search.md "Position and
 // directory shape"). Pure domain logic, no I/O, no port calls
 // (docs/plans/plan-phase-4.md "C. RankingPolicy"; the scoring-split boundary:

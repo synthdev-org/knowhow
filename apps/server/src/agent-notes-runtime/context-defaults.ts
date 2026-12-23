@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/require-await -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // The reserved-ref branch of DeliverPushEvents' resolveContextDefaults (spec-agent-notes.md D2, R12, A15).
 // `containerRef` carries no source, so the reserved `agent-notes` ref is dispatched here, BEFORE the webhook lookup
 // (webhook container creation rejects that ref, so a webhook container can never shadow it). The defaults come from

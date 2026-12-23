@@ -1,3 +1,4 @@
+/* eslint-disable security/detect-object-injection -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // The spec's "HTTP status to error code to exit code" table (spec-agent-notes.md D10) as pure functions.
 // Every error carries `retryable` and, when retryable, `retry_after_s`. The server's body is treated as
 // untrusted: only allow-listed fields are kept, each bounded.

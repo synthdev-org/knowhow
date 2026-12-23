@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Postgres `AgentKeyIssuer` (mirrors PgWebhookTokenIssuer; spec-agent-notes.md D13/R7).
 // Generates the `knk_` token here and stores only its hash. The two-active-keys
 // limit rides on the partial unique index uq_agent_key_active_slot: the insert

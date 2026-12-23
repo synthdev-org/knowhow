@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // The metric callbacks the HTTP edge emits (R21). The module never imports OpenTelemetry; `apps/server` builds the
 // instruments (architecture rule 13) and passes this plain object in. Every label set is a closed enum.
 

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-redundant-type-constituents -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // GetRef use case (spec-search.md / spec-mcp-server.md "Use-case contracts":
 // `GetRef(ref: string, queryContext: QueryContext) -> DocumentDetail |
 // ChunkDetail | PropositionDetail | NotFound`). A thin call to

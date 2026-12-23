@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 import { DEFAULT_NOTE_CAPS, type NoteCaps } from "../domain/grammar.js";
 import { NOTE_CHUNK_TOKEN_BUDGET } from "../domain/estimate-tokens.js";
 

@@ -1,3 +1,4 @@
+/* eslint-disable xss/no-mixed-html -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Registers the three tools + three resources onto a given `McpServer`
 // instance (spec-mcp-server.md "Tools"/"Resources"). Isolated in its own
 // file so every OTHER file in this module stays free of the

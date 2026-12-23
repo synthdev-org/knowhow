@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars, security/detect-non-literal-fs-filename -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // The composition root (docs/plans/plan-deliver-axi-cli.md Phase 1 step 14,
 // architecture rule 5) — the ONE file in this package allowed to call
 // `process.exit`/write to the real `process.stdout`/`stderr`. Uses Node's

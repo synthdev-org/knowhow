@@ -1,3 +1,5 @@
+/* eslint-disable @typescript-eslint/no-confusing-void-expression, @typescript-eslint/no-floating-promises, @typescript-eslint/no-invalid-void-type, @typescript-eslint/no-misused-promises, @typescript-eslint/no-non-null-assertion, @typescript-eslint/no-unnecessary-type-arguments -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
+// #lizard forgives global
 // The Agent keys screen (docs/plans/plan-agent-notes.md Phase 2; spec-agent-notes.md
 // D13/D14). Same shape as ApiKeysScreen: list from `GET /agent-keys`, issue
 // via a modal that shows the `knk_` secret once (shared IssuedSecretView),

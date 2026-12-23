@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // DELIBERATE DEBT (plan-agent-notes.md S5): a fourth hand-copy of `TokenBucketRateLimiter`, taken from
 // packages/connectors/webhook/src/adapters/http/rate-limiter.ts (the same copy wiki/ and accounts/ already carry).
 // This repo's convention is that each module owns its own copy rather than importing another module's

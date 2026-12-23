@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // accounts/app wrapper over identity/'s AgentKeyIssuer (spec-agent-notes.md
 // D13/D14/R9a; mirrors issue-webhook-token.ts). A member issues a key for
 // THEMSELVES only. Order: commit the insert, THEN re-check the user is still

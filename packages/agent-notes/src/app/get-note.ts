@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // GetNote (R24): the caller's own note state. Never reads another author's namespace.
 import { validateKey } from "../domain/grammar.js";
 import type { NoteCatalog, NoteInboxStatus } from "../domain/ports.js";

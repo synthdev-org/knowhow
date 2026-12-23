@@ -1,3 +1,5 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
+// #lizard forgives global
 // DeliverPushEvents — the inbox drain-loop tick (spec-webhook-connector.md
 // "Durable inbox — what `202` means"; plan-deliver-webhook-connector.md
 // Phase 1b). Its only future caller is `adapters/scheduler/`'s

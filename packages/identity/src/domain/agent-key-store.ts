@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Driven port for AgentKeyResolver (mirrors WebhookTokenStore; spec-agent-notes.md D8/D13/D14).
 
 /** Token prefix: lets secret scanners and the notes secret tripwire (R20b) recognise a key. */

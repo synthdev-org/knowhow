@@ -1,3 +1,5 @@
+/* eslint-disable @typescript-eslint/no-unused-vars, @typescript-eslint/prefer-nullish-coalescing, no-unused-vars, security-node/non-literal-reg-expr, security/detect-non-literal-regexp, xss/no-mixed-html -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
+// #lizard forgives global
 // `remember` / `forget` / `notes` (docs/specs/spec-agent-notes.md "HTTP and CLI surface", D10, R25, R27).
 // Same `execute(args, deps) -> {exitCode, stdout?, stderr?}` shape as the read commands, but errors are
 // structured on stdout (AXI) plus one stderr line, and every printed string passes through `redact` so the

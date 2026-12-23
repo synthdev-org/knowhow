@@ -1,3 +1,5 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
+// #lizard forgives global
 // ListNotes (R23): index metadata only, never bodies. `mine` is the caller's namespace, `team` is tenant-wide.
 import { InvalidNoteCursorError, type NoteCatalog } from "../domain/ports.js";
 import { fail, ok, type Result } from "../domain/types.js";

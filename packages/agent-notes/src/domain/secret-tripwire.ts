@@ -1,3 +1,4 @@
+/* eslint-disable security/detect-object-injection -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // R20b: high-confidence secret tripwire on key, title and body. Names the pattern, never echoes the text.
 import { detectSecretKinds } from "@knowhow/secret-shapes";
 

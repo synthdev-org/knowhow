@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Adapters from connectors-runtime's use cases to this module's ports (barrel imports only, rule 14).
 // Every remote call has an explicit timeout (rule 12); a timeout surfaces as a throw the use case maps to `unavailable`.
 import {
