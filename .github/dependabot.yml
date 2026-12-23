@@ -1,0 +1,66 @@
+# Grouped: one PR per ecosystem for security updates and one for version updates,
+# across every directory, instead of one PR per package per folder.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      all-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      all-updates:
+        applies-to: version-updates
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      all-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      all-updates:
+        applies-to: version-updates
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directories:
+      - "/"
+      - "/apps/server"
+      - "/packages/accounts"
+      - "/packages/admin"
+      - "/packages/code-analysis"
+      - "/packages/content-preview"
+      - "/packages/conventions"
+      - "/packages/crypto"
+      - "/packages/cursor-codec"
+      - "/packages/embedding"
+      - "/packages/enrichment"
+      - "/packages/framing"
+      - "/packages/identity"
+      - "/packages/indexing"
+      - "/packages/knowhow-axi"
+      - "/packages/lazy-load"
+      - "/packages/llm-provider"
+      - "/packages/llm-usage"
+      - "/packages/mcp-server"
+      - "/packages/net-guards"
+      - "/packages/projects"
+      - "/packages/reconciliation"
+      - "/packages/reranking"
+      - "/packages/search"
+      - "/packages/tenancy"
+      - "/packages/text-utils"
+      - "/packages/timeouts"
+      - "/packages/ui"
+      - "/packages/wiki"
+    schedule:
+      interval: weekly
+    groups:
+      all-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      all-updates:
+        applies-to: version-updates
+        patterns: ["*"]
