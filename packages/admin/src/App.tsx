@@ -57,6 +57,7 @@
 import { Heading } from "@knowhow/ui";
 
 import { AppShell } from "./shell/AppShell";
+import { AgentKeysScreen } from "./screens/agent-keys/AgentKeysScreen";
 import { ApiKeysScreen } from "./screens/api-keys/ApiKeysScreen";
 import { ConflictsScreen } from "./screens/conflicts/ConflictsScreen";
 import { ConfluencePagesScreen } from "./screens/confluence-pages/ConfluencePagesScreen";
@@ -81,6 +82,7 @@ const KNOWN_ROUTES = [
   "/admin/join",
   "/admin/members",
   "/admin/api-keys",
+  "/admin/agent-keys",
   "/admin/conflicts",
   "/admin/connectors",
   "/admin/projects",
@@ -125,6 +127,8 @@ export function App({ pathname = window.location.pathname }: AppProps) {
             return <MembersScreen />;
           case "/admin/api-keys":
             return <ApiKeysScreen />;
+          case "/admin/agent-keys":
+            return <AgentKeysScreen />;
           case "/admin/conflicts":
             return <ConflictsScreen />;
           case "/admin/connectors":

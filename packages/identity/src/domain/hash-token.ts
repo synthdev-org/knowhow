@@ -55,3 +55,13 @@ export function hashWikiSharedSecret(secret: string): Buffer {
 export function hashWebhookToken(token: string): Buffer {
   return createHash("sha256").update(token, "utf8").digest();
 }
+
+/**
+ * SHA-256 of a presented agent note key's UTF-8 bytes (`knk_...`) — same
+ * primitive and SQL-equality lookup as `hashWebhookToken`
+ * (identity.resolve_agent_key), named per this file's one-function-per-kind
+ * convention.
+ */
+export function hashAgentKey(token: string): Buffer {
+  return createHash("sha256").update(token, "utf8").digest();
+}

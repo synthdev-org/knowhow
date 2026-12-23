@@ -11,6 +11,9 @@
 //  - a password-reset token works once, only until it expires, never for a removed user, and a successful reset
 //    revokes the user's old session (the old token stops resolving). Single tenant: cross-tenant isolation is
 //    not this law's subject (see the tenancy / isolation laws).
+//  - AgentKey (spec-agent-notes.md D13): ListAgentKeys returns every key of the tenant to an admin and exactly the
+//    actor's own keys to a member; RevokeAgentKey lets a member revoke only their own keys (another's, or an unknown
+//    id, is ForbiddenError and nothing changes) and an admin any key (an unknown id is an idempotent no-op).
 // Limit: clock steps are even and the TTL odd, so "now == expiresAt" (valid in code) is never probed.
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
@@ -24,6 +27,8 @@ import { RequestPasswordReset } from "../packages/accounts/src/app/request-passw
 import { ResetPassword } from "../packages/accounts/src/app/reset-password.ts";
 import { ResolveSession } from "../packages/accounts/src/app/resolve-session.ts";
 import { RevokeInvitation } from "../packages/accounts/src/app/revoke-invitation.ts";
+import { ListAgentKeys } from "../packages/accounts/src/app/list-agent-keys.ts";
+import { RevokeAgentKey } from "../packages/accounts/src/app/revoke-agent-key.ts";
 import { EmailAlreadyInUseError, ForbiddenError, LastAdminError, ValidationError } from "../packages/accounts/src/domain/errors.ts";
 import { hashOpaqueToken } from "../packages/accounts/src/domain/hash-token.ts";
 import type { Invitation } from "../packages/accounts/src/domain/invitation.ts";
@@ -55,6 +60,8 @@ class AccountsAuthzRbacLaw extends Law {
   violations: string[] = [];
   resets: PasswordReset[] = [];
   rsts: MReset[] = [];
+  keys: { id: string; userId: string; revoked: boolean }[] = [];
+  revokeCalls = 0;
 
   clock = { now: () => new Date(this.now) };
   gen = { next: () => `tok-${this.seq++}` };
@@ -115,6 +122,19 @@ class AccountsAuthzRbacLaw extends Law {
     },
   };
 
+  // Port contracts: list({userId?}) filters by owner when given (revoked keys included, status says so); revoke is idempotent.
+  agentKeyLister = {
+    list: async ({ userId }: { tenantId: string; userId?: string }) =>
+      this.keys.filter((k) => userId === undefined || k.userId === userId).map((k) => ({ id: k.id, tenantId: TENANT, userId: k.userId, displayName: k.userId, status: k.revoked ? "revoked" : "active", createdAt: "", expiresAt: "", lastUsedAt: null })),
+  };
+  agentKeyRevoker = {
+    revoke: async ({ keyId }: { tenantId: string; keyId: string }) => {
+      this.revokeCalls++;
+      const k = this.keys.find((x) => x.id === keyId);
+      if (k) k.revoked = true;
+    },
+  };
+
   senderIsActiveAdmin(id: string) {
     const u = this.users.find((x) => x.id === id);
     return !!u && u.role === "admin" && u.status === "active";
@@ -155,7 +175,7 @@ class AccountsAuthzRbacLaw extends Law {
 
   override async beforeRun() {
     this.now = 0; this.seq = 0; this.sessions = []; this.invitations = []; this.mails = [];
-    this.users = []; this.m = []; this.invs = []; this.violations = []; this.resets = []; this.rsts = [];
+    this.users = []; this.m = []; this.invs = []; this.violations = []; this.resets = []; this.rsts = []; this.keys = []; this.revokeCalls = 0;
     for (const r of ["admin", "member", "member"] as Role[]) await this.seedUser(r);
   }
   given() {}
@@ -281,6 +301,36 @@ class AccountsAuthzRbacLaw extends Law {
           await this.sessionStore.insert({ userId: `u${rs.user}`, tenantId: TENANT, tokenHash: hashOpaqueToken(target.token), expiresAt: new Date(SESSION_TTL).toISOString() });
         } else if (hashAfter !== hashBefore) this.violations.push("resetPassword: rejected but password changed");
       }).when(() => this.rsts.length > 0),
+      // Any tenant user may hold keys (issuance is not this law's subject); ids are unique.
+      action("seedKey", { ...target }, ({ t }) => {
+        this.keys.push({ id: `k${this.keys.length}`, userId: `u${targetIdx(t)}`, revoked: false });
+      }).when(() => this.keys.length < 10),
+      action("listAgentKeys", actor, async ({ a }) => {
+        const idx = a % this.m.length;
+        const res = await this.resolve(this.m[idx].token);
+        if (!res.ok) return;
+        const out = await new ListAgentKeys({ agentKeyLister: this.agentKeyLister as never }).execute({ actingRole: res.role, actingUserId: `u${idx}`, tenantId: TENANT });
+        const expected = this.keys.filter((k) => res.role === "admin" || k.userId === `u${idx}`).map((k) => k.id).sort();
+        if (JSON.stringify(out.map((k) => k.id).sort()) !== JSON.stringify(expected)) this.violations.push(`listAgentKeys as ${res.role} u${idx}: got [${out.map((k) => k.id)}] expected [${expected}]`);
+      }),
+      action("revokeAgentKey", { ...actor, k: Gen.int(0, 12) }, async ({ a, k }) => {
+        const idx = a % this.m.length;
+        const res = await this.resolve(this.m[idx].token);
+        if (!res.ok) return;
+        const keyId = `k${k}`; // may not exist (>= keys.length)
+        const key = this.keys.find((x) => x.id === keyId);
+        const before = JSON.stringify(this.keys);
+        const expected = res.role === "admin" || key?.userId === `u${idx}` ? "ok" : "ForbiddenError";
+        let got = "ok";
+        try {
+          await new RevokeAgentKey({ agentKeyRevoker: this.agentKeyRevoker as never, agentKeyLister: this.agentKeyLister as never }).execute({ actingRole: res.role, actingUserId: `u${idx}`, tenantId: TENANT, keyId });
+        } catch (e) { got = (e as Error).name; }
+        if (got !== expected) this.violations.push(`revokeAgentKey(${keyId}) as ${res.role} u${idx}: expected ${expected}, got ${got}`);
+        const after = JSON.stringify(this.keys);
+        if (expected === "ForbiddenError" && after !== before) this.violations.push(`revokeAgentKey(${keyId}) forbidden but state changed`);
+        if (expected === "ok" && key && !key.revoked) this.violations.push(`revokeAgentKey(${keyId}) ok but key still active`);
+        if (expected === "ForbiddenError" && this.keys.some((x) => x.revoked !== JSON.parse(before).find((y: { id: string }) => y.id === x.id).revoked)) this.violations.push("forbidden revoke changed another key");
+      }),
       action("advance", { ms: Gen.int(0, 1500) }, ({ ms }) => { this.now += ms * 2; }),
     ];
   }

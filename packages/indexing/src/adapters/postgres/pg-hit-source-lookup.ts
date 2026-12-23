@@ -1,0 +1,45 @@
+// Postgres `HitSourceLookup` (spec-agent-notes.md R20d): hit refs (by primary key) -> `documents.source`, one
+// indexed query per result page. RLS bounds the read to the caller's tenant; non-UUID ids never reach SQL.
+
+import type { TenantResolver } from "@knowhow/tenancy";
+
+import type { HitSourceLookup, HitSourceLookupRef } from "../../domain/ports.js";
+import type { TenantPoolMap } from "./pg-pool.js";
+import { withTenantScopedConnection } from "./tenant-scoped.js";
+
+export const MAX_HIT_SOURCE_LOOKUP_REFS = 200;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// $1 tenant, $2 chunk ids, $3 proposition ids.
+export const SELECT_HIT_SOURCES_SQL = `
+  SELECT 'chunk'::text AS ref_type, c.id::text AS ref_id, d.source FROM chunks c
+    JOIN documents d ON d.id = c.document_id AND d.tenant_id = $1
+    WHERE c.tenant_id = $1 AND c.id = ANY($2::uuid[])
+  UNION ALL
+  SELECT 'proposition', p.id::text, d.source FROM propositions p
+    JOIN documents d ON d.id = p.document_id AND d.tenant_id = $1
+    WHERE p.tenant_id = $1 AND p.id = ANY($3::uuid[])
+`;
+
+export class PgHitSourceLookup implements HitSourceLookup {
+  constructor(
+    private readonly pools: TenantPoolMap,
+    private readonly tenantResolver: TenantResolver,
+  ) {}
+
+  async lookup(request: { tenantId: string; refs: readonly HitSourceLookupRef[] }): Promise<Array<{ ref: HitSourceLookupRef; source: string }>> {
+    const refs = request.refs.filter((ref) => UUID.test(ref.id)).slice(0, MAX_HIT_SOURCE_LOOKUP_REFS);
+    const chunkIds = refs.filter((ref) => ref.type === "chunk").map((ref) => ref.id);
+    const propositionIds = refs.filter((ref) => ref.type === "proposition").map((ref) => ref.id);
+    if (chunkIds.length + propositionIds.length === 0) return [];
+    const rows = await withTenantScopedConnection(this.pools, this.tenantResolver, request.tenantId, async (client) => {
+      const result = await client.query<{ ref_type: "chunk" | "proposition"; ref_id: string; source: string }>(SELECT_HIT_SOURCES_SQL, [
+        request.tenantId,
+        chunkIds,
+        propositionIds,
+      ]);
+      return result.rows;
+    });
+    return rows.map((row) => ({ ref: { type: row.ref_type, id: row.ref_id }, source: row.source }));
+  }
+}

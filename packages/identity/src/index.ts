@@ -128,3 +128,26 @@ export { PgOAuthClientRevoker } from "./adapters/postgres/pg-oauth-client-revoke
 // `plan-review` finding on Phase 1's DispatchingIdentityResolver, fixed here
 // by not repeating it).
 export { DispatchingIdentityResolver } from "./app/dispatching-identity-resolver.js";
+
+// Phase 2 of docs/plans/plan-agent-notes.md — the agent_note_key credential
+// (spec-agent-notes.md D8/D13/D14): resolver, store and the
+// issue/list/revoke/revoke-all management ports. accounts/app wraps the
+// management ports; agent-notes (Phase 3) consumes the resolver.
+export { hashAgentKey } from "./domain/hash-token.js";
+export { AGENT_KEY_PREFIX } from "./domain/agent-key-store.js";
+export type { AgentKeyRecord, AgentKeyStatus, AgentKeyStore } from "./domain/agent-key-store.js";
+export { AgentKeyLimitReachedError } from "./domain/agent-key-issuer.js";
+export type {
+  AgentKeyIssuer,
+  AgentKeyLister,
+  AgentKeyRevoker,
+  AgentKeySummary,
+  AgentKeyUserRevoker,
+  IssuedAgentKey,
+  IssueAgentKeyInput,
+} from "./domain/agent-key-issuer.js";
+export { AgentKeyResolver, type AgentKeyResolved } from "./app/agent-key-resolver.js";
+export { PgAgentKeyStore } from "./adapters/postgres/pg-agent-key-store.js";
+export { PgAgentKeyIssuer } from "./adapters/postgres/pg-agent-key-issuer.js";
+export { PgAgentKeyLister } from "./adapters/postgres/pg-agent-key-lister.js";
+export { PgAgentKeyRevoker } from "./adapters/postgres/pg-agent-key-revoker.js";

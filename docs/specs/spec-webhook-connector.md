@@ -475,6 +475,7 @@ CREATE TABLE connector_push_inbox (
   next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   last_error      TEXT,
   received_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  scopes          TEXT[],                  -- added 2026-12-23 (spec-agent-notes.md): NULL for every webhook row
   PRIMARY KEY (tenant_id, id)
 );
 ```
@@ -762,6 +763,10 @@ and the `DeliverPushEvents` drain loop emit:
 - **`connectors_webhook_inbox_parked_total`** (counter, incremented when a row is parked after
   the `consecutive_failures` ceiling) — a parked row is a container silently failing to index,
   the exact gap "Durable inbox" flags as needing equal visibility to a quarantined pull connector.
+  Labeled `reason`: `failures_ceiling` (indexing keeps failing) or `scopes_rejected` (sourced
+  row failed the delivery-time scopes check; never retried, so a client/auth bug or tampering).
+- **`connectors_push_delivery_timeouts_total`** (counter, labeled by `source`) — a sourced row's
+  per-row ingest timeout fired, i.e. a hung embedding/LLM/AGE call rather than one that threw.
 - **`connectors_webhook_rate_limited_total`** (counter, labeled by token) — sustained growth here
   is the abuse signal the kill switch above exists to respond to.
 
@@ -967,6 +972,23 @@ such constraint and can start immediately alongside 1a/1b.
 - **`docs/documentation_index.md`** — this spec's row updated: Proposed → Decided, open
   questions resolved.
 
+**Amended (2026-12-23, `spec-agent-notes.md` D1-D3, plan Phase 0) — second push producer.** (1) The
+frozen `IngestPushEvent` is **untouched**: the sibling `IngestSourcedPushEvent` serves
+`agent-notes` (`spec-connectors.md` item 8, amended). (2) **Decision 8 carve-out:** "payload never
+influences `scopes`" still holds for `webhook`; the runtime accepts a per-event `scopes` override
+only for sources registered with an allow-list predicate at the composition root, the `webhook`
+source is never registered, a webhook row never reads the new `connector_push_inbox.scopes`
+column, and the frozen use case rejects or ignores a scopes override (unit-tested both ways).
+(3) **Reserved container ref:** `agent-notes` is reserved as a `containerRef`; webhook container
+creation rejects it (reserved refs are injected config, unit-tested), because
+`resolveContextDefaults` (a `DeliverPushEvents` dependency, signature frozen to `containerRef`
+only, wired in `main.ts` as `makeResolveWebhookContextDefaults`) now has one source-dispatched
+branch: `containerRef === AGENT_NOTES_CONTAINER_REF` returns the defaults exported from
+`agent-notes`'s barrel. No `webhook_container` row exists for notes, so webhook admin and health
+lists never show them. Code, seeds, fixtures and migrations create no such row (checked 2026-12-23). **Pre-enable runbook step** (operator, not a build blocker): before setting `AGENT_NOTES_ENABLED`, run a read-only query that no tenant has a hand-made `webhook_container` named `agent-notes`; remove or migrate any found. (4) The inbox gains
+the nullable `scopes` column and the `PushInboxStatus` read port; delivered payloads are deleted
+at once, and parked `agent-notes` rows are purged after 7 days.
+
 ## Open questions — RESOLVED
 
 1. ~~Should webhook-token → tenant/container resolution live in `identity/` as a new
@@ -1022,3 +1044,9 @@ closes decision log #4/#5/#9's deferrals:**
 | 24 | HMAC signing scheme, storage, and failure code, now that it's actually being built? | Stripe-style HMAC-SHA256 over `"{ts}.{rawBody}"`, hex digest, `t=<ts>,v1=<hex>` header; 300s default tolerance (min 1, per-container overridable); ≥16-char minimum secret; **reversibly encrypted** (AES-256-GCM, same shape as `accounts.oidc_config.client_secret_ciphertext`) — corrects this spec's original "hash"-flavored wording, since verification needs the plaintext back; `crypto.timingSafeEqual` comparison; failure is `422` (`signature_missing`\|`signature_invalid`\|`signature_stale`), not `401`, since verification only runs post-token-resolution. See "Optional HMAC signature verification" |
 | 25 | Batch payload wire shape and fan-out semantics? | A top-level JSON array fans out to N `IngestPushEvent` calls via the SAME `PayloadMapper`, all-or-nothing (any one item's mapping failure `422`s the whole request, index-named in the problem list, enqueues nothing); on-by-default (`CONNECTORS_WEBHOOK_BATCH_ENABLED`, default enabled — an intended fix, not a regression, for every existing container); deployment-level item cap (`CONNECTORS_WEBHOOK_BATCH_MAX_ITEMS`, default 100). See "Non-goals" (batch payloads) |
 | 26 | Manifest reconciliation's execution model, completeness semantics, and blast-radius controls? | Durable-then-**async** (never synchronous delete on the request path) — a background drain loop (`DeliverManifestReconciliations`, `connectors/runtime/app`) diffs against `ListDocumentRefs` and issues `DeleteDocument`; a manifest is complete by construction (an incomplete/malformed one is rejected at `422` before ever being recorded — no separate completeness guard needed downstream); `fullSyncEnabled` requires a signing secret already configured, enforced at two layers (DB `CHECK` constraint as the atomic source of truth, plus an app-level `400` pre-check) — closes the "a bare stolen token could wipe a container's whole corpus" gap a design pass found; bounded to at most one pending reconciliation row per container at any time (upsert-on-enqueue) and to a deployment-level manifest item cap (`CONNECTORS_WEBHOOK_MANIFEST_MAX_ITEMS`, default 5,000); a claim-time eligibility recheck (container active + `fullSyncEnabled` still true + ≥1 active token) covers "Recovery from a lost or leaked token" for any not-yet-claimed row. See "Deletion correctness" |
+
+**Amended (2026-12-23, `spec-agent-notes.md`):**
+
+| # | Question | Decision |
+|---|---|---|
+| 27 | Can a second push source reuse the inbox, and does that break decision 8? | Yes, through the sibling `IngestSourcedPushEvent` (the frozen `IngestPushEvent` stays three-argument and webhook-only). Decision 8 holds for `webhook`: only sources registered with an allow-list predicate at the composition root may carry per-event `scopes`, re-checked at delivery. `agent-notes` is a reserved `containerRef` rejected by webhook container creation; `resolveContextDefaults` dispatches on it in `main.ts`. See the amendment above "Open questions" |

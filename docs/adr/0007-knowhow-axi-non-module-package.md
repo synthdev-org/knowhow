@@ -128,3 +128,21 @@ enforce:
   and separate from `apps/server`'s Docker image build and from `packages/marketing`/`packages/
   admin`'s static-asset build steps — it produces an installable CLI artifact, not a web bundle
   served by the composition root.
+
+## Amendment (2026-12-23, `spec-agent-notes.md`)
+
+`docs/specs/spec-agent-notes.md` (see its "Required amendments to other specs" and
+`docs/plans/plan-agent-notes.md` Phase 0) changes three statements this ADR and
+`spec-knowhow-axi.md` rest on. This is an amendment, not a new ADR; the spec calls for none.
+The decision (non-module package, layering enforced locally) is unchanged, and `knowhow-axi`
+still stays outside `module-graph.json`.
+
+- **Not read-only any more.** `knowhow-axi` gains `remember`, `forget` and `notes`, so
+  `spec-knowhow-axi.md`'s R0.5 and its "no mutation" non-goal are amended for these commands.
+- **A second endpoint and credential.** The new commands call the `agent-notes` HTTP endpoint
+  (its own listener) with an `agent_note_key`, not only the `mcp-server` URL. The Security NFR
+  "Authorization only to the mcp-server URL" and the "MCP client only" statement are amended
+  accordingly. `knowhow-axi` still has no in-process dependency edge into any module.
+- **Errors and flags.** For the new commands the structured error goes to stdout, with a one-line
+  `knowhow-axi: <CODE>: <msg>` on stderr (amends R6.1; read commands are unchanged); R6.5 is
+  amended to match; `search` gains `--repo`.

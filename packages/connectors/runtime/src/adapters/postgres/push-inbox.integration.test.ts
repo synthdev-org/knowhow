@@ -43,12 +43,14 @@ import { fakeDocumentIngest, fixedClock, fixedRandomSource } from "../../app/tes
 import { qualifySourceId } from "../../domain/instance-identity.js";
 import type { SyncEvent } from "../../domain/spi.js";
 import { PARKED_NEXT_ATTEMPT_AT } from "../../domain/push-inbox-store.js";
+import { PushInboxStatusReader } from "../../app/push-inbox-status-reader.js";
 import { DELETE_OLDER_FOR_SOURCE_SQL, PgPushInboxStore } from "./pg-push-inbox-store.js";
 import type { TenantPoolMap } from "./pg-pool.js";
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const MIGRATION_PATH = path.join(CURRENT_DIR, "migrations/0005_create_connector_push_inbox.sql");
 const SOURCE_DOCUMENT_INDEX_MIGRATION_PATH = path.join(CURRENT_DIR, "migrations/0009_push_inbox_source_document_index.sql");
+const SCOPES_MIGRATION_PATH = path.join(CURRENT_DIR, "migrations/0011_push_inbox_scopes.sql");
 
 const ROLE = "connector_push_inbox_rls_test_role";
 
@@ -99,6 +101,7 @@ describe("connectors/runtime adapters/postgres — connector_push_inbox, real Po
     await setupClient.query("DROP TABLE IF EXISTS connector_push_inbox CASCADE;");
     await setupClient.query(readFileSync(MIGRATION_PATH, "utf-8"));
     await setupClient.query(readFileSync(SOURCE_DOCUMENT_INDEX_MIGRATION_PATH, "utf-8"));
+    await setupClient.query(readFileSync(SCOPES_MIGRATION_PATH, "utf-8"));
 
     // Disposable, NOLOGIN role for the RLS-enforcement section below —
     // reached only via SET LOCAL ROLE from this superuser connection, same
@@ -555,6 +558,107 @@ describe("connectors/runtime adapters/postgres — connector_push_inbox, real Po
       // The OTHER container's row was never touched — drainContainer only
       // ever claims the ONE (tenantID, containerRef) it was scoped to.
       expect(await store.countParked(tenantID, otherContainerRef)).toBe(1);
+    });
+
+    describe("sourced push (spec-agent-notes.md)", () => {
+      const NOTES_REF = "agent-notes";
+      const noteEvent = (id: string): SyncEvent => ({ type: "upsert", document: { ...UPSERT_EVENT.document, sourceId: id } as never });
+      const insertRaw = async (tenant: string, source: string, ref: string, event: SyncEvent, receivedAt: string, parked = false, scopes: string[] | null = null) => {
+        await setupClient.query(
+          `INSERT INTO connector_push_inbox (tenant_id, source, container_ref, event, received_at, next_attempt_at, scopes)
+           VALUES ($1, $2, $3, $4, $5, $6, $7);`,
+          [tenant, source, ref, JSON.stringify(event), receivedAt, parked ? PARKED_NEXT_ATTEMPT_AT : "2000-01-01T00:00:00Z", scopes],
+        );
+      };
+
+      it("round-trips scopes through enqueue and claimDue; a row enqueued without scopes reads back null", async () => {
+        const t = randomUUID();
+        const ref = `container-${randomUUID()}`;
+        await store.enqueue({ tenantId: t, source: "agent-notes", containerRef: ref, event: noteEvent("a/1"), scopes: ["note:repo"] });
+        await store.enqueue({ tenantId: t, source: "webhook", containerRef: ref, event: noteEvent("w/1") });
+
+        const due = await store.claimDue(t, ref, DEFINITELY_DUE);
+
+        expect(due.map((r) => [r.source, r.scopes])).toEqual(expect.arrayContaining([["agent-notes", ["note:repo"]], ["webhook", null]]));
+      });
+
+      it("claimDue with a limit returns at most that many oldest notes rows and the other tenant's webhook claim is unaffected", async () => {
+        const t = randomUUID();
+        const other = randomUUID();
+        const webhookRef = `container-${randomUUID()}`;
+        for (let i = 0; i < 50; i += 1) {
+          await insertRaw(t, "agent-notes", NOTES_REF, noteEvent(`a/${i}`), new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString(), false, ["note:_"]);
+        }
+        await insertRaw(other, "webhook", webhookRef, noteEvent("w/1"), "2026-01-01T00:00:00Z");
+
+        const capped = await store.claimDue(t, NOTES_REF, DEFINITELY_DUE, { limit: 20 });
+        const again = await store.claimDue(t, NOTES_REF, DEFINITELY_DUE, { limit: 20 });
+        const webhook = await store.claimDue(other, webhookRef, DEFINITELY_DUE);
+
+        expect(capped).toHaveLength(20);
+        expect(capped.map((r) => r.receivedAt)).toEqual([...capped.map((r) => r.receivedAt)].sort());
+        expect(new Set([...capped, ...again].map((r) => r.id)).size).toBe(40);
+        expect(webhook).toHaveLength(1);
+      });
+
+      it("purgeParked deletes only parked rows of the source older than the cutoff, across tenants", async () => {
+        const t1 = randomUUID();
+        const t2 = randomUUID();
+        await insertRaw(t1, "agent-notes", NOTES_REF, noteEvent("old1"), "2026-01-01T00:00:00Z", true);
+        await insertRaw(t2, "agent-notes", NOTES_REF, noteEvent("old2"), "2026-01-02T00:00:00Z", true);
+        await insertRaw(t1, "agent-notes", NOTES_REF, noteEvent("edge"), "2026-02-01T00:00:00Z", true);
+        await insertRaw(t1, "agent-notes", NOTES_REF, noteEvent("young"), "2026-03-01T00:00:00Z", true);
+        await insertRaw(t1, "agent-notes", NOTES_REF, noteEvent("pending-old"), "2026-01-01T00:00:00Z", false);
+        await insertRaw(t1, "webhook", "wh", noteEvent("webhook-old"), "2026-01-01T00:00:00Z", true);
+
+        const removed = await store.purgeParked("agent-notes", new Date("2026-02-01T00:00:00Z"));
+
+        const { rows } = await setupClient.query<{ id: string }>(
+          `SELECT COALESCE(event->'document'->>'sourceId', event->>'sourceId') AS id FROM connector_push_inbox
+           WHERE tenant_id = ANY($1) ORDER BY 1;`,
+          [[t1, t2]],
+        );
+        expect(removed).toBe(2);
+        expect(rows.map((r) => r.id)).toEqual(["edge", "pending-old", "webhook-old", "young"]);
+      });
+
+      it("deleteUpsertsForDocument removes pending and parked upserts of that key only, not deletes, other keys or other sources", async () => {
+        const t = randomUUID();
+        await insertRaw(t, "agent-notes", NOTES_REF, noteEvent("a/k"), "2026-01-01T00:00:00Z", false);
+        await insertRaw(t, "agent-notes", NOTES_REF, noteEvent("a/k"), "2026-01-02T00:00:00Z", true);
+        await insertRaw(t, "agent-notes", NOTES_REF, { type: "delete", sourceId: "a/k" }, "2026-01-03T00:00:00Z", false);
+        await insertRaw(t, "agent-notes", NOTES_REF, noteEvent("a/other"), "2026-01-01T00:00:00Z", false);
+        await insertRaw(t, "webhook", NOTES_REF, noteEvent("a/k"), "2026-01-01T00:00:00Z", false);
+
+        const removed = await store.deleteUpsertsForDocument(t, NOTES_REF, "agent-notes", "a/k");
+
+        const { rows } = await setupClient.query<{ n: number }>(`SELECT count(*)::int AS n FROM connector_push_inbox WHERE tenant_id = $1;`, [t]);
+        expect(removed).toBe(2);
+        expect(rows[0]!.n).toBe(3);
+      });
+
+      it("PushInboxStatusReader reports pending, parked and none from the real table, scoped to its tenant", async () => {
+        const t = randomUUID();
+        const other = randomUUID();
+        await insertRaw(t, "agent-notes", NOTES_REF, noteEvent("a/pending"), "2026-01-01T00:00:00Z");
+        await insertRaw(t, "agent-notes", NOTES_REF, noteEvent("a/parked"), "2026-01-01T00:00:00Z", true);
+        await insertRaw(other, "agent-notes", NOTES_REF, noteEvent("a/pending"), "2026-01-01T00:00:00Z");
+        const reader = new PushInboxStatusReader({
+          pushInboxStore: store,
+          source: "agent-notes",
+          containerRef: NOTES_REF,
+          clock: fixedClock("2026-01-01T00:01:00.000Z"),
+        });
+
+        expect(await reader.pendingCount(t)).toBe(1);
+        expect(await reader.pendingCount(t, "a/")).toBe(1);
+        expect(await reader.pendingCount(t, "b/")).toBe(0);
+        expect(await reader.pendingCount(t, "a%")).toBe(0); // literal prefix, not a LIKE pattern
+        expect(await reader.oldestPendingAgeSeconds(t)).toBe(60);
+        expect(await reader.statusOf(t, "a/pending")).toEqual({ state: "pending" });
+        expect(await reader.statusOf(t, "a/parked")).toEqual({ state: "parked", reason: "delivery_failed" });
+        expect(await reader.statusOf(t, "a/none")).toEqual({ state: "none" });
+      });
     });
   });
 

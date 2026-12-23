@@ -39,6 +39,7 @@
 // name, wire args, and rendering.
 import { DEFAULT_CONTENT_PREVIEW_CHARS } from "@knowhow/content-preview";
 
+import { noteScopeFor } from "../domain/note-scope.js";
 import { renderFactContextField } from "../domain/field-narrowing.js";
 import { assembleSuggestionLines, formatResultCount, formatTruncationIndicator } from "../domain/render-format.js";
 import { suggestedNextLines } from "../domain/suggested-next.js";
@@ -46,6 +47,8 @@ import { runQueryCommand, type CommandResult, type QueryCommandDeps, type Render
 
 export interface SearchArgs {
   query: string;
+  /** `--repo`: becomes `query_context.scopes = ["note:<slug>"]` so notes about that repo rank higher (spec-agent-notes.md D3). */
+  repo?: string;
 }
 
 export type SearchCommandDeps = QueryCommandDeps;
@@ -81,6 +84,8 @@ function renderSearchResult(item: Record<string, unknown>, options: RenderOption
     content: indicator === undefined ? item.content : `${String(item.content)} ${indicator}`,
     score: item.score,
     fact_context: factContext,
+    // R20d: the default view must keep the unverified marking; keys are absent on other sources, so their rows are unchanged.
+    ...(item.unverified === true && { unverified: true, ...(typeof item.origin === "string" && { origin: item.origin }) }),
   };
 }
 
@@ -116,5 +121,6 @@ export async function execute(
   deps: SearchCommandDeps,
   options: RenderOptions = {},
 ): Promise<CommandResult> {
-  return runQueryCommand(deps, "knowhow_search", { query: args.query }, options, renderSearchOutput);
+  const scope = noteScopeFor(args.repo);
+  return runQueryCommand(deps, "knowhow_search", { query: args.query, ...(scope !== undefined && { query_context: { scopes: [scope] } }) }, options, renderSearchOutput);
 }

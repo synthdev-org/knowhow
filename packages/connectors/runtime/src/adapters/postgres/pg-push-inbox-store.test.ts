@@ -84,6 +84,7 @@ interface FakePushInboxDbRow {
   next_attempt_at: string | Date;
   last_error: string | null;
   received_at: string | Date;
+  scopes: string[] | null;
 }
 
 const FULL_ROW: FakePushInboxDbRow = {
@@ -96,6 +97,7 @@ const FULL_ROW: FakePushInboxDbRow = {
   next_attempt_at: "2026-07-01T00:00:00Z",
   last_error: null,
   received_at: "2026-07-01T00:00:00Z",
+  scopes: null,
 };
 
 describe("PgPushInboxStore.enqueue", () => {
@@ -112,7 +114,16 @@ describe("PgPushInboxStore.enqueue", () => {
 
     const { sql, params } = mainQuery(queries);
     expect(sql).toContain("INSERT INTO connector_push_inbox");
-    expect(params).toEqual([TENANT_ID, "webhook", "container-a", JSON.stringify(SAMPLE_EVENT)]);
+    expect(params).toEqual([TENANT_ID, "webhook", "container-a", JSON.stringify(SAMPLE_EVENT), null]);
+  });
+
+  it("passes the scopes array as the fifth param when given", async () => {
+    const { pool, queries } = fakePoolReturning([]);
+    const store = new PgPushInboxStore({ default: pool }, fakeTenantResolver({ ok: true, dbTarget: null }));
+
+    await store.enqueue({ tenantId: TENANT_ID, source: "agent-notes", containerRef: "agent-notes", event: SAMPLE_EVENT, scopes: ["note:_"] });
+
+    expect(mainQuery(queries).params[4]).toEqual(["note:_"]);
   });
 
   it("propagates a tenant-resolution failure instead of inserting", async () => {
@@ -144,6 +155,7 @@ describe("PgPushInboxStore.claimDue", () => {
         nextAttemptAt: "2026-07-01T00:00:00Z",
         lastError: null,
         receivedAt: "2026-07-01T00:00:00Z",
+        scopes: null,
       },
     ]);
   });
@@ -391,5 +403,72 @@ describe("PgPushInboxStore.unparkContainer", () => {
 
     const { sql } = mainQuery(queries);
     expect(sql).toMatch(/SET attempts = 0/);
+  });
+});
+
+describe("PgPushInboxStore sourced-push methods (SQL wiring)", () => {
+  const resolver = () => fakeTenantResolver({ ok: true, dbTarget: null });
+
+  it("claimDue without options uses the uncapped statement, with a limit the FOR UPDATE SKIP LOCKED one", async () => {
+    const uncapped = fakePoolReturning([FULL_ROW]);
+    await new PgPushInboxStore({ default: uncapped.pool }, resolver()).claimDue(TENANT_ID, "c", new Date(0));
+    const capped = fakePoolReturning([{ ...FULL_ROW, scopes: ["note:_"] }]);
+    const rows = await new PgPushInboxStore({ default: capped.pool }, resolver()).claimDue(TENANT_ID, "c", new Date(0), { limit: 20 });
+
+    expect(mainQuery(uncapped.queries).sql).not.toContain("SKIP LOCKED");
+    expect(mainQuery(uncapped.queries).params).toHaveLength(4);
+    expect(mainQuery(capped.queries).sql).toContain("FOR UPDATE SKIP LOCKED");
+    expect(mainQuery(capped.queries).params[4]).toBe(20);
+    expect(rows[0]!.scopes).toEqual(["note:_"]);
+  });
+
+  it("maps a NULL scopes column to null", async () => {
+    const { pool } = fakePoolReturning([FULL_ROW]);
+    const [row] = await new PgPushInboxStore({ default: pool }, resolver()).claimDue(TENANT_ID, "c", new Date(0));
+    expect(row!.scopes).toBeNull();
+  });
+
+  it("purgeParked runs unscoped (no tenant resolution) with the source, sentinel and cutoff", async () => {
+    const { pool, queries } = fakePoolReturning([{ id: "a" }, { id: "b" }]);
+    const store = new PgPushInboxStore({ default: pool }, throwingTenantResolver());
+
+    const removed = await store.purgeParked("agent-notes", new Date("2026-01-01T00:00:00Z"));
+
+    expect(removed).toBe(2);
+    expect(queries[0]!.params).toEqual(["agent-notes", PARKED_NEXT_ATTEMPT_AT, "2026-01-01T00:00:00.000Z"]);
+  });
+
+  it("findNewestForDocument reports parked from the sentinel and null when no row", async () => {
+    const parked = fakePoolReturning([{ next_attempt_at: new Date(PARKED_NEXT_ATTEMPT_AT), last_error: "scopes_rejected" }]);
+    const none = fakePoolReturning([]);
+
+    expect(await new PgPushInboxStore({ default: parked.pool }, resolver()).findNewestForDocument(TENANT_ID, "c", "s", "d")).toEqual({
+      parked: true,
+      lastError: "scopes_rejected",
+    });
+    expect(await new PgPushInboxStore({ default: none.pool }, resolver()).findNewestForDocument(TENANT_ID, "c", "s", "d")).toBeNull();
+  });
+
+  it("summarizeBySource passes the source id prefix as a bound parameter, or null when absent", async () => {
+    const withPrefix = fakePoolReturning([{ pending: 1, oldest_received_at: null }]);
+    await new PgPushInboxStore({ default: withPrefix.pool }, resolver()).summarizeBySource(TENANT_ID, "s", "author/");
+    expect(withPrefix.queries.find((q) => q.params.includes("author/"))?.params.at(-1)).toBe("author/");
+    const without = fakePoolReturning([{ pending: 0, oldest_received_at: null }]);
+    await new PgPushInboxStore({ default: without.pool }, resolver()).summarizeBySource(TENANT_ID, "s");
+    expect(without.queries.find((q) => q.sql.includes("connector_push_inbox"))?.params.at(-1)).toBeNull();
+  });
+
+  it("summarizeBySource maps count and oldest to ISO, and an empty source to zero/null", async () => {
+    const some = fakePoolReturning([{ pending: 3, oldest_received_at: new Date("2026-01-01T00:00:00Z") }]);
+    const none = fakePoolReturning([{ pending: 0, oldest_received_at: null }]);
+
+    expect(await new PgPushInboxStore({ default: some.pool }, resolver()).summarizeBySource(TENANT_ID, "s")).toEqual({
+      pending: 3,
+      oldestReceivedAt: "2026-01-01T00:00:00.000Z",
+    });
+    expect(await new PgPushInboxStore({ default: none.pool }, resolver()).summarizeBySource(TENANT_ID, "s")).toEqual({
+      pending: 0,
+      oldestReceivedAt: null,
+    });
   });
 });

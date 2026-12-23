@@ -168,3 +168,15 @@ export class SsoEnforcementNotAllowedError extends Error {
     this.name = "SsoEnforcementNotAllowedError";
   }
 }
+
+/**
+ * `RemoveMember` when the member was suspended but revoking their agent keys
+ * failed (spec-agent-notes.md R9a). The operation is idempotent, so repeating
+ * the removal is the remedy; key expiry is the backstop.
+ */
+export class AgentKeyRevokeAllFailedError extends Error {
+  constructor(readonly userId: string) {
+    super(`Member ${userId} was suspended but their agent keys could not be revoked; repeat the removal to retry`);
+    this.name = "AgentKeyRevokeAllFailedError";
+  }
+}

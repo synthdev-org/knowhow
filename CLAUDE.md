@@ -68,6 +68,7 @@ tested, and CI-gated. Current contents:
   `has_more`, `content_truncated`/`content_full_length`, and `suggested_next`; documents TOON as
   an alternate wire encoding with its `TOON_ENCODING_ENABLED` kill switch/`TOON_MAX_INPUT_CHARS`
   cap, and the tool-description example-invocation/ref-prefix requirement.
+- `docs/specs/spec-agent-notes.md` *(built 2026-12-23, flag default off; revision 3, sequenced by `docs/plans/plan-agent-notes.md`, Phases 0-5 done: amendments, seams, credential, module and listener on port 3680, read-side marking, `knowhow-axi` commands, one E2E; not enabled on any instance, SEA binary and the 5,000-note benchmark not yet verified)* — lets each member's coding agent push curated notes into knowhow, shared tenant-wide: a new `agent-notes/` module (owns zero tables, calls `connectors/runtime`), an `agent_note_key` credential in `identity/`, an own-listener HTTP endpoint, `knowhow-axi` `remember`/`forget`/`notes`, and the `note:<slug>` scope kind (`unverified`/`origin` marking on every read surface); amends several other specs (listed in its "Required amendments to other specs").
 - `docs/specs/spec-axi.md` *(decided, implemented 2026-08-17)* — adapts `mcp-server/`'s tool
   surface to AXI's agent-ergonomics principles (the calling LLM agent as end user): caller-opt-in
   TOON wire encoding (`response_format`), compact-by-default `fact_context` with a `full_context`
@@ -221,9 +222,9 @@ knowhow/
         main.ts                composition root — wires port → adapter for this process
         config/                 per-module config loading (LLM_PROVIDER_*, TENANCY_*, ...)
   packages/                   ← every module from spec-modules.md's module list, one package
-                                each, plus eleven non-module exceptions (ui/, admin/,
+                                each, plus ten listed non-module exceptions (ui/, admin/,
                                 crypto/, net-guards/, lazy-load/, framing/, oidc-test-fixtures/,
-                                cursor-codec/, timeouts/)
+                                cursor-codec/, timeouts/, secret-shapes/; knowhow-axi/, content-preview/ and text-utils/ also exist as non-module packages, documented in ADR 0007/spec-modules.md and not itemised here; before agent-notes the count word said "eleven" over a list of nine names, a pre-existing discrepancy left unwidened)
     crypto/                    non-module exception (architecture.md's own "skip ceremony for a
                                 plain function with no plausible second backing technology" — no
                                 domain/app/adapters split): shared AES-256-GCM buffer cipher, the
@@ -263,6 +264,12 @@ knowhow/
                                 domain/app/adapters split): shared `withTimeout`/`TimeoutError`
                                 race-against-timeout primitive, promoted out of search/'s HyDE
                                 timeout helper (Phase 2)
+    secret-shapes/             non-module exception (same ceremony-skipping rule as crypto/ — no
+                                domain/app/adapters split; spec-agent-notes.md, plan-agent-notes.md
+                                A18/S4, 2026-12-23): shared secret-shape pattern list (with pattern
+                                names), extracted from conventions/'s secret-shapes.ts so both
+                                conventions/ and agent-notes/ consume it (agent-notes/ cannot import
+                                conventions/); not yet built (plan Phase 1)
     tenancy/                   leaf: TenantResolver port + Postgres/RLS adapter
     llm-usage/                 leaf: usage/cost ledger, depends on tenancy/ plus the shared
                                 cursor-codec/ non-module leaf (its Postgres adapter's cursor

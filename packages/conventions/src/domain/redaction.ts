@@ -2,35 +2,17 @@
 // (CI commands, Dockerfile lines, later excerpts and LLM output) before it is published, logged or sent.
 //
 // Two layers:
-//  1. Known secret shapes - the list in connectors/runtime's `sanitize-last-error.ts`, COPIED here
-//     because that module is not an allowed edge. `apps/server`'s parity test keeps the two aligned.
+//  1. Known secret shapes - `@knowhow/secret-shapes`' `KNOWN_SECRET_PATTERNS` (originally copied from connectors/runtime's
+//     `sanitize-last-error.ts`; `apps/server`'s parity test keeps that copy aligned).
 //  2. An entropy scan for what no named shape anticipates, with named false-positive exemptions.
 //
 // Safety: every pattern is bounded-quantifier or linear (no nested/ambiguous repetition), and every
 // string is length-capped first (`caps.ts`), so a hostile long line cannot stall the main loop.
+import { KNOWN_SECRET_PATTERNS, REDACTED, type SecretPattern } from "@knowhow/secret-shapes";
 import { MAX_LINE_CHARS, MAX_STRING_CHARS, type SkippedTooLarge } from "./caps.js";
 
-export const REDACTED = "[REDACTED]";
-
-export interface SecretPattern {
-  /** Stable label for counters and logs; never the matched value. */
-  kind: string;
-  re: RegExp;
-  /** Replacement; `$1` keeps a safe prefix such as `Authorization: `. */
-  replacement: string;
-}
-
-// Order matters: the Authorization header runs before the standalone Bearer rule, as in the original.
-export const KNOWN_SECRET_PATTERNS: readonly SecretPattern[] = [
-  { kind: "slack-webhook", re: /(hooks\.slack\.com\/services\/)[a-z0-9/]{1,200}/gi, replacement: `$1${REDACTED}` },
-  { kind: "url-userinfo", re: /(\b[a-z][a-z0-9+.-]{0,20}:\/\/)[^/\s:@]{1,200}:[^/\s:@]{1,200}@/gi, replacement: `$1${REDACTED}@` },
-  { kind: "github-pat", re: /\bghp_[A-Za-z0-9]{10,200}\b/g, replacement: REDACTED },
-  { kind: "github-fine-grained-pat", re: /\bgithub_pat_[A-Za-z0-9_]{10,200}\b/g, replacement: REDACTED },
-  { kind: "slack-token", re: /\bxox[bp]-[a-z0-9-]{1,200}/gi, replacement: REDACTED },
-  { kind: "authorization-header", re: /\b(Authorization)[ \t]{0,20}:[ \t]{0,20}\S{1,500}(?:[ \t]{1,20}\S{1,500})?/gi, replacement: `$1: ${REDACTED}` },
-  { kind: "bearer", re: /\bBearer[ \t]{1,20}\S{1,500}/gi, replacement: `Bearer ${REDACTED}` },
-  { kind: "token-param", re: /\b(\w{0,40}(?:token|apikey)=)[^&\s]{1,500}/gi, replacement: `$1${REDACTED}` },
-];
+// The pattern list lives in the shared `@knowhow/secret-shapes` leaf; re-exported so the barrel and parity tests are unchanged.
+export { REDACTED, KNOWN_SECRET_PATTERNS, type SecretPattern };
 
 const ENTROPY_CANDIDATE = /[A-Za-z0-9+/=_-]{24,200}/g;
 export const ENTROPY_MIN_BITS = 4.2;

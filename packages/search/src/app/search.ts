@@ -48,6 +48,7 @@ import {
   SEARCH_OVERFETCH_FACTOR,
   SEARCH_OVERFETCH_FLOOR,
 } from "./overfetch.js";
+import { lookupSourceMarks, refMarkKey, type UnverifiedSourcePolicy } from "./source-marking.js";
 import { lookupProfilePointers, type ProfilePointerFailure, type ProfilePointerLookupPort } from "./profile-pointers.js";
 import { callWithOneRetry } from "./retry.js";
 
@@ -210,6 +211,19 @@ export interface SearchDeps {
   onConventionsPointerFailure?: (reason: ProfilePointerFailure, error: unknown) => void;
   /** spec-activity.md — per-tenant query rate/latency/error sample sink. Best-effort; carries no query text. */
   queryActivity?: QueryActivityRecorder;
+  /**
+   * docs/plans/plan-agent-notes.md Phase 4 (R20d): hits whose document source is in `origins` carry `unverified: true`
+   * and `origin` on the result. Injected from config (SEARCH_UNVERIFIED_SOURCES), never a literal in search/. Undefined
+   * or empty = no marking and no lookup. A lookup failure fails the search (IndexQueryUnavailable), never returns an
+   * unmarked note.
+   */
+  unverifiedSources?: UnverifiedSourcePolicy;
+  /**
+   * R28 usage signal: called once per returned page with each result's raw document source ("" when unknown),
+   * in result order. Needs `unverifiedSources.lookup`. The callback owns bucketing (a source string is data, never a
+   * metric label); best-effort, a throwing callback is dropped.
+   */
+  onResultSources?: (sources: string[]) => void;
 }
 
 /**
@@ -466,7 +480,7 @@ export class Search {
     // Stage 5 (Relate) — only if include_related; exactly ONE batched call,
     // never N per-hit calls (rule 12).
     // Profile pointers run alongside it (same refs, independent), so a slow lookup adds at most its own timeout, not a stage.
-    const [resultsWithRelated, profilePointers] = await Promise.all([
+    const [resultsWithRelated, profilePointers, sourceMarks] = await Promise.all([
       this.attachRelatedEntities(page, queryContext, opts.includeRelated),
       lookupProfilePointers(
         this.deps.conventionsPointers,
@@ -475,7 +489,20 @@ export class Search {
         page.map((item) => item.ref),
         { timeoutMs: this.deps.conventionsPointerTimeoutMs, onFailure: this.deps.onConventionsPointerFailure },
       ),
+      lookupSourceMarks(this.deps.unverifiedSources, queryContext.tenantId, page.map((item) => item.ref), this.deps.onResultSources !== undefined),
     ]);
+    const markedResults =
+      sourceMarks.marks.size === 0
+        ? resultsWithRelated
+        : resultsWithRelated.map((item) => ({ ...item, ...sourceMarks.marks.get(refMarkKey(item.ref)) }));
+    // Raw per-result sources ("" when unresolved: summaries/communities); the composition root buckets them into a closed label set.
+    if (this.deps.onResultSources !== undefined) {
+      try {
+        this.deps.onResultSources(markedResults.map((item) => sourceMarks.sources.get(refMarkKey(item.ref)) ?? ""));
+      } catch (error) {
+        console.error("search: onResultSources callback failed (observation dropped)", error);
+      }
+    }
 
     // Stage 6 (Assemble) — pure. Top `limit` results, nextCursor iff more remain.
     const nextCursor = this.buildNextCursor({
@@ -493,7 +520,7 @@ export class Search {
     });
 
     const result: SearchResult = {
-      results: resultsWithRelated,
+      results: markedResults,
       nextCursor,
       ...(profilePointers !== undefined ? { profilePointers } : {}),
       plan: {

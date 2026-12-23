@@ -62,6 +62,12 @@ decision instead of the D12 go/no-go gate. The image build id left the fingerpri
 needing a graph write is stamped after that write succeeds, and a skip still advances `updated_at`.
 "Ingest dedup" below describes the result. The switch stays off by default.
 
+**Amended 2026-12-23** (`spec-agent-notes.md`, `docs/plans/plan-agent-notes.md` Phase 0): a new
+`DocumentCatalog` read port (below, after `ListDocumentRefs`) serves the new `agent-notes/` module's
+caps and listings; `agent-notes` joins `LLM_FORBIDDEN_SOURCES` ("Container indexing policy",
+"Hard override for derived sources"); migration `0026_*` adds two indexes for the catalog; the
+per-source lists that must stay in sync are decided (A17, below); notes have no supersession.
+
 ## Problem statement
 
 Naive RAG embeds raw chunk text and raw query text, then does cosine similarity. This fails
@@ -925,6 +931,21 @@ currently-indexed `source_id` for a tenant+source. Exists solely to support
 full source enumeration and issues `DeleteDocument` for whatever's missing. Reads `documents`
 only — no join, no ranking, no context fields.
 
+**`DocumentCatalog` (amended 2026-12-23, `spec-agent-notes.md` D7, new read port):** a second narrow,
+**indexing-owned** read port for the one new consumer `agent-notes/` (architecture rule 14: a new
+consumer gets its own port; `ListDocumentRefs` stays the sweep-diff's). Methods:
+`count(tenantId, source, authorPrefix?)`, `exists(tenantId, source, sourceId)` and
+`list(tenantId, source, {authorPrefix?, order, limit, cursor})` returning `{sourceId, title, updatedAt}`
+(`order` newest-first or oldest; `list` also takes a `disputes` filter for R26). Each is one SQL
+statement (`COUNT(*)`, a point lookup, a keyset page through `packages/cursor-codec`); no list of all
+refs is ever materialised. The Postgres adapter sits next to `pg-document-store.ts`. **Migration
+`0026_*` is unconditional** and adds an index `(tenant_id, source, updated_at DESC)` for newest-first
+listing and one on `source_id` with `text_pattern_ops` for the per-author prefix count; the integration
+test asserts both plans with `EXPLAIN`. Reads `documents` only, no join, no ranking, no context fields.
+Forget reuses `DeleteDocument` unchanged. **Notes have no supersession:** an `agent-notes` document is
+replaced by re-pushing the same key, or removed with `forget`; no `supersedesRef` or reconciliation
+path applies to the source.
+
 **Population at enrichment (Layers 2/4):** each proposition/link context row is initialized
 from its chunk's row, then the `ExtractedContext` fields are overlaid — an explicit in-text
 scope *replaces* the inherited default (recorded via `scope_source = 'explicit'`);
@@ -1682,6 +1703,19 @@ value is the first defined value, highest priority first (pure function
   resolution in `resolveIndexingPolicy` and `PgContainerIndexingPolicyStore.resolve`, so for `source = 'conventions'`
   no container, project or tenant layer (a tenant default of `true` included) can turn an LLM path on: generated
   profile text is never re-enriched, never enters RAPTOR and never drives a reconciliation supersede.
+- **`agent-notes` joins the hard override (amended 2026-12-23, `spec-agent-notes.md`).** The in-file,
+  non-exported `LLM_FORBIDDEN_SOURCES` set in `container-indexing-policy.ts` gains `agent-notes` (a one-line
+  edit inside `indexing/`; only the list is exported), so `sourcePolicyDefault('agent-notes')` is all-off and
+  `applySourceLlmOverride` keeps every LLM path off for notes regardless of any container, project or tenant
+  layer: member-written text is never re-enriched, never enters RAPTOR and never drives a reconciliation
+  supersede. A guard test pins the set. No policy row races the first push (the override is source-keyed
+  and applies after layer resolution).
+- **Source lists left in sync by decision (A17, amended 2026-12-23).** `DEDUP_KNOWN_SOURCES`
+  (`indexing/dedup.ts`), `INDEXING_POLICY_SOURCES` (`accounts/app/indexing-policy.ts`), the admin
+  `IndexingPolicyPanel` `SOURCES` and `DedupSourceLabel` (`dtos.ts`) deliberately do **not** list
+  `agent-notes`: it falls in the dedup `other` bucket and the policy API rejects it, as wanted (its
+  policy is not tenant-editable). A guard test pins this; the `search/` per-source counter's closed label
+  set is a separate list (see `spec-search.md`).
 - **A new project source clears its container row.** `projects/`'s use cases call a `ContainerPolicyClearer`
   (backed by `ContainerIndexingPolicyAdmin.delete`) for every source they create, after the commit.
 - **Telemetry.** `indexing_llm_skipped_by_policy_total{tier}` (tier = container, project, tenant or source:

@@ -22,8 +22,11 @@ import { PgTenantResolver } from "../packages/tenancy/src/adapters/postgres/pg-t
 import { ensureManagementSchemas, insertTenant, openTx, testDatabaseGate } from "./db/db-support.ts";
 
 const SOURCE = "law-delete";
-const DOCS = ["d0", "d1", "d2"] as const;
+// "note-*" docs are agent-notes documents (source "agent-notes", container-qualified source_id), deleted by a forget exactly like any other source.
+const DOCS = ["d0", "d1", "d2", "note-a", "note-b"] as const;
 type Doc = (typeof DOCS)[number];
+const sourceOf = (doc: Doc): string => (doc.startsWith("note-") ? "agent-notes" : SOURCE);
+const sourceIdOf = (doc: Doc): string => (doc.startsWith("note-") ? `agent-notes:${doc}` : doc);
 const EMBEDDING = Array.from({ length: 384 }, (_, i) => i / 1000);
 const LEVELS = ["public", "internal", "restricted", "confidential"] as const;
 const factOf = (sensitivity: (typeof LEVELS)[number]) => ({ scopes: ["global"], scopeSource: "inherited" as const, assertedAt: "2026-01-01T00:00:00Z", trustTier: 2 as const, sensitivity, epistemicStatus: "stated" as const, components: [] as string[] });
@@ -81,7 +84,7 @@ class DeletePropagationLaw extends Law {
   }
 
   private async docRowId(doc: Doc): Promise<string | undefined> {
-    const { rows } = await this.pool.query("SELECT id FROM documents WHERE tenant_id = $1 AND source = $2 AND source_id = $3", [this.tenant, SOURCE, doc]);
+    const { rows } = await this.pool.query("SELECT id FROM documents WHERE tenant_id = $1 AND source = $2 AND source_id = $3", [this.tenant, sourceOf(doc), sourceIdOf(doc)]);
     return rows[0]?.id;
   }
 
@@ -104,7 +107,7 @@ class DeletePropagationLaw extends Law {
       factContext: FACT,
       propositions: withProp ? [{ id: randomUUID(), content: `${doc} prop ${i}`, embedding: EMBEDDING, embeddingModel: "law-model", factContext: FACT }] : [],
     }));
-    const write: DocumentWrite = { source: SOURCE, sourceID: doc, sourceUrl: null, title: null, content: doc, metadata: { format: "markdown" }, chunks };
+    const write: DocumentWrite = { source: sourceOf(doc), sourceID: sourceIdOf(doc), sourceUrl: null, title: null, content: doc, metadata: { format: "markdown" }, chunks };
     await this.store.writeDocument(tenant, write);
     const props = chunks.flatMap((c) => c.propositions.map((p) => p.id));
     const ids = chunks.map((c) => c.id);
@@ -126,7 +129,7 @@ class DeletePropagationLaw extends Law {
   private async remove(doc: Doc, times: number) {
     for (let i = 0; i < times; i++) {
       try {
-        await this.del.execute(this.tenant, SOURCE, doc);
+        await this.del.execute(this.tenant, sourceOf(doc), sourceIdOf(doc));
       } catch (e) {
         this.errors.push(`delete #${i + 1} of ${doc} threw: ${(e as Error).message}`);
       }

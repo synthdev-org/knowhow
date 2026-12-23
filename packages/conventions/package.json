@@ -13,6 +13,7 @@
     "@knowhow/enrichment": "workspace:*",
     "@knowhow/framing": "workspace:*",
     "@knowhow/indexing": "workspace:*",
+    "@knowhow/secret-shapes": "workspace:*",
     "@knowhow/tenancy": "workspace:*",
     "@knowhow/timeouts": "workspace:*"
   },

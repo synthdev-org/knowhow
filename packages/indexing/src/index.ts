@@ -111,6 +111,11 @@ export type {
   CodeResolutionCursorStore,
   ContainerProfileLookup,
   ConflictAdmin,
+  DocumentCatalog,
+  HitSourceLookup,
+  HitSourceLookupRef,
+  DocumentCatalogEntry,
+  DocumentCatalogListRequest,
   DocumentIngest,
   DocumentStore,
   DocumentSummaryReader,
@@ -435,6 +440,9 @@ export { EmbeddingTokenizer } from "./adapters/embedding-tokenizer.js";
 export { IndexDocument, type IndexDocumentDeps } from "./app/index-document.js";
 export { DeleteDocument, type DeleteDocumentDeps } from "./app/delete-document.js";
 export { GetIndexingActivity, type GetIndexingActivityDeps } from "./app/get-indexing-activity.js";
+export { MalformedDocumentCatalogCursorError, PgDocumentCatalog } from "./adapters/postgres/pg-document-catalog.js";
+// PgHitSourceLookup (docs/plans/plan-agent-notes.md Phase 4) - search/'s unverified-source marking read.
+export { MAX_HIT_SOURCE_LOOKUP_REFS, PgHitSourceLookup } from "./adapters/postgres/pg-hit-source-lookup.js";
 export { PgIndexingActivityReader } from "./adapters/postgres/pg-indexing-activity-reader.js";
 export { ListDocumentRefs, type ListDocumentRefsDeps } from "./app/list-document-refs.js";
 // GetDocumentSummaries (additive, docs/plans/plan-manage-confluence-

@@ -9,14 +9,21 @@
 // the count and zero out a tenant's admins. Suspending a target that is not
 // an active admin is always allowed, even in a tenant with no other admins.
 
+import type { MetricCounter } from "../domain/authentication-method.js";
 import { assertCan, defineAbilityFor } from "../domain/authorization.js";
+import { AgentKeyRevokeAllFailedError } from "../domain/errors.js";
 import type { Role } from "../domain/role.js";
 import type { SessionStore } from "../domain/session-store.js";
 import type { UserRepository } from "../domain/user-repository.js";
+import type { RevokeAllAgentKeysForUser } from "./revoke-all-agent-keys-for-user.js";
 
 export interface RemoveMemberDeps {
   userRepository: UserRepository;
   sessionStore: SessionStore;
+  /** spec-agent-notes.md R9a. Optional so tenants/tests without agent keys stay valid. */
+  revokeAgentKeys?: Pick<RevokeAllAgentKeysForUser, "execute">;
+  /** `agent_key_revoke_all_failed_total` */
+  agentKeyRevokeAllFailures?: MetricCounter;
 }
 
 export interface RemoveMemberInput {
@@ -30,11 +37,32 @@ export class RemoveMember {
 
   /** May throw {@link ForbiddenError}, {@link LastAdminError} (the latter
    *  propagated from `updateStatus` — suspending the tenant's only active
-   *  admin; when it throws, no session is revoked either). */
+   *  admin; when it throws, no session or key is revoked either), {@link
+   *  AgentKeyRevokeAllFailedError} (suspended and sessions revoked, keys not:
+   *  repeat the removal). */
   async execute(input: RemoveMemberInput): Promise<void> {
     assertCan(defineAbilityFor(input.actingRole), "remove", "Member");
 
     await this.deps.userRepository.updateStatus(input.tenantId, input.targetUserId, "suspended");
-    await this.deps.sessionStore.revokeAllForUser(input.tenantId, input.targetUserId);
+
+    // R9a: the key revoke-all and the session revoke are independent. Settle both,
+    // so a failing key revoke can never leave a removed member's session alive (and
+    // vice versa), then rethrow. Both are idempotent, so repeating the removal retries.
+    const [keys, sessions] = await Promise.allSettled([
+      this.deps.revokeAgentKeys?.execute({ actingRole: input.actingRole, tenantId: input.tenantId, targetUserId: input.targetUserId }),
+      this.deps.sessionStore.revokeAllForUser(input.tenantId, input.targetUserId),
+    ]);
+    if (keys.status === "rejected") {
+      this.deps.agentKeyRevokeAllFailures?.add(1);
+      console.error("accounts: agent key revoke-all failed after suspension", {
+        tenantId: input.tenantId,
+        userId: input.targetUserId,
+        err: String(keys.reason),
+      });
+      throw new AgentKeyRevokeAllFailedError(input.targetUserId);
+    }
+    if (sessions.status === "rejected") {
+      throw sessions.reason;
+    }
   }
 }

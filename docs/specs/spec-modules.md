@@ -277,6 +277,17 @@ conventions/      (decided: spec-codebase-conventions.md, docs/adr/0011; Phases 
                   the only ChatModel caller for this feature; NO llm-provider edge) and
                   code-analysis/. Shares the single ChatModel instance and gate with enrichment/
                   (ADR 0011). Operator-only entry points (generate, purge); no HTTP surface in v1.
+
+agent-notes/      (proposed 2026-12-23 amendment: spec-agent-notes.md, plan-agent-notes.md; not built)
+                  Curated notes pushed by team members' coding agents over their own HTTP endpoint
+                  (`AGENT_NOTES_HTTP_PORT`, default 3680), authenticated by the new `agent_note_key`
+                  credential kind. Owns ZERO tables: it validates and renders a note into a
+                  SourceDocument and hands it to connectors/runtime's IngestSourcedPushEvent
+                  (source `agent-notes`); caps and listing read through indexing/'s new
+                  DocumentCatalog port and runtime's PushInboxStatus port. Depends on
+                  connectors/runtime, identity/ and indexing/ (three edges, ports only). Notes skip
+                  LLM enrichment (`agent-notes` in indexing's LLM_FORBIDDEN_SOURCES). Config
+                  namespace `AGENT_NOTES_*`; kill switch `AGENT_NOTES_ENABLED` (default off).
 ```
 
 ## Dependency graph
@@ -378,6 +389,16 @@ accounts/  ──uses──▶  tenancy/   (ports: TenantResolver — usability 
                                   WebhookContainerAdmin/ConflictAdmin edges above)
            ──uses──▶  projects/  (proposed, spec-projects.md: thin management-plane wrappers
                                   over its project/source use cases — the same shape again)
+
+Proposed (spec-agent-notes.md, 2026-12-23 — not built). agent-notes/ adds exactly three edges,
+each through the target's barrel/port only; `accounts/ -> identity/` gains the agent-key trio
+(an existing edge). `mcp-server/ -/-> agent-notes/` (none in v1):
+
+agent-notes/  ──uses──▶  connectors/runtime  (IngestSourcedPushEvent, PushInboxStatus)
+              ──uses──▶  identity/           (IdentityResolver; `agent_note_key` credential)
+              ──uses──▶  indexing/           (DocumentCatalog port only: count/exists/list)
+accounts/     ──uses──▶  identity/           (AgentKeyIssuer/Lister/Revoker/RevokeAll — thin
+                                              management-plane wrappers, the webhook-token shape)
 
 Proposed (spec-projects.md, ADR 0010 — not built). projects/ is a leaf-ish module; neither
 connectors/runtime nor indexing/ imports it. The composition root adapts its DTOs onto
@@ -583,6 +604,12 @@ module's HTTP server:
 | agent-skill download (static; `/` redirects to `/admin/`) | 3620 | `SKILLS_HTTP_PORT` |
 | `accounts/adapters/http` | 3630 | `ACCOUNTS_HTTP_PORT` |
 | `packages/admin` (static) | 3640 | `ADMIN_HTTP_PORT` |
+| `connectors/webhook` receiver | 3650 | `CONNECTORS_WEBHOOK_HTTP_PORT` |
+| `agent-notes/adapters/http` (proposed, spec-agent-notes.md D9) | 3680 | `AGENT_NOTES_HTTP_PORT` |
+
+The 3650 row was missing from this table until the 2026-12-23 amendment below (it was already in
+`infra/ansible/group_vars/all.yml`); 3680 is added to `group_vars/all.yml` when the notes listener
+is built. Port 3660 is the Caddy proxy and is not an `apps/server` listener.
 
 A fronting reverse proxy is a **stated deployment prerequisite**, mapping
 public paths (`/mcp`, `/wiki`, `/admin`, `/api/accounts`, `/`) onto these
@@ -868,3 +895,19 @@ sixth `enrichment/` arm, `ConventionAnalyst`, and the new narrow `indexing/` por
   post-MVP or unscoped.
 </content>
 </invoke>
+
+## Amendments (2026-12-23, following `spec-agent-notes.md`)
+
+`spec-agent-notes.md` (revision 3; `docs/plans/plan-agent-notes.md` Phase 0) adds an `agent-notes/`
+module. Text only is applied now; the module is **not built**, and `tools/module-graph.json` is
+untouched until the plan's Phase 3 registers it
+(`"agent-notes": ["connectors-runtime", "identity", "indexing"]`).
+
+Applied: Module list (new `agent-notes/` entry; owns zero tables), Dependency graph (three
+`agent-notes/` edges), HTTP surface topology (the previously missing webhook 3650 row, plus 3680
+for `AGENT_NOTES_HTTP_PORT`), and the `AGENT_NOTES_*` config namespace (rule 13), wired only in
+`apps/server/src/main.ts` (the reserved-ref dispatch and the allow-list registration are wired
+unconditionally; only the listener is gated by `AGENT_NOTES_ENABLED`). Outstanding for the
+phases that build it: `spec-indexing.md`, `spec-fact-context.md`, `spec-search.md`,
+`spec-mcp-server.md`, `spec-knowhow-axi.md`, ADR 0007 and the doc index (plan Phase 0, other
+files).

@@ -215,7 +215,7 @@ describe("PgContainerIndexingPolicyStore re-stamping honours the project tier (p
     });
     await store.setTenantDefault("t1", true);
     const batch = updates.find((u) => u.sql.includes("unnest($4::text[], $5::text[])"))!;
-    expect(batch.params.slice(3)).toEqual([["code", "code"], ["a", "b"], ["conventions"]]);
+    expect(batch.params.slice(3)).toEqual([["code", "code"], ["a", "b"], ["conventions", "agent-notes"]]);
   });
 
   it("setTenantDefault(on) never re-stamps a derived source (conventions) back on", async () => {
@@ -223,7 +223,7 @@ describe("PgContainerIndexingPolicyStore re-stamping honours the project tier (p
     const store = new PgContainerIndexingPolicyStore(pools, tenantResolver, { projectPolicy: lookupOf(null, []) });
     await store.setTenantDefault("t1", true);
     const batch = updates.find((u) => u.sql.includes("d.source = ANY($6::text[])"))!;
-    expect(batch.params[5]).toEqual(["conventions"]);
+    expect(batch.params[5]).toEqual(["conventions", "agent-notes"]);
   });
 
   it("setTenantDefault(off) leaves the containers of LLM-on projects stamped on (the project wins over the default)", async () => {

@@ -55,6 +55,7 @@ function defaultRateLimiters(): Required<AccountsRateLimiters> {
     joinIp: permissiveRateLimiter(),
     apiKeyIssueTenant: permissiveRateLimiter(),
     webhookTokenIssueTenant: permissiveRateLimiter(),
+    agentKeyIssueTenant: permissiveRateLimiter(),
     connectorActionTenant: permissiveRateLimiter(),
     oidcConfigTenant: permissiveRateLimiter(),
     llmUsageExportTenant: permissiveRateLimiter(),
@@ -260,7 +261,7 @@ describe("createAccountsServer — transport integration", () => {
       });
 
       expect(sessionResponse.status).toBe(200);
-      expect(await sessionResponse.json()).toEqual({ userId: "user-1", tenantId: "tenant-1", role: "admin", projectsEnabled: false, conventionRulesEnabled: false });
+      expect(await sessionResponse.json()).toEqual({ userId: "user-1", tenantId: "tenant-1", role: "admin", projectsEnabled: false, conventionRulesEnabled: false, agentNotesEnabled: false });
       expect(resolveSession.execute).toHaveBeenCalledWith({ token: "sess-token-abc" });
     });
   });

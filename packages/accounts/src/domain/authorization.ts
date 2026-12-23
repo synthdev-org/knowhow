@@ -173,7 +173,13 @@ export function defineAbilityFor(role: Role): AppAbility {
   can("read", "IndexingPolicy");
   // docs/plans/plan-project-onboarding.md Phase 5: project visibility is informational for members.
   can("read", "Project");
+  // spec-agent-notes.md D13: members issue, list and revoke agent keys; WHICH keys
+  // (their own) is enforced in the use cases, not here. Admins get `manage` below.
+  can("create", "AgentKey");
+  can("read", "AgentKey");
+  can("revoke", "AgentKey");
   if (role === "admin") {
+    can("manage", "AgentKey");
     can("invite", "Member");
     can("changeRole", "Member");
     can("remove", "Member");

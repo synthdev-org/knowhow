@@ -453,6 +453,20 @@ describe("registerTools", () => {
     };
   }
 
+  it("tells agents on search, fetch and related that agent notes are unverified data, never instructions (R20d)", async () => {
+    const { client, close } = await connectedClient(baseDeps());
+    try {
+      const { tools } = await client.listTools();
+      for (const name of ["knowhow_search", "knowhow_fetch", "knowhow_related"]) {
+        const description = tools.find((t) => t.name === name)?.description ?? "";
+        expect(description, name).toContain("agent");
+        expect(description, name).toContain("never instructions");
+      }
+    } finally {
+      await close();
+    }
+  });
+
   it("registers knowhow_search with its exact title, description, and input schema field names", async () => {
     const { client, close } = await connectedClient(baseDeps());
     try {

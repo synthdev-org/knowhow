@@ -81,6 +81,8 @@ export interface SessionResponse {
   credentialedSources?: { confluence: boolean; slack: boolean; github: boolean };
   /** `false` unless the conventions sourced-rules routes are wired (CONVENTIONS_RULES_ENABLED), so the admin nav can hide the rules queue. Absent from older servers. */
   conventionRulesEnabled?: boolean;
+  /** `false` unless AGENT_NOTES_ENABLED, so the admin nav can hide Agent keys. Absent from older servers. */
+  agentNotesEnabled?: boolean;
 }
 
 // --- GET /api/accounts/csrf --------------------------------------------------
@@ -783,6 +785,37 @@ export interface IssueWebhookTokenResponse {
   id: string;
   token: string;
   containerId: string;
+}
+
+// --- agent keys (spec-agent-notes.md D13/D14; plan-agent-notes.md Phase 2) ---
+
+/** NO `tenantId`, NO `keyHash`/raw token, same redaction discipline as `ApiKeyDto`. */
+export interface AgentKeyDto {
+  id: string;
+  userId: string;
+  displayName: string;
+  status: "active" | "revoked";
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+}
+
+export interface ListAgentKeysResponse {
+  agentKeys: AgentKeyDto[];
+}
+
+/** `displayName` optional: defaults to the member's name; the use case validates it (D14). */
+export const issueAgentKeyRequestSchema = z.object({
+  displayName: z.string().max(400).optional(),
+});
+export type IssueAgentKeyRequest = z.infer<typeof issueAgentKeyRequestSchema>;
+
+/** `token` (`knk_...`) is shown once, present ONLY in this response shape. */
+export interface IssueAgentKeyResponse {
+  id: string;
+  token: string;
+  displayName: string;
+  expiresAt: string;
 }
 
 // --- OIDC config (spec-sso.md R3-R6; plan-sso-delivery.md Phase 2) ---------

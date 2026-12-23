@@ -626,4 +626,62 @@ describe("RankingPolicy", () => {
       expect(policy.score(flagged, BASE_CONTEXT)).toBe(policy.score(open, BASE_CONTEXT));
     });
   });
+
+  // docs/plans/plan-agent-notes.md Phase 4 (spec-agent-notes.md D3): the `note:<slug>` scope kind.
+  describe("W_scope - note: scopes", () => {
+    const W = DEFAULT_RANKING_WEIGHTS.scope;
+    const noteScore = (factScopes: string[], callerScopes: string[] | undefined, tier: 1 | 2 | 3 = 1): number =>
+      policy.score(candidate({ factContext: { scopes: factScopes, trustTier: tier } }), { ...BASE_CONTEXT, callerScopes });
+
+    it("gives a note the same-repo weight when the caller holds the same note: scope", () => {
+      expect(noteScore(["note:foo"], ["note:foo"])).toBeCloseTo(0.8 * W.noteSameRepo!, 10);
+    });
+
+    it.each([
+      ["a different repo", ["note:bar"]],
+      ["no caller scopes", undefined],
+      ["an empty caller list", []],
+      ["a project scope only", ["project:x"]],
+    ])("gives a note the other weight for %s (never scopeNoFilter.project or differentProject)", (_label, caller) => {
+      expect(noteScore(["note:foo"], caller)).toBeCloseTo(0.8 * W.noteOther!, 10);
+    });
+
+    it("treats note:_ as other even when the caller passes note:_", () => {
+      expect(noteScore(["note:_"], ["note:_"])).toBeCloseTo(0.8 * W.noteOther!, 10);
+    });
+
+    it("ranks same-repo above other-repo notes", () => {
+      expect(noteScore(["note:foo"], ["note:foo"])).toBeGreaterThan(noteScore(["note:bar"], ["note:foo"]));
+    });
+
+    it("keeps noteSameRepo x tier 3 below global x tier 3 and below any same-project document", () => {
+      const note = noteScore(["note:foo"], ["note:foo", "project:p"], 3);
+      expect(note).toBeLessThan(noteScore(["global"], ["note:foo", "project:p"], 3));
+      expect(note).toBeLessThan(noteScore(["project:p"], ["note:foo", "project:p"], 3));
+      expect(noteScore(["note:foo"], ["note:foo"], 3)).toBeLessThan(noteScore(["global"], ["note:foo"], 3));
+    });
+
+    it("leaves non-note documents on the no-scope branch when the caller list is only note: scopes", () => {
+      for (const facts of [["global"], ["group:g"], ["project:p"]]) {
+        expect(noteScore(facts, ["note:x"])).toBe(noteScore(facts, undefined));
+      }
+    });
+
+    it("splits note: scopes off a mixed caller list without changing non-note weights", () => {
+      for (const facts of [["global"], ["group:g"], ["project:y"], ["project:z"]]) {
+        expect(noteScore(facts, ["note:x", "project:y"])).toBe(noteScore(facts, ["project:y"]));
+      }
+    });
+
+    it("compiles and scores with weights that omit the optional note weights", () => {
+      const legacy = new RankingPolicy({
+        ...DEFAULT_RANKING_WEIGHTS,
+        scope: { exactProject: 1, group: 0.95, global: 0.85, differentProject: 0.25 },
+      });
+      expect(legacy.score(candidate({ factContext: { scopes: ["note:a"] } }), { ...BASE_CONTEXT, callerScopes: ["note:a"] })).toBeCloseTo(
+        0.8 * DEFAULT_RANKING_WEIGHTS.scope.noteSameRepo!,
+        10,
+      );
+    });
+  });
 });

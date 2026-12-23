@@ -81,6 +81,9 @@ export interface Citation {
   sourceType: string | null;
   trustTier: 1 | 2 | 3 | null;
   epistemicStatus: string | null;
+  /** R20d (docs/plans/plan-agent-notes.md Phase 4): present only for a citation from an unverified source (an agent note). */
+  unverified?: true;
+  origin?: string;
 }
 
 export interface MemberEntityRef {

@@ -28,6 +28,11 @@ explicit request), not a removal of the underlying rule that every fact's contex
 retrievable alongside it — see "No-scope default" below and `spec-mcp-server.md`'s matching
 `full_context`/`response_format` amendment for the wire-level detail this document does not own.
 
+**Amended 2026-12-23** (`spec-agent-notes.md`, `docs/plans/plan-agent-notes.md` Phase 0): axis 1
+gains a fourth scope tag kind, `note:<slug>`, written only by the new `agent-notes` source (below).
+No schema change: `scopes` is already `TEXT[]`. Phase 0 still confirms the scope storage and every
+scope validator accept the new kind; if one rejects unknown kinds, widening it is a Phase 1 deliverable.
+
 **Guiding principle for every decision here:** context is a first-class retrieval signal, not
 descriptive metadata. Every field in the model must be usable at query time as either a hard
 filter (sensitivity, temporal validity) or a ranking signal (scope match, trust, epistemic
@@ -81,6 +86,19 @@ A fact's scope is a **multi-valued set** of tags, not a single hierarchy positio
   (no merging — merging would reintroduce the overclaiming this spec exists to prevent).
   Provenance is recorded in `scope_source` (`inherited` | `explicit`) so extraction quality
   is auditable.
+- **`note:<slug>` scope kind, a module-computed per-event override (amended 2026-12-23,
+  `spec-agent-notes.md` D3).** Container scopes are the default, but the `agent-notes` source may
+  supply a per-event scope override, because one container holds every repo's notes. The value is a
+  **single-entry** array `["note:<slug>"]` (`note:_` when the note has no repo), computed by the
+  `agent-notes/` module from its validated `repo` field and checked by one anchored allow-list
+  predicate at ingest and again at delivery (`spec-connectors.md`/`spec-webhook-connector.md`
+  amendments; storage and validators checked 2026-12-23: `scopes TEXT[]` has no CHECK in `packages/indexing/src/adapters/postgres/migrations/0004_create_fact_context.sql:19` and `packages/indexing/src/domain/fact-context.ts:18` plus `proposition-context.ts:102-106` do not reject unknown kinds, so no widening is needed; wire `query_context.scopes` is `z.array(z.string())` at `packages/mcp-server/src/adapters/http/tool-registrations.ts:55`). It **never carries `global` or `project:`**, and no payload from any other source may set
+  scopes. Why a new kind: `W_scope` knew only `project:`, `group:` and `global`, so a member-controlled
+  `project:` or `global` tag could tie with or outrank genuine project documents on the channel that is
+  also the prompt-injection route; a `note:` scope cannot. Ranking for the kind is in `spec-search.md`
+  ("Ranking model", `noteSameRepo`/`noteOther`). Note chunks carry **only chunk-fallback context**
+  (`{}` for components, no windows, no `region`/`environment`): notes run with every LLM path off, so no
+  fact-level extraction happens for them.
 
 ### 2. Temporal validity + supersession — DECIDED: window pairs, plus annual recurrence (revised 2026-08-09, D1); supersession as a many-to-many edge
 
@@ -610,6 +628,7 @@ The exploration draft's eleven open questions, resolved:
 | 9 | Sensitivity source-default or LLM-judged? | Source-default, safe by construction; LLM may narrow, never widen (axis 6) |
 | 10 | Geographic scope into tier 1? | Promoted to a free-form `region` tag now; jurisdiction hierarchy deferred (axis 8) |
 | 11 | Default query behavior with no project scope? | No scope filter; global ranks above narrow; context fields always returned with results. **Amended 2026-08-17 (`spec-axi.md` R2.4):** "always returned" narrowed to "always reachable" — `mcp-server/` may render a compact default subset, full context always one request away |
+| 12 | Where does a note's repo live in scope? | **Added 2026-12-23 (`spec-agent-notes.md` D3):** a single-entry `note:<slug>` / `note:_` tag, module-computed and allow-listed per event; never `global` or `project:` (axis 1) |
 | 12 | Intra-project topical applicability (aspect-of-a-project) axis? | **Added 2026-08-09 (Decision D2):** new `components[]` axis — multi-valued, free-form, extraction-populated (Layer 2/4, same call as environment/region), ranking-only, demote-never-exclude, no index, no registry (axis 11) |
 
 ## Non-goals (unchanged)

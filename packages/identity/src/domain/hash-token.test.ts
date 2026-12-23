@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { hashApiKeyToken, hashWebhookToken, hashWikiSharedSecret } from "./hash-token.js";
+import { hashAgentKey, hashApiKeyToken, hashWebhookToken, hashWikiSharedSecret } from "./hash-token.js";
 
 describe("hashApiKeyToken", () => {
   it("is deterministic for the same token", () => {
@@ -58,5 +58,12 @@ describe("hashWebhookToken", () => {
   it("never returns the plaintext token itself", () => {
     const token = "plaintext-webhook-token";
     expect(hashWebhookToken(token).toString("utf8")).not.toBe(token);
+  });
+});
+
+describe("hashAgentKey", () => {
+  it("is the same SHA-256 as the other credential hashes and differs per token", () => {
+    expect(hashAgentKey("knk_a")).toEqual(hashWebhookToken("knk_a"));
+    expect(hashAgentKey("knk_a")).not.toEqual(hashAgentKey("knk_b"));
   });
 });

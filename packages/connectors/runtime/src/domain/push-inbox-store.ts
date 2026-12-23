@@ -87,6 +87,12 @@ export interface PushInboxRow {
   readonly nextAttemptAt: string;
   readonly lastError: string | null;
   readonly receivedAt: string;
+  /** Per-event scopes override (spec-agent-notes.md D3). `null` for every row
+   *  written by `IngestPushEvent` (webhook rows never read this column:
+   *  they always use the container's defaults); set only by
+   *  `IngestSourcedPushEvent` for a source registered with a scopes
+   *  allow-list predicate, and re-checked at delivery. */
+  readonly scopes: readonly string[] | null;
 }
 
 /** The shape callers construct to enqueue a new row — everything DB-stamped
@@ -98,6 +104,28 @@ export interface PushInboxEnqueueInput {
   readonly source: string;
   readonly containerRef: string;
   readonly event: SyncEvent;
+  /** Omitted/`null` = no override (the webhook path). */
+  readonly scopes?: readonly string[] | null;
+}
+
+/** Optional `claimDue` tuning. Omitted (every webhook call) = uncapped, the
+ *  original behaviour. */
+export interface ClaimDueOptions {
+  /** At most this many rows, oldest first (spec-agent-notes.md R22 / plan
+   *  A14: one notes burst must not delay other tenants' deliveries). */
+  readonly limit?: number;
+}
+
+/** Newest inbox row's state for one source document. */
+export interface PushInboxDocumentState {
+  readonly parked: boolean;
+  readonly lastError: string | null;
+}
+
+/** Non-parked row count for one tenant+source and the receivedAt of the oldest. */
+export interface PushInboxSourceSummary {
+  readonly pending: number;
+  readonly oldestReceivedAt: string | null;
 }
 
 /** The shape callers construct to persist a delivery-failure outcome — a
@@ -155,7 +183,7 @@ export interface PushInboxStore {
    *  the same `(tenant, containerRef)` can never both return the same row. A
    *  caller must resolve every claimed row (via `delete`/`reschedule`) —
    *  never treat the return value as a side-effect-free peek. */
-  claimDue(tenantId: string, containerRef: string, asOf: Date): Promise<PushInboxRow[]>;
+  claimDue(tenantId: string, containerRef: string, asOf: Date, options?: ClaimDueOptions): Promise<PushInboxRow[]>;
 
   /** Persists a delivery-failure outcome — bumps `attempts`/
    *  `next_attempt_at`/`last_error` to the caller-computed FULL next values
@@ -284,6 +312,31 @@ export interface PushInboxStore {
    * deletes nothing) and safe to retry. Returns the number of rows removed.
    */
   deleteOlderForSource(newer: PushInboxRow): Promise<number>;
+
+  /** Deletes every pending or parked UPSERT row for one source document
+   *  (a `forget` must not leave an unclaimed upsert that would re-create the
+   *  note, spec-agent-notes.md R20c). Delete-event rows are never touched.
+   *  Returns the number removed; idempotent. */
+  deleteUpsertsForDocument(tenantId: string, containerRef: string, source: string, sourceId: string): Promise<number>;
+
+  /** Deletes PARKED rows of `source` received strictly before `receivedBefore`,
+   *  across all tenants (a background retention sweep, like
+   *  `listPendingContainerRefs` it is deliberately unscoped and has the same
+   *  RLS-role caveat). Other sources and younger rows are never touched.
+   *  Returns the number removed. */
+  purgeParked(source: string, receivedBefore: Date): Promise<number>;
+
+  /** Non-parked row count and oldest receivedAt for one tenant+source, optionally only rows whose document source
+   *  id starts with `sourceIdPrefix` (matched literally, never as a LIKE pattern). */
+  summarizeBySource(tenantId: string, source: string, sourceIdPrefix?: string): Promise<PushInboxSourceSummary>;
+
+  /** State of the newest row for one source document, or `null` when none. */
+  findNewestForDocument(
+    tenantId: string,
+    containerRef: string,
+    source: string,
+    sourceId: string,
+  ): Promise<PushInboxDocumentState | null>;
 }
 
 /** The source-document id an inbox row's event targets (unqualified). */

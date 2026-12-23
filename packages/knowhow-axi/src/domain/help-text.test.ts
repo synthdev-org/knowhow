@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { FETCH_HELP, RELATED_HELP, REF_PREFIX_RULE, SEARCH_HELP, SETUP_HELP, TOP_LEVEL_HELP, helpTextFor } from "./help-text.js";
+import { FETCH_HELP, FORGET_HELP, NOTES_HELP, REMEMBER_HELP, RELATED_HELP, REF_PREFIX_RULE, SEARCH_HELP, SETUP_HELP, TOP_LEVEL_HELP, helpTextFor } from "./help-text.js";
 
 const EXAMPLE_LINE_PATTERN = /^\s*knowhow-axi /m;
 
@@ -60,5 +60,33 @@ describe("SETUP_HELP", () => {
 
   it("documents the --write flag", () => {
     expect(SETUP_HELP).toContain("--write");
+  });
+});
+
+describe("notes commands help", () => {
+  const notesCases: Array<[string, string]> = [
+    ["remember", REMEMBER_HELP],
+    ["forget", FORGET_HELP],
+    ["notes", NOTES_HELP],
+  ];
+
+  it.each(notesCases)("%s --help has at least 2 examples and the notes flags and key env", (_n, text) => {
+    expect(countExampleInvocations(text)).toBeGreaterThanOrEqual(2);
+    for (const needle of ["--notes-url", "--timeout-ms", "--json", "KNOWHOW_NOTES_KEY"]) expect(text).toContain(needle);
+  });
+
+  it("remember documents every flag and the no-secrets warning", () => {
+    for (const flag of ["--title", "--body", "--body-file", "--repo", "--tag", "--path", "--commit", "--no-commit", "--disputes", "--no-similar"]) {
+      expect(REMEMBER_HELP).toContain(flag);
+    }
+    expect(REMEMBER_HELP).toMatch(/secrets/);
+  });
+
+  it("search documents --repo, and the top-level help lists the new commands", () => {
+    expect(SEARCH_HELP).toContain("--repo");
+    for (const c of ["remember", "forget", "notes"]) expect(TOP_LEVEL_HELP).toContain(c);
+    expect(helpTextFor("remember")).toBe(REMEMBER_HELP);
+    expect(helpTextFor("forget")).toBe(FORGET_HELP);
+    expect(helpTextFor("notes")).toBe(NOTES_HELP);
   });
 });

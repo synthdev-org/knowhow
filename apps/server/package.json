@@ -54,6 +54,7 @@
     "@knowhow/connectors-github": "workspace:*",
     "@knowhow/connectors-code": "workspace:*",
     "@knowhow/projects": "workspace:*",
+    "@knowhow/agent-notes": "workspace:*",
     "@knowhow/connectors-notion": "workspace:*",
     "@knowhow/search": "workspace:*",
     "@knowhow/mcp-server": "workspace:*",

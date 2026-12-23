@@ -72,6 +72,12 @@
 		reverse_proxy server:3650
 	}
 
+	# Agent notes (spec-agent-notes.md D9): the prefix is stripped, so the listener sees /v1/notes. One proxy in
+	# front of it, so set AGENT_NOTES_TRUSTED_PROXY_COUNT=1 where this proxy is the edge.
+	handle_path /agent-notes* {
+		reverse_proxy server:3680
+	}
+
 	# Agent-skill download; "/" redirects to /admin/. Root catch-all. Must stay last so the
 	# handle blocks above get first refusal on their own prefixes.
 	reverse_proxy server:3620

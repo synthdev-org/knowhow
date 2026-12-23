@@ -12,6 +12,9 @@
 //   4. fact_conflicts is an append-only audit log: rows never vanish, identity/pair/disposition/reasoning/snapshot never
 //      change, status only leaves 'active' (unresolved -> dismissed, supersede/split_scope -> reverted) and never returns;
 //   5. every reconciliation supersession edge is explained by an active 'supersede' audit row for its pair.
+//   6. agent-notes documents (source "agent-notes", llm_enrichment=false, note:_ scope, embeddings identical to the confluence
+//      facts so candidate generation WOULD pair them) are never judged, never narrowed, never superseded and never named in an
+//      audit row (spec-agent-notes.md "Reconciliation does not apply"; ReconciliationSource hides llm_enrichment=false facts).
 // LIMITS: timestamps (detected_at/resolved_at) are transaction now(), so a rewritten timestamp is not detectable in one
 // outer transaction. Single tenant only (cross-tenant isolation is tenant-isolation-read-surface's job). The test DB user normally bypasses RLS; the "no ranking change" check is on scopes/supersessions, not on a real
 // search call. Sweep-then-revert-all equality is only asserted when no two new split_scope rows narrow the same fact
@@ -43,6 +46,7 @@ class ReconciliationSafetyLaw extends Law {
   pool!: any;
   tenant!: string;
   ids: string[] = []; // fact_context ids, sorted
+  noteIds = new Set<string>(); // agent-notes fact_context ids: must stay invisible to reconciliation
   modes: Mode[] = [];
   forceUnresolved = false;
   judgeCalls = 0;
@@ -57,6 +61,7 @@ class ReconciliationSafetyLaw extends Law {
       const [lo, hi] = [req.factA.id, req.factB.id].sort();
       const pair = PAIRS.findIndex(([i, j]) => this.ids[i] === lo && this.ids[j] === hi);
       this.judgeCalls++;
+      if (this.noteIds.has(req.factA.id) || this.noteIds.has(req.factB.id)) this.violations.push("the judge was handed an agent-notes fact");
       const mode: Mode = this.forceUnresolved ? "unres" : this.modes[pair];
       if (mode === "lo" || mode === "hi") return { disposition: "supersede" as const, supersedingId: mode === "lo" ? lo : hi, reasoning: `verdict-${mode}` };
       if (mode === "split") return { disposition: "split_scope" as const, scopeNarrowing: [{ factId: lo, newScopes: ["global"] }], reasoning: "verdict-split" };
@@ -95,6 +100,15 @@ class ReconciliationSafetyLaw extends Law {
     });
     const { rows } = await this.pool.query("SELECT id FROM fact_context WHERE tenant_id = $1 ORDER BY id", [this.tenant]);
     this.ids = rows.map((r: any) => r.id);
+    await store.writeDocument(this.tenant, {
+      source: "agent-notes", sourceID: `agent-notes:note-${randomUUID()}`, sourceUrl: null, title: "n", content: "note", metadata: { format: "plaintext" }, containerKey: "agent-notes", llmEnrichment: false,
+      chunks: [0, 1].map((n) => ({
+        id: randomUUID(), content: `note ${n}`, chunkIndex: n, tokenCount: 3, metadata: {}, embedding: vec, embeddingModel: "law-model", propositions: [],
+        factContext: { scopes: ["note:_"], scopeSource: "explicit" as const, assertedAt: "2026-01-01T00:00:00Z", trustTier: 3 as const, sensitivity: "internal" as const, epistemicStatus: "stated" as const, components: [] },
+      })),
+    });
+    const all = await this.pool.query("SELECT id FROM fact_context WHERE tenant_id = $1", [this.tenant]);
+    this.noteIds = new Set(all.rows.map((r: any) => r.id).filter((id: string) => !this.ids.includes(id)));
   }
 
   override async afterRun() {
@@ -128,6 +142,9 @@ class ReconciliationSafetyLaw extends Law {
     const before = await this.snapshot();
     await fn();
     const after = await this.snapshot();
+    for (const id of this.noteIds) if (JSON.stringify(after.scopes[id]) !== JSON.stringify(["note:_"])) this.violations.push(`${label}: agent-notes fact ${id} scopes changed to ${JSON.stringify(after.scopes[id])}`);
+    for (const e of after.edges) if ([...this.noteIds].some((id) => e.includes(id))) this.violations.push(`${label}: supersession edge ${e} touches an agent-notes fact`);
+    for (const r of after.rows) if (this.noteIds.has(r.a) || this.noteIds.has(r.b) || (r.narrowed !== null && this.noteIds.has(r.narrowed))) this.violations.push(`${label}: audit row ${r.id} names an agent-notes fact`);
     const byId = new Map(after.rows.map((r) => [r.id, r]));
     for (const p of before.rows) {
       const n = byId.get(p.id);

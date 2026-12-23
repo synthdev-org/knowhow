@@ -71,12 +71,35 @@ export {
 // inbox") -------------------------------------------------------------------
 export {
   PARKED_NEXT_ATTEMPT_AT,
+  type ClaimDueOptions,
   type PendingContainerRef,
+  type PushInboxDocumentState,
+  type PushInboxSourceSummary,
   type PushInboxEnqueueInput,
   type PushInboxRescheduleInput,
   type PushInboxRow,
   type PushInboxStore,
 } from "./domain/push-inbox-store.js";
+
+// -- Sourced push (spec-agent-notes.md D1-D3, R19a, R20c, R22) ----------------
+export type { PushInboxDocumentStatus, PushInboxStatus } from "./domain/push-inbox-status.js";
+export {
+  DEFAULT_SOURCED_DRAIN_CAP,
+  DEFAULT_SOURCED_ROW_TIMEOUT_MS,
+  type SourcedPushSource,
+} from "./domain/sourced-push-source.js";
+export {
+  IngestSourcedPushEvent,
+  SourcedPushRejectedError,
+  type IngestSourcedPushEventDeps,
+} from "./app/ingest-sourced-push-event.js";
+export { PushInboxStatusReader, type PushInboxStatusReaderDeps } from "./app/push-inbox-status-reader.js";
+export {
+  PARKED_PUSH_RETENTION_MS,
+  PurgeParkedPushEvents,
+  type ParkedPurgePolicy,
+  type PurgeParkedPushEventsDeps,
+} from "./app/purge-parked-push-events.js";
 
 // -- Pure domain policy functions ---------------------------------------------
 export {
@@ -216,7 +239,7 @@ export { ForgetContainerSyncState, type ForgetContainerSyncStateDeps } from "./a
 // phase, calls IngestPushEvent; DeliverPushEvents is wired onto the
 // scheduler adapter the same way RunDueSyncs already is) -------------------
 export { IngestPushEvent, type IngestPushEventDeps } from "./app/ingest-push-event.js";
-export { DeliverPushEvents, type DeliverPushEventsDeps } from "./app/deliver-push-events.js";
+export { DeliverPushEvents, SCOPES_REJECTED_ERROR, type DeliverPushEventsDeps } from "./app/deliver-push-events.js";
 
 // -- Manifest-reconciliation domain model + port (plan-webhook-completion.md
 // Phase 3; spec-webhook-connector.md decision log #5) -----------------------

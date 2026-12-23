@@ -277,6 +277,21 @@ don't.
    the inbox plus `connectors/webhook/`'s own `webhook_container` table. Fact-context defaults
    (item 4) are re-resolved from `webhook_container` at delivery time, not snapshotted into the
    inbox row, so a config fix reaches already-queued events.
+   **Amended (2026-12-23, `spec-agent-notes.md`):** a sibling use case,
+   `IngestSourcedPushEvent(tenantId, source, containerRef, event, options?: { scopes? })`, lets a
+   second push producer (`agent-notes`) use the same inbox and drain without touching the
+   frozen three-argument `IngestPushEvent`. The runtime honours `options.scopes` only for
+   sources registered at the composition root with an allow-list predicate (checked at ingest
+   and again at delivery; a failed delivery-time check parks the row and never falls back to
+   container defaults), carried through a new nullable `scopes` column on `connector_push_inbox`
+   (`0011_push_inbox_scopes.sql`, expand-only; every webhook row stays NULL). The drain gains an
+   optional per-container row cap on `claimDue` (default 20, registered sourced containers only;
+   webhook calls stay uncapped) and a per-row timeout around `documentIngest` for sourced rows.
+   Delivered rows are already deleted at once; parked rows of source `agent-notes` are purged
+   after 7 days by the existing scheduler tick (counter `push_inbox_parked_purged_total{source}`),
+   and a `forget` also deletes any parked or pending upsert for that key. A narrow read port
+   `PushInboxStatus` (`pendingCount(tenant)`, `statusOf(tenant, sourceId)`,
+   `oldestPendingAgeSeconds(tenant)`) serves the notes module's caps and state reads.
 
 ### Sync-state schema (owned by `connectors/runtime/`, rule 11)
 
@@ -757,3 +772,14 @@ plain reason rather than serving old content as current. (5) *Limits:* per-repo 
 timeout, bounded concurrency and a minimum interval between fetches (`PROJECTS_MIRROR_*`). Removing a source deletes its
 mirror. Counters: `projects_mirror_fetch_total{outcome}`, gauge `projects_mirror_bytes{tenant}`. Tested with real git
 against a local `git http-backend` standing in for github.com; real GitHub is unverified (`spec-projects.md`).
+
+**Amended (2026-12-23, `spec-agent-notes.md` D1/D3/D7, `docs/plans/plan-agent-notes.md` Phase 0).**
+`connectors/runtime` gains, additively (nothing here is built yet): (1) the `IngestSourcedPushEvent`
+sibling use case and the per-source scopes allow-list registry (see "The runtime (kernel)
+responsibilities" item 8); (2) a nullable `scopes` column on `connector_push_inbox` carried into
+`DeliverPushEvents`, with the allow-list re-checked at delivery; (3) an optional row-limit argument
+to `claimDue` (the drain cap) used only for registered sourced containers, so webhook ordering,
+backoff and parking are unchanged; (4) a parked-row purge for source `agent-notes` (7 days) on the
+existing scheduler tick; (5) the `PushInboxStatus` read port. `connector_sync_state` is untouched.
+The `Connector` SPI is unchanged. The `source` column's closed telemetry set is widened with
+`agent-notes`.

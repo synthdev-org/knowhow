@@ -1,0 +1,40 @@
+// accounts/app wrapper over identity/'s AgentKeyRevoker (spec-agent-notes.md D13).
+// A member may revoke only their own keys: ownership is checked here against
+// the lister, and a key that is not theirs (or does not exist) is Forbidden,
+// so neither case reveals anything. Admins revoke any key (idempotent).
+
+import type { AgentKeyLister, AgentKeyRevoker } from "@knowhow/identity";
+
+import { assertCan, defineAbilityFor } from "../domain/authorization.js";
+import { ForbiddenError } from "../domain/errors.js";
+import type { Role } from "../domain/role.js";
+
+export interface RevokeAgentKeyDeps {
+  agentKeyRevoker: AgentKeyRevoker;
+  agentKeyLister: AgentKeyLister;
+}
+
+export interface RevokeAgentKeyInput {
+  actingRole: Role;
+  actingUserId: string;
+  tenantId: string;
+  keyId: string;
+}
+
+export class RevokeAgentKey {
+  constructor(private readonly deps: RevokeAgentKeyDeps) {}
+
+  async execute(input: RevokeAgentKeyInput): Promise<void> {
+    const ability = defineAbilityFor(input.actingRole);
+    assertCan(ability, "revoke", "AgentKey");
+
+    if (!ability.can("manage", "AgentKey")) {
+      const own = await this.deps.agentKeyLister.list({ tenantId: input.tenantId, userId: input.actingUserId });
+      if (!own.some((key) => key.id === input.keyId)) {
+        throw new ForbiddenError("revoke", "AgentKey");
+      }
+    }
+    await this.deps.agentKeyRevoker.revoke({ tenantId: input.tenantId, keyId: input.keyId });
+    console.info("accounts: agent key revoked", { tenantId: input.tenantId, keyId: input.keyId, by: input.actingUserId });
+  }
+}

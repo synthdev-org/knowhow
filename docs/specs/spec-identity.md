@@ -103,6 +103,8 @@ authentication rules a single owning module.
        (/mcp)               (/wiki)
 ```
 
+**Amended (2026-12-23, `spec-agent-notes.md`):** `agent-notes/adapters/http` is a third request-edge consumer (`agent_note_key`, adapter (e)); `accounts/` also gains the agent-key trio. Neither changes `identity/`'s outward edges.
+
 `identity/`'s only outward edge is into `tenancy/` (the same shape `indexing/` has). Nothing points
 into `identity/`'s `adapters/`; its only door is the `IdentityResolver` port (rule 14).
 
@@ -170,6 +172,7 @@ type Credential =
   | { kind: 'api_key'; token: string }
   | { kind: 'wiki_request'; ingressKey: string; sharedSecret?: string; fixedAccessLevel: AccessLevel }
   | { kind: 'webhook_token'; token: string }   // connectors/webhook/adapters/http — see (d) below
+  | { kind: 'agent_note_key'; token: string }  // agent-notes/adapters/http — see (e) below (spec-agent-notes.md, proposed 2026-12-23)
   | { kind: 'oauth'; token: string }   // machine credentials — built, see (c) below
        // (spec-oidc-machine-credentials.md, docs/plans/plan-oidc-machine-credentials.md)
 
@@ -304,6 +307,26 @@ A container in `status = 'disabled'` (`connectors/webhook`'s own state, not `ide
 surfaced by the caller checking the container after a successful resolve, not by this
 resolver — `identity/`'s job stops at "who, which tenant," per principle 3.
 
+### (e) Agent-note-key adapter — `AgentKeyResolver` (backs `agent-notes/adapters/http`, `spec-agent-notes.md`)
+
+**Amended (2026-12-23, `spec-agent-notes.md` D8/D13/D14, `docs/plans/plan-agent-notes.md` Phase 0;
+proposed, not built).** Handles `{ kind: 'agent_note_key'; token }` (token prefix `knk_`). Hashes
+`token` (the existing `domain/hash-token.ts`) and calls `identity.resolve_agent_key(hash)`; a
+miss, a row whose `status != 'active'`, or a row past `expires_at` → `unauthenticated` (one
+status for wrong kind, unknown, revoked and expired). A hit → the `TenantResolver` usability
+check → `Principal` with `subject = user:{user_id}` (an application-level reference into
+`accounts/`, no FK, rule 11). The resolver also returns the row's `display_name` (snapshotted at
+key issue, 1-100 chars, title grammar) beside the `Principal` in an `agent-notes`-only result
+type; the shared `Principal` shape is **not** widened. It touches `last_used_at` best-effort and
+off the critical path (the `oauth-resolver.ts` pattern), and counts rejections by bounded reason
+(`agent_key_rejected_total{reason=expired|revoked|unknown}`). There is no resolver-side
+user-status check (rule 11); revocation on user removal is `accounts/`'s `RevokeAllAgentKeysForUser`.
+`accessLevel` is not consumed by the notes edge (the stamped floor is the same `'public'`
+constant as (d)); the write capability is the credential *kind*. **Restated: `Principal.scopes`
+never carries write permission** — it stays a `spec-search.md` ranking signal, and a plain
+`api_key`/`webhook_token`/OAuth token is rejected on the notes endpoint while an `agent_note_key`
+is rejected on `/mcp` (two-way isolation, structural).
+
 ## Dependency on `tenancy/` — the usability gate
 
 Every resolver, after a successful credential lookup, calls `TenantResolver.resolve(tenantId)`
@@ -373,6 +396,28 @@ CREATE TABLE identity.webhook_token (
   last_used_at  TIMESTAMPTZ
 );
 
+-- Agent-note keys (spec-agent-notes.md, proposed 2026-12-23, migration 0005_agent_key.sql). One
+-- row per key; user_id is an application-level reference into accounts (no FK, rule 11).
+-- At most two active rows per user (rotation overlap): enforced by the issue use case plus a
+-- constraint, race-tested. display_name is snapshotted at issue (D14). No access_level column.
+CREATE TABLE identity.agent_key (
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id     UUID NOT NULL REFERENCES tenancy.tenant(id),
+  key_hash      BYTEA NOT NULL UNIQUE,      -- strong hash of the knk_ token; never the token itself
+  user_id       UUID NOT NULL,
+  display_name  TEXT NOT NULL,
+  status        TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','revoked')),
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  expires_at    TIMESTAMPTZ NOT NULL,       -- default 90 days (AGENT_NOTES_KEY_TTL_DAYS)
+  last_used_at  TIMESTAMPTZ
+);
+-- Same FORCE RLS + tenant_isolation as the tables above. identity.resolve_agent_key(hash BYTEA)
+-- is SECURITY DEFINER with search_path pinned (pg_catalog first), takes only the hash and
+-- returns only (tenant_id, user_id, display_name, status, expires_at). Unlike the 0003
+-- webhook-token migration (no REVOKE; its GRANT is commented out, so Postgres's default PUBLIC
+-- execute applies), 0005 runs REVOKE ALL ON FUNCTION ... FROM PUBLIC and then an explicit
+-- GRANT EXECUTE to the app role only; a test asserts has_function_privilege('public', ...) is false.
+
 -- OAuth/OIDC machine clients for mcp-server/ (spec-oidc-machine-credentials.md, built
 -- 2026-08-14). No secret column at all — resolution is local JWKS signature verification
 -- against the registered (issuer, client_id), never a stored/compared secret. access_level is
@@ -396,7 +441,7 @@ CREATE TABLE identity.oauth_client (
 );
 ```
 
-`identity.webhook_token` and `identity.oauth_client` each get the same base-table
+`identity.webhook_token`, `identity.agent_key` and `identity.oauth_client` each get the same base-table
 `FORCE ROW LEVEL SECURITY` + `tenant_isolation` policy as `identity.api_key`/`identity.wiki_ingress`
 above, and the same `SECURITY DEFINER` resolution-path treatment as the rest
 (`identity.resolve_webhook_token(hash BYTEA)`, `identity.resolve_oauth_client(issuer TEXT,
@@ -577,6 +622,7 @@ recorded here as the record of what `identity/` closed, using the established `~
 | 7 | Where does the credential store live? | Default pool, always, never `db_target`-routed — same bootstrapping constraint as `tenancy.tenant` (tenancy decision 3) |
 | 8 | RLS vs. resolution-before-tenant-context | Base tables get `tenant_id` + FORCE RLS for the management path; the by-hash resolution path uses a `SECURITY DEFINER` function (no direct `SELECT` for the resolution role) so it works with `app.tenant_id` unset without weakening isolation |
 | 9 | OAuth/OIDC in v1? | Yes, machine credentials only — see `spec-oidc-machine-credentials.md` (built 2026-08-14: local-JWKS-verified `OAuthResolver`, `identity.oauth_client`, no client secret ever stored) |
+| 10 | Is write capability a scope on `api_key`? (*Amended 2026-12-23, `spec-agent-notes.md` D8*) | No — a new `agent_note_key` credential kind with its own `identity.agent_key` table and `resolve_agent_key`, because `Principal.scopes` is a ranking signal that must not carry write permission, changing the frozen `resolve_api_key` signature is riskier, and a distinct kind makes the two-way isolation (notes endpoint vs `/mcp`) structural. Follows the `webhook_token` trio; adds expiry, per-user two-active limit and a `display_name` snapshot (D14), and `REVOKE ALL ... FROM PUBLIC` on the `SECURITY DEFINER` function |
 
 ## Open questions
 
@@ -593,7 +639,9 @@ recorded here as the record of what `identity/` closed, using the established `~
   issuance UI/CLI, rotation cadence, emergency mass-revoke, `last_used_at`-driven staleness pruning —
   are an ops runbook, not an architecture decision, and are not written here (parallel to
   `spec-tenancy.md`'s deferred tenant-provisioning runbook).
-- **Per-credential scopes as coarse authorization.** `Principal.scopes` is reserved and flows to
+- **Per-credential scopes as coarse authorization.** (*Restated 2026-12-23, `spec-agent-notes.md`:
+  `Principal.scopes` never carries write permission; write capability is the `agent_note_key`
+  credential kind, see (e).*) `Principal.scopes` is reserved and flows to
   `query_context.scopes` (a `spec-search.md` ranking signal) when present, but no v1 adapter
   populates it and its use as an actual authorization boundary (vs. a ranking hint) is not decided —
   revisit if a real "this key may only see scope X" requirement appears.
@@ -629,7 +677,14 @@ recorded here as the record of what `identity/` closed, using the established `~
   cutover signal — never `key_hash`), and `WebhookTokenRevoker` (`revoke({ tenantId, tokenId
   })`, idempotent). `accounts/`'s management plane is this trio's caller too, gated by the
   same admin CASL rules as the API-key trio; `connectors/webhook/` never touches
-  `identity.webhook_token` directly (rule 11).
+  `identity.webhook_token` directly (rule 11). *Further amended by `spec-agent-notes.md`
+  (2026-12-23, proposed):* the same narrow-port convention over `identity.agent_key`:
+  `AgentKeyIssuer` (`issue({ tenantId, userId, displayName })`, raw token shown once),
+  `AgentKeyLister` (summary DTOs incl. `lastUsedAt` and `expiresAt`, never `key_hash`),
+  `AgentKeyRevoker` (`revoke({ tenantId, keyId })`, idempotent) and `AgentKeyRevokeAll`
+  (`revokeAllForUser({ tenantId, userId })`, idempotent, used on user removal). `accounts/`'s
+  management plane is the trio's caller; `agent-notes/` never touches `identity.agent_key`
+  directly (rule 11).
 - **Session management / token issuance formats** (JWT minting, refresh tokens, cookies) — v1
   credentials are opaque bearer keys and wiki ingress secrets; richer session machinery arrives, if
   at all, with the OAuth adapter.

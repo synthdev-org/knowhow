@@ -89,6 +89,9 @@ importers:
       '@knowhow/accounts':
         specifier: workspace:*
         version: link:../../packages/accounts
+      '@knowhow/agent-notes':
+        specifier: workspace:*
+        version: link:../../packages/agent-notes
       '@knowhow/code-analysis':
         specifier: workspace:*
         version: link:../../packages/code-analysis
@@ -306,6 +309,24 @@ importers:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.1.1)(@vitest/browser-playwright@5.1.2)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(jsdom@30.0.1)(vite@8.1.5(@types/node@26.1.1)(esbuild@0.28.1)(jiti@2.7.0)(tsx@4.23.1)(yaml@2.9.0))
 
+  packages/agent-notes:
+    dependencies:
+      '@knowhow/connectors-runtime':
+        specifier: workspace:*
+        version: link:../connectors/runtime
+      '@knowhow/identity':
+        specifier: workspace:*
+        version: link:../identity
+      '@knowhow/indexing':
+        specifier: workspace:*
+        version: link:../indexing
+      '@knowhow/secret-shapes':
+        specifier: workspace:*
+        version: link:../secret-shapes
+      '@knowhow/timeouts':
+        specifier: workspace:*
+        version: link:../timeouts
+
   packages/code-analysis:
     dependencies:
       '@knowhow/lazy-load':
@@ -401,6 +422,9 @@ importers:
       '@knowhow/tenancy':
         specifier: workspace:*
         version: link:../../tenancy
+      '@knowhow/timeouts':
+        specifier: workspace:*
+        version: link:../../timeouts
     devDependencies:
       '@types/pg':
         specifier: ^8.20.0
@@ -450,6 +474,9 @@ importers:
       '@knowhow/indexing':
         specifier: workspace:*
         version: link:../indexing
+      '@knowhow/secret-shapes':
+        specifier: workspace:*
+        version: link:../secret-shapes
       '@knowhow/tenancy':
         specifier: workspace:*
         version: link:../tenancy
@@ -733,6 +760,8 @@ importers:
       '@knowhow/timeouts':
         specifier: workspace:*
         version: link:../timeouts
+
+  packages/secret-shapes: {}
 
   packages/tenancy:
     devDependencies:

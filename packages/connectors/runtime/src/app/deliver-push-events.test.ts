@@ -297,7 +297,7 @@ describe("DeliverPushEvents", () => {
 
     await new DeliverPushEvents(deps).execute();
 
-    expect(onRowParked).toHaveBeenCalledWith(TENANT_ID, CONTAINER_REF);
+    expect(onRowParked).toHaveBeenCalledWith(TENANT_ID, CONTAINER_REF, "failures_ceiling");
     expect(rows.has(row.id)).toBe(true); // parked, never deleted
     expect(rescheduleCalls).toHaveLength(1);
     expect(rescheduleCalls[0]?.attempts).toBe(TRANSIENT_FAILURE_QUARANTINE_CEILING);

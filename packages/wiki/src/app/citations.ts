@@ -32,5 +32,6 @@ export function citationFromScoredResult(result: ScoredResult, title: string | n
     sourceType: null,
     trustTier: result.factContext?.trustTier ?? null,
     epistemicStatus: result.factContext?.epistemicStatus ?? null,
+    ...(result.unverified === true ? { unverified: true as const, ...(result.origin !== undefined ? { origin: result.origin } : {}) } : {}),
   };
 }
