@@ -44,9 +44,17 @@
 	# {{ surface }}: knowhow_same_origin_surfaces — MUST stay on this one
 	# domain block (never split into its own site block/subdomain).
 	{% endif %}
+	{% if surface == "agent_notes" %}
+	# agent_notes: the listener serves /v1/notes/* with no prefix (notes-server.ts
+	# NOTES_PATH_PREFIX), so this one surface strips its path with handle_path.
+	handle_path {{ path }}* {
+		reverse_proxy 127.0.0.1:{{ knowhow_http_surfaces[surface] }}
+	}
+	{% else %}
 	handle {{ path }}* {
 		reverse_proxy 127.0.0.1:{{ knowhow_http_surfaces[surface] }}
 	}
+	{% endif %}
 	{% endif %}
 	{% endfor %}
 
