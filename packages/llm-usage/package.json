@@ -13,7 +13,7 @@
     "@knowhow/tenancy": "workspace:*"
   },
   "devDependencies": {
-    "pg": "^8.22.0",
-    "@types/pg": "^8.20.0"
+    "pg": "^8.23.1",
+    "@types/pg": "^8.23.1"
   }
 }
