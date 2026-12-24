@@ -54,7 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Ansible
         run: pip install --quiet ansible-core
@@ -70,17 +70,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           # Pinned to match package.json's "packageManager" field so CI
           # never silently drifts to a newer pnpm.
           version: 11.16.0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: "pnpm"
@@ -206,17 +206,17 @@ jobs:
     timeout-minutes: 40
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           # Same pin as the `ci` job — matches package.json's "packageManager"
           # field so CI never silently drifts to a newer pnpm.
           version: 11.16.0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: "pnpm"
@@ -236,7 +236,7 @@ jobs:
       # prefix would let a changed model id silently reuse a different
       # model's cached files.
       - name: Cache transformers.js ONNX models
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: node_modules/.pnpm/@xenova+transformers@*/node_modules/@xenova/transformers/.cache
           key: transformers-onnx-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-Xenova/all-MiniLM-L6-v2-Xenova/ms-marco-MiniLM-L-6-v2
@@ -261,7 +261,7 @@ jobs:
       # a green eval; if-no-files-found: error makes a green-but-empty report
       # impossible to ship as an artifact.
       - name: Upload eval report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: eval-golden-set-corpus-full
           path: reports/eval-golden-set-corpus-full.json
