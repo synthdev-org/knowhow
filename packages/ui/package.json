@@ -10,7 +10,7 @@
     "./styles.css": "./src/styles.css"
   },
   "scripts": {
-    "storybook": "storybook dev -p 6006",
+    "storybook": "^10.5.4",
     "build-storybook": "storybook build",
     "test": "vitest run",
     "typecheck": "tsc -p . --noEmit"
@@ -21,9 +21,9 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@storybook/addon-a11y": "^11.0.7",
-    "@storybook/addon-vitest": "^11.0.7",
-    "@storybook/react-vite": "^11.0.7",
+    "@storybook/addon-a11y": "^10.5.4",
+    "@storybook/addon-vitest": "^10.5.5",
+    "@storybook/react-vite": "^10.5.4",
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
@@ -31,9 +31,9 @@
     "@vitest/browser": "^5.1.2",
     "@vitest/browser-playwright": "^5.1.2",
     "playwright": "^1.66.1",
-    "storybook": "^11.0.7",
+    "storybook": "^10.5.4",
     "tailwindcss": "^4.3.5",
-    "typescript": "^7.1.2",
+    "typescript": "^5.9.3",
     "vite": "^8.4.4",
     "vitest": "^5.1.2"
   }

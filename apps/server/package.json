@@ -33,7 +33,7 @@
     "pg": "^8.23.1",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@opentelemetry/api": "^1.10.0",
-    "@opentelemetry/sdk-node": "^0.303.0",
+    "@opentelemetry/sdk-node": "^0.221.0",
     "@knowhow/tenancy": "workspace:*",
     "@knowhow/llm-usage": "workspace:*",
     "@knowhow/llm-provider": "workspace:*",
