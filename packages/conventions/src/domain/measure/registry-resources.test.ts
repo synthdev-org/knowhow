@@ -1,7 +1,7 @@
 // Resource law over EVERY registered module (plan S-N3; reviewer B 2026-12-19, agent-assessed; owner may overrule): hostile text built to
 // provoke regex backtracking (nested openers, unterminated quotes and comments, runaway separators, near-miss keywords) in lines at the
 // line cap, and a file at the string cap, must not make any module slow. The bound is generous (a regression is quadratic or worse, not
-// 2x) so the test is not flaky; a module added to the registry is covered without edit.
+// 2x; 20s, as CI runners under load have taken 5.1s on a healthy module) so the test is not flaky; a module added to the registry is covered without edit.
 import { describe, expect, it } from "vitest";
 
 import { MAX_LINE_CHARS, MAX_STRING_CHARS } from "../caps.js";
@@ -27,7 +27,7 @@ describe("every registered measure module stays fast on hostile input", () => {
       const ctx = testContext(files(content));
       const t0 = performance.now();
       m.measure(ctx);
-      expect(performance.now() - t0, `${m.id} over ${content.length} chars`).toBeLessThan(5_000);
+      expect(performance.now() - t0, `${m.id} over ${content.length} chars`).toBeLessThan(20_000);
     }
-  });
+  }, 60_000);
 });
