@@ -1,0 +1,131 @@
+name: CI clients
+
+# Gates for the client packages and framework integrations (docs/adr/0012):
+# packages/client (@knowhow/client), packages/client-py (knowhow-client),
+# packages/integrations/* (n8n node + four Python framework packages).
+# Separate from ci.yml on purpose: they are non-module packages outside
+# tools/module-graph.json, and path-filtered so unrelated PRs skip them.
+#
+# NOT YET RUN: written against the commands run locally by the authors, but this
+# file has never executed on GitHub. The Python 3.10 floor and 3.13 have not been
+# run anywhere (only 3.11/3.12 were available when the packages were built).
+#
+# Action SHAs: checkout, pnpm/action-setup, setup-node are copied from
+# publish-knowhow-axi.yml. actions/setup-python was resolved from the public
+# release v7.1.0 (6d4fd22b20465ccc0f7354476588e8df7c9ca0e0) when this was written.
+on:
+  pull_request:
+    paths:
+      - "packages/client/**"
+      - "packages/client-py/**"
+      - "packages/integrations/**"
+      - "packages/mcp-server/**"
+      - ".github/workflows/ci-clients.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "packages/client/**"
+      - "packages/client-py/**"
+      - "packages/integrations/**"
+      - "packages/mcp-server/**"
+      - ".github/workflows/ci-clients.yml"
+
+permissions:
+  contents: read
+
+env:
+  POSTGRES_HOST: localhost
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: knowhow_ci
+  POSTGRES_USER: knowhow_ci
+  POSTGRES_PASSWORD: knowhow_ci
+  MCP_SERVER_PORT: "3000"
+  WIKI_HTTP_PORT: "3001"
+  SKILLS_HTTP_PORT: "3002"
+  ADMIN_HTTP_PORT: "3003"
+  ACCOUNTS_HTTP_PORT: "3004"
+  CONNECTORS_WEBHOOK_HTTP_PORT: "3005"
+
+jobs:
+  ts:
+    name: TypeScript client and n8n node
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.16.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "20.18.1"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - name: Typecheck and build the client (the n8n node resolves its dist)
+        run: |
+          pnpm --filter @knowhow/client typecheck
+          pnpm --filter @knowhow/client build
+      - name: Typecheck and build the n8n node
+        run: |
+          pnpm --filter n8n-nodes-knowhow typecheck
+          pnpm --filter n8n-nodes-knowhow build
+      - name: Unit tests (client, n8n node, publish allowlist)
+        run: pnpm exec vitest run packages/client packages/integrations/n8n tools/verify-publish-allowlist.test.ts
+      # The client's *.integration.test.ts runs under the repo's Postgres-guarded config.
+      - name: Start Postgres (docker compose)
+        run: docker compose up -d --wait postgres
+      - name: Client integration tests
+        run: pnpm exec vitest run --config vitest.integration.config.ts packages/client
+      - name: Stop Postgres
+        if: always()
+        run: docker compose down
+
+  py-client:
+    name: Python client (${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # tests/test_real_server.py starts the real mcp-server adapter through tsx.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.16.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "20.18.1"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e "packages/client-py[dev]"
+      - run: python -m pytest -q packages/client-py/tests
+      - run: python -m mypy --strict packages/client-py/src
+
+  py-integrations:
+    name: Integration ${{ matrix.package }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [crewai, langgraph, llamaindex, openai-agents]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # openai-agents has a test against the real mcp-server adapter (tsx).
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.16.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "20.18.1"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      # 3.12 only: the packages were verified on 3.12; crewai needs < 3.14.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install -e packages/client-py -e "packages/integrations/${{ matrix.package }}[dev]"
+      - run: python -m pytest -q packages/integrations/${{ matrix.package }}/tests

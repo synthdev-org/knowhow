@@ -1,0 +1,24 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "knowhow-llamaindex"
+version = "0.1.0"
+description = "LlamaIndex retriever and tool spec for knowhow search"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+# Range verified against llama-index-core 0.14.26 (installed and read); upper bound guards BaseRetriever/ToolSpec API drift.
+dependencies = ["knowhow-client>=0.1,<1", "llama-index-core>=0.14,<0.15"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.23"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/knowhow_llamaindex"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "knowhow-langgraph"
+version = "0.1.0"
+description = "LangChain retriever and LangGraph tools (search, fetch, remember) for a knowhow server"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["knowhow-client>=0.1,<1", "langchain-core>=1.0,<2"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "langgraph>=1.0,<2"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/knowhow_langgraph"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

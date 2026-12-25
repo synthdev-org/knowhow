@@ -1,0 +1,108 @@
+name: Publish clients (npm)
+
+# NEVER RUN. No `knowhow-client-v*` tag has been pushed and nothing has been
+# published to npm. Modeled on publish-knowhow-axi.yml; read it for the
+# rationale of each control. Docs: docs/adr/0012, docs/tenant-guides/sdks.md.
+#
+# Publishes @knowhow/client and n8n-nodes-knowhow (the n8n node bundles the
+# client, so the two are independent tarballs).
+#
+# Before the first run a human must:
+#   - protect the tag pattern `knowhow-client-v*` (Settings > Tags);
+#   - create the GitHub Environment `npm-publish-knowhow-client` with required reviewers;
+#   - create a granular npm token scoped to exactly these two packages and store it as
+#     the environment secret NPM_PUBLISH_TOKEN_KNOWHOW_CLIENT;
+#   - own the `@knowhow` npm scope, and set both package.json versions (they are 0.0.0).
+# Both packages are MIT, unlike the rest of the repo.
+#
+# Pinned SHAs are copied from publish-knowhow-axi.yml.
+on:
+  push:
+    tags:
+      - "knowhow-client-v*"
+
+permissions:
+  contents: read
+
+env:
+  POSTGRES_HOST: localhost
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: knowhow_ci
+  POSTGRES_USER: knowhow_ci
+  POSTGRES_PASSWORD: knowhow_ci
+  MCP_SERVER_PORT: "3000"
+  WIKI_HTTP_PORT: "3001"
+  SKILLS_HTTP_PORT: "3002"
+  ADMIN_HTTP_PORT: "3003"
+  ACCOUNTS_HTTP_PORT: "3004"
+  CONNECTORS_WEBHOOK_HTTP_PORT: "3005"
+
+jobs:
+  gates:
+    name: Gates and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.16.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "20.18.1"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @knowhow/client typecheck
+      - run: pnpm --filter @knowhow/client build
+      - run: pnpm --filter n8n-nodes-knowhow typecheck
+      - run: pnpm --filter n8n-nodes-knowhow build
+      - run: pnpm exec vitest run packages/client packages/integrations/n8n tools/verify-publish-allowlist.test.ts
+      - run: docker compose up -d --wait postgres
+      - run: pnpm exec vitest run --config vitest.integration.config.ts packages/client
+      - if: always()
+        run: docker compose down
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: knowhow-client-dist
+          path: |
+            packages/client/dist/
+            packages/integrations/n8n/dist/
+          retention-days: 7
+
+  publish:
+    name: Publish to npm
+    needs: gates
+    runs-on: ubuntu-latest
+    environment: npm-publish-knowhow-client
+    permissions:
+      contents: read
+      id-token: write # npm publish --provenance (OIDC/Sigstore)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.16.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "20.18.1"
+          cache: "pnpm"
+          registry-url: "https://registry.npmjs.org"
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: knowhow-client-dist
+          # The upload's two paths share `packages/` as their common ancestor, so the artifact root is `packages/`.
+          path: packages
+      - name: npm pack --dry-run (confirm contents)
+        run: |
+          (cd packages/client && npm pack --dry-run)
+          (cd packages/integrations/n8n && npm pack --dry-run)
+      - name: Publish @knowhow/client
+        working-directory: packages/client
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_PUBLISH_TOKEN_KNOWHOW_CLIENT }}
+        run: npm publish --provenance
+      - name: Publish n8n-nodes-knowhow
+        working-directory: packages/integrations/n8n
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_PUBLISH_TOKEN_KNOWHOW_CLIENT }}
+        run: npm publish --provenance
