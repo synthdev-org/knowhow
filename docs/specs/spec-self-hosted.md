@@ -57,6 +57,7 @@ There is one image; no build variants.
 |---|---|---|
 | 1 | What ships to a self-host customer? | Bundled, minified images only — no source, no sourcemaps, no bytecode (Decision 1) |
 | 2 | How many image variants? | One. There are no build variants |
+| 3 | Is there an evaluation image? | **Amended (2026-12-25).** A separate, clearly labelled DEMO image (`Dockerfile.demo`, `docker/demo/`, `just demo`) layers Postgres and Caddy over the unchanged production image, in one container, for trying knowhow in minutes. It is not a shipped variant or a supported deployment: enrichment off, throwaway credentials, loopback-only publish (`docker/demo/run.sh` refuses a non-loopback host; the server itself still listens on all interfaces inside the container), refuses to start without `KNOWHOW_DEMO_ACK=1`. The production `Dockerfile` carries nothing of it (guarded by `tools/demo-entrypoint.test.ts`), so Decision 1 still holds for the shipped image |
 
 ## Open questions
 

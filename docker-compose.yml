@@ -260,6 +260,21 @@ services:
       - SEARCH_RANKING_ENV_REGION_MATCH
       - SEARCH_RANKING_ENV_REGION_MISMATCH
       - SKILLS_HTTP_PORT
+      # Default release base URL baked into the served /install.sh.
+      - SKILLS_AXI_BASE_URL
+      # Optional SSO plugin (docs/adr/0009): a bare npm package name, the https origin the IdP redirects back to, and
+      # the plugin's own key (the host forwards only KNOWHOW_SSO_* to it). Unset means password login only.
+      - KNOWHOW_SSO_PLUGIN
+      - KNOWHOW_SSO_REDIRECT_BASE_URL
+      - KNOWHOW_SSO_ENCRYPTION_KEY
+      # Default off. "true" lets the plugin reach an IdP on a private address (for example an in-network Keycloak).
+      - KNOWHOW_SSO_ALLOW_PRIVATE_NETWORK
+      # Removed built-in SSO settings. They have no effect; they are forwarded only so the server can warn at boot
+      # (legacySsoEnvNames) that an upgrade left them set. Delete them once the warning is gone.
+      - ACCOUNTS_SSO_ENABLED
+      - ACCOUNTS_OIDC_ENCRYPTION_KEY
+      - ACCOUNTS_OIDC_REDIRECT_BASE_URL
+      - ACCOUNTS_OIDC_ALLOW_PRIVATE_NETWORK
       - ACCOUNTS_HTTP_PORT
       - ACCOUNTS_HTTP_TRANSPORT_ENABLED
       - ACCOUNTS_PUBLIC_SIGNUP_ENABLED
@@ -270,11 +285,6 @@ services:
       - ADMIN_HTTP_PORT
       - ADMIN_UI_ENABLED
       - ADMIN_STATIC_DIR
-      - ACCOUNTS_SSO_ENABLED
-      - ACCOUNTS_OIDC_ENCRYPTION_KEY
-      - ACCOUNTS_OIDC_REDIRECT_BASE_URL
-      # "true" lets an IdP live on a private address (single-company installs only).
-      - ACCOUNTS_OIDC_ALLOW_PRIVATE_NETWORK
       # Path, inside this container, of a PEM bundle for a private CA (mount the file).
       - NODE_EXTRA_CA_CERTS
       # Postgres connection info — same Doppler-injected values the postgres

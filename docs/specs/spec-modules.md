@@ -850,6 +850,15 @@ corresponding ports/chunking/Layer-4/scope amendments — see `spec-code-ast-ana
 primitive, promoted out of `search/`'s HyDE timeout helper. It earns no dependency-graph edge and
 owns no table.
 
+## Amendments (2026-12-25, `packages/tier1-ports/`)
+
+`packages/tier1-ports/` (`@knowhow/tier1-ports`, MIT) is a non-module leaf, same shape as `crypto/`/`net-guards/`/`framing/`:
+types for the optional SSO plugin handshake (`SsoLoginPort`, `SsoAdminPort`, `SsoPluginModule`, `SsoPluginDeps`) plus
+`SSO_PLUGIN_API_VERSION`. Zero dependencies, no dependency-graph edge, owns no table. `accounts/` imports its types only and
+receives the ports by constructor injection (rule 13: `accounts/` never reads env or loads plugins); `apps/server` is the only
+importer of the runtime constant and loads the plugin (`docs/adr/0009`, `spec-tier1-sso-extraction-port.md`). The plugin owns
+its own schema `enterprise_sso`, whose migrations run after every open module.
+
 ## Amendments (2026-12-17, following `spec-projects.md` and ADR 0010 — Accepted 2026-12-18)
 
 `spec-projects.md` (Decided 2026-12-18) and `docs/adr/0010-projects-module.md` add a
