@@ -1,1 +1,0 @@
-NOT SCORED: input /tmp/claude-1000/s/436470015581/scratchpad/rules/g1/blind-quack.json does not exist (checked 2026-12-20). No blindIds judged. Rubric sha256 verified c7293892602a3df90fa0f883dcf2eeca68ed6e48a0026bfb793739b7c3a7053b.

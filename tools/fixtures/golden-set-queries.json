@@ -357,16 +357,6 @@
       "note": "Explicit history question: the original minutes-scale belief lives in the consequences doc and the 2026-08-31 amendment records its correction to 30 minutes — includeExpired:true marks explicit caller-historical intent (no corpus row carries an effective window, so like legacy q8/q10 this is retrieval-only signal)."
     },
     {
-      "id": "tmp-09",
-      "query": "how many build variants does the server bundling pipeline produce and when did that change",
-      "relevant": [
-        "specs-spec-self-hosted"
-      ],
-      "category": "temporal",
-      "asOf": "2026-10-01T12:00:00.000Z",
-      "note": "Re-adjudicated replacement (corpus regeneration dropped the spec-licensing-billing-integration sections this query was labeled against): Decision 1's 2026-08-04 amendment split the single bundle build into two variants (managed-mode + self-hosted, the latter hardcoding LICENSING_MODE='self_hosted'); correct only at an asOf after that amendment — before it, one build."
-    },
-    {
       "id": "tmp-12",
       "query": "as of September 2026, does knowhow_search accept an alternate TOON response encoding",
       "relevant": [
@@ -467,18 +457,6 @@
       "note": "Decision 1's normative mechanics: SET LOCAL is transaction-scoped so a pooled connection cannot leak one tenant's app.tenant_id into the next transaction, which bare SET can under a transaction-mode pooler."
     },
     {
-      "id": "cmp-08",
-      "query": "what does the self-hosted build exclude from the bundle that managed mode keeps",
-      "relevant": [
-        "specs-spec-self-hosted"
-      ],
-      "category": "components",
-      "components": [
-        "licensing"
-      ],
-      "note": "Re-adjudicated replacement (corpus regeneration dropped the spec-licensing-billing-integration sections this query was labeled against): Decision 1's amendment — the self-hosted variant hardcodes LICENSING_MODE='self_hosted' and excludes ManagedTenantSource/PostgresTenantLicenseStore/the licensing.tenant_state schema entirely, not merely unreachable by configuration."
-    },
-    {
       "id": "cmp-09",
       "query": "which structured error codes can the knowhow tools return",
       "relevant": [
@@ -513,18 +491,6 @@
         "identity"
       ],
       "note": "The 2026-08-14 amendment's three-dot-segment JWT routing heuristic dispatches to identity/'s OAuthResolver vs ApiKeyResolver behind one DispatchingIdentityResolver."
-    },
-    {
-      "id": "cmp-12",
-      "query": "what must a webhook container already have before full-sync mode can be enabled",
-      "relevant": [
-        "tenant-guides-webhook-connector"
-      ],
-      "category": "components",
-      "components": [
-        "webhook"
-      ],
-      "note": "Re-adjudicated replacement (corpus regeneration dropped the spec-licensing-billing-integration sections this query was labeled against): manifest reconciliation's full-sync mode requires an already-configured signing secret — a manifest can delete a lot of content in one go, so a signed request is the bar, not merely possessing the URL."
     },
     {
       "id": "cmp-13",
@@ -758,23 +724,13 @@
       "note": "Roadmap gap 1/workstream 1 is the defect record; the window policy and XenovaEmbedder hook are the fix."
     },
     {
-      "id": "gen-24",
-      "query": "hybrid retrieval BM25 RRF fusion",
-      "relevant": [
-        "research-research-rag-2026"
-      ],
-      "category": "broad",
-      "note": "Roadmap gap 3 (dense-only today, FTS+RRF target) and the 2026 survey's dominant-pipeline pattern."
-    },
-    {
       "id": "gen-25",
       "query": "RAPTOR summaries GraphRAG communities query reachability",
       "relevant": [
-        "research-research-rag-2026",
         "specs-spec-mcp-server-identifier-scheme"
       ],
       "category": "broad",
-      "note": "Roadmap gap 4 (built but unreachable), survey's GraphRAG/RAPTOR tier, identifier scheme's summary:/community: v1 exclusion."
+      "note": "Identifier scheme's summary:/community: v1 exclusion (the 2026 RAG survey that also covered this was deleted from docs/)."
     },
     {
       "id": "gen-26",
@@ -837,11 +793,10 @@
       "id": "gen-31",
       "query": "retrieval evaluation metrics golden set",
       "relevant": [
-        "search-domain-retrieval-metrics",
-        "research-research-rag-2026"
+        "search-domain-retrieval-metrics"
       ],
       "category": "broad",
-      "note": "Shared metric definitions, the eval-spine workstream, and the survey's standard-eval-harnesses bullet."
+      "note": "Shared metric definitions (the 2026 RAG survey that also covered this was deleted from docs/)."
     },
     {
       "id": "gen-32",
@@ -1111,42 +1066,6 @@
       "note": "q2 how-do-I idiom: the result's ref plus knowhow_fetch is the documented full-content path; no new tool."
     },
     {
-      "id": "gen-60",
-      "query": "What happens to the rest of a webhook batch when one item fails to map?",
-      "relevant": [
-        "tenant-guides-webhook-connector"
-      ],
-      "category": "question",
-      "note": "Re-adjudicated replacement (corpus regeneration dropped the spec-licensing-billing-integration sections this query was labeled against): q7 process idiom — an unmappable item rejects the WHOLE request, nothing from it is added; fix the bad item and resend the entire batch."
-    },
-    {
-      "id": "gen-61",
-      "query": "What does the shipped self-hosted image contain besides the minified application bundle?",
-      "relevant": [
-        "specs-spec-self-hosted"
-      ],
-      "category": "question",
-      "note": "Re-adjudicated replacement (corpus regeneration dropped the spec-licensing-billing-integration sections this query was labeled against): only the pruned production node_modules for genuine third-party dependencies the bundle leaves external (e.g. pg, @xenova/transformers — native/WASM binaries); no raw source, per-package dist trees, tests, markdown docs, or sourcemaps."
-    },
-    {
-      "id": "gen-62",
-      "query": "Can a webhook container's signing secret be retrieved after it has been configured?",
-      "relevant": [
-        "tenant-guides-webhook-connector"
-      ],
-      "category": "question",
-      "note": "Re-adjudicated replacement (corpus regeneration dropped the spec-licensing-billing-integration sections this query was labeled against): never shown again after being set — the container's settings only ever confirm 'a signing secret is configured', never the value."
-    },
-    {
-      "id": "gen-63",
-      "query": "What does sending a second webhook manifest do while the first is still pending?",
-      "relevant": [
-        "tenant-guides-webhook-connector"
-      ],
-      "category": "question",
-      "note": "Re-adjudicated replacement (corpus regeneration dropped the spec-licensing-billing-integration sections this query was labeled against): a new manifest REPLACES any not-yet-processed one for the same container rather than adding to it — only the newest is used."
-    },
-    {
       "id": "gen-64",
       "query": "Why was TypeScript chosen over Go?",
       "relevant": [
@@ -1334,7 +1253,7 @@
     }
   ],
   "adjudication": {
-    "queriesInspected": 141,
-    "labelsChanged": 28
+    "queriesInspected": 133,
+    "labelsChanged": 30
   }
 }
