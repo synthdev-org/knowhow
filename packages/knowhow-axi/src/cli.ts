@@ -27,6 +27,7 @@
 // deliberately schedules an unhandled rejection/exception outside any
 // awaited call chain (`setImmediate`).
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { parseArgs } from "node:util";
 
 // Every command module below is imported type-only at the top level —
@@ -43,6 +44,7 @@ import type { RenderOptions, SearchArgs, SearchCommandDeps } from "./app/search-
 import type { FetchArgs, FetchCommandDeps } from "./app/fetch-command.js";
 import type { RelatedArgs, RelatedCommandDeps } from "./app/related-command.js";
 import type { SetupArgs, SetupCommandDeps } from "./app/setup-command.js";
+import type { InstallAction } from "./app/install-command.js";
 import type { McpClientPort } from "./adapters/mcp-client.js";
 import type { NotesClientPort } from "./adapters/notes-client.js";
 import { parseNotesCommand, type ParsedNotesCommand } from "./app/notes-args.js";
@@ -53,7 +55,7 @@ import { exitCodeFor } from "./domain/exit-codes.js";
 import { TOP_LEVEL_HELP, helpTextFor } from "./domain/help-text.js";
 import type { ConfigEnv, ConfigFlags, ResolvedConfig } from "./domain/config.js";
 
-const KNOWN_SUBCOMMANDS = ["search", "fetch", "related", "setup", "remember", "forget", "notes"] as const;
+const KNOWN_SUBCOMMANDS = ["search", "fetch", "related", "setup", "remember", "forget", "notes", "install", "uninstall", "status", "hook"] as const;
 type Subcommand = (typeof KNOWN_SUBCOMMANDS)[number];
 
 function isKnownSubcommand(value: string): value is Subcommand {
@@ -88,6 +90,35 @@ const SETUP_OPTIONS = {
   help: { type: "boolean", short: "h" },
 } as const;
 
+const INSTALL_OPTIONS = {
+  "mcp-url": { type: "string" },
+  "skills-url": { type: "string" },
+  "skill-file": { type: "string" },
+  "save-nudge": { type: "boolean" },
+  help: { type: "boolean", short: "h" },
+} as const;
+
+export interface InstallFlags {
+  mcpUrl?: string;
+  skillsUrl?: string;
+  skillFile?: string;
+  saveNudge?: boolean;
+}
+
+interface ParsedInstallCommand {
+  subcommand: "install" | "uninstall" | "status";
+  agent: string;
+  flags: InstallFlags;
+}
+
+type HookEvent = "session-start" | "user-prompt" | "stop" | "cursor-session-start";
+const HOOK_EVENTS: readonly string[] = ["session-start", "user-prompt", "stop", "cursor-session-start"];
+
+interface ParsedHookCommand {
+  subcommand: "hook";
+  event: HookEvent;
+}
+
 interface ParsedQueryCommand {
   subcommand: "search" | "fetch" | "related";
   positional: string;
@@ -104,7 +135,7 @@ interface ParsedSetupCommand {
   write?: string;
 }
 
-type ParsedCommand = ParsedQueryCommand | ParsedSetupCommand | ParsedNotesCommand;
+type ParsedCommand = ParsedQueryCommand | ParsedSetupCommand | ParsedNotesCommand | ParsedInstallCommand | ParsedHookCommand;
 
 function renderOptionsFrom(values: { json?: boolean; full?: boolean; "full-context"?: boolean }): RenderOptions {
   return { json: values.json, full: values.full, fullContext: values["full-context"] };
@@ -121,6 +152,29 @@ function parseSetupCommand(rest: string[]): ParseResult {
     return { kind: "help", text: helpTextFor("setup") };
   }
   return { kind: "command", value: { subcommand: "setup", write: parsed.values.write } };
+}
+
+function parseInstallCommand(subcommand: InstallAction, rest: string[]): ParseResult {
+  const parsed = parseArgs({ args: rest, options: INSTALL_OPTIONS, allowPositionals: true, strict: true });
+  if (parsed.values.help) {
+    return { kind: "help", text: helpTextFor(subcommand) };
+  }
+  const [agent] = parsed.positionals;
+  if (agent === undefined) {
+    return { kind: "error", message: `knowhow-axi: "${subcommand}" requires an agent (claude-code, cursor, codex, opencode, all)` };
+  }
+  const v = parsed.values;
+  return { kind: "command", value: { subcommand, agent, flags: { mcpUrl: v["mcp-url"], skillsUrl: v["skills-url"], skillFile: v["skill-file"], saveNudge: v["save-nudge"] } } };
+}
+
+function parseHookCommand(rest: string[]): ParseResult {
+  if (rest[0] === "--help" || rest[0] === "-h") {
+    return { kind: "help", text: helpTextFor("hook") };
+  }
+  if (rest[0] === undefined || !HOOK_EVENTS.includes(rest[0])) {
+    return { kind: "error", message: 'knowhow-axi: "hook" requires an event (session-start, user-prompt, stop, cursor-session-start)' };
+  }
+  return { kind: "command", value: { subcommand: "hook", event: rest[0] as HookEvent } };
 }
 
 function parseRelatedDepth(depthRaw: string | undefined): { kind: "ok"; depth: number | undefined } | { kind: "error"; message: string } {
@@ -186,6 +240,12 @@ function parseKnownSubcommand(subcommand: Subcommand, rest: string[]): ParseResu
   if (subcommand === "setup") {
     return parseSetupCommand(rest);
   }
+  if (subcommand === "install" || subcommand === "uninstall" || subcommand === "status") {
+    return parseInstallCommand(subcommand, rest);
+  }
+  if (subcommand === "hook") {
+    return parseHookCommand(rest);
+  }
   if (subcommand === "related") {
     return parseRelatedCommand(rest);
   }
@@ -242,6 +302,11 @@ export interface CliDeps {
     setup: (args: SetupArgs, deps: SetupCommandDeps) => Promise<CliCommandResult>;
   };
   mcpClient: (config: ResolvedConfig) => McpClientPort;
+  /** install/uninstall/status and the SessionStart hook; real wiring in `buildAgentCliDeps`, faked in tests. */
+  agent?: {
+    install: (action: InstallAction, agent: string, flags: InstallFlags) => Promise<CliCommandResult>;
+    hook: (event: HookEvent) => Promise<CliCommandResult>;
+  };
   /** remember/forget/notes and the I/O they need; real wiring in `buildNotesCliDeps`, faked in tests. */
   notes: {
     remember: (args: RememberArgs, deps: NotesCommandDeps, options: NotesRenderOptions) => Promise<CliCommandResult>;
@@ -255,6 +320,14 @@ export interface CliDeps {
 const GENERIC_FATAL_STDERR_MESSAGE = "knowhow-axi: an unexpected internal error occurred";
 
 async function runCommand(parsed: ParsedCommand, deps: CliDeps): Promise<CliCommandResult> {
+  if (parsed.subcommand === "install" || parsed.subcommand === "uninstall" || parsed.subcommand === "status") {
+    if (deps.agent === undefined) throw new Error("agent deps missing");
+    return deps.agent.install(parsed.subcommand, parsed.agent, parsed.flags);
+  }
+  if (parsed.subcommand === "hook") {
+    if (deps.agent === undefined) throw new Error("agent deps missing");
+    return deps.agent.hook(parsed.event);
+  }
   if (parsed.subcommand === "setup") {
     return deps.commands.setup({ write: parsed.write }, {});
   }
@@ -299,6 +372,15 @@ async function runCommand(parsed: ParsedCommand, deps: CliDeps): Promise<CliComm
  */
 export async function dispatch(argv: string[], deps: CliDeps): Promise<CliCommandResult> {
   const parsed = parseCliArgs(argv);
+  // The SessionStart hook is fail-open: no usage error, help text or internal error may reach the session.
+  if (argv[0] === "hook" && parsed.kind !== "help") {
+    if (parsed.kind === "error") return { exitCode: 0 };
+    try {
+      return await runCommand(parsed.value, deps);
+    } catch {
+      return { exitCode: 0 };
+    }
+  }
   if (parsed.kind === "help") {
     return { exitCode: exitCodeFor("SUCCESS"), stdout: parsed.text };
   }
@@ -314,6 +396,7 @@ export async function dispatch(argv: string[], deps: CliDeps): Promise<CliComman
 }
 
 function handleFatalError(): void {
+  if (process.argv[2] === "hook") process.exit(0);
   process.stderr.write(`${GENERIC_FATAL_STDERR_MESSAGE}\n`);
   process.exit(exitCodeFor("INTERNAL_ERROR"));
 }
@@ -339,6 +422,7 @@ function readEnv(): ConfigEnv & NotesConfigEnv {
     KNOWHOW_MCP_URL: process.env.KNOWHOW_MCP_URL,
     KNOWHOW_AXI_TIMEOUT_MS: process.env.KNOWHOW_AXI_TIMEOUT_MS,
     KNOWHOW_API_KEY: process.env.KNOWHOW_API_KEY,
+    KNOWHOW_SKILLS_URL: process.env.KNOWHOW_SKILLS_URL,
     KNOWHOW_NOTES_URL: process.env.KNOWHOW_NOTES_URL,
     KNOWHOW_NOTES_KEY: process.env.KNOWHOW_NOTES_KEY,
   };
@@ -442,6 +526,59 @@ async function buildNotesCliDeps(): Promise<CliDeps> {
 }
 
 /**
+ * install/uninstall/status/hook never need the MCP SDK except the hook's own search, which is imported only when
+ * the hook actually reaches it (cold start: most SessionStart runs have no repo and exit before any network).
+ */
+async function buildAgentCliDeps(): Promise<CliDeps> {
+  const env = readEnv();
+  const [{ execute: executeInstall }, { execute: executeHook }, { createHookState }, { buildTargets }, { createAgentFs }, { createClaudeCli }, { createSkillSource }, { gitRemote }] = await Promise.all([
+    import("./app/install-command.js"),
+    import("./app/hook-command.js"),
+    import("./adapters/hook-state.js"),
+    import("./app/agents/index.js"),
+    import("./adapters/agent-fs.js"),
+    import("./adapters/claude-cli.js"),
+    import("./adapters/skill-source.js"),
+    import("./adapters/git-remote.js"),
+  ]);
+  return {
+    commands: { search: unreachableCommand("search"), fetch: unreachableCommand("fetch"), related: unreachableCommand("related"), setup: unreachableCommand("setup") },
+    mcpClient: () => {
+      throw new Error("knowhow-axi: internal error — mcpClient is unreachable from this invocation");
+    },
+    agent: {
+      install: (action, agent, flags) =>
+        executeInstall(
+          { action, agent, saveNudge: flags.saveNudge },
+          {
+            home: homedir(),
+            fs: createAgentFs(),
+            claude: createClaudeCli(),
+            targets: buildTargets({ home: homedir(), fs: createAgentFs(), codex: createClaudeCli("codex"), opencode: createClaudeCli("opencode"), codexHome: process.env.CODEX_HOME || undefined }),
+            skill: createSkillSource({ file: flags.skillFile, url: flags.skillsUrl ?? env.KNOWHOW_SKILLS_URL }),
+            config: { flags: { mcpUrl: flags.mcpUrl }, env },
+          },
+        ),
+      hook: (event) =>
+        executeHook(
+          {
+            readStdin,
+            gitRemote,
+            env,
+            state: createHookState(),
+            mcpClient: (config) => ({
+              callTool: async (name, args) => (await import("./adapters/mcp-client.js")).createMcpClient(config).callTool(name, args),
+            }),
+          },
+          event,
+        ),
+    },
+    notes: UNREACHABLE_NOTES,
+    env,
+  };
+}
+
+/**
  * `subcommandHint` is `argv[0]` — not yet validated/parsed (that's
  * `parseCliArgs`'s job, run later by `dispatch`), just enough to decide
  * which modules `main()` needs to load before it can build `CliDeps`. Any
@@ -452,6 +589,7 @@ async function buildNotesCliDeps(): Promise<CliDeps> {
  */
 function buildCliDeps(subcommandHint: string | undefined): Promise<CliDeps> {
   if (subcommandHint === "setup") return buildSetupOnlyCliDeps();
+  if (subcommandHint === "install" || subcommandHint === "uninstall" || subcommandHint === "status" || subcommandHint === "hook") return buildAgentCliDeps();
   if (subcommandHint === "remember" || subcommandHint === "forget" || subcommandHint === "notes") return buildNotesCliDeps();
   return buildQueryCliDeps();
 }

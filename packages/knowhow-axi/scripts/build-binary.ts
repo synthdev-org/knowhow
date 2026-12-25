@@ -75,6 +75,8 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { optionalReleaseAssetName, releaseAssetName } from "./release-target.js";
+
 const packageDir = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const distDir = path.join(packageDir, "dist");
 const bundleDir = path.join(distDir, "bundle");
@@ -101,6 +103,12 @@ function fail(message: string): never {
 }
 
 async function main(): Promise<void> {
+  // Release/CI builds (CI=true, as set by GitHub Actions) must fail EARLY on a
+  // non-release platform; a local build still produces the host binary and
+  // only skips the release-asset copy.
+  const assetName = process.env.CI === "true" || process.env.CI === "1" ? releaseAssetName(process.platform, process.arch) : optionalReleaseAssetName(process.platform, process.arch);
+  if (!assetName) console.log(`[build-binary] ${process.platform}-${process.arch} is not a release target; skipping the release-asset copy`);
+
   // --- step 1: verify this Node binary actually has SEA compiled in.
   const seaEnabled = (process.config.variables as Record<string, unknown>).single_executable_application === true;
   if (!seaEnabled) {
@@ -194,12 +202,14 @@ async function main(): Promise<void> {
   }
 
   // --- step 6: copy the running Node binary itself as the base executable.
-  // This script is v1/single-platform only (Phase 5 scope) — the produced
-  // binary matches whichever platform this script itself runs on, which for
-  // the actual CI publish pipeline is the CI runner's own linux-x64.
+  // The produced binary matches the platform this script runs on; the publish
+  // workflow builds natively per target (no cross-compile).
   const outputBinaryPath = path.join(binDir, "knowhow-axi");
   copyFileSync(process.execPath, outputBinaryPath);
   chmodSync(outputBinaryPath, 0o755);
+  // macOS: a copied Node binary carries Apple's signature, which postject
+  // invalidates; strip it now and ad-hoc re-sign after injection (below).
+  if (process.platform === "darwin") spawnSync("codesign", ["--remove-signature", outputBinaryPath], { stdio: "inherit" });
 
   // --- step 7: inject the blob via postject's programmatic API (the same
   // mechanism Node's own SEA docs recommend over shelling out to the
@@ -207,7 +217,12 @@ async function main(): Promise<void> {
   const blobBuffer = readFileSync(seaBlobPath);
   await inject(outputBinaryPath, "NODE_SEA_BLOB", blobBuffer, {
     sentinelFuse: SEA_SENTINEL_FUSE,
+    ...(process.platform === "darwin" ? { machoSegmentName: "NODE_SEA" } : {}),
   });
+  if (process.platform === "darwin") {
+    const sign = spawnSync("codesign", ["--sign", "-", outputBinaryPath], { stdio: "inherit" });
+    if (sign.status !== 0) fail(`codesign failed with status ${sign.status}`);
+  }
   console.log(`[build-binary] wrote binary to ${outputBinaryPath}`);
 
   // --- step 8: build-time self-check (mirrors tools/build-bundle.mjs's own
@@ -246,6 +261,15 @@ async function main(): Promise<void> {
   // The generated entry stub is a build artifact, not source — clean it up
   // so it doesn't linger as an untracked file between local runs.
   rmSync(entryPath, { force: true });
+
+  // Release asset (uploaded by publish-knowhow-axi.yml) next to its checksum
+  // line; dist/bin/knowhow-axi stays the npm/E2E path.
+  if (assetName) {
+    const releaseDir = path.join(distDir, "release");
+    mkdirSync(releaseDir, { recursive: true });
+    copyFileSync(outputBinaryPath, path.join(releaseDir, assetName));
+    console.log(`[build-binary] release asset: ${path.join(releaseDir, assetName)}`);
+  }
 }
 
 try {

@@ -69,6 +69,8 @@ export interface ConfigEnv {
   KNOWHOW_MCP_URL?: string;
   KNOWHOW_AXI_TIMEOUT_MS?: string;
   KNOWHOW_API_KEY?: string;
+  /** Base URL of the server's skills listener (SKILLS_HTTP_PORT); only `install` reads it. */
+  KNOWHOW_SKILLS_URL?: string;
 }
 
 export interface ResolvedConfig {

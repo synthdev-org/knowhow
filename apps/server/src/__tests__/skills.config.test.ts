@@ -19,4 +19,18 @@ describe("loadSkillsConfig", () => {
   it("points at the skill file that ships in this repo", () => {
     expect(existsSync(loadSkillsConfig().skillFile)).toBe(true);
   });
+
+  it("points at the installer that ships in this repo", () => {
+    expect(existsSync(loadSkillsConfig().installFile)).toBe(true);
+  });
+
+  it("reads the installer's default base URL from SKILLS_AXI_BASE_URL", () => {
+    vi.stubEnv("SKILLS_AXI_BASE_URL", "https://dl.example/axi");
+    expect(loadSkillsConfig().axiBaseUrl).toBe("https://dl.example/axi");
+  });
+
+  it.each(["https://dl.example/x}$(id)", "https://user:pw@dl.example/axi", "ftp://dl.example", "https://dl.example/a b", "dl.example"])("rejects SKILLS_AXI_BASE_URL %s", (value) => {
+    vi.stubEnv("SKILLS_AXI_BASE_URL", value);
+    expect(() => loadSkillsConfig()).toThrow(/SKILLS_AXI_BASE_URL/);
+  });
 });

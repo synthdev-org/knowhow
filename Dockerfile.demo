@@ -1,0 +1,41 @@
+# syntax=docker/dockerfile:1
+#
+# DEMO ONLY -- NOT FOR PRODUCTION (spec-self-hosted.md "Demo image"). One container: Postgres 16
+# (pgvector + Apache AGE, same pins as docker/postgres.Dockerfile) + Caddy + apps/server, layered on
+# the UNCHANGED production server image. Build the production image first:
+#   docker build -t knowhow-server:local --build-arg APP_NAME=server .
+ARG SERVER_IMAGE=knowhow-server:local
+ARG NODE_IMAGE=node:22-bookworm-slim
+
+FROM ${SERVER_IMAGE} AS server
+FROM ${NODE_IMAGE} AS node
+FROM caddy:2-alpine AS caddy
+
+FROM pgvector/pgvector:0.8.6-pg16
+ARG AGE_TAG=PG16/v1.6.0-rc0
+RUN apt-get update -qq \
+    && apt-get install -y --no-install-recommends postgresql-server-dev-16 build-essential bison flex \
+        libreadline-dev zlib1g-dev git ca-certificates curl openssl \
+    && git clone --branch "${AGE_TAG}" --depth 1 https://github.com/apache/age.git /tmp/age \
+    && make -C /tmp/age PG_CONFIG=/usr/bin/pg_config -j4 \
+    && make -C /tmp/age PG_CONFIG=/usr/bin/pg_config install \
+    && rm -rf /tmp/age \
+    && apt-get purge -y --auto-remove postgresql-server-dev-16 build-essential bison flex \
+    && rm -rf /var/lib/apt/lists/*
+
+# Same glibc/Debian family as the server image, so its onnxruntime binary works here.
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=caddy /usr/bin/caddy /usr/local/bin/caddy
+RUN useradd --uid 1000 --create-home node 2>/dev/null || true
+COPY --from=server --chown=node:node /app /app
+
+# Pre-bake the default embedding model into transformers.js's own cache so first start needs no network.
+RUN cd /app/apps/server && gosu node node -e \
+    'import("@xenova/transformers").then(m=>m.pipeline("feature-extraction","Xenova/all-MiniLM-L6-v2")).then(()=>console.log("model baked"))'
+
+COPY docker/demo/ /opt/demo/
+COPY docker/postgres-initdb/001-extensions.sql /opt/demo/001-extensions.sql
+RUN chmod +x /opt/demo/*.sh
+VOLUME /data
+EXPOSE 3660
+ENTRYPOINT ["/opt/demo/entrypoint.sh"]

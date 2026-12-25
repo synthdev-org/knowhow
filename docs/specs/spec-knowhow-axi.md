@@ -252,9 +252,67 @@ whatever plain data `mcp-server/` returns, per G2 — never dependent on that se
   `CLAUDE.md`/`AGENTS.md` snippet instructing an agent to prefer `knowhow-axi` over raw MCP tool
   calls for knowledge-base lookups — mirrors the AXI README's own documented pattern ("Add to your
   `CLAUDE.md`... Use `gh-axi` for GitHub").
-- **R7.2** No lower-overhead secondary path (an installable Agent Skill, per the AXI README's
-  "hooks and skills complement each other" guidance) is required for v1 — Could-tier per Scope;
-  only the setup-command path (R7.1) is in scope now.
+- **R7.2** *(amended 2026-12-25, built)* The lower-overhead secondary path is now `knowhow-axi
+  install claude-code` (plus `uninstall`, `status`): registers the MCP server with `claude mcp add
+  --scope user` (header `Authorization: Bearer ${KNOWHOW_API_KEY}`, so the key is never stored or
+  put on a command line), installs the skill (`--skills-url`/`KNOWHOW_SKILLS_URL` base URL of the
+  server's skills listener, or `--skill-file`) into `~/.claude/skills/knowhow`, and merges a
+  `SessionStart` hook into `~/.claude/settings.json`. Idempotent; each edited file is first copied to
+  `<file>.knowhow-backup` (once); other hooks and keys are preserved; `uninstall` removes only the
+  `knowhow` MCP entry, knowhow's own `SKILL.md` and the exact hook command; invalid `settings.json`
+  is refused untouched; a missing `claude` binary or skill source skips that step with a message.
+  Only `claude-code` is supported.
+- **R7.3** *(2026-12-25, built)* `knowhow-axi hook session-start` reads the hook JSON on stdin,
+  derives `org/repo` from `git remote get-url origin` of `cwd`, runs a `note:<org/repo>`-scoped
+  `knowhow_search` and prints a compact (at most 5 hits, one line each), untrusted-fenced block of
+  repo-scoped hits (`scope_match` present and not `other`; `injection_suspected` hits dropped).
+  Fail-open: always exits 0, never writes stderr, prints nothing on any error, a 3 s deadline, missing
+  config, unreachable server, no repo or no hits; usage errors also exit 0. It retains nothing:
+  transcripts are never auto-retained, notes stay deliberate (`remember`).
+- **R7.4** *(2026-12-25, built)* Prompt recall and save guidance for Claude Code. `install claude-code` also
+  merges a `UserPromptSubmit` hook (`knowhow-axi hook user-prompt`). It searches once per session
+  (state: a counters-only file in the OS temp dir keyed by a hash of `session_id`, pruned after 24 h) with the
+  prompt text as the query, skipped for slash commands, prompts under 20 chars, and any prompt the
+  `@knowhow/secret-shapes` tripwire matches (sent text is capped at the 500-char query limit), scoped to
+  `note:<org/repo>` when inferable; output is the session-start block shape, at most 2400 characters.
+  When `KNOWHOW_NOTES_URL` and `KNOWHOW_NOTES_KEY` are set, every block ends with the constant `SAVE_GUIDANCE`
+  (`src/domain/save-guidance.ts`), which states the current visibility truthfully: notes are tenant-visible
+  (`spec-shared-memory.md` is proposed, private/org is not built); change it there when that ships. No
+  transcript upload. `install claude-code --save-nudge` (opt-in) adds a `Stop` hook (`hook stop`): once per
+  session, only with notes configured and at least 3 prompts seen, it prints `{"decision":"block","reason":...}`;
+  it prints nothing when `stop_hook_active` is true. `uninstall` removes all three hook entries; `status`
+  reports `hook`, `prompt-hook`, `save-nudge`. Verified against the Claude Code hooks docs (UserPromptSubmit
+  stdin `prompt`/`session_id`, plain stdout as context; Stop stdin `stop_hook_active`, `decision`/`reason`).
+  Not verified in a live session.
+- **R7.5** *(2026-12-25, built)* Other agents, behind the `AgentTarget` port (`app/agents/managed-files.ts`
+  composes pieces onto each target). Codex: `~/.codex/hooks.json` (or `$CODEX_HOME`) gets the same
+  SessionStart and UserPromptSubmit commands (stdin `session_id`/`cwd`/`prompt`, plain stdout becomes developer
+  context, per Codex docs) and a managed block in `AGENTS.md`. Cursor: `~/.cursor/hooks.json`
+  `{version:1, hooks:{sessionStart:[{command,timeout}]}}` running `hook cursor-session-start` (stdin
+  `workspace_roots[0]` as cwd, stdout `{"additional_context"}`); `beforeSubmitPrompt` cannot add context, so no
+  prompt recall. opencode: managed block in `~/.config/opencode/AGENTS.md` plus a generated plugin
+  `~/.config/opencode/plugins/knowhow-axi.js` (`domain/opencode-plugin.ts`, marker on line 1; a same-named file
+  without the marker is refused and never removed). opencode v2 plugin contract, verified on v2.5.1: a local
+  `.js` file in `plugins/` loads, default export `{ id, setup(ctx) }`; `ctx.session.hook("prompt", fn)` receives
+  `{sessionID, prompt:{text}}` and is awaited before the model request; `ctx.session.hook("context", fn)` receives
+  the request and `event.system.push({type:"text",text})` reaches the provider request without being stored in
+  history; `ctx.location.directory` is the project dir. The plugin spawns `knowhow-axi hook user-prompt` with
+  Claude's stdin JSON (`session_id`, `cwd`, `prompt`; no new adapter needed), 4 s kill timeout, 3000-char cap,
+  swallows every error, one recall per session; the CLI keeps its secret scan, once-per-session state and fencing. Managed blocks (`domain/managed-block.ts`) are delimited by `<!-- knowhow-axi:begin`/
+  `end -->`, carry `AGENT_INSTRUCTIONS` (which embeds `SAVE_GUIDANCE`), and `setup --write` uses them for
+  `AGENTS.md` and `*.mdc` files (a new `.mdc` gets `alwaysApply: true`). Uninstall removes only our entries/block.
+
+  Per-agent support (no live agent session was run for any row; VERIFIED means checked against the installed
+  binary or the vendor's own docs, not observed working):
+
+  | Agent | Built | Basis | Not supported |
+  |---|---|---|---|
+  | Claude Code | SessionStart, UserPromptSubmit, opt-in Stop hooks; skill | VERIFIED against the hooks docs (stdin fields, plain stdout as context, `stop_hook_active`, `decision`/`reason`) and `claude` 2.1.352 flags; injection itself unobserved | transcript retention |
+  | Codex | SessionStart, UserPromptSubmit hooks; `AGENTS.md` block | doc-only (learn.chatgpt.com hooks and AGENTS.md pages, codex-cli 0.180.0 installed; hooks need one-time `/hooks` trust) | Stop nudge (contract not examined) |
+  | Cursor | `sessionStart` hook | doc-only (docs mirror plus installed app bundle, which agree on paths and the `sessionStart` response fields) | first-prompt recall (`beforeSubmitPrompt` cannot add context), Stop nudge (auto-submits, loop risk), user-level rules (UI only) |
+  | opencode | `AGENTS.md` block, plugin file (first-prompt recall) | plugin: run on the real opencode 2.5.1 binary against a local stub provider (isolated XDG dirs); MCP/rules: doc-only | Stop nudge, transcript retention; JSONC config refused; opencode 1.x plugin API not supported |
+
+  No path claims note privacy: every note is tenant-visible today.
 
 ### 9. Contextual next-step suggestions
 
@@ -567,3 +625,54 @@ requirements are amended to carry.
   Security NFR amended for the `remember`/`forget`/`notes` commands and `search --repo`; new
   `KNOWHOW_NOTES_URL`/`KNOWHOW_NOTES_KEY` config. Read commands unchanged. `docs/adr/0007-*` carries the
   matching "MCP client only" amendment.
+- **2026-12-25 (distribution, supersedes the "npm is the one channel" scoping):** G3's binary is now
+  built natively for linux x64/arm64 and macOS x64/arm64 (`scripts/build-binary.ts`,
+  `publish-knowhow-axi.yml`'s `build` matrix; macOS builds are ad-hoc re-signed after injection). The
+  workflow attaches the binaries and a merged `SHA256SUMS` to a draft GitHub Release. `apps/server`'s
+  skills listener serves `/install.sh` (POSIX sh): it detects OS/arch, downloads the matching asset
+  from `KNOWHOW_AXI_BASE_URL` (server default: `SKILLS_AXI_BASE_URL`), requires https unless
+  `KNOWHOW_AXI_ALLOW_INSECURE=1`, verifies the SHA-256 and installs nothing on a mismatch or a
+  missing checksum line. This adds the integrity check and platform guard the earlier scoping found
+  missing. The checksum shares an origin with the binary: it catches corruption, not a compromised
+  release host (signing is not built). The npm package still ships one binary (linux-x64, built by
+  the `gates` job), so its `os`/`cpu` stay `linux`/`x64`. Not yet run: the macOS and arm64 builds, and
+  the publish workflow end to end.
+- **2026-12-25:** `install`/`uninstall`/`status`/`hook session-start` added (R7.2/R7.3). MCP registration
+  uses the supported `claude mcp` CLI rather than editing `~/.claude.json`. No transcript auto-retention
+  (secrets risk); agent notes remain a deliberate act. Verified against the installed `claude` 2.1.352
+  (`mcp add/get/remove` store the `${KNOWHOW_API_KEY}` reference literally) and the Claude Code hooks
+  docs (`hooks.SessionStart[].hooks[]`, `cwd` on stdin, plain stdout added as context). Not verified:
+  that Claude Code expands `${VAR}` in a `claude mcp add --header` value at connection time (documented
+  for `.mcp.json` only), and the SEA binary with the new commands.
+- **2026-12-25:** `install|uninstall|status` accept `cursor`, `codex`, `opencode` and `all` (every agent found
+  locally). MCP registration only, behind one `AgentTarget` port (`src/app/agents/`, one file per agent):
+  Cursor merges `mcpServers.knowhow` into `~/.cursor/mcp.json` (`${env:KNOWHOW_API_KEY}` header; format from
+  the Cursor MCP docs, read through a rebranded mirror), opencode merges `mcp.servers.knowhow` into
+  `~/.config/opencode/opencode.json` (`{env:KNOWHOW_API_KEY}`; shape matches what `opencode mcp add --global`
+  v2.5.1 wrote), Codex runs `codex mcp add --url --bearer-token-env-var KNOWHOW_API_KEY` (codex-cli 0.180.0).
+  No session hook or skill for these agents: their hook stdout/context semantics were not verified. Same
+  safety rules as claude-code (idempotent, `.knowhow-backup` once, own entry only, non-JSON config refused).
+  Not verified in a live session of any of the three; opencode JSONC configs are refused, not edited.
+- **2026-12-25 (reach gap, R7.4/R7.5):** closes the "recall only at session start by repo name" gap.
+  Added `hook user-prompt`/`hook stop`/`hook cursor-session-start`, `install claude-code --save-nudge`,
+  hooks for Codex and Cursor, managed instruction blocks (Codex, opencode, `setup --write`). Choices: hook
+  state is counters only in a per-user temp dir and fails closed (a failed state write skips the search, so
+  an unwritable dir cannot cause a search per prompt); every prompt-derived query passes the secret-shape
+  tripwire; the save line states tenant-wide visibility and is the single `SAVE_GUIDANCE` constant. Left out:
+  transcript retention on Stop, history seeding, Cursor prompt recall. (opencode plugin added later 2026-12-25, see the opencode contract above.) Unverified: all hooks in
+  a live session, the SEA binary with the new events, repo-wide lint and the module-graph check for the new
+  `@knowhow/secret-shapes` devDependency, and the hand-edited `pnpm-lock.yaml` entry (run `pnpm install`).
+- **2026-12-25 (Codex/Cursor gaps):** Codex contract, read from learn.chatgpt.com/docs/hooks and proven on codex-cli
+  0.180.0 with a temp `CODEX_HOME` and a local fake Responses server: hooks.json is `{hooks:{Event:[{matcher?,hooks:[{type:"command",command,timeout}]}]}}`
+  (as we write it); stdin has `session_id`, `cwd`, `transcript_path`, `prompt` (UserPromptSubmit); Stop stdin adds `turn_id`,
+  `last_assistant_message` and `stop_hook_active` (false on the first stop, true on the continuation); Stop stdout must be JSON
+  (plain text invalid), `{"decision":"block","reason"}` starts a continuation. So the Claude `hook stop` is reused unchanged
+  and `install codex --save-nudge` adds it (off by default, once per session, still gated on `KNOWHOW_NOTES_*`).
+  Trust: non-managed hooks are skipped until reviewed in `/hooks` (recorded by hash in config.toml via the app server;
+  format undocumented), so install cannot pre-trust and prints/status repeats the `/hooks` instruction;
+  `--dangerously-bypass-hook-trust` is per run and not suggested. Install and status warn (never edit) when
+  `$CODEX_HOME/AGENTS.override.md` is non-empty. Cursor: docs.cursor.com redirects to docs.grok.com (Grok Build mirror);
+  sessionStart input has `session_id` and base `workspace_roots`, output `additional_context`; third-party docs map Claude
+  `SessionStart` to `sessionStart`, load `~/.claude/settings.json`, default on, "all matching hooks run" with no dedup. So `install`/`status`
+  warn when Claude's SessionStart hook is present, and session-start recall takes a 10 s per-repo claim (`START_DEDUP_MS`,
+  best effort). No Cursor Stop nudge (its `followup_message` auto-submits, loop_limit default 5).
