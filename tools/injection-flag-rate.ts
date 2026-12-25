@@ -1,3 +1,4 @@
+/* eslint-disable security-node/detect-unhandled-async-errors -- main() is wrapped in `.catch` at the bottom (exit 1); Codacy cannot see it across the function boundary */
 // plan-rag-gaps-2026-12.md Phase 5 "Measure": read-only. Runs the injection detector over a bounded sample of indexed chunks and prints the
 // flagged fraction by document source and kind. Never writes, never prints content or refs: counts only. Tenant-scoped through `SET LOCAL
 // app.tenant_id` per tenant, like every other tenant-scoped read. Env: POSTGRES_DB, POSTGRES_USER (+ HOST/PORT/PASSWORD); SAMPLE (default 5000).
