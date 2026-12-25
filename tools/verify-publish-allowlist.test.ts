@@ -83,7 +83,22 @@ const OIDC_TEST_FIXTURES_EXPECTED_FILES = [
   "dist/mock-oidc-provider.js",
   "package.json",
   "src/index.ts",
-  "src/mock-oidc-provider.ts",
+].sort();
+
+const CLIENT_DIR = path.join(REPO_ROOT, "packages/client");
+const CLIENT_EXPECTED_FILES = [
+  ...["client", "config", "errors", "http", "index", "mcp", "notes", "ref", "types"].flatMap((m) => [`dist/${m}.d.ts`, `dist/${m}.js`]),
+  "LICENSE",
+  "README.md",
+  "package.json",
+].sort();
+
+const TIER1_PORTS_DIR = path.join(REPO_ROOT, "packages/tier1-ports");
+const TIER1_PORTS_EXPECTED_FILES = [
+  ...["index", "sso-provider"].flatMap((m) => [`dist/${m}.d.ts`, `dist/${m}.js`]),
+  "LICENSE",
+  "README.md",
+  "package.json",
 ].sort();
 
 describe("published package `files` allowlists actually restrict npm pack contents", () => {
@@ -93,6 +108,15 @@ describe("published package `files` allowlists actually restrict npm pack conten
 
   it("@knowhow/oidc-test-fixtures's npm pack --dry-run output matches its declared files allowlist exactly", () => {
     expect(packedFiles(OIDC_TEST_FIXTURES_DIR)).toEqual(OIDC_TEST_FIXTURES_EXPECTED_FILES);
+  });
+
+  it("@knowhow/client ships only built output and no test files", () => {
+    expect(packedFiles(CLIENT_DIR)).toEqual(CLIENT_EXPECTED_FILES);
+  });
+
+  it("@knowhow/tier1-ports ships only built output, no test files, and no secret-shaped artifact", () => {
+    expect(packedFiles(TIER1_PORTS_DIR)).toEqual(TIER1_PORTS_EXPECTED_FILES);
+    expect(findSecretShapedFile(packedFiles(TIER1_PORTS_DIR))).toBeUndefined();
   });
 
   it("neither @knowhow/crypto nor @knowhow/oidc-test-fixtures ships a secret-shaped artifact", () => {

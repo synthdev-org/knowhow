@@ -21,11 +21,10 @@ export interface User {
    */
   email: string;
   /**
-   * Never crosses accounts/'s own boundary in plaintext. `null` for a
-   * JIT-provisioned SSO user (docs/plans/plan-sso-delivery.md Phase 4, R10)
-   * — `PasswordAuthenticationMethod` treats `null` as an immediate
-   * `unauthenticated` rejection (R14), never a crash, never a call to
-   * `PasswordHasher.verify`.
+   * Never crosses accounts/'s own boundary in plaintext. `null` for a row
+   * with no password (the column stays nullable for externally provisioned
+   * rows) — `PasswordAuthenticationMethod` treats `null` as an immediate
+   * `unauthenticated` rejection, never a call to `PasswordHasher.verify`.
    */
   passwordHash: string | null;
   role: Role;
@@ -41,8 +40,7 @@ export interface User {
 }
 
 /** Plain DTO in for `UserRepository.insert` (architecture rule 10).
- *  `passwordHash: null` for the JIT-provisioning path (R10) — the row's
- *  `password_hash` column is nullable as of Phase 4's migration. */
+ *  `passwordHash: null` is allowed because the `password_hash` column is nullable. */
 export interface NewUser {
   tenantId: string;
   email: string;

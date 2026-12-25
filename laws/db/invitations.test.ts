@@ -1,7 +1,6 @@
-// lexlegis law (stateful property test), DATABASE-BACKED: invitations (spec-accounts.md Decision log #12,
-// spec-sso.md "invited role at provisioning"), over the REAL InviteMember / RevokeInvitation /
-// AcceptInvitation and the REAL SSO sign-in (StartOidcLogin / CompleteOidcLogin) with the REAL Postgres
-// adapters. Tenant 0 has SSO; tenant 1 invites the same addresses, password only.
+// lexlegis law (stateful property test), DATABASE-BACKED: invitations (spec-accounts.md Decision log #12),
+// over the REAL InviteMember / RevokeInvitation / AcceptInvitation with the REAL Postgres adapters.
+// Both tenants invite the same addresses.
 //
 // Properties, after every step:
 //  - a password accept succeeds exactly once, never after revoke or expiry, and creates the user in the
@@ -11,8 +10,6 @@
 //  - only the newest invitation of an email can be accepted;
 //  - revoking or accepting one also revokes its pending duplicates (`legacyDuplicate` writes the rows
 //    that exist from before re-invite revoked them);
-//  - an SSO sign-in that provisions takes the role of the newest invitation of ITS tenant, if
-//    pending and unexpired (else member), and uses it up; signing in an existing user changes no role and uses nothing up;
 //  - only the inviting tenant's admin revokes;
 //  - demoting or removing an inviter cancels their pending invitations (`legacyDemote` writes the role
 //    without doing so, as before the rule: those can never be accepted, and promotion cancels them);
@@ -37,7 +34,7 @@ import { CryptoSecureTokenGenerator } from "../../packages/accounts/src/adapters
 import { PgInvitationRepository } from "../../packages/accounts/src/adapters/postgres/pg-invitation-repository.ts";
 import { PgUserRepository } from "../../packages/accounts/src/adapters/postgres/pg-user-repository.ts";
 import { testDatabaseGate } from "./db-support.ts";
-import { FakeIdp, muteSsoAuditLog, openSso, REDIRECT_URI, type Sso } from "./sso-support.ts";
+import { muteAuditLog, openAccounts, type Accounts } from "./accounts-support.ts";
 
 type Role = "admin" | "member";
 interface MUser { id: string; tenant: number; role: Role }
@@ -48,15 +45,13 @@ const T = [0, 1];
 const EMAILS = [0, 1, 2];
 
 class InvitationLaw extends Law {
-  s!: Sso;
-  idp = new FakeIdp();
+  s!: Accounts;
   unmute?: () => void;
   tag = "";
   tenants: string[] = [];
   invs: MInv[] = [];
   users = new Map<number, MUser>(); // email index -> user (emails are globally unique)
   inviters: MAdmin[][] = []; // per tenant: the admins who invite, apart from the root one nothing touches
-  linked = new Set<number>(); // emails that have an SSO identity (subject = email index)
   problems: string[] = [];
   seq = 0;
   mailed = "";
@@ -70,17 +65,14 @@ class InvitationLaw extends Law {
   accept!: AcceptInvitation;
 
   override async beforeRun() {
-    this.unmute = muteSsoAuditLog();
-    this.idp = new FakeIdp();
-    this.s = await openSso(this.idp.client);
+    this.unmute = muteAuditLog();
+    this.s = await openAccounts();
     this.s.clock.at = Date.now(); // the invitation claim compares expires_at with the database's now()
     this.tag = randomUUID();
     this.tenants = [];
     for (const t of T) this.tenants.push(await this.s.tenant(`invite-${t}`));
-    await this.s.configure.execute({ actingRole: "admin", tenantId: this.tenants[0]!, issuer: this.issuer(), clientId: "client", clientSecret: "x", allowedEmailDomain: this.domain() });
     this.invs = [];
     this.users = new Map();
-    this.linked = new Set();
     this.problems = [];
     this.seq = 0;
     this.duringHash = undefined;
@@ -123,7 +115,6 @@ class InvitationLaw extends Law {
   given() {}
 
   domain() { return `co-${this.tag}.test`; }
-  issuer() { return `https://idp-${this.tag}.test`; }
   email(e: number) { return `p${e}@${this.domain()}`; }
   live(i: MInv) { return i.state === "pending" && !i.expired; }
   /** Every pending invitation of one (tenant, email) stops being usable. */
@@ -275,32 +266,6 @@ class InvitationLaw extends Law {
         const i = inv(p);
         await this.acceptByPassword(i, () => (remove ? this.remove(i.tenant, i.by) : this.setRole(i.tenant, i.by, "member")));
       }).when(some),
-      action("ssoSignIn", { email: Gen.choice(EMAILS) }, async ({ email: e }) => {
-        const started = await this.s.start.execute({ tenantId: this.tenants[0]!, issuer: this.issuer(), clientId: "client" });
-        const code = this.idp.codeFor(started.startUrl, { subject: `sub-${e}`, email: this.email(e), emailVerified: true });
-        const state = new URL(started.startUrl).searchParams.get("state")!;
-        const res = await this.s.complete.execute({ state, authorizationCode: code, browserBinding: started.browserBinding.secret, redirectUri: REDIRECT_URI });
-
-        const user = this.users.get(e);
-        const expectOk = this.linked.has(e) || !user || user.tenant === 0;
-        if (res.ok !== expectOk) {
-          this.problems.push(`ssoSignIn(p${e}): ok=${res.ok}, expected ${expectOk}`);
-          return;
-        }
-        if (!res.ok) return;
-        this.linked.add(e);
-        if (user) {
-          if (res.session.userId !== user.id) this.problems.push(`ssoSignIn(p${e}): signed in as another user`);
-          return;
-        }
-        const newest = this.newest(0, e);
-        const invited = newest && this.live(newest) && this.standing(this.inviter(0, newest.by)) ? newest : undefined;
-        if (invited) {
-          invited.state = "accepted";
-          this.cancel(0, e);
-        }
-        this.users.set(e, { id: res.session.userId, tenant: 0, role: invited?.role ?? "member" });
-      }),
     ];
   }
 

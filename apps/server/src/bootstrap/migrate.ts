@@ -108,51 +108,52 @@ async function recordApplied(
   );
 }
 
+export interface ExtraMigrationModule {
+  /** Ledger module name, e.g. "enterprise-sso". */
+  module: string;
+  migrations: ReadonlyArray<{ name: string; sql: string }>;
+}
+
+async function applyOnce(client: PgClient, moduleName: string, filename: string, readSql: () => string): Promise<void> {
+  if (await alreadyApplied(client, moduleName, filename)) {
+    return;
+  }
+  const sql = readSql();
+  await client.query("BEGIN");
+  try {
+    await client.query(sql);
+    await recordApplied(client, moduleName, filename);
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  }
+}
+
 /**
- * Run the full Phase-0 migration bootstrap against a single pg client/pool:
- * platform-bootstrap extension DDL first (seam K), then every module's
- * migrations in the seam-L-derived dependency order, each applied at most
- * once (tracked in `schema_migrations`).
+ * Run the full migration bootstrap against a single pg client/pool: platform-bootstrap extension DDL first (seam K),
+ * then every module's migrations in the seam-L-derived dependency order, each applied at most once (tracked in
+ * `schema_migrations`). Safe to call repeatedly.
  *
- * Safe to call repeatedly — already-applied migrations are skipped, and the
- * platform-bootstrap statements are themselves idempotent.
+ * Each migration's DDL and its ledger row are applied in ONE transaction (ROLLBACK on error), so this function can
+ * never itself cause a ledger/schema mismatch and a failed migration is retried in full on the next run.
  *
- * Each migration's DDL and its `schema_migrations` ledger row are applied in
- * ONE transaction (BEGIN before the file's SQL, COMMIT after `recordApplied`,
- * ROLLBACK on any error). Previously these were two independent statements —
- * a crash/dropped connection between them could leave the ledger claiming a
- * migration applied that never durably landed, or (found investigating a
- * real data-loss incident, 2026-09-07) the reverse: something outside this
- * function drops the migrated table later without touching the ledger, and
- * a subsequent run has no way to tell the two apart. The transaction alone
- * doesn't prevent an external DROP after the fact, but it does guarantee
- * THIS function's own apply-then-record step can never itself be the source
- * of a ledger/schema mismatch, and a failed migration is retried in full on
- * the next run rather than silently skipped (`alreadyApplied` only sees a
- * committed ledger row).
+ * `extraModules` (an operator-installed plugin's migrations, supplied as data) run after every open module, on the
+ * same ledger. They may reference tables the open modules own (tenancy.tenant, accounts.user), hence last.
  */
-export async function runMigrations(client: PgClient): Promise<void> {
+export async function runMigrations(client: PgClient, extraModules: readonly ExtraMigrationModule[] = []): Promise<void> {
   await runPlatformBootstrap(client);
   await ensureSchemaMigrationsTable(client);
 
   for (const moduleName of getOrderedModules()) {
-    const migrations = discoverModuleMigrations(moduleName);
+    for (const migration of discoverModuleMigrations(moduleName)) {
+      await applyOnce(client, migration.module, migration.filename, () => readFileSync(migration.path, "utf-8"));
+    }
+  }
 
-    for (const migration of migrations) {
-      if (await alreadyApplied(client, migration.module, migration.filename)) {
-        continue;
-      }
-
-      const sql = readFileSync(migration.path, "utf-8");
-      await client.query("BEGIN");
-      try {
-        await client.query(sql);
-        await recordApplied(client, migration.module, migration.filename);
-        await client.query("COMMIT");
-      } catch (err) {
-        await client.query("ROLLBACK");
-        throw err;
-      }
+  for (const extra of extraModules) {
+    for (const migration of extra.migrations) {
+      await applyOnce(client, extra.module, migration.name, () => migration.sql);
     }
   }
 }

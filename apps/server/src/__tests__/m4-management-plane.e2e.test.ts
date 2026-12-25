@@ -290,7 +290,7 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
       clock,
       sessionTtlMs: SESSION_TTL_MS,
     });
-    // plan-first-run.md Phase 3. No SSO in this suite, so every link is a password link.
+    // plan-first-run.md Phase 3. Every link is a password link.
     const inviteLinkRepository = new PgInviteLinkRepository(pool, pool);
     const inviteLink = {
       getInviteLinkStatus: new GetInviteLinkStatus({ inviteLinkRepository, clock }),

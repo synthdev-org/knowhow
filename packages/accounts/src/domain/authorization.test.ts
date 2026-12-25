@@ -38,29 +38,26 @@ const cases: Array<{ role: Role; action: string; subject: string; allowed: boole
   // docs/specs/spec-connector-health.md Decision 2/3; plan-deliver-
   // connector-health.md WP5 — the three remediation actions are admin-only.
   { role: "member", action: "manage", subject: "ConnectorHealth", allowed: false },
+  { role: "member", action: "read", subject: "SsoConfig", allowed: true },
+  { role: "member", action: "manage", subject: "SsoConfig", allowed: false },
   { role: "member", action: "read", subject: "ConnectorDiagnostics", allowed: false },
-  // spec-sso.md R6 — read is unconditional (any active member); manage
-  // (Configure/Update/DisableOidc) is admin-only, same shape as `manage
-  // ApiKey`/`manage WebhookContainer` above.
-  { role: "member", action: "read", subject: "OidcConfig", allowed: true },
-  { role: "member", action: "manage", subject: "OidcConfig", allowed: false },
   // spec-llm-usage-dashboard.md Decision 2 — read is unconditional (any
   // active member); no `manage` rule exists for this subject at all (this
   // feature has nothing to mutate), same shape as `read TenantSettings`/
-  // `read FactConflict`/`read ConnectorHealth`/`read OidcConfig` above.
+  // `read FactConflict`/`read ConnectorHealth` above.
   { role: "member", action: "read", subject: "LlmUsage", allowed: true },
   // docs/plans/plan-complete-wiki.md Phase 4 — admin-only, same shape as
-  // `manage ApiKey`/`manage WebhookContainer`/`manage OidcConfig` above; no
+  // `manage ApiKey`/`manage WebhookContainer` above; no
   // unconditional `read` grant exists for this subject (this file's own
   // header comment on `defineAbilityFor`).
   { role: "member", action: "manage", subject: "WikiConfluenceExportConfig", allowed: false },
   // docs/plans/plan-oidc-machine-credentials.md Phase 3 — admin-only, same
-  // shape as `manage ApiKey`/`manage WebhookContainer`/`manage OidcConfig`/
+  // shape as `manage ApiKey`/`manage WebhookContainer`/
   // `manage WikiConfluenceExportConfig` above.
   { role: "member", action: "manage", subject: "OAuthClient", allowed: false },
   // docs/plans/plan-improve-code-indexing.md Phase 3 — read is unconditional
   // (any active member); manage (UpdateEnrichmentLayerConfig) is admin-only,
-  // same shape as `read OidcConfig`/`manage OidcConfig` above.
+  // same shape as `read TenantSettings` above.
   { role: "member", action: "read", subject: "EnrichmentLayerConfig", allowed: true },
   { role: "member", action: "manage", subject: "EnrichmentLayerConfig", allowed: false },
   { role: "member", action: "read", subject: "IndexingPolicy", allowed: true },
@@ -83,8 +80,8 @@ const cases: Array<{ role: Role; action: string; subject: string; allowed: boole
   { role: "admin", action: "dismiss", subject: "FactConflict", allowed: true },
   { role: "admin", action: "revert", subject: "FactConflict", allowed: true },
   { role: "admin", action: "manage", subject: "ConnectorHealth", allowed: true },
-  { role: "admin", action: "read", subject: "OidcConfig", allowed: true },
-  { role: "admin", action: "manage", subject: "OidcConfig", allowed: true },
+  { role: "admin", action: "read", subject: "SsoConfig", allowed: true },
+  { role: "admin", action: "manage", subject: "SsoConfig", allowed: true },
   { role: "admin", action: "read", subject: "LlmUsage", allowed: true },
   { role: "admin", action: "manage", subject: "WikiConfluenceExportConfig", allowed: true },
   { role: "admin", action: "manage", subject: "OAuthClient", allowed: true },

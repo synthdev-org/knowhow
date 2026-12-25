@@ -22,6 +22,7 @@
     { "path": "../../packages/connectors/confluence" },
     { "path": "../../packages/connectors/slack" },
     { "path": "../../packages/net-guards" },
+    { "path": "../../packages/tier1-ports" },
     { "path": "../../packages/connectors/github" },
     { "path": "../../packages/connectors/code" },
     { "path": "../../packages/connectors/notion" },

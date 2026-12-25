@@ -3,7 +3,6 @@
 // fragment so no server or proxy log sees it. On load this screen reads it,
 // removes it from the address bar, mints a CSRF pair, and asks the server
 // what the link wants (`POST /join/preview`):
-//   - `sso`: the organisation uses single sign-on, so go to the sign-in page;
 //   - `password`: show an email + password form that names the company domain;
 //   - gone (410): the link is expired, revoked or orphaned.
 // The shell treats this route like the login route (no session lookup, no
@@ -12,7 +11,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Alert, Button, Field, FieldLabel, Heading, Input, Skeleton, Stack, Text } from "@knowhow/ui";
 
-import type { CsrfResponse, JoinPreviewResponse, JoinRequest, JoinResponse } from "@knowhow/accounts/http-contract";
+import type { CsrfResponse, JoinPreviewResponse, JoinRequest, JoinResponse, JoinSignInRequiredResponse } from "@knowhow/accounts/http-contract";
 
 import { ApiHttpError, ApiNetworkError, apiGet, apiPost, LOGIN_ROUTE, type ApiClientDeps } from "../../api/client";
 import { describeApiError } from "../../lib/describe-api-error";
@@ -28,13 +27,23 @@ export function tokenFromHash(hash: string): string | null {
 type Phase =
   | { kind: "loading" }
   | { kind: "gone" }
-  | { kind: "failed"; message: string }
-  | { kind: "sso" }
-  | { kind: "password"; domain: string };
+  | { kind: "failed"; message: string; loginLink?: boolean }
+  | { kind: "password"; domain: string }
+  | { kind: "created" };
+
+const SSO_PHASE: Phase = { kind: "failed", message: "Your organisation signs in with single sign-on. Go to the login page and enter your work email.", loginLink: true };
+
+const SSO_UNAVAILABLE_MESSAGE = "Single sign-on is temporarily unavailable; try again shortly.";
+
+const describeSsoOutage = (status: number, body: { error?: string } | undefined) => (status === 503 && body?.error === "sso_unavailable" ? SSO_UNAVAILABLE_MESSAGE : undefined);
 
 function describeJoinError(cause: unknown, domain: string): string {
   return describeApiError(cause, {
     describeStatus: (status, body) => {
+      const outage = describeSsoOutage(status, body);
+      if (outage !== undefined) {
+        return outage;
+      }
       if (status === 400 && body?.error === "domain_not_allowed") {
         return `Use your company email, ending in @${domain}.`;
       }
@@ -92,13 +101,12 @@ export function JoinScreen({ apiDeps = {}, navigate = defaultNavigate, hash = wi
         if (cancelled) {
           return;
         }
-        setCsrfToken(csrf);
         if (preview.method === "sso") {
-          setPhase({ kind: "sso" });
-          navigate(LOGIN_ROUTE);
-        } else {
-          setPhase({ kind: "password", domain: preview.domain });
+          setPhase(SSO_PHASE);
+          return;
         }
+        setCsrfToken(csrf);
+        setPhase({ kind: "password", domain: preview.domain });
       } catch (cause) {
         if (cancelled) {
           return;
@@ -108,7 +116,7 @@ export function JoinScreen({ apiDeps = {}, navigate = defaultNavigate, hash = wi
         } else {
           // eslint-disable-next-line no-console
           console.error("admin: failed to read the invite link", cause);
-          setPhase({ kind: "failed", message: cause instanceof ApiNetworkError ? "Could not reach the server. Check your connection and reload this page." : describeApiError(cause) });
+          setPhase({ kind: "failed", message: cause instanceof ApiNetworkError ? "Could not reach the server. Check your connection and reload this page." : describeApiError(cause, { describeStatus: describeSsoOutage }) });
         }
       }
     })();
@@ -133,16 +141,21 @@ export function JoinScreen({ apiDeps = {}, navigate = defaultNavigate, hash = wi
     setSubmitting(true);
     setError(null);
     try {
-      await apiPost<JoinResponse, JoinRequest>("/join", { token, email, password }, apiDeps, { "x-csrf-token": csrfToken });
+      const joined = await apiPost<JoinResponse | JoinSignInRequiredResponse, JoinRequest>("/join", { token, email, password }, apiDeps, { "x-csrf-token": csrfToken });
+      // 202: the account exists but SSO applies now, so no session was minted. Login enforces SSO.
+      if ("outcome" in joined) {
+        setPhase({ kind: "created" });
+        return;
+      }
       navigate(DASHBOARD_ROUTE);
     } catch (cause) {
       if (cause instanceof ApiHttpError && cause.status === 410) {
         setPhase({ kind: "gone" });
         return;
       }
+      // SSO took over between the preview and the submit (or the SSO service is unreachable and joining fails closed).
       if (cause instanceof ApiHttpError && cause.body?.error === "sso_required") {
-        setPhase({ kind: "sso" });
-        navigate(LOGIN_ROUTE);
+        setPhase(SSO_PHASE);
         return;
       }
       setError(describeJoinError(cause, phase.domain));
@@ -168,12 +181,19 @@ export function JoinScreen({ apiDeps = {}, navigate = defaultNavigate, hash = wi
       {phase.kind === "failed" ? (
         <Alert tone="danger" role="alert">
           {phase.message}
+          {phase.loginLink === true ? (
+            <>
+              {" "}
+              <a href={LOGIN_ROUTE}>Go to login</a>
+            </>
+          ) : null}
         </Alert>
       ) : null}
-      {phase.kind === "sso" ? (
-        <Text role="status">
-          Your organization uses single sign-on. Taking you to the <a href={LOGIN_ROUTE}>sign-in page</a>…
-        </Text>
+      {phase.kind === "created" ? (
+        <Alert tone="success" role="status">
+          Your account was created; sign in to continue.{" "}
+          <a href={LOGIN_ROUTE}>Go to sign in</a>
+        </Alert>
       ) : null}
       {phase.kind === "password" ? (
         <>

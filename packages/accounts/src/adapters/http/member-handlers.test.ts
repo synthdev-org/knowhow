@@ -9,7 +9,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable, Writable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
-import { ForbiddenError, LastAdminError, ValidationError } from "../../domain/errors.js";
+import { ForbiddenError, LastAdminError, SsoUnavailableError, ValidationError } from "../../domain/errors.js";
 import { createAccountsServer, type AccountsServerDeps } from "./accounts-http-server.js";
 import { SESSION_COOKIE_NAME } from "./session-cookie.js";
 
@@ -139,10 +139,20 @@ const SESSION_COOKIE_HEADER = { cookie: `${SESSION_COOKIE_NAME}=tok` };
 // --- POST /api/accounts/invitations/accept -----------------------------------
 
 describe("POST /api/accounts/invitations/accept", () => {
+  it("maps an SSO outage to 503 sso_unavailable", async () => {
+    const acceptInvitation = { execute: vi.fn().mockRejectedValue(new SsoUnavailableError()) };
+    const { server } = createAccountsServer(fakeDeps({ acceptInvitation }));
+
+    const res = await dispatch(server, { url: "/api/accounts/invitations/accept", method: "POST", body: { token: "t", password: "correct-horse-battery" } });
+
+    expect(res.status).toBe(503);
+    expect(JSON.parse(res.body)).toEqual({ error: "sso_unavailable" });
+  });
+
   it.each([
     ["sso_required", 403],
     ["invalid_or_expired_token", 401],
-  ])("R12: answers a refused accept (%s) with %i and no session cookie", async (reason, status) => {
+  ])("answers a refused accept (%s) with %i and no session cookie", async (reason, status) => {
     const acceptInvitation = { execute: vi.fn().mockResolvedValue({ ok: false, reason }) };
     const { server } = createAccountsServer(fakeDeps({ acceptInvitation }));
 
@@ -150,6 +160,17 @@ describe("POST /api/accounts/invitations/accept", () => {
 
     expect(res.status).toBe(status);
     expect(JSON.parse(res.body)).toEqual({ error: reason });
+    expect(res.headers?.["set-cookie"]).toBeUndefined();
+  });
+
+  it("answers joined_sign_in_required with 202, no cookie and no session lookup", async () => {
+    const acceptInvitation = { execute: vi.fn().mockResolvedValue({ ok: false, reason: "joined_sign_in_required" }) };
+    const { server } = createAccountsServer(fakeDeps({ acceptInvitation }));
+
+    const res = await dispatch(server, { url: "/api/accounts/invitations/accept", method: "POST", body: { token: "t", password: "correct-horse-battery" } });
+
+    expect(res.status).toBe(202);
+    expect(JSON.parse(res.body)).toEqual({ outcome: "joined_sign_in_required" });
     expect(res.headers?.["set-cookie"]).toBeUndefined();
   });
 
@@ -485,6 +506,25 @@ describe("POST /api/accounts/members/invite", () => {
 
     expect(res.status).toBe(403);
     expect(JSON.parse(res.body)).toEqual({ error: "forbidden" });
+  });
+
+  it("refuses a member with 403 without draining the tenant's issuance bucket", async () => {
+    const role = { current: "member" as "admin" | "member" };
+    const resolveSession = { execute: vi.fn(async () => ({ ok: true as const, userId: "user-1", tenantId: "tenant-drain", role: role.current, sessionId: "session-1" })) };
+    const inviteMember = { execute: vi.fn().mockResolvedValue({ invitationId: "inv-x" }) };
+    const { server } = createAccountsServer(fakeDeps({ resolveSession, inviteMember, now: () => 0 }));
+    const post = () => dispatch(server, { url: "/api/accounts/members/invite", method: "POST", headers: SESSION_COOKIE_HEADER, body: { email: "a@acme.com", role: "member" } });
+
+    for (let i = 0; i < 30; i++) {
+      expect((await post()).status).toBe(403);
+    }
+    expect(inviteMember.execute).not.toHaveBeenCalled();
+
+    role.current = "admin";
+    for (let i = 0; i < 20; i++) {
+      expect((await post()).status).toBe(201);
+    }
+    expect((await post()).status).toBe(429);
   });
 
   it("returns 429 once the per-tenant invite bucket (INVITE_TENANT_LIMIT, capacity 20) is exhausted", async () => {

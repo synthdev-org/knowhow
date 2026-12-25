@@ -78,7 +78,7 @@ describe("LoginScreen install gate", () => {
 });
 
 describe("ClaimScreen submit", () => {
-  it("posts the prefilled key with the csrf header and goes to /admin/setup", async () => {
+  it("posts the prefilled key with the csrf header and goes to /admin", async () => {
     const register = vi.fn(() => json(201, { userId: "u", tenantId: "t", role: "admin" }));
     const fetchImpl = server({ "/install": unclaimed, "/csrf": () => json(200, { csrfToken: "tok" }), "/register": register });
     const navigate = vi.fn();
@@ -86,7 +86,7 @@ describe("ClaimScreen submit", () => {
 
     await fillClaim();
 
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/admin/setup"));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/admin"));
     const call = fetchImpl.mock.calls.find(([url]) => url.endsWith("/register")) as unknown as [string, RequestInit];
     expect(JSON.parse(call[1].body as string)).toEqual({ companyKey: "acme-corp", companyName: "Acme Corp", adminEmail: "a@acme.com", adminPassword: "longenough1" });
     expect((call[1].headers as Record<string, string>)["x-csrf-token"]).toBe("tok");

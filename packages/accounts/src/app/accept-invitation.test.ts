@@ -8,6 +8,8 @@
 
 import { describe, expect, it } from "vitest";
 
+import { SsoUnavailableError } from "../domain/errors.js";
+
 import { EmailAlreadyInUseError, ValidationError } from "../domain/errors.js";
 import type { Invitation } from "../domain/invitation.js";
 import type { User } from "../domain/user.js";
@@ -225,9 +227,9 @@ describe("AcceptInvitation.execute", () => {
   });
 });
 
-describe("AcceptInvitation.execute — tenant requires SSO", () => {
-  it("refuses a password account and leaves the invitation pending", async () => {
-    const invitationRepository = fakeInvitationRepository({ byTokenHash: PENDING_INVITATION });
+describe("AcceptInvitation SSO enforcement", () => {
+  it("refuses with sso_required, leaving the invitation pending, when the tenant enforces SSO", async () => {
+    const invitationRepository = fakeInvitationRepository({ byTokenHash: PENDING_INVITATION, accept: () => CREATED_USER });
     const useCase = new AcceptInvitation({
       invitationRepository,
       sessionStore: fakeSessionStore(),
@@ -235,23 +237,64 @@ describe("AcceptInvitation.execute — tenant requires SSO", () => {
       secureTokenGenerator: fixedTokenGenerator("session-token"),
       clock: fixedClock(),
       sessionTtlMs: 3_600_000,
-      oidcConfigRepository: {
-        findByTenantId: async () => ({
-          id: "oidc-1",
-          tenantId: TENANT_ID,
-          issuer: "https://idp.example.com",
-          clientId: "client",
-          allowedEmailDomain: "acme.test",
-          ssoEnforced: true,
-          status: "active",
-          hasBeenUsedSuccessfully: true,
-          createdAt: NOW.toISOString(),
-          updatedAt: NOW.toISOString(),
-        }),
-      },
+      sso: { isSsoEnforced: async (tenantId) => tenantId === TENANT_ID },
     });
 
     await expect(useCase.execute({ token: "valid", password: "chosen-password" })).resolves.toEqual({ ok: false, reason: "sso_required" });
     expect(invitationRepository.accept).not.toHaveBeenCalled();
+  });
+
+  it("propagates the typed SSO outage, leaving the invitation pending and minting no session", async () => {
+    const invitationRepository = fakeInvitationRepository({ byTokenHash: PENDING_INVITATION, accept: () => CREATED_USER });
+    const sessionStore = fakeSessionStore();
+    const useCase = new AcceptInvitation({
+      invitationRepository,
+      sessionStore,
+      passwordHasher: fakePasswordHasher(),
+      secureTokenGenerator: fixedTokenGenerator("session-token"),
+      clock: fixedClock(),
+      sessionTtlMs: 3_600_000,
+      sso: { isSsoEnforced: async () => { throw new SsoUnavailableError(); } },
+    });
+
+    await expect(useCase.execute({ token: "valid", password: "chosen-password" })).rejects.toBeInstanceOf(SsoUnavailableError);
+    expect(invitationRepository.accept).not.toHaveBeenCalled();
+    expect(sessionStore.insertCalls).toHaveLength(0);
+  });
+  const postCommitCase = (isSsoEnforced: (t: string) => Promise<boolean>) => {
+    const invitationRepository = fakeInvitationRepository({ byTokenHash: PENDING_INVITATION, accept: () => CREATED_USER });
+    const sessionStore = fakeSessionStore();
+    const useCase = new AcceptInvitation({
+      invitationRepository,
+      sessionStore,
+      passwordHasher: fakePasswordHasher(),
+      secureTokenGenerator: fixedTokenGenerator("session-token"),
+      clock: fixedClock(),
+      sessionTtlMs: 3_600_000,
+      sso: { isSsoEnforced },
+    });
+    return { useCase, invitationRepository, sessionStore };
+  };
+
+  it("returns joined_sign_in_required with no session when SSO becomes enforced after the accept commits", async () => {
+    let calls = 0;
+    const { useCase, invitationRepository, sessionStore } = postCommitCase(async () => ++calls > 1);
+
+    await expect(useCase.execute({ token: "valid", password: "chosen-password" })).resolves.toEqual({ ok: false, reason: "joined_sign_in_required" });
+    expect(invitationRepository.accept).toHaveBeenCalledTimes(1);
+    expect(sessionStore.insertCalls).toHaveLength(0);
+  });
+
+  it("fails closed to joined_sign_in_required when the post-commit SSO check is unavailable", async () => {
+    let calls = 0;
+    const { useCase, sessionStore } = postCommitCase(async () => {
+      if (++calls > 1) {
+        throw new SsoUnavailableError();
+      }
+      return false;
+    });
+
+    await expect(useCase.execute({ token: "valid", password: "chosen-password" })).resolves.toEqual({ ok: false, reason: "joined_sign_in_required" });
+    expect(sessionStore.insertCalls).toHaveLength(0);
   });
 });

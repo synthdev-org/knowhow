@@ -23,7 +23,7 @@
 // is the only multi-barrel importer.
 
 import { Pool } from "pg";
-import { metrics, trace, type Counter, type Meter } from "@opentelemetry/api";
+import { metrics, trace, type Meter } from "@opentelemetry/api";
 
 // --- a. OTel SDK bootstrap — FIRST, so everything downstream is traced once
 // real spans exist (D8). Must run before any other module is imported for
@@ -36,6 +36,11 @@ import { describeSearchSourceTypes, recordQueryOutcomeCount, recordResultSourceT
 // platform-bootstrap extension DDL itself, ahead of every module's own
 // migrations — seam K — so this file does not call that separately.)
 import { runMigrations } from "./bootstrap/migrate.js";
+import { withTimeout } from "@knowhow/timeouts";
+import { loadSsoPlugin } from "./bootstrap/sso-plugin.js";
+import { legacySsoEnvNames, loadSsoPluginConfig } from "./config/sso-plugin.config.js";
+import { isAllowedHostInProduction } from "@knowhow/net-guards";
+import type { SsoAdminPort, SsoLoginPort, SsoPluginDeps } from "@knowhow/tier1-ports";
 import { makeDenseArmRecorder, probeEfSearch, probeIterativeScan } from "./bootstrap/hnsw-ef-search-probe.js";
 
 // --- per-module config loaders (D3, rule 13). Each reads only its own
@@ -430,30 +435,26 @@ import { buildReranker, warmupReranker } from "./bootstrap/reranker.js";
 // module, never shared across a module boundary (architecture rule 5).
 import {
   AcceptInvitation,
+  CompleteSsoLogin,
+  ConfigureSso,
+  DisableSso,
+  GetSsoConfig,
+  guardSso,
+  ResolveLoginMethod,
+  UpdateSsoConfig,
+  NOOP_SSO,
   ChangeRole,
   ClearAccountConnectorQuarantine,
-  // spec-sso.md R3-R6 (plan-sso-delivery.md Phase 2) — the four OIDC-config
-  // use cases plus their two new adapters (HttpOidcClient/
-  // OidcClientSecretCipher) and one new Postgres repository, wired ONLY
-  // inside main()'s own `if (accountsConfig.ssoEnabled)` sub-gate below —
-  // see that block's own comment for why.
-  ConfigureOidc,
-  // spec-sso.md R7-R14 (plan-sso-delivery.md Phase 4) — the OIDC login flow
-  // itself: two new Postgres repositories, the OidcAuthenticationMethod seam
-  // implementation, the three login-flow use cases, and the purge scheduler
-  // for expired oidc_login_attempt rows. Same ssoEnabled sub-gate as Phase 2.
-  CompleteOidcLogin,
   CreateAccountWebhookContainer,
   // docs/plans/plan-complete-wiki.md Phase 4 gap-fix — accounts/app's three
   // thin authorize-then-delegate wrappers around wiki/'s
   // ConfluenceExportConfigAdmin port, wired ONLY inside main()'s own
   // `if (wikiConfig.confluenceExport.enabled && ...)` sub-gate above (same
-  // reasoning as ConfigureOidc et al.'s own comment: administering the
+  // reasoning: administering the
   // export config needs the same encryption key RunConfluenceExport does).
   CreateWikiConfluenceExportConfig,
   CryptoSecureTokenGenerator,
   DisableAccountWebhookContainer,
-  DisableOidc,
   DisableWikiConfluenceExportConfig,
   DismissConflict,
   ExportLlmUsageCsv,
@@ -481,10 +482,8 @@ import {
   DeleteContainerIndexingPolicy,
   GetLlmTotalCost,
   GetLlmUsageSummary,
-  GetOidcConfig,
   GetWebhookHealth,
   HashWasmPasswordHasher,
-  HttpOidcClient,
   CreateInviteLink,
   GetInviteLinkStatus,
   InviteMember,
@@ -503,14 +502,8 @@ import {
   Login,
   LoggingEmailSender,
   Logout,
-  OidcAuthenticationMethod,
-  OidcClientSecretCipher,
-  OidcLoginAttemptPurgeScheduler,
   PgInvitationRepository,
   PgInviteLinkRepository,
-  PgOidcConfigRepository,
-  PgOidcIdentityRepository,
-  PgOidcLoginAttemptRepository,
   PgPasswordResetRepository,
   PgSessionStore,
   PgUserRepository,
@@ -526,7 +519,6 @@ import {
   RemoveMember,
   RequestPasswordReset,
   ResetPassword,
-  ResolveLoginMethod,
   ResolveSession,
   RetryAccountConnectorSync,
   RevertResolution,
@@ -535,16 +527,12 @@ import {
   RevokeAgentKey,
   RevokeAllAgentKeysForUser,
   RevokeWebhookToken,
-  StartOidcLogin,
   SYSTEM_CLOCK as ACCOUNTS_SYSTEM_CLOCK,
   UpdateAccountWebhookContainer,
   UpdateEnrichmentLayerConfig,
-  UpdateOidcConfig,
   UpdateWikiConfluenceExportConfig,
   createAccountsServer,
-  isAllowedIssuerHostInProduction,
   type AccountsServerDeps,
-  type OidcConfigRepository,
 } from "@knowhow/accounts";
 
 // --- packages/admin's static-file server (docs/adr/0005) — same
@@ -702,6 +690,8 @@ export function selectRawChatModel(config: LlmProviderConfig, meter?: Meter): Ra
 
 interface AccountsHttpWiringDeps {
   accountsConfig: ReturnType<typeof loadAccountsConfig>;
+  /** The loaded SSO plugin's ports already wrapped fail-closed, or the no-op pair when none is installed. */
+  sso: { login: SsoLoginPort; admin: SsoAdminPort; available: boolean; redirectBaseUrl: string | null };
   clearConnectorQuarantine: ClearConnectorQuarantine;
   conflictAdmin: PgConflictAdmin;
   /** docs/specs/spec-activity.md — undefined when ACTIVITY_ENABLED=false (route 404s). */
@@ -1009,147 +999,32 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     const dismissConflict = new DismissConflict({ conflictAdmin: deps.conflictAdmin });
     const revertResolution = new RevertResolution({ conflictAdmin: deps.conflictAdmin });
 
-    // spec-sso.md's own "Composition root wiring" section / plan-sso-
-    // delivery.md Phase 2 — a nested sub-gate inside this file's existing
-    // `deps.accountsConfig.transportEnabled`-gated block: "when false, none of
-    // this spec's routes or use cases are wired." All four use cases (and
-    // their two new adapters + one new Postgres repository) are
-    // constructed together, or not at all — `AccountsServerDeps`'s own
-    // four OIDC fields are optional exactly so this can stay `undefined`
-    // here without widening every OTHER construction site of
-    // `AccountsServerDeps` (see that interface's own doc comment).
-    let configureOidc: ConfigureOidc | undefined;
-    let updateOidcConfig: UpdateOidcConfig | undefined;
-    let disableOidc: DisableOidc | undefined;
-    let getOidcConfig: GetOidcConfig | undefined;
-    // spec-sso.md R12 (plan-sso-delivery.md Phase 4) — `Login`'s own
-    // ssoEnforced check needs the SAME `oidcConfigRepository` instance
-    // Phase 2's four use cases share, so it's declared here (outside the
-    // sub-gate below) and `login` is constructed AFTER that block, not
-    // before it as in every earlier revision of this file.
-    let oidcConfigRepositoryForLogin: Pick<OidcConfigRepository, "findByTenantId" | "findByAllowedDomain"> | undefined;
-    let ssoLoginFailuresCounter: Counter | undefined;
-    // spec-sso.md R7-R14 (plan-sso-delivery.md Phase 5) — the three
-    // login-flow HTTP handlers' own optional deps (auth-handlers.ts's
-    // `AuthHandlerDeps`), populated inside the `ssoEnabled` sub-gate below
-    // alongside `resolveLoginMethod`/`completeOidcLogin` themselves; stay
-    // `undefined` (and the three routes 404) when SSO isn't wired.
-    let resolveLoginMethodForHttp: ResolveLoginMethod | undefined;
-    let completeOidcLoginForHttp: CompleteOidcLogin | undefined;
-    let oidcRedirectUriForHttp: string | undefined;
-    if (deps.accountsConfig.ssoEnabled) {
-      if (!deps.accountsConfig.oidcEncryptionKey) {
-        // loadAccountsConfig() already fails fast on this exact condition
-        // (missing key + ssoEnabled true) — reaching here would mean that
-        // guard was bypassed somehow; treat it as the same kind of
-        // startup-time defect, not a runtime path a real deployment can
-        // hit.
-        throw new Error("accounts: ACCOUNTS_SSO_ENABLED is on but no oidcEncryptionKey was loaded — this should have failed fast in loadAccountsConfig()");
-      }
-      if (!deps.accountsConfig.oidcRedirectBaseUrl) {
-        // Same fail-fast discipline as the encryption-key check above —
-        // Phase 4's StartOidcLogin is this field's first real consumer
-        // (accounts.config.ts's own doc comment on oidcRedirectBaseUrl).
-        throw new Error("accounts: ACCOUNTS_SSO_ENABLED is on but ACCOUNTS_OIDC_REDIRECT_BASE_URL is not set");
-      }
-      const oidcConfigRepository = new PgOidcConfigRepository(deps.pools.default, deps.pools.default);
-      const clientSecretCipher = new OidcClientSecretCipher({ key: deps.accountsConfig.oidcEncryptionKey });
-      // Phase 2's own discovery-failure counter (spec-sso.md
-      // Observability) — `knowhow.accounts.sso.oidc_discovery.failures
-      // {reason}`, the same `@knowhow/accounts` meter every other accounts/
-      // counter above uses.
-      const oidcDiscoveryFailures = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.oidc_discovery.failures");
-      const ssoEnforcementDisabled = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.enforcement_disabled");
-      const ssoTokenExchangeFailures = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.token_exchange.failures");
-      const allowPrivateNetwork = deps.accountsConfig.oidcAllowPrivateNetwork;
-      if (allowPrivateNetwork) {
-        // eslint-disable-next-line no-console
-        console.warn("accounts: ACCOUNTS_OIDC_ALLOW_PRIVATE_NETWORK is on — any tenant admin can make this server call internal hosts");
-      }
-      const oidcClient = new HttpOidcClient({
-        isAllowedIssuerHost: (url) => isAllowedIssuerHostInProduction(url, { allowPrivateNetwork }),
-        timeoutMs: 5_000, // spec-sso.md NFR "Reliability" — 5s bounded timeout on every IdP call
-        metrics: { discoveryFailures: oidcDiscoveryFailures, tokenExchangeFailures: ssoTokenExchangeFailures },
-      });
-      configureOidc = new ConfigureOidc({ oidcConfigRepository, oidcClient, clientSecretCipher });
-      updateOidcConfig = new UpdateOidcConfig({ oidcConfigRepository, oidcClient, clientSecretCipher, metrics: { enforcementDisabled: ssoEnforcementDisabled } });
-      disableOidc = new DisableOidc({ oidcConfigRepository, metrics: { enforcementDisabled: ssoEnforcementDisabled } });
-      getOidcConfig = new GetOidcConfig({ oidcConfigRepository });
-      oidcConfigRepositoryForLogin = oidcConfigRepository;
-
-      // spec-sso.md R7-R11/R13/R14 (plan-sso-delivery.md Phase 4) — the
-      // login flow itself. `accounts.oidc_identity`/`accounts.oidc_login_attempt`
-      // repositories, both pinned to the SAME default pool every other
-      // accounts/ adapter in this block uses.
-      const oidcIdentityRepository = new PgOidcIdentityRepository(deps.pools.default, deps.pools.default);
-      const oidcLoginAttemptRepository = new PgOidcLoginAttemptRepository(deps.pools.default, deps.pools.default);
-
-      ssoLoginFailuresCounter = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.login.failures");
-      const ssoJitProvisioned = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.jit_provisioned");
-      const ssoLinked = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.linked");
-
-      const ssoLoginSuccesses = metrics.getMeter("@knowhow/accounts").createCounter("knowhow.accounts.sso.login.successes");
-
-      const oidcAuthenticationMethod = new OidcAuthenticationMethod({
-        oidcConfigRepository,
-        clientSecretCipher,
-        oidcClient,
-        oidcIdentityRepository,
+    const accountsMeter = metrics.getMeter("@knowhow/accounts");
+    const ssoAdmin = { admin: deps.sso.admin };
+    const sso: NonNullable<AccountsServerDeps["sso"]> = {
+      resolveLoginMethod: new ResolveLoginMethod({ sso: deps.sso.login }),
+      completeSsoLogin: new CompleteSsoLogin({
+        sso: deps.sso.login,
         userRepository: accountsUserRepository,
-        metrics: { loginFailures: ssoLoginFailuresCounter, jitProvisioned: ssoJitProvisioned, linked: ssoLinked },
-      });
-
-      const startOidcLogin = new StartOidcLogin({
-        oidcClient,
-        oidcLoginAttemptRepository,
-        secureTokenGenerator: accountsSecureTokenGenerator,
-        clock: ACCOUNTS_SYSTEM_CLOCK,
-        loginAttemptTtlMs: 10 * 60 * 1000, // 10 minutes — a real user completing an IdP redirect round trip comfortably fits; not exposed as its own env var (only the purge interval is, per spec-sso.md's own Composition root wiring section).
-        redirectUri: `${deps.accountsConfig.oidcRedirectBaseUrl}/api/accounts/sso/callback`,
-      });
-
-      // plan-sso-delivery.md Phase 5 — the /login-method, /sso/start,
-      // /sso/callback HTTP routes ARE wired now (auth-handlers.ts's own
-      // header comment), so these three are assigned onto
-      // accountsServerDeps below rather than left dangling as they were
-      // through Phase 4.
-      const resolveLoginMethod = new ResolveLoginMethod({ oidcConfigRepository, startOidcLogin });
-      const completeOidcLogin = new CompleteOidcLogin({
-        metrics: { loginFailures: ssoLoginFailuresCounter, loginSuccesses: ssoLoginSuccesses },
-        oidcLoginAttemptRepository,
-        oidcAuthenticationMethod,
-        oidcConfigRepository,
+        invitationRepository: accountsInvitationRepository,
         sessionStore: accountsSessionStore,
         secureTokenGenerator: accountsSecureTokenGenerator,
         clock: ACCOUNTS_SYSTEM_CLOCK,
         sessionTtlMs: deps.accountsConfig.sessionTtlMs,
-      });
-      resolveLoginMethodForHttp = resolveLoginMethod;
-      completeOidcLoginForHttp = completeOidcLogin;
-      // MUST equal exactly what StartOidcLogin (above) built into the
-      // authorize URL it sent the IdP — same composed string, read once
-      // here rather than re-derived at request time.
-      oidcRedirectUriForHttp = `${deps.accountsConfig.oidcRedirectBaseUrl}/api/accounts/sso/callback`;
-
-      // The purge sweep for expired oidc_login_attempt rows (Security
-      // review's own resource-exhaustion mitigation) — the one piece of
-      // this block that IS live regardless of HTTP-route wiring, since it
-      // guards a table already reachable the moment SSO is enabled.
-      const oidcLoginAttemptPurgeScheduler = new OidcLoginAttemptPurgeScheduler({
-        intervalMs: deps.accountsConfig.oidcLoginAttemptPurgeIntervalMs,
-        repository: oidcLoginAttemptRepository,
-        onTickError: (error) => {
-          // eslint-disable-next-line no-console
-          console.error("accounts: oidc_login_attempt purge tick failed", error);
+        metrics: {
+          loginFailures: accountsMeter.createCounter("knowhow.accounts.sso.login.failures"),
+          loginSuccesses: accountsMeter.createCounter("knowhow.accounts.sso.login.successes"),
+          jitProvisioned: accountsMeter.createCounter("knowhow.accounts.sso.jit_provisioned"),
         },
-      });
-      oidcLoginAttemptPurgeScheduler.start();
-    }
-    // spec-sso.md R12 — constructed AFTER the sub-gate above so it can
-    // reference oidcConfigRepositoryForLogin/ssoLoginFailuresCounter when
-    // SSO is enabled; both stay `undefined` (Login's own optional fields)
-    // when it isn't, leaving password login's behavior byte-identical to
-    // every pre-Phase-4 revision of this file.
+      }),
+      getSsoConfig: new GetSsoConfig(ssoAdmin),
+      configureSso: new ConfigureSso(ssoAdmin),
+      updateSsoConfig: new UpdateSsoConfig(ssoAdmin),
+      disableSso: new DisableSso(ssoAdmin),
+      redirectBaseUrl: deps.sso.redirectBaseUrl,
+      available: deps.sso.available,
+    };
+
     const login = new Login({
       userRepository: accountsUserRepository,
       passwordHasher: accountsPasswordHasher,
@@ -1157,44 +1032,42 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       secureTokenGenerator: accountsSecureTokenGenerator,
       clock: ACCOUNTS_SYSTEM_CLOCK,
       sessionTtlMs: deps.accountsConfig.sessionTtlMs,
-      oidcConfigRepository: oidcConfigRepositoryForLogin,
-      metrics: { ssoLoginFailures: ssoLoginFailuresCounter },
+      sso: deps.sso.login,
+      metrics: { ssoLoginFailures: accountsMeter.createCounter("knowhow.accounts.sso.login.failures") },
     });
 
     const acceptInvitation = new AcceptInvitation({
+      sso: deps.sso.login,
       invitationRepository: accountsInvitationRepository,
       sessionStore: accountsSessionStore,
       passwordHasher: accountsPasswordHasher,
       secureTokenGenerator: accountsSecureTokenGenerator,
       clock: ACCOUNTS_SYSTEM_CLOCK,
       sessionTtlMs: deps.accountsConfig.sessionTtlMs,
-      oidcConfigRepository: oidcConfigRepositoryForLogin,
     });
 
-    // plan-first-run.md Phase 3. SSO off on the server: no config repository,
-    // so every link is a password link.
+    // plan-first-run.md Phase 3.
     const inviteLink: AccountsServerDeps["inviteLink"] = {
       getInviteLinkStatus: new GetInviteLinkStatus({
         inviteLinkRepository: accountsInviteLinkRepository,
         clock: ACCOUNTS_SYSTEM_CLOCK,
-        oidcConfigRepository: oidcConfigRepositoryForLogin,
       }),
       createInviteLink: new CreateInviteLink({
+        sso: deps.sso.login,
         inviteLinkRepository: accountsInviteLinkRepository,
         secureTokenGenerator: accountsSecureTokenGenerator,
         clock: ACCOUNTS_SYSTEM_CLOCK,
-        oidcConfigRepository: oidcConfigRepositoryForLogin,
       }),
       revokeInviteLink: new RevokeInviteLink({ inviteLinkRepository: accountsInviteLinkRepository }),
       previewInviteLink: new PreviewInviteLink({
+        sso: deps.sso.login,
         inviteLinkRepository: accountsInviteLinkRepository,
         clock: ACCOUNTS_SYSTEM_CLOCK,
-        oidcConfigRepository: oidcConfigRepositoryForLogin,
       }),
       joinViaInviteLink: new JoinViaInviteLink({
+        sso: deps.sso.login,
         inviteLinkRepository: accountsInviteLinkRepository,
         clock: ACCOUNTS_SYSTEM_CLOCK,
-        oidcConfigRepository: oidcConfigRepositoryForLogin,
         sessionStore: accountsSessionStore,
         passwordHasher: accountsPasswordHasher,
         secureTokenGenerator: accountsSecureTokenGenerator,
@@ -1205,6 +1078,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     const accountsServerDeps: AccountsServerDeps = {
       registerAccount,
       getInstallStatus: new GetInstallStatus({ userRepository: accountsUserRepository }),
+      sso,
       login,
       logout,
       resolveSession,
@@ -1258,13 +1132,6 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       getLlmTotalCost,
       listLlmUsageEntries,
       exportLlmUsageCsv,
-      configureOidc,
-      updateOidcConfig,
-      disableOidc,
-      getOidcConfig,
-      resolveLoginMethod: resolveLoginMethodForHttp,
-      completeOidcLogin: completeOidcLoginForHttp,
-      oidcRedirectUri: oidcRedirectUriForHttp,
       // docs/plans/plan-complete-wiki.md Phase 4 gap-fix — `undefined`
       // when `deps.wikiConfig.confluenceExport.enabled` is `false` (see the
       // hoisted `let` declarations' own comment above), so
@@ -1389,6 +1256,61 @@ function wireAdminStaticServer(
   }
 }
 
+/** What the host hands an SSO plugin (composition-root injection of trusted code; never a cross-module port). */
+function buildSsoPluginDeps(defaultPool: TenantPoolMap["default"], allowPrivateNetwork: boolean): SsoPluginDeps {
+  const ssoMeter = metrics.getMeter("@knowhow/sso-plugin");
+  const counters = new Map<string, ReturnType<Meter["createCounter"]>>();
+  const env: Record<string, string | undefined> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (key.startsWith("KNOWHOW_SSO_")) env[key] = value;
+  }
+  /* eslint-disable no-console */
+  return {
+    db: defaultPool,
+    isAllowedHost: (url) => isAllowedHostInProduction(url, { allowPrivateNetwork }),
+    env,
+    now: () => new Date(),
+    log: {
+      info: (msg, fields) => console.info(msg, fields ?? {}),
+      warn: (msg, fields) => console.warn(msg, fields ?? {}),
+      error: (msg, fields) => console.error(msg, fields ?? {}),
+    },
+    counter: (name, labels) => {
+      let counter = counters.get(name);
+      if (counter === undefined) {
+        counter = ssoMeter.createCounter(name);
+        counters.set(name, counter);
+      }
+      counter.add(1, labels);
+    },
+  };
+  /* eslint-enable no-console */
+}
+
+const SSO_PURGE_INTERVAL_MS = 10 * 60 * 1000;
+const SSO_PURGE_TIMEOUT_MS = 60_000;
+
+/** Periodic cleanup of expired login attempts; errors are logged, never fatal. */
+function startSsoAttemptPurge(purge: (() => Promise<void>) | undefined): void {
+  if (purge === undefined) return;
+  // Bounded (architecture rule 12): a hung plugin call times out, and a tick never starts while the previous one runs.
+  let running = false;
+  const timer = setInterval(() => {
+    if (running) return;
+    running = true;
+    // Promise.resolve().then also catches a synchronous throw from the plugin, which would otherwise crash the process.
+    withTimeout(Promise.resolve().then(purge), SSO_PURGE_TIMEOUT_MS, "sso purgeExpiredAttempts")
+      .catch((error: unknown) => {
+        // eslint-disable-next-line no-console
+        console.error("sso-plugin: purge of expired login attempts failed", error);
+      })
+      .finally(() => {
+        running = false;
+      });
+  }, SSO_PURGE_INTERVAL_MS);
+  timer.unref();
+}
+
 async function main(): Promise<void> {
   // a. OTel SDK bootstrap — first.
   initOtel();
@@ -1475,12 +1397,33 @@ async function main(): Promise<void> {
   // Pool's own constructor options, not a Postgres GUC, so it cannot be
   // overridden per-connection after the fact — only a pool built without
   // it in the first place is exempt.)
+  // The optional SSO plugin loads before the migration run so its migrations ride the same ledger. Its factory must
+  // not query the database (the schema does not exist yet). Unset KNOWHOW_SSO_PLUGIN means no import is attempted.
+  const ssoPluginConfig = loadSsoPluginConfig();
+  // The built-in OIDC SSO is gone: an upgrade that still carries its settings would silently fall back to password
+  // login for every tenant, including ones that enforced SSO. Say so at boot.
+  const legacySsoEnv = legacySsoEnvNames();
+  if (legacySsoEnv.length > 0 && ssoPluginConfig.pluginName === null) {
+    // eslint-disable-next-line no-console
+    console.warn(`sso: ${legacySsoEnv.join(", ")} no longer have any effect and no KNOWHOW_SSO_PLUGIN is set: every tenant signs in with a password, including tenants that enforced SSO`);
+  }
+  if (ssoPluginConfig.pluginName !== null && ssoPluginConfig.allowPrivateNetwork) {
+    // eslint-disable-next-line no-console
+    console.warn("sso: KNOWHOW_SSO_ALLOW_PRIVATE_NETWORK is on: any tenant admin can make this server call internal hosts");
+  }
+  const ssoLoaded = await loadSsoPlugin(ssoPluginConfig, buildSsoPluginDeps(pools.default, ssoPluginConfig.allowPrivateNetwork));
   const migrationPool = new Pool({
     connectionString: tenancyConfig.defaultDbUrl,
     connectionTimeoutMillis: 5_000,
   });
   try {
-    await runMigrations(migrationPool);
+    // One dedicated connection: BEGIN/DDL/COMMIT must all run on the same session, which a bare Pool does not guarantee.
+    const migrationClient = await migrationPool.connect();
+    try {
+      await runMigrations(migrationClient, ssoLoaded.migrations.length > 0 ? [{ module: "enterprise-sso", migrations: ssoLoaded.migrations }] : []);
+    } finally {
+      migrationClient.release();
+    }
   } finally {
     await migrationPool.end();
   }
@@ -2146,9 +2089,7 @@ async function main(): Promise<void> {
   const webhookTokenRevoker = new PgWebhookTokenRevoker(pools.default);
 
   // plan-webhook-completion.md Phase 2 — HMAC signature verification. A
-  // SECOND deployment-wide, un-rotatable AES-256-GCM key alongside d.13's
-  // ACCOUNTS_OIDC_ENCRYPTION_KEY (same gap, restated in that plan's own
-  // Security review) — shared by WebhookContainerAdminService's create/
+  // deployment-wide, un-rotatable AES-256-GCM key — shared by WebhookContainerAdminService's create/
   // update use cases (.encrypt, below) and ReceiveWebhook's request path
   // (.decrypt, below), one instance, never re-constructed per call.
   const webhookSigningSecretCipher = new WebhookSigningSecretCipher({ key: connectorsWebhookConfig.signingEncryptionKey });
@@ -3426,8 +3367,7 @@ async function main(): Promise<void> {
   // above this block) rather than inline, because `accountsServerDeps`
   // (`accountsConfig.transportEnabled`'s own later block) needs to reference
   // them regardless of whether they end up populated — same
-  // `let ... ; if (...) { x = ... }` shape spec-sso.md's own `configureOidc`
-  // et al. already use just below.
+  // `let ... ; if (...) { x = ... }` shape.
   let createWikiConfluenceExportConfigForHttp: CreateWikiConfluenceExportConfig | undefined;
   let updateWikiConfluenceExportConfigForHttp: UpdateWikiConfluenceExportConfig | undefined;
   let disableWikiConfluenceExportConfigForHttp: DisableWikiConfluenceExportConfig | undefined;
@@ -3538,7 +3478,7 @@ async function main(): Promise<void> {
   }
 
   // d.12 — the agent-skill download server: no ports into any module.
-  const { server: skillsHttpServer } = createSkillsServer({ skillFile: skillsConfig.skillFile });
+  const { server: skillsHttpServer } = createSkillsServer(skillsConfig);
   // A bind failure (e.g. EADDRINUSE) arrives as an 'error' event; without this
   // listener it would crash every other surface in the process.
   skillsHttpServer.on("error", (error) => {
@@ -3606,7 +3546,10 @@ async function main(): Promise<void> {
     // eslint-disable-next-line no-console
     logger: { warn: (event, fields) => console.warn(`projects: ${event}`, fields) },
   });
+  const ssoPorts = guardSso(ssoLoaded.plugin ?? NOOP_SSO);
+  startSsoAttemptPurge(ssoLoaded.plugin?.purgeExpiredAttempts?.bind(ssoLoaded.plugin));
   await wireAccountsHttpTransport({
+    sso: { ...ssoPorts, available: ssoLoaded.plugin !== null, redirectBaseUrl: ssoPluginConfig.redirectBaseUrl },
     projectsManagement,
     conventionRuleAdmin: conventionsRuntime.ruleAdmin,
     accountsConfig,

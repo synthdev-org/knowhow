@@ -28,8 +28,8 @@
 @source "../../ui/src/components/**/*.tsx";
 
 /*
- * spec-sso.md acceptance 7: 44x44px touch targets on the login screen and the
- * SSO panel at and below 768px. The switch keeps its track size; its label is
+ * 44x44px touch targets on the login screen and other `data-touch-targets`
+ * panels at and below 768px. The switch keeps its track size; its label is
  * the target.
  */
 @media (width <= 768px) {

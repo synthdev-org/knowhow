@@ -51,6 +51,7 @@
     "@knowhow/connectors-confluence": "workspace:*",
     "@knowhow/connectors-slack": "workspace:*",
     "@knowhow/net-guards": "workspace:*",
+    "@knowhow/tier1-ports": "workspace:*",
     "@knowhow/connectors-github": "workspace:*",
     "@knowhow/connectors-code": "workspace:*",
     "@knowhow/projects": "workspace:*",

@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { EmailAlreadyInUseError, ValidationError } from "../domain/errors.js";
+import { EmailAlreadyInUseError, SsoUnavailableError, ValidationError } from "../domain/errors.js";
 import { hashOpaqueToken } from "../domain/hash-token.js";
 import type { ResolvedInviteLink } from "../domain/invite-link.js";
 import type { User } from "../domain/user.js";
@@ -12,12 +12,10 @@ import {
   NOW,
   TENANT_ID,
   fakeInviteLinkRepository,
-  fakeOidcLookup,
   fakePasswordHasher,
   fakeSessionStore,
   fixedClock,
   fixedTokenGenerator,
-  makeOidcConfig,
 } from "./test-support.js";
 
 const LINK: ResolvedInviteLink = {
@@ -45,7 +43,9 @@ const INPUT = { token: "link-token", email: "ann@acme.test", password: "correct 
 function build(options: {
   link?: ResolvedInviteLink | null;
   joined?: User | null;
-  oidc?: ReturnType<typeof fakeOidcLookup>;
+  ssoConfigured?: boolean;
+  /** Successive `isSsoConfigured` answers, for a change between the two checks. */
+  ssoAnswers?: Array<boolean | Error>;
 }) {
   const inviteLinkRepository = fakeInviteLinkRepository({ resolved: options.link === undefined ? LINK : options.link, joined: options.joined === undefined ? MEMBER : options.joined });
   const sessionStore = fakeSessionStore();
@@ -53,11 +53,11 @@ function build(options: {
   const deps = {
     inviteLinkRepository,
     clock: fixedClock(),
-    oidcConfigRepository: options.oidc,
     sessionStore,
     passwordHasher,
     secureTokenGenerator: fixedTokenGenerator("session-token"),
     sessionTtlMs: 3_600_000,
+    sso: options.ssoAnswers ? { isSsoConfigured: async () => { const a = options.ssoAnswers!.shift()!; if (a instanceof Error) throw a; return a; } } : options.ssoConfigured === undefined ? undefined : { isSsoConfigured: async () => options.ssoConfigured! },
   };
   return { inviteLinkRepository, sessionStore, passwordHasher, preview: new PreviewInviteLink(deps), join: new JoinViaInviteLink(deps) };
 }
@@ -75,17 +75,11 @@ describe("PreviewInviteLink", () => {
     expect(inviteLinkRepository.findByTokenHash).toHaveBeenCalledWith(hashOpaqueToken("t"));
   });
 
-  it("sends the holder to SSO while SSO is configured", async () => {
-    const { preview } = build({ oidc: fakeOidcLookup({ own: makeOidcConfig() }) });
-
-    expect(await preview.execute({ token: "t" })).toEqual({ ok: true, method: "sso" });
-  });
-
   it.each([
     ["unknown or revoked", null, "not_found"],
     ["expired", { ...LINK, expiresAt: NOW.toISOString() }, "expired"],
     ["orphaned by a demoted creator", { ...LINK, creatorActiveAdmin: false }, "creator_inactive"],
-    ["without a stored domain and no SSO", { ...LINK, allowedEmailDomain: null }, "no_domain"],
+    ["without a stored domain", { ...LINK, allowedEmailDomain: null }, "no_domain"],
   ])("refuses a link that is %s", async (_name, link, cause) => {
     expect(await build({ link }).preview.execute({ token: "t" })).toEqual({ ok: false, reason: "invalid_or_expired_link", cause });
   });
@@ -130,19 +124,6 @@ describe("JoinViaInviteLink", () => {
     expect(passwordHasher.hash).not.toHaveBeenCalled();
   });
 
-  it("refuses with sso_required while SSO is configured, creating nothing", async () => {
-    const { join, inviteLinkRepository } = build({ oidc: fakeOidcLookup({ own: makeOidcConfig() }) });
-
-    expect(await join.execute(INPUT)).toEqual({ ok: false, reason: "sso_required" });
-    expect(inviteLinkRepository.join).not.toHaveBeenCalled();
-  });
-
-  it("checks the link before SSO: a dead link under SSO is still gone", async () => {
-    const { join } = build({ link: null, oidc: fakeOidcLookup({ own: makeOidcConfig() }) });
-
-    expect(await join.execute(INPUT)).toEqual({ ok: false, reason: "invalid_or_expired_link", cause: "not_found" });
-  });
-
   it("refuses a link with no stored domain as gone, ahead of the email check", async () => {
     const { join } = build({ link: { ...LINK, allowedEmailDomain: null } });
 
@@ -183,5 +164,51 @@ describe("JoinViaInviteLink", () => {
 
     expect(await join.execute(INPUT)).toEqual({ ok: false, reason: "invalid_or_expired_link", cause: "lost_race" });
     expect(sessionStore.insert).not.toHaveBeenCalled();
+  });
+});
+
+describe("invite links when the tenant's SSO is configured", () => {
+  it("previews method sso", async () => {
+    expect(await build({ ssoConfigured: true }).preview.execute({ token: "t" })).toEqual({ ok: true, method: "sso" });
+  });
+
+  it("refuses the join with sso_required before touching the password or the repository", async () => {
+    const { join, inviteLinkRepository, passwordHasher } = build({ ssoConfigured: true });
+
+    expect(await join.execute(INPUT)).toEqual({ ok: false, reason: "sso_required" });
+    expect(inviteLinkRepository.join).not.toHaveBeenCalled();
+    expect(passwordHasher.hash).not.toHaveBeenCalled();
+  });
+
+  it("mints no session and reports the created account when SSO is configured between the first check and the join", async () => {
+    const t = build({ ssoAnswers: [false, true] });
+
+    expect(await t.join.execute(INPUT)).toEqual({ ok: false, reason: "joined_sign_in_required" });
+    expect(t.inviteLinkRepository.join).toHaveBeenCalledTimes(1);
+    expect(t.sessionStore.insertCalls).toHaveLength(0);
+  });
+
+  it("propagates the typed outage from the preview and the first join check, before any write", async () => {
+    const outage = () => ({ ssoAnswers: [new SsoUnavailableError()] });
+
+    await expect(build(outage()).preview.execute({ token: "t" })).rejects.toBeInstanceOf(SsoUnavailableError);
+    const t = build(outage());
+    await expect(t.join.execute(INPUT)).rejects.toBeInstanceOf(SsoUnavailableError);
+    expect(t.inviteLinkRepository.join).not.toHaveBeenCalled();
+  });
+
+  it("fails closed to joined_sign_in_required, minting no session, when the post-commit check meets an outage", async () => {
+    const t = build({ ssoAnswers: [false, new SsoUnavailableError()] });
+
+    expect(await t.join.execute(INPUT)).toEqual({ ok: false, reason: "joined_sign_in_required" });
+    expect(t.sessionStore.insertCalls).toHaveLength(0);
+  });
+
+  it("still refuses an unusable link as invalid, not as sso", async () => {
+    expect(await build({ link: null, ssoConfigured: true }).join.execute(INPUT)).toMatchObject({ ok: false, reason: "invalid_or_expired_link" });
+  });
+
+  it("keeps the password path when SSO is not configured", async () => {
+    expect(await build({ ssoConfigured: false }).preview.execute({ token: "t" })).toEqual({ ok: true, method: "password", domain: "acme.test" });
   });
 });

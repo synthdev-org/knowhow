@@ -24,8 +24,6 @@ import type { Invitation, NewInvitation } from "../domain/invitation.js";
 import type { InvitationRepository } from "../domain/invitation-repository.js";
 import type { InviteLink, InviteLinkJoin, NewInviteLink, ResolvedInviteLink } from "../domain/invite-link.js";
 import type { InviteLinkRepository } from "../domain/invite-link-repository.js";
-import type { OidcConfig } from "../domain/oidc-config.js";
-import type { OidcConfigRepository } from "../domain/oidc-config-repository.js";
 import type { PasswordHasher } from "../domain/password-hasher.js";
 import type { NewPasswordReset, PasswordReset } from "../domain/password-reset.js";
 import type { PasswordResetRepository } from "../domain/password-reset-repository.js";
@@ -300,6 +298,8 @@ export function fakeInvitationRepository(options?: {
   byId?: Invitation | null;
   /** `accept` behaviour (default: no claim, `null`). */
   accept?: () => User | null;
+  /** `provisionSsoUser` behaviour (default: a passwordless member). */
+  provision?: (tenantID: string, email: string) => Promise<User>;
 }): FakeInvitationRepository {
   const insertCalls: NewInvitation[] = [];
   const statusUpdates: Array<{ tenantId: string; id: string; status: string }> = [];
@@ -324,6 +324,9 @@ export function fakeInvitationRepository(options?: {
     findByTokenHash: vi.fn(async () => options?.byTokenHash ?? null),
     findById: vi.fn(async () => options?.byId ?? null),
     accept: vi.fn(async () => options?.accept?.() ?? null),
+    provisionSsoUser: vi.fn(
+      options?.provision ?? (async (tenantID: string, email: string) => makeUser("sso-user", "member", { tenantId: tenantID, email, passwordHash: null })),
+    ),
     updateStatus: vi.fn(async (tenantID: string, id: string, status: Invitation["status"]) => {
       statusUpdates.push({ tenantId: tenantID, id, status });
     }),
@@ -370,36 +373,6 @@ export function fakeInviteLinkRepository(options?: {
       joins.push(input);
       return options?.joined ?? null;
     }),
-  };
-}
-
-/** An SSO config for `TENANT_ID`; override per test. */
-export function makeOidcConfig(overrides: Partial<OidcConfig> = {}): OidcConfig {
-  return {
-    id: "oidc-1",
-    tenantId: TENANT_ID,
-    issuer: "https://idp.acme.test",
-    clientId: "client",
-    allowedEmailDomain: "acme.test",
-    ssoEnforced: false,
-    status: "active",
-    hasBeenUsedSuccessfully: false,
-    createdAt: NOW.toISOString(),
-    updatedAt: NOW.toISOString(),
-    ...overrides,
-  };
-}
-
-/** The slice of `OidcConfigRepository` the invite-link use cases read. */
-export function fakeOidcLookup(options?: {
-  /** This tenant's own config (default none). */
-  own?: OidcConfig | null;
-  /** The config that holds a domain claim (default none). */
-  byDomain?: OidcConfig | null;
-}): Pick<OidcConfigRepository, "findByTenantId" | "findByAllowedDomain"> {
-  return {
-    findByTenantId: vi.fn(async () => options?.own ?? null),
-    findByAllowedDomain: vi.fn(async () => options?.byDomain ?? null),
   };
 }
 

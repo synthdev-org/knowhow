@@ -19,7 +19,6 @@
 // (architecture rule 14 / ADR 0005's "backend isolation is structural").
 import type {
   CallSiteDto,
-  ConfigureOidcRequest,
   ConfluenceExportConfigDto,
   ConflictDispositionDto,
   ConflictStatusDto,
@@ -32,7 +31,6 @@ import type {
   GetActivityResponse,
   GetLlmTotalCostResponse,
   GetLlmUsageSummaryResponse,
-  GetOidcConfigResponse,
   IndexingDefaultResponse,
   IndexingPoliciesResponse,
   ListConflictsResponse,
@@ -43,8 +41,6 @@ import type {
   ListWebhookHealthResponse,
   LlmUsageGroupByDto,
   LlmUsageStatusDto,
-  OidcConfigDto,
-  OidcConfigResponse,
   RedeliverParkedEventsResponse,
   RetryConnectorSyncResponse,
   RevertResolutionRequest,
@@ -52,7 +48,6 @@ import type {
   SetIndexingPolicyRequest,
   SetIndexingPolicyResponse,
   UpdateEnrichmentLayerConfigRequest,
-  UpdateOidcConfigRequest,
   UpdateWikiConfluenceExportConfigRequest,
   WikiConfluenceExportConfigResponse,
 } from "@knowhow/accounts/http-contract";
@@ -84,7 +79,7 @@ import type {
 // contract file in this same change, so the shape below is imported, not
 // hand-duplicated.
 export type { IndexingPolicyDto, StampedContainerDto } from "@knowhow/accounts/http-contract";
-export type { ConfluenceExportConfigDto, EnrichmentLayerConfigDto, ErrorResponse, OidcConfigDto };
+export type { ConfluenceExportConfigDto, EnrichmentLayerConfigDto, ErrorResponse };
 
 export type { ConventionRuleDto, ConventionRuleConflictResponse } from "@knowhow/accounts/http-contract";
 export type { CreateProjectRequest, GithubConnectionDto, ListGithubConnectionsResponse, ProjectDto, ProjectSourceDto, RepoCandidatesResponse, StartGithubConnectionResponse } from "@knowhow/accounts/http-contract";
@@ -255,7 +250,7 @@ export function logout(deps: ApiClientDeps = {}): Promise<void> {
 /** Deduped across every component that calls it in the same page load — a
  *  single in-flight `GET /session` promise, shared. `AppShell` (nav-gating
  *  the admin-only "OAuth clients" link) and several wrapped screens
- *  (Members/Connectors/Conflicts/SSO/Confluence-export) each independently
+ *  (Members/Connectors/Conflicts/Confluence-export) each independently
  *  need the viewer's role and previously each issued their own `GET
  *  /session` request — up to two calls per navigation, racy if the session
  *  state changed between them (code-review finding). Safe as a module-level
@@ -459,34 +454,6 @@ export function redeliverParkedEvents(containerId: string, deps: ApiClientDeps =
   return apiPost<RedeliverParkedEventsResponse, undefined>(`/webhook-containers/${encodeURIComponent(containerId)}/redeliver`, undefined, deps);
 }
 
-/** `GET /api/accounts/oidc-config` — spec-sso.md R3-R6 (plan-sso-delivery.md
- * Phase 3). Available to any active member (read access; the mutations
- * below are admin-only, enforced server-side) — `oidcConfig` is `null` when
- * the tenant has never configured OIDC (not an error; spec's UX
- * "Empty/first-use"). */
-export function getOidcConfig(deps: ApiClientDeps = {}): Promise<GetOidcConfigResponse> {
-  return apiGet<GetOidcConfigResponse>("/oidc-config", deps);
-}
-
-/** `POST /api/accounts/oidc-config` — creates the tenant's first OIDC
- * configuration (R3). Admin-only (CASL-enforced server-side); rejected
- * typed (409 `already_exists`) if one already exists for this tenant —
- * `updateOidcConfig` below is used instead once one does. The issuer's
- * discovery document is validated server-side before the row is written
- * (R4) — this IS "Test connection," no separate dry-run endpoint. */
-export function configureOidc(input: ConfigureOidcRequest, deps: ApiClientDeps = {}): Promise<OidcConfigResponse> {
-  return apiPost<OidcConfigResponse, ConfigureOidcRequest>("/oidc-config", input, deps);
-}
-
-/** `PUT /api/accounts/oidc-config` — replaces the tenant's existing OIDC
- * configuration wholesale (an omitted `clientSecret` keeps the stored one,
- * per `contract.ts`'s own header comment on
- * `updateOidcConfigRequestSchema`). Admin-only; same discovery-validation
- * gate as `configureOidc` above. */
-export function updateOidcConfig(input: UpdateOidcConfigRequest, deps: ApiClientDeps = {}): Promise<OidcConfigResponse> {
-  return apiPut<OidcConfigResponse, UpdateOidcConfigRequest>("/oidc-config", input, deps);
-}
-
 /** `POST /api/accounts/wiki/confluence-export-config` — docs/plans/
  * plan-complete-wiki.md Phase 4. Creates the tenant's first Confluence
  * export configuration. Admin-only (CASL-enforced server-side); `apiToken`
@@ -495,8 +462,7 @@ export function updateOidcConfig(input: UpdateOidcConfigRequest, deps: ApiClient
  * doc comment). There is no `GET` counterpart in this phase — the calling
  * screen tracks whichever config it already knows about (from a create/
  * update response earlier in the same session) locally, deciding create vs.
- * `updateWikiConfluenceExportConfig` below the same way `SsoSettingsScreen`
- * decides `configureOidc` vs. `updateOidcConfig`, from local state rather
+ * `updateWikiConfluenceExportConfig` below from local state rather
  * than a fetch. */
 export function createWikiConfluenceExportConfig(
   input: CreateWikiConfluenceExportConfigRequest,
@@ -535,7 +501,7 @@ export function disableWikiConfluenceExportConfig(deps: ApiClientDeps = {}): Pro
  * (`read EnrichmentLayerConfig` is granted unconditionally; the mutation
  * below is admin-only, enforced server-side) — always resolves to a real
  * `EnrichmentLayerConfigDto`, falling back to the source-type default when
- * no per-tenant override row exists yet (unlike `getOidcConfig`, there is no
+ * no per-tenant override row exists yet (there is no
  * `null`/"never configured" state here). */
 export function getEnrichmentLayerConfig(source: string, deps: ApiClientDeps = {}): Promise<EnrichmentLayerConfigResponse> {
   const search = new URLSearchParams({ source });

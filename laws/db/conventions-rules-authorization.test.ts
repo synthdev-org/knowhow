@@ -34,7 +34,7 @@ import { unit } from "../../packages/conventions/src/domain/rules/rule-fixtures.
 import { RULE_DECISIONS } from "../../packages/conventions/src/domain/rules/transitions.ts";
 import { PgTenantResolver } from "../../packages/tenancy/src/adapters/postgres/pg-tenant-resolver.ts";
 import { ensureSchemas, testDatabaseGate } from "./db-support.ts";
-import { FakeIdp, muteSsoAuditLog, openSso, type Sso } from "./sso-support.ts";
+import { muteAuditLog, openAccounts, type Accounts } from "./accounts-support.ts";
 
 const MIGRATIONS = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../packages/conventions/src/adapters/postgres/migrations");
 const PROFILE = "conventions:acme/app:main";
@@ -57,7 +57,7 @@ const UNEXERCISED = ["registerAccount","login","logout","resolveSession","invite
 interface Actor { tenant: number; email: string; userId: string; token: string; role: "admin" | "member"; revoked: boolean }
 
 class ConventionRulesAuthorizationLaw extends Law {
-  s!: Sso;
+  s!: Accounts;
   store!: PgConventionRuleStore;
   tenants: string[] = [];
   actors: Actor[] = [];
@@ -66,8 +66,8 @@ class ConventionRulesAuthorizationLaw extends Law {
   problems: string[] = [];
 
   override async beforeRun() {
-    this.unmute = muteSsoAuditLog();
-    this.s = await openSso(new FakeIdp().client);
+    this.unmute = muteAuditLog();
+    this.s = await openAccounts();
     const pool = this.s.pool;
     await ensureSchemas(pool);
     if ((await pool.query("SELECT to_regclass('public.convention_run') IS NULL AS m")).rows[0].m) await pool.query(readFileSync(path.join(MIGRATIONS, "0001_create_convention_run.sql"), "utf-8"));

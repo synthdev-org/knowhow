@@ -35,7 +35,9 @@ import type { RequestPasswordReset } from "../../app/request-password-reset.js";
 import type { ResetPassword } from "../../app/reset-password.js";
 import type { ResolveSession } from "../../app/resolve-session.js";
 import type { RevokeInvitation } from "../../app/revoke-invitation.js";
-import { EmailAlreadyInUseError, ForbiddenError, LastAdminError, ValidationError } from "../../domain/errors.js";
+import { EmailAlreadyInUseError, ForbiddenError, LastAdminError, SsoUnavailableError, ValidationError } from "../../domain/errors.js";
+import { defineAbilityFor } from "../../domain/authorization.js";
+import { hashForLog, logSafeKey } from "./rate-limit-log.js";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { PayloadTooLargeError, readBoundedJsonBody, sendJson, type RateLimiter } from "./accounts-http-server.js";
 import { resolveAuthenticatedSession, type AuthenticatedSession } from "./auth-handlers.js";
@@ -47,6 +49,7 @@ import {
   passwordResetConfirmBodySchema,
   passwordResetRequestBodySchema,
   type AcceptInvitationResponse,
+  type JoinSignInRequiredResponse,
   type ErrorResponse,
   type InviteMemberResponse,
   type ListMembersResponse,
@@ -148,7 +151,7 @@ function extractEmailCandidate(raw: unknown): string | undefined {
 export function rejectRateLimited(res: ServerResponse, ctx: MemberRouteContext, route: string, key: string): void {
   ctx.metrics.rateLimitRejections?.add(1, { route });
   // eslint-disable-next-line no-console
-  console.warn("accounts: rate limited", { route, key });
+  console.warn("accounts: rate limited", { route, key: logSafeKey(key) });
   sendJson(res, 429, { error: "rate_limited" } satisfies ErrorResponse);
 }
 
@@ -175,6 +178,9 @@ function mapUseCaseError(error: unknown): { status: number; body: ErrorResponse 
   }
   if (error instanceof EmailAlreadyInUseError) {
     return { status: 409, body: { error: "email_in_use" } };
+  }
+  if (error instanceof SsoUnavailableError) {
+    return { status: 503, body: { error: "sso_unavailable" } };
   }
   return { status: 503, body: { error: "unavailable" } };
 }
@@ -231,6 +237,10 @@ export async function handleAcceptInvitation(req: IncomingMessage, res: ServerRe
 
   try {
     const result = await ctx.deps.acceptInvitation.execute(validation.data);
+    if (!result.ok && result.reason === "joined_sign_in_required") {
+      sendJson(res, 202, { outcome: "joined_sign_in_required" } satisfies JoinSignInRequiredResponse);
+      return;
+    }
     if (!result.ok) {
       sendJson(res, result.reason === "sso_required" ? 403 : 401, { error: result.reason } satisfies ErrorResponse);
       return;
@@ -297,7 +307,7 @@ export async function handleRequestPasswordReset(req: IncomingMessage, res: Serv
   // comment) means there is only ever this one observable outcome once the
   // use case doesn't reject outright (the 503 branch above).
   // eslint-disable-next-line no-console
-  console.info("accounts: password-reset requested", { email: validation.data.email });
+  console.info("accounts: password-reset requested", { emailHash: hashForLog(validation.data.email.toLowerCase()) });
   res.writeHead(204);
   res.end();
 }
@@ -377,6 +387,11 @@ export async function handleInviteMember(req: IncomingMessage, res: ServerRespon
     return;
   }
 
+  // Before the per-tenant bucket: a refused member must not drain the admin's tokens.
+  if (!defineAbilityFor(session.role).can("invite", "Member")) {
+    sendJson(res, 403, { error: "forbidden" } satisfies ErrorResponse);
+    return;
+  }
   // §3.2 / plan WP4: "bucketed per tenant (INVITE_TENANT_LIMIT, key
   // tenant:<id>) — bounds email-bombing from a hijacked admin session."
   const tenantKey = `tenant:${session.tenantId}`;

@@ -3,8 +3,7 @@
 // per-person invite form. The server returns the token once, on create or
 // replace, so the full link lives only in this component's state until the
 // page is left; a reload shows the status (domain, expiry) but never a link
-// again. The domain field is hidden while SSO is configured, since colleagues
-// then sign in through SSO and the link admits nobody with a password.
+// again.
 //
 // D12: nothing here auto-retries; a failed request shows its error and the
 // admin presses the button again.
@@ -37,6 +36,9 @@ export function domainOf(email: string | undefined): string {
 function describeApiError(cause: unknown): string {
   return describeApiErrorDefault(cause, {
     describeStatus: (status, body) => {
+      if (status === 503 && body?.error === "sso_unavailable") {
+        return "Single sign-on is temporarily unavailable; try again shortly";
+      }
       if (status === 400 && body?.field === "allowedEmailDomain") {
         return "That is not a company email domain. Public mail providers such as gmail.com cannot be used.";
       }
@@ -90,13 +92,10 @@ export function InviteLinkPanel({ apiDeps = {}, defaultDomain, origin = window.l
     setCopied(false);
     setCopyFailed(false);
     try {
-      const body: CreateInviteLinkRequest = status?.ssoConfigured ? {} : { allowedEmailDomain: domain.trim() };
+      const body: CreateInviteLinkRequest = { allowedEmailDomain: domain.trim() };
       const result = await apiPost<CreateInviteLinkResponse, CreateInviteLinkRequest>("/invite-link", body, apiDeps);
       setIssued(joinUrl(origin, result.token));
-      setStatus({
-        link: { allowedEmailDomain: result.allowedEmailDomain, expiresAt: result.expiresAt, expired: false },
-        ssoConfigured: status?.ssoConfigured ?? false,
-      });
+      setStatus({ link: { allowedEmailDomain: result.allowedEmailDomain, expiresAt: result.expiresAt, expired: false } });
     } catch (cause) {
       setError(describeApiError(cause));
     } finally {
@@ -131,7 +130,6 @@ export function InviteLinkPanel({ apiDeps = {}, defaultDomain, origin = window.l
   }
 
   const link = status?.link ?? null;
-  const ssoConfigured = status?.ssoConfigured ?? false;
 
   return (
     <Stack gap="sm" aria-labelledby="invite-link-heading" role="region">
@@ -155,9 +153,7 @@ export function InviteLinkPanel({ apiDeps = {}, defaultDomain, origin = window.l
       {status !== null ? (
         <>
           <Text size="sm" tone="muted">
-            {ssoConfigured
-              ? "Share this link with colleagues. They sign in with single sign-on and join as members."
-              : "Share this link with colleagues. They choose a password with an email on your company domain and join as members. Their email is not verified."}{" "}
+            Share this link with colleagues. They choose a password with an email on your company domain and join as members. Their email is not verified.{" "}
             It works for 7 days. Anyone who has it can join, so send it only to people you trust.
           </Text>
 
@@ -185,21 +181,19 @@ export function InviteLinkPanel({ apiDeps = {}, defaultDomain, origin = window.l
             </Stack>
           ) : null}
 
-          {!ssoConfigured ? (
-            <Field>
-              <FieldLabel id="invite-link-domain-label">Company email domain</FieldLabel>
-              <Input
-                id="invite-link-domain"
-                aria-labelledby="invite-link-domain-label"
-                autoComplete="off"
-                value={domain}
-                onChange={(event) => setDomain(event.target.value)}
-              />
-              <Text size="xs" tone="muted">
-                Only emails ending in this domain can join. Confirm it before you create the link.
-              </Text>
-            </Field>
-          ) : null}
+          <Field>
+            <FieldLabel id="invite-link-domain-label">Company email domain</FieldLabel>
+            <Input
+              id="invite-link-domain"
+              aria-labelledby="invite-link-domain-label"
+              autoComplete="off"
+              value={domain}
+              onChange={(event) => setDomain(event.target.value)}
+            />
+            <Text size="xs" tone="muted">
+              Only emails ending in this domain can join. Confirm it before you create the link.
+            </Text>
+          </Field>
 
           {error ? (
             <Alert tone="danger" role="alert">
@@ -209,11 +203,11 @@ export function InviteLinkPanel({ apiDeps = {}, defaultDomain, origin = window.l
 
           <Stack gap="xs" align="start">
             {link === null || link.expired ? (
-              <Button intent="primary" onClick={() => void create()} disabled={busy || (!ssoConfigured && domain.trim() === "")}>
+              <Button intent="primary" onClick={() => void create()} disabled={busy || domain.trim() === ""}>
                 {busy ? "Creating…" : "Create invite link"}
               </Button>
             ) : (
-              <ConfirmActionCell action={replaceAction} id="replace" activeLabel="Replace link" confirmLabel="Confirm replace (the old link stops working)" disabled={busy || (!ssoConfigured && domain.trim() === "")} />
+              <ConfirmActionCell action={replaceAction} id="replace" activeLabel="Replace link" confirmLabel="Confirm replace (the old link stops working)" disabled={busy || domain.trim() === ""} />
             )}
             {link !== null ? <ConfirmActionCell action={revokeAction} id="revoke" activeLabel="Revoke link" confirmLabel="Confirm revoke" /> : null}
           </Stack>

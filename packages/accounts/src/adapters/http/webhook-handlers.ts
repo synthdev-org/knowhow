@@ -53,6 +53,7 @@ import type { ResolveSession } from "../../app/resolve-session.js";
 import type { RevokeWebhookToken } from "../../app/revoke-webhook-token.js";
 import type { UpdateAccountWebhookContainer } from "../../app/update-webhook-container.js";
 import { ForbiddenError } from "../../domain/errors.js";
+import { defineAbilityFor } from "../../domain/authorization.js";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { PayloadTooLargeError, readBoundedJsonBody, sendJson, type RateLimiter } from "./accounts-http-server.js";
 import { resolveAuthenticatedSession, type AuthenticatedSession } from "./auth-handlers.js";
@@ -349,6 +350,11 @@ export async function handleIssueWebhookToken(req: IncomingMessage, res: ServerR
     return;
   }
 
+  // Before the per-tenant bucket: a refused member must not drain the admin's tokens.
+  if (!defineAbilityFor(session.role).can("manage", "WebhookToken")) {
+    sendJson(res, 403, { error: "forbidden" } satisfies ErrorResponse);
+    return;
+  }
   const tenantKey = `tenant:${session.tenantId}`;
   if (!ctx.rateLimiters.webhookTokenIssueTenant.tryConsume(tenantKey)) {
     rejectRateLimited(res, ctx, "webhook-tokens", tenantKey);

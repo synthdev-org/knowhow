@@ -47,6 +47,15 @@ export const AUTH_IP_LIMIT: TokenBucketConfig = { capacity: 10, refillPerSecond:
  * `/password-reset/request` — a burst of 5, refilling one token per minute. */
 export const AUTH_EMAIL_LIMIT: TokenBucketConfig = { capacity: 5, refillPerSecond: 1 / 60 };
 
+/** Per client IP, on `GET /login-method`. Its own bucket, so the discovery call the login form makes before every
+ * submit does not draw from `AUTH_IP_LIMIT`, which `POST /login` shares: a burst of 20, one token per 2 seconds.
+ * It still bounds how fast one address can probe which email domains use SSO. */
+export const LOGIN_METHOD_IP_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 0.5 };
+
+/** Per client IP plus lowercased email (keyed `email:<ip>:<email>`), on `GET /login-method`; separate from
+ * `AUTH_EMAIL_LIMIT` for the same reason: a burst of 10, one token per 30 seconds. */
+export const LOGIN_METHOD_EMAIL_LIMIT: TokenBucketConfig = { capacity: 10, refillPerSecond: 1 / 30 };
+
 /** Per tenant (keyed `tenant:<id>`), on `POST /members/invite` (WP4) — bounds
  * email-bombing from a hijacked admin session: a burst of 20, refilling one
  * token every 3 minutes. */
@@ -69,18 +78,13 @@ export const APIKEY_ISSUE_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refi
  * session: a burst of 20, refilling one token per hour. */
 export const WEBHOOK_TOKEN_ISSUE_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 3600 };
 
+/** Per tenant (keyed `tenant:<id>`), on the SSO config writes: each save makes the plugin call an admin-supplied
+ * IdP URL (discovery), so a burst of 20 refilling one token per hour bounds outbound requests. */
+export const SSO_CONFIG_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 3600 };
+
 /** Per tenant (keyed `tenant:<id>`), on `POST /agent-keys` (spec-agent-notes.md D13):
  * same shape as `APIKEY_ISSUE_TENANT_LIMIT`, a burst of 20, refilling one per hour. */
 export const AGENT_KEY_ISSUE_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 3600 };
-
-/** Per tenant (keyed `tenant:<id>`), on `POST /oidc-config` and
- * `PUT /oidc-config` (spec-sso.md R4; plan-sso-delivery.md Phase 2) — same
- * shape as `APIKEY_ISSUE_TENANT_LIMIT`/`WEBHOOK_TOKEN_ISSUE_TENANT_LIMIT`:
- * each save triggers a real outbound HTTP call to an admin-supplied URL
- * (discovery-document validation), so an unthrottled admin session (or a
- * hijacked one) could otherwise drive unlimited outbound requests at any
- * frequency: a burst of 20, refilling one token per hour. */
-export const OIDC_CONFIG_TENANT_LIMIT: TokenBucketConfig = { capacity: 20, refillPerSecond: 1 / 3600 };
 
 /** Per tenant (keyed `tenant:<id>`), on `POST /connectors/{instance}/
  * {container}/retry` (WP5) and (WP6) `POST /webhook-containers/{id}/

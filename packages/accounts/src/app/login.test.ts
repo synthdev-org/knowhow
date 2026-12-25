@@ -7,8 +7,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import type { OidcConfig } from "../domain/oidc-config.js";
-import type { OidcConfigRepository } from "../domain/oidc-config-repository.js";
+import { SsoUnavailableError } from "../domain/errors.js";
 import type { User } from "../domain/user.js";
 import { Login } from "./login.js";
 import {
@@ -139,107 +138,8 @@ describe("Login.execute", () => {
   });
 });
 
-// docs/plans/plan-sso-delivery.md Phase 4 — R12's sso-enforced-blocks-password
-// branch. `oidcConfigRepository` is entirely OPTIONAL on `LoginDeps`; every
-// test above constructs `Login` without it, proving R12 adds no new
-// behavior when SSO isn't wired (the exact pre-Phase-4 byte-identical
-// behavior R1 already locked in).
-function fakeOidcConfigRepository(config: OidcConfig | null): Pick<OidcConfigRepository, "findByTenantId"> & { calls: string[] } {
-  const calls: string[] = [];
-  return {
-    calls,
-    findByTenantId: vi.fn(async (tenantId: string) => {
-      calls.push(tenantId);
-      return config;
-    }),
-  };
-}
-
-const SSO_ENFORCED_CONFIG: OidcConfig = {
-  id: "oidc-1",
-  tenantId: TENANT_ID,
-  issuer: "https://idp.example.com",
-  clientId: "client-abc",
-  allowedEmailDomain: "acme.test",
-  ssoEnforced: true,
-  status: "active",
-  hasBeenUsedSuccessfully: true,
-  createdAt: NOW.toISOString(),
-  updatedAt: NOW.toISOString(),
-};
-
-describe("Login.execute — R12 (sso_required)", () => {
-  it("a CORRECT password for a tenant with an active, ssoEnforced OidcConfig still returns sso_required, not a successful login", async () => {
-    const oidcConfigRepository = fakeOidcConfigRepository(SSO_ENFORCED_CONFIG);
-    const login = new Login({
-      userRepository: fakeUserRepository({ byEmail: ACTIVE_USER }),
-      passwordHasher: fakePasswordHasher({ verifyResult: true }),
-      sessionStore: fakeSessionStore(),
-      secureTokenGenerator: fixedTokenGenerator("raw-token"),
-      clock: fixedClock(),
-      sessionTtlMs: 3_600_000,
-      oidcConfigRepository,
-    });
-
-    const result = await login.execute({ email: ACTIVE_USER.email, password: "correct" });
-
-    expect(result).toEqual({ ok: false, reason: "sso_required" });
-    expect(oidcConfigRepository.calls).toEqual([TENANT_ID]);
-  });
-
-  it("checked only AFTER password verification succeeds — a wrong password still returns plain unauthenticated, never sso_required, and never even consults OidcConfigRepository", async () => {
-    const oidcConfigRepository = fakeOidcConfigRepository(SSO_ENFORCED_CONFIG);
-    const login = new Login({
-      userRepository: fakeUserRepository({ byEmail: ACTIVE_USER }),
-      passwordHasher: fakePasswordHasher({ verifyResult: false }),
-      sessionStore: fakeSessionStore(),
-      secureTokenGenerator: fixedTokenGenerator("raw-token"),
-      clock: fixedClock(),
-      sessionTtlMs: 3_600_000,
-      oidcConfigRepository,
-    });
-
-    const result = await login.execute({ email: ACTIVE_USER.email, password: "wrong" });
-
-    expect(result).toEqual({ ok: false, reason: "unauthenticated" });
-    expect(oidcConfigRepository.calls).toEqual([]);
-  });
-
-  it("ignores enforcement on a saved public-mail-domain config, which SSO login start also ignores", async () => {
-    const login = new Login({
-      userRepository: fakeUserRepository({ byEmail: ACTIVE_USER }),
-      passwordHasher: fakePasswordHasher({ verifyResult: true }),
-      sessionStore: fakeSessionStore(),
-      secureTokenGenerator: fixedTokenGenerator("raw-token"),
-      clock: fixedClock(),
-      sessionTtlMs: 3_600_000,
-      oidcConfigRepository: fakeOidcConfigRepository({ ...SSO_ENFORCED_CONFIG, allowedEmailDomain: "gmail.com" }),
-    });
-
-    const result = await login.execute({ email: ACTIVE_USER.email, password: "correct" });
-
-    expect(result.ok).toBe(true);
-  });
-
-  it("a config that is disabled (R13) never blocks password login, even with ssoEnforced left true on the row", async () => {
-    const oidcConfigRepository = fakeOidcConfigRepository({ ...SSO_ENFORCED_CONFIG, status: "disabled" });
-    const login = new Login({
-      userRepository: fakeUserRepository({ byEmail: ACTIVE_USER }),
-      passwordHasher: fakePasswordHasher({ verifyResult: true }),
-      sessionStore: fakeSessionStore(),
-      secureTokenGenerator: fixedTokenGenerator("raw-token"),
-      clock: fixedClock(),
-      sessionTtlMs: 3_600_000,
-      oidcConfigRepository,
-    });
-
-    const result = await login.execute({ email: ACTIVE_USER.email, password: "correct" });
-
-    expect(result.ok).toBe(true);
-  });
-
-  it("R13/R14: a JIT-provisioned user (passwordHash: null) still gets a plain unauthenticated on password login even after SSO is disabled for their tenant — never a crash, and R13's 'reachability' for this user is restored via ResetPassword (see reset-password.test.ts), not a direct password attempt against a hash that was never set", async () => {
-    const oidcConfigRepository = fakeOidcConfigRepository({ ...SSO_ENFORCED_CONFIG, status: "disabled" });
+describe("Login.execute — passwordless user", () => {
+  it("a user with passwordHash: null gets a plain unauthenticated, never a crash", async () => {
     const login = new Login({
       userRepository: fakeUserRepository({ byEmail: { ...ACTIVE_USER, passwordHash: null } }),
       passwordHasher: fakePasswordHasher({ verifyResult: true }),
@@ -247,74 +147,147 @@ describe("Login.execute — R12 (sso_required)", () => {
       secureTokenGenerator: fixedTokenGenerator("raw-token"),
       clock: fixedClock(),
       sessionTtlMs: 3_600_000,
-      oidcConfigRepository,
     });
 
     const result = await login.execute({ email: ACTIVE_USER.email, password: "anything" });
 
     expect(result).toEqual({ ok: false, reason: "unauthenticated" });
   });
+});
 
-  it("no config for the tenant at all proceeds to a normal successful login", async () => {
-    const oidcConfigRepository = fakeOidcConfigRepository(null);
+describe("Login SSO enforcement", () => {
+  function withSso(isSsoEnforced: (tenantId: string) => Promise<boolean>, extra: { verifyCalls?: string[] } = {}) {
+    const sessionStore = fakeSessionStore();
+    const counts: unknown[] = [];
     const login = new Login({
       userRepository: fakeUserRepository({ byEmail: ACTIVE_USER }),
-      passwordHasher: fakePasswordHasher({ verifyResult: true }),
-      sessionStore: fakeSessionStore(),
+      passwordHasher: fakePasswordHasher({ verifyResult: true, verifyCalls: extra.verifyCalls }),
+      sessionStore,
       secureTokenGenerator: fixedTokenGenerator("raw-token"),
       clock: fixedClock(),
       sessionTtlMs: 3_600_000,
-      oidcConfigRepository,
+      sso: { isSsoEnforced },
+      metrics: { ssoLoginFailures: { add: (_n, a) => void counts.push(a) } },
     });
+    return { login, sessionStore, counts };
+  }
 
-    const result = await login.execute({ email: ACTIVE_USER.email, password: "correct" });
+  it("refuses a correct password with sso_required when the tenant enforces SSO, minting no session", async () => {
+    const { login, sessionStore, counts } = withSso(async () => true);
 
-    expect(result.ok).toBe(true);
+    await expect(login.execute({ email: ACTIVE_USER.email, password: "x" })).resolves.toEqual({ ok: false, reason: "sso_required" });
+    expect(sessionStore.insertCalls).toHaveLength(0);
+    expect(counts).toEqual([{ reason: "sso_required" }]);
   });
 
-  it("TIMING: sso_required and a plain wrong-password unauthenticated each pay exactly ONE PasswordHasher.verify call — R12 adds no new verify call on any branch, so it introduces no additional latency an SSO-enforced-tenant probe could observe beyond the OidcConfig lookup itself", async () => {
-    const ssoVerifyCalls: string[] = [];
-    const ssoLogin = new Login({
-      userRepository: fakeUserRepository({ byEmail: ACTIVE_USER }),
-      passwordHasher: fakePasswordHasher({ verifyResult: true, verifyCalls: ssoVerifyCalls }),
-      sessionStore: fakeSessionStore(),
-      secureTokenGenerator: fixedTokenGenerator("raw-token"),
-      clock: fixedClock(),
-      sessionTtlMs: 3_600_000,
-      oidcConfigRepository: fakeOidcConfigRepository(SSO_ENFORCED_CONFIG),
-    });
-    await ssoLogin.execute({ email: ACTIVE_USER.email, password: "correct" });
+  it("reports sso_unavailable, minting no session, when a correct password meets a plugin outage", async () => {
+    const { login, sessionStore, counts } = withSso(async () => { throw new SsoUnavailableError(); });
 
-    const wrongVerifyCalls: string[] = [];
-    const wrongLogin = new Login({
-      userRepository: fakeUserRepository({ byEmail: ACTIVE_USER }),
-      passwordHasher: fakePasswordHasher({ verifyResult: false, verifyCalls: wrongVerifyCalls }),
-      sessionStore: fakeSessionStore(),
-      secureTokenGenerator: fixedTokenGenerator("raw-token"),
-      clock: fixedClock(),
-      sessionTtlMs: 3_600_000,
-    });
-    await wrongLogin.execute({ email: ACTIVE_USER.email, password: "wrong" });
-
-    expect(ssoVerifyCalls).toHaveLength(1);
-    expect(wrongVerifyCalls).toHaveLength(1);
+    await expect(login.execute({ email: ACTIVE_USER.email, password: "x" })).resolves.toEqual({ ok: false, reason: "sso_unavailable" });
+    expect(sessionStore.insertCalls).toHaveLength(0);
+    expect(counts).toEqual([{ reason: "sso_unavailable" }]);
   });
 
-  it("increments the ssoLoginFailures metric with reason:'sso_required'", async () => {
-    const add = vi.fn();
+  it("does not swallow an unexpected error from the port", async () => {
+    const { login } = withSso(async () => { throw new Error("boom"); });
+
+    await expect(login.execute({ email: ACTIVE_USER.email, password: "x" })).rejects.toThrow("boom");
+  });
+
+  it("still answers a wrong password as unauthenticated when the plugin is down", async () => {
+    const wrong = new Login({
+      userRepository: fakeUserRepository({ byEmail: ACTIVE_USER }),
+      passwordHasher: fakePasswordHasher({ verifyResult: false }),
+      sessionStore: fakeSessionStore(),
+      secureTokenGenerator: fixedTokenGenerator("raw-token"),
+      clock: fixedClock(),
+      sessionTtlMs: 3_600_000,
+      sso: { isSsoEnforced: async () => { throw new SsoUnavailableError(); } },
+    });
+
+    await expect(wrong.execute({ email: ACTIVE_USER.email, password: "x" })).resolves.toEqual({ ok: false, reason: "unauthenticated" });
+  });
+
+  it("asks the port about the user's own tenant only", async () => {
+    const isSsoEnforced = vi.fn(async () => false);
+
+    await withSso(isSsoEnforced).login.execute({ email: ACTIVE_USER.email, password: "x" });
+
+    expect(isSsoEnforced).toHaveBeenCalledWith(TENANT_ID);
+  });
+
+  function wrongPasswordLogin(isSsoEnforced: (tenantId: string) => Promise<boolean>, user: User | null = ACTIVE_USER) {
+    return new Login({
+      userRepository: fakeUserRepository({ byEmail: user }),
+      passwordHasher: fakePasswordHasher({ verifyResult: false }),
+      sessionStore: fakeSessionStore(),
+      secureTokenGenerator: fixedTokenGenerator("raw-token"),
+      clock: fixedClock(),
+      sessionTtlMs: 3_600_000,
+      sso: { isSsoEnforced },
+    });
+  }
+
+  it("a wrong password gets the same unauthenticated whatever the plugin says, and never waits on a hanging plugin", async () => {
+    const isSsoEnforced = vi.fn(() => new Promise<boolean>(() => {})); // never settles
+
+    await expect(wrongPasswordLogin(isSsoEnforced).execute({ email: ACTIVE_USER.email, password: "bad" })).resolves.toEqual({ ok: false, reason: "unauthenticated" });
+    await expect(wrongPasswordLogin(async () => true).execute({ email: ACTIVE_USER.email, password: "bad" })).resolves.toEqual({ ok: false, reason: "unauthenticated" });
+    expect(isSsoEnforced).toHaveBeenCalledWith(TENANT_ID); // started concurrently with the verify
+  });
+
+  it("starts the enforcement check before the password verify finishes (overlapped, not sequential)", async () => {
+    const order: string[] = [];
+    const hasher = fakePasswordHasher({ verifyResult: true });
+    const verify = hasher.verify.bind(hasher);
+    hasher.verify = async (...a: Parameters<typeof verify>) => {
+      order.push("verify-start");
+      const r = await verify(...a);
+      order.push("verify-end");
+      return r;
+    };
     const login = new Login({
       userRepository: fakeUserRepository({ byEmail: ACTIVE_USER }),
-      passwordHasher: fakePasswordHasher({ verifyResult: true }),
+      passwordHasher: hasher,
       sessionStore: fakeSessionStore(),
       secureTokenGenerator: fixedTokenGenerator("raw-token"),
       clock: fixedClock(),
       sessionTtlMs: 3_600_000,
-      oidcConfigRepository: fakeOidcConfigRepository(SSO_ENFORCED_CONFIG),
-      metrics: { ssoLoginFailures: { add } },
+      sso: { isSsoEnforced: async () => (order.push("sso"), true) },
     });
 
-    await login.execute({ email: ACTIVE_USER.email, password: "correct" });
+    await expect(login.execute({ email: ACTIVE_USER.email, password: "x" })).resolves.toEqual({ ok: false, reason: "sso_required" });
+    expect(order.indexOf("sso")).toBeLessThan(order.indexOf("verify-end"));
+  });
 
-    expect(add).toHaveBeenCalledWith(1, { reason: "sso_required" });
+  it("does not consult the plugin for an unknown user, and a plugin throw on the wrong-password path is not an unhandled rejection", async () => {
+    const never = vi.fn(async () => true);
+    await expect(wrongPasswordLogin(never, null).execute({ email: "nobody@acme.test", password: "x" })).resolves.toEqual({ ok: false, reason: "unauthenticated" });
+    expect(never).not.toHaveBeenCalled();
+
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      const boom = async () => {
+        throw new Error("plugin down");
+      };
+      await expect(wrongPasswordLogin(boom).execute({ email: ACTIVE_USER.email, password: "bad" })).resolves.toEqual({ ok: false, reason: "unauthenticated" });
+      await new Promise((r) => setTimeout(r, 10));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+  });
+
+  it("skips the enforcement check when asked to (claim flow), so a plugin outage cannot fail it", async () => {
+    const isSsoEnforced = vi.fn(async () => true);
+
+    await expect(withSso(isSsoEnforced).login.execute({ email: ACTIVE_USER.email, password: "x" }, { skipSsoCheck: true })).resolves.toMatchObject({ ok: true });
+    expect(isSsoEnforced).not.toHaveBeenCalled();
+  });
+
+  it("logs in normally when the port says no (and with no port wired at all)", async () => {
+    await expect(withSso(async () => false).login.execute({ email: ACTIVE_USER.email, password: "x" })).resolves.toMatchObject({ ok: true });
+    await expect(buildLogin({ user: ACTIVE_USER, passwordMatches: true }).execute({ email: ACTIVE_USER.email, password: "x" })).resolves.toMatchObject({ ok: true });
   });
 });

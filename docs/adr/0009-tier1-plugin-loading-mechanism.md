@@ -1,0 +1,68 @@
+# 0009. Loading the SSO plugin: one env var, a named package, no licence checks
+
+## Status
+
+Accepted (2026-12-25). Replaces the 2026-08 draft of this number (a licence-gated `@knowhow/enterprise` loader, removed with
+commit 37f82ab). The mechanism below has no licence element at all: whether SSO exists is decided by whether the operator
+installed and named a plugin package.
+
+## Context
+
+Single sign-on is an enterprise-only feature, sold under the commercial licence. The open server must run exactly as it does
+today without it (password login only), and with it the operator should not have to patch this repo. The plugin is a private
+npm package that lives in a separate repository. This repo must not know its code, only the handshake (`@knowhow/tier1-ports`).
+
+## Related decisions
+
+- `platform/docs/adr/0003-open-core-licensing-and-distribution-model.md` placed SSO in "Tier 1, extracted into a private
+  plugin" and, in its 2026-12-16 revision note, took `review` out of the licence-gate model. This ADR follows the 2026-12-25
+  owner decision for knowhow: no licence keys at all, plugin presence is the gate. Unverified: I did not find a revision note
+  in platform ADR 0003 that states this for knowhow itself, so that ADR still describes a licensed plugin and needs its own
+  amendment.
+- 2026-12-25: SSO was removed from this repo, then rebuilt behind `@knowhow/tier1-ports`; the pre-removal code is in git at
+  `297a3b2`, the earlier licence-gated plugin design at `37f82ab^`.
+
+## Decision
+
+1. **One switch: `KNOWHOW_SSO_PLUGIN`.** Unset means "no plugin": the no-op ports are wired and no import is ever
+   attempted. That is also the kill switch. There is no default package name and no silent try-import.
+2. **The name is a bare npm package name, from operator configuration only.** Never request data, a database row or tenant
+   input. `apps/server/src/config/sso-plugin.config.ts` accepts only `/^(@scope\/)?name$/` and rejects `..`, `./`, `file:`,
+   `node:`, URLs and paths. Loading is `import(name)` through the normal module resolver, never a computed path.
+3. **A named plugin that cannot load stops the boot.** Not found, a missing transitive dependency, a syntax error, a wrong
+   `pluginApiVersion`, a malformed export, or a rejecting `createSsoPlugin` all throw `sso-plugin: ...`. Falling back to
+   password-only after the operator asked for SSO would hide a security-relevant misconfiguration.
+4. **The handshake is data plus one factory.** The module exports `pluginApiVersion` (literal `1`, from
+   `@knowhow/tier1-ports`), `manifest {name, version}`, `migrations [{name, sql}]` and `createSsoPlugin(deps)`.
+   `KNOWHOW_SSO_REDIRECT_BASE_URL` (https; http only for loopback) is required when a plugin is named, because the host builds
+   the callback URL. `KNOWHOW_SSO_ALLOW_PRIVATE_NETWORK=true` (default off) makes the host's `isAllowedHost` accept private-address
+   IdPs such as an in-network Keycloak; without it they are refused.
+5. **The plugin's migrations ride the host's migration run.** `loadSsoPlugin` runs before `runMigrations`; the plugin's
+   `{name, sql}` list is applied after every open module under ledger module name `enterprise-sso`, in the same
+   transaction-per-file loop and `schema_migrations` ledger. So `createSsoPlugin` must not query the database.
+6. **The plugin is trusted in-process code.** It gets the host's default pool (it sets `app.tenant_id` itself), an SSRF host
+   predicate, `KNOWHOW_SSO_*` env only, a clock, a logger and a counter. The protection is that only the operator names it.
+   Boot logs `{name, version, apiVersion}` and never a secret.
+7. **The host keeps every web and account concern.** The plugin never sees a request or response. CSRF posture, cookies, rate
+   limits, CASL, session minting and `accounts.user` writes stay in `accounts/` (one data owner, rule 11). The plugin only
+   answers `SsoLoginPort` / `SsoAdminPort` calls and never returns a session.
+8. **Every port call is a remote call (rule 12).** `guardSso` wraps the plugin with a 3000 ms budget (12000 ms for the IdP-calling `completeLogin`, `configure` and `update`) and maps a throw, a
+   rejection or a timeout to a fail-closed value: login-method `password`, `completeLogin` `idp_unavailable`, `linkIdentity`
+   `unavailable`, config operations `unavailable`. The three enforcement checks (`isSsoEnforced`, `isSsoConfigured`,
+   `isDomainClaimedByOtherTenant`) throw a typed `SsoUnavailableError`, so a plugin outage never lifts enforcement or frees a claimed domain,
+   and the caller can tell an outage from a real answer: login, accept-invitation, join and join preview answer 503 `sso_unavailable` (no session). With no
+   plugin loaded the no-op returns `false` for all three.
+9. **No licence keys.** There is no key, validator, phone-home or "if licensed" check. The gate is only whether the operator
+   installed and named the package. The plugin ships to customers under the commercial licence.
+
+## Consequences
+
+- `@knowhow/tier1-ports` is a zero-dependency leaf (types plus `SSO_PLUGIN_API_VERSION`); `accounts/` imports types only and
+  receives the ports by constructor injection, `apps/server` is the only importer of the runtime constant.
+- An enforced tenant whose plugin is down is locked out of password login (503 `sso_unavailable` after a verified password) until the plugin returns. This is
+  deliberate: failing open would let an outage lift enforcement. The operator recovers by unsetting `KNOWHOW_SSO_PLUGIN`
+  (no-op, password only) and restarting. This reverses the first draft, which failed open (changed 2026-12-25 after review).
+- Installing the plugin into the runtime image (it prunes `node_modules` to the bundle) is a separate image stage and is not
+  part of this decision. Nothing is fetched at runtime.
+- The old `accounts.oidc_*` tables and migrations 0005-0009 stay in this repo, unused. Dropping them is a separate
+  owner-approved contract-step migration (they hold a non-cascading foreign key to `tenancy.tenant`).

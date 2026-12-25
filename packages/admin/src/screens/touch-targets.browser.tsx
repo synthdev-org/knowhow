@@ -1,5 +1,4 @@
-// spec-sso.md acceptance 7: at the 768px breakpoint every control on the login
-// screen and the SSO panel is at least 44x44px.
+// At the 768px breakpoint every control on the login screen is at least 44x44px.
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
@@ -8,7 +7,6 @@ import { page } from "vitest/browser";
 
 import { ConventionRulesScreen } from "./convention-rules/ConventionRulesScreen";
 import { LoginScreen } from "./login/LoginScreen";
-import { SsoSettingsPanel } from "./sso/SsoSettingsPanel";
 import "../styles.css";
 
 beforeEach(() => page.viewport(768, 1024));
@@ -34,37 +32,26 @@ function json(status: number, body: unknown): Response {
 }
 
 describe("login screen touch targets", () => {
-  async function login(loginMethod: () => Response) {
+  async function login(loginResponse: () => Response) {
     const user = userEvent.setup();
     const fetchImpl = async (url: RequestInfo | URL) => {
       if (String(url).endsWith("/csrf")) return json(200, { csrfToken: "t" });
       if (String(url).endsWith("/install")) return json(200, { claimed: true, signupEnabled: true });
-      return loginMethod();
+      return loginResponse();
     };
-    show(<LoginScreen apiDeps={{ fetchImpl }} navigate={() => {}} locationSearch="" />);
+    show(<LoginScreen apiDeps={{ fetchImpl }} navigate={() => {}} />);
     await screen.findByLabelText("Email");
     expect(tooSmall()).toEqual([]);
     await user.type(screen.getByLabelText("Email"), "a@acme.com");
-    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await user.type(screen.getByLabelText("Password"), "hunter2");
+    await user.click(screen.getByRole("button", { name: "Log in" }));
     return user;
   }
 
-  const sso = () => json(200, { method: "sso", startUrl: "https://idp.example.com", passwordAllowed: true });
+  it("email and password form", async () => {
+    await login(() => json(401, { error: "unauthenticated" }));
+    await screen.findByRole("alert");
 
-  it("email and password steps", async () => {
-    await login(() => json(200, { method: "password" }));
-    await screen.findByLabelText("Password");
-
-    expect(tooSmall()).toEqual([]);
-  });
-
-  it("choice step, and the password step reached from it", async () => {
-    const user = await login(sso);
-    const usePassword = await screen.findByRole("button", { name: "Use password instead" });
-    expect(tooSmall()).toEqual([]);
-
-    await user.click(usePassword);
-    await screen.findByRole("button", { name: "Use single sign-on instead" });
     expect(tooSmall()).toEqual([]);
   });
 
@@ -73,42 +60,6 @@ describe("login screen touch targets", () => {
       throw new TypeError("offline");
     });
     await screen.findByRole("button", { name: "Try again" });
-
-    expect(tooSmall()).toEqual([]);
-  });
-});
-
-describe("SSO panel touch targets", () => {
-  const props = {
-    loading: false,
-    error: null,
-    onRetry: () => {},
-    oidcConfig: {
-      id: "oidc-1",
-      issuer: "https://issuer.example.com",
-      clientId: "client-abc",
-      allowedEmailDomain: "acme.com",
-      ssoEnforced: false,
-      status: "active" as const,
-      hasBeenUsedSuccessfully: true,
-      createdAt: "2026-08-01T00:00:00.000Z",
-      updatedAt: "2026-08-01T00:00:00.000Z",
-    },
-    isAdmin: true,
-    saving: false,
-    saveError: null,
-    onSave: () => {},
-    toast: null,
-  };
-
-  it("form, enforcement switch and save retry", () => {
-    show(<SsoSettingsPanel {...props} saveError="Could not save." />);
-
-    expect(tooSmall()).toEqual([]);
-  });
-
-  it("load error", () => {
-    show(<SsoSettingsPanel {...props} error="Could not load." />);
 
     expect(tooSmall()).toEqual([]);
   });

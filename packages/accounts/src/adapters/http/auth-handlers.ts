@@ -18,14 +18,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Counter } from "@opentelemetry/api";
 
-import type { CompleteOidcLogin } from "../../app/complete-oidc-login.js";
 import type { Login } from "../../app/login.js";
 import type { Logout } from "../../app/logout.js";
 import type { RegisterAccount } from "../../app/register-account.js";
-import type { ResolveLoginMethod } from "../../app/resolve-login-method.js";
 import type { ResolveSession } from "../../app/resolve-session.js";
-import { AlreadyRegisteredError, EmailAlreadyInUseError, InstallClaimedError, InstallUnavailableError, OidcDiscoveryError, ValidationError } from "../../domain/errors.js";
+import { AlreadyRegisteredError, EmailAlreadyInUseError, InstallClaimedError, InstallUnavailableError, ValidationError } from "../../domain/errors.js";
 import type { GetInstallStatus } from "../../app/get-install-status.js";
+import { hashForLog, logSafeKey } from "./rate-limit-log.js";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { PayloadTooLargeError, readBoundedJsonBody, sendJson, type RateLimiter } from "./accounts-http-server.js";
 import { clientIpFrom } from "./client-ip.js";
@@ -33,36 +32,20 @@ import type {
   CsrfResponse,
   ErrorResponse,
   InstallStatusResponse,
-  LoginMethodResponse,
   LoginResponse,
   RegisterResponse,
   RoleDto,
   SessionResponse,
-  StartSsoResponse,
 } from "./contract.js";
-import { loginRequestSchema, registerRequestSchema, startSsoRequestSchema, SSO_ERROR_QUERY_PARAM } from "./contract.js";
+import { loginRequestSchema, registerRequestSchema } from "./contract.js";
 import { csrfTokenMatches, mintCsrfToken, serializeCsrfCookie, CSRF_COOKIE_NAME, CSRF_HEADER_NAME } from "./csrf.js";
 import { hashOpaqueToken } from "../../domain/hash-token.js";
 import {
   parseCookieValue,
   serializeClearedSessionCookie,
-  serializeClearedSsoBindingCookie,
   serializeSessionCookie,
-  serializeSsoBindingCookie,
   SESSION_COOKIE_NAME,
-  ssoBindingCookieName,
 } from "./session-cookie.js";
-
-/** spec-sso.md's UX section's fixed landing routes — `packages/admin`'s
- * dashboard/login screens (`docs/ops/hosting.md`'s "`/admin` and
- * `/api/accounts` same-origin" invariant is what makes a bare-path redirect
- * from THIS server land on the right origin in every deployment). Not
- * config: these are `packages/admin`'s own fixed route table
- * (`packages/admin/src/App.tsx`'s `KNOWN_ROUTES`), the same kind of
- * cross-package path constant `session-cookie.ts`'s `SESSION_COOKIE_NAME`
- * already is for a different concern. */
-const ADMIN_DASHBOARD_ROUTE = "/admin";
-const ADMIN_LOGIN_ROUTE = "/admin/login";
 
 /** Only the use-case ports and config fields this file's handlers touch —
  * see header comment. */
@@ -86,23 +69,6 @@ export interface AuthHandlerDeps {
   sessionTtlMs: number;
   /** D4 — `client-ip.ts`'s trust-boundary depth. */
   trustedProxyHops: number;
-  /** spec-sso.md R7-R14 (plan-sso-delivery.md Phase 5) — `GET /login-method`,
-   * `POST /sso/start`, `GET /sso/callback`. DELIBERATELY OPTIONAL, same
-   * convention as `AccountsServerDeps.configureOidc`'s own doc comment: when
-   * `ACCOUNTS_SSO_ENABLED` is `false` the composition root does not
-   * construct these, and every one of the three routes answers `404` rather
-   * than 500 on a missing dependency (see each handler's own presence
-   * check below). `completeOidcLogin`/`oidcRedirectUri` are a matched pair —
-   * either both present or both absent, mirroring how `StartOidcLogin` and
-   * `CompleteOidcLogin` share the exact same composed redirect URI
-   * (spec-sso.md NFR "Security" — "never caller-supplied"). */
-  resolveLoginMethod?: Pick<ResolveLoginMethod, "execute">;
-  completeOidcLogin?: Pick<CompleteOidcLogin, "execute" | "abandon">;
-  /** `ACCOUNTS_OIDC_REDIRECT_BASE_URL` + the fixed `/api/accounts/sso/callback`
-   * path — MUST equal exactly what `StartOidcLogin` built into the authorize
-   * URL it sent the IdP (composed once, in `main.ts`, from the same config
-   * field). */
-  oidcRedirectUri?: string;
 }
 
 export interface AuthMetrics {
@@ -113,10 +79,6 @@ export interface AuthMetrics {
   /** `meter.createCounter("knowhow.accounts.rate_limit.rejections")` (D13),
    * same lifecycle as {@link loginFailures}. */
   rateLimitRejections?: Counter;
-  /** `knowhow.accounts.sso.login.failures{reason:"idp_error"}`. */
-  ssoLoginFailures?: Counter;
-  /** `knowhow.accounts.sso.callback.errors`. */
-  ssoCallbackErrors?: Counter;
   /** `knowhow.accounts.install.claim.refusals{reason}`. */
   claimRefusals?: Counter;
 }
@@ -211,7 +173,7 @@ function extractEmailCandidate(raw: unknown, field: string): string | undefined 
 function rejectRateLimited(res: ServerResponse, ctx: AuthRouteContext, route: string, key: string): void {
   ctx.metrics.rateLimitRejections?.add(1, { route });
   // eslint-disable-next-line no-console
-  console.warn("accounts: rate limited", { route, key });
+  console.warn("accounts: rate limited", { route, key: logSafeKey(key) });
   sendJson(res, 429, { error: "rate_limited" } satisfies ErrorResponse);
 }
 
@@ -258,16 +220,6 @@ function respondForUseCaseError(res: ServerResponse, route: string, error: unkno
     console.error(`accounts: ${route} failed — use case rejected`, error);
   }
   sendJson(res, mapped.status, mapped.body);
-}
-
-/** Both login-start routes: an enforced tenant's IdP is down (P10). The
- * reason is already logged and counted by the `OidcClient` adapter. */
-function respondForLoginStartError(res: ServerResponse, route: string, error: unknown): void {
-  if (error instanceof OidcDiscoveryError) {
-    sendJson(res, 503, { error: "idp_unavailable" } satisfies ErrorResponse);
-    return;
-  }
-  respondForUseCaseError(res, route, error);
 }
 
 // --- GET /api/accounts/csrf --------------------------------------------------
@@ -335,7 +287,7 @@ export async function handleRegister(req: IncomingMessage, res: ServerResponse, 
     // then Login.execute with the same credentials, because RegisterAccount
     // does not mint a session." Pure composition — no business logic added.
     const registerResult = await ctx.deps.registerAccount.execute(input);
-    const loginResult = await ctx.deps.login.execute({ email: input.adminEmail, password: input.adminPassword });
+    const loginResult = await ctx.deps.login.execute({ email: input.adminEmail, password: input.adminPassword }, { skipSsoCheck: true });
     if (!loginResult.ok) {
       // RegisterAccount just created this exact user, active, with the
       // password we're about to log in with — an immediate Login miss here
@@ -420,6 +372,12 @@ export async function handleLogin(req: IncomingMessage, res: ServerResponse, ctx
 
   try {
     const loginResult = await ctx.deps.login.execute(input);
+    if (!loginResult.ok && loginResult.reason !== "unauthenticated") {
+      // Only reachable after a VERIFIED password, so distinguishing these leaks nothing about account existence.
+      ctx.metrics.loginFailures?.add(1);
+      sendJson(res, loginResult.reason === "sso_required" ? 403 : 503, { error: loginResult.reason } satisfies ErrorResponse);
+      return;
+    }
     if (!loginResult.ok) {
       // Every failure reason (missing user, suspended, wrong password)
       // collapses to this ONE uniform outcome (Login's own header comment)
@@ -427,7 +385,7 @@ export async function handleLogin(req: IncomingMessage, res: ServerResponse, ctx
       // account existence.
       ctx.metrics.loginFailures?.add(1);
       // eslint-disable-next-line no-console
-      console.warn("accounts: failed login attempt", { email: input.email });
+      console.warn("accounts: failed login attempt", { emailHash: hashForLog(input.email.toLowerCase()) });
       sendJson(res, 401, { error: "unauthenticated" } satisfies ErrorResponse);
       return;
     }
@@ -514,228 +472,4 @@ export async function handleSession(req: IncomingMessage, res: ServerResponse, c
     agentNotesEnabled: ctx.deps.agentNotesEnabled === true,
   };
   sendJson(res, 200, responseBody);
-}
-
-// --- SSO login flow (spec-sso.md R7-R14; plan-sso-delivery.md Phase 5) -----
-//
-// The HTTP dispatch Phase 4 deliberately left unassigned (main.ts's own
-// inline comment) — `resolveLoginMethod`/`completeOidcLogin` were already
-// constructed there, just never wired onto a route. No CSRF check on any of
-// these three (mirrors `handleRegister`'s existing no-CSRF precedent, not
-// `handleLogin`'s double-submit check): `GET /login-method` and
-// `POST /sso/start` are both read-only lookups with no session-establishing
-// side effect of their own (the OIDC `state` value itself, R8's own
-// ≥128-bit-entropy CSRF-equivalent, is what protects the flow they kick
-// off), and `GET /sso/callback` is a real browser top-level navigation
-// driven by the IdP's own redirect (OIDC's standard response_mode=query) —
-// there is no fetch/XHR call for a CSRF token to ride along with, and no
-// registerable POST redirect_uri with a standards-compliant IdP in the first
-// place.
-
-/** Best-effort trim+lowercase of a query-string email, mirroring
- * `extractEmailCandidate`'s own lowercasing (shared rate-limit bucket key
- * convention) but reading a `URLSearchParams` value instead of a parsed JSON
- * body. */
-function emailFromQuery(url: URL): string | undefined {
-  const raw = url.searchParams.get("email");
-  const trimmed = (raw ?? "").trim();
-  return trimmed === "" ? undefined : trimmed.toLowerCase();
-}
-
-// --- GET /api/accounts/login-method ------------------------------------------
-
-export async function handleLoginMethod(req: IncomingMessage, res: ServerResponse, ctx: AuthRouteContext): Promise<void> {
-  if (!ctx.deps.resolveLoginMethod) {
-    sendJson(res, 404, { error: "not_found" } satisfies ErrorResponse);
-    return;
-  }
-
-  const url = new URL(req.url ?? "/", "https://internal");
-  const email = emailFromQuery(url);
-  if (email === undefined) {
-    sendJson(res, 400, { error: "invalid_argument" } satisfies ErrorResponse);
-    return;
-  }
-
-  const ip = clientIpFrom(req, ctx.deps.trustedProxyHops);
-  if (!ctx.rateLimiters.authIp.tryConsume(ip)) {
-    rejectRateLimited(res, ctx, "login-method", ip);
-    return;
-  }
-  if (!ctx.rateLimiters.authEmail.tryConsume(`email:${email}`)) {
-    rejectRateLimited(res, ctx, "login-method", `email:${email}`);
-    return;
-  }
-
-  try {
-    const result = await ctx.deps.resolveLoginMethod.execute({ email });
-    if (result.method === "sso") {
-      // The binding secret goes in the cookie only, never in the body.
-      res.setHeader("set-cookie", serializeSsoBindingCookie(result.browserBinding.stateHash, result.browserBinding.secret));
-      const { startUrl, passwordAllowed } = result;
-      sendJson(res, 200, { method: "sso", startUrl, passwordAllowed } satisfies LoginMethodResponse);
-      return;
-    }
-    sendJson(res, 200, { method: "password" } satisfies LoginMethodResponse);
-  } catch (error) {
-    respondForLoginStartError(res, "login-method", error);
-  }
-}
-
-// --- POST /api/accounts/sso/start ---------------------------------------------
-
-export async function handleStartOidc(req: IncomingMessage, res: ServerResponse, ctx: AuthRouteContext): Promise<void> {
-  if (!ctx.deps.resolveLoginMethod) {
-    sendJson(res, 404, { error: "not_found" } satisfies ErrorResponse);
-    return;
-  }
-
-  const ip = clientIpFrom(req, ctx.deps.trustedProxyHops);
-  if (!ctx.rateLimiters.authIp.tryConsume(ip)) {
-    rejectRateLimited(res, ctx, "sso-start", ip);
-    return;
-  }
-
-  const parsed = await readBodyOrFail(req);
-  if ("failure" in parsed) {
-    sendJson(res, parsed.failure.status, parsed.failure.body);
-    return;
-  }
-
-  const validation = startSsoRequestSchema.safeParse(parsed.raw);
-  if (!validation.success) {
-    sendJson(res, 400, { error: "invalid_argument" } satisfies ErrorResponse);
-    return;
-  }
-  const email = validation.data.email.trim().toLowerCase();
-
-  if (!ctx.rateLimiters.authEmail.tryConsume(`email:${email}`)) {
-    rejectRateLimited(res, ctx, "sso-start", `email:${email}`);
-    return;
-  }
-
-  try {
-    const result = await ctx.deps.resolveLoginMethod.execute({ email });
-    if (result.method === "password" && result.idpUnavailable) {
-      sendJson(res, 503, { error: "idp_unavailable" } satisfies ErrorResponse);
-      return;
-    }
-    if (result.method === "password") {
-      // Not an error taxonomy `spec-sso.md` names explicitly — this route's
-      // whole point is "start an SSO attempt," so an email with no matching
-      // SSO config is this route's own 400, distinct from `/login-method`'s
-      // uniform 200 (which folds the "no SSO for you" case into
-      // `{method:'password'}` rather than an error, since IT serves both
-      // paths at once).
-      sendJson(res, 400, { error: "sso_not_configured" } satisfies ErrorResponse);
-      return;
-    }
-    res.setHeader("set-cookie", serializeSsoBindingCookie(result.browserBinding.stateHash, result.browserBinding.secret));
-    const responseBody: StartSsoResponse = { startUrl: result.startUrl };
-    sendJson(res, 200, responseBody);
-  } catch (error) {
-    respondForLoginStartError(res, "sso-start", error);
-  }
-}
-
-// --- GET /api/accounts/sso/callback -------------------------------------------
-
-/** Maps `CompleteOidcLoginResult`'s failure reasons to the `ssoError` query
- * value `LoginScreen` reads on mount. `idp_unavailable`/`domain_not_allowed`/
- * `email_not_verified` are spec-sso.md's own three named UX copies (passed
- * through verbatim); `invalid_or_expired_attempt`/`unauthenticated` have no
- * spec'd bespoke copy (a stale/replayed callback, or an identity resolved to
- * a suspended/removed user) — both fold into ONE generic "sign-in didn't
- * complete" value rather than inventing unspec'd copy, mirroring how
- * `handleLogin`'s own 401 already collapses multiple reasons into one
- * generic response for the same "don't invent an unstated taxonomy" reason. */
-function ssoErrorQueryValue(reason: "idp_unavailable" | "domain_not_allowed" | "email_not_verified" | "invalid_or_expired_attempt" | "unauthenticated"): string {
-  if (reason === "idp_unavailable" || reason === "domain_not_allowed" || reason === "email_not_verified") {
-    return reason;
-  }
-  return "sign_in_failed";
-}
-
-export async function handleSsoCallback(req: IncomingMessage, res: ServerResponse, ctx: AuthRouteContext): Promise<void> {
-  if (!ctx.deps.completeOidcLogin || ctx.deps.oidcRedirectUri === undefined) {
-    sendJson(res, 404, { error: "not_found" } satisfies ErrorResponse);
-    return;
-  }
-
-  // Only `authIp` — this route carries no email until AFTER a successful
-  // exchange (Security review's own "sso/callback gap named rather than
-  // implied away": the unguessable `state` value, R8's >=128-bit-entropy
-  // requirement, is what actually protects this endpoint from brute force,
-  // not a per-email bucket it has no email to key on).
-  const ip = clientIpFrom(req, ctx.deps.trustedProxyHops);
-  if (!ctx.rateLimiters.authIp.tryConsume(ip)) {
-    rejectRateLimited(res, ctx, "sso-callback", ip);
-    return;
-  }
-
-  const url = new URL(req.url ?? "/", "https://internal");
-  const code = url.searchParams.get("code");
-  const state = url.searchParams.get("state");
-  if (!code || !state) {
-    // The IdP sent the browser back with a refusal (RFC 6749 4.1.2.1), e.g.
-    // the user is not assigned to the app. Caller-controlled, so truncated.
-    const idpError = url.searchParams.get("error");
-    if (idpError && state) {
-      // eslint-disable-next-line no-console
-      console.warn("accounts: sso callback returned an IdP error", { error: idpError.slice(0, 64) });
-      try {
-        const stateHash = hashOpaqueToken(state).toString("hex");
-        const binding = parseCookieValue(req.headers.cookie, ssoBindingCookieName(stateHash));
-        if (await ctx.deps.completeOidcLogin.abandon(state, binding)) {
-          res.setHeader("set-cookie", serializeClearedSsoBindingCookie(stateHash));
-          ctx.metrics.ssoLoginFailures?.add(1, { reason: "idp_error" });
-        }
-      } catch (error) {
-        // eslint-disable-next-line no-console
-        console.error("accounts: sso callback could not end the refused attempt", error);
-        ctx.metrics.ssoCallbackErrors?.add(1);
-      }
-    }
-    res.writeHead(302, { location: `${ADMIN_LOGIN_ROUTE}?${SSO_ERROR_QUERY_PARAM}=sign_in_failed` });
-    res.end();
-    return;
-  }
-
-  const stateHash = hashOpaqueToken(state).toString("hex");
-  const clearBinding = serializeClearedSsoBindingCookie(stateHash);
-
-  try {
-    const result = await ctx.deps.completeOidcLogin.execute({
-      state,
-      authorizationCode: code,
-      redirectUri: ctx.deps.oidcRedirectUri,
-      browserBinding: parseCookieValue(req.headers.cookie, ssoBindingCookieName(stateHash)),
-    });
-
-    if (!result.ok) {
-      // eslint-disable-next-line no-console
-      console.warn("accounts: sso callback rejected", { reason: result.reason });
-      res.writeHead(302, { location: `${ADMIN_LOGIN_ROUTE}?${SSO_ERROR_QUERY_PARAM}=${ssoErrorQueryValue(result.reason)}`, "set-cookie": clearBinding });
-      res.end();
-      return;
-    }
-
-    // eslint-disable-next-line no-console
-    console.info("accounts: sso session created", { userId: result.session.userId, tenantId: result.session.tenantId });
-    res.writeHead(302, { location: ADMIN_DASHBOARD_ROUTE, "set-cookie": [serializeSessionCookie(result.token, ctx.deps.sessionTtlMs), clearBinding] });
-    res.end();
-  } catch (error) {
-    // A genuine infra failure (Postgres down/slow, or any other rejection
-    // this file's `mapUseCaseError` would otherwise turn into a JSON 503) —
-    // this route is a real top-level browser navigation, so there is no JSON
-    // body to answer with; fold it into the same generic redirect the
-    // unrecognized-reason branch above uses, after logging the real cause
-    // server-side for diagnosis (mirrors `respondForUseCaseError`'s own
-    // "log only the 503-class branch" discipline).
-    // eslint-disable-next-line no-console
-    console.error("accounts: sso callback failed — use case rejected", error);
-    ctx.metrics.ssoCallbackErrors?.add(1);
-    res.writeHead(302, { location: `${ADMIN_LOGIN_ROUTE}?${SSO_ERROR_QUERY_PARAM}=sign_in_failed`, "set-cookie": clearBinding });
-    res.end();
-  }
 }

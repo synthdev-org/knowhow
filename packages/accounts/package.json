@@ -10,7 +10,6 @@
     "./http-contract": "./src/adapters/http/contract.ts"
   },
   "dependencies": {
-    "@knowhow/crypto": "workspace:*",
     "@knowhow/tenancy": "workspace:*",
     "@knowhow/identity": "workspace:*",
     "@knowhow/connectors-webhook": "workspace:*",
@@ -20,17 +19,15 @@
     "@knowhow/conventions": "workspace:*",
     "@knowhow/wiki": "workspace:*",
     "@knowhow/llm-usage": "workspace:*",
-    "@knowhow/net-guards": "workspace:*",
     "@knowhow/text-utils": "workspace:*",
+    "@knowhow/tier1-ports": "workspace:*",
     "@casl/ability": "^7.1.4",
     "hash-wasm": "^4.13.0",
-    "jose": "^6.3.1",
     "zod": "^4.6.7",
     "@opentelemetry/api": "^1.9.1"
   },
   "devDependencies": {
     "pg": "^8.23.1",
-    "@types/pg": "^8.23.1",
-    "@knowhow/oidc-test-fixtures": "workspace:*"
+    "@types/pg": "^8.23.1"
   }
 }

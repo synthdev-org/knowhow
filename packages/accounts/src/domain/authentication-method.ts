@@ -1,76 +1,34 @@
-// docs/specs/spec-sso.md "Domain model" — the pluggable authentication-method
-// seam (docs/plans/plan-sso-delivery.md Phase 1, requirements R1/R2; Phase 4
-// widens it with R7-R14's oidc variant). Plain data + a domain-owned port
-// only (architecture rule 3/4) — no HTTP/DB/framework types, no adapter
-// logic.
-//
-// Phase 4: widens `AuthCredential`/`AuthOutcome` with the `oidc` variant and
-// the four new outcome reasons, exactly as spec-sso.md's own domain-model
-// snippet declares — additive only, per Design Principle 1; nothing outside
-// this file changes shape as a result. Also adds R14's `passwordHash ===
-// null` guard to `PasswordAuthenticationMethod` (the one-line change to the
-// verify call, guarded before it's reached, paying the same dummy-verify
-// timing cost as every other rejection branch).
+// Authentication-method seam for human login: a domain-owned port plus the
+// password implementation. Plain data only (architecture rule 3/4) — no
+// HTTP/DB/framework types, no adapter logic. SSO is not part of this
+// repository (enterprise-only plugin; see docs/specs/spec-accounts.md).
 
 import type { PasswordHasher } from "./password-hasher.js";
 import type { User } from "./user.js";
 import type { UserRepository } from "./user-repository.js";
 
 /** Discriminant for {@link AuthCredential}/{@link AuthenticationMethod}. */
-export type AuthMethodKind = "password" | "oidc";
+export type AuthMethodKind = "password";
 
 /** The credential union `accounts/app` dispatches on by `.kind`. */
-export type AuthCredential =
-  | { kind: "password"; email: string; password: string }
-  | {
-      kind: "oidc";
-      /** Resolved by `StartOidcLogin` before the redirect; carried through
-       *  `state`, never re-derived from caller input at callback. */
-      tenantId: string;
-      authorizationCode: string;
-      /** Must exactly match what was sent to the IdP (open-redirect guard). */
-      redirectUri: string;
-      pkceVerifier: string;
-      nonce: string;
-    };
+export type AuthCredential = { kind: "password"; email: string; password: string };
 
-/** The outcome union every {@link AuthenticationMethod} implementation
- *  returns. */
-export type AuthOutcome =
-  // `exchangedWith` (oidc path only): the configuration the code was actually exchanged under.
-  | { ok: true; user: User; exchangedWith?: { issuer: string; clientId: string; allowedEmailDomain: string; clientSecretCiphertext: Buffer } }
-  | { ok: false; reason: "unauthenticated" } // password: unknown/suspended/wrong password/null passwordHash (R14)
-  | { ok: false; reason: "sso_required" } // password path, tenant has ssoEnforced=true (R12)
-  | { ok: false; reason: "domain_not_allowed" } // oidc path, JIT gate failed (R10)
-  | { ok: false; reason: "email_not_verified" } // oidc path, JIT gate failed (R10)
-  | { ok: false; reason: "idp_unavailable" }; // oidc path, discovery/token/JWKS call failed (R9)
+/** The outcome union every {@link AuthenticationMethod} implementation returns. */
+export type AuthOutcome = { ok: true; user: User } | { ok: false; reason: "unauthenticated" }; // unknown/suspended/wrong password/null passwordHash
 
 /** Minimal structural counter shape — NOT a direct `@opentelemetry/api`
  *  import, which would be a vendor-SDK reference inside domain/
  *  (architecture rule 2/4). The composition root's real OTel `Counter`
- *  satisfies this structurally. The one counter shape for all of accounts/
- *  (code-review finding: adapters/http/oidc-client-http.ts previously
- *  defined its own byte-identical `DiscoveryFailureCounter` — reuses this
- *  domain-owned shape instead, per rule 3: adapters depend on domain, never
- *  the reverse). identity/'s own `Counter` (app/metrics-counter.ts) stays a
- *  SEPARATE, structurally-identical copy rather than importing this one —
- *  identity/ is a dependency-free leaf (spec-modules.md) and must never
- *  depend on accounts/, the same "separate implementation, same shape"
- *  choice this diff already makes for `JwksOAuthTokenVerifier` vs.
- *  `HttpOidcClient`. */
+ *  satisfies this structurally. */
 export interface MetricCounter {
   add(value: number, attributes?: Record<string, string>): void;
 }
 
-/**
- * The seam (spec-sso.md Design Principle 1 — "one port, many credential
- * adapters"). Each kind has exactly one implementation; `accounts/app`
- * dispatches by `credential.kind` (a small, closed switch — new kinds are
- * additive).
- */
+/** One port per credential kind; `accounts/app` dispatches by `credential.kind`. */
 export interface AuthenticationMethod<K extends AuthMethodKind> {
   readonly kind: K;
-  authenticate(credential: Extract<AuthCredential, { kind: K }>): Promise<AuthOutcome>;
+  /** `onCandidate` fires once an active, password-bearing user row is found, before the (slow) verify, so callers can overlap other work with it. */
+  authenticate(credential: Extract<AuthCredential, { kind: K }>, onCandidate?: (user: User) => void): Promise<AuthOutcome>;
 }
 
 export interface PasswordAuthenticationMethodDeps {
@@ -82,20 +40,13 @@ const UNAUTHENTICATED: AuthOutcome = { ok: false, reason: "unauthenticated" };
 
 // Fixed input for the timing-equalization dummy hash below. The plaintext's
 // value is irrelevant (the verify result is discarded); it only needs to be
-// a constant so the cached hash is computed once per instance. Identical
-// constant/comment to `login.ts`'s pre-refactor version — the value itself
-// is not observable outside this class, so keeping it unchanged doesn't
-// matter for R1, but matching it exactly avoids an unnecessary diff.
+// a constant so the cached hash is computed once per instance.
 const DUMMY_PASSWORD = "knowhow-login-timing-equalization-dummy";
 
 /**
- * Wraps `Login`'s pre-Phase-1 verify logic completely unchanged (R1):
  * find-user -> dummy-verify-and-reject (missing/suspended, no timing oracle)
  * -> real-verify-and-reject (wrong password) -> ok. Session minting is NOT
- * this class's concern — every `AuthenticationMethod` terminates in the
- * shared `mintSession` helper (`accounts/app/session-issuer.ts`, R2),
- * called by the use case after a `{ok: true}` outcome, not by the method
- * itself.
+ * this class's concern — the use case calls `mintSession` after `{ok: true}`.
  */
 export class PasswordAuthenticationMethod implements AuthenticationMethod<"password"> {
   readonly kind = "password" as const;
@@ -117,25 +68,23 @@ export class PasswordAuthenticationMethod implements AuthenticationMethod<"passw
     await this.deps.passwordHasher.verify(password, this.dummyHash);
   }
 
-  async authenticate(credential: Extract<AuthCredential, { kind: "password" }>): Promise<AuthOutcome> {
+  async authenticate(credential: Extract<AuthCredential, { kind: "password" }>, onCandidate?: (user: User) => void): Promise<AuthOutcome> {
     const user = await this.deps.userRepository.findByEmail(credential.email);
     if (!user || user.status !== "active") {
       await this.burnDummyVerify(credential.password);
       return UNAUTHENTICATED;
     }
 
-    // R14 — a JIT-provisioned SSO user (`passwordHash: null`) attempting
-    // password login always gets this same immediate `unauthenticated`,
-    // never a crash and never `PasswordHasher.verify(password, null)`. Pays
-    // the same dummy-verify cost as every other rejection branch above —
-    // this must not be a faster path than the "user not found" one, or the
-    // difference would itself be a timing oracle for "this email belongs to
-    // an SSO-only user."
+    // A user with no password (`passwordHash: null`, a legacy externally
+    // provisioned row — the column stays nullable) gets the same
+    // `unauthenticated`, paying the same dummy-verify cost so it is no
+    // faster than the "user not found" branch.
     if (user.passwordHash === null) {
       await this.burnDummyVerify(credential.password);
       return UNAUTHENTICATED;
     }
 
+    onCandidate?.(user);
     const valid = await this.deps.passwordHasher.verify(credential.password, user.passwordHash);
     if (!valid) {
       return UNAUTHENTICATED;

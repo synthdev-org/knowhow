@@ -21,13 +21,10 @@ import type { Meter } from "@opentelemetry/api";
 import type { AcceptInvitation } from "../../app/accept-invitation.js";
 import type { ChangeRole } from "../../app/change-role.js";
 import type { ClearAccountConnectorQuarantine } from "../../app/clear-account-connector-quarantine.js";
-import type { CompleteOidcLogin } from "../../app/complete-oidc-login.js";
-import type { ConfigureOidc } from "../../app/configure-oidc.js";
 import type { CreateAccountWebhookContainer } from "../../app/create-webhook-container.js";
 import type { CreateWikiConfluenceExportConfig } from "../../app/create-wiki-confluence-export-config.js";
 import type { DisableAccountWebhookContainer } from "../../app/disable-webhook-container.js";
 import type { DisableWikiConfluenceExportConfig } from "../../app/disable-wiki-confluence-export-config.js";
-import type { DisableOidc } from "../../app/disable-oidc.js";
 import type { DismissConflict } from "../../app/dismiss-conflict.js";
 import type { GetAccountWebhookContainerHealth } from "../../app/get-webhook-container-health.js";
 import type { ExportLlmUsageCsv } from "../../app/export-llm-usage-csv.js";
@@ -38,7 +35,6 @@ import type { GetConnectorHealth } from "../../app/get-connector-health.js";
 import type { GetEnrichmentLayerConfig } from "../../app/get-enrichment-layer-config.js";
 import type { GetLlmTotalCost } from "../../app/get-llm-total-cost.js";
 import type { GetLlmUsageSummary } from "../../app/get-llm-usage-summary.js";
-import type { GetOidcConfig } from "../../app/get-oidc-config.js";
 import type { GetWebhookHealth } from "../../app/get-webhook-health.js";
 import type { ListLlmUsageEntries } from "../../app/list-llm-usage-entries.js";
 import {
@@ -75,7 +71,6 @@ import type { RegisterAccount } from "../../app/register-account.js";
 import type { RemoveMember } from "../../app/remove-member.js";
 import type { RequestPasswordReset } from "../../app/request-password-reset.js";
 import type { ResetPassword } from "../../app/reset-password.js";
-import type { ResolveLoginMethod } from "../../app/resolve-login-method.js";
 import type { ResolveSession } from "../../app/resolve-session.js";
 import type { RevertResolution } from "../../app/revert-resolution.js";
 import type { RevokeAccountApiKey } from "../../app/revoke-api-key.js";
@@ -110,19 +105,15 @@ import {
   handleStartGithubConnection,
 } from "./github-handlers.js";
 import type { UpdateEnrichmentLayerConfig } from "../../app/update-enrichment-layer-config.js";
-import type { UpdateOidcConfig } from "../../app/update-oidc-config.js";
 import type { UpdateWikiConfluenceExportConfig } from "../../app/update-wiki-confluence-export-config.js";
 import { handleIssueApiKey, handleListApiKeys, handleRevokeApiKey, type ApiKeyRouteContext } from "./api-key-handlers.js";
 import {
   handleCsrf,
   handleLogin,
-  handleLoginMethod,
   handleLogout,
   handleInstall,
   handleRegister,
   handleSession,
-  handleSsoCallback,
-  handleStartOidc,
   type AuthRouteContext,
 } from "./auth-handlers.js";
 import {
@@ -167,13 +158,6 @@ import {
   type OAuthClientRouteContext,
 } from "./oauth-client-handlers.js";
 import {
-  handleConfigureOidc,
-  handleDisableOidc,
-  handleGetOidcConfig,
-  handleUpdateOidcConfig,
-  type OidcConfigRouteContext,
-} from "./oidc-handlers.js";
-import {
   handleAcceptInvitation,
   handleChangeRole,
   handleInviteMember,
@@ -192,12 +176,18 @@ import {
   PROJECT_DISCOVERY_LIMIT,
   INVITE_TENANT_LIMIT,
   JOIN_IP_LIMIT,
+  LOGIN_METHOD_EMAIL_LIMIT,
+  LOGIN_METHOD_IP_LIMIT,
   LLM_USAGE_EXPORT_TENANT_LIMIT,
-  OIDC_CONFIG_TENANT_LIMIT,
+  SSO_CONFIG_TENANT_LIMIT,
   TokenBucketRateLimiter,
   WEBHOOK_TOKEN_ISSUE_TENANT_LIMIT,
   AGENT_KEY_ISSUE_TENANT_LIMIT,
 } from "./rate-limiter.js";
+import { routeSsoRoutes, type SsoRouteContext } from "./sso-handlers.js";
+import { NoOpSsoAdminPort } from "../../domain/sso-noop.js";
+import { ConfigureSso, DisableSso, GetSsoConfig, UpdateSsoConfig } from "../../app/sso-config.js";
+import { ResolveLoginMethod } from "../../app/resolve-login-method.js";
 import {
   handleCreateWebhookContainer,
   handleDisableWebhookContainer,
@@ -289,12 +279,14 @@ export interface AccountsRateLimiters {
   connectorActionTenant?: RateLimiter;
   /** plan-project-onboarding.md Phase 5 — `GET /project-repo-candidates` (filesystem walk). */
   projectDiscovery?: RateLimiter;
-  /** spec-sso.md R4 — `POST`/`PUT /oidc-config`'s discovery-triggering
-   * issuance limit. */
-  oidcConfigTenant?: RateLimiter;
   /** docs/specs/spec-llm-usage-dashboard.md Decision 3 — `GET /llm-usage/
    * entries/export.csv`'s repeated-request resource-exhaustion limit. */
   llmUsageExportTenant?: RateLimiter;
+  /** SSO config writes (`SSO_CONFIG_TENANT_LIMIT`). */
+  ssoConfigTenant?: RateLimiter;
+  /** `GET /login-method` discovery, separate from the login buckets (`LOGIN_METHOD_IP_LIMIT`/`LOGIN_METHOD_EMAIL_LIMIT`). */
+  loginMethodIp?: RateLimiter;
+  loginMethodEmail?: RateLimiter;
 }
 
 /**
@@ -328,7 +320,7 @@ export interface AccountsServerDeps {
   revokeAccountApiKey: Pick<RevokeAccountApiKey, "execute">;
   /** docs/plans/plan-oidc-machine-credentials.md Phase 3 —
    * `GET`/`POST /api/accounts/oauth-clients`,
-   * `DELETE /api/accounts/oauth-clients/{id}`. Unlike the OIDC-config/wiki-
+   * `DELETE /api/accounts/oauth-clients/{id}`. Unlike the wiki-
    * export-config quartets/trios below, these three are NOT optional — same
    * always-wired shape as the ApiKey trio immediately above (this feature
    * carries no kill-switch-gated management surface; only the resolve-time
@@ -378,13 +370,13 @@ export interface AccountsServerDeps {
   /** docs/plans/plan-improve-code-indexing.md Phase 3 — `GET`/`PUT
    * /api/accounts/enrichment-config`, thin wrappers over indexing/'s
    * `EnrichmentLayerConfigAdmin` port. Always wired (no kill-switch-gated
-   * `undefined`, unlike the OIDC-config/wiki-export-config quartets/trios
+   * `undefined`, unlike the wiki-export-config trio
    * below) — this feature carries no optional-provisioning gate. */
   getEnrichmentLayerConfig: Pick<GetEnrichmentLayerConfig, "execute">;
   updateEnrichmentLayerConfig: Pick<UpdateEnrichmentLayerConfig, "execute">;
   /** docs/plans/plan-container-indexing-policy.md Phase 4 — `/api/accounts/indexing-policies`
    * and `/indexing-default`. One optional group: absent => those routes 404 (like the
-   * OIDC-config/wiki-export groups below); the composition root always wires it. */
+   * wiki-export group below); the composition root always wires it. */
   indexingPolicy?: Omit<IndexingPolicyHandlerDeps, "resolveSession">;
   /** docs/plans/plan-agent-notes.md Phase 2 — `/api/accounts/agent-keys*`. One optional group: absent => those routes 404. */
   agentKeys?: Omit<AgentKeyHandlerDeps, "resolveSession">;
@@ -416,36 +408,11 @@ export interface AccountsServerDeps {
   listLlmUsageEntries: Pick<ListLlmUsageEntries, "execute">;
   exportLlmUsageCsv: Pick<ExportLlmUsageCsv, "execute">;
 
-  /** spec-sso.md R3-R6 (plan-sso-delivery.md Phase 2) — the four OIDC-config
-   * management-plane use cases behind `/api/accounts/oidc-config`.
-   * DELIBERATELY OPTIONAL, unlike every other use-case field above: per
-   * spec-sso.md's "Compatibility & rollout" section, when
-   * `ACCOUNTS_SSO_ENABLED` is `false` the composition root does not
-   * construct these at all, and the four oidc-config routes answer `404`
-   * rather than 500 on an absent dependency (see `handleRequest`'s own
-   * per-route presence check below) — "the new routes 404 and the
-   * OIDC-config use cases are not wired at the composition root at all,
-   * letting a self-hosted operator opt out entirely without a code change." */
-  configureOidc?: Pick<ConfigureOidc, "execute">;
-  updateOidcConfig?: Pick<UpdateOidcConfig, "execute">;
-  disableOidc?: Pick<DisableOidc, "execute">;
-  getOidcConfig?: Pick<GetOidcConfig, "execute">;
-
-  /** spec-sso.md R7-R14 (plan-sso-delivery.md Phase 5) — `GET /login-method`,
-   * `POST /sso/start`, `GET /sso/callback`. DELIBERATELY OPTIONAL, same
-   * `ACCOUNTS_SSO_ENABLED`-gated convention as `configureOidc` above (see
-   * `auth-handlers.ts`'s own `AuthHandlerDeps` doc comment — these three
-   * fields flow straight through to it, this interface being a structural
-   * superset). */
-  resolveLoginMethod?: Pick<ResolveLoginMethod, "execute">;
-  completeOidcLogin?: Pick<CompleteOidcLogin, "execute" | "abandon">;
-  oidcRedirectUri?: string;
-
   /** docs/plans/plan-complete-wiki.md Phase 4 (spec-accounts.md's
    * amendment, Decision log #26) — the three wiki Confluence-export-config
    * management-plane use cases behind `/api/accounts/wiki/confluence-
-   * export-config`. DELIBERATELY OPTIONAL, same WIKI_CONFLUENCE_EXPORT_
-   * ENABLED-gated convention as `configureOidc` above — per
+   * export-config`. DELIBERATELY OPTIONAL, WIKI_CONFLUENCE_EXPORT_
+   * ENABLED-gated — per
    * apps/server/src/config/wiki.config.ts, the AES-256-GCM encryption key
    * `ConfluenceExportConfigAdminService` needs to store an API token only
    * exists when `WIKI_CONFLUENCE_EXPORT_ENABLED=true`, so the composition
@@ -453,8 +420,7 @@ export interface AccountsServerDeps {
    * wiki/confluence-export-config routes answer `404` rather than `500` on
    * a missing dependency (see `handleRequest`'s own per-route presence
    * check below). In practice all three are always present or all three
-   * are always absent (one composition-root gate), same as the OIDC
-   * quartet. */
+   * are always absent (one composition-root gate). */
   createWikiConfluenceExportConfig?: Pick<CreateWikiConfluenceExportConfig, "execute">;
   updateWikiConfluenceExportConfig?: Pick<UpdateWikiConfluenceExportConfig, "execute">;
   disableWikiConfluenceExportConfig?: Pick<DisableWikiConfluenceExportConfig, "execute">;
@@ -463,8 +429,7 @@ export interface AccountsServerDeps {
    * use-case port, same convention as `sessionTtlMs`/`trustedProxyHops`
    * below. Kept OPTIONAL (unlike those two) so every OTHER construction
    * site of `AccountsServerDeps` (every existing test fixture) doesn't need
-   * to widen just for this one route group — mirrors `oidcRedirectUri`'s
-   * own optional-plain-value treatment. Folded into `wikiExportRouteContext`'s
+   * to widen just for this one route group — Folded into `wikiExportRouteContext`'s
    * own presence check alongside the three use cases above: all four are
    * always present or all four are always absent. */
   confluenceExportIntervalMs?: number;
@@ -474,6 +439,24 @@ export interface AccountsServerDeps {
   publicSignupEnabled: boolean;
   /** §3.4 — used to compute the session cookie's `Max-Age`. */
   sessionTtlMs: number;
+  /**
+   * The SSO use cases behind `/login-method`, `/sso/callback` and `/sso-config`. OPTIONAL: when absent the
+   * routes are still mounted, backed by the no-op ports (password-only), so a server without an SSO plugin
+   * answers exactly as before.
+   */
+  sso?: {
+    resolveLoginMethod: Pick<ResolveLoginMethod, "execute">;
+    completeSsoLogin: SsoRouteContext["deps"]["completeSsoLogin"];
+    getSsoConfig: Pick<GetSsoConfig, "execute">;
+    configureSso: Pick<ConfigureSso, "execute">;
+    updateSsoConfig: Pick<UpdateSsoConfig, "execute">;
+    disableSso: Pick<DisableSso, "execute">;
+    /** `KNOWHOW_SSO_REDIRECT_BASE_URL`; null when no plugin is configured. */
+    redirectBaseUrl: string | null;
+    /** True only when a plugin is loaded. */
+    available: boolean;
+  };
+
   /** §3's D4 — `client-ip.ts` (WP3)'s `trustedProxyHops` parameter, threaded
    * through so every rate-limit bucket key derives from the same trust
    * boundary. */
@@ -565,12 +548,6 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
   const projectDiscoveryRateLimiter = deps.rateLimiters?.projectDiscovery ?? new TokenBucketRateLimiter(PROJECT_DISCOVERY_LIMIT, clock);
   const agentKeyIssueTenantRateLimiter = deps.rateLimiters?.agentKeyIssueTenant ?? new TokenBucketRateLimiter(AGENT_KEY_ISSUE_TENANT_LIMIT, clock);
   const connectorActionTenantRateLimiter = deps.rateLimiters?.connectorActionTenant ?? new TokenBucketRateLimiter(CONNECTOR_ACTION_TENANT_LIMIT, clock);
-  // oidc-handlers.ts's own bucket — `POST`/`PUT /oidc-config`'s discovery-
-  // triggering issuance limit (spec-sso.md R4). Constructed unconditionally
-  // like every other bucket here, even though it only ever gets consumed
-  // when SSO is actually wired (see `AccountsServerDeps.configureOidc`'s own
-  // doc comment) — harmless to construct if unused.
-  const oidcConfigTenantRateLimiter = deps.rateLimiters?.oidcConfigTenant ?? new TokenBucketRateLimiter(OIDC_CONFIG_TENANT_LIMIT, clock);
   // llm-usage-handlers.ts's own bucket — `GET /llm-usage/entries/
   // export.csv`'s repeated-request resource-exhaustion limit
   // (docs/specs/spec-llm-usage-dashboard.md Decision 3; Assumption A5) — a
@@ -586,10 +563,34 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
   const authMetrics = {
     loginFailures: deps.meter?.createCounter("knowhow.accounts.login.failures"),
     rateLimitRejections: deps.meter?.createCounter("knowhow.accounts.rate_limit.rejections"),
-    ssoLoginFailures: deps.meter?.createCounter("knowhow.accounts.sso.login.failures"),
-    ssoCallbackErrors: deps.meter?.createCounter("knowhow.accounts.sso.callback.errors"),
     claimRefusals: deps.meter?.createCounter("knowhow.accounts.install.claim.refusals"),
     joinOutcomes: deps.meter?.createCounter("knowhow.accounts.invite_link.join.outcomes"),
+  };
+
+  const noopAdmin = { admin: NoOpSsoAdminPort };
+  const sso = deps.sso ?? {
+    resolveLoginMethod: new ResolveLoginMethod(),
+    completeSsoLogin: { execute: async () => ({ ok: false, reason: "idp_unavailable" }) as const, abandon: async () => true },
+    getSsoConfig: new GetSsoConfig(noopAdmin),
+    configureSso: new ConfigureSso(noopAdmin),
+    updateSsoConfig: new UpdateSsoConfig(noopAdmin),
+    disableSso: new DisableSso(noopAdmin),
+    redirectBaseUrl: null,
+    available: false,
+  };
+  const ssoRouteContext: SsoRouteContext = {
+    deps: { ...sso, resolveSession: deps.resolveSession, sessionTtlMs: deps.sessionTtlMs, trustedProxyHops: deps.trustedProxyHops },
+    rateLimiters: {
+      authIp: authRateLimiters.authIp,
+      ssoConfigTenant: deps.rateLimiters?.ssoConfigTenant ?? new TokenBucketRateLimiter(SSO_CONFIG_TENANT_LIMIT, clock),
+      loginMethodIp: deps.rateLimiters?.loginMethodIp ?? new TokenBucketRateLimiter(LOGIN_METHOD_IP_LIMIT, clock),
+      loginMethodEmail: deps.rateLimiters?.loginMethodEmail ?? new TokenBucketRateLimiter(LOGIN_METHOD_EMAIL_LIMIT, clock),
+    },
+    metrics: {
+      rateLimitRejections: authMetrics.rateLimitRejections,
+      ssoLoginFailures: deps.meter?.createCounter("knowhow.accounts.sso.login.failures"),
+      ssoCallbackErrors: deps.meter?.createCounter("knowhow.accounts.sso.callback.errors"),
+    },
   };
 
   const authRouteContext: AuthRouteContext = { deps: { ...deps, projectsEnabled: deps.projects !== undefined, credentialedSources: deps.projects?.credentialedSources, conventionRulesEnabled: deps.conventionRules !== undefined, agentNotesEnabled: deps.agentNotesEnabled === true }, rateLimiters: authRateLimiters, metrics: authMetrics };
@@ -667,40 +668,15 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
     rateLimiters: { llmUsageExportTenant: llmUsageExportTenantRateLimiter },
     metrics: { rateLimitRejections: authMetrics.rateLimitRejections },
   };
-  // Built ONLY when every one of the four OIDC-config use cases is present
-  // (see `AccountsServerDeps.configureOidc`'s own doc comment) — `undefined`
-  // when SSO isn't wired, so `handleRequest`'s four oidc-config route
-  // branches can 404 rather than call a handler with a missing dependency.
-  // In practice all four are always present or all four are always absent
-  // (the composition root wires them together, one `ssoEnabled` sub-gate),
-  // but checking each independently costs nothing and needs no assumption
-  // about how the caller constructed `deps`.
-  const oidcConfigRouteContext: OidcConfigRouteContext | undefined =
-    deps.configureOidc && deps.updateOidcConfig && deps.disableOidc && deps.getOidcConfig
-      ? {
-          deps: {
-            configureOidc: deps.configureOidc,
-            updateOidcConfig: deps.updateOidcConfig,
-            disableOidc: deps.disableOidc,
-            getOidcConfig: deps.getOidcConfig,
-            resolveSession: deps.resolveSession,
-            oidcRedirectUri: deps.oidcRedirectUri,
-          },
-          rateLimiters: { oidcConfigTenant: oidcConfigTenantRateLimiter },
-          metrics: { rateLimitRejections: authMetrics.rateLimitRejections },
-        }
-      : undefined;
   // Built ONLY when every one of the three wiki Confluence-export-config use
   // cases (plus the plain `confluenceExportIntervalMs` config value) is
   // present — see `AccountsServerDeps.createWikiConfluenceExportConfig`'s
   // own doc comment. `undefined` when the export feature's encryption key
   // isn't provisioned (WIKI_CONFLUENCE_EXPORT_ENABLED=false), so
   // `handleRequest`'s three wiki/confluence-export-config route branches can
-  // 404 rather than call a handler with a missing dependency — the exact
-  // same `oidcConfigRouteContext` pattern immediately above, applied to a
-  // different optional route group. No rate limiter/metrics of its own —
-  // conflictRouteContext above (these three routes carry no dedicated
-  // tenant-scoped bucket of their own, unlike webhook-tokens/oidc-config).
+  // 404 rather than call a handler with a missing dependency. No rate
+  // limiter/metrics of its own (these three routes carry no dedicated
+  // tenant-scoped bucket, unlike webhook-tokens).
   const wikiExportRouteContext: WikiExportRouteContext | undefined =
     deps.createWikiConfluenceExportConfig &&
     deps.updateWikiConfluenceExportConfig &&
@@ -720,6 +696,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
   const httpServer = createServer((req, res) => {
     handleRequest(req, res, deps, readinessCheck, {
       auth: authRouteContext,
+      sso: ssoRouteContext,
       member: memberRouteContext,
       apiKey: apiKeyRouteContext,
       oauthClient: oauthClientRouteContext,
@@ -734,7 +711,6 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
       conventionRules: conventionRuleRouteContext,
       connectorAction: connectorActionRouteContext,
       llmUsage: llmUsageRouteContext,
-      oidcConfig: oidcConfigRouteContext,
       wikiExport: wikiExportRouteContext,
     }).catch((cause: unknown) => {
       // A malformed %-escape in a path segment is the caller's mistake, not a server fault.
@@ -765,6 +741,7 @@ export function createAccountsServer(deps: AccountsServerDeps, options: Accounts
 // added (WP5+).
 interface RouteContexts {
   auth: AuthRouteContext;
+  sso: SsoRouteContext;
   member: MemberRouteContext;
   apiKey: ApiKeyRouteContext;
   oauthClient: OAuthClientRouteContext;
@@ -779,7 +756,6 @@ interface RouteContexts {
   conventionRules: ConventionRuleRouteContext | undefined;
   connectorAction: ConnectorActionRouteContext;
   llmUsage: LlmUsageRouteContext;
-  oidcConfig: OidcConfigRouteContext | undefined;
   wikiExport: WikiExportRouteContext | undefined;
 }
 
@@ -796,6 +772,7 @@ async function handleRequest(
 ): Promise<void> {
   const {
     auth: authRouteContext,
+    sso: ssoRouteContext,
     member: memberRouteContext,
     apiKey: apiKeyRouteContext,
     oauthClient: oauthClientRouteContext,
@@ -810,7 +787,6 @@ async function handleRequest(
     conventionRules: conventionRuleRouteContext,
     connectorAction: connectorActionRouteContext,
     llmUsage: llmUsageRouteContext,
-    oidcConfig: oidcConfigRouteContext,
     wikiExport: wikiExportRouteContext,
   } = routeContexts;
   const url = new URL(req.url ?? "/", "https://internal");
@@ -834,6 +810,9 @@ async function handleRequest(
   // per-route `if`s — every one of §3.2's/WP3-WP6's original route branches
   // still lives in exactly one of the group functions below, unchanged.
   if (await routeAuthRoutes(req, res, url, method, authRouteContext)) {
+    return;
+  }
+  if (await routeSsoRoutes(req, res, url, method, ssoRouteContext)) {
     return;
   }
   if (await routeMemberAndApiKeyRoutes(req, res, url, method, memberRouteContext, apiKeyRouteContext)) {
@@ -871,32 +850,18 @@ async function handleRequest(
   if (conventionRuleRouteContext !== undefined && (await routeConventionRuleRoutes(req, res, url, method, conventionRuleRouteContext))) {
     return;
   }
-  if (await routeOptionalConfigRoutes(req, res, url, method, oidcConfigRouteContext, wikiExportRouteContext)) {
+  if (await routeWikiExportRoutes(req, res, url, method, wikiExportRouteContext)) {
     return;
   }
 
   sendJson(res, 404, { error: "not_found" });
 }
 
-/** §3.2's five auth routes (WP3) plus spec-sso.md R7-R14's three login-flow
- * routes (plan-sso-delivery.md Phase 5). `deps` itself structurally
+/** §3.2's auth routes (WP3). `deps` itself structurally
  * satisfies `AuthHandlerDeps`/every other narrow `*HandlerDeps` this
  * dispatch serves — no adapter object is built to bridge them. Returns
  * `true` iff a route matched (and therefore a response was already sent). */
 async function routeAuthRoutes(
-  req: IncomingMessage,
-  res: ServerResponse,
-  url: URL,
-  method: string,
-  authRouteContext: AuthRouteContext,
-): Promise<boolean> {
-  if (await routeAuthCoreRoutes(req, res, url, method, authRouteContext)) {
-    return true;
-  }
-  return routeSsoAuthRoutes(req, res, url, method, authRouteContext);
-}
-
-async function routeAuthCoreRoutes(
   req: IncomingMessage,
   res: ServerResponse,
   url: URL,
@@ -925,35 +890,6 @@ async function routeAuthCoreRoutes(
   }
   if (url.pathname === "/api/accounts/session" && method === "GET") {
     await handleSession(req, res, authRouteContext);
-    return true;
-  }
-  return false;
-}
-
-/** `authRouteContext.deps.resolveLoginMethod`/`completeOidcLogin` are
- * `undefined` when SSO isn't wired (ACCOUNTS_SSO_ENABLED=false); each
- * handler 404s on that internally (AuthHandlerDeps's own doc comment), same
- * per-handler-presence-check convention rather than an
- * `oidcConfigRouteContext`-style dispatch-level `undefined` context object,
- * since these three routes share `authRouteContext` with every other auth
- * route. */
-async function routeSsoAuthRoutes(
-  req: IncomingMessage,
-  res: ServerResponse,
-  url: URL,
-  method: string,
-  authRouteContext: AuthRouteContext,
-): Promise<boolean> {
-  if (url.pathname === "/api/accounts/login-method" && method === "GET") {
-    await handleLoginMethod(req, res, authRouteContext);
-    return true;
-  }
-  if (url.pathname === "/api/accounts/sso/start" && method === "POST") {
-    await handleStartOidc(req, res, authRouteContext);
-    return true;
-  }
-  if (url.pathname === "/api/accounts/sso/callback" && method === "GET") {
-    await handleSsoCallback(req, res, authRouteContext);
     return true;
   }
   return false;
@@ -1500,71 +1436,9 @@ async function routeIndexingPolicyRoutes(
   return false;
 }
 
-/** spec-sso.md R3-R6's four OIDC-config routes plus docs/plans/plan-complete-
- * wiki.md Phase 4's three wiki Confluence-export-config routes — both are
- * "singular per tenant" (no `{id}` segment) management-plane route groups
- * that are entirely absent (their context is `undefined`) unless a
- * composition-root kill switch wires every one of their use cases. */
-async function routeOptionalConfigRoutes(
-  req: IncomingMessage,
-  res: ServerResponse,
-  url: URL,
-  method: string,
-  oidcConfigRouteContext: OidcConfigRouteContext | undefined,
-  wikiExportRouteContext: WikiExportRouteContext | undefined,
-): Promise<boolean> {
-  if (await routeOidcConfigRoutes(req, res, url, method, oidcConfigRouteContext)) {
-    return true;
-  }
-  return routeWikiExportRoutes(req, res, url, method, wikiExportRouteContext);
-}
-
-/** `oidcConfigRouteContext` is `undefined` when SSO isn't wired
- * (ACCOUNTS_SSO_ENABLED=false) — every one of the four routes answers `404`
- * rather than reaching a handler with a missing dependency, per
- * `AccountsServerDeps.configureOidc`'s own doc comment. Checking the context
- * once (rather than per-branch, the original WP3-era shape) is behaviorally
- * identical: a request whose path matches but whose method doesn't fell
- * through to the same generic `{error:"not_found"}` 404 either way. */
-async function routeOidcConfigRoutes(
-  req: IncomingMessage,
-  res: ServerResponse,
-  url: URL,
-  method: string,
-  oidcConfigRouteContext: OidcConfigRouteContext | undefined,
-): Promise<boolean> {
-  const isDisablePath = url.pathname === "/api/accounts/oidc-config/disable";
-  const isBasePath = url.pathname === "/api/accounts/oidc-config";
-  if (!isBasePath && !isDisablePath) {
-    return false;
-  }
-  if (!oidcConfigRouteContext) {
-    sendJson(res, 404, { error: "not_found" });
-    return true;
-  }
-  if (isBasePath && method === "GET") {
-    await handleGetOidcConfig(req, res, oidcConfigRouteContext);
-    return true;
-  }
-  if (isBasePath && method === "POST") {
-    await handleConfigureOidc(req, res, oidcConfigRouteContext);
-    return true;
-  }
-  if (isBasePath && method === "PUT") {
-    await handleUpdateOidcConfig(req, res, oidcConfigRouteContext);
-    return true;
-  }
-  if (isDisablePath && method === "POST") {
-    await handleDisableOidc(req, res, oidcConfigRouteContext);
-    return true;
-  }
-  return false;
-}
-
 /** `wikiExportRouteContext` is `undefined` when the export feature's
  * encryption key isn't provisioned (WIKI_CONFLUENCE_EXPORT_ENABLED=false) —
- * same context-presence-gates-all-routes shape as `routeOidcConfigRoutes`
- * immediately above, applied to a different optional route group. */
+ * the context's presence gates all three routes. */
 async function routeWikiExportRoutes(
   req: IncomingMessage,
   res: ServerResponse,

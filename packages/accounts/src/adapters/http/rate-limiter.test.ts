@@ -7,7 +7,6 @@ import {
   CONNECTOR_ACTION_TENANT_LIMIT,
   INVITE_TENANT_LIMIT,
   LLM_USAGE_EXPORT_TENANT_LIMIT,
-  OIDC_CONFIG_TENANT_LIMIT,
   TokenBucketRateLimiter,
 } from "./rate-limiter.js";
 
@@ -109,10 +108,6 @@ describe("named default buckets", () => {
 
   it("CONNECTOR_ACTION_TENANT_LIMIT is capacity 20, refilling one token every 30 seconds", () => {
     expect(CONNECTOR_ACTION_TENANT_LIMIT).toEqual({ capacity: 20, refillPerSecond: 1 / 30 });
-  });
-
-  it("OIDC_CONFIG_TENANT_LIMIT is capacity 20, refilling one token per hour", () => {
-    expect(OIDC_CONFIG_TENANT_LIMIT).toEqual({ capacity: 20, refillPerSecond: 1 / 3600 });
   });
 
   it("LLM_USAGE_EXPORT_TENANT_LIMIT is capacity 5, refilling one token every 60 seconds", () => {

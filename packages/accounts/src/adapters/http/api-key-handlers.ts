@@ -32,6 +32,7 @@ import type { ResolveSession } from "../../app/resolve-session.js";
 import type { RevokeAccountApiKey } from "../../app/revoke-api-key.js";
 import { normalizeDefaultScopes } from "@knowhow/identity";
 import { ForbiddenError } from "../../domain/errors.js";
+import { defineAbilityFor } from "../../domain/authorization.js";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { PayloadTooLargeError, readBoundedJsonBody, sendJson, type RateLimiter } from "./accounts-http-server.js";
 import { resolveAuthenticatedSession, type AuthenticatedSession } from "./auth-handlers.js";
@@ -179,6 +180,11 @@ export async function handleIssueApiKey(req: IncomingMessage, res: ServerRespons
     return;
   }
 
+  // Before the per-tenant bucket: a refused member must not drain the admin's tokens.
+  if (!defineAbilityFor(session.role).can("manage", "ApiKey")) {
+    sendJson(res, 403, { error: "forbidden" } satisfies ErrorResponse);
+    return;
+  }
   // §3.2 / plan WP5: "issuance bucketed per tenant (APIKEY_ISSUE_TENANT_LIMIT)".
   const tenantKey = `tenant:${session.tenantId}`;
   if (!ctx.rateLimiters.apiKeyIssueTenant.tryConsume(tenantKey)) {

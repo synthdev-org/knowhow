@@ -20,22 +20,8 @@ export type { NewPasswordReset, PasswordReset } from "./domain/password-reset.js
 export type { Clock } from "./domain/clock.js";
 export { hashOpaqueToken } from "./domain/hash-token.js";
 
-// spec-sso.md "Domain model" (plan-sso-delivery.md Phase 2) — the OIDC
-// config value object; never carries the client secret in any form (R5),
-// see this file's own header comment.
-export type { OidcConfig } from "./domain/oidc-config.js";
-
-// spec-sso.md "Domain model" (plan-sso-delivery.md Phase 4) — R10's linking
-// value object and R8's short-lived PKCE/state store record.
-export type { OidcIdentity } from "./domain/oidc-identity.js";
-export type { NewOidcLoginAttempt, OidcLoginAttempt } from "./domain/oidc-login-attempt.js";
-
-// docs/plans/plan-sso-delivery.md Phase 1/Phase 4 — the pluggable
-// AuthenticationMethod seam and its two implementations. `PasswordAuthenticationMethod`
-// is constructed internally by `Login` (never needs to be wired directly at
-// the composition root); `OidcAuthenticationMethod` DOES need direct
-// composition-root wiring (`CompleteOidcLogin`'s own dependency), so both —
-// and the shared union types every consumer dispatches on — are exported.
+// The AuthenticationMethod seam and its password implementation.
+// `PasswordAuthenticationMethod` is constructed internally by `Login`.
 export {
   PasswordAuthenticationMethod,
   type AuthCredential,
@@ -45,7 +31,6 @@ export {
   type MetricCounter,
   type PasswordAuthenticationMethodDeps,
 } from "./domain/authentication-method.js";
-export { OidcAuthenticationMethod, type OidcAuthenticationMethodDeps } from "./domain/oidc-authentication-method.js";
 
 // --- domain/ — driven ports (architecture rule 3: owned by domain,
 // implemented by adapters/). ---
@@ -57,24 +42,6 @@ export type { PasswordResetRepository } from "./domain/password-reset-repository
 export type { PasswordHasher } from "./domain/password-hasher.js";
 export type { SecureTokenGenerator } from "./domain/secure-token-generator.js";
 export type { EmailSender } from "./domain/email-sender.js";
-export type { ClientSecretCipher } from "./domain/client-secret-cipher.js";
-export type {
-  AuthorizeUrlInput,
-  DiscoveryResult,
-  OidcClient,
-  OidcDiscoveryDocument,
-  OidcDiscoveryFailureReason,
-  TokenExchangeInput,
-  TokenExchangeResult,
-  VerifiedIdToken,
-} from "./domain/oidc-client.js";
-export type {
-  NewOidcConfigRecord,
-  OidcConfigRepository,
-  UpdateOidcConfigRecord,
-} from "./domain/oidc-config-repository.js";
-export type { JitProvisionResult, OidcIdentityRepository } from "./domain/oidc-identity-repository.js";
-export type { OidcLoginAttemptRepository } from "./domain/oidc-login-attempt-repository.js";
 
 // --- domain/ — typed errors (architecture rule 12: port/use-case failures
 // handled explicitly via instanceof/`.name`, never raw/opaque errors). ---
@@ -86,11 +53,6 @@ export {
   InstallClaimedError,
   InstallUnavailableError,
   LastAdminError,
-  OidcConfigAlreadyExistsError,
-  OidcConfigNotFoundError,
-  OidcDomainTakenError,
-  OidcDiscoveryError,
-  SsoEnforcementNotAllowedError,
   ValidationError,
 } from "./domain/errors.js";
 
@@ -189,7 +151,7 @@ export {
 // naming collision with wiki/'s own barrel (its
 // CreateConfluenceExportConfig/UpdateConfluenceExportConfig/
 // DisableConfluenceExportConfig are differently named), so these keep their
-// literal names, same as the OIDC-config quartet below.
+// literal names, same as the other wrappers below.
 export {
   CreateWikiConfluenceExportConfig,
   type CreateWikiConfluenceExportConfigDeps,
@@ -205,37 +167,6 @@ export {
   type DisableWikiConfluenceExportConfigDeps,
   type DisableWikiConfluenceExportConfigInput,
 } from "./app/disable-wiki-confluence-export-config.js";
-
-// spec-sso.md R3-R6 (plan-sso-delivery.md Phase 2) — the four OIDC-config
-// management-plane use cases. No naming collision with any other module's
-// barrel (this port is owned entirely by accounts/ itself), so these keep
-// the spec's literal names — unlike the ApiKey/WebhookContainer trios below,
-// which delegate to another module's port and are renamed to avoid a clash.
-export { ConfigureOidc, type ConfigureOidcDeps, type ConfigureOidcInput } from "./app/configure-oidc.js";
-export { UpdateOidcConfig, type UpdateOidcConfigDeps, type UpdateOidcConfigInput } from "./app/update-oidc-config.js";
-export { DisableOidc, type DisableOidcDeps, type DisableOidcInput } from "./app/disable-oidc.js";
-export { GetOidcConfig, type GetOidcConfigDeps, type GetOidcConfigInput } from "./app/get-oidc-config.js";
-
-// spec-sso.md R7-R13 (plan-sso-delivery.md Phase 4) — the OIDC login flow's
-// three use cases.
-export {
-  ResolveLoginMethod,
-  type ResolveLoginMethodDeps,
-  type ResolveLoginMethodInput,
-  type ResolveLoginMethodResult,
-} from "./app/resolve-login-method.js";
-export {
-  StartOidcLogin,
-  type StartOidcLoginDeps,
-  type StartOidcLoginInput,
-  type StartOidcLoginResult,
-} from "./app/start-oidc-login.js";
-export {
-  CompleteOidcLogin,
-  type CompleteOidcLoginDeps,
-  type CompleteOidcLoginInput,
-  type CompleteOidcLoginResult,
-} from "./app/complete-oidc-login.js";
 
 // spec-connector-health.md Decision 2 — thin wrapper around connectors/
 // runtime's ListConnectorHealth. No naming collision with that module's own
@@ -500,25 +431,6 @@ export { CryptoSecureTokenGenerator } from "./adapters/crypto/crypto-secure-toke
 export { HashWasmPasswordHasher } from "./adapters/crypto/hash-wasm-password-hasher.js";
 export { LoggingEmailSender } from "./adapters/crypto/logging-email-sender.js";
 export { SYSTEM_CLOCK } from "./adapters/crypto/system-clock.js";
-export {
-  OidcClientSecretCipher,
-  OIDC_ENCRYPTION_KEY_BYTES,
-  type OidcClientSecretCipherDeps,
-} from "./adapters/crypto/oidc-client-secret-cipher.js";
-
-// docs/plans/plan-sso-delivery.md Phase 4 — the hand-rolled purge-sweep
-// scheduler for expired `accounts.oidc_login_attempt` rows (deliberately NOT
-// a reuse of connectors/runtime's or reconciliation's own scheduler classes
-// — see this file's own header comment for why).
-export {
-  OidcLoginAttemptPurgeScheduler,
-  nodeOidcLoginAttemptPurgeIntervalTick,
-  type OidcLoginAttemptPurgeSchedulerOptions,
-  type OidcLoginAttemptPurger,
-  type ScheduleOidcLoginAttemptPurgeTick,
-  type ScheduledOidcLoginAttemptPurgeTick,
-} from "./adapters/scheduler/oidc-login-attempt-purge-scheduler.js";
-
 // --- adapters/postgres/ — UserRepository/InvitationRepository/SessionStore/
 // PasswordResetRepository implementations, sole owners of the `accounts`
 // schema (architecture rule 11). `PgClient`/`PgPool`/`PgPoolClient` are the
@@ -536,9 +448,6 @@ export { PgInvitationRepository } from "./adapters/postgres/pg-invitation-reposi
 export { PgInviteLinkRepository } from "./adapters/postgres/pg-invite-link-repository.js";
 export { PgSessionStore } from "./adapters/postgres/pg-session-store.js";
 export { PgPasswordResetRepository } from "./adapters/postgres/pg-password-reset-repository.js";
-export { PgOidcConfigRepository } from "./adapters/postgres/pg-oidc-config-repository.js";
-export { PgOidcIdentityRepository } from "./adapters/postgres/pg-oidc-identity-repository.js";
-export { PgOidcLoginAttemptRepository } from "./adapters/postgres/pg-oidc-login-attempt-repository.js";
 
 // --- adapters/http/ — the accounts/ module's own HTTP transport
 // (docs/plans/plan-management-plane.md WP1: `createAccountsServer`, the
@@ -551,15 +460,14 @@ export { PgOidcLoginAttemptRepository } from "./adapters/postgres/pg-oidc-login-
 export { createAccountsServer, type AccountsHttpServerOptions, type AccountsServerDeps } from "./adapters/http/accounts-http-server.js";
 export { AccountsAuthError } from "./adapters/http/accounts-auth-error.js";
 
-// spec-sso.md R4 (plan-sso-delivery.md Phase 2) — the one real `OidcClient`
-// adapter (discover() only in this phase — see that file's header comment)
-// plus its injectable SSRF host-allowance predicate, both exported so the
-// composition root can wire production instances and tests can construct a
-// permissive one for a local mock server.
-export { HttpOidcClient, type HttpOidcClientDeps } from "./adapters/http/oidc-client-http.js";
-export { isAllowedIssuerHostInProduction, type IsAllowedIssuerHost } from "./adapters/http/issuer-host-guard.js";
-
 // docs/plans/plan-conventions-sourced-rules.md Phase 3: thin wrappers over conventions/'s ConventionRuleAdmin port (admin-only `read`/`manage` ConventionRule).
 export { BulkApproveAccountConventionRules, DecideAccountConventionRule, ListAccountConventionRules, type ConventionRuleAuditLog } from "./app/convention-rules.js";
 // docs/specs/spec-activity.md — admin Home "what is happening now" read model.
 export { GetActivity, type GetActivityDeps, type GetActivityInput, type GetActivityResult, type QueryActivitySource } from "./app/get-activity.js";
+
+// docs/adr/0009-tier1-plugin-loading-mechanism.md: the fail-closed SSO default (no plugin loaded).
+export { NOOP_SSO, NoOpSsoAdminPort, NoOpSsoLoginPort } from "./domain/sso-noop.js";
+export { guardSso, DEFAULT_SSO_PROVIDER_TIMEOUT_MS, SSO_IDP_CALL_TIMEOUT_MS, type SsoGuardOptions } from "./app/sso-guard.js";
+export { ResolveLoginMethod } from "./app/resolve-login-method.js";
+export { CompleteSsoLogin, type CompleteSsoLoginDeps, type CompleteSsoLoginInput, type CompleteSsoLoginResult } from "./app/complete-sso-login.js";
+export { ConfigureSso, DisableSso, GetSsoConfig, UpdateSsoConfig } from "./app/sso-config.js";

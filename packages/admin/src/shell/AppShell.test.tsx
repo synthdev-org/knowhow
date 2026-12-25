@@ -48,7 +48,6 @@ const NAV_LABELS = [
   "LLM enrichment policy",
   "LLM Usage",
   "Members",
-  "Single Sign-On",
 ] as const;
 
 describe("AppShell", () => {
@@ -93,7 +92,7 @@ describe("AppShell", () => {
           .map((link) => link.textContent);
       expect(names("Content")).toEqual(["Projects", "Connectors", "Confluence Pages", "Conflicts", "Confluence export"]);
       expect(names("Indexing")).toEqual(["Indexing features", "LLM enrichment policy", "LLM Usage"]);
-      expect(names("Access")).toEqual(["Members", "Single Sign-On"]);
+      expect(names("Access")).toEqual(["Members"]);
       expect(screen.getByRole("link", { name: "Home" }).closest('[role="group"]')).toBeNull();
     });
   });
@@ -281,7 +280,6 @@ describe("AppShell", () => {
         ["Projects", "/admin/projects"],
         ["Connectors", "/admin/connectors"],
         ["Confluence Pages", "/admin/confluence-pages"],
-        ["Single Sign-On", "/admin/sso"],
         ["Confluence export", "/admin/wiki-export"],
         ["LLM Usage", "/admin/llm-usage"],
         ["Indexing features", "/admin/indexing"],

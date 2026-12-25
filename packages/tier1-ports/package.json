@@ -1,0 +1,36 @@
+{
+  "name": "@knowhow/tier1-ports",
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "Types for knowhow's SSO plugin port: what a plugin module exports and what the host injects.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "publishConfig": {
+    "access": "public",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "!**/*.test.js",
+    "!**/*.test.d.ts",
+    "!**/*.test.js.map"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc"
+  }
+}

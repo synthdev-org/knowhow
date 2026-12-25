@@ -22,8 +22,10 @@ import {
   type InviteLinkStatusResponse,
   type JoinPreviewResponse,
   type JoinResponse,
+  type JoinSignInRequiredResponse,
 } from "./contract.js";
 import { EmailAlreadyInUseError, ValidationError } from "../../domain/errors.js";
+import { defineAbilityFor } from "../../domain/authorization.js";
 import { csrfTokenMatches, CSRF_COOKIE_NAME, CSRF_HEADER_NAME } from "./csrf.js";
 import { readBodyOrFail, rejectRateLimited, requireSession, respondForUseCaseError, type MemberRouteContext } from "./member-handlers.js";
 import { parseCookieValue, serializeSessionCookie } from "./session-cookie.js";
@@ -63,6 +65,11 @@ export async function handleGetInviteLink(req: IncomingMessage, res: ServerRespo
 export async function handleCreateInviteLink(req: IncomingMessage, res: ServerResponse, ctx: MemberRouteContext, useCases: InviteLinkUseCases): Promise<void> {
   const session = await requireSession(req, res, ctx.deps.resolveSession, "invite-link");
   if (session === undefined) {
+    return;
+  }
+  // Before the per-tenant bucket: a refused member must not drain the admin's tokens.
+  if (!defineAbilityFor(session.role).can("invite", "Member")) {
+    sendJson(res, 403, { error: "forbidden" } satisfies ErrorResponse);
     return;
   }
   const tenantKey = `tenant:${session.tenantId}`;
@@ -215,6 +222,9 @@ export async function handleJoin(req: IncomingMessage, res: ServerResponse, ctx:
       switch (result.reason) {
         case "sso_required":
           sendJson(res, 403, { error: "sso_required" } satisfies ErrorResponse);
+          return;
+        case "joined_sign_in_required":
+          sendJson(res, 202, { outcome: "joined_sign_in_required" } satisfies JoinSignInRequiredResponse);
           return;
         case "domain_not_allowed":
           sendJson(res, 400, { error: "domain_not_allowed" } satisfies ErrorResponse);

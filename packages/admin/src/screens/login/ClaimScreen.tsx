@@ -10,8 +10,8 @@ import type { CsrfResponse, RegisterRequest, RegisterResponse } from "@knowhow/a
 import { ApiHttpError, apiGet, apiPost, type ApiClientDeps } from "../../api/client";
 import { describeApiError } from "../../lib/describe-api-error";
 
-/** Where a successful claim goes: the onboarding wizard (Phase 4). */
-export const SETUP_ROUTE = "/admin/setup";
+/** Where a successful claim goes: the dashboard. */
+export const AFTER_CLAIM_ROUTE = "/admin";
 
 /** Company name to a tenant key: lowercase letters, digits and single dashes. */
 export function slugifyCompanyKey(name: string): string {
@@ -105,7 +105,7 @@ export function ClaimScreen({ apiDeps = {}, navigate, onAlreadyClaimed }: ClaimS
         apiDeps,
         { "x-csrf-token": csrfToken },
       );
-      navigate(SETUP_ROUTE);
+      navigate(AFTER_CLAIM_ROUTE);
     } catch (cause) {
       if (cause instanceof ApiHttpError && cause.status === 409 && cause.body?.error === "install_claimed") {
         onAlreadyClaimed();

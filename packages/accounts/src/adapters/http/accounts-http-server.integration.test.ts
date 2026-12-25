@@ -57,8 +57,10 @@ function defaultRateLimiters(): Required<AccountsRateLimiters> {
     webhookTokenIssueTenant: permissiveRateLimiter(),
     agentKeyIssueTenant: permissiveRateLimiter(),
     connectorActionTenant: permissiveRateLimiter(),
-    oidcConfigTenant: permissiveRateLimiter(),
     llmUsageExportTenant: permissiveRateLimiter(),
+    ssoConfigTenant: permissiveRateLimiter(),
+    loginMethodIp: permissiveRateLimiter(),
+    loginMethodEmail: permissiveRateLimiter(),
     projectDiscovery: permissiveRateLimiter(),
   };
 }

@@ -67,11 +67,11 @@ function queryKnownScreenHeadings(): Record<keyof typeof SCREEN_HEADINGS, boolea
 }
 
 /** AppShell's eight nav items (docs/specs/spec-connector-health.md Decision
- * 4; "Single Sign-On" added by plan-sso-delivery.md Phase 3; "Confluence
+ * 4; "Confluence
  * export" added by plan-complete-wiki.md Phase 4), in the order they
  * render — present on every route, regardless of whether that route
  * matches a known screen. */
-const NAV_LABELS = ["Home", "Members", "Conflicts", "Connectors", "Single Sign-On", "Confluence export"] as const;
+const NAV_LABELS = ["Home", "Members", "Conflicts", "Connectors", "Confluence export"] as const;
 
 /** Asserts the shell's nav landmark is present with exactly the six known
  * items, and that `activeLabel` (if given) is the only one carrying
@@ -198,29 +198,6 @@ describe("App", () => {
       conflicts: false,
     });
     expect(screen.getByRole("link", { name: "Confluence Pages" })).toHaveAttribute("aria-current", "page");
-  });
-
-  it("renders the setup wizard for /admin/setup (plan-first-run.md Phase 4)", () => {
-    render(<App pathname="/admin/setup" />);
-
-    expect(screen.getByRole("heading", { name: "Secure sign-in", level: 1 })).toBeInTheDocument();
-  });
-
-  it("renders the real SsoSettingsScreen for /admin/sso, with Single Sign-On active in the shell's nav (plan-sso-delivery.md Phase 3)", () => {
-    render(<App pathname="/admin/sso" />);
-
-    // The stubbed `fetch` above never resolves, so the screen is still in
-    // its loading state — its own heading (synchronous, unlike the fetched
-    // config) is enough to prove App.tsx routed to the real screen.
-    expect(screen.getByRole("heading", { name: "Single Sign-On", level: 1 })).toBeInTheDocument();
-    expect(screen.getByLabelText("Loading SSO settings")).toBeInTheDocument();
-    expect(queryKnownScreenHeadings()).toEqual({
-      login: false,
-      members: false,
-      apiKeys: false,
-      conflicts: false,
-    });
-    expectShellNav("Single Sign-On");
   });
 
   it("renders the real OAuthClientsScreen for /admin/oauth-clients (docs/plans/plan-oidc-machine-credentials.md Phase 4)", () => {

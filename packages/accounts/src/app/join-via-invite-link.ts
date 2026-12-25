@@ -2,24 +2,27 @@
 // preview what a link asks of its holder, then join with a password. The role
 // is the literal `member` (in the repository); no input carries one.
 
+import type { SsoLoginPort } from "@knowhow/tier1-ports";
+
+import { SsoUnavailableError } from "../domain/errors.js";
 import type { Clock } from "../domain/clock.js";
 import { emailDomainMatches } from "../domain/email-domain.js";
 import { hashOpaqueToken } from "../domain/hash-token.js";
 import type { ResolvedInviteLink } from "../domain/invite-link.js";
 import type { InviteLinkRepository } from "../domain/invite-link-repository.js";
-import type { OidcConfigRepository } from "../domain/oidc-config-repository.js";
 import { assertAcceptablePassword } from "../domain/password-policy.js";
 import type { PasswordHasher } from "../domain/password-hasher.js";
 import type { SecureTokenGenerator } from "../domain/secure-token-generator.js";
 import type { Session } from "../domain/session.js";
 import type { SessionStore } from "../domain/session-store.js";
-import { isSsoConfigured, mintSession } from "./session-issuer.js";
+import { NoOpSsoLoginPort } from "../domain/sso-noop.js";
+import { mintSession } from "./session-issuer.js";
 
 export interface PreviewInviteLinkDeps {
   inviteLinkRepository: Pick<InviteLinkRepository, "findByTokenHash">;
   clock: Clock;
-  /** Omit when SSO is off on the server. */
-  oidcConfigRepository?: Pick<OidcConfigRepository, "findByTenantId">;
+  /** Omit for password-only. */
+  sso?: Pick<SsoLoginPort, "isSsoConfigured">;
 }
 
 export type PreviewInviteLinkResult =
@@ -45,11 +48,8 @@ function unusableCause(link: ResolvedInviteLink | null, clock: Clock): InvalidLi
 }
 
 /** What a usable link asks, in the order the join refuses: SSO configured, then no stored domain. */
-async function resolveMethod(
-  deps: PreviewInviteLinkDeps,
-  link: ResolvedInviteLink,
-): Promise<PreviewInviteLinkResult> {
-  if (deps.oidcConfigRepository && (await isSsoConfigured(deps.oidcConfigRepository, link.tenantId))) {
+async function resolveMethod(deps: PreviewInviteLinkDeps, link: ResolvedInviteLink): Promise<PreviewInviteLinkResult> {
+  if (await (deps.sso ?? NoOpSsoLoginPort).isSsoConfigured(link.tenantId)) {
     return { ok: true, method: "sso" };
   }
   return link.allowedEmailDomain === null ? invalid("no_domain") : { ok: true, method: "password", domain: link.allowedEmailDomain };
@@ -76,13 +76,15 @@ export interface JoinViaInviteLinkDeps extends PreviewInviteLinkDeps {
 export type JoinViaInviteLinkResult =
   | { ok: true; token: string; session: Session }
   | { ok: false; reason: "invalid_or_expired_link"; cause: InvalidLinkCause }
-  | { ok: false; reason: "sso_required" | "domain_not_allowed" };
+  | { ok: false; reason: "sso_required" | "domain_not_allowed" }
+  /** The member row is committed but SSO turned up in the post-commit re-check, so no session was minted. Retrying would say email-in-use; the caller must send the user to sign in. */
+  | { ok: false; reason: "joined_sign_in_required" };
 
 export class JoinViaInviteLink {
   constructor(private readonly deps: JoinViaInviteLinkDeps) {}
 
   /**
-   * Refuses in order: link unusable; SSO configured; no stored domain; email
+   * Refuses in order: link unusable; SSO configured (`sso_required`); no stored domain; email
    * outside the domain. Then throws {@link ValidationError} for a weak password
    * and `EmailAlreadyInUseError` for a taken email.
    */
@@ -110,6 +112,20 @@ export class JoinViaInviteLink {
     const user = await this.deps.inviteLinkRepository.join({ tenantId: link.tenantId, tokenHash, email: input.email, passwordHash });
     if (!user) {
       return invalid("lost_race");
+    }
+    // The plugin owns the SSO data, so the join transaction cannot lock it (architecture rule 9). Check again once
+    // the member row is committed: an admin who configured SSO meanwhile means no session is minted here. The
+    // member row stays: it is a plain member of an allowed domain, and login still applies `isSsoEnforced`. The account
+    // exists, so the outcome is not `sso_required` (a retry would hit email-in-use): the caller is told to sign in.
+    // An outage here fails closed the same way: no session, and the caller is told to sign in.
+    const configured = await (this.deps.sso ?? NoOpSsoLoginPort).isSsoConfigured(link.tenantId).catch((error: unknown) => {
+      if (error instanceof SsoUnavailableError) {
+        return true;
+      }
+      throw error;
+    });
+    if (configured) {
+      return { ok: false, reason: "joined_sign_in_required" };
     }
     const { token, session } = await mintSession(user, this.deps);
     return { ok: true, token, session };

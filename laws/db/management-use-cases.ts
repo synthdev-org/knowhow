@@ -51,9 +51,9 @@ import { PgTenantResolver } from "../../packages/tenancy/src/adapters/postgres/p
 import { ConfluenceExportConfigAdminService } from "../../packages/wiki/src/app/confluence-export-config-admin.ts";
 import { PgConfluenceExportConfigStore } from "../../packages/wiki/src/adapters/postgres/pg-confluence-export-config-store.ts";
 import { PgConfluenceExportPageMapStore } from "../../packages/wiki/src/adapters/postgres/pg-confluence-export-page-map-store.ts";
-import type { FakeIdp, Sso } from "./sso-support.ts";
+import type { Accounts } from "./accounts-support.ts";
 
-export function wire(s: Sso, idp: FakeIdp, tenantIds: string[]) {
+export function wire(s: Accounts, tenantIds: string[]) {
   const pool = s.pool;
   const pools = { default: pool };
   const tenantResolver = new PgTenantResolver(pool);
@@ -115,9 +115,6 @@ export function wire(s: Sso, idp: FakeIdp, tenantIds: string[]) {
     removeMember: new RemoveMember({ userRepository: s.users, sessionStore: s.sessionStore }),
     inviteMember: new InviteMember({ invitationRepository, secureTokenGenerator: { next: () => randomUUID() }, clock, invitationTtlMs: 86_400_000, emailSender: { send: async () => {} } as never }),
     revokeInvitation: new RevokeInvitation({ invitationRepository }),
-    configureOidc: s.configure,
-    updateOidc: s.update,
-    disableOidc: s.disable,
     issueKey: new IssueAccountApiKey({ apiKeyIssuer: new PgApiKeyIssuer(pool) }),
     revokeKey: new RevokeAccountApiKey({ apiKeyRevoker: new PgApiKeyRevoker(pool) }),
     issueHook: new IssueWebhookToken({ webhookTokenIssuer: new PgWebhookTokenIssuer(pool) }),
@@ -180,7 +177,7 @@ export interface Targets {
   containerIds: string[];
   conflictIds: string[];
 }
-type Op = (m: Management, session: Session, target: Targets, domain: string) => Promise<unknown>;
+type Op = (m: Management, session: Session, target: Targets) => Promise<unknown>;
 
 const as = (s: Session) => ({ actingRole: s.role, tenantId: s.tenantId });
 const latest = (ids: string[]) => ids.at(-1) ?? randomUUID();
@@ -188,7 +185,6 @@ const any = (ids: string[]) => ids[Math.floor(ids.length / 2)] ?? randomUUID();
 /** Records an id a use case created, under the tenant it was created in (the actor's). */
 const own = (s: Session, target: Targets) => (s.tenantId === target.id ? target : undefined);
 
-const oidc = (tenantDomain: string) => ({ issuer: `https://idp.${tenantDomain}`, clientId: "client", clientSecret: "secret", allowedEmailDomain: tenantDomain });
 const container = { fieldMapping: { sourceId: "id", content: "body" }, format: "markdown" as const, scopes: ["general"], trustTier: 2 as const, sensitivity: "internal" as const };
 const exportConfig = { baseUrl: "https://example.atlassian.net/wiki", spaceKey: "KB", rootPageId: "1" };
 
@@ -201,9 +197,6 @@ export const OPS: Record<string, Op> = {
     own(s, t)?.invitationIds.push(invitationId);
   },
   revokeInvitation: (m, s, t) => m.revokeInvitation.execute({ ...as(s), invitationId: latest(t.invitationIds) }),
-  configureOidc: (m, s, _t, domain) => m.configureOidc.execute({ ...as(s), ...oidc(domain) }),
-  updateOidc: (m, s, _t, domain) => m.updateOidc.execute({ ...as(s), ...oidc(domain), clientId: randomUUID() }),
-  disableOidc: (m, s) => m.disableOidc.execute(as(s)),
   issueApiKey: async (m, s, t) => {
     const k = await m.issueKey.execute({ ...as(s), accessLevel: "internal", subject: "law" });
     own(s, t)?.keyIds.push(k.id);
@@ -240,4 +233,4 @@ export const OPS: Record<string, Op> = {
 };
 
 /** Run once per tenant at setup, by its own admin. */
-export const SEEDED = ["invite", "configureOidc", "issueApiKey", "createContainer", "issueWebhookToken", "registerOAuthClient", "createExport", "setContainerPolicy", "updateEnrichmentLayers", "setTenantIndexingDefault"];
+export const SEEDED = ["invite", "issueApiKey", "createContainer", "issueWebhookToken", "registerOAuthClient", "createExport", "setContainerPolicy", "updateEnrichmentLayers", "setTenantIndexingDefault"];

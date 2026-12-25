@@ -9,8 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadConnectorsWebhookConfig } from "../config/connectors-webhook.config.js";
 
-/** A valid 32-byte AES-256-GCM key, standard base64 — mirrors
- *  accounts.config.test.ts's own `VALID_OIDC_KEY` convention. Every test
+/** A valid 32-byte AES-256-GCM key, standard base64. Every test
  *  below that doesn't specifically exercise the encryption-key validation
  *  itself stubs this, since `CONNECTORS_WEBHOOK_SIGNING_ENCRYPTION_KEY` is
  *  now unconditionally required at load time (plan-webhook-completion.md

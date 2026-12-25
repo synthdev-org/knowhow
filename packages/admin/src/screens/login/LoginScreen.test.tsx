@@ -1,13 +1,10 @@
-// docs/specs/spec-sso.md UX "Login page" / plan-sso-delivery.md Phase 5:
-// extends the pre-SSO single-step form's own test suite for the email-first
-// progressive-disclosure flow — "Continue" resolves `GET /login-method`
-// first; a password field never appears until that resolves to
-// `{method:'password'}`.
+// Single-step password sign-in form: email and password together, CSRF token
+// fetched on mount and echoed back on `POST /login`.
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { DASHBOARD_ROUTE, LoginScreen, SignInScreen, submitButtonLabel } from "./LoginScreen";
+import { DASHBOARD_ROUTE, SignInScreen } from "./LoginScreen";
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -17,12 +14,9 @@ function jsonResponse(status: number, body: unknown): Response {
 }
 
 /** jsdom implements no `window.matchMedia` at all — mirrors
- * `AppShell.test.tsx`'s own `stubMatchMedia` helper (Acceptance scenario 7's
- * "same technique as Phase 3's admin-panel version"). LoginScreen itself
- * introduces no NEW breakpoint-dependent branch (its single-column layout is
- * already breakpoint-independent — plan-sso-delivery.md Phase 5's own
- * bullet: "no new layout mechanism") — this proves that claim rather than
- * assuming it, the same way AppShell's suite proves its own collapse. */
+ * `AppShell.test.tsx`'s own `stubMatchMedia` helper. LoginScreen introduces
+ * no breakpoint-dependent branch (its single-column layout is
+ * breakpoint-independent) — this proves that claim rather than assuming it. */
 function stubMatchMedia(matches: boolean): void {
   const mediaQueryList = {
     matches,
@@ -40,442 +34,108 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** Fills the email step and clicks "Continue" — every test now needs this
- * before a password field exists at all. */
-async function continueWithEmail(email = "admin@example.com"): Promise<void> {
+async function fillAndSubmit(email = "admin@example.com", password = "hunter2"): Promise<void> {
   const user = userEvent.setup();
   await user.type(screen.getByLabelText("Email"), email);
-  await user.click(screen.getByRole("button", { name: /continue/i }));
-}
-
-async function fillAndSubmitPassword(password = "hunter2"): Promise<void> {
-  const user = userEvent.setup();
-  await user.type(await screen.findByLabelText("Password"), password);
+  await user.type(screen.getByLabelText("Password"), password);
   await user.click(screen.getByRole("button", { name: /log in/i }));
 }
 
-describe("LoginScreen — email step", () => {
-  it("fetches a csrf token on mount and does not show the password field yet", async () => {
+describe("SignInScreen", () => {
+  it("fetches a csrf token on mount and shows email and password fields together", async () => {
     const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }));
 
     render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
 
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
-    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /continue/i })).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toBeInTheDocument();
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
   });
 
-  it("does not submit before the csrf token has been fetched", async () => {
+  it("does not allow submitting before the csrf token has been fetched", () => {
     const fetchImpl = vi.fn().mockImplementation(() => new Promise<Response>(() => {}));
 
     render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
 
-    const continueButton = screen.getByRole("button", { name: /continue/i });
-    expect(continueButton).toBeDisabled();
+    expect(screen.getByRole("button", { name: /log in/i })).toBeDisabled();
   });
 
-  it("on {method:'password'}, calls GET /login-method with the entered email and reveals the password field in place", async () => {
+  it("ignores a submit event fired while csrfToken is still undefined", () => {
+    const fetchImpl = vi.fn().mockImplementation(() => new Promise<Response>(() => {}));
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
+
+    fireEvent.submit(screen.getByRole("button", { name: /log in/i }).closest("form")!);
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1); // only the csrf GET
+  });
+
+  it("submits POST /login with the x-csrf-token header and navigates to the dashboard on success", async () => {
     const fetchImpl = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }))
-      .mockResolvedValueOnce(jsonResponse(200, { method: "password" }));
-    const navigate = vi.fn();
-
-    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
-    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
-
-    await continueWithEmail("admin@example.com");
-
-    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
-    const [loginMethodUrl] = fetchImpl.mock.calls[1] as [string];
-    expect(loginMethodUrl).toBe("/api/accounts/login-method?email=admin%40example.com");
-    expect(await screen.findByLabelText("Password")).toBeInTheDocument();
-    expect(navigate).not.toHaveBeenCalled();
-  });
-
-  it("regression: a 404 from /login-method (SSO not configured — ACCOUNTS_SSO_ENABLED=false, so the route is never wired) reveals the password field instead of showing the route's raw {error:\"not_found\"} body as a login error", async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }))
-      .mockResolvedValueOnce(jsonResponse(404, { error: "not_found" }));
-    const navigate = vi.fn();
-
-    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
-    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
-
-    await continueWithEmail("admin@example.com");
-
-    expect(await screen.findByLabelText("Password")).toBeInTheDocument();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(navigate).not.toHaveBeenCalled();
-  });
-
-  it("on {method:'sso'} with SSO required, shows the 'Redirecting…' transient state (aria-live=polite) and navigates to startUrl, without ever revealing a password field", async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }))
-      .mockResolvedValueOnce(jsonResponse(200, { method: "sso", startUrl: "https://idp.example.com/authorize?x=1", passwordAllowed: false }));
-    const navigate = vi.fn();
-
-    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
-    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
-
-    await continueWithEmail("employee@acme.com");
-
-    const status = await screen.findByRole("status");
-    expect(status).toHaveAttribute("aria-live", "polite");
-    expect(status).toHaveTextContent(/redirecting/i);
-    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://idp.example.com/authorize?x=1"));
-    expect(screen.queryByRole("button", { name: /use password instead/i })).not.toBeInTheDocument();
-  });
-
-  const optionalSso = { method: "sso", startUrl: "https://idp.example.com/authorize?x=3", passwordAllowed: true };
-
-  async function renderAtChoiceStep(...responses: (Response | Promise<Response>)[]) {
-    const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" })).mockResolvedValueOnce(jsonResponse(200, optionalSso));
-    for (const response of responses) {
-      fetchImpl.mockResolvedValueOnce(response);
-    }
+      .mockResolvedValueOnce(jsonResponse(200, { method: "password" }))
+      .mockResolvedValueOnce(jsonResponse(200, { userId: "u1", tenantId: "t1", role: "admin" }));
     const navigate = vi.fn();
     render(<SignInScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
-    await continueWithEmail();
-    return { navigate, sso: await screen.findByRole("button", { name: /continue with single sign-on/i }) };
-  }
 
-  it("with SSO optional, does not redirect: focuses a described SSO button that redirects only when chosen", async () => {
-    const { navigate, sso } = await renderAtChoiceStep();
-
-    await waitFor(() => expect(sso).toHaveFocus());
-    expect(sso).toHaveAccessibleDescription(/single sign-on/i);
-    expect(navigate).not.toHaveBeenCalled();
-
-    await userEvent.setup().keyboard("{Enter}");
-
-    expect(navigate).toHaveBeenCalledWith(optionalSso.startUrl);
-    expect(screen.getByRole("status")).toHaveTextContent(/redirecting/i);
-  });
-
-  it("with SSO optional, 'Use a different email' returns to an editable email field", async () => {
-    await renderAtChoiceStep();
-
-    await userEvent.setup().click(screen.getByRole("button", { name: /different email/i }));
-
-    expect(screen.getByRole("textbox", { name: /email/i })).toBeEnabled();
-    expect(screen.getByRole("textbox", { name: /email/i })).toHaveFocus();
-    expect(screen.getByRole("button", { name: "Continue" })).toBeInTheDocument();
-  });
-
-  it("with SSO optional, the password step leads back to the single sign-on choice", async () => {
-    await renderAtChoiceStep();
-    const user = userEvent.setup();
-
-    await user.click(screen.getByRole("button", { name: /use password instead/i }));
-    await user.click(screen.getByRole("button", { name: /use single sign-on instead/i }));
-
-    expect(screen.getByRole("button", { name: /continue with single sign-on/i })).toHaveFocus();
-  });
-
-  it("lets the user change the email from the password step", async () => {
-    await renderAtChoiceStep();
-    const user = userEvent.setup();
-
-    await user.click(screen.getByRole("button", { name: /use password instead/i }));
-    await user.click(screen.getByRole("button", { name: /different email/i }));
-
-    expect(screen.getByRole("textbox", { name: /email/i })).toBeEnabled();
-    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
-  });
-
-  it("locks the ways off the password step while the login is in flight", async () => {
-    await renderAtChoiceStep(new Promise<Response>(() => {}));
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: /use password instead/i }));
-
-    await fillAndSubmitPassword();
-
-    expect(screen.getByRole("button", { name: /different email/i })).toBeDisabled();
-    expect(screen.getByRole("button", { name: /use single sign-on instead/i })).toBeDisabled();
-  });
-
-  it("says why a password field appears when the chosen single sign-on is gone", async () => {
-    const { navigate, sso } = await renderAtChoiceStep(jsonResponse(200, { method: "password" }));
-    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 6 * 60 * 1000);
-
-    await userEvent.setup().click(sso);
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(/sign-in service is unavailable/i);
-    expect(screen.getByLabelText("Password")).toBeInTheDocument();
-    expect(navigate).not.toHaveBeenCalled();
-    clock.mockRestore();
-  });
-
-  it("with SSO optional, a choice left open too long starts a fresh attempt before redirecting", async () => {
-    const freshUrl = "https://idp.example.com/authorize?x=4";
-    const { navigate, sso } = await renderAtChoiceStep(jsonResponse(200, { ...optionalSso, startUrl: freshUrl }));
-    const later = Date.now() + 6 * 60 * 1000;
-    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
-
-    await userEvent.setup().click(sso);
-
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith(freshUrl));
-    expect(navigate).toHaveBeenCalledTimes(1);
-    clock.mockRestore();
-  });
-
-  it("leaves the 'Redirecting…' state when Back restores the page from the bfcache", async () => {
-    const { sso } = await renderAtChoiceStep();
-    await userEvent.setup().click(sso);
-
-    fireEvent(window, Object.assign(new Event("pageshow"), { persisted: true }));
-
-    expect(await screen.findByRole("button", { name: "Continue" })).toBeInTheDocument();
-  });
-
-  it("stays on the current step for a pageshow that is not a bfcache restore", async () => {
-    const { sso } = await renderAtChoiceStep();
-    await userEvent.setup().click(sso);
-
-    fireEvent(window, Object.assign(new Event("pageshow"), { persisted: false }));
-
-    expect(screen.queryByRole("button", { name: "Continue" })).not.toBeInTheDocument();
-  });
-
-  it("with SSO optional, a 401 while the IdP has gone down says so instead of blaming the password", async () => {
-    const { navigate } = await renderAtChoiceStep(jsonResponse(401, { error: "unauthenticated" }), jsonResponse(503, { error: "idp_unavailable" }));
-
-    await userEvent.setup().click(screen.getByRole("button", { name: /use password instead/i }));
-    await fillAndSubmitPassword();
-
-    expect(await screen.findByRole("alert")).toHaveAttribute("data-error-kind", "idp_unavailable");
-    expect(navigate).not.toHaveBeenCalled();
-  });
-
-  it("with SSO optional, 'Use password instead' logs in with a password", async () => {
-    const { navigate } = await renderAtChoiceStep(jsonResponse(200, { userId: "u1", tenantId: "t1", role: "admin" }));
-
-    await userEvent.setup().click(screen.getByRole("button", { name: /use password instead/i }));
-    await waitFor(() => expect(screen.getByLabelText("Password")).toHaveFocus());
-    await fillAndSubmitPassword();
+    await fillAndSubmit();
 
     await waitFor(() => expect(navigate).toHaveBeenCalledWith(DASHBOARD_ROUTE));
+    const [loginUrl, loginInit] = fetchImpl.mock.calls[2] as [string, RequestInit];
+    expect(loginUrl).toBe("/api/accounts/login");
+    expect((loginInit.headers as Record<string, string>)["x-csrf-token"]).toBe("csrf-123");
+    expect(JSON.parse(loginInit.body as string)).toEqual({ email: "admin@example.com", password: "hunter2" });
   });
 
-  it("with SSO optional, a wrong password shows the error instead of bouncing to the IdP", async () => {
-    const { navigate } = await renderAtChoiceStep(jsonResponse(401, { error: "unauthenticated" }), jsonResponse(200, optionalSso));
-
-    await userEvent.setup().click(screen.getByRole("button", { name: /use password instead/i }));
-    await fillAndSubmitPassword("wrong-password");
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("Incorrect email or password.");
-    expect(navigate).not.toHaveBeenCalled();
-  });
-
-  it("ACCEPTANCE SCENARIO 4: a client-side network failure on /login-method renders the distinct 'couldn't reach the server' copy, not idp_unavailable, with a manual retry action", async () => {
+  it.each([
+    [401, "Incorrect email or password."],
+    [429, "Too many attempts, try again shortly."],
+    [503, "The server is temporarily unavailable. Try again shortly."],
+  ])("renders a distinct error state for a %i /login response", async (status, expectedMessage) => {
     const fetchImpl = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }))
-      // api/client.ts retries a failed GET exactly once before throwing
-      // ApiNetworkError — both attempts must fail to reach that path.
-      .mockRejectedValueOnce(new TypeError("network failure"))
-      .mockRejectedValueOnce(new TypeError("network failure"));
+      .mockResolvedValueOnce(jsonResponse(200, { method: "password" }))
+      .mockResolvedValueOnce(jsonResponse(status, { error: "does-not-matter" }));
     const navigate = vi.fn();
-
     render(<SignInScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
 
-    await continueWithEmail();
+    await fillAndSubmit();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(expectedMessage);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("renders the distinct 'couldn't reach the server' copy with a manual retry on a client-side network failure", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }))
+      .mockResolvedValueOnce(jsonResponse(200, { method: "password" }))
+      .mockRejectedValueOnce(new TypeError("network failure"));
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+
+    await fillAndSubmit();
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveAttribute("data-error-kind", "client_network_error");
     expect(alert).toHaveTextContent("Couldn't reach the server — check your connection and try again.");
-    expect(alert).not.toHaveTextContent(/organization's sign-in service/i);
-    // A manual retry action — no auto-retry loop (spec-sso.md UX).
     expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument();
-    expect(navigate).not.toHaveBeenCalled();
   });
 
-  it("retrying after a client network failure re-issues the SAME /login-method call", async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }))
-      .mockRejectedValueOnce(new TypeError("network failure"))
-      .mockRejectedValueOnce(new TypeError("network failure"))
-      .mockResolvedValueOnce(jsonResponse(200, { method: "password" }));
+  it("shows an error when the csrf token cannot be fetched", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(500, { error: "internal_error" }));
 
     render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
-    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
-    await continueWithEmail();
-    await screen.findByRole("alert");
 
-    await userEvent.setup().click(screen.getByRole("button", { name: /try again/i }));
-
-    expect(await screen.findByLabelText("Password")).toBeInTheDocument();
-    expect(fetchImpl).toHaveBeenCalledTimes(4);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not prepare the login form/i);
+    consoleError.mockRestore();
   });
 
-  it("'Try again' sends the email the field holds now, not the one that failed", async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }))
-      .mockRejectedValueOnce(new TypeError("network failure"))
-      .mockRejectedValueOnce(new TypeError("network failure"))
-      .mockResolvedValueOnce(jsonResponse(200, { method: "password" }));
-
-    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
-    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
-    await continueWithEmail();
-    await screen.findByRole("alert");
-
-    const user = userEvent.setup();
-    const email = screen.getByRole("textbox", { name: /email/i });
-    await user.clear(email);
-    await user.type(email, "fixed@acme.com");
-    await user.click(screen.getByRole("button", { name: /try again/i }));
-
-    await screen.findByLabelText("Password");
-    expect(String(fetchImpl.mock.calls[3]?.[0])).toContain("fixed%40acme.com");
-  });
-
-  it("renders the idp_unavailable copy, not the generic 503 one, when /login-method answers 503 idp_unavailable", async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }))
-      .mockResolvedValue(jsonResponse(503, { error: "idp_unavailable" }));
-
-    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
-    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
-    await continueWithEmail();
-
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveAttribute("data-error-kind", "idp_unavailable");
-    expect(alert).toHaveTextContent(/organization's sign-in service is unavailable/);
-  });
-
-  it.each([
-    [429, "Too many attempts. Wait a moment and try again."],
-    [503, "The server is temporarily unavailable. Try again shortly."],
-  ])("renders a distinct error state for a %i /login-method response", async (status, expectedMessage) => {
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }))
-      .mockResolvedValueOnce(jsonResponse(status, { error: "does-not-matter" }));
-
-    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
-    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
-    await continueWithEmail();
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(expectedMessage);
-  });
-});
-
-describe("LoginScreen — password step", () => {
-  async function renderAtPasswordStep(fetchImpl: typeof fetch, navigate = vi.fn()) {
-    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
-    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
-    await continueWithEmail();
-    await screen.findByLabelText("Password");
-    return navigate;
-  }
-
-  it("submits POST /login with the x-csrf-token header once the password step is reached", async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }))
-      .mockResolvedValueOnce(jsonResponse(200, { method: "password" }))
-      .mockResolvedValueOnce(jsonResponse(200, { userId: "u1", tenantId: "t1", role: "admin" }));
-    const navigate = await renderAtPasswordStep(fetchImpl);
-
-    await fillAndSubmitPassword();
-
-    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(3));
-    const [loginUrl, loginInit] = fetchImpl.mock.calls[2] as [string, RequestInit];
-    expect(loginUrl).toBe("/api/accounts/login");
-    const headers = loginInit.headers as Record<string, string>;
-    expect(headers["x-csrf-token"]).toBe("csrf-123");
-    expect(JSON.parse(loginInit.body as string)).toEqual({ email: "admin@example.com", password: "hunter2" });
-  });
-
-  it("navigates to the dashboard on a successful login", async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }))
-      .mockResolvedValueOnce(jsonResponse(200, { method: "password" }))
-      .mockResolvedValueOnce(jsonResponse(200, { userId: "u1", tenantId: "t1", role: "admin" }));
-    const navigate = await renderAtPasswordStep(fetchImpl);
-
-    await fillAndSubmitPassword();
-
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith(DASHBOARD_ROUTE));
-  });
-
-  it("a plain wrong password (401, and /login-method still resolves to 'password' on re-check) renders the generic incorrect-credentials copy", async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }))
-      .mockResolvedValueOnce(jsonResponse(200, { method: "password" }))
-      .mockResolvedValueOnce(jsonResponse(401, { error: "unauthenticated" }))
-      .mockResolvedValueOnce(jsonResponse(200, { method: "password" }));
-    const navigate = await renderAtPasswordStep(fetchImpl);
-
-    await fillAndSubmitPassword("wrong-password");
-
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent("Incorrect email or password.");
-    expect(navigate).not.toHaveBeenCalledWith(DASHBOARD_ROUTE);
-  });
-
-  it("R12 defense-in-depth: a 401 on the password path whose email now re-resolves to SSO gets the SAME redirecting UX as a fresh SSO attempt, not an error", async () => {
-    const fetchImpl = vi
-      .fn()
-      .mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }))
-      .mockResolvedValueOnce(jsonResponse(200, { method: "password" }))
-      .mockResolvedValueOnce(jsonResponse(401, { error: "unauthenticated" }))
-      .mockResolvedValueOnce(jsonResponse(200, { method: "sso", startUrl: "https://idp.example.com/authorize?x=2", passwordAllowed: false }));
-    const navigate = await renderAtPasswordStep(fetchImpl);
-
-    await fillAndSubmitPassword();
-
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://idp.example.com/authorize?x=2"));
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
-});
-
-describe("LoginScreen — ssoError query param (GET /sso/callback's own redirect)", () => {
-  it("renders the idp_unavailable copy on mount when ?ssoError=idp_unavailable is present", async () => {
-    const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }));
-
-    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} locationSearch="?ssoError=idp_unavailable" />);
-
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveAttribute("data-error-kind", "idp_unavailable");
-    expect(alert).toHaveTextContent(/organization's sign-in service is unavailable/i);
-  });
-
-  it("renders the 'not set up for your email' copy for ?ssoError=domain_not_allowed", async () => {
-    const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }));
-
-    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} locationSearch="?ssoError=domain_not_allowed" />);
-
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveAttribute("data-error-kind", "sso_not_set_up");
-    expect(alert).toHaveTextContent(/isn't set up for your email address/i);
-  });
-
-  it("renders distinct copy naming the unverified email for ?ssoError=email_not_verified", async () => {
-    const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }));
-
-    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} locationSearch="?ssoError=email_not_verified" />);
-
-    const alert = await screen.findByRole("alert");
-    expect(alert).toHaveAttribute("data-error-kind", "sso_email_not_verified");
-    expect(alert).toHaveTextContent(/did not confirm your email address as verified/i);
-  });
-});
-
-describe("LoginScreen — keyboard-only completion", () => {
-  it("keyboard-only tab order reaches and submits both the email step and the revealed password step", async () => {
+  it("keyboard-only tab order reaches and submits the form", async () => {
     const fetchImpl = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }))
@@ -483,23 +143,14 @@ describe("LoginScreen — keyboard-only completion", () => {
       .mockResolvedValueOnce(jsonResponse(200, { userId: "u1", tenantId: "t1", role: "admin" }));
     const navigate = vi.fn();
     const user = userEvent.setup();
-
     render(<SignInScreen apiDeps={{ fetchImpl }} navigate={navigate} />);
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
 
-    // Email step: Tab from nothing focused reaches the email field, type,
-    // Tab again reaches "Continue", Enter submits it — no mouse click.
     await user.tab();
     expect(screen.getByLabelText("Email")).toHaveFocus();
     await user.keyboard("admin@example.com");
     await user.tab();
-    expect(screen.getByRole("button", { name: /continue/i })).toHaveFocus();
-    await user.keyboard("{Enter}");
-
-    // Password step: focus moves PROGRAMMATICALLY to the revealed password
-    // field (spec-sso.md UX "Accessibility") — no Tab needed to reach it.
-    const passwordInput = await screen.findByLabelText("Password");
-    await waitFor(() => expect(passwordInput).toHaveFocus());
+    expect(screen.getByLabelText("Password")).toHaveFocus();
     await user.keyboard("hunter2");
     await user.tab();
     expect(screen.getByRole("button", { name: /log in/i })).toHaveFocus();
@@ -507,10 +158,8 @@ describe("LoginScreen — keyboard-only completion", () => {
 
     await waitFor(() => expect(navigate).toHaveBeenCalledWith(DASHBOARD_ROUTE));
   });
-});
 
-describe("LoginScreen — responsive (Acceptance scenario 7)", () => {
-  it.each([true, false])("renders the same single-column email step regardless of a %s narrow-viewport matchMedia result", async (matches) => {
+  it.each([true, false])("renders the same single-column form regardless of a %s narrow-viewport matchMedia result", async (matches) => {
     stubMatchMedia(matches);
     const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse(200, { csrfToken: "csrf-123" }));
 
@@ -518,46 +167,127 @@ describe("LoginScreen — responsive (Acceptance scenario 7)", () => {
 
     await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
     expect(screen.getByLabelText("Email")).toBeInTheDocument();
-    const continueButton = screen.getByRole("button", { name: /continue/i });
-    expect(continueButton).toBeInTheDocument();
-    expect(continueButton).not.toBeDisabled();
-    // The single-column claim's actual mechanism: the root is a `Stack`
-    // (`@knowhow/ui`'s vertical-flex primitive, unconditionally
-    // `flex flex-col`, no breakpoint-gated alternate layout) — real evidence
-    // there's no multi-column mode either matchMedia result could regress
-    // into, not just that the form renders without crashing either way.
+    expect(screen.getByRole("button", { name: /log in/i })).not.toBeDisabled();
+    // `Stack` is unconditionally `flex flex-col`: no breakpoint-gated alternate layout.
     expect(container.querySelector(".flex-col")).not.toBeNull();
   });
 });
 
-// Preserves the pre-SSO regression: fireEvent-level submit-before-loaded
-// guard still holds now that "Continue" is the email step's own submit.
-describe("LoginScreen — submit guard", () => {
-  it("ignores a submit event fired while csrfToken is still undefined", async () => {
-    const fetchImpl = vi.fn().mockImplementation(() => new Promise<Response>(() => {}));
-    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} />);
+describe("SignInScreen SSO discovery", () => {
+  const csrf = () => jsonResponse(200, { csrfToken: "csrf-123" });
+  const loginOk = () => jsonResponse(200, { userId: "u1", tenantId: "t1", role: "admin" });
 
-    const form = screen.getByRole("button", { name: /continue/i }).closest("form")!;
-    fireEvent.submit(form);
+  async function submitWith(responses: Array<Response | Error>, redirectToProvider = vi.fn(), navigate = vi.fn()) {
+    const fetchImpl = vi.fn();
+    for (const r of responses) {
+      if (r instanceof Error) fetchImpl.mockRejectedValueOnce(r);
+      else fetchImpl.mockResolvedValueOnce(r);
+    }
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={navigate} redirectToProvider={redirectToProvider} />);
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    await fillAndSubmit();
+    return { fetchImpl, redirectToProvider, navigate };
+  }
 
-    expect(fetchImpl).toHaveBeenCalledTimes(1); // only the csrf GET, no /login-method call
-  });
-});
+  it("redirects to the provider when the server says sso, without posting the password", async () => {
+    const { fetchImpl, redirectToProvider } = await submitWith([csrf(), jsonResponse(200, { method: "sso", startUrl: "https://idp.example/authorize?x=1", passwordAllowed: false })]);
 
-describe("submitButtonLabel", () => {
-  it("reads 'Continue' on the idle email step", () => {
-    expect(submitButtonLabel(false, false)).toBe("Continue");
-  });
-
-  it("reads 'Continuing…' while the email step is submitting", () => {
-    expect(submitButtonLabel(true, false)).toBe("Continuing…");
-  });
-
-  it("reads 'Log in' on the idle password step", () => {
-    expect(submitButtonLabel(false, true)).toBe("Log in");
+    await waitFor(() => expect(redirectToProvider).toHaveBeenCalledWith("https://idp.example/authorize?x=1"));
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(String(fetchImpl.mock.calls[1]![0])).toContain("/login-method?email=admin%40example.com");
   });
 
-  it("reads 'Logging in…' while the password step is submitting", () => {
-    expect(submitButtonLabel(true, true)).toBe("Logging in…");
+  describe("after a verified password is refused", () => {
+    const refused = (status: number, error: string) => jsonResponse(status, { error });
+    const discovery = (method: "sso" | "password") => jsonResponse(200, method === "sso" ? { method, startUrl: "https://idp.example/authorize", passwordAllowed: false } : { method });
+
+    it("redirects to the provider when discovery now says sso (403 sso_required)", async () => {
+      // First discovery answers password (typed password on a domain that allowed one), then login refuses, then discovery says sso.
+      const { redirectToProvider, navigate } = await submitWith([csrf(), jsonResponse(200, { method: "sso", startUrl: "https://idp.example/authorize", passwordAllowed: true }), refused(403, "sso_required"), discovery("sso")]);
+
+      await waitFor(() => expect(redirectToProvider).toHaveBeenCalledWith("https://idp.example/authorize"));
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it("tells the user to contact their administrator when discovery still says password", async () => {
+      const { redirectToProvider } = await submitWith([csrf(), discovery("password"), refused(403, "sso_required"), discovery("password")]);
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("Your organisation requires single sign-on. Contact your administrator.");
+      expect(redirectToProvider).not.toHaveBeenCalled();
+    });
+
+    it("says single sign-on is temporarily unavailable on 503 sso_unavailable", async () => {
+      const { navigate } = await submitWith([csrf(), discovery("password"), refused(503, "sso_unavailable")]);
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("Single sign-on is temporarily unavailable; try again shortly.");
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it("keeps the generic server-unavailable copy for a plain 503", async () => {
+      await submitWith([csrf(), discovery("password"), refused(503, "unavailable")]);
+
+      expect(await screen.findByRole("alert")).toHaveTextContent("The server is temporarily unavailable. Try again shortly.");
+    });
+  });
+
+  it("shows the rate-limit message and does not post the password when discovery is rate limited", async () => {
+    const { fetchImpl, redirectToProvider, navigate } = await submitWith([csrf(), jsonResponse(429, { error: "rate_limited" })]);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Too many attempts, try again shortly.");
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(redirectToProvider).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("posts the password instead of redirecting when sso is not enforced and a password was typed", async () => {
+    const { fetchImpl, redirectToProvider, navigate } = await submitWith([csrf(), jsonResponse(200, { method: "sso", startUrl: "https://idp.example/authorize", passwordAllowed: true }), loginOk()]);
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(DASHBOARD_ROUTE));
+    expect(redirectToProvider).not.toHaveBeenCalled();
+    expect(String(fetchImpl.mock.calls[2]![0])).toContain("/login");
+  });
+
+  it("still redirects when sso is not enforced but no password was typed", async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(csrf()).mockResolvedValueOnce(jsonResponse(200, { method: "sso", startUrl: "https://idp.example/authorize", passwordAllowed: true }));
+    const redirectToProvider = vi.fn();
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} redirectToProvider={redirectToProvider} />);
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Email"), "admin@example.com");
+    await user.click(screen.getByRole("button", { name: /log in/i }));
+
+    await waitFor(() => expect(redirectToProvider).toHaveBeenCalledWith("https://idp.example/authorize"));
+  });
+
+  it.each([
+    ["a 404", () => jsonResponse(404, { error: "not_found" })],
+    // The client retries a failed GET once, so the failure takes two answers.
+    ["a network error", () => [new TypeError("down"), new TypeError("down")]],
+    ["a garbage body", () => jsonResponse(200, "nonsense")],
+    ["an sso answer with a javascript: url", () => jsonResponse(200, { method: "sso", startUrl: "javascript:alert(1)", passwordAllowed: true })],
+    ["an sso answer with no url", () => jsonResponse(200, { method: "sso", passwordAllowed: true })],
+  ])("falls through to the password login on %s", async (_name, make) => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const answer = make();
+    const { redirectToProvider, navigate } = await submitWith([csrf(), ...(Array.isArray(answer) ? answer : [answer]), loginOk()]);
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(DASHBOARD_ROUTE));
+    expect(redirectToProvider).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["idp_unavailable", /unavailable/i],
+    ["domain_not_allowed", /not allowed/i],
+    ["email_not_verified", /not been verified/i],
+    ["sign_in_failed", /did not complete/i],
+    ["something_else", /did not complete/i],
+  ])("shows copy for ?ssoError=%s", async (code, pattern) => {
+    window.history.replaceState(null, "", `/admin/login?ssoError=${code}`);
+    try {
+      render(<SignInScreen apiDeps={{ fetchImpl: vi.fn().mockResolvedValue(csrf()) }} navigate={vi.fn()} />);
+      expect(await screen.findByRole("alert")).toHaveTextContent(pattern);
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
   });
 });

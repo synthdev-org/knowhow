@@ -1,7 +1,7 @@
 // RegisterAccount's STEP 5 (docs/plans/plan-fix-wiki-ingress-provision.md)
 // added two required deps — identity/'s WikiIngressIssuer and wiki/'s
 // Pick<StructureStore, "upsertTenantConfig"> — to every RegisterAccount
-// construction. The e2e/tooling fixtures below (m9, m11, m6,
+// construction. The e2e/tooling fixtures below (m11, m6,
 // wp7-smoke-fixture) don't exercise wiki provisioning at all; they only need
 // *something* structurally valid to satisfy RegisterAccountDeps. This is the
 // one shared stub for that, extracted after the same literal was hand-copied

@@ -9,8 +9,8 @@ function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
-const NO_LINK = { link: null, ssoConfigured: false };
-const LINK = { link: { allowedEmailDomain: "acme.test", expiresAt: "2026-08-03T00:00:00.000Z", expired: false }, ssoConfigured: false };
+const NO_LINK = { link: null };
+const LINK = { link: { allowedEmailDomain: "acme.test", expiresAt: "2026-08-03T00:00:00.000Z", expired: false } };
 const CREATED = { token: "raw-token", allowedEmailDomain: "acme.test", expiresAt: "2026-08-03T00:00:00.000Z" };
 
 /** Routes by "METHOD /path" so call order does not matter. */
@@ -124,18 +124,6 @@ describe("InviteLinkPanel", () => {
     expect(fetchImpl.mock.calls.some(([url, init]) => url === "/api/accounts/invite-link" && init?.method === "DELETE")).toBe(true);
   });
 
-  it("hides the domain field while SSO is configured, and posts no domain", async () => {
-    const fetchImpl = server({ "GET /invite-link": () => json(200, { link: null, ssoConfigured: true }), "POST /invite-link": () => json(201, { ...CREATED, allowedEmailDomain: null }) });
-    const user = userEvent.setup();
-    panel(fetchImpl);
-
-    await user.click(await screen.findByRole("button", { name: /create invite link/i }));
-
-    expect(screen.queryByLabelText("Company email domain")).not.toBeInTheDocument();
-    await waitFor(() => expect(bodyOf(fetchImpl, "POST /invite-link")).toEqual({}));
-    expect(screen.getByText(/single sign-on/i)).toBeInTheDocument();
-  });
-
   it("explains a refused public mail domain", async () => {
     const fetchImpl = server({
       "GET /invite-link": () => json(200, NO_LINK),
@@ -149,8 +137,21 @@ describe("InviteLinkPanel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/public mail providers/i);
   });
 
+  it("says single sign-on is unavailable during an SSO outage, not that the domain is claimed", async () => {
+    const fetchImpl = server({
+      "GET /invite-link": () => json(200, NO_LINK),
+      "POST /invite-link": () => json(503, { error: "sso_unavailable" }),
+    });
+    const user = userEvent.setup();
+    panel(fetchImpl, { defaultDomain: "acme.test" });
+
+    await user.click(await screen.findByRole("button", { name: /create invite link/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Single sign-on is temporarily unavailable; try again shortly");
+  });
+
   it("offers a new link when the current one has expired", async () => {
-    const expired = { link: { allowedEmailDomain: "acme.test", expiresAt: "2026-07-01T00:00:00.000Z", expired: true }, ssoConfigured: false };
+    const expired = { link: { allowedEmailDomain: "acme.test", expiresAt: "2026-07-01T00:00:00.000Z", expired: true } };
     panel(server({ "GET /invite-link": () => json(200, expired) }));
 
     expect(await screen.findByText(/has expired/i)).toBeInTheDocument();

@@ -197,6 +197,24 @@ export class PgInvitationRepository implements InvitationRepository {
     }
   }
 
+  async provisionSsoUser(tenantID: string, email: string): Promise<User> {
+    try {
+      return await withManagementConnection(this.pool, tenantID, async (client) => {
+        const claimed = await claimInvitation(client, tenantID, email);
+        const { rows } = await client.query<UserRow>(INSERT_USER_SQL, [tenantID, email, null, claimed?.role ?? "member"]);
+        if (!rows[0]) {
+          throw new Error("accounts.user insert (SSO provisioning) returned no row");
+        }
+        return mapUserRow(rows[0]);
+      });
+    } catch (error) {
+      if (isUniqueViolationError(error)) {
+        throw new EmailAlreadyInUseError(email);
+      }
+      throw error;
+    }
+  }
+
   async updateStatus(tenantID: string, id: string, status: Invitation["status"]): Promise<void> {
     await withManagementConnection(this.pool, tenantID, async (client) => {
       await client.query(LOCK_BY_ID_SQL, [tenantID, id]);
