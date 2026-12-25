@@ -30,6 +30,24 @@ function fakePool(client: PgPoolClient): PgPool {
   return { connect: async () => client };
 }
 
+describe("PgApiKeyIssuer.issue default scopes", () => {
+  it("stores normalized defaultScopes as the fifth bound parameter, null when absent", async () => {
+    const client = fakeClient("key-1");
+    const issuer = new PgApiKeyIssuer(fakePool(client));
+    await issuer.issue({ tenantId: "t-1", accessLevel: "internal", subject: "s", defaultScopes: [" project:a "] });
+    await issuer.issue({ tenantId: "t-1", accessLevel: "internal", subject: "s" });
+    const inserts = client.calls.filter((c) => c.sql.includes("INSERT INTO identity.api_key"));
+    expect(inserts.map((c) => c.params?.[4])).toEqual([["project:a"], null]);
+  });
+
+  it("rejects an invalid set before any connection is used", async () => {
+    const client = fakeClient("key-1");
+    const issuer = new PgApiKeyIssuer(fakePool(client));
+    await expect(issuer.issue({ tenantId: "t-1", accessLevel: "internal", subject: "s", defaultScopes: [] })).rejects.toThrow(/defaultScopes/);
+    expect(client.calls).toEqual([]);
+  });
+});
+
 describe("PgApiKeyIssuer.issue", () => {
   it("generates a raw token, hashes it, inserts a row under SET LOCAL app.tenant_id, and returns the raw token", async () => {
     const client = fakeClient("key-1");

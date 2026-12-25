@@ -73,6 +73,29 @@ describe("golden-set fixture label resolution (plan-workstream-2.md Phase 3 Test
   });
 });
 
+describe("golden-set unanswerable slice (plan-rag-gaps-2026-12.md Phase 4a, INV-E1)", () => {
+  const unanswerable = queriesFile.queries.filter((query) => query.category === "unanswerable");
+
+  it("has at least 20 unanswerable queries, each with an empty relevant set and an unanswerable note", () => {
+    expect(unanswerable.length).toBeGreaterThanOrEqual(20);
+    for (const query of unanswerable) {
+      expect(query.relevant, `query ${query.id}`).toEqual([]);
+      expect(query.note, `query ${query.id}`).toMatch(/unanswerable/i);
+    }
+  });
+
+  it("keeps every answerable query labelled: only the unanswerable category may have an empty relevant set", () => {
+    for (const query of queriesFile.queries.filter((q) => q.category !== "unanswerable")) {
+      expect((query.relevant ?? []).length, `query ${query.id}`).toBeGreaterThan(0);
+    }
+  });
+
+  it("uses unique ids", () => {
+    const ids = queriesFile.queries.map((query) => query.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
 describe("golden-set queries fixture labeling-adjudication record (plan Phase 3)", () => {
   it("carries the adjudication record the harness copies into the --json environment", () => {
     expect(queriesFile.adjudication).toBeDefined();

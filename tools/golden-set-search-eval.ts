@@ -248,6 +248,7 @@ import {
   type IterativeScanMode,
 } from "@knowhow/indexing";
 import {
+  abstentionSweep,
   ndcgAtK,
   precisionAtK,
   buildSearchSourceTypes,
@@ -258,6 +259,8 @@ import {
   reciprocalRank,
   RuleBasedClassifier,
   Search,
+  type AbstentionAtFloor,
+  type EvidenceAssessment,
   type QueryContext,
   type SearchDeps,
 } from "@knowhow/search";
@@ -646,6 +649,9 @@ export interface QueryOutcome {
   // this was only ever logged via temporary, uncommitted instrumentation).
   rerankApplied: boolean;
   rerankFallback: boolean;
+  // plan-rag-gaps-2026-12.md Phase 4a: best in-window PRE-policy score the evidence observer saw (the dense cosine on the
+  // dense path); undefined when the query returned nothing. Feeds the abstention sweep only, never a ranking metric.
+  topScore?: number;
   // Workstream 4 Phase 4: the top-10 hits' source type and judged document
   // label, in rank order (print/extras only; not part of the per-query JSON
   // contract). Optional so pre-W4 outcome literals stay valid.
@@ -662,6 +668,14 @@ export interface JudgedHit {
   label?: string;
 }
 
+/** plan-rag-gaps-2026-12.md Phase 4a: the fixture category whose queries have no relevant document. */
+export const UNANSWERABLE_CATEGORY = "unanswerable";
+
+/** Everything except the unanswerable slice: the population every ranking metric, per-category row and gate is computed over. */
+export function answerableOutcomes<T extends { category?: string }>(outcomes: readonly T[]): T[] {
+  return outcomes.filter((o) => o.category !== UNANSWERABLE_CATEGORY);
+}
+
 export interface AggregateMetrics {
   precisionAt10: number;
   mrr: number;
@@ -675,7 +689,10 @@ export interface AggregateMetrics {
  * Mirrors the inline reduces this file printed before Phase 2 (precision@10
  * and MRR byte-identical); an empty outcome list yields NaN means, which
  * main() refuses to reach by rejecting a zero-query fixture up front. */
-export function aggregateMetrics(outcomes: readonly QueryOutcome[]): AggregateMetrics {
+export function aggregateMetrics(allOutcomes: readonly QueryOutcome[]): AggregateMetrics {
+  // INV-E1: unanswerable queries have an empty relevant set, so every ranking metric is 0 for them by construction; they are
+  // scored by the abstention report instead and never enter a ranking aggregate or a gate.
+  const outcomes = answerableOutcomes(allOutcomes);
   const count = outcomes.length;
   const sum = (pick: (o: QueryOutcome) => number): number => outcomes.reduce((total, o) => total + pick(o), 0);
   return {
@@ -699,7 +716,7 @@ export interface CategoryAggregate extends AggregateMetrics {
 export function aggregateByCategory(outcomes: readonly QueryOutcome[]): CategoryAggregate[] {
   const byCategory = new Map<string, QueryOutcome[]>();
   for (const outcome of outcomes) {
-    if (outcome.category === undefined) {
+    if (outcome.category === undefined || outcome.category === UNANSWERABLE_CATEGORY) {
       continue;
     }
     const bucket = byCategory.get(outcome.category);
@@ -831,6 +848,43 @@ export interface JsonReportExtras {
   sourceTypes?: SourceTypeReport;
   paired?: PairedComparison & { onSourceTypes: SourceTypeReport };
   efArms?: Array<{ efSearch: number } & PairedComparison>;
+  /** plan-rag-gaps-2026-12.md Phase 4a: appended only when the fixture has an unanswerable slice. */
+  abstention?: AbstentionReport;
+}
+
+/** Floors swept for the abstention report: the cosine range the harness corpus actually spans (baselines doc (b)). */
+export const ABSTENTION_FLOORS: readonly number[] = [0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7];
+
+export interface AbstentionReport {
+  answerableQueries: number;
+  unanswerableQueries: number;
+  sweep: AbstentionAtFloor[];
+  /** Per unanswerable query, so a reader can see which ones a floor would not catch. */
+  unanswerable: Array<{ id: string; topScore: number | null }>;
+}
+
+function abstentionExtras(outcomes: readonly QueryOutcome[]): Pick<JsonReportExtras, "abstention"> {
+  const abstention = buildAbstentionReport(outcomes);
+  return abstention === undefined ? {} : { abstention };
+}
+
+/** Abstention report over a run's outcomes, or undefined when the fixture has no unanswerable slice. */
+export function buildAbstentionReport(outcomes: readonly QueryOutcome[]): AbstentionReport | undefined {
+  const unanswerable = outcomes.filter((o) => o.category === UNANSWERABLE_CATEGORY);
+  if (unanswerable.length === 0) {
+    return undefined;
+  }
+  const answerable = answerableOutcomes(outcomes);
+  return {
+    answerableQueries: answerable.length,
+    unanswerableQueries: unanswerable.length,
+    sweep: abstentionSweep(
+      answerable.map((o) => o.topScore),
+      unanswerable.map((o) => o.topScore),
+      ABSTENTION_FLOORS,
+    ),
+    unanswerable: unanswerable.map((o) => ({ id: o.id, topScore: o.topScore ?? null })),
+  };
 }
 
 /** Validates the HNSW env mirrored from the server (plan-workstream-5.md A1);
@@ -914,7 +968,7 @@ export function buildJsonReport(
 ): JsonReport & JsonReportExtras {
   return {
     aggregates: aggregateMetrics(outcomes),
-    queries: outcomes.map((o) => ({
+    queries: answerableOutcomes(outcomes).map((o) => ({
       id: o.id,
       precisionAt10: o.precisionAt10,
       reciprocalRank: o.reciprocalRank,
@@ -1367,6 +1421,11 @@ export function buildEvalSearch(deps: Omit<SearchDeps, "sourceTypes">, includeSu
   return new Search({ ...deps, sourceTypes: buildSearchSourceTypes({ includeSummaries }) });
 }
 
+/** Receives the evidence observer's last assessment (set by `SearchDeps.onEvidence`, cleared before each query). */
+export interface EvidenceProbe {
+  last: EvidenceAssessment | undefined;
+}
+
 /** Step 6 of main()'s own numbered comment — runs every fixture query
  * through the real Search pipeline, judging relevance by the corpus's own
  * [[DOC:<sourceID>]] marker, resolved at DOCUMENT granularity (see
@@ -1377,6 +1436,7 @@ async function runQueries(
   searchUseCase: Search,
   baseQueryContext: QueryContext,
   getRef: GetRef,
+  probe: EvidenceProbe,
 ): Promise<QueryOutcome[]> {
   const outcomes: QueryOutcome[] = [];
   // Label resolution is bookkeeping, not retrieval: it must see every row the
@@ -1400,6 +1460,7 @@ async function runQueries(
     // latency signal (p50/p95 printed, latencyMs in the --json artifact),
     // explicitly non-gating (plan-workstream-2.md Phase 2).
     const startedAt = Date.now();
+    probe.last = undefined;
     const result = await searchUseCase.execute(q.query, queryContext, { limit: SEARCH_LIMIT });
     const latencyMs = Date.now() - startedAt;
     const relevant = new Set(q.relevant);
@@ -1422,6 +1483,7 @@ async function runQueries(
       inferenceWidened: result.plan.inference.widened,
       rerankApplied: result.plan.rerank.applied,
       rerankFallback: result.plan.rerank.fallback,
+      ...(probe.last?.topScore !== undefined ? { topScore: probe.last.topScore } : {}),
       hits,
     });
   }
@@ -1434,7 +1496,9 @@ async function runQueries(
  * header/underline are built with the same padEnd widths as the data rows so
  * the columns cannot drift apart; the pre-Phase-2 columns keep their exact
  * original widths (default run byte-comparable apart from the new columns). */
-function printReport(outcomes: QueryOutcome[]): void {
+function printReport(allOutcomes: QueryOutcome[]): void {
+  // INV-E1: the ranking means below are over the answerable queries only; the unanswerable slice has its own section.
+  const outcomes = answerableOutcomes(allOutcomes);
   console.info("");
   console.info(
     [
@@ -1460,7 +1524,7 @@ function printReport(outcomes: QueryOutcome[]): void {
       "--------------------------------------",
     ].join(" "),
   );
-  for (const o of outcomes) {
+  for (const o of allOutcomes) {
     const inference = `${o.inferenceOutcome}/${o.inferenceWidened ? "widened" : "not-widened"}`;
     const rerank = formatRerankStatus(o);
     console.info(
@@ -1473,8 +1537,8 @@ function printReport(outcomes: QueryOutcome[]): void {
   console.info(`MRR          (mean over ${outcomes.length} queries): ${aggregates.mrr.toFixed(4)}`);
   console.info(`recall@10    (mean over ${outcomes.length} queries): ${aggregates.recallAt10.toFixed(4)}`);
   console.info(`NDCG@10      (mean over ${outcomes.length} queries): ${aggregates.ndcgAt10.toFixed(4)}`);
-  const latencies = outcomes.map((o) => o.latencyMs);
-  console.info(`latency      (over ${outcomes.length} queries): p50=${percentile(latencies, 50)}ms p95=${percentile(latencies, 95)}ms`);
+  const latencies = allOutcomes.map((o) => o.latencyMs);
+  console.info(`latency      (over ${allOutcomes.length} queries): p50=${percentile(latencies, 50)}ms p95=${percentile(latencies, 95)}ms`);
   const rerankApplied = outcomes.filter((o) => o.rerankApplied).length;
   const rerankFallback = outcomes.filter((o) => o.rerankFallback).length;
   console.info(
@@ -1492,6 +1556,15 @@ function printReport(outcomes: QueryOutcome[]): void {
     console.info(
       `aggregates   share of top-10=${report.aggregateShare.toFixed(4)} overlap-with-direct-hits=${report.overlapRate.toFixed(4)}`,
     );
+  }
+  const abstention = buildAbstentionReport(allOutcomes);
+  if (abstention !== undefined) {
+    console.info(
+      `abstention   (${abstention.answerableQueries} answerable, ${abstention.unanswerableQueries} unanswerable; top pre-policy score, floor sweep):`,
+    );
+    for (const row of abstention.sweep) {
+      console.info(`  floor ${row.floor.toFixed(2)}: answerable-recall=${row.answerableRecall.toFixed(4)} abstain-rate=${row.abstainRate.toFixed(4)}`);
+    }
   }
   for (const row of aggregateByCategory(outcomes)) {
     console.info(
@@ -1792,6 +1865,7 @@ async function main(): Promise<number> {
     const reranker: Reranker = new MemoizingReranker(
       new BoundedConcurrencyReranker(new XenovaReranker(rerankModel), rerankMaxConcurrent),
     );
+    const evidenceProbe: EvidenceProbe = { last: undefined };
     const searchDeps: Omit<SearchDeps, "sourceTypes"> = {
       embedder,
       queryRewriter: enricher,
@@ -1804,6 +1878,13 @@ async function main(): Promise<number> {
       ...(rerankTopN !== undefined ? { rerankTopN } : {}),
       ...(rerankTimeoutMs !== undefined ? { rerankTimeoutMs } : {}),
       ...(hydeTimeoutMs !== undefined ? { hydeTimeoutMs } : {}),
+      // Phase 4a: observe-only evidence, so the run records each query's top PRE-policy score for the abstention sweep. It
+      // changes no result (INV-E6); the floor is swept offline, so none is configured here.
+      evidenceMode: "observe",
+      hybridRetrieval,
+      onEvidence: (assessment) => {
+        evidenceProbe.last = assessment;
+      },
     };
     console.info(
       `golden-set-search-eval: SEARCH_INFER_CONTEXT=${inferQueryContext}` +
@@ -1850,7 +1931,7 @@ async function main(): Promise<number> {
     const armOutcomes: QueryOutcome[][] = [];
     for (const includeSummaries of arms) {
       console.info(`golden-set-search-eval: arm includeSummaries=${includeSummaries}`);
-      const arm = await runQueries(fixture, buildEvalSearch(searchDeps, includeSummaries), baseQueryContext, getRef);
+      const arm = await runQueries(fixture, buildEvalSearch(searchDeps, includeSummaries), baseQueryContext, getRef, evidenceProbe);
       printReport(arm);
       armOutcomes.push(arm);
     }
@@ -1871,6 +1952,7 @@ async function main(): Promise<number> {
         buildEvalSearch({ ...searchDeps, indexQuery: efQuery }, arms[0]!),
         baseQueryContext,
         getRef,
+        evidenceProbe,
       );
       const cmp = comparePaired(armOutcomes[0]!, efOutcomes);
       efArms.push({ efSearch: ef, ...cmp });
@@ -1885,7 +1967,7 @@ async function main(): Promise<number> {
     const paired =
       pairedOutcomes === undefined
         ? undefined
-        : { ...comparePaired(outcomes, pairedOutcomes), onSourceTypes: sourceTypeReport(pairedOutcomes) };
+        : { ...comparePaired(outcomes, pairedOutcomes), onSourceTypes: sourceTypeReport(answerableOutcomes(pairedOutcomes)) };
     if (paired !== undefined) {
       console.info(
         `paired       delta NDCG@10=${paired.delta.ndcgAt10.toFixed(4)} MRR=${paired.delta.mrr.toFixed(4)} ` +
@@ -1931,7 +2013,8 @@ async function main(): Promise<number> {
         ...(await countSeededRows(pool, tenantId)),
         enrichmentDegrades: Object.fromEntries(degrades),
       },
-      sourceTypes: sourceTypeReport(outcomes),
+      sourceTypes: sourceTypeReport(answerableOutcomes(outcomes)),
+      ...abstentionExtras(outcomes),
       ...(paired !== undefined ? { paired } : {}),
       ...(efArms.length > 0 ? { efArms } : {}),
     });

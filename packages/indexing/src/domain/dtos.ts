@@ -567,6 +567,15 @@ export interface SearchCandidatesRequest {
   // any wire shape — `search/app` is this field's only real producer, via
   // its inference merge (never a raw pass-through of caller input).
   includePastExpired?: boolean;
+  /**
+   * plan-rag-gaps-2026-12.md Phase 2 (INV-S5/S11): opt-in strict scope mode. When `scopeMode` is `'strict'`, `scopes` is
+   * the caller's tag set and an implementation MUST exclude every hit whose `scopeMatch` would be `other` BEFORE the
+   * `limit` is applied, or REJECT the request (throw); it must never ignore the mode. Absent = today's behaviour exactly.
+   * A hit qualifies iff untagged, tagged `global`, tagged with a caller-held `project:`/`group:` tag, or (when it carries any
+   * `note:` tag) tagged with a caller-held non-reserved `note:` tag. See `qualifiesForStrictScope`.
+   */
+  scopes?: string[];
+  scopeMode?: "strict";
   limit: number; // the overfetched candidate budget
 }
 

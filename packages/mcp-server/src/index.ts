@@ -48,8 +48,18 @@ export { handleFetchTool } from "./app/fetch-tool.js";
 export type { WireFetchInput, WireFetchOutput, WireDocumentDetail, WireChunkDetail, WirePropositionDetail } from "./app/fetch-tool.js";
 export { handleRelatedTool, DEFAULT_WIRE_RELATED_DEPTH } from "./app/related-tool.js";
 export type { WireRelatedInput, WireRelatedOutput, WireEntityRef, WireRelatedEdge } from "./app/related-tool.js";
-export { handleDocumentsResource, handleGraphResource, handleStatsResource } from "./app/resources.js";
-export type { GetRefQueryPort, GetRelatedQueryPort, McpServerDeps, SearchQueryPort } from "./app/ports.js";
+export { DEFAULT_PROJECTS_MIN_ACCESS_LEVEL, handleDocumentsResource, handleGraphResource, handleProjectsResource, handleStatsResource } from "./app/resources.js";
+export type { WireProjectsOutput } from "./app/resources.js";
+export type {
+  GetRefQueryPort,
+  GetRelatedQueryPort,
+  McpServerDeps,
+  ProjectCatalogEntry,
+  ProjectCatalogPort,
+  ProjectCatalogResult,
+  ProjectsResourceOutcome,
+  SearchQueryPort,
+} from "./app/ports.js";
 
 // adapters/ — `toonEncoder` is the sole production `ToonEncoderPort`
 // implementation (domain/toon-encoder.ts); the composition root

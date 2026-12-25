@@ -1163,10 +1163,178 @@
       ],
       "category": "question",
       "note": "ADR 0002's revision note: the original separate-deployable decision was reversed against the modular-monolith bet."
+    },
+    {
+      "id": "unans-01",
+      "query": "How do I sync Salesforce opportunities into the knowledge base",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes Salesforce; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-02",
+      "query": "Which Zendesk ticket fields does the connector index",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes Zendesk; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-03",
+      "query": "How are HubSpot contacts mapped to entities",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes HubSpot; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-04",
+      "query": "Snowflake warehouse sizing for the embedding backfill",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes Snowflake; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-05",
+      "query": "Terraform module for provisioning the managed instance",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes Terraform; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-06",
+      "query": "Helm chart values for the ingestion workers",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes Helm; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-07",
+      "query": "Kubernetes horizontal pod autoscaling thresholds for search",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes Kubernetes; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-08",
+      "query": "How do I configure SAML group mapping to admin roles",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes SAML; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-09",
+      "query": "Okta SCIM provisioning of member accounts",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes Okta; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-10",
+      "query": "GraphQL schema for querying the knowledge graph",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes GraphQL; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-11",
+      "query": "Azure OpenAI deployment names supported by the llm provider",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes Azure OpenAI; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-12",
+      "query": "Redis cache TTL for repeated search queries",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes Redis; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-13",
+      "query": "MongoDB migration path for existing document stores",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes MongoDB; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-14",
+      "query": "How does the connector read SharePoint document libraries",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes SharePoint; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-15",
+      "query": "Dropbox folder sync configuration",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes Dropbox; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-16",
+      "query": "Discord bot that answers questions from the knowledge base",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes Discord; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-17",
+      "query": "WhatsApp channel ingestion and retention",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes WhatsApp; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-18",
+      "query": "PagerDuty escalation policy for ingestion failures",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes PagerDuty; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-19",
+      "query": "Datadog dashboard ids for the search latency monitors",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes Datadog; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-20",
+      "query": "How do I deploy the server on Heroku",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes Heroku; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-21",
+      "query": "GitLab merge request connector setup",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes GitLab; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-22",
+      "query": "Stripe billing webhooks for per-seat licensing",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes Stripe; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-23",
+      "query": "ClickHouse backend for the llm usage ledger",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes ClickHouse; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
+    },
+    {
+      "id": "unans-24",
+      "query": "Figma file comments as an indexed source",
+      "relevant": [],
+      "category": "unanswerable",
+      "note": "unanswerable: no corpus document describes Figma; a correct system abstains (plan-rag-gaps-2026-12.md Phase 4a)."
     }
   ],
   "adjudication": {
-    "queriesInspected": 117,
+    "queriesInspected": 141,
     "labelsChanged": 28
   }
 }

@@ -2127,6 +2127,22 @@ because the plan is exact. Nothing above 500k chunks has been measured.
 - Defaults stay inert: enabling any of the above needs the plan's Phase 4 verdict and explicit owner
   approval.
 
+## Amended 2026-12-25 (`plan-rag-gaps-2026-12.md`, Phase 0): Layer 4 `EntityExtractor` port is gated, not yet adopted
+
+Status note, not a decision to build. `plan-rag-gaps-2026-12.md` Phase 6 proposes an indexing-owned `EntityExtractor` port
+(declared in `indexing/domain`, all adapters in `indexing/adapters`, no new module-graph edge) with the existing LLM path as
+one adapter and a deterministic adapter as the second. **It is adopted into this spec only if the Phase 6a gate passes**
+(pre-registered: entity recall at least 70% of the LLM adapter's on the labelled sample, precision not lower, LLM calls per
+document down at least 50%; Q8). Otherwise Phase 6a records a decision-log entry here stating the no-go and nothing else
+changes. Phase 0's cost baseline is in `docs/research/research-rag-gaps-baselines-2026-12-25.md`. The pre-existing defect
+that re-ingest and delete never retract entities or links (A22) is out of that plan and tracked as a follow-up.
+
+**Decision-log entry (2026-12-25, Phase 6a): gate NOT RUN, `EntityExtractor` port not adopted.** The scorer and the
+pre-registered thresholds are built (`tools/entity-gate-eval.ts`); no labelled sample exists because no non-code source is
+indexed on the instance and no hand labels or independent judge were available. Phases 6b-6d (port, `LlmEntityExtractor`,
+deterministic adapter, `INDEXING_DETERMINISTIC_ENTITIES_ENABLED`, laws LG1/LG2) were not built. Layer 4 is unchanged. Record:
+`docs/research/research-layer4-gate-2026-12-25.md`.
+
 ## Open decisions
 
 - ~~**Embedding runtime/language.**~~ **Resolved:** TypeScript, single pnpm-workspace monorepo,

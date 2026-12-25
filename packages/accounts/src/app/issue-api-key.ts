@@ -15,6 +15,8 @@ import type { Role } from "../domain/role.js";
 
 export interface IssueAccountApiKeyDeps {
   apiKeyIssuer: ApiKeyIssuer;
+  /** identity_credential_default_scopes_total, incremented when a key is issued with a default. */
+  defaultScopesIssued?: { add(value: number, attributes?: Record<string, string>): void };
 }
 
 export interface IssueAccountApiKeyInput {
@@ -22,6 +24,8 @@ export interface IssueAccountApiKeyInput {
   tenantId: string;
   accessLevel: AccessLevel;
   subject: string;
+  /** Admin-only by construction: this use case already requires `manage ApiKey`. */
+  defaultScopes?: string[];
 }
 
 export class IssueAccountApiKey {
@@ -29,10 +33,13 @@ export class IssueAccountApiKey {
 
   async execute(input: IssueAccountApiKeyInput): Promise<IssuedApiKey> {
     assertCan(defineAbilityFor(input.actingRole), "manage", "ApiKey");
-    return this.deps.apiKeyIssuer.issue({
+    const issued = await this.deps.apiKeyIssuer.issue({
       tenantId: input.tenantId,
       accessLevel: input.accessLevel,
       subject: input.subject,
+      ...(input.defaultScopes ? { defaultScopes: input.defaultScopes } : {}),
     });
+    if (input.defaultScopes) this.deps.defaultScopesIssued?.add(1, { credential: "api_key" });
+    return issued;
   }
 }

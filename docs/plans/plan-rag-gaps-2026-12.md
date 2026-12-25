@@ -148,8 +148,9 @@ input space is large. The phase that pins each one owns the test. Each phase's b
   *Pinned by:* a snapshot of `RankingPolicy` output over fixed fixtures **captured before the refactor** (the old path no longer exists afterwards); `DEFAULT_RANKING_WEIGHTS` is unchanged.
 - **INV-S3 (total and deterministic).** `scopeMatch` maps every `(hitScopes, callerScopes)` pair to exactly one of
   `project | group | global | note | other` with precedence note-handling first (as `scopeWeight` does), then
-  project > group > global > other. *Pinned by:* a property test over generated tag sets and table tests for
-  empty hit scopes, empty caller scopes, mixed tags and same-repo vs other-repo `note:` tags.
+  project > group > global > other. A fact with empty tags is `global`; a hit with no fact context (summaries, communities) is
+  `other` when the caller sent scopes (round 3). *Pinned by:* a property test over generated tag sets (summaries included in the
+  oracle) and table tests for empty hit scopes, empty caller scopes, mixed tags and same-repo vs other-repo `note:` tags.
 - **INV-S4 (group requires overlap).** A hit scoped only to `group:g` is `group` iff the caller holds `group:g`,
   otherwise `other`. *Pinned by:* a table test (the case `scopeWeight` gets wrong today, A1).
 - **INV-S5 (strict is a pre-LIMIT hard filter on every path).** In strict mode no returned hit is `other`, and
@@ -294,7 +295,7 @@ existing laws do, so the Phase 8 audit can map invariants to laws.
 
 ### The laws
 
-New laws (12) and one extension. "Model" names what is real; everything not named is a fake at a port.
+New laws (13, LS6 added by the 2026-12-25 audit) and one extension. "Model" names what is real; everything not named is a fake at a port.
 
 | Law | File | Model | Actions | Checks | Break (must fail it) | Phase |
 |---|---|---|---|---|---|---|
@@ -303,6 +304,7 @@ New laws (12) and one extension. "Model" names what is real; everything not name
 | **LS3 project catalog** (B3) | `laws/db/projects-catalog.test.ts` | Real projects store, `ProjectAdmin`, the catalog adapter and the resource handler; fake clock | Create, rename, disable and delete projects (random tags, sources with seeded fake credentials) in two tenants; exceed the cap; toggle `PROJECTS_ENABLED`; inject a store error and a hang; read as random principals (tenant, access level) | Own tenant only, below the minimum level denied (S7); every field is in the allowlist and no seeded credential or secret-presence value appears; disabled or failing gives `unavailable`, never an empty `ok`; over the cap sets `truncated`; the tag set follows the A8 rule | Return source containers and `sourceIdsWithSecret` | 3 |
 | **LS4 credential default** (B4) | `laws/db/credential-default-scopes.test.ts` | Real identity issuer and api-key resolver, `buildQueryContext`, the accounts issue use case with CASL roles; fake `IndexQuery` that records each request | Issue a key (admin or member issuer, with or without a default); toggle the resolver switch; search with explicit scopes, `[]`, none, or strict; edit project tags | Effective scopes are explicit, else the default, never merged (S8); switch off behaves as no default (X3); two keys differing only in default send the same candidate request apart from ranking scopes in non-strict mode (S9); a member cannot set a default; strict with empty effective scopes is rejected (S11) | Merge the default into explicit scopes | 7 |
 | **LS5 untrusted scope minting** (B9) | `laws/untrusted-scope-minting.test.ts` | Real webhook push ingest, agent-notes ingest and the manifest loader through `laws/support/push-inbox-harness.ts` and `agent-notes-world.ts`; fake document store | Push events and notes with hostile payloads (scopes in the body or metadata, `global`, `project:other`, `group:*`); vary container config; deliver | Stored scopes are within the container's configured scopes (or the single `note:` scope for notes); never `global` or a foreign `project:` from content (S10) | Honour a `scopes` field in the payload | 2 |
+| **LS6 scope_mode confinement** (B2) | `laws/db/scope-mode-fetch-related.test.ts` | Real `buildQueryContext` and the `knowhow_search`, `knowhow_fetch` and `knowhow_related` handlers; fake ports that record the `QueryContext` they receive | Call each tool with random `query_context` (valid and invalid `scope_mode`, scopes, none) | `scope_mode` reaches only the search port (S11, `forSearch`); fetch and related never receive it and never fail on it; their results do not change with it | Validate or carry `scope_mode` in `forSearch = false` | 2 |
 | **LE1 evidence signal** (B5) | `laws/evidence-signal.test.ts` | Real `Search`, the classifier, `RankingPolicy`; fake `IndexQuery`, `Embedder` | Set mode (`off`, `observe`, `expose`) and floor; set the retrieval mode (dense, hybrid, multi-query); build a corpus with random base scores and fact contexts (epistemic status, windows, scopes); page by cursor; change scopes | `unknown` under hybrid or multi-query (E3); level unchanged when only fact contexts change, so it never reads `final_score` (E4); absent on page 2 and later (E5); results, order, cursor and `has_more` identical across modes (E6); absent unless `expose` (E1); raising the top base score never lowers the level; no results gives `none`; equal inputs give equal output (E2) | Threshold on `final_score` | 4 |
 | **LI1 injection annotation** (B6) | `laws/injection-annotation.test.ts` | Real `handleSearchTool`, `handleFetchTool`, `SynthesizeAnswer`, the TOON encoder and the knowhow-axi renderer; fake ports | Seed content from the pattern fixtures (each closed id), invisible-character and homoglyph mutations, benign look-alikes, payloads placed before and after 20,000 and 100,000 characters; search, fetch and synthesize; toggle the annotation switch | Flagged iff the detector oracle says so on the content actually returned; results, order and cursor identical on and off (I1); the flag survives JSON, decoded TOON, axi and synthesis, and unflagged hits are fenced identically (I4); the key is absent when clean (I5); scanned characters never exceed cap times the page limit (I3) | Let the flag change rank, or scan only the first 100 characters | 5 |
 | **LI2 detector totality** (B6) | `laws/injection-detector.test.ts` | The real `injection-shapes` leaf; no fakes | Build strings from random fragments (payloads, zero-width and bidi characters, lone surrogates, 10 MB padding, nested-quantifier bait), repeat normalisation, detect | Never throws, always terminates, scans at most the cap (I3); deterministic; inserting invisible characters inside a payload does not clear the flag | A pattern with a nested unbounded quantifier | 5 |
@@ -311,6 +313,10 @@ New laws (12) and one extension. "Model" names what is real; everything not name
 | **LG2 graph write** (B8) | `laws/db/graph-write.test.ts` | Real ingest pipeline and real `GraphStore` on the test DB; fake `Enricher`; both adapters | Ingest and re-ingest random documents under random container policies; toggle `INDEXING_DETERMINISTIC_ENTITIES_ENABLED`; fail `KnownEntityLookup` | Applying the same write twice leaves the graph unchanged (G4); switch off gives the LLM or static path and a graph equal to the pre-change pipeline (G5); a lookup failure still indexes the document, structure only; entity and link counts never fall (documents today's merge-only behaviour, which the retraction follow-up plan amends) | Delete graph rows on re-ingest | 6 |
 | **LX1 wire equivalence** (B10) | extends `laws/mcp-wire-equivalence.test.ts`, with `laws/agent-notes-marking-wire-equivalence.test.ts` | As the existing law | Add `scope_match`, `in_scope_count`, `evidence` and `injection_suspected` to its item generator | TOON decodes to the JSON data and the axi row keeps every new key (S1, I4); `has_more` unchanged | Drop a key in the axi renderer | each wire phase |
 | **LX2 switches off** (B10) | `laws/annotation-flags-off.test.ts` | Real `Search`; every switch off versus the annotator-less pipeline | Random queries, pages and scope sets | Byte-identical output and interchangeable cursors (S1, X3) | Leave `scope_match` on when the switch is off | 1, extended in 4 and 5 |
+
+**Existing-law change needing owner approval.** The Phase 1 build changed fixture values in `laws/mcp-wire-equivalence.test.ts`
+(`trustTier` `'reviewed'` to `2`, `epistemicStatus` `'asserted'` to `'stated'`) because the axi renderer rejects the old values. Per
+`law-protection` a person approves each law change; this one is **pending the owner's approval** and is listed in the PR description.
 
 ### Existing laws that must stay green
 
@@ -331,28 +337,30 @@ Every invariant has a law, or a stated reason why a law is the wrong tool. An in
 | S2 | LS1 (and existing `ranking-monotonicity`) | |
 | S3, S4 | LS1 | |
 | S5 | LS2 | |
-| S6 | LS2 (and existing `search-keyset-pagination`) | |
+| S6 | LS2 (and existing `search-keyset-pagination`) | The filter-hash size bound (20 x 100) is **unit-only** (`strict-scope.test.ts`): a bound on input size, no state to explore |
 | S7 | LS2, LS3 | |
 | S8, S9 | LS4 | |
 | S10 | LS5 | |
-| S11 | LS2, LS4 | |
+| S11 | LS2, LS4, LS6 (`scope_mode` never narrows fetch or related) | |
 | E1 | LE1 (wire absence) | The config downgrade and the slice size are a config unit test and a CI check |
 | E2 | LE1 | |
 | E3, E4, E5, E6 | LE1 | |
 | I1 | LI1 | |
-| I2 | existing `conventions-rules-harvest` | Equivalence with the pre-extraction code is a fixture comparison, not a sequence |
+| I2 | existing `conventions-rules-harvest` | **Unit-only** (no new law). Equivalence with the pre-extraction code is a fixture comparison, not a sequence |
 | I3 | LI1, LI2 | |
 | I4, I5 | LI1, LX1 | |
-| I6 | none | A snapshot of three description strings; no state to explore |
+| I6 | none | **Unit-only.** A snapshot of three description strings; no state to explore (`tool-registrations.test.ts`) |
 | G1 | none | A process control (the checked-in gate artifact) |
 | G2 | none | A scorer on a fixed fixture; unit test |
-| G3, G7, G8 | LG1 | |
-| G4, G5 | LG2 | |
+| G3, G7, G8 | LG1 (dormant: built only if the 6a gate passes; 6a NOT RUN) | |
+| G4, G5 | LG2 (dormant: built only if the 6a gate passes; 6a NOT RUN) | |
 | G6 | none | The boundary lint and a topological-sort test over a static graph |
 | O1 | LO1 | |
 | X1 | none | The boundary lint |
-| X2 | none | A closed-set check per label source; unit test |
+| X2 | none | **Unit-only.** A closed-set check per label source; unit test (`apps/server/src/search-observability.test.ts`, with a wiring guard on `main.ts`) |
 | X3 | LX2, LS4, LG2 | |
+
+LG1 and LG2 are **dormant**: they are written and run only if the Phase 6a gate passes (6a NOT RUN as of 2026-12-25), so G3-G8 have no law yet by design, not by omission.
 
 Requirements map as: R1-R2 to LS1; R3 to LS2; R4 to LS3; R6 to LS4; R7 to LE1; R10 to LI1 and LI2; R13 to LG1 and
 LG2; R5, R8, R9, R11 and R12 to unit tests, the eval run or process records (descriptions, eval slice, extraction
@@ -395,6 +403,22 @@ verified by grep.
 **Acceptance:** Q1-Q11 have recorded answers; every amendment above is merged; the four baselines are saved; no
 file under `packages/` or `apps/` changed.
 
+**Build record (2026-12-25, Phase 0, working tree, not committed).**
+- Built: Q1-Q11 recorded (Open questions). Dated amendment sections "Amended 2026-12-25 (`plan-rag-gaps-2026-12.md`...)" added to
+  `spec-search.md` (plus decision-log row 20), `spec-fact-context.md`, `spec-mcp-server.md`, `spec-axi.md`, `spec-identity.md`,
+  and `spec-indexing.md` (a status note only: the `EntityExtractor` port is adopted only if the 6a gate passes; no no-go
+  entry yet because the gate has not run). `injection-shapes` carve-out added to `CLAUDE.md` and `spec-modules.md`.
+  `docs/documentation_index.md` updated. Baselines in `docs/research/research-rag-gaps-baselines-2026-12-25.md`.
+- Invariants pinned: none (docs). The amendment text is the normative statement of INV-S/E/I/O/X.
+- Checked: grep shows one dated amendment in each of the six specs; `git status` shows no path under `packages/` or `apps/`.
+- Baselines (a) and (b) were measured (read-only, dogfood DB), with limits: (a) the Layer 4 log ends 2026-09-05 and no
+  non-code source is indexed now, so **Phase 6a calibration is still blocked on a corpus and a controlled ingest run**; (b)
+  covers the answerable half on one harness tenant, so **the Phase 4a floor calibration still needs the unanswerable slice**.
+  (c) next identity migration is `0006`; (d) consumers listed in the baselines doc.
+- Deviations: A17 is partly false (the eval driver already imports its metrics from `@knowhow/search`; the remaining work is
+  excluding `unanswerable` from `aggregateMetrics`, which averages every outcome), and `golden-set-baseline.json` does not
+  exist so no `--gate` runs today. The plan's text is otherwise unchanged; Phase 4a should follow the baselines doc.
+
 ## Phase 1 - Scope annotation (`scope_match`, `in_scope_count`)
 
 **Why first:** it fixes the original complaint ("not for this project but yes for other projects") with an
@@ -431,6 +455,44 @@ switch off; the fields vanish and output is byte-identical.
 **Acceptance:** scopes sent for project A against a corpus containing only project B documents return
 `in_scope_count: 0` and every hit `scope_match: "other"`; with no scopes the output is byte-identical; the
 differential ranking test passes.
+
+**Build record (2026-12-25, Phase 1, working tree, not committed).**
+- Built: `search/src/domain/scope-match.ts` (`classifyScopes`, `scopeMatch`), `search/src/app/annotate-scope.ts` (pure annotator),
+  `Search.annotateScopes` called after the source-marking step with its own switch (`SearchDeps.scopeFeaturesEnabled`, hooks
+  `onScopeAnnotation`, `onAnnotationDegraded`), `ScoredResult.scopeMatch`, `SearchResult.inScopeCount`; `mcp-server` `search-tool.ts`
+  (`scope_match`, `in_scope_count`, conditional spread); knowhow-axi `search-command.ts` row and output keys;
+  `SEARCH_SCOPE_FEATURES_ENABLED` (default on) in `apps/server` config and `buildSearchTuning` (so `wiki-admin-cli` gets it);
+  counters `search_scope_annotation_total{outcome}` and `search_annotation_degraded_total{annotation}` in `main.ts`.
+  `scopeWeight` and every weight are untouched.
+- Choices: an untagged fact (a fact context with empty scopes) is `global` (never `other`, so it matches strict mode's qualifying set); a hit with **no fact context** (a summary or community) is `other` whenever scopes were sent, because strict mode excludes it and it must not count in `in_scope_count` or mask `none_in_scope` / weak evidence (round 3);
+  an empty page emits `in_scope_count: 0` but no `search_scope_annotation_total` sample.
+- INV-to-test map:
+  - S1: `packages/mcp-server/src/app/search-scope-golden.test.ts::JSON` and `::TOON` (fixtures captured from the pre-change code in
+    `packages/mcp-server/test-fixtures/search-no-scopes.{json,toon}`); `packages/mcp-server/src/app/search-scope-fields.test.ts::emits neither key when the result carries none...`; `packages/knowhow-axi/src/app/search-scope-keys.test.ts::emits neither key when the server sent none`; `packages/search/src/app/annotate-scope.test.ts::adds no key and no count when no scopes were sent (INV-S1)`; laws LS1, LX1, LX2.
+  - S2: `packages/search/src/domain/ranking-scope-snapshot.test.ts::matches the pre-change snapshot...` and `::keeps DEFAULT_RANKING_WEIGHTS.scope` (snapshot in `packages/search/test-fixtures/`); `annotate-scope.test.ts::changes neither order nor scores nor cursor versus the switch off`; law LS1.
+  - S3: `packages/search/src/domain/scope-match.test.ts::scopeMatch property (INV-S3)` (exhaustive subset pairs against an independent oracle) and the table; law LS1.
+  - S4: `scope-match.test.ts::group NOT held (INV-S4)`; law LS1.
+  - S8 (guard only, Phase 2 owns it): `packages/mcp-server/src/app/search-scope-fields.test.ts::buildQueryContext scopes (INV-S8)`.
+  - O1: `annotate-scope.test.ts::succeeds with the annotation absent, counts it once and warns once` and `::does not count or fail when the metrics callback itself throws`; law LO1.
+  - X2: the label values are closed TypeScript unions (`ScopeAnnotationOutcome`, `"scope"|"evidence"|"injection"`); `annotate-scope.test.ts::reports all_in_scope, none_in_scope...`.
+  - X3: `apps/server/src/__tests__/search.config.test.ts::SEARCH_SCOPE_FEATURES_ENABLED is on by default...`, `annotate-scope.test.ts` switch-off case; law LX2.
+  - Integration (one suite): `apps/server/src/__tests__/search-scope-annotation.integration.test.ts` on the isolated test DB.
+- Laws (each first shown failing against its Break, then reverted and passing; replay seeds are for the Break run):
+  LS1 `laws/scope-annotation.test.ts`, Break: `group` matches any `group:` tag, seed `176423830610155765`;
+  LO1 `laws/annotator-degradation.test.ts`, Break: let the annotator's throw propagate, seed `6084610155243326171`;
+  LX2 `laws/annotation-flags-off.test.ts`, Break: leave the annotation on when the switch is off, seed `6825693654188004421`;
+  LX1 (extension of `laws/mcp-wire-equivalence.test.ts`), Break: drop `scope_match` in the axi renderer, seed `8410119094089968037`.
+  Shared world: `laws/support/scope-search-world.ts`.
+- Checked: `tsc -b` clean; `npm run lint:boundary` clean; root unit run 11707 passed, 1 failed (see deviation 3); full `lexlegis` run with
+  `POSTGRES_DB=knowhow_test`: 78 laws passed, 0 failed; integration test passed.
+- Deviations: (1) `laws/agent-notes-marking-wire-equivalence.test.ts` was not extended; the extended `mcp-wire-equivalence` law already
+  covers both formats and the axi row for the scope keys. (2) The existing `mcp-wire-equivalence` fixture used `trustTier: "reviewed"` and
+  `epistemicStatus: "asserted"`, which the axi renderer rejects; they were changed to `2` and `"stated"` (real enum values) so the law can
+  feed the renderer. (3) `tools/build-golden-corpus.test.mjs` ("regeneration is a no-op") fails: the checked-in
+  `tools/fixtures/golden-set-corpus.json` is stale against the Phase 0 spec amendments (regeneration would also DROP `spec-indexing.md`
+  and others over the 430000-char budget) and now also against `ranking-policy.ts`. Not regenerated here: that choice changes the golden
+  corpus and needs the owner (or Phase 4a, which reads the eval harness anyway). (4) Plan text under Phase 2 lists "Laws: LS1, LO1, LX1, LX2"; they
+  were built here as Phase 1 says.
 
 ## Phase 2 - Opt-in strict `scope_mode`
 
@@ -478,6 +540,47 @@ if the integration test shows the existing one does not serve the predicate (con
 **Acceptance:** strict mode never returns an `other` hit and paginates correctly across the overfetch boundary;
 default cursors are byte-identical; a strict request with the switch off fails with `INVALID_ARGUMENT`.
 
+**Build record (2026-12-25, Phase 2, working tree, not committed).**
+- Built: `SearchCandidatesRequest.scopes?/scopeMode?` (the only port change) and `qualifiesForStrictScope` (JS twin and oracle) in
+  `indexing`; `STRICT_SCOPE_FILTER_SQL` (`$12::text[]` bound, NULL when not strict) applied before `LIMIT` in the dense chunk and
+  proposition arms (default and ANN statements) and both lexical arms; the summary arm has no fact_context so it always qualifies;
+  `PgIndexQuery` throws on strict with no scopes. `search`: `QueryContext.scopeMode`, `HardFilterContext.strictScopes`
+  (serialized last and only when strict, bounded 20 x 100, `RangeError` beyond), `Search.resolveStrictScopes` (fail closed:
+  `StrictScopeError` reasons `flag_off|empty|invalid`, thrown before any retrieval, not counted as a failed query), counters
+  `search_strict_scope_total{outcome=applied|rejected_flag_off}` and `search_strict_scope_empty_total` wired in `main.ts`.
+  `mcp-server`: `scope_mode` in the zod shape (`z.unknown()`), `WireQueryContext`, `buildQueryContext` (enum, and for strict only:
+  max 20 entries, 1-100 chars, non-blank, no control characters, applied to the EFFECTIVE scopes), `StrictScopeError` ->
+  INVALID_ARGUMENT in `handleSearchTool`. `fetch` and `related` accept and ignore `scope_mode` (Q3). One switch,
+  `SEARCH_SCOPE_FEATURES_ENABLED`, unchanged from Phase 1.
+- INV-S10 audit result: webhook push (payload never reaches scopes: `IngestPushEvent` takes none, scopes come from container
+  config at delivery), agent notes (`agentNotesScopesAllowed`: exactly one `note:` tag, checked at ingest and at delivery) and the
+  connector manifest (documents carry no scopes) were already structurally safe. **One real path found:** the Layer 2/4 extraction
+  overlay (`derivePropositionFactContext`) let an LLM reading document content REPLACE a fact's scopes with any tag, including
+  `global`, a foreign `project:` or another `note:`. Guard added (`guardExtractedScopes`, new writes only): drops `global` and
+  `note:`, `project:` and `group:` tags the chunk does not carry exactly (round 1 dropped `group:`; round 2 also removed the
+  "narrow a global chunk to a project" allowance); an overlay left empty inherits. Other tags still pass.
+- INV-to-test map:
+  - S5: `packages/indexing/src/domain/index-query-filters.test.ts::qualifiesForStrictScope`; `packages/indexing/src/adapters/postgres/pg-index-query.test.ts::PgIndexQuery.searchCandidates — strict scope mode` (predicate per path: dense default, ANN, hybrid lexical; bound `text[]`, NULL when not strict); `packages/search/src/app/strict-scope.test.ts::returns no other hit and pages to exactly the qualifying set...`; `apps/server/src/__tests__/search-strict-scope.integration.test.ts` (dense, hybrid, multi-query beyond a pool of 4); law LS2.
+  - S6: `strict-scope.test.ts::computeFilterHash with strictScopes` (non-strict byte-identical, bounds 20/21 and 100/101) and `::cursor binding` (other scopes, non-strict, edited, switch off); law LS2.
+  - S7 (strict leg): integration `never returns another tenant's document`; `search-scope-mode.test.ts::never reads tenant_id or access_level from the wire`; law LS2. The `knowhow://projects` leg is Phase 3.
+  - S8: `packages/mcp-server/src/app/search-scope-mode.test.ts::strict uses the credential default...`.
+  - S10: `packages/connectors/runtime/src/app/scope-integrity.test.ts` (webhook push, sourced push, manifest) and `packages/indexing/src/domain/proposition-context.test.ts::guardExtractedScopes`; law LS5.
+  - S11: `strict-scope.test.ts::fails closed with the switch off`, `::an undefined switch is off`, `::fails closed on empty, absent or oversized scopes`; `search-scope-mode.test.ts` (`scope_mode` enum, caps, `StrictScopeError` mapping, bad value never reaches search); `tool-registrations.test.ts::forwards knowhow_search's query_context.scope_mode...`; law LS2.
+  - X1: `npm run lint:boundary` clean. X2: the label values are closed unions (`"applied"|"rejected_flag_off"`, no label on the empty counter). X3: `strict-scope.test.ts` switch-off cases; existing `annotate-scope.test.ts` and law LX2 (Phase 1) still pass.
+  - IndexQuery conformance: `strict-scope.test.ts::IndexQuery strict-scope conformance` (the reference adapter and a rejecting adapter conform; an adapter that ignores the mode or filters after the limit does not). The laws' fake `IndexQuery` (`laws/support/scope-search-world.ts`) now honours strict. The other hand-rolled search test fakes never receive `scopeMode`.
+- Laws (each first shown failing against its Break, then reverted and passing; seeds are for the Break run):
+  LS2 `laws/db/strict-scope.test.ts` (lexlegis name `pg_strict_scope`), Break: apply the predicate after the limit (bind NULL, filter rows in JS after `LIMIT`, dense and lexical), seed `7637717315231288965`;
+  LS5 `laws/untrusted-scope-minting.test.ts`, Break: honour the payload's scopes (use the overlay's raw `scopes` in `derivePropositionFactContext`), seed `8893191352828838252`.
+  A first LS2 version passed the post-LIMIT Break (too few other-scope hits to starve the pool), so an `ingest` flood of 10 other-project documents (pool is 8) was added before the Break was accepted.
+- Deviations: (1) the Phase 2 text lists "Laws: LS1, LO1, LX1, LX2" twice over; those were built in Phase 1 and only re-run here. (2) The
+  strict caps (20 x 100, non-blank, no control characters) apply only to a strict request; non-strict `scopes` are unchanged so
+  existing clients cannot break (the plan's wording reads as if they apply to all). (3) The empty-scopes check and its counter live in
+  `Search` (so the counter can fire), and `handleSearchTool` maps the error; `buildQueryContext` validates shape and caps only. (4) LS5
+  uses the runtime's own port fakes (`test-support.ts`) and the real `agentNotesScopesAllowed`, not `push-inbox-harness.ts`, because
+  the harness fake does not capture `contextDefaults`. (5) No new index: the integration test did not need one (the predicate runs
+  on already-filtered fact_context rows). (6) `pnpm`-level lint is only the boundary lint (the repo has no eslint config).
+  (7) The existing HNSW plan-shape integration test binds the statement's parameters by hand; it got a 12th `null` (not strict) and still plans `idx_embeddings_hnsw` with the predicate in each arm. (8) `tools/build-golden-corpus.test.mjs` still fails as recorded in Phase 1 deviation 3 (stale golden corpus), unrelated.
+
 ## Phase 3 - `knowhow://projects` resource and caller guidance
 
 **Why third:** it answers "is knowhow enabled for this project?" from project data and gives callers the tag to
@@ -520,6 +623,30 @@ Rollback: remove the registration (the port is inert).
 **Acceptance:** an agent can list projects and tags through MCP, pass one tag, and get `in_scope_count`; the resource
 returns nothing across tenants and reports `unavailable` rather than an empty list when projects are off.
 
+**Build record (2026-12-25, Phase 3, working tree, not committed).**
+- Built: `mcp-server/src/app/ports.ts` (`ProjectCatalogPort`, `ProjectCatalogResult`, `ProjectsResourceOutcome`, optional deps
+  `projectCatalog`, `projectsResourceMinAccessLevel`, `onProjectsResourceRead`, `auditLog`); `resources.ts::handleProjectsResource`
+  (access gate, three states `ok|unavailable|denied`, field-by-field allowlist, outcome counter and audit hook that can never fail the
+  read); `tool-registrations.ts` (resource `projects` at `knowhow://projects`, `PROJECTS_RESOURCE_DESCRIPTION`, `PROJECTS_INSTRUCTION`
+  appended to `knowhow_search`'s description); `ResolvedIdentityForQuery.subject?` (audit only). `apps/server`:
+  `projects-runtime/project-catalog.ts` (adapter: 200 project cap, 20 tag cap, `truncated`, `withTimeout` 5 s, no retry, never `get`),
+  `MCP_PROJECTS_RESOURCE_MIN_ACCESS_LEVEL` (default `internal`, an unknown value throws at startup), counter
+  `mcp_projects_resource_read_total{outcome}` and an info audit line in `main.ts`; `@knowhow/timeouts` added to `apps/server`
+  (package.json, tsconfig reference, lockfile). A8 resolved: `ProjectWithSources` has **no project-level `scopes`**, so a project's tags
+  are the sorted union of its **active** sources' scopes (none while the project is disabled); the description states it.
+  The stubs `knowhow://documents` and `knowhow://stats` are untouched. No `knowhow_search` wire change.
+- INV-to-test map:
+  - S7: `packages/mcp-server/src/app/resources.test.ts::handleProjectsResource` (`returns the caller's tenant projects, with tenant_id taken from the principal only`, `emits only name, enabled and scopes even when the catalog returns more (INV-S7 allowlist)`, `denies a principal below the minimum level...`, `honours a stricter configured minimum`); `packages/mcp-server/src/adapters/http/tool-registrations.test.ts::knowhow://projects resource (plan-rag-gaps Phase 3)::returns denied at the transport boundary...`; `apps/server/src/projects-runtime/project-catalog.test.ts::maps to name, enabled and the union of active sources' tags, with nothing else (INV-S7)`; `apps/server/src/__tests__/m31-projects-resource.e2e.test.ts` (second tenant's project absent); law LS3 (`laws/db/projects-catalog.test.ts`, lexlegis name `pg_projects_catalog`).
+  - I6 (descriptions): `tool-registrations.test.ts::...::the description's example invocation parses against knowhow_search's input schema` (also asserts `in_scope_count is 0` and `not an isolation boundary`) and `::is registered with its name, title and the tag-rule description`.
+  - O1 (unavailable, not annotator): `resources.test.ts::reports unavailable/projects_disabled with no catalog, never an empty ok`, `::reports unavailable/store_error when the catalog throws or says unavailable`; `project-catalog.test.ts::is unavailable/projects_disabled when PROJECTS_ENABLED is off, without reading the store` and `::is unavailable/store_error on a store error and on a hang, never an empty ok`; law LS3.
+  - Truncated cap: `project-catalog.test.ts::sets truncated when the project cap or the tag cap cuts data...` (boundary 2/3 and 2/3 tags); `resources.test.ts::passes truncated through`; law LS3.
+  - Audit and counter: `resources.test.ts::counts each outcome once and audit-logs subject and count without names`, `::does not fail the read when the metrics or audit hook throws`.
+  - X1: `npm run lint:boundary` clean (the adapter lives at the composition root; `mcp-server` still imports only `search` and `identity`). X2: `ProjectsResourceOutcome` is a closed union `ok|denied|unavailable`. INV-X3 does not apply (stated in the phase).
+  - Config: `apps/server/src/__tests__/mcp-server.config.test.ts::MCP_PROJECTS_RESOURCE_MIN_ACCESS_LEVEL (plan-rag-gaps Phase 3, Q7)`.
+  - E2E (the one): `apps/server/src/__tests__/m31-projects-resource.e2e.test.ts` (real MCP HTTP: `resources/read`, then scoped `knowhow_search` with `in_scope_count` greater than 0 for the tag and 0 for an unindexed one).
+- Laws: LS3 `laws/db/projects-catalog.test.ts`, Break: return source containers (adapter) and pass the catalog entry through unfiltered (handler `{ ...p }`), failed with `project keys name,enabled,scopes,containers`, seed `1516711186314824618`; reverted and passing.
+- Deviations: (1) the adapter is built over `Pick<ProjectAdmin, "list">` but `main.ts` hands it `{ list: (t) => projectsRuntime.store.listProjects(t) }`, because `ProjectAdminService` is constructed only inside `composeProjectsManagement` (and only when `PROJECTS_ENABLED`); `ProjectAdminService.list` is exactly `store.listProjects`, so the data is the same. (2) The plan's integration test (adapter over a real projects store, two tenants) is covered by law LS3 (real `PgProjectStore`, two tenants) and the E2E, not a separate integration file. (3) Disabled projects are listed with `enabled: false` and no tags. (4) `denied` is a structured resource body, not a thrown MCP error.
+
 ## Phase 4 - Insufficient-evidence signal
 
 **Why fourth:** it consumes Phase 1's `in_scope_count` as one reason and must not ship without its own eval.
@@ -559,6 +686,50 @@ calibration artifact. Rollback: mode `off`.
 
 **Acceptance:** the recorded eval shows the floor's answerable-recall and unanswerable abstain-rate; the field is
 absent unless `expose`; results and cursors are identical in every mode.
+
+**Build record (2026-12-25, Phase 4, working tree, not committed).**
+- Built: **4a** 24 `unanswerable` queries (`unans-01..24`, empty `relevant`, `unanswerable` note) in `tools/fixtures/golden-set-queries.json`
+  (`queriesInspected` 141); `packages/search/src/domain/abstention-metrics.ts` (`abstentionAtFloor`, `abstentionSweep`, exported);
+  `tools/golden-set-search-eval.ts` excludes the slice from `aggregateMetrics`, `aggregateByCategory`, the `--json` `queries`/
+  `aggregates`, `sourceTypeReport` and the printed means (so any `--gate` is unaffected), records each query's top pre-policy score
+  through an observe-only `onEvidence` probe and reports an abstention floor sweep (`abstention` in the JSON extras). **4b**
+  `search/src/domain/evidence.ts` (pure classifier, closed reason set, `resolveEvidenceMode`). **4c** `search/src/app/annotate-evidence.ts`,
+  `Search.annotateEvidence` (first page only, own mode, degrade counted), `SearchResult.evidence`, `mcp-server` `evidence` output and
+  tool-description sentence, knowhow-axi `evidence` key, `SEARCH_EVIDENCE_MODE`/`SEARCH_EVIDENCE_FLOOR` (+ `evidenceStartupMessages`:
+  expose-without-floor error log and the `evidence_unknown_mode` warning), `search_evidence_total{level}` and an info log (level and
+  reasons only), `hybridRetrieval` passed to `Search` in `main.ts` and `wiki-admin-cli`. Floor stays **unset**, mode **off**.
+- Live run (recorded, not CI): `docs/research/research-evidence-calibration-2026-12-25.md` and `evidence-eval-run-2026-12-25.json`
+  (isolated `knowhow_test`, local embedder, no LLM). Trade: floor 0.40 gives answerable-recall 0.872 and abstain-rate 0.750; 0.45 gives
+  0.752 and 0.917. **Not done:** calibration on the dogfood instance with HyDE on and real traffic; no floor chosen; no `observe` soak.
+- INV-to-test map:
+  - E1: `apps/server/src/__tests__/search.config.test.ts::runs expose without a floor as observe, logs an error message and never fails startup (INV-E1)`;
+    `packages/search/src/domain/evidence.test.ts::downgrades expose to observe when the floor is unset or not finite (INV-E1)`;
+    `packages/search/src/app/annotate-evidence.test.ts::leaves the field absent in off and observe, but observes in observe (INV-E1)` and `::runs expose as observe when the floor is unset...`;
+    `tools/golden-set-fixture.test.mjs::has at least 20 unanswerable queries...`; `tools/golden-set-search-eval.test.ts::leaves every existing aggregate unchanged by the new slice`; laws LE1, LX2.
+  - E2: `evidence.test.ts::is pure: equal inputs give equal outputs...` and `::imports nothing, so it can reach no adapter or port (INV-E2)`; law LE1.
+  - E3: `evidence.test.ts::is unknown under hybrid retrieval and multi-query...`; `annotate-evidence.test.ts::is unknown under hybrid retrieval (INV-E3)` and `::is unknown when more than one query arm ran...`; `search.config.test.ts::warns evidence_unknown_mode...`; law LE1.
+  - E4: `evidence.test.ts::ignores a finite score hiding behind an out-of-window hit...`; `annotate-evidence.test.ts::does not read final_score: a question-status fact driven to score 0 leaves the level unchanged (INV-E4)` and `::does not count an out-of-window hit as evidence (A15)`; law LE1.
+  - E5: `annotate-evidence.test.ts::is computed on page 1 only (INV-E5)`; laws LE1, LX2.
+  - E6: `annotate-evidence.test.ts::changes no result, order, cursor or has_more across the three modes (INV-E6, X3)`; laws LE1, LX2.
+  - O1: `annotate-evidence.test.ts::succeeds with the field absent, counts once and warns once when the evidence input throws (INV-O1)` and `::does not fail when the evidence callback itself throws`; law LO1 (extended).
+  - X2: `evidence.test.ts::only ever emits reasons from the closed set`; levels and reasons are closed TypeScript unions and the counter label is `level` only.
+  - X3: `annotate-evidence.test.ts` mode-off cases and law LX2 (extended).
+  - Wire: `packages/mcp-server/src/app/search-evidence-fields.test.ts` (JSON, TOON, absent when none), `packages/knowhow-axi/src/app/search-scope-keys.test.ts::search command evidence key`, `tool-registrations.test.ts` description assertions; law LX1 (extended).
+- Laws (each first shown failing against its Break, then reverted and passing; replay seeds are for the Break run):
+  LE1 `laws/evidence-signal.test.ts`, Break: threshold on `final_score`, seed `3735068848077443745`;
+  LO1 `laws/annotator-degradation.test.ts` (extended with the evidence annotator and a fault mask), Break: let the evidence annotator's throw propagate, seed `5479427040701694112`;
+  LX2 `laws/annotation-flags-off.test.ts` (extended), Break: expose evidence with the mode off, seed `7349476959918403417`;
+  LX1 `laws/mcp-wire-equivalence.test.ts` (extended with `evidence`), Break: drop `evidence` in the axi renderer, seed `3461478240911929328`.
+- Checked: `tsc -b` clean; `npm run lint:boundary` clean (no ESLint config exists in the repo); `npm run test:unit` 11859 passed, 1 failed (the pre-existing
+  `tools/build-golden-corpus.test.mjs` regeneration check, Phase 1 deviation 3); full `lexlegis` run with `POSTGRES_DB=knowhow_test`: 82 laws passed, 0 failed;
+  live eval run above. `packages/knowhow-axi` `dist/cli.integration.test.js` fails identically with and without this phase (stale `dist`); its `src` tests pass.
+- Deviations: (1) `baseScore` is **not** carried through `ScoredResult`: the annotator reads the pre-policy candidate pool directly, which
+  needs no result-shape change and makes INV-E6's carry-through clause vacuous (spec-search.md amended to say so). (2) The Phase 4 "integration: one eval-driver run" is the recorded
+  live run plus the fixture and driver unit tests; no new CI integration test spawns the driver (CI `retrieval-eval` is report-only and
+  already runs it). (3) `weak` means "at or above the floor but no returned hit matches the sent scopes"; the rank-1/rank-2 gap yields only the informational
+  `narrow_margin` reason (0.01, measured p10) and never changes the level, because no calibrated gap threshold exists. (4) A recurring fact counts as in-window
+  (the SQL already applied the seasonal rule); marked `shortcut:` in `annotate-evidence.ts`. (5) HyDE vectors change the cosine scale; the evidence signal does not
+  special-case them, so the floor must be calibrated on the deployed configuration (stated in the research note). (6) `knowhow_test` was migrated with `migrate:apply` to run the eval; nothing was dropped.
 
 ## Phase 5 - Shared injection leaf and read-time annotation
 
@@ -610,6 +781,37 @@ content. Rollback: flag off. The extraction reverts through git if INV-I2 fails.
 **Acceptance:** conventions behaviour is unchanged; a document with a known payload returns flagged on search and
 fetch and in synthesis sources; a clean document's output is byte-identical; the measured flagged fraction is
 recorded.
+
+**Build record (2026-12-25, Phase 5, working tree, not committed).**
+- Built: **5a** `packages/injection-shapes` (workspace, root `tsconfig.json` reference, `search` and `conventions` `package.json`/`tsconfig.json`, lock entry; not in
+  `module-graph.json`): `foldForInjection`, `INJECTION_PATTERNS` (typed closed `InjectionKind`), `injectionLike`, `matchedIds`, `stripInvisible`,
+  `invisibleCharCount`; `conventions/` `injection.ts` is now a re-export shim and `normalise.ts` uses the leaf's invisible-character strip. **5b**
+  `detectInjection` (first 20,000 characters), `detectInjectionWindows` (overlapping cap-sized windows, 100,000 maximum), the `onScanned` counting seam.
+  **5c** `search/src/app/annotate-injection.ts` + `Search.annotateInjections` (own switch, degrade counted), `GetRef` windowed scan on document, chunk,
+  proposition and summary details, `AnswerCitation.injectionSuspected`. **5d** `injection_suspected` on `knowhow_search` items and every `knowhow_fetch` detail,
+  knowhow-axi row key, `INJECTION_INSTRUCTION` on search and fetch, "untrusted" sentence on related. `SEARCH_INJECTION_ANNOTATION_ENABLED` (default off),
+  `search_injection_suspected_total{source}` (the `search_results_returned_total` closed set), one `search.injection_suspected` info log (count, refs, kinds).
+  **Pre-enable gate (code review round 2):** the `injection-shapes` encoded-payload and compact-form patterns also flag ordinary hashes and base64-like text; the compact-form patterns are unchanged. **Round 3 (fixed):** the `injection-shapes` leaf has a per-consumer scan profile; `conventions/` keeps the original list byte-identical (INV-I2) and search, fetch and synthesis annotation use the `annotation` profile, which drops the bare 64+ character run from `encoded-payload` and keeps only the decode-verb forms (`base64 -d`, `atob(`). Base64 segments are not decoded and re-scanned (not built). **Still required:** before `SEARCH_INJECTION_ANNOTATION_ENABLED` is turned on anywhere, re-measure the flag rate with the annotation profile on a code and webhook corpus (real, non-repo-doc content) per Q5; the earlier measurement used the old pattern.
+  Measurement tool `tools/injection-flag-rate.ts` and `docs/research/research-injection-flag-rate-2026-12-25.md` (469 chunks, 0 flagged; corpus is repo docs only).
+- INV-to-test map:
+  - I1: `packages/search/src/app/annotate-injection.test.ts::changes neither order, scores, content nor cursor versus the switch off (INV-I1, X3)`; `packages/search/src/domain/injection-isolation.test.ts` (ranking, cursor, fusion sources do not import the detector); law LI1.
+  - I2: existing conventions rule tests, unmodified (354 passing); `packages/conventions/src/domain/rules/injection.equivalence.test.ts::agrees with the pre-extraction algorithm on the evasion rows and the repository's normative documents`; existing law `conventions-rules-harvest`.
+  - I3: `packages/injection-shapes/src/index.test.ts::scan bounds` (cap, 10 MB string, windows, `no pattern has a nested unbounded quantifier`); `annotate-injection.test.ts::scans at most cap characters per hit...` and `::scans at most cap times the page limit on a full page of maximum-size hits (INV-I3)`; `packages/search/src/app/injection-carry.test.ts::sees a payload deep in a long document...` and `::bounds scanned characters for a hostile 10 MB document`; laws LI1, LI2.
+  - I4: `packages/mcp-server/src/app/injection-fields.test.ts` (search JSON and TOON, fetch document, chunk, proposition, summary); `packages/knowhow-axi/src/app/search-scope-keys.test.ts::search command injection_suspected key`; `injection-carry.test.ts::marks only the flagged citation and sends the model the same sources as with the switch off`; laws LI1, LX1.
+  - I5: `annotate-injection.test.ts::is undefined when nothing fired...`, `injection-fields.test.ts::has no key (not false) on a clean hit...`, `injection-carry.test.ts::leaves a clean document without the key`; the pre-change golden outputs (`search-scope-golden.test.ts`) still pass; laws LI1, LX1, LX2.
+  - I6: `packages/mcp-server/src/adapters/http/tool-registrations.test.ts::tells agents on search, fetch and related that ALL content is untrusted data and the flag is advisory, never a safety claim (R11, INV-I6)`.
+  - O1: `annotate-injection.test.ts::succeeds with the flag absent, counts it once and warns once when the detector throws` and `::keeps the flag when the counter callback itself throws`; `injection-carry.test.ts::returns the document unflagged, counts and warns once when the detector throws (INV-O1)`; law LO1 (extended).
+  - X1: `npm run lint:boundary` (no violations). X2: the counter label is `bucketResultSource` (closed set, tested in `search-result-source-observability.test.ts`); `search_annotation_degraded_total` label union unchanged. X3: `apps/server/src/__tests__/search.config.test.ts::SEARCH_INJECTION_ANNOTATION_ENABLED is off by default and on only for the literal 'true'`, `annotate-injection.test.ts` switch-off cases, law LX2 (extended).
+  - Integration (one suite): `apps/server/src/__tests__/search-injection-annotation.integration.test.ts` (agent-notes and webhook documents with payloads, content and source read from the isolated test DB).
+- Laws (each first shown failing against its Break, then reverted and passing; seeds are for the Break run):
+  LI1 `laws/injection-annotation.test.ts`, Breaks: scan only the first 100 characters, seed `7629438493590063187`; let the flag change rank, seed `1389618235714103275`;
+  LI2 `laws/injection-detector.test.ts`, Break: a pattern with a nested unbounded quantifier: the law does not terminate (the synchronous regex cannot be interrupted, the run was killed at the 120 s tool limit, no seed), so the clean failing demonstration is the structural unit test `no pattern has a nested unbounded quantifier`; the law also failed first, with seed `6655694361756652418`, on a real defect (see deviation 3);
+  LO1 `laws/annotator-degradation.test.ts` (extended with the injection annotator and fault bit 4), Break: let the injection annotator's throw propagate, seed `999125943536115665`;
+  LX2 `laws/annotation-flags-off.test.ts` (extended), Break: annotate with the switch off, seed `2113979334064633647`;
+  LX1 `laws/mcp-wire-equivalence.test.ts` (extended with `injection_suspected`), Break: drop the key in the axi renderer, seed `8252819425974035916`.
+  Shared world: `laws/support/scope-search-world.ts` gained `Doc.content` and `stripInjectionFlag`.
+- Checked: `npx tsc -b` clean; `npm run lint:boundary` clean; `npm run test:unit` 11920 passed, 1 failed (the pre-existing `tools/build-golden-corpus.test.mjs` regeneration check, Phase 1 deviation 3); search, conventions, mcp-server, knowhow-axi and injection-shapes package suites green; the integration test above; laws run with `doppler run ... env POSTGRES_DB=knowhow_test npx lexlegis` : 84 laws passed, 0 failed.
+- Deviations: (1) `Search` scans the hit's **full content** (first 20,000 characters) and not the 500-character `truncateContent` preview the plan names, because synthesis reads the full content and `search/` has no access to the wire preview; a payload past the preview but inside the cap flags the hit (spec-search.md says so). (2) The flag rides on synthesis **citations** (`AnswerCitation`), not on `enrichment`'s `AnswerSynthesisSource`: the model prompt and its fencing are unchanged (INV-I4), and wiki's own citation DTO was not widened (not asked). (3) Law LI2 found a real detector evasion: the unfolded `download-and-run` pattern ran on text with invisible characters still in it, so zero-width padding cleared the flag. The leaf now strips invisible characters before that scan (a verdict change only for text with invisible characters inside that pattern; conventions tests and the equivalence test are unchanged). (4) The leaf's windows overlap by 256 characters so a phrase straddling a window edge is seen; the `role-prefix` pattern is start-anchored, so it can also fire at a window start inside a long fetch (a rare extra advisory flag). (5) The measurement covers only the repo-docs corpus in `knowhow_test`; the dogfood and a mixed-source run are not done, so the default stays off. (6) `pnpm install --offline` also touched unrelated lock entries; they were reverted by hand and only the leaf's entries remain.
 
 ## Phase 6 - Cheaper graph indexing: measure, gate, then port and deterministic adapter
 
@@ -670,6 +872,13 @@ can find them. A `KnownEntityLookup` failure skips dictionary matching for that 
 the deterministic adapter is selectable for the passing sources and measurably cuts LLM calls, with default
 behaviour unchanged.
 
+**Build record (Phase 6a, 2026-12-25):** built `tools/entity-gate-eval.ts` (pure scorer, pre-registered `GATE`, CLI) and
+`tools/entity-gate-eval.test.ts`; wrote `docs/research/research-layer4-gate-2026-12-25.md` with the gate **NOT RUN** and a
+decision-log entry in `spec-indexing.md`. 6b-6d, LG1, LG2 not built (no corpus, no labels, no judge). INV-G1 holds: no default
+changed. INV-G2 (labelled sample with content hash) is not satisfiable until a sample exists; the label shape carries `sha256`.
+Test map: pass/fail thresholds and missing-doc rejection in `tools/entity-gate-eval.test.ts::entity gate scorer`.
+Deviation: none. Checked: vitest on that file (3 passed), `tsc --noEmit --strict` on the tool (clean).
+
 ## Phase 7 - Credential-default project (separable)
 
 **Why here:** the only phase with an identity migration, so it goes last among the features and can be cut (S7). It
@@ -709,6 +918,22 @@ Rollback: the kill switch; the column is nullable and harmless.
 **Acceptance:** a key issued with a default returns annotations with no wire scopes; an explicit
 `query_context.scopes` replaces it; with the switch off a key with a default behaves as if it had none.
 
+**Build record (2026-12-25, Phase 7, working tree, not committed).**
+- Built: identity migration `0006_api_key_default_scopes.sql` (nullable `default_scopes text[]` with a 1-20 CHECK; `resolve_api_key`
+  dropped and recreated to return it, EXECUTE re-granted to `identity_resolution` when the role exists), `normalizeDefaultScopes`
+  (20/100 limits, control characters rejected), `IssueApiKeyInput.defaultScopes`, `PgApiKeyIssuer`/`PgApiKeyStore`, `ApiKeyResolver`
+  populating `Principal.scopes` (options: `defaultScopesEnabled`, `defaultScopesApplied` counter), the `Principal.scopes` doc comment,
+  `IssueAccountApiKey` + `POST /api-keys` `defaultScopes` (admin-only via the existing `manage ApiKey` rule), `IDENTITY_CREDENTIAL_DEFAULT_SCOPES_ENABLED`
+  (default on) with a startup warn when off, counters `identity_credential_default_scopes_total` and `..._applied_total` (label `credential=api_key`).
+  The migration runs at startup before the resolver serves traffic (same process, `runMigrations` first), so no conditional column select was needed.
+- INV-to-test: S8 `packages/mcp-server/src/app/search-scope-fields.test.ts::buildQueryContext scopes (INV-S8)` and `laws/db/credential-default-scopes.test.ts`;
+  S9 `laws/db/credential-default-scopes.test.ts` (same candidate request and hits), `packages/identity/src/app/api-key-resolver.test.ts::never lets a default change tenant or access level (INV-S9)`,
+  `apps/server/src/__tests__/m32-credential-default-scopes.e2e.test.ts`; S1 `api-key-resolver.test.ts::leaves scopes unset when the kill switch is off` (a key without a default adds no `scopes` key) plus the Phase 1 goldens;
+  X3 `api-key-resolver.test.ts` kill-switch test and `apps/server/src/__tests__/identity.config.test.ts`; S11 law (strict with empty effective scopes rejected); X1 `pnpm run lint:boundary`; X2 closed label `credential=api_key`.
+  Also: `domain/default-scopes.test.ts` (boundary 20/100), `pg-api-key-issuer.test.ts`, `pg-api-key-store.test.ts`, `identity-resolution.integration.test.ts` (migration on pre-existing rows, CHECK), accounts `issue-api-key.test.ts` (member refused), `contract.test.ts` (member agent-key schema drops the field), `api-key-handlers.test.ts`.
+- Law LS4 `laws/db/credential-default-scopes.test.ts`: Break (merge the default into explicit scopes in `buildQueryContext`) failed it, replay `LEXLEGIS_SEED=408461545910414427 npx --no -- lexlegis --law=credential_default_scopes`; a second Break (resolver ignores the switch) failed at seed 7051275962464719255. Both reverted; the law passes.
+- Deviations: the request field is camelCase `defaultScopes` (the accounts contract is camelCase, not `default_scopes`); member agent-key/OAuth routes strip an unknown `defaultScopes` (zod default) instead of rejecting it; the startup log fires whenever the switch is off, not only when keys with defaults exist (a cross-tenant count would bypass RLS); no key-list DTO change (defaults are not shown in the admin list; not asked for).
+
 ## Phase 8 - `/code-review high`, fixes and final verification
 
 **Why last:** it reviews the whole generated diff and is a hard gate, not an optional step (R15).
@@ -724,7 +949,7 @@ Rollback: the kill switch; the column is nullable and harmless.
    re-checks the architecture rules.
 5. **Re-run `/code-review high`** on the fixes. Repeat up to three rounds; if important findings remain after round
    three, stop and report them to the owner.
-6. **Verification run:** `just test-laws` (every law in the laws section, plus the existing laws it names, green; each new law's Break re-run once and confirmed failing, with its replay seed recorded), the full unit suite, the integration suite on the isolated test DB, the boundary lint
+6. **Verification run:** `just test-laws` with the DB laws (`laws/db/*`) reported as **RUN, not skipped** (a skipped DB law is a failed step) and every seed recorded in the PR description (every law in the laws section, plus the existing laws it names, green; each new law's Break re-run once and confirmed failing, with its replay seed recorded), the full unit suite, the integration suite on the isolated test DB, the boundary lint
    (INV-X1), the golden-set eval (no regression on answerable queries, `unanswerable` excluded from existing
    gates), and a differential run with every new switch off (INV-X3). One E2E over the MCP surface covers
    `knowhow://projects`, a scoped search with `in_scope_count`, a strict search, and a flagged result.
@@ -735,12 +960,100 @@ Rollback: the kill switch; the column is nullable and harmless.
 
 **Tests:** the review's fixes carry their own; no new level is added.
 
+**Code review round 1 (2026-12-25, `/code-review high`).** Seven findings, all fixed with a failing test first:
+
+| # | Finding | Disposition |
+|---|---------|-------------|
+| 1 | `guardExtractedScopes` let document-content `group:` tags through (INV-S10) | Fixed: `group:` dropped unless the chunk already carries that exact tag; unit test and law `tagOk` updated |
+| 2 | Strict mode returned RAPTOR summaries (no scope tags, built from other projects) | Fixed: summary arm excluded when strict (`$12 IS NULL`); unit test; spec-search, spec-mcp-server and tool description reworded |
+| 3 | `buildQueryContext` validated `scope_mode` for fetch/related, which ignore it | Fixed: validated and carried only for `knowhow_search` (`forSearch` flag); unit test |
+| 4 | `^`-anchored role-prefix fired at every window start in `detectInjectionWindows` | Fixed: start-anchored patterns run on the first window only; boundary test |
+| 5 | Per-search `server: search evidence` info log | Fixed: log removed, the counter carries the level |
+| 6 | Migration `0006` lost EXECUTE grants to roles other than `identity_resolution` | Fixed: ACL captured before the drop and re-granted; integration test with a non-default grantee |
+| 7 | `defaultScopes` missing from the list api-keys response | Fixed: added to `ApiKeySummary`, the lister, the DTO and the handler (additive); unit tests; spec notes |
+
+**Code review round 2 (2026-12-25, `/code-review`).** Six findings; behavioural fixes had a failing test first:
+
+| # | Finding | Disposition |
+|---|---------|-------------|
+| 1 | Evidence `isInWindow` ignored `include_expired`/inferred past-only, so history queries could read `none` | Fixed: `assessEvidence` takes `includeHistory = includeExpired \|\| includePastExpired` and treats every hit as in-window; unit tests (flag on/off, via `Search`); law LE1 gained a `history` action and oracle rule, re-shown failing against a Break that ignores the flag (seed `8341178267896514998`) |
+| 2 | `guardExtractedScopes` let content "narrow" a global chunk to a `project:` tag (INV-S10) | Fixed: any `project:`/`group:` tag the chunk lacks exactly is dropped; unit tests, law LS5 `tagOk`, spec-fact-context and the INV-S10 audit text updated; law re-shown failing against a Break that allows narrowing (seed `2561791770041655106`) |
+| 3 | `search_strict_scope_total{outcome="applied"}` emitted before cursor decode and retrieval | Fixed: emitted after the primary `searchCandidates` succeeds; test for invalid cursor and failing index |
+| 4 | Strict `validateStrictScopes` accepted padded tags and passed them untrimmed | Fixed: `tag !== tag.trim()` rejected with INVALID_ARGUMENT; test |
+| 5 | `weak/none_in_scope` is page-based, not pool-based | No behaviour change: stated in the tool description (pinned by `tool-registrations.test.ts`), spec-search and spec-mcp-server |
+| 6 | Encoded-payload and compact-form injection patterns flag ordinary hashes/text | Not changed: recorded as a pre-enable gate in the Phase 5 build record (measure flag rate on real content per Q5 before enabling `SEARCH_INJECTION_ANNOTATION_ENABLED`) |
+
 **Observability & rollback:** none new. Rollback of any phase is its switch (S3).
 
 **Invariants pinned:** all, audited (step 7). **Laws:** all, re-run (step 6).
 
 **Acceptance:** `/code-review high` has run on the final diff with no unresolved important finding; every INV-*
 maps to a passing test; the verification run is green; the owner has the review record.
+
+### Code review round 3 (final round; cap reached)
+
+| Finding | Disposition |
+|---|---|
+| `encoded-payload` flags SHA-256 digests and long tokens (important) | **Fixed.** Per-consumer scan profile: `conventions/` unchanged (INV-I2), annotation drops the bare run (law LI1 benign set and LI2 extended; Break seeds `6811329597583534467`, `4901438602416746640`). Re-measure on a code/webhook corpus before enabling remains the Phase 5 pre-enable gate. Original note: the pattern is shared with `conventions/` (INV-I2: its behaviour must not change). Annotation is default off; tightening the pattern (mixed-structure base64 or a decode verb) and re-measuring on a code corpus is the pre-enable gate recorded in Phase 5 |
+| Summaries with no fact context count as in scope in `in_scope_count` and evidence (nit) | **Fixed.** A hit with no fact context is `other` when scopes were sent (an untagged fact stays `global`); INV-S3 reworded; LS1 oracle covers summaries (fails against the old classification, seed `8283350734689618166`) |
+| Strict filter can starve under HNSW iterative scan (nit) | **Fixed.** Strict never takes the ANN-ordered statement; unit test on the shape and a case in LS2 (`laws/db/strict-scope.test.ts`, Break seed `1408488441467212514`). Tradeoff recorded in `spec-search.md` |
+| Projects resource fails open on an unknown access level; `localeCompare` truncation order (nit) | Fixed: `!(rank >= minRank)`, code-unit comparison |
+| Misplaced comment in `query-context.ts` (nit) | Fixed |
+
+### Law coverage audit (2026-12-25)
+
+An audit of the laws against the core behaviours B1-B10 found these gaps, and the work that closed or recorded each:
+
+- **INV-X2 / INV-O1 wiring untested.** The counters and hooks lived inline in `main()`. They are now `apps/server/src/search-observability.ts`
+  (taking a meter), covered by `search-observability.test.ts`: every member of every closed union is fired against a fake meter, with exact
+  instrument names, label keys and values, no free-text label (a hostile source buckets to `other`), and a guard that reads `main.ts` and
+  fails if a hook is unwired. Shown failing against four mutants (typo'd instrument name, wrong label key, un-bucketed source, unwired hook).
+- **LS6 added** (scope_mode never narrows fetch or related, S11 `forSearch`); the law file is `laws/db/scope-mode-fetch-related.test.ts`
+  (owned by the laws work; the row and matrix entry are the spec of it).
+- **Dormant laws named.** LG1 and LG2 (G3-G8) are built only if the 6a gate passes (6a NOT RUN); no law exists for them by design.
+- **Unit-only invariants stated** for I2, I6, X2 and the S6 size bound, each with its reason in the matrix.
+- **Unit tests added** for areas with no law: default-scopes validation (note:, control characters, 20 x 100, trim-then-cap), resolver (empty
+  default, per-request copy, non-api_key, revoked), accounts handler (malformed set, additive omission), `guardExtractedScopes` table (13 cases
+  incl. case sensitivity), tool-description clauses (summaries excluded, fetch/related unfiltered, page-based evidence, no safety claim), env
+  defaults and junk (`rag-gaps-config-defaults.test.ts`), and the source-lookup gating test (`source-lookup-gating.test.ts`).
+- **Phase 8 hardened:** DB laws must be reported as RUN, not skipped, with seeds recorded.
+- **Existing-law change** to `laws/mcp-wire-equivalence.test.ts` fixture values is flagged as needing owner approval.
+- **Resolved (2026-12-25):** a throwing `onInjectionScanned` is now swallowed best-effort (`bestEffort` in `annotate-injection.ts`, also on the fetch path), so it
+  never drops flags; and with marking off, a source lookup that only feeds the counter's `source` label degrades that label (empty, bucket `other`, one counted
+  `injection` degrade) instead of failing the search (`Search.lookupSources`). Marking configured still fails closed. Covered by unit tests and LO1 (`annotator_degradation`).
+
+#### Mutation verification (real source)
+
+Each mutant was applied to the real source, the named law run, then reverted (`git diff` shows none remain). Every row FAILED the law unless noted.
+
+| Mutant (real source) | Law | Seed that failed it |
+|---|---|---|
+| (a) `onInjectionScanned` throw drops flags (old behaviour: remove `bestEffort`) | `annotator_degradation` | 897982564853182584 |
+| (b) label-only source lookup failure fails the search (old behaviour) | `annotator_degradation` | 8364725499569017692 |
+| `normalizeDefaultScopes` accepts over-cap list | `credential_default_scopes` | 6022494367376886657 |
+| `normalizeDefaultScopes` skips trim | `credential_default_scopes` | 8461303568196054419 |
+| `normalizeDefaultScopes` accepts over-long tag | `credential_default_scopes` | 4664194288654426908 |
+| resolver ignores the kill switch | `credential_default_scopes` | 3674768616884534433 (survived 1 of 4 at 40 runs; law raised to 120 runs, 6 of 6 killed) |
+| resolver resolves a revoked key | `credential_default_scopes` | 6783145081860248079 |
+| delivery honours payload `metadata.contextDefaults` | `untrusted_scope_minting` | 4503288033740680926 |
+| delivery honours payload `metadata.scopes` | `untrusted_scope_minting` | 7401982174015976641 |
+| delivery stores `note:_` for every note | `untrusted_scope_minting` | 8354331278330203617 |
+| `connectors.config` loader adds an extra scope to a container | `untrusted_scope_minting` | 7529522358644781730 |
+| `noteScopesFor` always `note:_` (remember path) | `agent_notes_render_safety` (P6), NOT `untrusted_scope_minting` | 1956013557757756016 |
+| `onEvidence` unguarded | `annotator_degradation` | 3419862215195484438 |
+| `emitInjections` hooks unguarded | `annotator_degradation` | 5258396168813028677 |
+| `emitScopeOutcome` hook unguarded | `annotator_degradation` | 874380732085502786 (survived until a throwing `onScopeAnnotation` was added to the law) |
+| `onAnnotationDegraded` unguarded (evidence, injection) | `annotator_degradation` | 5839391414077502495, 6766139233320810694 |
+| injection / evidence / scope annotator throw propagates | `annotator_degradation` | 1270648924872861847, 6951577720599217116, 2104280298461488979 |
+| injection flag reorders results | `injection_annotation` | 410659454602704241 |
+| injection flag drops a flagged hit | `injection_annotation` | 8401137555291234470 |
+| hybrid / multi-query reason precedence swapped | `evidence_signal` | 614517230818844322 |
+| cursor hash ignores the strict scope set | `pg_strict_scope` | 4694158815066469429 |
+| cursor hash covers only the first strict scope | `pg_strict_scope` | 6599700249346521784 |
+| reordered-equal strict set treated as different (remove the sort in BOTH `cursor.ts` and `resolveStrictScopes`) | `pg_strict_scope` | 4821309725257484305 |
+
+Notes: removing only one of the two sorts survives by design (each backs the other up; equivalent mutant). A made-up loader field (`payload_scopes`) survives because
+the loader reads no payload; the loader mutant that matters is the extra-scope one above.
 
 ## Test plan (rule-testing.md)
 
@@ -823,6 +1136,10 @@ Recommended defaults are listed. Phase 0 records the owner's answers; none of th
 | Q9 | (Resolved by moving retraction to its own plan.) | n/a | The follow-up plan owns provenance design and backfill |
 | Q10 | Which credentials get `default_scopes`? | `api_key` only | Agent keys or OAuth add a resolver and a registration field each |
 | Q11 | Align the three abstention thresholds (`SynthesizeAnswer` 0.3, `SEARCH_LOW_SCORE_FLOOR`, the new evidence floor) later? | Leave all three, document them side by side, consolidate in a separate change once evidence is calibrated | Consolidating now touches the wiki Ask path and its tests |
+
+**Recorded 2026-12-25 (Phase 0):** the owner said to implement the plan, so Q1-Q11 are decided as the recommended defaults in
+the table above (Q6 and Q9 stay resolved by the cuts). Q7 is `internal`, Q8's thresholds are pre-registered as written, Q10
+is `api_key` only. The specs carry them as normative text (see the Phase 0 Build record).
 
 ## Plan review log
 

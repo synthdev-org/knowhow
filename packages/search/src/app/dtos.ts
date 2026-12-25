@@ -6,6 +6,7 @@
 // — none of those are redeclared here.
 import type { EpistemicStatus, RelatedEdge, ResolvedEntity } from "@knowhow/indexing";
 
+import type { EvidenceLevel, EvidenceReason } from "../domain/evidence.js";
 import type { EmbedStrategy, QueryRoute } from "../domain/query-planner.js";
 import type { Ref, ScoredResult } from "../domain/ranking-policy.js";
 
@@ -179,6 +180,16 @@ export interface SearchResult {
   results: ScoredResult[];
   nextCursor?: string;
   /**
+   * plan-rag-gaps-2026-12.md Phase 1 (Q4): hits on the RETURNED page whose `scopeMatch` is not `other`. Present only when
+   * the caller sent scopes and the scope annotation is on and did not degrade. Additive.
+   */
+  inScopeCount?: number;
+  /**
+   * plan-rag-gaps-2026-12.md Phase 4: insufficient-evidence signal, present only on a first page when `SEARCH_EVIDENCE_MODE`
+   * resolves to `expose`. Advisory: it never changes `results`, order, `nextCursor` or `hasMore` (INV-E6).
+   */
+  evidence?: { level: EvidenceLevel; reasons: EvidenceReason[] };
+  /**
    * docs/plans/plan-codebase-conventions.md Phase 5 (R23): `"<type>:<id>"` of a returned code hit -> the document id of its
    * container's conventions profile, present only for hits whose profile the caller may retrieve. Absent when the feature
    * is off, no hit has a profile, or the lookup failed. Additive; not part of `ScoredResult`.
@@ -268,6 +279,8 @@ export interface AnswerCitation {
   /** R20d marking carried from the `ScoredResult` it resolves; present only for an unverified source. */
   unverified?: true;
   origin?: string;
+  /** plan-rag-gaps-2026-12.md Phase 5: carried from the `ScoredResult` it resolves; present only when the detector fired (INV-I4, I5). Advisory. */
+  injectionSuspected?: true;
 }
 
 /**

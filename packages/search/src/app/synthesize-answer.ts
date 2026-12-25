@@ -153,7 +153,7 @@ export class SynthesizeAnswer {
     // and never refetched via a second `Search` call (this IS the same
     // `ScoredResult` set the model was shown, so a citation can never drift
     // from what the model actually cited).
-    const sourceIndex = new Map<string, { ref: Ref; title: string; quote: string; trustTier: 1 | 2 | 3 | null; epistemicStatus: EpistemicStatus | null; mark?: { unverified: true; origin: string } }>();
+    const sourceIndex = new Map<string, { ref: Ref; title: string; quote: string; trustTier: 1 | 2 | 3 | null; epistemicStatus: EpistemicStatus | null; mark?: { unverified: true; origin: string }; injectionSuspected?: true }>();
     const sources: AnswerSynthesisSource[] = allowed.map((result) => {
       const source = toAnswerSynthesisSource(result);
       sourceIndex.set(source.citationKey, {
@@ -163,6 +163,8 @@ export class SynthesizeAnswer {
         trustTier: result.factContext?.trustTier ?? null,
         epistemicStatus: result.factContext?.epistemicStatus ?? null,
         ...(result.unverified === true && result.origin !== undefined ? { mark: { unverified: true as const, origin: result.origin } } : {}),
+        // Annotation only: the prompt and its fencing are exactly as for an unflagged hit (INV-I4).
+        ...(result.injectionSuspected === true ? { injectionSuspected: true as const } : {}),
       });
       return source;
     });
@@ -207,6 +209,7 @@ export class SynthesizeAnswer {
               trustTier: resolved.trustTier,
               epistemicStatus: resolved.epistemicStatus,
               ...resolved.mark,
+              ...(resolved.injectionSuspected === true ? { injectionSuspected: true as const } : {}),
             },
           ];
     });

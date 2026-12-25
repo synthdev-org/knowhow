@@ -21,6 +21,9 @@
       "path": "../indexing"
     },
     {
+      "path": "../injection-shapes"
+    },
+    {
       "path": "../secret-shapes"
     },
     {

@@ -1314,7 +1314,7 @@ describe("indexing/adapters/postgres — PgIndexQuery against real Postgres", ()
           await setupClient.query("SET LOCAL enable_bitmapscan = off");
           await setupClient.query("SET LOCAL enable_sort = off");
         }
-        const params = [pgVectorLiteral(fixtureEmbedding(1)), 3, false, ASOF, 10, tenant, ["chunk", "proposition"], false, true, false, 101];
+        const params = [pgVectorLiteral(fixtureEmbedding(1)), 3, false, ASOF, 10, tenant, ["chunk", "proposition"], false, true, false, 101, null];
         const { rows } = await setupClient.query<Record<string, string>>(`EXPLAIN ${sql}`, params);
         return rows.map((r) => r["QUERY PLAN"]).join("\n");
       } finally {

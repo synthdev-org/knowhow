@@ -173,3 +173,65 @@ describe("ApiKeyResolver.resolve", () => {
     });
   });
 });
+
+describe("ApiKeyResolver default scopes (plan-rag-gaps-2026-12.md Phase 7)", () => {
+  const record: ApiKeyRecord = { tenantId: TENANT_ID, accessLevel: "internal", subject: "svc-a", status: "active", defaultScopes: ["project:a"] };
+  const usable = fakeTenantResolver({ ok: true, dbTarget: null });
+  const credential: Credential = { kind: "api_key", token: "t" };
+
+  it("populates Principal.scopes from the key default and counts the application", async () => {
+    const applied: Array<Record<string, string> | undefined> = [];
+    const resolver = new ApiKeyResolver(fakeStore(record), usable, { defaultScopesApplied: { add: (_v, a) => applied.push(a) } });
+    await expect(resolver.resolve(credential)).resolves.toEqual({
+      ok: true,
+      principal: { tenantId: TENANT_ID, accessLevel: "internal", subject: "svc-a", scopes: ["project:a"] },
+    });
+    expect(applied).toEqual([{ credential: "api_key" }]);
+  });
+
+  it("leaves scopes unset when the kill switch is off, even for a key that carries a default (INV-X3)", async () => {
+    const applied: unknown[] = [];
+    const resolver = new ApiKeyResolver(fakeStore(record), usable, { defaultScopesEnabled: false, defaultScopesApplied: { add: () => applied.push(1) } });
+    const resolved = await resolver.resolve(credential);
+    expect(resolved).toEqual({ ok: true, principal: { tenantId: TENANT_ID, accessLevel: "internal", subject: "svc-a" } });
+    expect(applied).toEqual([]);
+  });
+
+  it("treats an empty stored default as no default: scopes unset and nothing counted", async () => {
+    const applied: unknown[] = [];
+    const resolver = new ApiKeyResolver(fakeStore({ ...record, defaultScopes: [] }), usable, { defaultScopesApplied: { add: () => applied.push(1) } });
+    const resolved = await resolver.resolve(credential);
+    expect(resolved).toEqual({ ok: true, principal: { tenantId: TENANT_ID, accessLevel: "internal", subject: "svc-a" } });
+    expect(applied).toEqual([]);
+  });
+
+  it("gives each request its own copy of the default (a caller mutating Principal.scopes cannot change the next)", async () => {
+    const resolver = new ApiKeyResolver(fakeStore(record), usable);
+    const first = await resolver.resolve(credential);
+    if (!first.ok) throw new Error("expected ok");
+    first.principal.scopes!.push("global");
+    const second = await resolver.resolve(credential);
+    expect(second.ok && second.principal.scopes).toEqual(["project:a"]);
+  });
+
+  it("applies no default to a non-api_key credential, even when the store holds one", async () => {
+    const applied: unknown[] = [];
+    const resolver = new ApiKeyResolver(fakeStore(record), usable, { defaultScopesApplied: { add: () => applied.push(1) } });
+    await expect(resolver.resolve({ kind: "webhook_token", token: "t" } as unknown as Credential)).resolves.toEqual({ ok: false, reason: "unauthenticated" });
+    expect(applied).toEqual([]);
+  });
+
+  it("applies the default for a revoked key never: unauthenticated, no scopes, nothing counted", async () => {
+    const applied: unknown[] = [];
+    const resolver = new ApiKeyResolver(fakeStore({ ...record, status: "revoked" } as ApiKeyRecord), usable, { defaultScopesApplied: { add: () => applied.push(1) } });
+    await expect(resolver.resolve(credential)).resolves.toEqual({ ok: false, reason: "unauthenticated" });
+    expect(applied).toEqual([]);
+  });
+
+  it("never lets a default change tenant or access level (INV-S9)", async () => {
+    const plain = await new ApiKeyResolver(fakeStore({ ...record, defaultScopes: undefined }), usable).resolve(credential);
+    const scoped = await new ApiKeyResolver(fakeStore(record), usable).resolve(credential);
+    if (!plain.ok || !scoped.ok) throw new Error("expected ok");
+    expect({ ...scoped.principal, scopes: undefined }).toEqual({ ...plain.principal, scopes: undefined });
+  });
+});

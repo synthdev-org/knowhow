@@ -17,6 +17,13 @@ export { QueryPlanner, RuleBasedClassifier } from "./domain/query-planner.js";
 
 export type { RankingContext, RankingWeights, Ref, ScoredResult } from "./domain/ranking-policy.js";
 export { DEFAULT_RANKING_WEIGHTS, RankingPolicy } from "./domain/ranking-policy.js";
+export type { ScopeMatch } from "./domain/scope-match.js";
+export type { ScopeAnnotationOutcome } from "./app/annotate-scope.js";
+// plan-rag-gaps-2026-12.md Phase 4: the insufficient-evidence signal (classifier types, mode resolution) and its abstention metrics.
+export type { EvidenceAssessment, EvidenceLevel, EvidenceMode, EvidenceReason } from "./domain/evidence.js";
+export { EVIDENCE_LEVELS, EVIDENCE_REASONS, resolveEvidenceMode } from "./domain/evidence.js";
+export type { AbstentionAtFloor } from "./domain/abstention-metrics.js";
+export { abstentionAtFloor, abstentionSweep } from "./domain/abstention-metrics.js";
 
 // compareScoredResults/applyRerankScores (rerank-blend.ts) are deliberately
 // NOT re-exported here — every consumer is internal to packages/search
@@ -55,7 +62,7 @@ export { ndcgAtK, precisionAtK, recallAtK, reciprocalRank } from "./domain/retri
 // (`Search`/`GetRef`/`GetRelated`) `spec-mcp-server.md`/`spec-search.md` fix
 // verbatim; `search/` owns no adapters, so there is nothing else to export
 // here (no `adapters/` barrel section, by design).
-export { InvalidRefError } from "./app/errors.js";
+export { InvalidRefError, StrictScopeError } from "./app/errors.js";
 export { parseDetailRef, parseEntitySelector } from "./app/ref-codec.js";
 export { callWithOneRetry } from "./app/retry.js";
 export {
@@ -90,6 +97,8 @@ export {
   type SearchDeps,
 } from "./app/search.js";
 export { GetRef, type GetRefDeps, type MarkedDetail } from "./app/get-ref.js";
+// plan-rag-gaps-2026-12.md Phase 5: the read-time injection annotator's seam types.
+export type { InjectionDetector, InjectionFlag } from "./app/annotate-injection.js";
 // R20d consumer-side marking (docs/plans/plan-agent-notes.md Phase 4): the injected unverified-source policy + its lookup port.
 export type { HitSourceLookupPort, UnverifiedMark, UnverifiedSourcePolicy } from "./app/source-marking.js";
 export { GetRelated, type GetRelatedDeps } from "./app/get-related.js";

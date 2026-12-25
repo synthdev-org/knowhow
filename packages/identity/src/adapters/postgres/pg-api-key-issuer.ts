@@ -20,6 +20,7 @@
 import { randomBytes } from "node:crypto";
 
 import type { ApiKeyIssuer, IssueApiKeyInput, IssuedApiKey } from "../../domain/api-key-issuer.js";
+import { normalizeDefaultScopes } from "../../domain/default-scopes.js";
 import { hashApiKeyToken } from "../../domain/hash-token.js";
 import type { PgPool } from "./pg-pool.js";
 import { withTenantConnection } from "./tenant-scoped.js";
@@ -32,8 +33,8 @@ interface InsertedApiKeyRow {
 }
 
 const INSERT_API_KEY_SQL = `
-  INSERT INTO identity.api_key (tenant_id, key_hash, access_level, subject)
-  VALUES ($1, $2, $3, $4)
+  INSERT INTO identity.api_key (tenant_id, key_hash, access_level, subject, default_scopes)
+  VALUES ($1, $2, $3, $4, $5)
   RETURNING id
 `;
 
@@ -41,6 +42,8 @@ export class PgApiKeyIssuer implements ApiKeyIssuer {
   constructor(private readonly pool: PgPool) {}
 
   async issue(input: IssueApiKeyInput): Promise<IssuedApiKey> {
+    // Validated before any token is minted or row written (INV-S9 size caps).
+    const defaultScopes = input.defaultScopes === undefined ? null : normalizeDefaultScopes(input.defaultScopes);
     const token = randomBytes(RAW_TOKEN_BYTES).toString("base64url");
     const tokenHash = hashApiKeyToken(token);
 
@@ -50,6 +53,7 @@ export class PgApiKeyIssuer implements ApiKeyIssuer {
         tokenHash,
         input.accessLevel,
         input.subject,
+        defaultScopes,
       ]);
       const inserted = rows[0];
       if (!inserted) {

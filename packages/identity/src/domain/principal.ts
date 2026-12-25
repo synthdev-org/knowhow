@@ -24,9 +24,11 @@ export interface Principal {
   /** Stable identifier of the caller (an API key's `subject`, or a synthetic wiki-ingress subject). */
   subject: string;
   /**
-   * Reserved for future per-credential scoping (a `spec-search.md` ranking
-   * signal, never a hard filter). No v1 adapter populates this — do not add
-   * logic that assumes it is ever present.
+   * Default scope tags of an `api_key` credential (plan-rag-gaps-2026-12.md Phase 7), used as the
+   * query context's scopes when the request names none. Ranking and annotations only: it changes
+   * result ORDER, never the candidate set or `accessLevel` (INV-S9). Only `ApiKeyResolver` populates
+   * it, and only while `IDENTITY_CREDENTIAL_DEFAULT_SCOPES_ENABLED` is on; every other credential
+   * kind leaves it unset. Read only by `mcp-server`'s `buildQueryContext`.
    */
   scopes?: string[];
 }

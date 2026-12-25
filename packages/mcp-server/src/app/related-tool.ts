@@ -69,7 +69,7 @@ export async function handleRelatedTool(
   } & FullContextDeps,
 ): Promise<WireRelatedOutput> {
   const depth = validateDepth(input.depth);
-  const queryContext = buildQueryContext(identity, input.query_context);
+  const queryContext = buildQueryContext(identity, input.query_context, false);
 
   let result;
   try {

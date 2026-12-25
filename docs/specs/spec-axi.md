@@ -419,6 +419,16 @@ reranking.md` set for validating a numeric target before a default flips):**
   strength of AXI's own adoption of it; the delivery plan should do real due diligence before wiring
   an external dependency into `mcp-server/`'s response path.
 
+## Amended 2026-12-25 (`plan-rag-gaps-2026-12.md`, Phase 0): renderer rows
+
+The knowhow-axi renderer **drops unknown keys** (`knowhow-axi/src/app/search-command.ts`), so each new wire field needs a
+renderer change in the same phase that adds it, plus a key-pin test. The search row gains `scope_match` (per hit, only
+when sent), `injection_suspected` (per hit, only when true) and the output gains `in_scope_count` and `evidence` (only
+when present). Absent fields stay absent (byte-identical for existing callers). TOON is generic and needs no change.
+Old CLI versions silently drop every new field, so the caller guidance works through the CLI only after the knowhow-axi
+release; the order of change is server, then the knowhow-axi release, then the skill text. A `--project` flag is out of
+scope here. See `spec-mcp-server.md`, amendment 2026-12-25.
+
 ## Decision log
 
 - **2026-08-17:** Initial draft. Interview established: success framed as a token/round-trip

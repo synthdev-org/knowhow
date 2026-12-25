@@ -17,6 +17,8 @@ export interface IssueApiKeyInput {
   tenantId: string;
   accessLevel: AccessLevel;
   subject: string;
+  /** Optional default scope tags for the key (admin-issued only; see default-scopes.ts). Absent = no default. */
+  defaultScopes?: string[];
 }
 
 /**

@@ -800,7 +800,7 @@ CASL layer, unchanged by this section):
 | `PATCH /members/{userId}/role` | `ChangeRole` | session (admin) |
 | `DELETE /members/{userId}` | `RemoveMember` | session (admin) |
 | `DELETE /invitations/{invitationId}` | `RevokeInvitation` | session (admin) |
-| `GET /api-keys` | `ListApiKeys` | session (admin) |
+| `GET /api-keys` | `ListApiKeys` (each item also carries `defaultScopes?` when the key has a default scope set; additive, code review round 1) | session (admin) |
 | `POST /api-keys` | `IssueApiKey` | session (admin) |
 | `DELETE /api-keys/{keyId}` | `RevokeApiKey` | session (admin) |
 | `GET /webhook-containers` | (list, via `WebhookContainerAdmin`) | session (admin) |

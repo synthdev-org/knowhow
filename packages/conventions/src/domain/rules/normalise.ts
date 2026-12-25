@@ -2,10 +2,11 @@
 // verbatim check and the renderer, so "verbatim" always means "equal after the same normalisation".
 import { createHash } from "node:crypto";
 
+import { invisibleCharCount as countInvisible, stripInvisible } from "@knowhow/injection-shapes";
+
 // Controls (tab, LF, VT, FF, CR, NEL and the U+2028/2029 separators are whitespace, handled by step 3: deleting one would glue two words into a word the source does not have), C1 controls, every format character (\p{Cf}: soft hyphen, Arabic letter mark U+061C, zero-width,
 // bidi marks, overrides and isolates, BOM, and the U+E0000 tag block that smuggles invisible ASCII), variation selectors, combining grapheme joiner and the
 // blank "filler" letters. Review 2026-12-20: the earlier list missed U+00AD, U+061C, tags and variation selectors, so they survived into the stored quote.
-const INVISIBLE = /[\u0000-\u0008\u000E-\u001F\u007F-\u0084\u0086-\u009F\p{Cf}\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u3164\uFE00-\uFE0F\uFFA0\u{E0100}-\u{E01EF}]/gu;
 const LIST_MARKER = /^(?:[-*+]|\d{1,3}[.)])\s+/;
 const RULE_LABEL = /^Rule\s+\d{1,3}\s*:\s*/i;
 
@@ -13,7 +14,7 @@ const RULE_LABEL = /^Rule\s+\d{1,3}\s*:\s*/i;
  *  drop one leading list marker, one whole-span `**`/`__` wrapper, a lone dangling leading or trailing `**`/`__` and one leading `Rule N:` label, trim. No case or punctuation change. */
 export function normaliseRuleSpan(span: string): string {
   // Strip BEFORE composing (a hidden joiner between a base and a mark would otherwise leave the result not NFC-stable); U+2028/2029 are line breaks.
-  let s = span.replace(INVISIBLE, "").normalize("NFC").replace(/[ \t\r\n\u000B\u000C\u0085\u2028\u2029]+/g, " ").trim();
+  let s = stripInvisible(span).normalize("NFC").replace(/[ \t\r\n\u000B\u000C\u0085\u2028\u2029]+/g, " ").trim();
   s = s.replace(LIST_MARKER, "");
   const wrapped = /^(\*\*|__)(.+)\1$/.exec(s);
   if (wrapped) s = wrapped[2]!.trim();
@@ -29,7 +30,7 @@ export function normaliseRuleSpan(span: string): string {
 
 /** Count of characters N1 deletes as invisible (the admin UI shows it; never content). */
 export function invisibleCharCount(span: string): number {
-  return (span.match(INVISIBLE) ?? []).length;
+  return countInvisible(span);
 }
 
 const DEFANG_UNSAFE = /[^A-Za-z0-9 ._/@+:=,#~$%*()'"!?;&-]/g;

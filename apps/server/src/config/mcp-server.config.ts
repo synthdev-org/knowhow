@@ -5,6 +5,8 @@
 // over `search/app` (spec-mcp-server.md) with no adapters of its own beyond
 // its transport. Phase 0 stub: only the transport port is surfaced today.
 
+import type { AccessLevel } from "@knowhow/identity";
+
 import { enabledUnlessLiterallyFalse } from "./parse-boolean.js";
 import { parseOptionalPort } from "./parse-port.js";
 
@@ -32,6 +34,18 @@ export interface McpServerConfig {
   // OFF switch for a compromised/misbehaving pinned dependency (Security
   // review "Secrets/supply chain").
   toonEncodingEnabled: boolean;
+  // MCP_PROJECTS_RESOURCE_MIN_ACCESS_LEVEL (docs/plans/plan-rag-gaps-2026-12.md Phase 3, Q7): who may read
+  // knowhow://projects. Default `internal`; an unknown value is a startup error (a typo must not widen access).
+  projectsResourceMinAccessLevel: AccessLevel;
+}
+
+const ACCESS_LEVELS: readonly AccessLevel[] = ["public", "internal", "restricted", "confidential"];
+
+export function parseProjectsResourceMinAccessLevel(raw: string | undefined): AccessLevel {
+  if (raw === undefined || raw === "") return "internal";
+  const found = ACCESS_LEVELS.find((l) => l === raw);
+  if (!found) throw new Error(`MCP_PROJECTS_RESOURCE_MIN_ACCESS_LEVEL must be one of ${ACCESS_LEVELS.join(", ")}`);
+  return found;
 }
 
 export function loadMcpServerConfig(): McpServerConfig {
@@ -39,5 +53,6 @@ export function loadMcpServerConfig(): McpServerConfig {
     port: parseOptionalPort("MCP_SERVER_PORT", process.env.MCP_SERVER_PORT),
     compactFactContextEnabled: process.env.MCP_COMPACT_FACT_CONTEXT_ENABLED === "true",
     toonEncodingEnabled: enabledUnlessLiterallyFalse(process.env.TOON_ENCODING_ENABLED),
+    projectsResourceMinAccessLevel: parseProjectsResourceMinAccessLevel(process.env.MCP_PROJECTS_RESOURCE_MIN_ACCESS_LEVEL),
   };
 }

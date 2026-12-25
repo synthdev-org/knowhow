@@ -622,6 +622,7 @@ export async function buildRunConfluenceExport(
     rankingPolicy,
     sourceTypes: readSearchSourceTypesFromEnv(process.env),
     ...buildSearchTuning(searchConfig),
+    hybridRetrieval: loadIndexingConfig().hybridRetrievalEnabled,
     reranker,
   });
   const getRelatedUseCase = new GetRelated({ indexQuery });

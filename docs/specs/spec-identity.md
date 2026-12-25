@@ -609,6 +609,26 @@ recorded here as the record of what `identity/` closed, using the established `~
    table, updated the system-overview identity/auth line, and folded `spec-identity.md` into the
    decided/normative spec list.
 
+## Amended 2026-12-25 (`plan-rag-gaps-2026-12.md`, Phase 0; built in Phase 7): `Principal.scopes` population
+
+`Principal.scopes` has been declared reserved ("never present"); its only reader is `mcp-server`'s `buildQueryContext`.
+Phase 7 lets an `api_key` credential carry an optional default scope set: an expand-only nullable `default_scopes text[]`
+column (next free identity migration index at the time of writing: `0006`; the implementer re-reads it), an optional
+`defaultScopes` on `IssueApiKeyInput` (non-empty strings, at most 20 entries of at most 100 characters), and the api-key
+resolver populates `Principal.scopes` from it. Only `api_key` gets a default (Q10); agent keys and OAuth principals get none.
+The `Principal.scopes` doc comment is updated accordingly. `ApiKeySummary` (and the accounts list-api-keys response) also returns `defaultScopes` when set (code review round 1). Migration `0006` preserves the old `resolve_api_key` EXECUTE ACL across its drop-and-recreate.
+
+Rules: an explicit `query_context.scopes` **replaces** the default (never merged; INV-S8). The default **never affects
+authorization or the candidate set** in non-strict mode: two principals with the same `access_level` and different
+`Principal.scopes` get the same candidates, differing only in order (scopes drive `scopeWeight`) and annotations (INV-S9);
+this is a stated behaviour change for keys that get a default. Issuing a default is **admin-only** through the existing
+CASL rule; member self-issue routes do not accept it. Read-side kill switch `IDENTITY_CREDENTIAL_DEFAULT_SCOPES_ENABLED`
+(default on): off leaves `Principal.scopes` unset even for keys carrying a default. The migration applies before the
+resolver code that selects the column. Editing or deleting a project never touches key defaults; a stale tag fails closed
+under strict mode and is a visible empty result otherwise. Counters:
+`identity_credential_default_scopes_total{credential="api_key"}` (at issue) and
+`identity_credential_default_scopes_applied_total` (when a default is applied to a request).
+
 ## Decision log
 
 | # | Question | Decision |

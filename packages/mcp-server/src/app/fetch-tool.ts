@@ -41,7 +41,16 @@ function renderUnverifiedMark(detail: { unverified?: true; origin?: string }): W
   return detail.unverified === true ? { unverified: true, ...(detail.origin !== undefined ? { origin: detail.origin } : {}) } : {};
 }
 
-export interface WireDocumentDetail extends WireUnverifiedMark {
+/** plan-rag-gaps-2026-12.md Phase 5: present ONLY when the read-time detector fired. Advisory; absence proves nothing. */
+export interface WireInjectionMark {
+  injection_suspected?: true;
+}
+
+function renderInjectionMark(detail: { injectionSuspected?: true }): WireInjectionMark {
+  return detail.injectionSuspected === true ? { injection_suspected: true } : {};
+}
+
+export interface WireDocumentDetail extends WireUnverifiedMark, WireInjectionMark {
   ref: string;
   title: string | null;
   source: string;
@@ -54,7 +63,7 @@ export interface WireDocumentDetail extends WireUnverifiedMark {
   conflict_flag: ReturnType<typeof renderConflictFlag>;
 }
 
-export interface WireChunkDetail extends WireUnverifiedMark {
+export interface WireChunkDetail extends WireUnverifiedMark, WireInjectionMark {
   ref: string;
   document_ref: string;
   content: string;
@@ -63,7 +72,7 @@ export interface WireChunkDetail extends WireUnverifiedMark {
   conflict_flag: ReturnType<typeof renderConflictFlag>;
 }
 
-export interface WirePropositionDetail extends WireUnverifiedMark {
+export interface WirePropositionDetail extends WireUnverifiedMark, WireInjectionMark {
   ref: string;
   chunk_ref: string;
   document_ref: string;
@@ -78,7 +87,7 @@ export interface WirePropositionDetail extends WireUnverifiedMark {
 /** Wire-level backstop for the adapter's own cap (plan A7); silent, no flag. */
 const AGGREGATE_MEMBER_REF_CAP = 200;
 
-export interface WireSummaryDetail {
+export interface WireSummaryDetail extends WireInjectionMark {
   ref: string;
   level: number;
   content: string;
@@ -137,7 +146,7 @@ async function fetchDetail(
   identity: ResolvedIdentityForQuery,
   deps: { getRef: GetRefQueryPort },
 ): Promise<WireFetchOutput> {
-  const queryContext = buildQueryContext(identity, input.query_context);
+  const queryContext = buildQueryContext(identity, input.query_context, false);
 
   let detail;
   try {
@@ -162,6 +171,7 @@ async function fetchDetail(
       updated_at: detail.updatedAt,
       conflict_flag: renderConflictFlag(detail.conflictFlag),
       ...renderUnverifiedMark(detail),
+      ...renderInjectionMark(detail),
     };
   }
   if (isChunkDetail(detail)) {
@@ -173,6 +183,7 @@ async function fetchDetail(
       summary: detail.summary,
       conflict_flag: renderConflictFlag(detail.conflictFlag),
       ...renderUnverifiedMark(detail),
+      ...renderInjectionMark(detail),
     };
   }
   if (isPropositionDetail(detail)) {
@@ -184,6 +195,7 @@ async function fetchDetail(
       fact_context: renderFactContext(detail.factContext),
       conflict_flag: renderConflictFlag(detail.conflictFlag),
       ...renderUnverifiedMark(detail),
+      ...renderInjectionMark(detail),
     };
   }
   if (isSummaryDetail(detail)) {
@@ -192,6 +204,7 @@ async function fetchDetail(
       level: detail.level,
       content: detail.content,
       member_refs: detail.memberRefs.slice(0, AGGREGATE_MEMBER_REF_CAP).map(renderRef),
+      ...renderInjectionMark(detail),
     };
   }
   // Defensive: `DetailResult`'s union is closed (NotFound | Document | Chunk |

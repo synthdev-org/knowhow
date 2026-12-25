@@ -21,7 +21,7 @@ describe("loadMcpServerConfig", () => {
     vi.stubEnv("MCP_COMPACT_FACT_CONTEXT_ENABLED", undefined);
     vi.stubEnv("TOON_ENCODING_ENABLED", undefined);
 
-    expect(loadMcpServerConfig()).toEqual({ port: 3000, compactFactContextEnabled: false, toonEncodingEnabled: true });
+    expect(loadMcpServerConfig()).toEqual({ port: 3000, compactFactContextEnabled: false, toonEncodingEnabled: true, projectsResourceMinAccessLevel: "internal" });
   });
 
   it("falls back to undefined when MCP_SERVER_PORT is unset", () => {
@@ -29,7 +29,7 @@ describe("loadMcpServerConfig", () => {
     vi.stubEnv("MCP_COMPACT_FACT_CONTEXT_ENABLED", undefined);
     vi.stubEnv("TOON_ENCODING_ENABLED", undefined);
 
-    expect(loadMcpServerConfig()).toEqual({ port: undefined, compactFactContextEnabled: false, toonEncodingEnabled: true });
+    expect(loadMcpServerConfig()).toEqual({ port: undefined, compactFactContextEnabled: false, toonEncodingEnabled: true, projectsResourceMinAccessLevel: "internal" });
   });
 
   it("treats an empty MCP_SERVER_PORT as unset — never port 0", () => {
@@ -37,7 +37,7 @@ describe("loadMcpServerConfig", () => {
     vi.stubEnv("MCP_COMPACT_FACT_CONTEXT_ENABLED", undefined);
     vi.stubEnv("TOON_ENCODING_ENABLED", undefined);
 
-    expect(loadMcpServerConfig()).toEqual({ port: undefined, compactFactContextEnabled: false, toonEncodingEnabled: true });
+    expect(loadMcpServerConfig()).toEqual({ port: undefined, compactFactContextEnabled: false, toonEncodingEnabled: true, projectsResourceMinAccessLevel: "internal" });
   });
 
   it("fails fast with a clear error for a non-numeric MCP_SERVER_PORT", () => {
@@ -92,5 +92,19 @@ describe("loadMcpServerConfig", () => {
 
       expect(loadMcpServerConfig().toonEncodingEnabled).toBe(false);
     });
+  });
+});
+
+describe("MCP_PROJECTS_RESOURCE_MIN_ACCESS_LEVEL (plan-rag-gaps Phase 3, Q7)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("defaults to internal, accepts each level, and rejects an unknown value instead of widening access", () => {
+    expect(loadMcpServerConfig().projectsResourceMinAccessLevel).toBe("internal");
+    vi.stubEnv("MCP_PROJECTS_RESOURCE_MIN_ACCESS_LEVEL", "restricted");
+    expect(loadMcpServerConfig().projectsResourceMinAccessLevel).toBe("restricted");
+    vi.stubEnv("MCP_PROJECTS_RESOURCE_MIN_ACCESS_LEVEL", "everyone");
+    expect(() => loadMcpServerConfig()).toThrow(/MCP_PROJECTS_RESOURCE_MIN_ACCESS_LEVEL/);
   });
 });

@@ -33,6 +33,22 @@ describe("IssueAccountApiKey.execute", () => {
     expect(calls).toEqual([]);
   });
 
+  it("forwards defaultScopes for an admin and counts it; a member is refused before either", async () => {
+    const calls: IssueApiKeyInput[] = [];
+    const counted: Array<Record<string, string> | undefined> = [];
+    const result: IssuedApiKey = { id: "k", token: "t", tenantId: "t-1", accessLevel: "internal", subject: "s" };
+    const useCase = new IssueAccountApiKey({ apiKeyIssuer: fakeIssuer(result, calls), defaultScopesIssued: { add: (_v, a) => counted.push(a) } });
+
+    await useCase.execute({ actingRole: "admin", tenantId: "t-1", accessLevel: "internal", subject: "s", defaultScopes: ["project:a"] });
+    await useCase.execute({ actingRole: "admin", tenantId: "t-1", accessLevel: "internal", subject: "s" });
+    await expect(
+      useCase.execute({ actingRole: "member", tenantId: "t-1", accessLevel: "internal", subject: "s", defaultScopes: ["project:a"] }),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+
+    expect(calls.map((c) => c.defaultScopes)).toEqual([["project:a"], undefined]);
+    expect(counted).toEqual([{ credential: "api_key" }]);
+  });
+
   it("delegates to the ApiKeyIssuer port for an admin acting user, returning its result verbatim", async () => {
     const expected: IssuedApiKey = {
       id: "key-1",

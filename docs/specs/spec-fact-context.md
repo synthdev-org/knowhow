@@ -611,6 +611,25 @@ the record of what changed:
    kill switch for the recurring-window filter; off ⇒ `recurrence` is ignored and rows fall back
    to plain fixed-window semantics.
 
+## Amended 2026-12-25 (`plan-rag-gaps-2026-12.md`, Phase 0): `scope_match` is a derived annotation
+
+Decision-log entry (no schema change). Axis 1 (`scopes`) stays a ranking signal in `RankingPolicy`; the search
+spec's strict `scope_mode` (opt-in, per request) is the one case where it also acts as a hard filter, and it never
+becomes an authorization boundary. `scope_match` (`project | group | global | note | other`) is an **annotation
+derived at read time** from a hit's `scopes` and the caller's scopes, never stored and never a ranking input.
+The **group-overlap predicate:** a hit scoped only to `group:g` is `group` iff the caller holds `group:g`, otherwise
+`other`. The `note` value mirrors the existing same-repo-note semantics (`note:` handling is first and never falls
+through to project tiers). Untagged facts (NULL or empty scopes) are treated as qualifying under strict mode and as
+not-`other` for counting. A hit with no fact context at all (summaries, communities) is `other` for counting whenever the caller sent scopes, because strict mode excludes it. Tags are operator-supplied per source and are never derived from document or payload
+content (INV-S10). See `spec-search.md`, amendment 2026-12-25.
+
+**Amended 2026-12-25 (Phase 2 audit, INV-S10):** the one place content could still reach `scopes` was the Layer 2/4 extraction
+overlay (an in-text scope statement REPLACES the inherited default, axis 1). Extraction is now guarded for new writes
+(`guardExtractedScopes`, `indexing/domain/proposition-context.ts`): it may never mint a scope identity. `global` and any `note:`, `project:` or
+`group:` tag the chunk does not already carry exactly are dropped (round-2 review: a `project:` tag is no longer allowed to
+"narrow" a global chunk; a source's scope set is operator-configured only); other tags pass as before, and an overlay left
+empty inherits the chunk's scopes. Stored rows are not rewritten.
+
 ## Decision log
 
 The exploration draft's eleven open questions, resolved:

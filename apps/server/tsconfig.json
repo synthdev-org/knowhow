@@ -29,6 +29,7 @@
     { "path": "../../packages/agent-notes" },
     { "path": "../../packages/search" },
     { "path": "../../packages/mcp-server" },
+    { "path": "../../packages/timeouts" },
     { "path": "../../packages/reconciliation" },
     { "path": "../../packages/conventions" },
     { "path": "../../packages/wiki" }

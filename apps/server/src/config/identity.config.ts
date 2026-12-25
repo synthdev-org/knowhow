@@ -18,14 +18,22 @@
 // in production is a deliberate, separate operational step, not this
 // phase's concern.
 
+// IDENTITY_CREDENTIAL_DEFAULT_SCOPES_ENABLED (docs/plans/plan-rag-gaps-2026-12.md Phase 7) — read-side kill
+// switch for api_key default scopes. Default ON; the literal "false" makes the resolver leave
+// `Principal.scopes` unset, so rollback restores prior ranking even for keys already carrying a default.
+
+import { enabledUnlessLiterallyFalse } from "./parse-boolean.js";
+
 export interface IdentityConfig {
   apiKeyHeader?: string;
   oauthEnabled: boolean;
+  credentialDefaultScopesEnabled: boolean;
 }
 
 export function loadIdentityConfig(): IdentityConfig {
   return {
     apiKeyHeader: process.env.IDENTITY_API_KEY_HEADER,
     oauthEnabled: process.env.IDENTITY_OAUTH_ENABLED === "true",
+    credentialDefaultScopesEnabled: enabledUnlessLiterallyFalse(process.env.IDENTITY_CREDENTIAL_DEFAULT_SCOPES_ENABLED),
   };
 }

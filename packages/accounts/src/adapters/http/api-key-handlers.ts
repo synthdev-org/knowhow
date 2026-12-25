@@ -30,6 +30,7 @@ import type { IssueAccountApiKey } from "../../app/issue-api-key.js";
 import type { ListAccountApiKeys } from "../../app/list-api-keys.js";
 import type { ResolveSession } from "../../app/resolve-session.js";
 import type { RevokeAccountApiKey } from "../../app/revoke-api-key.js";
+import { normalizeDefaultScopes } from "@knowhow/identity";
 import { ForbiddenError } from "../../domain/errors.js";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { PayloadTooLargeError, readBoundedJsonBody, sendJson, type RateLimiter } from "./accounts-http-server.js";
@@ -161,6 +162,7 @@ export async function handleListApiKeys(req: IncomingMessage, res: ServerRespons
       status: summary.status,
       createdAt: summary.createdAt,
       lastUsedAt: summary.lastUsedAt,
+      ...(summary.defaultScopes ? { defaultScopes: summary.defaultScopes } : {}),
     }));
     const responseBody: ListApiKeysResponse = { apiKeys: apiKeyDtos };
     sendJson(res, 200, responseBody);
@@ -205,6 +207,7 @@ export async function handleIssueApiKey(req: IncomingMessage, res: ServerRespons
       tenantId: session.tenantId,
       accessLevel: validation.data.accessLevel,
       subject: validation.data.subject,
+      ...(validation.data.defaultScopes ? { defaultScopes: normalizeDefaultScopes(validation.data.defaultScopes) } : {}),
     });
 
     // The raw token is deliberately NOT included in this log line — only

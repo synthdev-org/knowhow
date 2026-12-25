@@ -132,7 +132,7 @@ describe("buildDocumentWrite — Layer 2 propositions", () => {
       extractPropositions: async () => [
         {
           content: "Scoped to mobile only.",
-          context: { epistemicStatus: "decided", scopes: ["project:mobile"], sensitivity: "restricted" },
+          context: { epistemicStatus: "decided", scopes: ["team:mobile"], sensitivity: "restricted" },
         },
       ],
     });
@@ -141,7 +141,7 @@ describe("buildDocumentWrite — Layer 2 propositions", () => {
 
     const [proposition] = write.chunks[0]!.propositions;
     expect(proposition!.factContext).toMatchObject({
-      scopes: ["project:mobile"],
+      scopes: ["team:mobile"],
       scopeSource: "explicit",
       epistemicStatus: "decided",
       sensitivity: "restricted", // narrower than the chunk's inherited 'internal'
@@ -270,7 +270,7 @@ describe("buildEntityExtractionWrite", () => {
             fromEntity: { type: "service", name: "billing-api" },
             toEntity: { type: "service", name: "payments-api" },
             rel: "calls",
-            context: { epistemicStatus: "decided", scopes: ["project:mobile"], sensitivity: "restricted" },
+            context: { epistemicStatus: "decided", scopes: ["team:mobile"], sensitivity: "restricted" },
           },
         ],
       }),
@@ -288,7 +288,7 @@ describe("buildEntityExtractionWrite", () => {
       toEntity: { type: "service", name: "payments-api" },
       rel: "calls",
       factContext: {
-        scopes: ["project:mobile"],
+        scopes: ["team:mobile"],
         scopeSource: "explicit",
         epistemicStatus: "decided",
         sensitivity: "restricted", // narrower than the chunk's inherited 'internal'

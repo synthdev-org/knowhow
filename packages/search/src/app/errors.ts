@@ -21,3 +21,17 @@ export class InvalidRefError extends Error {
     this.name = "InvalidRefError";
   }
 }
+
+/**
+ * plan-rag-gaps-2026-12.md Phase 2 (INV-S11): a `scope_mode: "strict"` request that cannot be honoured (switch off, empty or
+ * oversized scope set). Thrown, never returned as an unscoped result; mcp-server maps it to INVALID_ARGUMENT.
+ */
+export class StrictScopeError extends Error {
+  constructor(
+    readonly reason: "flag_off" | "empty" | "invalid",
+    message: string,
+  ) {
+    super(message);
+    this.name = "StrictScopeError";
+  }
+}

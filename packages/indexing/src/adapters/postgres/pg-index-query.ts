@@ -417,6 +417,25 @@ const SENSITIVITY_FILTER_SQL = `(
         END
       ) <= $2`;
 
+// plan-rag-gaps-2026-12.md Phase 2 (INV-S5): opt-in strict scope mode, a PRE-LIMIT hard filter on every chunk/proposition
+// arm (dense, ANN-ordered, lexical; multi-query arms are separate `searchCandidates` calls and carry it too). $12 is the
+// caller's tag set as a bound `text[]`, or NULL when not strict (then the predicate is vacuously true, so default requests
+// return exactly what they did). SQL twin of `qualifiesForStrictScope`: untagged qualifies; a hit with any `note:` tag
+// qualifies only via a caller-held non-reserved `note:` tag; otherwise `global` or a caller-held `project:`/`group:` tag.
+// The `summary` arm has no fact_context and no scope tags (it aggregates chunks of any scope), so strict mode EXCLUDES summaries.
+const STRICT_SCOPE_FILTER_SQL = `($12::text[] IS NULL OR cardinality(COALESCE(fc.scopes, '{}'::text[])) = 0 OR (
+        CASE WHEN EXISTS (SELECT 1 FROM unnest(fc.scopes) AS t(tag) WHERE starts_with(t.tag, 'note:'))
+          THEN EXISTS (
+            SELECT 1 FROM unnest(fc.scopes) AS t(tag)
+            WHERE starts_with(t.tag, 'note:') AND t.tag <> 'note:_' AND t.tag = ANY($12::text[])
+          )
+          ELSE ('global' = ANY(fc.scopes) OR EXISTS (
+            SELECT 1 FROM unnest(fc.scopes) AS t(tag)
+            WHERE (starts_with(t.tag, 'project:') OR starts_with(t.tag, 'group:')) AND t.tag = ANY($12::text[])
+          ))
+        END
+      ))`;
+
 const SUPERSESSION_FILTER_SQL = `($8 OR NOT EXISTS (
         SELECT 1 FROM fact_supersessions fs WHERE fs.tenant_id = fc.tenant_id AND fs.superseded_id = fc.id
       ))`;
@@ -453,7 +472,8 @@ const DENSE_CHUNK_ARM_SQL = `    SELECT
       AND 'chunk' = ANY($7::text[])
       AND ${SENSITIVITY_FILTER_SQL}
       AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
-      AND ${SUPERSESSION_FILTER_SQL}`;
+      AND ${SUPERSESSION_FILTER_SQL}
+      AND ${STRICT_SCOPE_FILTER_SQL}`;
 
 const DENSE_PROPOSITION_ARM_SQL = `    SELECT
       'proposition'::text AS ref_type,
@@ -471,7 +491,8 @@ const DENSE_PROPOSITION_ARM_SQL = `    SELECT
       AND 'proposition' = ANY($7::text[])
       AND ${SENSITIVITY_FILTER_SQL}
       AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
-      AND ${SUPERSESSION_FILTER_SQL}`;
+      AND ${SUPERSESSION_FILTER_SQL}
+      AND ${STRICT_SCOPE_FILTER_SQL}`;
 
 const DENSE_SUMMARY_ARM_SQL = `    SELECT
       'summary'::text AS ref_type,
@@ -500,6 +521,8 @@ const DENSE_SUMMARY_ARM_SQL = `    SELECT
     WHERE e.tenant_id = $6
       AND e.source_type = 'summary'
       AND 'summary' = ANY($7::text[])
+      -- Strict scope (INV-S5): a summary carries no scope tags and aggregates chunks of any scope, so strict mode excludes it.
+      AND $12::text[] IS NULL
       AND (
         CASE ${SUMMARY_SENSITIVITY_EXPR_SQL}
           WHEN 'public' THEN 0 WHEN 'internal' THEN 1
@@ -591,6 +614,7 @@ const LEXICAL_CANDIDATES_SQL = `
       AND ${SENSITIVITY_FILTER_SQL}
       AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
       AND ${SUPERSESSION_FILTER_SQL}
+      AND ${STRICT_SCOPE_FILTER_SQL}
 
     UNION ALL
 
@@ -611,6 +635,7 @@ const LEXICAL_CANDIDATES_SQL = `
       AND ${SENSITIVITY_FILTER_SQL}
       AND ${SEARCH_CANDIDATES_TEMPORAL_WINDOW_SQL}
       AND ${SUPERSESSION_FILTER_SQL}
+      AND ${STRICT_SCOPE_FILTER_SQL}
   ) lexical_candidates
   ORDER BY base_score DESC, ref_type ASC, ref_id ASC
   LIMIT $5
@@ -1208,8 +1233,9 @@ export interface PgIndexQueryOptions {
 export interface DenseArmOutcome {
   rows: number;
   limit: number;
-  /** Which statement ran: `ann` = SEARCH_CANDIDATES_ANN_SQL, `default` = today's. */
-  shape: "ann" | "default";
+  /** Which statement ran: `ann` = SEARCH_CANDIDATES_ANN_SQL, `default` = today's, `strict` = today's under scope_mode strict
+   * (always the exact scan), kept apart so strict traffic never skews the `default` latency/short-fill series. */
+  shape: "ann" | "default" | "strict";
   /** Wall-clock of the dense statement alone (set_config excluded). */
   durationMs: number;
 }
@@ -1251,6 +1277,11 @@ export class PgIndexQuery implements IndexQuery {
   }
 
   async searchCandidates(req: SearchCandidatesRequest): Promise<CandidateHit[]> {
+    if (req.scopeMode === "strict" && (req.scopes === undefined || req.scopes.length === 0)) {
+      // Fail closed at the port (INV-S11): strict with nothing to match has no meaning and must never run unscoped.
+      throw new Error("searchCandidates: scopeMode 'strict' requires a non-empty scopes set");
+    }
+
     const effectiveSourceTypes = selectSupportedSourceTypes(req.sourceTypes, SUPPORTED_SOURCE_TYPES);
     if (effectiveSourceTypes.length === 0) {
       // Not an error — the caller asked only for types this phase's schema
@@ -1281,6 +1312,8 @@ export class PgIndexQuery implements IndexQuery {
         // re-derived via SQL EXTRACT on every scanned row (this file's
         // `temporalWindowPredicateSql` doc comment).
         monthDayOrdinal(req.asOf),
+        // $12 — plan-rag-gaps-2026-12.md Phase 2: the strict-scope tag set (bound `text[]`), NULL when not strict.
+        req.scopeMode === "strict" ? [...req.scopes!] : null,
       ];
 
       const dense = async (): Promise<CandidateHit[]> => {
@@ -1317,7 +1350,9 @@ export class PgIndexQuery implements IndexQuery {
         // fixed-size ANN pass, which starves a small tenant behind a denser
         // one (proven in the WS5 audit: 0 rows). efSearch alone only tunes
         // the GUC on today's statement.
-        const annFirst = iterativeScan !== undefined && iterativeScan !== "off";
+        // Strict scope (review round 3) is the exception: its selective filter can starve under hnsw.max_scan_tuples even with iterative
+        // scan, so strict always takes the exact-scan statement. Tradeoff: slower on large tenants (spec-search.md).
+        const annFirst = req.scopeMode !== "strict" && iterativeScan !== undefined && iterativeScan !== "off";
         const startedAt = performance.now();
         const { rows } = await client.query<CandidateRow>(
           annFirst ? SEARCH_CANDIDATES_ANN_SQL : SEARCH_CANDIDATES_SQL,
@@ -1328,7 +1363,7 @@ export class PgIndexQuery implements IndexQuery {
           this.options.onDenseArmOutcome?.({
             rows: rows.length,
             limit: req.limit,
-            shape: annFirst ? "ann" : "default",
+            shape: req.scopeMode === "strict" ? "strict" : annFirst ? "ann" : "default",
             durationMs,
           });
         } catch {

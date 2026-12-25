@@ -60,10 +60,17 @@ export interface WireQueryContext {
   components?: unknown;
   include_superseded?: boolean;
   include_expired?: boolean;
+  /**
+   * plan-rag-gaps-2026-12.md Phase 2: `"strict"` is the only accepted value; typed `unknown` so a bad value gets this
+   * module's named INVALID_ARGUMENT, not zod's generic error. Honoured by `knowhow_search` only (fetch/related ignore it).
+   */
+  scope_mode?: unknown;
 }
 
 /** The two fields a resolved caller identity supplies — the only source of `tenantId`/`accessLevel` for `buildQueryContext`. */
 export interface ResolvedIdentityForQuery {
+  /** Optional: only the audit log of `knowhow://projects` reads it; `buildQueryContext` never does. */
+  subject?: string;
   tenantId: string;
   accessLevel: AccessLevel;
   scopes?: string[];
@@ -105,6 +112,35 @@ function validateWireComponents(raw: unknown): string[] | undefined {
   return raw;
 }
 
+// plan-rag-gaps-2026-12.md Phase 2: strict-mode scope caps, the `projects` tag limits (projects/app/validation.ts
+// MAX_SCOPES / MAX_SCOPE_LENGTH); copied, not imported (mcp-server may not depend on projects/, same reasoning as
+// COMPONENT_ALLOWLIST_RE above). Applied ONLY to a strict request so non-strict `scopes` behaves exactly as before.
+const MAX_STRICT_SCOPES = 20;
+const MAX_STRICT_SCOPE_LENGTH = 100;
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARACTER_RE = /[\u0000-\u001f\u007f]/;
+
+function validateScopeMode(raw: unknown): "strict" | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (raw !== "strict") throw invalidArgument('query_context.scope_mode must be "strict" when present');
+  return "strict";
+}
+
+/** Validates the EFFECTIVE scopes of a strict request (the wire's, else the credential default). Empty is left to `Search`. */
+function validateStrictScopes(scopes: readonly string[] | undefined): void {
+  if (scopes === undefined) return;
+  if (scopes.length > MAX_STRICT_SCOPES) {
+    throw invalidArgument(`query_context.scopes must have at most ${MAX_STRICT_SCOPES} entries in strict mode (got ${scopes.length})`);
+  }
+  for (const tag of scopes) {
+    if (typeof tag !== "string" || tag.trim().length === 0 || tag !== tag.trim() || tag.length > MAX_STRICT_SCOPE_LENGTH || CONTROL_CHARACTER_RE.test(tag)) {
+      throw invalidArgument(
+        `query_context.scopes entries must be 1-${MAX_STRICT_SCOPE_LENGTH} characters, non-blank, without surrounding whitespace or control characters in strict mode`,
+      );
+    }
+  }
+}
+
 /**
  * Builds the internal `QueryContext` every `search/app` port call receives.
  * `tenantId`/`accessLevel` come ONLY from `identity`'s resolved principal;
@@ -127,11 +163,16 @@ function validateWireComponents(raw: unknown): string[] | undefined {
  * `GetRelated`) resolves it itself with the same `?? false` default this
  * function used to apply directly.
  */
-export function buildQueryContext(identity: ResolvedIdentityForQuery, wire: WireQueryContext | undefined): QueryContext {
+export function buildQueryContext(identity: ResolvedIdentityForQuery, wire: WireQueryContext | undefined, forSearch = true): QueryContext {
+  // `knowhow_fetch`/`knowhow_related` document that they ignore scope_mode, so it is neither validated nor carried for them.
+  const scopeMode = forSearch ? validateScopeMode(wire?.scope_mode) : undefined;
+  const scopes = wire?.scopes ?? identity.scopes; // INV-S8: explicit replaces the credential default, never merged
+  if (scopeMode === "strict") validateStrictScopes(scopes);
   return {
     tenantId: identity.tenantId,
     accessLevel: identity.accessLevel,
-    scopes: wire?.scopes ?? identity.scopes,
+    scopes,
+    ...(scopeMode !== undefined ? { scopeMode } : {}),
     asOf: wire?.as_of ?? new Date().toISOString(),
     environment: wire?.environment ?? null,
     region: wire?.region ?? null,
