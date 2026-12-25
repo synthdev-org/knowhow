@@ -75,6 +75,14 @@ describe("PgApiKeyStore.findByTokenHash", () => {
     });
   });
 
+  it("maps default_scopes to defaultScopes only when the column is non-null", async () => {
+    const row = { tenant_id: "t", access_level: "internal", subject: "s", status: "active" };
+    const withDefault = new PgApiKeyStore(fakePool(fakeClient([{ ...row, default_scopes: ["project:a"] }])));
+    const without = new PgApiKeyStore(fakePool(fakeClient([{ ...row, default_scopes: null }])));
+    await expect(withDefault.findByTokenHash(Buffer.from("h"))).resolves.toMatchObject({ defaultScopes: ["project:a"] });
+    expect(await without.findByTokenHash(Buffer.from("h"))).not.toHaveProperty("defaultScopes");
+  });
+
   it("returns null when no row matches the token hash", async () => {
     const store = new PgApiKeyStore(fakePool(fakeClient([])));
 

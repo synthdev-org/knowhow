@@ -14,6 +14,7 @@ interface Row {
   status: string;
   created_at: string | Date;
   last_used_at: string | Date | null;
+  default_scopes?: string[] | null;
 }
 
 function fakeClient(rows: Row[]): PgPoolClient & { calls: Array<{ sql: string; params?: unknown[] }>; released: boolean } {
@@ -75,6 +76,16 @@ describe("PgApiKeyLister.list", () => {
     expect(client.calls[2]?.params).toEqual(["t-1"]);
 
     expect(client.released).toBe(true);
+  });
+
+  it("maps default_scopes to defaultScopes only when the key has them", async () => {
+    const base = { tenant_id: "t-1", access_level: "internal", subject: "s", status: "active", created_at: "2026-07-27T00:00:00.000Z", last_used_at: null };
+    const client = fakeClient([{ ...base, id: "k1", default_scopes: ["project:a"] }, { ...base, id: "k2", default_scopes: null }]);
+
+    const result = await new PgApiKeyLister(fakePool(client)).list({ tenantId: "t-1" });
+
+    expect(result[0]?.defaultScopes).toEqual(["project:a"]);
+    expect(result[1]).not.toHaveProperty("defaultScopes");
   });
 
   it("normalizes string timestamps as well as Date instances", async () => {

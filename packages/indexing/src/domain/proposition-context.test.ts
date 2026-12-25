@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { FactContextWrite } from "./dtos.js";
-import { derivePropositionFactContext, narrowSensitivity, type PropositionContextOverlay } from "./proposition-context.js";
+import { derivePropositionFactContext, guardExtractedScopes, narrowSensitivity, type PropositionContextOverlay } from "./proposition-context.js";
 
 const CHUNK_FACT_CONTEXT: FactContextWrite = {
   scopes: ["global"],
@@ -54,11 +54,11 @@ describe("derivePropositionFactContext — scope precedence", () => {
   });
 
   it("REPLACES the inherited scopes entirely (never merges) when the extraction gives an explicit override", () => {
-    const overlay: PropositionContextOverlay = { epistemicStatus: "stated", scopes: ["project:mobile"] };
+    const overlay: PropositionContextOverlay = { epistemicStatus: "stated", scopes: ["team:mobile"] };
 
     const result = derivePropositionFactContext(CHUNK_FACT_CONTEXT, overlay);
 
-    expect(result.scopes).toEqual(["project:mobile"]);
+    expect(result.scopes).toEqual(["team:mobile"]);
     expect(result.scopeSource).toBe("explicit");
   });
 
@@ -218,5 +218,51 @@ describe("derivePropositionFactContext — components cascade (Decision D2)", ()
 
     expect(result.components).toEqual([]);
     expect(Object.prototype.hasOwnProperty.call(result, "components")).toBe(true);
+  });
+});
+
+describe("guardExtractedScopes (plan-rag-gaps-2026-12.md Phase 2, INV-S10)", () => {
+  it("never lets document content mint global or retarget a project/note source", () => {
+    expect(guardExtractedScopes(["project:a"], ["global"])).toBeUndefined();
+    expect(guardExtractedScopes(["project:a"], ["project:b"])).toBeUndefined();
+    expect(guardExtractedScopes(["note:me"], ["note:other", "global"])).toBeUndefined();
+    expect(guardExtractedScopes(["project:a"], ["project:b", "group:g"])).toBeUndefined();
+    expect(guardExtractedScopes(["project:a", "group:g"], ["group:g", "group:h"])).toEqual(["group:g"]);
+  });
+
+  it("keeps tags the source already carries; a global source cannot be narrowed to a project by content", () => {
+    expect(guardExtractedScopes(["project:a"], ["project:a"])).toEqual(["project:a"]);
+    expect(guardExtractedScopes(["global"], ["project:a", "global"])).toEqual(["global"]);
+    expect(guardExtractedScopes(["global"], ["project:a"])).toBeUndefined();
+    expect(guardExtractedScopes(["global"], ["note:x"])).toBeUndefined();
+  });
+
+  it.each<[string, string[], string[] | undefined, string[] | undefined]>([
+    ["empty extracted list", ["project:a"], [], undefined],
+    ["global from a global chunk is kept", ["global"], ["global"], ["global"]],
+    ["global from a non-global chunk is dropped", ["project:a"], ["global"], undefined],
+    ["note: not on the chunk is dropped", [], ["note:x"], undefined],
+    ["note: on the chunk is kept", ["note:x"], ["note:x"], ["note:x"]],
+    ["group: not on the chunk is dropped", ["project:a"], ["group:g"], undefined],
+    ["team: (an unreserved label) passes through", ["project:a"], ["team:t"], ["team:t"]],
+    ["bare label passes through", [], ["finance"], ["finance"]],
+    ["duplicates are not collapsed", ["project:a"], ["project:a", "project:a"], ["project:a", "project:a"]],
+    ["case differs: PROJECT:A is not the chunk tag, but is not reserved by prefix either", ["project:a"], ["Project:A"], ["Project:A"]],
+    ["case differs: project:A is dropped (exact prefix, tag not on chunk)", ["project:a"], ["project:A"], undefined],
+    ["mixed: unreserved kept, minted dropped, order preserved", ["project:a"], ["x", "global", "project:a", "project:z", "y"], ["x", "project:a", "y"]],
+    ["chunk with no tags cannot grant a project", [], ["project:a"], undefined],
+  ])("%s", (_name, chunk, extracted, expected) => {
+    expect(guardExtractedScopes(chunk, extracted)).toEqual(expected);
+  });
+
+  it("is a no-op without an extracted override", () => {
+    expect(guardExtractedScopes(["project:a"], undefined)).toBeUndefined();
+  });
+
+  it("derivePropositionFactContext inherits when every extracted tag is dropped", () => {
+    const chunk: FactContextWrite = { ...CHUNK_FACT_CONTEXT, scopes: ["project:a"] };
+    const out = derivePropositionFactContext(chunk, { epistemicStatus: "stated", scopes: ["global", "project:evil"] });
+    expect(out.scopes).toEqual(["project:a"]);
+    expect(out.scopeSource).toBe("inherited");
   });
 });

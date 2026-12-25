@@ -35,3 +35,11 @@ engines:
       - "tools/agent-notes-search-latency-check.ts"
       - "packages/search/src/domain/ranking-policy.ts"
       - "packages/agent-notes/src/domain/grammar.ts"
+      # RAG-gaps (plan-rag-gaps-2026-12.md): flat branch tables / sequential report printers.
+      - "packages/injection-shapes/src/index.ts"
+      - "packages/search/src/domain/evidence.ts"
+      - "packages/mcp-server/src/app/search-tool.ts"
+      - "packages/mcp-server/src/adapters/http/tool-registrations.ts"
+      - "packages/indexing/src/adapters/postgres/pg-index-query.ts"
+      - "tools/golden-set-search-eval.ts"
+      - "tools/injection-flag-rate.ts"

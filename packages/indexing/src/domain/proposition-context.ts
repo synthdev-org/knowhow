@@ -41,6 +41,21 @@ export interface PropositionContextOverlay {
   components?: string[];
 }
 
+/**
+ * plan-rag-gaps-2026-12.md Phase 2 (INV-S10, found by the audit): the overlay's `scopes` come from an LLM reading document
+ * CONTENT, so they must never mint an identity the source was not configured with. `global` and any `note:` tag the chunk does
+ * not itself carry are dropped, as is any `project:` or `group:` tag unless the chunk already carries that exact tag (INV-S10); other tags (narrowing labels) pass as before. An overlay left with
+ * no tags is treated as omitted (inherit). Applied at derivation, i.e. to NEW writes only; stored rows are never rewritten.
+ */
+export function guardExtractedScopes(chunkScopes: readonly string[], extracted: readonly string[] | undefined): string[] | undefined {
+  if (extracted === undefined) return undefined;
+  const kept = extracted.filter((tag) => {
+    if (chunkScopes.includes(tag)) return true;
+    return !(tag === "global" || tag.startsWith("note:") || tag.startsWith("group:") || tag.startsWith("project:"));
+  });
+  return kept.length === 0 ? undefined : kept;
+}
+
 const SENSITIVITY_RANK: Record<Sensitivity, number> = {
   public: 0,
   internal: 1,
@@ -99,8 +114,9 @@ export function derivePropositionFactContext(
   chunkFactContext: FactContextWrite,
   overlay: PropositionContextOverlay,
 ): FactContextWrite {
-  const hasExplicitScopes = overlay.scopes !== undefined;
-  const scopes = hasExplicitScopes ? [...overlay.scopes!] : [...chunkFactContext.scopes];
+  const explicitScopes = guardExtractedScopes(chunkFactContext.scopes, overlay.scopes);
+  const hasExplicitScopes = explicitScopes !== undefined;
+  const scopes = hasExplicitScopes ? [...explicitScopes] : [...chunkFactContext.scopes];
 
   const factContext: FactContextWrite = {
     scopes,

@@ -22,9 +22,18 @@ import type { EmbeddableSourceType, Sensitivity } from "@knowhow/indexing";
 
 export type AccessLevel = Sensitivity;
 
+/** Max entries / characters per entry of a strict scope set (the `projects` tag limits, projects/app/validation.ts). */
+export const STRICT_SCOPE_MAX_ENTRIES = 20;
+export const STRICT_SCOPE_MAX_LENGTH = 100;
+
 export interface QueryContext {
   tenantId: string;
   scopes?: string[];
+  /**
+   * plan-rag-gaps-2026-12.md Phase 2: opt-in strict scoping for `Search` only. `'strict'` turns the caller's `scopes` from a
+   * ranking signal into a pre-LIMIT hard filter (a relevance aid, not an authorization boundary). Absent = ranking-only.
+   */
+  scopeMode?: "strict";
   asOf: string; // ISO 8601; default "now", resolved by the caller before this type is built
   accessLevel: AccessLevel;
   environment?: string | null;
@@ -35,7 +44,8 @@ export interface QueryContext {
   // — Assumption A3) or, once query-context inference (Decision D3) ships,
   // inferred. Ranking-only, same treatment as scopes/environment/region
   // above — never a hard filter, so it is likewise excluded from
-  // `HardFilterContext` below.
+  // `HardFilterContext` below. (`scopes`, not `components`, becomes a hard filter under `scopeMode: 'strict'`, Phase 2,
+  // entering `HardFilterContext.strictScopes`.)
   components?: string[];
   includeSuperseded: boolean;
   // Decision D3 (2026-08-09, docs/plans/plan-context-intelligence.md;
@@ -88,6 +98,10 @@ export interface HardFilterContext {
   // byte-identically to before this field existed. Server-recomputed, never
   // carried in the cursor payload.
   sourceTypes?: EmbeddableSourceType[];
+  // plan-rag-gaps-2026-12.md Phase 2 (INV-S6): the strict-mode scope set, present ONLY for a strict `Search` request
+  // (set by `Search`, never by `toHardFilterContext`, so `GetRef`/`GetRelated` hashes are untouched). Binds a cursor to
+  // the scope filter that minted it. Size-bounded (STRICT_SCOPE_MAX_*), enforced in `computeFilterHash`.
+  strictScopes?: string[];
 }
 
 export function toHardFilterContext(context: QueryContext): HardFilterContext {

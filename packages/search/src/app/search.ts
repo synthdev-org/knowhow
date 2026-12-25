@@ -5,7 +5,7 @@
 // pure (no I/O); stages 2, 3, 5 are the only port calls.
 import type { Embedder } from "@knowhow/embedding";
 import type { InferredQueryContext, QueryRewriter } from "@knowhow/enrichment";
-import type { EmbeddableSourceType, IndexQuery, RelatedEntitiesForRequest } from "@knowhow/indexing";
+import type { CandidateHit, EmbeddableSourceType, IndexQuery, RelatedEntitiesForRequest } from "@knowhow/indexing";
 import { RerankerCapacityExceededError, type Reranker } from "@knowhow/reranking";
 import { withTimeout } from "@knowhow/timeouts";
 
@@ -25,7 +25,14 @@ import {
 import { fuseCandidateArms } from "../domain/candidate-fusion.js";
 import { SearchUnavailable } from "../domain/degradation.js";
 import type { QueryActivityRecorder } from "../domain/query-activity.js";
-import { type HardFilterContext, toHardFilterContext, type QueryContext } from "../domain/query-context.js";
+import {
+  type HardFilterContext,
+  STRICT_SCOPE_MAX_ENTRIES,
+  STRICT_SCOPE_MAX_LENGTH,
+  toHardFilterContext,
+  type QueryContext,
+} from "../domain/query-context.js";
+import { StrictScopeError } from "./errors.js";
 import { mergeInferredQueryContext } from "../domain/query-context-inference.js";
 import type { QueryPlan, QueryPlanner } from "../domain/query-planner.js";
 import { compareScoredResults, type RankingContext, type RankingPolicy, type Ref, type ScoredResult } from "../domain/ranking-policy.js";
@@ -49,6 +56,10 @@ import {
   SEARCH_OVERFETCH_FACTOR,
   SEARCH_OVERFETCH_FLOOR,
 } from "./overfetch.js";
+import { assessEvidence } from "./annotate-evidence.js";
+import { annotateInjection, type InjectionDetector, type InjectionFlag } from "./annotate-injection.js";
+import { annotateScope, type ScopeAnnotationOutcome } from "./annotate-scope.js";
+import { resolveEvidenceMode, type EvidenceAssessment, type EvidenceMode } from "../domain/evidence.js";
 import { lookupSourceMarks, refMarkKey, type UnverifiedSourcePolicy } from "./source-marking.js";
 import { lookupProfilePointers, type ProfilePointerFailure, type ProfilePointerLookupPort } from "./profile-pointers.js";
 import { callWithOneRetry } from "./retry.js";
@@ -225,6 +236,47 @@ export interface SearchDeps {
    * metric label); best-effort, a throwing callback is dropped.
    */
   onResultSources?: (sources: string[]) => void;
+  /**
+   * plan-rag-gaps-2026-12.md Phase 1: SEARCH_SCOPE_FEATURES_ENABLED. Off/undefined = no `scopeMatch`/`inScopeCount`
+   * (the pre-change pipeline). Resolved at the composition root (rule 13); default-on there, not here.
+   */
+  scopeFeaturesEnabled?: boolean;
+  /** Counter hook for `search_scope_annotation_total{outcome}`. Best-effort. */
+  onScopeAnnotation?: (outcome: ScopeAnnotationOutcome) => void;
+  /**
+   * INV-O1: an annotator failed; the search still succeeds with that annotation absent. Feeds
+   * `search_annotation_degraded_total{annotation}` (closed set `scope|evidence|injection`). Best-effort.
+   */
+  onAnnotationDegraded?: (annotation: "scope" | "evidence" | "injection") => void;
+  /** Phase 2 counters: `search_strict_scope_total{outcome}` (closed set below) and `search_strict_scope_empty_total`. Best-effort. */
+  onStrictScope?: (outcome: "applied" | "rejected_flag_off" | "rejected_invalid") => void;
+  onStrictScopeEmpty?: () => void;
+  /** A first-page strict request that retrieved nothing (typo'd or unindexed scope tag looks exactly like this). Best-effort. */
+  onStrictScopeEmptyResult?: () => void;
+  /** Wall time of one injection detector pass over a page, in ms. Best-effort. */
+  onInjectionScanDuration?: (surface: "search" | "fetch", durationMs: number) => void;
+  /**
+   * plan-rag-gaps-2026-12.md Phase 4: SEARCH_EVIDENCE_MODE (`off` | `observe` | `expose`) and SEARCH_EVIDENCE_FLOOR, a floor on
+   * the pre-policy dense cosine. Off/undefined = no evidence work at all. `expose` without a floor runs as `observe`
+   * (INV-E1). Resolved at the composition root (rule 13).
+   */
+  evidenceMode?: EvidenceMode;
+  evidenceFloor?: number;
+  /** INDEXING_HYBRID_RETRIEVAL: under it `baseScore` is a rank-fusion value, not a cosine, so evidence is `unknown` (INV-E3). */
+  hybridRetrieval?: boolean;
+  /** Observation hook for `search_evidence_total{level}` and the eval; called in `observe` and `expose`. Best-effort. */
+  onEvidence?: (assessment: EvidenceAssessment) => void;
+  /**
+   * plan-rag-gaps-2026-12.md Phase 5: SEARCH_INJECTION_ANNOTATION_ENABLED (default off, resolved at the composition root). Off/undefined =
+   * no detector call, no key. Annotate only: never an input to ranking, filtering, dedup or the cursor (INV-I1).
+   */
+  injectionAnnotationEnabled?: boolean;
+  /** The detector; defaults to the shared `injection-shapes` leaf. A seam so a test can make it throw or count (INV-O1, I3). */
+  injectionDetector?: InjectionDetector;
+  /** Counting seam (INV-I3): characters scanned per detector call. Tests assert counts, never time. Best-effort. */
+  onInjectionScanned?: (characters: number) => void;
+  /** One call per flagged hit, with the raw document source ("" unknown; the callback buckets it) and the closed kinds. Best-effort. */
+  onInjectionSuspected?: (flag: InjectionFlag) => void;
 }
 
 /**
@@ -260,7 +312,7 @@ export class Search {
       return await this.executeUnobserved(query, queryContext, opts);
     } catch (error) {
       // A client's own bad cursor is a rejected request, not a failing service: keep it out of the error count.
-      failed = !(error instanceof InvalidCursorError);
+      failed = !(error instanceof InvalidCursorError || error instanceof StrictScopeError);
       if (error instanceof InvalidCursorError) {
         try {
           this.deps.onCursorRejected?.(error.rejection);
@@ -297,12 +349,14 @@ export class Search {
     // merge) below — see query-context.ts's `toHardFilterContext` doc
     // comment for why the two fields resolve on different schedules.
     const effectiveSourceTypes = this.deps.sourceTypes ?? DEFAULT_SEARCH_SOURCE_TYPES;
+    const strictScopes = this.resolveStrictScopes(queryContext);
     // A12: set on the BASE context (decode runs before the includePastExpired
     // override, mint after it) and left undefined for the default set so
     // default-set cursors hash byte-identically.
     const baseHardFilterContext: HardFilterContext = {
       ...toHardFilterContext(queryContext),
       ...(sameSet(effectiveSourceTypes, DEFAULT_SEARCH_SOURCE_TYPES) ? {} : { sourceTypes: effectiveSourceTypes }),
+      ...(strictScopes !== undefined ? { strictScopes } : {}),
     };
 
     // Stage 1 (Plan) — pure, no I/O. Always run, even on a cursor-continued
@@ -363,6 +417,7 @@ export class Search {
           includeSuperseded: queryContext.includeSuperseded,
           includeExpired: hardFilterContext.includeExpired,
           includePastExpired: hardFilterContext.includePastExpired,
+          ...(strictScopes !== undefined ? { scopes: strictScopes, scopeMode: "strict" as const } : {}),
           limit: overfetchLimit,
         }),
       ),
@@ -370,6 +425,14 @@ export class Search {
     const primary = settled[0]!;
     if (primary.status === "rejected") {
       throw new SearchUnavailable("indexQuery.searchCandidates failed", primary.reason);
+    }
+    if (strictScopes !== undefined) {
+      // Counted only once retrieval succeeded, so a bad cursor or an unavailable index is not an "applied" strict request.
+      try {
+        this.deps.onStrictScope?.("applied");
+      } catch {
+        // telemetry is best-effort
+      }
     }
     const armCandidates = [primary.value];
     const usedRewrites: string[] = [];
@@ -490,12 +553,23 @@ export class Search {
         page.map((item) => item.ref),
         { timeoutMs: this.deps.conventionsPointerTimeoutMs, onFailure: this.deps.onConventionsPointerFailure },
       ),
-      lookupSourceMarks(this.deps.unverifiedSources, queryContext.tenantId, page.map((item) => item.ref), this.deps.onResultSources !== undefined),
+      this.lookupSources(queryContext.tenantId, page.map((item) => item.ref)),
     ]);
     const markedResults =
       sourceMarks.marks.size === 0
         ? resultsWithRelated
         : resultsWithRelated.map((item) => ({ ...item, ...sourceMarks.marks.get(refMarkKey(item.ref)) }));
+    if (strictScopes !== undefined && !isContinuation && page.length === 0) {
+      try {
+        this.deps.onStrictScopeEmptyResult?.();
+      } catch {
+        // telemetry is best-effort
+      }
+    }
+    const scoped = this.annotateScopes(markedResults, queryContext);
+    const injected = this.annotateInjections(scoped?.results ?? markedResults, sourceMarks.sources);
+    // Evidence is a first-page-only, read-only signal over the PRE-policy pool (INV-E4, E5, E6).
+    const evidence = isContinuation ? undefined : this.annotateEvidence(candidates, queryContext, queryArms, scoped?.inScopeCount, hardFilterContext.includeExpired || hardFilterContext.includePastExpired);
     // Raw per-result sources ("" when unresolved: summaries/communities); the composition root buckets them into a closed label set.
     if (this.deps.onResultSources !== undefined) {
       try {
@@ -521,8 +595,10 @@ export class Search {
     });
 
     const result: SearchResult = {
-      results: markedResults,
+      results: injected?.results ?? scoped?.results ?? markedResults,
       nextCursor,
+      ...(scoped !== undefined ? { inScopeCount: scoped.inScopeCount } : {}),
+      ...(evidence !== undefined ? { evidence } : {}),
       ...(profilePointers !== undefined ? { profilePointers } : {}),
       plan: {
         strategy: lookupRoute ? "raw" : plan.strategy,
@@ -570,6 +646,172 @@ export class Search {
     });
 
     return result;
+  }
+
+  /**
+   * Phase 2 (INV-S11, fail closed): the strict scope set for this request, or `undefined` when not strict. A strict request
+   * that cannot be honoured throws `StrictScopeError` BEFORE any retrieval, so it can never return an unscoped result.
+   */
+  private resolveStrictScopes(queryContext: QueryContext): string[] | undefined {
+    if (queryContext.scopeMode !== "strict") return undefined;
+    const reject = (reason: "flag_off" | "empty" | "invalid", message: string): never => {
+      try {
+        if (reason === "flag_off") this.deps.onStrictScope?.("rejected_flag_off");
+        if (reason === "invalid") this.deps.onStrictScope?.("rejected_invalid");
+        if (reason === "empty") this.deps.onStrictScopeEmpty?.();
+      } catch {
+        // telemetry is best-effort
+      }
+      throw new StrictScopeError(reason, message);
+    };
+    if (this.deps.scopeFeaturesEnabled !== true) {
+      return reject("flag_off", "scope_mode 'strict' is unavailable: SEARCH_SCOPE_FEATURES_ENABLED is off");
+    }
+    const scopes = [...new Set(queryContext.scopes ?? [])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    if (scopes.length === 0) {
+      return reject("empty", "scope_mode 'strict' requires a non-empty scopes set (explicit or the credential default)");
+    }
+    if (scopes.length > STRICT_SCOPE_MAX_ENTRIES || scopes.some((tag) => tag.length === 0 || tag.length > STRICT_SCOPE_MAX_LENGTH)) {
+      return reject("invalid", `scope_mode 'strict' accepts at most ${STRICT_SCOPE_MAX_ENTRIES} scopes of 1-${STRICT_SCOPE_MAX_LENGTH} characters`);
+    }
+    return scopes;
+  }
+
+  /**
+   * Scope annotator (plan-rag-gaps-2026-12.md Phase 1, INV-O1): an independent step with its own switch. A throw leaves the
+   * page unannotated, counts `search_annotation_degraded_total{annotation="scope"}` and logs one warn (no query text); the
+   * search itself never fails over it.
+   */
+  private annotateScopes(page: ScoredResult[], queryContext: QueryContext): ReturnType<typeof annotateScope> {
+    if (this.deps.scopeFeaturesEnabled !== true) return undefined;
+    try {
+      const annotation = annotateScope(page, queryContext.scopes);
+      if (annotation?.outcome !== undefined) this.emitScopeOutcome(annotation.outcome, queryContext.tenantId);
+      return annotation;
+    } catch (error) {
+      console.warn("search: scope annotation degraded to absent", { annotation: "scope", error: error instanceof Error ? error.name : "unknown" });
+      try {
+        this.deps.onAnnotationDegraded?.("scope");
+      } catch {
+        // telemetry is best-effort
+      }
+      return undefined;
+    }
+  }
+
+  /**
+   * Evidence annotator (plan-rag-gaps-2026-12.md Phase 4, INV-O1): independent step with its own mode. Returns the wire object
+   * only in `expose`; `observe` reports through `onEvidence` alone. A throw drops the annotation, counts
+   * `search_annotation_degraded_total{annotation="evidence"}` and logs one warn (no query text); the search never fails over it.
+   */
+  private annotateEvidence(
+    candidates: readonly CandidateHit[],
+    queryContext: QueryContext,
+    queryArms: number,
+    inScopeCount: number | undefined,
+    includeHistory: boolean,
+  ): { level: EvidenceAssessment["level"]; reasons: EvidenceAssessment["reasons"] } | undefined {
+    const { mode } = resolveEvidenceMode(this.deps.evidenceMode ?? "off", this.deps.evidenceFloor);
+    if (mode === "off") return undefined;
+    try {
+      const assessment = assessEvidence({
+        candidates,
+        includeHistory,
+        asOf: queryContext.asOf,
+        retrieval: this.deps.hybridRetrieval === true ? "hybrid" : queryArms > 1 ? "multi_query" : "dense",
+        floor: this.deps.evidenceFloor,
+        inScopeCount,
+      });
+      try {
+        this.deps.onEvidence?.(assessment);
+      } catch {
+        // telemetry is best-effort: a broken counter must neither fail the search nor drop the annotation
+      }
+      return mode === "expose" ? { level: assessment.level, reasons: assessment.reasons } : undefined;
+    } catch (error) {
+      console.warn("search: evidence annotation degraded to absent", { annotation: "evidence", error: error instanceof Error ? error.name : "unknown" });
+      try {
+        this.deps.onAnnotationDegraded?.("evidence");
+      } catch {
+        // telemetry is best-effort
+      }
+      return undefined;
+    }
+  }
+
+  /**
+   * Injection annotator (plan-rag-gaps-2026-12.md Phase 5, INV-O1): independent step with its own switch. Scans the content already in
+   * hand (no extra lookup). A throw leaves the page unflagged, counts `search_annotation_degraded_total{annotation="injection"}` and logs one
+   * warn (no content or query text); the search itself never fails over it. Kinds go to the log only.
+   */
+  private annotateInjections(page: ScoredResult[], sources: ReadonlyMap<string, string>): ReturnType<typeof annotateInjection> {
+    if (this.deps.injectionAnnotationEnabled !== true) return undefined;
+    const startedAt = performance.now();
+    try {
+      const annotation = annotateInjection(page, sources, this.deps.injectionDetector, this.deps.onInjectionScanned);
+      this.emitScanDuration(performance.now() - startedAt);
+      if (annotation !== undefined) this.emitInjections(annotation.flagged);
+      return annotation;
+    } catch (error) {
+      console.warn("search: injection annotation degraded to absent", { annotation: "injection", error: error instanceof Error ? error.name : "unknown" });
+      try {
+        this.deps.onAnnotationDegraded?.("injection");
+      } catch {
+        // telemetry is best-effort
+      }
+      return undefined;
+    }
+  }
+
+  /**
+   * Source lookup for marking and/or the counters' source label. Marking fails closed (an unmarked agent note must never be returned), but
+   * when marking is off the lookup only feeds a label: a failure then degrades that label to "" (bucket "other"), counted, never the search.
+   */
+  private async lookupSources(tenantId: string, refs: readonly Ref[]): ReturnType<typeof lookupSourceMarks> {
+    const injectionLabel = this.deps.injectionAnnotationEnabled === true && this.deps.onInjectionSuspected !== undefined;
+    const needSources = this.deps.onResultSources !== undefined || injectionLabel;
+    try {
+      return await lookupSourceMarks(this.deps.unverifiedSources, tenantId, refs, needSources);
+    } catch (error) {
+      if (!needSources || (this.deps.unverifiedSources?.origins.size ?? 0) > 0) throw error;
+      console.warn("search: source label lookup degraded to unknown", { annotation: "injection", error: error instanceof Error ? error.name : "unknown" });
+      // Only the injection counter's label is at stake when injection annotation is off (the result-source counter just buckets "other"), so
+      // do not report an injection degrade the operator could not act on.
+      if (injectionLabel) {
+        try {
+          this.deps.onAnnotationDegraded?.("injection");
+        } catch {
+          // telemetry is best-effort
+        }
+      }
+      return { marks: new Map(), sources: new Map() };
+    }
+  }
+
+  private emitScanDuration(durationMs: number): void {
+    try {
+      this.deps.onInjectionScanDuration?.("search", durationMs);
+    } catch {
+      // telemetry is best-effort
+    }
+  }
+
+  private emitInjections(flagged: readonly InjectionFlag[]): void {
+    try {
+      for (const flag of flagged) this.deps.onInjectionSuspected?.(flag);
+      console.info("search.injection_suspected", { count: flagged.length, flagged: flagged.map((f) => ({ ref: `${f.ref.type}:${f.ref.id}`, kinds: f.kinds })) });
+    } catch {
+      // telemetry is best-effort: a broken counter must neither fail the search nor drop the annotation
+    }
+  }
+
+  private emitScopeOutcome(outcome: ScopeAnnotationOutcome, tenantId: string): void {
+    try {
+      this.deps.onScopeAnnotation?.(outcome);
+      if (outcome === "none_in_scope") console.info("search: no returned hit is in the caller's scope", { tenantId });
+    } catch {
+      // telemetry is best-effort: a broken counter must neither fail the search nor drop the annotation
+    }
   }
 
   /**

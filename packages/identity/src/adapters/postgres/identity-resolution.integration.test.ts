@@ -83,7 +83,11 @@ const TENANCY_MIGRATION_PATH = path.join(
   "../../../../tenancy/src/adapters/postgres/migrations/0001_create_tenant.sql",
 );
 
+// Applied AFTER the api_key fixture rows exist, so the suite proves the migration on pre-existing rows.
+const DEFAULT_SCOPES_MIGRATION_PATH = path.join(CURRENT_DIR, "migrations/0006_api_key_default_scopes.sql");
+
 const RESOLUTION_ROLE = "identity_resolution_test_role";
+const EXTRA_GRANTEE_ROLE = "identity_extra_grantee_test_role";
 const MANAGEMENT_ROLE = "identity_management_test_role";
 
 describe("identity/adapters/postgres — real Postgres", () => {
@@ -157,6 +161,13 @@ describe("identity/adapters/postgres — real Postgres", () => {
        VALUES ($1, $2, 'internal', 'svc-a', 'active'), ($3, $4, 'public', 'svc-b', 'active');`,
       [tenantA, tokenHashA, tenantB, tokenHashB],
     );
+    // A grantee other than identity_resolution, on the pre-0006 function: the migration must not drop its EXECUTE.
+    await client.query(`DROP ROLE IF EXISTS ${EXTRA_GRANTEE_ROLE};`);
+    await client.query(`CREATE ROLE ${EXTRA_GRANTEE_ROLE} NOLOGIN;`);
+    await client.query("REVOKE EXECUTE ON FUNCTION identity.resolve_api_key(BYTEA) FROM PUBLIC;");
+    await client.query(`GRANT EXECUTE ON FUNCTION identity.resolve_api_key(BYTEA) TO ${EXTRA_GRANTEE_ROLE};`);
+    await client.query(readFileSync(DEFAULT_SCOPES_MIGRATION_PATH, "utf-8"));
+    await client.query("UPDATE identity.api_key SET default_scopes = ARRAY['project:a','group:g'] WHERE key_hash = $1;", [tokenHashB]);
     await client.query(
       `INSERT INTO identity.wiki_ingress (tenant_id, ingress_key, secret_hash, status)
        VALUES ($1, $2, NULL, 'active'), ($3, $4, NULL, 'active');`,
@@ -204,6 +215,7 @@ describe("identity/adapters/postgres — real Postgres", () => {
     await client.query("DROP SCHEMA IF EXISTS identity CASCADE;");
     await client.query(`DROP ROLE IF EXISTS ${RESOLUTION_ROLE};`);
     await client.query(`DROP ROLE IF EXISTS ${MANAGEMENT_ROLE};`);
+    await client.query(`DROP ROLE IF EXISTS ${EXTRA_GRANTEE_ROLE};`);
     // Clean up only the fixture rows this suite added to tenancy.tenant — it
     // is not tenancy/'s data owner, so it never drops that schema/table.
     await client.query("DELETE FROM tenancy.tenant WHERE id IN ($1, $2);", [tenantA, tenantB]);
@@ -223,14 +235,46 @@ describe("identity/adapters/postgres — real Postgres", () => {
           access_level: string;
           subject: string;
           status: string;
+          default_scopes: string[] | null;
         }>("SELECT * FROM identity.resolve_api_key($1);", [tokenHashA]);
 
+        // A row that existed before the default_scopes migration resolves with NULL (no default).
         expect(rows).toEqual([
-          { tenant_id: tenantA, access_level: "internal", subject: "svc-a", status: "active" },
+          { tenant_id: tenantA, access_level: "internal", subject: "svc-a", status: "active", default_scopes: null },
         ]);
       } finally {
         await client.query("COMMIT");
       }
+    });
+
+    it("keeps EXECUTE for a non-default grantee across the 0006 drop-and-recreate, and does not widen it to PUBLIC", async () => {
+      const { rows } = await client.query<{ extra: boolean; pub: boolean }>(
+        `SELECT has_function_privilege('${EXTRA_GRANTEE_ROLE}', 'identity.resolve_api_key(bytea)', 'EXECUTE') AS extra,
+                EXISTS (SELECT 1 FROM pg_proc p, aclexplode(p.proacl) x
+                        WHERE p.oid = 'identity.resolve_api_key(bytea)'::regprocedure AND x.grantee = 0) AS pub;`,
+      );
+      expect(rows).toEqual([{ extra: true, pub: false }]);
+    });
+
+    it("resolves a key's default_scopes through the SECURITY DEFINER function, and the CHECK refuses an empty or oversized set", async () => {
+      await client.query("BEGIN");
+      try {
+        await client.query(`SET LOCAL ROLE ${RESOLUTION_ROLE};`);
+        const { rows } = await client.query<{ default_scopes: string[] | null }>(
+          "SELECT default_scopes FROM identity.resolve_api_key($1);",
+          [tokenHashB],
+        );
+        expect(rows).toEqual([{ default_scopes: ["project:a", "group:g"] }]);
+      } finally {
+        await client.query("COMMIT");
+      }
+      await expect(
+        client.query(
+          `INSERT INTO identity.api_key (tenant_id, key_hash, access_level, subject, default_scopes)
+           VALUES ($1, $2, 'internal', 'x', ARRAY[]::text[]);`,
+          [tenantA, hashApiKeyToken("integration-test-token-empty")],
+        ),
+      ).rejects.toThrow(/check/i);
     });
 
     it("resolves a wiki_ingress by key through the SECURITY DEFINER function with no tenant context set", async () => {

@@ -56,6 +56,7 @@ import { loadCodeAnalysisConfig } from "./config/code-analysis.config.js";
 import { allowedRootsFor, loadCodeRootsConfig } from "./config/code-roots.config.js";
 import { agentNotesSourcedPushSource } from "@knowhow/agent-notes";
 import { loadAgentNotesConfig } from "./config/agent-notes.config.js";
+import { createCredentialDefaultScopesApplied, createCredentialDefaultScopesIssued, createProjectsResourceReadHook, createSearchAnnotationHooks } from "./search-observability.js";
 import { loadUnverifiedSources, recordResultsReturned, seedResultSourceLabels } from "./search-result-source-observability.js";
 import { loadProjectsConfig } from "./config/projects.config.js";
 import { createAgentKeyRejectedCounter, createAgentNotesTelemetry, MAX_SAMPLED_TENANTS, registerAgentNotesGauges } from "./agent-notes-runtime/agent-notes-metrics.js";
@@ -68,7 +69,7 @@ import { composeProjectsGithub } from "./projects-runtime/compose-projects-githu
 import { loadConnectorsConfig } from "./config/connectors.config.js";
 import { loadConnectorsWebhookConfig } from "./config/connectors-webhook.config.js";
 import { loadMcpServerConfig } from "./config/mcp-server.config.js";
-import { buildRankingWeights, buildSearchTuning, checkMultiQueryCompatibility, loadSearchConfig } from "./config/search.config.js";
+import { buildRankingWeights, buildSearchTuning, checkMultiQueryCompatibility, evidenceStartupMessages, loadSearchConfig } from "./config/search.config.js";
 import { createQueryOutcomeRecorder } from "./search-query-duration-observability.js";
 import { loadWikiConfig } from "./config/wiki.config.js";
 import { loadSkillsConfig } from "./config/skills.config.js";
@@ -276,6 +277,7 @@ import { ParseCodeFilesOffLoop } from "@knowhow/indexing";
 import { CodeDocumentPurger } from "./projects-runtime/code-document-purger.js";
 import { PROJECT_CAPABLE_SOURCES, toProjectPolicyLookup } from "./projects-runtime/project-policy-wiring.js";
 import { realpath } from "node:fs/promises";
+import { createProjectCatalog } from "./projects-runtime/project-catalog.js";
 import { composeProjectsRuntime } from "./projects-runtime/compose-projects-runtime.js";
 import { createGithubMetrics, createProjectPolicyLookupFailureRecorder, createProjectsMetrics, createProjectsRuntimeMetrics } from "./projects-runtime/projects-runtime-metrics.js";
 import { composeProjectsManagement } from "./projects-runtime/compose-projects-management.js";
@@ -970,7 +972,10 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
       sessionStore: accountsSessionStore,
       clock: ACCOUNTS_SYSTEM_CLOCK,
     });
-    const issueAccountApiKey = new IssueAccountApiKey({ apiKeyIssuer: accountsApiKeyIssuer });
+    const issueAccountApiKey = new IssueAccountApiKey({
+      apiKeyIssuer: accountsApiKeyIssuer,
+      defaultScopesIssued: createCredentialDefaultScopesIssued(deps.identityMeter),
+    });
     const listAccountApiKeys = new ListAccountApiKeys({ apiKeyLister: accountsApiKeyLister });
     const revokeAccountApiKey = new RevokeAccountApiKey({ apiKeyRevoker: accountsApiKeyRevoker });
 
@@ -1513,7 +1518,17 @@ async function main(): Promise<void> {
       "resolve-time reads that ran WITHOUT the least-privilege identity_resolution role (role not provisioned, or provisioning drift) — see resolve-with-role.ts",
   });
   const apiKeyStore = new PgApiKeyStore(pools.default, identityResolutionRoleFallback);
-  const apiKeyResolver: IdentityResolver = new ApiKeyResolver(apiKeyStore, tenantResolver);
+  // plan-rag-gaps-2026-12.md Phase 7: counters for credential default scopes (closed label: credential=api_key).
+  const credentialDefaultScopesApplied = createCredentialDefaultScopesApplied(identityMeter);
+  if (!identityConfig.credentialDefaultScopesEnabled) {
+    // Stored defaults cannot be counted here (a cross-tenant read would bypass RLS), so this logs unconditionally.
+    // eslint-disable-next-line no-console
+    console.warn("identity: IDENTITY_CREDENTIAL_DEFAULT_SCOPES_ENABLED=false — api_key default scopes are ignored; keys that carry one resolve with no default scopes");
+  }
+  const apiKeyResolver: IdentityResolver = new ApiKeyResolver(apiKeyStore, tenantResolver, {
+    defaultScopesEnabled: identityConfig.credentialDefaultScopesEnabled,
+    defaultScopesApplied: credentialDefaultScopesApplied,
+  });
 
   // d.2c — identity/'s OAuth resolver (spec-oidc-machine-credentials.md), same default-pool
   // pinning and shared tenantResolver as apiKeyResolver above. IDENTITY_OAUTH_ENABLED-gated:
@@ -2597,18 +2612,18 @@ async function main(): Promise<void> {
   });
   // plan-workstream-5 Phase 3: `efSearch` is INDEXING_HNSW_EF_SEARCH
   // after a once-at-boot probe (`SELECT '[1]'::vector, current_setting('hnsw.ef_search')`, which also loads pgvector; unset on probe failure).
-  // `onDenseArmOutcome` feeds two instruments labeled only by `shape` (no tenant id,
+  // `onDenseArmOutcome` feeds two instruments labeled only by `shape` (ann|default|strict; no tenant id,
   // no query text — cardinality + PII): statement duration + short-return count.
   // `shape` (ann|default, bounded) separates the ANN-ordered statement from
   // today's so their latency/short-fill can be compared.
   const denseDurationHistogram = indexingMeter.createHistogram("indexing_dense_arm_duration_ms", {
     description:
-      "Wall-clock of the dense candidate statement per query, ms, labeled by shape (ann|default) — docs/plans/plan-workstream-5.md Phase 3",
+      "Wall-clock of the dense candidate statement per query, ms, labeled by shape (ann|default|strict; strict = scope_mode strict, always the exact scan) — docs/plans/plan-workstream-5.md Phase 3",
     unit: "ms",
   });
   const denseShortFillCounter = indexingMeter.createCounter("indexing_dense_arm_short_total", {
     description:
-      "Dense candidate queries that returned fewer rows than the requested limit, labeled by shape (ann|default) (ANN short-fill proxy; also fires for a tenant genuinely holding fewer eligible rows) — docs/plans/plan-workstream-5.md Phase 3",
+      "Dense candidate queries that returned fewer rows than the requested limit, labeled by shape (ann|default|strict) (ANN short-fill proxy; also fires for a tenant genuinely holding fewer eligible rows) — docs/plans/plan-workstream-5.md Phase 3",
   });
   const denseGucFallbackCounter = indexingMeter.createCounter("indexing_dense_arm_guc_fallback_total", {
     description:
@@ -3028,6 +3043,20 @@ async function main(): Promise<void> {
       "Continuation pages rejected as an invalid cursor, by reason (filter_hash|rerank_scale|rerank_window|query|malformed). A spike right after a deploy or switch flip (e.g. SEARCH_INCLUDE_SUMMARIES, rerank config) is in-flight cursors being invalidated, not a bug; malformed is client error/tampering",
   });
 
+  // plan-rag-gaps-2026-12.md Phases 1, 2, 4, 5: annotation counters (closed label sets, INV-X2; counters and logs only, no alert rule).
+  const searchAnnotationHooks = createSearchAnnotationHooks(searchMeter);
+  const { onInjectionSuspected } = searchAnnotationHooks;
+  // INV-E1/E3: `expose` without a floor runs as `observe` (error log, never a startup failure); one warning when `unknown` is certain.
+  const evidenceStartup = evidenceStartupMessages(searchConfig, indexingConfig.hybridRetrievalEnabled);
+  if (evidenceStartup.error !== undefined) {
+    // eslint-disable-next-line no-console
+    console.error(`server: ${evidenceStartup.error}`);
+  }
+  if (evidenceStartup.warning !== undefined) {
+    // eslint-disable-next-line no-console
+    console.warn(`server: ${evidenceStartup.warning}`);
+  }
+
   // plan-workstream-6 D4/D10: fail startup on hybrid x multi-query; warn
   // when multi-query runs on the exact dense statement.
   const multiQueryWarning = checkMultiQueryCompatibility(searchConfig, indexingConfig);
@@ -3057,6 +3086,15 @@ async function main(): Promise<void> {
         }
       : {}),
     onCursorRejected: (reason) => searchCursorRejectedCounter.add(1, { reason }),
+    onScopeAnnotation: searchAnnotationHooks.onScopeAnnotation,
+    onAnnotationDegraded: searchAnnotationHooks.onAnnotationDegraded,
+    onInjectionSuspected,
+    onStrictScope: searchAnnotationHooks.onStrictScope,
+    onStrictScopeEmpty: searchAnnotationHooks.onStrictScopeEmpty,
+    onStrictScopeEmptyResult: searchAnnotationHooks.onStrictScopeEmptyResult,
+    onInjectionScanDuration: searchAnnotationHooks.onInjectionScanDuration,
+    hybridRetrieval: indexingConfig.hybridRetrievalEnabled,
+    onEvidence: searchAnnotationHooks.onEvidence,
     unverifiedSources,
     onResultSources: (sources) => recordResultsReturned(searchResultsReturnedCounter, sources),
     queryRewriter: enricher,
@@ -3111,7 +3149,14 @@ async function main(): Promise<void> {
       }
     },
   });
-  const getRefUseCase = new GetRef({ indexQuery, unverifiedSources });
+  const getRefUseCase = new GetRef({
+    indexQuery,
+    unverifiedSources,
+    injectionAnnotationEnabled: searchConfig.injectionAnnotationEnabled,
+    onInjectionSuspected,
+    onInjectionScanDuration: searchAnnotationHooks.onInjectionScanDuration,
+    onAnnotationDegraded: searchAnnotationHooks.onAnnotationDegraded,
+  });
   // GetRelated's signature is frozen (#4) but Layer 4 doesn't exist until
   // Phase 5 — indexQuery.resolveEntity/neighbors are wired to degrade to
   // empty (seam F), so this use case currently only ever surfaces the typed
@@ -3175,6 +3220,8 @@ async function main(): Promise<void> {
       "response_format: \"toon\" requests to knowhow_search/knowhow_fetch/knowhow_related, labeled by outcome (success|encode_failed|disabled|input_too_large) — how often/why TOON encoding fails, not just how often it's requested",
   });
 
+  const onProjectsResourceRead = createProjectsResourceReadHook(mcpServerMeter);
+
   const mcpFetchDurationHistogram = mcpServerMeter.createHistogram("mcp_fetch_duration_ms", {
     unit: "ms",
     description:
@@ -3215,6 +3262,19 @@ async function main(): Promise<void> {
       mcpResponseFormatRequestsCounter.add(1, { format, outcome }),
     onFetchOutcome: (refType: string, outcome: string, durationMs: number) =>
       mcpFetchDurationHistogram.record(durationMs, { ref_type: refType, outcome }),
+    // plan-rag-gaps-2026-12 Phase 3: knowhow://projects. ProjectAdmin.list is the store's listProjects, so the read-only
+    // store the runtime already holds backs it; PROJECTS_ENABLED off reports `unavailable`, never an empty list.
+    projectCatalog: createProjectCatalog({
+      enabled: projectsConfig.enabled,
+      admin: { list: (tenantId) => projectsRuntime.store.listProjects(tenantId) },
+      // eslint-disable-next-line no-console
+      warn: (event, fields) => console.warn(event, fields),
+    }),
+    projectsResourceMinAccessLevel: mcpServerConfig.projectsResourceMinAccessLevel,
+    onProjectsResourceRead,
+    onStrictScopeRejected: () => searchAnnotationHooks.onStrictScope("rejected_invalid"),
+    // eslint-disable-next-line no-console
+    auditLog: (event: string, fields: Record<string, unknown>) => console.info(event, fields),
   };
 
   const { server: mcpHttpServer } = createMcpServer(mcpServerDeps, {

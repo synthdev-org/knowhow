@@ -189,6 +189,11 @@ describe("discoverModuleMigrations", () => {
         filename: "0005_agent_key.sql",
         path: path.join(IDENTITY_MIGRATIONS_DIR, "0005_agent_key.sql"),
       },
+      {
+        module: "identity",
+        filename: "0006_api_key_default_scopes.sql",
+        path: path.join(IDENTITY_MIGRATIONS_DIR, "0006_api_key_default_scopes.sql"),
+      },
     ]);
   });
 
@@ -696,7 +701,7 @@ describe("runMigrations", () => {
     expect(createTableIndex).toBe(2);
   });
 
-  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 5 files, indexing: 25 files, connectors-runtime: 11 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 9 files, licensing: 2 files, projects: 3 files, conventions: 3 files)", async () => {
+  it("completes without error against the current real migration set (tenancy: 2 files, llm-usage: 5 files, identity: 6 files, indexing: 25 files, connectors-runtime: 11 files, connectors-webhook: 4 files, wiki: 8 files, accounts: 9 files, licensing: 2 files, projects: 3 files, conventions: 3 files)", async () => {
     const client = createFakeClient();
 
     await expect(runMigrations(client)).resolves.toBeUndefined();
@@ -803,7 +808,8 @@ describe("runMigrations", () => {
     // + 5: indexing 0026_documents_catalog_indexes (plan-agent-notes.md Phase 1)
     // + 5: connectors-runtime 0011_push_inbox_scopes.sql (plan-agent-notes.md Phase 1)
     // + 5: identity 0005_agent_key.sql (plan-agent-notes.md Phase 2)
-    expect(client.executedSql).toHaveLength(393);
+    // + 5: identity 0006_api_key_default_scopes.sql (plan-rag-gaps-2026-12.md Phase 7)
+    expect(client.executedSql).toHaveLength(398);
   });
 
   it("0020 sets a lock_timeout (SET LOCAL) as its first non-comment statement", () => {

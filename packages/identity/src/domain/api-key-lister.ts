@@ -27,6 +27,8 @@ export interface ApiKeySummary {
   status: ApiKeyStatus;
   createdAt: string;
   lastUsedAt: string | null;
+  /** Present only when the key carries a default scope set (plan-rag-gaps-2026-12.md Phase 7). */
+  defaultScopes?: string[];
 }
 
 /**

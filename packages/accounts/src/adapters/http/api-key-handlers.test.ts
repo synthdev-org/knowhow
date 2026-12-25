@@ -182,6 +182,19 @@ describe("GET /api/accounts/api-keys", () => {
     }
   });
 
+  it("returns defaultScopes on the list DTO when a key has them", async () => {
+    const listAccountApiKeys = {
+      execute: vi.fn().mockResolvedValue([
+        { id: "key-2", tenantId: "tenant-7", accessLevel: "internal", subject: "bot", status: "active", createdAt: "2026-01-01T00:00:00.000Z", lastUsedAt: null, defaultScopes: ["project:a"] },
+      ]),
+    };
+    const { server } = createAccountsServer(fakeDeps({ resolveSession: fakeResolvedSession({ tenantId: "tenant-7", role: "admin" }), listAccountApiKeys }));
+
+    const res = await dispatch(server, { url: "/api/accounts/api-keys", headers: SESSION_COOKIE_HEADER });
+
+    expect((JSON.parse(res.body) as { apiKeys: Array<{ defaultScopes?: string[] }> }).apiKeys[0]?.defaultScopes).toEqual(["project:a"]);
+  });
+
   it("maps ForbiddenError to 403 — the adapter adds no role check of its own (D14)", async () => {
     const resolveSession = fakeResolvedSession({ role: "member" });
     const listAccountApiKeys = { execute: vi.fn().mockRejectedValue(new ForbiddenError("read", "ApiKey")) };
@@ -238,6 +251,39 @@ describe("POST /api/accounts/api-keys", () => {
 
     expect(issueAccountApiKey.execute).toHaveBeenCalledWith({ actingRole: "admin", tenantId: "tenant-7", accessLevel: "internal", subject: "ci-bot" });
     expect(res.status).toBe(201);
+  });
+
+  it("passes validated defaultScopes through to the use case, and answers 400 for an invalid set without calling it", async () => {
+    const issueAccountApiKey = {
+      execute: vi.fn().mockResolvedValue({ id: "key-1", token: RAW_TOKEN, tenantId: "tenant-7", accessLevel: "internal", subject: "ci-bot" }),
+    };
+    const { server } = createAccountsServer(fakeDeps({ resolveSession: fakeResolvedSession({ tenantId: "tenant-7", role: "admin" }), issueAccountApiKey }));
+    const request = (defaultScopes: unknown) =>
+      dispatch(server, { url: "/api/accounts/api-keys", method: "POST", headers: SESSION_COOKIE_HEADER, body: { accessLevel: "internal", subject: "ci-bot", defaultScopes } });
+
+    expect((await request([" project:a "])).status).toBe(201);
+    expect(issueAccountApiKey.execute).toHaveBeenCalledWith(expect.objectContaining({ defaultScopes: ["project:a"] }));
+    expect((await request([])).status).toBe(400);
+    expect((await request(["x".repeat(101)])).status).toBe(400);
+    expect(issueAccountApiKey.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects a malformed defaultScopes (not an array, non-string entry) with 400 and never calls the use case", async () => {
+    const issueAccountApiKey = { execute: vi.fn() };
+    const { server } = createAccountsServer(fakeDeps({ resolveSession: fakeResolvedSession({ tenantId: "tenant-7", role: "admin" }), issueAccountApiKey }));
+    for (const defaultScopes of ["project:a", { 0: "project:a" }, [null], [["project:a"]], 7]) {
+      const res = await dispatch(server, { url: "/api/accounts/api-keys", method: "POST", headers: SESSION_COOKIE_HEADER, body: { accessLevel: "internal", subject: "ci-bot", defaultScopes } });
+      expect(res.status).toBe(400);
+    }
+    expect(issueAccountApiKey.execute).not.toHaveBeenCalled();
+  });
+
+  it("an issue without defaultScopes sends no defaultScopes key to the use case and the response never echoes one (additive)", async () => {
+    const issueAccountApiKey = { execute: vi.fn().mockResolvedValue({ id: "key-1", token: RAW_TOKEN, tenantId: "tenant-7", accessLevel: "internal", subject: "ci-bot" }) };
+    const { server } = createAccountsServer(fakeDeps({ resolveSession: fakeResolvedSession({ tenantId: "tenant-7", role: "admin" }), issueAccountApiKey }));
+    const res = await dispatch(server, { url: "/api/accounts/api-keys", method: "POST", headers: SESSION_COOKIE_HEADER, body: { accessLevel: "internal", subject: "ci-bot" } });
+    expect(Object.keys(issueAccountApiKey.execute.mock.calls[0]![0] as object)).not.toContain("defaultScopes");
+    expect(res.body).not.toContain("defaultScopes");
   });
 
   it("returns the raw token exactly once in the response body, and no console log line contains it", async () => {

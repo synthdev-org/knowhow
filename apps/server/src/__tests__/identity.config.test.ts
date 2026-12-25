@@ -17,14 +17,23 @@ describe("loadIdentityConfig", () => {
     vi.stubEnv("IDENTITY_API_KEY_HEADER", "X-Api-Key");
     vi.stubEnv("IDENTITY_OAUTH_ENABLED", undefined);
 
-    expect(loadIdentityConfig()).toEqual({ apiKeyHeader: "X-Api-Key", oauthEnabled: false });
+    expect(loadIdentityConfig()).toEqual({ apiKeyHeader: "X-Api-Key", oauthEnabled: false, credentialDefaultScopesEnabled: true });
+  });
+
+  it("keeps credential default scopes on unless the switch is literally 'false' (INV-X3)", () => {
+    vi.stubEnv("IDENTITY_CREDENTIAL_DEFAULT_SCOPES_ENABLED", undefined);
+    expect(loadIdentityConfig().credentialDefaultScopesEnabled).toBe(true);
+    vi.stubEnv("IDENTITY_CREDENTIAL_DEFAULT_SCOPES_ENABLED", "FALSE");
+    expect(loadIdentityConfig().credentialDefaultScopesEnabled).toBe(true);
+    vi.stubEnv("IDENTITY_CREDENTIAL_DEFAULT_SCOPES_ENABLED", "false");
+    expect(loadIdentityConfig().credentialDefaultScopesEnabled).toBe(false);
   });
 
   it("returns undefined for apiKeyHeader when IDENTITY_API_KEY_HEADER is unset", () => {
     vi.stubEnv("IDENTITY_API_KEY_HEADER", undefined);
     vi.stubEnv("IDENTITY_OAUTH_ENABLED", undefined);
 
-    expect(loadIdentityConfig()).toEqual({ apiKeyHeader: undefined, oauthEnabled: false });
+    expect(loadIdentityConfig()).toEqual({ apiKeyHeader: undefined, oauthEnabled: false, credentialDefaultScopesEnabled: true });
   });
 
   it("defaults oauthEnabled to false when IDENTITY_OAUTH_ENABLED is unset (Rollout NFR — must default off)", () => {

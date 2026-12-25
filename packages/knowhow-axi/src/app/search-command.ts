@@ -86,7 +86,16 @@ function renderSearchResult(item: Record<string, unknown>, options: RenderOption
     fact_context: factContext,
     // R20d: the default view must keep the unverified marking; keys are absent on other sources, so their rows are unchanged.
     ...(item.unverified === true && { unverified: true, ...(typeof item.origin === "string" && { origin: item.origin }) }),
+    // plan-rag-gaps-2026-12.md Phase 1: present only when the caller sent scopes.
+    ...(typeof item.scope_match === "string" && { scope_match: item.scope_match }),
+    // plan-rag-gaps-2026-12.md Phase 5: advisory, present only when the server flagged the hit.
+    ...(item.injection_suspected === true && { injection_suspected: true }),
   };
+}
+
+function isEvidence(value: unknown): value is { level: string; reasons: string[] } {
+  const v = value as { level?: unknown; reasons?: unknown } | null;
+  return typeof v === "object" && v !== null && typeof v.level === "string" && Array.isArray(v.reasons) && v.reasons.every((r) => typeof r === "string");
 }
 
 function renderSearchOutput(raw: Record<string, unknown>, options: RenderOptions): Record<string, unknown> {
@@ -109,6 +118,9 @@ function renderSearchOutput(raw: Record<string, unknown>, options: RenderOptions
 
   return {
     result_count: formatResultCount(results.length),
+    ...(typeof raw.in_scope_count === "number" && { in_scope_count: raw.in_scope_count }),
+    // plan-rag-gaps-2026-12.md Phase 4: advisory; absent unless the server exposes it.
+    ...(isEvidence(raw.evidence) && { evidence: raw.evidence }),
     results,
     has_more: raw.has_more ?? false,
     next_cursor: raw.next_cursor ?? null,

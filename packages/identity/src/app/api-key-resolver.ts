@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // The Phase-1 credential adapter (docs/plans/plan-phase-1.md "6. identity/";
 // spec-identity.md "(a) API-key adapter — backs mcp-server/"). Implements
 // the primary `IdentityResolver` port; composes a driven `ApiKeyStore`
@@ -10,14 +11,23 @@ import type { Credential } from "../domain/credential.js";
 import { hashApiKeyToken } from "../domain/hash-token.js";
 import type { IdentityResolver, Resolved } from "../domain/identity-resolver.js";
 import type { Principal } from "../domain/principal.js";
+import type { Counter } from "./metrics-counter.js";
 import { isTenantUsable } from "./tenant-usability-gate.js";
 
 import type { TenantResolver } from "@knowhow/tenancy";
+
+export interface ApiKeyResolverOptions {
+  /** IDENTITY_CREDENTIAL_DEFAULT_SCOPES_ENABLED. Default on; off leaves `Principal.scopes` unset (INV-X3). */
+  defaultScopesEnabled?: boolean;
+  /** identity_credential_default_scopes_applied_total, incremented when a default is applied to a request. */
+  defaultScopesApplied?: Counter;
+}
 
 export class ApiKeyResolver implements IdentityResolver {
   constructor(
     private readonly apiKeyStore: ApiKeyStore,
     private readonly tenantResolver: TenantResolver,
+    private readonly options: ApiKeyResolverOptions = {},
   ) {}
 
   async resolve(credential: Credential): Promise<Resolved> {
@@ -50,6 +60,10 @@ export class ApiKeyResolver implements IdentityResolver {
       accessLevel: record.accessLevel,
       subject: record.subject,
     };
+    if (record.defaultScopes && record.defaultScopes.length > 0 && (this.options.defaultScopesEnabled ?? true)) {
+      principal.scopes = [...record.defaultScopes];
+      this.options.defaultScopesApplied?.add(1, { credential: "api_key" });
+    }
 
     return { ok: true, principal };
   }

@@ -59,7 +59,9 @@ describe("makeDenseArmRecorder", () => {
     rec({ rows: 50, limit: 50, shape: "ann", durationMs: 7 });
     expect(add).not.toHaveBeenCalled();
     rec({ rows: 3, limit: 50, shape: "default", durationMs: 9 });
-    expect(record).toHaveBeenCalledTimes(2);
+    rec({ rows: 1, limit: 50, shape: "strict", durationMs: 30 });
+    expect(record).toHaveBeenCalledWith(30, { shape: "strict" });
+    expect(record).toHaveBeenCalledTimes(3);
     expect(add).toHaveBeenCalledWith(1, { shape: "default" });
   });
 });

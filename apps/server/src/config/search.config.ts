@@ -18,7 +18,7 @@
 // timeout) — there is no second per-stage timeout knob to surface until
 // search/ adds one.
 
-import type { SearchDeps } from "@knowhow/search";
+import { resolveEvidenceMode, type EvidenceMode, type SearchDeps } from "@knowhow/search";
 import { MAX_QUERY_REWRITES } from "@knowhow/enrichment";
 import {
   DEFAULT_RANKING_WEIGHTS,
@@ -95,6 +95,54 @@ export interface SearchConfig {
   // in main.ts's callback: `search/` stays policy-free about what a "low"
   // score is (the plan's own composition-root-boundary note).
   lowScoreFloor?: number;
+  // plan-rag-gaps-2026-12.md Phase 1 — SEARCH_SCOPE_FEATURES_ENABLED, default ON (`enabledUnlessLiterallyFalse`): the
+  // `scope_match`/`in_scope_count` annotation and (Phase 2) strict `scope_mode`. Off = the fields vanish and output is
+  // byte-identical to before.
+  scopeFeaturesEnabled: boolean;
+  // plan-rag-gaps-2026-12.md Phase 4 — SEARCH_EVIDENCE_MODE: `off` (default) | `observe` (level logged and counted only) |
+  // `expose` (also on the wire). SEARCH_EVIDENCE_FLOOR: a floor on the pre-policy dense cosine, UNSET by default (it is
+  // embedder-specific and needs the recorded 4a calibration). `expose` without a floor runs as `observe` (INV-E1).
+  evidenceMode: EvidenceMode;
+  evidenceFloor?: number;
+  // plan-rag-gaps-2026-12.md Phase 5 — SEARCH_INJECTION_ANNOTATION_ENABLED, opt-in (`=== "true"`), default OFF until the false-positive rate is
+  // measured (Q5). Read-time `injection_suspected` on search/fetch hits and synthesis citations; annotate only, never ranking.
+  injectionAnnotationEnabled: boolean;
+}
+
+const EVIDENCE_MODES: readonly EvidenceMode[] = ["off", "observe", "expose"];
+
+function parseEvidenceMode(raw: string | undefined): EvidenceMode {
+  if (raw === undefined || raw.trim() === "") {
+    return "off";
+  }
+  const value = raw.trim();
+  if (!(EVIDENCE_MODES as readonly string[]).includes(value)) {
+    throw new Error(`SEARCH_EVIDENCE_MODE must be one of ${EVIDENCE_MODES.join("|")}, got "${raw}"`);
+  }
+  return value as EvidenceMode;
+}
+
+/**
+ * Startup messages for the evidence setting (INV-E1, E3), kept pure so they are testable and main.ts only logs them:
+ * `error` when `expose` was requested without a floor (it runs as `observe`; startup never fails), and the one-time
+ * `evidence_unknown_mode` warning when the signal is on but hybrid retrieval or multi-query makes it `unknown`.
+ */
+export function evidenceStartupMessages(
+  config: Pick<SearchConfig, "evidenceMode" | "evidenceFloor" | "multiQueryRewrites">,
+  hybridRetrievalEnabled: boolean,
+): { error?: string; warning?: string } {
+  const resolved = resolveEvidenceMode(config.evidenceMode, config.evidenceFloor);
+  return {
+    ...(resolved.downgraded
+      ? { error: "SEARCH_EVIDENCE_MODE=expose needs SEARCH_EVIDENCE_FLOOR; running as observe (the level is not exposed on the wire)" }
+      : {}),
+    ...(resolved.mode !== "off" && (hybridRetrievalEnabled || config.multiQueryRewrites > 0)
+      ? {
+          warning:
+            "evidence_unknown_mode: SEARCH_EVIDENCE_MODE is on but hybrid retrieval or SEARCH_MULTI_QUERY is active; the evidence level is `unknown` there because the pre-policy score is not a cosine",
+        }
+      : {}),
+  };
 }
 
 function halfLifeTripleOrUndefined(raw: string | undefined): [number, number, number] | undefined {
@@ -182,6 +230,10 @@ export function loadSearchConfig(): SearchConfig {
     // naming the variable). See the SearchConfig field's doc comment for why
     // there is no default value.
     lowScoreFloor: parseOptionalNumber("SEARCH_LOW_SCORE_FLOOR", process.env.SEARCH_LOW_SCORE_FLOOR),
+    scopeFeaturesEnabled: enabledUnlessLiterallyFalse(process.env.SEARCH_SCOPE_FEATURES_ENABLED),
+    evidenceMode: parseEvidenceMode(process.env.SEARCH_EVIDENCE_MODE),
+    evidenceFloor: parseOptionalNumber("SEARCH_EVIDENCE_FLOOR", process.env.SEARCH_EVIDENCE_FLOOR),
+    injectionAnnotationEnabled: process.env.SEARCH_INJECTION_ANNOTATION_ENABLED === "true",
     ranking: {
       scope: {
         exactProject: parseOptionalNumber(
@@ -296,6 +348,10 @@ export function buildSearchTuning(config: SearchConfig) {
     rerankEnabled: config.rerankEnabled,
     rerankTopN: config.rerankTopN,
     rerankTimeoutMs: config.rerankTimeoutMs,
+    scopeFeaturesEnabled: config.scopeFeaturesEnabled,
+    injectionAnnotationEnabled: config.injectionAnnotationEnabled,
+    evidenceMode: resolveEvidenceMode(config.evidenceMode, config.evidenceFloor).mode,
+    ...(config.evidenceFloor !== undefined ? { evidenceFloor: config.evidenceFloor } : {}),
   } satisfies Partial<SearchDeps>;
 }
 

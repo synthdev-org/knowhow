@@ -911,3 +911,13 @@ unconditionally; only the listener is gated by `AGENT_NOTES_ENABLED`). Outstandi
 phases that build it: `spec-indexing.md`, `spec-fact-context.md`, `spec-search.md`,
 `spec-mcp-server.md`, `spec-knowhow-axi.md`, ADR 0007 and the doc index (plan Phase 0, other
 files).
+
+## Amendments (2026-12-25, `packages/injection-shapes/`)
+
+`packages/injection-shapes/` is a non-module leaf, same shape as `crypto/`/`net-guards/`/`lazy-load/`/`framing/`/
+`cursor-codec/`/`timeouts/`/`secret-shapes/` above: the shared prompt-injection tripwire (`foldForInjection`,
+`INJECTION_PATTERNS`, `injectionLike`, a `matchedIds()` variant, the invisible-character strip), extracted from
+`conventions/` (`rules/injection.ts`, `normalise.ts`) so `search/`'s read-time injection annotation can use it without
+importing `conventions/` (architecture rules 7 and 14). It is a leaf, **not** a module: it gets no entry in
+`tools/module-graph.json` and adds no edge (`plan-rag-gaps-2026-12.md` A10, INV-G6), and it is wired the way
+`secret-shapes` was (workspace entry, root and consumer `tsconfig`/`package.json`, image build). Not yet built (plan Phase 5).

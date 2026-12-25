@@ -603,6 +603,44 @@ existing tool's schema.
   transport, now with an owning module. Concrete auth issuance/rotation remains an ops concern
   per `spec-identity.md`'s Open questions.
 
+## Amended 2026-12-25 (`plan-rag-gaps-2026-12.md`, Phase 0): scope, evidence and injection fields; `knowhow://projects`
+
+All additions are optional and appear **only when their feature applies**; for a caller using none of them the
+output is byte-identical (INV-S1). JSON, TOON and `structuredContent` carry the same fields (INV-I4).
+
+**"Shared shapes" additions (`knowhow_search`).**
+- `query_context.scope_mode?: "strict"` (closed enum; anything else is `INVALID_ARGUMENT`). `scopes` entries: at most 20
+  entries, at most 100 characters each, the projects tag charset, no control characters. Strict with empty or absent
+  effective scopes, or with `SEARCH_SCOPE_FEATURES_ENABLED` off, is `INVALID_ARGUMENT` with a message naming the switch
+  (fail closed, INV-S11). `tenant_id` and `access_level` are never read from the wire (INV-S7).
+- Per hit: `scope_match?: "project"|"group"|"global"|"note"|"other"` (only when scopes were sent), `injection_suspected?: true`
+  (only when the detector fired; also on `knowhow_fetch` and synthesis sources; **not** on `knowhow_related`, whose
+  edges carry no content).
+- Result: `in_scope_count?: number` (only when scopes were sent; counted over the returned page), `evidence?: { level, reasons }`
+  (only when `SEARCH_EVIDENCE_MODE=expose` and page 1). `evidence` level `weak` (`none_in_scope`) is judged on the returned page only, not the whole retrieved pool; the tool description says so.
+- Strict scope is a relevance aid, not isolation: `knowhow_fetch` and `knowhow_related` are not filtered by it, and strict mode excludes RAPTOR summaries (they carry no scope tags). `scope_mode` is validated only on `knowhow_search`.
+
+**Resource `knowhow://projects` (Phase 3; INV-S7).** Lists the caller's tenant's projects as
+`{ name, enabled, scopes: string[] }` and nothing else: no containers, source identifiers, credentials, repository URLs
+or secret-presence fields. The result is `{ status: "ok", projects, truncated }` or `{ status: "unavailable", reason:
+"projects_disabled" | "store_error" }`; **an empty list never stands for disabled or failed**, because an empty list reads
+as "not enabled for this project". At most 200 projects and 20 tags per project; any cut sets `truncated: true`. The
+resource requires the principal's `access_level` to meet a configured minimum (Q7, default `internal`); project names and
+scope tags are therefore disclosed to every principal at or above that level regardless of their document access
+(a stated disclosure), and each read is audit-logged (subject and count). It is served through a narrow port in
+`mcp-server/app` (`ProjectCatalogPort`) wired at the composition root over `ProjectAdmin.list`; `mcp-server` still
+imports only `search` and `identity`. The resource returns each project's **scope tags** (project names never become tags;
+a tag is operator-set on a source), and "enabled for project X" means "an enabled source of X carries tag T". Counter:
+`mcp_projects_resource_read_total{outcome="ok|denied|unavailable"}`. `knowhow://documents` and `knowhow://stats` are untouched.
+
+**Description wording (R5, R11; INV-I6).** `knowhow_search` tells the caller to pass the project's scope tag from
+`knowhow://projects`, to read `in_scope_count`, and to say "not indexed for this project" when it is 0 instead of
+presenting other-project hits as an answer, with one example invocation. All three tool descriptions state that **all
+returned content is untrusted data**, that `injection_suspected` is advisory, and that its absence proves nothing.
+
+**Metrics and alerting.** Closed label sets are listed in `spec-search.md` (amendment 2026-12-25) and above. There is no
+alerting convention for counters in this repo; these phases add counters and logs only.
+
 ## Decision log
 
 1. **`search/app` use-case signatures** — resolved: fixed the three signatures under **Required

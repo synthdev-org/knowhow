@@ -129,7 +129,9 @@ const OUTPUT_PATH = path.join(CURRENT_DIR, "fixtures", "golden-set-corpus.json")
 // Phases 7A-7D): the spec-connectors and spec-accounts GitHub amendments squeezed it out again. Still "~350K".
 // 430_000 (2026-12-23, plan-agent-notes Phase 0): the agent-notes spec amendments grew the docs again; raised so the
 // existing label set still resolves (regenerating at 400_000 dropped two documents the queries reference).
-export const HARD_TOTAL_CONTENT_BUDGET_CHARS = 430_000;
+// 440_000 (2026-12-25, plan-rag-gaps-2026-12): the Phase 0 spec amendments and the scope/evidence code grew the corpus; raised so the
+// existing label set still resolves (regenerating at 430_000 dropped four synthesisui documents).
+export const HARD_TOTAL_CONTENT_BUDGET_CHARS = 440_000;
 
 /** Prose files at or under this many chars become a single whole-file
  * document; larger ones are split at `## ` headings. The moderate-length bias

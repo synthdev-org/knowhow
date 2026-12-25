@@ -17,6 +17,7 @@
 // domain/app types — that mapping is the adapter's only logic.
 import { z } from "zod";
 
+import { normalizeDefaultScopes } from "@knowhow/identity/default-scopes";
 import { MIN_SIGNING_SECRET_LENGTH } from "@knowhow/connectors-webhook";
 import { MIN_API_TOKEN_LENGTH } from "@knowhow/wiki";
 
@@ -170,6 +171,8 @@ export interface ApiKeyDto {
   status: "active" | "revoked";
   createdAt: string;
   lastUsedAt: string | null;
+  /** Present only when the key carries a default scope set (ranking/annotation only, INV-S9). */
+  defaultScopes?: string[];
 }
 
 export interface ListApiKeysResponse {
@@ -179,6 +182,18 @@ export interface ListApiKeysResponse {
 export const issueApiKeyRequestSchema = z.object({
   accessLevel: z.enum(["public", "internal", "restricted", "confidential"]),
   subject: z.string().min(1),
+  // Phase 7 (plan-rag-gaps-2026-12.md): optional credential-default scope tags, validated by identity's own limits.
+  defaultScopes: z
+    .array(z.string())
+    .optional()
+    .superRefine((scopes, ctx) => {
+      if (scopes === undefined) return;
+      try {
+        normalizeDefaultScopes(scopes);
+      } catch {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "invalid defaultScopes" });
+      }
+    }),
 });
 export type IssueApiKeyRequest = z.infer<typeof issueApiKeyRequestSchema>;
 

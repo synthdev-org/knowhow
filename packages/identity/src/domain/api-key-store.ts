@@ -23,6 +23,8 @@ export interface ApiKeyRecord {
   accessLevel: AccessLevel;
   subject: string;
   status: ApiKeyStatus;
+  /** Present only when the key carries a default scope set (Phase 7, plan-rag-gaps-2026-12.md). */
+  defaultScopes?: string[];
 }
 
 export interface ApiKeyStore {

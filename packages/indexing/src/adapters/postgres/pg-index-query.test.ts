@@ -680,3 +680,91 @@ describe("PgIndexQuery.searchCandidates — llmEnrichment stamp mapping (fail cl
     expect(hits.map((hit) => hit.llmEnrichment)).toEqual([false, true]);
   });
 });
+
+describe("PgIndexQuery.searchCandidates — strict scope mode (plan-rag-gaps-2026-12.md Phase 2, INV-S5/S11)", () => {
+  const okTenantResolver: TenantResolver = { resolve: async () => ({ ok: true, dbTarget: null }) };
+  const base = {
+    tenantId: TENANT_ID,
+    vector: [0, 0, 0],
+    queryText: "release plan",
+    sourceTypes: ["chunk" as const, "proposition" as const, "summary" as const],
+    accessLevel: "public" as const,
+    asOf: "2026-01-01T00:00:00Z",
+    includeSuperseded: false,
+    includeExpired: false,
+    limit: 50,
+  };
+  const recordingPools = (calls: Array<{ sql: string; params?: unknown[] }>): TenantPoolMap =>
+    ({
+      default: {
+        connect: async () => ({
+          query: async (sql: string, params?: unknown[]) => {
+            calls.push({ sql, params });
+            return { rows: [] };
+          },
+          release: () => {},
+        }),
+      },
+    }) as unknown as TenantPoolMap;
+  const run = async (opts: object, extra: object) => {
+    const calls: Array<{ sql: string; params?: unknown[] }> = [];
+    const q = new PgIndexQuery(recordingPools(calls), okTenantResolver, poisonedGraphStore(), true, opts);
+    await q.searchCandidates({ ...base, ...extra });
+    return calls.filter((c) => c.sql.includes("fact_context"));
+  };
+  const predicateCount = (sql: string) => sql.split("$12::text[] IS NULL").length - 1;
+
+  it("binds the caller's tags as one text[] parameter and puts the predicate in each chunk and proposition arm, dense default", async () => {
+    const [dense] = await run({}, { scopes: ["project:a", "x' OR 1=1 --", "%", "\\"], scopeMode: "strict" });
+    expect(dense!.params!.length).toBe(12);
+    expect(dense!.params![11]).toEqual(["project:a", "x' OR 1=1 --", "%", "\\"]);
+    expect(predicateCount(dense!.sql)).toBe(3); // chunk + proposition filters, plus the summary arm's exclusion
+    expect(dense!.sql).not.toContain("1=1");
+  });
+
+  it("strict never uses the ANN-ordered statement under iterative scan (a selective filter would starve under hnsw.max_scan_tuples)", async () => {
+    for (const iterativeScan of ["relaxed_order", "strict_order"] as const) {
+      const [strict] = await run({ iterativeScan }, { scopes: ["project:a"], scopeMode: "strict" });
+      expect(strict!.sql).toBe(SEARCH_CANDIDATES_SQL);
+      expect(predicateCount(strict!.sql)).toBe(3);
+    }
+    const [lax] = await run({ iterativeScan: "relaxed_order" }, { scopes: ["project:a"] });
+    expect(lax!.sql).toBe(SEARCH_CANDIDATES_ANN_SQL);
+  });
+
+  it("reports shape strict to onDenseArmOutcome, so strict traffic never lands in the default or ann series", async () => {
+    const shapes: string[] = [];
+    const onDenseArmOutcome = (o: { shape: string }) => void shapes.push(o.shape);
+    await run({ iterativeScan: "relaxed_order", onDenseArmOutcome }, { scopes: ["project:a"], scopeMode: "strict" });
+    await run({ onDenseArmOutcome }, {});
+    await run({ iterativeScan: "relaxed_order", onDenseArmOutcome }, {});
+    expect(shapes).toEqual(["strict", "default", "ann"]);
+  });
+
+  it("applies it in the hybrid lexical arm with the same bound parameter", async () => {
+    const calls = await run({ hybridRetrieval: true }, { scopes: ["project:a"], scopeMode: "strict" });
+    const lexical = calls.find((c) => c.sql.includes("websearch_to_tsquery"));
+    expect(lexical).toBeDefined();
+    expect(predicateCount(lexical!.sql)).toBe(2);
+    expect(lexical!.params![11]).toEqual(["project:a"]);
+  });
+
+  it("excludes summaries in strict mode: the summary arm carries the strict parameter too", async () => {
+    const [dense] = await run({}, { scopes: ["project:a"], scopeMode: "strict" });
+    const summaryArm = dense!.sql.slice(dense!.sql.indexOf("e.source_type = 'summary'"));
+    expect(summaryArm).toContain("$12::text[] IS NULL");
+  });
+
+  it("binds NULL when not strict, so default requests are unfiltered", async () => {
+    const [dense] = await run({}, {});
+    expect(dense!.params![11]).toBeNull();
+    const [ignored] = await run({}, { scopes: ["project:a"] }); // scopes without the mode never filter
+    expect(ignored!.params![11]).toBeNull();
+  });
+
+  it("rejects strict mode with no scopes instead of running unscoped", async () => {
+    const q = new PgIndexQuery(recordingPools([]), okTenantResolver, poisonedGraphStore(), true, {});
+    await expect(q.searchCandidates({ ...base, scopeMode: "strict" })).rejects.toThrow(/strict/);
+    await expect(q.searchCandidates({ ...base, scopeMode: "strict", scopes: [] })).rejects.toThrow(/strict/);
+  });
+});

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_RANKING_WEIGHTS } from "@knowhow/search";
 
-import { buildRankingWeights, loadSearchConfig, type SearchConfig } from "../config/search.config.js";
+import { buildRankingWeights, buildSearchTuning, evidenceStartupMessages, loadSearchConfig, type SearchConfig } from "../config/search.config.js";
 
 describe("loadSearchConfig", () => {
   afterEach(() => {
@@ -108,6 +108,70 @@ describe("loadSearchConfig", () => {
   it("stays enabled for a typo'd value instead of silently disabling", () => {
     vi.stubEnv("SEARCH_RERANK_ENABLED", "flase");
     expect(loadSearchConfig().rerankEnabled).toBe(true);
+  });
+
+  // plan-rag-gaps-2026-12.md Phase 1 (INV-X3): one default-on switch for scope annotation and strict mode.
+  it("SEARCH_SCOPE_FEATURES_ENABLED is on by default and off only for the literal 'false'", () => {
+    vi.stubEnv("SEARCH_SCOPE_FEATURES_ENABLED", undefined);
+    expect(loadSearchConfig().scopeFeaturesEnabled).toBe(true);
+    vi.stubEnv("SEARCH_SCOPE_FEATURES_ENABLED", "flase");
+    expect(loadSearchConfig().scopeFeaturesEnabled).toBe(true);
+    vi.stubEnv("SEARCH_SCOPE_FEATURES_ENABLED", "false");
+    expect(loadSearchConfig().scopeFeaturesEnabled).toBe(false);
+  });
+
+  // plan-rag-gaps-2026-12.md Phase 5 (Q5, INV-X3): opt-in, default off, on only for the literal 'true'.
+  it("SEARCH_INJECTION_ANNOTATION_ENABLED is off by default and on only for the literal 'true'", () => {
+    vi.stubEnv("SEARCH_INJECTION_ANNOTATION_ENABLED", undefined);
+    expect(loadSearchConfig().injectionAnnotationEnabled).toBe(false);
+    for (const raw of ["TRUE", "1", "yes", ""]) {
+      vi.stubEnv("SEARCH_INJECTION_ANNOTATION_ENABLED", raw);
+      expect(loadSearchConfig().injectionAnnotationEnabled, raw).toBe(false);
+    }
+    vi.stubEnv("SEARCH_INJECTION_ANNOTATION_ENABLED", "true");
+    expect(loadSearchConfig().injectionAnnotationEnabled).toBe(true);
+    expect(buildSearchTuning(loadSearchConfig())).toMatchObject({ injectionAnnotationEnabled: true });
+  });
+
+  // plan-rag-gaps-2026-12.md Phase 4 (INV-E1, E3, X3).
+  it("SEARCH_EVIDENCE_MODE defaults to off and the floor to unset", () => {
+    vi.stubEnv("SEARCH_EVIDENCE_MODE", undefined);
+    vi.stubEnv("SEARCH_EVIDENCE_FLOOR", undefined);
+    const config = loadSearchConfig();
+    expect(config.evidenceMode).toBe("off");
+    expect(config.evidenceFloor).toBeUndefined();
+    expect(buildSearchTuning(config)).toMatchObject({ evidenceMode: "off" });
+    expect("evidenceFloor" in buildSearchTuning(config)).toBe(false);
+  });
+
+  it("parses each evidence mode and the floor, and rejects an unknown mode at load time", () => {
+    vi.stubEnv("SEARCH_EVIDENCE_FLOOR", "0.42");
+    for (const mode of ["off", "observe", "expose"]) {
+      vi.stubEnv("SEARCH_EVIDENCE_MODE", mode);
+      expect(loadSearchConfig()).toMatchObject({ evidenceMode: mode, evidenceFloor: 0.42 });
+    }
+    vi.stubEnv("SEARCH_EVIDENCE_MODE", "exposed");
+    expect(() => loadSearchConfig()).toThrow(/SEARCH_EVIDENCE_MODE/);
+  });
+
+  it("runs expose without a floor as observe, logs an error message and never fails startup (INV-E1)", () => {
+    vi.stubEnv("SEARCH_EVIDENCE_MODE", "expose");
+    vi.stubEnv("SEARCH_EVIDENCE_FLOOR", undefined);
+    const config = loadSearchConfig();
+    expect(buildSearchTuning(config).evidenceMode).toBe("observe");
+    expect(evidenceStartupMessages(config, false).error).toMatch(/SEARCH_EVIDENCE_FLOOR/);
+    vi.stubEnv("SEARCH_EVIDENCE_FLOOR", "0.4");
+    const withFloor = loadSearchConfig();
+    expect(buildSearchTuning(withFloor).evidenceMode).toBe("expose");
+    expect(evidenceStartupMessages(withFloor, false).error).toBeUndefined();
+  });
+
+  it("warns evidence_unknown_mode when the signal is on under hybrid retrieval or multi-query, and not otherwise", () => {
+    const base = { evidenceFloor: 0.4, multiQueryRewrites: 0 };
+    expect(evidenceStartupMessages({ ...base, evidenceMode: "observe" }, true).warning).toMatch(/evidence_unknown_mode/);
+    expect(evidenceStartupMessages({ ...base, evidenceMode: "expose", multiQueryRewrites: 2 }, false).warning).toMatch(/evidence_unknown_mode/);
+    expect(evidenceStartupMessages({ ...base, evidenceMode: "off" }, true).warning).toBeUndefined();
+    expect(evidenceStartupMessages({ ...base, evidenceMode: "observe" }, false).warning).toBeUndefined();
   });
 
   it("parses SEARCH_RERANK_TOP_N/TIMEOUT_MS to numbers when set", () => {
@@ -269,8 +333,11 @@ describe("buildRankingWeights", () => {
       ranking: {},
       inferQueryContext: false,
       multiQueryRewrites: 0,
+      evidenceMode: "off",
       adaptiveRouting: false,
       rerankEnabled: false,
+      scopeFeaturesEnabled: true,
+      injectionAnnotationEnabled: false,
     };
 
     expect(buildRankingWeights(minimalConfig)).toEqual(DEFAULT_RANKING_WEIGHTS);

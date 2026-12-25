@@ -61,6 +61,9 @@ export async function ensureSchemas(db: Queryable): Promise<void> {
   if (await missing(db, "tenancy.tenant")) for (const s of sqlFiles(TENANCY_MIGRATIONS, ["0001_create_tenant.sql"])) await db.query(s);
   if (await missing(db, "accounts.user")) for (const s of sqlFiles(ACCOUNTS_MIGRATIONS)) await db.query(s);
   if (await missing(db, "identity.api_key")) for (const s of sqlFiles(IDENTITY_MIGRATIONS, ["0001_identity_schema.sql", "0002_api_key_tenant_id_index.sql"])) await db.query(s);
+  // plan-rag-gaps-2026-12.md Phase 7: api_key.default_scopes (applied to a schema that predates it, too).
+  const { rows: defaultScopesColumn } = await db.query("SELECT 1 FROM information_schema.columns WHERE table_schema = 'identity' AND table_name = 'api_key' AND column_name = 'default_scopes'");
+  if (defaultScopesColumn.length === 0) for (const s of sqlFiles(IDENTITY_MIGRATIONS, ["0006_api_key_default_scopes.sql"])) await db.query(s);
   if (await missing(db, "identity.webhook_token")) for (const s of sqlFiles(IDENTITY_MIGRATIONS, ["0003_webhook_token.sql"])) await db.query(s);
   if (await missing(db, "identity.oauth_client")) for (const s of sqlFiles(IDENTITY_MIGRATIONS, ["0004_oauth_client.sql"])) await db.query(s);
 }

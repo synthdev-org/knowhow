@@ -1,0 +1,91 @@
+{
+  "results": [
+    {
+      "ref": "chunk:c1",
+      "content": "content c1",
+      "score": 0.5,
+      "fact_context": {
+        "scopes": [
+          "project:a"
+        ],
+        "asserted_at": "2026-01-01T00:00:00.000Z",
+        "effective_from": null,
+        "effective_until": null,
+        "recurrence": null,
+        "epistemic_status": "stated",
+        "trust_tier": 2,
+        "sensitivity": "internal",
+        "environment": null,
+        "region": null,
+        "components": []
+      },
+      "conflict_flag": null,
+      "content_truncated": false,
+      "content_full_length": 10,
+      "suggested_next": []
+    },
+    {
+      "ref": "chunk:c2",
+      "content": "content c2",
+      "score": 0.5,
+      "fact_context": {
+        "scopes": [
+          "group:g",
+          "global"
+        ],
+        "asserted_at": "2026-01-01T00:00:00.000Z",
+        "effective_from": null,
+        "effective_until": null,
+        "recurrence": null,
+        "epistemic_status": "stated",
+        "trust_tier": 2,
+        "sensitivity": "internal",
+        "environment": null,
+        "region": null,
+        "components": []
+      },
+      "conflict_flag": null,
+      "content_truncated": false,
+      "content_full_length": 10,
+      "suggested_next": []
+    },
+    {
+      "ref": "chunk:c3",
+      "content": "content c3",
+      "score": 0.5,
+      "fact_context": null,
+      "conflict_flag": null,
+      "content_truncated": false,
+      "content_full_length": 10,
+      "suggested_next": []
+    },
+    {
+      "ref": "chunk:c4",
+      "content": "content c4",
+      "score": 0.5,
+      "fact_context": {
+        "scopes": [
+          "note:repo"
+        ],
+        "asserted_at": "2026-01-01T00:00:00.000Z",
+        "effective_from": null,
+        "effective_until": null,
+        "recurrence": null,
+        "epistemic_status": "stated",
+        "trust_tier": 2,
+        "sensitivity": "internal",
+        "environment": null,
+        "region": null,
+        "components": []
+      },
+      "conflict_flag": null,
+      "content_truncated": false,
+      "content_full_length": 10,
+      "suggested_next": [],
+      "unverified": true,
+      "origin": "agent_note"
+    }
+  ],
+  "next_cursor": "c1",
+  "has_more": true
+}

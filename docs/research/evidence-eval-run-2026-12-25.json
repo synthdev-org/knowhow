@@ -1,0 +1,2547 @@
+{
+  "aggregates": {
+    "precisionAt10": 0.10769230769230756,
+    "mrr": 0.599063899063899,
+    "recallAt10": 0.7549857549857549,
+    "ndcgAt10": 0.6107165568056389
+  },
+  "queries": [
+    {
+      "id": "sym-01",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.5,
+      "recallAt10": 1,
+      "ndcgAt10": 0.6309297535714575,
+      "latencyMs": 584,
+      "rankedLabels": [
+        "embedding-domain-embedding-input-window",
+        "embedding-domain-embedder",
+        "embedding-adapters-xenova-embedder",
+        "specs-spec-connectors-the-four-v1-connectors",
+        "research-research-rag-2026"
+      ],
+      "relevant": [
+        "embedding-domain-embedder"
+      ]
+    },
+    {
+      "id": "sym-02",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.5,
+      "recallAt10": 1,
+      "ndcgAt10": 0.6309297535714575,
+      "latencyMs": 535,
+      "rankedLabels": [
+        "embedding-domain-embedding-input-window",
+        "embedding-adapters-xenova-embedder",
+        "specs-spec-tenancy-non-goals",
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "adr-0008-indexing-scoped-llm-provider-preamble"
+      ],
+      "relevant": [
+        "embedding-adapters-xenova-embedder"
+      ]
+    },
+    {
+      "id": "sym-03",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.5,
+      "recallAt10": 1,
+      "ndcgAt10": 0.6309297535714575,
+      "latencyMs": 509,
+      "rankedLabels": [
+        "embedding-domain-embedding-input-window",
+        "embedding-adapters-xenova-embedder",
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "specs-spec-identity-design-principles",
+        "adr-0008-indexing-scoped-llm-provider-preamble"
+      ],
+      "relevant": [
+        "embedding-adapters-xenova-embedder"
+      ]
+    },
+    {
+      "id": "sym-04",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.25,
+      "recallAt10": 1,
+      "ndcgAt10": 0.43067655807339306,
+      "latencyMs": 515,
+      "rankedLabels": [
+        "embedding-domain-embedder",
+        "embedding-domain-embedding-input-window",
+        "specs-spec-connectors-the-four-v1-connectors",
+        "embedding-adapters-xenova-embedder",
+        "specs-spec-mcp-server-design-principles"
+      ],
+      "relevant": [
+        "embedding-adapters-xenova-embedder"
+      ]
+    },
+    {
+      "id": "sym-05",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 554,
+      "rankedLabels": [
+        "embedding-domain-embedding-input-window",
+        "indexing-domain-chunking-default-chunker",
+        "specs-spec-mcp-server-access-control-request-context",
+        "adr-0004-rbac-library-casl",
+        "embedding-domain-embedder",
+        "specs-spec-connectors-the-four-v1-connectors"
+      ],
+      "relevant": [
+        "embedding-domain-embedding-input-window"
+      ]
+    },
+    {
+      "id": "sym-06",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 572,
+      "rankedLabels": [
+        "embedding-domain-embedding-input-window",
+        "specs-spec-mcp-server-access-control-request-context",
+        "specs-spec-identity-design-principles",
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "specs-spec-connectors-configuration",
+        "specs-spec-identity-position-and-dependencies"
+      ],
+      "relevant": [
+        "embedding-domain-embedding-input-window"
+      ]
+    },
+    {
+      "id": "sym-07",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 520,
+      "rankedLabels": [
+        "embedding-domain-embedding-input-window",
+        "embedding-adapters-xenova-embedder",
+        "embedding-domain-embedder",
+        "indexing-app-index-document"
+      ],
+      "relevant": [
+        "embedding-domain-embedding-input-window"
+      ]
+    },
+    {
+      "id": "sym-08",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 535,
+      "rankedLabels": [
+        "embedding-domain-embedding-input-window",
+        "embedding-adapters-xenova-embedder",
+        "indexing-domain-chunking-default-chunker",
+        "embedding-domain-embedder"
+      ],
+      "relevant": [
+        "embedding-domain-embedding-input-window"
+      ]
+    },
+    {
+      "id": "sym-09",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 494,
+      "rankedLabels": [
+        "search-domain-ranking-policy"
+      ],
+      "relevant": [
+        "search-domain-ranking-policy"
+      ]
+    },
+    {
+      "id": "sym-10",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 560,
+      "rankedLabels": [
+        "search-domain-ranking-policy",
+        "search-domain-retrieval-metrics"
+      ],
+      "relevant": [
+        "search-domain-ranking-policy"
+      ]
+    },
+    {
+      "id": "sym-11",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 556,
+      "rankedLabels": [
+        "search-domain-ranking-policy",
+        "specs-spec-connectors-the-four-v1-connectors",
+        "specs-spec-connectors-configuration",
+        "search-domain-retrieval-metrics",
+        "adr-0008-indexing-scoped-llm-provider-preamble"
+      ],
+      "relevant": [
+        "search-domain-ranking-policy"
+      ]
+    },
+    {
+      "id": "sym-12",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 550,
+      "rankedLabels": [
+        "search-domain-ranking-policy",
+        "specs-spec-axi-open-items-for-validation",
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-identity-design-principles",
+        "rules-rule-testing",
+        "specs-spec-connectors-deletion-correctness"
+      ],
+      "relevant": [
+        "search-domain-ranking-policy"
+      ]
+    },
+    {
+      "id": "sym-13",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 510,
+      "rankedLabels": [
+        "search-domain-ranking-policy",
+        "search-domain-retrieval-metrics",
+        "specs-spec-identity-credential-adapters-the-resolvers",
+        "specs-spec-tenancy-non-goals"
+      ],
+      "relevant": [
+        "search-domain-ranking-policy"
+      ]
+    },
+    {
+      "id": "sym-14",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 521,
+      "rankedLabels": [
+        "search-domain-retrieval-metrics",
+        "specs-spec-identity-design-principles",
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "specs-spec-axi-non-functional-requirements",
+        "specs-spec-tenancy-required-amendments-to-other-specs-applied",
+        "specs-spec-connectors-the-four-v1-connectors",
+        "indexing-domain-chunking-default-chunker"
+      ],
+      "relevant": [
+        "search-domain-retrieval-metrics"
+      ]
+    },
+    {
+      "id": "sym-15",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.5,
+      "recallAt10": 1,
+      "ndcgAt10": 0.6309297535714575,
+      "latencyMs": 548,
+      "rankedLabels": [
+        "specs-spec-connectors-deletion-correctness",
+        "search-domain-retrieval-metrics",
+        "specs-spec-connectors-configuration",
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "indexing-domain-chunking-default-chunker",
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "specs-spec-mcp-server-identifier-scheme",
+        "specs-spec-mcp-server-conventions-profile-pointer-and-instruction-amended-2026-1"
+      ],
+      "relevant": [
+        "search-domain-retrieval-metrics"
+      ]
+    },
+    {
+      "id": "sym-16",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 536,
+      "rankedLabels": [
+        "search-domain-retrieval-metrics",
+        "search-domain-ranking-policy",
+        "adr-0008-indexing-scoped-llm-provider-preamble"
+      ],
+      "relevant": [
+        "search-domain-retrieval-metrics"
+      ]
+    },
+    {
+      "id": "sym-17",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 530,
+      "rankedLabels": [
+        "search-domain-retrieval-metrics",
+        "specs-spec-connectors-open-decisions",
+        "specs-spec-tenancy-open-questions",
+        "specs-spec-identity-data-ownership-and-schema",
+        "specs-spec-axi-non-functional-requirements",
+        "specs-spec-mcp-server-tools",
+        "specs-spec-identity-decision-log",
+        "adr-0007-knowhow-axi-non-module-package"
+      ],
+      "relevant": [
+        "search-domain-retrieval-metrics"
+      ]
+    },
+    {
+      "id": "sym-18",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 566,
+      "rankedLabels": [
+        "search-domain-query-context",
+        "specs-spec-mcp-server-access-control-request-context",
+        "search-domain-ranking-policy",
+        "specs-spec-connectors-the-four-v1-connectors",
+        "specs-spec-identity-access-control-boundary-three-orthogonal-guarantees",
+        "specs-spec-identity-position-and-dependencies",
+        "specs-spec-axi-required-amendments-to-other-specs"
+      ],
+      "relevant": [
+        "search-domain-query-context"
+      ]
+    },
+    {
+      "id": "sym-19",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 553,
+      "rankedLabels": [
+        "search-domain-query-context",
+        "specs-spec-identity-access-control-boundary-three-orthogonal-guarantees",
+        "specs-spec-connectors-deletion-correctness",
+        "specs-spec-mcp-server-design-principles",
+        "specs-spec-connectors-the-four-v1-connectors"
+      ],
+      "relevant": [
+        "search-domain-query-context"
+      ]
+    },
+    {
+      "id": "sym-20",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 556,
+      "rankedLabels": [
+        "search-domain-query-context",
+        "specs-spec-connectors-deletion-correctness",
+        "specs-spec-mcp-server-access-control-request-context",
+        "specs-spec-connectors-the-four-v1-connectors",
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-identity-access-control-boundary-three-orthogonal-guarantees"
+      ],
+      "relevant": [
+        "search-domain-query-context"
+      ]
+    },
+    {
+      "id": "sym-21",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.14285714285714285,
+      "recallAt10": 1,
+      "ndcgAt10": 0.3333333333333333,
+      "latencyMs": 511,
+      "rankedLabels": [
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-connectors-the-four-v1-connectors",
+        "adr-0008-indexing-scoped-llm-provider-decision",
+        "indexing-app-index-document",
+        "indexing-domain-chunking-default-chunker",
+        "indexing-domain-chunking-units",
+        "indexing-domain-asserted-at"
+      ],
+      "relevant": [
+        "indexing-domain-asserted-at"
+      ]
+    },
+    {
+      "id": "sym-22",
+      "precisionAt10": 0,
+      "reciprocalRank": 0,
+      "recallAt10": 0,
+      "ndcgAt10": 0,
+      "latencyMs": 565,
+      "rankedLabels": [
+        "specs-spec-connectors-the-four-v1-connectors",
+        "search-domain-query-context",
+        "specs-spec-mcp-server-access-control-request-context",
+        "specs-spec-identity-design-principles",
+        "specs-spec-axi-requirements",
+        "specs-spec-axi-required-amendments-to-other-specs"
+      ],
+      "relevant": [
+        "indexing-domain-fact-context"
+      ]
+    },
+    {
+      "id": "sym-23",
+      "precisionAt10": 0,
+      "reciprocalRank": 0,
+      "recallAt10": 0,
+      "ndcgAt10": 0,
+      "latencyMs": 466,
+      "rankedLabels": [
+        "specs-spec-connectors-the-four-v1-connectors",
+        "specs-spec-mcp-server-shared-shapes",
+        "embedding-adapters-xenova-embedder",
+        "specs-spec-axi-requirements",
+        "search-domain-ranking-policy",
+        "specs-spec-axi-non-functional-requirements",
+        "tenant-guides-webhook-connector",
+        "specs-spec-connectors-preamble",
+        "adr-0005-admin-webapp-package",
+        "specs-spec-axi-preamble"
+      ],
+      "relevant": [
+        "indexing-domain-chunking-default-chunker"
+      ]
+    },
+    {
+      "id": "sym-24",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.5,
+      "recallAt10": 1,
+      "ndcgAt10": 0.6309297535714575,
+      "latencyMs": 548,
+      "rankedLabels": [
+        "specs-spec-connectors-the-four-v1-connectors",
+        "indexing-domain-chunking-default-chunker",
+        "specs-spec-connectors-configuration",
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-connectors-deletion-correctness",
+        "specs-spec-connectors-non-goals"
+      ],
+      "relevant": [
+        "indexing-domain-chunking-default-chunker"
+      ]
+    },
+    {
+      "id": "sym-25",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.5,
+      "recallAt10": 1,
+      "ndcgAt10": 0.6309297535714575,
+      "latencyMs": 547,
+      "rankedLabels": [
+        "specs-spec-connectors-the-four-v1-connectors",
+        "indexing-domain-chunking-default-chunker",
+        "specs-spec-connectors-configuration",
+        "indexing-domain-chunking-units"
+      ],
+      "relevant": [
+        "indexing-domain-chunking-default-chunker"
+      ]
+    },
+    {
+      "id": "sym-26",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.5,
+      "recallAt10": 1,
+      "ndcgAt10": 0.6309297535714575,
+      "latencyMs": 521,
+      "rankedLabels": [
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "indexing-domain-chunking-units",
+        "indexing-domain-chunking-default-chunker",
+        "adr-0008-indexing-scoped-llm-provider-decision",
+        "adr-0008-indexing-scoped-llm-provider-consequences",
+        "specs-spec-identity-position-and-dependencies",
+        "specs-spec-connectors-deletion-correctness",
+        "specs-spec-connectors-the-four-v1-connectors"
+      ],
+      "relevant": [
+        "indexing-domain-chunking-units"
+      ]
+    },
+    {
+      "id": "sym-27",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.5,
+      "recallAt10": 1,
+      "ndcgAt10": 0.6309297535714575,
+      "latencyMs": 508,
+      "rankedLabels": [
+        "indexing-domain-chunking-default-chunker",
+        "indexing-domain-chunking-units",
+        "indexing-app-index-document"
+      ],
+      "relevant": [
+        "indexing-domain-chunking-units"
+      ]
+    },
+    {
+      "id": "sym-28",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.3333333333333333,
+      "recallAt10": 1,
+      "ndcgAt10": 0.5,
+      "latencyMs": 592,
+      "rankedLabels": [
+        "specs-spec-connectors-the-four-v1-connectors",
+        "indexing-domain-chunking-default-chunker",
+        "indexing-domain-chunking-units"
+      ],
+      "relevant": [
+        "indexing-domain-chunking-units"
+      ]
+    },
+    {
+      "id": "sym-29",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 584,
+      "rankedLabels": [
+        "indexing-app-index-document",
+        "specs-spec-axi-required-amendments-to-other-specs",
+        "specs-spec-connectors-the-four-v1-connectors",
+        "adr-0008-indexing-scoped-llm-provider-decision",
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-axi-requirements",
+        "indexing-domain-chunking-units"
+      ],
+      "relevant": [
+        "indexing-app-index-document"
+      ]
+    },
+    {
+      "id": "sym-30",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.25,
+      "recallAt10": 1,
+      "ndcgAt10": 0.43067655807339306,
+      "latencyMs": 575,
+      "rankedLabels": [
+        "specs-spec-connectors-the-four-v1-connectors",
+        "specs-spec-axi-required-amendments-to-other-specs",
+        "adr-0008-indexing-scoped-llm-provider-decision",
+        "indexing-app-index-document",
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-mcp-server-problem",
+        "specs-spec-connectors-deletion-correctness"
+      ],
+      "relevant": [
+        "indexing-app-index-document"
+      ]
+    },
+    {
+      "id": "tmp-01",
+      "precisionAt10": 0,
+      "reciprocalRank": 0,
+      "recallAt10": 0,
+      "ndcgAt10": 0,
+      "latencyMs": 546,
+      "rankedLabels": [
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-axi-open-items-for-validation",
+        "specs-spec-connectors-deletion-correctness",
+        "specs-spec-connectors-open-decisions",
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-08-31",
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "specs-spec-mcp-server-problem"
+      ],
+      "relevant": [
+        "adr-0008-indexing-scoped-llm-provider-consequences"
+      ]
+    },
+    {
+      "id": "tmp-02",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.14285714285714285,
+      "recallAt10": 1,
+      "ndcgAt10": 0.3333333333333333,
+      "latencyMs": 520,
+      "rankedLabels": [
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-axi-open-items-for-validation",
+        "specs-spec-connectors-deletion-correctness",
+        "specs-spec-connectors-open-decisions",
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "specs-spec-mcp-server-problem",
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-08-31"
+      ],
+      "relevant": [
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-08-31"
+      ]
+    },
+    {
+      "id": "tmp-03",
+      "precisionAt10": 0,
+      "reciprocalRank": 0,
+      "recallAt10": 0,
+      "ndcgAt10": 0,
+      "latencyMs": 577,
+      "rankedLabels": [
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-mcp-server-problem",
+        "specs-spec-connectors-deletion-correctness",
+        "specs-spec-connectors-non-goals",
+        "specs-spec-connectors-preamble",
+        "specs-spec-connectors-open-decisions",
+        "adr-0008-indexing-scoped-llm-provider-decision"
+      ],
+      "relevant": [
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-09-01-indexing-llm-provider-f"
+      ]
+    },
+    {
+      "id": "tmp-04",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.14285714285714285,
+      "recallAt10": 0.5,
+      "ndcgAt10": 0.20438239758848611,
+      "latencyMs": 511,
+      "rankedLabels": [
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-connectors-open-decisions",
+        "specs-spec-connectors-preamble",
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "specs-spec-axi-non-functional-requirements",
+        "specs-spec-axi-stakeholders-sign-off",
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-09-01-lm-studio-concurrency-g",
+        "specs-spec-connectors-non-goals"
+      ],
+      "relevant": [
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-09-01-client-side-concurrency",
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-09-01-lm-studio-concurrency-g"
+      ]
+    },
+    {
+      "id": "tmp-05",
+      "precisionAt10": 0,
+      "reciprocalRank": 0,
+      "recallAt10": 0,
+      "ndcgAt10": 0,
+      "latencyMs": 589,
+      "rankedLabels": [
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "specs-spec-self-hosted",
+        "specs-spec-tenancy-non-goals",
+        "specs-spec-identity-access-control-boundary-three-orthogonal-guarantees",
+        "specs-spec-identity-problem",
+        "specs-spec-identity-domain-model",
+        "specs-spec-identity-preamble",
+        "specs-spec-identity-design-principles",
+        "specs-spec-mcp-server-access-control-request-context"
+      ],
+      "relevant": [
+        "specs-spec-mcp-server-decision-log"
+      ]
+    },
+    {
+      "id": "tmp-06",
+      "precisionAt10": 0,
+      "reciprocalRank": 0,
+      "recallAt10": 0,
+      "ndcgAt10": 0,
+      "latencyMs": 511,
+      "rankedLabels": [
+        "specs-spec-self-hosted",
+        "adr-0004-rbac-library-casl",
+        "specs-spec-axi-open-items-for-validation",
+        "adr-0007-knowhow-axi-non-module-package",
+        "specs-spec-axi-non-functional-requirements",
+        "specs-spec-mcp-server-access-control-request-context",
+        "specs-spec-mcp-server-tools",
+        "specs-spec-axi-non-goals"
+      ],
+      "relevant": [
+        "specs-spec-mcp-server-preamble",
+        "specs-spec-mcp-server-error-semantics",
+        "specs-spec-mcp-server-decision-log"
+      ]
+    },
+    {
+      "id": "tmp-07",
+      "precisionAt10": 0.2,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 0.9197207891481876,
+      "latencyMs": 577,
+      "rankedLabels": [
+        "embedding-domain-embedding-input-window",
+        "indexing-domain-chunking-default-chunker",
+        "embedding-adapters-xenova-embedder",
+        "embedding-domain-embedder"
+      ],
+      "relevant": [
+        "embedding-domain-embedding-input-window",
+        "embedding-adapters-xenova-embedder"
+      ]
+    },
+    {
+      "id": "tmp-08",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.5,
+      "recallAt10": 0.5,
+      "ndcgAt10": 0.38685280723454163,
+      "latencyMs": 574,
+      "rankedLabels": [
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-08-31",
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-09-01-indexing-llm-provider-f",
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-09-01-lm-studio-concurrency-g",
+        "specs-spec-connectors-open-decisions",
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-09-01-client-side-concurrency",
+        "specs-spec-connectors-deletion-correctness"
+      ],
+      "relevant": [
+        "adr-0008-indexing-scoped-llm-provider-consequences",
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-08-31"
+      ]
+    },
+    {
+      "id": "tmp-09",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 566,
+      "rankedLabels": [
+        "specs-spec-self-hosted",
+        "specs-spec-connectors-preamble",
+        "adr-0007-knowhow-axi-non-module-package",
+        "specs-spec-connectors-the-four-v1-connectors",
+        "specs-spec-connectors-open-decisions",
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "specs-spec-tenancy-open-questions",
+        "specs-spec-connectors-configuration"
+      ],
+      "relevant": [
+        "specs-spec-self-hosted"
+      ]
+    },
+    {
+      "id": "tmp-12",
+      "precisionAt10": 0.3,
+      "reciprocalRank": 0.5,
+      "recallAt10": 1,
+      "ndcgAt10": 0.6653497124326151,
+      "latencyMs": 605,
+      "rankedLabels": [
+        "specs-spec-axi-testing-key-scenarios",
+        "specs-spec-mcp-server-tools",
+        "specs-spec-axi-phases-units",
+        "specs-spec-axi-requirements",
+        "specs-spec-axi-open-items-for-validation",
+        "specs-spec-mcp-server-shared-shapes",
+        "specs-spec-mcp-server-identifier-scheme"
+      ],
+      "relevant": [
+        "specs-spec-mcp-server-tools",
+        "specs-spec-mcp-server-shared-shapes",
+        "specs-spec-axi-requirements"
+      ]
+    },
+    {
+      "id": "cmp-01",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 584,
+      "rankedLabels": [
+        "search-domain-ranking-policy",
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-axi-open-items-for-validation",
+        "search-domain-retrieval-metrics",
+        "specs-spec-identity-open-questions"
+      ],
+      "relevant": [
+        "search-domain-ranking-policy"
+      ]
+    },
+    {
+      "id": "cmp-02",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.3333333333333333,
+      "recallAt10": 1,
+      "ndcgAt10": 0.5,
+      "latencyMs": 563,
+      "rankedLabels": [
+        "specs-spec-axi-open-items-for-validation",
+        "specs-spec-axi-required-amendments-to-other-specs",
+        "search-domain-retrieval-metrics",
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-axi-testing-key-scenarios",
+        "specs-spec-axi-phases-units",
+        "specs-spec-connectors-deletion-correctness",
+        "specs-spec-mcp-server-problem",
+        "search-domain-query-context",
+        "specs-spec-axi-requirements"
+      ],
+      "relevant": [
+        "search-domain-retrieval-metrics"
+      ]
+    },
+    {
+      "id": "cmp-03",
+      "precisionAt10": 0.2,
+      "reciprocalRank": 0.14285714285714285,
+      "recallAt10": 1,
+      "ndcgAt10": 0.39780880120575696,
+      "latencyMs": 573,
+      "rankedLabels": [
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-connectors-the-four-v1-connectors",
+        "specs-spec-axi-open-items-for-validation",
+        "specs-spec-connectors-deletion-correctness",
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "indexing-domain-asserted-at",
+        "indexing-app-index-document"
+      ],
+      "relevant": [
+        "indexing-domain-asserted-at",
+        "indexing-app-index-document"
+      ]
+    },
+    {
+      "id": "cmp-04",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.5,
+      "recallAt10": 1,
+      "ndcgAt10": 0.6309297535714575,
+      "latencyMs": 590,
+      "rankedLabels": [
+        "specs-spec-connectors-the-four-v1-connectors",
+        "indexing-domain-chunking-default-chunker",
+        "embedding-domain-embedding-input-window",
+        "adr-0008-indexing-scoped-llm-provider-preamble"
+      ],
+      "relevant": [
+        "indexing-domain-chunking-default-chunker"
+      ]
+    },
+    {
+      "id": "cmp-05",
+      "precisionAt10": 0.2,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 0.9197207891481876,
+      "latencyMs": 550,
+      "rankedLabels": [
+        "embedding-domain-embedding-input-window",
+        "embedding-domain-embedder",
+        "embedding-adapters-xenova-embedder",
+        "indexing-domain-chunking-default-chunker"
+      ],
+      "relevant": [
+        "embedding-domain-embedding-input-window",
+        "embedding-adapters-xenova-embedder"
+      ]
+    },
+    {
+      "id": "cmp-06",
+      "precisionAt10": 0.2,
+      "reciprocalRank": 1,
+      "recallAt10": 0.6666666666666666,
+      "ndcgAt10": 0.7653606369886217,
+      "latencyMs": 586,
+      "rankedLabels": [
+        "specs-spec-tenancy-open-questions",
+        "specs-spec-tenancy-composition-root-wiring",
+        "specs-spec-tenancy-non-goals",
+        "specs-spec-identity-position-and-dependencies",
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "specs-spec-identity-data-ownership-and-schema",
+        "specs-spec-identity-preamble"
+      ],
+      "relevant": [
+        "specs-spec-tenancy-decisions",
+        "specs-spec-tenancy-composition-root-wiring",
+        "specs-spec-tenancy-open-questions"
+      ]
+    },
+    {
+      "id": "cmp-07",
+      "precisionAt10": 0,
+      "reciprocalRank": 0,
+      "recallAt10": 0,
+      "ndcgAt10": 0,
+      "latencyMs": 574,
+      "rankedLabels": [
+        "specs-spec-identity-design-principles",
+        "specs-spec-tenancy-non-goals",
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "specs-spec-identity-position-and-dependencies",
+        "specs-spec-identity-preamble",
+        "specs-spec-tenancy-open-questions"
+      ],
+      "relevant": [
+        "specs-spec-tenancy-decisions"
+      ]
+    },
+    {
+      "id": "cmp-08",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 566,
+      "rankedLabels": [
+        "specs-spec-self-hosted",
+        "adr-0007-knowhow-axi-non-module-package",
+        "specs-spec-connectors-preamble",
+        "specs-spec-connectors-configuration",
+        "synthesisui-preamble",
+        "synthesisui-where-frontends-go-in-this-repo-not-apps",
+        "specs-spec-connectors-non-goals",
+        "adr-0004-rbac-library-casl"
+      ],
+      "relevant": [
+        "specs-spec-self-hosted"
+      ]
+    },
+    {
+      "id": "cmp-09",
+      "precisionAt10": 0,
+      "reciprocalRank": 0,
+      "recallAt10": 0,
+      "ndcgAt10": 0,
+      "latencyMs": 560,
+      "rankedLabels": [
+        "specs-spec-axi-non-functional-requirements",
+        "adr-0007-knowhow-axi-non-module-package",
+        "specs-spec-axi-open-items-for-validation",
+        "specs-spec-mcp-server-conventions-profile-pointer-and-instruction-amended-2026-1",
+        "specs-spec-mcp-server-problem",
+        "specs-spec-axi-requirements",
+        "specs-spec-axi-phases-units"
+      ],
+      "relevant": [
+        "specs-spec-mcp-server-error-semantics"
+      ]
+    },
+    {
+      "id": "cmp-10",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 580,
+      "rankedLabels": [
+        "adr-0004-rbac-library-casl",
+        "specs-spec-identity-design-principles",
+        "specs-spec-identity-preamble",
+        "specs-spec-mcp-server-access-control-request-context",
+        "specs-spec-identity-credential-adapters-the-resolvers",
+        "specs-spec-identity-position-and-dependencies",
+        "specs-spec-axi-stakeholders-sign-off"
+      ],
+      "relevant": [
+        "adr-0004-rbac-library-casl"
+      ]
+    },
+    {
+      "id": "cmp-11",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 572,
+      "rankedLabels": [
+        "specs-spec-mcp-server-access-control-request-context",
+        "specs-spec-identity-position-and-dependencies",
+        "specs-spec-identity-design-principles",
+        "specs-spec-identity-credential-adapters-the-resolvers",
+        "specs-spec-identity-domain-model",
+        "specs-spec-identity-required-amendments-to-other-specs-applied"
+      ],
+      "relevant": [
+        "specs-spec-mcp-server-access-control-request-context"
+      ]
+    },
+    {
+      "id": "cmp-12",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.25,
+      "recallAt10": 1,
+      "ndcgAt10": 0.43067655807339306,
+      "latencyMs": 577,
+      "rankedLabels": [
+        "specs-spec-connectors-non-goals",
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "specs-spec-connectors-open-decisions",
+        "tenant-guides-webhook-connector",
+        "specs-spec-identity-data-ownership-and-schema",
+        "specs-spec-identity-credential-adapters-the-resolvers",
+        "specs-spec-connectors-configuration"
+      ],
+      "relevant": [
+        "tenant-guides-webhook-connector"
+      ]
+    },
+    {
+      "id": "cmp-13",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 549,
+      "rankedLabels": [
+        "adr-0003-ui-component-library-package",
+        "synthesisui-preamble",
+        "synthesisui-where-frontends-go-in-this-repo-not-apps",
+        "specs-spec-self-hosted",
+        "synthesisui-the-marketing-landing-page-packages-marketing",
+        "synthesisui-update-storybook-workshop-in-packages-ui"
+      ],
+      "relevant": [
+        "adr-0003-ui-component-library-package"
+      ]
+    },
+    {
+      "id": "cmp-14",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.5,
+      "recallAt10": 1,
+      "ndcgAt10": 0.6309297535714575,
+      "latencyMs": 585,
+      "rankedLabels": [
+        "specs-spec-connectors-non-goals",
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "specs-spec-connectors-open-decisions",
+        "specs-spec-connectors-deletion-correctness"
+      ],
+      "relevant": [
+        "adr-0008-indexing-scoped-llm-provider-preamble"
+      ]
+    },
+    {
+      "id": "gen-01",
+      "precisionAt10": 0,
+      "reciprocalRank": 0,
+      "recallAt10": 0,
+      "ndcgAt10": 0,
+      "latencyMs": 579,
+      "rankedLabels": [
+        "specs-spec-connectors-the-four-v1-connectors",
+        "specs-spec-connectors-configuration",
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "specs-spec-connectors-non-goals",
+        "specs-spec-mcp-server-decision-log",
+        "specs-spec-connectors-open-decisions",
+        "specs-spec-connectors-deletion-correctness",
+        "adr-0008-indexing-scoped-llm-provider-preamble"
+      ],
+      "relevant": [
+        "search-domain-ranking-policy"
+      ]
+    },
+    {
+      "id": "gen-02",
+      "precisionAt10": 0,
+      "reciprocalRank": 0,
+      "recallAt10": 0,
+      "ndcgAt10": 0,
+      "latencyMs": 557,
+      "rankedLabels": [
+        "specs-spec-mcp-server-access-control-request-context",
+        "search-domain-query-context",
+        "specs-spec-connectors-the-four-v1-connectors",
+        "specs-spec-identity-design-principles",
+        "specs-spec-axi-requirements",
+        "specs-spec-mcp-server-shared-shapes",
+        "specs-spec-identity-access-control-boundary-three-orthogonal-guarantees"
+      ],
+      "relevant": [
+        "indexing-domain-fact-context"
+      ]
+    },
+    {
+      "id": "gen-03",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 539,
+      "rankedLabels": [
+        "embedding-domain-embedding-input-window",
+        "specs-spec-mcp-server-access-control-request-context",
+        "specs-spec-identity-design-principles",
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "specs-spec-identity-position-and-dependencies",
+        "specs-spec-connectors-configuration"
+      ],
+      "relevant": [
+        "embedding-domain-embedding-input-window"
+      ]
+    },
+    {
+      "id": "gen-04",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.25,
+      "recallAt10": 1,
+      "ndcgAt10": 0.43067655807339306,
+      "latencyMs": 512,
+      "rankedLabels": [
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "indexing-domain-chunking-units",
+        "indexing-domain-chunking-default-chunker",
+        "indexing-domain-asserted-at",
+        "adr-0008-indexing-scoped-llm-provider-decision",
+        "indexing-app-index-document"
+      ],
+      "relevant": [
+        "indexing-domain-asserted-at"
+      ]
+    },
+    {
+      "id": "gen-05",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 532,
+      "rankedLabels": [
+        "search-domain-retrieval-metrics",
+        "specs-spec-axi-non-functional-requirements",
+        "adr-0007-knowhow-axi-non-module-package",
+        "rules-architecture-red-flags-stop-and-reconsider",
+        "adr-0003-ui-component-library-package",
+        "indexing-domain-chunking-default-chunker",
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "specs-spec-identity-decision-log"
+      ],
+      "relevant": [
+        "search-domain-retrieval-metrics"
+      ]
+    },
+    {
+      "id": "gen-06",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 548,
+      "rankedLabels": [
+        "indexing-domain-chunking-units",
+        "indexing-domain-chunking-default-chunker",
+        "specs-spec-connectors-the-four-v1-connectors",
+        "specs-spec-connectors-deletion-correctness"
+      ],
+      "relevant": [
+        "indexing-domain-chunking-units"
+      ]
+    },
+    {
+      "id": "gen-07",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 552,
+      "rankedLabels": [
+        "search-domain-query-context",
+        "specs-spec-connectors-deletion-correctness",
+        "specs-spec-mcp-server-access-control-request-context",
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-connectors-the-four-v1-connectors"
+      ],
+      "relevant": [
+        "search-domain-query-context"
+      ]
+    },
+    {
+      "id": "gen-08",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 0.5,
+      "ndcgAt10": 0.6131471927654584,
+      "latencyMs": 531,
+      "rankedLabels": [
+        "specs-spec-tenancy-non-goals",
+        "specs-spec-identity-design-principles",
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "specs-spec-tenancy-open-questions",
+        "specs-spec-tenancy-testing-implications-per-docs-rules-rule-testing-md",
+        "specs-spec-identity-position-and-dependencies"
+      ],
+      "relevant": [
+        "specs-spec-tenancy-non-goals",
+        "specs-spec-tenancy-decision-log"
+      ]
+    },
+    {
+      "id": "gen-09",
+      "precisionAt10": 0.2,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 0.8772153153380493,
+      "latencyMs": 528,
+      "rankedLabels": [
+        "embedding-domain-embedder",
+        "embedding-domain-embedding-input-window",
+        "specs-spec-connectors-the-four-v1-connectors",
+        "embedding-adapters-xenova-embedder",
+        "research-research-rag-2026"
+      ],
+      "relevant": [
+        "embedding-domain-embedder",
+        "embedding-adapters-xenova-embedder"
+      ]
+    },
+    {
+      "id": "gen-10",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.14285714285714285,
+      "recallAt10": 1,
+      "ndcgAt10": 0.3333333333333333,
+      "latencyMs": 514,
+      "rankedLabels": [
+        "specs-spec-identity-position-and-dependencies",
+        "synthesisui-the-marketing-landing-page-packages-marketing",
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "rules-rule-testing",
+        "rules-architecture-designing-for-extraction-microservice-readiness",
+        "rules-architecture-core-rules",
+        "adr-0002-marketing-site-separate-from-wiki",
+        "rules-architecture-red-flags-stop-and-reconsider"
+      ],
+      "relevant": [
+        "adr-0002-marketing-site-separate-from-wiki"
+      ]
+    },
+    {
+      "id": "gen-11",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.16666666666666666,
+      "recallAt10": 1,
+      "ndcgAt10": 0.3562071871080222,
+      "latencyMs": 584,
+      "rankedLabels": [
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "rules-architecture-red-flags-stop-and-reconsider",
+        "rules-architecture-designing-for-extraction-microservice-readiness",
+        "synthesisui-the-marketing-landing-page-packages-marketing",
+        "specs-spec-identity-position-and-dependencies",
+        "adr-0005-admin-webapp-package",
+        "adr-0002-marketing-site-separate-from-wiki"
+      ],
+      "relevant": [
+        "adr-0005-admin-webapp-package"
+      ]
+    },
+    {
+      "id": "gen-12",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 556,
+      "rankedLabels": [
+        "adr-0004-rbac-library-casl",
+        "specs-spec-identity-design-principles",
+        "specs-spec-identity-preamble",
+        "specs-spec-identity-credential-adapters-the-resolvers",
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "specs-spec-mcp-server-access-control-request-context",
+        "specs-spec-identity-position-and-dependencies"
+      ],
+      "relevant": [
+        "adr-0004-rbac-library-casl"
+      ]
+    },
+    {
+      "id": "gen-13",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 559,
+      "rankedLabels": [
+        "specs-spec-mcp-server-shared-shapes",
+        "specs-spec-axi-non-functional-requirements",
+        "embedding-domain-embedding-input-window",
+        "specs-spec-axi-required-amendments-to-other-specs",
+        "specs-spec-axi-requirements",
+        "specs-spec-axi-open-items-for-validation"
+      ],
+      "relevant": [
+        "specs-spec-mcp-server-shared-shapes"
+      ]
+    },
+    {
+      "id": "gen-14",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 501,
+      "rankedLabels": [
+        "specs-spec-mcp-server-shared-shapes",
+        "specs-spec-axi-requirements",
+        "specs-spec-axi-testing-key-scenarios",
+        "embedding-adapters-xenova-embedder",
+        "specs-spec-axi-phases-units",
+        "specs-spec-mcp-server-preamble",
+        "synthesisui-update-storybook-workshop-in-packages-ui",
+        "specs-spec-axi-required-amendments-to-other-specs"
+      ],
+      "relevant": [
+        "specs-spec-mcp-server-shared-shapes"
+      ]
+    },
+    {
+      "id": "gen-15",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.5,
+      "recallAt10": 0.5,
+      "ndcgAt10": 0.38685280723454163,
+      "latencyMs": 564,
+      "rankedLabels": [
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "adr-0008-indexing-scoped-llm-provider-decision",
+        "adr-0008-indexing-scoped-llm-provider-consequences",
+        "specs-spec-connectors-the-four-v1-connectors",
+        "specs-spec-axi-non-functional-requirements",
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "specs-spec-connectors-configuration"
+      ],
+      "relevant": [
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-09-01-indexing-llm-provider-f",
+        "adr-0008-indexing-scoped-llm-provider-decision"
+      ]
+    },
+    {
+      "id": "gen-17",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 537,
+      "rankedLabels": [
+        "search-domain-ranking-policy",
+        "specs-spec-self-hosted",
+        "adr-0004-rbac-library-casl",
+        "specs-spec-tenancy-testing-implications-per-docs-rules-rule-testing-md",
+        "specs-spec-connectors-configuration",
+        "adr-0002-marketing-site-separate-from-wiki",
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-mcp-server-access-control-request-context",
+        "embedding-domain-embedding-input-window"
+      ],
+      "relevant": [
+        "search-domain-ranking-policy"
+      ]
+    },
+    {
+      "id": "gen-18",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 565,
+      "rankedLabels": [
+        "specs-spec-mcp-server-tools",
+        "specs-spec-mcp-server-shared-shapes",
+        "specs-spec-connectors-the-four-v1-connectors",
+        "specs-spec-axi-requirements",
+        "specs-spec-axi-testing-key-scenarios",
+        "specs-spec-axi-open-items-for-validation"
+      ],
+      "relevant": [
+        "specs-spec-mcp-server-tools"
+      ]
+    },
+    {
+      "id": "gen-19",
+      "precisionAt10": 0.2,
+      "reciprocalRank": 0.3333333333333333,
+      "recallAt10": 1,
+      "ndcgAt10": 0.5437713091520254,
+      "latencyMs": 552,
+      "rankedLabels": [
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "specs-spec-connectors-open-decisions",
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-08-31",
+        "specs-spec-axi-non-functional-requirements",
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-09-01-client-side-concurrency",
+        "specs-spec-connectors-deletion-correctness",
+        "specs-spec-connectors-the-four-v1-connectors"
+      ],
+      "relevant": [
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-08-31",
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-09-01-client-side-concurrency"
+      ]
+    },
+    {
+      "id": "gen-20",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.5,
+      "recallAt10": 1,
+      "ndcgAt10": 0.6309297535714575,
+      "latencyMs": 527,
+      "rankedLabels": [
+        "embedding-domain-embedding-input-window",
+        "embedding-adapters-xenova-embedder",
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "specs-spec-identity-design-principles",
+        "adr-0008-indexing-scoped-llm-provider-preamble"
+      ],
+      "relevant": [
+        "embedding-adapters-xenova-embedder"
+      ]
+    },
+    {
+      "id": "gen-21",
+      "precisionAt10": 0.2,
+      "reciprocalRank": 1,
+      "recallAt10": 0.5,
+      "ndcgAt10": 0.5294362295028773,
+      "latencyMs": 556,
+      "rankedLabels": [
+        "rules-architecture-red-flags-stop-and-reconsider",
+        "rules-architecture-apply-ddd-hexagonal-don-t-cargo-cult-it",
+        "adr-0004-rbac-library-casl",
+        "specs-spec-mcp-server-problem",
+        "specs-spec-mcp-server-access-control-request-context",
+        "rules-architecture-preamble",
+        "specs-spec-tenancy-open-questions",
+        "specs-spec-self-hosted",
+        "adr-0008-indexing-scoped-llm-provider-preamble"
+      ],
+      "relevant": [
+        "rules-architecture-preamble",
+        "rules-architecture-core-rules",
+        "rules-architecture-designing-for-extraction-microservice-readiness",
+        "rules-architecture-red-flags-stop-and-reconsider"
+      ]
+    },
+    {
+      "id": "gen-22",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.2,
+      "recallAt10": 0.5,
+      "ndcgAt10": 0.23719771276929622,
+      "latencyMs": 559,
+      "rankedLabels": [
+        "adr-0004-rbac-library-casl",
+        "specs-spec-tenancy-open-questions",
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "specs-spec-tenancy-composition-root-wiring",
+        "rules-architecture-documented-exceptions",
+        "rules-rule-testing"
+      ],
+      "relevant": [
+        "rules-architecture-core-rules",
+        "rules-architecture-documented-exceptions"
+      ]
+    },
+    {
+      "id": "gen-23",
+      "precisionAt10": 0.2,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 542,
+      "rankedLabels": [
+        "embedding-domain-embedding-input-window",
+        "embedding-adapters-xenova-embedder",
+        "rules-rule-testing",
+        "search-domain-ranking-policy",
+        "indexing-domain-chunking-default-chunker"
+      ],
+      "relevant": [
+        "embedding-domain-embedding-input-window",
+        "embedding-adapters-xenova-embedder"
+      ]
+    },
+    {
+      "id": "gen-24",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 534,
+      "rankedLabels": [
+        "research-research-rag-2026",
+        "specs-spec-axi-requirements",
+        "specs-spec-axi-open-items-for-validation",
+        "specs-spec-mcp-server-problem",
+        "specs-spec-mcp-server-tools",
+        "specs-spec-axi-testing-key-scenarios"
+      ],
+      "relevant": [
+        "research-research-rag-2026"
+      ]
+    },
+    {
+      "id": "gen-25",
+      "precisionAt10": 0.2,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 0.8772153153380493,
+      "latencyMs": 561,
+      "rankedLabels": [
+        "specs-spec-mcp-server-identifier-scheme",
+        "specs-spec-mcp-server-problem",
+        "specs-spec-connectors-the-four-v1-connectors",
+        "research-research-rag-2026",
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-mcp-server-resources",
+        "specs-spec-mcp-server-decision-log",
+        "specs-spec-connectors-deletion-correctness",
+        "specs-spec-tenancy-required-amendments-to-other-specs-applied"
+      ],
+      "relevant": [
+        "research-research-rag-2026",
+        "specs-spec-mcp-server-identifier-scheme"
+      ]
+    },
+    {
+      "id": "gen-26",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.16666666666666666,
+      "recallAt10": 0.25,
+      "ndcgAt10": 0.13905617951077562,
+      "latencyMs": 555,
+      "rankedLabels": [
+        "specs-spec-axi-non-functional-requirements",
+        "specs-spec-mcp-server-access-control-request-context",
+        "specs-spec-axi-open-items-for-validation",
+        "specs-spec-identity-design-principles",
+        "specs-spec-mcp-server-design-principles",
+        "specs-spec-axi-preamble",
+        "specs-spec-mcp-server-identifier-scheme",
+        "specs-spec-axi-phases-units"
+      ],
+      "relevant": [
+        "specs-spec-axi-preamble",
+        "specs-spec-axi-problem",
+        "specs-spec-axi-goals",
+        "specs-spec-mcp-server-shared-shapes"
+      ]
+    },
+    {
+      "id": "gen-27",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.5,
+      "recallAt10": 0.3333333333333333,
+      "ndcgAt10": 0.2960819109658652,
+      "latencyMs": 530,
+      "rankedLabels": [
+        "specs-spec-tenancy-non-goals",
+        "specs-spec-tenancy-testing-implications-per-docs-rules-rule-testing-md",
+        "specs-spec-identity-data-ownership-and-schema",
+        "specs-spec-tenancy-problem",
+        "specs-spec-identity-design-principles",
+        "specs-spec-identity-access-control-boundary-three-orthogonal-guarantees",
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "specs-spec-tenancy-open-questions"
+      ],
+      "relevant": [
+        "specs-spec-tenancy-decisions",
+        "specs-spec-tenancy-required-amendments-to-other-specs-applied",
+        "specs-spec-tenancy-testing-implications-per-docs-rules-rule-testing-md"
+      ]
+    },
+    {
+      "id": "gen-28",
+      "precisionAt10": 0.3,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 0.9134015924715543,
+      "latencyMs": 564,
+      "rankedLabels": [
+        "specs-spec-tenancy-composition-root-wiring",
+        "specs-spec-tenancy-open-questions",
+        "specs-spec-tenancy-non-goals",
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "specs-spec-identity-data-ownership-and-schema",
+        "specs-spec-identity-position-and-dependencies",
+        "specs-spec-tenancy-problem",
+        "specs-spec-tenancy-decisions"
+      ],
+      "relevant": [
+        "specs-spec-tenancy-decisions",
+        "specs-spec-tenancy-composition-root-wiring",
+        "specs-spec-tenancy-open-questions"
+      ]
+    },
+    {
+      "id": "gen-29",
+      "precisionAt10": 0.3,
+      "reciprocalRank": 1,
+      "recallAt10": 0.75,
+      "ndcgAt10": 0.8318724637288826,
+      "latencyMs": 536,
+      "rankedLabels": [
+        "adr-0007-knowhow-axi-non-module-package",
+        "adr-0003-ui-component-library-package",
+        "adr-0002-marketing-site-separate-from-wiki",
+        "specs-spec-connectors-the-four-v1-connectors"
+      ],
+      "relevant": [
+        "adr-0002-marketing-site-separate-from-wiki",
+        "adr-0003-ui-component-library-package",
+        "adr-0005-admin-webapp-package",
+        "adr-0007-knowhow-axi-non-module-package"
+      ]
+    },
+    {
+      "id": "gen-30",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.16666666666666666,
+      "recallAt10": 0.3333333333333333,
+      "ndcgAt10": 0.16716045496620227,
+      "latencyMs": 570,
+      "rankedLabels": [
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-axi-non-functional-requirements",
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "specs-spec-identity-design-principles",
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-09-01-lm-studio-concurrency-g",
+        "adr-0008-indexing-scoped-llm-provider-consequences",
+        "specs-spec-connectors-open-decisions"
+      ],
+      "relevant": [
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-08-31",
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-09-01-client-side-concurrency",
+        "adr-0008-indexing-scoped-llm-provider-amended-2026-09-01-lm-studio-concurrency-g"
+      ]
+    },
+    {
+      "id": "gen-31",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.5,
+      "recallAt10": 0.5,
+      "ndcgAt10": 0.38685280723454163,
+      "latencyMs": 567,
+      "rankedLabels": [
+        "specs-spec-axi-open-items-for-validation",
+        "search-domain-retrieval-metrics",
+        "specs-spec-axi-requirements",
+        "specs-spec-axi-testing-key-scenarios",
+        "specs-spec-axi-required-amendments-to-other-specs",
+        "specs-spec-axi-phases-units",
+        "specs-spec-mcp-server-shared-shapes",
+        "specs-spec-mcp-server-problem"
+      ],
+      "relevant": [
+        "search-domain-retrieval-metrics",
+        "research-research-rag-2026"
+      ]
+    },
+    {
+      "id": "gen-32",
+      "precisionAt10": 0.3,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 556,
+      "rankedLabels": [
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "adr-0008-indexing-scoped-llm-provider-consequences",
+        "adr-0008-indexing-scoped-llm-provider-decision",
+        "specs-spec-connectors-deletion-correctness",
+        "specs-spec-mcp-server-problem"
+      ],
+      "relevant": [
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "adr-0008-indexing-scoped-llm-provider-decision",
+        "adr-0008-indexing-scoped-llm-provider-consequences"
+      ]
+    },
+    {
+      "id": "gen-34",
+      "precisionAt10": 0.2,
+      "reciprocalRank": 1,
+      "recallAt10": 0.6666666666666666,
+      "ndcgAt10": 0.6364391809889587,
+      "latencyMs": 543,
+      "rankedLabels": [
+        "adr-0003-ui-component-library-package",
+        "synthesisui-preamble",
+        "adr-0007-knowhow-axi-non-module-package",
+        "specs-spec-self-hosted",
+        "synthesisui-the-marketing-landing-page-packages-marketing",
+        "adr-0002-marketing-site-separate-from-wiki"
+      ],
+      "relevant": [
+        "adr-0002-marketing-site-separate-from-wiki",
+        "adr-0003-ui-component-library-package",
+        "adr-0005-admin-webapp-package"
+      ]
+    },
+    {
+      "id": "gen-35",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.5,
+      "recallAt10": 0.3333333333333333,
+      "ndcgAt10": 0.2960819109658652,
+      "latencyMs": 522,
+      "rankedLabels": [
+        "specs-spec-connectors-the-four-v1-connectors",
+        "search-domain-ranking-policy",
+        "specs-spec-mcp-server-tools",
+        "specs-spec-axi-scope-in-priority-order",
+        "adr-0003-ui-component-library-package",
+        "specs-spec-axi-requirements"
+      ],
+      "relevant": [
+        "search-domain-ranking-policy",
+        "search-domain-query-context",
+        "specs-spec-mcp-server-shared-shapes"
+      ]
+    },
+    {
+      "id": "gen-36",
+      "precisionAt10": 0,
+      "reciprocalRank": 0,
+      "recallAt10": 0,
+      "ndcgAt10": 0,
+      "latencyMs": 557,
+      "rankedLabels": [
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "specs-spec-tenancy-non-goals",
+        "specs-spec-tenancy-problem",
+        "specs-spec-identity-design-principles",
+        "specs-spec-tenancy-open-questions",
+        "specs-spec-tenancy-testing-implications-per-docs-rules-rule-testing-md",
+        "specs-spec-identity-data-ownership-and-schema",
+        "specs-spec-identity-position-and-dependencies",
+        "specs-spec-tenancy-composition-root-wiring"
+      ],
+      "relevant": [
+        "specs-spec-tenancy-decisions"
+      ]
+    },
+    {
+      "id": "gen-37",
+      "precisionAt10": 0.2,
+      "reciprocalRank": 1,
+      "recallAt10": 0.6666666666666666,
+      "ndcgAt10": 0.6713860725233041,
+      "latencyMs": 580,
+      "rankedLabels": [
+        "specs-spec-tenancy-open-questions",
+        "specs-spec-tenancy-non-goals",
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "specs-spec-tenancy-composition-root-wiring",
+        "specs-spec-identity-position-and-dependencies",
+        "specs-spec-tenancy-problem",
+        "specs-spec-identity-preamble"
+      ],
+      "relevant": [
+        "specs-spec-tenancy-decisions",
+        "specs-spec-tenancy-composition-root-wiring",
+        "specs-spec-tenancy-open-questions"
+      ]
+    },
+    {
+      "id": "gen-38",
+      "precisionAt10": 0,
+      "reciprocalRank": 0,
+      "recallAt10": 0,
+      "ndcgAt10": 0,
+      "latencyMs": 561,
+      "rankedLabels": [
+        "specs-spec-tenancy-non-goals",
+        "specs-spec-tenancy-testing-implications-per-docs-rules-rule-testing-md",
+        "specs-spec-identity-design-principles",
+        "specs-spec-mcp-server-access-control-request-context",
+        "specs-spec-tenancy-problem",
+        "specs-spec-identity-access-control-boundary-three-orthogonal-guarantees",
+        "specs-spec-tenancy-open-questions",
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "specs-spec-tenancy-schema"
+      ],
+      "relevant": [
+        "specs-spec-tenancy-decisions"
+      ]
+    },
+    {
+      "id": "gen-39",
+      "precisionAt10": 0,
+      "reciprocalRank": 0,
+      "recallAt10": 0,
+      "ndcgAt10": 0,
+      "latencyMs": 572,
+      "rankedLabels": [
+        "specs-spec-identity-design-principles",
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "specs-spec-tenancy-non-goals",
+        "specs-spec-tenancy-open-questions",
+        "specs-spec-identity-position-and-dependencies",
+        "specs-spec-identity-preamble",
+        "specs-spec-tenancy-schema",
+        "specs-spec-tenancy-composition-root-wiring"
+      ],
+      "relevant": [
+        "specs-spec-tenancy-decisions"
+      ]
+    },
+    {
+      "id": "gen-40",
+      "precisionAt10": 0.2,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 0.8503449055347546,
+      "latencyMs": 576,
+      "rankedLabels": [
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "specs-spec-connectors-deletion-correctness",
+        "specs-spec-connectors-testing-plan",
+        "indexing-app-index-document"
+      ],
+      "relevant": [
+        "indexing-app-index-document",
+        "adr-0008-indexing-scoped-llm-provider-preamble"
+      ]
+    },
+    {
+      "id": "gen-41",
+      "precisionAt10": 0.2,
+      "reciprocalRank": 0.25,
+      "recallAt10": 1,
+      "ndcgAt10": 0.48247555939075504,
+      "latencyMs": 585,
+      "rankedLabels": [
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "specs-spec-connectors-the-four-v1-connectors",
+        "specs-spec-connectors-deletion-correctness",
+        "indexing-domain-asserted-at",
+        "specs-spec-axi-non-functional-requirements",
+        "indexing-app-index-document"
+      ],
+      "relevant": [
+        "indexing-domain-asserted-at",
+        "indexing-app-index-document"
+      ]
+    },
+    {
+      "id": "gen-42",
+      "precisionAt10": 0.2,
+      "reciprocalRank": 0.5,
+      "recallAt10": 1,
+      "ndcgAt10": 0.6509209298071326,
+      "latencyMs": 565,
+      "rankedLabels": [
+        "specs-spec-connectors-the-four-v1-connectors",
+        "indexing-domain-chunking-default-chunker",
+        "specs-spec-connectors-deletion-correctness",
+        "indexing-domain-chunking-units",
+        "specs-spec-axi-required-amendments-to-other-specs"
+      ],
+      "relevant": [
+        "indexing-domain-chunking-units",
+        "indexing-domain-chunking-default-chunker"
+      ]
+    },
+    {
+      "id": "gen-43",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.5,
+      "recallAt10": 1,
+      "ndcgAt10": 0.6309297535714575,
+      "latencyMs": 574,
+      "rankedLabels": [
+        "specs-spec-axi-non-functional-requirements",
+        "indexing-domain-chunking-default-chunker",
+        "specs-spec-connectors-deletion-correctness",
+        "specs-spec-connectors-the-four-v1-connectors",
+        "adr-0004-rbac-library-casl",
+        "adr-0008-indexing-scoped-llm-provider-preamble"
+      ],
+      "relevant": [
+        "indexing-domain-chunking-default-chunker"
+      ]
+    },
+    {
+      "id": "gen-44",
+      "precisionAt10": 0.2,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 0.8772153153380493,
+      "latencyMs": 599,
+      "rankedLabels": [
+        "embedding-domain-embedding-input-window",
+        "indexing-domain-chunking-default-chunker",
+        "embedding-domain-embedder",
+        "embedding-adapters-xenova-embedder"
+      ],
+      "relevant": [
+        "embedding-domain-embedding-input-window",
+        "embedding-adapters-xenova-embedder"
+      ]
+    },
+    {
+      "id": "gen-45",
+      "precisionAt10": 0.2,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 0.8315546295836225,
+      "latencyMs": 554,
+      "rankedLabels": [
+        "embedding-domain-embedder",
+        "embedding-domain-embedding-input-window",
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "specs-spec-identity-design-principles",
+        "specs-spec-connectors-open-decisions",
+        "embedding-adapters-xenova-embedder",
+        "specs-spec-connectors-the-four-v1-connectors"
+      ],
+      "relevant": [
+        "embedding-domain-embedder",
+        "embedding-adapters-xenova-embedder"
+      ]
+    },
+    {
+      "id": "gen-46",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 543,
+      "rankedLabels": [
+        "search-domain-ranking-policy",
+        "specs-spec-tenancy-testing-implications-per-docs-rules-rule-testing-md",
+        "specs-spec-tenancy-open-questions",
+        "search-domain-retrieval-metrics",
+        "specs-spec-identity-testing-implications-per-docs-rules-rule-testing-md"
+      ],
+      "relevant": [
+        "search-domain-ranking-policy"
+      ]
+    },
+    {
+      "id": "gen-47",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.5,
+      "recallAt10": 1,
+      "ndcgAt10": 0.6309297535714575,
+      "latencyMs": 558,
+      "rankedLabels": [
+        "specs-spec-connectors-deletion-correctness",
+        "search-domain-ranking-policy",
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-connectors-configuration",
+        "specs-spec-axi-open-items-for-validation",
+        "specs-spec-identity-design-principles"
+      ],
+      "relevant": [
+        "search-domain-ranking-policy"
+      ]
+    },
+    {
+      "id": "gen-48",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.5,
+      "recallAt10": 1,
+      "ndcgAt10": 0.6309297535714575,
+      "latencyMs": 569,
+      "rankedLabels": [
+        "specs-spec-connectors-the-four-v1-connectors",
+        "search-domain-retrieval-metrics",
+        "search-domain-ranking-policy",
+        "specs-spec-identity-design-principles",
+        "specs-spec-axi-open-items-for-validation"
+      ],
+      "relevant": [
+        "search-domain-retrieval-metrics"
+      ]
+    },
+    {
+      "id": "gen-49",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 581,
+      "rankedLabels": [
+        "search-domain-retrieval-metrics",
+        "specs-spec-connectors-the-four-v1-connectors",
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "specs-spec-identity-design-principles",
+        "specs-spec-axi-open-items-for-validation",
+        "specs-spec-axi-non-functional-requirements",
+        "specs-spec-mcp-server-conventions-profile-pointer-and-instruction-amended-2026-1",
+        "search-domain-query-context"
+      ],
+      "relevant": [
+        "search-domain-retrieval-metrics"
+      ]
+    },
+    {
+      "id": "gen-50",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.14285714285714285,
+      "recallAt10": 0.5,
+      "ndcgAt10": 0.20438239758848611,
+      "latencyMs": 573,
+      "rankedLabels": [
+        "specs-spec-identity-design-principles",
+        "specs-spec-connectors-deletion-correctness",
+        "specs-spec-axi-non-functional-requirements",
+        "specs-spec-axi-open-items-for-validation",
+        "specs-spec-axi-requirements",
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "search-domain-ranking-policy",
+        "specs-spec-axi-stakeholders-sign-off"
+      ],
+      "relevant": [
+        "specs-spec-mcp-server-shared-shapes",
+        "search-domain-ranking-policy"
+      ]
+    },
+    {
+      "id": "gen-51",
+      "precisionAt10": 0.2,
+      "reciprocalRank": 0.2,
+      "recallAt10": 0.6666666666666666,
+      "ndcgAt10": 0.3295827480202853,
+      "latencyMs": 550,
+      "rankedLabels": [
+        "specs-spec-axi-requirements",
+        "specs-spec-connectors-the-four-v1-connectors",
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-mcp-server-resources",
+        "specs-spec-mcp-server-shared-shapes",
+        "specs-spec-mcp-server-identifier-scheme",
+        "specs-spec-axi-required-amendments-to-other-specs",
+        "specs-spec-mcp-server-tools",
+        "specs-spec-mcp-server-decision-log"
+      ],
+      "relevant": [
+        "specs-spec-mcp-server-tools",
+        "specs-spec-mcp-server-shared-shapes",
+        "specs-spec-mcp-server-remaining-open-decisions"
+      ]
+    },
+    {
+      "id": "gen-52",
+      "precisionAt10": 0,
+      "reciprocalRank": 0,
+      "recallAt10": 0,
+      "ndcgAt10": 0,
+      "latencyMs": 516,
+      "rankedLabels": [
+        "specs-spec-mcp-server-access-control-request-context",
+        "specs-spec-identity-access-control-boundary-three-orthogonal-guarantees",
+        "adr-0004-rbac-library-casl",
+        "specs-spec-identity-design-principles",
+        "specs-spec-tenancy-open-questions",
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "specs-spec-axi-non-functional-requirements",
+        "specs-spec-self-hosted"
+      ],
+      "relevant": [
+        "specs-spec-mcp-server-tools",
+        "specs-spec-mcp-server-error-semantics"
+      ]
+    },
+    {
+      "id": "gen-53",
+      "precisionAt10": 0,
+      "reciprocalRank": 0,
+      "recallAt10": 0,
+      "ndcgAt10": 0,
+      "latencyMs": 529,
+      "rankedLabels": [
+        "specs-spec-axi-non-functional-requirements",
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "specs-spec-identity-access-control-boundary-three-orthogonal-guarantees",
+        "adr-0004-rbac-library-casl",
+        "specs-spec-mcp-server-access-control-request-context",
+        "specs-spec-identity-design-principles",
+        "specs-spec-identity-position-and-dependencies",
+        "specs-spec-identity-testing-implications-per-docs-rules-rule-testing-md",
+        "specs-spec-mcp-server-design-principles"
+      ],
+      "relevant": [
+        "specs-spec-mcp-server-error-semantics"
+      ]
+    },
+    {
+      "id": "gen-54",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.5,
+      "recallAt10": 1,
+      "ndcgAt10": 0.6309297535714575,
+      "latencyMs": 508,
+      "rankedLabels": [
+        "specs-spec-mcp-server-conventions-profile-pointer-and-instruction-amended-2026-1",
+        "specs-spec-mcp-server-identifier-scheme",
+        "specs-spec-identity-design-principles",
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-axi-testing-key-scenarios",
+        "specs-spec-connectors-open-decisions",
+        "specs-spec-connectors-deletion-correctness",
+        "specs-spec-axi-requirements"
+      ],
+      "relevant": [
+        "specs-spec-mcp-server-identifier-scheme"
+      ]
+    },
+    {
+      "id": "gen-55",
+      "precisionAt10": 0.2,
+      "reciprocalRank": 0.5,
+      "recallAt10": 0.6666666666666666,
+      "ndcgAt10": 0.43734888382569426,
+      "latencyMs": 586,
+      "rankedLabels": [
+        "specs-spec-identity-required-amendments-to-other-specs-applied",
+        "specs-spec-mcp-server-access-control-request-context",
+        "specs-spec-identity-design-principles",
+        "specs-spec-identity-position-and-dependencies",
+        "specs-spec-tenancy-open-questions",
+        "specs-spec-identity-access-control-boundary-three-orthogonal-guarantees",
+        "specs-spec-identity-preamble",
+        "specs-spec-tenancy-non-goals",
+        "specs-spec-mcp-server-design-principles"
+      ],
+      "relevant": [
+        "specs-spec-mcp-server-design-principles",
+        "specs-spec-mcp-server-access-control-request-context",
+        "specs-spec-tenancy-decisions"
+      ]
+    },
+    {
+      "id": "gen-56",
+      "precisionAt10": 0.2,
+      "reciprocalRank": 0.25,
+      "recallAt10": 0.6666666666666666,
+      "ndcgAt10": 0.3501483019834802,
+      "latencyMs": 568,
+      "rankedLabels": [
+        "specs-spec-mcp-server-design-principles",
+        "specs-spec-connectors-configuration",
+        "specs-spec-connectors-deletion-correctness",
+        "specs-spec-mcp-server-shared-shapes",
+        "specs-spec-tenancy-preamble",
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "search-domain-query-context"
+      ],
+      "relevant": [
+        "specs-spec-mcp-server-shared-shapes",
+        "search-domain-query-context",
+        "specs-spec-mcp-server-preamble"
+      ]
+    },
+    {
+      "id": "gen-57",
+      "precisionAt10": 0,
+      "reciprocalRank": 0,
+      "recallAt10": 0,
+      "ndcgAt10": 0,
+      "latencyMs": 571,
+      "rankedLabels": [
+        "specs-spec-axi-non-functional-requirements",
+        "specs-spec-axi-phases-units",
+        "specs-spec-mcp-server-shared-shapes",
+        "indexing-domain-chunking-default-chunker",
+        "embedding-domain-embedding-input-window",
+        "specs-spec-connectors-the-four-v1-connectors",
+        "specs-spec-axi-open-items-for-validation",
+        "specs-spec-mcp-server-access-control-request-context"
+      ],
+      "relevant": [
+        "specs-spec-axi-goals"
+      ]
+    },
+    {
+      "id": "gen-58",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 0.3333333333333333,
+      "recallAt10": 0.3333333333333333,
+      "ndcgAt10": 0.23463936301137822,
+      "latencyMs": 584,
+      "rankedLabels": [
+        "specs-spec-axi-requirements",
+        "specs-spec-axi-open-items-for-validation",
+        "specs-spec-mcp-server-shared-shapes",
+        "specs-spec-mcp-server-tools",
+        "specs-spec-mcp-server-resources",
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-axi-testing-key-scenarios"
+      ],
+      "relevant": [
+        "specs-spec-axi-non-goals",
+        "specs-spec-axi-decision-log",
+        "specs-spec-mcp-server-shared-shapes"
+      ]
+    },
+    {
+      "id": "gen-59",
+      "precisionAt10": 0.2,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 512,
+      "rankedLabels": [
+        "specs-spec-axi-requirements",
+        "specs-spec-mcp-server-shared-shapes",
+        "specs-spec-axi-required-amendments-to-other-specs",
+        "specs-spec-axi-testing-key-scenarios",
+        "indexing-domain-chunking-default-chunker",
+        "specs-spec-mcp-server-tools",
+        "specs-spec-connectors-the-four-v1-connectors",
+        "search-domain-query-context",
+        "indexing-domain-chunking-units"
+      ],
+      "relevant": [
+        "specs-spec-mcp-server-shared-shapes",
+        "specs-spec-axi-requirements"
+      ]
+    },
+    {
+      "id": "gen-60",
+      "precisionAt10": 0,
+      "reciprocalRank": 0,
+      "recallAt10": 0,
+      "ndcgAt10": 0,
+      "latencyMs": 588,
+      "rankedLabels": [
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "specs-spec-identity-credential-adapters-the-resolvers",
+        "specs-spec-connectors-non-goals",
+        "specs-spec-connectors-open-decisions",
+        "specs-spec-connectors-configuration",
+        "specs-spec-identity-data-ownership-and-schema",
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-connectors-deletion-correctness"
+      ],
+      "relevant": [
+        "tenant-guides-webhook-connector"
+      ]
+    },
+    {
+      "id": "gen-61",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 517,
+      "rankedLabels": [
+        "specs-spec-self-hosted",
+        "adr-0007-knowhow-axi-non-module-package",
+        "adr-0003-ui-component-library-package",
+        "synthesisui-preamble",
+        "adr-0002-marketing-site-separate-from-wiki",
+        "synthesisui-where-frontends-go-in-this-repo-not-apps",
+        "specs-spec-axi-open-items-for-validation"
+      ],
+      "relevant": [
+        "specs-spec-self-hosted"
+      ]
+    },
+    {
+      "id": "gen-62",
+      "precisionAt10": 0,
+      "reciprocalRank": 0,
+      "recallAt10": 0,
+      "ndcgAt10": 0,
+      "latencyMs": 586,
+      "rankedLabels": [
+        "specs-spec-identity-credential-adapters-the-resolvers",
+        "specs-spec-identity-design-principles",
+        "specs-spec-identity-data-ownership-and-schema",
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "specs-spec-identity-domain-model",
+        "specs-spec-mcp-server-access-control-request-context",
+        "specs-spec-connectors-non-goals",
+        "specs-spec-identity-required-amendments-to-other-specs-applied"
+      ],
+      "relevant": [
+        "tenant-guides-webhook-connector"
+      ]
+    },
+    {
+      "id": "gen-63",
+      "precisionAt10": 0,
+      "reciprocalRank": 0,
+      "recallAt10": 0,
+      "ndcgAt10": 0,
+      "latencyMs": 601,
+      "rankedLabels": [
+        "specs-spec-connectors-non-goals",
+        "specs-spec-connectors-the-runtime-kernel-responsibilities",
+        "specs-spec-connectors-open-decisions",
+        "adr-0008-indexing-scoped-llm-provider-preamble",
+        "specs-spec-identity-credential-adapters-the-resolvers",
+        "specs-spec-identity-data-ownership-and-schema"
+      ],
+      "relevant": [
+        "tenant-guides-webhook-connector"
+      ]
+    },
+    {
+      "id": "gen-64",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 531,
+      "rankedLabels": [
+        "adr-0001-implementation-language-typescript-over-go",
+        "adr-0003-ui-component-library-package",
+        "specs-spec-self-hosted",
+        "synthesisui-preamble",
+        "synthesisui-the-marketing-landing-page-packages-marketing",
+        "synthesisui-update-storybook-workshop-in-packages-ui",
+        "adr-0007-knowhow-axi-non-module-package"
+      ],
+      "relevant": [
+        "adr-0001-implementation-language-typescript-over-go"
+      ]
+    },
+    {
+      "id": "gen-65",
+      "precisionAt10": 0.1,
+      "reciprocalRank": 1,
+      "recallAt10": 1,
+      "ndcgAt10": 1,
+      "latencyMs": 524,
+      "rankedLabels": [
+        "adr-0002-marketing-site-separate-from-wiki",
+        "adr-0007-knowhow-axi-non-module-package",
+        "synthesisui-where-frontends-go-in-this-repo-not-apps",
+        "specs-spec-self-hosted",
+        "specs-spec-tenancy-open-questions",
+        "adr-0003-ui-component-library-package"
+      ],
+      "relevant": [
+        "adr-0002-marketing-site-separate-from-wiki"
+      ]
+    }
+  ],
+  "environment": {
+    "corpusPath": "tools/fixtures/golden-set-corpus.json",
+    "queriesPath": "tools/fixtures/golden-set-queries.json",
+    "rankingOverrides": [],
+    "rerankEnabled": true,
+    "rerankerModel": "Xenova/ms-marco-MiniLM-L-6-v2",
+    "inferQueryContext": false,
+    "labelingAdjudication": {
+      "queriesInspected": 141,
+      "labelsChanged": 28
+    },
+    "tenantId": "e9e6de40-2e65-4d72-8417-515798b33607",
+    "durationMs": 90423
+  },
+  "layersSeeded": {
+    "documents": 109,
+    "chunks": 469,
+    "summaries": 0,
+    "summaryLevels": [],
+    "propositions": 0,
+    "entities": 0,
+    "communities": 0,
+    "enrichmentDegrades": {}
+  },
+  "sourceTypes": {
+    "perSourceType": [
+      {
+        "sourceType": "chunk",
+        "hits": 1170,
+        "relevantHits": 126,
+        "precision": 0.1076923076923077
+      }
+    ],
+    "aggregateHits": 0,
+    "aggregateShare": 0,
+    "overlapRate": 0
+  },
+  "abstention": {
+    "answerableQueries": 117,
+    "unanswerableQueries": 24,
+    "sweep": [
+      {
+        "floor": 0.2,
+        "answerableRecall": 1,
+        "abstainRate": 0
+      },
+      {
+        "floor": 0.25,
+        "answerableRecall": 0.9829059829059829,
+        "abstainRate": 0.041666666666666664
+      },
+      {
+        "floor": 0.3,
+        "answerableRecall": 0.9658119658119658,
+        "abstainRate": 0.2916666666666667
+      },
+      {
+        "floor": 0.35,
+        "answerableRecall": 0.9401709401709402,
+        "abstainRate": 0.5416666666666666
+      },
+      {
+        "floor": 0.4,
+        "answerableRecall": 0.8717948717948718,
+        "abstainRate": 0.75
+      },
+      {
+        "floor": 0.45,
+        "answerableRecall": 0.7521367521367521,
+        "abstainRate": 0.9166666666666666
+      },
+      {
+        "floor": 0.5,
+        "answerableRecall": 0.5811965811965812,
+        "abstainRate": 0.9166666666666666
+      },
+      {
+        "floor": 0.55,
+        "answerableRecall": 0.3418803418803419,
+        "abstainRate": 1
+      },
+      {
+        "floor": 0.6,
+        "answerableRecall": 0.18803418803418803,
+        "abstainRate": 1
+      },
+      {
+        "floor": 0.65,
+        "answerableRecall": 0.07692307692307693,
+        "abstainRate": 1
+      },
+      {
+        "floor": 0.7,
+        "answerableRecall": 0.02564102564102564,
+        "abstainRate": 1
+      }
+    ],
+    "unanswerable": [
+      {
+        "id": "unans-01",
+        "topScore": 0.2755720225911079
+      },
+      {
+        "id": "unans-02",
+        "topScore": 0.5215414813855842
+      },
+      {
+        "id": "unans-03",
+        "topScore": 0.31503182322356427
+      },
+      {
+        "id": "unans-04",
+        "topScore": 0.32512736247129215
+      },
+      {
+        "id": "unans-05",
+        "topScore": 0.28624212320823694
+      },
+      {
+        "id": "unans-06",
+        "topScore": 0.22994584562331
+      },
+      {
+        "id": "unans-07",
+        "topScore": 0.2809808579322559
+      },
+      {
+        "id": "unans-08",
+        "topScore": 0.39835478087011744
+      },
+      {
+        "id": "unans-09",
+        "topScore": 0.4282921935581159
+      },
+      {
+        "id": "unans-10",
+        "topScore": 0.44542858303447685
+      },
+      {
+        "id": "unans-11",
+        "topScore": 0.3754749298095943
+      },
+      {
+        "id": "unans-12",
+        "topScore": 0.4367813207637856
+      },
+      {
+        "id": "unans-13",
+        "topScore": 0.3346891303453121
+      },
+      {
+        "id": "unans-14",
+        "topScore": 0.5055028658664247
+      },
+      {
+        "id": "unans-15",
+        "topScore": 0.2583581189255504
+      },
+      {
+        "id": "unans-16",
+        "topScore": 0.32253144635438236
+      },
+      {
+        "id": "unans-17",
+        "topScore": 0.2549423143095719
+      },
+      {
+        "id": "unans-18",
+        "topScore": 0.33085531084943853
+      },
+      {
+        "id": "unans-19",
+        "topScore": 0.3411693201322128
+      },
+      {
+        "id": "unans-20",
+        "topScore": 0.26810050226456716
+      },
+      {
+        "id": "unans-21",
+        "topScore": 0.43789355466213387
+      },
+      {
+        "id": "unans-22",
+        "topScore": 0.3977130536354152
+      },
+      {
+        "id": "unans-23",
+        "topScore": 0.3856345278781199
+      },
+      {
+        "id": "unans-24",
+        "topScore": 0.358871475222718
+      }
+    ]
+  }
+}

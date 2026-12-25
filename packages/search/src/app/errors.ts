@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // app/-owned error types for the Search/GetRef/GetRelated use cases
 // (docs/plans/plan-phase-4.md "F. mcp-server — tools, resources, identifiers,
 // errors, JSON": "INVALID_ARGUMENT (bad ref prefix, depth/limit out of range,
@@ -19,5 +20,19 @@ export class InvalidRefError extends Error {
   ) {
     super(`invalid ref ${JSON.stringify(ref)}: ${reason}`);
     this.name = "InvalidRefError";
+  }
+}
+
+/**
+ * plan-rag-gaps-2026-12.md Phase 2 (INV-S11): a `scope_mode: "strict"` request that cannot be honoured (switch off, empty or
+ * oversized scope set). Thrown, never returned as an unscoped result; mcp-server maps it to INVALID_ARGUMENT.
+ */
+export class StrictScopeError extends Error {
+  constructor(
+    readonly reason: "flag_off" | "empty" | "invalid",
+    message: string,
+  ) {
+    super(message);
+    this.name = "StrictScopeError";
   }
 }

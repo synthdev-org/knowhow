@@ -30,6 +30,7 @@ interface ResolveApiKeyRow {
   access_level: AccessLevel;
   subject: string;
   status: ApiKeyStatus;
+  default_scopes: string[] | null;
 }
 
 const RESOLVE_API_KEY_SQL = "SELECT * FROM identity.resolve_api_key($1)";
@@ -55,6 +56,7 @@ export class PgApiKeyStore implements ApiKeyStore {
       accessLevel: row.access_level,
       subject: row.subject,
       status: row.status,
+      ...(row.default_scopes ? { defaultScopes: row.default_scopes } : {}),
     };
   }
 }

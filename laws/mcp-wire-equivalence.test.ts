@@ -7,12 +7,23 @@
 // Invariants: (1) TOON text decodes to exactly the JSON-text data (undefined/null-normalized);
 // (2) has_more === (next_cursor !== null) and content_truncated/content_full_length agree with the
 // real content (code-point counts); (3) compact fact_context is a strict subset of the full one
-// with identical values; (4) the composite cursor codec round-trips and rejects tampered input.
+// with identical values; (4) the composite cursor codec round-trips and rejects tampered input;
+// (5) plan-rag-gaps-2026-12.md LX1 (INV-S1, I4): scope_match / in_scope_count are present exactly when the upstream result
+// carries them, with the same value in JSON, decoded TOON and the knowhow-axi default view, and absent otherwise;
+// (6) Phase 4: the same for `evidence` ({level, reasons}), present exactly when the upstream result carries it;
+// (7) Phase 5: `injection_suspected` is `true` on exactly the hits the upstream flagged, in JSON, decoded TOON and the axi row, and a KEY ABSENT (never false) on every other hit.
+// Gap closure: (a) the axi renderer is fed BOTH the JSON object and the TOON-decoded object (what a TOON-speaking client parses) and keeps every new key in
+// the default, `--full` and `--full-context` views and under `--json` (the server object byte for byte); (b) `evidence.reasons` are drawn as arbitrary subsets of the
+// CLOSED reason set (evidence.ts EVIDENCE_REASONS), in order; (c) `knowhow_fetch` details (chunk, document, proposition, summary) carry `injection_suspected` iff flagged
+// through JSON, TOON and the axi fetch command, with the content untouched and the key absent (never false) when clean.
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
 
 import { decodeCompositeCursor, encodeCompositeCursor, MalformedCompositeCursorError } from "../packages/cursor-codec/src/index.ts";
-import { handleSearchTool, successResult, toonEncoder, type SearchQueryPort } from "../packages/mcp-server/src/index.ts";
+import { execute as axiFetch } from "../packages/knowhow-axi/src/app/fetch-command.ts";
+import { execute as axiSearch } from "../packages/knowhow-axi/src/app/search-command.ts";
+import { handleFetchTool, handleSearchTool, successResult, toonEncoder, type SearchQueryPort } from "../packages/mcp-server/src/index.ts";
+import { EVIDENCE_REASONS } from "../packages/search/src/domain/evidence.ts";
 // Vendor decoder is only installed under mcp-server's node_modules; used here as the independent oracle.
 // @ts-expect-error no types resolvable from laws/
 import { decode } from "../packages/mcp-server/node_modules/@toon-format/toon/dist/index.mjs";
@@ -26,7 +37,12 @@ interface Item {
   tok: number;
   ctx: boolean;
   related: boolean;
+  /** 0 = no scope_match upstream; 1..5 index SCOPE_MATCHES. */
+  sm: number;
+  /** Phase 5: the upstream result flags this hit. */
+  inj: boolean;
 }
+const SCOPE_MATCHES = ["project", "group", "global", "note", "other"] as const;
 
 function contentOf(it: Item): string {
   let s = "";
@@ -44,6 +60,8 @@ class McpWireEquivalenceLaw extends Law {
   hasNext = false;
   compactEnabled = false;
   fullContext = false;
+  inScopeCount: number | undefined;
+  evidence: { level: string; reasons: string[] } | undefined;
   violations: string[] = [];
 
   given() {
@@ -51,6 +69,8 @@ class McpWireEquivalenceLaw extends Law {
     this.hasNext = false;
     this.compactEnabled = false;
     this.fullContext = false;
+    this.inScopeCount = undefined;
+    this.evidence = undefined;
     this.violations = [];
   }
 
@@ -68,8 +88,8 @@ class McpWireEquivalenceLaw extends Law {
                 effectiveFrom: null,
                 effectiveUntil: "2027-01-01T00:00:00Z",
                 recurrence: null,
-                epistemicStatus: "asserted",
-                trustTier: "reviewed",
+                epistemicStatus: "stated",
+                trustTier: 2,
                 sensitivity: "internal",
                 environment: null,
                 region: "eu",
@@ -80,7 +100,11 @@ class McpWireEquivalenceLaw extends Law {
           summary: null,
           matchedExcerpt: null,
           relatedEntities: it.related ? [{ entity: { id: "e1", name: "N: \"x\"", type: "t" }, rel: "uses" }] : undefined,
+          ...(it.sm > 0 ? { scopeMatch: SCOPE_MATCHES[it.sm - 1] } : {}),
+          ...(it.inj ? { injectionSuspected: true as const } : {}),
         })),
+        ...(this.inScopeCount !== undefined ? { inScopeCount: this.inScopeCount } : {}),
+        ...(this.evidence !== undefined ? { evidence: this.evidence } : {}),
         nextCursor: this.hasNext ? "cursor-token" : undefined,
         plan: { inference: { outcome: "skipped", widened: false } },
       }),
@@ -89,9 +113,16 @@ class McpWireEquivalenceLaw extends Law {
 
   actions() {
     return [
-      action("addItem", { len: Gen.choice(CHUNK_LEN), tok: Gen.int(0, 50), ctx: Gen.bool(), related: Gen.bool() }, (it) => {
+      action("addItem", { len: Gen.choice(CHUNK_LEN), tok: Gen.int(0, 50), ctx: Gen.bool(), related: Gen.bool(), sm: Gen.int(0, 5), inj: Gen.bool() }, (it) => {
         this.items.push(it);
       }).when(() => this.items.length < 6),
+      action("setInScopeCount", { present: Gen.bool(), n: Gen.int(0, 6) }, ({ present, n }) => {
+        this.inScopeCount = present ? n : undefined;
+      }),
+      action("setEvidence", { present: Gen.bool(), level: Gen.choice(["sufficient", "weak", "none", "unknown"]), reasons: Gen.int(0, 2 ** EVIDENCE_REASONS.length - 1) }, ({ present, level, reasons }) => {
+        // an arbitrary ordered subset of the closed reason set
+        this.evidence = present ? { level, reasons: EVIDENCE_REASONS.filter((_, i) => (reasons >> i) & 1) } : undefined;
+      }),
       action("setFlags", { next: Gen.bool(), compact: Gen.bool(), full: Gen.bool() }, ({ next, compact, full }) => {
         this.hasNext = next;
         this.compactEnabled = compact;
@@ -130,6 +161,44 @@ class McpWireEquivalenceLaw extends Law {
         });
         if (out.results.length !== this.items.length) this.violations.push("result count differs from upstream");
 
+        // LX1: the scope keys appear exactly when upstream has them, and the knowhow-axi default view keeps them.
+        const wantCount = this.inScopeCount;
+        if (("in_scope_count" in out) !== (wantCount !== undefined) || (wantCount !== undefined && out.in_scope_count !== wantCount)) this.violations.push(`in_scope_count ${String(out.in_scope_count)} want ${String(wantCount)}`);
+        // LX1 (Phase 4): evidence is present exactly when upstream has it, with equal content, in JSON and the axi view.
+        if (JSON.stringify(out.evidence) !== JSON.stringify(this.evidence)) this.violations.push(`evidence ${JSON.stringify(out.evidence)} want ${JSON.stringify(this.evidence)}`);
+        if (("evidence" in out) !== (this.evidence !== undefined)) this.violations.push("evidence key presence differs from upstream");
+        const client = (structured: unknown) =>
+          ({ mcpClient: () => ({ callTool: async () => ({ content: [], structuredContent: structured }) }), config: { flags: { mcpUrl: "https://mcp.example.com" }, env: { KNOWHOW_API_KEY: "k" } } }) as never;
+        // The axi renderer is fed the JSON object and the object parsed back from the real TOON text, in every view.
+        const toonObject = toonData as Record<string, unknown>;
+        const views = [["default", {}], ["full", { full: true }], ["full-context", { fullContext: true }]] as const;
+        const axiViews: Array<[string, { in_scope_count?: number; evidence?: unknown; results: Array<Record<string, unknown>> }]> = [];
+        for (const [source, structured] of [["json", out], ["toon", toonObject]] as const) {
+          for (const [name, options] of views) {
+            const axi = await axiSearch({ query: "q" }, client(structured), options);
+            if (axi.stdout === undefined) { this.violations.push(`axi ${source}/${name} failed: ${JSON.stringify(axi)}`); return; }
+            axiViews.push([`${source}/${name}`, decode(axi.stdout) as never]);
+          }
+        }
+        const rawJson = await axiSearch({ query: "q" }, client(out), { json: true });
+        if (rawJson.stdout !== JSON.stringify({ content: [], structuredContent: out }, null, 2)) this.violations.push("axi --json is not the server object byte for byte");
+        for (const [view, axiOut] of axiViews) {
+          if (JSON.stringify(axiOut.evidence) !== JSON.stringify(this.evidence)) this.violations.push(`axi ${view} evidence ${JSON.stringify(axiOut.evidence)} want ${JSON.stringify(this.evidence)}`);
+          if (axiOut.in_scope_count !== wantCount) this.violations.push(`axi ${view} in_scope_count ${String(axiOut.in_scope_count)} want ${String(wantCount)}`);
+        }
+        this.items.forEach((it, i) => {
+          const want = it.sm > 0 ? SCOPE_MATCHES[it.sm - 1] : undefined;
+          if (out.results[i]!.scope_match !== want) this.violations.push(`item ${i}: scope_match ${String(out.results[i]!.scope_match)} want ${String(want)}`);
+          for (const [view, axiOut] of axiViews) if (axiOut.results[i]?.scope_match !== want) this.violations.push(`item ${i}: axi ${view} row scope_match ${String(axiOut.results[i]?.scope_match)} want ${String(want)}`);
+          // LX1 (Phase 5): the injection flag is true exactly where upstream flagged, key absent elsewhere, on every surface.
+          for (const [surface, row] of [["json", out.results[i]], ...axiViews.map(([view, axiOut]) => [`axi ${view}`, axiOut.results[i]] as const)] as const) {
+            const has = row !== undefined && "injection_suspected" in row;
+            if (has !== it.inj || (has && (row as Record<string, unknown>).injection_suspected !== true)) this.violations.push(`item ${i}: ${surface} injection_suspected present=${has} want ${it.inj}`);
+          }
+          const toonRow = (toonData as { results: Array<Record<string, unknown>> }).results[i];
+          if (("injection_suspected" in (toonRow ?? {})) !== it.inj) this.violations.push(`item ${i}: TOON injection_suspected presence differs from upstream`);
+        });
+
         // compact vs full, same inputs
         const fc = (compact: boolean) =>
           handleSearchTool({ query: "q", full_context: !compact }, IDENTITY, { search: this.port(), compactFactContextEnabled: compact });
@@ -150,6 +219,33 @@ class McpWireEquivalenceLaw extends Law {
             const f = fullOut.results[i]!;
             if (JSON.stringify(r.fact_context) !== JSON.stringify(f.fact_context)) this.violations.push(`item ${i}: full_context:true did not yield full shape`);
           });
+        }
+      }),
+      // knowhow_fetch: every detail type carries `injection_suspected` iff flagged, through JSON, TOON and the axi fetch command; content untouched.
+      action("fetchCompare", { type: Gen.int(0, 3), inj: Gen.bool(), len: Gen.choice(CHUNK_LEN), tok: Gen.int(0, 50) }, async ({ type, inj, len, tok }) => {
+        const content = contentOf({ len, tok, ctx: false, related: false, sm: 0, inj });
+        const id = "00000000-0000-4000-8000-000000000001";
+        const mark = inj ? { injectionSuspected: true as const } : {};
+        const details = [
+          { ref: { type: "chunk", id }, documentRef: { type: "document", id }, content, factContext: null, summary: null, conflictFlag: null, ...mark },
+          { ref: { type: "document", id }, title: "t", source: "manual", sourceURL: null, content, updatedAt: "2026-01-01T00:00:00Z", conflictFlag: null, ...mark },
+          { ref: { type: "proposition", id }, chunkRef: { type: "chunk", id }, documentRef: { type: "document", id }, content, factContext: null, conflictFlag: null, ...mark },
+          { ref: { type: "summary", id }, level: 1, content, memberRefs: [], ...mark },
+        ];
+        const refString = ["chunk", "doc", "prop", "summary"][type]! + ":" + id;
+        const out = (await handleFetchTool({ ref: refString }, IDENTITY, { getRef: { execute: async () => details[type] } as never })) as unknown as Record<string, unknown>;
+        const has = "injection_suspected" in out;
+        if (has !== inj || (has && out.injection_suspected !== true)) this.violations.push(`fetch ${refString}: injection_suspected present=${has} want ${inj}`);
+        if (out.content !== content) this.violations.push(`fetch ${refString}: content altered`);
+        const toon = decode(successResult(out as never, { responseFormat: "toon", toonEncodingEnabled: true, encoder: toonEncoder }).content[0]!.text) as Record<string, unknown>;
+        if (("injection_suspected" in toon) !== inj || toon.content !== content) this.violations.push(`fetch ${refString}: TOON flag/content differ`);
+        const deps = (structured: unknown) => ({ mcpClient: () => ({ callTool: async () => ({ content: [], structuredContent: structured }) }), config: { flags: { mcpUrl: "https://mcp.example.com" }, env: { KNOWHOW_API_KEY: "k" } } }) as never;
+        for (const [source, structured] of [["json", out], ["toon", toon]] as const) {
+          for (const [name, options] of [["default", {}], ["full", { full: true }], ["full-context", { fullContext: true }]] as const) {
+            const axi = decode((await axiFetch({ ref: refString }, deps(structured), options)).stdout!) as Record<string, unknown>;
+            if (("injection_suspected" in axi) !== inj) this.violations.push(`axi fetch ${source}/${name} ${refString}: injection_suspected presence differs`);
+            if ((name === "full" || content.length <= 500) && axi.content !== content) this.violations.push(`axi fetch ${source}/${name} ${refString}: content altered`);
+          }
         }
       }),
       action("cursorRoundTrip", { field: Gen.choice(["createdAt", "detectedAt"] as const), day: Gen.int(1, 28), tok: Gen.int(0, 50) }, ({ field, day, tok }) => {

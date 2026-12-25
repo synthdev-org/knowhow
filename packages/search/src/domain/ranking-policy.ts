@@ -16,6 +16,8 @@
 // here as the v1 defaults from spec-search.md's "Ranking model" table.
 import type { CandidateHit, EpistemicStatus, FactContext } from "@knowhow/indexing";
 
+import type { ScopeMatch } from "./scope-match.js";
+
 export interface Ref {
   type: string;
   id: string;
@@ -53,6 +55,12 @@ export interface ScoredResult {
   // sources' results are unchanged. `origin` is a short machine label (e.g. "agent_note").
   unverified?: true;
   origin?: string;
+  // plan-rag-gaps-2026-12.md Phase 1: read-time annotation (search/app's annotate-scope.ts, never RankingPolicy), set only when the
+  // caller sent scopes and SEARCH_SCOPE_FEATURES_ENABLED is on. Absent otherwise, so output without scopes is unchanged.
+  scopeMatch?: ScopeMatch;
+  // plan-rag-gaps-2026-12.md Phase 5: read-time injection annotation (search/app's annotate-injection.ts, never RankingPolicy; INV-I1). Present only when the
+  // detector fired and SEARCH_INJECTION_ANNOTATION_ENABLED is on (INV-I5). Advisory: its absence proves nothing.
+  injectionSuspected?: true;
 }
 
 // Context RankingPolicy needs beyond each candidate's own factContext — the

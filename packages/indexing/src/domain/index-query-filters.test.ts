@@ -10,6 +10,7 @@ import {
   isWithinTemporalWindow,
   paginateRows,
   passesEntitySensitivity,
+  qualifiesForStrictScope,
   readSummary,
   selectSupportedSourceTypes,
   sensitivityRank,
@@ -321,5 +322,29 @@ describe("paginateRows — inventory arm's keyset pagination trick", () => {
       { id: "b", upper: "B" },
       { id: "c", upper: "C" },
     ]);
+  });
+});
+
+describe("qualifiesForStrictScope (plan-rag-gaps-2026-12.md Phase 2, INV-S5)", () => {
+  const caller = ["project:a", "group:g", "note:r", "note:_"];
+  it.each([
+    [null, true, "untagged (no fact_context row)"],
+    [[], true, "untagged (empty scopes)"],
+    [["global"], true, "global"],
+    [["project:a"], true, "caller-held project"],
+    [["project:b"], false, "foreign project"],
+    [["group:g"], true, "caller-held group"],
+    [["group:h"], false, "group the caller does not hold"],
+    [["project:b", "project:a"], true, "any caller-held project suffices"],
+    [["env:prod"], false, "unknown tag kinds do not qualify"],
+    [["env:prod", "project:a"], true, "mixed with a held project"],
+    [["note:r"], true, "same-repo note"],
+    [["note:s"], false, "other-repo note"],
+    [["note:_"], false, "the reserved note tag never matches, even when the caller carries it"],
+    [["note:s", "project:a"], false, "a note never falls through to project tiers"],
+    [["note:s", "global"], false, "a note never falls through to global"],
+    [["note:r", "project:b"], true, "held note wins"],
+  ] as const)("%j -> %s (%s)", (hit, expected, _why) => {
+    expect(qualifiesForStrictScope(hit as string[] | null, caller)).toBe(expected);
   });
 });

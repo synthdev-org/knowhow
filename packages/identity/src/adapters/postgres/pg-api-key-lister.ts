@@ -31,10 +31,11 @@ interface ApiKeySummaryRow {
   status: ApiKeyStatus;
   created_at: string | Date;
   last_used_at: string | Date | null;
+  default_scopes: string[] | null;
 }
 
 const SELECT_API_KEYS_SQL = `
-  SELECT id, tenant_id, access_level, subject, status, created_at, last_used_at
+  SELECT id, tenant_id, access_level, subject, status, created_at, last_used_at, default_scopes
   FROM identity.api_key
   WHERE tenant_id = $1
 `;
@@ -48,6 +49,7 @@ function mapRow(row: ApiKeySummaryRow): ApiKeySummary {
     status: row.status,
     createdAt: toIso(row.created_at),
     lastUsedAt: toIsoOrNull(row.last_used_at),
+    ...(row.default_scopes ? { defaultScopes: row.default_scopes } : {}),
   };
 }
 

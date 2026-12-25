@@ -154,6 +154,7 @@ export {
   baseScoreFromCosineDistance,
   isSensitivityWithinAccess,
   isWithinTemporalWindow,
+  qualifiesForStrictScope,
   selectSupportedSourceTypes,
   sensitivityRank,
 } from "./domain/index-query-filters.js";

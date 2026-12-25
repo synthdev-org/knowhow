@@ -58,6 +58,7 @@
     "@knowhow/connectors-notion": "workspace:*",
     "@knowhow/search": "workspace:*",
     "@knowhow/mcp-server": "workspace:*",
+    "@knowhow/timeouts": "workspace:*",
     "@knowhow/wiki": "workspace:*"
   },
   "devDependencies": {

@@ -27,6 +27,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   aggregateByCategory,
   aggregateMetrics,
+  answerableOutcomes,
+  buildAbstentionReport,
   buildJsonReport,
   parseEfArms,
   parseHnswEnv,
@@ -366,6 +368,46 @@ describe("aggregateByCategory", () => {
 
   it("returns no rows when no query carries a category (the legacy fixture's shape)", () => {
     expect(aggregateByCategory([outcome({ id: "q1" }), outcome({ id: "q2" })])).toEqual([]);
+  });
+});
+
+describe("unanswerable slice exclusion (plan-rag-gaps-2026-12.md Phase 4a, INV-E1)", () => {
+  const answerable = [
+    outcome({ id: "q1", category: "narrow", precisionAt10: 0.5, reciprocalRank: 1, recallAt10: 1, ndcgAt10: 1, topScore: 0.6 }),
+    outcome({ id: "q2", category: "narrow", precisionAt10: 0.5, reciprocalRank: 1, recallAt10: 1, ndcgAt10: 1, topScore: 0.3 }),
+  ];
+  const unanswerable = [
+    outcome({ id: "u1", category: "unanswerable", topScore: 0.5 }),
+    outcome({ id: "u2", category: "unanswerable", topScore: 0.2 }),
+    outcome({ id: "u3", category: "unanswerable" }),
+  ];
+  const all = [...answerable, ...unanswerable];
+
+  it("leaves every existing aggregate unchanged by the new slice", () => {
+    expect(aggregateMetrics(all)).toEqual(aggregateMetrics(answerable));
+  });
+
+  it("gives the slice no per-category row and no per-query JSON record", () => {
+    expect(aggregateByCategory(all).map((r) => r.category)).toEqual(["narrow"]);
+    const env = { corpusPath: "c", queriesPath: "q", rankingOverrides: [], rerankEnabled: false, rerankerModel: "m", inferQueryContext: false, tenantId: "t", durationMs: 1 } as JsonReportEnvironment;
+    const report = buildJsonReport(all, env);
+    expect(report.queries.map((q) => q.id)).toEqual(["q1", "q2"]);
+    expect(report.aggregates).toEqual(aggregateMetrics(answerable));
+    expect(answerableOutcomes(all)).toHaveLength(2);
+  });
+
+  it("reports answerable-recall and abstain-rate per floor, counting a query with no result as abstaining", () => {
+    const report = buildAbstentionReport(all)!;
+    expect(report.answerableQueries).toBe(2);
+    expect(report.unanswerableQueries).toBe(3);
+    const at = (floor: number) => report.sweep.find((row) => row.floor === floor)!;
+    expect(at(0.4)).toMatchObject({ answerableRecall: 0.5, abstainRate: 2 / 3 });
+    expect(at(0.2)).toMatchObject({ answerableRecall: 1, abstainRate: 1 / 3 });
+    expect(report.unanswerable.map((u) => u.topScore)).toEqual([0.5, 0.2, null]);
+  });
+
+  it("has no abstention report when the fixture has no unanswerable queries", () => {
+    expect(buildAbstentionReport(answerable)).toBeUndefined();
   });
 });
 

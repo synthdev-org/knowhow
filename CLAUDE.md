@@ -222,9 +222,9 @@ knowhow/
         main.ts                composition root — wires port → adapter for this process
         config/                 per-module config loading (LLM_PROVIDER_*, TENANCY_*, ...)
   packages/                   ← every module from spec-modules.md's module list, one package
-                                each, plus ten listed non-module exceptions (ui/, admin/,
+                                each, plus eleven listed non-module exceptions (ui/, admin/,
                                 crypto/, net-guards/, lazy-load/, framing/, oidc-test-fixtures/,
-                                cursor-codec/, timeouts/, secret-shapes/; knowhow-axi/, content-preview/ and text-utils/ also exist as non-module packages, documented in ADR 0007/spec-modules.md and not itemised here; before agent-notes the count word said "eleven" over a list of nine names, a pre-existing discrepancy left unwidened)
+                                cursor-codec/, timeouts/, secret-shapes/, injection-shapes/; knowhow-axi/, content-preview/ and text-utils/ also exist as non-module packages, documented in ADR 0007/spec-modules.md and not itemised here; before agent-notes the count word said "eleven" over a list of nine names, a pre-existing discrepancy left unwidened)
     crypto/                    non-module exception (architecture.md's own "skip ceremony for a
                                 plain function with no plausible second backing technology" — no
                                 domain/app/adapters split): shared AES-256-GCM buffer cipher, the
@@ -269,7 +269,15 @@ knowhow/
                                 A18/S4, 2026-12-23): shared secret-shape pattern list (with pattern
                                 names), extracted from conventions/'s secret-shapes.ts so both
                                 conventions/ and agent-notes/ consume it (agent-notes/ cannot import
-                                conventions/); not yet built (plan Phase 1)
+                                conventions/); built (plan Phase 1)
+    injection-shapes/          non-module exception (same ceremony-skipping rule as crypto/ — no
+                                domain/app/adapters split; plan-rag-gaps-2026-12.md A10/S5, decided
+                                2026-12-25): shared prompt-injection tripwire (`foldForInjection`,
+                                `INJECTION_PATTERNS`, `injectionLike`, a `matchedIds()` variant, the
+                                invisible-character strip), extracted from conventions/'s
+                                rules/injection.ts and normalise.ts so search/ (read-time annotation)
+                                and conventions/ both consume it (search/ cannot import conventions/);
+                                a leaf, not in tools/module-graph.json; built (plan-rag-gaps-2026-12.md Phase 5)
     tenancy/                   leaf: TenantResolver port + Postgres/RLS adapter
     llm-usage/                 leaf: usage/cost ledger, depends on tenancy/ plus the shared
                                 cursor-codec/ non-module leaf (its Postgres adapter's cursor

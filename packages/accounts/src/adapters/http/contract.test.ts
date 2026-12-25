@@ -262,6 +262,18 @@ describe("changeRoleRequestSchema", () => {
 describe("issueApiKeyRequestSchema", () => {
   const valid = { accessLevel: "internal" as const, subject: "svc-search" };
 
+  it("accepts optional defaultScopes and rejects an empty, oversized or malformed set", () => {
+    expect(issueApiKeyRequestSchema.safeParse({ ...valid, defaultScopes: ["project:a"] }).success).toBe(true);
+    expect(issueApiKeyRequestSchema.safeParse({ ...valid, defaultScopes: [] }).success).toBe(false);
+    expect(issueApiKeyRequestSchema.safeParse({ ...valid, defaultScopes: Array.from({ length: 21 }, (_, i) => `p${i}`) }).success).toBe(false);
+    expect(issueApiKeyRequestSchema.safeParse({ ...valid, defaultScopes: ["a\nb"] }).success).toBe(false);
+    expect(issueApiKeyRequestSchema.safeParse({ ...valid, defaultScopes: [1] }).success).toBe(false);
+  });
+
+  it("member self-issue routes (agent keys) never carry a defaultScopes field", () => {
+    expect(issueAgentKeyRequestSchema.parse({ displayName: "x", defaultScopes: ["project:a"] })).toEqual({ displayName: "x" });
+  });
+
   it("parses valid input with the expected shape", () => {
     const result = issueApiKeyRequestSchema.safeParse(valid);
     expect(result.success).toBe(true);

@@ -7,8 +7,14 @@ export type { Credential } from "./domain/credential.js";
 export type { IdentityResolver, Resolved } from "./domain/identity-resolver.js";
 export type { ApiKeyRecord, ApiKeyStatus, ApiKeyStore } from "./domain/api-key-store.js";
 export { hashApiKeyToken } from "./domain/hash-token.js";
+export {
+  InvalidDefaultScopesError,
+  MAX_DEFAULT_SCOPES,
+  MAX_DEFAULT_SCOPE_LENGTH,
+  normalizeDefaultScopes,
+} from "./domain/default-scopes.js";
 
-export { ApiKeyResolver } from "./app/api-key-resolver.js";
+export { ApiKeyResolver, type ApiKeyResolverOptions } from "./app/api-key-resolver.js";
 
 export { PgApiKeyStore } from "./adapters/postgres/pg-api-key-store.js";
 export type { PgClient } from "./adapters/postgres/pg-client.js";

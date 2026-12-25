@@ -1018,6 +1018,83 @@ recorded here.
    "Required amendments to other specs" item 3. Applied above (Search pipeline, stage 2; and
    Position and directory shape's dependency list).
 
+## Amended 2026-12-25 (`plan-rag-gaps-2026-12.md`, Phase 0): project scoping, evidence signal, injection annotation
+
+Normative text for the RAG-gaps plan. Nothing here is built yet; each subsection names the plan phase that
+builds it and the invariants (INV-*, `plan-rag-gaps-2026-12.md` "Invariants register") it makes normative.
+Open questions Q1-Q11 are decided as the recommended defaults (2026-12-25, owner instruction to implement the plan).
+
+**Scope annotation (Phase 1; INV-S1..S4, O1).** When the request carries `query_context.scopes` (explicit or a
+credential default, `spec-identity.md`), every returned hit gains `scopeMatch`:
+`project | group | global | note | other`, and the result gains `inScopeCount` (hits on the **returned page** whose
+`scopeMatch` is not `other`; Q4). Precedence: note handling first (as `scopeWeight` does today), then
+project > group > global > other. A `group:` tag counts only when the caller also holds that exact tag (today's
+`scopeWeight` gives `group` for any `group:` tag, with no caller-overlap test; the annotation does not copy that,
+and the weights are **not** changed). A hit with no fact context (a RAPTOR summary or community) has no tags and is `other` whenever scopes were sent, so it never counts in `inScopeCount` or hides `none_in_scope`; a fact with empty tags is `global` (code review round 3). The annotation is derived from the hit's `fact_context.scopes`
+(`spec-fact-context.md`), never an input to `RankingPolicy`, and is absent when no scopes were sent, so output for
+callers who use none of it is byte-identical. One switch covers this and strict mode: `SEARCH_SCOPE_FEATURES_ENABLED`
+(default on; off = fields vanish).
+
+**Strict scope mode (Phase 2; INV-S5, S6, S11, X3).** The statement "scopes are ranking-only" is narrowed to
+"scopes are ranking-only **unless `scope_mode` is `strict`**". Strict is opt-in per request, on `knowhow_search`
+only (Q3). It adds an overlap predicate on `fact_context.scopes` to the hard filters **before `LIMIT` on every
+candidate path** (dense, the hybrid lexical arm, multi-query fusion, and the `NULL::text[]` branch); a post-filter is
+rejected (Q1) because it under-fills pages and breaks `has_more`. A hit qualifies when its scopes overlap the
+caller's, or it carries `global`, or it is untagged (NULL or empty), or it is a `note:` hit whose `note:` tag the
+caller holds; this is exactly "not `other`", **except RAPTOR summaries, which strict mode excludes** (a summary has no scope tags and aggregates chunks of any scope, so it could not be shown to belong to the caller's scopes; code review round 1). `SearchCandidatesRequest` gains optional `scopes` and `scopeMode`
+(the only `IndexQuery` change); every `IndexQuery` implementation, fakes included, either honours strict mode or
+rejects it. The check runs on the **effective** scopes: strict with empty or absent effective scopes, an unknown
+`scope_mode`, or the switch off is `INVALID_ARGUMENT` (fail closed; never an unscoped result). Scopes are capped at
+20 entries of at most 100 characters (the `projects` limits), the projects tag charset, no control characters.
+**Strict always takes the exact-scan dense statement**, even when `INDEXING_HNSW_ITERATIVE_SCAN` is set (code review round 3): a selective filter could otherwise starve under `hnsw.max_scan_tuples`. Tradeoff: the exact scan is slower on large tenants; revisit with `max_scan_tuples` only if measured. **Strict is a relevance aid, not an isolation boundary:** `knowhow_fetch` (an explicit citation) and
+`knowhow_related` are never filtered by it; tenant RLS and `access_level` remain the only boundaries.
+
+**Pagination, cursor binding (Phase 2; INV-S6).** The `filterHash` list above gains `scopeMode` and the effective
+caller scope set (sorted, de-duplicated, size-bounded), **serialized only when strict**, so every non-strict cursor
+hashes and decodes byte-identically to before. A cursor minted under one `(scope_mode, scopes)` is rejected
+(`INVALID_ARGUMENT`) under another; an edited cursor can only mismatch, because the hash is recomputed from the
+request. Turning `SEARCH_SCOPE_FEATURES_ENABLED` off invalidates outstanding strict cursors; flipping it
+mid-pagination changes ranking between non-strict pages (scopes are not in the non-strict hash), which can skip or
+repeat a result without an error (accepted).
+
+**Evidence signal (Phase 4; INV-E1..E6, O1).** `SearchResult.evidence = { level: sufficient | weak | none | unknown,
+reasons: string[] }` (closed reason-code set), computed on **page 1 only**, by a pure classifier from the top
+**pre-policy dense cosine**, the rank-1 to rank-2 gap, the count of hits in window against `asOf`, `inScopeCount`
+when scopes were sent, and the retrieval mode. Under hybrid retrieval or multi-query the level is `unknown`
+(scores are not cosine). The classifier never reads `final_score`. **As built (2026-12-25):** it reads the retrieved
+pool's `baseScore` (pre-policy) directly from `executeUnobserved`'s candidate list, so `ScoredResult` is **not** widened
+(nothing ranks on `baseScore` and no result shape changed). Reason codes (closed set): `no_results`, `hybrid_retrieval`,
+`multi_query`, `floor_unset`, `invalid_score`, `no_in_window_hits`, `below_floor`, `none_in_scope`, `narrow_margin`
+(informational, rank-1 to rank-2 gap under 0.01; never changes the level). Levels: `none` = nothing in window, or the top
+in-window cosine is below the floor; `weak` = at or above the floor but no returned hit matches the sent scopes (**page-based:** the scope tally is `inScopeCount`, counted over the returned page, not the retrieved pool, so a `weak` can occur when in-scope hits exist beyond the page); a history query (`include_expired`, or an inferred past-only window) counts every retrieved hit as in-window;
+`sufficient` otherwise; `unknown` = hybrid, multi-query, no floor, or no finite score. Config: `SEARCH_EVIDENCE_MODE` = `off` (default) | `observe` (logged and counted)
+| `expose` (on the wire) and `SEARCH_EVIDENCE_FLOOR` (unset by default; `expose` with no floor logs an error and
+runs as `observe`). No mode changes `results`, order, `next_cursor` or `has_more`. The field is wire-visible only
+after the unanswerable eval slice and abstention metrics exist and a run is recorded under `docs/research/`.
+**Three abstention thresholds, side by side (they stay separate; Q11):** (1) `SynthesizeAnswer`
+`DEFAULT_MIN_ANSWER_SOURCES=2` and `DEFAULT_MIN_ANSWER_SCORE=0.3` on the **final post-policy score**, wiki Ask only;
+(2) `SEARCH_LOW_SCORE_FLOOR`, **final score**, logs and a counter only, unset by default; (3) `SEARCH_EVIDENCE_FLOOR`,
+**pre-policy dense cosine**, dense mode only. They sit on different scales and none replaces another.
+
+**Read-time injection annotation (Phase 5; INV-I1..I6, O1).** A hit whose returned content matches the shared
+detector (`packages/injection-shapes`, the nine closed pattern ids already used by `conventions/`) gains
+`injectionSuspected: true`; the key is absent otherwise. Annotation only: never an input to ranking, filtering,
+dedup or the cursor, and nothing is dropped or demoted (Q5). The scan is linear with a per-hit cap of 20,000
+characters, so a request scans at most the cap times the page limit; `knowhow_fetch` scans in cap-sized windows up
+to 100,000 characters and content beyond that is not scanned (a stated blind spot). Synthesis sources carry the flag
+and unflagged hits are fenced exactly as before. `Search` scans the hit's full content (first 20,000 characters), not the 500-character wire preview, so synthesis, which reads the full content, is covered; `fetch` flags carry through every detail kind. The unfolded `download-and-run` pattern also sees through invisible characters (law LI2). Kinds go to logs only. Config:
+Search, fetch and synthesis use the leaf's `annotation` scan profile: `encoded-payload` keeps only the decode-verb forms (`base64 -d`, `atob(`) and drops the bare 64+ character run, so SHA-256 digests, API tokens and JWT segments are not flagged; `conventions/` keeps the original list unchanged (code review round 3). `SEARCH_INJECTION_ANNOTATION_ENABLED` (`=== "true"`, default off until the measured flagged fraction by source is
+recorded). The flag is advisory; absence proves nothing, and no field or description claims unflagged content is safe.
+
+**Degradation and observability (INV-O1, X2).** A dependency failure inside any annotator leaves the search
+successful with that annotation absent, increments `search_annotation_degraded_total{annotation="scope|evidence|injection"}`
+and logs one warning per annotator per request. New counters and their closed label sets:
+`search_scope_annotation_total{outcome="all_in_scope|mixed|none_in_scope"}`,
+`search_strict_scope_total{outcome="applied|rejected_flag_off"}`, `search_strict_scope_empty_total`,
+`search_evidence_total{level="sufficient|weak|none|unknown"}`, `search_injection_suspected_total{source}` (the closed
+document-source enum only). **There is no alerting convention for existing counters in this repo (A25):** these phases
+add counters and logs only, and no alert rules.
+
 ## Decision log
 
 | # | Question | Decision |
@@ -1041,6 +1118,7 @@ recorded here.
 | 17 | Inventory / `IndexQuery` inventory-arm paging shape | Paging/window (`limit`/`cursor`/`updatedSince`) crosses in a dedicated `listOpts` arg mirroring `Query`'s `opts`, mapped onto the inventory-arm `ListReq` and returning `Page<T>`; `QueryContext` is **not** widened. `asOf`/`updatedSince` are fact-context temporal filters on current state, not rerun-N selectors — the `Inventory` port returns one current enumeration; cross-rerun history is the consumer's to accumulate (`wiki/`'s `ObserveStructure`) |
 | 18 | Adaptive routing and multi-query expansion (`plan-workstream-6`, built 2026-10-15) | Both off by default and independently measured. Routing: deterministic `route` on the classifier, lookup = raw embed + reduced overfetch, inference forgone on lookup. Multi-query: rewrites from the same planned-path call (a separate concurrent rewrite call is the documented, unbuilt fallback if the widened call pushes HyDE past `HYDE_TIMEOUT_MS`; rewrites then fail independently of the HyDE answer), max-score fusion before ranking, hybrid x multi-query forbidden, `SEARCH_MULTI_QUERY_CONTINUATION_MAX` (default = `SEARCH_MULTI_QUERY`) caps rewrites accepted on a decoded cursor so a rollback can drain in-flight sessions, cursor carries rewrite TEXTS in a trailing extension section and re-embeds (row 14's vector-only cursor superseded here). Any default flip needs a recorded eval GO and explicit owner approval. |
 | 19 | How do agent notes rank, and how are they marked? *(2026-12-23, `spec-agent-notes.md`)* | A new `note:<slug>` scope kind with optional `noteSameRepo`/`noteOther` weights, caller `note:` scopes split off first, no-caller-scope uses `noteOther` (Ranking model); `unverified`/`origin` fields driven by an injected source set (Use-case contracts); `search_results_returned_total{source}` (Success metrics). Rejected: reusing `project:`/`global` for notes (a member-controlled tag could outrank project documents). |
+| 20 | Project scoping, evidence and injection (*2026-12-25, `plan-rag-gaps-2026-12.md`; Q1-Q11 decided as the recommended defaults*) | `scope_match`/`in_scope_count` annotation; opt-in fail-closed `scope_mode: strict` as a pre-`LIMIT` predicate on every path (not a post-filter), cursor-hash-bound only when strict; `evidence` object behind `SEARCH_EVIDENCE_MODE`; read-time `injection_suspected`, annotate-only, default off. Rejected: a required `project` parameter, strict on fetch/related, dropping or demoting suspected content, a persisted write-time injection flag. See the amendment section above. |
 
 ## Workstream 6 evaluation protocol (decided 2026-10-15, `plan-workstream-6` D9/A6/A7)
 

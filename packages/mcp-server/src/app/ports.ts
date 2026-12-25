@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // The three `search/app` `Query` port use cases mcp-server depends on
 // (spec-mcp-server.md "Required search/app use cases"; freeze #4). Declared
 // here as narrow, per-consumer interfaces (architecture rule 14: "several
@@ -14,7 +15,7 @@
 // spec-mcp-server.md's naming, without requiring a change to search/'s
 // already-frozen barrel (a JUDGMENT CALL — see this stage's final report).
 import type { GetRelated, QueryContext, SearchOpts, SearchResult } from "@knowhow/search";
-import type { IdentityResolver } from "@knowhow/identity";
+import type { AccessLevel, IdentityResolver } from "@knowhow/identity";
 
 import type { DetailResult } from "../domain/detail-types.js";
 import type { ToonEncoderPort } from "../domain/toon-encoder.js";
@@ -52,6 +53,29 @@ export interface GetRefQueryPort {
 
 /** Structurally identical to `@knowhow/search`'s exported `GetRelated` class — declared as its own narrow interface per the module doc comment above. */
 export type GetRelatedQueryPort = Pick<GetRelated, "execute">;
+
+/**
+ * docs/plans/plan-rag-gaps-2026-12.md Phase 3 (R4): what `knowhow://projects` may know about a project. Plain data only
+ * (rules 3, 10): a name, whether it is enabled, and its scope tags. No containers, source ids or secret-presence fields.
+ * `scopes` follows spec-mcp-server.md's A8 rule: the union of the scope tags of the project's enabled sources.
+ */
+export interface ProjectCatalogEntry {
+  name: string;
+  enabled: boolean;
+  scopes: string[];
+}
+
+/** `unavailable` is never an empty `ok`: an empty list would read as "not enabled for this project". */
+export type ProjectCatalogResult =
+  | { status: "ok"; projects: ProjectCatalogEntry[]; truncated: boolean }
+  | { status: "unavailable"; reason: "projects_disabled" | "store_error" };
+
+export interface ProjectCatalogPort {
+  listProjects(ctx: { tenantId: string }): Promise<ProjectCatalogResult>;
+}
+
+/** Closed label set for `mcp_projects_resource_read_total{outcome}` (INV-X2). */
+export type ProjectsResourceOutcome = "ok" | "denied" | "unavailable";
 
 export interface McpServerDeps {
   search: SearchQueryPort;
@@ -145,4 +169,14 @@ export interface McpServerDeps {
    * rebuild (summary ids change every run).
    */
   onFetchOutcome?: FetchToolDeps["onFetchOutcome"];
+  /** Phase 3: absent = the resource reports `unavailable/projects_disabled`. Wired at the composition root. */
+  projectCatalog?: ProjectCatalogPort;
+  /** Phase 3 (Q7): minimum `access_level` to read `knowhow://projects`. Default `internal`. */
+  projectsResourceMinAccessLevel?: AccessLevel;
+  /** Phase 3: feeds `mcp_projects_resource_read_total{outcome}`. */
+  onProjectsResourceRead?: (outcome: ProjectsResourceOutcome, reason?: string) => void;
+  /** A strict-mode request rejected at the wire (too many scopes, malformed tag) before reaching search/. Feeds `search_strict_scope_total{outcome=rejected_invalid}`. */
+  onStrictScopeRejected?: () => void;
+  /** Phase 3: audit trail, one info record per read (subject, outcome, result count; never names or tags). */
+  auditLog?: (event: "projects_resource_read", fields: { subject: string; outcome: ProjectsResourceOutcome; count: number }) => void;
 }

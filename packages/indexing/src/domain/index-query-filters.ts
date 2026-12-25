@@ -21,6 +21,24 @@ const SENSITIVITY_RANK: Record<Sensitivity, number> = {
   confidential: 3,
 };
 
+/**
+ * plan-rag-gaps-2026-12.md Phase 2 (INV-S5; spec-search.md 2026-12-25 amendment): the strict-scope qualifying rule, the JS
+ * twin of the SQL predicate in `pg-index-query.ts` (`STRICT_SCOPE_FILTER_SQL`) and the oracle every `IndexQuery`
+ * implementation is checked against. Equals "scopeMatch is not `other`" (search/domain/scope-match.ts, INV-S3/S4):
+ * untagged (null or empty) qualifies; a hit with any `note:` tag qualifies only through a caller-held non-reserved
+ * `note:` tag (never falls through to project tiers); otherwise `global`, or a caller-held `project:`/`group:` tag.
+ */
+export function qualifiesForStrictScope(hitScopes: readonly string[] | null, callerScopes: readonly string[]): boolean {
+  if (hitScopes === null || hitScopes.length === 0) return true;
+  if (hitScopes.some((tag) => tag.startsWith("note:"))) {
+    return hitScopes.some((tag) => tag.startsWith("note:") && tag !== "note:_" && callerScopes.includes(tag));
+  }
+  return (
+    hitScopes.includes("global") ||
+    hitScopes.some((tag) => (tag.startsWith("project:") || tag.startsWith("group:")) && callerScopes.includes(tag))
+  );
+}
+
 /** Higher = more restrictive (spec-fact-context.md axis 6's enum ordering). */
 export function sensitivityRank(level: Sensitivity): number {
   return SENSITIVITY_RANK[level];

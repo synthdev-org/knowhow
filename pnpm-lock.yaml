@@ -171,6 +171,9 @@ importers:
       '@knowhow/tenancy':
         specifier: workspace:*
         version: link:../../packages/tenancy
+      '@knowhow/timeouts':
+        specifier: workspace:*
+        version: link:../../packages/timeouts
       '@knowhow/wiki':
         specifier: workspace:*
         version: link:../../packages/wiki
@@ -487,6 +490,9 @@ importers:
       '@knowhow/indexing':
         specifier: workspace:*
         version: link:../indexing
+      '@knowhow/injection-shapes':
+        specifier: workspace:*
+        version: link:../injection-shapes
       '@knowhow/secret-shapes':
         specifier: workspace:*
         version: link:../secret-shapes
@@ -580,6 +586,8 @@ importers:
       pg:
         specifier: ^8.23.1
         version: 8.23.1
+
+  packages/injection-shapes: {}
 
   packages/knowhow-axi:
     dependencies:
@@ -767,6 +775,9 @@ importers:
       '@knowhow/indexing':
         specifier: workspace:*
         version: link:../indexing
+      '@knowhow/injection-shapes':
+        specifier: workspace:*
+        version: link:../injection-shapes
       '@knowhow/reranking':
         specifier: workspace:*
         version: link:../reranking
