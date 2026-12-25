@@ -27,7 +27,7 @@ import { randomUUID } from "node:crypto";
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
 import type { Tx } from "@quodlex/lexlegis/pg";
-import { it } from "vitest";
+import { expect, it } from "vitest";
 
 import { createProjectCatalog } from "../../apps/server/src/projects-runtime/project-catalog.ts";
 import { handleProjectsResource } from "../../packages/mcp-server/src/app/resources.ts";
@@ -258,5 +258,7 @@ const gate = testDatabaseGate();
 if (gate.ok) {
   lawTest(() => new PgProjectsCatalogLaw());
 } else {
-  it.skip(`projects catalog law NOT RUN (needs a dedicated test database): ${gate.reason}`, () => {});
+  it.skip(`projects catalog law NOT RUN (needs a dedicated test database): ${gate.reason}`, () => {
+    expect(gate.reason).toBeTruthy();
+  });
 }

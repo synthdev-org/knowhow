@@ -46,7 +46,7 @@ export function createProjectCatalog(deps: ProjectCatalogDeps): ProjectCatalogPo
         .map(({ project, sources }) => {
           const enabled = project.status === "active";
           // A8: project names never become tags; a project's tags are its enabled sources' tags (none while it is disabled).
-          const tags = enabled ? [...new Set(sources.filter((s) => s.status === "active").flatMap((s) => s.scopes))].sort() : [];
+          const tags = enabled ? [...new Set(sources.filter((s) => s.status === "active").flatMap((s) => s.scopes))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) : [];
           if (tags.length > maxTags) truncated = true;
           return { name: project.name, enabled, scopes: tags.slice(0, maxTags) };
         });

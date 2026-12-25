@@ -667,7 +667,7 @@ export class Search {
     if (this.deps.scopeFeaturesEnabled !== true) {
       return reject("flag_off", "scope_mode 'strict' is unavailable: SEARCH_SCOPE_FEATURES_ENABLED is off");
     }
-    const scopes = [...new Set(queryContext.scopes ?? [])].sort();
+    const scopes = [...new Set(queryContext.scopes ?? [])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     if (scopes.length === 0) {
       return reject("empty", "scope_mode 'strict' requires a non-empty scopes set (explicit or the credential default)");
     }

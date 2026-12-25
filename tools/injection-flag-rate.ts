@@ -48,7 +48,7 @@ async function main(): Promise<void> {
   } finally {
     await pool.end();
   }
-  for (const [source, s] of [...stats].sort()) {
+  for (const [source, s] of [...stats].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
     console.log(JSON.stringify({ source, scanned: s.scanned, flagged: s.flagged, fraction: s.scanned === 0 ? 0 : Number((s.flagged / s.scanned).toFixed(4)), kinds: Object.fromEntries(s.kinds) }));
   }
 }

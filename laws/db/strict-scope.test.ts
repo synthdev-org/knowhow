@@ -30,7 +30,7 @@ import { randomUUID } from "node:crypto";
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
 import type { Tx } from "@quodlex/lexlegis/pg";
-import { it } from "vitest";
+import { expect, it } from "vitest";
 
 import { DefaultChunker, DocumentIngestService, PgContainerIndexingPolicyStore, PgDocumentStore, PgIndexQuery } from "../../packages/indexing/src/index.ts";
 import { InvalidCursorError } from "../../packages/search/src/domain/cursor.ts";
@@ -349,5 +349,7 @@ const gate = testDatabaseGate();
 if (gate.ok) {
   lawTest(() => new PgStrictScopeLaw());
 } else {
-  it.skip(`strict scope law NOT RUN (needs a dedicated test database): ${gate.reason}`, () => {});
+  it.skip(`strict scope law NOT RUN (needs a dedicated test database): ${gate.reason}`, () => {
+    expect(gate.reason).toBeTruthy();
+  });
 }

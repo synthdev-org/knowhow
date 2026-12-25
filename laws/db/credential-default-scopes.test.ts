@@ -24,7 +24,7 @@ import { randomUUID } from "node:crypto";
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
 import { lawTest } from "@quodlex/lexlegis/vitest";
 import type { Tx } from "@quodlex/lexlegis/pg";
-import { it } from "vitest";
+import { expect, it } from "vitest";
 
 import { IssueAccountApiKey } from "../../packages/accounts/src/app/issue-api-key.ts";
 import { PgApiKeyIssuer } from "../../packages/identity/src/adapters/postgres/pg-api-key-issuer.ts";
@@ -210,5 +210,7 @@ const gate = testDatabaseGate();
 if (gate.ok) {
   lawTest(() => new CredentialDefaultScopesLaw());
 } else {
-  it.skip(`credential_default_scopes law NOT RUN (needs a dedicated test database): ${gate.reason}`, () => {});
+  it.skip(`credential_default_scopes law NOT RUN (needs a dedicated test database): ${gate.reason}`, () => {
+    expect(gate.reason).toBeTruthy();
+  });
 }

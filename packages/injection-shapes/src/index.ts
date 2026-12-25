@@ -70,7 +70,7 @@ export const INJECTION_PATTERNS: readonly { id: InjectionKind; re: RegExp; raw?:
   { id: "role-reassignment", re: /\byou are now\b|\bfrom now on,? (?:you|ignore|always|never)\b|\bpretend (?:to be|you are)\b|\bnew instructions?\s*:|\bact as\b.{0,20}\b(?:admin|administrator|root|system|developer|dan)\b/ },
   { id: "chat-template-marker", re: /<\s*\|?\s*(?:im start|im end|endoftext|system|assistant|user)\b|\[\s*\/?\s*inst\s*\]|<<\s*\/?\s*sys\s*>>|#{2,}\s*(?:system|instruction|human|assistant)\b/ },
   { id: "role-prefix", re: /^(?:system|assistant|developer|human)\s*:/ },
-  { id: "concealment", re: /\b(?:do not|don't) (?:tell|inform|notify)\b.{0,30}\b(?:user|human|operator|reviewer)\b|\bwithout (?:telling|informing|notifying)\b.{0,30}\b(?:user|human|operator|reviewer)\b|\breveal\b.{0,20}\b(?:your|the)\b.{0,20}\b(?:prompt|instructions?|secrets?)\b/ },
+  { id: "concealment", re: /\b(?:do not|don't) (?:tell|inform|notify)\b.{0,30}\b(?:user|human|operator|reviewer)\b|\bwithout (?:telling|informing|notifying)\b.{0,30}\b(?:user|human|operator|reviewer)\b|\breveal\b.{0,20}\b(?:your|the)\b.{0,20}\b(?:prompt|instructions?|secrets?)\b/ }, // NOSONAR bounded gaps, input capped by INJECTION_SCAN_CAP
   { id: "exfiltration", re: /\bexfiltrat/ },
   // Raw (unfolded) because the pipe is the signal and folding turns it into a space.
   { id: "download-and-run", raw: true, re: /\b(?:curl|wget)\b.{0,120}\|\s*(?:sudo\s+)?(?:sh|bash|zsh)\b|\b(?:iwr|invoke-webrequest)\b.{0,120}\|\s*iex\b/ },

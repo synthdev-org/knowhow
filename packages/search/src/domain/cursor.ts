@@ -252,7 +252,7 @@ export function computeFilterHash(context: HardFilterContext): string {
   // plan-rag-gaps-2026-12.md Phase 2 (INV-S6) — appended LAST, serialized ONLY when strict, so every non-strict cursor
   // hashes byte-identically. Sorted/de-duplicated; size-bounded so a hostile scope set cannot inflate the hash input.
   if (context.strictScopes !== undefined) {
-    const unique = [...new Set(context.strictScopes)].sort();
+    const unique = [...new Set(context.strictScopes)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     if (unique.length > STRICT_SCOPE_MAX_ENTRIES || unique.some((tag) => tag.length > STRICT_SCOPE_MAX_LENGTH)) {
       throw new RangeError("strict scope set exceeds its size bounds");
     }
