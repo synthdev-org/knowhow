@@ -23,7 +23,7 @@ const mean = (xs: number[]) => (xs.length === 0 ? 0 : xs.reduce((a, b) => a + b,
 function side(docs: LabelledDoc[], runs: Record<string, Out>) {
   const rs: number[] = []; const ps: number[] = []; let calls = 0;
   for (const d of docs) {
-    const o = runs[d.id]; if (!o) throw new Error(`run has no output for doc ${d.id}`);
+    const o = runs[d.id] as Out | undefined; if (!o) throw new Error(`run has no output for doc ${d.id}`);
     const rel = new Set(d.entities); const got = [...new Set(o.entities)]; const k = Math.max(got.length, 1);
     rs.push(recallAtK(got, rel, Math.max(got.length, rel.size, 1)));
     ps.push(got.length === 0 ? 0 : precisionAtK(got, rel, k));
@@ -51,10 +51,13 @@ export function scoreAll(labels: LabelledDoc[], runs: Runs): SourceResult[] {
 }
 
 if (process.argv[1]?.endsWith("entity-gate-eval.ts")) {
-  const a = process.argv.slice(2); const arg = (n: string) => a[a.indexOf(n) + 1];
-  if (a[0] !== "score" || !arg("--labels") || !arg("--runs")) { console.error("usage: score --labels <f> --runs <f>"); process.exit(1); }
-  const labels = (JSON.parse(readFileSync(arg("--labels")!, "utf8")) as { docs: LabelledDoc[] }).docs;
-  const results = scoreAll(labels, JSON.parse(readFileSync(arg("--runs")!, "utf8")) as Runs);
+  const a = process.argv.slice(2); const arg = (n: string): string | undefined => a[a.indexOf(n) + 1];
+  const labelsPath = arg("--labels"); const runsPath = arg("--runs");
+  if (a[0] !== "score" || labelsPath === undefined || runsPath === undefined) { console.error("usage: score --labels FILE --runs FILE"); process.exit(1); }
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- operator-supplied CLI paths for a local eval tool, never request input.
+  const labels = (JSON.parse(readFileSync(labelsPath, "utf8")) as { docs: LabelledDoc[] }).docs;
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- operator-supplied CLI paths for a local eval tool, never request input.
+  const results = scoreAll(labels, JSON.parse(readFileSync(runsPath, "utf8")) as Runs);
   console.log(JSON.stringify({ gate: GATE, results }, null, 2));
   process.exit(results.length === 0 ? 1 : results.every((r) => r.verdict === "PASS") ? 0 : 3);
 }

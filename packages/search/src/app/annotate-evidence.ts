@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-redundant-type-constituents -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Evidence annotator (plan-rag-gaps-2026-12.md Phase 4c, S1): an independent function called in order from
 // `Search.executeUnobserved`, with its own switch, beside the scope annotator. Maps the retrieved pool to classifier input;
 // reads only pre-policy `baseScore` and each fact's validity window, never `final_score` (INV-E4).

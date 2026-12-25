@@ -76,12 +76,12 @@ export function classifyEvidence(input: EvidenceInput): EvidenceAssessment {
   if (inWindow.length === 0) return { level: "none", reasons: ["no_in_window_hits", ...scopeReasons] };
 
   const scores = inWindow.map((hit) => hit.baseScore).filter((score) => Number.isFinite(score)).sort((a, b) => b - a);
-  const top = scores[0];
+  const top = scores.at(0);
   if (top === undefined) return { level: "unknown", reasons: ["invalid_score", ...scopeReasons] };
   if (input.floor === undefined || !Number.isFinite(input.floor)) return { level: "unknown", reasons: ["floor_unset", ...scopeReasons], topScore: top };
   if (top < input.floor) return { level: "none", reasons: ["below_floor", ...scopeReasons], topScore: top };
 
-  const second = scores[1];
+  const second = scores.at(1);
   const reasons: EvidenceReason[] = [...(second !== undefined && top - second < NARROW_MARGIN ? (["narrow_margin"] as const) : []), ...scopeReasons];
   return { level: input.inScopeCount === 0 ? "weak" : "sufficient", reasons, topScore: top };
 }

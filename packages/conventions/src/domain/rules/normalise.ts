@@ -14,6 +14,7 @@ const RULE_LABEL = /^Rule\s+\d{1,3}\s*:\s*/i;
  *  drop one leading list marker, one whole-span `**`/`__` wrapper, a lone dangling leading or trailing `**`/`__` and one leading `Rule N:` label, trim. No case or punctuation change. */
 export function normaliseRuleSpan(span: string): string {
   // Strip BEFORE composing (a hidden joiner between a base and a mark would otherwise leave the result not NFC-stable); U+2028/2029 are line breaks.
+  // eslint-disable-next-line no-control-regex -- VT/FF are whitespace the caller must collapse (see the comment above).
   let s = stripInvisible(span).normalize("NFC").replace(/[ \t\r\n\u000B\u000C\u0085\u2028\u2029]+/g, " ").trim();
   s = s.replace(LIST_MARKER, "");
   const wrapped = /^(\*\*|__)(.+)\1$/.exec(s);

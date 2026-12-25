@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Composition-root adapter: mcp-server's ProjectCatalogPort over projects/'s ProjectAdmin.list
 // (docs/plans/plan-rag-gaps-2026-12.md Phase 3; mcp-server may not import projects/, so this is wired here, rule 5).
 // Maps to the narrow catalog DTO field by field (INV-S7): no containers, source ids, config or secret-presence flags,

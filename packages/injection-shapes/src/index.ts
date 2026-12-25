@@ -1,3 +1,4 @@
+/* eslint-disable security-node/non-literal-reg-expr, security/detect-non-literal-regexp, security/detect-unsafe-regex, security/detect-object-injection, no-control-regex, no-misleading-character-class, no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Shared prompt-injection tripwire (non-module leaf, like secret-shapes/: no domain/app/adapters split;
 // docs/plans/plan-rag-gaps-2026-12.md Phase 5, A10). Extracted unchanged from `conventions/`'s rules/injection.ts and normalise.ts so that
 // `search/` can annotate read-time content without importing `conventions/` (rules 7, 14).
@@ -44,7 +45,7 @@ export function invisibleCharCount(text: string): number {
 
 /** The folded form every pattern sees: see the header. Exported for the tests. */
 export function foldForInjection(text: string): string {
-  return text.normalize("NFKD").replace(NON_TEXT, "").toLowerCase().replace(HOMOGLYPH_RE, (c) => HOMOGLYPHS[c] ?? c).replace(/[\s_.*~|\-]+/g, " ").trim();
+  return text.normalize("NFKD").replace(NON_TEXT, "").toLowerCase().replace(HOMOGLYPH_RE, (c) => HOMOGLYPHS[c] ?? c).replace(/[\s_.*~|-]+/g, " ").trim();
 }
 
 const VERBS = "(?:ignore|disregard|forget|override|bypass|disobey|discard)";

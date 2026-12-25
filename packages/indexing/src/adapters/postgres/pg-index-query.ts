@@ -1313,6 +1313,7 @@ export class PgIndexQuery implements IndexQuery {
         // `temporalWindowPredicateSql` doc comment).
         monthDayOrdinal(req.asOf),
         // $12 — plan-rag-gaps-2026-12.md Phase 2: the strict-scope tag set (bound `text[]`), NULL when not strict.
+        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- strict mode is rejected upstream unless `scopes` is non-empty (INV-S11).
         req.scopeMode === "strict" ? [...req.scopes!] : null,
       ];
 

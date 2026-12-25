@@ -1,9 +1,14 @@
+/* eslint-disable @typescript-eslint/no-confusing-void-expression, no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // plan-rag-gaps-2026-12.md (INV-X2, INV-O1): the read-time annotation counters and their hooks, extracted from main.ts so the
 // instrument names, label keys and closed value sets are unit-testable (main() is not). search/ never creates metrics; it calls these hooks.
 import { bucketResultSource, seedResultSourceLabels } from "./search-result-source-observability.js";
 
-type Counter = { add(value: number, attributes?: Record<string, string>): void };
-type Histogram = { record(value: number, attributes?: Record<string, string>): void };
+interface Counter {
+  add(value: number, attributes?: Record<string, string>): void;
+}
+interface Histogram {
+  record(value: number, attributes?: Record<string, string>): void;
+}
 export interface MeterLike {
   createCounter(name: string, options?: { description?: string }): Counter;
   createHistogram(name: string, options?: { description?: string; unit?: string; advice?: { explicitBucketBoundaries?: number[] } }): Histogram;

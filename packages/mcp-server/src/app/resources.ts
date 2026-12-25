@@ -71,6 +71,7 @@ export async function handleProjectsResource(identity: ResolvedIdentityForQuery,
     return output;
   };
   const min = deps.projectsResourceMinAccessLevel ?? DEFAULT_PROJECTS_MIN_ACCESS_LEVEL;
+  // eslint-disable-next-line security/detect-object-injection -- Codacy false positive: both keys are the closed AccessLevel union, not user input.
   if (!(ACCESS_RANK[identity.accessLevel] >= ACCESS_RANK[min])) {
     return finish({ status: "denied", reason: "insufficient_access_level" }, "denied", 0);
   }

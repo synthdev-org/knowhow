@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // app/-owned error types for the Search/GetRef/GetRelated use cases
 // (docs/plans/plan-phase-4.md "F. mcp-server — tools, resources, identifiers,
 // errors, JSON": "INVALID_ARGUMENT (bad ref prefix, depth/limit out of range,

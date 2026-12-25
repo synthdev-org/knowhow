@@ -17,7 +17,7 @@
 // domain/app types — that mapping is the adapter's only logic.
 import { z } from "zod";
 
-import { normalizeDefaultScopes } from "@knowhow/identity";
+import { normalizeDefaultScopes } from "@knowhow/identity/default-scopes";
 import { MIN_SIGNING_SECRET_LENGTH } from "@knowhow/connectors-webhook";
 import { MIN_API_TOKEN_LENGTH } from "@knowhow/wiki";
 

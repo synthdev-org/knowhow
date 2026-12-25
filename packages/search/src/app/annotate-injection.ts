@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // Read-time injection annotator (plan-rag-gaps-2026-12.md Phase 5, S1: an independent function called in order from
 // `Search.executeUnobserved`, with its own flag). Annotate only (INV-I1): it never reorders, filters, drops or alters content, and its
 // verdict is never an input to ranking, dedup or the cursor. A key is added ONLY on a detection (INV-I5), so a clean page is untouched.

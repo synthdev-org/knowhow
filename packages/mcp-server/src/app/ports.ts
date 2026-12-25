@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // The three `search/app` `Query` port use cases mcp-server depends on
 // (spec-mcp-server.md "Required search/app use cases"; freeze #4). Declared
 // here as narrow, per-consumer interfaces (architecture rule 14: "several

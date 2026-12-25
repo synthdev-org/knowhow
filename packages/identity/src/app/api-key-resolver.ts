@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // The Phase-1 credential adapter (docs/plans/plan-phase-1.md "6. identity/";
 // spec-identity.md "(a) API-key adapter — backs mcp-server/"). Implements
 // the primary `IdentityResolver` port; composes a driven `ApiKeyStore`

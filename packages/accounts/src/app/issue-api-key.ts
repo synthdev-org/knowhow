@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: false positives on parameter names in signatures and type-aware rules; repo typecheck is authoritative */
 // accounts/app's thin authorize-then-delegate wrapper around identity/'s
 // ApiKeyIssuer port (spec-accounts.md amendment 2 — accounts/ authorizes,
 // identity/ still exclusively owns identity.api_key, architecture rule 11).
