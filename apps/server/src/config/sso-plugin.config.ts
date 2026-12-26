@@ -13,7 +13,13 @@ export interface SsoPluginConfig {
   readonly allowPrivateNetwork: boolean;
 }
 
-const PACKAGE_NAME = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+const NAME_SEGMENT = /^[a-z0-9][a-z0-9._-]*$/;
+
+/** A bare npm package name, optionally scoped (`@scope/name`). Split rather than one nested-optional regex, which is ReDoS-prone. */
+function isPackageName(raw: string): boolean {
+  const parts = raw.startsWith("@") ? raw.slice(1).split("/") : [raw];
+  return parts.length === (raw.startsWith("@") ? 2 : 1) && parts.every((p) => NAME_SEGMENT.test(p));
+}
 
 export function loadSsoPluginConfig(env: Readonly<Record<string, string | undefined>> = process.env): SsoPluginConfig {
   const rawName = env.KNOWHOW_SSO_PLUGIN?.trim() ?? "";
@@ -23,11 +29,16 @@ export function loadSsoPluginConfig(env: Readonly<Record<string, string | undefi
   if (rawName === "") return { pluginName: null, redirectBaseUrl: null, allowPrivateNetwork };
 
   // Reject path-like and scheme-like values explicitly; the regex alone would let "a..b" through.
-  if (!PACKAGE_NAME.test(rawName) || rawName.includes("..") || rawName.includes(":")) {
+  if (!isPackageName(rawName) || rawName.includes("..") || rawName.includes(":")) {
     throw new Error("KNOWHOW_SSO_PLUGIN must be a bare npm package name (for example @knowhow/enterprise)");
   }
   if (rawBase === "") throw new Error("KNOWHOW_SSO_REDIRECT_BASE_URL is required when KNOWHOW_SSO_PLUGIN is set");
   return { pluginName: rawName, redirectBaseUrl: parseBase(rawBase), allowPrivateNetwork };
+}
+
+function isSecureOrLoopback(url: URL): boolean {
+  const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
+  return url.protocol === "https:" || (url.protocol === "http:" && loopback);
 }
 
 function parseBase(raw: string): string {
@@ -37,8 +48,7 @@ function parseBase(raw: string): string {
   } catch {
     throw new Error("KNOWHOW_SSO_REDIRECT_BASE_URL must be an absolute URL");
   }
-  const loopback = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) {
+  if (!isSecureOrLoopback(url)) {
     throw new Error("KNOWHOW_SSO_REDIRECT_BASE_URL must use https (http is allowed for loopback only)");
   }
   if (url.search !== "" || url.hash !== "" || url.username !== "" || url.password !== "") {
@@ -52,7 +62,8 @@ const LEGACY_SSO_ENV = ["ACCOUNTS_SSO_ENABLED", "ACCOUNTS_OIDC_ENCRYPTION_KEY", 
 /** Names of the removed built-in SSO settings that are still set. ACCOUNTS_SSO_ENABLED=false is the old opt-out, so it is not a leftover. */
 export function legacySsoEnvNames(env: Readonly<Record<string, string | undefined>> = process.env): string[] {
   return LEGACY_SSO_ENV.filter((name) => {
-    const value = (env[name] ?? "").trim();
+    const raw: unknown = Reflect.get(env, name);
+    const value = typeof raw === "string" ? raw.trim() : "";
     return value !== "" && !(name === "ACCOUNTS_SSO_ENABLED" && value.toLowerCase() === "false");
   });
 }

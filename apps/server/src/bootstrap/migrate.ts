@@ -111,7 +111,7 @@ async function recordApplied(
 export interface ExtraMigrationModule {
   /** Ledger module name, e.g. "enterprise-sso". */
   module: string;
-  migrations: ReadonlyArray<{ name: string; sql: string }>;
+  migrations: readonly { name: string; sql: string }[];
 }
 
 async function applyOnce(client: PgClient, moduleName: string, filename: string, readSql: () => string): Promise<void> {
@@ -147,6 +147,7 @@ export async function runMigrations(client: PgClient, extraModules: readonly Ext
 
   for (const moduleName of getOrderedModules()) {
     for (const migration of discoverModuleMigrations(moduleName)) {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- path comes from discoverModuleMigrations (directory listing of our own migration dirs)
       await applyOnce(client, migration.module, migration.filename, () => readFileSync(migration.path, "utf-8"));
     }
   }

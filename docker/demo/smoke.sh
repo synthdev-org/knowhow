@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # DEMO smoke test: builds nothing; needs knowhow-demo:local. Indexes a tiny fixture repo, searches via MCP.
 set -euo pipefail
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 name=knowhow-demo-smoke
 port="${DEMO_PORT:-3661}"
 fix=$(mktemp -d)

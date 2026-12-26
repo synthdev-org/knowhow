@@ -30,6 +30,7 @@ class Mcp:
     """Fake MCP endpoint: records bodies, answers initialize/notification, delegates tools/call to `on_call`."""
 
     def __init__(self, on_call: Callable[[dict[str, Any], int], httpx.Response]) -> None:
+        """Keep the tool-call handler and start with empty request logs."""
         self.on_call = on_call
         self.seen: list[httpx.Request] = []
         self.bodies: list[dict[str, Any]] = []

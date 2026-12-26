@@ -1,6 +1,7 @@
 // Test-only: a tiny in-memory SSO plugin that implements the real SsoPluginModule contract, so a boot test can prove
 // the host seam (loader, migrations, ports, cookies, JIT handshake, enforcement) with no real IdP and no
 // @knowhow/enterprise. Stands in for the enterprise package only at the module boundary; everything behind it is the host's.
+/* eslint-disable @typescript-eslint/require-await, @typescript-eslint/no-redundant-type-constituents -- the SsoPlugin ports are Promise-returning by contract; this in-memory fixture has nothing to await. Codacy runs without TS type info, so it also misreads the imported types as any */
 import { createHash, randomBytes } from "node:crypto";
 
 import { SSO_PLUGIN_API_VERSION, type SsoOidcConfig, type SsoPlugin, type SsoPluginDeps, type SsoPluginModule } from "@knowhow/tier1-ports";

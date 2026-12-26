@@ -4,9 +4,7 @@ import type { AccountsServerDeps } from "./accounts-http-server.js";
 
 function unexercisedUseCase(label: string): { execute: () => Promise<never> } {
   return {
-    execute: async () => {
-      throw new Error(`not exercised by this test: ${label}`);
-    },
+    execute: () => Promise.reject(new Error(`not exercised by this test: ${label}`)),
   };
 }
 
@@ -52,9 +50,13 @@ export function buildDeps(overrides: Partial<AccountsServerDeps> = {}): Accounts
     getLlmUsageSummary: unexercisedUseCase("getLlmUsageSummary"),
     getLlmTotalCost: unexercisedUseCase("getLlmTotalCost"),
     listLlmUsageEntries: unexercisedUseCase("listLlmUsageEntries"),
-    exportLlmUsageCsv: { execute: async function* () { throw new Error("not exercised by this test: exportLlmUsageCsv"); } },
+    exportLlmUsageCsv: {
+      execute: () => {
+        throw new Error("not exercised by this test: exportLlmUsageCsv");
+      },
+    },
     publicSignupEnabled: true,
-    getInstallStatus: { execute: async () => ({ claimed: false }) },
+    getInstallStatus: { execute: () => Promise.resolve({ claimed: false }) },
     sessionTtlMs: 3_600_000,
     trustedProxyHops: 1,
     ...overrides,

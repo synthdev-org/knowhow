@@ -28,7 +28,10 @@ def _resp(r: httpx.Response) -> Resp:
 
 
 class _Base:
-    def __init__(self, mcp_url: str | None, api_key: str | None, notes_url: str | None, notes_key: str | None,
+    """Shared config and I/O-free flow builders."""
+
+    def __init__(  # lizard forgives: mirrors the public Client constructor
+            self, mcp_url: str | None, api_key: str | None, notes_url: str | None, notes_key: str | None,
                  timeout_s: float | None, handshake: bool, config: Config | None) -> None:
         if config is None:
             env = Config.from_env()
@@ -41,7 +44,8 @@ class _Base:
         return _flow.Mcp(self.config, self._handshake)
 
     # Flow builders: shared, I/O-free; the subclasses only run them.
-    def _f_search(self, query: str, *, scopes: list[str] | None, strict_scopes: bool, limit: int | None,
+    def _f_search(  # lizard forgives: mirrors the public search() keywords
+            self, query: str, *, scopes: list[str] | None, strict_scopes: bool, limit: int | None,
                   cursor: str | None, include_related: bool | None, full_context: bool | None,
                   as_of: str | None, environment: str | None, region: str | None, components: list[str] | None,
                   include_superseded: bool | None, include_expired: bool | None) -> Flow:
@@ -74,7 +78,8 @@ class _Base:
     def _notes(self) -> _flow.Notes:
         return _flow.Notes(self.config)
 
-    def _f_remember(self, key: str, title: str, body: str, repo: str | None, tags: list[str] | None,
+    def _f_remember(  # lizard forgives: mirrors the public remember() keywords
+            self, key: str, title: str, body: str, repo: str | None, tags: list[str] | None,
                     paths: list[str] | None, commit: str | None, disputes: list[str] | None) -> Flow:
         payload = clean({"title": title, "body": body, "repo": repo, "tags": tags, "paths": paths,
                          "commit": commit, "disputes": disputes})
@@ -108,9 +113,11 @@ _SEARCH_KW = ("scopes", "strict_scopes", "limit", "cursor", "include_related", "
 class Client(_Base):
     """Synchronous client. Use as a context manager or call close()."""
 
-    def __init__(self, mcp_url: str | None = None, api_key: str | None = None, *, notes_url: str | None = None,
+    def __init__(  # lizard forgives: public constructor, keyword-only options
+            self, mcp_url: str | None = None, api_key: str | None = None, *, notes_url: str | None = None,
                  notes_key: str | None = None, timeout_s: float | None = None, handshake: bool = True,
                  config: Config | None = None, http: httpx.Client | None = None) -> None:
+        """Build the config (explicit args override env) and the HTTP client."""
         super().__init__(mcp_url, api_key, notes_url, notes_key, timeout_s, handshake, config)
         self._owns = http is None
         # follow_redirects=False: a 3xx must surface as an error, never be followed with the bearer attached.
@@ -121,9 +128,11 @@ class Client(_Base):
         return cls(config=Config.from_env(), **kw)
 
     def __enter__(self) -> "Client":
+        """Return self for use as a context manager."""
         return self
 
     def __exit__(self, *a: type[BaseException] | BaseException | TracebackType | None) -> None:
+        """Close the client on leaving the context."""
         self.close()
 
     def close(self) -> None:
@@ -145,7 +154,8 @@ class Client(_Base):
         except httpx.HTTPError as e:
             raise _map_transport(e, self.config.timeout_s) from None
 
-    def search(self, query: str, *, scopes: list[str] | None = None, strict_scopes: bool = False,
+    def search(  # lizard forgives: public keyword-only query options
+            self, query: str, *, scopes: list[str] | None = None, strict_scopes: bool = False,
                limit: int | None = None, cursor: str | None = None, include_related: bool | None = None,
                full_context: bool | None = None, as_of: str | None = None, environment: str | None = None,
                region: str | None = None, components: list[str] | None = None,
@@ -172,7 +182,8 @@ class Client(_Base):
     def projects(self) -> ProjectsResource:
         return self._run(self._f_projects())  # type: ignore[no-any-return]
 
-    def remember(self, key: str, *, title: str, body: str, repo: str | None = None, tags: list[str] | None = None,
+    def remember(  # lizard forgives: public keyword-only note fields
+            self, key: str, *, title: str, body: str, repo: str | None = None, tags: list[str] | None = None,
                  paths: list[str] | None = None, commit: str | None = None,
                  disputes: list[str] | None = None) -> NoteAccepted:
         return self._run(self._f_remember(key, title, body, repo, tags, paths, commit, disputes))  # type: ignore[no-any-return]
@@ -190,9 +201,11 @@ class Client(_Base):
 class AsyncClient(_Base):
     """Asyncio client; same surface as Client with awaitable methods."""
 
-    def __init__(self, mcp_url: str | None = None, api_key: str | None = None, *, notes_url: str | None = None,
+    def __init__(  # lizard forgives: public constructor, keyword-only options
+            self, mcp_url: str | None = None, api_key: str | None = None, *, notes_url: str | None = None,
                  notes_key: str | None = None, timeout_s: float | None = None, handshake: bool = True,
                  config: Config | None = None, http: httpx.AsyncClient | None = None) -> None:
+        """Build the config (explicit args override env) and the HTTP client."""
         super().__init__(mcp_url, api_key, notes_url, notes_key, timeout_s, handshake, config)
         self._owns = http is None
         self._http = http or httpx.AsyncClient(timeout=self.config.timeout_s, follow_redirects=False)
@@ -202,9 +215,11 @@ class AsyncClient(_Base):
         return cls(config=Config.from_env(), **kw)
 
     async def __aenter__(self) -> "AsyncClient":
+        """Return self for use as an async context manager."""
         return self
 
     async def __aexit__(self, *a: type[BaseException] | BaseException | TracebackType | None) -> None:
+        """Close the client on leaving the async context."""
         await self.aclose()
 
     async def aclose(self) -> None:
@@ -226,7 +241,8 @@ class AsyncClient(_Base):
         except httpx.HTTPError as e:
             raise _map_transport(e, self.config.timeout_s) from None
 
-    async def search(self, query: str, *, scopes: list[str] | None = None, strict_scopes: bool = False,
+    async def search(  # lizard forgives: public keyword-only query options
+            self, query: str, *, scopes: list[str] | None = None, strict_scopes: bool = False,
                      limit: int | None = None, cursor: str | None = None, include_related: bool | None = None,
                      full_context: bool | None = None, as_of: str | None = None, environment: str | None = None,
                      region: str | None = None, components: list[str] | None = None,
@@ -254,7 +270,8 @@ class AsyncClient(_Base):
     async def projects(self) -> ProjectsResource:
         return await self._run(self._f_projects())  # type: ignore[no-any-return]
 
-    async def remember(self, key: str, *, title: str, body: str, repo: str | None = None,
+    async def remember(  # lizard forgives: public keyword-only note fields
+            self, key: str, *, title: str, body: str, repo: str | None = None,
                        tags: list[str] | None = None, paths: list[str] | None = None, commit: str | None = None,
                        disputes: list[str] | None = None) -> NoteAccepted:
         return await self._run(self._f_remember(key, title, body, repo, tags, paths, commit, disputes))  # type: ignore[no-any-return]

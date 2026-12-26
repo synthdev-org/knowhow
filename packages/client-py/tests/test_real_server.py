@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import shutil
-import subprocess
+import subprocess  # nosec B404 - test launches a fixed local dev server
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -18,7 +18,8 @@ SCRIPT = Path(__file__).with_name("real_server.mts")
 def url() -> Iterator[str]:
     if not shutil.which("pnpm") or not (ROOT / "node_modules" / ".bin" / "tsx").exists():
         pytest.skip("pnpm/tsx not installed in the repo")
-    p = subprocess.Popen(["pnpm", "exec", "tsx", str(SCRIPT)], cwd=ROOT, stdout=subprocess.PIPE, text=True)
+    pnpm = shutil.which("pnpm")  # absolute path; args are constants
+    p = subprocess.Popen([pnpm, "exec", "tsx", str(SCRIPT)], cwd=ROOT, stdout=subprocess.PIPE, text=True)  # nosec B603
     try:
         assert p.stdout is not None
         port = int(p.stdout.readline())

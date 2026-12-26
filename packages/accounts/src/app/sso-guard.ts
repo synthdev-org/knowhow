@@ -9,6 +9,7 @@ import type { MetricCounter } from "../domain/authentication-method.js";
 
 /** Structural twin of MetricCounter for histograms (domain/ cannot import the OTel SDK). */
 export interface MetricHistogram {
+  // eslint-disable-next-line no-unused-vars -- parameter names in a type signature
   record(value: number, attributes?: Record<string, string>): void;
 }
 
@@ -19,6 +20,7 @@ export const SSO_IDP_CALL_TIMEOUT_MS = 12000;
 export interface SsoGuardOptions {
   timeoutMs?: number;
   idpTimeoutMs?: number;
+  // eslint-disable-next-line no-unused-vars -- parameter names in a type signature
   warn?: (message: string, fields: Record<string, unknown>) => void;
   /** `method` is a fixed port-method name and `outcome` is ok|error|timeout: both bounded, no tenant label. */
   metrics?: { calls?: MetricCounter; duration?: MetricHistogram };
@@ -29,9 +31,13 @@ class GuardTimeout extends Error {}
 export function guardSso(sso: { login: SsoLoginPort; admin: SsoAdminPort }, options: SsoGuardOptions = {}): { login: SsoLoginPort; admin: SsoAdminPort } {
   const timeoutMs = options.timeoutMs ?? DEFAULT_SSO_PROVIDER_TIMEOUT_MS;
   const idpTimeoutMs = options.idpTimeoutMs ?? SSO_IDP_CALL_TIMEOUT_MS;
-  const warn = options.warn ?? ((message, fields) => console.warn(message, fields));
+  const warn =
+    options.warn ??
+    ((message, fields) => {
+      console.warn(message, fields);
+    });
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any, no-unused-vars -- `args` is a type-signature name
   const guarded = <F extends (...args: any[]) => Promise<any>>(method: string, call: F, fallback: Awaited<ReturnType<F>> | (() => Error), budgetMs = timeoutMs): F =>
     (async (...args: Parameters<F>) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -39,7 +45,9 @@ export function guardSso(sso: { login: SsoLoginPort; admin: SsoAdminPort }, opti
       let outcome = "ok";
       try {
         const timeout = new Promise<never>((_resolve, reject) => {
-          timer = setTimeout(() => reject(new GuardTimeout(`timed out after ${budgetMs}ms`)), budgetMs);
+          timer = setTimeout(() => {
+            reject(new GuardTimeout(`timed out after ${budgetMs}ms`));
+          }, budgetMs);
         });
         // Promise.resolve().then also catches a synchronous throw from the provider.
         return await Promise.race([Promise.resolve().then(() => call(...args)), timeout]);
@@ -86,6 +94,7 @@ export function guardSso(sso: { login: SsoLoginPort; admin: SsoAdminPort }, opti
 export type SsoRoute = "accept_invitation" | "invite_link_create" | "invite_link_preview" | "invite_link_join";
 
 export function countSsoUnavailable(login: SsoLoginPort, counter: MetricCounter, route: SsoRoute): SsoLoginPort {
+  // eslint-disable-next-line no-unused-vars -- `a` is a type-signature name
   const wrap = <A extends unknown[], R>(call: (...a: A) => Promise<R>) =>
     async (...a: A): Promise<R> => {
       try {

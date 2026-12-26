@@ -9,9 +9,13 @@ export interface ResolveLoginMethodDeps {
 }
 
 export class ResolveLoginMethod {
-  constructor(private readonly deps: ResolveLoginMethodDeps = {}) {}
+  private readonly deps: ResolveLoginMethodDeps;
+
+  constructor(deps: ResolveLoginMethodDeps = {}) {
+    this.deps = deps;
+  }
 
   async execute(input: { email: string; redirectUri: string }): Promise<SsoLoginMethod> {
-    return (this.deps.sso ?? NoOpSsoLoginPort).resolveLoginMethod(input);
+    return await (this.deps.sso ?? NoOpSsoLoginPort).resolveLoginMethod(input);
   }
 }

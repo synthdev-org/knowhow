@@ -39,7 +39,11 @@ export interface CompleteSsoLoginInput {
 export type CompleteSsoLoginResult = { ok: true; token: string; session: Session } | { ok: false; reason: SsoCompleteFailure };
 
 export class CompleteSsoLogin {
-  constructor(private readonly deps: CompleteSsoLoginDeps) {}
+  private readonly deps: CompleteSsoLoginDeps;
+
+  constructor(deps: CompleteSsoLoginDeps) {
+    this.deps = deps;
+  }
 
   private fail(reason: SsoCompleteFailure): CompleteSsoLoginResult {
     this.deps.metrics?.loginFailures?.add(1, { reason });

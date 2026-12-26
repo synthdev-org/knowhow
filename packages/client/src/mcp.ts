@@ -21,6 +21,7 @@ export interface CallOptions {
   signal?: AbortSignal;
 }
 
+/* eslint-disable no-unused-vars -- base rule false-positives on TS interface signature parameter names */
 export interface McpCaller {
   callTool(name: string, args: Record<string, unknown>, opts?: CallOptions): Promise<unknown>;
   readResource(uri: string, opts?: CallOptions): Promise<unknown>;
@@ -56,18 +57,20 @@ function firstText(result: Record<string, unknown>): string | undefined {
   return isRecord(first) && typeof first.text === "string" ? first.text : undefined;
 }
 
+function toolError(text: string | undefined): KnowhowToolError {
+  const body = text === undefined ? undefined : parseJson(text);
+  if (!isRecord(body) || typeof body.error_code !== "string") {
+    return new KnowhowToolError("UNKNOWN", text ?? "tool failed without a body");
+  }
+  const { error_code, message, ...details } = body;
+  return new KnowhowToolError(error_code, typeof message === "string" ? message : "", details);
+}
+
 /** Turns a CallToolResult into its JSON payload, or throws KnowhowToolError for `isError`. */
 export function unwrapToolResult(result: unknown): unknown {
   if (!isRecord(result)) throw new KnowhowResponseShapeError("tool result is not an object");
   const text = firstText(result);
-  if (result.isError === true) {
-    const body = text === undefined ? undefined : parseJson(text);
-    if (!isRecord(body) || typeof body.error_code !== "string") {
-      throw new KnowhowToolError("UNKNOWN", text ?? "tool failed without a body");
-    }
-    const { error_code, message, ...details } = body;
-    throw new KnowhowToolError(error_code, typeof message === "string" ? message : "", details);
-  }
+  if (result.isError === true) throw toolError(text);
   // structuredContent is always the plain object; the text block is the JSON fallback.
   if (isRecord(result.structuredContent)) return result.structuredContent;
   const parsed = text === undefined ? undefined : parseJson(text);
@@ -76,6 +79,7 @@ export function unwrapToolResult(result: unknown): unknown {
 }
 
 export function createMcpCaller(config: { url: URL; bearer: string; fetchImpl: typeof fetch; timeoutMs: number }): McpCaller {
+  // eslint-disable-next-line security-node/detect-unhandled-async-errors -- errors are mapped in the try/catch below
   async function withClient<T>(user: AbortSignal | undefined, run: (client: Client, signal: AbortSignal) => Promise<T>): Promise<T> {
     const signal = callSignal(config.timeoutMs, user);
     const guarded = guardedFetch(config.fetchImpl, signal);

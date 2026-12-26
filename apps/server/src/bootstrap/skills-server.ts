@@ -10,9 +10,11 @@ const BASE_URL_TOKEN = "__KNOWHOW_AXI_BASE_URL__";
 
 export function createSkillsServer(options: { skillFile: string; installFile: string; axiBaseUrl?: string }): { server: Server; close: () => Promise<void> } {
   // Read once at startup: a missing file fails the boot, not every request.
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- operator-configured file path read once at boot, never a request path
   const skill = readFileSync(options.skillFile);
   // Fill in the installer's default release base URL (first occurrence only).
   const install = Buffer.from(
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- operator-configured file path read once at boot, never a request path
     readFileSync(options.installFile, "utf8").replace(BASE_URL_TOKEN, () => options.axiBaseUrl ?? BASE_URL_TOKEN),
   );
 

@@ -35,6 +35,7 @@ class Config:
     timeout_s: float = DEFAULT_TIMEOUT_S
 
     def __post_init__(self) -> None:
+        """Validate and normalise the urls and timeout."""
         if self.mcp_url is not None:
             object.__setattr__(self, "mcp_url", check_url(self.mcp_url, "mcp_url"))
         if self.notes_url is not None:

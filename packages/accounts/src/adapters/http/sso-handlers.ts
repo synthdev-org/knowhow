@@ -4,7 +4,6 @@
 // bounces to the login page with a generic error, config reads say "not available".
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Counter } from "@opentelemetry/api";
-import type { SsoConfigResult } from "@knowhow/tier1-ports";
 
 import type { CompleteSsoLogin } from "../../app/complete-sso-login.js";
 import type { ResolveLoginMethod } from "../../app/resolve-login-method.js";
@@ -91,13 +90,15 @@ const REASON_STATUS = {
   unavailable: 503,
 } as const;
 
+const REASON_STATUS_BY_NAME: ReadonlyMap<string, number> = new Map(Object.entries(REASON_STATUS));
+
 function sendFailure(res: ServerResponse, ctx: SsoRouteContext, reason: keyof typeof REASON_STATUS): void {
   if (reason === "unavailable" && !ctx.deps.available) {
     sendJson(res, 404, { error: "sso_unavailable" } satisfies ErrorResponse);
     return;
   }
   // A plugin built against a newer reason list must not make writeHead throw on an undefined status.
-  const status = (REASON_STATUS as Record<string, number | undefined>)[reason];
+  const status = REASON_STATUS_BY_NAME.get(reason);
   sendJson(res, status ?? 503, { error: status === undefined ? "unavailable" : reason } satisfies ErrorResponse);
 }
 
@@ -129,7 +130,7 @@ async function guarded<T>(res: ServerResponse, run: () => Promise<T>): Promise<T
   }
 }
 
-async function readJson(req: IncomingMessage, res: ServerResponse): Promise<unknown | undefined> {
+async function readJson(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
   try {
     // An empty body reads as undefined, which callers take to mean "already answered": map it to null so the schema answers 400.
     return (await readBoundedJsonBody(req)) ?? null;
@@ -145,6 +146,31 @@ async function readJson(req: IncomingMessage, res: ServerResponse): Promise<unkn
 
 // --- GET /api/accounts/login-method?email= ------------------------------------
 
+/** Discovery has its own buckets: the form calls it before every POST /login, which draws from authIp/authEmail. */
+function consumeLoginMethodBuckets(req: IncomingMessage, res: ServerResponse, ctx: SsoRouteContext, email: string): boolean {
+  const ip = clientIpFrom(req, ctx.deps.trustedProxyHops);
+  if (!ctx.rateLimiters.loginMethodIp.tryConsume(ip)) {
+    rejectRateLimited(res, ctx, "login-method", ip);
+    return false;
+  }
+  // Keyed by client IP plus email (`email:<ip>:<email>`, not per email alone): an email-only bucket could be drained by anyone, which would 429 the victim's discovery.
+  const emailKey = `email:${ip}:${email}`;
+  if (!ctx.rateLimiters.loginMethodEmail.tryConsume(emailKey)) {
+    rejectRateLimited(res, ctx, "login-method", emailKey);
+    return false;
+  }
+  return true;
+}
+
+/** The binding cookie of an `sso` answer, or undefined when the answer is not an `sso` one or the binding is outside the contract. */
+function ssoBindingCookie(result: Awaited<ReturnType<ResolveLoginMethod["execute"]>>): string | undefined {
+  const binding = result.method === "sso" ? result.browserBinding : undefined;
+  if (typeof binding?.stateHash === "string" && BINDING_STATE_HASH.test(binding.stateHash) && typeof binding.secret === "string" && BINDING_SECRET.test(binding.secret)) {
+    return serializeSsoBindingCookie(binding.stateHash, binding.secret);
+  }
+  return undefined;
+}
+
 export async function handleLoginMethod(req: IncomingMessage, res: ServerResponse, ctx: SsoRouteContext): Promise<void> {
   const url = new URL(req.url ?? "/", "https://internal");
   const email = (url.searchParams.get("email") ?? "").trim().toLowerCase();
@@ -153,29 +179,20 @@ export async function handleLoginMethod(req: IncomingMessage, res: ServerRespons
     sendJson(res, 400, { error: "invalid_argument" } satisfies ErrorResponse);
     return;
   }
-  const ip = clientIpFrom(req, ctx.deps.trustedProxyHops);
-  // Discovery has its own buckets: the form calls it before every POST /login, which draws from authIp/authEmail.
-  if (!ctx.rateLimiters.loginMethodIp.tryConsume(ip)) {
-    rejectRateLimited(res, ctx, "login-method", ip);
-    return;
-  }
-  // Keyed by client IP plus email (`email:<ip>:<email>`, not per email alone): an email-only bucket could be drained by anyone, which would 429 the victim's discovery.
-  const emailKey = `email:${ip}:${email}`;
-  if (!ctx.rateLimiters.loginMethodEmail.tryConsume(emailKey)) {
-    rejectRateLimited(res, ctx, "login-method", emailKey);
+  if (!consumeLoginMethodBuckets(req, res, ctx, email)) {
     return;
   }
 
   const uri = redirectUri(ctx);
   // Without a plugin or a redirect base SSO cannot start; the answer is the password form.
   const result = uri === undefined || !ctx.deps.available ? ({ method: "password" } as const) : await ctx.deps.resolveLoginMethod.execute({ email, redirectUri: uri });
+  const cookie = ssoBindingCookie(result);
   // The cookie name and value come from the plugin: anything outside the contract answers as the password form.
   // Optional chaining: a plugin answering `sso` without a binding object must read as the password form, not throw.
   // typeof checks: RegExp.test coerces `undefined` to the string "undefined", which BINDING_SECRET accepts.
-  const binding = result.method === "sso" ? result.browserBinding : undefined;
-  if (result.method === "sso" && typeof binding?.stateHash === "string" && BINDING_STATE_HASH.test(binding.stateHash) && typeof binding.secret === "string" && BINDING_SECRET.test(binding.secret)) {
+  if (result.method === "sso" && cookie !== undefined) {
     // The binding secret goes in the cookie only, never in the body.
-    res.setHeader("set-cookie", serializeSsoBindingCookie(binding.stateHash, binding.secret));
+    res.setHeader("set-cookie", cookie);
     res.setHeader("cache-control", "no-store");
     const { startUrl, passwordAllowed } = result;
     sendJson(res, 200, { method: "sso", startUrl, passwordAllowed } satisfies LoginMethodResponse);
@@ -201,6 +218,23 @@ function redirectToLogin(res: ServerResponse, errorValue: string, cookies: strin
   res.end();
 }
 
+async function abandonRefusedAttempt(req: IncomingMessage, res: ServerResponse, ctx: SsoRouteContext, state: string, idpError: string): Promise<void> {
+  // eslint-disable-next-line no-console
+  console.warn("accounts: sso callback returned an IdP error", { error: idpError.slice(0, 64) });
+  const stateHash = hashOpaqueToken(state).toString("hex");
+  const binding = parseCookieValue(req.headers.cookie, ssoBindingCookieName(stateHash)) ?? null;
+  try {
+    // Matched attempts are real IdP refusals; unmatched ones (expired, bad binding, forged state) are counted apart so neither hides the other.
+    const matched = await ctx.deps.completeSsoLogin.abandon({ state, browserBinding: binding });
+    ctx.metrics.ssoLoginFailures?.add(1, { reason: matched ? "idp_error" : "idp_error_unmatched" });
+  } catch (error) {
+    // eslint-disable-next-line no-console
+    console.error("accounts: sso callback could not end the refused attempt", error);
+    ctx.metrics.ssoCallbackErrors?.add(1);
+  }
+  redirectToLogin(res, "sign_in_failed", [serializeClearedSsoBindingCookie(stateHash)]);
+}
+
 export async function handleSsoCallback(req: IncomingMessage, res: ServerResponse, ctx: SsoRouteContext): Promise<void> {
   const ip = clientIpFrom(req, ctx.deps.trustedProxyHops);
   if (!ctx.rateLimiters.authIp.tryConsume(ip)) {
@@ -221,20 +255,7 @@ export async function handleSsoCallback(req: IncomingMessage, res: ServerRespons
     // The IdP sent the browser back with a refusal (RFC 6749 4.1.2.1), or this is not a real callback. Caller-controlled, so truncated.
     const idpError = url.searchParams.get("error");
     if (idpError && state) {
-      // eslint-disable-next-line no-console
-      console.warn("accounts: sso callback returned an IdP error", { error: idpError.slice(0, 64) });
-      const stateHash = hashOpaqueToken(state).toString("hex");
-      const binding = parseCookieValue(req.headers.cookie, ssoBindingCookieName(stateHash)) ?? null;
-      try {
-        // Matched attempts are real IdP refusals; unmatched ones (expired, bad binding, forged state) are counted apart so neither hides the other.
-        const matched = await ctx.deps.completeSsoLogin.abandon({ state, browserBinding: binding });
-        ctx.metrics.ssoLoginFailures?.add(1, { reason: matched ? "idp_error" : "idp_error_unmatched" });
-      } catch (error) {
-        // eslint-disable-next-line no-console
-        console.error("accounts: sso callback could not end the refused attempt", error);
-        ctx.metrics.ssoCallbackErrors?.add(1);
-      }
-      redirectToLogin(res, "sign_in_failed", [serializeClearedSsoBindingCookie(stateHash)]);
+      await abandonRefusedAttempt(req, res, ctx, state, idpError);
       return;
     }
     redirectToLogin(res, "sign_in_failed");
@@ -289,19 +310,26 @@ export async function handleGetSsoConfig(req: IncomingMessage, res: ServerRespon
 
 type ConfigRoute = "configure" | "update";
 
+function admitWrite(res: ServerResponse, ctx: SsoRouteContext, session: AuthenticatedSession): boolean {
+  // Before the shared per-tenant bucket: otherwise any member's refused writes would drain the admin's tokens (one refill per hour).
+  if (!defineAbilityFor(session.role).can("manage", "SsoConfig")) {
+    sendJson(res, 403, { error: "forbidden" } satisfies ErrorResponse);
+    return false;
+  }
+  const tenantKey = `tenant:${session.tenantId}`;
+  if (!ctx.rateLimiters.ssoConfigTenant.tryConsume(tenantKey)) {
+    rejectRateLimited(res, ctx, "sso-config", tenantKey);
+    return false;
+  }
+  return true;
+}
+
 async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: SsoRouteContext, route: ConfigRoute): Promise<void> {
   const session = await requireSession(req, res, ctx);
   if (session === undefined) {
     return;
   }
-  // Before the shared per-tenant bucket: otherwise any member's refused writes would drain the admin's tokens (one refill per hour).
-  if (!defineAbilityFor(session.role).can("manage", "SsoConfig")) {
-    sendJson(res, 403, { error: "forbidden" } satisfies ErrorResponse);
-    return;
-  }
-  const tenantKey = `tenant:${session.tenantId}`;
-  if (!ctx.rateLimiters.ssoConfigTenant.tryConsume(tenantKey)) {
-    rejectRateLimited(res, ctx, "sso-config", tenantKey);
+  if (!admitWrite(res, ctx, session)) {
     return;
   }
   const raw = await readJson(req, res);
@@ -314,7 +342,7 @@ async function handleWrite(req: IncomingMessage, res: ServerResponse, ctx: SsoRo
     return;
   }
   const base = { actingRole: session.role, tenantId: session.tenantId, ...validation.data };
-  const result: SsoConfigResult | undefined = await guarded(res, () =>
+  const result = await guarded(res, () =>
     route === "configure" ? ctx.deps.configureSso.execute(base) : ctx.deps.updateSsoConfig.execute(base),
   );
   if (result === undefined) {
@@ -368,13 +396,13 @@ export async function routeSsoRoutes(req: IncomingMessage, res: ServerResponse, 
 
 type Handler = (req: IncomingMessage, res: ServerResponse, ctx: SsoRouteContext) => Promise<void>;
 
-const ROUTES: Record<string, Partial<Record<string, Handler>>> = {
-  "/api/accounts/login-method": { GET: handleLoginMethod },
-  [CALLBACK_PATH]: { GET: handleSsoCallback },
-  "/api/accounts/sso-config": { GET: handleGetSsoConfig, POST: handleConfigureSso, PUT: handleUpdateSsoConfig },
-  "/api/accounts/sso-config/disable": { POST: handleDisableSso },
-};
+const ROUTES: ReadonlyMap<string, ReadonlyMap<string, Handler>> = new Map([
+  ["/api/accounts/login-method", new Map([["GET", handleLoginMethod]])],
+  [CALLBACK_PATH, new Map([["GET", handleSsoCallback]])],
+  ["/api/accounts/sso-config", new Map([["GET", handleGetSsoConfig], ["POST", handleConfigureSso], ["PUT", handleUpdateSsoConfig]])],
+  ["/api/accounts/sso-config/disable", new Map([["POST", handleDisableSso]])],
+]);
 
 function pickHandler(pathname: string, method: string): Handler | undefined {
-  return Object.hasOwn(ROUTES, pathname) ? ROUTES[pathname]?.[method] : undefined;
+  return ROUTES.get(pathname)?.get(method);
 }

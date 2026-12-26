@@ -31,6 +31,15 @@ type Phase =
   | { kind: "password"; domain: string }
   | { kind: "created" };
 
+/** The terminal phase a failed submit moves to, or null when the form stays up with an error. */
+function phaseForJoinFailure(cause: unknown): Phase | null {
+  if (cause instanceof ApiHttpError && cause.status === 410) {
+    return { kind: "gone" };
+  }
+  // SSO took over between the preview and the submit (or the SSO service is unreachable and joining fails closed).
+  return cause instanceof ApiHttpError && cause.body?.error === "sso_required" ? SSO_PHASE : null;
+}
+
 const SSO_PHASE: Phase = { kind: "failed", message: "Your organisation signs in with single sign-on. Go to the login page and enter your work email.", loginLink: true };
 
 const SSO_UNAVAILABLE_MESSAGE = "Single sign-on is temporarily unavailable; try again shortly.";
@@ -149,13 +158,9 @@ export function JoinScreen({ apiDeps = {}, navigate = defaultNavigate, hash = wi
       }
       navigate(DASHBOARD_ROUTE);
     } catch (cause) {
-      if (cause instanceof ApiHttpError && cause.status === 410) {
-        setPhase({ kind: "gone" });
-        return;
-      }
-      // SSO took over between the preview and the submit (or the SSO service is unreachable and joining fails closed).
-      if (cause instanceof ApiHttpError && cause.body?.error === "sso_required") {
-        setPhase(SSO_PHASE);
+      const next = phaseForJoinFailure(cause);
+      if (next !== null) {
+        setPhase(next);
         return;
       }
       setError(describeJoinError(cause, phase.domain));

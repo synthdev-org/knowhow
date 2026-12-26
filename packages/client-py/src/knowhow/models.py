@@ -1,4 +1,5 @@
-"""Typed results mirroring the wire contract. Optional wire fields are None when absent.
+"""
+Typed results mirroring the wire contract. Optional wire fields are None when absent.
 
 fact_context is passed through as a plain dict: its enum values live in the server's
 search domain and are deliberately not duplicated here.
@@ -89,6 +90,7 @@ class SearchResponse:
 @dataclass(frozen=True)
 class FetchResponse:
     """Discriminated by `kind` (the ref prefix: doc, chunk, prop, summary); all wire fields in `data`."""
+
     kind: str
     ref: str
     content: str
@@ -131,6 +133,7 @@ class RelatedResponse:
 @dataclass(frozen=True)
 class ProjectsResource:
     """status 'ok' | 'unavailable' | 'denied'. unavailable/denied is NOT 'no projects'."""
+
     status: str
     projects: list[Json] = field(default_factory=lambda: [])
     truncated: bool = False

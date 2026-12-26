@@ -25,6 +25,13 @@ function causeCode(cause: unknown): unknown {
   return typeof inner === "object" && inner !== null ? (inner as { code?: unknown }).code : undefined;
 }
 
+function fromErrorCode(code: unknown): KnowhowTransportError | undefined {
+  if (code === "ECONNREFUSED") return new KnowhowTransportError("connection refused", true);
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN") return new KnowhowTransportError("DNS resolution failed", true);
+  if (typeof code === "string" && /CERT|TLS|SELF_SIGNED/.test(code)) return new KnowhowTransportError("TLS handshake failed", false);
+  return undefined;
+}
+
 /** Maps a thrown low-level failure to a KnowhowTransportError. */
 export function toTransportError(cause: unknown, timeoutMs: number, user?: AbortSignal): KnowhowTransportError {
   if (cause instanceof KnowhowTransportError) return cause;
@@ -33,9 +40,8 @@ export function toTransportError(cause: unknown, timeoutMs: number, user?: Abort
     return new KnowhowTransportError(`timed out after ${timeoutMs}ms`, true);
   }
   const code = causeCode(cause);
-  if (code === "ECONNREFUSED") return new KnowhowTransportError("connection refused", true);
-  if (code === "ENOTFOUND" || code === "EAI_AGAIN") return new KnowhowTransportError("DNS resolution failed", true);
-  if (typeof code === "string" && /CERT|TLS|SELF_SIGNED/.test(code)) return new KnowhowTransportError("TLS handshake failed", false);
+  const byCode = fromErrorCode(code);
+  if (byCode) return byCode;
   // Only genuine network failures retry; SDK content-type/parse errors are permanent misconfiguration.
   if (isNetworkFailure(cause, code)) return new KnowhowTransportError("connection failed", true);
   return new KnowhowTransportError("unexpected non-MCP response", false);

@@ -22,7 +22,8 @@ export interface SkillsConfig {
 const SAFE_BASE_URL = /^https?:\/\/[A-Za-z0-9._~:/%+-]+$/;
 
 export function loadSkillsConfig(): SkillsConfig {
-  const axiBaseUrl = process.env.SKILLS_AXI_BASE_URL?.trim() || undefined;
+  const rawBaseUrl = process.env.SKILLS_AXI_BASE_URL?.trim();
+  const axiBaseUrl = rawBaseUrl === "" ? undefined : rawBaseUrl;
   if (axiBaseUrl !== undefined && !SAFE_BASE_URL.test(axiBaseUrl)) {
     throw new Error("SKILLS_AXI_BASE_URL must be an http(s) URL made of letters, digits and . _ ~ : / % + - only");
   }

@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- base rule false-positives on TS interface signature parameter names */
 import { type ClientOptions, parseServiceUrl, resolveTimeout } from "./config.js";
 import { KnowhowConfigError, KnowhowResponseShapeError } from "./errors.js";
 import { isRecord } from "./http.js";
@@ -61,6 +62,7 @@ export function createClient(options: ClientOptions): KnowhowClient {
     return notes;
   };
 
+  // eslint-disable-next-line security-node/detect-unhandled-async-errors -- rejections propagate to the caller by design
   const search: KnowhowClient["search"] = async (input, opts) =>
     expect<SearchResponse>(
       await mcp.callTool("knowhow_search", { ...input }, opts),
@@ -88,7 +90,7 @@ export function createClient(options: ClientOptions): KnowhowClient {
     async fetch(ref, input = {}, opts) {
       if (!isFetchableRef(ref)) throw new KnowhowConfigError("fetch needs a doc:/chunk:/prop:/summary: ref with a UUID");
       const payload = await mcp.callTool("knowhow_fetch", { ref, ...input }, opts);
-      return expect(payload, (r) => typeof r.ref === "string" && r.ref.toLowerCase() === ref.toLowerCase(), "fetch response ref does not match") as FetchResult<typeof ref>;
+      return expect<FetchResult<typeof ref>>(payload, (r) => typeof r.ref === "string" && r.ref.toLowerCase() === ref.toLowerCase(), "fetch response ref does not match");
     },
     async related(entity, input = {}, opts) {
       const kind = parseRef(entity)?.kind;

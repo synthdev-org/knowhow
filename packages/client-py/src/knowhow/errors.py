@@ -5,7 +5,9 @@ from typing import Any
 
 
 class KnowhowError(Exception):
-    def __init__(
+    """Base class; carries status, retryability and the server's error_code."""
+
+    def __init__(  # lizard forgives: keyword-only error fields are the public contract
         self,
         message: str,
         *,
@@ -17,6 +19,7 @@ class KnowhowError(Exception):
         suggested_next: list[str] | None = None,
         details: dict[str, Any] | None = None,
     ) -> None:
+        """Store the message and keyword-only error fields."""
         super().__init__(message)
         self.message = message
         self.status = status

@@ -37,7 +37,6 @@ def test_explicit_args_win_over_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_urls_not_in_repr() -> None:
-    from knowhow.config import Config
     r = repr(Config("https://x/mcp?token=abc", "K", "https://y", "K2"))
     assert "abc" not in r
 

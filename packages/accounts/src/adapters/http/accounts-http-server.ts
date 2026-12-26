@@ -857,6 +857,15 @@ async function handleRequest(
   sendJson(res, 404, { error: "not_found" });
 }
 
+const AUTH_ROUTES: ReadonlyMap<string, (req: IncomingMessage, res: ServerResponse, ctx: AuthRouteContext) => Promise<void>> = new Map([
+  ["GET /api/accounts/csrf", handleCsrf],
+  ["GET /api/accounts/install", handleInstall],
+  ["POST /api/accounts/register", handleRegister],
+  ["POST /api/accounts/login", handleLogin],
+  ["POST /api/accounts/logout", handleLogout],
+  ["GET /api/accounts/session", handleSession],
+]);
+
 /** §3.2's auth routes (WP3). `deps` itself structurally
  * satisfies `AuthHandlerDeps`/every other narrow `*HandlerDeps` this
  * dispatch serves — no adapter object is built to bridge them. Returns
@@ -868,31 +877,12 @@ async function routeAuthRoutes(
   method: string,
   authRouteContext: AuthRouteContext,
 ): Promise<boolean> {
-  if (url.pathname === "/api/accounts/csrf" && method === "GET") {
-    await handleCsrf(req, res, authRouteContext);
-    return true;
+  const handler = AUTH_ROUTES.get(`${method} ${url.pathname}`);
+  if (handler === undefined) {
+    return false;
   }
-  if (url.pathname === "/api/accounts/install" && method === "GET") {
-    await handleInstall(req, res, authRouteContext);
-    return true;
-  }
-  if (url.pathname === "/api/accounts/register" && method === "POST") {
-    await handleRegister(req, res, authRouteContext);
-    return true;
-  }
-  if (url.pathname === "/api/accounts/login" && method === "POST") {
-    await handleLogin(req, res, authRouteContext);
-    return true;
-  }
-  if (url.pathname === "/api/accounts/logout" && method === "POST") {
-    await handleLogout(req, res, authRouteContext);
-    return true;
-  }
-  if (url.pathname === "/api/accounts/session" && method === "GET") {
-    await handleSession(req, res, authRouteContext);
-    return true;
-  }
-  return false;
+  await handler(req, res, authRouteContext);
+  return true;
 }
 
 /** §3.2's member/invitation/password-reset routes (WP4) plus §3.2's three

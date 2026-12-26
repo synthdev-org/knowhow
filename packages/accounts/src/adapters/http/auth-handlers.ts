@@ -37,9 +37,8 @@ import type {
   RoleDto,
   SessionResponse,
 } from "./contract.js";
-import { loginRequestSchema, registerRequestSchema } from "./contract.js";
+import { loginRequestSchema, registerRequestSchema, type LoginRequest } from "./contract.js";
 import { csrfTokenMatches, mintCsrfToken, serializeCsrfCookie, CSRF_COOKIE_NAME, CSRF_HEADER_NAME } from "./csrf.js";
-import { hashOpaqueToken } from "../../domain/hash-token.js";
 import {
   parseCookieValue,
   serializeClearedSessionCookie,
@@ -335,40 +334,48 @@ export async function handleInstall(req: IncomingMessage, res: ServerResponse, c
 
 // --- POST /api/accounts/login ------------------------------------------------
 
-export async function handleLogin(req: IncomingMessage, res: ServerResponse, ctx: AuthRouteContext): Promise<void> {
+/** Everything before the use case runs (CSRF, rate limits, body, schema); undefined once a response was sent. */
+async function readLoginInput(req: IncomingMessage, res: ServerResponse, ctx: AuthRouteContext): Promise<LoginRequest | undefined> {
   // §3.5 / D7: a double-submit CSRF check, this route's own — checked
   // first, per this route's "Handler specifications" order in the plan.
   const cookieCsrf = parseCookieValue(req.headers.cookie, CSRF_COOKIE_NAME);
   const headerCsrf = headerValue(req.headers[CSRF_HEADER_NAME]);
   if (!csrfTokenMatches(cookieCsrf, headerCsrf)) {
     sendJson(res, 403, { error: "csrf" } satisfies ErrorResponse);
-    return;
+    return undefined;
   }
 
   const ip = clientIpFrom(req, ctx.deps.trustedProxyHops);
   if (!ctx.rateLimiters.authIp.tryConsume(ip)) {
     rejectRateLimited(res, ctx, "login", ip);
-    return;
+    return undefined;
   }
 
   const parsed = await readBodyOrFail(req);
   if ("failure" in parsed) {
     sendJson(res, parsed.failure.status, parsed.failure.body);
-    return;
+    return undefined;
   }
 
   const emailCandidate = extractEmailCandidate(parsed.raw, "email");
   if (emailCandidate !== undefined && !ctx.rateLimiters.authEmail.tryConsume(`email:${emailCandidate}`)) {
     rejectRateLimited(res, ctx, "login", `email:${emailCandidate}`);
-    return;
+    return undefined;
   }
 
   const validation = loginRequestSchema.safeParse(parsed.raw);
   if (!validation.success) {
     sendJson(res, 400, { error: "invalid_argument" } satisfies ErrorResponse);
+    return undefined;
+  }
+  return validation.data;
+}
+
+export async function handleLogin(req: IncomingMessage, res: ServerResponse, ctx: AuthRouteContext): Promise<void> {
+  const input = await readLoginInput(req, res, ctx);
+  if (input === undefined) {
     return;
   }
-  const input = validation.data;
 
   try {
     const loginResult = await ctx.deps.login.execute(input);

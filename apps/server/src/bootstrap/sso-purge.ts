@@ -10,7 +10,9 @@ export function startSsoAttemptPurge(purge: (() => Promise<void>) | undefined, m
   const runs = meter.createCounter("knowhow.sso.purge.runs");
   // Alert on `now - last_success` growing past a few intervals: a stalled purge lets the plugin's attempts table grow unbounded.
   let lastSuccessSeconds = Date.now() / 1000;
-  meter.createObservableGauge("knowhow.sso.purge.last_success_timestamp_seconds").addCallback((r) => r.observe(lastSuccessSeconds));
+  meter.createObservableGauge("knowhow.sso.purge.last_success_timestamp_seconds").addCallback((r) => {
+    r.observe(lastSuccessSeconds);
+  });
   // Bounded (architecture rule 12): a hung plugin call times out, and a tick never starts while the previous one runs.
   let running = false;
   const timer = setInterval(() => {
@@ -32,5 +34,7 @@ export function startSsoAttemptPurge(purge: (() => Promise<void>) | undefined, m
       });
   }, SSO_PURGE_INTERVAL_MS);
   timer.unref();
-  return () => clearInterval(timer);
+  return () => {
+    clearInterval(timer);
+  };
 }

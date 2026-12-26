@@ -35,6 +35,7 @@ export interface InvitationRepository {
    * marks that invitation accepted; `member` when there is none. Throws `EmailAlreadyInUseError` with nothing
    * written, so a lost race or a failed insert leaves the invitation pending.
    */
+  // eslint-disable-next-line no-unused-vars -- parameter names in a type signature
   provisionSsoUser(tenantID: string, email: string): Promise<User>;
 
   /** Changes only a `pending` invitation, so a late revoke or accept cannot

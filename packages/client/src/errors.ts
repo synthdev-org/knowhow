@@ -1,3 +1,4 @@
+/* eslint-disable no-unused-vars -- base rule false-positives on TS constructor parameter properties */
 // Typed error hierarchy. No error ever carries the credential: messages are built from server
 // reasons and fixed strings only.
 export class KnowhowError extends Error {

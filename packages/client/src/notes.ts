@@ -13,6 +13,7 @@ import type { CallOptions } from "./mcp.js";
 
 const MAX_RESPONSE_CHARS = 256 * 1024;
 
+/* eslint-disable no-unused-vars -- base rule false-positives on TS interface signature parameter names */
 export interface NotesTransport {
   request(method: "GET" | "PUT" | "DELETE", path: string, opts?: CallOptions & { query?: Record<string, string>; json?: unknown }): Promise<Record<string, unknown>>;
 }
@@ -43,12 +44,20 @@ export function classifyNotesFailure(status: number, body: unknown, retryAfter: 
   );
 }
 
+function parseBody(text: string): unknown {
+  try {
+    return text ? JSON.parse(text) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function createNotesTransport(config: { baseUrl: URL; key: string; fetchImpl: typeof fetch; timeoutMs: number }): NotesTransport {
   const base = config.baseUrl.href.replace(/\/+$/, "");
   return {
     async request(method, path, opts = {}) {
       const signal = callSignal(config.timeoutMs, opts.signal);
-      const qs = opts.query ? `?${new URLSearchParams(opts.query)}` : "";
+      const qs = opts.query ? `?${new URLSearchParams(opts.query).toString()}` : "";
       let res: Response;
       let text: string;
       try {
@@ -67,12 +76,7 @@ export function createNotesTransport(config: { baseUrl: URL; key: string; fetchI
       }
       // shortcut: the cap is checked after buffering, fine for a 64 KiB-bounded API; stream it if limits grow.
       if (text.length > MAX_RESPONSE_CHARS) throw new KnowhowResponseShapeError("response larger than 256 KiB");
-      let body: unknown;
-      try {
-        body = text ? JSON.parse(text) : undefined;
-      } catch {
-        body = undefined;
-      }
+      const body = parseBody(text);
       if (!res.ok) throw classifyNotesFailure(res.status, body, res.headers.get("retry-after"));
       if (!isRecord(body)) throw new KnowhowResponseShapeError("notes response is not a JSON object");
       return body;

@@ -1,4 +1,5 @@
-"""Sans-IO protocol logic shared by Client and AsyncClient.
+"""
+Sans-IO protocol logic shared by Client and AsyncClient.
 
 A flow is a generator that yields Req and receives Resp; the sync and async drivers only
 move bytes. This keeps the two clients identical by construction.
@@ -80,23 +81,31 @@ def _edge_error(resp: Resp, notes: bool) -> KnowhowError:
         return KnowhowServerError(msg, retryable=s in (502, 503, 504) or bool(d.get("retryable")),
                                   retry_after_s=_retry_after(resp, d), **common)
     if notes:
-        extra = {k: v for k, v in d.items() if k not in ("error_code", "message", "field", "retryable",
-                                                          "retry_after_s", "suggested_next")}
-        return KnowhowNotesError(msg, retryable=bool(d.get("retryable")), details=extra, **common)
+        return _notes_error(msg, d, common)
     return KnowhowServerError(msg, **common)
+
+
+def _notes_error(msg: str, d: Json, common: dict[str, Any]) -> KnowhowNotesError:
+    known = ("error_code", "message", "field", "retryable", "retry_after_s", "suggested_next")
+    extra = {k: v for k, v in d.items() if k not in known}
+    return KnowhowNotesError(msg, retryable=bool(d.get("retryable")), details=extra, **common)
+
+
+def _sse_candidates(text: str) -> list[Any]:
+    out: list[Any] = []
+    for frame in text.replace("\r\n", "\n").split("\n\n"):
+        data = "\n".join(line[5:].lstrip(" ") for line in frame.split("\n") if line.startswith("data:"))
+        if data:
+            out.append(_json(data))
+    return out
 
 
 def _rpc_message(resp: Resp, rid: int) -> Json:
     """Extract the JSON-RPC message with id `rid` from an SSE or JSON body."""
-    ctype = resp.headers.get("content-type", "")
-    candidates: list[Any] = []
-    if "text/event-stream" in ctype:
-        for frame in resp.text.replace("\r\n", "\n").split("\n\n"):
-            data = "\n".join(line[5:].lstrip(" ") for line in frame.split("\n") if line.startswith("data:"))
-            if data:
-                candidates.append(_json(data))
+    if "text/event-stream" in resp.headers.get("content-type", ""):
+        candidates = _sse_candidates(resp.text)
     else:
-        candidates.append(_json(resp.text))
+        candidates = [_json(resp.text)]
     for c in candidates:
         for m in cast(Any, c) if isinstance(c, list) else [c]:
             if isinstance(m, dict) and cast(Json, m).get("id") == rid:
@@ -113,9 +122,14 @@ def _check_scopes(scopes: list[str]) -> None:
                                     error_code="INVALID_ARGUMENT")
 
 
+def _first_text(content: Any) -> Any:
+    if isinstance(content, list) and content and isinstance(content[0], dict):
+        return content[0].get("text")  # type: ignore[reportUnknownMemberType]
+    return None
+
+
 def _tool_error(result: Json) -> KnowhowToolError:
-    content = result.get("content")
-    text = content[0].get("text") if isinstance(content, list) and content and isinstance(content[0], dict) else None  # type: ignore[reportUnknownMemberType]
+    text = _first_text(result.get("content"))
     d = _json(text) if isinstance(text, str) else None
     if not isinstance(d, dict) or not isinstance(d.get("error_code"), str):  # type: ignore[reportUnknownMemberType]
         raise KnowhowResponseShapeError("tool error without an error_code")
@@ -127,7 +141,10 @@ def _tool_error(result: Json) -> KnowhowToolError:
 
 
 class Mcp:
+    """MCP-over-HTTP flow builder."""
+
     def __init__(self, cfg: Config, handshake: bool) -> None:
+        """Require mcp_url and api_key; build the fixed request headers."""
         if not cfg.mcp_url:
             raise KnowhowConfigError("mcp_url missing: pass mcp_url or set KNOWHOW_MCP_URL")
         if not cfg.api_key:
@@ -142,7 +159,7 @@ class Mcp:
         return Req("POST", self.url, dict(self.headers), body)
 
     def request(self, method: str, params: Json) -> Flow:
-        """initialize -> notifications/initialized -> `method`, as three POSTs (the CLI's flow)."""
+        """Run initialize -> notifications/initialized -> `method`, as three POSTs (the CLI's flow)."""
         if self.handshake:
             r = yield self._post({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
                 "protocolVersion": PROTOCOL_VERSION, "capabilities": {},
@@ -227,7 +244,10 @@ def req_str(d: Json, name: str, what: str) -> str:
 
 
 class Notes:
+    """Agent-notes REST flow builder."""
+
     def __init__(self, cfg: Config) -> None:
+        """Require notes_url and notes_key."""
         if not cfg.notes_url:
             raise KnowhowConfigError("notes_url missing: pass notes_url or set KNOWHOW_NOTES_URL")
         if not cfg.notes_key:

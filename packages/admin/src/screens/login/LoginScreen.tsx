@@ -90,7 +90,8 @@ function ssoErrorFromLocation(): LoginErrorState | null {
     return null;
   }
   // hasOwn: `?ssoError=constructor` must not resolve to an inherited Object member.
-  return { kind: "generic", message: (Object.hasOwn(SSO_ERROR_MESSAGES, code) ? SSO_ERROR_MESSAGES[code] : undefined) ?? SSO_ERROR_MESSAGES.sign_in_failed! };
+  const known = Object.entries(SSO_ERROR_MESSAGES).find(([key]) => key === code);
+  return { kind: "generic", message: known?.[1] ?? "Sign-in did not complete. Try again." };
 }
 
 /** The address to send the browser to, or null when it is not a plain http(s) URL. */
@@ -131,11 +132,15 @@ export interface LoginScreenProps {
   redirectToProvider?: (url: string) => void;
 }
 
+function assignLocation(url: string): void {
+  window.location.assign(url);
+}
+
 function defaultNavigate(path: string): void {
   window.location.href = path;
 }
 
-export function SignInScreen({ apiDeps = {}, navigate = defaultNavigate, redirectToProvider = (url) => window.location.assign(url) }: LoginScreenProps) {
+export function SignInScreen({ apiDeps = {}, navigate = defaultNavigate, redirectToProvider = assignLocation }: LoginScreenProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [csrfToken, setCsrfToken] = useState<string | undefined>(undefined);
@@ -239,7 +244,9 @@ export function SignInScreen({ apiDeps = {}, navigate = defaultNavigate, redirec
               autoComplete="username"
               required
               value={email}
-              onChange={(event) => setEmail(event.target.value)}
+              onChange={(event) => {
+                setEmail(event.target.value);
+              }}
             />
           </Field>
           <Field>
@@ -251,7 +258,9 @@ export function SignInScreen({ apiDeps = {}, navigate = defaultNavigate, redirec
               autoComplete="current-password"
               required
               value={password}
-              onChange={(event) => setPassword(event.target.value)}
+              onChange={(event) => {
+                setPassword(event.target.value);
+              }}
             />
           </Field>
           {error ? <LoginErrorBanner error={error} regionRef={errorRegionRef} /> : null}
@@ -356,7 +365,9 @@ export function LoginScreen(props: LoginScreenProps) {
           <Alert tone="danger" role="alert">
             Could not check whether this install is set up.
           </Alert>
-          <Button type="button" intent="secondary" onClick={() => setAttempt((n) => n + 1)}>
+          <Button type="button" intent="secondary" onClick={() => {
+              setAttempt((n) => n + 1);
+            }}>
             Retry
           </Button>
         </Stack>

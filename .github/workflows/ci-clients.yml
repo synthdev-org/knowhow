@@ -58,7 +58,7 @@ jobs:
           version: 11.16.0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "20.18.1"
+          node-version: "22"
           cache: "pnpm"
       - run: pnpm install --frozen-lockfile
       - name: Typecheck and build the client (the n8n node resolves its dist)
@@ -95,7 +95,7 @@ jobs:
           version: 11.16.0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "20.18.1"
+          node-version: "22"
           cache: "pnpm"
       - run: pnpm install --frozen-lockfile
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -120,7 +120,7 @@ jobs:
           version: 11.16.0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "20.18.1"
+          node-version: "22"
           cache: "pnpm"
       - run: pnpm install --frozen-lockfile
       # 3.12 only: the packages were verified on 3.12; crewai needs < 3.14.

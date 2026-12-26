@@ -11,7 +11,11 @@ import type { UserRepository } from "./user-repository.js";
 export type AuthMethodKind = "password";
 
 /** The credential union `accounts/app` dispatches on by `.kind`. */
-export type AuthCredential = { kind: "password"; email: string; password: string };
+export interface AuthCredential {
+  kind: "password";
+  email: string;
+  password: string;
+}
 
 /** The outcome union every {@link AuthenticationMethod} implementation returns. */
 export type AuthOutcome = { ok: true; user: User } | { ok: false; reason: "unauthenticated" }; // unknown/suspended/wrong password/null passwordHash
@@ -28,6 +32,7 @@ export interface MetricCounter {
 export interface AuthenticationMethod<K extends AuthMethodKind> {
   readonly kind: K;
   /** `onCandidate` fires once an active, password-bearing user row is found, before the (slow) verify, so callers can overlap other work with it. */
+  // eslint-disable-next-line no-unused-vars -- parameter names in a type signature
   authenticate(credential: Extract<AuthCredential, { kind: K }>, onCandidate?: (user: User) => void): Promise<AuthOutcome>;
 }
 

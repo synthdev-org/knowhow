@@ -1,6 +1,7 @@
 // Test-only: boots the host's SSO seam the way main.ts does (loadSsoPlugin -> runMigrations with the plugin's
 // migrations -> guardSso -> accounts use cases -> createAccountsServer) against a real, dedicated test Postgres,
 // then hands back a real HTTP base URL. The plugin module is injected (nothing is installed under node_modules).
+/* eslint-disable no-unused-vars -- Codacy runs ESLint without TS type info: parameter names in the SsoBoot method signatures are not variables; repo typecheck is authoritative */
 import type { AddressInfo } from "node:net";
 
 import {
@@ -36,7 +37,7 @@ import type { SsoPluginDeps, SsoPluginModule } from "@knowhow/tier1-ports";
 import { Client as PgClient, Pool } from "pg";
 
 import { runMigrations } from "../../bootstrap/migrate.js";
-import { loadSsoPlugin } from "../../bootstrap/sso-plugin.js";
+import { type LoadedSsoPlugin, loadSsoPlugin } from "../../bootstrap/sso-plugin.js";
 import { buildDeps } from "./accounts-server-deps.js";
 import { acquireSchemaResetLock, dropModuleSchemas, releaseSchemaResetLock, teardownStep } from "./schema-reset.js";
 
@@ -56,7 +57,7 @@ export interface SsoBoot {
   /** Everything the plugin was told to log, so a test can assert no secret leaked. */
   logs: string[];
   counters: string[];
-  loaded: Awaited<ReturnType<typeof loadSsoPlugin>>;
+  loaded: LoadedSsoPlugin;
   pool: Pool;
   /** An organisation with one password admin; returns the tenant id. */
   seedAdmin(input: { companyKey: string; email: string; password: string }): Promise<string>;
@@ -68,39 +69,30 @@ export interface SsoBoot {
 export function cookiePairs(response: Response): Record<string, string> {
   const pairs: Record<string, string> = {};
   for (const raw of response.headers.getSetCookie()) {
-    const [pair] = raw.split(";");
-    const eq = pair!.indexOf("=");
-    pairs[pair!.slice(0, eq)] = pair!.slice(eq + 1);
+    const pair = raw.split(";")[0] ?? "";
+    const eq = pair.indexOf("=");
+    pairs[pair.slice(0, eq)] = pair.slice(eq + 1);
   }
   return pairs;
 }
 
-export async function bootWithSso(options: { module: SsoPluginModule | null }): Promise<SsoBoot> {
-  const pool = new Pool(PG);
-  const setup = new PgClient(PG);
-  await setup.connect();
-  await acquireSchemaResetLock(setup);
+async function dropEverything(setup: PgClient): Promise<void> {
   await dropModuleSchemas(setup);
   await setup.query("DROP SCHEMA IF EXISTS fixture_sso CASCADE");
   await setup.query(
     "DROP TABLE IF EXISTS container_indexing_policy, tenant_indexing_default, entity_documents, communities, links, entities, summaries, fact_conflicts, fact_supersessions, propositions, fact_context, embeddings, chunks, documents, enrichment_layer_config, code_resolution_cursor, cross_tenant_link_backup, llm_usage_log, llm_pricing, connector_sync_state, connector_push_inbox, connector_manifest_reconciliation, connector_document_status, webhook_container CASCADE;",
   );
+}
 
-  const logs: string[] = [];
-  const counters: string[] = [];
-  const record = (m: string, f?: Record<string, unknown>) => void logs.push(JSON.stringify([m, f]));
-  const ssoDeps: SsoPluginDeps = {
-    db: pool,
-    isAllowedHost: async () => false,
-    env: { KNOWHOW_SSO_ENCRYPTION_KEY: "boot-test-secret-key-value" },
-    now: () => new Date(),
-    log: { info: record, warn: record, error: record },
-    counter: (name, labels) => void counters.push(JSON.stringify([name, labels])),
-  };
-  const mod = options.module;
-  const loaded = await loadSsoPlugin({ pluginName: mod ? "@fixture/sso" : null }, ssoDeps, async () => mod);
-  await runMigrations(setup, loaded.migrations.length > 0 ? [{ module: "enterprise-sso", migrations: loaded.migrations }] : []);
+async function resetDatabase(): Promise<PgClient> {
+  const setup = new PgClient(PG);
+  await setup.connect();
+  await acquireSchemaResetLock(setup);
+  await dropEverything(setup);
+  return setup;
+}
 
+function buildAccountsServer(pool: Pool, loaded: LoadedSsoPlugin) {
   const sso = guardSso(loaded.plugin ?? NOOP_SSO);
   const userRepository = new PgUserRepository(pool, pool);
   const invitationRepository = new PgInvitationRepository(pool, pool);
@@ -143,6 +135,29 @@ export async function bootWithSso(options: { module: SsoPluginModule | null }): 
     }),
     { readinessCheck: () => Promise.resolve(true) },
   );
+  return { server, userRepository, passwordHasher };
+}
+
+export async function bootWithSso(options: { module: SsoPluginModule | null }): Promise<SsoBoot> {
+  const pool = new Pool(PG);
+  const setup = await resetDatabase();
+
+  const logs: string[] = [];
+  const counters: string[] = [];
+  const record = (m: string, f?: Record<string, unknown>) => void logs.push(JSON.stringify([m, f]));
+  const ssoDeps: SsoPluginDeps = {
+    db: pool,
+    isAllowedHost: () => Promise.resolve(false),
+    env: { KNOWHOW_SSO_ENCRYPTION_KEY: "boot-test-secret-key-value" },
+    now: () => new Date(),
+    log: { info: record, warn: record, error: record },
+    counter: (name, labels) => void counters.push(JSON.stringify([name, labels])),
+  };
+  const mod = options.module;
+  const loaded = await loadSsoPlugin({ pluginName: mod ? "@fixture/sso" : null }, ssoDeps, () => Promise.resolve(mod));
+  await runMigrations(setup, loaded.migrations.length > 0 ? [{ module: "enterprise-sso", migrations: loaded.migrations }] : []);
+
+  const { server, userRepository, passwordHasher } = buildAccountsServer(pool, loaded);
   await new Promise<void>((resolve) => server.server.listen(0, "127.0.0.1", resolve));
   const baseURL = new URL(`http://127.0.0.1:${(server.server.address() as AddressInfo).port}/`);
   const provisioner = new PgTenantProvisioner(pool, pool);
@@ -171,12 +186,12 @@ export async function bootWithSso(options: { module: SsoPluginModule | null }): 
         headers: { "content-type": "application/json", ...(await csrf()) },
         body: JSON.stringify({ email, password }),
       });
-      const session = cookiePairs(response).knowhow_session;
+      const session = cookiePairs(response).knowhow_session as string | undefined;
       return { response, cookie: session === undefined ? undefined : `knowhow_session=${session}` };
     },
     async close() {
       await teardownStep("accounts server", () => server.close());
-      await teardownStep("drop fixture schema", () => setup.query("DROP SCHEMA IF EXISTS fixture_sso CASCADE"));
+      await teardownStep("drop schemas and tables", () => dropEverything(setup));
       await teardownStep("release lock", () => releaseSchemaResetLock(setup));
       await teardownStep("pool", () => pool.end());
       await teardownStep("setup client", () => setup.end());

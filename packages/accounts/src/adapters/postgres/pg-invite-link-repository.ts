@@ -143,10 +143,11 @@ export class PgInviteLinkRepository implements InviteLinkRepository {
           return null;
         }
         const { rows } = await client.query<UserRow>(INSERT_MEMBER_SQL, [input.tenantId, input.email, input.passwordHash]);
-        if (!rows[0]) {
+        const row = rows.at(0);
+        if (row === undefined) {
           throw new Error("accounts.user insert (invite link join) returned no row");
         }
-        return mapUserRow(rows[0]);
+        return mapUserRow(row);
       });
     } catch (error) {
       if (isUniqueViolationError(error)) {

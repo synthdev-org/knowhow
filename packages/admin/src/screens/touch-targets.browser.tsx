@@ -27,6 +27,10 @@ function tooSmall(): string[] {
   });
 }
 
+function noop(): void {
+  // intentionally nothing: navigation is not under test
+}
+
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
@@ -39,7 +43,7 @@ describe("login screen touch targets", () => {
       if (String(url).endsWith("/install")) return json(200, { claimed: true, signupEnabled: true });
       return loginResponse();
     };
-    show(<LoginScreen apiDeps={{ fetchImpl, navigate: () => {} }} navigate={() => {}} />);
+    show(<LoginScreen apiDeps={{ fetchImpl, navigate: noop }} navigate={noop} />);
     await screen.findByLabelText("Email");
     expect(tooSmall()).toEqual([]);
     await user.type(screen.getByLabelText("Email"), "a@acme.com");

@@ -193,6 +193,22 @@ export async function handleJoinPreview(req: IncomingMessage, res: ServerRespons
 
 // --- POST /api/accounts/join --------------------------------------------------
 
+function sendJoinFailure(res: ServerResponse, reason: string): void {
+  switch (reason) {
+    case "sso_required":
+      sendJson(res, 403, { error: "sso_required" } satisfies ErrorResponse);
+      return;
+    case "joined_sign_in_required":
+      sendJson(res, 202, { outcome: "joined_sign_in_required" } satisfies JoinSignInRequiredResponse);
+      return;
+    case "domain_not_allowed":
+      sendJson(res, 400, { error: "domain_not_allowed" } satisfies ErrorResponse);
+      return;
+    default:
+      sendJson(res, 410, GONE);
+  }
+}
+
 export async function handleJoin(req: IncomingMessage, res: ServerResponse, ctx: MemberRouteContext, useCases: InviteLinkUseCases): Promise<void> {
   const ip = admitJoinRequest(req, res, ctx, "join");
   if (ip === undefined) {
@@ -219,20 +235,8 @@ export async function handleJoin(req: IncomingMessage, res: ServerResponse, ctx:
     const result = await useCases.joinViaInviteLink.execute(validation.data);
     if (!result.ok) {
       countJoin(ctx, "join", result.reason, result.reason === "invalid_or_expired_link" ? result.cause : undefined);
-      switch (result.reason) {
-        case "sso_required":
-          sendJson(res, 403, { error: "sso_required" } satisfies ErrorResponse);
-          return;
-        case "joined_sign_in_required":
-          sendJson(res, 202, { outcome: "joined_sign_in_required" } satisfies JoinSignInRequiredResponse);
-          return;
-        case "domain_not_allowed":
-          sendJson(res, 400, { error: "domain_not_allowed" } satisfies ErrorResponse);
-          return;
-        default:
-          sendJson(res, 410, GONE);
-          return;
-      }
+      sendJoinFailure(res, result.reason);
+      return;
     }
     countJoin(ctx, "join", "joined");
     const { userId, tenantId } = result.session;

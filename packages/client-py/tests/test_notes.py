@@ -8,7 +8,7 @@ import pytest
 from conftest import NKEY, mock
 from knowhow import (
     AsyncClient, Client, KnowhowAuthError, KnowhowConfigError, KnowhowNotesError, KnowhowRateLimitError,
-    KnowhowServerError,
+    KnowhowResponseShapeError, KnowhowServerError,
 )
 
 BASE = "https://kh.example.com/agent-notes"
@@ -98,10 +98,6 @@ async def test_async_remember_and_list() -> None:
 
 
 def test_invalid_key_rejected_before_any_request() -> None:
-    import httpx
-    import pytest
-    from knowhow import Client, KnowhowConfigError
-
     def boom(_: httpx.Request) -> httpx.Response:
         raise AssertionError("no request expected")
 
@@ -112,10 +108,6 @@ def test_invalid_key_rejected_before_any_request() -> None:
 
 
 def test_missing_state_is_shape_error() -> None:
-    import httpx
-    import pytest
-    from knowhow import Client, KnowhowResponseShapeError
-
     h = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"key": "a"})))
     with pytest.raises(KnowhowResponseShapeError):
         Client(notes_url="https://n.example", notes_key="K", http=h).get_note("a")
