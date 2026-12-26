@@ -147,6 +147,52 @@
     group: root
     mode: "0755"
 
+# Optional enterprise SSO plugin: the packed tarball becomes the only file in a
+# directory that docker compose passes to the image build as the `sso-plugin`
+# named context (see the Dockerfile). Older tarballs are removed so the context
+# never holds two (the build refuses that).
+- name: Ensure the SSO plugin directory exists
+  become: true
+  ansible.builtin.file:
+    path: "{{ knowhow_sso_plugin_dir }}"
+    state: directory
+    owner: "{{ knowhow_service_user }}"
+    group: "{{ knowhow_service_user }}"
+    mode: "0750"
+  when: knowhow_sso_plugin_tarball | length > 0
+
+- name: Find SSO plugin tarballs already on the host
+  become: true
+  ansible.builtin.find:
+    paths: "{{ knowhow_sso_plugin_dir }}"
+    patterns: "*.tgz"
+  register: knowhow_sso_plugin_existing
+  when: knowhow_sso_plugin_tarball | length > 0
+
+- name: Remove SSO plugin tarballs other than the one being deployed
+  become: true
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ knowhow_sso_plugin_existing.files }}"
+  loop_control:
+    label: "{{ item.path }}"
+  when:
+    - knowhow_sso_plugin_tarball | length > 0
+    - (item.path | basename) != (knowhow_sso_plugin_tarball | basename)
+  notify: Restart knowhow service
+
+- name: Copy the packed SSO plugin to the host
+  become: true
+  ansible.builtin.copy:
+    src: "{{ knowhow_sso_plugin_tarball }}"
+    dest: "{{ knowhow_sso_plugin_dir }}/{{ knowhow_sso_plugin_tarball | basename }}"
+    owner: "{{ knowhow_service_user }}"
+    group: "{{ knowhow_service_user }}"
+    mode: "0640"
+  when: knowhow_sso_plugin_tarball | length > 0
+  notify: Restart knowhow service
+
 # Holds only DOPPLER_TOKEN — see templates/environment.j2. 0600, owned by
 # the service user (NOT root, NOT the Ansible control/become user) so only
 # the process that needs it can read it.

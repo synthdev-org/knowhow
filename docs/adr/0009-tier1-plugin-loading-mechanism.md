@@ -62,7 +62,10 @@ npm package that lives in a separate repository. This repo must not know its cod
 - An enforced tenant whose plugin is down is locked out of password login (503 `sso_unavailable` after a verified password) until the plugin returns. This is
   deliberate: failing open would let an outage lift enforcement. The operator recovers by unsetting `KNOWHOW_SSO_PLUGIN`
   (no-op, password only) and restarting. This reverses the first draft, which failed open (changed 2026-12-25 after review).
-- Installing the plugin into the runtime image (it prunes `node_modules` to the bundle) is a separate image stage and is not
-  part of this decision. Nothing is fetched at runtime.
+- Installing the plugin into the runtime image (it prunes `node_modules` to the bundle) is not part of the loading
+  decision, but the Dockerfile now has the stage (2026-12-26): a `sso-plugin-install` stage installs the one `.tgz` found in
+  the BuildKit named context `sso-plugin` (`KNOWHOW_SSO_PLUGIN_DIR`, default an empty directory, so no plugin) into
+  `/app/apps/<app>/node_modules`, beside the bundle. The operator packs the plugin (`npm pack`); nothing is fetched at
+  runtime or from a registry.
 - The old `accounts.oidc_*` tables and migrations 0005-0009 stay in this repo, unused. Dropping them is a separate
   owner-approved contract-step migration (they hold a non-cascading foreign key to `tenancy.tenant`).

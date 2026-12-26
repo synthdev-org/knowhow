@@ -450,6 +450,24 @@ release's `SHA256SUMS`. Set `SKILLS_AXI_BASE_URL` (directory holding `SHA256SUMS
 into the served script; unset, users must pass `KNOWHOW_AXI_BASE_URL`. The pipe is only as safe as
 the transport: front it with TLS.
 
+## Installing the enterprise SSO plugin (added 2026-12-26)
+
+The plugin is a private package, so it is packed by hand and baked into the image. Without it the image is password-only.
+
+1. In `knowhow-enterprise`: `npm ci && npm run build && npm pack`. This gives `knowhow-enterprise-<version>.tgz`.
+2. Deploy with `-e knowhow_sso_plugin_tarball=/path/to/knowhow-enterprise-<version>.tgz`. The `knowhow` role copies it to
+   `knowhow_sso_plugin_dir` (default `/var/lib/knowhow/sso-plugin`, one file only), sets `KNOWHOW_SSO_PLUGIN_DIR` in the unit's
+   environment file and restarts the unit, which rebuilds the image. Compose passes that directory to the build as the named
+   context `sso-plugin` (`docker-compose.yml`); the `Dockerfile` installs the tarball beside the bundle.
+3. In Doppler set `KNOWHOW_SSO_PLUGIN=@knowhow/enterprise`, `KNOWHOW_SSO_REDIRECT_BASE_URL`, `KNOWHOW_SSO_ENCRYPTION_KEY`
+   (`openssl rand -base64 32`; back it up, losing it makes stored client secrets unreadable) and, on a host shared by tenants
+   that do not trust each other, `KNOWHOW_SSO_REQUIRE_DOMAIN_PROOF=true`. Restart the unit.
+4. Rollback: unset `KNOWHOW_SSO_PLUGIN` and restart (password-only at once). Dropping `knowhow_sso_plugin_tarball` from the next
+   deploy also removes the plugin from the image.
+
+The plugin's migrations create the `enterprise_sso` schema; the old `accounts.oidc_*` tables are not read or migrated, so an
+install that used the removed built-in SSO must configure it again through the management API.
+
 ## Local backup (dogfood stopgap, added 2026-09-07)
 
 Independent of the root-cause fix above (defense in depth, not redundant with it):

@@ -1,6 +1,6 @@
 # Single sign-on (enterprise plugin)
 
-Single sign-on needs the enterprise SSO plugin, installed by whoever builds your server image. Without it, `GET /api/accounts/sso-config`
+Single sign-on needs the enterprise SSO plugin, installed by whoever builds your server image (see `docs/ops/hosting.md`, "Installing the enterprise SSO plugin"). Without it, `GET /api/accounts/sso-config`
 answers `{"config":null,"available":false}` and everyone signs in with a password. This guide covers the administrator side once the
 plugin is loaded (`KNOWHOW_SSO_PLUGIN` and `KNOWHOW_SSO_REDIRECT_BASE_URL` are set by the operator; `docs/adr/0009`). If your IdP sits on a private address, the operator must also set `KNOWHOW_SSO_ALLOW_PRIVATE_NETWORK=true`, or the server refuses to contact it.
 

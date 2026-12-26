@@ -17,3 +17,8 @@ DOPPLER_TOKEN={{ doppler_token }}
 # fallback (docs/ops/hosting.md Decision 4).
 KNOWHOW_SERVER_IMAGE={{ knowhow_server_image }}
 {% endif %}
+{% if knowhow_sso_plugin_tarball | length > 0 %}
+# Read by docker-compose.yml's `additional_contexts` (the packed enterprise SSO
+# plugin the image build installs). Absent means a password-only image.
+KNOWHOW_SSO_PLUGIN_DIR={{ knowhow_sso_plugin_dir }}
+{% endif %}
