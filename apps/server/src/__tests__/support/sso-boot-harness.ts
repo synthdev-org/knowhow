@@ -138,6 +138,7 @@ function buildAccountsServer(pool: Pool, loaded: LoadedSsoPlugin) {
   return { server, userRepository, passwordHasher };
 }
 
+// eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- Codacy cannot resolve the cross-package type, so it reads it as any
 export async function bootWithSso(options: { module: SsoPluginModule | null }): Promise<SsoBoot> {
   const pool = new Pool(PG);
   const setup = await resetDatabase();

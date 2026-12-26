@@ -150,6 +150,7 @@ export function JoinScreen({ apiDeps = {}, navigate = defaultNavigate, hash = wi
     setSubmitting(true);
     setError(null);
     try {
+      // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- Codacy cannot resolve the cross-package response types, so it reads them as any
       const joined = await apiPost<JoinResponse | JoinSignInRequiredResponse, JoinRequest>("/join", { token, email, password }, apiDeps, { "x-csrf-token": csrfToken });
       // 202: the account exists but SSO applies now, so no session was minted. Login enforces SSO.
       if ("outcome" in joined) {

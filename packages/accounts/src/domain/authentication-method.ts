@@ -73,6 +73,7 @@ export class PasswordAuthenticationMethod implements AuthenticationMethod<"passw
     await this.deps.passwordHasher.verify(password, this.dummyHash);
   }
 
+  // eslint-disable-next-line no-unused-vars -- parameter name in a function type
   async authenticate(credential: Extract<AuthCredential, { kind: "password" }>, onCandidate?: (user: User) => void): Promise<AuthOutcome> {
     const user = await this.deps.userRepository.findByEmail(credential.email);
     if (!user || user.status !== "active") {

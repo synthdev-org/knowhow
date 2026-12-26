@@ -50,11 +50,7 @@ export function buildDeps(overrides: Partial<AccountsServerDeps> = {}): Accounts
     getLlmUsageSummary: unexercisedUseCase("getLlmUsageSummary"),
     getLlmTotalCost: unexercisedUseCase("getLlmTotalCost"),
     listLlmUsageEntries: unexercisedUseCase("listLlmUsageEntries"),
-    exportLlmUsageCsv: {
-      execute: () => {
-        throw new Error("not exercised by this test: exportLlmUsageCsv");
-      },
-    },
+    exportLlmUsageCsv: { execute: () => { throw new Error("not exercised by this test: exportLlmUsageCsv"); } },
     publicSignupEnabled: true,
     getInstallStatus: { execute: () => Promise.resolve({ claimed: false }) },
     sessionTtlMs: 3_600_000,

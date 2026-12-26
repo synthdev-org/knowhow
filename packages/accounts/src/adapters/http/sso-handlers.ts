@@ -235,6 +235,20 @@ async function abandonRefusedAttempt(req: IncomingMessage, res: ServerResponse, 
   redirectToLogin(res, "sign_in_failed", [serializeClearedSsoBindingCookie(stateHash)]);
 }
 
+/** The callback's code, state and redirect URI, or undefined once a refusal or a malformed callback has been answered. */
+async function readCallback(req: IncomingMessage, res: ServerResponse, ctx: SsoRouteContext): Promise<{ code: string; state: string; uri: string } | undefined> {
+  const uri = redirectUri(ctx);
+  const url = new URL(req.url ?? "/", "https://internal");
+  const code = url.searchParams.get("code");
+  const state = url.searchParams.get("state");
+  if (code && state && uri !== undefined) return { code, state, uri };
+  // The IdP sent the browser back with a refusal (RFC 6749 4.1.2.1), or this is not a real callback. Caller-controlled, so truncated.
+  const idpError = url.searchParams.get("error");
+  if (idpError && state) await abandonRefusedAttempt(req, res, ctx, state, idpError);
+  else redirectToLogin(res, "sign_in_failed");
+  return undefined;
+}
+
 export async function handleSsoCallback(req: IncomingMessage, res: ServerResponse, ctx: SsoRouteContext): Promise<void> {
   const ip = clientIpFrom(req, ctx.deps.trustedProxyHops);
   if (!ctx.rateLimiters.authIp.tryConsume(ip)) {
@@ -246,21 +260,9 @@ export async function handleSsoCallback(req: IncomingMessage, res: ServerRespons
     redirectToLogin(res, "sign_in_failed");
     return;
   }
-  const uri = redirectUri(ctx);
-  const url = new URL(req.url ?? "/", "https://internal");
-  const code = url.searchParams.get("code");
-  const state = url.searchParams.get("state");
-
-  if (!code || !state || uri === undefined) {
-    // The IdP sent the browser back with a refusal (RFC 6749 4.1.2.1), or this is not a real callback. Caller-controlled, so truncated.
-    const idpError = url.searchParams.get("error");
-    if (idpError && state) {
-      await abandonRefusedAttempt(req, res, ctx, state, idpError);
-      return;
-    }
-    redirectToLogin(res, "sign_in_failed");
-    return;
-  }
+  const callback = await readCallback(req, res, ctx);
+  if (callback === undefined) return;
+  const { code, state, uri } = callback;
 
   const stateHash = hashOpaqueToken(state).toString("hex");
   const clearBinding = serializeClearedSsoBindingCookie(stateHash);
@@ -394,6 +396,7 @@ export async function routeSsoRoutes(req: IncomingMessage, res: ServerResponse, 
   return true;
 }
 
+// eslint-disable-next-line no-unused-vars -- parameter names in a function type
 type Handler = (req: IncomingMessage, res: ServerResponse, ctx: SsoRouteContext) => Promise<void>;
 
 const ROUTES: ReadonlyMap<string, ReadonlyMap<string, Handler>> = new Map([

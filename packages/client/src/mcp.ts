@@ -21,7 +21,7 @@ export interface CallOptions {
   signal?: AbortSignal;
 }
 
-/* eslint-disable no-unused-vars -- base rule false-positives on TS interface signature parameter names */
+/* eslint-disable no-unused-vars, security-node/detect-unhandled-async-errors -- base rule false-positives on TS signature parameter names; errors are mapped in withClient's try/catch */
 export interface McpCaller {
   callTool(name: string, args: Record<string, unknown>, opts?: CallOptions): Promise<unknown>;
   readResource(uri: string, opts?: CallOptions): Promise<unknown>;
@@ -79,7 +79,6 @@ export function unwrapToolResult(result: unknown): unknown {
 }
 
 export function createMcpCaller(config: { url: URL; bearer: string; fetchImpl: typeof fetch; timeoutMs: number }): McpCaller {
-  // eslint-disable-next-line security-node/detect-unhandled-async-errors -- errors are mapped in the try/catch below
   async function withClient<T>(user: AbortSignal | undefined, run: (client: Client, signal: AbortSignal) => Promise<T>): Promise<T> {
     const signal = callSignal(config.timeoutMs, user);
     const guarded = guardedFetch(config.fetchImpl, signal);

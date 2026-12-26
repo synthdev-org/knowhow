@@ -69,6 +69,9 @@ jobs:
         run: |
           pnpm --filter n8n-nodes-knowhow typecheck
           pnpm --filter n8n-nodes-knowhow build
+      # The publish-allowlist test packs these packages, which needs their dist.
+      - name: Build packages the publish allowlist test packs
+        run: pnpm exec tsc -b packages/crypto packages/oidc-test-fixtures packages/tier1-ports
       - name: Unit tests (client, n8n node, publish allowlist)
         run: pnpm exec vitest run packages/client packages/integrations/n8n tools/verify-publish-allowlist.test.ts
       # The client's *.integration.test.ts runs under the repo's Postgres-guarded config.

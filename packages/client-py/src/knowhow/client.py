@@ -32,7 +32,7 @@ class _Base:
 
     def __init__(  # lizard forgives: mirrors the public Client constructor
             self, mcp_url: str | None, api_key: str | None, notes_url: str | None, notes_key: str | None,
-                 timeout_s: float | None, handshake: bool, config: Config | None) -> None:
+            timeout_s: float | None, handshake: bool, config: Config | None) -> None:
         if config is None:
             env = Config.from_env()
             config = Config(mcp_url or env.mcp_url, api_key or env.api_key, notes_url or env.notes_url,
@@ -46,9 +46,9 @@ class _Base:
     # Flow builders: shared, I/O-free; the subclasses only run them.
     def _f_search(  # lizard forgives: mirrors the public search() keywords
             self, query: str, *, scopes: list[str] | None, strict_scopes: bool, limit: int | None,
-                  cursor: str | None, include_related: bool | None, full_context: bool | None,
-                  as_of: str | None, environment: str | None, region: str | None, components: list[str] | None,
-                  include_superseded: bool | None, include_expired: bool | None) -> Flow:
+            cursor: str | None, include_related: bool | None, full_context: bool | None,
+            as_of: str | None, environment: str | None, region: str | None, components: list[str] | None,
+            include_superseded: bool | None, include_expired: bool | None) -> Flow:
         qc = _flow.query_context(scopes, strict_scopes, as_of, environment, region, components,
                                  include_superseded, include_expired)
         args = clean({"query": query, "query_context": qc, "include_related": include_related, "limit": limit,
@@ -62,7 +62,7 @@ class _Base:
         return FetchResponse.from_wire(d)
 
     def _f_related(self, entity_ref: str, entity_type: str | None, depth: int | None,
-                   rel_filter: list[str] | None, full_context: bool | None) -> Flow:
+            rel_filter: list[str] | None, full_context: bool | None) -> Flow:
         d = yield from self._mcp().tool("knowhow_related", clean({
             "entity_ref": entity_ref, "entity_type": entity_type, "depth": depth, "rel_filter": rel_filter,
             "full_context": full_context}))
@@ -80,7 +80,7 @@ class _Base:
 
     def _f_remember(  # lizard forgives: mirrors the public remember() keywords
             self, key: str, title: str, body: str, repo: str | None, tags: list[str] | None,
-                    paths: list[str] | None, commit: str | None, disputes: list[str] | None) -> Flow:
+            paths: list[str] | None, commit: str | None, disputes: list[str] | None) -> Flow:
         payload = clean({"title": title, "body": body, "repo": repo, "tags": tags, "paths": paths,
                          "commit": commit, "disputes": disputes})
         d = yield from self._notes().call("PUT", key, body=payload, ok=202)
@@ -115,8 +115,8 @@ class Client(_Base):
 
     def __init__(  # lizard forgives: public constructor, keyword-only options
             self, mcp_url: str | None = None, api_key: str | None = None, *, notes_url: str | None = None,
-                 notes_key: str | None = None, timeout_s: float | None = None, handshake: bool = True,
-                 config: Config | None = None, http: httpx.Client | None = None) -> None:
+            notes_key: str | None = None, timeout_s: float | None = None, handshake: bool = True,
+            config: Config | None = None, http: httpx.Client | None = None) -> None:
         """Build the config (explicit args override env) and the HTTP client."""
         super().__init__(mcp_url, api_key, notes_url, notes_key, timeout_s, handshake, config)
         self._owns = http is None
@@ -156,10 +156,10 @@ class Client(_Base):
 
     def search(  # lizard forgives: public keyword-only query options
             self, query: str, *, scopes: list[str] | None = None, strict_scopes: bool = False,
-               limit: int | None = None, cursor: str | None = None, include_related: bool | None = None,
-               full_context: bool | None = None, as_of: str | None = None, environment: str | None = None,
-               region: str | None = None, components: list[str] | None = None,
-               include_superseded: bool | None = None, include_expired: bool | None = None) -> SearchResponse:
+            limit: int | None = None, cursor: str | None = None, include_related: bool | None = None,
+            full_context: bool | None = None, as_of: str | None = None, environment: str | None = None,
+            region: str | None = None, components: list[str] | None = None,
+            include_superseded: bool | None = None, include_expired: bool | None = None) -> SearchResponse:
         return self._run(self._f_search(query, **{k: v for k, v in locals().items() if k in _SEARCH_KW}))  # type: ignore[no-any-return]
 
     def search_all(self, query: str, *, max_pages: int = 10, **kw: Any) -> Iterator[Any]:
@@ -176,7 +176,7 @@ class Client(_Base):
         return self._run(self._f_fetch(ref, as_of, scopes))  # type: ignore[no-any-return]
 
     def related(self, entity_ref: str, *, entity_type: str | None = None, depth: int | None = None,
-                rel_filter: list[str] | None = None, full_context: bool | None = None) -> RelatedResponse:
+            rel_filter: list[str] | None = None, full_context: bool | None = None) -> RelatedResponse:
         return self._run(self._f_related(entity_ref, entity_type, depth, rel_filter, full_context))  # type: ignore[no-any-return]
 
     def projects(self) -> ProjectsResource:
@@ -184,8 +184,8 @@ class Client(_Base):
 
     def remember(  # lizard forgives: public keyword-only note fields
             self, key: str, *, title: str, body: str, repo: str | None = None, tags: list[str] | None = None,
-                 paths: list[str] | None = None, commit: str | None = None,
-                 disputes: list[str] | None = None) -> NoteAccepted:
+            paths: list[str] | None = None, commit: str | None = None,
+            disputes: list[str] | None = None) -> NoteAccepted:
         return self._run(self._f_remember(key, title, body, repo, tags, paths, commit, disputes))  # type: ignore[no-any-return]
 
     def forget(self, key: str) -> NoteAccepted:
@@ -203,8 +203,8 @@ class AsyncClient(_Base):
 
     def __init__(  # lizard forgives: public constructor, keyword-only options
             self, mcp_url: str | None = None, api_key: str | None = None, *, notes_url: str | None = None,
-                 notes_key: str | None = None, timeout_s: float | None = None, handshake: bool = True,
-                 config: Config | None = None, http: httpx.AsyncClient | None = None) -> None:
+            notes_key: str | None = None, timeout_s: float | None = None, handshake: bool = True,
+            config: Config | None = None, http: httpx.AsyncClient | None = None) -> None:
         """Build the config (explicit args override env) and the HTTP client."""
         super().__init__(mcp_url, api_key, notes_url, notes_key, timeout_s, handshake, config)
         self._owns = http is None

@@ -1,4 +1,4 @@
-/* eslint-disable no-unused-vars -- base rule false-positives on TS interface signature parameter names */
+/* eslint-disable no-unused-vars, security-node/detect-unhandled-async-errors -- base rule false-positives on TS signature parameter names; rejections propagate to the caller by design */
 import { type ClientOptions, parseServiceUrl, resolveTimeout } from "./config.js";
 import { KnowhowConfigError, KnowhowResponseShapeError } from "./errors.js";
 import { isRecord } from "./http.js";
@@ -62,7 +62,6 @@ export function createClient(options: ClientOptions): KnowhowClient {
     return notes;
   };
 
-  // eslint-disable-next-line security-node/detect-unhandled-async-errors -- rejections propagate to the caller by design
   const search: KnowhowClient["search"] = async (input, opts) =>
     expect<SearchResponse>(
       await mcp.callTool("knowhow_search", { ...input }, opts),

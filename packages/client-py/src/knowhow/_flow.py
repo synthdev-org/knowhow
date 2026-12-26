@@ -1,5 +1,4 @@
-"""
-Sans-IO protocol logic shared by Client and AsyncClient.
+"""Sans-IO protocol logic shared by Client and AsyncClient.
 
 A flow is a generator that yields Req and receives Resp; the sync and async drivers only
 move bytes. This keeps the two clients identical by construction.
@@ -60,19 +59,25 @@ def _retry_after(resp: Resp, body: Any) -> float | None:
         return None
 
 
+def _edge_common(resp: Resp, d: Json, notes: bool) -> tuple[str, dict[str, Any]]:
+    err = d.get("error")
+    code = d.get("error_code") or (err if isinstance(err, str) else None)
+    msg = str(d.get("message") or code or f"HTTP {resp.status}")
+    common: dict[str, Any] = dict(status=resp.status, error_code=code if isinstance(code, str) else None,
+                                  field=d.get("field"), suggested_next=d.get("suggested_next") if notes else None)
+    return msg, common
+
+
 def _edge_error(resp: Resp, notes: bool) -> KnowhowError:
     """Map a non-2xx HTTP response (edge layer, before any JSON-RPC / tool result)."""
     body = _json(resp.text)
     d = cast(Json, body) if isinstance(body, dict) else Json()
-    code = d.get("error_code") or (d.get("error") if isinstance(d.get("error"), str) else None)
-    msg = str(d.get("message") or code or f"HTTP {resp.status}")
-    common: dict[str, Any] = dict(status=resp.status, error_code=code if isinstance(code, str) else None,
-                                  field=d.get("field"), suggested_next=d.get("suggested_next") if notes else None)
+    msg, common = _edge_common(resp, d, notes)
     s = resp.status
     if 300 <= s < 400:
         return KnowhowTransportError("blocked a redirect", status=s)
     if s in (401, 403):
-        return KnowhowAuthError(str(code or "unauthenticated"), **common)
+        return KnowhowAuthError(str(common["error_code"] or "unauthenticated"), **common)
     if s == 429:
         return KnowhowRateLimitError(msg, retryable=True, retry_after_s=_retry_after(resp, d), **common)
     if s == 404 and not notes:
@@ -80,9 +85,7 @@ def _edge_error(resp: Resp, notes: bool) -> KnowhowError:
     if s >= 500:
         return KnowhowServerError(msg, retryable=s in (502, 503, 504) or bool(d.get("retryable")),
                                   retry_after_s=_retry_after(resp, d), **common)
-    if notes:
-        return _notes_error(msg, d, common)
-    return KnowhowServerError(msg, **common)
+    return _notes_error(msg, d, common) if notes else KnowhowServerError(msg, **common)
 
 
 def _notes_error(msg: str, d: Json, common: dict[str, Any]) -> KnowhowNotesError:

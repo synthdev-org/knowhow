@@ -129,6 +129,7 @@ export interface LoginScreenProps {
   /** Defaults to a real browser navigation; tests inject a spy. */
   navigate?: (path: string) => void;
   /** Leaves for the identity provider; defaults to `window.location.assign`. Tests inject a spy. */
+  // eslint-disable-next-line no-unused-vars -- parameter name in a function type
   redirectToProvider?: (url: string) => void;
 }
 

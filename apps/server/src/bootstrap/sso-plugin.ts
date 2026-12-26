@@ -8,6 +8,7 @@ import type { SsoPluginConfig } from "../config/sso-plugin.config.js";
 
 export interface LoadedSsoPlugin {
   /** null means no plugin is configured: the caller wires the no-op default. */
+  // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- Codacy cannot resolve the cross-package type, so it reads it as any
   plugin: SsoPlugin | null;
   migrations: readonly { name: string; sql: string }[];
 }
@@ -83,6 +84,7 @@ export async function loadSsoPlugin(
   const handshakeError = checkHandshake(m, name);
   if (handshakeError !== null) throw fail("handshake", handshakeError);
   // checkHandshake proved every field present.
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- Partial to full: Codacy cannot resolve the cross-package type
   const { migrations, manifest, createSsoPlugin } = m as SsoPluginModule;
 
   let plugin: SsoPlugin;
