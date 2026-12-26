@@ -39,7 +39,6 @@ import { AcceptInvitation } from "../../app/accept-invitation.js";
 import { EmailAlreadyInUseError, ForbiddenError, LastAdminError } from "../../domain/errors.js";
 import { hashOpaqueToken } from "../../domain/hash-token.js";
 import { PgInvitationRepository } from "./pg-invitation-repository.js";
-import { PgOidcIdentityRepository } from "./pg-oidc-identity-repository.js";
 import { PgSessionStore } from "./pg-session-store.js";
 import { PgUserRepository } from "./pg-user-repository.js";
 
@@ -487,20 +486,6 @@ describe("accounts/adapters/postgres — real Postgres", () => {
 
       expect(await statuses("dup-revoke@acme.test")).toEqual(["revoked", "revoked"]);
     });
-
-    it("revokes the older duplicate when SSO provisioning claims the newest", async () => {
-      await legacy("dup-claim@acme.test", "admin", 60);
-      await legacy("dup-claim@acme.test", "member", 0);
-
-      const { user } = await new PgOidcIdentityRepository(pool, pool).provisionUser(
-        { tenantId: tenantA, email: "dup-claim@acme.test", passwordHash: null, role: "member" },
-        "https://idp.acme.test",
-        randomUUID(),
-      );
-
-      expect(user.role).toBe("member");
-      expect(await statuses("dup-claim@acme.test")).toEqual(["revoked", "accepted"]);
-    });
   });
 
   describe("password accept claims the invitation atomically", () => {
@@ -652,19 +637,13 @@ describe("accounts/adapters/postgres — real Postgres", () => {
       expect(await status(invitation.id)).toBe("pending");
     });
 
-    it("never honours an invitation left pending by an earlier demotion, by password or SSO", async () => {
+    it("never honours an invitation left pending by an earlier demotion", async () => {
       const id = await sender();
       const invitation = await invitations.insert(input(id));
       await demoteOnly(id);
 
       await expect(invitations.accept(invitation, "h")).resolves.toBeNull();
-      const { user } = await new PgOidcIdentityRepository(pool, pool).provisionUser(
-        { tenantId: tenantA, email: invitation.email, passwordHash: null, role: "member" },
-        "https://idp.acme.test",
-        randomUUID(),
-      );
 
-      expect(user.role).toBe("member");
       expect(await status(invitation.id)).toBe("pending");
     });
 

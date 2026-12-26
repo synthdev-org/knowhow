@@ -1,10 +1,7 @@
 // Dedicated unit coverage for extractEmailDomain/emailDomainMatches
 // (docs/rules/rule-testing.md rule 1 — "new logic requires a unit test in
 // the same change ... no exceptions for small functions with a branch or
-// invariant"). Previously exercised only indirectly through
-// oidc-authentication-method.test.ts / resolve-login-method.test.ts; this
-// file asserts the algorithm itself directly, including the exact edge
-// cases those two call sites don't each independently cover.
+// invariant"). This file asserts the algorithm directly, including its edge cases.
 
 import { describe, expect, it } from "vitest";
 

@@ -81,3 +81,33 @@ describe("setup-command execute", () => {
     expect(content).toBe(`${existing}\n\n${SETUP_SNIPPET}\n`);
   });
 });
+
+describe("setup-command managed targets", () => {
+  it("writes a Cursor rule with alwaysApply frontmatter, idempotently, and AGENTS.md without touching other content", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "knowhow-axi-setup-managed-"));
+    try {
+      const rule = path.join(dir, ".cursor", "rules", "knowhow.mdc");
+      await execute({ write: rule });
+      const first = readFileSync(rule, "utf8");
+      expect(first.startsWith("---\n")).toBe(true);
+      expect(first).toContain("alwaysApply: true");
+      expect(first).toContain("knowhow-axi search");
+      expect((await execute({ write: rule })).stdout).toContain("nothing to do");
+      expect(readFileSync(rule, "utf8")).toBe(first);
+
+      const agents = path.join(dir, "AGENTS.md");
+      writeFileSync(agents, "# mine\nkeep me\n");
+      await execute({ write: agents });
+      await execute({ write: agents });
+      const text = readFileSync(agents, "utf8");
+      expect(text.startsWith("# mine\nkeep me\n")).toBe(true);
+      expect(text.match(/knowhow-axi:begin/g)).toHaveLength(1);
+      expect(readFileSync(`${agents}.knowhow-backup`, "utf8")).toBe("# mine\nkeep me\n");
+
+      writeFileSync(agents, "x\n<!-- knowhow-axi:end -->\n");
+      expect((await execute({ write: agents })).exitCode).not.toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

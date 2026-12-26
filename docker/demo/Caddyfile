@@ -1,0 +1,51 @@
+# DEMO ONLY (Dockerfile.demo): same-origin routing inside the demo container. Derived from
+# docker/dev-proxy/Caddyfile; targets are in-container. `handle` + path matcher, never handle_path,
+# for /mcp, /wiki, /api/accounts (their routers dispatch on the full prefixed path).
+# /skills* and /install.sh go to the skills listener (which serves the knowhow-axi installer).
+{
+	admin off
+}
+:3660 {
+	@mcp path /mcp*
+	handle @mcp {
+		reverse_proxy 127.0.0.1:3600
+	}
+
+	@wiki path /wiki*
+	handle @wiki {
+		reverse_proxy 127.0.0.1:3610
+	}
+
+	# accounts/admin: the one pair that MUST share this origin
+	# (Secure; SameSite=Lax session + CSRF cookies — docs/ops/hosting.md
+	# Decision 2, docs/rules/architecture.md's admin worked example).
+	@accounts path /api/accounts*
+	handle @accounts {
+		reverse_proxy 127.0.0.1:3630
+	}
+
+	@admin path /admin*
+	handle @admin {
+		reverse_proxy 127.0.0.1:3640
+	}
+
+	@webhook path /webhooks*
+	handle @webhook {
+		reverse_proxy 127.0.0.1:3650
+	}
+
+	# Agent notes (spec-agent-notes.md D9): the prefix is stripped, so the listener sees /v1/notes. One proxy in
+	# front of it, so set AGENT_NOTES_TRUSTED_PROXY_COUNT=1 where this proxy is the edge.
+	handle_path /agent-notes* {
+		reverse_proxy 127.0.0.1:3680
+	}
+
+	@skills path /skills* /install.sh
+	handle @skills {
+		reverse_proxy 127.0.0.1:3620
+	}
+
+	# Agent-skill download; "/" redirects to /admin/. Root catch-all. Must stay last so the
+	# handle blocks above get first refusal on their own prefixes.
+	reverse_proxy 127.0.0.1:3620
+}

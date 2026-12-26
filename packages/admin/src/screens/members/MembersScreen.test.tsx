@@ -17,7 +17,7 @@ function withInviteLink(inner: unknown): typeof fetch {
   const call = inner as (url: string, init?: RequestInit) => Promise<Response>;
   return ((url: string, init?: RequestInit) =>
     url === "/api/accounts/invite-link"
-      ? Promise.resolve(jsonResponse(200, { link: null, ssoConfigured: false }))
+      ? Promise.resolve(jsonResponse(200, { link: null }))
       : call(url, init)) as unknown as typeof fetch;
 }
 

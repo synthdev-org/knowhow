@@ -86,13 +86,11 @@ const DEFAULT_CONFLUENCE_EXPORT_REQUEST_TIMEOUT_MS = 10_000; // Phase 5's own de
  * re-asserts defensively (@knowhow/wiki's own adapters/crypto file). Not
  * imported from there to avoid a needless runtime import just for a
  * constant this loader also wants to fail fast on — same duplication
- * `OIDC_ENCRYPTION_KEY_BYTES`/`SIGNING_ENCRYPTION_KEY_BYTES` already accept
- * in accounts.config.ts/connectors-webhook.config.ts. */
+ * `SIGNING_ENCRYPTION_KEY_BYTES` already accepts in
+ * connectors-webhook.config.ts. */
 const CONFLUENCE_EXPORT_ENCRYPTION_KEY_BYTES = 32;
 
-/** Required only when `WIKI_CONFLUENCE_EXPORT_ENABLED` is `true` — mirrors
- * accounts.config.ts's own `loadOidcEncryptionKey(ssoEnabled)` conditional-
- * required pattern exactly: an operator who has not opted into this feature
+/** Required only when `WIKI_CONFLUENCE_EXPORT_ENABLED` is `true`: an operator who has not opted into this feature
  * must not be forced to also provision an encryption key for it. A
  * malformed (present but wrong-length) key still fails fast regardless of
  * `enabled`, though — always an authoring mistake worth surfacing

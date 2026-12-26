@@ -363,6 +363,25 @@ describe("POST /api/accounts/api-keys", () => {
     expect(JSON.parse(res.body)).toEqual({ error: "forbidden" });
   });
 
+  it("refuses a member with 403 without draining the tenant's issuance bucket", async () => {
+    const role = { current: "member" as "admin" | "member" };
+    const resolveSession = { execute: vi.fn(async () => ({ ok: true as const, userId: "user-1", tenantId: "tenant-drain", role: role.current, sessionId: "session-1" })) };
+    const issueAccountApiKey = { execute: vi.fn().mockResolvedValue({ id: "key-x", token: RAW_TOKEN, tenantId: "tenant-drain", accessLevel: "internal", subject: "ci-bot" }) };
+    const { server } = createAccountsServer(fakeDeps({ resolveSession, issueAccountApiKey, now: () => 0 }));
+    const post = () => dispatch(server, { url: "/api/accounts/api-keys", method: "POST", headers: SESSION_COOKIE_HEADER, body: { accessLevel: "internal", subject: "ci-bot" } });
+
+    for (let i = 0; i < 30; i++) {
+      expect((await post()).status).toBe(403);
+    }
+    expect(issueAccountApiKey.execute).not.toHaveBeenCalled();
+
+    role.current = "admin";
+    for (let i = 0; i < 20; i++) {
+      expect((await post()).status).toBe(201);
+    }
+    expect((await post()).status).toBe(429);
+  });
+
   it("returns 429 once the per-tenant issuance bucket (APIKEY_ISSUE_TENANT_LIMIT, capacity 20) is exhausted", async () => {
     let now = 0;
     const resolveSession = fakeResolvedSession({ tenantId: "tenant-issue", role: "admin" });

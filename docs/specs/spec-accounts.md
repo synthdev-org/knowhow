@@ -60,7 +60,11 @@ fifth dependency, `connectors/runtime/` (`connectors/webhook/` is already a depe
 "Authorization model," the HTTP endpoint table below, and Decision log #24–25 — all updated in
 place.
 
-**Amended by `spec-sso.md` (decided, implemented 2026-08-11):** `Login`'s public contract gains a
+**Amended (2026-12-25): SSO removed from this repo.** Per-tenant OIDC single sign-on (`spec-sso.md`, deleted; recoverable from git history, commit `297a3b2`) is an enterprise plugin that lives outside this repository. Login here is email + password only. Everything below that mentions SSO, `sso_required`, `sso_enforced`, OIDC login, the `oidc` method, `ACCOUNTS_SSO_ENABLED` or the SSO onboarding wizard describes behaviour that no longer exists in this repo. What changed in code: `AuthenticationMethod` stays as a password-only seam; `Login`/`AcceptInvitation` have no `sso_required` outcome; the invite link always requires an allowed email domain (SSO-configured tenants were the only exception); the first-run setup wizard (`/admin/setup`) is gone, a claim goes straight to `/admin`. The `accounts.oidc_config`, `oidc_identity` and `oidc_login_attempt` tables and their migrations stay in place, unused (migrations are append-only). `accounts.user.password_hash` stays nullable and `joined_by_link` stays, for the same reason. The machine-credential OIDC in `identity/` (`spec-oidc-machine-credentials.md`) is unaffected.
+
+**Amended (2026-12-25, SSO plugin seam):** SSO returns as an optional enterprise plugin behind two ports (`docs/specs/spec-tier1-sso-extraction-port.md`, `docs/adr/0009`). `accounts/` re-gains `LoginResult`/`AcceptInvitationResult` `sso_required` (from `SsoLoginPort.isSsoEnforced`, checked only after the password verified), invite-link preview `method: "sso"`, join `sso_required` (`isSsoConfigured`, checked before the join) and join `joined_sign_in_required` (the same check re-run after the member row commits; HTTP 202, account created, no session), the invite-link domain-claim check (`isDomainClaimedByOtherTenant`), the routes `GET /login-method`, `GET /sso/callback`, `GET/POST/PUT /sso-config` and `POST /sso-config/disable` (always mounted; no-op answers without a plugin), the CASL subject `SsoConfig` (read: admin and member, manage: admin), `InvitationRepository.provisionSsoUser`, and the `CompleteSsoLogin` use case (just-in-time user creation, identity link, `mintSession`). `accounts.user` still has exactly one writer. The `accounts.oidc_*` tables stay unused.
+
+**Amended by `spec-sso.md` (removed; see git history) (decided, implemented 2026-08-11):** `Login`'s public contract gains a
 pluggable `AuthenticationMethod` seam it now dispatches through internally (email+password remains
 the only method this spec itself defines — see `spec-sso.md`'s domain model for the `oidc` method
 it adds inside `accounts/`'s own boundary, not `identity/`'s). Two amendments to this spec's own
@@ -133,7 +137,7 @@ alongside `llm-usage/app`'s new `ListUsageEntries` use case (`spec-llm-observabi
 item 6) and `packages/admin`'s `/admin/llm-usage` screen (`docs/plans/plan-llm-usage-dashboard.md`,
 all seven work packages landed).
 
-**Amended (2026-12-23, `spec-agent-notes.md`, `docs/plans/plan-agent-notes.md` Phase 0; proposed, not
+**Amended (2026-12-23, `spec-agent-notes.md`, `docs/plans/plan-agent-notes.md` (removed; see git history) Phase 0; proposed, not
 built):** `accounts/app` gains four management use cases over `identity/`'s new agent-key trio
 (`AgentKeyIssuer`/`AgentKeyLister`/`AgentKeyRevoker`/`AgentKeyRevokeAll`, the existing
 `accounts/ -> identity/` edge): `IssueAgentKey`, `ListAgentKeys`, `RevokeAgentKey`,
@@ -1072,7 +1076,7 @@ same thin authorize-then-delegate wrappers the webhook family already has, in on
 
 CASL: `read Project` for both roles, `manage Project` admin-only (same shape as `manage WebhookContainer`).
 
-Conventions sourced rules (docs/plans/plan-conventions-sourced-rules.md Phase 3, draft amendment, finalised in Phase 5): CASL subject `ConventionRule`, `read` and `manage` BOTH admin-only (no unconditional member grant). Routes, absent (404) unless `CONVENTIONS_RULES_ENABLED`: `GET /api/accounts/convention-rules` (filters `profileId`, `status`, cursor), `POST /api/accounts/convention-rules/{ruleId}/decision` (`{profileId, decision, expectedStatus}`; 409 on a stale `expectedStatus`, idempotent 200 on a repeat), `POST /api/accounts/convention-rules/bulk-approve` (config source classes only). Thin wrappers in `app/convention-rules.ts` over `conventions/`'s `ConventionRuleAdmin` port.
+Conventions sourced rules (docs/plans/plan-conventions-sourced-rules.md (removed; see git history) Phase 3, draft amendment, finalised in Phase 5): CASL subject `ConventionRule`, `read` and `manage` BOTH admin-only (no unconditional member grant). Routes, absent (404) unless `CONVENTIONS_RULES_ENABLED`: `GET /api/accounts/convention-rules` (filters `profileId`, `status`, cursor), `POST /api/accounts/convention-rules/{ruleId}/decision` (`{profileId, decision, expectedStatus}`; 409 on a stale `expectedStatus`, idempotent 200 on a repeat), `POST /api/accounts/convention-rules/bulk-approve` (config source classes only). Thin wrappers in `app/convention-rules.ts` over `conventions/`'s `ConventionRuleAdmin` port.
 Wrappers never take a caller-supplied tenant; `tenantId` and the actor come from the session.
 
 Routes (`adapters/http/project-handlers.ts`, all session-authenticated like every other management route; no

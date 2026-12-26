@@ -1009,3 +1009,42 @@ describe("runMigrations when a module has migration files", () => {
     ).toHaveLength(1);
   });
 });
+
+describe("runMigrations with an extra (plugin) module", () => {
+  const EXTRA = [{ module: "enterprise-sso", migrations: [{ name: "0001_a.sql", sql: "CREATE SCHEMA a;" }, { name: "0002_b.sql", sql: "CREATE TABLE a.b ();" }] }];
+  const ledgerInserts = (client: ReturnType<typeof createFakeClient>) => client.calls.filter((c) => c.sql.trim().toUpperCase().startsWith("INSERT INTO SCHEMA_MIGRATIONS")).map((c) => c.params);
+
+  it("applies the plugin's SQL after every open module, in order, recorded under its own ledger module name", async () => {
+    const client = createFakeClient();
+
+    await runMigrations(client, EXTRA);
+
+    const sql = client.executedSql;
+    expect(sql.indexOf("CREATE SCHEMA a;")).toBeGreaterThan(-1);
+    expect(sql.indexOf("CREATE TABLE a.b ();")).toBeGreaterThan(sql.indexOf("CREATE SCHEMA a;"));
+    expect(ledgerInserts(client).slice(-2)).toEqual([["enterprise-sso", "0001_a.sql"], ["enterprise-sso", "0002_b.sql"]]);
+    // Every real module's own migrations ran before the plugin's first statement.
+    const lastOpen = ledgerInserts(client).map((p) => p?.[0] !== "enterprise-sso").lastIndexOf(true);
+    expect(lastOpen).toBeLessThan(ledgerInserts(client).length - 2);
+  });
+
+  it("applies each plugin migration once, and rolls back without recording one that throws", async () => {
+    const client = createFakeClient();
+    await runMigrations(client, EXTRA);
+    await runMigrations(client, EXTRA);
+    expect(client.executedSql.filter((s) => s === "CREATE SCHEMA a;")).toHaveLength(1);
+
+    const failing = createFakeClient({ failOn: (s) => s === "CREATE TABLE a.b ();" });
+    await expect(runMigrations(failing, EXTRA)).rejects.toThrow("forced failure");
+    expect(failing.executedSql).toContain("ROLLBACK");
+    expect(ledgerInserts(failing)).not.toContainEqual(["enterprise-sso", "0002_b.sql"]);
+  });
+
+  it("is unchanged with no extra modules", async () => {
+    const client = createFakeClient();
+
+    await runMigrations(client, []);
+
+    expect(ledgerInserts(client).some((p) => p?.[0] === "enterprise-sso")).toBe(false);
+  });
+});

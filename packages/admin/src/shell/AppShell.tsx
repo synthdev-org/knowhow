@@ -87,7 +87,6 @@ const NAV_GROUPS: ReadonlyArray<{
     heading: "Access",
     items: [
       { label: "Members", href: "/admin/members" },
-      { label: "Single Sign-On", href: "/admin/sso" },
       { label: "API keys", href: "/admin/api-keys", role: "admin" },
       { label: "Agent keys", href: "/admin/agent-keys", feature: "agentNotes" },
       { label: "OAuth clients", href: "/admin/oauth-clients", role: "admin" },

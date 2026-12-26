@@ -550,7 +550,6 @@ export interface ListLlmUsageEntriesResponse {
 // --- /api/accounts/invite-link (plan-first-run.md Phase 3) ---------------------
 
 export const createInviteLinkRequestSchema = z.object({
-  /** Required unless SSO is configured, where it is ignored. */
   allowedEmailDomain: z.string().optional(),
 });
 export type CreateInviteLinkRequest = z.infer<typeof createInviteLinkRequestSchema>;
@@ -558,14 +557,13 @@ export type CreateInviteLinkRequest = z.infer<typeof createInviteLinkRequestSche
 /** The token is in this response only: it is shown once and never readable again (Q12). */
 export interface CreateInviteLinkResponse {
   token: string;
-  allowedEmailDomain: string | null;
+  allowedEmailDomain: string;
   expiresAt: string;
 }
 
 /** `GET`: never the token. */
 export interface InviteLinkStatusResponse {
   link: { allowedEmailDomain: string | null; expiresAt: string; expired: boolean } | null;
-  ssoConfigured: boolean;
 }
 
 // --- POST /api/accounts/join/preview, POST /api/accounts/join ------------------
@@ -573,6 +571,49 @@ export interface InviteLinkStatusResponse {
 export const joinPreviewRequestSchema = z.object({
   token: z.string().min(1),
 });
+
+// --- SSO (login discovery + admin config; the plugin owns everything behind the ports) ---
+
+/** `GET /api/accounts/login-method?email=`. The browser binding secret travels in a cookie only, never here. */
+export type LoginMethodResponse = { method: "password" } | { method: "sso"; startUrl: string; passwordAllowed: boolean };
+
+/** Query param the callback adds to `/admin/login` on failure; a fixed enum the SPA maps to copy. */
+export const SSO_ERROR_QUERY_PARAM = "ssoError";
+
+export const ssoConfigRequestSchema = z.object({
+  issuer: z.string().min(1),
+  clientId: z.string().min(1),
+  clientSecret: z.string().min(1),
+  allowedEmailDomain: z.string().min(1),
+});
+
+/** `PUT` may omit the secret only if the plugin supports keeping it; the port requires it, so v1 requires it. */
+export const updateSsoConfigRequestSchema = ssoConfigRequestSchema.extend({ ssoEnforced: z.boolean().optional() });
+
+/** Mirrors the port's `SsoOidcConfig` (no secret), minus `tenantId`. */
+export interface SsoConfigDto {
+  id: string;
+  issuer: string;
+  clientId: string;
+  allowedEmailDomain: string;
+  ssoEnforced: boolean;
+  status: "active" | "disabled";
+  hasBeenUsedSuccessfully: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GetSsoConfigResponse {
+  config: SsoConfigDto | null;
+  /** False when no SSO plugin is loaded. */
+  available: boolean;
+  /** The callback URL to register at the identity provider; absent when the server has none. */
+  redirectUri?: string;
+}
+
+export interface SsoConfigResponse {
+  config: SsoConfigDto;
+}
 
 export type JoinPreviewResponse = { method: "sso" } | { method: "password"; domain: string };
 
@@ -587,6 +628,11 @@ export interface JoinResponse {
   userId: string;
   tenantId: string;
   role: "member";
+}
+
+/** 202 from POST /join: the account was created but no session was minted (SSO appeared after the join committed). The user must sign in; login still enforces SSO. */
+export interface JoinSignInRequiredResponse {
+  outcome: "joined_sign_in_required";
 }
 
 // --- shared error shape ----------------------------------------------------------
@@ -832,107 +878,6 @@ export interface IssueAgentKeyResponse {
   displayName: string;
   expiresAt: string;
 }
-
-// --- OIDC config (spec-sso.md R3-R6; plan-sso-delivery.md Phase 2) ---------
-
-/** Mirrors `OidcConfig`'s fields exactly (domain/oidc-config.ts) —
- * `tenantId` omitted (never caller-supplied, same convention as every other
- * DTO in this file); NO field capable of holding the client secret in any
- * form (R5) — the domain type itself has none, see that file's header
- * comment. */
-export interface OidcConfigDto {
-  id: string;
-  issuer: string;
-  clientId: string;
-  allowedEmailDomain: string;
-  ssoEnforced: boolean;
-  status: "active" | "disabled";
-  hasBeenUsedSuccessfully: boolean;
-  createdAt: string;
-  updatedAt: string;
-}
-
-/** `POST /api/accounts/oidc-config` (create) — full input for
- * `ConfigureOidc`. `clientSecret` is the one write-only field, present here
- * and NOWHERE in `OidcConfigDto` (the "shown once" convention `ApiKeyDto`/
- * `WebhookTokenDto` already establish, applied here to a value the caller
- * itself supplied rather than one the server generated). */
-export const configureOidcRequestSchema = z.object({
-  issuer: z.string().min(1),
-  clientId: z.string().min(1),
-  clientSecret: z.string().min(1),
-  allowedEmailDomain: z.string().min(1),
-});
-export type ConfigureOidcRequest = z.infer<typeof configureOidcRequestSchema>;
-
-/** `PUT /api/accounts/oidc-config` (update) — a FULL replacement, same
- * shape/rationale as `updateWebhookContainerRequestSchema` above: every
- * field required, no partial-patch semantics, except two. `clientSecret` may
- * be omitted to keep the stored one (only with an unchanged issuer and client
- * id), so toggling enforcement never rewrites it.
- * `ssoEnforced` (plan-sso-delivery.md Phase 5) is the other —
- * mirrors `UpdateOidcConfigInput.ssoEnforced`'s own doc comment in
- * `accounts/app`: omitted leaves the stored value unchanged, so a Phase
- * 2/3-era caller sending only the four original fields keeps working
- * byte-for-byte; a caller that wants to toggle R11's enforcement flag
- * (rejected server-side unless `hasBeenUsedSuccessfully` is already `true`)
- * passes it explicitly. */
-export const updateOidcConfigRequestSchema = configureOidcRequestSchema.extend({
-  clientSecret: z.string().min(1).optional(),
-  ssoEnforced: z.boolean().optional(),
-});
-export type UpdateOidcConfigRequest = z.infer<typeof updateOidcConfigRequestSchema>;
-
-export interface OidcConfigResponse {
-  oidcConfig: OidcConfigDto;
-}
-
-/** `GET /api/accounts/oidc-config` — `null` when the tenant has never
- * configured OIDC (not an error; spec-sso.md UX "Empty/first-use"). */
-export interface GetOidcConfigResponse {
-  oidcConfig: OidcConfigDto | null;
-  /** The callback URL to register at the identity provider (`ACCOUNTS_OIDC_REDIRECT_BASE_URL`
-   * + the fixed path), from server config, so it is known before any config exists
-   * (plan-first-run.md Phase 4). Absent when the server has none. */
-  redirectUri?: string;
-}
-
-// --- SSO login flow (spec-sso.md R7-R14; plan-sso-delivery.md Phase 5) -----
-
-/** `GET /api/accounts/login-method?email=...` (R7) — the login page's
- * email-first "which method" lookup. Mirrors `accounts/app`'s
- * `ResolveLoginMethodResult` verbatim (this file's own header comment: every
- * shape here is re-declared, never imported from `accounts/app`/`domain`). */
-// `passwordAllowed` only drives what the login page offers; `Login` (R12) still decides.
-export type LoginMethodResponse = { method: "password" } | { method: "sso"; startUrl: string; passwordAllowed: boolean };
-
-/** `POST /api/accounts/sso/start` — a standalone re-entry point that does the
- * SAME domain-resolution `GET /login-method` already does (thin wrapper over
- * the same `ResolveLoginMethod` use case), for a caller that already knows it
- * wants to (re-)start an SSO attempt rather than the email-first lookup. */
-export const startSsoRequestSchema = z.object({
-  email: z.string().min(1),
-});
-export type StartSsoRequest = z.infer<typeof startSsoRequestSchema>;
-
-export interface StartSsoResponse {
-  startUrl: string;
-}
-
-// --- GET /api/accounts/sso/callback (R9-R11/R13) ----------------------------
-//
-// The OIDC authorization-code redirect target itself (`ACCOUNTS_OIDC_REDIRECT_
-// BASE_URL` + this fixed path) — the IdP's own browser-navigation redirect to
-// this URL is a GET carrying `code`/`state` query params (OIDC's standard
-// response_mode=query), never a fetch/XHR call from the SPA, so this route
-// has no JSON request/response contract of its own: on success it sets the
-// session cookie and 302-redirects the browser to `/admin`; on failure it
-// 302-redirects to `/admin/login?ssoError=<reason>` with NO cookie, where
-// `<reason>` is one of `CompleteOidcLoginResult`'s own failure reasons
-// (`idp_unavailable` | `domain_not_allowed` | `email_not_verified` |
-// `invalid_or_expired_attempt` | `unauthenticated`) — `LoginScreen` reads
-// this query param on mount to render the matching `ds-alert`.
-export const SSO_ERROR_QUERY_PARAM = "ssoError";
 
 // --- conflicts (spec-reconciliation.md decision 7, "Admin visibility") -----
 

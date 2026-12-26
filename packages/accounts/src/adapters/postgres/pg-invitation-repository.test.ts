@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { ForbiddenError } from "../../domain/errors.js";
+import { EmailAlreadyInUseError, ForbiddenError } from "../../domain/errors.js";
 import { PgInvitationRepository } from "./pg-invitation-repository.js";
 import type { PgClient } from "./pg-client.js";
 import type { PgPool, PgPoolClient } from "./pg-pool.js";
@@ -238,5 +238,51 @@ describe("PgInvitationRepository.updateStatus", () => {
     const updateCall = pool.calls.find((c) => c.sql.trim().startsWith("UPDATE accounts.invitation"));
     expect(updateCall?.params).toEqual(["revoked", INVITATION_ROW.tenant_id, INVITATION_ROW.id]);
     expect(updateCall?.sql).toContain("status = 'pending'");
+  });
+});
+
+describe("PgInvitationRepository.provisionSsoUser", () => {
+  const TENANT = INVITATION_ROW.tenant_id;
+  const USER_ROW = { id: "u1", tenant_id: TENANT, email: INVITATION_ROW.email, password_hash: null, role: "admin", status: "active", created_at: "2026-01-01T00:00:00.000Z" };
+
+  it("claims the newest invitation and inserts the user with its role in one transaction", async () => {
+    const { client: resolutionClient } = fakeResolutionClient([]);
+    const pool = fakePool((sql) => {
+      if (sql.includes("FOR SHARE")) return { rows: [{ id: "sender" }] };
+      if (sql.includes("RETURNING id, role")) return { rows: [{ id: INVITATION_ROW.id, role: "admin" }] };
+      if (sql.includes("INSERT INTO accounts.user")) return { rows: [USER_ROW] };
+      return { rows: [] };
+    });
+
+    const user = await new PgInvitationRepository(resolutionClient, pool).provisionSsoUser(TENANT, INVITATION_ROW.email);
+
+    expect(user.role).toBe("admin");
+    const insert = pool.calls.find((c) => c.sql.includes("INSERT INTO accounts.user"));
+    expect(insert?.params).toEqual([TENANT, INVITATION_ROW.email, null, "admin"]);
+    expect(pool.calls.at(-1)?.sql).toBe("COMMIT");
+  });
+
+  it("inserts a member when nothing is claimable", async () => {
+    const { client: resolutionClient } = fakeResolutionClient([]);
+    const pool = fakePool((sql) => (sql.includes("INSERT INTO accounts.user") ? { rows: [{ ...USER_ROW, role: "member" }] } : { rows: [] }));
+
+    await new PgInvitationRepository(resolutionClient, pool).provisionSsoUser(TENANT, INVITATION_ROW.email);
+
+    expect(pool.calls.find((c) => c.sql.includes("INSERT INTO accounts.user"))?.params).toEqual([TENANT, INVITATION_ROW.email, null, "member"]);
+    expect(pool.calls.some((c) => /^\s*UPDATE/.test(c.sql))).toBe(false);
+  });
+
+  it("rolls back the claim and throws EmailAlreadyInUseError on a unique violation", async () => {
+    const { client: resolutionClient } = fakeResolutionClient([]);
+    const pool = fakePool((sql) => {
+      if (sql.includes("FOR SHARE")) return { rows: [{ id: "sender" }] };
+      if (sql.includes("RETURNING id, role")) return { rows: [{ id: INVITATION_ROW.id, role: "admin" }] };
+      if (sql.includes("INSERT INTO accounts.user")) throw Object.assign(new Error("duplicate"), { code: "23505" });
+      return { rows: [] };
+    });
+
+    await expect(new PgInvitationRepository(resolutionClient, pool).provisionSsoUser(TENANT, INVITATION_ROW.email)).rejects.toBeInstanceOf(EmailAlreadyInUseError);
+    expect(pool.calls.at(-1)?.sql).toBe("ROLLBACK");
+    expect(pool.calls.some((c) => c.sql === "COMMIT")).toBe(false);
   });
 });

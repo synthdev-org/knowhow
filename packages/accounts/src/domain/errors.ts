@@ -4,8 +4,6 @@
 // `instanceof` OR via `.name` (mirrors packages/indexing/src/domain/errors.ts
 // and packages/mcp-server/src/domain/errors.ts's pattern).
 
-import type { OidcDiscoveryFailureReason } from "./oidc-client.js";
-
 /**
  * `RegisterAccount` when the company key already belongs to an established
  * tenant — i.e. this call's `provision` reported `created: false`
@@ -103,73 +101,6 @@ export class LastAdminError extends Error {
 }
 
 /**
- * `ConfigureOidc` when the tenant already has an OIDC configuration row
- * (spec-sso.md R3 — `accounts.oidc_config.tenant_id` is `UNIQUE`; "update the
- * existing one instead"). The ADAPTER (`pg-oidc-config-repository.ts`)
- * detects the raw Postgres unique-violation and throws this typed error.
- */
-export class OidcConfigAlreadyExistsError extends Error {
-  constructor(readonly tenantId: string) {
-    super(`Tenant ${tenantId} already has an OIDC configuration — update the existing one instead of creating a new one`);
-    this.name = "OidcConfigAlreadyExistsError";
-  }
-}
-
-/**
- * `ConfigureOidc`/`UpdateOidcConfig` when another tenant's active config
- * already claims the allowed email domain.
- */
-export class OidcDomainTakenError extends Error {
-  constructor(readonly domain: string) {
-    super(`Email domain "${domain}" is already claimed by an active OIDC configuration`);
-    this.name = "OidcDomainTakenError";
-  }
-}
-
-/**
- * `UpdateOidcConfig`/`DisableOidc` when the tenant has no OIDC configuration
- * row yet — both operate on the tenant's single existing row and never
- * create one (spec-sso.md R3 — that is `ConfigureOidc`'s job).
- */
-export class OidcConfigNotFoundError extends Error {
-  constructor(readonly tenantId: string) {
-    super(`Tenant ${tenantId} has no OIDC configuration to update or disable`);
-    this.name = "OidcConfigNotFoundError";
-  }
-}
-
-/**
- * `ConfigureOidc`/`UpdateOidcConfig` when `OidcClient.discover(issuer)`
- * returns a typed failure (spec-sso.md R4 — "an unreachable or malformed
- * issuer is rejected with a typed error, never silently saved"). Carries the
- * same `reason` the `knowhow.accounts.sso.oidc_discovery.failures{reason}`
- * counter is labeled with, so a transport layer can surface a specific cause
- * without re-deriving it.
- */
-export class OidcDiscoveryError extends Error {
-  constructor(
-    readonly issuer: string,
-    readonly reason: OidcDiscoveryFailureReason,
-  ) {
-    super(`OIDC discovery failed for issuer "${issuer}": ${reason}`);
-    this.name = "OidcDiscoveryError";
-  }
-}
-
-/**
- * `UpdateOidcConfig` when an attempt to set `ssoEnforced: true` arrives
- * before that tenant has ANY successful `CompleteOidcLogin` on record
- * (spec-sso.md R11 — "don't let an admin action strand the tenant," the same
- * discipline `LastAdminError` already establishes for role changes).
- */
-export class SsoEnforcementNotAllowedError extends Error {
-  constructor(readonly tenantId: string) {
-    super(`Tenant ${tenantId} cannot enable ssoEnforced — no OIDC login has succeeded for this tenant yet`);
-    this.name = "SsoEnforcementNotAllowedError";
-  }
-}
-
-/**
  * `RemoveMember` when the member was suspended but revoking their agent keys
  * failed (spec-agent-notes.md R9a). The operation is idempotent, so repeating
  * the removal is the remedy; key expiry is the backstop.
@@ -178,5 +109,16 @@ export class AgentKeyRevokeAllFailedError extends Error {
   constructor(readonly userId: string) {
     super(`Member ${userId} was suspended but their agent keys could not be revoked; repeat the removal to retry`);
     this.name = "AgentKeyRevokeAllFailedError";
+  }
+}
+
+/**
+ * `CreateInviteLink` when the SSO plugin could not answer whether another organisation claims the domain
+ * (down or timed out). Fail-closed: the link is refused, but this is an outage, not a claim.
+ */
+export class SsoUnavailableError extends Error {
+  constructor() {
+    super("Single sign-on is temporarily unavailable");
+    this.name = "SsoUnavailableError";
   }
 }

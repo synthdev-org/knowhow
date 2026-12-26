@@ -1026,6 +1026,25 @@ describe("POST /api/accounts/webhook-tokens", () => {
     }
   });
 
+  it("refuses a member with 403 without draining the tenant's issuance bucket", async () => {
+    const role = { current: "member" as "admin" | "member" };
+    const resolveSession = { execute: vi.fn(async () => ({ ok: true as const, userId: "user-1", tenantId: "tenant-drain", role: role.current, sessionId: "session-1" })) };
+    const issueAccountWebhookToken = { execute: vi.fn().mockResolvedValue({ id: "token-x", token: RAW_WEBHOOK_TOKEN, tenantId: "tenant-drain", containerId: "container-1" }) };
+    const { server } = createAccountsServer(fakeDeps({ resolveSession, issueAccountWebhookToken, now: () => 0 }));
+    const post = () => dispatch(server, { url: "/api/accounts/webhook-tokens", method: "POST", headers: SESSION_COOKIE_HEADER, body: { containerId: "container-1" } });
+
+    for (let i = 0; i < 30; i++) {
+      expect((await post()).status).toBe(403);
+    }
+    expect(issueAccountWebhookToken.execute).not.toHaveBeenCalled();
+
+    role.current = "admin";
+    for (let i = 0; i < 20; i++) {
+      expect((await post()).status).toBe(201);
+    }
+    expect((await post()).status).toBe(429);
+  });
+
   it("returns 429 once the per-tenant issuance bucket (WEBHOOK_TOKEN_ISSUE_TENANT_LIMIT, capacity 20) is exhausted", async () => {
     let now = 0;
     const resolveSession = fakeResolvedSession({ tenantId: "tenant-issue", role: "admin" });

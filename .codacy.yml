@@ -1,9 +1,9 @@
 ---
-# Mirrors sonar-project.properties' exclusions where the reason is the same.
+# Codacy exclusions: generated or idiomatic code the rules do not suit.
 exclude_paths:
   # Test code: idiomatic test patterns (non-null assertions on fixtures, `any` in
   # mocks, empty stub functions, bracket access into fixture maps) trip rules that
-  # target production code. Sonar already excludes these files.
+  # target production code. 
   - "**/*.test.ts"
   - "**/*.test.tsx"
   - "**/*.integration.test.ts"

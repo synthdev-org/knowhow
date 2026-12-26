@@ -586,7 +586,7 @@ class NoLlmEnrichment implements Enricher, QueryRewriter {
  * "STDERR BUDGET"): a stand-in run's enrichment failures are the designed
  * baseline and get counted; a live run's are real signals that stay
  * per-event. */
-function buildEnricher(): { enricher: Enricher & QueryRewriter; liveLlm: boolean } {
+export function buildEnricher(): { enricher: Enricher & QueryRewriter; liveLlm: boolean } {
   const provider = process.env.GOLDEN_SET_LLM_PROVIDER;
   if (provider !== "lm-studio" && provider !== "bedrock") {
     return { enricher: new NoLlmEnrichment(), liveLlm: false };
@@ -2045,9 +2045,12 @@ async function main(): Promise<number> {
   }
 }
 
-try {
-  process.exitCode = await main();
-} catch (error) {
-  console.error("golden-set-search-eval: unexpected failure", error);
-  process.exitCode = 1;
+// Entry guard: tools/bench/ and the unit test import this file's helpers, which must not run a whole eval.
+if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    process.exitCode = await main();
+  } catch (error) {
+    console.error("golden-set-search-eval: unexpected failure", error);
+    process.exitCode = 1;
+  }
 }

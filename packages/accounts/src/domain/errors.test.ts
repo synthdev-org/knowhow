@@ -13,10 +13,6 @@ import {
   EmailAlreadyInUseError,
   ForbiddenError,
   LastAdminError,
-  OidcConfigAlreadyExistsError,
-  OidcConfigNotFoundError,
-  OidcDiscoveryError,
-  SsoEnforcementNotAllowedError,
   ValidationError,
 } from "./errors.js";
 
@@ -75,51 +71,3 @@ describe("LastAdminError", () => {
   });
 });
 
-describe("OidcConfigAlreadyExistsError", () => {
-  it("carries the tenant id in its message, exposes it as a readonly field, and a fixed name", () => {
-    const error = new OidcConfigAlreadyExistsError("tenant-1");
-
-    expect(error).toBeInstanceOf(Error);
-    expect(error.message).toBe(
-      "Tenant tenant-1 already has an OIDC configuration — update the existing one instead of creating a new one",
-    );
-    expect(error.name).toBe("OidcConfigAlreadyExistsError");
-    expect(error.tenantId).toBe("tenant-1");
-  });
-});
-
-describe("OidcConfigNotFoundError", () => {
-  it("carries the tenant id in its message, exposes it as a readonly field, and a fixed name", () => {
-    const error = new OidcConfigNotFoundError("tenant-2");
-
-    expect(error).toBeInstanceOf(Error);
-    expect(error.message).toBe("Tenant tenant-2 has no OIDC configuration to update or disable");
-    expect(error.name).toBe("OidcConfigNotFoundError");
-    expect(error.tenantId).toBe("tenant-2");
-  });
-});
-
-describe("OidcDiscoveryError", () => {
-  it("carries the issuer and reason in its message, exposes them as readonly fields, and a fixed name", () => {
-    const error = new OidcDiscoveryError("https://idp.example.com", "unreachable");
-
-    expect(error).toBeInstanceOf(Error);
-    expect(error.message).toBe('OIDC discovery failed for issuer "https://idp.example.com": unreachable');
-    expect(error.name).toBe("OidcDiscoveryError");
-    expect(error.issuer).toBe("https://idp.example.com");
-    expect(error.reason).toBe("unreachable");
-  });
-});
-
-describe("SsoEnforcementNotAllowedError", () => {
-  it("carries the tenant id in its message, exposes it as a readonly field, and a fixed name", () => {
-    const error = new SsoEnforcementNotAllowedError("tenant-3");
-
-    expect(error).toBeInstanceOf(Error);
-    expect(error.message).toBe(
-      "Tenant tenant-3 cannot enable ssoEnforced — no OIDC login has succeeded for this tenant yet",
-    );
-    expect(error.name).toBe("SsoEnforcementNotAllowedError");
-    expect(error.tenantId).toBe("tenant-3");
-  });
-});

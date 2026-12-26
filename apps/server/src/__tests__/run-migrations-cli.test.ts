@@ -201,6 +201,26 @@ describe("runMigrations() success", () => {
   });
 });
 
+describe("SSO plugin note", () => {
+  it("prints a one-line note when KNOWHOW_SSO_PLUGIN is set", async () => {
+    vi.stubEnv("POSTGRES_DB", "knowhow_ci");
+    vi.stubEnv("POSTGRES_USER", "svc_user");
+    vi.stubEnv("KNOWHOW_SSO_PLUGIN", "@acme/sso");
+
+    expect(await runMigrateApply()).toBe(0);
+    expect(logSpy).toHaveBeenCalledWith(expect.stringContaining("SSO plugin migrations are applied at server boot"));
+  });
+
+  it("prints no note when KNOWHOW_SSO_PLUGIN is unset", async () => {
+    vi.stubEnv("POSTGRES_DB", "knowhow_ci");
+    vi.stubEnv("POSTGRES_USER", "svc_user");
+    vi.stubEnv("KNOWHOW_SSO_PLUGIN", undefined);
+
+    await runMigrateApply();
+    expect(logSpy).not.toHaveBeenCalledWith(expect.stringContaining("SSO plugin"));
+  });
+});
+
 describe("runMigrations() failure", () => {
   it("prints the exact migration-failure message, closes the client, and exits 1", async () => {
     vi.stubEnv("POSTGRES_DB", "knowhow_ci");

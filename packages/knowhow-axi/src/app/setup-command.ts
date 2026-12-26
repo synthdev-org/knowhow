@@ -14,8 +14,11 @@
 // nothing here. `setup-command.test.ts` accordingly exercises this against a
 // real temp file rather than a faked filesystem, per rule-testing rule 7's
 // own framing of what makes something "real I/O" rather than a unit fake.
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 
+import { AGENT_INSTRUCTIONS, CURSOR_RULE_FRONTMATTER } from "../domain/agent-instructions.js";
+import { InvalidBlockError, upsertBlock } from "../domain/managed-block.js";
 import { exitCodeFor } from "../domain/exit-codes.js";
 import { SETUP_SNIPPET } from "../domain/setup-snippet.js";
 
@@ -42,6 +45,27 @@ function separatorFor(existingContent: string): string {
   return existingContent.endsWith("\n") ? "\n" : "\n\n";
 }
 
+// AGENTS.md files and Cursor `.mdc` rules get a delimited managed block (replaced in place on re-run, everything
+// else left alone); any other file keeps the plain append below. A new `.mdc` gets the alwaysApply frontmatter.
+const isManagedTarget = (file: string): boolean => /^AGENTS(\.override)?\.md$/i.test(path.basename(file)) || file.endsWith(".mdc");
+
+function writeManaged(file: string): CommandResult {
+  const existing = existsSync(file) ? readFileSync(file, "utf8") : "";
+  const base = existing === "" && file.endsWith(".mdc") ? CURSOR_RULE_FRONTMATTER : existing;
+  let next: string;
+  try {
+    next = upsertBlock(base, AGENT_INSTRUCTIONS);
+  } catch (cause) {
+    if (!(cause instanceof InvalidBlockError)) throw cause;
+    return { exitCode: exitCodeFor("USAGE_ERROR"), stderr: `knowhow-axi: ${file}: ${cause.message}` };
+  }
+  if (next === existing) return { exitCode: exitCodeFor("SUCCESS"), stdout: `${file} already has the current knowhow-axi block - nothing to do` };
+  mkdirSync(path.dirname(file), { recursive: true });
+  if (existing !== "" && !existsSync(`${file}.knowhow-backup`)) copyFileSync(file, `${file}.knowhow-backup`);
+  writeFileSync(file, next);
+  return { exitCode: exitCodeFor("SUCCESS"), stdout: `Wrote the knowhow-axi block to ${file}` };
+}
+
 /**
  * With no `--write`, prints the snippet to stdout. With `--write <path>`,
  * appends the snippet to that file — idempotently: if the exact snippet text
@@ -52,6 +76,8 @@ export async function execute(args: SetupArgs, _deps: SetupCommandDeps = {}): Pr
   if (args.write === undefined) {
     return { exitCode: exitCodeFor("SUCCESS"), stdout: SETUP_SNIPPET };
   }
+
+  if (isManagedTarget(args.write)) return writeManaged(args.write);
 
   const existingContent = existsSync(args.write) ? readFileSync(args.write, "utf8") : "";
   if (existingContent.includes(SETUP_SNIPPET)) {

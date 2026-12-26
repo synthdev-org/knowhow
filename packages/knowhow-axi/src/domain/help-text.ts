@@ -38,7 +38,9 @@ export const TOP_LEVEL_HELP =
   "  setup                    Print (or --write) a ready-to-paste CLAUDE.md/AGENTS.md snippet\n" +
   "  remember <key>           Save a curated note for the team (needs KNOWHOW_NOTES_KEY)\n" +
   "  forget <key>             Delete one of your own notes\n" +
-  "  notes [<key>]            List your notes (--team for everyone's), or check one note's state\n\n" +
+  "  notes [<key>]            List your notes (--team for everyone's), or check one note's state\n" +
+  "  install|uninstall|status <agent>  One-command agent setup (claude-code, cursor, codex, opencode, all)\n" +
+  "  hook session-start|user-prompt|stop|cursor-session-start  Agent hooks (fail-open): repo context, one prompt recall, opt-in save nudge\n\n" +
   `${REF_PREFIX_RULE}\n\n` +
   "Examples:\n" +
   '  knowhow-axi search "how does tenant isolation work"\n' +
@@ -104,7 +106,7 @@ export const SETUP_HELP =
   "  knowhow-axi setup\n" +
   "  knowhow-axi setup --write CLAUDE.md\n\n" +
   "Flags:\n" +
-  "  --write <file>        Append the snippet to <file> (idempotent — a no-op if already present)\n" +
+  "  --write <file>        Append the snippet to <file> (idempotent). AGENTS.md and *.mdc (Cursor rule) files get a managed block instead, replaced in place on re-run\n" +
   "  --help, -h            Show this help";
 
 const NOTES_FLAGS_BLOCK =
@@ -163,7 +165,60 @@ export const NOTES_HELP =
   "  --cursor <cursor>     Next page, from the previous output\n" +
   `${NOTES_FLAGS_BLOCK}`;
 
-export type HelpSubcommand = "search" | "fetch" | "related" | "setup" | "remember" | "forget" | "notes";
+const INSTALL_FLAGS_BLOCK =
+  "  --mcp-url <url>       mcp-server URL (or KNOWHOW_MCP_URL env var)\n" +
+  "  --skills-url <url>    Base URL of the server's skills listener (or KNOWHOW_SKILLS_URL env var)\n" +
+  "  --skill-file <path>   Install the skill from a local SKILL.md instead of --skills-url\n" +
+  "  --save-nudge          (install claude-code) also add the opt-in Stop hook that asks the agent to save learnings\n" +
+  "  --help, -h            Show this help";
+
+const AGENT_NOTE = "Agents: claude-code (MCP, skill, SessionStart + UserPromptSubmit hooks, opt-in Stop save nudge), codex (MCP, hooks, AGENTS.md block), cursor (MCP, sessionStart hook), opencode (MCP, AGENTS.md block, first-prompt recall plugin), or all (every agent found on this machine). Edits are idempotent, back up each edited file as <file>.knowhow-backup, and touch only knowhow's own entries.";
+
+export const INSTALL_HELP =
+  "knowhow-axi install — set up knowhow for an agent in one command.\n\n" +
+  "Usage:\n  knowhow-axi install <claude-code|cursor|codex|opencode|all> [flags]\n\n" +
+  "Registers the knowhow MCP server (via `claude mcp add --scope user`; the header references $KNOWHOW_API_KEY, the key itself is never stored),\n" +
+  "installs the skill into ~/.claude/skills/knowhow, and adds SessionStart and UserPromptSubmit hooks to ~/.claude/settings.json.\n" +
+  "--save-nudge also adds a Stop hook that, once per session in a non-trivial session, asks the agent to save durable learnings with 'remember' (off by default).\n" +
+  "Transcripts are never retained; use 'knowhow-axi remember' for deliberate notes.\n" +
+  `${AGENT_NOTE}\n\n` +
+  "Examples:\n" +
+  "  knowhow-axi install claude-code --mcp-url https://knowhow.example.com/mcp --skills-url https://knowhow.example.com:3690\n" +
+  "  knowhow-axi install claude-code --skill-file ./apps/server/public/skills/knowhow/SKILL.md\n" +
+  "  knowhow-axi install all --mcp-url https://knowhow.example.com/mcp\n\n" +
+  "Flags:\n" +
+  `${INSTALL_FLAGS_BLOCK}`;
+
+export const UNINSTALL_HELP =
+  "knowhow-axi uninstall — remove what 'install' added.\n\n" +
+  "Usage:\n  knowhow-axi uninstall <agent>\n\n" +
+  "Removes only the MCP entry named knowhow, knowhow's own SKILL.md and its hook entries (SessionStart, UserPromptSubmit, Stop).\n" +
+  `${AGENT_NOTE}\n\n` +
+  "Examples:\n  knowhow-axi uninstall claude-code\n  knowhow-axi status claude-code\n\n" +
+  "Flags:\n" +
+  `${INSTALL_FLAGS_BLOCK}`;
+
+export const STATUS_HELP =
+  "knowhow-axi status — show which parts of 'install' are in place.\n\n" +
+  "Usage:\n  knowhow-axi status <agent>\n\n" +
+  "Prints installed/missing for mcp, skill, hook, prompt-hook and save-nudge; always exits 0 unless the arguments are wrong.\n\n" +
+  "Examples:\n  knowhow-axi status claude-code\n  knowhow-axi install claude-code --help\n\n" +
+  "Flags:\n" +
+  `${INSTALL_FLAGS_BLOCK}`;
+
+export const HOOK_HELP =
+  "knowhow-axi hook — Claude Code hook entry points (installed by 'install').\n\n" +
+  "Usage:\n  knowhow-axi hook <session-start|user-prompt|stop|cursor-session-start>   (reads the hook JSON on stdin)\n\n" +
+  "session-start: infers org/repo from the git remote of the session's cwd, runs a repo-scoped search and prints a compact,\n" +
+  "untrusted-fenced context block. user-prompt: at most once per session, searches for the prompt text (skipped for slash\n" +
+  "commands, short prompts and anything secret-shaped). stop: opt-in save nudge, once per session, never loops.\n" +
+  "When KNOWHOW_NOTES_KEY and KNOWHOW_NOTES_URL are set, context blocks end with how to save a note. Fail-open: always exits 0 and prints nothing on any error, timeout, missing\n" +
+  "config, unreachable server or empty result.\n\n" +
+  "Examples:\n" +
+  `  echo '{"cwd":"/work/payments"}' | knowhow-axi hook session-start\n` +
+  "  knowhow-axi hook --help";
+
+export type HelpSubcommand = "search" | "fetch" | "related" | "setup" | "remember" | "forget" | "notes" | "install" | "uninstall" | "status" | "hook";
 
 const HELP_BY_SUBCOMMAND: Readonly<Record<HelpSubcommand, string>> = Object.freeze({
   search: SEARCH_HELP,
@@ -173,6 +228,10 @@ const HELP_BY_SUBCOMMAND: Readonly<Record<HelpSubcommand, string>> = Object.free
   remember: REMEMBER_HELP,
   forget: FORGET_HELP,
   notes: NOTES_HELP,
+  install: INSTALL_HELP,
+  uninstall: UNINSTALL_HELP,
+  status: STATUS_HELP,
+  hook: HOOK_HELP,
 });
 
 /** Pure lookup — the one place a subcommand name becomes its own `--help` text. */

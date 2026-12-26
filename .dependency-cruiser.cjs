@@ -40,7 +40,8 @@ module.exports = {
       // declares "@knowhow/ui" or "@knowhow/admin",
       // so none can be imported at all — see the ADRs for the full
       // rationale (ADR 0005 D10: "no new CI lint rule for packages/admin").
-      path: "(^|/)(dist|node_modules)(/|$)|^packages/(ui|admin)/",
+      // client-py is Python (no package.json); its one .mts test helper imports mcp-server.
+      path: "(^|/)(dist|node_modules)(/|$)|^packages/(ui|admin|client-py)/",
     },
     // The shared compiler-options base every package's tsconfig.json
     // extends — gives dependency-cruiser the same module resolution rules

@@ -5,7 +5,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Readable, Writable } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
-import { EmailAlreadyInUseError, ForbiddenError, ValidationError } from "../../domain/errors.js";
+import { EmailAlreadyInUseError, ForbiddenError, SsoUnavailableError, ValidationError } from "../../domain/errors.js";
 import { createAccountsServer, type AccountsServerDeps } from "./accounts-http-server.js";
 import { CSRF_COOKIE_NAME, CSRF_HEADER_NAME } from "./csrf.js";
 import type { InviteLinkUseCases } from "./invite-link-handlers.js";
@@ -84,7 +84,7 @@ const JOIN_BODY = { token: "t", email: "ann@acme.test", password: "correct horse
 
 describe("GET /api/accounts/invite-link", () => {
   it("returns the status for the session's tenant, never a token", async () => {
-    const status = { link: { allowedEmailDomain: "acme.test", expiresAt: "2026-08-03T00:00:00.000Z", expired: false }, ssoConfigured: false };
+    const status = { link: { allowedEmailDomain: "acme.test", expiresAt: "2026-08-03T00:00:00.000Z", expired: false } };
     const getInviteLinkStatus = { execute: vi.fn().mockResolvedValue(status) };
 
     const res = await call(server(useCases({ getInviteLinkStatus })), { url: "/api/accounts/invite-link", method: "GET", headers: ADMIN });
@@ -132,8 +132,8 @@ describe("POST /api/accounts/invite-link", () => {
     expect(createInviteLink.execute).toHaveBeenCalledWith({ actingUserId: "user-1", actingRole: "admin", tenantId: "tenant-1", allowedEmailDomain: "acme.test" });
   });
 
-  it("accepts an empty body (SSO configured)", async () => {
-    const createInviteLink = { execute: vi.fn().mockResolvedValue({ token: "raw", allowedEmailDomain: null, expiresAt: "x" }) };
+  it("accepts an empty body (the use case refuses the missing domain)", async () => {
+    const createInviteLink = { execute: vi.fn().mockResolvedValue({ token: "raw", allowedEmailDomain: "acme.test", expiresAt: "x" }) };
 
     const res = await call(server(useCases({ createInviteLink })), { url: "/api/accounts/invite-link", method: "POST", headers: ADMIN });
 
@@ -160,6 +160,37 @@ describe("POST /api/accounts/invite-link", () => {
   });
 });
 
+describe("POST /api/accounts/invite-link permission before bucket", () => {
+  it("refuses a member with 403 without drawing from the tenant bucket", async () => {
+    const tryConsume = vi.fn().mockReturnValue(true);
+    const createInviteLink = { execute: vi.fn() };
+    const srv = server(useCases({ createInviteLink }), { resolveSession: adminSession("member"), rateLimiters: { inviteTenant: { tryConsume } } });
+
+    const res = await call(srv, { url: "/api/accounts/invite-link", method: "POST", headers: ADMIN, body: {} });
+
+    expect(res.status).toBe(403);
+    expect(tryConsume).not.toHaveBeenCalled();
+    expect(createInviteLink.execute).not.toHaveBeenCalled();
+  });
+
+  it("still answers 401 to an unauthenticated caller before anything else", async () => {
+    const tryConsume = vi.fn().mockReturnValue(true);
+    const res = await call(server(useCases(), { rateLimiters: { inviteTenant: { tryConsume } } }), { url: "/api/accounts/invite-link", method: "POST", body: {} });
+
+    expect(res.status).toBe(401);
+    expect(tryConsume).not.toHaveBeenCalled();
+  });
+
+  it("maps an SSO outage to 503 sso_unavailable", async () => {
+    const createInviteLink = { execute: vi.fn().mockRejectedValue(new SsoUnavailableError()) };
+
+    const res = await call(server(useCases({ createInviteLink })), { url: "/api/accounts/invite-link", method: "POST", headers: ADMIN, body: { allowedEmailDomain: "acme.test" } });
+
+    expect(res.status).toBe(503);
+    expect(JSON.parse(res.body)).toEqual({ error: "sso_unavailable" });
+  });
+});
+
 describe("DELETE /api/accounts/invite-link", () => {
   it("revokes the tenant's link", async () => {
     const revokeInviteLink = { execute: vi.fn().mockResolvedValue(undefined) };
@@ -172,6 +203,25 @@ describe("DELETE /api/accounts/invite-link", () => {
 });
 
 describe("POST /api/accounts/join/preview", () => {
+  it("maps an SSO outage to 503 sso_unavailable", async () => {
+    const previewInviteLink = { execute: vi.fn().mockRejectedValue(new SsoUnavailableError()) };
+
+    const res = await call(server(useCases({ previewInviteLink })), { url: "/api/accounts/join/preview", method: "POST", headers: CSRF, body: { token: "t" } });
+
+    expect(res.status).toBe(503);
+    expect(JSON.parse(res.body)).toEqual({ error: "sso_unavailable" });
+  });
+
+  it("maps an SSO outage on join to 503 sso_unavailable, without a session cookie", async () => {
+    const joinViaInviteLink = { execute: vi.fn().mockRejectedValue(new SsoUnavailableError()) };
+
+    const res = await call(server(useCases({ joinViaInviteLink })), { url: "/api/accounts/join", method: "POST", headers: CSRF, body: { token: "t", email: "a@acme.test", password: "correct-horse-battery" } });
+
+    expect(res.status).toBe(503);
+    expect(JSON.parse(res.body)).toEqual({ error: "sso_unavailable" });
+    expect(res.headers?.["set-cookie"]).toBeUndefined();
+  });
+
   it("answers the password method with the domain", async () => {
     const previewInviteLink = { execute: vi.fn().mockResolvedValue({ ok: true, method: "password", domain: "acme.test" }) };
 
@@ -179,14 +229,6 @@ describe("POST /api/accounts/join/preview", () => {
 
     expect(res.status).toBe(200);
     expect(JSON.parse(res.body)).toEqual({ method: "password", domain: "acme.test" });
-  });
-
-  it("answers the sso method", async () => {
-    const previewInviteLink = { execute: vi.fn().mockResolvedValue({ ok: true, method: "sso" }) };
-
-    const res = await call(server(useCases({ previewInviteLink })), { url: "/api/accounts/join/preview", method: "POST", headers: CSRF, body: { token: "t" } });
-
-    expect(JSON.parse(res.body)).toEqual({ method: "sso" });
   });
 
   it("answers 410 for a dead link", async () => {
@@ -242,7 +284,6 @@ describe("POST /api/accounts/join", () => {
 
   it.each([
     ["invalid_or_expired_link", 410],
-    ["sso_required", 403],
     ["domain_not_allowed", 400],
   ])("maps the refusal %s to %i", async (reason, status) => {
     const joinViaInviteLink = { execute: vi.fn().mockResolvedValue({ ok: false, reason }) };
@@ -263,6 +304,16 @@ describe("POST /api/accounts/join", () => {
 
     expect([weakRes.status, takenRes.status]).toEqual([400, 409]);
     expect(JSON.parse(takenRes.body)).toEqual({ error: "email_in_use" });
+  });
+
+  it("answers 202 with joined_sign_in_required and no cookie when the account exists but SSO now applies", async () => {
+    const joinViaInviteLink = { execute: vi.fn().mockResolvedValue({ ok: false, reason: "joined_sign_in_required" }) };
+
+    const res = await call(server(useCases({ joinViaInviteLink })), { url: "/api/accounts/join", method: "POST", headers: CSRF, body: JOIN_BODY });
+
+    expect(res.status).toBe(202);
+    expect(JSON.parse(res.body)).toEqual({ outcome: "joined_sign_in_required" });
+    expect(res.headers?.["set-cookie"]).toBeUndefined();
   });
 
   it("answers 403 without the CSRF pair", async () => {
@@ -323,7 +374,6 @@ describe("join outcome counter", () => {
   });
 
   it.each([
-    ["sso_required", { ok: false, reason: "sso_required" }],
     ["domain_not_allowed", { ok: false, reason: "domain_not_allowed" }],
   ])("counts a refused join: %s", async (outcome, result) => {
     const add = await count("/api/accounts/join", { joinViaInviteLink: { execute: vi.fn().mockResolvedValue(result) } }, JOIN_BODY);

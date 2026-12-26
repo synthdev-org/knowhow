@@ -405,39 +405,17 @@ vi.mock("../config/admin.config.js", () => ({ loadAdminConfig: loadAdminConfigMo
 // of their constructors do I/O (mirrors the `@knowhow/wiki` partial-mock
 // convention above), so main()'s actual d.13 wiring composition (which
 // use-case gets which dependency) is exercised, not bypassed.
-// `OidcLoginAttemptPurgeScheduler` is the one exception (full fake, not left
-// real): it owns a real interval-loop side effect (`.start()` -> real
-// `setInterval`, since main() never injects a custom tick source) that must
-// never fire for real in a unit test (rule-testing rule 6) — the exact same
-// reasoning that already fakes `RaptorScheduler`/`CommunityDetectionScheduler`
-// (@knowhow/indexing, above) and `ReconciliationScheduler`
-// (@knowhow/reconciliation, above). main.ts's Phase 4 SSO wiring introduced
-// this fifth real-timer scheduler of the identical shape; it gets the
-// identical fake-class treatment.
 const accountsListenMock = vi.fn();
 const accountsServerOnMock = vi.fn();
 const createAccountsServerMock = vi.fn().mockReturnValue({
   server: { listen: accountsListenMock, on: accountsServerOnMock },
   close: vi.fn().mockResolvedValue(undefined),
 });
-const { oidcLoginAttemptPurgeSchedulerCtorMock, oidcLoginAttemptPurgeSchedulerStartMock } = vi.hoisted(() => ({
-  oidcLoginAttemptPurgeSchedulerCtorMock: vi.fn(),
-  oidcLoginAttemptPurgeSchedulerStartMock: vi.fn(),
-}));
 vi.mock("@knowhow/accounts", async (importActual) => {
   const actual = await importActual<typeof import("@knowhow/accounts")>();
-  class FakeOidcLoginAttemptPurgeScheduler {
-    constructor(opts: unknown) {
-      oidcLoginAttemptPurgeSchedulerCtorMock(opts);
-    }
-    start() {
-      oidcLoginAttemptPurgeSchedulerStartMock();
-    }
-  }
   return {
     ...actual,
     createAccountsServer: createAccountsServerMock,
-    OidcLoginAttemptPurgeScheduler: FakeOidcLoginAttemptPurgeScheduler,
   };
 });
 
@@ -1162,8 +1140,11 @@ describe("main", () => {
       connectionTimeoutMillis: 5_000,
     });
     expect(runMigrationsMock).toHaveBeenCalledTimes(1);
-    expect(runMigrationsMock).toHaveBeenCalledWith(poolInstances[1]);
+    // One dedicated connection from the migration pool (BEGIN/DDL/COMMIT must share a session), released afterwards.
+    const migrationClient = (await poolInstances[1]?.connect()) as { release: ReturnType<typeof vi.fn> };
+    expect(runMigrationsMock).toHaveBeenCalledWith(migrationClient, []);
     expect(runMigrationsMock).not.toHaveBeenCalledWith(poolInstances[0]);
+    expect(migrationClient.release).toHaveBeenCalledTimes(1);
     // The migration pool is closed once migrations finish — it must not
     // linger as a second, unused open connection pool for the rest of the
     // process's lifetime.
@@ -1564,75 +1545,6 @@ describe("main", () => {
     await expect(options.readinessCheck?.()).resolves.toBe(true);
 
     expect(accountsListenMock).toHaveBeenCalledWith(3630);
-  });
-
-  it("does NOT wire the four OIDC-config use cases when ssoEnabled is falsy (loadAccountsConfigMock's own default — spec-sso.md 'Compatibility & rollout')", async () => {
-    await mainModule.main();
-
-    const [deps] = createAccountsServerMock.mock.calls[0] as [
-      { configureOidc: unknown; updateOidcConfig: unknown; disableOidc: unknown; getOidcConfig: unknown },
-      unknown,
-    ];
-    expect(deps.configureOidc).toBeUndefined();
-    expect(deps.updateOidcConfig).toBeUndefined();
-    expect(deps.disableOidc).toBeUndefined();
-    expect(deps.getOidcConfig).toBeUndefined();
-  });
-
-  it("wires and exposes the four OIDC-config use cases on accountsServerDeps when ssoEnabled is true (spec-sso.md R3-R6; plan-sso-delivery.md Phase 2)", async () => {
-    loadAccountsConfigMock.mockReturnValueOnce({
-      port: undefined,
-      transportEnabled: true,
-      publicSignupEnabled: true,
-      sessionTtlMs: 3_600_000,
-      invitationTtlMs: 86_400_000,
-      passwordResetTtlMs: 3_600_000,
-      trustedProxyHops: 1,
-      ssoEnabled: true,
-      oidcEncryptionKey: Buffer.alloc(32, 7),
-      oidcRedirectBaseUrl: "https://accounts.example.com/api/accounts/sso/callback",
-    });
-
-    await mainModule.main();
-
-    const [deps] = createAccountsServerMock.mock.calls[0] as [
-      { configureOidc: unknown; updateOidcConfig: unknown; disableOidc: unknown; getOidcConfig: unknown },
-      unknown,
-    ];
-    expect(deps.configureOidc).toBeDefined();
-    expect(deps.updateOidcConfig).toBeDefined();
-    expect(deps.disableOidc).toBeDefined();
-    expect(deps.getOidcConfig).toBeDefined();
-  });
-
-  it("logs and skips (never throws) when ssoEnabled is true but oidcEncryptionKey somehow wasn't loaded — the same defensive invariant loadAccountsConfig() itself already fails fast on", async () => {
-    loadAccountsConfigMock.mockReturnValueOnce({
-      port: undefined,
-      transportEnabled: true,
-      publicSignupEnabled: true,
-      sessionTtlMs: 3_600_000,
-      invitationTtlMs: 86_400_000,
-      passwordResetTtlMs: 3_600_000,
-      trustedProxyHops: 1,
-      ssoEnabled: true,
-      oidcEncryptionKey: undefined,
-      oidcRedirectBaseUrl: undefined,
-    });
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-
-    try {
-      await expect(mainModule.main()).resolves.toBeUndefined();
-
-      expect(accountsListenMock).not.toHaveBeenCalled();
-      // The listeners wired earlier in main() must still have started —
-      // same "already-bound surfaces stay up" contract as the existing
-      // "logs and skips ... when accounts/'s transport fails to construct"
-      // test above.
-      expect(mcpListenMock).toHaveBeenCalledWith(3600);
-      expect(wikiListenMock).toHaveBeenCalledWith(3610);
-    } finally {
-      errorSpy.mockRestore();
-    }
   });
 
   it("listens on ACCOUNTS_HTTP_PORT when set, instead of the default port", async () => {

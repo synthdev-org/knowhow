@@ -188,10 +188,9 @@ describe("handleCreateWikiConfluenceExportConfig", () => {
   // singleton-per-tenant config (WikiExportSettingsScreen.tsx's own header
   // comment: the admin UI always starts from `config === null` and can only
   // ever call `create`, never `update`, once a row already exists from an
-  // earlier session). Mirrors oidc-handlers.ts's identical
-  // OidcConfigAlreadyExistsError -> 409 already_exists mapping for the same
-  // singleton-per-tenant shape — this file's own `mapUseCaseError` was
-  // missing the equivalent case, so this error fell through to the generic
+  // earlier session). This file's `mapUseCaseError` (the 409
+  // already_exists mapping for a singleton-per-tenant shape) was
+  // missing the case, so this error fell through to the generic
   // 503 bucket (a false "server unavailable" reading of a well-defined,
   // expected state conflict, plus a spurious console.error).
   it("maps a use-case ConfluenceExportConfigAlreadyExistsError to 409 already_exists", async () => {

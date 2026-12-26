@@ -23,10 +23,30 @@ individual, or by a company or organization below both thresholds.
 You may not alter, remove, or obscure any licensing, copyright, or other notices of the licensor
 in the software. Any use of the licensor's trademarks is subject to applicable law.
 
-Other than the two limitations above, nothing in this license restricts use of any capability of
-the software. There are no paid features and no license keys. An individual, or a company or
-organization below both thresholds in the first limitation, may use every capability of the
-software without restriction and without a signup.
+You may not provide the software to third parties as a hosted or managed service, where the
+service gives users access to any substantial set of the features or functionality of the
+software, unless you hold a separate commercial license from the licensor covering that use.
+
+Other than the limitations above, nothing in this license restricts use of any capability of the
+software that the licensor makes available under these terms. An individual, or a company or
+organization below both thresholds in the first limitation, may use every such capability
+without restriction and without a signup, except as the limitation on hosted or managed services
+provides.
+
+Commercial Licenses
+
+To obtain a commercial license, contact the licensor at admin@mystery.digital.
+
+Additional Components
+
+The licensor may offer additional features, components, or services separately, under a separate
+commercial license. They are not part of the software licensed under these terms.
+
+Separately Licensed Packages
+
+Packages that the licensor distributes with their own license file, such as client libraries and
+framework integrations that carry an MIT license, are licensed under the terms of that file. They
+are not "the software" for the purposes of these terms.
 
 Patents
 

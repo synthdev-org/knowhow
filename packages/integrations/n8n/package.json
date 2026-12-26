@@ -1,0 +1,31 @@
+{
+  "name": "n8n-nodes-knowhow",
+  "version": "0.0.0",
+  "license": "MIT",
+  "description": "n8n community node for a knowhow knowledge base: Search, Fetch and Remember.",
+  "keywords": ["n8n-community-node-package", "knowhow"],
+  "files": ["dist"],
+  "engines": { "node": ">=20.3" },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "esbuild credentials/KnowhowApi.credentials.ts nodes/Knowhow/Knowhow.node.ts --bundle --platform=node --target=node20 --format=cjs --external:n8n-workflow --outdir=dist --outbase=. && cp nodes/Knowhow/knowhow.svg dist/nodes/Knowhow/",
+    "test": "vitest run"
+  },
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "credentials": ["dist/credentials/KnowhowApi.credentials.js"],
+    "nodes": ["dist/nodes/Knowhow/Knowhow.node.js"]
+  },
+  "peerDependencies": {
+    "n8n-workflow": "*"
+  },
+  "devDependencies": {
+    "@knowhow/client": "workspace:*",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@types/node": "^26.1.1",
+    "esbuild": "^0.28.2",
+    "n8n-workflow": "3.7.3",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

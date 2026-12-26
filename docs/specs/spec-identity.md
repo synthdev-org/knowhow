@@ -280,7 +280,9 @@ token shape (`spec-mcp-server.md`'s "Access control" section, Decision 7) via a 
 `Principal.scopes` population from an OAuth token remain out of scope of this adapter (see
 Non-goals) — this closes the "designed-for" extension test PRD reasoning, but only for the machine-
 credential case; a human-facing external-IdP login flow is a different concern already covered by
-`spec-sso.md`, inside `accounts/`'s own boundary.
+`spec-sso.md` (removed; see git history), inside `accounts/`'s own boundary.
+
+> **Amended (2026-12-25):** human-facing SSO (`spec-sso.md`) was removed from this repo; it is an enterprise plugin outside it. The remark above, and the "Non-goals" remark that SSO is "already resolved by `spec-sso.md`", now refer to that external plugin. This spec's machine-credential OIDC is unchanged.
 
 ### (d) Webhook-token adapter — `WebhookTokenResolver` (backs `connectors/webhook/adapters/http`,
 `spec-webhook-connector.md`, decided)
@@ -309,7 +311,7 @@ resolver — `identity/`'s job stops at "who, which tenant," per principle 3.
 
 ### (e) Agent-note-key adapter — `AgentKeyResolver` (backs `agent-notes/adapters/http`, `spec-agent-notes.md`)
 
-**Amended (2026-12-23, `spec-agent-notes.md` D8/D13/D14, `docs/plans/plan-agent-notes.md` Phase 0;
+**Amended (2026-12-23, `spec-agent-notes.md` D8/D13/D14, `docs/plans/plan-agent-notes.md` (removed; see git history) Phase 0;
 proposed, not built).** Handles `{ kind: 'agent_note_key'; token }` (token prefix `knk_`). Hashes
 `token` (the existing `domain/hash-token.ts`) and calls `identity.resolve_agent_key(hash)`; a
 miss, a row whose `status != 'active'`, or a row past `expires_at` → `unauthenticated` (one
@@ -609,7 +611,7 @@ recorded here as the record of what `identity/` closed, using the established `~
    table, updated the system-overview identity/auth line, and folded `spec-identity.md` into the
    decided/normative spec list.
 
-## Amended 2026-12-25 (`plan-rag-gaps-2026-12.md`, Phase 0; built in Phase 7): `Principal.scopes` population
+## Amended 2026-12-25 (`plan-rag-gaps-2026-12.md` (removed; see git history), Phase 0; built in Phase 7): `Principal.scopes` population
 
 `Principal.scopes` has been declared reserved ("never present"); its only reader is `mcp-server`'s `buildQueryContext`.
 Phase 7 lets an `api_key` credential carry an optional default scope set: an expand-only nullable `default_scopes text[]`
@@ -717,3 +719,9 @@ elsewhere in this repo: the shared-leaf-module shape of `tenancy/`/`embedding/` 
 and the microkernel/pluggable-adapter axis of `spec-connectors.md` — here an open-ended set of
 *credential sources* behind one stable `IdentityResolver` contract, the exact analogue of
 `connectors/`'s open-ended set of *content sources* behind one `Connector` SPI.
+
+## Amendment (2026-12-25): human SSO is a plugin, not an `identity/` credential
+
+Human single sign-on never becomes a `Credential` variant here: it ends in an `accounts/` session, which is not an `identity/`
+concern. It is delivered by the optional enterprise plugin behind `SsoLoginPort`/`SsoAdminPort` (`spec-tier1-sso-extraction-port.md`,
+`docs/adr/0009`). The machine-credential OIDC adapter described above is unaffected and does not use the plugin.

@@ -152,28 +152,12 @@ function fakeResolvedSession(overrides: { userId?: string; tenantId?: string; ro
 
 const SESSION_COOKIE_HEADER = { cookie: "knowhow_session=tok" };
 
-/** `fakeDeps()` plus all four SSO/OIDC-config use cases present — the
- * precondition `createAccountsServer`'s own `oidcConfigRouteContext` needs
- * before it builds a non-`undefined` context (see accounts-http-server.ts's
- * own `AccountsServerDeps.configureOidc` doc comment: "all four are always
- * present or all four are always absent"). */
-function ssoDeps(overrides: Partial<AccountsServerDeps> = {}): AccountsServerDeps {
-  return fakeDeps({
-    configureOidc: unexercisedUseCase(),
-    updateOidcConfig: unexercisedUseCase(),
-    disableOidc: unexercisedUseCase(),
-    getOidcConfig: unexercisedUseCase(),
-    ...overrides,
-  });
-}
-
 /** `fakeDeps()` plus the three wiki Confluence-export-config use cases and
  * `confluenceExportIntervalMs` — the precondition `createAccountsServer`'s
  * own `wikiExportRouteContext` needs before it builds a non-`undefined`
  * context (see accounts-http-server.ts's own
  * `AccountsServerDeps.createWikiConfluenceExportConfig` doc comment: "all
- * four are always present or all four are always absent"). Mirrors
- * `ssoDeps()` immediately above exactly. */
+ * four are always present or all four are always absent"). */
 function wikiExportDeps(overrides: Partial<AccountsServerDeps> = {}): AccountsServerDeps {
   return fakeDeps({
     createWikiConfluenceExportConfig: unexercisedUseCase(),
@@ -480,21 +464,6 @@ describe("createAccountsServer route-context wiring — shared rate-limit-reject
     expect(res.status).toBe(429);
     expect(meter.counters.get("knowhow.accounts.rate_limit.rejections")?.add).toHaveBeenCalledWith(1, { route: "api-keys" });
   });
-
-  it("increments the shared counter when POST /api/accounts/oidc-config is tenant-rate-limited", async () => {
-    const meter = fakeMeter();
-    const deps = ssoDeps({
-      meter,
-      resolveSession: fakeResolvedSession(),
-      rateLimiters: { oidcConfigTenant: { tryConsume: () => false } },
-    });
-    const { server } = createAccountsServer(deps);
-
-    const res = await dispatch(server, "/api/accounts/oidc-config", "POST", SESSION_COOKIE_HEADER);
-
-    expect(res.status).toBe(429);
-    expect(meter.counters.get("knowhow.accounts.rate_limit.rejections")?.add).toHaveBeenCalledWith(1, { route: "oidc-config" });
-  });
 });
 
 describe("createAccountsServer routing — exact-path routes reject an unexpected method", () => {
@@ -524,42 +493,6 @@ describe("createAccountsServer routing — exact-path routes reject an unexpecte
 
   it.each(cases)("$name: TRACE on the exact same path falls through to 404, not the route's own handler", async ({ path }) => {
     const { server } = createAccountsServer(fakeDeps());
-
-    const res = await dispatch(server, path, "TRACE");
-
-    expect(res.status).toBe(404);
-    expect(JSON.parse(res.body)).toEqual({ error: "not_found" });
-  });
-});
-
-// A dedicated block for the three SSO login-flow routes: unlike every other
-// exact-path route above, `handleLoginMethod`/`handleStartOidc`/
-// `handleSsoCallback` each 404 INTERNALLY (auth-handlers.ts's own doc
-// comment) whenever their own SSO deps are absent — which is exactly
-// `fakeDeps()`'s baseline. Reusing the generic "TRACE -> 404" case above
-// against that baseline would therefore pass for the WRONG reason (the
-// handler's own not-wired 404, not the dispatch's method check), masking a
-// real routing mutant. Wiring the SSO deps here means a wrongly-routed TRACE
-// request reaches real handler logic and answers something other than 404
-// (400 invalid_argument, in every one of these three), making this a real
-// test of the dispatch condition.
-describe("createAccountsServer routing — SSO login-flow routes (wired)", () => {
-  function loginFlowDeps(): AccountsServerDeps {
-    return fakeDeps({
-      resolveLoginMethod: unexercisedUseCase(),
-      completeOidcLogin: { ...unexercisedUseCase(), abandon: vi.fn() },
-      oidcRedirectUri: "https://example.com/api/accounts/sso/callback",
-    });
-  }
-
-  const cases = [
-    { name: "GET /api/accounts/login-method", path: "/api/accounts/login-method" },
-    { name: "POST /api/accounts/sso/start", path: "/api/accounts/sso/start" },
-    { name: "GET /api/accounts/sso/callback", path: "/api/accounts/sso/callback" },
-  ];
-
-  it.each(cases)("$name: TRACE on the exact same path falls through to 404, not the route's own handler", async ({ path }) => {
-    const { server } = createAccountsServer(loginFlowDeps());
 
     const res = await dispatch(server, path, "TRACE");
 
@@ -610,91 +543,16 @@ describe("createAccountsServer routing — parameterized (regex) routes", () => 
   });
 });
 
-describe("createAccountsServer routing — OIDC-config routes (SSO wired)", () => {
-  const cases = [
-    { name: "GET /oidc-config", path: "/api/accounts/oidc-config", method: "GET" },
-    { name: "PUT /oidc-config", path: "/api/accounts/oidc-config", method: "PUT" },
-    { name: "POST /oidc-config/disable", path: "/api/accounts/oidc-config/disable", method: "POST" },
-  ];
-
-  it.each(cases)("$name: an unexpected method on the exact same path still answers 404", async ({ path }) => {
-    const { server } = createAccountsServer(ssoDeps());
-
-    const res = await dispatch(server, path, "TRACE");
-
-    expect(res.status).toBe(404);
-  });
-
-  it.each(cases)("$name: an unexpected path with the correct method still answers 404", async ({ path, method }) => {
-    const { server } = createAccountsServer(ssoDeps());
-
-    const res = await dispatch(server, `${path}-nope`, method);
-
-    expect(res.status).toBe(404);
-  });
-});
-
-describe("createAccountsServer OIDC-config context — requires ALL four use cases", () => {
-  it("answers 404 for GET /oidc-config when only configureOidc is missing", async () => {
-    const { server } = createAccountsServer(
-      fakeDeps({ updateOidcConfig: unexercisedUseCase(), disableOidc: unexercisedUseCase(), getOidcConfig: unexercisedUseCase() }),
-    );
-
-    const res = await dispatch(server, "/api/accounts/oidc-config", "GET");
-
-    expect(res.status).toBe(404);
-  });
-
-  it("answers 404 for GET /oidc-config when only updateOidcConfig is missing", async () => {
-    const { server } = createAccountsServer(
-      fakeDeps({ configureOidc: unexercisedUseCase(), disableOidc: unexercisedUseCase(), getOidcConfig: unexercisedUseCase() }),
-    );
-
-    const res = await dispatch(server, "/api/accounts/oidc-config", "GET");
-
-    expect(res.status).toBe(404);
-  });
-
-  it("answers 404 for GET /oidc-config when only disableOidc is missing", async () => {
-    const { server } = createAccountsServer(
-      fakeDeps({ configureOidc: unexercisedUseCase(), updateOidcConfig: unexercisedUseCase(), getOidcConfig: unexercisedUseCase() }),
-    );
-
-    const res = await dispatch(server, "/api/accounts/oidc-config", "GET");
-
-    expect(res.status).toBe(404);
-  });
-
-  it("answers 404 for GET /oidc-config when only getOidcConfig is missing", async () => {
-    const { server } = createAccountsServer(
-      fakeDeps({ configureOidc: unexercisedUseCase(), updateOidcConfig: unexercisedUseCase(), disableOidc: unexercisedUseCase() }),
-    );
-
-    const res = await dispatch(server, "/api/accounts/oidc-config", "GET");
-
-    expect(res.status).toBe(404);
-  });
-
-  it("wires the real handler (not 404) once all four are present", async () => {
-    const { server } = createAccountsServer(ssoDeps());
-
-    const res = await dispatch(server, "/api/accounts/oidc-config", "GET");
-
-    expect(res.status).not.toBe(404);
-  });
-});
-
 // docs/plans/plan-complete-wiki.md Phase 4's three wiki Confluence-export-
 // config management-plane routes — closes the gap an independent audit
 // found: `handleCreateWikiConfluenceExportConfig`/`handleUpdateWikiConfluenceExportConfig`/
 // `handleDisableWikiConfluenceExportConfig` (wiki-export-handlers.ts) were
 // fully implemented and unit-tested one layer lower (that file's own
 // fake-req/fake-response harness) but never wired into this dispatch table.
-// Mirrors the OIDC-config blocks immediately above exactly — same
-// undefined-context-until-all-fields-present shape, same absent-by-default
-// baseline (`fakeDeps()` never includes these three fields, unlike
-// `ssoDeps()`'s SSO quartet, so every OTHER test in this file already
-// proves these routes 404 when the feature isn't wired).
+// Undefined-context-until-all-fields-present shape, absent-by-default
+// baseline (`fakeDeps()` never includes these three fields, so every OTHER
+// test in this file already proves these routes 404 when the feature isn't
+// wired).
 describe("createAccountsServer routing — wiki Confluence-export-config routes (feature wired)", () => {
   const cases = [
     { name: "POST /wiki/confluence-export-config", path: "/api/accounts/wiki/confluence-export-config", method: "POST" },

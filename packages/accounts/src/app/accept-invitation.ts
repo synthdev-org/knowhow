@@ -2,22 +2,20 @@
 // #12 — this is where the accounts.user row is actually created, not at
 // invite time; a user row requires a chosen password). Claiming the invitation
 // and creating the user is one atomic port call.
-//
-// docs/plans/plan-sso-delivery.md Phase 1 (R2): session issuance delegates
-// to the shared `mintSession` helper (`session-issuer.ts`), the same path
-// `Login` now uses — factoring out the token-generate/hash/
-// `sessionStore.insert` block this file used to duplicate inline.
+
+import type { SsoLoginPort } from "@knowhow/tier1-ports";
 
 import type { Clock } from "../domain/clock.js";
+import { SsoUnavailableError } from "../domain/errors.js";
 import { hashOpaqueToken } from "../domain/hash-token.js";
 import type { InvitationRepository } from "../domain/invitation-repository.js";
-import type { OidcConfigRepository } from "../domain/oidc-config-repository.js";
 import { assertAcceptablePassword } from "../domain/password-policy.js";
 import type { PasswordHasher } from "../domain/password-hasher.js";
 import type { SecureTokenGenerator } from "../domain/secure-token-generator.js";
 import type { Session } from "../domain/session.js";
 import type { SessionStore } from "../domain/session-store.js";
-import { isSsoEnforced, mintSession } from "./session-issuer.js";
+import { NoOpSsoLoginPort } from "../domain/sso-noop.js";
+import { mintSession } from "./session-issuer.js";
 
 export interface AcceptInvitationDeps {
   invitationRepository: InvitationRepository;
@@ -26,8 +24,8 @@ export interface AcceptInvitationDeps {
   secureTokenGenerator: SecureTokenGenerator;
   clock: Clock;
   sessionTtlMs: number;
-  /** Omit when SSO is off, as for `LoginDeps`. */
-  oidcConfigRepository?: Pick<OidcConfigRepository, "findByTenantId">;
+  /** Omit for password-only. */
+  sso?: Pick<SsoLoginPort, "isSsoEnforced">;
 }
 
 export interface AcceptInvitationInput {
@@ -38,7 +36,9 @@ export interface AcceptInvitationInput {
 export type AcceptInvitationResult =
   | { ok: true; token: string; session: Session }
   | { ok: false; reason: "invalid_or_expired_token" }
-  | { ok: false; reason: "sso_required" };
+  | { ok: false; reason: "sso_required" }
+  /** The user row is committed but SSO became enforced meanwhile (or the guard faulted), so no session was minted; the caller must send the user to sign in. */
+  | { ok: false; reason: "joined_sign_in_required" };
 
 const INVALID_OR_EXPIRED: AcceptInvitationResult = { ok: false, reason: "invalid_or_expired_token" };
 
@@ -62,7 +62,7 @@ export class AcceptInvitation {
     }
 
     // Left pending, so the first SSO sign-in provisions with the invited role.
-    if (this.deps.oidcConfigRepository && (await isSsoEnforced(this.deps.oidcConfigRepository, invitation.tenantId))) {
+    if (await (this.deps.sso ?? NoOpSsoLoginPort).isSsoEnforced(invitation.tenantId)) {
       return { ok: false, reason: "sso_required" };
     }
 
@@ -73,6 +73,18 @@ export class AcceptInvitation {
     const user = await this.deps.invitationRepository.accept(invitation, passwordHash);
     if (!user) {
       return INVALID_OR_EXPIRED;
+    }
+
+    // An admin may have enforced SSO since the check above; the plugin owns that data, so the accept
+    // transaction cannot lock it. Same fail-closed shape as JoinViaInviteLink: the account stays, no session.
+    const enforced = await (this.deps.sso ?? NoOpSsoLoginPort).isSsoEnforced(invitation.tenantId).catch((error: unknown) => {
+      if (error instanceof SsoUnavailableError) {
+        return true;
+      }
+      throw error;
+    });
+    if (enforced) {
+      return { ok: false, reason: "joined_sign_in_required" };
     }
 
     const { token: sessionToken, session } = await mintSession(user, {

@@ -62,3 +62,13 @@ export function resolveNotesConfig(flags: NotesConfigFlags, env: NotesConfigEnv)
   const timeoutMs = Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_REQUEST_TIMEOUT_MS;
   return { baseUrl, key, timeoutMs };
 }
+
+/** True when `remember` could work from this environment (URL and key present and valid). Never exposes either. */
+export function notesConfigured(env: NotesConfigEnv): boolean {
+  try {
+    resolveNotesConfig({}, env);
+    return true;
+  } catch {
+    return false;
+  }
+}

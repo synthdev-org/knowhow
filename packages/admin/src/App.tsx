@@ -25,18 +25,11 @@
 // Phase 4), and Conflicts (reconciliation) are all real screens, unchanged
 // by this wrapping (Decision 4: "only wrapped").
 //
-// `/admin/sso` (plan-sso-delivery.md Phase 3, spec-sso.md UX "Admin settings")
-// renders the real `SsoSettingsScreen` — the tenant's OIDC configuration
-// form, "Test connection" save, and (inert until Phase 4) "Require SSO"
-// switch — following the exact same Screen/Panel split and nav-registration
-// pattern as `/admin/connectors`/`/admin/conflicts` above.
-//
 // `/admin/wiki-export` (plan-complete-wiki.md Phase 4) renders the real
 // `WikiExportSettingsScreen` — the tenant's Confluence export destination
 // config (baseUrl/spaceKey/rootPageId, write-only apiToken, status toggle),
-// following the exact same Screen/Panel split and nav-registration pattern
-// as `/admin/sso` above (that screen's own header comment names
-// `SsoSettingsScreen`/`SsoSettingsPanel` as its closest UI precedent).
+// following the Screen/Panel split and nav-registration pattern of
+// `/admin/connectors`/`/admin/conflicts`.
 //
 // `/admin/oauth-clients` (docs/plans/plan-oidc-machine-credentials.md
 // Phase 4) renders the real `OAuthClientsScreen` — admin-only registration/
@@ -50,10 +43,8 @@
 // renders the real `EnrichmentSettingsScreen` — the tenant's `source =
 // "code"` enrichment-layer (propositions/GraphRAG) overrides, following the
 // exact same Screen/Panel split and nav-registration pattern as
-// `/admin/sso`/`/admin/wiki-export` above (that screen's own header comment
-// names `SsoSettingsScreen`/`SsoSettingsPanel` as its closest UI precedent).
-// No `role: "admin"` nav filter, per that plan's Assumptions — visible to
-// both roles, same as SSO/Confluence export.
+// `/admin/wiki-export` above. No `role: "admin"` nav filter, per that plan's
+// Assumptions — visible to both roles, same as Confluence export.
 import { Heading } from "@knowhow/ui";
 
 import { AppShell } from "./shell/AppShell";
@@ -72,8 +63,6 @@ import { MembersScreen } from "./screens/members/MembersScreen";
 import { ConventionRulesScreen } from "./screens/convention-rules/ConventionRulesScreen";
 import { ProjectsScreen } from "./screens/projects/ProjectsScreen";
 import { OAuthClientsScreen } from "./screens/oauth-clients/OAuthClientsScreen";
-import { SetupWizardScreen } from "./screens/setup/SetupWizardScreen";
-import { SsoSettingsScreen } from "./screens/sso/SsoSettingsScreen";
 import { WikiExportSettingsScreen } from "./screens/wiki-export/WikiExportSettingsScreen";
 
 const KNOWN_ROUTES = [
@@ -88,8 +77,6 @@ const KNOWN_ROUTES = [
   "/admin/projects",
   "/admin/convention-rules",
   "/admin/confluence-pages",
-  "/admin/sso",
-  "/admin/setup",
   "/admin/wiki-export",
   "/admin/oauth-clients",
   "/admin/llm-usage",
@@ -139,10 +126,6 @@ export function App({ pathname = window.location.pathname }: AppProps) {
             return <ConventionRulesScreen />;
           case "/admin/confluence-pages":
             return <ConfluencePagesScreen />;
-          case "/admin/setup":
-            return <SetupWizardScreen />;
-          case "/admin/sso":
-            return <SsoSettingsScreen />;
           case "/admin/wiki-export":
             return <WikiExportSettingsScreen />;
           case "/admin/oauth-clients":

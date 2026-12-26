@@ -1,17 +1,7 @@
-// docs/plans/plan-sso-delivery.md "Assumptions" — "Domain-match algorithm
-// for R10's JIT gate is exact, case-insensitive equality on the substring
-// after the last `@` — never a suffix/substring/`endsWith` check." Shared by
-// `ResolveLoginMethod` (R7 — extracts the domain to feed the CITEXT lookup)
-// and `OidcAuthenticationMethod` (R10 — compares the ID token's asserted
-// email domain against the already-fetched `OidcConfig.allowedEmailDomain`
-// in application code, not SQL) so both places use the IDENTICAL algorithm.
-//
-// Deliberately a strict `local@domain` parse (reject zero OR multiple `@`
-// characters) rather than `lastIndexOf`/`endsWith` — a naive
-// `endsWith(allowedDomain)` or SQL `LIKE '%' || domain` check would let
-// `attacker@acme.com.evil.com` (or a sibling domain) JIT-provision into an
-// `acme.com` tenant, defeating the one gate spec-sso.md Design Principle 4
-// exists to enforce.
+// Email-domain helpers for invite links' allowed-domain rule: exact,
+// case-insensitive equality on the substring after the single `@` — never a
+// suffix/substring/`endsWith` check, so `attacker@acme.com.evil.com` cannot
+// join an `acme.com` tenant.
 
 import { ValidationError } from "./errors.js";
 

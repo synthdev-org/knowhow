@@ -21,6 +21,7 @@
     "wiki:admin": "tsx apps/server/src/tooling/wiki-admin-cli.ts",
     "scale:dense-arm": "tsx tools/dense-arm-scale-check.ts",
     "bench:agent-notes": "tsx tools/agent-notes-search-latency-check.ts",
+    "bench": "tsx tools/bench/cli.ts",
     "eval:golden-set": "tsx tools/golden-set-search-eval.ts",
     "eval:mcp-payload": "tsx tools/golden-set-mcp-payload-eval.ts",
     "eval:provider-check": "tsx tools/provider-contract-check.ts",

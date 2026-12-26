@@ -10,6 +10,9 @@ import { describe, expect, it } from "vitest";
 const packageJsonPath = fileURLToPath(new URL("../package.json", import.meta.url));
 const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8"));
 
+// os/cpu stay linux/x64 on purpose: the npm tarball ships the single binary the
+// `gates` job builds (linux-x64). The four-target binaries are distributed via
+// the GitHub Release + /install.sh, not npm.
 describe("package.json platform restriction", () => {
   it("restricts install to linux", () => {
     expect(packageJson.os).toEqual(["linux"]);

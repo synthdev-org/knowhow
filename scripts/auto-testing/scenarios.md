@@ -95,12 +95,8 @@ what counts as pass/fail.
     Pass: invited user gets member-level (not admin-level) access.
     (`spec-accounts.md`)
 
-15. **SSO login** (best-effort) — if a stub/test IdP is already configured
-    for dev, exercise admin-configured OIDC login end to end. If no such
-    fixture exists in this environment, log a Coverage row of `blocked`
-    with "no dev IdP fixture" rather than attempting to stand one up
-    mid-scenario — that's a separate piece of setup work, not a bug fix.
-    (`spec-sso.md`)
+15. **(removed 2026-12-25)** — SSO login left this repo; the number is kept so
+    the scenarios below keep theirs.
 
 16. **Admin — member lifecycle (role change, removal, last-admin invariant)**
     — using the roster from scenario 14 (or seeding a fresh admin + member

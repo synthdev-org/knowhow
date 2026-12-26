@@ -1,0 +1,39 @@
+{
+  "name": "@knowhow/client",
+  "version": "0.0.0",
+  "license": "MIT",
+  "description": "Typed TypeScript client for a knowhow deployment (MCP search/fetch/related and agent notes).",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "dist",
+    "!**/*.test.js",
+    "!**/*.test.d.ts",
+    "!**/*.test.js.map"
+  ],
+  "engines": {
+    "node": ">=20.3"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.1",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

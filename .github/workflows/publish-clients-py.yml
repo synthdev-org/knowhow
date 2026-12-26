@@ -1,0 +1,96 @@
+name: Publish clients (PyPI)
+
+# NEVER RUN. No `knowhow-py-v*` tag has been pushed and nothing has been
+# published to PyPI. Modeled on publish-knowhow-axi.yml. Docs: docs/adr/0012,
+# docs/tenant-guides/sdks.md.
+#
+# Publishes knowhow-client first, then knowhow-langgraph, knowhow-crewai,
+# knowhow-llamaindex, knowhow-openai-agents (they depend on knowhow-client>=0.1,<1,
+# which is why the order matters and why none of them installs from an index today).
+#
+# Uses PyPI trusted publishing (OIDC, no stored token). Before the first run a human must:
+#   - protect the tag pattern `knowhow-py-v*` (Settings > Tags);
+#   - create the GitHub Environment `pypi-knowhow` with required reviewers;
+#   - register a trusted publisher on PyPI for each of the five projects (owner, repo,
+#     workflow file publish-clients-py.yml, environment pypi-knowhow). A pending publisher
+#     can create a project that does not exist yet.
+# Provenance: gh-action-pypi-publish v1 generates PEP 740 attestations by default under
+# trusted publishing; this has not been confirmed on a real run.
+#
+# Pinned SHAs: checkout, pnpm, setup-node, upload/download-artifact are copied from
+# publish-knowhow-axi.yml; setup-python and pypa/gh-action-pypi-publish (v1.14.3,
+# 7245906fb61fa33a13554f9d5fb856fe61758086) were resolved from their public releases.
+on:
+  push:
+    tags:
+      - "knowhow-py-v*"
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    name: Test and build distributions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.16.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "20.18.1"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install build -e "packages/client-py[dev]"
+      - run: python -m pytest -q packages/client-py/tests
+      - run: python -m mypy --strict packages/client-py/src
+      - name: Test each integration against the in-repo client
+        run: |
+          for p in crewai langgraph llamaindex openai-agents; do
+            pip install -e "packages/integrations/$p[dev]"
+            python -m pytest -q "packages/integrations/$p/tests"
+          done
+      - name: Build sdists and wheels
+        run: |
+          for d in packages/client-py packages/integrations/langgraph packages/integrations/crewai packages/integrations/llamaindex packages/integrations/openai-agents; do
+            python -m build --outdir "dist/$(basename "$d")" "$d"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: knowhow-py-dist
+          path: dist/
+          retention-days: 7
+
+  publish:
+    name: Publish to PyPI
+    needs: gates
+    runs-on: ubuntu-latest
+    environment: pypi-knowhow
+    permissions:
+      contents: read
+      id-token: write # PyPI trusted publishing (OIDC)
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: knowhow-py-dist
+          path: dist
+      # knowhow-client must exist on the index before the packages that depend on it.
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/client-py
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/langgraph
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/crewai
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/llamaindex
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/openai-agents

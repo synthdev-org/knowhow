@@ -1,8 +1,8 @@
-// Unit test for PasswordAuthenticationMethod's R14 branch (rule-testing
+// Unit test for PasswordAuthenticationMethod's null-password branch (rule-testing
 // rule 4 — faked UserRepository/PasswordHasher ports). Phase 1's own
 // behavior (unknown/suspended/wrong-password/success) is already fully
 // characterized by login.test.ts exercising it through `Login`; this file
-// covers ONLY the domain class directly for R14's `passwordHash === null`
+// covers ONLY the domain class directly for the `passwordHash === null`
 // case, since `Login`'s own test suite constructs users with a real
 // `passwordHash` string throughout.
 
@@ -15,7 +15,7 @@ import { PasswordAuthenticationMethod } from "./authentication-method.js";
 
 const NOW = "2026-08-10T00:00:00.000Z";
 
-const JIT_PROVISIONED_USER: User = {
+const PASSWORDLESS_USER: User = {
   id: "user-1",
   tenantId: "tenant-1",
   email: "user@acme.test",
@@ -60,16 +60,16 @@ function spyingPasswordHasher(): PasswordHasher & { verifyCalls: string[] } {
   };
 }
 
-describe("PasswordAuthenticationMethod.authenticate — R14 (passwordHash === null)", () => {
-  it("returns unauthenticated for a JIT-provisioned (passwordHash: null) user, without ever calling PasswordHasher.verify(password, null)", async () => {
-    const userRepository = fakeUserRepository(JIT_PROVISIONED_USER);
+describe("PasswordAuthenticationMethod.authenticate — null passwordHash", () => {
+  it("returns unauthenticated for a passwordless (passwordHash: null) user, without ever calling PasswordHasher.verify(password, null)", async () => {
+    const userRepository = fakeUserRepository(PASSWORDLESS_USER);
     const passwordHasher = spyingPasswordHasher();
     const method = new PasswordAuthenticationMethod({ userRepository, passwordHasher });
 
-    const outcome = await method.authenticate({ kind: "password", email: JIT_PROVISIONED_USER.email, password: "anything" });
+    const outcome = await method.authenticate({ kind: "password", email: PASSWORDLESS_USER.email, password: "anything" });
 
     expect(outcome).toEqual({ ok: false, reason: "unauthenticated" });
-    // Never called with `null` as the hash argument — R14's own stated
+    // Never called with `null` as the hash argument — the stated
     // acceptance criterion.
     for (const hash of passwordHasher.verifyCalls) {
       expect(hash).not.toBeNull();
@@ -77,11 +77,11 @@ describe("PasswordAuthenticationMethod.authenticate — R14 (passwordHash === nu
   });
 
   it("still pays exactly one PasswordHasher.verify (against a dummy hash) for a null-passwordHash user — same timing cost as every other rejection branch", async () => {
-    const userRepository = fakeUserRepository(JIT_PROVISIONED_USER);
+    const userRepository = fakeUserRepository(PASSWORDLESS_USER);
     const passwordHasher = spyingPasswordHasher();
     const method = new PasswordAuthenticationMethod({ userRepository, passwordHasher });
 
-    await method.authenticate({ kind: "password", email: JIT_PROVISIONED_USER.email, password: "anything" });
+    await method.authenticate({ kind: "password", email: PASSWORDLESS_USER.email, password: "anything" });
 
     expect(passwordHasher.verify).toHaveBeenCalledTimes(1);
   });
@@ -89,9 +89,9 @@ describe("PasswordAuthenticationMethod.authenticate — R14 (passwordHash === nu
   it("PROPERTY: a null-passwordHash user and an unknown user produce the IDENTICAL outcome, each paying exactly one verify call", async () => {
     const nullHasher = spyingPasswordHasher();
     const nullResult = await new PasswordAuthenticationMethod({
-      userRepository: fakeUserRepository(JIT_PROVISIONED_USER),
+      userRepository: fakeUserRepository(PASSWORDLESS_USER),
       passwordHasher: nullHasher,
-    }).authenticate({ kind: "password", email: JIT_PROVISIONED_USER.email, password: "x" });
+    }).authenticate({ kind: "password", email: PASSWORDLESS_USER.email, password: "x" });
 
     const unknownHasher = spyingPasswordHasher();
     const unknownResult = await new PasswordAuthenticationMethod({

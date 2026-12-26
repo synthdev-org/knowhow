@@ -29,6 +29,15 @@ export interface InvitationRepository {
     passwordHash: string,
   ): Promise<User | null>;
 
+  /**
+   * Creates the passwordless active user of an SSO first sign-in in one transaction, with the role of the newest
+   * invitation for `email` (same guards as `accept`: pending, unexpired, newest, sender still an active admin) and
+   * marks that invitation accepted; `member` when there is none. Throws `EmailAlreadyInUseError` with nothing
+   * written, so a lost race or a failed insert leaves the invitation pending.
+   */
+  // eslint-disable-next-line no-unused-vars -- parameter names in a type signature
+  provisionSsoUser(tenantID: string, email: string): Promise<User>;
+
   /** Changes only a `pending` invitation, so a late revoke or accept cannot
    *  overwrite one that was already resolved. Any other pending invitation for
    *  the same email in the tenant is revoked with it. */

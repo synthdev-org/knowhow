@@ -3,59 +3,53 @@
 // through the existing `invite Member` ability. The raw token is returned once,
 // by create, and never stored or readable again.
 
+import type { SsoLoginPort } from "@knowhow/tier1-ports";
+
 import { assertCan, defineAbilityFor } from "../domain/authorization.js";
 import type { Clock } from "../domain/clock.js";
 import { claimableEmailDomain } from "../domain/email-domain.js";
-import { ValidationError } from "../domain/errors.js";
 import { hashOpaqueToken } from "../domain/hash-token.js";
 import { INVITE_LINK_TTL_MS } from "../domain/invite-link.js";
+import { ValidationError } from "../domain/errors.js";
 import type { InviteLinkRepository } from "../domain/invite-link-repository.js";
-import type { OidcConfigRepository } from "../domain/oidc-config-repository.js";
 import type { Role } from "../domain/role.js";
+import { NoOpSsoLoginPort } from "../domain/sso-noop.js";
 import type { SecureTokenGenerator } from "../domain/secure-token-generator.js";
-import { isSsoConfigured } from "./session-issuer.js";
-
-/** Omit when SSO is off on the server: the link is then always a password link. */
-type SsoLookup = Pick<OidcConfigRepository, "findByTenantId" | "findByAllowedDomain">;
 
 export interface CreateInviteLinkDeps {
   inviteLinkRepository: Pick<InviteLinkRepository, "upsert">;
   secureTokenGenerator: SecureTokenGenerator;
   clock: Clock;
-  oidcConfigRepository?: SsoLookup;
+  /** Omit for password-only. */
+  sso?: Pick<SsoLoginPort, "isDomainClaimedByOtherTenant">;
 }
 
 export interface CreateInviteLinkInput {
   actingUserId: string;
   actingRole: Role;
   tenantId: string;
-  /** Ignored while SSO is configured; required (and checked) otherwise. */
+  /** Required: a missing value is refused with a ValidationError. */
   allowedEmailDomain?: string;
 }
 
 export interface CreateInviteLinkResult {
   /** Shown once. */
   token: string;
-  allowedEmailDomain: string | null;
+  allowedEmailDomain: string;
   expiresAt: string;
 }
 
 export class CreateInviteLink {
   constructor(private readonly deps: CreateInviteLinkDeps) {}
 
-  /** May throw {@link ValidationError} (no domain, a public mail domain, or one
-   *  another organisation holds an active SSO config for) or `ForbiddenError`. */
+  /** May throw {@link ValidationError} (no domain or a public mail domain) or `ForbiddenError`. */
   async execute(input: CreateInviteLinkInput): Promise<CreateInviteLinkResult> {
     assertCan(defineAbilityFor(input.actingRole), "invite", "Member");
 
-    const sso = this.deps.oidcConfigRepository;
-    let allowedEmailDomain: string | null = null;
-    if (!sso || !(await isSsoConfigured(sso, input.tenantId))) {
-      allowedEmailDomain = claimableEmailDomain(input.allowedEmailDomain ?? "");
-      const claim = await sso?.findByAllowedDomain(allowedEmailDomain);
-      if (claim && claim.tenantId !== input.tenantId) {
-        throw new ValidationError("allowedEmailDomain", "another organisation uses single sign-on for this domain");
-      }
+    const allowedEmailDomain = claimableEmailDomain(input.allowedEmailDomain ?? "");
+
+    if (await (this.deps.sso ?? NoOpSsoLoginPort).isDomainClaimedByOtherTenant({ tenantId: input.tenantId, domain: allowedEmailDomain })) {
+      throw new ValidationError("allowedEmailDomain", "another organisation uses single sign-on for this domain");
     }
 
     const token = this.deps.secureTokenGenerator.next();
@@ -89,8 +83,6 @@ export class RevokeInviteLink {
 export interface InviteLinkStatus {
   /** `null` when the tenant has no link. Never the token. */
   link: { allowedEmailDomain: string | null; expiresAt: string; expired: boolean } | null;
-  /** The link form hides its domain field when true. */
-  ssoConfigured: boolean;
 }
 
 export class GetInviteLinkStatus {
@@ -98,23 +90,18 @@ export class GetInviteLinkStatus {
     private readonly deps: {
       inviteLinkRepository: Pick<InviteLinkRepository, "findByTenantId">;
       clock: Clock;
-      oidcConfigRepository?: Pick<OidcConfigRepository, "findByTenantId">;
     },
   ) {}
 
   async execute(input: RevokeInviteLinkInput): Promise<InviteLinkStatus> {
     assertCan(defineAbilityFor(input.actingRole), "invite", "Member");
-    const [link, ssoConfigured] = await Promise.all([
-      this.deps.inviteLinkRepository.findByTenantId(input.tenantId),
-      this.deps.oidcConfigRepository ? isSsoConfigured(this.deps.oidcConfigRepository, input.tenantId) : false,
-    ]);
+    const link = await this.deps.inviteLinkRepository.findByTenantId(input.tenantId);
     return {
       link: link && {
         allowedEmailDomain: link.allowedEmailDomain,
         expiresAt: link.expiresAt,
         expired: new Date(link.expiresAt) <= this.deps.clock.now(),
       },
-      ssoConfigured,
     };
   }
 }

@@ -124,8 +124,7 @@ function mapUseCaseError(error: unknown): { status: number; body: ErrorResponse 
   // `ConfluenceExportConfigStore.insert`'s own documented contract (domain/
   // confluence-export-config.ts) — the tenant_id PRIMARY KEY unique-violation
   // a `create` for a tenant that already has a row hits. Mirrors
-  // oidc-handlers.ts's identical OidcConfigAlreadyExistsError -> 409
-  // already_exists mapping for the same singleton-per-tenant shape (this
+  // the singleton-per-tenant 409 already_exists shape (this
   // file's header comment's own "409-for-a-state-conflict" precedent list) —
   // without this case the error fell through to the generic 503 branch
   // below, misreporting a well-defined state conflict as "server
@@ -137,7 +136,7 @@ function mapUseCaseError(error: unknown): { status: number; body: ErrorResponse 
   // rejected because the tenant's export lease is currently held —
   // mirrors this file's sibling handlers' own 409-for-a-state-conflict
   // convention (auth-handlers.ts's already_registered/email_in_use,
-  // member-handlers.ts's last_admin, oidc-handlers.ts's already_exists).
+  // member-handlers.ts's last_admin).
   if (error instanceof ExportInProgressError) {
     return { status: 409, body: { error: "export_in_progress" } };
   }

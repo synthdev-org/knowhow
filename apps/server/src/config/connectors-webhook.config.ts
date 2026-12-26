@@ -40,19 +40,14 @@ export interface ConnectorsWebhookRateLimitConfig {
 
 /** plan-webhook-completion.md Phase 2 — the AES-256-GCM key backing
  *  `WebhookSigningSecretCipher` must decode (standard, NOT URL-safe, base64)
- *  to exactly this many bytes — mirrors accounts.config.ts's own
- *  `OIDC_ENCRYPTION_KEY_BYTES` constant/validation pattern exactly. Generate
- *  one with `openssl rand -base64 32`. */
+ *  to exactly this many bytes. Generate one with `openssl rand -base64 32`. */
 const SIGNING_ENCRYPTION_KEY_BYTES = 32;
 
-/** Unlike `ACCOUNTS_OIDC_ENCRYPTION_KEY` (only required when
- *  `ACCOUNTS_SSO_ENABLED` isn't `"false"`), this key has no equivalent
- *  per-feature kill switch to gate behind — HMAC signing is a per-container
+/** This key has no per-feature kill switch to gate behind — HMAC signing is a per-container
  *  opt-in (whether a container has a secret configured), not a deployment-
  *  wide toggle, and `WebhookContainerAdminService`/`ReceiveWebhook` are
  *  always constructed regardless of `CONNECTORS_WEBHOOK_ENABLED`. So this is
- *  unconditionally required at load time, same fail-fast-at-startup
- *  discipline, just without accounts.config.ts's conditional gate. */
+ *  unconditionally required at load time (fail fast at startup). */
 function loadSigningEncryptionKey(): Buffer {
   const raw = process.env.CONNECTORS_WEBHOOK_SIGNING_ENCRYPTION_KEY;
   if (raw === undefined || raw.trim() === "") {
@@ -105,7 +100,7 @@ export interface ConnectorsWebhookConfig {
    *  base64 — the AES-256-GCM key backing `WebhookSigningSecretCipher`
    *  (plan-webhook-completion.md Phase 2). Always present — see
    *  `loadSigningEncryptionKey`'s own doc comment for why this key has no
-   *  conditional gate the way `ACCOUNTS_OIDC_ENCRYPTION_KEY` does. */
+   *  conditional gate. */
   readonly signingEncryptionKey: Buffer;
   /** CONNECTORS_WEBHOOK_MANIFEST_RECONCILIATION_ENABLED (plan-webhook-
    *  completion.md Phase 3) — gates whether Phase 4's composition root

@@ -8,7 +8,7 @@ export const INVITE_LINK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
  *  `accounts.invite_link` 1:1, minus the hash. */
 export interface InviteLink {
   tenantId: string;
-  /** Domain a password joiner's email must be in; `null` while SSO is configured. */
+  /** Domain a password joiner's email must be in; `null` only on a legacy row (the column is nullable); such a link cannot be used. */
   allowedEmailDomain: string | null;
   createdByUserId: string;
   expiresAt: string;

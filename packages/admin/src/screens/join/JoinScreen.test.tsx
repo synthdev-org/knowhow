@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { App } from "../../App";
+import { LOGIN_ROUTE } from "../../api/client";
 import { JoinScreen, tokenFromHash } from "./JoinScreen";
 
 function json(status: number, body: unknown): Response {
@@ -62,6 +63,16 @@ describe("JoinScreen", () => {
     expect((preview[1]!.headers as Record<string, string>)["x-csrf-token"]).toBe("csrf-1");
   });
 
+  it("tells the user to sign in, and does not navigate, when the account was created but SSO now applies", async () => {
+    const { navigate } = renderJoin(server({ "GET /csrf": CSRF, "POST /join/preview": PASSWORD, "POST /join": () => json(202, { outcome: "joined_sign_in_required" }) }));
+
+    await fillAndSubmit();
+
+    expect(await screen.findByText(/your account was created; sign in to continue/i)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /sign in/i })).toHaveAttribute("href", "/admin/login");
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
   it("names the domain in the form and uses a new-password field", async () => {
     renderJoin(server({ "GET /csrf": CSRF, "POST /join/preview": PASSWORD }));
 
@@ -81,12 +92,38 @@ describe("JoinScreen", () => {
     expect((join[1]!.headers as Record<string, string>)["x-csrf-token"]).toBe("csrf-1");
   });
 
-  it("sends the holder to the sign-in page when the organisation uses SSO", async () => {
-    const { navigate } = renderJoin(server({ "GET /csrf": CSRF, "POST /join/preview": () => json(200, { method: "sso" }) }));
+  it("sends an SSO organisation's joiner to the login page instead of showing a password form", async () => {
+    renderJoin(server({ "GET /csrf": CSRF, "POST /join/preview": () => json(200, { method: "sso" }) }));
 
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/admin/login"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/single sign-on/i);
+    expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to login" })).toHaveAttribute("href", LOGIN_ROUTE);
+  });
+
+  it("points the joiner at the login page when the join itself answers sso_required", async () => {
+    renderJoin(server({ "GET /csrf": CSRF, "POST /join/preview": PASSWORD, "POST /join": () => json(403, { error: "sso_required" }) }));
+
+    await fillAndSubmit();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/single sign-on/i);
     expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /sign-in page/i })).toHaveAttribute("href", "/admin/login");
+    expect(screen.getByRole("link", { name: "Go to login" })).toHaveAttribute("href", LOGIN_ROUTE);
+  });
+
+  it("says single sign-on is temporarily unavailable when the preview answers 503 sso_unavailable", async () => {
+    renderJoin(server({ "GET /csrf": CSRF, "POST /join/preview": () => json(503, { error: "sso_unavailable" }) }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Single sign-on is temporarily unavailable; try again shortly.");
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+  });
+
+  it("keeps the form and says single sign-on is unavailable when the join answers 503 sso_unavailable", async () => {
+    renderJoin(server({ "GET /csrf": CSRF, "POST /join/preview": PASSWORD, "POST /join": () => json(503, { error: "sso_unavailable" }) }));
+
+    await fillAndSubmit();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Single sign-on is temporarily unavailable; try again shortly.");
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
   });
 
   it("says the link is no longer valid on a 410 preview", async () => {
@@ -131,16 +168,6 @@ describe("JoinScreen", () => {
     await fillAndSubmit();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(/no longer valid/i);
-  });
-
-  it("goes to sign-in when SSO was configured after the preview (sso_required)", async () => {
-    const { navigate } = renderJoin(
-      server({ "GET /csrf": CSRF, "POST /join/preview": PASSWORD, "POST /join": () => json(403, { error: "sso_required" }) }),
-    );
-
-    await fillAndSubmit();
-
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/admin/login"));
   });
 
   it("does not redirect to the login page on a 401-like failure of its own calls: a failed join stays on the page", async () => {

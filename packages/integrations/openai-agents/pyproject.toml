@@ -1,0 +1,24 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "knowhow-openai-agents"
+version = "0.1.0"
+description = "OpenAI Agents SDK function tools for knowhow: search, fetch, related, remember, forget"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+# Verified against openai-agents 0.30.0; the 0.x line changes quickly, so the upper bound is deliberate.
+dependencies = ["knowhow-client>=0.1,<1", "openai-agents>=0.30,<0.31"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.23"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/knowhow_openai_agents"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

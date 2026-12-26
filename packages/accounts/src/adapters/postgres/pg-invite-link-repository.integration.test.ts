@@ -2,7 +2,7 @@
 // rule-testing rule 7 — real Postgres). Proves what a fake cannot: the lookup
 // works with no tenant context and no table grant, FORCE RLS isolates tenants,
 // one link per tenant, a revoke that has committed beats a racing join, a
-// demote-then-promote leaves no link, and Q11's hand-over on first SSO link.
+// demote-then-promote leaves no link.
 // Row mapping and query order are unit concerns (pg-invite-link-repository.test.ts).
 //
 // Applies the real tenancy and accounts migration files verbatim. Needs the
@@ -18,7 +18,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hashOpaqueToken } from "../../domain/hash-token.js";
 import { ForbiddenError } from "../../domain/errors.js";
 import { PgInviteLinkRepository } from "./pg-invite-link-repository.js";
-import { PgOidcIdentityRepository } from "./pg-oidc-identity-repository.js";
 import { PgUserRepository } from "./pg-user-repository.js";
 
 const CURRENT_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -161,17 +160,6 @@ describe("invite link — real Postgres", () => {
     expect(rows[0]).toEqual({ joined_by_link: true });
   });
 
-  it("refuses a join once SSO has been switched on for the tenant", async () => {
-    await newLink(tenantA, adminA, "sso-flip");
-    await client.query(
-      "INSERT INTO accounts.oidc_config (tenant_id, issuer, client_id, client_secret_ciphertext, allowed_email_domain, status) VALUES ($1, 'https://idp.acme.test', 'cid', $2, 'acme.test', 'active')",
-      [tenantA, Buffer.from("x")],
-    );
-
-    expect(await join("sso-flip")).toBeNull();
-    await client.query("DELETE FROM accounts.oidc_config WHERE tenant_id = $1", [tenantA]);
-  });
-
   it("refuses a join once the link has expired", async () => {
     await links.upsert({ tenantId: tenantA, allowedEmailDomain: "acme.test", createdByUserId: adminA, tokenHash: hashOpaqueToken("stale"), expiresAt: new Date(Date.now() - 1000).toISOString() });
 
@@ -244,52 +232,5 @@ describe("invite link — real Postgres", () => {
     expect(await links.findByTokenHash(hashOpaqueToken("a2-link"))).toBeNull();
     expect(await links.findByTokenHash(hashOpaqueToken("b-link"))).not.toBeNull();
     await users.updateStatus(tenantA, adminA2, "active");
-  });
-
-  describe("Q11: the first SSO link of a link-joined account", () => {
-    const identities = new PgOidcIdentityRepository(pool, pool);
-
-    async function seedSession(userId: string, tenantId: string, hash: string): Promise<void> {
-      await client.query("INSERT INTO accounts.session (user_id, tenant_id, token_hash, expires_at) VALUES ($1, $2, $3, now() + interval '1 day')", [
-        userId,
-        tenantId,
-        hashOpaqueToken(hash),
-      ]);
-    }
-
-    it("clears the password, revokes the sessions and clears the flag", async () => {
-      await newLink(tenantA, adminA, "q11");
-      const joiner = (await join("q11", "ceo@acme.test"))!;
-      await seedSession(joiner.id, tenantA, "q11-session");
-
-      const identity = await identities.linkUser(tenantA, joiner.id, "https://idp.acme.test", "sub-ceo");
-
-      expect(identity).not.toBeNull();
-      const user = (await client.query("SELECT password_hash, joined_by_link FROM accounts.user WHERE id = $1", [joiner.id])).rows[0];
-      expect(user).toEqual({ password_hash: null, joined_by_link: false });
-      const session = (await client.query("SELECT revoked_at FROM accounts.session WHERE user_id = $1", [joiner.id])).rows[0];
-      expect(session.revoked_at).not.toBeNull();
-    });
-
-    it("leaves a normal account's password and sessions alone", async () => {
-      await seedSession(adminA, tenantA, "admin-session");
-
-      await identities.linkUser(tenantA, adminA, "https://idp.acme.test", "sub-admin");
-
-      expect((await client.query("SELECT password_hash FROM accounts.user WHERE id = $1", [adminA])).rows[0]).toEqual({ password_hash: "h" });
-      expect((await client.query("SELECT revoked_at FROM accounts.session WHERE user_id = $1", [adminA])).rows[0].revoked_at).toBeNull();
-    });
-
-    it("keeps the password when the link fails on a duplicate subject", async () => {
-      await newLink(tenantA, adminA, "q11-dup");
-      const joiner = (await join("q11-dup", "dup@acme.test"))!;
-
-      expect(await identities.linkUser(tenantA, joiner.id, "https://idp.acme.test", "sub-ceo")).toBeNull();
-
-      expect((await client.query("SELECT password_hash, joined_by_link FROM accounts.user WHERE id = $1", [joiner.id])).rows[0]).toEqual({
-        password_hash: "hash",
-        joined_by_link: true,
-      });
-    });
   });
 });

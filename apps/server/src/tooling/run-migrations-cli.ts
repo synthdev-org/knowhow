@@ -16,8 +16,9 @@
 // regression (e.g. a future migration that forgets FORCE ROW LEVEL SECURITY).
 //
 // This script applies the actual shipped migrations via `runMigrations` —
-// the exact function the composition root (`main.ts`) calls, not a
-// hand-copied duplicate — as its own CI step between the integration-test
+// the function the composition root (`main.ts`) calls (minus the SSO plugin's
+// migrations, which only server boot applies), not a hand-copied
+// duplicate — as its own CI step between the integration-test
 // gate and the schema-lint gate.
 //
 // Standalone script, run via `tsx` (root script "migrate:apply" points here).
@@ -70,10 +71,16 @@ async function main(): Promise<number> {
   }
 
   try {
-    // The exact composition-root code path (apps/server/src/main.ts calls
-    // this same function against pools.default) — applies the
-    // platform-bootstrap extension DDL, then every module's migrations in
-    // dependency order, each at most once (schema_migrations tracking).
+    // Same runMigrations main.ts calls, but WITHOUT the SSO plugin's
+    // migrations: this CLI never loads the plugin (KNOWHOW_SSO_PLUGIN); only
+    // server boot applies those. Applies the platform-bootstrap extension DDL,
+    // then every core module's migrations in dependency order, each at most
+    // once (schema_migrations tracking).
+    if (process.env.KNOWHOW_SSO_PLUGIN) {
+      console.log(
+        "migrate:apply: KNOWHOW_SSO_PLUGIN is set; SSO plugin migrations are applied at server boot, not by this command.",
+      );
+    }
     await runMigrations(client);
     console.log("migrate:apply: all module migrations applied successfully.");
     return 0;

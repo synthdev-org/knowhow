@@ -1,13 +1,10 @@
-// Unit test for the Phase 1 (R2) claim: `Login` and `AcceptInvitation` mint
+// Unit test for the claim: `Login` and `AcceptInvitation` mint
 // sessions via ONE shared implementation, not two copies of the same
 // token-generate/hash/`sessionStore.insert` logic. Asserted via a spy on
 // `session-issuer.ts`'s own exported `mintSession` — an interaction-focused
-// test, sanctioned explicitly for this case by
-// docs/plans/plan-sso-delivery.md's Phase 1 "Tests" subsection ("acceptable
-// as an interaction-focused test per rule-testing.md rule 2's 'the
-// interaction itself is the contract' exception, since R2's entire claim is
-// call-site consolidation") and `docs/rules/rule-testing.md` rule 2's own
-// carve-out.
+// test, sanctioned by `docs/rules/rule-testing.md` rule 2's "the interaction
+// itself is the contract" carve-out (the whole claim is call-site
+// consolidation).
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -61,7 +58,7 @@ const CREATED_USER: User = {
   updatedAt: NOW.toISOString(),
 };
 
-describe("mintSession (R2 — single shared session-issuing path)", () => {
+describe("mintSession (single shared session-issuing path)", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });

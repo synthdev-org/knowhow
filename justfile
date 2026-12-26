@@ -20,6 +20,13 @@ doppler_project := "knowhow"
 dev:
     doppler run --project {{doppler_project}} --config dev -- docker compose --profile dev up --build
 
+# DEMO ONLY (spec-self-hosted.md "Demo image"): one container with Postgres + Caddy + server, indexing
+# $DEMO_REPO (default: current dir) read-only. Loopback-only. Needs docker, no Doppler.
+demo:
+    docker build -t knowhow-server:local --build-arg APP_NAME=server .
+    docker build -f Dockerfile.demo -t knowhow-demo:local .
+    DEMO_REPO="${DEMO_REPO:-$PWD}" docker/demo/run.sh
+
 # Stops and removes containers/networks for the local dev stack WITHOUT
 # touching the pgdata volume (no -v) — the indexed knowledge base survives.
 # `just dev` again brings everything back against the same data. Always
@@ -122,6 +129,13 @@ test-unit:
 # actual test process, one layer downstream of doppler's own injection.
 test-integration:
     doppler run --project {{doppler_project}} --config dev -- env POSTGRES_DB=knowhow_test pnpm run test:integration
+
+# Retrieval benchmark (tools/bench/, README "Retrieval benchmark"). Same dedicated-database override as test-integration:
+# the runner provisions a throwaway tenant and ingests into POSTGRES_DB, and refuses a non-test database. Caps: a one-hour
+# wall clock, a 4 GB Node heap, and the dataset-size flags (--limit-questions, --max-docs). Extra flags pass through.
+# The throwaway tenant and its documents are NOT removed (no purge port): reset the test database after a run.
+bench *args:
+    doppler run --project {{doppler_project}} --config dev -- env POSTGRES_DB=knowhow_test NODE_OPTIONS=--max-old-space-size=4096 timeout 3600 pnpm run bench --json reports/bench.json {{args}}
 
 # lexlegis laws (laws/): stateful property tests. Same dedicated-database
 # override as test-integration (the DB-backed laws refuse anything but a "test"

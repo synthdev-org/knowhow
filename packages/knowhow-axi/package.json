@@ -28,6 +28,7 @@
     "@knowhow/mcp-server": "workspace:*",
     "@knowhow/net-guards": "workspace:*",
     "@knowhow/search": "workspace:*",
+    "@knowhow/secret-shapes": "workspace:*",
     "@types/node": "^26.1.1",
     "esbuild": "^0.28.2",
     "postject": "1.0.0-alpha.6",

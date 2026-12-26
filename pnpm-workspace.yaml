@@ -2,12 +2,16 @@ packages:
   - 'apps/*'
   - 'packages/*'
   - 'packages/connectors/*'
+  - 'packages/integrations/*'
 allowBuilds:
   '@google/genai': true
   '@tree-sitter-grammars/tree-sitter-kotlin': false
+  cpu-features: false
   esbuild: true
+  isolated-vm: false
   protobufjs: true
   sharp: true
+  ssh2: false
   # code-analysis/'s tree-sitter grammar packages ship prebuilt .wasm files for
   # web-tree-sitter and are never loaded via their native Node bindings — their
   # node-gyp-build install script (native binding compilation) is unnecessary

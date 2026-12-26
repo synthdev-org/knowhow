@@ -22,13 +22,13 @@ import { it } from "vitest";
 import * as accounts from "./management-use-cases.ts";
 import type { Targets } from "./management-use-cases.ts";
 import { ensureManagementSchemas, testDatabaseGate } from "./db-support.ts";
-import { FakeIdp, muteSsoAuditLog, openSso, type Sso } from "./sso-support.ts";
+import { muteAuditLog, openAccounts, type Accounts } from "./accounts-support.ts";
 
 type Role = "admin" | "member";
 interface Actor { token: string }
 const T = [0, 1];
 const TABLES = [
-  "accounts.user", "accounts.session", "accounts.invitation", "accounts.oidc_config",
+  "accounts.user", "accounts.session", "accounts.invitation",
   "identity.api_key", "identity.webhook_token", "identity.oauth_client",
   "webhook_container", "connector_sync_state", "connector_push_inbox",
   "wiki.confluence_export_config",
@@ -38,9 +38,8 @@ const TABLES = [
 const SNAPSHOT_SQL = TABLES.map((t) => `SELECT tenant_id::text AS tenant, '${t}' || x.ctid::text || to_jsonb(x)::text AS row FROM ${t} x WHERE tenant_id = ANY($1::uuid[])`).join(" UNION ALL ");
 
 class AuthorizationLaw extends Law {
-  s!: Sso;
+  s!: Accounts;
   m!: accounts.Management;
-  idp = new FakeIdp();
   unmute?: () => void;
   tag = "";
   tenants: Targets[] = [];
@@ -48,14 +47,13 @@ class AuthorizationLaw extends Law {
   problems: string[] = [];
 
   override async beforeRun() {
-    this.unmute = muteSsoAuditLog();
+    this.unmute = muteAuditLog();
     const { error } = console;
     console.error = () => {}; // the faked background work "fails" on purpose
-    const unmuteSso = this.unmute;
-    this.unmute = () => { console.error = error; unmuteSso(); };
+    const unmuteAudit = this.unmute;
+    this.unmute = () => { console.error = error; unmuteAudit(); };
 
-    this.idp = new FakeIdp();
-    this.s = await openSso(this.idp.client);
+    this.s = await openAccounts();
     await ensureManagementSchemas(this.s.pool);
     this.tag = randomUUID();
     this.tenants = [];
@@ -66,7 +64,7 @@ class AuthorizationLaw extends Law {
       const target: Targets = { id, userIds: [], invitationIds: [], keyIds: [], hookIds: [], clientIds: [], containerIds: [], conflictIds: [] };
       this.tenants.push(target);
     }
-    this.m = accounts.wire(this.s, this.idp, this.tenants.map((t) => t.id));
+    this.m = accounts.wire(this.s, this.tenants.map((t) => t.id));
     for (const t of T) await this.seed(t);
   }
 
@@ -83,7 +81,7 @@ class AuthorizationLaw extends Law {
     }
     // One of everything another tenant's admin could try to touch.
     const admin = { role: "admin" as const, userId: target.userIds[0]!, tenantId };
-    for (const name of accounts.SEEDED) await accounts.OPS[name]!(this.m, admin, target, this.domain(t));
+    for (const name of accounts.SEEDED) await accounts.OPS[name]!(this.m, admin, target);
     target.conflictIds = await this.m.seedIndexing(tenantId);
   }
 
@@ -97,7 +95,6 @@ class AuthorizationLaw extends Law {
 
   given() {}
 
-  domain(t: number) { return `co${t}-${this.tag}.test`; }
 
   async snapshot(): Promise<Map<string, string>> {
     const { rows } = await this.s.pool.query(SNAPSHOT_SQL, [this.tenants.map((t) => t.id)]);
@@ -119,7 +116,7 @@ class AuthorizationLaw extends Law {
         this.m.background.length = 0;
         let thrown = "";
         try {
-          await accounts.OPS[op]!(this.m, session, this.tenants[target]!, this.domain(target));
+          await accounts.OPS[op]!(this.m, session, this.tenants[target]!);
         } catch (e) {
           thrown = (e as Error).name;
         }

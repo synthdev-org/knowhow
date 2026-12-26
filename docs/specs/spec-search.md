@@ -32,7 +32,7 @@ metrics" gains the inference-fallback/-widened watch signals. An erratum note al
 the shipped `noDecayApplies` inverted this spec's own (unchanged) staleness rule — a code defect
 fixed in WP2, not a spec revision.
 
-**Amended 2026-12-23** (`spec-agent-notes.md`, `docs/plans/plan-agent-notes.md` Phase 0): "Ranking
+**Amended 2026-12-23** (`spec-agent-notes.md`, `docs/plans/plan-agent-notes.md` (removed; see git history) Phase 0): "Ranking
 model" gains a `note:` scope kind in `W_scope` with two optional weights (`noteSameRepo`,
 `noteOther`); "Use-case contracts" gains the `unverified`/`origin` result fields for `agent-notes`
 hits (`Search`, `GetRef`, related); the observability list gains
@@ -973,7 +973,13 @@ hostile source value cannot create a new label (it maps to a fixed fallback valu
 notes are ever retrieved, the measure for keeping that feature. Fetch-by-source is not counted (one usage
 counter answers the question).
 
-## Conventions profile pointer (amended 2026-12-18, `plan-codebase-conventions.md` Phase 5, R23)
+**Public retrieval benchmark runner (amended 2026-12-25).** `tools/bench/` (`just bench`) is a dataset-adapter
+harness over the same wiring as the golden-set harness: it ingests a dataset through `DocumentIngest` into a
+throwaway tenant and runs `knowhow_search`, reporting recall@k, MRR, nDCG@k, p50/p95 latency and response tokens
+as a JSON file. It does not change the golden set's normative role above (k pinned to 10 for the gate); it is a
+reproducibility aid, and methodology is in the README "Retrieval benchmark" section.
+
+## Conventions profile pointer (amended 2026-12-18, `plan-codebase-conventions.md` (removed; see git history) Phase 5, R23)
 
 `Search` gains one optional, search-owned port, `ProfilePointerLookupPort` (`search/app/profile-pointers.ts`), wired by the
 composition root only while `CONVENTIONS_ENABLED` is on (`SearchDeps.conventionsPointers`). After ranking, the final page's
@@ -1018,7 +1024,7 @@ recorded here.
    "Required amendments to other specs" item 3. Applied above (Search pipeline, stage 2; and
    Position and directory shape's dependency list).
 
-## Amended 2026-12-25 (`plan-rag-gaps-2026-12.md`, Phase 0): project scoping, evidence signal, injection annotation
+## Amended 2026-12-25 (`plan-rag-gaps-2026-12.md` (removed; see git history), Phase 0): project scoping, evidence signal, injection annotation
 
 Normative text for the RAG-gaps plan. Nothing here is built yet; each subsection names the plan phase that
 builds it and the invariants (INV-*, `plan-rag-gaps-2026-12.md` "Invariants register") it makes normative.

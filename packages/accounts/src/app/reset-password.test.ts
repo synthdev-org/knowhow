@@ -139,7 +139,7 @@ describe("ResetPassword.execute", () => {
     });
   });
 
-  it("R13/R14: resets password successfully for a JIT-provisioned user who has never had one (passwordHash: null) — the stated recovery path for reachability after SSO is disabled for that tenant", async () => {
+  it("resets password successfully for a user who has never had one (passwordHash: null)", async () => {
     const passwordResetRepository = fakePasswordResetRepository({ byTokenHash: PENDING_RESET });
     const userRepository = fakeUserRepository({
       activeUsers: [makeUser("user-1", "member", { passwordHash: null })],

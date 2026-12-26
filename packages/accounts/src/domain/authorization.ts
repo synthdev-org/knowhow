@@ -87,18 +87,10 @@ export const CONNECTOR_HEALTH_SUBJECT = "ConnectorHealth";
  * ConnectorHealth` grant above (visibility vs. mutation, same split Decision
  * 2 already draws for every other subject in this file).
  *
- * `read OidcConfig` (spec-sso.md R6) — granted to BOTH roles, unconditionally
- * (same visibility-tier split as `read TenantSettings`/`read ConnectorHealth`
- * above): any active member can see whether/how their tenant's SSO is
- * configured. `manage OidcConfig` (R3/R4/R6) gates
- * ConfigureOidc/UpdateOidcConfig/DisableOidc — admin-only, same shape as
- * `manage ApiKey`/`manage WebhookContainer` above, since an OIDC client
- * secret is exactly as privileged a management-plane object as an API key.
- *
  * `read LlmUsage` (docs/specs/spec-llm-usage-dashboard.md Decision 2) —
  * granted to BOTH roles, unconditionally, same visibility-tier split as
  * `read TenantSettings`/`read FactConflict`/`read ConnectorHealth`/`read
- * OidcConfig` above: LLM cost/usage is a shared operational concern, not an
+ * ConnectorHealth` above: LLM cost/usage is a shared operational concern, not an
  * admin-only secret. No corresponding `manage LlmUsage` rule exists — this
  * feature has nothing to mutate (Non-goals).
  *
@@ -106,10 +98,10 @@ export const CONNECTOR_HEALTH_SUBJECT = "ConnectorHealth";
  * Phase 4; spec-accounts.md Decision log #26) gates
  * CreateWikiConfluenceExportConfig/UpdateWikiConfluenceExportConfig/
  * DisableWikiConfluenceExportConfig — admin-only, same shape as `manage
- * ApiKey`/`manage WebhookContainer`/`manage OidcConfig` above, since a
+ * ApiKey`/`manage WebhookContainer` above, since a
  * Confluence API token is exactly as privileged a management-plane object.
  * No unconditional `read WikiConfluenceExportConfig` grant exists (unlike
- * `ConnectorHealth`/`OidcConfig`'s own visibility-tier reads) — this phase
+ * `ConnectorHealth`'s own visibility-tier reads) — this phase
  * builds no standalone read use case; the created/updated config is
  * returned directly by the mutating calls themselves.
  *
@@ -117,7 +109,7 @@ export const CONNECTOR_HEALTH_SUBJECT = "ConnectorHealth";
  * spec-oidc-machine-credentials.md Decision 8) gates
  * RegisterAccountOAuthClient/ListAccountOAuthClients/RevokeAccountOAuthClient
  * — admin-only, same shape as `manage ApiKey`/`manage WebhookContainer`/
- * `manage OidcConfig`/`manage WikiConfluenceExportConfig` above, since a
+ * `manage WikiConfluenceExportConfig` above, since a
  * registered OAuth client is exactly as privileged a management-plane object
  * as an API key (it's a standing machine credential for the tenant). No
  * unconditional `read OAuthClient` grant exists (same "no standalone read
@@ -128,9 +120,9 @@ export const CONNECTOR_HEALTH_SUBJECT = "ConnectorHealth";
  * Phase 3) — granted to BOTH roles, unconditionally: an admin's toggle
  * choice for Layer 2/4 enrichment is something a member should be able to
  * see, same visibility-tier shape as `read TenantSettings`/`read
- * ConnectorHealth`/`read OidcConfig`/`read LlmUsage` above. `manage
+ * ConnectorHealth`/`read LlmUsage` above. `manage
  * EnrichmentLayerConfig` gates UpdateEnrichmentLayerConfig — admin-only, same
- * shape as `manage ApiKey`/`manage WebhookContainer`/`manage OidcConfig`
+ * shape as `manage ApiKey`/`manage WebhookContainer`
  * above. A NEW, dedicated subject rather than a reuse of `TenantSettings`
  * (the plan's own Assumptions section: `manage TenantSettings` has zero real
  * consumers today, and every comparable tenant-level setting already gets
@@ -151,21 +143,19 @@ export function defineAbilityFor(role: Role): AppAbility {
   // informational, not a mutation — granted to BOTH roles, unconditionally,
   // same shape as `read TenantSettings`/`read FactConflict` above.
   can("read", "ConnectorHealth");
-  // spec-sso.md R6: OIDC config visibility is informational, not a mutation
-  // — granted to BOTH roles, unconditionally, same shape as `read
-  // TenantSettings`/`read FactConflict`/`read ConnectorHealth` above.
-  can("read", "OidcConfig");
+  // SSO plugin config visibility (the plugin owns the data; the host owns the CASL check).
+  can("read", "SsoConfig");
   // spec-llm-usage-dashboard.md Decision 2: LLM usage/cost visibility is
   // informational, not a mutation — granted to BOTH roles, unconditionally,
   // same shape as `read TenantSettings`/`read FactConflict`/`read
-  // ConnectorHealth`/`read OidcConfig` above.
+  // ConnectorHealth` above.
   can("read", "LlmUsage");
   // spec-activity.md: the "what is happening now" read model, both roles.
   can("read", "Activity");
   // docs/plans/plan-improve-code-indexing.md Phase 3: an admin's Layer 2/4
   // toggle choice is informational, not a mutation — granted to BOTH roles,
   // unconditionally, same shape as `read TenantSettings`/`read
-  // FactConflict`/`read ConnectorHealth`/`read OidcConfig`/`read LlmUsage`
+  // FactConflict`/`read ConnectorHealth`/`read LlmUsage`
   // above.
   can("read", "EnrichmentLayerConfig");
   // docs/plans/plan-container-indexing-policy.md Phase 4: which containers are
@@ -186,12 +176,11 @@ export function defineAbilityFor(role: Role): AppAbility {
     can("manage", "ApiKey");
     can("manage", "TenantSettings");
     can("manage", "WebhookContainer");
+    can("manage", "SsoConfig");
     can("manage", "WebhookToken");
     can("dismiss", "FactConflict");
     can("revert", "FactConflict");
     can(CONNECTOR_HEALTH_ACTION, CONNECTOR_HEALTH_SUBJECT);
-    // spec-sso.md R3/R4/R6 — gates ConfigureOidc/UpdateOidcConfig/DisableOidc.
-    can("manage", "OidcConfig");
     // docs/plans/plan-complete-wiki.md Phase 4 — gates
     // CreateWikiConfluenceExportConfig/UpdateWikiConfluenceExportConfig/
     // DisableWikiConfluenceExportConfig.
