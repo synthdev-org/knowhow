@@ -1,8 +1,7 @@
-"""Typed results mirroring the wire contract. Optional wire fields are None when absent.
+"""Typed results mirroring the wire contract. Optional wire fields are None when absent."""
+# fact_context is passed through as a plain dict: its enum values live in the server's
+# search domain and are deliberately not duplicated here.
 
-fact_context is passed through as a plain dict: its enum values live in the server's
-search domain and are deliberately not duplicated here.
-"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field

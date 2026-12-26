@@ -1,8 +1,7 @@
-"""Sans-IO protocol logic shared by Client and AsyncClient.
+"""Sans-IO protocol logic shared by Client and AsyncClient."""
+# A flow is a generator that yields Req and receives Resp; the sync and async drivers only
+# move bytes. This keeps the two clients identical by construction.
 
-A flow is a generator that yields Req and receives Resp; the sync and async drivers only
-move bytes. This keeps the two clients identical by construction.
-"""
 from __future__ import annotations
 
 import json
@@ -82,8 +81,12 @@ def _edge_error(resp: Resp, notes: bool) -> KnowhowError:
         return KnowhowRateLimitError(msg, retryable=True, retry_after_s=_retry_after(resp, d), **common)
     if s == 404 and not notes:
         return KnowhowConfigError("not found: check the url path (expected .../mcp)", status=s)
-    if s >= 500:
-        return KnowhowServerError(msg, retryable=s in (502, 503, 504) or bool(d.get("retryable")),
+    return _server_error(resp, d, msg, common, notes)
+
+
+def _server_error(resp: Resp, d: Json, msg: str, common: dict[str, Any], notes: bool) -> KnowhowError:
+    if resp.status >= 500:
+        return KnowhowServerError(msg, retryable=resp.status in (502, 503, 504) or bool(d.get("retryable")),
                                   retry_after_s=_retry_after(resp, d), **common)
     return _notes_error(msg, d, common) if notes else KnowhowServerError(msg, **common)
 

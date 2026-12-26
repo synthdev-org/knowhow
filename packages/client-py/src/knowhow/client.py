@@ -243,11 +243,11 @@ class AsyncClient(_Base):
 
     async def search(  # lizard forgives: public keyword-only query options
             self, query: str, *, scopes: list[str] | None = None, strict_scopes: bool = False,
-                     limit: int | None = None, cursor: str | None = None, include_related: bool | None = None,
-                     full_context: bool | None = None, as_of: str | None = None, environment: str | None = None,
-                     region: str | None = None, components: list[str] | None = None,
-                     include_superseded: bool | None = None,
-                     include_expired: bool | None = None) -> SearchResponse:
+            limit: int | None = None, cursor: str | None = None, include_related: bool | None = None,
+            full_context: bool | None = None, as_of: str | None = None, environment: str | None = None,
+            region: str | None = None, components: list[str] | None = None,
+            include_superseded: bool | None = None,
+            include_expired: bool | None = None) -> SearchResponse:
         return await self._run(self._f_search(query, **{k: v for k, v in locals().items() if k in _SEARCH_KW}))  # type: ignore[no-any-return]
 
     async def search_all(self, query: str, *, max_pages: int = 10, **kw: Any) -> AsyncIterator[Any]:
@@ -264,7 +264,7 @@ class AsyncClient(_Base):
         return await self._run(self._f_fetch(ref, as_of, scopes))  # type: ignore[no-any-return]
 
     async def related(self, entity_ref: str, *, entity_type: str | None = None, depth: int | None = None,
-                      rel_filter: list[str] | None = None, full_context: bool | None = None) -> RelatedResponse:
+            rel_filter: list[str] | None = None, full_context: bool | None = None) -> RelatedResponse:
         return await self._run(self._f_related(entity_ref, entity_type, depth, rel_filter, full_context))  # type: ignore[no-any-return]
 
     async def projects(self) -> ProjectsResource:
@@ -272,8 +272,8 @@ class AsyncClient(_Base):
 
     async def remember(  # lizard forgives: public keyword-only note fields
             self, key: str, *, title: str, body: str, repo: str | None = None,
-                       tags: list[str] | None = None, paths: list[str] | None = None, commit: str | None = None,
-                       disputes: list[str] | None = None) -> NoteAccepted:
+            tags: list[str] | None = None, paths: list[str] | None = None, commit: str | None = None,
+            disputes: list[str] | None = None) -> NoteAccepted:
         return await self._run(self._f_remember(key, title, body, repo, tags, paths, commit, disputes))  # type: ignore[no-any-return]
 
     async def forget(self, key: str) -> NoteAccepted:
@@ -283,7 +283,7 @@ class AsyncClient(_Base):
         return await self._run(self._f_note(key))  # type: ignore[no-any-return]
 
     async def list_notes(self, *, scope: str = "mine", limit: int | None = None,
-                         cursor: str | None = None) -> NotesPage:
+            cursor: str | None = None) -> NotesPage:
         return await self._run(self._f_list(scope, limit, cursor))  # type: ignore[no-any-return]
 
 
