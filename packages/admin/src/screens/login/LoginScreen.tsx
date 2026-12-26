@@ -109,11 +109,9 @@ function safeRedirectTarget(startUrl: unknown): string | null {
 
 /** Asks the server how this email signs in. Any failure or odd answer means "password": discovery never blocks a login,
  *  except a 429, which is surfaced: falling through would send an SSO user's password to POST /login. */
-async function discoverRedirect(email: string, hasPassword: boolean, apiDeps: ApiClientDeps): Promise<string | null> {
+async function fetchLoginMethod(email: string, apiDeps: ApiClientDeps): Promise<LoginMethodResponse | null> {
   try {
-    const answer = await apiGet<LoginMethodResponse>(`/login-method?email=${encodeURIComponent(email)}`, apiDeps);
-    // A typed password on a domain that still allows one goes to POST /login, so an admin can sign in while the IdP is down.
-    return answer?.method === "sso" && !(answer.passwordAllowed === true && hasPassword) ? safeRedirectTarget(answer.startUrl) : null;
+    return await apiGet<LoginMethodResponse>(`/login-method?email=${encodeURIComponent(email)}`, apiDeps);
   } catch (cause) {
     if (cause instanceof ApiHttpError && cause.status === 429) {
       throw cause;
@@ -121,6 +119,16 @@ async function discoverRedirect(email: string, hasPassword: boolean, apiDeps: Ap
     return null;
   }
 }
+
+/** Where to send the browser, or null to use the password. A typed password on a domain that still allows one goes to
+ *  POST /login, so an admin can sign in while the IdP is down. */
+function redirectFrom(answer: LoginMethodResponse | null, hasPassword: boolean): string | null {
+  return answer?.method === "sso" && !(answer.passwordAllowed === true && hasPassword) ? safeRedirectTarget(answer.startUrl) : null;
+}
+
+// Each SSO answer carries a fresh 10-minute login attempt, so the answer fetched when the email field is left is reused
+// for the submit instead of minting a second one, but only briefly.
+const LOOKUP_TTL_MS = 60_000;
 
 export interface LoginScreenProps {
   /** Injectable fetch/navigate seams — default to the real `fetch`/`401`
@@ -149,6 +157,36 @@ export function SignInScreen({ apiDeps = {}, navigate = defaultNavigate, redirec
   const [error, setError] = useState<LoginErrorState | null>(ssoErrorFromLocation);
 
   const errorRegionRef = useRef<HTMLDivElement>(null);
+  // Set once the email field is left and the server says this address signs in with SSO.
+  const [sso, setSso] = useState<{ email: string; passwordAllowed: boolean } | null>(null);
+  const [wantPassword, setWantPassword] = useState(false);
+  const lookup = useRef<{ email: string; at: number; answer: Promise<LoginMethodResponse | null> } | null>(null);
+  const ssoOnly = sso?.email === email && !wantPassword;
+
+  function lookUp(forEmail: string): Promise<LoginMethodResponse | null> {
+    const cached = lookup.current;
+    if (cached?.email === forEmail && Date.now() - cached.at < LOOKUP_TTL_MS) {
+      return cached.answer;
+    }
+    const answer = fetchLoginMethod(forEmail, apiDeps);
+    lookup.current = { email: forEmail, at: Date.now(), answer };
+    return answer;
+  }
+
+  function onEmailBlur(): void {
+    if (!email.includes("@")) {
+      return;
+    }
+    // Failures are ignored here: the submit awaits the same answer and reports them.
+    lookUp(email).then(
+      (answer) => {
+        setSso(answer?.method === "sso" && redirectFrom(answer, false) !== null ? { email, passwordAllowed: answer.passwordAllowed === true } : null);
+      },
+      () => {
+        setSso(null);
+      },
+    );
+  }
 
   // Fetch the CSRF token once, on mount — §3.5: the login POST needs it
   // echoed back as a header, and the mint-and-cookie side effect only
@@ -194,7 +232,7 @@ export function SignInScreen({ apiDeps = {}, navigate = defaultNavigate, redirec
     setError(null);
     try {
       // Email first: an SSO domain goes to its provider; everything else falls through to the password.
-      const providerUrl = await discoverRedirect(email, password !== "", apiDeps);
+      const providerUrl = redirectFrom(await lookUp(email), !ssoOnly && password !== "");
       if (providerUrl !== null) {
         redirectToProvider(providerUrl);
         return;
@@ -207,7 +245,7 @@ export function SignInScreen({ apiDeps = {}, navigate = defaultNavigate, redirec
       // A verified password for an SSO-enforced tenant: send them to the IdP via discovery, else say why.
       if (cause instanceof ApiHttpError && cause.status === 403 && cause.body?.error === "sso_required") {
         try {
-          const providerUrl = await discoverRedirect(email, false, apiDeps);
+          const providerUrl = redirectFrom(await fetchLoginMethod(email, apiDeps), false);
           if (providerUrl !== null) {
             redirectToProvider(providerUrl);
             return;
@@ -247,27 +285,43 @@ export function SignInScreen({ apiDeps = {}, navigate = defaultNavigate, redirec
               value={email}
               onChange={(event) => {
                 setEmail(event.target.value);
+                setSso(null);
+                setWantPassword(false);
               }}
+              onBlur={onEmailBlur}
             />
           </Field>
-          <Field>
-            <FieldLabel id="login-password-label">Password</FieldLabel>
-            <Input
-              id="login-password"
-              aria-labelledby="login-password-label"
-              type="password"
-              autoComplete="current-password"
-              required
-              value={password}
-              onChange={(event) => {
-                setPassword(event.target.value);
-              }}
-            />
-          </Field>
+          {ssoOnly ? null : (
+            <Field>
+              <FieldLabel id="login-password-label">Password</FieldLabel>
+              <Input
+                id="login-password"
+                aria-labelledby="login-password-label"
+                type="password"
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(event) => {
+                  setPassword(event.target.value);
+                }}
+              />
+            </Field>
+          )}
           {error ? <LoginErrorBanner error={error} regionRef={errorRegionRef} /> : null}
           <Button type="submit" intent="primary" disabled={submitting || csrfToken === undefined}>
-            {submitting ? "Logging in…" : "Log in"}
+            {submitting ? "Logging in…" : ssoOnly ? "Continue with SSO" : "Log in"}
           </Button>
+          {ssoOnly && sso.passwordAllowed ? (
+            <Button
+              type="button"
+              intent="ghost"
+              onClick={() => {
+                setWantPassword(true);
+              }}
+            >
+              Use a password instead
+            </Button>
+          ) : null}
         </Stack>
       </form>
     </Stack>
