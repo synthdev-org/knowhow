@@ -222,6 +222,17 @@ describe("SSO routes - HTTP mapping", () => {
       expect(res.headers.get("location")).toBe("/admin/login?ssoError=sign_in_failed");
     });
 
+    it.each([[true, "idp_error"], [false, "idp_error_unmatched"]])("counts an IdP-error callback (abandon matched=%s) as %s", async (matched, reason) => {
+      const adds: Array<Record<string, string> | undefined> = [];
+      const meter = { createCounter: (name: string) => ({ add: (_v: number, a?: Record<string, string>) => { if (name === "knowhow.accounts.sso.login.failures") adds.push(a); } }) };
+      const sso = fakeSso({ completeSsoLogin: { execute: vi.fn(), abandon: vi.fn(async () => matched) } });
+      const call = await start({ sso, meter: meter as never });
+
+      await call("GET", "/api/accounts/sso/callback?error=access_denied&state=state-1");
+
+      expect(adds).toEqual([{ reason }]);
+    });
+
     it("redirects generically, without calling the use case, when code or state is missing", async () => {
       const sso = fakeSso();
       const call = await start({ sso });

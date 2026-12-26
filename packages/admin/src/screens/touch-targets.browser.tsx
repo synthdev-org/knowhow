@@ -39,7 +39,7 @@ describe("login screen touch targets", () => {
       if (String(url).endsWith("/install")) return json(200, { claimed: true, signupEnabled: true });
       return loginResponse();
     };
-    show(<LoginScreen apiDeps={{ fetchImpl }} navigate={() => {}} />);
+    show(<LoginScreen apiDeps={{ fetchImpl, navigate: () => {} }} navigate={() => {}} />);
     await screen.findByLabelText("Email");
     expect(tooSmall()).toEqual([]);
     await user.type(screen.getByLabelText("Email"), "a@acme.com");

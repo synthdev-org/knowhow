@@ -467,7 +467,7 @@ export { GetActivity, type GetActivityDeps, type GetActivityInput, type GetActiv
 
 // docs/adr/0009-tier1-plugin-loading-mechanism.md: the fail-closed SSO default (no plugin loaded).
 export { NOOP_SSO, NoOpSsoAdminPort, NoOpSsoLoginPort } from "./domain/sso-noop.js";
-export { guardSso, DEFAULT_SSO_PROVIDER_TIMEOUT_MS, SSO_IDP_CALL_TIMEOUT_MS, type SsoGuardOptions } from "./app/sso-guard.js";
+export { guardSso, countSsoUnavailable, type SsoRoute, DEFAULT_SSO_PROVIDER_TIMEOUT_MS, SSO_IDP_CALL_TIMEOUT_MS, type SsoGuardOptions } from "./app/sso-guard.js";
 export { ResolveLoginMethod } from "./app/resolve-login-method.js";
 export { CompleteSsoLogin, type CompleteSsoLoginDeps, type CompleteSsoLoginInput, type CompleteSsoLoginResult } from "./app/complete-sso-login.js";
 export { ConfigureSso, DisableSso, GetSsoConfig, UpdateSsoConfig } from "./app/sso-config.js";

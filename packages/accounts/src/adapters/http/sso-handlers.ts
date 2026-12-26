@@ -226,9 +226,9 @@ export async function handleSsoCallback(req: IncomingMessage, res: ServerRespons
       const stateHash = hashOpaqueToken(state).toString("hex");
       const binding = parseCookieValue(req.headers.cookie, ssoBindingCookieName(stateHash)) ?? null;
       try {
-        if (await ctx.deps.completeSsoLogin.abandon({ state, browserBinding: binding })) {
-          ctx.metrics.ssoLoginFailures?.add(1, { reason: "idp_error" });
-        }
+        // Matched attempts are real IdP refusals; unmatched ones (expired, bad binding, forged state) are counted apart so neither hides the other.
+        const matched = await ctx.deps.completeSsoLogin.abandon({ state, browserBinding: binding });
+        ctx.metrics.ssoLoginFailures?.add(1, { reason: matched ? "idp_error" : "idp_error_unmatched" });
       } catch (error) {
         // eslint-disable-next-line no-console
         console.error("accounts: sso callback could not end the refused attempt", error);

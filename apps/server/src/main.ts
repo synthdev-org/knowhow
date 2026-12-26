@@ -36,8 +36,8 @@ import { describeSearchSourceTypes, recordQueryOutcomeCount, recordResultSourceT
 // platform-bootstrap extension DDL itself, ahead of every module's own
 // migrations — seam K — so this file does not call that separately.)
 import { runMigrations } from "./bootstrap/migrate.js";
-import { withTimeout } from "@knowhow/timeouts";
 import { loadSsoPlugin } from "./bootstrap/sso-plugin.js";
+import { startSsoAttemptPurge } from "./bootstrap/sso-purge.js";
 import { legacySsoEnvNames, loadSsoPluginConfig } from "./config/sso-plugin.config.js";
 import { isAllowedHostInProduction } from "@knowhow/net-guards";
 import type { SsoAdminPort, SsoLoginPort, SsoPluginDeps } from "@knowhow/tier1-ports";
@@ -440,6 +440,8 @@ import {
   DisableSso,
   GetSsoConfig,
   guardSso,
+  countSsoUnavailable,
+  type SsoRoute,
   ResolveLoginMethod,
   UpdateSsoConfig,
   NOOP_SSO,
@@ -1000,6 +1002,9 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     const revertResolution = new RevertResolution({ conflictAdmin: deps.conflictAdmin });
 
     const accountsMeter = metrics.getMeter("@knowhow/accounts");
+    // One counter, labelled by the flow an outage blocked (login already counts sso_unavailable itself).
+    const ssoUnavailable = accountsMeter.createCounter("knowhow.accounts.sso.unavailable");
+    const ssoFor = (route: SsoRoute) => countSsoUnavailable(deps.sso.login, ssoUnavailable, route);
     const ssoAdmin = { admin: deps.sso.admin };
     const sso: NonNullable<AccountsServerDeps["sso"]> = {
       resolveLoginMethod: new ResolveLoginMethod({ sso: deps.sso.login }),
@@ -1037,7 +1042,7 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
     });
 
     const acceptInvitation = new AcceptInvitation({
-      sso: deps.sso.login,
+      sso: ssoFor("accept_invitation"),
       invitationRepository: accountsInvitationRepository,
       sessionStore: accountsSessionStore,
       passwordHasher: accountsPasswordHasher,
@@ -1053,19 +1058,19 @@ async function wireAccountsHttpTransport(deps: AccountsHttpWiringDeps): Promise<
         clock: ACCOUNTS_SYSTEM_CLOCK,
       }),
       createInviteLink: new CreateInviteLink({
-        sso: deps.sso.login,
+        sso: ssoFor("invite_link_create"),
         inviteLinkRepository: accountsInviteLinkRepository,
         secureTokenGenerator: accountsSecureTokenGenerator,
         clock: ACCOUNTS_SYSTEM_CLOCK,
       }),
       revokeInviteLink: new RevokeInviteLink({ inviteLinkRepository: accountsInviteLinkRepository }),
       previewInviteLink: new PreviewInviteLink({
-        sso: deps.sso.login,
+        sso: ssoFor("invite_link_preview"),
         inviteLinkRepository: accountsInviteLinkRepository,
         clock: ACCOUNTS_SYSTEM_CLOCK,
       }),
       joinViaInviteLink: new JoinViaInviteLink({
-        sso: deps.sso.login,
+        sso: ssoFor("invite_link_join"),
         inviteLinkRepository: accountsInviteLinkRepository,
         clock: ACCOUNTS_SYSTEM_CLOCK,
         sessionStore: accountsSessionStore,
@@ -1285,30 +1290,6 @@ function buildSsoPluginDeps(defaultPool: TenantPoolMap["default"], allowPrivateN
     },
   };
   /* eslint-enable no-console */
-}
-
-const SSO_PURGE_INTERVAL_MS = 10 * 60 * 1000;
-const SSO_PURGE_TIMEOUT_MS = 60_000;
-
-/** Periodic cleanup of expired login attempts; errors are logged, never fatal. */
-function startSsoAttemptPurge(purge: (() => Promise<void>) | undefined): void {
-  if (purge === undefined) return;
-  // Bounded (architecture rule 12): a hung plugin call times out, and a tick never starts while the previous one runs.
-  let running = false;
-  const timer = setInterval(() => {
-    if (running) return;
-    running = true;
-    // Promise.resolve().then also catches a synchronous throw from the plugin, which would otherwise crash the process.
-    withTimeout(Promise.resolve().then(purge), SSO_PURGE_TIMEOUT_MS, "sso purgeExpiredAttempts")
-      .catch((error: unknown) => {
-        // eslint-disable-next-line no-console
-        console.error("sso-plugin: purge of expired login attempts failed", error);
-      })
-      .finally(() => {
-        running = false;
-      });
-  }, SSO_PURGE_INTERVAL_MS);
-  timer.unref();
 }
 
 async function main(): Promise<void> {
@@ -3546,8 +3527,14 @@ async function main(): Promise<void> {
     // eslint-disable-next-line no-console
     logger: { warn: (event, fields) => console.warn(`projects: ${event}`, fields) },
   });
-  const ssoPorts = guardSso(ssoLoaded.plugin ?? NOOP_SSO);
-  startSsoAttemptPurge(ssoLoaded.plugin?.purgeExpiredAttempts?.bind(ssoLoaded.plugin));
+  const ssoMeter = metrics.getMeter("@knowhow/accounts");
+  const ssoPorts = guardSso(ssoLoaded.plugin ?? NOOP_SSO, {
+    metrics: {
+      calls: ssoMeter.createCounter("knowhow.accounts.sso.provider.calls"),
+      duration: ssoMeter.createHistogram("knowhow.accounts.sso.provider.duration_ms", { unit: "ms" }),
+    },
+  });
+  startSsoAttemptPurge(ssoLoaded.plugin?.purgeExpiredAttempts?.bind(ssoLoaded.plugin), ssoMeter);
   await wireAccountsHttpTransport({
     sso: { ...ssoPorts, available: ssoLoaded.plugin !== null, redirectBaseUrl: ssoPluginConfig.redirectBaseUrl },
     projectsManagement,

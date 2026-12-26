@@ -4,7 +4,7 @@ import type { SsoAdminPort, SsoLoginPort } from "@knowhow/tier1-ports";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { NOOP_SSO } from "../domain/sso-noop.js";
-import { DEFAULT_SSO_PROVIDER_TIMEOUT_MS, SSO_IDP_CALL_TIMEOUT_MS, guardSso } from "./sso-guard.js";
+import { DEFAULT_SSO_PROVIDER_TIMEOUT_MS, SSO_IDP_CALL_TIMEOUT_MS, countSsoUnavailable, guardSso } from "./sso-guard.js";
 
 const CALLS = {
   login: {
@@ -141,5 +141,56 @@ describe("guardSso fail-closed mapping", () => {
     await guarded.admin.configure({ ...CALLS.admin.configure[0], clientSecret: "TOP-SECRET" });
 
     expect(JSON.stringify(warn.mock.calls)).not.toContain("TOP-SECRET");
+  });
+});
+
+describe("guardSso metrics", () => {
+  const sinks = () => {
+    const calls: Array<[number, Record<string, string> | undefined]> = [];
+    const durations: Array<[number, Record<string, string> | undefined]> = [];
+    return { calls, durations, metrics: { calls: { add: (v: number, a?: Record<string, string>) => calls.push([v, a]) }, duration: { record: (v: number, a?: Record<string, string>) => durations.push([v, a]) } } };
+  };
+
+  it("counts an ok call and records its duration under the method name", async () => {
+    const s = sinks();
+    const guarded = guardSso({ ...NOOP_SSO, login: { ...NOOP_SSO.login, isSsoEnforced: async () => false } }, { metrics: s.metrics });
+    await guarded.login.isSsoEnforced("t");
+    expect(s.calls).toEqual([[1, { method: "isSsoEnforced", outcome: "ok" }]]);
+    expect(s.durations).toHaveLength(1);
+    expect(s.durations[0]![1]).toEqual({ method: "isSsoEnforced" });
+  });
+
+  it("counts a rejecting provider as error", async () => {
+    const s = sinks();
+    const guarded = guardSso(misbehaving(async () => { throw new Error("boom"); }), { warn: () => undefined, metrics: s.metrics });
+    await callEvery(guarded, "login", "resolveLoginMethod");
+    expect(s.calls).toEqual([[1, { method: "resolveLoginMethod", outcome: "error" }]]);
+  });
+
+  it("counts a hanging provider as timeout, not error", async () => {
+    vi.useFakeTimers();
+    const s = sinks();
+    const guarded = guardSso(misbehaving(() => new Promise<never>(() => {})), { warn: () => undefined, metrics: s.metrics });
+    const pending = callEvery(guarded, "login", "resolveLoginMethod");
+    await vi.advanceTimersByTimeAsync(DEFAULT_SSO_PROVIDER_TIMEOUT_MS);
+    await pending;
+    expect(s.calls).toEqual([[1, { method: "resolveLoginMethod", outcome: "timeout" }]]);
+  });
+});
+
+describe("countSsoUnavailable", () => {
+  it("counts an outage under its route and rethrows it", async () => {
+    const adds: Array<Record<string, string> | undefined> = [];
+    const login = { ...NOOP_SSO.login, isSsoConfigured: async () => { throw new SsoUnavailableError(); } };
+    const wrapped = countSsoUnavailable(login, { add: (_v, a) => adds.push(a) }, "invite_link_join");
+    await expect(wrapped.isSsoConfigured("t")).rejects.toBeInstanceOf(SsoUnavailableError);
+    expect(adds).toEqual([{ route: "invite_link_join" }]);
+  });
+
+  it("does not count a real answer", async () => {
+    const adds: unknown[] = [];
+    const wrapped = countSsoUnavailable(NOOP_SSO.login, { add: () => adds.push(1) }, "invite_link_join");
+    await expect(wrapped.isSsoEnforced("t")).resolves.toBe(false);
+    expect(adds).toEqual([]);
   });
 });

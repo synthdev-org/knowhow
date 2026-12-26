@@ -38,37 +38,43 @@ export async function loadSsoPlugin(
     return { plugin: null, migrations: [] };
   }
 
+  // Boot aborts on any failure here, so a counter would never be scraped: a structured log naming the stage is what an operator can act on.
+  const fail = (stage: "import" | "handshake" | "init", message: string): Error => {
+    deps.log.error("sso-plugin: load failed", { name, stage, reason: message });
+    return new Error(message);
+  };
+
   let mod: unknown;
   try {
     mod = await importModule(name);
   } catch (e) {
-    throw new Error(`sso-plugin: cannot load ${name}: ${reason(e)}`);
+    throw fail("import", `sso-plugin: cannot load ${name}: ${reason(e)}`);
   }
 
   const m = mod as Partial<SsoPluginModule> | null | undefined;
-  if (m === null || typeof m !== "object") throw new Error(`sso-plugin: ${name} does not export a module object`);
+  if (m === null || typeof m !== "object") throw fail("handshake", `sso-plugin: ${name} does not export a module object`);
   if (m.pluginApiVersion !== SSO_PLUGIN_API_VERSION) {
-    throw new Error(`sso-plugin: ${name} reports pluginApiVersion ${String(m.pluginApiVersion)}, host requires ${SSO_PLUGIN_API_VERSION}`);
+    throw fail("handshake", `sso-plugin: ${name} reports pluginApiVersion ${String(m.pluginApiVersion)}, host requires ${SSO_PLUGIN_API_VERSION}`);
   }
-  if (typeof m.createSsoPlugin !== "function") throw new Error(`sso-plugin: ${name} does not export createSsoPlugin`);
-  if (typeof m.manifest?.name !== "string" || typeof m.manifest.version !== "string") throw new Error(`sso-plugin: ${name} has no valid manifest`);
-  if (!Array.isArray(m.migrations)) throw new Error(`sso-plugin: ${name} does not export a migrations array`);
+  if (typeof m.createSsoPlugin !== "function") throw fail("handshake", `sso-plugin: ${name} does not export createSsoPlugin`);
+  if (typeof m.manifest?.name !== "string" || typeof m.manifest.version !== "string") throw fail("handshake", `sso-plugin: ${name} has no valid manifest`);
+  if (!Array.isArray(m.migrations)) throw fail("handshake", `sso-plugin: ${name} does not export a migrations array`);
   const migrations = m.migrations;
   if (!migrations.every((x) => x !== null && typeof x === "object" && typeof x.name === "string" && typeof x.sql === "string")) {
-    throw new Error(`sso-plugin: ${name} exports malformed migrations`);
+    throw fail("handshake", `sso-plugin: ${name} exports malformed migrations`);
   }
 
   let plugin: SsoPlugin;
   try {
     plugin = await withTimeout(Promise.resolve(m.createSsoPlugin(deps)), INIT_TIMEOUT_MS, "createSsoPlugin");
   } catch (e) {
-    throw new Error(`sso-plugin: ${name} failed to initialise: ${reason(e)}`);
+    throw fail("init", `sso-plugin: ${name} failed to initialise: ${reason(e)}`);
   }
   if (plugin === null || typeof plugin !== "object" || !hasMethods(plugin.login, LOGIN_METHODS) || !hasMethods(plugin.admin, ADMIN_METHODS)) {
-    throw new Error(`sso-plugin: ${name} createSsoPlugin did not return { login, admin } with every port method`);
+    throw fail("init", `sso-plugin: ${name} createSsoPlugin did not return { login, admin } with every port method`);
   }
   if (plugin.purgeExpiredAttempts !== undefined && typeof plugin.purgeExpiredAttempts !== "function") {
-    throw new Error(`sso-plugin: ${name} purgeExpiredAttempts is not a function`);
+    throw fail("init", `sso-plugin: ${name} purgeExpiredAttempts is not a function`);
   }
 
   deps.log.info("sso-plugin: loaded", { name: m.manifest.name, version: m.manifest.version, apiVersion: m.pluginApiVersion });

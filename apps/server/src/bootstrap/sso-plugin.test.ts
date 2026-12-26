@@ -55,6 +55,17 @@ describe("loadSsoPlugin", () => {
     await expect(loadSsoPlugin({ pluginName: "knowhow-no-such-plugin-xyz" }, makeDeps().deps)).rejects.toThrow("sso-plugin: cannot load knowhow-no-such-plugin-xyz:");
   });
 
+  it.each([
+    ["import", async () => { throw new Error("nope"); }],
+    ["handshake", async () => ({ pluginApiVersion: -1 })],
+    ["init", async () => goodModule({ createSsoPlugin: async () => { throw new Error("boom"); } })],
+  ])("logs a structured error naming the %s stage before aborting boot", async (stage, importer) => {
+    const { deps, logs } = makeDeps();
+    await expect(loadSsoPlugin({ pluginName: "@x/p" }, deps, importer)).rejects.toThrow("sso-plugin:");
+    expect(logs).toHaveLength(1);
+    expect(JSON.parse(logs[0]!)[1]).toMatchObject({ name: "@x/p", stage });
+  });
+
   it("throws, not no-op, when the import itself fails (transitive dependency missing)", async () => {
     const importer = async () => { throw new Error("Cannot find package 'jose'"); };
     await expect(loadSsoPlugin({ pluginName: "@x/p" }, makeDeps().deps, importer)).rejects.toThrow("cannot load @x/p: Cannot find package 'jose'");
