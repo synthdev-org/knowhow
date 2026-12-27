@@ -38,7 +38,7 @@ async function fillAndSubmit(email = "admin@example.com", password = "hunter2"):
   const user = userEvent.setup();
   await user.type(screen.getByLabelText("Email"), email);
   await user.type(screen.getByLabelText("Password"), password);
-  await user.click(screen.getByRole("button", { name: /log in/i }));
+  await user.click(screen.getByRole("button", { name: /log in|continue with sso/i }));
 }
 
 describe("SignInScreen", () => {
@@ -239,8 +239,18 @@ describe("SignInScreen SSO discovery", () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it("posts the password instead of redirecting when sso is not enforced and a password was typed", async () => {
-    const { fetchImpl, redirectToProvider, navigate } = await submitWith([csrf(), jsonResponse(200, { method: "sso", startUrl: "https://idp.example/authorize", passwordAllowed: true }), loginOk()]);
+  it("posts the password after 'Use a password instead' when sso is not enforced", async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(csrf()).mockResolvedValueOnce(jsonResponse(200, { method: "sso", startUrl: "https://idp.example/authorize", passwordAllowed: true })).mockResolvedValueOnce(loginOk());
+    const redirectToProvider = vi.fn();
+    const navigate = vi.fn();
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={navigate} redirectToProvider={redirectToProvider} />);
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Email"), "admin@example.com");
+    await user.tab();
+    await user.click(await screen.findByRole("button", { name: /use a password instead/i }));
+    await user.type(screen.getByLabelText("Password"), "hunter2");
+    await user.click(screen.getByRole("button", { name: /log in/i }));
 
     await waitFor(() => expect(navigate).toHaveBeenCalledWith(DASHBOARD_ROUTE));
     expect(redirectToProvider).not.toHaveBeenCalled();
@@ -289,5 +299,74 @@ describe("SignInScreen SSO discovery", () => {
     } finally {
       window.history.replaceState(null, "", "/");
     }
+  });
+});
+
+describe("SignInScreen SSO-first form", () => {
+  const csrf = () => jsonResponse(200, { csrfToken: "csrf-123" });
+  const sso = (passwordAllowed: boolean) => jsonResponse(200, { method: "sso", startUrl: "https://idp.example/authorize", passwordAllowed });
+
+  async function typeEmailAndLeave(responses: Response[], email = "admin@example.com") {
+    const fetchImpl = vi.fn();
+    for (const r of responses) fetchImpl.mockResolvedValueOnce(r);
+    const redirectToProvider = vi.fn();
+    render(<SignInScreen apiDeps={{ fetchImpl }} navigate={vi.fn()} redirectToProvider={redirectToProvider} />);
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Email"), email);
+    await user.tab();
+    return { fetchImpl, redirectToProvider, user };
+  }
+
+  it("swaps the password box for a Continue with SSO button once the email is known to use SSO", async () => {
+    const { user, redirectToProvider, fetchImpl } = await typeEmailAndLeave([csrf(), sso(false)]);
+
+    await user.click(await screen.findByRole("button", { name: /continue with sso/i }));
+
+    expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /use a password instead/i })).not.toBeInTheDocument();
+    await waitFor(() => expect(redirectToProvider).toHaveBeenCalledWith("https://idp.example/authorize"));
+    // The answer fetched on leaving the field is reused: no second login attempt is minted.
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers a way back to the password when the domain still allows one", async () => {
+    const { user } = await typeEmailAndLeave([csrf(), sso(true)]);
+
+    await user.click(await screen.findByRole("button", { name: /use a password instead/i }));
+
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /log in/i })).toBeInTheDocument();
+  });
+
+  it("keeps the password box for an email that signs in with a password", async () => {
+    await typeEmailAndLeave([csrf(), jsonResponse(200, { method: "password" })]);
+
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /log in/i })).toBeInTheDocument();
+  });
+
+  it("goes back to the plain form when the email is edited", async () => {
+    const { user } = await typeEmailAndLeave([csrf(), sso(false)]);
+    await screen.findByRole("button", { name: /continue with sso/i });
+
+    await user.type(screen.getByLabelText("Email"), "x");
+
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /log in/i })).toBeInTheDocument();
+  });
+
+  it("does not look anything up for text that is not an email address", async () => {
+    const { fetchImpl } = await typeEmailAndLeave([csrf()], "admin");
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a rate limit on submit even though the lookup on leaving the field failed quietly", async () => {
+    const { user } = await typeEmailAndLeave([csrf(), jsonResponse(429, { error: "rate_limited" })]);
+
+    await user.click(screen.getByRole("button", { name: /log in/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Too many attempts, try again shortly.");
   });
 });
