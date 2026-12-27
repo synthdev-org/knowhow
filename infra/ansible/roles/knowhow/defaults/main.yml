@@ -71,3 +71,15 @@ knowhow_start_limit_burst: 5
 
 # RestartSec between systemd's own restart attempts (Restart=on-failure).
 knowhow_restart_sec: 10
+
+# --- Optional enterprise SSO plugin (docs/adr/0009) -------------------------
+# Path, ON THE MACHINE RUNNING ANSIBLE, of the packed plugin (`npm pack` in
+# knowhow-enterprise gives knowhow-enterprise-<version>.tgz). When set, the role
+# copies it to knowhow_sso_plugin_dir on the host and points docker compose at
+# that directory (KNOWHOW_SSO_PLUGIN_DIR), so the next image build installs it.
+# Empty means no plugin in the image (password-only). The tarball is only
+# installed into the image; the plugin still does nothing until the operator also
+# sets KNOWHOW_SSO_PLUGIN and the other KNOWHOW_SSO_* variables in Doppler.
+knowhow_sso_plugin_tarball: ""
+# Outside knowhow_install_dir, so re-cloning the checkout can never remove it.
+knowhow_sso_plugin_dir: /var/lib/knowhow/sso-plugin

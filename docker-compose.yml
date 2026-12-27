@@ -12,6 +12,10 @@ services:
       dockerfile: Dockerfile
       args:
         APP_NAME: server
+      # Optional enterprise SSO plugin: a directory holding the packed plugin (one .tgz). The default is an empty
+      # directory, which builds a password-only server. The `knowhow` Ansible role sets KNOWHOW_SSO_PLUGIN_DIR.
+      additional_contexts:
+        sso-plugin: ${KNOWHOW_SSO_PLUGIN_DIR:-./docker/sso-plugin-none}
     # Dual-purpose: `docker compose build` (dogfood, `just dev`) tags the
     # local build under this name; `docker compose pull` (managed, via the
     # `knowhow` Ansible role) resolves it to a real registry reference
