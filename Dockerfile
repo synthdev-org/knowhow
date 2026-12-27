@@ -75,6 +75,20 @@ RUN node tools/build-bundle.mjs "${APP_NAME}"
 WORKDIR /repo/apps/${APP_NAME}/dist/runtime-root
 RUN pnpm install --prod
 
+# Optional enterprise SSO plugin (docs/adr/0009). The plugin is a private package, so it never comes from a registry:
+# the operator packs it (`npm pack` in knowhow-enterprise) and passes the directory holding that one .tgz as the named
+# build context `sso-plugin` (docker-compose.yml, KNOWHOW_SSO_PLUGIN_DIR). With the default empty context nothing is
+# installed and the server runs password-only. This stage never touches the app bundle above.
+FROM scratch AS sso-plugin
+FROM ${NODE_IMAGE} AS sso-plugin-install
+COPY --from=sso-plugin / /in
+WORKDIR /out
+RUN set -e; \
+    n=$(find /in -maxdepth 1 -name '*.tgz' | wc -l); \
+    if [ "$n" -gt 1 ]; then echo "sso-plugin: expected at most one .tgz in the plugin context, found $n" >&2; exit 1; fi; \
+    mkdir node_modules; \
+    if [ "$n" -eq 1 ]; then npm init -y >/dev/null && npm install --omit=dev --ignore-scripts --no-audit --no-fund --no-package-lock /in/*.tgz; fi
+
 FROM ${NODE_IMAGE} AS runtime
 ARG APP_NAME
 WORKDIR /app
@@ -90,6 +104,8 @@ WORKDIR /app
 # switching to the unprivileged `node` user below.
 RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 COPY --from=build --chown=node:node /repo/apps/${APP_NAME}/dist/runtime-root /app
+# Next to the bundle, so `import("@knowhow/enterprise")` resolves from it; empty when no plugin was supplied.
+COPY --from=sso-plugin-install --chown=node:node /out/node_modules /app/apps/${APP_NAME}/node_modules
 ENV NODE_ENV=production
 WORKDIR /app/apps/${APP_NAME}
 USER node

@@ -241,8 +241,6 @@ rules: validation, quotas and the tripwire stay in `agent-notes`.
 
 ## Phasing
 
-> Outstanding work from this spec is sequenced in `docs/plans/plan-agent-memory.md` (2026-12-27); that plan is the single source for order.
-
 0. **Verify before design is final.** Read every retrieval, count, cursor, wiki, export and admin
    path and list the viewer-sensitive ones; prove or disprove that RLS on a second session
    variable is affordable at 50k to 200k chunks (OQ5); confirm results are not cached across
