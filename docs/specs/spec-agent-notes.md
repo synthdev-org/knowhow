@@ -725,6 +725,8 @@ scheduled check, not a PR gate, and the spec makes no performance promise beyond
 
 ## Phasing
 
+> Outstanding work from this spec is sequenced in `docs/plans/plan-agent-memory.md` (2026-12-27); that plan is the single source for order.
+
 0. **Amendments and prerequisites (gated per phase).** Phase 1 needs: connectors/runtime and
    webhook amendments, `spec-indexing.md` and `spec-fact-context.md` amendments, the `repo:`
    scope check, the drain-interval and inbox-retention facts, the `DocumentSummaryReader`

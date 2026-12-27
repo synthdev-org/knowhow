@@ -37,10 +37,11 @@ import { describeSearchSourceTypes, recordQueryOutcomeCount, recordResultSourceT
 // migrations — seam K — so this file does not call that separately.)
 import { runMigrations } from "./bootstrap/migrate.js";
 import { loadSsoPlugin } from "./bootstrap/sso-plugin.js";
+import { makePluginCounter, registerSsoPluginInfo } from "./bootstrap/sso-plugin-metrics.js";
 import { startSsoAttemptPurge } from "./bootstrap/sso-purge.js";
 import { legacySsoEnvNames, loadSsoPluginConfig } from "./config/sso-plugin.config.js";
 import { isAllowedHostInProduction } from "@knowhow/net-guards";
-import type { SsoAdminPort, SsoLoginPort, SsoPluginDeps } from "@knowhow/tier1-ports";
+import { SSO_PLUGIN_API_VERSION, type SsoAdminPort, type SsoLoginPort, type SsoPluginDeps } from "@knowhow/tier1-ports";
 import { makeDenseArmRecorder, probeEfSearch, probeIterativeScan } from "./bootstrap/hnsw-ef-search-probe.js";
 
 // --- per-module config loaders (D3, rule 13). Each reads only its own
@@ -1264,7 +1265,6 @@ function wireAdminStaticServer(
 /** What the host hands an SSO plugin (composition-root injection of trusted code; never a cross-module port). */
 function buildSsoPluginDeps(defaultPool: TenantPoolMap["default"], allowPrivateNetwork: boolean): SsoPluginDeps {
   const ssoMeter = metrics.getMeter("@knowhow/sso-plugin");
-  const counters = new Map<string, ReturnType<Meter["createCounter"]>>();
   const env: Record<string, string | undefined> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (key.startsWith("KNOWHOW_SSO_")) env[key] = value;
@@ -1280,14 +1280,9 @@ function buildSsoPluginDeps(defaultPool: TenantPoolMap["default"], allowPrivateN
       warn: (msg, fields) => console.warn(msg, fields ?? {}),
       error: (msg, fields) => console.error(msg, fields ?? {}),
     },
-    counter: (name, labels) => {
-      let counter = counters.get(name);
-      if (counter === undefined) {
-        counter = ssoMeter.createCounter(name);
-        counters.set(name, counter);
-      }
-      counter.add(1, labels);
-    },
+    counter: makePluginCounter(ssoMeter, (reason, name) => {
+      console.warn("sso-plugin: counter dropped", { reason, name });
+    }),
   };
   /* eslint-enable no-console */
 }
@@ -3534,6 +3529,7 @@ async function main(): Promise<void> {
       duration: ssoMeter.createHistogram("knowhow.accounts.sso.provider.duration_ms", { unit: "ms" }),
     },
   });
+  registerSsoPluginInfo(ssoMeter, ssoLoaded.manifest, SSO_PLUGIN_API_VERSION);
   startSsoAttemptPurge(ssoLoaded.plugin?.purgeExpiredAttempts?.bind(ssoLoaded.plugin), ssoMeter);
   await wireAccountsHttpTransport({
     sso: { ...ssoPorts, available: ssoLoaded.plugin !== null, redirectBaseUrl: ssoPluginConfig.redirectBaseUrl },

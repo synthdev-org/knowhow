@@ -13,8 +13,10 @@ _FLAGS = ("scope_match", "unverified", "origin", "injection_suspected", "conflic
 
 
 def _wrap(payload: dict) -> str:
-    # JSON-encoding keeps newlines in content from forging extra result lines.
-    return f"<knowhow-untrusted-data>\n{json.dumps({'note': _NOTE, **payload})}\n</knowhow-untrusted-data>"
+    # JSON-encoding keeps newlines in content from forging extra result lines; "\u003c" (valid JSON for "<")
+    # keeps indexed text from closing or forging the tag.
+    body = json.dumps({"note": _NOTE, **payload}).replace("<", chr(92) + "u003c")
+    return f"<knowhow-untrusted-data>\n{body}\n</knowhow-untrusted-data>"
 
 
 class KnowhowToolSpec(BaseToolSpec):

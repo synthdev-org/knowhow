@@ -117,7 +117,10 @@ export interface SsoPluginDeps {
     warn(msg: string, f?: Record<string, unknown>): void;
     error(msg: string, f?: Record<string, unknown>): void;
   };
-  /** The host maps this to OTel. It never receives secrets. */
+  /**
+   * The host maps this to OTel. It never receives secrets. The host exposes it as `knowhow.sso.plugin.<name>` (a trailing `_total` is dropped);
+   * `name` must match /^[a-z][a-z0-9_]{0,63}$/, and the host caps instruments (64), label keys (8), label value length (64) and series per counter (100).
+   */
   counter(name: string, labels?: Record<string, string>): void;
 }
 

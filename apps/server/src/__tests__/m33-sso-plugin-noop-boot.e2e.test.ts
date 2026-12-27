@@ -21,7 +21,7 @@ describe("M33 no SSO plugin - password-only behaviour is unchanged", () => {
   it("loads no plugin and runs no plugin migrations", async () => {
     expect(boot.loaded.plugin).toBeNull();
     expect(boot.loaded.migrations).toEqual([]);
-    expect(boot.counters).toEqual([JSON.stringify(["sso_plugin_load_total", { outcome: "none" }])]);
+    expect(boot.counters).toEqual([JSON.stringify(["load", { outcome: "none" }])]);
     const { rows } = await boot.pool.query("SELECT 1 FROM schema_migrations WHERE module = 'enterprise-sso'");
     expect(rows).toHaveLength(0);
   });

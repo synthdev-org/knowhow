@@ -56,7 +56,7 @@ describe("M34 SSO plugin fixture - the seam works end to end", () => {
     expect(ledger.rows).toEqual([{ module: "enterprise-sso", filename: "0001_fixture.sql" }]);
     // The fixture's table has a foreign key into tenancy.tenant, so it can only exist if tenancy ran first.
     await boot.pool.query("SELECT 1 FROM fixture_sso.marker");
-    expect(boot.counters).toContain(JSON.stringify(["sso_plugin_load_total", { outcome: "loaded" }]));
+    expect(boot.counters).toContain(JSON.stringify(["load", { outcome: "loaded" }]));
   });
 
   it("logs the plugin name and version, never its secrets", () => {

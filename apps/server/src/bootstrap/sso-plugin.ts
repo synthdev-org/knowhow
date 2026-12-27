@@ -11,6 +11,8 @@ export interface LoadedSsoPlugin {
   // eslint-disable-next-line @typescript-eslint/no-redundant-type-constituents -- Codacy cannot resolve the cross-package type, so it reads it as any
   plugin: SsoPlugin | null;
   migrations: readonly { name: string; sql: string }[];
+  /** null when no plugin is configured. */
+  manifest: { name: string; version: string } | null;
 }
 
 const LOGIN_METHODS = ["resolveLoginMethod", "completeLogin", "linkIdentity", "abandonLogin", "isSsoEnforced", "isSsoConfigured", "isDomainClaimedByOtherTenant"];
@@ -62,8 +64,8 @@ export async function loadSsoPlugin(
 ): Promise<LoadedSsoPlugin> {
   const name = config.pluginName;
   if (name === null) {
-    deps.counter("sso_plugin_load_total", { outcome: "none" });
-    return { plugin: null, migrations: [] };
+    deps.counter("load", { outcome: "none" });
+    return { plugin: null, migrations: [], manifest: null };
   }
 
   // Boot aborts on any failure here, so a counter would never be scraped: a structured log naming the stage is what an operator can act on.
@@ -97,6 +99,6 @@ export async function loadSsoPlugin(
   if (pluginError !== null) throw fail("init", pluginError);
 
   deps.log.info("sso-plugin: loaded", { name: manifest.name, version: manifest.version, apiVersion: SSO_PLUGIN_API_VERSION });
-  deps.counter("sso_plugin_load_total", { outcome: "loaded" });
-  return { plugin, migrations };
+  deps.counter("load", { outcome: "loaded" });
+  return { plugin, migrations, manifest: { name: manifest.name, version: manifest.version } };
 }

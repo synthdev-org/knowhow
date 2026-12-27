@@ -36,9 +36,9 @@ describe("loadSsoPlugin", () => {
   it("with no plugin named it never imports and returns null", async () => {
     const { deps, counters } = makeDeps();
     const importer = vi.fn();
-    await expect(loadSsoPlugin({ pluginName: null }, deps, importer)).resolves.toEqual({ plugin: null, migrations: [] });
+    await expect(loadSsoPlugin({ pluginName: null }, deps, importer)).resolves.toEqual({ plugin: null, migrations: [], manifest: null });
     expect(importer).not.toHaveBeenCalled();
-    expect(counters).toEqual([["sso_plugin_load_total", { outcome: "none" }]]);
+    expect(counters).toEqual([["load", { outcome: "none" }]]);
   });
 
   it("loads a good plugin and logs only name, version and api version", async () => {
@@ -46,9 +46,10 @@ describe("loadSsoPlugin", () => {
     const r = await loadSsoPlugin({ pluginName: "@x/p" }, deps, imp(goodModule()));
     expect(r.plugin).toBe(fakePlugin);
     expect(r.migrations).toEqual([{ name: "0001", sql: "select 1" }]);
+    expect(r.manifest).toEqual({ name: "@x/p", version: "1.2.3" });
     expect(logs).toEqual([JSON.stringify(["sso-plugin: loaded", { name: "@x/p", version: "1.2.3", apiVersion: 1 }])]);
     expect(logs.join()).not.toContain("super-secret-key");
-    expect(counters).toEqual([["sso_plugin_load_total", { outcome: "loaded" }]]);
+    expect(counters).toEqual([["load", { outcome: "loaded" }]]);
   });
 
   it("throws when the named plugin is missing (real resolver)", async () => {

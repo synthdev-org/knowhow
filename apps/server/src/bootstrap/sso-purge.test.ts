@@ -5,13 +5,15 @@ import { SSO_PURGE_INTERVAL_MS, SSO_PURGE_TIMEOUT_MS, startSsoAttemptPurge } fro
 
 function fakeMeter() {
   const runs: Array<Record<string, string> | undefined> = [];
+  const durations: Array<[number, Record<string, string> | undefined]> = [];
   let observe: (r: { observe: (v: number) => void }) => void = () => undefined;
   const meter = {
     createCounter: (name: string) => ({ add: (_v: number, a?: Record<string, string>) => { if (name === "knowhow.sso.purge.runs") runs.push(a); } }),
+    createHistogram: () => ({ record: (v: number, a?: Record<string, string>) => void durations.push([v, a]) }),
     createObservableGauge: () => ({ addCallback: (cb: typeof observe) => { observe = cb; } }),
   } as unknown as Meter;
   const gauge = () => { let v = NaN; observe({ observe: (x) => { v = x; } }); return v; };
-  return { meter, runs, gauge };
+  return { meter, runs, durations, gauge };
 }
 
 describe("startSsoAttemptPurge", () => {
@@ -31,6 +33,7 @@ describe("startSsoAttemptPurge", () => {
     const before = m.gauge();
     await vi.advanceTimersByTimeAsync(SSO_PURGE_INTERVAL_MS);
     expect(m.runs).toEqual([{ outcome: "ok" }]);
+    expect(m.durations).toEqual([[0, { outcome: "ok" }]]);
     expect(m.gauge()).toBeGreaterThan(before);
     stop();
   });
@@ -41,6 +44,7 @@ describe("startSsoAttemptPurge", () => {
     const before = m.gauge();
     await vi.advanceTimersByTimeAsync(SSO_PURGE_INTERVAL_MS);
     expect(m.runs).toEqual([{ outcome: "error" }]);
+    expect(m.durations).toEqual([[0, { outcome: "error" }]]);
     expect(m.gauge()).toBe(before);
     stop();
   });
@@ -60,6 +64,7 @@ describe("startSsoAttemptPurge", () => {
     await vi.advanceTimersByTimeAsync(SSO_PURGE_INTERVAL_MS + SSO_PURGE_TIMEOUT_MS);
     expect(purge).toHaveBeenCalledTimes(1);
     expect(m.runs).toEqual([{ outcome: "timeout" }]);
+    expect(m.durations).toEqual([[SSO_PURGE_TIMEOUT_MS, { outcome: "timeout" }]]);
     stop();
   });
 });
