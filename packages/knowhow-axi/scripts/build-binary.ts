@@ -75,6 +75,7 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { codesign } from "./codesign.js";
 import { optionalReleaseAssetName, releaseAssetName } from "./release-target.js";
 
 const packageDir = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -209,7 +210,7 @@ async function main(): Promise<void> {
   chmodSync(outputBinaryPath, 0o755);
   // macOS: a copied Node binary carries Apple's signature, which postject
   // invalidates; strip it now and ad-hoc re-sign after injection (below).
-  if (process.platform === "darwin") spawnSync("codesign", ["--remove-signature", outputBinaryPath], { stdio: "inherit" });
+  if (process.platform === "darwin") codesign(["--remove-signature", outputBinaryPath]);
 
   // --- step 7: inject the blob via postject's programmatic API (the same
   // mechanism Node's own SEA docs recommend over shelling out to the
@@ -219,10 +220,7 @@ async function main(): Promise<void> {
     sentinelFuse: SEA_SENTINEL_FUSE,
     ...(process.platform === "darwin" ? { machoSegmentName: "NODE_SEA" } : {}),
   });
-  if (process.platform === "darwin") {
-    const sign = spawnSync("codesign", ["--sign", "-", outputBinaryPath], { stdio: "inherit" });
-    if (sign.status !== 0) fail(`codesign failed with status ${sign.status}`);
-  }
+  if (process.platform === "darwin") codesign(["--sign", "-", outputBinaryPath]);
   console.log(`[build-binary] wrote binary to ${outputBinaryPath}`);
 
   // --- step 8: build-time self-check (mirrors tools/build-bundle.mjs's own

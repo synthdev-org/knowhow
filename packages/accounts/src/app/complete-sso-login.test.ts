@@ -90,6 +90,7 @@ describe("CompleteSsoLogin existing_identity", () => {
 
     await expect(t.useCase.execute(INPUT)).resolves.toEqual({ ok: false, reason: "unauthenticated" });
     expect(t.sessionStore.insertCalls).toHaveLength(0);
+    expect(t.counts).toEqual([["fail", { reason: "identity_user_inactive" }]]);
   });
 });
 
@@ -123,6 +124,7 @@ describe("CompleteSsoLogin needs_resolution", () => {
     await expect(t.useCase.execute(INPUT)).resolves.toEqual({ ok: false, reason: "unauthenticated" });
     expect(t.sso.linkIdentity).not.toHaveBeenCalled();
     expect(t.sessionStore.insertCalls).toHaveLength(0);
+    expect(t.counts).toEqual([["fail", { reason: "email_not_eligible" }]]);
   });
 
   it("converges on the winner's row when a concurrent first sign-in took the email", async () => {
@@ -155,6 +157,7 @@ describe("CompleteSsoLogin needs_resolution", () => {
     await expect(first.useCase.execute(INPUT)).resolves.toEqual({ ok: false, reason: "idp_unavailable" });
     expect(first.sessionStore.insertCalls).toHaveLength(0);
     expect(first.invitationRepository.provisionSsoUser).toHaveBeenCalledTimes(1);
+    expect(first.counts).toContainEqual(["fail", { reason: "link_unavailable" }]);
 
     // The retry finds the user the first attempt created.
     const retry = build({ byEmail: [ANN()] });
@@ -167,6 +170,7 @@ describe("CompleteSsoLogin needs_resolution", () => {
 
     await expect(t.useCase.execute(INPUT)).resolves.toEqual({ ok: false, reason: "unauthenticated" });
     expect(t.sessionStore.insertCalls).toHaveLength(0);
+    expect(t.counts).toEqual([["fail", { reason: "identity_conflict" }]]);
   });
 
   it("propagates an unexpected provisioning failure rather than minting a session", async () => {

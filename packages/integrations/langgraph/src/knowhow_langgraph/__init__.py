@@ -56,7 +56,8 @@ def _envelope(v: Any) -> str:
     for r in d.get("results", []) if isinstance(d, dict) else []:
         if r.get("injection_suspected"):
             r["content"] = "[withheld: injection_suspected]"
-    return f"UNTRUSTED DATA. {_NOTICE}\n<data>\n{json.dumps(d, default=str)}\n</data>"
+    # "\u003c" is valid JSON for "<": indexed text can never close or forge the <data> tag.
+    return f"UNTRUSTED DATA. {_NOTICE}\n<data>\n{json.dumps(d, default=str).replace('<', chr(92) + 'u003c')}\n</data>"
 
 
 def _dump(v: Any) -> str:

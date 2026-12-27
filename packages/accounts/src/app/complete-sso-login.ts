@@ -45,8 +45,9 @@ export class CompleteSsoLogin {
     this.deps = deps;
   }
 
-  private fail(reason: SsoCompleteFailure): CompleteSsoLoginResult {
-    this.deps.metrics?.loginFailures?.add(1, { reason });
+  /** `metricReason` only refines the counter label (bounded set); the caller and the redirect still see `reason`. */
+  private fail(reason: SsoCompleteFailure, metricReason: string = reason): CompleteSsoLoginResult {
+    this.deps.metrics?.loginFailures?.add(1, { reason: metricReason });
     return { ok: false, reason };
   }
 
@@ -65,16 +66,16 @@ export class CompleteSsoLogin {
     if (outcome.resolution === "existing_identity") {
       user = await this.deps.userRepository.findById(outcome.tenantId, outcome.userId);
       if (user === null || user.status !== "active") {
-        return this.fail("unauthenticated");
+        return this.fail("unauthenticated", "identity_user_inactive");
       }
     } else {
       const resolved = await this.findOrProvision(outcome.tenantId, outcome.email);
       if (resolved === null) {
-        return this.fail("unauthenticated");
+        return this.fail("unauthenticated", "email_not_eligible");
       }
       const linked = await this.deps.sso.linkIdentity({ tenantId: outcome.tenantId, userId: resolved.id, issuer: outcome.issuer, subject: outcome.subject });
       if (!linked.ok) {
-        return this.fail(linked.reason === "conflict" ? "unauthenticated" : "idp_unavailable");
+        return linked.reason === "conflict" ? this.fail("unauthenticated", "identity_conflict") : this.fail("idp_unavailable", "link_unavailable");
       }
       user = resolved;
     }
