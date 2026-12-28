@@ -168,8 +168,7 @@ with the same key, or `forget` it.
   without being able to read it. There is no admin screen for this yet.
 - Admins can set a default note lifetime for their organisation (a number of days) and, later, a spend limit
   for automatic note refinement, on the memory settings screen. The default lifetime applies to notes written
-  afterwards; existing notes keep their expiry. The screen appears only when the operator turns on
-  `OBSERVATIONS_ADMIN_ENABLED`, and a lifetime is refused while the operator has the expiry sweep off.
+  afterwards; existing notes keep their expiry. A lifetime is refused while the operator has the expiry sweep off.
   Members can read these settings but cannot change them. Refinement is off until an admin turns it on.
 - The feature is controlled by the operator (`AGENT_NOTES_ENABLED`). Turning it off leaves
   existing notes searchable; it only stops new ones.
@@ -183,8 +182,7 @@ another person's private notes. If you forget a note, or it is disputed or expir
 once: the text can stay in the belief until then, and while the job is switched off by the operator); a belief with no
 notes left is deleted. Beliefs stay inside the admin's spend limit. Treat a belief as a pointer to its sources, not as a fact.
 
-To turn beliefs on: the operator sets `OBSERVATIONS_JOB_ENABLED=true` (together with `OBSERVATIONS_ADMIN_ENABLED=true` and
-`AGENT_NOTES_ENABLED=true`) and restarts the server; then an admin opens the memory settings screen, sets a spend limit or a token cap, and
+To turn beliefs on: with `AGENT_NOTES_ENABLED=true` on the server, an admin opens the memory settings screen, sets a spend limit or a token cap, and
 switches refinement on. The job runs on a timer, not at once, and stops by itself when the limit is reached. Beliefs appear in search like
 notes, marked unverified and model-written, with the notes they came from. A belief of a private note lives only for its owner. If a member is
 removed, their private beliefs are deleted on the next run. Beliefs are new and have not been measured with a real model: check a few

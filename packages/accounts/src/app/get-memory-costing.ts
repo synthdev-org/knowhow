@@ -15,6 +15,6 @@ export class GetMemoryCosting {
 
   async execute(input: GetMemoryCostingInput): Promise<MemoryCostingView> {
     assertCan(defineAbilityFor(input.actingRole), "read", "MemoryCosting");
-    return this.deps.memoryCostingAdmin.get(input.tenantId);
+    return await this.deps.memoryCostingAdmin.get(input.tenantId);
   }
 }

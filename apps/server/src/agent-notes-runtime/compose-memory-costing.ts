@@ -1,6 +1,5 @@
-// Composition of the per-tenant memory costing settings (plan-agent-memory.md Phase 4, P4-8). Built only when
-// OBSERVATIONS_ADMIN_ENABLED is on (it implies AGENT_NOTES_ENABLED, config load enforces that): flag off constructs
-// nothing, so the settings table is never touched and the routes 404. The BudgetGuard is exposed for the Phase 5 job.
+// Composition of the per-tenant memory costing settings (plan-agent-memory.md Phase 4, P4-8). Always built (owner decision
+// 2026-12-28: no flag); each tenant's own `observationsEnabled` setting is the opt-in. The BudgetGuard is exposed for the Phase 5 job.
 import { MemoryCostingTtl } from "@knowhow/agent-notes";
 import { GetMemoryCosting, GetMemoryCostingSpend, UpdateMemoryCosting } from "@knowhow/accounts";
 import { PgMemoryCostingStore } from "@knowhow/indexing";
@@ -14,7 +13,7 @@ import { createMemoryCostingInstruments, type CostingStoreOp, type MemoryCosting
 type Pools = ConstructorParameters<typeof PgMemoryCostingStore>[0];
 
 export interface MemoryCostingDeps {
-  config: Pick<AgentNotesConfig, "observationsAdminEnabled" | "expiryEnabled">;
+  config: Pick<AgentNotesConfig, "expiryEnabled">;
   pools: Pools;
   tenantResolver: TenantResolver;
   usageQuery: Pick<UsageQuery, "summarize">;
@@ -43,15 +42,11 @@ export function instrumentStore(store: StoreLike, instruments: Pick<MemoryCostin
 
 const log = (level: "info" | "warn" | "error") => (event: string, fields: Record<string, unknown>) => {
   // eslint-disable-next-line no-console
-  console[level](event, fields);
+  const sink = new Map([["info", console.info], ["warn", console.warn], ["error", console.error]]).get(level);
+  sink?.call(console, event, fields);
 };
 
 export function composeMemoryCosting(deps: MemoryCostingDeps) {
-  if (!deps.config.observationsAdminEnabled) {
-    // eslint-disable-next-line no-console
-    console.info("memory_costing.composed", { observationsAdminEnabled: false });
-    return undefined;
-  }
   const instruments = createMemoryCostingInstruments(deps.meter);
   // resolve() fails open to the defaults (observations off, env TTL); surface the failure so a DB blip is not silent.
   const pg = new PgMemoryCostingStore(deps.pools, deps.tenantResolver, (error) => {
@@ -61,7 +56,7 @@ export function composeMemoryCosting(deps: MemoryCostingDeps) {
   const store = instrumentStore(pg, instruments);
   const now = deps.now ?? (() => new Date());
   // eslint-disable-next-line no-console
-  console.info("memory_costing.composed", { observationsAdminEnabled: true, expiryEnabled: deps.config.expiryEnabled });
+  console.info("memory_costing.composed", { expiryEnabled: deps.config.expiryEnabled });
   return {
     store: pg,
     /** Phase 5 job: writes the read-only last-run fields. */
@@ -73,7 +68,7 @@ export function composeMemoryCosting(deps: MemoryCostingDeps) {
       metrics: instruments,
       logger: { warn: log("warn") },
       getMemoryCosting: new GetMemoryCosting({ memoryCostingAdmin: store }),
-      updateMemoryCosting: new UpdateMemoryCosting({ memoryCostingAdmin: store, expiryEnabled: deps.config.expiryEnabled, auditLog: log("info"), settingsChanged: instruments.settingsChanged, updated: instruments.updated }),
+      updateMemoryCosting: new UpdateMemoryCosting({ memoryCostingAdmin: store, expiryEnabled: deps.config.expiryEnabled, auditLog: log("info"), settingsChanged: (field) => { instruments.settingsChanged(field); }, updated: () => { instruments.updated(); } }),
       getMemoryCostingSpend: new GetMemoryCostingSpend({ memoryCostingAdmin: store, usageSummary: deps.usageSummary, now, onUnpriced: instruments.spendReadoutUnpriced }),
     },
   };

@@ -36,7 +36,6 @@ import { CodeAnalysisWorkerRunner } from "../adapters/code-analysis/code-analysi
 import { PgCodeResolutionCursorStore } from "../adapters/postgres/pg-code-resolution-cursor-store.js";
 import { PgDocumentStore } from "../adapters/postgres/pg-document-store.js";
 import { PgContainerIndexingPolicyStore } from "../adapters/postgres/pg-container-indexing-policy-store.js";
-import { PgEnrichmentLayerConfigStore } from "../adapters/postgres/pg-enrichment-layer-config-store.js";
 import type { TenantPoolMap } from "../adapters/postgres/pg-pool.js";
 import { DefaultChunker } from "../domain/chunking/default-chunker.js";
 import type { Tokenizer } from "../domain/ports.js";
@@ -140,7 +139,6 @@ describe("indexing/app — ResolveCrossFileEdges + PythonCrossFileResolver (real
 
   const documentStore = new PgDocumentStore(pools, tenantResolver);
   const graphStore = new AgeGraphStore(pools, tenantResolver);
-  const enrichmentLayerConfigResolver = new PgEnrichmentLayerConfigStore(pools, tenantResolver);
   const containerIndexingPolicyResolver = new PgContainerIndexingPolicyStore(pools, tenantResolver);
   const cursorStore = new PgCodeResolutionCursorStore(pools, tenantResolver);
   const codeParser = new TreeSitterCodeParser();

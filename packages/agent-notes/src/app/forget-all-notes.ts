@@ -40,6 +40,25 @@ export interface ForgetAllDeps {
 
 const PAGE = 100;
 
+interface ScanResult {
+  requested: number;
+  remaining: boolean;
+  pushFailed: boolean;
+  readFailed: boolean;
+}
+
+interface Ctx {
+  tenantId: string;
+  authorUuid: string;
+  source: "member_removal" | "user";
+  via: WriteVia;
+}
+
+function contextOf(input: ForgetAllInput): Ctx {
+  const priv = input.privateOnly === true;
+  return { tenantId: input.tenantId, authorUuid: input.authorUuid, source: priv ? "member_removal" : "user", via: input.via ?? (priv ? "member_removal" : "http") };
+}
+
 export class ForgetAllNotes {
   private readonly limits: NotesLimits;
   private readonly metrics: NotesMetrics;
@@ -50,20 +69,60 @@ export class ForgetAllNotes {
     this.logger = deps.logger ?? noopLogger;
   }
 
+  private unavailable(ctx: Ctx, stage: "pending_drop" | "backlog_read" | "push", requested = 0): Result<ForgetAllResult> {
+    this.metrics.forgetAll("error", ctx.source);
+    this.logger.warn("agent_notes.forget_all_failed", { tenantId: ctx.tenantId, author: ctx.authorUuid, stage, requested, via: ctx.via });
+    return fail({ kind: "unavailable", retryAfterS: this.limits.retryAfterS, retryable: true });
+  }
+
+  /** Pages the author's notes and queues one delete each, up to `budget`. Never throws; failures are reported in the result. */
+  private async queueDeletes(input: ForgetAllInput, budget: number): Promise<ScanResult> {
+    const { tenantId, authorUuid } = input;
+    const res: ScanResult = { requested: 0, remaining: false, pushFailed: false, readFailed: false };
+    try {
+      let cursor: string | undefined;
+      for (;;) {
+        const page = await this.deps.catalog.list(tenantId, { viewer: authorUuid, authorUuid, order: "oldest", limit: PAGE, ...(cursor !== undefined && { cursor }) });
+        for (const item of page.items) {
+          if (input.privateOnly === true && item.visibility !== "private") continue;
+          // A delete from an earlier partial run is already waiting: neither queued twice nor counted as remaining.
+          if ((await this.deps.inbox.statusOf(tenantId, item.sourceId)).state === "pending") continue;
+          if (res.requested >= budget) {
+            res.remaining = true;
+            return res;
+          }
+          try {
+            await this.deps.pusher.push(tenantId, { type: "delete", sourceId: item.sourceId });
+          } catch {
+            res.pushFailed = true;
+            res.remaining = true;
+            this.metrics.pushError();
+            return res;
+          }
+          res.requested++;
+          this.metrics.forgotten(item.visibility);
+        }
+        if (!page.hasMore || page.cursor === undefined) return res;
+        cursor = page.cursor;
+      }
+    } catch {
+      // A catalog or status read failed mid-run; what was queued stands, a retry finishes the rest.
+      res.remaining = true;
+      res.readFailed = !res.pushFailed;
+      res.pushFailed = res.pushFailed || res.requested === 0;
+      return res;
+    }
+  }
+
   async execute(input: ForgetAllInput): Promise<Result<ForgetAllResult>> {
     const { tenantId, authorUuid } = input;
-    const source = input.privateOnly === true ? "member_removal" : "user";
-    const via = input.via ?? (input.privateOnly === true ? "member_removal" : "http");
+    const ctx = contextOf(input);
+    const { source, via } = ctx;
     if (input.confirm !== true) {
       this.metrics.forgetAll("denied", source);
       this.logger.warn("agent_notes.forget_all_denied", { tenantId, author: authorUuid, reason: "confirm_required", via });
       return fail({ kind: "confirm_required" });
     }
-    const unavailable = (stage: "pending_drop" | "backlog_read" | "push", requested = 0) => {
-      this.metrics.forgetAll("error", source);
-      this.logger.warn("agent_notes.forget_all_failed", { tenantId, author: authorUuid, stage, requested, via });
-      return fail({ kind: "unavailable", retryAfterS: this.limits.retryAfterS, retryable: true });
-    };
     let pendingDropped = 0;
     let budget: number;
     let stage: "pending_drop" | "backlog_read" = "pending_drop";
@@ -72,46 +131,18 @@ export class ForgetAllNotes {
       stage = "backlog_read";
       budget = this.limits.inboxMax - (await this.deps.inbox.pendingCount(tenantId));
     } catch {
-      return unavailable(stage);
+      return this.unavailable(ctx, stage);
     }
     if (pendingDropped > 0) this.metrics.forgetAllPendingDropped(pendingDropped);
-    let requested = 0;
-    let remaining = false;
-    let pushFailed = false;
-    let readFailed = false;
-    try {
-      let cursor: string | undefined;
-      scan: for (;;) {
-        const page = await this.deps.catalog.list(tenantId, { viewer: authorUuid, authorUuid, order: "oldest", limit: PAGE, ...(cursor !== undefined && { cursor }) });
-        for (const item of page.items) {
-          if (input.privateOnly === true && item.visibility !== "private") continue;
-          // A delete from an earlier partial run is already waiting: neither queued twice nor counted as remaining.
-          if ((await this.deps.inbox.statusOf(tenantId, item.sourceId)).state === "pending") continue;
-          if (requested >= budget) { remaining = true; break scan; }
-          try {
-            await this.deps.pusher.push(tenantId, { type: "delete", sourceId: item.sourceId });
-          } catch {
-            pushFailed = true;
-            remaining = true;
-            this.metrics.pushError();
-            break scan;
-          }
-          requested++;
-          this.metrics.forgotten(item.visibility);
-        }
-        if (!page.hasMore || page.cursor === undefined) break;
-        cursor = page.cursor;
-      }
-    } catch {
-      // A catalog or status read failed mid-run; what was queued stands, a retry finishes the rest.
-      remaining = true;
-      readFailed = !pushFailed;
-      pushFailed = pushFailed || requested === 0;
-    }
-    if (pushFailed && requested === 0) return unavailable(readFailed ? "backlog_read" : "push");
-    this.metrics.forgetAll(remaining ? "partial" : "ok", source);
+    const { requested, remaining, pushFailed, readFailed } = await this.queueDeletes(input, budget);
+    if (pushFailed && requested === 0) return this.unavailable(ctx, readFailed ? "backlog_read" : "push");
+    return this.accepted(ctx, requested, pendingDropped, remaining);
+  }
+
+  private accepted(ctx: Ctx, requested: number, pendingDropped: number, remaining: boolean): Result<ForgetAllResult> {
+    this.metrics.forgetAll(remaining ? "partial" : "ok", ctx.source);
     this.metrics.forgetAllRequested(requested);
-    this.logger.info("agent_notes.write", { tenantId, author: authorUuid, operation: "forget_all", requested, pendingDropped, remaining, via });
+    this.logger.info("agent_notes.write", { tenantId: ctx.tenantId, author: ctx.authorUuid, operation: "forget_all", requested, pendingDropped, remaining, via: ctx.via });
     return ok({ status: "accepted", requested, pendingDropped, ...(remaining && { remaining: true as const, retryAfterS: this.limits.retryAfterS }) });
   }
 }

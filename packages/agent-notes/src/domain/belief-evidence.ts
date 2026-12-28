@@ -37,6 +37,20 @@ export function parseDisputes(content: string): { refs: string[]; ignored: numbe
  * `disputesFrom` limits whose `Disputes:` header counts (the belief's audience): a private note must not suppress evidence of a belief its author cannot see.
  */
 export function evidenceFilter(refs: readonly string[], read: ReadonlyMap<string, EvidenceNote | null>, now: number, disputesFrom: (id: string) => boolean = () => true): EvidenceResult {
+  const { disputed, ignored } = collectDisputes(read, disputesFrom);
+  const dropped = { forgotten: 0, disputed: 0, expired: 0 };
+  const kept: EvidenceResult["kept"] = [];
+  for (const id of [...new Set(refs)].sort()) {
+    const note = read.get(id) ?? null;
+    const reason = note === null ? "forgotten" : dropReason(note, id, now, disputed);
+    if (reason !== null) dropped[reason]++;
+    else if (note !== null) kept.push({ sourceId: id, updatedAt: note.updatedAt });
+  }
+  return { kept, dropped, ignoredDisputeEntries: ignored };
+}
+
+/** Every ref disputed by a readable note (never by itself), plus the count of malformed dispute entries. */
+function collectDisputes(read: ReadonlyMap<string, EvidenceNote | null>, disputesFrom: (id: string) => boolean): { disputed: Set<string>; ignored: number } {
   const disputed = new Set<string>();
   let ignored = 0;
   for (const [id, note] of read) {
@@ -45,16 +59,12 @@ export function evidenceFilter(refs: readonly string[], read: ReadonlyMap<string
     ignored += d.ignored;
     for (const r of d.refs) if (r !== id) disputed.add(r);
   }
-  const dropped = { forgotten: 0, disputed: 0, expired: 0 };
-  const kept: EvidenceResult["kept"] = [];
-  for (const id of [...new Set(refs)].sort()) {
-    const note = read.get(id) ?? null;
-    if (note === null) dropped.forgotten++;
-    else if (note.expiresAt !== undefined && Date.parse(note.expiresAt) <= now) dropped.expired++;
-    else if (disputed.has(id)) dropped.disputed++;
-    else kept.push({ sourceId: id, updatedAt: note.updatedAt });
-  }
-  return { kept, dropped, ignoredDisputeEntries: ignored };
+  return { disputed, ignored };
+}
+
+function dropReason(note: EvidenceNote, id: string, now: number, disputed: ReadonlySet<string>): "expired" | "disputed" | null {
+  if (note.expiresAt !== undefined && Date.parse(note.expiresAt) <= now) return "expired";
+  return disputed.has(id) ? "disputed" : null;
 }
 
 const sha = (s: string): string => createHash("sha256").update(s).digest("hex");
@@ -64,4 +74,4 @@ export const evidenceHash = (items: readonly { sourceId: string; updatedAt: stri
   sha(items.map((i) => `${i.sourceId}\t${i.updatedAt}`).sort().join("\n"));
 
 /** P5-D3: `org/<hash>` or `<ownerUuid>/<hash>`; hash is the first 32 hex of sha256 over the sorted refs. */
-export const beliefSourceId = (owner: string | "org", refs: readonly string[]): string => `${owner}/${sha([...new Set(refs)].sort().join("\n")).slice(0, 32)}`;
+export const beliefSourceId = (owner: string, refs: readonly string[]): string => `${owner}/${sha([...new Set(refs)].sort().join("\n")).slice(0, 32)}`;

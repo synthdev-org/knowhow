@@ -56,7 +56,6 @@ import {
   PgPushInboxStore,
   qualifySourceId,
   TRANSIENT_FAILURE_QUARANTINE_CEILING,
-  type PgPool as RuntimePgPool,
   type TenantPoolMap,
 } from "@knowhow/connectors-runtime";
 import {

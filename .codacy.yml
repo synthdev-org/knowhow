@@ -27,6 +27,8 @@ engines:
   # option/flag handlers are flat branch tables whose cyclomatic count is not a defect.
   lizard:
     exclude_paths:
+      # Generated lockfile (uv): one stanza per dependency, not hand-written code.
+      - "packages/client-py/uv.lock"
       - "packages/admin/src/screens/agent-keys/AgentKeysScreen.tsx"
       - "packages/knowhow-axi/src/app/notes-commands.ts"
       - "packages/agent-notes/src/adapters/http/notes-server.ts"

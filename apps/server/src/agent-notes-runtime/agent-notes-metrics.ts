@@ -40,7 +40,7 @@ export interface AgentNotesTelemetry {
   recentTenants(): string[];
 }
 
-export function createAgentNotesTelemetry(meter: Meter): AgentNotesTelemetry {
+function createNotesInstruments(meter: Meter) {
   const counter = (name: string, description: string): OtelCounter => meter.createCounter(name, { description });
   const accepted = counter("agent_notes_accepted_total", "Notes accepted (202).");
   const forgotten = counter("agent_notes_forgotten_total", "Forget requests accepted.");
@@ -71,19 +71,19 @@ export function createAgentNotesTelemetry(meter: Meter): AgentNotesTelemetry {
   const expiryTickErrors = counter("agent_notes_expiry_tick_errors_total", "Errors that escaped a sweep into the scheduler, by where (tenant, list).");
   const expiryDeferred = counter("agent_notes_expiry_deferred_total", "Tenant sweeps that left expired notes for a later tick, by reason (inbox_full, batch_cap).");
   const expiryErrors = counter("agent_notes_expiry_errors_total", "Expiry sweep failures, by stage (catalog, backlog, push).");
-  let lastTickSeconds = 0;
-  meter
-    .createObservableGauge("agent_notes_expiry_last_tick_timestamp_seconds", { description: "Unix time the expiry scheduler last finished a tick (absent until the first); a stale value means a wedged scheduler.", unit: "s" })
-    .addCallback((r) => {
-      if (lastTickSeconds > 0) r.observe(lastTickSeconds);
-    });
   const expiryDuration = meter.createHistogram("agent_notes_expiry_sweep_duration_seconds", {
     description: "Expiry sweep duration in seconds.",
     unit: "s",
     advice: { explicitBucketBoundaries: [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120] },
   });
   const capped = counter("agent_notes_drain_tick_capped_total", "Drain ticks where the agent-notes container hit its per-tick row cap (debug).");
+  return { accepted, forgotten, rejected, rateLimited, limitReached, inboxBacklog, secretRejected, pushError, memoryShare, disputes, anchored, purged, purgeFailed, sampleFailed, expired, expirySweep, forgetAll, forgetAllPendingDropped, forgetAllRequested, ttlApplied, ttlFallback, expiryTicks, expiryTickErrors, expiryDeferred, expiryErrors, expiryDuration, capped };
+}
 
+type NotesInstruments = ReturnType<typeof createNotesInstruments>;
+
+function seedNotesInstruments(c: NotesInstruments): void {
+  const { accepted, forgotten, rateLimited, pushError, memoryShare, expired, expirySweep, forgetAll, ttlApplied, ttlFallback, expiryTicks, expiryTickErrors, expiryDeferred, expiryErrors } = c;
   // Seeded so "absent" differs from "zero"; `unknown` is a forget of a note not (yet) indexed (documented in spec-shared-memory.md finding 11).
   for (const visibility of VISIBILITIES) {
     accepted.add(0, { visibility });
@@ -102,8 +102,40 @@ export function createAgentNotesTelemetry(meter: Meter): AgentNotesTelemetry {
   for (const reason of EXPIRY_DEFER_REASONS) expiryDeferred.add(0, { reason });
   for (const stage of EXPIRY_ERROR_STAGES) expiryErrors.add(0, { stage });
   for (const direction of ["share", "unshare"] as const) for (const outcome of SHARE_OUTCOMES) memoryShare.add(0, { direction, outcome });
+}
 
+/** A "last finished at" gauge: absent until the setter runs once (a restart clears it), so alert on a stale value, not on 0. */
+function createLastSeenGauge(meter: Meter, name: string, description: string): (epochSeconds: number) => void {
+  let last = 0;
+  meter.createObservableGauge(name, { description, unit: "s" }).addCallback((r) => {
+    if (last > 0) r.observe(last);
+  });
+  return (epochSeconds) => {
+    last = epochSeconds;
+  };
+}
+
+function createRecentTenants() {
   const recent = new Set<string>();
+  return {
+    seen: (tenantId: string): void => {
+      recent.delete(tenantId); // keep insertion order = recency
+      recent.add(tenantId);
+      if (recent.size > MAX_SAMPLED_TENANTS) {
+        const oldest = recent.values().next().value;
+        if (oldest !== undefined) recent.delete(oldest);
+      }
+    },
+    list: (): string[] => [...recent],
+  };
+}
+
+export function createAgentNotesTelemetry(meter: Meter): AgentNotesTelemetry {
+  const c = createNotesInstruments(meter);
+  seedNotesInstruments(c);
+  const { accepted, forgotten, rejected, rateLimited, limitReached, inboxBacklog, secretRejected, pushError, memoryShare, disputes, anchored, purged, purgeFailed, sampleFailed, expired, expirySweep, forgetAll, forgetAllPendingDropped, forgetAllRequested, ttlApplied, ttlFallback, expiryTicks, expiryTickErrors, expiryDeferred, expiryErrors, expiryDuration, capped } = c;
+  const expiryLastTick = createLastSeenGauge(meter, "agent_notes_expiry_last_tick_timestamp_seconds", "Unix time the expiry scheduler last finished a tick (absent until the first); a stale value means a wedged scheduler.");
+  const recent = createRecentTenants();
   return {
     metrics: {
       ...noopNotesMetrics,
@@ -114,9 +146,7 @@ export function createAgentNotesTelemetry(meter: Meter): AgentNotesTelemetry {
       ttlFallback: (reason) => ttlFallback.add(1, { reason }),
       expiryTick: (outcome) => expiryTicks.add(1, { outcome }),
       expiryTickError: (where) => expiryTickErrors.add(1, { where }),
-      expiryLastTick: (unixSeconds) => {
-        lastTickSeconds = unixSeconds;
-      },
+      expiryLastTick,
       expiryDeferred: (reason) => expiryDeferred.add(1, { reason }),
       expiryError: (stage) => expiryErrors.add(1, { stage }),
       expirySweepRun: (outcome) => expirySweep.add(1, { outcome }),
@@ -140,20 +170,13 @@ export function createAgentNotesTelemetry(meter: Meter): AgentNotesTelemetry {
       disputesWritten: () => disputes.add(1),
       // eslint-disable-next-line @typescript-eslint/no-confusing-void-expression -- Codacy false positive (no type info / TS parameter property); repo typecheck is authoritative
       anchoredWritten: () => anchored.add(1),
-      tenantSeen: (tenantId) => {
-        recent.delete(tenantId); // keep insertion order = recency
-        recent.add(tenantId);
-        if (recent.size > MAX_SAMPLED_TENANTS) {
-          const oldest = recent.values().next().value;
-          if (oldest !== undefined) recent.delete(oldest);
-        }
-      },
+      tenantSeen: recent.seen,
     },
     parkedPurged: (source, count) => purged.add(count, { source }),
     parkedPurgeFailed: (source) => purgeFailed.add(1, { source }),
     gaugeSampleFailed: (gauge) => sampleFailed.add(1, { gauge }),
     tickCapped: () => capped.add(1),
-    recentTenants: () => [...recent],
+    recentTenants: recent.list,
   };
 }
 
@@ -306,7 +329,6 @@ export function createDeleteDeliveredInstruments(meter: Meter): (seconds: number
 }
 
 export interface AgentNotesConfigInfo {
-  privateEnabled: boolean;
   rlsBackstop: boolean;
   /** AGENT_NOTES_MCP_WRITE_ENABLED. */
   mcpWriteEnabled?: boolean;
@@ -315,9 +337,9 @@ export interface AgentNotesConfigInfo {
   defaultTtlSet?: boolean;
 }
 
-/** `agent_notes_config_info{private_enabled,rls_backstop,viewer_mode}` = 1, so a dashboard can tell which build is running. */
+/** `agent_notes_config_info{rls_backstop,viewer_mode}` = 1, so a dashboard can tell which build is running. */
 export function registerAgentNotesConfigInfo(meter: Meter, info: AgentNotesConfigInfo): void {
-  const attrs = { private_enabled: info.privateEnabled ? "on" : "off", rls_backstop: info.rlsBackstop ? "on" : "off", mcp_write_enabled: info.mcpWriteEnabled ? "on" : "off", viewer_mode: info.viewerMode, default_ttl: info.defaultTtlSet ? "set" : "none" };
+  const attrs = { rls_backstop: info.rlsBackstop ? "on" : "off", mcp_write_enabled: info.mcpWriteEnabled ? "on" : "off", viewer_mode: info.viewerMode, default_ttl: info.defaultTtlSet ? "set" : "none" };
   meter.createObservableGauge("agent_notes_config_info", { description: "Constant 1; labels carry the agent-notes visibility configuration." }).addCallback((r) => r.observe(1, attrs));
 }
 
@@ -390,7 +412,8 @@ export function registerAgentNotesGauges(meter: Meter, sources: AgentNotesGaugeS
       for (const tenantId of tenants) {
         try {
           const counts = await sources.noteCount(tenantId);
-          for (const visibility of VISIBILITIES) notes[visibility] += counts[visibility];
+          notes.org += counts.org;
+          notes.private += counts.private;
           notesOk = true;
         } catch {
           sources.onSampleFailed?.("note_count");
@@ -405,7 +428,10 @@ export function registerAgentNotesGauges(meter: Meter, sources: AgentNotesGaugeS
         }
       }
       // Absent (not 0) when no tenant could be read, so a failed sample never looks like an empty backlog.
-      if (notesOk) for (const visibility of VISIBILITIES) result.observe(count, notes[visibility], { visibility });
+      if (notesOk) {
+        result.observe(count, notes.org, { visibility: "org" });
+        result.observe(count, notes.private, { visibility: "private" });
+      }
       if (expiredOk) {
         result.observe(expiredPending, expiredCount);
         result.observe(expiredOldest, expiredAge);
@@ -493,13 +519,18 @@ export function createMemoryCostingInstruments(meter: Meter): MemoryCostingInstr
 }
 
 // Observations job (plan-agent-memory.md Phase 5, P5-7). Closed enums, no tenant, owner or note label; every series seeded at 0.
-const OBSERVATION_RUN_LABEL: Record<ObservationRunOutcome, "ok" | "stopped_budget" | "error" | "skipped_disabled" | "skipped_interval"> = {
-  completed: "ok",
-  budget_stopped: "stopped_budget",
-  error: "error",
-  skipped_disabled: "skipped_disabled",
-  skipped_interval: "skipped_interval",
-};
+type ObservationRunLabel = "ok" | "stopped_budget" | "error" | "skipped_disabled" | "skipped_interval";
+const OBSERVATION_RUN_LABELS: readonly ObservationRunLabel[] = ["ok", "stopped_budget", "error", "skipped_disabled", "skipped_interval"];
+function observationRunLabel(outcome: ObservationRunOutcome): ObservationRunLabel {
+  switch (outcome) {
+    case "completed":
+      return "ok";
+    case "budget_stopped":
+      return "stopped_budget";
+    default:
+      return outcome;
+  }
+}
 export const OBSERVATION_CALL_SITE_LABELS = ["observations_grouping", "observations_belief"] as const satisfies readonly ObservationCallSite[];
 export const OBSERVATION_GROUP_RESULTS = ["skipped_unchanged", "written", "deleted", "rejected", "refused_visibility", "discarded", "truncated"] as const satisfies readonly ObservationGroupResult[];
 export const OBSERVATION_DROP_REASONS = ["forgotten", "disputed", "expired", "owner_gone", "visibility_changed"] as const satisfies readonly ObservationDropReason[];
@@ -518,6 +549,32 @@ export interface ObservationInstruments extends ObservationMetrics, Observations
   runFinished(tokens: number): void;
 }
 
+interface ObservationCounters {
+  runs: OtelCounter;
+  callTokens: OtelCounter;
+  calls: OtelCounter;
+  stageErrors: OtelCounter;
+  groups: OtelCounter;
+  dropped: OtelCounter;
+  rejected: OtelCounter;
+  ticks: OtelCounter;
+  tickErrors: OtelCounter;
+}
+
+function seedObservationCounters({ runs, callTokens, calls, stageErrors, groups, dropped, rejected, ticks, tickErrors }: ObservationCounters): void {
+  for (const outcome of OBSERVATION_RUN_LABELS) runs.add(0, { outcome });
+  for (const call_site of OBSERVATION_CALL_SITE_LABELS) {
+    callTokens.add(0, { call_site });
+    for (const outcome of ["ok", "error"]) for (const tier of MODEL_TIERS) calls.add(0, { call_site, outcome, tier });
+  }
+  for (const stage of OBSERVATION_STAGES) stageErrors.add(0, { stage });
+  for (const result of OBSERVATION_GROUP_RESULTS) groups.add(0, { result });
+  for (const reason of OBSERVATION_DROP_REASONS) dropped.add(0, { reason });
+  for (const reason of OBSERVATION_REJECT_REASONS) rejected.add(0, { reason });
+  for (const outcome of OBSERVATION_TICK_OUTCOMES) ticks.add(0, { outcome });
+  for (const where of OBSERVATION_TICK_ERROR_WHERES) tickErrors.add(0, { where });
+}
+
 export function createObservationInstruments(meter: Meter): ObservationInstruments {
   const runs = meter.createCounter("memory_observations_runs_total", { description: "Observations job per-tenant runs, by outcome (ok, stopped_budget, error, skipped_disabled, skipped_interval)." });
   const duration = meter.createHistogram("memory_observations_run_duration_seconds", { description: "Seconds per observations job run that did work, by outcome (ok, stopped_budget, error); skipped runs are not recorded.", unit: "s", advice: { explicitBucketBoundaries: [0.1, 1, 5, 30, 120, 600, 1800] } });
@@ -534,28 +591,12 @@ export function createObservationInstruments(meter: Meter): ObservationInstrumen
   const tokens = meter.createHistogram("memory_observations_run_tokens", { description: "Estimated tokens spent per observations run that made model calls.", advice: { explicitBucketBoundaries: [1000, 5000, 20000, 100000, 500000, 2000000] } });
   const ticks = meter.createCounter("memory_observations_ticks_total", { description: "Observations scheduler ticks, by outcome (ok, skipped_overlap, list_failed)." });
   const tickErrors = meter.createCounter("memory_observations_tick_errors_total", { description: "Observations scheduler errors, by where (list, tenant)." });
-  let lastTick = 0;
-  let lastSuccess = 0;
-  meter.createObservableGauge("memory_observations_last_success_timestamp_seconds", { description: "Unix time of the last observations run that completed; absent until the first one in this process (a restart clears it), so alert on a stale value, not on 0.", unit: "s" }).addCallback((r) => {
-    if (lastSuccess > 0) r.observe(lastSuccess);
-  });
-  meter.createObservableGauge("memory_observations_last_tick_timestamp_seconds", { description: "Unix time of the last finished observations scheduler tick; absent until the first one in this process.", unit: "s" }).addCallback((r) => {
-    if (lastTick > 0) r.observe(lastTick);
-  });
-  for (const outcome of Object.values(OBSERVATION_RUN_LABEL)) runs.add(0, { outcome });
-  for (const call_site of OBSERVATION_CALL_SITE_LABELS) {
-    callTokens.add(0, { call_site });
-    for (const outcome of ["ok", "error"]) for (const tier of MODEL_TIERS) calls.add(0, { call_site, outcome, tier });
-  }
-  for (const stage of OBSERVATION_STAGES) stageErrors.add(0, { stage });
-  for (const result of OBSERVATION_GROUP_RESULTS) groups.add(0, { result });
-  for (const reason of OBSERVATION_DROP_REASONS) dropped.add(0, { reason });
-  for (const reason of OBSERVATION_REJECT_REASONS) rejected.add(0, { reason });
-  for (const outcome of OBSERVATION_TICK_OUTCOMES) ticks.add(0, { outcome });
-  for (const where of OBSERVATION_TICK_ERROR_WHERES) tickErrors.add(0, { where });
+  const observationsLastSuccess = createLastSeenGauge(meter, "memory_observations_last_success_timestamp_seconds", "Unix time of the last observations run that completed; absent until the first one in this process (a restart clears it), so alert on a stale value, not on 0.");
+  const observationsLastTick = createLastSeenGauge(meter, "memory_observations_last_tick_timestamp_seconds", "Unix time of the last finished observations scheduler tick; absent until the first one in this process.");
+  seedObservationCounters({ runs, callTokens, calls, stageErrors, groups, dropped, rejected, ticks, tickErrors });
   return {
-    run: (outcome) => runs.add(1, { outcome: OBSERVATION_RUN_LABEL[outcome] }),
-    duration: (seconds, outcome) => duration.record(seconds, { outcome: OBSERVATION_RUN_LABEL[outcome] }),
+    run: (outcome) => runs.add(1, { outcome: observationRunLabel(outcome) }),
+    duration: (seconds, outcome) => duration.record(seconds, { outcome: observationRunLabel(outcome) }),
     corpusSize: (n) => corpusNotes.record(n),
     stageError: (stage) => stageErrors.add(1, { stage }),
     group: (result) => groups.add(1, { result }),
@@ -566,9 +607,7 @@ export function createObservationInstruments(meter: Meter): ObservationInstrumen
       callDuration.record(seconds, { call_site, outcome });
       if (outcome === "ok") callTokens.add(tokens, { call_site });
     },
-    observationsLastSuccess: (epochSeconds) => {
-      lastSuccess = epochSeconds;
-    },
+    observationsLastSuccess,
     observationsTickShape: (seconds, tenants) => {
       tickDuration.record(seconds);
       tickTenants.record(tenants);
@@ -578,19 +617,17 @@ export function createObservationInstruments(meter: Meter): ObservationInstrumen
     },
     observationsTick: (outcome) => ticks.add(1, { outcome }),
     observationsTickError: (where) => tickErrors.add(1, { where }),
-    observationsLastTick: (epochSeconds) => {
-      lastTick = epochSeconds;
-    },
+    observationsLastTick,
   };
 }
 
-export type ObservationsSchedulerState = "running" | "idle_job_off" | "idle_admin_off" | "idle_listener_off";
+export type ObservationsSchedulerState = "running" | "idle_listener_off";
 
 /** `memory_observations_scheduler_info{state}` = 1, so a dashboard can tell an idle observations scheduler from a dead one. */
-export function observationsSchedulerState(config: { enabled: boolean; observationsAdminEnabled: boolean; observationsJobEnabled: boolean }): ObservationsSchedulerState {
-  return !config.enabled ? "idle_listener_off" : !config.observationsAdminEnabled ? "idle_admin_off" : !config.observationsJobEnabled ? "idle_job_off" : "running";
+export function observationsSchedulerState(config: { enabled: boolean }): ObservationsSchedulerState {
+  return config.enabled ? "running" : "idle_listener_off";
 }
 
 export function registerObservationsSchedulerInfo(meter: Meter, state: ObservationsSchedulerState): void {
-  meter.createObservableGauge("memory_observations_scheduler_info", { description: "Constant 1; the state label says whether the observations scheduler is running or idle (listener, admin or job flag off)." }).addCallback((r) => r.observe(1, { state }));
+  meter.createObservableGauge("memory_observations_scheduler_info", { description: "Constant 1; the state label says whether the observations scheduler is running or idle (listener flag off)." }).addCallback((r) => r.observe(1, { state }));
 }

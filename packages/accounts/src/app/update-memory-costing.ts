@@ -27,37 +27,50 @@ export interface UpdateMemoryCostingDeps {
   updated?: () => void;
 }
 
+// Opt-in with a budget (OQ4, P4-D1): enabling needs a money limit or a per-run token cap, checked on the merged state.
+function assertBudgetedWhenEnabled(before: MemoryCostingView, patch: MemoryCostingPatch): void {
+  const merged = { ...before, ...patch };
+  if (BUDGET_FIELDS.some((f) => f in patch) && merged.observationsEnabled && merged.spendLimitMicroUsd === null && merged.perRunTokenCap === null) {
+    throw new ValidationError("observationsEnabled", "set a spend limit or a per-run token cap before enabling observations");
+  }
+}
+
+function pickFields(view: MemoryCostingView, fields: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(view).filter(([k]) => fields.includes(k)));
+}
+
 export class UpdateMemoryCosting {
   constructor(private readonly deps: UpdateMemoryCostingDeps) {}
 
   async execute(input: UpdateMemoryCostingInput): Promise<MemoryCostingView> {
     assertCan(defineAbilityFor(input.actingRole), "manage", "MemoryCosting");
-    const v = validateMemoryCostingPatch(input.patch);
-    if (!v.ok) {
-      const e = v.errors[0]!;
-      throw new ValidationError(e.field || "patch", e.reason);
-    }
-    if (v.patch.defaultTtlDays != null && !this.deps.expiryEnabled) {
-      throw new ValidationError("defaultTtlDays", "note expiry is not enabled on this server");
-    }
+    const patch = this.validated(input.patch);
     const before = await this.deps.memoryCostingAdmin.get(input.tenantId);
-    // Opt-in with a budget (OQ4, P4-D1): enabling needs a money limit or a per-run token cap, checked on the merged state.
-    const merged = { ...before, ...v.patch };
-    if (BUDGET_FIELDS.some((f) => f in v.patch) && merged.observationsEnabled && merged.spendLimitMicroUsd === null && merged.perRunTokenCap === null) {
-      throw new ValidationError("observationsEnabled", "set a spend limit or a per-run token cap before enabling observations");
-    }
+    assertBudgetedWhenEnabled(before, patch);
     // `before` is a separate read, so two concurrent admin writes can record a stale before in the audit line (the upsert itself is atomic).
-    const after = await this.deps.memoryCostingAdmin.set(input.tenantId, v.patch);
-    const changed = MEMORY_COSTING_FIELDS.filter((f) => f in v.patch);
+    const after = await this.deps.memoryCostingAdmin.set(input.tenantId, patch);
+    const changed = MEMORY_COSTING_FIELDS.filter((f) => f in patch);
     (this.deps.auditLog ?? console.info)("accounts.memory_costing_changed", {
       tenantId: input.tenantId,
       actingUserId: input.actingUserId,
       fields: changed,
-      before: Object.fromEntries(changed.map((f) => [f, before[f]])),
-      after: Object.fromEntries(changed.map((f) => [f, after[f]])),
+      before: pickFields(before, changed),
+      after: pickFields(after, changed),
     });
     for (const f of changed) this.deps.settingsChanged?.(f);
     this.deps.updated?.();
     return after;
+  }
+
+  private validated(raw: MemoryCostingPatch): MemoryCostingPatch {
+    const v = validateMemoryCostingPatch(raw);
+    if (!v.ok) {
+      const e = v.errors[0];
+      throw new ValidationError(e?.field || "patch", e?.reason ?? "invalid patch");
+    }
+    if (v.patch.defaultTtlDays != null && !this.deps.expiryEnabled) {
+      throw new ValidationError("defaultTtlDays", "note expiry is not enabled on this server");
+    }
+    return v.patch;
   }
 }

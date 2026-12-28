@@ -154,17 +154,6 @@ function makeFakeConnector(behavior: ConnectorBehavior): Connector & { calls: nu
   return connector;
 }
 
-/** Pulls the `name=value` pair out of a real response's `set-cookie` header
- *  — mirrors m4-management-plane.e2e.test.ts's own `extractCookiePair`. */
-function extractCookiePair(response: Response, name: string): string | undefined {
-  const raw = response.headers.get("set-cookie");
-  if (!raw) {
-    return undefined;
-  }
-  const pair = raw.split(";")[0]?.trim();
-  return pair?.startsWith(`${name}=`) ? pair : undefined;
-}
-
 /** Polling-with-timeout (rule-testing rule 6's sanctioned technique for E2E
  *  — the async remediation actions are fire-and-forget by design, so the
  *  real outcome is only observable by re-fetching the real store, never by

@@ -2,16 +2,15 @@
 // No viewer: the job has no principal. Private rows ARE returned (with their stored owner_subject) and so is the body,
 // which is why this is never member-facing and is registered W in read-surfaces.ts.
 
-import { decodeCompositeCursor, encodeCompositeCursor, MalformedCompositeCursorError } from "@knowhow/cursor-codec";
+import { encodeCompositeCursor } from "@knowhow/cursor-codec";
 import type { TenantResolver } from "@knowhow/tenancy";
 
 import type { BeliefDocumentLookup, NoteCorpusEntry, NoteCorpusReader } from "../../domain/ports.js";
-import { MalformedDocumentCatalogCursorError } from "./pg-document-catalog.js";
+import { decodeKeysetCursor } from "./pg-document-catalog.js";
 import type { TenantPoolMap } from "./pg-pool.js";
 import { withTenantScopedConnection } from "./tenant-scoped.js";
 
 const CURSOR_KEY = "updatedAt";
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const BELIEF_SOURCE = "agent-beliefs";
 
 // Writer side ONLY (observations job): tenant+source scoped, expired rows INCLUDED (the job drops them as `expired` evidence), no viewer predicate. updated_at is cast
@@ -44,15 +43,7 @@ export class PgNoteCorpusReader implements NoteCorpusReader, BeliefDocumentLooku
   ) {}
 
   async listCorpus(tenantId: string, source: string, req: { limit: number; cursor?: string }): Promise<{ items: NoteCorpusEntry[]; nextCursor?: string }> {
-    let cursor: { sortKey: string; id: string } | null = null;
-    if (req.cursor !== undefined) {
-      try {
-        cursor = decodeCompositeCursor(CURSOR_KEY, req.cursor, (id) => UUID.test(id));
-      } catch (e) {
-        if (e instanceof MalformedCompositeCursorError) throw new MalformedDocumentCatalogCursorError();
-        throw e;
-      }
-    }
+    const cursor = decodeKeysetCursor(CURSOR_KEY, req.cursor);
     return withTenantScopedConnection(this.pools, this.tenantResolver, tenantId, async (client) => {
       const { rows } = await client.query<CorpusRow>(LIST_NOTE_CORPUS_SQL, [tenantId, source, cursor?.sortKey ?? null, cursor?.id ?? null, req.limit + 1]);
       const hasMore = rows.length > req.limit;

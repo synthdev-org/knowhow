@@ -43,7 +43,7 @@ class TtlStampingLaw extends Law {
 
   private deps() {
     const tenantSettings = { defaultTtlDays: async () => { if (this.tenantFails) throw new Error("resolver down"); return this.tenantTtl; } };
-    return { tenantSettings, pusher: this.w, catalog: this.w, inbox: this.w, privateEnabled: true, now: () => this.clock, ...(this.defaultTtl !== undefined && { limits: { ...DEFAULT_NOTES_LIMITS, defaultTtlDays: this.defaultTtl } }) };
+    return { tenantSettings, pusher: this.w, catalog: this.w, inbox: this.w, now: () => this.clock, ...(this.defaultTtl !== undefined && { limits: { ...DEFAULT_NOTES_LIMITS, defaultTtlDays: this.defaultTtl } }) };
   }
   private drainAll() {
     for (const [id] of [...this.w.pending]) this.w.drain(id);

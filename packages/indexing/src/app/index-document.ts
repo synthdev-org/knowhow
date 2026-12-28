@@ -211,8 +211,8 @@ export class IndexDocument {
     }
 
     try {
-      if (skippable !== undefined) {
-        if (await this.touch(input.tenantId, skippable.documentId, fingerprint!, input.expiresAt)) {
+      if (skippable !== undefined && dedup !== undefined && fingerprint !== undefined) {
+        if (await this.touch(dedup.store, input.tenantId, skippable.documentId, fingerprint, input.expiresAt)) {
           decision = "unchanged_skip";
           return { documentId: skippable.documentId, chunksIndexed: skippable.chunkCount };
         }
@@ -311,9 +311,9 @@ export class IndexDocument {
   }
 
   /** Fails open: `false` sends the delivery down the full write. */
-  private async touch(tenantId: string, documentId: string, fingerprint: string, expiresAt?: string | null): Promise<boolean> {
+  private async touch(store: IngestDedupStore, tenantId: string, documentId: string, fingerprint: string, expiresAt?: string | null): Promise<boolean> {
     try {
-      return await this.deps.dedup!.store.touchUnchanged(tenantId, documentId, fingerprint, DEDUP_STATE_TIMEOUT_MS, ...(expiresAt != null ? [expiresAt] as const : []));
+      return await store.touchUnchanged(tenantId, documentId, fingerprint, DEDUP_STATE_TIMEOUT_MS, ...(expiresAt != null ? [expiresAt] as const : []));
     } catch (error) {
       // eslint-disable-next-line no-console
       console.error("indexing: ingest dedup touch failed, indexing normally", { tenantId, documentId, error: error instanceof Error ? error.name : "UnknownError" });

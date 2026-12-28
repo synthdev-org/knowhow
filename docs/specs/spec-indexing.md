@@ -2266,7 +2266,7 @@ to their own tunable defaults (recalibrate against evidence, don't guess ahead o
 
 - `computeIngestFingerprint` includes `visibility` and, when `private`, `owner_subject`: a share/unshare of
   identical content is never skipped as unchanged, and two owners' identical private notes never collide.
-  Lands before `AGENT_NOTES_PRIVATE_ENABLED` is enabled anywhere.
+  Landed before private notes were switched on (the `AGENT_NOTES_PRIVATE_ENABLED` flag was removed 2026-12-28).
 - `private` documents are excluded from RAPTOR, entity and community extraction (law-enforced), on top of notes
   being in `LLM_FORBIDDEN_SOURCES`.
 - Member-facing `DocumentCatalog.count` is viewer-scoped; the tenant-cap count and the note gauge stay writer-side, all notes.

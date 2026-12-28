@@ -71,11 +71,11 @@ class MemoryMcpSafetyLaw extends Law {
     const base = { pusher: w, catalog: w, inbox: w, logger, now, metrics: noopNotesMetrics };
     const port = createMemoryWritePort({
       useCases: {
-        remember: new RememberNote({ ...base, privateEnabled: true }),
+        remember: new RememberNote({ ...base }),
         forget: new ForgetNote({ pusher: w, catalog: w, logger }),
         forgetAll: new ForgetAllNotes({ pusher: w, pending: w, catalog: w, inbox: w, logger }),
         listNotes: new ListNotes({ catalog: w }),
-        share: new ShareNote({ ...base, privateEnabled: true }),
+        share: new ShareNote({ ...base }),
       },
       metrics: noopNotesMetrics,
       logger,

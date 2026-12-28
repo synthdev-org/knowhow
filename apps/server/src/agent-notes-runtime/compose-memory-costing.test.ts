@@ -3,10 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { composeMemoryCosting, instrumentStore, type MemoryCostingDeps } from "./compose-memory-costing.js";
 
-const deps = (observationsAdminEnabled: boolean) => {
+const deps = () => {
   const createCounter = vi.fn(() => ({ add: vi.fn() }));
   const d = {
-    config: { observationsAdminEnabled, expiryEnabled: true },
+    config: { expiryEnabled: true },
     pools: {} as MemoryCostingDeps["pools"],
     tenantResolver: {} as MemoryCostingDeps["tenantResolver"],
     usageQuery: { summarize: vi.fn(async () => []) },
@@ -17,14 +17,8 @@ const deps = (observationsAdminEnabled: boolean) => {
 };
 
 describe("composeMemoryCosting", () => {
-  it("flag off constructs nothing: no store, no instruments", () => {
-    const { d, createCounter } = deps(false);
-    expect(composeMemoryCosting(d)).toBeUndefined();
-    expect(createCounter).not.toHaveBeenCalled();
-  });
-
-  it("flag on builds the store, the TTL seam, the budget guard and the three wrappers", () => {
-    const { d, createCounter } = deps(true);
+  it("builds the store, the TTL seam, the budget guard and the three wrappers", () => {
+    const { d, createCounter } = deps();
     const c = composeMemoryCosting(d)!;
     expect(Object.keys(c.http).sort()).toEqual(["getMemoryCosting", "getMemoryCostingSpend", "logger", "metrics", "updateMemoryCosting"]);
     expect(c.budgetGuard).toBeDefined();
@@ -34,7 +28,7 @@ describe("composeMemoryCosting", () => {
 
   it("a failing settings read is logged and counted, not swallowed (resolve still fails open to the defaults)", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const { d } = deps(true);
+    const { d } = deps();
     const boom = { resolve: async () => { throw new Error("db down"); } } as unknown as MemoryCostingDeps["tenantResolver"];
     const c = composeMemoryCosting({ ...d, tenantResolver: boom })!;
     expect(await c.store.resolve("t")).toMatchObject({ observationsEnabled: false });
@@ -42,11 +36,10 @@ describe("composeMemoryCosting", () => {
     warn.mockRestore();
   });
 
-  it("logs the effective flag state at composition", () => {
+  it("logs the effective config at composition", () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => undefined);
-    composeMemoryCosting(deps(false).d);
-    composeMemoryCosting(deps(true).d);
-    expect(info.mock.calls.map((c) => c[1])).toEqual([{ observationsAdminEnabled: false }, { observationsAdminEnabled: true, expiryEnabled: true }]);
+    composeMemoryCosting(deps().d);
+    expect(info.mock.calls.map((c) => c[1])).toEqual([{ expiryEnabled: true }]);
     info.mockRestore();
   });
 });

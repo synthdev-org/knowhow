@@ -1,6 +1,6 @@
 # Shared Memory — Technical PRD
 
-**Status: proposed (2026-12-25), not decided.** Phase 1 (visibility core) is built behind `AGENT_NOTES_PRIVATE_ENABLED` (default off); nothing else here is built. It amends `spec-agent-notes.md`,
+**Status: proposed (2026-12-25), not decided.** Phase 1 (visibility core) is built and always on (the `AGENT_NOTES_PRIVATE_ENABLED` flag was removed 2026-12-28, see the decision log); nothing else here is built. It amends `spec-agent-notes.md`,
 which is built but switched off (`AGENT_NOTES_ENABLED`, default false, enabled on no instance), so no
 live data has to change. Open questions at the end need owner answers before any phase starts.
 
@@ -492,7 +492,7 @@ tenancy spec's RLS mechanism (`SET LOCAL app.tenant_id`, `rls-template.ts`); the
     | parked rows | no new name: add `reason` = `visibility_missing` to the existing runtime parked metric (`source=agent-notes`) instead of `memory_push_parked_total`. Each parked row logs WARN with `tenantId`, `source_id` hash, `reason`, never the body | 1 | AM, NM |
     | `indexing_enrichment_blocked_total` (renamed from `agent_notes_enrichment_blocked_total`, owning-module prefix) | `source` (`agent-notes`, `conventions`): `applySourceLlmOverride` forced LLM off for a forbidden source. Non-zero means policy or config asked for LLM on notes (drift); it is the only observer of the guard that makes derived tables safe without a viewer predicate | 1 | AM |
     | `memory_budget_stop_total{job,reason}` (P4-D10; `memory_spend_limit_reached_total` was removed 2026-12-28, `period_limit` is its replacement; also `memory_settings_changed_total{field}`) | `job` (closed enum of memory jobs, e.g. `observations`). Spend itself is read from the `llm-usage` ledger, never a new per-tenant label | 4 | AM, NM |
-    | `agent_notes_config_info` (gauge, value 1) | `private_enabled` (`on`, `off`), `rls_backstop` (`on`, `off`), `viewer_mode` (`member_id`); plus one INFO log at boot with the same fields | 1 | AM |
+    | `agent_notes_config_info` (gauge, value 1) | `rls_backstop` (`on`, `off`), `viewer_mode` (`member_id`); plus one INFO log at boot with the same fields | 1 | AM |
     | cursor rejection counter (existing, `filter_hash`) | no new label and no new metric. A viewer mismatch maps to `filter_hash`, so a spike after Phase 1 cannot be attributed to viewer binding; the blind spot is accepted and closed by one DEBUG log at rejection with `hasViewer` (true or false), never the viewer value | 1 | AM (log) |
 
     **Owning port per signal (architecture rule 13; corrected 2026-12-27).** `NotesMetrics` is the
@@ -556,11 +556,8 @@ the only spellings; a grep of `docs/` must find them identically.
    Phase 1 through `QueryContext.viewer` (tests, laws) and the notes listener (`agent-notes`, port 3680).
 2. **`Principal.memberId` is set only by `AgentKeyResolver`** (from the `agent_note_key` `user_id`). An
    `api_key` or `wiki_request` principal without `memberId` is org-only. Never read from the wire.
-3. **Flag `AGENT_NOTES_PRIVATE_ENABLED`**: literal `true` only, default off (anything else is off).
-   Pure write-side switch: off means every write, including an explicit `--visibility private`, is pushed
-   as `org` (existing behaviour); on means new notes default to `private`. The read predicate
-   `(visibility = 'org' OR owner_subject = $viewer)` is applied regardless of the flag, so turning the
-   flag off never widens reads of rows already `private`. Reported by `agent_notes_config_info{private_enabled}`.
+3. **Flag `AGENT_NOTES_PRIVATE_ENABLED`** (REMOVED 2026-12-28, owner decision; private-by-default is always on, the label `private_enabled` left `agent_notes_config_info`). It was a write-side switch with the read predicate
+   `(visibility = 'org' OR owner_subject = $viewer)` applied regardless.
 4. **Counts.** A member-facing `count_total` (`GET /v1/notes`, wiki, list) is viewer-scoped (org rows plus
    the viewer's own). The `RememberNote` tenant-cap count and the `agent_notes_note_count` gauge stay
    all-notes, writer-side, never exposed to members (finding 6).
@@ -617,22 +614,18 @@ the implementing agent where the plan left them open; the lead may veto any of t
 8. **`shared_by` / `shared_at` are stamped through runtime migration `0013_*`** (`connector_push_inbox`
    columns, carried to the `documents` columns Phase 0 already added). Stamped on a `private` to `org`
    transition only; cleared on `unshare`; a replay of the same transition keeps the first stamp.
-9. **`remember` visibility input.** Omitted: `private` when `AGENT_NOTES_PRIVATE_ENABLED`, else `org`
-   (Phase 1 behaviour). Explicit `org` is honoured only when `AGENT_NOTES_PRIVATE_ENABLED` is on (off means
-   everything is `org` anyway). On an existing `private` note an explicit `org` is routed through `ShareNote`
+9. **`remember` visibility input.** Omitted: `private` (since 2026-12-28 always; before, only with `AGENT_NOTES_PRIVATE_ENABLED`). Explicit `org` is honoured. On an existing `private` note an explicit `org` is routed through `ShareNote`
    (so it gets the tripwire, stamp and audit); a rewrite with the input omitted keeps the stored visibility
    (Phase 1 F1).
 10. **New flag `AGENT_NOTES_MCP_WRITE_ENABLED`**: literal `true` only, default off, independent of
-    `AGENT_NOTES_ENABLED` (the notes listener) but **requiring `AGENT_NOTES_PRIVATE_ENABLED=true`: config load
-    throws otherwise** (review S1: without it every remember is org-visible while the tool text promises
-    private-until-shared). Reported by
+    `AGENT_NOTES_ENABLED` (the notes listener). (The earlier rule requiring `AGENT_NOTES_PRIVATE_ENABLED=true` went with that flag, 2026-12-28: every remember is now private until shared.) Reported by
     `agent_notes_config_info{mcp_write_enabled}`. Once a `knk_` key reaches `/mcp`, private notes are
-    readable there, so `AGENT_NOTES_PRIVATE_ENABLED` must stay off until the P2-12 leak run passes. The RLS
+    readable there; the P2-12 leak run is green (see the 2026-12-28 decision-log entry). The RLS
     subject backstop is still unshipped (Phase 1 decision 8): the SQL viewer filter is the only layer.
     Wiring (P2-09, `apps/server/src/main.ts`): one `AgentKeyResolver` instance serves the notes listener and, only
     when this flag is on, the `/mcp` dispatcher (`agent_note_key`); flag off keeps a `knk_` token at `/mcp` a 401.
     The `memoryWrite` port and its two metric callbacks join `mcpServerDeps` only when the flag is on. Enabling
-    `AGENT_NOTES_PRIVATE_ENABLED` remains forbidden until the Phase 2 leak e2e is green.
+    (Enabling private notes was forbidden until the Phase 2 leak e2e was green; it is, 2026-12-28.)
 11. **The edge is realised at the composition root.** `MemoryWritePort` (plain DTOs, owned by
     `mcp-server/app`) is implemented by an adapter in `apps/server` over `agent-notes/app`. `mcp-server`
     imports nothing from `agent-notes`, so `tools/module-graph.json` gets no new import edge unless
@@ -743,7 +736,7 @@ an admin without being readable. Logged with `tenantId`, actor, ref hash (never 
 
 **P3-D9. Flags.** New: `AGENT_NOTES_EXPIRY_ENABLED` (P3-D3; built 2026-12-27 with `AGENT_NOTES_EXPIRY_INTERVAL_MS`, default 3600000, and `AGENT_NOTES_EXPIRY_BATCH`, default 100, deletes per tenant per tick; the `agent_notes_expiry_scheduler_info{state=running|idle_flag_off}` gauge and the `agent-notes: config` log line carry the state), `AGENT_NOTES_DEFAULT_TTL_DAYS` (P3-D3). Forget-all,
 member-removal purge and admin delete ride existing flags (`AGENT_NOTES_MCP_WRITE_ENABLED`,
-`AGENT_NOTES_PRIVATE_ENABLED`, `AGENT_NOTES_ENABLED`); all default off, so a default deployment is unchanged.
+`AGENT_NOTES_ENABLED`); the private flag was removed 2026-12-28, so a default deployment now writes private notes.
 
 ### Phase 3 as built (P3-14, 2026-12-27)
 
@@ -855,10 +848,10 @@ may read the settings and the spend/last-run readout (confirm with the lead): th
 operating figure, contains no note content and no member identity, and members already see the tenant's other
 admin-panel status screens. A member write is a 403 and is tested. The tenant always comes from the session.
 
-**P4-D8. Flags.** `OBSERVATIONS_ADMIN_ENABLED` (literal `true`, default off) gates the `/api/accounts/memory-costing*`
-routes (404 when off), the admin nav entry, and a new session field `observationsEnabled` that the SPA uses to
-show the entry. The per-tenant `observations on/off` setting (default off, OQ4 opt-in) is the real gate for
-Phase 5; this flag only exposes the screen. Phase 4 starts no job. Phase 5 adds its own job flag.
+**P4-D8. Flags.** (`OBSERVATIONS_ADMIN_ENABLED` removed 2026-12-28: always on.) The `/api/accounts/memory-costing*`
+routes, the admin nav entry, and the session field `observationsEnabled` that the SPA uses to
+show the entry are always mounted. The per-tenant `observations on/off` setting (default off, OQ4 opt-in) is the real gate for
+Phase 5. Phase 4 starts no job.
 
 **P4-D9. Audit log.** A settings change emits one structured INFO line `memory_costing.settings_changed`
 (the `indexing-policy` precedent: no audit table) with `tenantId`, acting user id, the changed field names and
@@ -930,9 +923,8 @@ between removal and the next run exists, but the owner is suspended and cannot r
 is the escape hatch if that window is unacceptable (not built). Org beliefs built from a removed member's still-shared notes keep
 those notes as evidence (shared notes stay, P3-D8).
 
-**P5-D7. Flags.** `OBSERVATIONS_JOB_ENABLED` (literal `true`, default off) starts the scheduler. It requires `OBSERVATIONS_ADMIN_ENABLED`
-and `AGENT_NOTES_ENABLED`, else the server refuses to boot. Per tenant, the job runs only when the Phase 4 setting `observationsEnabled`
-is on. Flags off: no scheduler, no timer, no port constructed. The run is gated by the Phase 4 settings read per run (budget guard before
+**P5-D7. Flags.** (`OBSERVATIONS_JOB_ENABLED` and `OBSERVATIONS_ADMIN_ENABLED` removed 2026-12-28.) The scheduler starts whenever `AGENT_NOTES_ENABLED` is on. Per tenant, the job runs only when the Phase 4 setting `observationsEnabled`
+is on (default off). `AGENT_NOTES_ENABLED` off: no scheduler, no timer, no port constructed. The run is gated by the Phase 4 settings read per run (budget guard before
 every model call, concurrency cap, minimum interval, cluster cap, tier or separate grouping/belief tiers); stopping on budget is a clean
 outcome recorded through `MemoryCostingRunRecorder` (`stopReason` is the P4-D4 reason token, `notesProcessed` the notes read).
 
@@ -944,7 +936,7 @@ rejection by reason, and never fails the run. Input to the model is the evidence
 holds org notes only; a private group holds one owner's private notes only; a group never mixes owners, and an org belief is never
 built from, nor shown, any private text (tested at the store: no private body in an org belief's content).
 
-**P5-D9. Ships OFF; the owner decides.** The belief writer is fully built behind `OBSERVATIONS_JOB_ENABLED`, default off, with no default
+**P5-D9. Ships OFF; the owner decides.** (Superseded 2026-12-28: the job flag is gone and the job is always on; only each tenant's own `observationsEnabled`, default off, gates writes.) The belief writer was built behind `OBSERVATIONS_JOB_ENABLED`, default off, with no default
 flip. Enabling is justified only by Step A, a measurement tool (`tools/agent-notes-noise-check.ts`, `pnpm bench:agent-notes-noise`) that reports duplicate and conflict noise on
 a note set and whether retrieval-time ranking already handles it; its result and its limits (fakes or a real model, which one) are recorded in
 the plan's Phase 5 record. A no-model result is stated as such. The in-repo evaluation of the plan's "Quality bar" (seeded recall set,
@@ -975,7 +967,7 @@ Built as decided, with these facts and limits (the plan's "Phase 5 record" and "
   the bridges (budget-gated model, settings, `BeliefDocumentLookup`-backed store, run recorder) in
   `apps/server/src/agent-notes-runtime/compose-observations.ts`, the tier resolver in `observation-model-tier.ts`, the corpus reader in
   `indexing/`'s `pg-note-corpus-reader.ts`. No migration (P5-D4).
-- Flags: `OBSERVATIONS_JOB_ENABLED` default off; `OBSERVATIONS_JOB_INTERVAL_MS` is the tick period (added, not in P5-D7).
+- Flags: `OBSERVATIONS_JOB_ENABLED` removed 2026-12-28; `OBSERVATIONS_JOB_INTERVAL_MS` is the tick period (added, not in P5-D7).
 - Known behaviour: notes the grouping model leaves ungrouped are offered to it again on every run, so a repeat run with unchanged notes makes a
   grouping call but no belief-writing call and no write. A removed member's private belief is deleted on the next run (P5-D6 window, no owner-keyed purge built).
 - Measurement (P5-D9): Step A and the deterministic quality evaluation ran against a seeded 18-note set with a fake embedder and a stand-in belief model; no
@@ -1010,6 +1002,7 @@ Built as decided, with these facts and limits (the plan's "Phase 5 record" and "
 
 | Date | Decision |
 |---|---|
+| 2026-12-28 | **Owner decision: remove the flags `AGENT_NOTES_PRIVATE_ENABLED`, `OBSERVATIONS_ADMIN_ENABLED` and `OBSERVATIONS_JOB_ENABLED`; those features are always on.** No replacement flag and no hardcoded toggle (if flags are wanted later they go through LaunchDarkly). Effects: new notes always default to `private` (explicit `org` honoured, unshare allowed); the costing routes, admin screen and session field `observationsEnabled` are always composed; the beliefs scheduler is built whenever `AGENT_NOTES_ENABLED` is on, and each tenant's `observationsEnabled` (default off, set in the admin panel, plus its spend and token guards) is the opt-in. The config checks tying `AGENT_NOTES_MCP_WRITE_ENABLED` to the private flag and the job flag to the admin flag were deleted with the flags; `agent_notes_config_info` lost its `private_enabled` label and `memory_observations_scheduler_info{state}` lost `idle_job_off` and `idle_admin_off`. The P2-12 gate (private notes stay off until the leak run is green) was checked: the `/mcp` private-until-shared e2e in `m30-agent-notes.e2e.test.ts`, `laws/db/observations-belief-leak.test.ts` and `lifecycle_no_leak` pass on `knowhow_test`. Still unmeasured: belief quality and real model cost. |
 | 2026-12-27 | Phase 5 built (P5-13): beliefs job shipped OFF (`OBSERVATIONS_JOB_ENABLED`, plus `OBSERVATIONS_JOB_INTERVAL_MS`); metrics built under the `memory_observations_*` names (supersede the `observations_job_*` names written in P5-1); measurement tools are `tools/agent-notes-noise-check.ts` and `tools/agent-notes-quality-eval.ts`; `agent-beliefs` also excluded from the container re-stamp; no real-model measurement was made, so enabling stays the owner's call. |
 | 2026-12-27 | Phase 5 decisions recorded (P5-1): beliefs are documents in the new source `agent-beliefs` (origin `agent_belief`, unverified, LLM-forbidden) written through `DocumentIngest`, not notes; `sourceId` `org/<hash>` or `<ownerUuid>/<hash>`; evidence hash in the header, read by `BeliefDocumentLookup`, no migration; flag `OBSERVATIONS_JOB_ENABLED` (needs `OBSERVATIONS_ADMIN_ENABLED` and `AGENT_NOTES_ENABLED`), default off; model output untrusted; Step A measurement before enabling is the owner's call. D8 reworded. |
 | 2026-12-27 | Phase 4 decisions recorded (P4-1): `memory_costing_settings` owned by `indexing/` (migration `0029`), closed model-tier enum, integer micro-USD, spend only from `llm-usage` call sites `observations_grouping`/`observations_belief` (NULL cost never 0), last-run fields on the settings row, tenant TTL for future writes with env fallback, CASL `MemoryCosting`, flag `OBSERVATIONS_ADMIN_ENABLED`, audit log line, three closed-enum metrics. OQ4 decided: opt-in with budget. |

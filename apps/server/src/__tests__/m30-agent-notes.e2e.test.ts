@@ -95,7 +95,6 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
   let keyB = "";
   const mcpKeys = { a: "", b: "", readOnly: "" };
   let notesUrl = "";
-  let privateNotesUrl = "";
   let ttlNotesUrl = "";
   let tenantTtlNotesUrl = "";
   let costing: NonNullable<ReturnType<typeof composeMemoryCosting>>;
@@ -107,6 +106,17 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
   const closers: Array<() => Promise<unknown>> = [];
 
   const env = (key: string, url = notesUrl) => ({ KNOWHOW_NOTES_URL: url, KNOWHOW_NOTES_KEY: key, KNOWHOW_MCP_URL: mcpUrl, KNOWHOW_API_KEY: searchToken });
+  // The listener has no share route, so a note becomes org-visible through the MCP knowhow_share tool, as a member would.
+  const shareOrg = async (token: string, key: string) => {
+    const client = new McpClient({ name: "m30-e2e-share", version: "1.0.0" });
+    await client.connect(new StreamableHTTPClientTransport(new URL(mcpUrl), { requestInit: { headers: { Authorization: `Bearer ${token}` } } }));
+    try {
+      const r = (await client.callTool({ name: "knowhow_share", arguments: { key } })) as { isError?: boolean; content: Array<{ text: string }> };
+      expect(r.isError, JSON.stringify(r.content)).not.toBe(true);
+    } finally {
+      await client.close();
+    }
+  };
   const search = async (query: string) => {
     const r = await runCli(["search", query, "--json"], env(keyB));
     expect(r.status, r.stderr).toBe(0);
@@ -165,10 +175,10 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
     const adminIngest = new IngestSourcedPushEvent({ pushInboxStore, sources: [agentNotesSourcedPushSource] });
     adminDelete = new DeleteAgentNoteByRef({ deleter: { deleteByRef: (tenantId, sourceId) => new RuntimeNotePusher(adminIngest, () => new Date()).push(tenantId, { type: "delete", sourceId }) } });
 
-    // Two listeners over the same inbox: flag off (notes are org) and flag on (notes are private).
-    const startNotes = async (privateEnabled: boolean, extraEnv: Record<string, string> = {}, tenantSettings?: NonNullable<ReturnType<typeof composeMemoryCosting>>["tenantNoteSettings"]): Promise<string> => {
+    // Listeners over the same inbox; every new note is private until shared.
+    const startNotes = async (extraEnv: Record<string, string> = {}, tenantSettings?: NonNullable<ReturnType<typeof composeMemoryCosting>>["tenantNoteSettings"]): Promise<string> => {
       const notes = composeAgentNotesServer({
-        config: { ...loadAgentNotesConfig({ AGENT_NOTES_ENABLED: "true", AGENT_NOTES_EXPIRY_ENABLED: "true", ...(privateEnabled && { AGENT_NOTES_PRIVATE_ENABLED: "true" }), ...extraEnv }), port: 0 },
+        config: { ...loadAgentNotesConfig({ AGENT_NOTES_ENABLED: "true", AGENT_NOTES_EXPIRY_ENABLED: "true", ...extraEnv }), port: 0 },
         ingest: new IngestSourcedPushEvent({ pushInboxStore, sources: [agentNotesSourcedPushSource] }),
         inboxStatus: new PushInboxStatusReader({ pushInboxStore, source: agentNotesSourcedPushSource.source, containerRef: agentNotesSourcedPushSource.containerRef, clock }),
         documentCatalog,
@@ -180,15 +190,14 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
       closers.push(notes.close);
       return `http://127.0.0.1:${(notes.server.address() as AddressInfo).port}`;
     };
-    notesUrl = await startNotes(false);
-    privateNotesUrl = await startNotes(true);
-    ttlNotesUrl = await startNotes(false, { AGENT_NOTES_DEFAULT_TTL_DAYS: "1" }); // the CLI has no ttl flag: the config default sets expires_at
+    notesUrl = await startNotes();
+    ttlNotesUrl = await startNotes({ AGENT_NOTES_DEFAULT_TTL_DAYS: "1" }); // the CLI has no ttl flag: the config default sets expires_at
 
     // plan-agent-memory.md Phase 4: the real per-tenant costing composition; this listener has NO env default TTL, so only the tenant setting can stamp one.
     const usageQuery = new PgUsageQuery(pools, tenantResolver);
     const costingDeps = { pools, tenantResolver, usageQuery, usageSummary: new GetUsageSummary(tenantResolver, usageQuery), meter: metrics.getMeter("m30-e2e") };
-    costing = composeMemoryCosting({ ...costingDeps, config: { observationsAdminEnabled: true, expiryEnabled: true } })!;
-    tenantTtlNotesUrl = await startNotes(false, {}, costing.tenantNoteSettings);
+    costing = composeMemoryCosting({ ...costingDeps, config: { expiryEnabled: true } })!;
+    tenantTtlNotesUrl = await startNotes({}, costing.tenantNoteSettings);
 
     // The real expiry scheduler, ticked by hand with an injected clock (no timer runs, no sleeps).
     let sweepNow = Date.now();
@@ -204,9 +213,9 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
     sweep = async (nowMs) => { sweepNow = nowMs; await scheduler.tick(); };
 
     const agentKeyResolver = new AgentKeyResolver(new PgAgentKeyStore(pool as never), tenantResolver, { add: () => undefined });
-    // The MCP memory port shares one use-case set built exactly as main.ts builds it; flag on, so a new memory is private.
+    // The MCP memory port shares one use-case set built exactly as main.ts builds it; a new memory is private.
     const memoryUseCases = composeAgentNotesUseCases({
-      config: { ...loadAgentNotesConfig({ AGENT_NOTES_ENABLED: "true", AGENT_NOTES_PRIVATE_ENABLED: "true" }), port: 0 },
+      config: { ...loadAgentNotesConfig({ AGENT_NOTES_ENABLED: "true" }), port: 0 },
       ingest: new IngestSourcedPushEvent({ pushInboxStore, sources: [agentNotesSourcedPushSource] }),
       inboxStatus: new PushInboxStatusReader({ pushInboxStore, source: agentNotesSourcedPushSource.source, containerRef: agentNotesSourcedPushSource.containerRef, clock }),
       documentCatalog,
@@ -243,6 +252,8 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
     const remembered = await runCli(["remember", "payments/retry", "--title", "Retry policy", "--body", "Zebrafish payments retry with exponential backoff.", "--no-similar", "--json"], env(keyA));
     expect(remembered.status, remembered.stderr).toBe(0);
     await drain();
+    await shareOrg(mcpKeys.a, "payments/retry");
+    await drain();
 
     const found = await search("zebrafish payments retry");
     expect(found).toContain("Zebrafish payments retry");
@@ -261,6 +272,8 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
     const disputed = await runCli(["remember", "payments/retry-wrong", "--title", "Retry policy is wrong", "--body", "Quokka measurement shows fixed delay, not backoff.", "--disputes", ref, "--no-similar", "--json"], env(keyB));
     expect(disputed.status, disputed.stderr).toBe(0);
     await drain();
+    await shareOrg(mcpKeys.b, "payments/retry-wrong");
+    await drain();
     const byRef = await search(`agent-notes:${ref}`);
     expect(byRef).toContain("Quokka measurement");
     expect(byRef).toContain(`agent-notes:${ref}`);
@@ -272,11 +285,13 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
     expect(await search("zebrafish payments retry")).not.toContain("Zebrafish payments retry");
   }, 240_000);
 
-  it("with the flag on, A's new note is private: B does not find it, B still finds an org note, and A's listing shows visibility", async () => {
+  it("A's new note is private: B does not find it, B still finds an org note, and A's listing shows visibility", async () => {
     const orgNote = await runCli(["remember", "zoo/org", "--title", "Org note", "--body", "Pangolin habitat is shared knowledge.", "--no-similar", "--json"], env(keyA));
     expect(orgNote.status, orgNote.stderr).toBe(0);
-    expect(JSON.parse(orgNote.stdout)).toMatchObject({ visibility: "org" });
-    const priv = await runCli(["remember", "zoo/private", "--title", "Private note", "--body", "Narwhal tusk draft stays with me.", "--no-similar", "--json"], env(keyA, privateNotesUrl));
+    expect(JSON.parse(orgNote.stdout)).toMatchObject({ visibility: "private" });
+    await drain();
+    await shareOrg(mcpKeys.a, "zoo/org");
+    const priv = await runCli(["remember", "zoo/private", "--title", "Private note", "--body", "Narwhal tusk draft stays with me.", "--no-similar", "--json"], env(keyA, notesUrl));
     expect(priv.status, priv.stderr).toBe(0);
     expect(JSON.parse(priv.stdout)).toMatchObject({ visibility: "private" });
     await drain();
@@ -284,7 +299,7 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
     expect(await search("pangolin habitat shared")).toContain("Pangolin habitat");
     expect(await search("narwhal tusk draft")).not.toContain("Narwhal");
 
-    const mine = await runCli(["notes", "--json"], env(keyA, privateNotesUrl));
+    const mine = await runCli(["notes", "--json"], env(keyA, notesUrl));
     expect(mine.status, mine.stderr).toBe(0);
     const items = (JSON.parse(mine.stdout) as { items: Array<{ key: string; visibility?: string }> }).items;
     expect(items.find((i) => i.key === "zoo/private")?.visibility).toBe("private");
@@ -367,6 +382,8 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
     const r = await runCli(["remember", "life/ttl", "--title", "Ttl note", "--body", "Axolotl regeneration notes expire tomorrow.", "--no-similar", "--json"], env(keyA, ttlNotesUrl));
     expect(r.status, r.stderr).toBe(0);
     await drain();
+    await shareOrg(mcpKeys.a, "life/ttl");
+    await drain();
     const ref = await docRef(userA, "life/ttl");
     expect(await search("axolotl regeneration expire")).toContain("Axolotl");
     expect(await chunkCount(userA, "life/ttl")).toBeGreaterThan(0);
@@ -390,7 +407,7 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
 
   it("tenant default TTL (admin setting): refused while expiry is off, stamps expires_at on the next remember without a ttl, and the note hides after expiry", async () => {
     const admin = { actingRole: "admin" as const, actingUserId: randomUUID(), tenantId: tenant };
-    const noExpiry = composeMemoryCosting({ config: { observationsAdminEnabled: true, expiryEnabled: false }, pools: { default: pool }, tenantResolver: new PgTenantResolver(pool), usageQuery: new PgUsageQuery({ default: pool }, new PgTenantResolver(pool)), usageSummary: { execute: async () => [] }, meter: metrics.getMeter("m30-e2e") })!;
+    const noExpiry = composeMemoryCosting({ config: { expiryEnabled: false }, pools: { default: pool }, tenantResolver: new PgTenantResolver(pool), usageQuery: new PgUsageQuery({ default: pool }, new PgTenantResolver(pool)), usageSummary: { execute: async () => [] }, meter: metrics.getMeter("m30-e2e") })!;
     await expect(noExpiry.http.updateMemoryCosting.execute({ ...admin, patch: { defaultTtlDays: 1 } })).rejects.toMatchObject({ name: "ValidationError", field: "defaultTtlDays" });
     expect((await costing.http.getMemoryCostingSpend.execute({ actingRole: "member", tenantId: tenant }))).toMatchObject({ spendUsd: 0, callCount: 0 });
 
@@ -398,6 +415,8 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
     const remember = async (key: string, body: string) => {
       const r = await runCli(["remember", key, "--title", key, "--body", body, "--no-similar", "--json"], env(keyA, tenantTtlNotesUrl));
       expect(r.status, r.stderr).toBe(0);
+      await drain();
+      await shareOrg(mcpKeys.a, key);
       await drain();
     };
     await remember("tenantttl/before", "Narwhal tusk sensing before any setting.");
@@ -415,7 +434,7 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
   }, 240_000);
 
   it("admin delete-by-ref: a member is refused and nothing changes; an admin removes another member's private note without reading it, and the note stops being found", async () => {
-    const r = await runCli(["remember", "adm/private", "--title", "adm", "--body", "Axolotl regeneration secret stays private.", "--no-similar", "--json"], env(keyA, privateNotesUrl));
+    const r = await runCli(["remember", "adm/private", "--title", "adm", "--body", "Axolotl regeneration secret stays private.", "--no-similar", "--json"], env(keyA, notesUrl));
     expect(r.status, r.stderr).toBe(0);
     await drain();
     expect(await chunkCount(userA, "adm/private")).toBeGreaterThan(0);
@@ -431,12 +450,16 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
   }, 120_000);
 
   it("forget --all: refused without --confirm (nothing changes); with --confirm only A's notes go (ttl, private, shared); B's stay", async () => {
-    for (const [k, body, url] of [["all/shared", "Platypus bill electroreception is shared.", notesUrl], ["all/ttl", "Capybara swimming habits expire eventually.", ttlNotesUrl], ["all/private", "Okapi stripe draft stays private.", privateNotesUrl]] as const) {
+    for (const [k, body, url] of [["all/shared", "Platypus bill electroreception is shared.", notesUrl], ["all/ttl", "Capybara swimming habits expire eventually.", ttlNotesUrl], ["all/private", "Okapi stripe draft stays private.", notesUrl]] as const) {
       const r = await runCli(["remember", k, "--title", k, "--body", body, "--no-similar", "--json"], env(keyA, url));
       expect(r.status, r.stderr).toBe(0);
     }
+    await drain();
+    await shareOrg(mcpKeys.a, "all/shared");
     const b = await runCli(["remember", "all/bobs", "--title", "Bobs note", "--body", "Wombat burrow structure belongs to Bob.", "--no-similar", "--json"], env(keyB));
     expect(b.status, b.stderr).toBe(0);
+    await drain();
+    await shareOrg(mcpKeys.b, "all/bobs");
     await drain();
     const sharedRef = await docRef(userA, "all/shared");
     expect(await search("platypus bill electroreception")).toContain("Platypus");
@@ -460,7 +483,7 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
     expect(await chunkCount(userB, "all/bobs")).toBe(1);
   }, 240_000);
 
-  it("observations: off writes nothing; on, an org belief is found unverified (origin agent_belief), a private belief is never found by others, and forgetting the sources then ticking removes both", async () => {
+  it("observations: tenant setting off writes nothing; on, an org belief is found unverified (origin agent_belief), a private belief is never found by others, and forgetting the sources then ticking removes both", async () => {
     const admin = { actingRole: "admin" as const, actingUserId: randomUUID(), tenantId: tenant };
     const remember = async (key: string, title: string, key_: string, url = notesUrl) => {
       const r = await runCli(["remember", key, "--title", title, "--body", `${title} body text.`, "--no-similar", "--json"], env(key_, url));
@@ -468,8 +491,11 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
     };
     await remember("obs/org-a", "Marmoset org alpha", keyA);
     await remember("obs/org-b", "Marmoset org beta", keyB);
-    await remember("obs/priv-1", "Ocelot private one", keyA, privateNotesUrl);
-    await remember("obs/priv-2", "Ocelot private two", keyA, privateNotesUrl);
+    await drain();
+    await shareOrg(mcpKeys.a, "obs/org-a");
+    await shareOrg(mcpKeys.b, "obs/org-b");
+    await remember("obs/priv-1", "Ocelot private one", keyA, notesUrl);
+    await remember("obs/priv-2", "Ocelot private two", keyA, notesUrl);
     await drain();
 
     // Fake model at the LLM port only: one cluster of every ref shown; the title names the subject so the belief is findable.
@@ -483,9 +509,9 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
     } };
     let n = 0;
     const base = Date.now();
-    const build = (flag: string) => {
+    const build = () => {
       const sched = composeObservationsScheduler({
-        config: { ...loadAgentNotesConfig({ AGENT_NOTES_ENABLED: "true", OBSERVATIONS_ADMIN_ENABLED: "true", ...(flag === "on" && { OBSERVATIONS_JOB_ENABLED: "true" }) }) },
+        config: { ...loadAgentNotesConfig({ AGENT_NOTES_ENABLED: "true" }) },
         costing,
         corpusReader: new PgNoteCorpusReader({ default: pool }, new PgTenantResolver(pool)),
         beliefLookup: new PgNoteCorpusReader({ default: pool }, new PgTenantResolver(pool)),
@@ -502,12 +528,14 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
     const beliefRows = async () => (await setup.query<{ source_id: string; owner_subject: string | null }>("SELECT source_id, owner_subject FROM documents WHERE tenant_id = $1 AND source = 'agent-beliefs'", [tenant])).rows;
     const mcpSearch = (token: string, q: string) => mcpCall(token, "knowhow_search", { query: q, limit: 50 });
 
-    // Job flag off: nothing is constructed, so even with the tenant setting on nothing is written.
-    await costing.http.updateMemoryCosting.execute({ ...admin, patch: { observationsEnabled: true, perRunTokenCap: 1_000_000, minIntervalMinutes: 1, llmConcurrency: 1 } });
-    expect(build("off")).toBeUndefined();
+    // Tenant setting off (the default): a tick makes no model call and writes nothing.
+    const offScheduler = build()!;
+    await offScheduler.tick();
+    await drain();
     expect(await beliefRows()).toEqual([]);
 
-    const scheduler = build("on")!;
+    await costing.http.updateMemoryCosting.execute({ ...admin, patch: { observationsEnabled: true, perRunTokenCap: 1_000_000, minIntervalMinutes: 1, llmConcurrency: 1 } });
+    const scheduler = build()!;
     scheduler.start();
     await scheduler.tick();
     await drain();
@@ -528,7 +556,7 @@ describe("agent notes, end to end through the knowhow-axi CLI", () => {
     }
 
     // Forget every source note, tick again: evidence is gone, so both beliefs are deleted.
-    for (const [k, key_, url] of [["obs/org-a", keyA, notesUrl], ["obs/org-b", keyB, notesUrl], ["obs/priv-1", keyA, privateNotesUrl], ["obs/priv-2", keyA, privateNotesUrl]] as const) {
+    for (const [k, key_, url] of [["obs/org-a", keyA, notesUrl], ["obs/org-b", keyB, notesUrl], ["obs/priv-1", keyA, notesUrl], ["obs/priv-2", keyA, notesUrl]] as const) {
       const f = await runCli(["forget", k, "--json"], env(key_, url));
       expect(f.status, f.stderr).toBe(0);
     }

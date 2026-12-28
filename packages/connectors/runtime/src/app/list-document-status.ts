@@ -18,7 +18,7 @@
 // it a distinct, read-boundary-safe type).
 
 import { sanitizeLastError } from "../domain/sanitize-last-error.js";
-import type { DocumentStatusFilter, DocumentStatusRow, DocumentStatusStore, ListDocumentStatusOpts as DomainListDocumentStatusOpts } from "../domain/document-status.js";
+import type { DocumentStatusRow, DocumentStatusStore, ListDocumentStatusOpts as DomainListDocumentStatusOpts } from "../domain/document-status.js";
 
 /** Server-side cap on `ListDocumentStatusOpts.limit` — matches
  *  docs/specs/spec-manage-confluence-index.md's Performance NFR ("default

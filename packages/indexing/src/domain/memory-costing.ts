@@ -49,7 +49,7 @@ export const DEFAULT_MEMORY_COSTING: Readonly<MemoryCostingSettings> = Object.fr
   alertPct: null,
 });
 
-export const MEMORY_COSTING_FIELDS = Object.keys(DEFAULT_MEMORY_COSTING) as ReadonlyArray<keyof MemoryCostingSettings>;
+export const MEMORY_COSTING_FIELDS = Object.keys(DEFAULT_MEMORY_COSTING) as readonly (keyof MemoryCostingSettings)[];
 
 const MAX_MICRO_USD = 10_000_000_000_000; // 10 million USD; far below Number.MAX_SAFE_INTEGER
 
@@ -74,9 +74,19 @@ const RULES: Record<keyof MemoryCostingSettings, Rule> = {
   alertPct: orNull(int(1, 99)),
 };
 
+// A Map (not bracket access) so an arbitrary caller-supplied key can never reach a prototype property.
+const RULE_BY_FIELD: ReadonlyMap<string, Rule> = new Map(Object.entries(RULES));
+
+type ValidationReason = "unknown_field" | "invalid" | "empty_patch";
 export type MemoryCostingValidation =
   | { ok: true; patch: MemoryCostingPatch }
-  | { ok: false; errors: Array<{ field: string; reason: "unknown_field" | "invalid" | "empty_patch" }> };
+  | { ok: false; errors: { field: string; reason: ValidationReason }[] };
+
+function fieldProblem(field: string, value: unknown): ValidationReason | null {
+  const rule = RULE_BY_FIELD.get(field);
+  if (rule === undefined) return "unknown_field";
+  return rule(value) ? null : "invalid";
+}
 
 /**
  * Validates a partial update. `undefined` values are dropped (field untouched); `null` is valid only on nullable fields
@@ -86,12 +96,12 @@ export function validateMemoryCostingPatch(input: unknown): MemoryCostingValidat
   if (typeof input !== "object" || input === null || Array.isArray(input)) {
     return { ok: false, errors: [{ field: "", reason: "invalid" }] };
   }
-  const errors: Array<{ field: string; reason: "unknown_field" | "invalid" | "empty_patch" }> = [];
+  const errors: { field: string; reason: ValidationReason }[] = [];
   const patch: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(input)) {
     if (v === undefined) continue;
-    if (!Object.hasOwn(RULES, k)) errors.push({ field: k, reason: "unknown_field" });
-    else if (!RULES[k as keyof MemoryCostingSettings](v)) errors.push({ field: k, reason: "invalid" });
+    const reason = fieldProblem(k, v);
+    if (reason) errors.push({ field: k, reason });
     else patch[k] = v;
   }
   if (errors.length === 0 && Object.keys(patch).length === 0) errors.push({ field: "", reason: "empty_patch" });
@@ -99,7 +109,7 @@ export function validateMemoryCostingPatch(input: unknown): MemoryCostingValidat
 }
 
 export class MemoryCostingValidationError extends Error {
-  constructor(readonly errors: ReadonlyArray<{ field: string; reason: string }>) {
+  constructor(readonly errors: readonly { field: string; reason: string }[]) {
     super(`invalid memory costing settings: ${errors.map((e) => `${e.field || "(body)"}:${e.reason}`).join(", ")}`);
     this.name = "MemoryCostingValidationError";
   }

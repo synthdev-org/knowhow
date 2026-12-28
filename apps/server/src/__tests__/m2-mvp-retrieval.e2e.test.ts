@@ -92,7 +92,7 @@ import {
   DocumentIngestService,
   EmbeddingTokenizer,
   PgDocumentStore,
-  PgContainerIndexingPolicyStore, PgEnrichmentLayerConfigStore,
+  PgContainerIndexingPolicyStore,
   PgIndexQuery,
   type DocumentIngest,
   type GraphStore,
@@ -338,7 +338,6 @@ describe("M2 MVP retrieval — connector sync -> real /mcp transport, via a reso
     // anywhere in this file" guarantee (this file's own header comment)
     // intact.
     const graphStore: GraphStore = new AgeGraphStore({ default: pool }, tenantResolver);
-    const enrichmentLayerConfigResolver = new PgEnrichmentLayerConfigStore({ default: pool }, tenantResolver);
     const containerIndexingPolicyResolver = new PgContainerIndexingPolicyStore({ default: pool }, tenantResolver);
 
     const documentIngest: DocumentIngest = new DocumentIngestService({

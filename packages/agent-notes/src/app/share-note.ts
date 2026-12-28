@@ -28,14 +28,19 @@ export interface ShareNoteDeps {
   catalog: NoteCatalog;
   inbox: NoteInboxStatus;
   limits?: NotesLimits;
-  /** AGENT_NOTES_PRIVATE_ENABLED: with it off no private note may be created, so unshare (org to private) is refused. */
-  privateEnabled?: boolean;
   metrics?: NotesMetrics;
   now?: () => number;
   logger?: NotesLogger;
 }
 
 const BAD = (message: string): Result<never> => fail({ kind: "validation", field: "body", message });
+
+/** `rest` must be exactly one whole fence: opening backticks, a newline, the body, then the same closing fence. */
+function fenceIntact(rest: string): boolean {
+  const fence = /^`{3,}/.exec(rest)?.[0];
+  if (!fence || !rest.slice(fence.length).startsWith("\n") || !rest.endsWith(`\n${fence}\n`)) return false;
+  return fenceFor(rest.slice(fence.length + 1, rest.length - (fence.length + 2))) === fence;
+}
 
 /** The stored document must still be exactly what `renderNote` writes for this author: header, rule, one whole fence. */
 export function checkRenderInvariants(content: string, authorUuid: string): Result<string[]> {
@@ -44,10 +49,7 @@ export function checkRenderInvariants(content: string, authorUuid: string): Resu
   const header = content.slice(0, split).split("\n");
   if (!header.some((l) => l.endsWith(`(user:${authorUuid})`) && l.startsWith("Author: "))) return BAD("stored note author does not match the caller");
   const rest = content.slice(split + "\n\n---\n\n".length);
-  const fence = /^`{3,}/.exec(rest)?.[0];
-  const open = fence && rest.slice(fence.length).startsWith("\n");
-  const inner = open ? rest.slice(fence.length + 1, rest.length - (fence.length + 2)) : "";
-  if (!fence || !open || !rest.endsWith(`\n${fence}\n`) || fenceFor(inner) !== fence) return BAD("stored note body fence is not intact");
+  if (!fenceIntact(rest)) return BAD("stored note body fence is not intact");
   const repo = header.find((l) => l.startsWith("Repo: "))?.slice("Repo: ".length);
   const scopes = noteScopesFor(repo);
   return agentNotesScopesAllowed(scopes) ? ok(scopes) : BAD("stored note repo is not a valid scope");
@@ -83,9 +85,6 @@ export class ShareNote {
       const stored = await this.deps.catalog.readBody(input.tenantId, sourceId, input.authorUuid);
       if (!stored) return done("not_found", fail({ kind: "not_found" }));
       if (stored.visibility === input.target) return done("noop", ok({ status: "noop", key: key.value, visibility: stored.visibility }));
-      if (input.target === "private" && this.deps.privateEnabled !== true) {
-        return done("refused", fail({ kind: "validation", field: "visibility", message: "private memories are not enabled on this server" }));
-      }
       const refused = this.refusal(input, key.value, stored);
       if (refused.error) return done("refused", fail(refused.error));
       // Re-check after the read: a remember enqueued meanwhile must not be superseded by the stale body. A write landing

@@ -13,28 +13,43 @@ export type BeliefOutputResult = { ok: true; value: { title: string; body: strin
 const no = (reason: BeliefRejectReason): BeliefOutputResult => ({ ok: false, reason });
 const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/;
 
-/** `allowedRefs` are the group's input notes: the only refs the reply may cite. */
-export function validateBeliefOutput(raw: unknown, allowedRefs: ReadonlySet<string>, caps: NoteCaps = DEFAULT_NOTE_CAPS): BeliefOutputResult {
+/** The reply as a plain object, or the rejection. A string is parsed (bounded by the body cap). */
+function replyObject(raw: unknown, caps: NoteCaps): Record<string, unknown> | BeliefOutputResult {
   let obj: unknown = raw;
   if (typeof raw === "string") {
     if (raw.length > caps.bodyMaxBytes * 2) return no("size");
     try { obj = JSON.parse(raw); } catch { return no("schema"); }
   }
   if (typeof obj !== "object" || obj === null || Array.isArray(obj)) return no("schema");
-  const o = obj as Record<string, unknown>;
-  if (Object.keys(o).some((k) => k !== "title" && k !== "body" && k !== "evidence")) return no("schema");
-  if (typeof o.body !== "string" || o.body.trim() === "" || !Array.isArray(o.evidence) || o.evidence.length === 0 || !o.evidence.every((e) => typeof e === "string")) return no("schema");
+  return obj as Record<string, unknown>;
+}
+
+const isRejection = (v: Record<string, unknown> | BeliefOutputResult): v is BeliefOutputResult => v.ok === false;
+
+/** Shape of the reply: only title/body/evidence, a non-empty body and a non-empty string-only evidence list. */
+function shapeOk(o: Record<string, unknown>): o is { body: string; evidence: string[]; title?: unknown } {
+  if (Object.keys(o).some((k) => k !== "title" && k !== "body" && k !== "evidence")) return false;
+  return typeof o.body === "string" && o.body.trim() !== "" && Array.isArray(o.evidence) && o.evidence.length > 0 && o.evidence.every((e) => typeof e === "string");
+}
+
+/** Invisible characters, a forged header line or an injection shape: the body is fenced at render, but the tripwire still refuses it. */
+function injectionRejected(text: string): boolean {
+  if (stripInvisible(text) !== text || text.includes(NOTE_HEADER_LINE) || text.includes(BELIEF_HEADER_LINE)) return true;
+  return injectionLike(text) || injectionLike(foldForInjection(text));
+}
+
+/** `allowedRefs` are the group's input notes: the only refs the reply may cite. */
+export function validateBeliefOutput(raw: unknown, allowedRefs: ReadonlySet<string>, caps: NoteCaps = DEFAULT_NOTE_CAPS): BeliefOutputResult {
+  const o = replyObject(raw, caps);
+  if (isRejection(o)) return o;
+  if (!shapeOk(o)) return no("schema");
   const title = validateTitle(o.title);
-  if (!title.ok) return no("schema");
-  if (CONTROL.test(o.body)) return no("schema");
+  if (!title.ok || CONTROL.test(o.body)) return no("schema");
   if ([...o.body].length > caps.bodyMaxChars || Buffer.byteLength(o.body, "utf8") > caps.bodyMaxBytes) return no("size");
-  const refs = [...new Set(o.evidence as string[])];
+  const refs = [...new Set(o.evidence)];
   if (refs.length > MAX_BELIEF_EVIDENCE) return no("size");
   if (!refs.every((r) => allowedRefs.has(r))) return no("evidence");
   if (!checkNoSecrets({ title: title.value, body: o.body }).ok) return no("secret");
-  const text = `${title.value}\n${o.body}`;
-  // Invisible characters, a forged header line or an injection shape: the body is fenced at render, but the tripwire still refuses it.
-  if (stripInvisible(text) !== text || text.includes(NOTE_HEADER_LINE) || text.includes(BELIEF_HEADER_LINE)) return no("injection");
-  if (injectionLike(text) || injectionLike(foldForInjection(text))) return no("injection");
+  if (injectionRejected(`${title.value}\n${o.body}`)) return no("injection");
   return { ok: true, value: { title: title.value, body: o.body, evidenceRefs: refs.sort() } };
 }

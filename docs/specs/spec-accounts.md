@@ -1226,7 +1226,6 @@ secret field `token`); no audit line holds a value. Probe failures return a gene
 - New CASL subject `MemoryCosting` (P4-D7): `read` for admin and member, `manage` admin only. Use cases
   `GetMemoryCosting` (settings plus the read-only spend/last-run readout) and `SetMemoryCosting` wrap indexing's
   `MemoryCostingAdmin` and an `llm-usage`-backed `MemorySpendReader` port owned by `accounts/`; the tenant comes
-  from the session, never the body. Routes `GET`/`PUT /api/accounts/memory-costing`, 404 while
-  `OBSERVATIONS_ADMIN_ENABLED` is off; the session payload gains `observationsEnabled`.
+  from the session, never the body. Routes `GET`/`PUT /api/accounts/memory-costing`, always mounted by `apps/server` (the `OBSERVATIONS_ADMIN_ENABLED` flag was removed 2026-12-28; the `memoryCosting` group stays optional at the package level, and absent it the routes 404); the session payload gains `observationsEnabled`.
 - Validation at the wrapper: closed model-tier enum, integer micro-USD, `daily|monthly`, `alertPercent` 1-99, and
   a TTL is rejected while the expiry sweep is off (P4-D6). A change logs `memory_costing.settings_changed` (P4-D9).

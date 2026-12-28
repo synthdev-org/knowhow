@@ -11,11 +11,11 @@ const HASH = "a".repeat(64);
 const settings = (over: Partial<ObservationSettings> = {}): ObservationSettings => ({ enabled: true, clusterSizeCap: 20, minIntervalMinutes: 1, llmConcurrency: 1, lastRunAt: null, spendLimitMicroUsd: 5, period: "daily", perRunTokenCap: 100, alertPct: 80, ...over });
 const ctx = { tenantId: T, settings: { modelTier: "indexing" as const, groupingModelTier: null, beliefModelTier: null } };
 
-describe("compose: flags", () => {
+describe("compose: AGENT_NOTES_ENABLED", () => {
   const base = (over: Partial<ObservationsComposeDeps["config"]>): ObservationsComposeDeps => {
     const trap = new Proxy({}, { get: () => { throw new Error("touched"); } }) as never;
     return {
-      config: { enabled: true, observationsAdminEnabled: true, observationsJobEnabled: true, observationsJobIntervalMs: 1000, ...over },
+      config: { enabled: true, observationsJobIntervalMs: 1000, ...over },
       costing: { store: { get: vi.fn() }, runRecorder: { recordRun: vi.fn() }, budgetGuard: { checkBeforeCall: vi.fn() } },
       corpusReader: trap,
       beliefLookup: trap,
@@ -27,16 +27,13 @@ describe("compose: flags", () => {
       scheduleTick: vi.fn(() => ({ cancel: vi.fn() })),
     };
   };
-  it.each([{ enabled: false }, { observationsAdminEnabled: false }, { observationsJobEnabled: false }])("flag off %j constructs nothing, starts no timer", (flags) => {
-    const deps = base(flags);
+  it("listener flag off constructs nothing, starts no timer", () => {
+    const deps = base({ enabled: false });
     expect(composeObservationsScheduler(deps)).toBeUndefined();
     expect(deps.scheduleTick).not.toHaveBeenCalled();
     expect(deps.listActiveTenantIds).not.toHaveBeenCalled();
   });
-  it("no costing composition constructs nothing", () => {
-    expect(composeObservationsScheduler({ ...base({}), costing: undefined })).toBeUndefined();
-  });
-  it("all flags on: returns a scheduler that starts a timer only on start()", () => {
+  it("flag on: returns a scheduler that starts a timer only on start()", () => {
     const deps = base({});
     const s = composeObservationsScheduler(deps)!;
     expect(s).toBeDefined();

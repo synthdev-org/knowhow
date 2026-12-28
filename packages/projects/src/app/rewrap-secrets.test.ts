@@ -82,7 +82,7 @@ describe("RewrapSecrets", () => {
   });
 
   it("does not replace a row a concurrent writer changed", async () => {
-    const { store, rotated } = await seeded();
+    const { store } = await seeded();
     const [first] = await store.list("t1");
     expect(await store.replace("t1", first!, { keyId: first!.sealed.keyId, ciphertext: "stale" }, first!.sealed)).toBe(false);
   });

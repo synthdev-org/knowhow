@@ -895,9 +895,7 @@ review references still resolve.)
 
 ## Amended 2026-12-27 (P1-03, Phase 1 decisions; `spec-shared-memory.md` "Phase 1 decisions")
 
-- Flag `AGENT_NOTES_PRIVATE_ENABLED` (literal `true` only, default off) is a pure write-side switch: off means
-  writes push `org` (today's behaviour), on means new notes default to `private`; the read predicate applies
-  either way.
+- Flag `AGENT_NOTES_PRIVATE_ENABLED` was a write-side switch; removed 2026-12-28 (owner decision), so new notes always default to `private`; the read predicate applies as before.
 - `GET /v1/notes` `count_total` is viewer-scoped; the cap count and `agent_notes_note_count` gauge stay all-notes, writer-side.
 - Existing notes migrate to `org` (indexing `0027_*`; runtime inbox `0012_*`). A push without visibility is parked
   (`reason=visibility_missing`). The dedup fingerprint includes visibility and, when private, owner.
@@ -915,4 +913,4 @@ review references still resolve.)
 - Beliefs are not notes: the derived beliefs job (P5-D1) lives in `agent-notes/` but writes source `agent-beliefs` (origin
   `agent_belief`, unverified, LLM-forbidden) through `DocumentIngest`, never the push inbox. It is excluded from `tenantCap`,
   `authorCap`, `ListNotes`, `my_memories` and forget-all by construction (another source). Dispute drop-out parses the stored `Disputes:`
-  header line as untrusted text (P5-D5). Flag `OBSERVATIONS_JOB_ENABLED`, default off (P5-D7).
+  header line as untrusted text (P5-D5). Flag `OBSERVATIONS_JOB_ENABLED` (P5-D7) removed 2026-12-28: the job follows `AGENT_NOTES_ENABLED`, gated per tenant by `observationsEnabled`.

@@ -1,6 +1,6 @@
 // Composition of the observations (beliefs) job (plan-agent-memory.md Phase 5, P5-7). agent-notes cannot import llm-usage,
 // llm-provider or indexing's settings types, so every seam is bridged here. Built only when AGENT_NOTES_ENABLED,
-// OBSERVATIONS_ADMIN_ENABLED and OBSERVATIONS_JOB_ENABLED are all on: flag off constructs nothing and starts no timer.
+// AGENT_NOTES_ENABLED is on (owner decision 2026-12-28: no observations flags); each tenant's own setting still gates every run.
 // This file is the one explicit LLM consumer of agent notes (llm-consumer-policy-guard.test.ts): notes stay LLM-forbidden
 // for enrichment; here they reach a model only through ObserveNotes' visibility partition, and replies are untrusted data.
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -47,7 +47,7 @@ const HEADER_SPLIT = "\n\n---\n\n";
 const estimateTokens = (text: string): number => Math.ceil(text.length / 4);
 
 /** Settings the job resolves per run: the port's fields plus the model tiers the model bridge needs. */
-export type ResolvedObservationSettings = ObservationSettings & ObservationTierSettings;
+export interface ResolvedObservationSettings extends ObservationSettings, ObservationTierSettings {}
 
 interface RunContext {
   tenantId: string;
@@ -86,7 +86,9 @@ export class GuardedBudgetGate implements BudgetGate {
   }
 }
 
-type Chat = { generateJSON<T>(prompt: string, context: LlmCallContext, opts?: { maxTokens?: number }): Promise<T> };
+interface Chat {
+  generateJSON<T>(prompt: string, context: LlmCallContext, opts?: { maxTokens?: number }): Promise<T>;
+}
 
 const GROUP_RULES = [
   "You group short notes that are about the same subject. Reply with JSON only: {\"clusters\": [[ref, ...], ...]}.",
@@ -125,7 +127,7 @@ export class ChatBeliefModel implements BeliefModel {
     const started = this.clock();
     try {
       const output = await this.models[tier].generateJSON<unknown>(prompt, { tenantId: run.tenantId, callSite }, { maxTokens: MAX_TOKENS });
-      const tokens = estimateTokens(prompt) + estimateTokens(JSON.stringify(output) ?? "");
+      const tokens = estimateTokens(prompt) + estimateTokens(output === undefined ? "" : JSON.stringify(output));
       this.metrics.llmCall(callSite, "ok", tier, (this.clock() - started) / 1000, tokens);
       return { output, tokens };
     } catch (error) {
@@ -225,9 +227,9 @@ export class IndexedBeliefStore implements BeliefStore {
 }
 
 export interface ObservationsComposeDeps {
-  config: Pick<AgentNotesConfig, "enabled" | "observationsAdminEnabled" | "observationsJobEnabled" | "observationsJobIntervalMs">;
-  /** The Phase 4 composition (settings store, run recorder, budget guard); `undefined` when the admin flag is off. */
-  costing: { store: Pick<MemoryCostingAdmin, "get">; runRecorder: RunRecorder; budgetGuard: Pick<BudgetGuard, "checkBeforeCall"> } | undefined;
+  config: Pick<AgentNotesConfig, "enabled" | "observationsJobIntervalMs">;
+  /** The Phase 4 composition (settings store, run recorder, budget guard). */
+  costing: { store: Pick<MemoryCostingAdmin, "get">; runRecorder: RunRecorder; budgetGuard: Pick<BudgetGuard, "checkBeforeCall"> };
   corpusReader: Pick<NoteCorpusReader, "listCorpus">;
   beliefLookup: Pick<BeliefDocumentLookup, "listBeliefs">;
   ingest: Pick<DocumentIngest, "indexDocument" | "deleteDocument">;
@@ -261,10 +263,10 @@ export class ObservedRun {
   }
 }
 
-/** The scheduler, or `undefined` (nothing constructed, no timer, no dependency touched) unless every flag is on. */
+/** The scheduler, or `undefined` (nothing constructed, no timer, no dependency touched) unless AGENT_NOTES_ENABLED is on. */
 export function composeObservationsScheduler(deps: ObservationsComposeDeps): ObservationsScheduler | undefined {
   const { config, costing } = deps;
-  if (!config.enabled || !config.observationsAdminEnabled || !config.observationsJobEnabled || costing === undefined) return undefined;
+  if (!config.enabled) return undefined;
   const gate = new GuardedBudgetGate(costing.budgetGuard);
   const observe = new ObserveNotes({
     corpus: new IndexingNoteCorpus(deps.corpusReader),

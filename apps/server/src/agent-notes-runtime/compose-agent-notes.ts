@@ -111,12 +111,12 @@ export function composeAgentNotesUseCases(deps: Omit<AgentNotesComposeDeps, "use
   const catalog = new IndexingNoteCatalog(deps.documentCatalog);
   const inbox = new RuntimeNoteInboxStatus(deps.inboxStatus);
   return {
-    remember: new RememberNote({ pusher, catalog, inbox, limits, logger, now, metrics, privateEnabled: config.privateEnabled, ...(deps.tenantSettings && { tenantSettings: deps.tenantSettings }) }),
+    remember: new RememberNote({ pusher, catalog, inbox, limits, logger, now, metrics, ...(deps.tenantSettings && { tenantSettings: deps.tenantSettings }) }),
     forget: new ForgetNote({ pusher, catalog, limits, logger }),
     forgetAll: new ForgetAllNotes({ pusher, pending: pusher, catalog, inbox, limits, metrics, logger }),
     getNote: new GetNote({ catalog, inbox, limits }),
     listNotes: new ListNotes({ catalog, limits }),
-    share: new ShareNote({ pusher, catalog, inbox, limits, metrics, now, logger, privateEnabled: config.privateEnabled }),
+    share: new ShareNote({ pusher, catalog, inbox, limits, metrics, now, logger }),
   };
 }
 

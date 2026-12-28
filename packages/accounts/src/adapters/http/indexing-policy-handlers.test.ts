@@ -66,14 +66,6 @@ function buildDeps(overrides: Partial<AccountsServerDeps> = {}): AccountsServerD
   };
 }
 
-async function startServer(deps: AccountsServerDeps) {
-  const { server, close } = createAccountsServer(deps);
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address() as AddressInfo;
-  const baseURL = new URL(`http://127.0.0.1:${address.port}/`);
-  return { baseURL, close };
-}
-
 const ADMIN_SESSION = { ok: true as const, userId: "user-2", tenantId: "tenant-1", role: "admin" as const, sessionId: "session-2" };
 const POLICY = { source: "code", containerKey: "chaptered", llmEnrichment: false, layer2Enabled: null, layer4Enabled: null, updatedAt: "t", matchedDocumentCount: 2 };
 

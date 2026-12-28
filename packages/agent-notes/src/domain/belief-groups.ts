@@ -27,6 +27,6 @@ export function partitionGroups(notes: readonly BeliefNote[]): BeliefGroupCandid
     if (owner !== null) priv.set(owner, [...(priv.get(owner) ?? []), n]);
   }
   const out: BeliefGroupCandidate[] = org.length > 0 ? [{ visibility: "org", notes: org }] : [];
-  for (const owner of [...priv.keys()].sort()) out.push({ visibility: "private", ownerUuid: owner, notes: [...priv.get(owner)!, ...org].sort(bySourceId) });
+  for (const [owner, own] of [...priv.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) out.push({ visibility: "private", ownerUuid: owner, notes: [...own, ...org].sort(bySourceId) });
   return out;
 }

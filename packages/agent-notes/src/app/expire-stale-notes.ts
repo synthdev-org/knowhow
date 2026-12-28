@@ -34,6 +34,7 @@ export interface ExpireStaleNotesDeps {
 }
 
 const PAGE = 100;
+type FailFn = (stage: ExpiryErrorStage, error: unknown) => void;
 
 export class ExpireStaleNotes {
   private readonly limits: NotesLimits;
@@ -47,12 +48,58 @@ export class ExpireStaleNotes {
     this.logger = deps.logger ?? noopLogger;
   }
 
+  /** Queues one delete for an expired note unless one already waits. Returns true when queued. */
+  private async queueOne(tenantId: string, item: { sourceId: string; visibility: NoteVisibility }, result: ExpireOutcome, fail: FailFn): Promise<boolean> {
+    // A delete already waiting in the inbox is not queued twice.
+    if ((await this.deps.inbox.statusOf(tenantId, item.sourceId).catch(() => ({ state: "none" as const }))).state === "pending") return false;
+    try {
+      await this.deps.pusher.push(tenantId, { type: "delete", sourceId: item.sourceId });
+    } catch (error) {
+      result.failed++;
+      this.metrics.pushError("sweep");
+      fail("push", error);
+      return false;
+    }
+    result.expired[item.visibility]++;
+    this.metrics.expired(item.visibility);
+    const slash = item.sourceId.indexOf("/");
+    this.logger.debug?.("agent_notes.expire", { tenantId, author: item.sourceId.slice(0, slash), key: item.sourceId.slice(slash + 1) });
+    return true;
+  }
+
+  private logSummary(input: ExpireInput, result: ExpireOutcome, durationMs: number, errors: { stage: ExpiryErrorStage; kind: string }[]): void {
+    const summary = { tenantId: input.tenantId, expired_private: result.expired.private, expired_org: result.expired.org, failed: result.failed, deferred: result.deferred, duration_ms: durationMs };
+    if (result.outcome !== "ok") {
+      this.logger.warn("agent_notes.expire_failed", { ...summary, outcome: result.outcome, stages: errors });
+    } else if (result.expired.private + result.expired.org > 0) {
+      this.logger.info("agent_notes.expire_tenant", summary);
+    }
+  }
+
+  /** Pages expired notes and queues deletes up to `budget`; returns how many were queued. */
+  private async sweep(input: ExpireInput, budget: number, result: ExpireOutcome, fail: FailFn, defer: () => void): Promise<number> {
+    let cursor: string | undefined;
+    let queued = 0;
+    const full = (): boolean => queued + result.failed >= budget;
+    for (let more = budget > 0; more; ) {
+      const page = await this.deps.catalog.listExpired(input.tenantId, { now: input.now, limit: Math.min(PAGE, budget), ...(cursor !== undefined && { cursor }) });
+      for (const item of page.items) {
+        if (full()) { defer(); break; }
+        if (await this.queueOne(input.tenantId, item, result, fail)) queued++;
+      }
+      cursor = page.cursor;
+      more = page.hasMore && cursor !== undefined && !full();
+      if (page.hasMore && !more && full()) defer();
+    }
+    return queued;
+  }
+
   async execute(input: ExpireInput): Promise<ExpireOutcome> {
     const started = this.clock();
     const result: ExpireOutcome = { outcome: "ok", expired: { private: 0, org: 0 }, failed: 0, deferred: false };
     // First error per stage only: a failing inbox would otherwise log once per note. `kind` is the class name, never the message.
     const errors: { stage: ExpiryErrorStage; kind: string }[] = [];
-    const fail = (stage: ExpiryErrorStage, error: unknown): void => {
+    const fail: FailFn = (stage, error) => {
       this.metrics.expiryError(stage);
       if (!errors.some((e) => e.stage === stage)) errors.push({ stage, kind: error instanceof Error ? error.name : "unknown" });
     };
@@ -67,31 +114,7 @@ export class ExpireStaleNotes {
       };
       if (budget < input.batch) defer();
       stage = "catalog";
-      let cursor: string | undefined;
-      let queued = 0;
-      for (let more = budget > 0; more; ) {
-        const page = await this.deps.catalog.listExpired(input.tenantId, { now: input.now, limit: Math.min(PAGE, budget), ...(cursor !== undefined && { cursor }) });
-        for (const item of page.items) {
-          if (queued + result.failed >= budget) { defer(); break; }
-          // A delete already waiting in the inbox is not queued twice.
-          if ((await this.deps.inbox.statusOf(input.tenantId, item.sourceId).catch(() => ({ state: "none" as const }))).state === "pending") continue;
-          try {
-            await this.deps.pusher.push(input.tenantId, { type: "delete", sourceId: item.sourceId });
-            queued++;
-            result.expired[item.visibility]++;
-            this.metrics.expired(item.visibility);
-            const slash = item.sourceId.indexOf("/");
-            this.logger.debug?.("agent_notes.expire", { tenantId: input.tenantId, author: item.sourceId.slice(0, slash), key: item.sourceId.slice(slash + 1) });
-          } catch (error) {
-            result.failed++;
-            this.metrics.pushError("sweep");
-            fail("push", error);
-          }
-        }
-        cursor = page.cursor;
-        more = page.hasMore && cursor !== undefined && queued + result.failed < budget;
-        if (page.hasMore && !more && queued + result.failed >= budget) defer();
-      }
+      const queued = await this.sweep(input, budget, result, fail, defer);
       if (result.failed > 0) result.outcome = queued > 0 ? "partial" : "error";
     } catch (error) {
       // Catalog or backlog read failed: nothing more can be done this tick; the next one retries.
@@ -102,12 +125,7 @@ export class ExpireStaleNotes {
     this.metrics.expirySweepRun(result.outcome);
     this.metrics.expirySweepDuration(durationMs / 1000);
     if (result.deferredReason !== undefined) this.metrics.expiryDeferred(result.deferredReason);
-    const summary = { tenantId: input.tenantId, expired_private: result.expired.private, expired_org: result.expired.org, failed: result.failed, deferred: result.deferred, duration_ms: durationMs };
-    if (result.outcome !== "ok") {
-      this.logger.warn("agent_notes.expire_failed", { ...summary, outcome: result.outcome, stages: errors });
-    } else if (result.expired.private + result.expired.org > 0) {
-      this.logger.info("agent_notes.expire_tenant", summary);
-    }
+    this.logSummary(input, result, durationMs, errors);
     return result;
   }
 }

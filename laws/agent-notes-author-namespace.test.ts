@@ -40,7 +40,7 @@ class AgentNotesAuthorNamespaceLaw extends Law {
   forget = new ForgetNote({ pusher: this.w });
   get = new GetNote({ catalog: this.w, inbox: this.w });
   list = new ListNotes({ catalog: this.w });
-  share = new ShareNote({ pusher: this.w, catalog: this.w, inbox: this.w, privateEnabled: true });
+  share = new ShareNote({ pusher: this.w, catalog: this.w, inbox: this.w });
 
   given() {
     this.w = new NotesWorld(); this.model = new Map(); this.problems = []; this.n = 0;
@@ -48,7 +48,7 @@ class AgentNotesAuthorNamespaceLaw extends Law {
     this.forget = new ForgetNote({ pusher: this.w });
     this.get = new GetNote({ catalog: this.w, inbox: this.w });
     this.list = new ListNotes({ catalog: this.w });
-    this.share = new ShareNote({ pusher: this.w, catalog: this.w, inbox: this.w, privateEnabled: true });
+    this.share = new ShareNote({ pusher: this.w, catalog: this.w, inbox: this.w });
   }
 
   snapshot() { return JSON.stringify([...this.w.effective()].sort()); }

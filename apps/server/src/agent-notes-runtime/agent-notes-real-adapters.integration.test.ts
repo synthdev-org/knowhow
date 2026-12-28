@@ -163,7 +163,7 @@ describe("agent-notes over real use cases and real adapters (fake embedder only)
     });
     drain = () => deliver.execute();
 
-    const notesConfig = { ...loadAgentNotesConfig({ AGENT_NOTES_ENABLED: "true", AGENT_NOTES_PRIVATE_ENABLED: "true" }), port: 0 };
+    const notesConfig = { ...loadAgentNotesConfig({ AGENT_NOTES_ENABLED: "true" }), port: 0 };
     const ingest = new IngestSourcedPushEvent({ pushInboxStore, sources: [agentNotesSourcedPushSource] });
     const inboxStatus = new PushInboxStatusReader({ pushInboxStore, source: agentNotesSourcedPushSource.source, containerRef: agentNotesSourcedPushSource.containerRef, clock });
     const metrics = new Proxy({}, { get: () => () => undefined }) as never;

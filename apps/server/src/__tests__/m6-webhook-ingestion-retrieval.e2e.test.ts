@@ -125,7 +125,6 @@ import {
   IngestPushEvent,
   PgManifestReconciliationStore,
   PgPushInboxStore,
-  qualifySourceId,
   SYSTEM_CLOCK,
   SYSTEM_RANDOM_SOURCE,
   type TenantPoolMap,
@@ -150,7 +149,7 @@ import {
   DocumentIngestService,
   EmbeddingTokenizer,
   PgDocumentStore,
-  PgContainerIndexingPolicyStore, PgEnrichmentLayerConfigStore,
+  PgContainerIndexingPolicyStore,
   PgIndexQuery,
   type ContextDefaults,
   type DocumentIngest,
@@ -368,7 +367,6 @@ describe("M6 webhook ingestion -> retrieval — real POST -> real drain -> real 
     const chunker = new DefaultChunker(tokenizer);
     const documentStore = new PgDocumentStore({ default: pool }, tenantResolver);
     const graphStore: GraphStore = new AgeGraphStore({ default: pool }, tenantResolver);
-    const enrichmentLayerConfigResolver = new PgEnrichmentLayerConfigStore({ default: pool }, tenantResolver);
     const containerIndexingPolicyResolver = new PgContainerIndexingPolicyStore({ default: pool }, tenantResolver);
 
     documentIngest = new DocumentIngestService({

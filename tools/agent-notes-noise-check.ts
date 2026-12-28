@@ -2,7 +2,7 @@
 // #lizard forgives global
 /**
  * docs/plans/plan-agent-memory.md Phase 5 "Step A": measure duplicate and conflict noise in the top-k of note retrieval and
- * whether ranking alone already removes it, so enabling beliefs (OBSERVATIONS_JOB_ENABLED) is a measured, owner-made call.
+ * whether ranking alone already removes it, so enabling beliefs (the per-tenant observationsEnabled setting) is a measured, owner-made call.
  * A MEASUREMENT run, NOT a PR gate. Seeds tools/fixtures/agent-notes-noise-set.json through PgDocumentStore (hashed bag-of-words
  * vectors, deterministic) and ranks with PgIndexQuery.searchCandidates (dense + keyword arms, supersession filter; NO reranker
  * and NO rank-time duplicate collapse exists in search/, so this is the ranking path's candidate stage).

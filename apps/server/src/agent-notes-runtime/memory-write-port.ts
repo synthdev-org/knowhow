@@ -36,13 +36,13 @@ export function createMemoryWritePort({ useCases, metrics, logger, limiters, rat
     return { ok: false, error: failureOf(result.error) };
   };
   /** A refusal returns the failure to hand back, or undefined to proceed. Keyed by member (this transport has no token hash). */
-  const limited = (operation: Operation, caller: MemoryCaller): MemoryResult<never> | undefined => {
+  const limited = (operation: Operation, caller: MemoryCaller) => {
     if (!limiters) return undefined;
     const scope = !limiters.credential.tryConsume(`member:${caller.memberId}`) ? "member" : !limiters.tenant.tryConsume(caller.tenantId) ? "tenant" : undefined;
     if (!scope) return undefined;
     metrics.rateLimited(scope);
     logger.warn("memory.failed", { tenantId: caller.tenantId, author: caller.memberId, operation, reason: "rate_limited", severity: "warn" });
-    return { ok: false, error: { kind: "rate_limited", retryAfterS: rateLimitRetryAfterS } };
+    return { ok: false as const, error: { kind: "rate_limited" as const, retryAfterS: rateLimitRetryAfterS } };
   };
   const ids = (caller: MemoryCaller, key: string) => ({ tenantId: caller.tenantId, author: caller.memberId, key });
   const shareVia = async (direction: "share" | "unshare", caller: MemoryCaller, key: string) => {

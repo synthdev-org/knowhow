@@ -1202,6 +1202,19 @@ async function routeWebhookTokenRoutes(
   return false;
 }
 
+async function routeDeleteAgentNote(req: IncomingMessage, res: ServerResponse, ctx: AgentKeyRouteContext, rawAuthor: string, rawKey: string): Promise<void> {
+  let authorUuid: string;
+  let key: string;
+  try {
+    authorUuid = decodeURIComponent(rawAuthor);
+    key = decodeURIComponent(rawKey);
+  } catch {
+    sendJson(res, 400, { error: "invalid_argument" });
+    return;
+  }
+  await handleDeleteAgentNote(req, res, ctx, authorUuid, key);
+}
+
 /** spec-agent-notes.md D13's three agent-key routes. */
 async function routeAgentKeyRoutes(req: IncomingMessage, res: ServerResponse, url: URL, method: string, ctx: AgentKeyRouteContext): Promise<boolean> {
   if (url.pathname === "/api/accounts/agent-keys" && method === "POST") {
@@ -1219,16 +1232,7 @@ async function routeAgentKeyRoutes(req: IncomingMessage, res: ServerResponse, ur
   }
   const noteMatch = ctx.deps.deleteAgentNote !== undefined ? /^\/api\/accounts\/agent-notes\/([^/]+)\/(.+)$/.exec(url.pathname) : null;
   if (noteMatch && method === "DELETE") {
-    let authorUuid: string;
-    let key: string;
-    try {
-      authorUuid = decodeURIComponent(noteMatch[1]!);
-      key = decodeURIComponent(noteMatch[2]!);
-    } catch {
-      sendJson(res, 400, { error: "invalid_argument" });
-      return true;
-    }
-    await handleDeleteAgentNote(req, res, ctx, authorUuid, key);
+    await routeDeleteAgentNote(req, res, ctx, noteMatch[1]!, noteMatch[2]!);
     return true;
   }
   return false;

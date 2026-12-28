@@ -1,9 +1,7 @@
-// lexlegis law (stateful property test) (spec-shared-memory.md R5, count_total, flag; HL6, HL9, LL15, LL16): the REAL
-// RememberNote over the in-memory NotesWorld, once with AGENT_NOTES_PRIVATE_ENABLED off and once on, under random
-// remember / drain actions by three authors.
-//  - Flag off (LL16/HL6): every pushed note is `org`; therefore every viewer (each author and `null`) sees the same notes
-//    and the same count, i.e. the observable reads equal an all-org world.
-//  - Flag on: every pushed note is `private`, never `org`, with the pushing author as owner.
+// lexlegis law (stateful property test) (spec-shared-memory.md R5, count_total; HL6, HL9, LL15, LL16): the REAL
+// RememberNote over the in-memory NotesWorld under random remember / drain actions by three authors. (The
+// AGENT_NOTES_PRIVATE_ENABLED flag was removed 2026-12-28: private-by-default is always on.)
+//  - Every pushed note is `private`, never `org`, with the pushing author as owner.
 //  - Counts (LL15/HL9): the writer-side count equals the rows indexed; the viewer-scoped count equals the rows that viewer
 //    can read (org rows plus their own), and `list` returns exactly that many in total; a null viewer sees org rows only.
 import { action, Gen, Law, type C } from "@quodlex/lexlegis";
@@ -15,21 +13,17 @@ import { AUTHORS, NotesWorld, TENANT } from "./support/agent-notes-world.ts";
 
 const KEYS = ["k0", "k1", "k2", "k3"];
 
-abstract class VisibilityFlagCountsLaw extends Law {
+class VisibilityCountsLaw extends Law {
   w = new NotesWorld();
   remember!: RememberNote;
   problems: string[] = [];
   n = 0;
 
-  constructor(private readonly privateEnabled: boolean) {
-    super();
-  }
-
   given() {
     this.w = new NotesWorld();
     this.problems = [];
     this.n = 0;
-    this.remember = new RememberNote({ pusher: this.w, catalog: this.w, inbox: this.w, limits: { ...DEFAULT_NOTES_LIMITS, tenantCap: 1000, authorCap: 1000, inboxMax: 1000 }, privateEnabled: this.privateEnabled });
+    this.remember = new RememberNote({ pusher: this.w, catalog: this.w, inbox: this.w, limits: { ...DEFAULT_NOTES_LIMITS, tenantCap: 1000, authorCap: 1000, inboxMax: 1000 } });
   }
 
   actions() {
@@ -39,8 +33,7 @@ abstract class VisibilityFlagCountsLaw extends Law {
         if (!r.ok) this.problems.push(`remember rejected: ${r.error.kind}`);
         const ev = this.w.pending.get(`${AUTHORS[a]}/${KEYS[k]}`);
         if (ev?.type === "upsert") {
-          const want = this.privateEnabled ? "private" : "org";
-          if (ev.visibility !== want) this.problems.push(`flag ${this.privateEnabled ? "on" : "off"} pushed ${ev.visibility}, expected ${want}`);
+          if (ev.visibility !== "private") this.problems.push(`pushed ${ev.visibility}, expected private`);
           if (!ev.ownerSubject?.includes(AUTHORS[a]!)) this.problems.push(`owner ${String(ev.ownerSubject)} is not the pushing author`);
         }
       }),
@@ -60,22 +53,9 @@ abstract class VisibilityFlagCountsLaw extends Law {
       c.verify(got === expected, `count_total for ${String(viewer)} is ${got}, expected ${expected}`);
       const listed = await this.w.list(TENANT, { viewer, order: "newest", limit: 1000 });
       c.verify(listed.items.length === expected, `list for ${String(viewer)} returned ${listed.items.length}, expected ${expected}`);
-      if (!this.privateEnabled) c.verify(got === total, `flag off: viewer ${String(viewer)} sees ${got} of ${total}`);
-      else if (viewer === null) c.verify(got === 0, `flag on: a null viewer sees ${got} private notes`);
+      if (viewer === null) c.verify(got === 0, `a null viewer sees ${got} private notes`);
     }
   }
 }
 
-class VisibilityFlagOffLaw extends VisibilityFlagCountsLaw {
-  constructor() {
-    super(false);
-  }
-}
-class VisibilityFlagOnLaw extends VisibilityFlagCountsLaw {
-  constructor() {
-    super(true);
-  }
-}
-
-lawTest(() => new VisibilityFlagOffLaw());
-lawTest(() => new VisibilityFlagOnLaw());
+lawTest(() => new VisibilityCountsLaw());

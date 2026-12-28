@@ -43,7 +43,7 @@ const proxy = {
 };
 const mk = (clock: () => number) => {
   const base = { pusher: proxy as never, catalog: proxy as never, inbox: proxy as never, now: clock, metrics: noopNotesMetrics };
-  return { remember: new RememberNote({ ...base, privateEnabled: true }), share: new ShareNote(base), forget: new ForgetNote({ pusher: proxy as never, catalog: proxy as never }), forgetAll: new ForgetAllNotes({ pusher: proxy as never, pending: proxy as never, catalog: proxy as never, inbox: proxy as never }), getNote: new GetNote({ catalog: proxy as never, inbox: proxy as never }), listNotes: new ListNotes({ catalog: proxy as never }) };
+  return { remember: new RememberNote({ ...base }), share: new ShareNote(base), forget: new ForgetNote({ pusher: proxy as never, catalog: proxy as never }), forgetAll: new ForgetAllNotes({ pusher: proxy as never, pending: proxy as never, catalog: proxy as never, inbox: proxy as never }), getNote: new GetNote({ catalog: proxy as never, inbox: proxy as never }), listNotes: new ListNotes({ catalog: proxy as never }) };
 };
 let tick = 0;
 const useCases = mk(() => 1_000 * ++tick);

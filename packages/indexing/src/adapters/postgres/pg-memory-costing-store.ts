@@ -32,7 +32,8 @@ const COLUMN: Record<keyof MemoryCostingSettings, string> = {
   llmConcurrency: "llm_concurrency",
   alertPct: "alert_percent",
 };
-const FIELDS = Object.keys(COLUMN) as Array<keyof MemoryCostingSettings>;
+const FIELDS = Object.keys(COLUMN) as (keyof MemoryCostingSettings)[];
+const COLUMN_OF: ReadonlyMap<string, string> = new Map(Object.entries(COLUMN));
 const RETURNING = [...FIELDS.map((f) => COLUMN[f]), "last_run_at", "last_stop_reason", "last_run_notes_processed"].join(", ");
 
 const SELECT_SQL = `SELECT ${RETURNING} FROM memory_costing_settings WHERE tenant_id = $1`;
@@ -45,9 +46,10 @@ function toView(row: Row | undefined): MemoryCostingView {
   if (!row) {
     return { ...DEFAULT_MEMORY_COSTING, lastRunAt: null, lastStopReason: null, lastRunNotesProcessed: null, isDefault: true };
   }
+  const cells = new Map(Object.entries(row));
   const out: Record<string, unknown> = {};
-  for (const f of FIELDS) {
-    const v = row[COLUMN[f]];
+  for (const [f, col] of COLUMN_OF) {
+    const v = cells.get(col);
     out[f] = f === "spendLimitMicroUsd" && v !== null ? Number(v) : v; // BIGINT arrives as a string
   }
   const at = row.last_run_at;
@@ -89,15 +91,18 @@ export class PgMemoryCostingStore implements MemoryCostingResolver, MemoryCostin
   async set(tenantId: string, patch: MemoryCostingPatch): Promise<MemoryCostingView> {
     const v = validateMemoryCostingPatch(patch);
     if (!v.ok) throw new MemoryCostingValidationError(v.errors);
-    const keys = FIELDS.filter((f) => v.patch[f] !== undefined);
-    const cols = keys.map((k) => COLUMN[k]);
+    const sets = Object.entries(v.patch).flatMap(([k, val]) => {
+      const col = COLUMN_OF.get(k);
+      return col === undefined || val === undefined ? [] : [{ col, val }];
+    });
+    const cols = sets.map((s) => s.col);
     const sql = `
       INSERT INTO memory_costing_settings (tenant_id, ${cols.join(", ")})
-      VALUES ($1, ${keys.map((_, i) => `$${i + 2}`).join(", ")})
+      VALUES ($1, ${sets.map((_, i) => `$${i + 2}`).join(", ")})
       ON CONFLICT (tenant_id) DO UPDATE SET ${cols.map((c) => `${c} = EXCLUDED.${c}`).join(", ")}, updated_at = now()
       RETURNING ${RETURNING}`;
     return withTenantScopedConnection(this.pools, this.tenantResolver, tenantId, async (client) => {
-      const { rows } = await client.query<Row>(sql, [tenantId, ...keys.map((k) => v.patch[k])]);
+      const { rows } = await client.query<Row>(sql, [tenantId, ...sets.map((s) => s.val)]);
       return toView(rows[0]);
     });
   }

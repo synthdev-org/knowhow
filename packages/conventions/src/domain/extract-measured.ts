@@ -3,7 +3,6 @@
 // Generic by construction: they know directory roles, file-name stems, SQL and `new X(` / env-read syntax,
 // never this repo's vocabulary. Pure, order-independent (input sorted, output sorted by id), size-capped:
 // a string over MAX_STRING_CHARS is never scanned and a line over MAX_LINE_CHARS is skipped.
-import { MAX_STRING_CHARS } from "./caps.js";
 import type { MeasuredItem, RepoFile } from "./dtos.js";
 import { isTestPath, layerOf } from "./layering.js";
 import {

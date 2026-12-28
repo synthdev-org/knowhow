@@ -6,10 +6,7 @@ describe("loadAgentNotesConfig", () => {
   it("ships dark with the spec defaults and port 3680", () => {
     expect(loadAgentNotesConfig({})).toEqual({
       enabled: false,
-      privateEnabled: false,
       mcpWriteEnabled: false,
-      observationsAdminEnabled: false,
-      observationsJobEnabled: false,
       observationsJobIntervalMs: 3_600_000,
       port: 3680,
       trustedProxyCount: 0,
@@ -33,20 +30,9 @@ describe("loadAgentNotesConfig", () => {
   it.each(["TRUE", "1", "yes", "true ", "", "on"])("%j does not enable (only the literal \"true\" does)", (v) => {
     expect(loadAgentNotesConfig({ AGENT_NOTES_ENABLED: v }).enabled).toBe(false);
   });
-  it("OBSERVATIONS_ADMIN_ENABLED: literal true only, and refuses to boot without AGENT_NOTES_ENABLED", () => {
-    for (const v of ["TRUE", "1", "yes", "", "on"]) expect(loadAgentNotesConfig({ OBSERVATIONS_ADMIN_ENABLED: v }).observationsAdminEnabled).toBe(false);
-    expect(() => loadAgentNotesConfig({ OBSERVATIONS_ADMIN_ENABLED: "true" })).toThrow(/requires AGENT_NOTES_ENABLED=true/);
-    expect(loadAgentNotesConfig({ OBSERVATIONS_ADMIN_ENABLED: "true", AGENT_NOTES_ENABLED: "true" }).observationsAdminEnabled).toBe(true);
-  });
-  it("OBSERVATIONS_JOB_ENABLED: default off, literal true only, needs the admin flag and the notes flag", () => {
-    expect(loadAgentNotesConfig({}).observationsJobEnabled).toBe(false);
+  it("OBSERVATIONS_JOB_INTERVAL_MS: defaults to an hour and is overridable (no enable flag; the job follows AGENT_NOTES_ENABLED)", () => {
     expect(loadAgentNotesConfig({}).observationsJobIntervalMs).toBe(3_600_000);
-    for (const v of ["TRUE", "1", "yes", "", "on"]) expect(loadAgentNotesConfig({ OBSERVATIONS_JOB_ENABLED: v }).observationsJobEnabled).toBe(false);
-    expect(() => loadAgentNotesConfig({ OBSERVATIONS_JOB_ENABLED: "true", AGENT_NOTES_ENABLED: "true" })).toThrow(/requires OBSERVATIONS_ADMIN_ENABLED=true/);
-    expect(() => loadAgentNotesConfig({ OBSERVATIONS_JOB_ENABLED: "true", OBSERVATIONS_ADMIN_ENABLED: "true" })).toThrow(/AGENT_NOTES_ENABLED=true/);
-    const on = loadAgentNotesConfig({ OBSERVATIONS_JOB_ENABLED: "true", OBSERVATIONS_ADMIN_ENABLED: "true", AGENT_NOTES_ENABLED: "true", OBSERVATIONS_JOB_INTERVAL_MS: "60000" });
-    expect(on.observationsJobEnabled).toBe(true);
-    expect(on.observationsJobIntervalMs).toBe(60000);
+    expect(loadAgentNotesConfig({ OBSERVATIONS_JOB_INTERVAL_MS: "60000" }).observationsJobIntervalMs).toBe(60000);
   });
   it("S3: a default TTL without the expiry sweep refuses to boot (fail closed)", () => {
     expect(() => loadAgentNotesConfig({ AGENT_NOTES_DEFAULT_TTL_DAYS: "30" })).toThrow(/requires AGENT_NOTES_EXPIRY_ENABLED=true/);
@@ -69,15 +55,6 @@ describe("loadAgentNotesConfig", () => {
   });
 
   it("enables on the literal true", () => expect(loadAgentNotesConfig({ AGENT_NOTES_ENABLED: "true" }).enabled).toBe(true));
-
-  it.each(["TRUE", "1", "", "garbage", "yes"])("AGENT_NOTES_PRIVATE_ENABLED=%j fails closed (only the literal \"true\" enables)", (v) => {
-    expect(loadAgentNotesConfig({ AGENT_NOTES_PRIVATE_ENABLED: v }).privateEnabled).toBe(false);
-  });
-  it("AGENT_NOTES_PRIVATE_ENABLED=true enables private-by-default and is independent of AGENT_NOTES_ENABLED", () => {
-    const c = loadAgentNotesConfig({ AGENT_NOTES_PRIVATE_ENABLED: "true" });
-    expect(c.privateEnabled).toBe(true);
-    expect(c.enabled).toBe(false);
-  });
 
   it("reads overrides", () => {
     const c = loadAgentNotesConfig({
@@ -126,13 +103,7 @@ describe("loadAgentNotesConfig", () => {
     expect(loadAgentNotesConfig({ AGENT_NOTES_MCP_WRITE_ENABLED: v }).mcpWriteEnabled).toBe(false);
   });
 
-  it("AGENT_NOTES_MCP_WRITE_ENABLED=true is independent of the listener flag but requires the private flag", () => {
-    const c = loadAgentNotesConfig({ AGENT_NOTES_MCP_WRITE_ENABLED: "true", AGENT_NOTES_PRIVATE_ENABLED: "true" });
-    expect(c).toMatchObject({ mcpWriteEnabled: true, enabled: false, privateEnabled: true });
-  });
-
-  it.each([undefined, "false", "TRUE", ""])("AGENT_NOTES_MCP_WRITE_ENABLED=true with AGENT_NOTES_PRIVATE_ENABLED=%j fails config load (tool text promises private-until-shared)", (priv) => {
-    const env = { AGENT_NOTES_MCP_WRITE_ENABLED: "true", ...(priv !== undefined && { AGENT_NOTES_PRIVATE_ENABLED: priv }) };
-    expect(() => loadAgentNotesConfig(env)).toThrow(/requires AGENT_NOTES_PRIVATE_ENABLED=true/);
+  it("AGENT_NOTES_MCP_WRITE_ENABLED=true is independent of the listener flag", () => {
+    expect(loadAgentNotesConfig({ AGENT_NOTES_MCP_WRITE_ENABLED: "true" })).toMatchObject({ mcpWriteEnabled: true, enabled: false });
   });
 });

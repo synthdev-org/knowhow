@@ -262,6 +262,16 @@ function effectiveLlm(project: { llmEnrichment: boolean } | null, container: boo
 /** `scope` is the `indexing_policy_stamp_errors_total` label; the rest is for the log. */
 export type StampErrorContext = { scope: "tenant_default"; tenantId: string } | { scope: "container"; tenantId: string; source: string; containerKey: string };
 
+function containerLayerOf(row: ResolveRow | undefined): PolicyLayer {
+  return { llmEnrichment: row?.llm_enrichment ?? undefined, layer2Enabled: row?.layer2_enabled ?? undefined, layer4Enabled: row?.layer4_enabled ?? undefined };
+}
+
+/** The tenant layer: the stored enrichment-layer config when present, else the source/language defaults. */
+function tenantLayerOf(row: ResolveRow | undefined, req: { source: string; language?: string | null }): PolicyLayer {
+  const layers = row?.cfg_exists ? { layer2Enabled: row.cfg_layer2 ?? undefined, layer4Enabled: row.cfg_layer4 ?? undefined } : defaultEnrichmentLayerConfig(req.source, req.language);
+  return { llmEnrichment: row?.tenant_default ?? undefined, layer2Enabled: layers.layer2Enabled, layer4Enabled: layers.layer4Enabled };
+}
+
 export class PgContainerIndexingPolicyStore
   implements ContainerIndexingPolicyResolver, ContainerIndexingPolicyAdmin, DocumentStampStore
 {
@@ -308,13 +318,11 @@ export class PgContainerIndexingPolicyStore
       const { rows } = await client.query<ResolveRow>(RESOLVE_SQL, [req.tenantId, req.source, key]);
       return rows[0];
     }, { statementTimeoutMs: this.options.resolveStatementTimeoutMs ?? RESOLVE_STATEMENT_TIMEOUT_MS });
-    const layers = row?.cfg_exists ? { layer2Enabled: row.cfg_layer2!, layer4Enabled: row.cfg_layer4! } : defaultEnrichmentLayerConfig(req.source, req.language);
-
     const resolved = resolveEffectivePolicy({
       // No policy row yields all-NULL columns, which resolve identically to "no container layer".
       project: req.project,
-      container: { llmEnrichment: row?.llm_enrichment ?? undefined, layer2Enabled: row?.layer2_enabled ?? undefined, layer4Enabled: row?.layer4_enabled ?? undefined },
-      tenant: { llmEnrichment: row?.tenant_default ?? undefined, layer2Enabled: layers.layer2Enabled, layer4Enabled: layers.layer4Enabled },
+      container: containerLayerOf(row),
+      tenant: tenantLayerOf(row, req),
       sourceDefault: sourcePolicyDefault(req.source, req.language),
     });
     if (LLM_FORBIDDEN_SOURCE_LIST.includes(req.source) && (resolved.llmEnrichment || resolved.layer2Enabled || resolved.layer4Enabled)) this.options.onEnrichmentBlocked?.(req.source);
@@ -442,7 +450,9 @@ export class PgContainerIndexingPolicyStore
           return rows[0]?.n ?? 0;
         }),
       this.options.stampBatchSize ?? DEFAULT_STAMP_BATCH_SIZE,
-      (error) => this.reportStampError(error, { scope: "tenant_default", tenantId }),
+      (error) => {
+        this.reportStampError(error, { scope: "tenant_default", tenantId });
+      },
       this.budget,
     );
     return { llmEnrichmentDefault, stampsPending };
@@ -510,7 +520,9 @@ export class PgContainerIndexingPolicyStore
       this,
       { tenantId, source, containerKey, llmEnrichment },
       this.options.stampBatchSize ?? DEFAULT_STAMP_BATCH_SIZE,
-      (error) => this.reportStampError(error, { scope: "container", tenantId, source, containerKey }),
+      (error) => {
+        this.reportStampError(error, { scope: "container", tenantId, source, containerKey });
+      },
       this.budget,
     );
   }

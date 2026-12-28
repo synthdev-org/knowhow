@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 
-import type { Credential, IdentityResolver, Resolved } from "@knowhow/identity";
+import type { Credential, Resolved } from "@knowhow/identity";
 import type { SyncEvent } from "@knowhow/connectors-runtime";
 
 import type { FieldMapping } from "../domain/field-mapping.js";

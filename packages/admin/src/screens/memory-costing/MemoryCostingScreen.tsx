@@ -16,6 +16,7 @@ import {
   type UpdateMemoryCostingRequest,
 } from "../../api/client";
 import { describeApiError } from "../../lib/describe-api-error.js";
+import { useAutoDismiss } from "../../lib/use-auto-dismiss.js";
 import { MemoryCostingPanel } from "./MemoryCostingPanel";
 
 /** Mirrors EnrichmentSettingsScreen's toast duration (tests never wait it out). */
@@ -66,11 +67,7 @@ export function MemoryCostingScreen({ apiDeps = {} }: MemoryCostingScreenProps) 
     load();
   }, [load]);
 
-  useEffect(() => {
-    if (toast === null) return;
-    const timer = setTimeout(() => setToast(null), TOAST_DURATION_MS);
-    return () => clearTimeout(timer);
-  }, [toast]);
+  useAutoDismiss(toast, setToast, TOAST_DURATION_MS);
 
   async function handleSave(patch: UpdateMemoryCostingRequest): Promise<void> {
     setSaving(true);
@@ -96,7 +93,9 @@ export function MemoryCostingScreen({ apiDeps = {} }: MemoryCostingScreenProps) 
       isAdmin={session?.role === "admin"}
       saving={saving}
       saveError={saveError}
-      onSave={handleSave}
+      onSave={(patch) => {
+        void handleSave(patch);
+      }}
       toast={toast}
     />
   );

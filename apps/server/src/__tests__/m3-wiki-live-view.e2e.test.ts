@@ -107,7 +107,7 @@ import {
   DocumentIngestService,
   EmbeddingTokenizer,
   PgDocumentStore,
-  PgContainerIndexingPolicyStore, PgEnrichmentLayerConfigStore,
+  PgContainerIndexingPolicyStore,
   PgIndexQuery,
   type DocumentIngest,
   type GraphStore,
@@ -397,7 +397,6 @@ describe("M3 wiki live view — connector ingest -> real /wiki HTTP transport, a
     const chunker = new DefaultChunker(tokenizer);
     const documentStore = new PgDocumentStore({ default: pool }, tenantResolver);
     const graphStore: GraphStore = new AgeGraphStore({ default: pool }, tenantResolver);
-    const enrichmentLayerConfigResolver = new PgEnrichmentLayerConfigStore({ default: pool }, tenantResolver);
     const containerIndexingPolicyResolver = new PgContainerIndexingPolicyStore({ default: pool }, tenantResolver);
 
     const documentIngest: DocumentIngest = new DocumentIngestService({

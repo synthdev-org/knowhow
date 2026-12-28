@@ -46,6 +46,7 @@ import { ConfirmActionCell } from "../../lib/confirm-action-cell.js";
 import { describeApiError } from "../../lib/describe-api-error.js";
 import { formatDateTime } from "../../lib/format-date.js";
 import { IssuedSecretView } from "../../lib/issued-secret-view.js";
+import { LoadErrorAlert } from "../../lib/settings-panel-parts.js";
 import { useConfirmAction } from "../../lib/use-confirm-action.js";
 import { useModalFocusTrap } from "../../lib/use-modal-focus-trap.js";
 
@@ -122,16 +123,7 @@ export function AgentKeysScreen({ apiDeps = {}, now = () => new Date() }: AgentK
 
       {loading ? <Text tone="muted">Loading agent keys…</Text> : null}
 
-      {loadError ? (
-        <Alert tone="danger" role="alert">
-          <Stack gap="2xs">
-            <Text>{loadError}</Text>
-            <Button intent="secondary" onClick={() => load()}>
-              Retry
-            </Button>
-          </Stack>
-        </Alert>
-      ) : null}
+      {loadError ? <LoadErrorAlert error={loadError} onRetry={() => load()} /> : null}
 
       {!loading && !loadError && keys.length === 0 ? (
         <EmptyState>
@@ -283,16 +275,7 @@ function IssueAgentKeyModal({ apiDeps, onClose, onIssued }: IssueAgentKeyModalPr
                     Off by default: the key can only read. New memories stay private until shared.
                   </Text>
                 </Field>
-                {error ? (
-                  <Alert tone="danger" role="alert">
-                    <Stack gap="2xs">
-                      <Text>{error}</Text>
-                      <Button type="button" intent="secondary" onClick={() => submitIssue()}>
-                        Retry
-                      </Button>
-                    </Stack>
-                  </Alert>
-                ) : null}
+                {error ? <LoadErrorAlert error={error} onRetry={() => submitIssue()} /> : null}
               </Stack>
               <ModalFooter>
                 <Button type="button" intent="ghost" onClick={onClose}>

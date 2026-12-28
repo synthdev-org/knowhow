@@ -278,10 +278,10 @@ describe("phase 1 visibility metrics", () => {
   });
 
   it.each([
-    [{ privateEnabled: false, rlsBackstop: false }, { private_enabled: "off", rls_backstop: "off", mcp_write_enabled: "off", viewer_mode: "member_id", default_ttl: "none" }],
-    [{ privateEnabled: true, rlsBackstop: false }, { private_enabled: "on", rls_backstop: "off", mcp_write_enabled: "off", viewer_mode: "member_id", default_ttl: "none" }],
-    [{ privateEnabled: false, rlsBackstop: false, defaultTtlSet: true }, { private_enabled: "off", rls_backstop: "off", mcp_write_enabled: "off", viewer_mode: "member_id", default_ttl: "set" }],
-    [{ privateEnabled: false, rlsBackstop: false, mcpWriteEnabled: true }, { private_enabled: "off", rls_backstop: "off", mcp_write_enabled: "on", viewer_mode: "member_id", default_ttl: "none" }],
+    [{ rlsBackstop: false }, { rls_backstop: "off", mcp_write_enabled: "off", viewer_mode: "member_id", default_ttl: "none" }],
+    [{ rlsBackstop: false }, { rls_backstop: "off", mcp_write_enabled: "off", viewer_mode: "member_id", default_ttl: "none" }],
+    [{ rlsBackstop: false, defaultTtlSet: true }, { rls_backstop: "off", mcp_write_enabled: "off", viewer_mode: "member_id", default_ttl: "set" }],
+    [{ rlsBackstop: false, mcpWriteEnabled: true }, { rls_backstop: "off", mcp_write_enabled: "on", viewer_mode: "member_id", default_ttl: "none" }],
   ])("agent_notes_config_info observes 1 with closed labels %j", async (info, attrs) => {
     const r = recordingMeter();
     registerAgentNotesConfigInfo(r.meter, { ...info, viewerMode: "member_id" });
@@ -591,11 +591,8 @@ describe("createObservationInstruments", () => {
     read();
     expect(obs).toEqual({ success: [], tick: [2000] });
   });
-  it("scheduler state names which flag keeps it idle", () => {
-    const c = { enabled: true, observationsAdminEnabled: true, observationsJobEnabled: true };
-    expect(observationsSchedulerState(c)).toBe("running");
-    expect(observationsSchedulerState({ ...c, observationsJobEnabled: false })).toBe("idle_job_off");
-    expect(observationsSchedulerState({ ...c, observationsAdminEnabled: false })).toBe("idle_admin_off");
-    expect(observationsSchedulerState({ ...c, enabled: false })).toBe("idle_listener_off");
+  it("scheduler state is running only with the listener flag on", () => {
+    expect(observationsSchedulerState({ enabled: true })).toBe("running");
+    expect(observationsSchedulerState({ enabled: false })).toBe("idle_listener_off");
   });
 });

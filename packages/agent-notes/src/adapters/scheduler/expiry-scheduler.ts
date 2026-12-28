@@ -15,7 +15,7 @@ export type ScheduleExpiryTick = (callback: () => void, intervalMs: number) => S
 export const nodeExpiryIntervalTick: ScheduleExpiryTick = (callback, intervalMs) => {
   const handle = setInterval(callback, intervalMs);
   handle.unref(); // a pending sweep must never keep the process alive
-  return { cancel: () => clearInterval(handle) };
+  return { cancel: () => { clearInterval(handle); } };
 };
 
 export interface ExpiryScheduleOptions {
@@ -58,6 +58,23 @@ export class ExpiryScheduler {
     this.handle = null;
   }
 
+  /** Sequential per tenant; a tenant's failure is counted and reported, never thrown. */
+  private async sweepTenants(tenantIds: readonly string[], metrics: Pick<NotesMetrics, "expiryTickError">): Promise<{ expiredTotal: number; failedTotal: number; deferredTenants: number }> {
+    const totals = { expiredTotal: 0, failedTotal: 0, deferredTenants: 0 };
+    for (const tenantId of tenantIds) {
+      try {
+        const r = await this.options.expire.execute({ tenantId, now: (this.options.now?.() ?? new Date()).toISOString(), batch: this.options.batch });
+        totals.expiredTotal += r.expired.private + r.expired.org;
+        totals.failedTotal += r.failed;
+        if (r.deferred) totals.deferredTenants++;
+      } catch (error) {
+        metrics.expiryTickError("tenant");
+        this.options.onTenantError?.(tenantId, error);
+      }
+    }
+    return totals;
+  }
+
   /** One tick, awaitable for tests. A tick that finds another in flight is skipped, not queued. */
   async tick(): Promise<void> {
     const metrics = this.options.metrics ?? noopNotesMetrics;
@@ -80,20 +97,7 @@ export class ExpiryScheduler {
         metrics.expiryLastTick(Math.floor((this.options.now?.() ?? new Date()).getTime() / 1000));
         return;
       }
-      let expiredTotal = 0;
-      let failedTotal = 0;
-      let deferredTenants = 0;
-      for (const tenantId of tenantIds) {
-        try {
-          const r = await this.options.expire.execute({ tenantId, now: (this.options.now?.() ?? new Date()).toISOString(), batch: this.options.batch });
-          expiredTotal += r.expired.private + r.expired.org;
-          failedTotal += r.failed;
-          if (r.deferred) deferredTenants++;
-        } catch (error) {
-          metrics.expiryTickError("tenant");
-          this.options.onTenantError?.(tenantId, error);
-        }
-      }
+      const { expiredTotal, failedTotal, deferredTenants } = await this.sweepTenants(tenantIds, metrics);
       metrics.expiryTick("ok");
       metrics.expiryLastTick(Math.floor((this.options.now?.() ?? new Date()).getTime() / 1000));
       this.options.logger?.info("agent_notes.expire_tick", { tenants: tenantIds.length, expired_total: expiredTotal, failed_total: failedTotal, deferred_tenants: deferredTenants, duration_ms: clock() - started });

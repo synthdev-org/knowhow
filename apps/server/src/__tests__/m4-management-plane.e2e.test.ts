@@ -157,8 +157,6 @@ const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
  * code path is genuinely exercised rather than disabled — small enough that
  * it never masks the deliberate multi-day clock advance the trial assertion
  * below performs. */
-const LICENSE_STATUS_CACHE_TTL_MS = 50;
-const LICENSE_STATUS_STALE_ON_ERROR_MS = 50;
 
 /**
  * The D15 seam: a fake `EmailSender` (a real port, faked at the boundary per
@@ -461,9 +459,9 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
       getLlmTotalCost: unexercisedUseCase("getLlmTotalCost"),
       listLlmUsageEntries: unexercisedUseCase("listLlmUsageEntries"),
       exportLlmUsageCsv: { execute: async function* () { throw new Error("not exercised by this test: exportLlmUsageCsv"); } },
-      // plan-agent-memory.md Phase 4: the real composition (OBSERVATIONS_ADMIN_ENABLED on) over the real pool.
+      // plan-agent-memory.md Phase 4: the real composition (always on) over the real pool.
       memoryCosting: composeMemoryCosting({
-        config: { observationsAdminEnabled: true, expiryEnabled: false },
+        config: { expiryEnabled: false },
         pools: { default: pool },
         tenantResolver: wikiTenantResolver,
         usageQuery: new PgUsageQuery({ default: pool }, wikiTenantResolver),
@@ -626,7 +624,7 @@ describe("M4 management plane — register, invite, accept, login, the member-ro
     // --- Step 2: fetch CSRF (needed for the explicit /login call below). ---
     const csrfResponse = await fetch(new URL("/api/accounts/csrf", baseURL));
     expect(csrfResponse.status).toBe(200);
-    const csrfBody = (await csrfResponse.json()) as { csrfToken: string };
+    await csrfResponse.json();
     const csrfCookie = extractCookiePair(csrfResponse, "knowhow_csrf");
     expect(csrfCookie).toBeDefined();
 

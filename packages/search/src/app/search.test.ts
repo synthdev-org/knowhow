@@ -11,7 +11,6 @@ import { RerankerCapacityExceededError, type Reranker } from "@knowhow/reranking
 import { describe, expect, it, vi } from "vitest";
 
 import { computeFilterHash, decodeCursor, encodeCursor, InvalidCursorError } from "../domain/cursor.js";
-import { SearchUnavailable } from "../domain/degradation.js";
 import { toHardFilterContext, type QueryContext } from "../domain/query-context.js";
 import { type QueryClassification, type QueryClassifier, QueryPlanner } from "../domain/query-planner.js";
 import { RankingPolicy, type RankingContext } from "../domain/ranking-policy.js";
@@ -2009,7 +2008,7 @@ describe("Search — onQueryOutcome (query-outcome callback)", () => {
     });
 
     const page1 = await search.execute("query", FULL_QUERY_CONTEXT, { limit: 1 });
-    const page2 = await search.execute("query", FULL_QUERY_CONTEXT, { cursor: page1.nextCursor, limit: 1 });
+    await search.execute("query", FULL_QUERY_CONTEXT, { cursor: page1.nextCursor, limit: 1 });
 
     expect(onQueryOutcome).toHaveBeenCalledTimes(2); // once per execute, never more
     const first = onQueryOutcome.mock.calls[0]?.[0];

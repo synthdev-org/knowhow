@@ -84,7 +84,6 @@ import { AccountsAuthError } from "./accounts-auth-error.js";
 import { emptyToUndefined, parsePositiveIntParam, sendJson, type RateLimiter } from "./accounts-http-server.js";
 import { resolveAuthenticatedSession, type AuthenticatedSession } from "./auth-handlers.js";
 import type {
-  CallSiteDto,
   ErrorResponse,
   GetLlmTotalCostResponse,
   GetLlmUsageSummaryResponse,

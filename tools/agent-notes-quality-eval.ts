@@ -68,7 +68,7 @@ async function measureWriteToRead(pool: Pool, writes: number): Promise<ReturnTyp
   });
   const clock = { now: () => new Date() };
   const deliver = new DeliverPushEvents({ pushInboxStore, documentIngest: ingestDoc, resolveContextDefaults: withAgentNotesContextDefaults(async (ref) => { throw new Error(`webhook branch ${ref}`); }), clock, randomSource: SYSTEM_RANDOM_SOURCE, onInboxDrainTick: () => undefined, onRowParked: () => undefined, sourcedSources: [agentNotesSourcedPushSource] });
-  const config = { ...loadAgentNotesConfig({ AGENT_NOTES_ENABLED: "true", AGENT_NOTES_PRIVATE_ENABLED: "true" }), port: 0 };
+  const config = { ...loadAgentNotesConfig({ AGENT_NOTES_ENABLED: "true" }), port: 0 };
   const useCases = composeAgentNotesUseCases({
     config,
     ingest: new IngestSourcedPushEvent({ pushInboxStore, sources: [agentNotesSourcedPushSource] }),

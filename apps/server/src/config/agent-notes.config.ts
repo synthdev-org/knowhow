@@ -24,14 +24,8 @@ export interface AgentNotesBucketConfig {
 
 export interface AgentNotesConfig {
   readonly enabled: boolean;
-  /** AGENT_NOTES_PRIVATE_ENABLED: new notes default to `private` (write side only; reads always filter). Literal "true" only. */
-  readonly privateEnabled: boolean;
-  /** AGENT_NOTES_MCP_WRITE_ENABLED: registers the four memory tools on /mcp. Literal "true" only; requires `privateEnabled` (config load throws otherwise); independent of `enabled`. */
+  /** AGENT_NOTES_MCP_WRITE_ENABLED: registers the four memory tools on /mcp. Literal "true" only; independent of `enabled`. */
   readonly mcpWriteEnabled: boolean;
-  /** OBSERVATIONS_ADMIN_ENABLED: mounts the per-tenant memory costing settings routes and admin screen (plan-agent-memory.md Phase 4). Literal "true" only; requires `enabled` (config load throws otherwise). */
-  readonly observationsAdminEnabled: boolean;
-  /** OBSERVATIONS_JOB_ENABLED: runs the scheduled beliefs job (plan-agent-memory.md Phase 5, P5-D1). Literal "true" only; requires OBSERVATIONS_ADMIN_ENABLED (the settings that gate it) and `enabled`; off constructs no scheduler and starts no timer. */
-  readonly observationsJobEnabled: boolean;
   /** OBSERVATIONS_JOB_INTERVAL_MS: time between job ticks; each tenant's own `minIntervalMinutes` still applies per run. */
   readonly observationsJobIntervalMs: number;
   readonly port: number;
@@ -72,29 +66,21 @@ const rate = (env: NodeJS.ProcessEnv, name: string, capacity: number, refill: nu
   return { capacity: num(env, `${name}_CAPACITY`, capacity), refillPerSecond };
 };
 
-export function loadAgentNotesConfig(env: NodeJS.ProcessEnv = process.env): AgentNotesConfig {
-  const headersTimeoutMs = num(env, "AGENT_NOTES_HEADERS_TIMEOUT_MS", 10_000);
-  // Without private notes every remember is org-visible while the tool text promises "private until shared": refuse to boot.
-  if (env.AGENT_NOTES_MCP_WRITE_ENABLED === "true" && env.AGENT_NOTES_PRIVATE_ENABLED !== "true") {
-    throw new Error("AGENT_NOTES_MCP_WRITE_ENABLED=true requires AGENT_NOTES_PRIVATE_ENABLED=true (memory tools promise private-until-shared)");
-  }
-  if (env.OBSERVATIONS_ADMIN_ENABLED === "true" && env.AGENT_NOTES_ENABLED !== "true") {
-    throw new Error("OBSERVATIONS_ADMIN_ENABLED=true requires AGENT_NOTES_ENABLED=true (the costing settings govern agent notes)");
-  }
-  if (env.OBSERVATIONS_JOB_ENABLED === "true" && (env.OBSERVATIONS_ADMIN_ENABLED !== "true" || env.AGENT_NOTES_ENABLED !== "true")) {
-    throw new Error("OBSERVATIONS_JOB_ENABLED=true requires OBSERVATIONS_ADMIN_ENABLED=true and AGENT_NOTES_ENABLED=true (the job runs only under the per-tenant costing settings)");
-  }
+/** Flag combinations that would promise something nothing enforces refuse to boot. */
+function assertConsistent(env: NodeJS.ProcessEnv): void {
   // Review S3: a default TTL stamps expires_at on every note, so with no sweep the stamp promises a retention that nothing enforces
   // (reads hide an expired note, but the rows and chunks would stay forever). Fail closed.
   if (env.AGENT_NOTES_DEFAULT_TTL_DAYS !== undefined && env.AGENT_NOTES_DEFAULT_TTL_DAYS !== "" && env.AGENT_NOTES_EXPIRY_ENABLED !== "true") {
     throw new Error("AGENT_NOTES_DEFAULT_TTL_DAYS requires AGENT_NOTES_EXPIRY_ENABLED=true (an expiry stamp with no sweep never deletes anything)");
   }
+}
+
+export function loadAgentNotesConfig(env: NodeJS.ProcessEnv = process.env): AgentNotesConfig {
+  const headersTimeoutMs = num(env, "AGENT_NOTES_HEADERS_TIMEOUT_MS", 10_000);
+  assertConsistent(env);
   return {
     enabled: env.AGENT_NOTES_ENABLED === "true",
-    privateEnabled: env.AGENT_NOTES_PRIVATE_ENABLED === "true",
     mcpWriteEnabled: env.AGENT_NOTES_MCP_WRITE_ENABLED === "true",
-    observationsAdminEnabled: env.OBSERVATIONS_ADMIN_ENABLED === "true",
-    observationsJobEnabled: env.OBSERVATIONS_JOB_ENABLED === "true",
     observationsJobIntervalMs: num(env, "OBSERVATIONS_JOB_INTERVAL_MS", 3_600_000),
     port: parseOptionalPort("AGENT_NOTES_HTTP_PORT", env.AGENT_NOTES_HTTP_PORT) ?? DEFAULT_AGENT_NOTES_HTTP_PORT,
     trustedProxyCount: parseOptionalNonNegativeInteger("AGENT_NOTES_TRUSTED_PROXY_COUNT", env.AGENT_NOTES_TRUSTED_PROXY_COUNT) ?? 0,

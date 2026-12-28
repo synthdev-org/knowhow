@@ -14,7 +14,7 @@ export type ScheduleObservationsTick = (callback: () => void, intervalMs: number
 export const nodeObservationsIntervalTick: ScheduleObservationsTick = (callback, intervalMs) => {
   const handle = setInterval(callback, intervalMs);
   handle.unref(); // a pending run must never keep the process alive
-  return { cancel: () => clearInterval(handle) };
+  return { cancel: () => { clearInterval(handle); } };
 };
 
 /** Closed-enum tick metrics (no tenant label). */

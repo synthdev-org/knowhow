@@ -90,7 +90,7 @@ class SettingsFromDbLaw extends Law {
         const now = Date.parse("2026-12-27T00:00:00Z");
         // NotesWorld accepts only its own TENANT id, so the resolver is bridged onto the real row's tenant.
         const settings = new MemoryCostingTtl({ resolve: () => this.store.resolve(this.tenant) });
-        await new RememberNote({ pusher: world, catalog: world, inbox: world, privateEnabled: false, tenantSettings: settings, now: () => now }).execute({ tenantId: TENANT, authorUuid: AUTHORS[0]!, authorDisplayName: "d", key: `k${this.n++}`, payload: { title: "t", body: "b" } });
+        await new RememberNote({ pusher: world, catalog: world, inbox: world, tenantSettings: settings, now: () => now }).execute({ tenantId: TENANT, authorUuid: AUTHORS[0]!, authorDisplayName: "d", key: `k${this.n++}`, payload: { title: "t", body: "b" } });
         const got = events.at(-1)?.expiresAt;
         const wantTtl = this.ttl === null ? undefined : new Date(now + this.ttl * DAY_MS).toISOString();
         if (got !== wantTtl) this.problems.push(`remember ttl ${String(got)} for row ttl ${this.ttl}`);

@@ -12,10 +12,9 @@ import type { Meter } from "@opentelemetry/api";
 import { describe, expect, it, vi } from "vitest";
 
 import { AlreadyRegisteredError, EmailAlreadyInUseError, InstallClaimedError, InstallUnavailableError, ValidationError } from "../../domain/errors.js";
-import { hashOpaqueToken } from "../../domain/hash-token.js";
 import { AccountsAuthError } from "./accounts-auth-error.js";
 import { createAccountsServer, MAX_BODY_BYTES, type AccountsServerDeps } from "./accounts-http-server.js";
-import { resolveAuthenticatedSession, type AuthRouteContext } from "./auth-handlers.js";
+import { resolveAuthenticatedSession } from "./auth-handlers.js";
 import { hashForLog } from "./rate-limit-log.js";
 import {
   parseCookieValue,
@@ -149,26 +148,6 @@ function fakeReq(opts: FakeReqOptions): IncomingMessage {
     headers: opts.headers ?? {},
     socket: { remoteAddress: opts.remoteAddress ?? "203.0.113.1" },
   }) as unknown as IncomingMessage;
-}
-
-/** A minimal structural `AuthRouteContext` for tests that call an exported
- * handler directly rather than through `createAccountsServer`'s dispatch —
- * needed only for the `req.url ?? "/"` fallback branches, which real HTTP
- * requests never hit (Node always sets `IncomingMessage.url`) but the type
- * allows for. */
-function directCtx(overrides: Partial<AuthRouteContext["deps"]> = {}): AuthRouteContext {
-  return {
-    deps: { ...fakeDeps(), ...overrides },
-    rateLimiters: { authIp: { tryConsume: () => true }, authEmail: { tryConsume: () => true } },
-    metrics: {},
-  };
-}
-
-/** A bare req with NO `url` property at all (`undefined`), simulating what
- * `new URL(req.url ?? "/", ...)`'s fallback branch guards against. */
-function fakeReqWithoutUrl(): IncomingMessage {
-  const stream = Readable.from([]);
-  return Object.assign(stream, { method: "GET", headers: {}, socket: { remoteAddress: "203.0.113.1" } }) as unknown as IncomingMessage;
 }
 
 async function dispatch(server: ReturnType<typeof createAccountsServer>["server"], opts: FakeReqOptions): Promise<FakeResponse> {

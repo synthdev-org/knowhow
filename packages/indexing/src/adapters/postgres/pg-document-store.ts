@@ -22,6 +22,7 @@ import type { TenantResolver } from "@knowhow/tenancy";
 import type {
   CodeContainerFile,
   CodeContainerRef,
+  ChunkWrite,
   CodeLanguageDistributionEntry,
   DocumentRef,
   DocumentSourceSummary,
@@ -393,6 +394,85 @@ async function insertFactContextRow(
   return rows[0]!.id;
 }
 
+async function upsertDocumentRow(client: PgConnection, tenantID: string, doc: DocumentWrite): Promise<{ documentId: string; rowVersion: string }> {
+  const { rows } = await client.query<{ id: string; row_version: string }>(UPSERT_DOCUMENT_SQL, [
+    tenantID,
+    doc.source,
+    doc.sourceID,
+    doc.sourceUrl,
+    doc.title,
+    doc.content,
+    JSON.stringify(doc.metadata),
+    doc.ingestFingerprint ?? null,
+    doc.containerKey ?? null,
+    doc.llmEnrichment ?? true,
+    doc.keepStoredStamp ?? false,
+    doc.visibility ?? "org",
+    doc.ownerSubject ?? null,
+    doc.sharedBy ?? null,
+    doc.sharedAt ?? null,
+    doc.expiresAt ?? null,
+  ]);
+  const row = rows[0];
+  if (row === undefined) throw new Error("document upsert returned no row");
+  return { documentId: row.id, rowVersion: row.row_version };
+}
+
+/**
+ * Re-ingestion cleanup: capture current chunk AND proposition ids -> delete polymorphic rows (both tables, both subject
+ * types) -> delete the chunks themselves (cascades to propositions via a real FK). A brand-new document has no existing
+ * chunks, so this is a harmless no-op on first ingestion.
+ */
+async function deleteStaleChunkRows(client: PgConnection, documentId: string): Promise<void> {
+  const { rows: staleChunkRows } = await client.query<{ id: string }>(SELECT_CHUNK_IDS_FOR_DOCUMENT_SQL, [documentId]);
+  const staleChunkIds = staleChunkRows.map((row) => row.id);
+
+  let stalePropositionIds: string[] = [];
+  if (staleChunkIds.length > 0) {
+    const { rows: stalePropositionRows } = await client.query<{ id: string }>(SELECT_PROPOSITION_IDS_FOR_CHUNKS_SQL, [staleChunkIds]);
+    stalePropositionIds = stalePropositionRows.map((row) => row.id);
+  }
+
+  await deletePolymorphicRows(client, [...staleChunkIds, ...stalePropositionIds]);
+  await client.query(DELETE_STALE_CHUNKS_SQL, [documentId]);
+}
+
+/** One chunk's row, embedding and fact_context, then each of its propositions (Layer 2, additive). */
+async function insertChunkRows(client: PgConnection, tenantID: string, documentId: string, chunk: ChunkWrite): Promise<void> {
+  await client.query(INSERT_CHUNK_SQL, [
+    chunk.id,
+    tenantID,
+    documentId,
+    chunk.content,
+    chunk.chunkIndex,
+    chunk.tokenCount,
+    JSON.stringify(chunk.metadata),
+  ]);
+
+  await insertEmbeddingRow(client, tenantID, "chunk", chunk.id, chunk.embedding, chunk.embeddingModel);
+  await insertFactContextRow(client, tenantID, "chunk", chunk.id, chunk.factContext);
+
+  for (const proposition of chunk.propositions) {
+    await insertPropositionRows(client, tenantID, documentId, chunk.id, proposition);
+  }
+}
+
+async function insertPropositionRows(
+  client: PgConnection,
+  tenantID: string,
+  documentId: string,
+  chunkId: string,
+  proposition: ChunkWrite["propositions"][number],
+): Promise<void> {
+  await client.query(INSERT_PROPOSITION_SQL, [proposition.id, tenantID, chunkId, documentId, proposition.content]);
+  await insertEmbeddingRow(client, tenantID, "proposition", proposition.id, proposition.embedding, proposition.embeddingModel);
+  const factContextId = await insertFactContextRow(client, tenantID, "proposition", proposition.id, proposition.factContext);
+  if (proposition.supersedesRef !== undefined) {
+    await resolveAndInsertSupersession(client, tenantID, factContextId, proposition.supersedesRef);
+  }
+}
+
+
 export class PgDocumentStore implements DocumentStore, IngestDedupStore {
   constructor(
     private readonly pools: TenantPoolMap,
@@ -458,104 +538,16 @@ export class PgDocumentStore implements DocumentStore, IngestDedupStore {
     return withTenantScopedConnection(this.pools, this.tenantResolver, tenantID, async (client) => {
       // 1. Upsert the documents row on (tenant_id, source, source_id) — the
       // idempotency key (plan-phase-2.md "IndexDocument — upsert, idempotent").
-      const { rows: upserted } = await client.query<{ id: string; row_version: string }>(UPSERT_DOCUMENT_SQL, [
-        tenantID,
-        doc.source,
-        doc.sourceID,
-        doc.sourceUrl,
-        doc.title,
-        doc.content,
-        JSON.stringify(doc.metadata),
-        doc.ingestFingerprint ?? null,
-        doc.containerKey ?? null,
-        doc.llmEnrichment ?? true,
-        doc.keepStoredStamp ?? false,
-        doc.visibility ?? "org",
-        doc.ownerSubject ?? null,
-        doc.sharedBy ?? null,
-        doc.sharedAt ?? null,
-        doc.expiresAt ?? null,
-      ]);
-      const documentId = upserted[0]!.id;
-
-      // 2. Ordered re-ingestion cleanup (spec-indexing.md "Cleanup caveat"):
-      // capture current chunk AND proposition ids -> delete polymorphic rows
-      // (both tables, both subject types) -> delete the chunks themselves
-      // (cascades to propositions via a real FK). A brand-new document has
-      // no existing chunks, so this is a harmless no-op on first ingestion.
-      const { rows: staleChunkRows } = await client.query<{ id: string }>(
-        SELECT_CHUNK_IDS_FOR_DOCUMENT_SQL,
-        [documentId],
-      );
-      const staleChunkIds = staleChunkRows.map((row) => row.id);
-
-      let stalePropositionIds: string[] = [];
-      if (staleChunkIds.length > 0) {
-        const { rows: stalePropositionRows } = await client.query<{ id: string }>(
-          SELECT_PROPOSITION_IDS_FOR_CHUNKS_SQL,
-          [staleChunkIds],
-        );
-        stalePropositionIds = stalePropositionRows.map((row) => row.id);
-      }
-
-      await deletePolymorphicRows(client, [...staleChunkIds, ...stalePropositionIds]);
-      await client.query(DELETE_STALE_CHUNKS_SQL, [documentId]);
-
-      // 3. Insert the freshly-computed chunks, their embeddings
-      // (source_type='chunk', source_id=chunk.id), one fact_context row per
-      // chunk (subject_type='chunk', subject_id=chunk.id), and — Layer 2,
-      // additive — each chunk's own propositions (their rows, embeddings,
-      // fact_context, and any resolved in-text supersession). Every chunk id
-      // (and proposition id) was already generated app-side before this
-      // transaction started (plan-phase-2.md "Compute-then-persist ordering"
-      // step 1), so no row is ever inserted before the row it references.
+      const { documentId, rowVersion } = await upsertDocumentRow(client, tenantID, doc);
+      // 2. Ordered re-ingestion cleanup (spec-indexing.md "Cleanup caveat").
+      await deleteStaleChunkRows(client, documentId);
+      // 3. Insert the freshly-computed chunks and their derived rows. Every chunk id (and proposition id) was already
+      // generated app-side before this transaction started (plan-phase-2.md "Compute-then-persist ordering" step 1), so
+      // no row is ever inserted before the row it references.
       for (const chunk of doc.chunks) {
-        await client.query(INSERT_CHUNK_SQL, [
-          chunk.id,
-          tenantID,
-          documentId,
-          chunk.content,
-          chunk.chunkIndex,
-          chunk.tokenCount,
-          JSON.stringify(chunk.metadata),
-        ]);
-
-        await insertEmbeddingRow(client, tenantID, "chunk", chunk.id, chunk.embedding, chunk.embeddingModel);
-        await insertFactContextRow(client, tenantID, "chunk", chunk.id, chunk.factContext);
-
-        for (const proposition of chunk.propositions) {
-          await client.query(INSERT_PROPOSITION_SQL, [
-            proposition.id,
-            tenantID,
-            chunk.id,
-            documentId,
-            proposition.content,
-          ]);
-
-          await insertEmbeddingRow(
-            client,
-            tenantID,
-            "proposition",
-            proposition.id,
-            proposition.embedding,
-            proposition.embeddingModel,
-          );
-
-          const propositionFactContextId = await insertFactContextRow(
-            client,
-            tenantID,
-            "proposition",
-            proposition.id,
-            proposition.factContext,
-          );
-
-          if (proposition.supersedesRef !== undefined) {
-            await resolveAndInsertSupersession(client, tenantID, propositionFactContextId, proposition.supersedesRef);
-          }
-        }
+        await insertChunkRows(client, tenantID, documentId, chunk);
       }
-
-      return { documentId, chunksIndexed: doc.chunks.length, rowVersion: upserted[0]!.row_version };
+      return { documentId, chunksIndexed: doc.chunks.length, rowVersion };
     });
   }
 

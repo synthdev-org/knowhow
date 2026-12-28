@@ -87,6 +87,17 @@ const listSql = (order: "newest" | "oldest"): string => {
 export const LIST_DOCUMENTS_NEWEST_SQL = listSql("newest");
 export const LIST_DOCUMENTS_OLDEST_SQL = listSql("oldest");
 
+/** Decodes a keyset cursor minted by this adapter family; a forged or corrupt one is a client error, not a server fault. */
+export function decodeKeysetCursor(key: string, cursor: string | undefined): { sortKey: string; id: string } | null {
+  if (cursor === undefined) return null;
+  try {
+    return decodeCompositeCursor(key, cursor, (id) => UUID.test(id));
+  } catch (e) {
+    if (e instanceof MalformedCompositeCursorError) throw new MalformedDocumentCatalogCursorError();
+    throw e;
+  }
+}
+
 /** Literal prefix -> anchored LIKE pattern (escapes `\`, `%`, `_`). */
 export function likePrefix(prefix: string | undefined): string | null {
   return prefix === undefined ? null : `${prefix.replace(/[\\%_]/g, "\\$&")}%`;
@@ -147,15 +158,7 @@ export class PgDocumentCatalog implements DocumentCatalog {
   }
 
   async listExpired(tenantId: string, source: string, req: DocumentCatalogExpiredRequest): Promise<{ items: ExpiredDocument[]; nextCursor?: string }> {
-    let cursor: { sortKey: string; id: string } | null = null;
-    if (req.cursor !== undefined) {
-      try {
-        cursor = decodeCompositeCursor(EXPIRED_CURSOR_KEY, req.cursor, (id) => UUID.test(id));
-      } catch (e) {
-        if (e instanceof MalformedCompositeCursorError) throw new MalformedDocumentCatalogCursorError();
-        throw e;
-      }
-    }
+    const cursor = decodeKeysetCursor(EXPIRED_CURSOR_KEY, req.cursor);
     return withTenantScopedConnection(this.pools, this.tenantResolver, tenantId, async (client) => {
       const { rows } = await client.query<{ id: string; source_id: string; visibility: "private" | "org"; expires_at: string }>(
         LIST_EXPIRED_DOCUMENTS_SQL,
@@ -174,15 +177,7 @@ export class PgDocumentCatalog implements DocumentCatalog {
     source: string,
     req: DocumentCatalogListRequest,
   ): Promise<{ items: DocumentCatalogEntry[]; nextCursor?: string }> {
-    let cursor: { sortKey: string; id: string } | null = null;
-    if (req.cursor !== undefined) {
-      try {
-        cursor = decodeCompositeCursor(CURSOR_KEY, req.cursor, (id) => UUID.test(id));
-      } catch (e) {
-        if (e instanceof MalformedCompositeCursorError) throw new MalformedDocumentCatalogCursorError();
-        throw e;
-      }
-    }
+    const cursor = decodeKeysetCursor(CURSOR_KEY, req.cursor);
     return withTenantScopedConnection(this.pools, this.tenantResolver, tenantId, async (client) => {
       const { rows } = await client.query<ListRow>(req.order === "newest" ? LIST_DOCUMENTS_NEWEST_SQL : LIST_DOCUMENTS_OLDEST_SQL, [
         tenantId,

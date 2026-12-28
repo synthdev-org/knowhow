@@ -36,6 +36,27 @@ export interface SourcedPushOptions {
   expiresAt?: string | null;
 }
 
+/** An upsert must carry allowed scopes and (when the source gates it) an allowed visibility; a delete needs neither. */
+function assertUpsertAllowed(registered: SourcedPushSource, event: SyncEvent, scopes: readonly string[] | null, options?: SourcedPushOptions): void {
+  if (event.type !== "upsert") return;
+  if (scopes === null || !registered.scopesAllowed(scopes)) throw new SourcedPushRejectedError("scopes_rejected");
+  if (!registered.visibilityAllowed) return;
+  const visibility = options?.visibility ?? null;
+  if (visibility === null || !registered.visibilityAllowed(visibility, options?.ownerSubject ?? null, event.document.sourceId, options?.sharedBy ?? null)) {
+    throw new SourcedPushRejectedError("visibility_missing");
+  }
+}
+
+function upsertExtras(event: SyncEvent, options?: SourcedPushOptions): Record<string, unknown> {
+  if (event.type !== "upsert") return {};
+  const visibility = options?.visibility ?? null;
+  const expiresAt = options?.expiresAt ?? null;
+  return {
+    ...(visibility !== null ? { visibility, ownerSubject: options?.ownerSubject ?? null, sharedBy: options?.sharedBy ?? null, sharedAt: options?.sharedAt ?? null } : {}),
+    ...(expiresAt !== null ? { expiresAt } : {}),
+  };
+}
+
 export class IngestSourcedPushEvent {
   private readonly bySource: ReadonlyMap<string, SourcedPushSource>;
 
@@ -85,21 +106,7 @@ export class IngestSourcedPushEvent {
     if (registered.containerRef !== containerRef) throw new SourcedPushRejectedError("container_mismatch");
 
     const scopes = options?.scopes ?? null;
-    // An upsert must carry allowed scopes; a delete needs none.
-    if (event.type === "upsert" && (scopes === null || !registered.scopesAllowed(scopes))) {
-      throw new SourcedPushRejectedError("scopes_rejected");
-    }
-
-    const visibility = options?.visibility ?? null;
-    const ownerSubject = options?.ownerSubject ?? null;
-    const sharedBy = options?.sharedBy ?? null;
-    const sharedAt = options?.sharedAt ?? null;
-    const expiresAt = options?.expiresAt ?? null;
-    if (event.type === "upsert" && registered.visibilityAllowed) {
-      if (visibility === null || !registered.visibilityAllowed(visibility, ownerSubject, event.document.sourceId, sharedBy)) {
-        throw new SourcedPushRejectedError("visibility_missing");
-      }
-    }
+    assertUpsertAllowed(registered, event, scopes, options);
 
     await this.deps.pushInboxStore.enqueue({
       tenantId,
@@ -107,8 +114,7 @@ export class IngestSourcedPushEvent {
       containerRef,
       event,
       scopes: event.type === "upsert" ? scopes : null,
-      ...(event.type === "upsert" && visibility !== null ? { visibility, ownerSubject, sharedBy, sharedAt } : {}),
-      ...(event.type === "upsert" && expiresAt !== null ? { expiresAt } : {}),
+      ...upsertExtras(event, options),
     });
 
     if (event.type === "delete") {

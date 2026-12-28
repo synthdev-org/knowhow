@@ -10,7 +10,6 @@ import { describe, expect, it, vi } from "vitest";
 import { EmailAlreadyInUseError, InstallClaimedError, InstallUnavailableError, ValidationError } from "../domain/errors.js";
 import { RegisterAccount } from "./register-account.js";
 import {
-  NOW,
   TENANT_ID,
   fakePasswordHasher,
   fakeTenantProvisioner,

@@ -113,14 +113,7 @@ describe("flag on: real use cases and adapters over fake ports", () => {
     expect(event.document.sourceId).toBe(`${ME}/payments/retry`);
     expect(event.document.content).toContain("Author: Ada (user:" + ME + ")");
     expect(event.document.content).toContain("Repo: acme/pay");
-    expect(options).toEqual({ scopes: ["note:acme/pay"], visibility: "org", ownerSubject: `user:${ME}` });
-  });
-
-  it("AGENT_NOTES_PRIVATE_ENABLED reaches the write path: the same request is stamped private, owner unchanged", async () => {
-    const config = { ...loadAgentNotesConfig({ AGENT_NOTES_ENABLED: "true", AGENT_NOTES_PRIVATE_ENABLED: "true" }), port: 0 };
-    const t = await up({ config });
-    expect((await t.call("PUT", "/v1/notes/payments/retry", { title: "Retry", body: "Use backoff." })).status).toBe(202);
-    expect((t.ingested[0] as unknown[])[4]).toMatchObject({ visibility: "private", ownerSubject: `user:${ME}` });
+    expect(options).toEqual({ scopes: ["note:acme/pay"], visibility: "private", ownerSubject: `user:${ME}` });
   });
 
   it("an api_key-shaped token is the wrong kind: uniform 401 and nothing is ingested", async () => {

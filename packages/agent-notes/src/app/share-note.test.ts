@@ -14,13 +14,13 @@ const render = (body = "Use backoff.", repo: string | undefined = "org/payments"
   return renderNote({ key: "payments/retry", authorUuid: author, authorDisplayName: "Ada", fields: f.value });
 };
 
-function setup(stored: { visibility: "private" | "org"; content?: string } | null = { visibility: "private" }, opts: { privateEnabled?: boolean } = {}) {
+function setup(stored: { visibility: "private" | "org"; content?: string } | null = { visibility: "private" }) {
   const fake = new FakeNotes();
   if (stored) fake.seed(TENANT, ID, "Retry policy", "2026-01-01T00:00:00Z", stored.visibility, stored.content ?? render().content);
   const results: string[] = [];
   const logs: Record<string, unknown>[] = [];
   const metrics: NotesMetrics = { ...noopNotesMetrics, shared: (d, r) => void results.push(`${d}:${r}`) };
-  const uc = new ShareNote({ pusher: fake, catalog: fake, inbox: fake, metrics, now: () => Date.UTC(2026, 11, 27), privateEnabled: opts.privateEnabled ?? true, logger: { info: (_e, f) => void logs.push(f), warn: (_e, f) => void logs.push(f) } });
+  const uc = new ShareNote({ pusher: fake, catalog: fake, inbox: fake, metrics, now: () => Date.UTC(2026, 11, 27), logger: { info: (_e, f) => void logs.push(f), warn: (_e, f) => void logs.push(f) } });
   const run = (target: "org" | "private", over: { authorUuid?: string; key?: string } = {}) => uc.execute({ tenantId: TENANT, authorUuid: ME, key: "payments/retry", target, ...over });
   return { fake, run, results, logs };
 }
@@ -118,15 +118,6 @@ describe("ShareNote", () => {
       expect(await run("org"), content).toMatchObject({ ok: false, error: { kind: "validation" } });
       expect(fake.pushed).toHaveLength(0);
     }
-  });
-
-  it("unshare is refused with the private flag off and pushes nothing; share is unaffected (F2)", async () => {
-    const off = setup({ visibility: "org" }, { privateEnabled: false });
-    expect(await off.run("private")).toMatchObject({ ok: false, error: { kind: "validation", field: "visibility" } });
-    expect(off.fake.pushed).toHaveLength(0);
-    expect(off.results).toEqual(["unshare:refused"]);
-    const sharing = setup({ visibility: "private" }, { privateEnabled: false });
-    expect(await sharing.run("org")).toMatchObject({ ok: true });
   });
 
   it("unshare works on a body that no longer matches the render format (F6), keeping its repo scope", async () => {

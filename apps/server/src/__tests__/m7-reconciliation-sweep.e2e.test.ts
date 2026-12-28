@@ -101,7 +101,7 @@ import {
   EmbeddingTokenizer,
   PgConflictAdmin,
   PgDocumentStore,
-  PgContainerIndexingPolicyStore, PgEnrichmentLayerConfigStore,
+  PgContainerIndexingPolicyStore,
   PgIndexQuery,
   PgReconciliationSource,
   type ConflictAdmin,
@@ -365,7 +365,6 @@ describe("M7 reconciliation sweep — real ingest -> real ReconciliationSweep.ex
     const chunker = new DefaultChunker(tokenizer);
     const documentStore = new PgDocumentStore({ default: pool }, tenantResolver);
     const graphStore: GraphStore = new AgeGraphStore({ default: pool }, tenantResolver);
-    const enrichmentLayerConfigResolver = new PgEnrichmentLayerConfigStore({ default: pool }, tenantResolver);
     const containerIndexingPolicyResolver = new PgContainerIndexingPolicyStore({ default: pool }, tenantResolver);
 
     documentIngest = new DocumentIngestService({

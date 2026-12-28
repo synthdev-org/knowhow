@@ -5,7 +5,7 @@ import { RememberNote, type RememberInput } from "./remember-note.js";
 import { FakeNotes, ME, OTHER, TENANT } from "./test-support.js";
 
 const payload = { title: "Retry policy", body: "Use backoff.", repo: "org/payments" };
-function setup(opts: { limits?: Partial<typeof DEFAULT_NOTES_LIMITS>; clock?: { t: number }; privateEnabled?: boolean; tenantSettings?: { defaultTtlDays(t: string): Promise<number | undefined> } } = {}) {
+function setup(opts: { limits?: Partial<typeof DEFAULT_NOTES_LIMITS>; clock?: { t: number }; tenantSettings?: { defaultTtlDays(t: string): Promise<number | undefined> } } = {}) {
   const fake = new FakeNotes();
   const clock = opts.clock ?? { t: 0 };
   const logs: string[] = [];
@@ -14,7 +14,6 @@ function setup(opts: { limits?: Partial<typeof DEFAULT_NOTES_LIMITS>; clock?: { 
     catalog: fake,
     inbox: fake,
     limits: { ...DEFAULT_NOTES_LIMITS, ...opts.limits },
-    ...(opts.privateEnabled !== undefined && { privateEnabled: opts.privateEnabled }),
     ...(opts.tenantSettings && { tenantSettings: opts.tenantSettings }),
     now: () => clock.t,
     logger: { warn: (e) => logs.push(`warn:${e}`), info: (e) => logs.push(`info:${e}`) },
@@ -28,7 +27,7 @@ const errKind = (r: Awaited<ReturnType<ReturnType<typeof setup>["run"]>>) => (r.
 describe("RememberNote", () => {
   it("makes exactly one runtime call with the author-namespaced id, rendered content and a single note scope", async () => {
     const { fake, run } = setup();
-    expect(await run()).toEqual({ ok: true, value: { status: "accepted", key: "payments/retry", visibility: "org", replaced: false } });
+    expect(await run()).toEqual({ ok: true, value: { status: "accepted", key: "payments/retry", visibility: "private", replaced: false } });
     expect(fake.pushed).toHaveLength(1);
     const { tenantId, event } = fake.pushed[0]!;
     expect(tenantId).toBe(TENANT);
@@ -252,23 +251,15 @@ describe("RememberNote visibility and owner (shared-memory Phase 1)", () => {
     return e;
   };
 
-  it("pushes private when the flag is on, and says so in the result", async () => {
-    const { fake, run } = setup({ privateEnabled: true });
+  it("pushes private by default, and says so in the result", async () => {
+    const { fake, run } = setup();
     expect(await run()).toEqual({ ok: true, value: { status: "accepted", key: "payments/retry", visibility: "private", replaced: false } });
     expect(upsert(fake)).toMatchObject({ visibility: "private", ownerSubject: `user:${ME}` });
   });
 
-  it("pushes org when the flag is off or unset (the flag is a pure write-side switch)", async () => {
-    for (const privateEnabled of [undefined, false]) {
-      const { fake, run } = setup(privateEnabled === undefined ? {} : { privateEnabled });
-      await run();
-      expect(upsert(fake)).toMatchObject({ visibility: "org", ownerSubject: `user:${ME}` });
-    }
-  });
-
-  it("a rewrite keeps the stored visibility: flag off never publishes a private note, flag on never hides an org one", async () => {
-    for (const [flag, stored] of [[false, "private"], [undefined, "private"], [true, "org"]] as const) {
-      const { fake, run } = setup(flag === undefined ? {} : { privateEnabled: flag });
+  it("a rewrite keeps the stored visibility: never publishes a private note, never hides an org one", async () => {
+    for (const stored of ["private", "org"] as const) {
+      const { fake, run } = setup();
       fake.seed(TENANT, `${ME}/payments/retry`, "t", "2026-01-01T00:00:00Z", stored);
       expect(await run()).toMatchObject({ ok: true, value: { visibility: stored } });
       expect(upsert(fake)).toMatchObject({ visibility: stored });
@@ -276,7 +267,7 @@ describe("RememberNote visibility and owner (shared-memory Phase 1)", () => {
   });
 
   it("the owner is always the authenticated caller; a payload visibility or owner key is unknown_field and nothing is pushed", async () => {
-    const { fake, run } = setup({ privateEnabled: true });
+    const { fake, run } = setup();
     await run({ authorUuid: OTHER });
     expect(upsert(fake).ownerSubject).toBe(`user:${OTHER}`);
     for (const f of ["visibility", "owner", "owner_subject", "ownerSubject", "shared"]) {
@@ -313,23 +304,20 @@ describe("RememberNote visibility and owner (shared-memory Phase 1)", () => {
     expect(await pending.run()).toMatchObject({ value: { replaced: true } });
   });
 
-  it("visibility resolution matrix: [flag, stored, input] -> pushed visibility and whether it stamps a share", async () => {
-    const cases: [boolean, "private" | "org" | null, "private" | "org" | undefined, "private" | "org", boolean][] = [
-      [false, null, undefined, "org", false],
-      [false, null, "private", "org", false], // flag off: the input is ignored
-      [false, "private", "org", "private", false], // flag off never publishes a stored private note
-      [true, null, undefined, "private", false],
-      [true, null, "org", "org", false], // a new note written straight to org is not a share transition
-      [true, "private", undefined, "private", false],
-      [true, "private", "org", "org", true], // explicit org on a private note is a share: stamped
-      [true, "org", undefined, "org", false],
-      [true, "org", "private", "private", false],
+  it("visibility resolution matrix: [stored, input] -> pushed visibility and whether it stamps a share", async () => {
+    const cases: ["private" | "org" | null, "private" | "org" | undefined, "private" | "org", boolean][] = [
+      [null, undefined, "private", false],
+      [null, "org", "org", false], // a new note written straight to org is not a share transition
+      ["private", undefined, "private", false],
+      ["private", "org", "org", true], // explicit org on a private note is a share: stamped
+      ["org", undefined, "org", false],
+      ["org", "private", "private", false],
     ];
-    for (const [flag, stored, input, want, stamped] of cases) {
-      const { fake, run } = setup({ privateEnabled: flag });
+    for (const [stored, input, want, stamped] of cases) {
+      const { fake, run } = setup();
       if (stored) fake.seed(TENANT, `${ME}/payments/retry`, "t", "2026-01-01T00:00:00Z", stored);
       const r = await run(input ? { visibility: input } : {});
-      expect(r, JSON.stringify([flag, stored, input])).toMatchObject({ ok: true, value: { visibility: want } });
+      expect(r, JSON.stringify([stored, input])).toMatchObject({ ok: true, value: { visibility: want } });
       const e = fake.pushed[0]!.event;
       expect(e).toMatchObject({ visibility: want, ownerSubject: `user:${ME}` });
       expect("sharedBy" in e && e.sharedBy === `user:${ME}` && typeof (e as { sharedAt?: string }).sharedAt === "string").toBe(stamped);
@@ -340,7 +328,7 @@ describe("RememberNote visibility and owner (shared-memory Phase 1)", () => {
     const calls: unknown[][] = [];
     const fake = new FakeNotes();
     fake.seed(TENANT, `${ME}/payments/retry`, "t", "2026-01-01T00:00:00Z", "private");
-    const uc = new RememberNote({ pusher: fake, catalog: fake, inbox: fake, privateEnabled: true, metrics: { ...noopNotesMetrics, shared: (...a) => void calls.push(a) } });
+    const uc = new RememberNote({ pusher: fake, catalog: fake, inbox: fake, metrics: { ...noopNotesMetrics, shared: (...a) => void calls.push(a) } });
     await uc.execute({ tenantId: TENANT, authorUuid: ME, authorDisplayName: "Ada", key: "payments/retry", payload, visibility: "org" });
     expect(calls).toEqual([["share", "applied"]]);
   });

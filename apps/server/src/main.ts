@@ -163,7 +163,6 @@ import {
   PgNoteCorpusReader,
   PgDocumentStore,
   PgIndexQuery,
-  PgVectorStore,
   type Chunker,
   type ContextDefaults,
   type DocumentIngest,
@@ -171,7 +170,6 @@ import {
   type GraphStore,
   type IndexQuery,
   type Tokenizer,
-  type VectorStore,
 } from "@knowhow/indexing";
 
 // --- docs/plans/plan-code-ast-analysis.md Phase 3 real import —
@@ -320,10 +318,10 @@ import {
   PgSyncStateStore,
   RetryConnectorSync,
   RunDueSyncs,
+  TriggerFullSync,
   SYSTEM_CLOCK,
   SYSTEM_RANDOM_SOURCE,
   StaticConnectorInstanceSource,
-  TriggerFullSync,
   type BackfillThrottle,
   type Connector,
   type ConnectorRegistry,
@@ -734,7 +732,7 @@ interface AccountsHttpWiringDeps {
   agentKeyLister: PgAgentKeyLister;
   agentKeyRevoker: PgAgentKeyRevoker;
   agentNotesEnabled: boolean;
-  /** plan-agent-memory.md Phase 4: undefined (routes 404, screen hidden) unless OBSERVATIONS_ADMIN_ENABLED. */
+  /** plan-agent-memory.md Phase 4: per-tenant costing settings routes and admin screen; always composed. */
   memoryCosting?: NonNullable<ReturnType<typeof composeMemoryCosting>>["http"];
   /** spec-shared-memory.md R15/D6: undefined unless AGENT_NOTES_ENABLED. Plain ports adapted from agent-notes at the composition root. */
   agentNotesAdmin?: { purgeMemberNotes: MemberNotePurger; deleter: AgentNoteDeleter };
@@ -1318,11 +1316,11 @@ async function main(): Promise<void> {
 
   // Load every module's config namespace up front (rule 13: each loader
   // reads only its own prefix).
-  const _llmUsageConfig = loadLlmUsageConfig();
+  loadLlmUsageConfig();
   const llmProviderConfig = loadLlmProviderConfig();
   const embeddingConfig = loadEmbeddingConfig();
   const rerankingConfig = loadRerankingConfig();
-  const _enrichmentConfig = loadEnrichmentConfig();
+  loadEnrichmentConfig();
   const identityConfig = loadIdentityConfig();
   const indexingConfig = loadIndexingConfig();
   // plan-workstream-7 D6 (Phase 3, inert): log the observable dedup identity once. The
@@ -1658,7 +1656,6 @@ async function main(): Promise<void> {
   // deliverable 6) but has no in-process caller until the Phase-4 read path.
   const pgDocumentStore = new PgDocumentStore(pools, tenantResolver);
   const documentStore: DocumentStore = pgDocumentStore;
-  const _vectorStore: VectorStore = new PgVectorStore(pools, tenantResolver);
 
   // Layer 4's `GraphStore` adapter (docs/plans/plan-phase-5.md "The AGE
   // GraphStore adapter" decision point): commits to Apache AGE, not the
@@ -2008,14 +2005,8 @@ async function main(): Promise<void> {
   // IntervalScheduler adapter below.
   const runDueSyncs = new RunDueSyncs(connectorRuntimeDeps);
 
-  // TriggerFullSync — the ops/scheduler-triggered PUBLIC entry point
-  // (docs/plans/plan-phase-3.md "App use cases and their entry-point
-  // status"). No in-process caller exists yet in this repo (no ops
-  // CLI/admin surface has been built) — this is the entry point the M1 E2E
-  // test drives directly, exactly like the Phase-2 exit-demonstration
-  // harness drove `DocumentIngestService` directly before it had an
-  // in-process caller either.
-  const _triggerFullSync = new TriggerFullSync(connectorRuntimeDeps);
+  // TriggerFullSync has no in-process caller yet; construct it so the shared deps wiring stays asserted (main.test.ts).
+  new TriggerFullSync(connectorRuntimeDeps);
 
   // docs/specs/spec-connector-health.md Decision 3 (plan-deliver-connector-
   // health.md WP5) — RetryConnectorSync constructs its own internal
@@ -2159,12 +2150,12 @@ async function main(): Promise<void> {
     memoryInstruments.reads.add(1, { surface, viewer_kind: viewerKind });
   };
   // rls_backstop is a constant false: the RLS second variable is not shipped (spec-shared-memory.md finding 9).
-  registerAgentNotesConfigInfo(metrics.getMeter("@knowhow/agent-notes"), { privateEnabled: agentNotesConfig.privateEnabled, rlsBackstop: false, mcpWriteEnabled: agentNotesConfig.mcpWriteEnabled, viewerMode: "member_id", defaultTtlSet: agentNotesConfig.defaultTtlDays !== undefined });
+  registerAgentNotesConfigInfo(metrics.getMeter("@knowhow/agent-notes"), { rlsBackstop: false, mcpWriteEnabled: agentNotesConfig.mcpWriteEnabled, viewerMode: "member_id", defaultTtlSet: agentNotesConfig.defaultTtlDays !== undefined });
   // Effective Phase 3 lifecycle config in one line (no tenant ids, no secrets); the default TTL is reported as none|set, never the number.
   // eslint-disable-next-line no-console
   console.info("agent_notes.lifecycle_config", { expiryEnabled: agentNotesConfig.enabled && agentNotesConfig.expiryEnabled, intervalMs: agentNotesConfig.expiryIntervalMs, batch: agentNotesConfig.expiryBatch, defaultTtlDays: agentNotesConfig.defaultTtlDays === undefined ? "none" : agentNotesConfig.defaultTtlDays, forgetAllEnabled: agentNotesConfig.enabled });
   // eslint-disable-next-line no-console
-  console.info("agent-notes: config", { private_enabled: agentNotesConfig.privateEnabled ? "on" : "off", rls_backstop: "off", viewer_mode: "member_id", mcp_write_enabled: agentNotesConfig.mcpWriteEnabled ? "on" : "off", expiry_scheduler: schedulerInfoState(agentNotesConfig), memory_tools_registered: agentNotesConfig.mcpWriteEnabled ? "yes" : "no", agent_key_on_mcp: agentNotesConfig.mcpWriteEnabled ? "yes" : "no" });
+  console.info("agent-notes: config", { rls_backstop: "off", viewer_mode: "member_id", mcp_write_enabled: agentNotesConfig.mcpWriteEnabled ? "on" : "off", expiry_scheduler: schedulerInfoState(agentNotesConfig), memory_tools_registered: agentNotesConfig.mcpWriteEnabled ? "yes" : "no", agent_key_on_mcp: agentNotesConfig.mcpWriteEnabled ? "yes" : "no" });
   const agentNotesTenantLister = new PgTenantLister(pools.default);
   registerAgentNotesGauges(metrics.getMeter("@knowhow/agent-notes"), {
     sampleInbox: async () => {
@@ -2560,10 +2551,10 @@ async function main(): Promise<void> {
   // only here and handed only to this listener: /mcp resolves api_key/oauth through its own dispatcher, so an agent
   // key presented there is just an unknown api_key token (401), and an api_key presented here is the wrong kind (401).
   // One use-case set shared by the listener and the MCP memory adapter (R19 parity, one count cache).
-  // plan-agent-memory.md Phase 4: per-tenant costing settings, constructed only with OBSERVATIONS_ADMIN_ENABLED.
+  // plan-agent-memory.md Phase 4: per-tenant costing settings, always constructed.
   const memoryCosting = composeMemoryCosting({ config: agentNotesConfig, pools, tenantResolver, usageQuery, usageSummary: getUsageSummary, meter: metrics.getMeter("@knowhow/agent-notes") });
   const agentNotesUseCases = composeAgentNotesUseCases({
-    ...(memoryCosting && { tenantSettings: memoryCosting.tenantNoteSettings }),
+    tenantSettings: memoryCosting.tenantNoteSettings,
     config: agentNotesConfig,
     ingest: ingestSourcedPushEvent,
     inboxStatus: agentNotesInboxStatus,
@@ -3706,7 +3697,7 @@ async function main(): Promise<void> {
     agentKeyLister,
     agentKeyRevoker,
     agentNotesEnabled: agentNotesConfig.enabled,
-    ...(memoryCosting && { memoryCosting: memoryCosting.http }),
+    memoryCosting: memoryCosting.http,
     ...(agentNotesConfig.enabled && {
       agentNotesAdmin: {
         purgeMemberNotes: {

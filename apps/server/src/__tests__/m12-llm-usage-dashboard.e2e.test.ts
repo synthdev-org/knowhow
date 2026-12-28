@@ -209,20 +209,6 @@ function unexercisedUseCase(label: string): { execute: () => Promise<never> } {
   };
 }
 
-/** `ExportLlmUsageCsv.execute` is an async GENERATOR, not a `Promise`-
- * returning method (`unexercisedUseCase` above doesn't structurally fit it)
- * — same "throws if ever reached" contract, but the throw only fires once
- * the generator is actually iterated, which the license gate below must
- * prevent from ever happening. */
-function unexercisedExportUseCase(label: string): { execute: () => AsyncGenerator<string, void, void> } {
-  return {
-    // eslint-disable-next-line require-yield
-    execute: async function* () {
-      throw new Error(`not exercised by this test: ${label}`);
-    },
-  };
-}
-
 interface UsageSummaryRowDto {
   groupKey: string;
   inputTokens: number;

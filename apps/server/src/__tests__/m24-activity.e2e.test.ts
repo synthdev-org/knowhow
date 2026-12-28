@@ -78,7 +78,6 @@ describe("activity read model — GET /api/accounts/activity over real HTTP + re
   let cookieA: string;
   let cookieB: string;
   let tenantA: string;
-  let tenantB: string;
   let syncContainer: SyncContainer;
   let queryActivity: InMemoryQueryActivity;
   // Mutable clock so the 5s per-tenant cache is stepped past deterministically.
@@ -135,7 +134,7 @@ describe("activity read model — GET /api/accounts/activity over real HTTP + re
       return loginAs(tenant.id, email);
     };
     ({ tenantId: tenantA, cookie: cookieA } = await provision("a"));
-    ({ tenantId: tenantB, cookie: cookieB } = await provision("b"));
+    ({ cookie: cookieB } = await provision("b"));
 
     // Real registry + real SyncContainer; the connector blocks mid-fetch so the run is observably in flight.
     const syncActivity = new InMemorySyncActivity(() => randomUUID());

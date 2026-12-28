@@ -152,6 +152,7 @@ class NoteAccepted:
 @dataclass(frozen=True)
 class ForgetAllAccepted:
     """Accepted, not yet gone: `remaining` means call forget_all again to finish."""
+
     status: str
     requested: int
     pending_dropped: int

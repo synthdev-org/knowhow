@@ -18,13 +18,13 @@ import {
   DocumentIngestService,
   EmbeddingTokenizer,
   PgDocumentStore,
-  PgContainerIndexingPolicyStore, PgEnrichmentLayerConfigStore,
+  PgContainerIndexingPolicyStore,
   PgIndexQuery,
   type DocumentIngest,
   type IndexDocumentInput,
 } from "@knowhow/indexing";
 import type { Reranker } from "@knowhow/reranking";
-import { GetRef, NOT_FOUND, QueryPlanner, RankingPolicy, RuleBasedClassifier, Search, type QueryContext } from "@knowhow/search";
+import { QueryPlanner, RankingPolicy, RuleBasedClassifier, Search, type QueryContext } from "@knowhow/search";
 import { PgTenantResolver } from "@knowhow/tenancy";
 
 import { runMigrations } from "../bootstrap/migrate.js";

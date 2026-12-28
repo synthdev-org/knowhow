@@ -51,7 +51,7 @@ import {
   WebhookTokenResolver,
   type PgPool as IdentityPgPool,
 } from "@knowhow/identity";
-import { IngestPushEvent, PgPushInboxStore, type PgPool as RuntimePgPool, type TenantPoolMap } from "@knowhow/connectors-runtime";
+import { IngestPushEvent, PgPushInboxStore, type TenantPoolMap } from "@knowhow/connectors-runtime";
 
 import { ReceiveWebhook } from "../../app/receive-webhook.js";
 import { PgWebhookContainerStore } from "../postgres/pg-webhook-container-store.js";

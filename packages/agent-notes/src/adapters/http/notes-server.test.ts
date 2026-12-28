@@ -42,14 +42,14 @@ afterEach(async () => {
   closers = [];
 });
 
-async function start(opts: { fake?: FakeNotes; options?: NotesServerOptions; credential?: { capacity: number }; tenant?: { capacity: number }; failure?: { capacity: number }; now?: () => number; privateEnabled?: boolean } = {}) {
+async function start(opts: { fake?: FakeNotes; options?: NotesServerOptions; credential?: { capacity: number }; tenant?: { capacity: number }; failure?: { capacity: number }; now?: () => number} = {}) {
   const fake = opts.fake ?? new FakeNotes();
   const metrics = metricsSpy();
   const authenticate = vi.fn(async (token: string): Promise<NotesAuthResult> => tokens[token] ?? { ok: false, reason: "unauthenticated" });
   const now = opts.now ?? (() => 0);
   const deps = {
     authenticator: { authenticate },
-    remember: new RememberNote({ pusher: fake, catalog: fake, inbox: fake, ...(opts.privateEnabled !== undefined && { privateEnabled: opts.privateEnabled }) }),
+    remember: new RememberNote({ pusher: fake, catalog: fake, inbox: fake }),
     forget: new ForgetNote({ pusher: fake, catalog: fake }),
     forgetAll: new ForgetAllNotes({ pusher: fake, pending: fake, catalog: fake, inbox: fake, metrics }),
     getNote: new GetNote({ catalog: fake, inbox: fake }),
@@ -79,11 +79,11 @@ describe("PUT /v1/notes/{key}", () => {
     const t = await start();
     const r = await t.call("PUT", "/v1/notes/payments/retry-policy", { body: note({ repo: "acme/pay", paths: ["src/a.ts"], disputes: [] }) });
     expect(r.status).toBe(202);
-    expect(r.json).toMatchObject({ status: "accepted", key: "payments/retry-policy", expected_searchable_within_s: EXPECTED_SEARCHABLE_WITHIN_S, visibility: "org", visibility_floor: "internal" });
+    expect(r.json).toMatchObject({ status: "accepted", key: "payments/retry-policy", expected_searchable_within_s: EXPECTED_SEARCHABLE_WITHIN_S, visibility: "private", visibility_floor: "internal" });
     expect(r.json.next).toContain("knowhow-axi forget payments/retry-policy");
     expect(t.fake.pushed).toHaveLength(1);
     expect(t.fake.pushed[0]!.event).toMatchObject({ type: "upsert", sourceId: `${ME}/payments/retry-policy`, scopes: ["note:acme/pay"] });
-    expect(t.metrics.accepted).toHaveBeenCalledWith("org");
+    expect(t.metrics.accepted).toHaveBeenCalledWith("private");
     expect(t.metrics.anchoredWritten).toHaveBeenCalledTimes(1);
     expect(t.metrics.disputesWritten).not.toHaveBeenCalled();
     expect(t.metrics.tenantSeen).toHaveBeenCalledWith(TENANT);
@@ -100,8 +100,8 @@ describe("PUT /v1/notes/{key}", () => {
     expect(t.fake.pushed).toHaveLength(1);
   });
 
-  it("202 reports private and counts it as private when the flag is on; owner comes from the credential, not the body", async () => {
-    const t = await start({ privateEnabled: true });
+  it("202 reports private and counts it as private; owner comes from the credential, not the body", async () => {
+    const t = await start();
     const r = await t.call("PUT", "/v1/notes/k", { token: "knk_other", body: note() });
     expect(r).toMatchObject({ status: 202, json: { visibility: "private" } });
     expect(t.fake.pushed[0]!.event).toMatchObject({ visibility: "private", ownerSubject: `user:${OTHER}` });

@@ -436,10 +436,9 @@ queued notes still index after a rollback.
   and revisit the feature (is the marking suppressing use, are keys at `public`, is retrieval ranking notes too low).
   Not yet reviewed.
 - **Rollback.** Set the flag false and restart: the listener is not started, documents stay indexed and searchable.
-- **Observations admin flag (plan-agent-memory.md Phase 4, off by default).** `OBSERVATIONS_ADMIN_ENABLED` (literal `true`;
-  setting it without `AGENT_NOTES_ENABLED=true` refuses to boot) mounts `GET/PUT /api/accounts/memory-costing` and `GET
+- **Memory costing settings (plan-agent-memory.md Phase 4, always on since 2026-12-28; the `OBSERVATIONS_ADMIN_ENABLED` flag was removed).** The server mounts `GET/PUT /api/accounts/memory-costing` and `GET
   /api/accounts/memory-costing/spend` plus the admin screen, and builds the per-tenant settings store, the budget guard and the
-  per-tenant default note TTL seam (the `AGENT_NOTES_DEFAULT_TTL_DAYS` env stays the fallback). Off, none of these is constructed.
+  per-tenant default note TTL seam (the `AGENT_NOTES_DEFAULT_TTL_DAYS` env stays the fallback).
   The settings do not run the observations job (Phase 5); observations stay off per tenant until an admin turns them on.
   Counters, closed labels, no tenant label, seeded at 0: `memory_budget_stop_total{job,reason}`
   (`period_limit` is the spend limit being reached; `memory_spend_limit_reached_total` was removed 2026-12-28 as its duplicate; `period_limit`, `run_token_cap`, `unpriced_no_cap`, `unpriced_limit`, `spend_unreadable`) and `memory_settings_changed_total{field}`; each settings
@@ -477,8 +476,8 @@ queued notes still index after a rollback.
   `agent_notes.write` forget-all line carries `via=http|mcp|member_removal`. There is no alert rule in this repo: alert on
   `agent_notes_expired_pending_count` growing and on a stale last-tick timestamp yourself. An expired note stays readable until the sweep deletes it, and is never
   deleted while the sweep is off. Migrations `0028_documents_expires_at` (indexing) and `0014_push_inbox_expires_at` (runtime) are additive.
-- **Costing settings (plan-agent-memory.md Phase 4, default off).** `OBSERVATIONS_ADMIN_ENABLED=true` exposes
-  `/api/accounts/memory-costing`, the admin nav entry and the session field `observationsEnabled`; it starts no job.
+- **Costing settings (plan-agent-memory.md Phase 4, always on).** The server exposes
+  `/api/accounts/memory-costing`, the admin nav entry and the session field `observationsEnabled`.
   Settings live per tenant in `memory_costing_settings` (migration `0029_memory_costing_settings`, additive).
   The env `AGENT_NOTES_DEFAULT_TTL_DAYS` remains the fallback when a tenant has no TTL. Metrics (closed enums, no
   tenant label): `memory_budget_stop_total{job,reason}`,
@@ -613,9 +612,8 @@ environment; retained for reference, not active.**
 - **High availability / multi-node scaling** — deliberately out of scope; the growth path
   in Decision 1 is the answer to "what when it outgrows one box."
 
-- **Beliefs job (plan-agent-memory.md Phase 5, off by default).** `OBSERVATIONS_JOB_ENABLED` (literal `true`; refuses to boot without
-  `OBSERVATIONS_ADMIN_ENABLED=true` and `AGENT_NOTES_ENABLED=true`) starts a scheduler that, per tenant with `observationsEnabled` on, writes
-  belief documents (source `agent-beliefs`, origin `agent_belief`) within the budget set in the admin panel. Off, no timer and no port exists.
+- **Beliefs job (plan-agent-memory.md Phase 5; flags `OBSERVATIONS_JOB_ENABLED` and `OBSERVATIONS_ADMIN_ENABLED` removed 2026-12-28).** With `AGENT_NOTES_ENABLED=true` a scheduler starts and, per tenant with `observationsEnabled` on (default off, set in the admin panel), writes
+  belief documents (source `agent-beliefs`, origin `agent_belief`) within the budget set there. With `AGENT_NOTES_ENABLED` off, no timer and no port exists.
   `OBSERVATIONS_JOB_INTERVAL_MS` sets the tick period; each tenant's own `minIntervalMinutes` still applies. Counters and histograms, closed labels, no tenant,
   owner or note label, seeded at 0: `memory_observations_runs_total{outcome}` (ok, stopped_budget, error, skipped_disabled, skipped_interval),
   `memory_observations_run_duration_seconds`, `memory_observations_run_tokens`,
@@ -624,7 +622,7 @@ environment; retained for reference, not active.**
   `memory_observations_evidence_dropped_total{reason}` (forgotten, disputed, expired, owner_gone), `memory_observations_rejected_total{reason}`
   (schema, secret, injection, size, evidence), `memory_observations_ticks_total{outcome}` (ok, skipped_overlap, list_failed),
   `memory_observations_tick_errors_total{where}` (list, tenant), gauges `memory_observations_last_tick_timestamp_seconds` and
-  `memory_observations_scheduler_info{state}` (running, idle_job_off, idle_admin_off, idle_listener_off). Observability follow-up:
+  `memory_observations_scheduler_info{state}` (running, idle_listener_off). Observability follow-up:
   `memory_observations_run_duration_seconds{outcome}` (ok, stopped_budget, error; skipped runs are not recorded), `memory_observations_llm_calls_total` gains `tier`
   (general, indexing), `memory_observations_llm_call_duration_seconds{call_site,outcome}`, `memory_observations_tokens_total{call_site}` (estimated, about 4 chars per token; the ledger holds actuals),
   `memory_observations_corpus_notes` (size a run read), `memory_observations_stage_errors_total{stage}` (settings, corpus, beliefs_list, grouping, upsert, delete, recorder; a `recorder` failure means
