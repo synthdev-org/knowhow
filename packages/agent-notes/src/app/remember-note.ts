@@ -159,11 +159,15 @@ export class RememberNote {
       this.logger.warn("agent_notes.push_failed", { tenantId, author: authorUuid, key, visibility, errorClass: "push_failed" });
       return pushed;
     }
-    const metrics = this.deps.metrics ?? noopNotesMetrics;
-    if (sharing) metrics.shared("share", "applied");
-    metrics.ttlApplied(ttlSource(input.ttlDays, tenantTtl, ttl));
-    this.logger.info("agent_notes.write", { tenantId, author: authorUuid, key, operation: "remember", visibility, ...(expiresAt !== undefined && { expires_at: expiresAt }) });
+    this.recordWrite({ tenantId, authorUuid, key, visibility, sharing, expiresAt, ttlSrc: ttlSource(input.ttlDays, tenantTtl, ttl) });
     return ok({ status: "accepted", key, visibility, replaced: stored !== null || pending, ...(expiresAt !== undefined && { expiresAt }) });
+  }
+
+  private recordWrite(w: { tenantId: string; authorUuid: string; key: string; visibility: NoteVisibility; sharing: boolean; expiresAt: string | undefined; ttlSrc: ReturnType<typeof ttlSource> }): void {
+    const metrics = this.deps.metrics ?? noopNotesMetrics;
+    if (w.sharing) metrics.shared("share", "applied");
+    metrics.ttlApplied(w.ttlSrc);
+    this.logger.info("agent_notes.write", { tenantId: w.tenantId, author: w.authorUuid, key: w.key, operation: "remember", visibility: w.visibility, ...(w.expiresAt !== undefined && { expires_at: w.expiresAt }) });
   }
 
   private lookupExisting(tenantId: string, authorUuid: string, sourceId: string) {

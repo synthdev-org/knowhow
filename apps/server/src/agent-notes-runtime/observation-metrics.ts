@@ -71,15 +71,15 @@ export function createMemoryCostingInstruments(meter: Meter): MemoryCostingInstr
   updates.add(0);
   unpricedReadout.add(0);
   return {
-    budgetStop: (job, reason) => budgetStop.add(1, { job, reason }),
-    budgetAlert: (job) => alerts.add(1, { job }),
-    budgetCheck: (job, decision) => checks.add(1, { job, decision }),
-    budgetUnpricedOk: (job) => unpricedOk.add(1, { job }),
-    budgetCheckDuration: (job, seconds) => checkDuration.record(seconds, { job }),
-    settingsChanged: (field) => changed.add(1, { field }),
-    updated: () => updates.add(1),
-    request: (route, outcome) => requests.add(1, { route, outcome }),
-    spendReadoutUnpriced: () => unpricedReadout.add(1),
+    budgetStop: (job, reason) => { budgetStop.add(1, { job, reason }); },
+    budgetAlert: (job) => { alerts.add(1, { job }); },
+    budgetCheck: (job, decision) => { checks.add(1, { job, decision }); },
+    budgetUnpricedOk: (job) => { unpricedOk.add(1, { job }); },
+    budgetCheckDuration: (job, seconds) => { checkDuration.record(seconds, { job }); },
+    settingsChanged: (field) => { changed.add(1, { field }); },
+    updated: () => { updates.add(1); },
+    request: (route, outcome) => { requests.add(1, { route, outcome }); },
+    spendReadoutUnpriced: () => { unpricedReadout.add(1); },
     storeCall: (op, seconds, failed) => {
       storeDuration.record(seconds, { op });
       if (failed) storeErrors.add(1, { op });
@@ -165,13 +165,13 @@ export function createObservationInstruments(meter: Meter): ObservationInstrumen
   const observationsLastTick = createLastSeenGauge(meter, "memory_observations_last_tick_timestamp_seconds", "Unix time of the last finished observations scheduler tick; absent until the first one in this process.");
   seedObservationCounters({ runs, callTokens, calls, stageErrors, groups, dropped, rejected, ticks, tickErrors });
   return {
-    run: (outcome) => runs.add(1, { outcome: observationRunLabel(outcome) }),
-    duration: (seconds, outcome) => duration.record(seconds, { outcome: observationRunLabel(outcome) }),
-    corpusSize: (n) => corpusNotes.record(n),
-    stageError: (stage) => stageErrors.add(1, { stage }),
-    group: (result) => groups.add(1, { result }),
-    evidenceDropped: (reason, count) => dropped.add(count, { reason }),
-    rejected: (reason) => rejected.add(1, { reason }),
+    run: (outcome) => { runs.add(1, { outcome: observationRunLabel(outcome) }); },
+    duration: (seconds, outcome) => { duration.record(seconds, { outcome: observationRunLabel(outcome) }); },
+    corpusSize: (n) => { corpusNotes.record(n); },
+    stageError: (stage) => { stageErrors.add(1, { stage }); },
+    group: (result) => { groups.add(1, { result }); },
+    evidenceDropped: (reason, count) => { dropped.add(count, { reason }); },
+    rejected: (reason) => { rejected.add(1, { reason }); },
     llmCall: (call_site, outcome, tier, seconds, tokens) => {
       calls.add(1, { call_site, outcome, tier });
       callDuration.record(seconds, { call_site, outcome });
@@ -185,8 +185,8 @@ export function createObservationInstruments(meter: Meter): ObservationInstrumen
     runFinished: (t) => {
       if (t > 0) tokens.record(t);
     },
-    observationsTick: (outcome) => ticks.add(1, { outcome }),
-    observationsTickError: (where) => tickErrors.add(1, { where }),
+    observationsTick: (outcome) => { ticks.add(1, { outcome }); },
+    observationsTickError: (where) => { tickErrors.add(1, { where }); },
     observationsLastTick,
   };
 }
@@ -199,5 +199,5 @@ export function observationsSchedulerState(config: { enabled: boolean }): Observ
 }
 
 export function registerObservationsSchedulerInfo(meter: Meter, state: ObservationsSchedulerState): void {
-  meter.createObservableGauge("memory_observations_scheduler_info", { description: "Constant 1; the state label says whether the observations scheduler is running or idle (listener flag off)." }).addCallback((r) => r.observe(1, { state }));
+  meter.createObservableGauge("memory_observations_scheduler_info", { description: "Constant 1; the state label says whether the observations scheduler is running or idle (listener flag off)." }).addCallback((r) => { r.observe(1, { state }); });
 }
